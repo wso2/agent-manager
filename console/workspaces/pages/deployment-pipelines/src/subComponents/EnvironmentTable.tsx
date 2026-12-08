@@ -20,19 +20,18 @@ import {
   Avatar,
   Button,
   Chip,
-  IconButton,
   ListingTable,
   Skeleton,
   Stack,
-  TablePagination,
   Tooltip,
+  TablePagination,
   Typography,
 } from "@wso2/oxygen-ui";
-import { Edit, Plus, Search, Server, Trash } from "@wso2/oxygen-ui-icons-react";
-import { formatDistanceToNow } from "date-fns";
+import { Plus, Search, Trash, Layers } from "@wso2/oxygen-ui-icons-react";
 import { generatePath, useNavigate, useParams } from "react-router-dom";
 import { useListEnvironments } from "@agent-management-platform/api-client";
 import {
+  formatRelativeTime,
   getErrorMessage,
   IsolationTierChip,
   ResourceListShell,
@@ -44,13 +43,11 @@ import {
 import { FadeIn } from "@agent-management-platform/views";
 
 interface EnvironmentTableProps {
-  onEditEnvironment?: (environment: Environment) => void;
   onCreateEnvironment?: () => void;
   onDeleteEnvironment?: (environment: Environment) => void;
 }
 
 export function EnvironmentTable({
-  onEditEnvironment,
   onCreateEnvironment,
   onDeleteEnvironment,
 }: EnvironmentTableProps) {
@@ -151,7 +148,7 @@ export function EnvironmentTable({
       startIcon={<Plus size={16} />}
       onClick={onCreateEnvironment}
     >
-      Create Environment
+      Create environment
     </Button>
   );
 
@@ -165,13 +162,8 @@ export function EnvironmentTable({
       resourceName="environments"
       searchValue={search}
       onSearchChange={setSearch}
-      searchPlaceholder="Search environments..."
+      searchPlaceholder="Search environments"
       searchDisabled={isLoading}
-      addButton={
-        onCreateEnvironment && items.length > 0
-          ? { label: "Create Environment", onClick: onCreateEnvironment }
-          : undefined
-      }
       error={
         error
           ? new Error(
@@ -184,7 +176,7 @@ export function EnvironmentTable({
       isSearchEmpty={filtered.length === 0}
       loadingPlaceholder={loadingRows}
       emptyState={{
-        illustration: <Server size={64} />,
+        illustration: <Layers size={64} />,
         title: "No environments yet",
         description:
           "Create an environment to define where your agents are deployed.",
@@ -228,9 +220,8 @@ export function EnvironmentTable({
               <ListingTable.Cell>
                 <Stack direction="row" alignItems="center" spacing={2}>
                   <Avatar
+                    variant="light"
                     sx={{
-                      bgcolor: "primary.main",
-                      color: "primary.contrastText",
                       fontSize: 16,
                       height: 36,
                       width: 36,
@@ -279,32 +270,33 @@ export function EnvironmentTable({
                   {hoveredId === env.name ? (
                     <FadeIn>
                       <Stack direction="row" spacing={0.5}>
-                        <Tooltip title="Edit environment">
-                          <IconButton
-                            size="small"
-                            onClick={() => onEditEnvironment?.(env)}
+                        {onDeleteEnvironment && (
+                          <Tooltip
+                            title={
+                              env.name === "default"
+                                ? "The default environment cannot be deleted"
+                                : ""
+                            }
                           >
-                            <Edit size={16} />
-                          </IconButton>
-                        </Tooltip>
-                        {env.name !== "default" && onDeleteEnvironment && (
-                          <Tooltip title="Delete environment">
-                            <IconButton
-                              size="small"
-                              color="error"
-                              onClick={() => onDeleteEnvironment(env)}
-                            >
-                              <Trash size={16} />
-                            </IconButton>
+                            <span>
+                              <Button
+                                variant="outlined"
+                                size="small"
+                                color="error"
+                                disabled={env.name === "default"}
+                                startIcon={<Trash size={14} />}
+                                onClick={() => onDeleteEnvironment(env)}
+                              >
+                                Delete
+                              </Button>
+                            </span>
                           </Tooltip>
                         )}
                       </Stack>
                     </FadeIn>
                   ) : (
                     <Typography variant="caption" color="text.secondary">
-                      {formatDistanceToNow(new Date(env.createdAt), {
-                        addSuffix: true,
-                      })}
+                      {formatRelativeTime(env.createdAt)}
                     </Typography>
                   )}
                 </Stack>

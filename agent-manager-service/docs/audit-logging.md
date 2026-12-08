@@ -6,7 +6,7 @@ Agent Manager records who did what, to which resource, with what outcome. This d
 
 Every state-changing API call, every authorization denial, and every rejected token *attempts* one record. Records are written to **stdout as structured JSON** tagged `log_type=audit`, for the cluster log pipeline to collect.
 
-"Attempts" rather than "produces", because two paths deliberately emit less than one record per event: authentication and internal-surface denials are rate-limited per source (see [Denials](#denials)), and ordinary buffered records are dropped rather than allowed to block a request when the buffer fills. The two end up in different places. Suppressed JWT authentication failures are reported in the trail: their count rides on the next emitted `authn:failure` record as `suppressedCount` (repeats on the internal surface are suppressed without a count). Buffer drops are counted and logged only to the application log (`audit buffer full; event dropped`, with a running `droppedTotal`) — they do **not** reach the audit trail, because `system:audit-dropped` is registered but nothing emits it (see [Not yet covered](#not-yet-covered)). Either way, the record count is a floor, not an exact tally. The one path with no such allowance is `audit.Begin`, which refuses the operation rather than losing the record (see [Reliability](#reliability)).
+"Attempts" rather than "produces", because two paths deliberately emit less than one record per event: authentication and internal-surface denials are rate-limited per source (see [Denials](#denials)), and ordinary buffered records are dropped rather than allowed to block a request when the buffer fills. The two end up in different places. Suppressed authentication failures are reported in the trail: their count rides on the next emitted `authn:failure` record as `suppressedCount`. On the internal surface this is best effort: a count is kept until the same client and reason are recorded again, and can be lost when that is more than two minutes after the previous record. Failures from a new client or reason while 10,000 pairs are tracked are dropped with no count at all. Buffer drops are counted and logged only to the application log (`audit buffer full; event dropped`, with a running `droppedTotal`) — they do **not** reach the audit trail, because `system:audit-dropped` is registered but nothing emits it (see [Not yet covered](#not-yet-covered)). Either way, the record count is a floor, not an exact tally. The one path with no such allowance is `audit.Begin`, which refuses the operation rather than losing the record (see [Reliability](#reliability)).
 
 Coverage comes from two tiers:
 
@@ -90,7 +90,7 @@ Every record carries these fields where they apply; empty fields are omitted.
 | `onBehalfOf` | Delegation — a reconciler applying what a user asked for earlier. Also a user id. |
 | `authMethod` | How the caller authenticated, e.g. `jwt-bearer`. |
 | `surface` | Entry point: `api` · `mcp` · `internal` · `system` · `publisher`. |
-| `sourceIp` | The leftmost `X-Forwarded-For` hop, falling back to `X-Real-IP` and then the peer address (`utils.ClientIP`). |
+| `sourceIp` | The leftmost `X-Forwarded-For` hop, falling back to `X-Real-IP` and then the peer address (`utils.ClientIP`). Gateway authentication failures carry the address the trusted proxies report instead (`utils.TrustedClientIP`; see [Denials](#denials)). |
 | `userAgent` | Distinguishes the console from `amctl` from a script. |
 | `correlationId` | Ties the record to the request logs; matches the `x-correlation-id` response header. |
 | `requestMethod` · `requestPath` | HTTP verb and the **route pattern**, never the raw URL. The one exception is `authn:failure` on the REST edge: the token is rejected before route matching, so the record carries the URL path — without its query string. |
@@ -236,7 +236,7 @@ Refusals are recorded on every surface, because a denied attempt is often more i
 
 - **REST** — all five deny sites in `middleware/authorization.go`, with the specific missing scope and the caller's scope count.
 - **MCP** — insufficient scope, an unknown tool (a probe), and an organization mismatch (a token driving a tool against a different org than its session — the clearest attack signal this surface produces).
-- **Internal** — a missing or invalid gateway `api-key`, and a valid key presented for a *different* gateway, which is recorded separately because a valid credential used out of scope is a stronger signal than an invalid one. These are rate-limited per source, since gateways poll continuously and one with a stale key would otherwise emit forever.
+- **Internal** — a missing or invalid gateway `api-key`, and a valid key presented for a *different* gateway, which is recorded separately because a valid credential used out of scope is a stronger signal than an invalid one. These are rate-limited to one record per client address and reason per minute, since gateways poll continuously and one with a stale key would otherwise emit forever. Gateways connect through the OpenChoreo ingress, so the client address is the `X-Forwarded-For` entry the trusted proxies append: `TRUSTED_PROXY_HOPS` (default 1) from the right. Entries further left are set by the caller and ignored, and without such an entry the connection's peer address is used. The record's `sourceIp` is that address. At most 10,000 address/reason pairs are tracked at once; failures from a new pair while that many are tracked are not recorded or counted.
 - **Edge** — rejected tokens, with a classified reason and no token material.
 
 ## Enforcement posture is part of the trail
@@ -343,6 +343,11 @@ The operations below emit a record describing what actually changed, not just th
 | Users | `user:invite` / `:create` / `:delete` | Fail-closed |
 | Agent lifecycle | `agent:deploy`, `agent:promote`, `agent:change-deployment-state`, `agent:delete`, `project:delete` | Fail-closed |
 | Agent lifecycle | `agent:build` | Fail-open |
+| Builds | `build-workload:publish` (a build's workload step, through the build publisher endpoint; service actor: the client its build token was issued to, `IDP_CLIENT_ID`) | Fail-closed |
+| Build token | `build-token:issue` (organization-scoped access token a build uses to call the build publisher endpoint, obtained with `IDP_CLIENT_ID` and stored in the secret store) | Fail-closed |
+| Shadow Agent Discovery | `shadow-scan-token:issue` (a pending source code scan and the organization-scoped scan token its scan command publishes with, obtained with the scan client `AMP_SHADOW_RUNNER_CLIENT_ID`; the token is returned once and never recorded) | Fail-closed |
+| Shadow Agent Discovery | `shadow-scan:publish` (a source code scan command publishing the code agents it found and the repositories it scanned, through the scan publisher endpoint, with service actor the client its scan token was issued to, `AMP_SHADOW_RUNNER_CLIENT_ID`; or a signed-in user uploading its results file from the console, `POST .../shadow-agents/scans/{scanId}/results`, with the user as actor; agents and repositories are counted, never named) | Fail-closed |
+| Shadow Agent Discovery | `shadow-inventory:upload` (a signed-in user uploading a Bring your own inventory file, `POST .../shadow-agents/connections/{connectionId}/inventory`: a finished scan of the connection whose agents replace the ones it listed; the file's name and contents are never recorded, its format and agent counts are) | Fail-closed |
 | Gateways | `gateway:delete`, `gateway:set-identity-provider`, `gateway:remove-identity-provider` | Fail-closed |
 | Gateways | `gateway:create` / `:update` / `:assign-environment` / `:unassign-environment` | Fail-open |
 | Internal | `gateway:push-manifest`, `api-key:sync` (bulk sync, coalesced per gateway) | Fail-open |
@@ -396,7 +401,17 @@ The registry is the source of truth (`audit/actions.go`, `audit/actions_domain.g
 | `authn:failure` | authn | 3 warning | `authHeader`, `reason` |
 | `authz:deny` | authz | 3 warning | `grantedScopes`, `imageId`, `missingScope`, `reason` |
 | `authz:root-ou-bypass` | authz | 4 critical | `rootOUBypass` |
+| `build-token:issue` | credential | 4 critical | `clientId` |
+| `build-workload:publish` | deployment | 2 notice | `agentName`, `buildName`, `imageId` |
 | `environment:read` | read | 1 info | — |
+| `event-destination:create` | credential | 4 critical | `availability`, `destination`, `kind`, `projects` |
+| `event-destination:delete` | credential | 4 critical | `availability`, `destination`, `kind`, `projects` |
+| `event-destination:rotate-secret` | credential | 4 critical | `availability`, `destination`, `kind`, `projects` |
+| `event-destination:test` | config | 2 notice | — |
+| `event-destination:update` | credential | 4 critical | `availability`, `destination`, `kind`, `projects` |
+| `event-subscription:create` | config | 2 notice | `allEvents`, `destinationId`, `enabled`, `environments`, `eventCount`, `scope` |
+| `event-subscription:delete` | config | 2 notice | `allEvents`, `destinationId`, `enabled`, `environments`, `eventCount`, `scope` |
+| `event-subscription:update` | config | 2 notice | `allEvents`, `destinationId`, `enabled`, `environments`, `eventCount`, `scope` |
 | `gateway-token:revoke` | credential | 4 critical | `gatewayName`, `tokenId` |
 | `gateway-token:rotate` | credential | 4 critical | `expiresAt`, `gatewayName`, `tokenId` |
 | `gateway:assign-environment` | config | 2 notice | `environment`, `gatewayName`, `gatewayType`, `vhost` |
@@ -428,6 +443,9 @@ The registry is the source of truth (`audit/actions.go`, `audit/actions_domain.g
 | `role:unassign` | identity | 4 critical | `assigneeCount`, `assigneeTypes`, `assignees`, `roleName` |
 | `service-account:configure` | credential | 4 critical | `clientId`, `environment` |
 | `service-account:remove` | credential | 4 critical | `environment` |
+| `shadow-inventory:upload` | config | 2 notice | `agents`, `agentsRead`, `format`, `ignoredColumns`, `leftOut`, `provider`, `scanId` |
+| `shadow-scan-token:issue` | credential | 4 critical | `aiReview`, `clientId`, `provider`, `scanId` |
+| `shadow-scan:publish` | config | 2 notice | `agents`, `complete`, `failedRepositories`, `provider`, `scanId`, `scannedRepositories` |
 | `system:agent-identity-exhausted` | credential | 3 warning | `agentName`, `environment`, `reason` |
 | `system:agent-identity-provisioned` | credential | 2 notice | `agentName`, `clientId`, `environment` |
 | `system:audit-dropped` | system | 4 critical | `droppedTotal`, `sink` |
@@ -1334,7 +1352,7 @@ REST edge. The internal gateway server records its own (`controllers/gateway_int
 <details>
 <summary><code>authz:deny</code> — Record · `middleware/authorization.go:51`</summary>
 
-REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grantedScopes`; environment-tier denials (`requireEnvTier`) carry reason `missing-environment-tier-scope`. Deploys of an image the agent does not own (`requireImageOwnedByAgent`) carry reason `image-not-owned-by-agent` and the rejected `imageId`.
+REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grantedScopes`; environment-tier denials (`requireEnvTier`) carry reason `missing-environment-tier-scope`. Deploys of an image the agent does not own (`requireImageOwnedByAgent`) carry reason `image-not-owned-by-agent` and the rejected `imageId`. Role grants of a scope the caller does not hold carry reason `grant-unheld-scope` (role `permissions/add`), `assign-unheld-scope` (role `assignees/add`) or `join-group-unheld-scope` (group `members/add`) and the `missingScope`.
 
 ```json
 {

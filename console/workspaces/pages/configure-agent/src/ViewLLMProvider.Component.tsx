@@ -25,6 +25,7 @@ import {
 } from "@agent-management-platform/views";
 import {
   CodeBlock,
+  LLMProviderCard,
   PolicyListSection,
   ResilienceTimeoutFields,
   usePipelineEnvironmentsState,
@@ -35,23 +36,18 @@ import {
   Alert,
   Box,
   Button,
-  Card,
-  CardContent,
   Chip,
   Divider,
-  Form,
   FormLabel,
-  IconButton,
   Skeleton,
   Stack,
   Tab,
   Tabs,
   ToggleButton,
   ToggleButtonGroup,
-  Tooltip,
   Typography,
 } from "@wso2/oxygen-ui";
-import { AlertTriangle, BookOpen, Edit, Plus } from "@wso2/oxygen-ui-icons-react";
+import { AlertTriangle, BookOpen, Plus } from "@wso2/oxygen-ui-icons-react";
 import { generatePath, useLocation, useNavigate, useParams } from "react-router-dom";
 import { absoluteRouteMap, type CatalogLLMProviderEntry } from "@agent-management-platform/types";
 import {
@@ -62,11 +58,11 @@ import {
   useListLLMProviderTemplates,
   useUpdateAgentModelConfig,
 } from "@agent-management-platform/api-client";
-import { ProviderDisplay } from "./AddLLMProvider.Component";
 import { ProviderSelectDrawer } from "./ProviderSelectDrawer";
 import { EmptyConfigCard } from "./Configure/subComponents/EmptyConfigCard";
 import { EnvironmentVariablesGuideDrawer } from "./Configure/subComponents/EnvironmentVariablesGuideDrawer";
 import { LLMProxyAPIKeysSection } from "./Configure/subComponents/LLMProxyAPIKeysSection";
+import { useResourceAccess } from "@agent-management-platform/feature-management";
 import { CONFIGURE_TAB_PARAM } from "./configureTabs";
 import {
   BUILD_IN_PROGRESS_REASON,
@@ -86,6 +82,8 @@ function generateDisplayName(key: string): string {
       return "API Key for authenticating with the LLM provider";
     case "url":
       return "Base URL of the LLM provider";
+    case "provider":
+      return "Name of the LLM provider";
     default:
       return key.replace(/([A-Z])/g, " $1").replace(/^./, (str) => str.toUpperCase()); // Add space before capital letters and capitalize the first letter
 
@@ -265,6 +263,7 @@ export const ViewLLMProviderComponent: React.FC = () => {
   }>();
   const navigate = useNavigate();
   const location = useLocation();
+  const { canWrite } = useResourceAccess("agent");
 
   type AuthInfoEntry = {
     type: string;
@@ -411,7 +410,6 @@ export const ViewLLMProviderComponent: React.FC = () => {
         template: e.template,
         version: e.version,
         deployments: e.deployments,
-        security: e.security,
         rateLimiting: e.rateLimiting,
         policies: e.policies,
       })),
@@ -811,7 +809,7 @@ export const ViewLLMProviderComponent: React.FC = () => {
         title="LLM Configuration"
         backHref={backHref}
         disableIcon
-        backLabel="Back to Configure"
+        backLabel="Back to configure"
       >
         <Stack spacing={2}>
           <Skeleton variant="rounded" height={56} />
@@ -828,7 +826,7 @@ export const ViewLLMProviderComponent: React.FC = () => {
         title="LLM Configuration"
         backHref={backHref}
         disableIcon
-        backLabel="Back to Configure"
+        backLabel="Back to configure"
       >
         <Alert severity="error" icon={<AlertTriangle size={18} />}>
           Failed to load the project&apos;s deployment pipeline environments. Please try again.
@@ -843,7 +841,7 @@ export const ViewLLMProviderComponent: React.FC = () => {
         title="LLM Configuration"
         backHref={backHref}
         disableIcon
-        backLabel="Back to Configure"
+        backLabel="Back to configure"
       >
         <Alert severity="error" icon={<AlertTriangle size={18} />}>
           Configuration not found or failed to load.
@@ -921,7 +919,7 @@ export const ViewLLMProviderComponent: React.FC = () => {
           onChange={(_, v: number | null) => { if (v !== null) setSnippetTab(v); }}
         >
           <ToggleButton value={0} sx={{ textTransform: "none" }}>Python</ToggleButton>
-          <ToggleButton value={1} sx={{ textTransform: "none" }}>Copilot Prompt</ToggleButton>
+          <ToggleButton value={1} sx={{ textTransform: "none" }}>Copilot prompt</ToggleButton>
         </ToggleButtonGroup>
 
         {snippetTab === 0 && (
@@ -1132,7 +1130,7 @@ export const ViewLLMProviderComponent: React.FC = () => {
           setPanelOpen(false);
           allowNavigation(() => navigate(backHref));
         }}
-        onSave={handleSave}
+        onSave={canWrite ? handleSave : undefined}
         isDirty={isDirty}
         isSaving={updateConfig.isPending}
         saveBlockedReason={
@@ -1144,12 +1142,11 @@ export const ViewLLMProviderComponent: React.FC = () => {
           "These variable names are injected into the agent at runtime with environment-specific values. Rename them here if your code already uses different names, then save."
         }
         rows={envVarReferenceRows}
-        onNameChange={(key, value) =>
+        onNameChange={canWrite ? (key, value) =>
           setEnvVarNames((prev) => ({
             ...prev,
             [key]: value,
-          }))
-        }
+          })) : undefined}
       >
         {integrationGuide}
       </EnvironmentVariablesGuideDrawer>
@@ -1161,7 +1158,7 @@ export const ViewLLMProviderComponent: React.FC = () => {
       title={pageTitle}
       backHref={backHref}
       disableIcon
-      backLabel="Back to Configure"
+      backLabel="Back to configure"
       actions={
         showPanel ? (
           <Button
@@ -1188,219 +1185,216 @@ export const ViewLLMProviderComponent: React.FC = () => {
           </Alert>
         )}
 
-        <Form.Section>
-          <Form.Subheader>Service Provider</Form.Subheader>
-          <Stack spacing={3}>
+        <Stack spacing={3}>
 
-            {environments.length > 1 && (
-              <>
-                <Typography variant="body2" color="text.secondary">
-                  Each environment uses a separate catalog provider. 
-                  The same variable names are injected in all environments with 
-                  environment-specific values.
-                </Typography>
-                <Tabs
-                  value={selectedEnvIndex}
-                  onChange={(_, v: number) => setSelectedEnvIndex(v)}
-                  sx={{ borderBottom: 1, borderColor: "divider", mb: 2 }}
-                >
-                  {environments.map((enTab, idx) => (
-                    <Tab
-                      key={enTab.name}
-                      label={enTab.displayName ?? enTab.name}
-                      value={idx}
-                    />
-                  ))}
-                </Tabs>
-              </>
-            )}
-
-
-            <ProviderSelectDrawer
-              open={providerDrawerOpen}
-              onClose={() => setProviderDrawerOpen(false)}
-              providers={providers}
-              templateMap={templateMap}
-              selectedUuid={
-                pendingProviderByEnv[selectedEnvName] ??
-                (catalogProvider ? catalogData?.entries?.find(
-                  (e) => e.handle === providerConfig?.providerName,
-                )?.uuid : undefined)
-              }
-              subtitle="Choose the catalog provider for this agent."
-              onSelect={(uuid) => {
-                if (!selectedEnvName) return;
-                setPendingProviderByEnv((prev) => ({
-                  ...prev,
-                  [selectedEnvName]: uuid,
-                }));
-                // A different provider's gateways may not support the guardrails
-                // already selected for this env — clear them so only guardrails
-                // valid for the newly-picked provider can be re-added and saved.
-                setGuardrailsByEnv((prev) => ({
-                  ...prev,
-                  [selectedEnvName]: [],
-                }));
-              }}
-            />
-
-            {(() => {
-              const pendingUuid = pendingProviderByEnv[selectedEnvName];
-
-              // No provider configured for this environment and none picked yet
-              // — offer to add one instead of hiding the section entirely.
-              if (!providerConfig && !pendingUuid) {
-                return (
-                  <EmptyConfigCard
-                    message="No provider is configured for this environment yet."
-                    actionLabel="Select Provider"
-                    actionIcon={<Plus size={16} />}
-                    onAction={() => setProviderDrawerOpen(true)}
+          {environments.length > 1 && (
+            <>
+              <Typography variant="body2" color="text.secondary">
+                Each environment uses a separate catalog provider. 
+                The same variable names are injected in all environments with 
+                environment-specific values.
+              </Typography>
+              <Tabs
+                value={selectedEnvIndex}
+                onChange={(_, v: number) => setSelectedEnvIndex(v)}
+                sx={{ borderBottom: 1, borderColor: "divider", mb: 2 }}
+              >
+                {environments.map((enTab, idx) => (
+                  <Tab
+                    key={enTab.name}
+                    label={enTab.displayName ?? enTab.name}
+                    value={idx}
                   />
+                ))}
+              </Tabs>
+            </>
+          )}
+
+
+          {canWrite && (
+          <ProviderSelectDrawer
+            open={providerDrawerOpen}
+            onClose={() => setProviderDrawerOpen(false)}
+            providers={providers}
+            templateMap={templateMap}
+            selectedUuid={
+              pendingProviderByEnv[selectedEnvName] ??
+              (catalogProvider ? catalogData?.entries?.find(
+                (e) => e.handle === providerConfig?.providerName,
+              )?.uuid : undefined)
+            }
+            subtitle="Choose the catalog provider for this agent."
+            onSelect={(uuid) => {
+              if (!selectedEnvName) return;
+              setPendingProviderByEnv((prev) => ({
+                ...prev,
+                [selectedEnvName]: uuid,
+              }));
+              // A different provider's gateways may not support the guardrails
+              // already selected for this env — clear them so only guardrails
+              // valid for the newly-picked provider can be re-added and saved.
+              setGuardrailsByEnv((prev) => ({
+                ...prev,
+                [selectedEnvName]: [],
+              }));
+            }}
+          />
+          )}
+
+          {(() => {
+            const pendingUuid = pendingProviderByEnv[selectedEnvName];
+
+            // No provider configured for this environment and none picked yet
+            // — offer to add one instead of hiding the section entirely.
+            if (!providerConfig && !pendingUuid) {
+              if (!canWrite) {
+                return (
+                  <Typography variant="body2" color="text.secondary">
+                    No provider is configured for this environment yet.
+                  </Typography>
                 );
               }
-
-              const displayProvider = pendingUuid
-                ? providers.find((p) => p.uuid === pendingUuid)
-                : null;
-              const displayCatalog = displayProvider
-                ? catalogData?.entries?.find((e) => e.uuid === pendingUuid)
-                : catalogProvider;
-              const displayTemplate = displayCatalog?.template
-                ? templateMap.get(displayCatalog.template)
-                : (catalogProvider?.template
-                  ? {
-                    displayName: templateDisplayName ?? catalogProvider.template,
-                    logoUrl: templateLogo,
-                  }
-                  : null);
-
               return (
-                <Card variant="outlined">
-                  <CardContent sx={{ position: "relative" }}>
-                    <Tooltip title="Change provider" placement="top" arrow>
-                      <IconButton
-                        size="small"
-                        color="primary"
-                        sx={{ position: "absolute", top: 8, right: 8 }}
-                        onClick={() => setProviderDrawerOpen(true)}
-                        aria-label="Change provider"
-                      >
-                        <Edit size={16} />
-                      </IconButton>
-                    </Tooltip>
-                    <ProviderDisplay
-                      provider={
-                        displayCatalog
-                          ? {
-                            name: displayCatalog.name ?? providerConfig?.providerName ?? "",
-                            template: displayCatalog.template,
-                            version: displayCatalog.version,
-                            deployments: displayCatalog.deployments,
-                            security: displayCatalog.security,
-                            rateLimiting: displayCatalog.rateLimiting,
-                            policies: displayCatalog.policies?.map(
-                              (name) => guardrailDisplayNames.get(name) ?? name,
-                            ),
-                          }
-                          : { name: providerConfig?.providerName ?? "" }
-                      }
-                      isSelected={false}
-                      hideCheckbox
-                      templateInfo={displayTemplate ?? null}
-                    />
-                  </CardContent>
-                </Card>
+                <EmptyConfigCard
+                  message="No provider is configured for this environment yet."
+                  actionLabel="Select provider"
+                  actionIcon={<Plus size={16} />}
+                  onAction={() => setProviderDrawerOpen(true)}
+                />
               );
-            })()}
+            }
 
-            <PolicyListSection
-              providerId={selectedProviderUuid}
-              title="Guardrails"
-              description="Add safety policies to enforce consistent protections."
-              addButtonLabel="Add Guardrail"
-              drawerAddTitle="Add Guardrail"
-              drawerEditTitle="Edit Guardrail"
-              drawerAddSubtitle="Choose a guardrail to configure advanced options."
-              drawerEditSubtitle="Update the guardrail configuration."
-              policyNoun="guardrail"
-              loadingLabel="Loading guardrails..."
-              searchPlaceholder="Search guardrails..."
-              catalogErrorLabel="Failed to load guardrails."
-              emptySearchTitle="No guardrails match your search"
-              emptyCatalogTitle="No guardrails available"
-              emptyCatalogDescription="No guardrail policies are available in the catalog."
-              policies={guardrails}
-              onAdd={handleAddGuardrail}
-              onEdit={handleEditGuardrail}
-              onRemove={handleRemoveGuardrail}
-            />
+            const displayProvider = pendingUuid
+              ? providers.find((p) => p.uuid === pendingUuid)
+              : null;
+            const displayCatalog = displayProvider
+              ? catalogData?.entries?.find((e) => e.uuid === pendingUuid)
+              : catalogProvider;
+            const displayTemplate = displayCatalog?.template
+              ? templateMap.get(displayCatalog.template)
+              : (catalogProvider?.template
+                ? {
+                  displayName: templateDisplayName ?? catalogProvider.template,
+                  logoUrl: templateLogo,
+                }
+                : null);
 
-            <Box>
-              <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
-                Provider Guardrails
-              </Typography>
-              <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-                Configured on the LLM provider itself, applied in addition to the guardrails above.
-              </Typography>
-              {orgGuardrails.length > 0 ? (
-                <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-                  {orgGuardrails.map((g) => (
-                    <Chip key={g.key} label={g.label} variant="outlined" />
-                  ))}
-                </Stack>
-              ) : (
-                <Typography variant="body2" color="text.secondary">
-                  No org-level guardrails configured.
-                </Typography>
-              )}
-            </Box>
-
-            <Stack spacing={1}>
-              <ResilienceTimeoutFields
-                requestTimeout={resilienceByEnv[selectedEnvName]?.timeout ?? ""}
-                onRequestTimeoutChange={handleResilienceTimeoutChange}
-                onRequestTimeoutBlur={handleResilienceTimeoutBlur}
-                requestTimeoutError={resilienceErrorsByEnv[selectedEnvName]?.timeout}
-                idleTimeout={resilienceByEnv[selectedEnvName]?.idleTimeout ?? ""}
-                onIdleTimeoutChange={handleResilienceIdleTimeoutChange}
-                onIdleTimeoutBlur={handleResilienceIdleTimeoutBlur}
-                idleTimeoutError={resilienceErrorsByEnv[selectedEnvName]?.idleTimeout}
+            return (
+              <LLMProviderCard
+                provider={
+                  displayCatalog
+                    ? {
+                      name: displayCatalog.name ?? providerConfig?.providerName ?? "",
+                      template: displayCatalog.template,
+                      deployments: displayCatalog.deployments,
+                      rateLimiting: displayCatalog.rateLimiting,
+                      policies: displayCatalog.policies?.map(
+                        (name) => guardrailDisplayNames.get(name) ?? name,
+                      ),
+                    }
+                    : {
+                      name: providerConfig?.providerName ?? "",
+                      // Saved guardrails while the catalog loads, so it doesn't say "None".
+                      policies: providerConfig?.providerPolicies?.map(
+                        (policy) => guardrailDisplayNames.get(policy.name) ?? policy.name,
+                      ),
+                    }
+                }
+                templateInfo={displayTemplate ?? null}
+                onChange={canWrite ? () => setProviderDrawerOpen(true) : undefined}
               />
-            </Stack>
+            );
+          })()}
 
-            {isDirty && hasBuildInProgress && (
-              <Alert severity="warning">{BUILD_IN_PROGRESS_REASON}</Alert>
-            )}
-            {isDirty && (
-              <Stack direction="row" spacing={1} justifyContent="flex-end">
-                <Button
-                  variant="outlined"
-                  size="small"
-                  onClick={() => {
-                    setPendingProviderByEnv({});
-                    allowNavigation(() => navigate(backHref));
-                  }}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  variant="contained"
-                  size="small"
-                  onClick={handleSave}
-                  disabled={
-                    updateConfig.isPending ||
-                    hasEmptyEnvVarName ||
-                    hasBuildInProgress
-                  }
-                >
-                  {updateConfig.isPending ? "Saving…" : "Save"}
-                </Button>
+          <PolicyListSection
+            providerId={selectedProviderUuid}
+            title="Guardrails"
+            description="Add safety policies to enforce consistent protections."
+            addButtonLabel="Add guardrail"
+            drawerAddTitle="Add Guardrail"
+            drawerEditTitle="Edit Guardrail"
+            drawerAddSubtitle="Choose a guardrail to configure advanced options."
+            drawerEditSubtitle="Update the guardrail configuration."
+            policyNoun="guardrail"
+            loadingLabel="Loading guardrails..."
+            searchPlaceholder="Search guardrails"
+            catalogErrorLabel="Failed to load guardrails."
+            emptySearchTitle="No guardrails match your search"
+            emptyCatalogTitle="No guardrails available"
+            emptyCatalogDescription="No guardrail policies are available in the catalog."
+            policies={guardrails}
+            onAdd={handleAddGuardrail}
+            onEdit={handleEditGuardrail}
+            onRemove={handleRemoveGuardrail}
+            readOnly={!canWrite}
+          />
+
+          <Box>
+            <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
+              Provider Guardrails
+            </Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+              Configured on the LLM provider itself, applied in addition to the guardrails above.
+            </Typography>
+            {orgGuardrails.length > 0 ? (
+              <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                {orgGuardrails.map((g) => (
+                  <Chip key={g.key} label={g.label} variant="outlined" />
+                ))}
               </Stack>
+            ) : (
+              <Typography variant="body2" color="text.secondary">
+                No org-level guardrails configured.
+              </Typography>
             )}
+          </Box>
 
+          {canWrite && (
+          <Stack spacing={1}>
+            <ResilienceTimeoutFields
+              requestTimeout={resilienceByEnv[selectedEnvName]?.timeout ?? ""}
+              onRequestTimeoutChange={handleResilienceTimeoutChange}
+              onRequestTimeoutBlur={handleResilienceTimeoutBlur}
+              requestTimeoutError={resilienceErrorsByEnv[selectedEnvName]?.timeout}
+              idleTimeout={resilienceByEnv[selectedEnvName]?.idleTimeout ?? ""}
+              onIdleTimeoutChange={handleResilienceIdleTimeoutChange}
+              onIdleTimeoutBlur={handleResilienceIdleTimeoutBlur}
+              idleTimeoutError={resilienceErrorsByEnv[selectedEnvName]?.idleTimeout}
+            />
           </Stack>
-        </Form.Section>
+          )}
+
+          {canWrite && isDirty && hasBuildInProgress && (
+            <Alert severity="warning">{BUILD_IN_PROGRESS_REASON}</Alert>
+          )}
+          {canWrite && isDirty && (
+            <Stack direction="row" spacing={1}>
+              <Button
+                variant="outlined"
+                size="small"
+                onClick={() => {
+                  setPendingProviderByEnv({});
+                  allowNavigation(() => navigate(backHref));
+                }}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="contained"
+                size="small"
+                onClick={handleSave}
+                disabled={
+                  updateConfig.isPending ||
+                  hasEmptyEnvVarName ||
+                  hasBuildInProgress
+                }
+              >
+                {updateConfig.isPending ? "Saving…" : "Save"}
+              </Button>
+            </Stack>
+          )}
+
+        </Stack>
 
         {isExternal && providerConfig && (
           <LLMProxyAPIKeysSection

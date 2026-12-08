@@ -935,6 +935,10 @@ func (c *agentConfigurationController) writeConfigAPIKeyError(w http.ResponseWri
 		utils.WriteErrorResponse(w, http.StatusNotFound, "Configuration not found")
 	case errors.Is(err, utils.ErrAgentConfigNotExternal):
 		utils.WriteErrorResponse(w, http.StatusForbidden, "API key management is only available for external agents")
+	case errors.Is(err, utils.ErrForbidden):
+		utils.WriteErrorResponse(w, http.StatusForbidden, err.Error())
+	case errors.Is(err, utils.ErrEnvironmentNotFound):
+		utils.WriteErrorResponse(w, http.StatusNotFound, "Environment not found")
 	case errors.Is(err, utils.ErrGatewayNotFound):
 		utils.WriteErrorResponse(w, http.StatusServiceUnavailable, "No gateway connections available")
 	default:
@@ -1220,8 +1224,8 @@ func (c *agentConfigurationController) RevokeLLMConfigAPIKey(w http.ResponseWrit
 // attribution, falling back to a marker when there is no user behind the call
 // (a system client) rather than to a literal that would misattribute the change.
 func callerSubject(ctx context.Context) string {
-	if claims := jwtassertion.GetTokenClaims(ctx); claims != nil && claims.Sub != "" {
-		return claims.Sub
+	if sub := jwtassertion.CallerSubject(ctx); sub != "" {
+		return sub
 	}
 	return "system"
 }

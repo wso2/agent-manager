@@ -23,6 +23,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"time"
 
 	"github.com/google/wire"
@@ -37,12 +38,22 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/controllers"
 	"github.com/wso2/agent-manager/agent-manager-service/eventhub"
+	"github.com/wso2/agent-manager/agent-manager-service/events"
 	"github.com/wso2/agent-manager/agent-manager-service/instrumentation"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/reconcile"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
+	"github.com/wso2/agent-manager/agent-manager-service/services/eventdestinations"
+	"github.com/wso2/agent-manager/agent-manager-service/services/eventdestinations/notify"
+	"github.com/wso2/agent-manager/agent-manager-service/services/eventdestinations/webhook"
+	"github.com/wso2/agent-manager/agent-manager-service/services/shadowagents"
+	shadowanthropic "github.com/wso2/agent-manager/agent-manager-service/services/shadowagents/connectors/anthropic"
+	shadowazure "github.com/wso2/agent-manager/agent-manager-service/services/shadowagents/connectors/azure"
+	shadowbedrock "github.com/wso2/agent-manager/agent-manager-service/services/shadowagents/connectors/bedrock"
+	shadowgoogle "github.com/wso2/agent-manager/agent-manager-service/services/shadowagents/connectors/google"
+	shadowopenai "github.com/wso2/agent-manager/agent-manager-service/services/shadowagents/connectors/openai"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 	"github.com/wso2/agent-manager/agent-manager-service/websocket"
 )
@@ -59,8 +70,10 @@ var clientProviderSet = wire.NewSet(
 	ProvideOCClient,
 	ProvideSecretManagementClient,
 	ProvidePublisherProvisioner,
+	ProvideBuildTokenIssuer,
 	ProvideIdentityClient,
 	ProvideOrgResolver,
+	ProvideOUHandleLookup,
 	thundersvc.NewProber,
 	// EnvThunderResolver is wired for AgentIdentityController's passthrough
 	// endpoints. AgentID provisioning itself is injected via
@@ -87,6 +100,7 @@ var serviceProviderSet = wire.NewSet(
 	services.NewAgentThunderReconcilerService,
 	services.NewA2ACardFetcher,
 	services.NewA2ACardReconcilerService,
+	services.NewProjectMCPCapabilityDiscoveryService,
 	services.NewConfiguredDeploymentTimeoutSweeper,
 	services.NewA2AAgentCardService,
 	ProvideTxRunner,
@@ -106,6 +120,8 @@ var serviceProviderSet = wire.NewSet(
 	services.NewAgentAPIKeyService,
 	services.NewLLMProxyDeploymentService,
 	services.NewMCPProxyService,
+	ProvidePolicyHubClient,
+	services.NewProjectMCPProxyService,
 	services.NewMCPProxyScopeService,
 	// MCPProxyScopeService only needs the narrow redeploy surface; bind it to
 	// the concrete service so scope mutations can re-emit gateway policies.
@@ -114,12 +130,30 @@ var serviceProviderSet = wire.NewSet(
 	wire.Bind(new(controllers.MCPResourceServerIdentifierResolver), new(*services.MCPProxyService)),
 	services.NewGatewayInternalAPIService,
 	services.NewMonitorScoresService,
+	services.NewBuildPublisherService,
 	services.NewCatalogService,
 	services.NewLLMProxyProvisioner,
 	services.NewAgentConfigurationService,
 	services.NewLLMTemplateStore,
 	services.NewGitSecretService,
 	services.NewAIApplicationService,
+	ProvideEventBus,
+	ProvideEventPublisher,
+	repositories.NewEventOutboxRepository,
+	services.NewMonitorRunEvents,
+	ProvideDestinationDrivers,
+	services.NewEventDestinationService,
+	services.NewEventSubscriptionService,
+	wire.Bind(new(services.EventsCleaner), new(services.EventSubscriptionService)),
+	wire.Bind(new(services.DestinationResolver), new(services.EventDestinationService)),
+	services.NewEventDispatcherService,
+	services.NewMonitorAlertService,
+	services.NewMonitorAlertProcessor,
+	ProvideShadowConnectors,
+	services.NewShadowScanRunner,
+	services.NewShadowAgentServiceWithScanRunner,
+	wire.Bind(new(services.ShadowAgentLookup), new(services.AgentManagerService)),
+	services.NewShadowAgentScanner,
 	ProvideAuditAgentResolver,
 	services.NewAuditQueryService,
 )
@@ -147,11 +181,13 @@ var controllerProviderSet = wire.NewSet(
 	controllers.NewA2AProxyController,
 	controllers.NewLLMProxyDeploymentController,
 	controllers.NewMCPProxyController,
+	controllers.NewProjectMCPProxyController,
 	ProvideWebSocketController,
 	controllers.NewGatewayInternalController,
 	controllers.NewMonitorController,
 	controllers.NewMonitorScoresController,
 	controllers.NewMonitorScoresPublisherController,
+	controllers.NewBuildPublisherController,
 	controllers.NewEvaluatorController,
 	controllers.NewCatalogController,
 	ProvideAgentBuildOptionsController,
@@ -160,6 +196,9 @@ var controllerProviderSet = wire.NewSet(
 	controllers.NewIdentityController,
 	controllers.NewMCPProxyScopeController,
 	controllers.NewAgentIdentityController,
+	controllers.NewEventsController,
+	controllers.NewMonitorAlertController,
+	controllers.NewShadowAgentController,
 	controllers.NewAuditController,
 )
 
@@ -169,8 +208,10 @@ var testClientProviderSet = wire.NewSet(
 	ProvideTestObserverClient,
 	ProvideTestSecretManagementClient,
 	ProvidePublisherProvisioner,
+	ProvideBuildTokenIssuer,
 	ProvideIdentityClient,
 	ProvideOrgResolver,
+	ProvideTestOUHandleLookup,
 	thundersvc.NewProber,
 	ProvideEnvThunderSecretReader,
 	ProvideEnvThunderURLReader,
@@ -204,6 +245,12 @@ func ProvideAuditRecorder(cfg config.Config, logger *slog.Logger) audit.Recorder
 		BatchSize:     cfg.Audit.BatchSize,
 		FlushInterval: time.Duration(cfg.Audit.FlushIntervalMs) * time.Millisecond,
 	})
+}
+
+// ProvidePolicyHubClient builds the cached public policy hub client. An empty
+// base URL disables the hub.
+func ProvidePolicyHubClient(cfg config.Config) services.PolicyHubClient {
+	return services.NewPolicyHubClient(cfg.PolicyHub.BaseURL, 10*time.Minute, 3*time.Second, &http.Client{})
 }
 
 // ProvideInstrumentationCatalog loads the instrumentation catalog and
@@ -405,6 +452,12 @@ func ProvidePublisherProvisioner(cfg config.Config, encryptionKey []byte, logger
 	return services.NewPublisherCredentialProvisioner(cfg, encryptionKey, logger, secretClient, ocClient, credRepo, schedulerCredRepo)
 }
 
+// ProvideBuildTokenIssuer creates the organization-scoped build token issuer, or
+// nil when build tokens are disabled (see config.BuildClientConfig).
+func ProvideBuildTokenIssuer(cfg config.Config, logger *slog.Logger, secretClient secretmanagersvc.SecretManagementClient) services.BuildTokenIssuer {
+	return services.NewBuildTokenIssuer(cfg, logger, secretClient)
+}
+
 var loggerProviderSet = wire.NewSet(
 	ProvideLogger,
 	ProvideAuditRecorder,
@@ -421,6 +474,7 @@ var repositoryProviderSet = wire.NewSet(
 	ProvideDeploymentRepository,
 	ProvidePlatformAgentExposureRepository,
 	ProvideA2AAgentCardRepository,
+	repositories.NewMCPCapabilityDiscoveryRepository,
 	ProvideA2AProxyRepository,
 	ProvideArtifactRepository,
 	ProvideScoreRepository,
@@ -441,6 +495,9 @@ var repositoryProviderSet = wire.NewSet(
 	ProvideEnvThunderSystemClientRepository,
 	ProvideEnvThunderURLRepository,
 	repositories.NewMCPProxyScopeRepository,
+	repositories.NewEventRepository,
+	repositories.NewMonitorAlertRepository,
+	repositories.NewShadowAgentRepository,
 	repositories.NewAuditAttributionRepository,
 )
 
@@ -497,13 +554,15 @@ func ProvideEventHub(db *gorm.DB, logger *slog.Logger) (eventhub.EventHub, error
 }
 
 // ProvideWebSocketManager creates a new WebSocket manager with config
-func ProvideWebSocketManager(cfg config.Config, hub eventhub.EventHub) *websocket.Manager {
+func ProvideWebSocketManager(
+	cfg config.Config, hub eventhub.EventHub, gatewayRepo repositories.GatewayRepository,
+) *websocket.Manager {
 	wsConfig := websocket.ManagerConfig{
 		MaxConnections:    cfg.WebSocket.MaxConnections,
 		HeartbeatInterval: 20 * time.Second,
 		HeartbeatTimeout:  time.Duration(cfg.WebSocket.ConnectionTimeout) * time.Second,
 	}
-	return websocket.NewManager(wsConfig, hub)
+	return websocket.NewManager(wsConfig, hub, gatewayRepo.IsGatewayTokenActive)
 }
 
 // ProvideWebSocketController creates a new WebSocket controller with rate limiting
@@ -531,10 +590,11 @@ func ProvideReconcileKinds(
 	return reconcile.Kinds{llmProvider, llmProxy, mcp, agent, restAgent}
 }
 
-// ProvideReconcileCore builds the reconcile core with the worker's intervals, lease and attempt budget from cfg.
+// ProvideReconcileCore builds the reconcile core with the worker's intervals, lease and attempt budget from cfg, and
+// the gateways it locks and checks contexts on.
 func ProvideReconcileCore(
-	db *gorm.DB, deploymentRepo repositories.DeploymentRepository, hub eventhub.EventHub, kinds reconcile.Kinds,
-	cfg *config.Config, logger *slog.Logger,
+	db *gorm.DB, deploymentRepo repositories.DeploymentRepository, gatewayRepo repositories.GatewayRepository,
+	hub eventhub.EventHub, kinds reconcile.Kinds, cfg *config.Config, logger *slog.Logger,
 ) *reconcile.Core {
 	seconds := func(n int) time.Duration { return time.Duration(n) * time.Second }
 	return reconcile.NewCore(db, deploymentRepo, hub, kinds, reconcile.Config{
@@ -543,7 +603,7 @@ func ProvideReconcileCore(
 		DriftInterval:  seconds(cfg.Reconcile.DriftIntervalSeconds),
 		Lease:          seconds(cfg.Reconcile.RenderLeaseSeconds),
 		AttemptBudget:  cfg.Reconcile.RenderAttemptBudget,
-	}, logger)
+	}, logger).WithGateways(gatewayRepo)
 }
 
 // ProvidePlatformGatewayService makes each new gateway-environment mapping place the environment's artifacts, and
@@ -706,7 +766,7 @@ func ProvideAgentIdentityInjectionService(
 	cfg config.Config,
 	logger *slog.Logger,
 ) services.AgentIdentityInjectionService {
-	return services.NewAgentIdentityInjectionService(repo, agentConfigRepo, mcpProxyScopeRepo, ocClient, cfg.SecretManager.AgentIdentityRefreshInterval, logger)
+	return services.NewAgentIdentityInjectionService(repo, agentConfigRepo, mcpProxyScopeRepo, ocClient, cfg.SecretManager.AgentIdentityRefreshInterval, logger, services.WithAgentIdentityForceSyncWait(cfg.SecretManager.AgentIdentityForceSyncWait), services.WithAgentIdentityForceSyncApplyTimeout(cfg.SecretManager.AgentIdentityForceSyncApplyTimeout))
 }
 
 func ProvideAgentIdentityInjectionServiceWithEndpointResolver(
@@ -720,12 +780,80 @@ func ProvideAgentIdentityInjectionServiceWithEndpointResolver(
 	logger *slog.Logger,
 ) services.AgentIdentityInjectionService {
 	if endpointResolver == nil {
-		return services.NewAgentIdentityInjectionService(repo, agentConfigRepo, mcpProxyScopeRepo, ocClient, cfg.SecretManager.AgentIdentityRefreshInterval, logger)
+		return services.NewAgentIdentityInjectionService(repo, agentConfigRepo, mcpProxyScopeRepo, ocClient, cfg.SecretManager.AgentIdentityRefreshInterval, logger, services.WithAgentIdentityForceSyncWait(cfg.SecretManager.AgentIdentityForceSyncWait), services.WithAgentIdentityForceSyncApplyTimeout(cfg.SecretManager.AgentIdentityForceSyncApplyTimeout))
 	}
 	resolveTokenEndpoint := func(ctx context.Context, ouID, orgNamespace, envName string) (string, error) {
 		return thundersvc.ResolveEnvThunderTokenEndpoint(ctx, endpointResolver, readThunderURL, ouID, orgNamespace, envName)
 	}
-	return services.NewAgentIdentityInjectionServiceWithTokenEndpointResolver(repo, agentConfigRepo, mcpProxyScopeRepo, ocClient, cfg.SecretManager.AgentIdentityRefreshInterval, logger, resolveTokenEndpoint)
+	return services.NewAgentIdentityInjectionServiceWithTokenEndpointResolver(repo, agentConfigRepo, mcpProxyScopeRepo, ocClient, cfg.SecretManager.AgentIdentityRefreshInterval, logger, resolveTokenEndpoint, services.WithAgentIdentityForceSyncWait(cfg.SecretManager.AgentIdentityForceSyncWait), services.WithAgentIdentityForceSyncApplyTimeout(cfg.SecretManager.AgentIdentityForceSyncApplyTimeout))
+}
+
+// ProvideShadowConnectors registers the Shadow Agent Discovery connector of
+// each supported cloud platform (source hosts have none: they are scanned by
+// the scan command on the customer's machine; nor does Bring your own
+// inventory, whose agents come from uploaded files). They
+// share one HTTP client that follows a
+// redirect only to the same origin, so a stored credential never leaves the
+// endpoint the org configured, and that reaches only public addresses unless
+// SHADOW_AGENTS_ALLOW_PRIVATE_ENDPOINTS is set.
+func ProvideShadowConnectors(cfg config.Config, logger *slog.Logger) services.ShadowConnectors {
+	httpClient := shadowagents.NewPublicHTTPClient()
+	if cfg.ShadowAgentsAllowPrivateEndpoints {
+		httpClient = shadowagents.NewHTTPClient(nil)
+	}
+	all := []shadowagents.Connector{
+		shadowopenai.New(httpClient, logger),
+		shadowanthropic.New(httpClient, logger),
+		shadowbedrock.New(httpClient, logger),
+		shadowgoogle.New(httpClient, logger),
+		shadowazure.NewFoundry(httpClient, logger),
+	}
+	out := make(services.ShadowConnectors, len(all))
+	for _, c := range all {
+		out[c.Provider()] = c
+	}
+	return out
+}
+
+// ProvideDestinationDrivers registers the driver of each supported event
+// destination kind. Add a kind here once its driver exists.
+func ProvideDestinationDrivers(cfg config.Config) *eventdestinations.Registry {
+	return eventdestinations.NewRegistry(
+		webhook.New(cfg.Events.AllowPrivateDestinations),
+		notify.New(cfg.Events.AllowPrivateDestinations),
+	)
+}
+
+// ProvideEventBus connects to NATS, or starts the embedded in-memory server,
+// as EVENTS_MODE says. With events off it returns nil: nothing is published.
+func ProvideEventBus(cfg config.Config, logger *slog.Logger) (events.Bus, error) {
+	switch cfg.Events.Mode {
+	case config.EventsModeEmbedded:
+		bus, err := events.StartEmbedded(logger)
+		if err != nil {
+			return nil, err
+		}
+		return bus, nil
+	case config.EventsModeNATS:
+		bus, err := events.Connect(cfg.Events.NATSURL, cfg.Events.NATSToken, "agent-manager-service", logger)
+		if err != nil {
+			return nil, err
+		}
+		return bus, nil
+	default:
+		// A nil interface, not a nil *NATSBus, so callers' nil checks work.
+		logger.Info("Events disabled: EVENTS_MODE is off")
+		return nil, nil
+	}
+}
+
+// ProvideEventPublisher returns the publisher routes and the monitor
+// scheduler use. Without a bus, events are discarded.
+func ProvideEventPublisher(bus events.Bus, outbox events.Outbox, logger *slog.Logger) events.Publisher {
+	if bus == nil {
+		return events.NoopPublisher{}
+	}
+	return events.NewAsyncPublisher(bus, outbox, logger)
 }
 
 func ProvideThunderConfig(cfg config.Config) config.ThunderConfig {
@@ -741,6 +869,29 @@ func ProvideIdentityClient(cfg config.ThunderConfig) thundersvc.IdentityClient {
 		cfg.ResolveToHost,
 		cfg.ResolvedSystemResourceIdentifier(),
 	)
+}
+
+// ProvideOUHandleLookup maps an OU ID to its handle through the platform
+// Thunder, for the org override on the project MCP routes. It is deliberately
+// uncached: a handle can be renamed, and the lookup runs only on impersonated
+// requests. A missing OU is reported as middleware.ErrOverrideOrgNotFound.
+func ProvideOUHandleLookup(client thundersvc.IdentityClient) middleware.OUHandleLookup {
+	return func(ctx context.Context, ouID string) (string, error) {
+		handle, err := client.GetOUHandleByID(ctx, ouID)
+		if thundersvc.IsNotFound(err) {
+			return "", fmt.Errorf("%w: %w", middleware.ErrOverrideOrgNotFound, err)
+		}
+		return handle, err
+	}
+}
+
+// ProvideTestOUHandleLookup uses the test's lookup when it supplies one, and
+// the Thunder-backed lookup otherwise.
+func ProvideTestOUHandleLookup(testClients TestClients, client thundersvc.IdentityClient) middleware.OUHandleLookup {
+	if testClients.OUHandleLookup != nil {
+		return testClients.OUHandleLookup
+	}
+	return ProvideOUHandleLookup(client)
 }
 
 // ProvideOrgResolver creates the org resolver backed by Thunder, with a per-org OU ID cache.

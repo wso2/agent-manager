@@ -16,32 +16,22 @@
  * under the License.
  */
 
-import {
-  Box,
-  Button,
-  Form,
-  List,
-  ListItem,
-  ListItemButton,
-  ListItemText,
-  Typography,
-} from "@wso2/oxygen-ui";
-import { useCallback, useEffect, useState } from "react";
-import { Clock as AccessTime, GitCommit, Package, Check } from "@wso2/oxygen-ui-icons-react";
-import { DrawerWrapper, DrawerHeader, DrawerContent } from "@agent-management-platform/views";
-import { format, isValid, parseISO } from "date-fns";
+import { useRef } from "react";
+import { Box, Chip, Stack, Typography } from "@wso2/oxygen-ui";
+import { Clock, GitCommit, Hammer } from "@wso2/oxygen-ui-icons-react";
+import { IconTile, RadioMark, SelectionDrawer } from "@agent-management-platform/views";
+import { formatRelativeTime } from "@agent-management-platform/shared-component";
 
-const formatBuildDate = (value: string): string => {
-  const date = parseISO(value);
-  return isValid(date) ? format(date, "dd MMM yyyy HH:mm:ss") : "—";
-};
+type Build = BuildSelectorDrawerProps["builds"][number];
 
 export interface BuildSelectorDrawerProps {
   open: boolean;
   onClose: () => void;
+  /** Completed builds, newest first: the first one is marked Latest. */
   builds: Array<{
     buildName: string;
-    commitId?: string;
+    // Builds from the API carry the commit in buildParameters.
+    buildParameters?: { commitId?: string };
     startedAt: string;
     status?: string;
   }>;
@@ -49,6 +39,10 @@ export interface BuildSelectorDrawerProps {
   onSelectBuild: (buildName: string) => void;
 }
 
+/**
+ * Picks the build to deploy, in the same searchable card list as the LLM service picker:
+ * choosing a build selects it and closes the drawer in one step.
+ */
 export function BuildSelectorDrawer({
   open,
   onClose,
@@ -56,114 +50,103 @@ export function BuildSelectorDrawer({
   selectedBuild,
   onSelectBuild,
 }: BuildSelectorDrawerProps) {
-  const [tempSelectedBuild, setTempSelectedBuild] =
-    useState<string>(selectedBuild);
-
-  // Update temp selection when drawer opens (only when transitioning from closed to open)
-  useEffect(() => {
-    if (open) {
-      setTempSelectedBuild(selectedBuild);
-    }
-  }, [open, selectedBuild]);
-
-  const handleConfirmSelection = useCallback(() => {
-    if (tempSelectedBuild) {
-      onSelectBuild(tempSelectedBuild);
-    }
-  }, [tempSelectedBuild, onSelectBuild]);
-
-  const handleBuildClick = useCallback((buildName: string) => {
-    setTempSelectedBuild(buildName);
-  }, []);
+  // SelectionDrawer closes itself right after a pick. onSelectBuild already closes the drawer
+  // in the same URL update; a second close from the stale URL would drop the new selection.
+  const pickedRef = useRef(false);
+  const latestBuildName = builds[0]?.buildName;
 
   return (
-    <DrawerWrapper open={open} onClose={onClose}>
-      <DrawerHeader
-        icon={<Package size={24} />}
-        title="Select Build"
-        onClose={onClose}
-      />
-      <DrawerContent>
-        <Form.Stack spacing={3}>
-          <Form.Section>
-            <Form.Header>Available Builds</Form.Header>
-            <Typography variant="body2" color="text.secondary">
-              Choose a build to deploy. Only completed builds are available.
-            </Typography>
-            <Form.Stack spacing={1} sx={{ mt: 1 }}>
-              <List disablePadding sx={{ gap: 1, display: "flex", flexDirection: "column" }}>
-                {builds.length === 0 ? (
-                  <Box
-                    display="flex"
-                    justifyContent="center"
-                    alignItems="center"
-                    sx={{ minHeight: (theme) => theme.spacing(25) }}
-                  >
-                    <Typography variant="body2" color="text.secondary">
-                      No builds available
-                    </Typography>
-                  </Box>
-                ) : (
-                  builds.map((build) => {
-                    const isSelected = tempSelectedBuild === build.buildName;
-                    return (
-                      <ListItem
-                        key={build.buildName}
-                        sx={(theme) => ({
-                          border: `1px solid ${theme.palette.divider}`,
-                          borderRadius: 1,
-                        })}
-                        disablePadding
-                      >
-                        <ListItemButton
-                          onClick={() => handleBuildClick(build.buildName)}
-                          selected={isSelected}
-                        >
-                          <ListItemText
-                            primary={build.buildName}
-                            secondary={
-                              <Box display="flex" gap={2}>
-                                <Box display="flex" alignItems="center" gap={0.5}>
-                                  <GitCommit size={16} />
-                                  <Typography variant="caption">
-                                    {build.commitId?.substring(0, 12) || "N/A"}
-                                  </Typography>
-                                </Box>
-                                <Box display="flex" alignItems="center" gap={0.5}>
-                                  <AccessTime size={12} />
-                                  <Typography variant="caption">
-                                    {formatBuildDate(build.startedAt)}
-                                  </Typography>
-                                </Box>
-                              </Box>
-                            }
-                          />
-                        </ListItemButton>
-                      </ListItem>
-                    );
-                  })
-                )}
-              </List>
-            </Form.Stack>
-          </Form.Section>
-
-          <Box display="flex" gap={1} justifyContent="flex-end" width="100%">
-          <Button variant="outlined" color="primary" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button
-            variant="contained"
-            color="primary"
-            onClick={handleConfirmSelection}
-            disabled={!tempSelectedBuild}
-            startIcon={<Check size={16} />}
-          >
-            Select
-          </Button>
-        </Box>
-        </Form.Stack>
-      </DrawerContent>
-    </DrawerWrapper>
+    <SelectionDrawer<Build>
+      open={open}
+      onClose={() => {
+        if (pickedRef.current) {
+          pickedRef.current = false;
+          return;
+        }
+        onClose();
+      }}
+      icon={<Hammer size={24} />}
+      title="Select Build"
+      description="Choose a build to deploy. Only completed builds are available."
+      searchPlaceholder="Search by build name or commit"
+      items={builds}
+      getItemKey={(build) => build.buildName}
+      isItemSelected={(build) => build.buildName === selectedBuild}
+      matchesSearch={(build, query) =>
+        build.buildName.toLowerCase().includes(query) ||
+        (build.buildParameters?.commitId ?? "").toLowerCase().includes(query)
+      }
+      onSelect={(build) => {
+        pickedRef.current = true;
+        onSelectBuild(build.buildName);
+      }}
+      getItemAriaLabel={(build, selected) =>
+        `${build.buildName}${selected ? ", selected build" : ""}`
+      }
+      renderItem={(build, selected) => (
+        <BuildOption
+          build={build}
+          selected={selected}
+          isLatest={build.buildName === latestBuildName}
+        />
+      )}
+      emptyState={{
+        title: "No completed builds",
+        description: "Trigger a build on the Build page; it shows here once it completes.",
+      }}
+      searchEmptyState={{
+        title: "No builds match your search",
+        description: "Try a different keyword or clear the search filter.",
+      }}
+    />
   );
 }
 
+/** One build as a selection card: tile, name, then its commit and start time. */
+function BuildOption({
+  build,
+  selected,
+  isLatest,
+}: {
+  build: Build;
+  selected: boolean;
+  isLatest: boolean;
+}) {
+  return (
+    <Stack direction="row" alignItems="center" spacing={1.5} sx={{ width: "100%" }}>
+      <IconTile selected={selected} size={40}>
+        <Hammer size={20} />
+      </IconTile>
+      <Box sx={{ flex: 1, minWidth: 0 }}>
+        <Stack direction="row" alignItems="center" spacing={1} sx={{ minWidth: 0 }}>
+          <Typography variant="subtitle2" sx={{ fontWeight: 500 }} noWrap>
+            {build.buildName}
+          </Typography>
+          {isLatest && <Chip label="Latest" size="small" color="success" variant="outlined" />}
+        </Stack>
+        <Stack
+          direction="row"
+          alignItems="center"
+          flexWrap="wrap"
+          useFlexGap
+          columnGap={2}
+          rowGap={0.25}
+          sx={{ mt: 0.5, color: "text.secondary" }}
+        >
+          <Stack direction="row" alignItems="center" spacing={0.5}>
+            <GitCommit size={14} />
+            <Typography variant="caption" sx={{ fontFamily: "monospace" }}>
+              {/* Eight characters, as the build card shows it. */}
+              {build.buildParameters?.commitId?.substring(0, 8) || "No commit"}
+            </Typography>
+          </Stack>
+          <Stack direction="row" alignItems="center" spacing={0.5}>
+            <Clock size={12} />
+            <Typography variant="caption">{formatRelativeTime(build.startedAt, { fallback: "—" })}</Typography>
+          </Stack>
+        </Stack>
+      </Box>
+      <RadioMark selected={selected} />
+    </Stack>
+  );
+}

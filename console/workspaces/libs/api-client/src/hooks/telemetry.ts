@@ -59,6 +59,7 @@ export const ConsoleAction = {
   FilterApplied: "amp.console.navigation.filter-applied",
   ContextSwitch: "amp.console.navigation.context-switch",
   DocsLinkClick: "amp.console.navigation.docs-link-click",
+  BuildOptionsViewed: "amp.console.navigation.build-options-viewed",
 
   // Intent — the counterpart to the backend's successful mutations
   DialogOpened: "amp.console.intent.dialog-opened",
@@ -274,8 +275,8 @@ function segmentsMatchTemplate(path: string[], template: string[]): boolean {
 
 /**
  * Rewrites a concrete console path into its route template, e.g.
- * `/org/acme/project/checkout/agents/router/deploy` →
- * `/org/:orgId/project/:projectId/agents/:agentId/deploy`.
+ * `/organizations/acme/projects/checkout/agents/router/deploy` →
+ * `/organizations/:orgId/projects/:projectId/agents/:agentId/deploy`.
  *
  * Two reasons, both load-bearing. Analytics wants the template: a hundred
  * distinct agent URLs are one page, and the raw paths would shard every
@@ -441,6 +442,20 @@ export function useTrack() {
     () => ({ track, flush, flushOnUnload: flushOnUnloadNow }),
     [track, flush],
   );
+}
+
+/** Reports the first rendered result for each view and resource. */
+export function useEvalResultView(
+  viewType: "scores" | "breakdown" | "timeseries" | "trace-scores",
+  visibleResource: string | undefined,
+) {
+  const { track } = useTrack();
+  const previous = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (visibleResource === undefined || previous.current === visibleResource) return;
+    previous.current = visibleResource;
+    track(ConsoleAction.EvalResultViewed, { view_type: viewType });
+  }, [track, viewType, visibleResource]);
 }
 
 /**

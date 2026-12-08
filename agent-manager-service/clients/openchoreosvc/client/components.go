@@ -29,6 +29,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/wso2/agent-manager/agent-manager-service/workloadpolicy"
+
 	"github.com/wso2/agent-manager/agent-manager-service/clients/openchoreosvc/gen"
 	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/instrumentation"
@@ -36,13 +38,34 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
+// ErrComponentCreateNotSent marks a CreateComponent error raised before the create request was
+// sent, so no component can exist because of it. A caller that cleans up after an interrupted
+// create (a cancellation or deadline whose outcome is unknown) must not do so for these.
+var ErrComponentCreateNotSent = errors.New("component create was not sent")
+
+// createNotSentError wraps an error raised before the create was sent. It keeps the wrapped
+// error's message, so callers and users see the same reason as before, and matches
+// ErrComponentCreateNotSent as well as everything the wrapped error matches.
+type createNotSentError struct{ err error }
+
+func (e createNotSentError) Error() string        { return e.err.Error() }
+func (e createNotSentError) Unwrap() error        { return e.err }
+func (e createNotSentError) Is(target error) bool { return target == ErrComponentCreateNotSent }
+
 func (c *openChoreoClient) CreateComponent(ctx context.Context, ouID, projectName string, req CreateComponentRequest) error {
+	if err := workloadpolicy.Check(ctx, ouID); err != nil {
+		return createNotSentError{err}
+	}
 	namespaceName := c.NamespaceFor(ouID)
 	createComponentReqBody, err := buildCreateComponentRequestBody(namespaceName, projectName, req)
 	if err != nil {
-		return fmt.Errorf("failed to build component request: %w", err)
+		return createNotSentError{fmt.Errorf("failed to build component request: %w", err)}
 	}
 	createComponentReqBody.Metadata.Labels = c.withResourceLabels(createComponentReqBody.Metadata.Labels)
+
+	if err := c.requireComponentNameFree(ctx, namespaceName, req.Name); err != nil {
+		return createNotSentError{err}
+	}
 
 	resp, err := c.ocClient.CreateComponentWithResponse(ctx, namespaceName, createComponentReqBody)
 	if err != nil {
@@ -64,7 +87,62 @@ func (c *openChoreoClient) CreateComponent(ctx context.Context, ouID, projectNam
 			return &getResp.JSON200.Metadata, nil
 		})
 	}
+	if resp.JSON201 != nil && resp.JSON201.Metadata.Name != "" && resp.JSON201.Metadata.Name != req.Name {
+		return c.refuseRenamedComponent(ctx, namespaceName, req.Name, resp.JSON201.Metadata.Name)
+	}
 	return nil
+}
+
+// requireComponentNameFree refuses a create whose name a component already holds, in any
+// project: OpenChoreo names components per namespace. Upstream OpenChoreo would answer the
+// create with a 409, but some builds create the component under a suffixed name instead, so
+// the name is checked before the create is sent, and the error names the project that holds
+// it. A holder still being deleted is reported as such, so the caller knows to retry.
+func (c *openChoreoClient) requireComponentNameFree(ctx context.Context, namespaceName, name string) error {
+	resp, err := c.ocClient.GetComponentWithResponse(ctx, namespaceName, name)
+	if err != nil {
+		return fmt.Errorf("failed to check whether component name %q is free: %w", name, err)
+	}
+	switch resp.StatusCode() {
+	case http.StatusNotFound:
+		return nil
+	case http.StatusOK:
+	default:
+		return fmt.Errorf("failed to check whether component name %q is free: %w", name,
+			handleErrorResponse(resp.StatusCode(), ErrorResponses{
+				JSON401: resp.JSON401,
+				JSON403: resp.JSON403,
+				JSON404: resp.JSON404,
+				JSON500: resp.JSON500,
+			}))
+	}
+	if resp.JSON200 == nil {
+		return fmt.Errorf("%w: component %q already exists", utils.ErrConflict, name)
+	}
+	if isTerminating(resp.JSON200.Metadata) {
+		return fmt.Errorf("%w: component %q is still being cleaned up, try again shortly", utils.ErrResourceBeingDeleted, name)
+	}
+	if resp.JSON200.Spec != nil && resp.JSON200.Spec.Owner.ProjectName != "" {
+		return fmt.Errorf("%w: component %q already exists in project %q", utils.ErrConflict, name, resp.JSON200.Spec.Owner.ProjectName)
+	}
+	return fmt.Errorf("%w: component %q already exists", utils.ErrConflict, name)
+}
+
+// refuseRenamedComponent undoes a create that OpenChoreo answered by making the component
+// under another name, and reports the requested name as taken. Some OpenChoreo builds do this
+// instead of a 409 when the name is in use; the caller would otherwise go on as if it owned
+// the component named requested, which is another agent's. The renamed component is this
+// create's own and nothing else refers to it, so it is deleted by the name it was given.
+func (c *openChoreoClient) refuseRenamedComponent(ctx context.Context, namespaceName, requested, created string) error {
+	resp, err := c.ocClient.DeleteComponentWithResponse(ctx, namespaceName, created)
+	if err != nil {
+		slog.Error("Failed to delete a component OpenChoreo created under another name",
+			"requested", requested, "created", created, "error", err)
+	} else if resp.StatusCode() != http.StatusOK && resp.StatusCode() != http.StatusNoContent && resp.StatusCode() != http.StatusNotFound {
+		slog.Error("Failed to delete a component OpenChoreo created under another name",
+			"requested", requested, "created", created, "status", resp.StatusCode())
+	}
+	return fmt.Errorf("%w: component %q already exists (OpenChoreo created %q instead)", utils.ErrConflict, requested, created)
 }
 
 func buildCreateComponentRequestBody(namespaceName, projectName string, req CreateComponentRequest) (gen.CreateComponentJSONRequestBody, error) {
@@ -468,7 +546,201 @@ func buildWorkflowParameters(req CreateComponentRequest) (map[string]any, error)
 	}
 	params["endpoints"] = endpoints
 
+	// Add health checks, when sent, so the first build records them
+	setHealthChecksWorkflowParameter(params, req.HealthChecks)
+
 	return params, nil
+}
+
+// workflowParamHealthChecks is the build parameter holding the agent's health checks. Every
+// build copies the build parameters into its record, so each build keeps its own checks.
+const workflowParamHealthChecks = "healthChecks"
+
+// setHealthChecksWorkflowParameter saves the health checks in the build parameters, replacing
+// any saved ones. Empty health checks remove the saved ones, so the next build uses the
+// defaults. Nil leaves the build parameters unchanged.
+func setHealthChecksWorkflowParameter(params map[string]any, healthChecks *HealthChecksConfig) {
+	if healthChecks == nil {
+		return
+	}
+	healthChecksParam := map[string]any{}
+	if healthChecks.Startup != nil {
+		healthChecksParam["startup"] = healthCheckToWorkflowParameter(healthChecks.Startup)
+	}
+	if healthChecks.Readiness != nil {
+		healthChecksParam["readiness"] = healthCheckToWorkflowParameter(healthChecks.Readiness)
+	}
+	if healthChecks.Liveness != nil {
+		healthChecksParam["liveness"] = healthCheckToWorkflowParameter(healthChecks.Liveness)
+	}
+	if len(healthChecksParam) == 0 {
+		delete(params, workflowParamHealthChecks)
+		return
+	}
+	params[workflowParamHealthChecks] = healthChecksParam
+}
+
+// healthCheckToWorkflowParameter turns one health check into the value saved in the build
+// parameters, keeping only the fields that are set. Its field names are the ones the
+// agent-api ComponentType reads.
+func healthCheckToWorkflowParameter(healthCheck *HealthCheckConfig) map[string]any {
+	healthCheckParam := map[string]any{}
+	if healthCheck.Enabled != nil {
+		healthCheckParam["enabled"] = *healthCheck.Enabled
+	}
+	if healthCheck.Type != nil {
+		healthCheckParam["type"] = *healthCheck.Type
+	}
+	if healthCheck.Path != nil {
+		healthCheckParam["path"] = *healthCheck.Path
+	}
+	if healthCheck.Port != nil {
+		healthCheckParam["port"] = *healthCheck.Port
+	}
+	if healthCheck.InitialDelaySeconds != nil {
+		healthCheckParam["initialDelaySeconds"] = *healthCheck.InitialDelaySeconds
+	}
+	if healthCheck.PeriodSeconds != nil {
+		healthCheckParam["periodSeconds"] = *healthCheck.PeriodSeconds
+	}
+	if healthCheck.TimeoutSeconds != nil {
+		healthCheckParam["timeoutSeconds"] = *healthCheck.TimeoutSeconds
+	}
+	if healthCheck.FailureThreshold != nil {
+		healthCheckParam["failureThreshold"] = *healthCheck.FailureThreshold
+	}
+	return healthCheckParam
+}
+
+// healthChecksFromWorkflowParameters reads the saved health checks from the build parameters.
+// Returns nil when none are saved.
+func healthChecksFromWorkflowParameters(params map[string]any) (*models.HealthChecks, error) {
+	return healthChecksFromMap(params)
+}
+
+// healthChecksFromMap reads the "healthChecks" entry of a map that holds them under the API's
+// field names: an agent's build parameters, or a binding's component-type configs. Returns nil
+// when there is none.
+func healthChecksFromMap(values map[string]any) (*models.HealthChecks, error) {
+	value, ok := values[workflowParamHealthChecks]
+	if !ok || value == nil {
+		return nil, nil //nolint:nilnil // documented contract: nil means "none saved", not an error
+	}
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read saved health checks: %w", err)
+	}
+	var healthChecks models.HealthChecks
+	if err := json.Unmarshal(encoded, &healthChecks); err != nil {
+		return nil, fmt.Errorf("failed to read saved health checks: %w", err)
+	}
+	return &healthChecks, nil
+}
+
+// workflowParamImageScan is the build parameter holding how the build's vulnerability scan
+// treats what it finds. Only a build workflow that scans the image declares it; any other
+// ignores it.
+const workflowParamImageScan = "imageScan"
+
+// setImageScanWorkflowParameter saves the image scan setting in the build parameters,
+// replacing any saved one. An empty setting removes the saved one, so the next build uses the
+// workflow's defaults. Nil leaves the build parameters unchanged.
+func setImageScanWorkflowParameter(params map[string]any, imageScan *ImageScanConfig) {
+	if imageScan == nil {
+		return
+	}
+	imageScanParam := map[string]any{}
+	if imageScan.FailBuild != nil {
+		imageScanParam["failBuild"] = *imageScan.FailBuild
+	}
+	if imageScan.Severity != nil {
+		imageScanParam["severity"] = *imageScan.Severity
+	}
+	if len(imageScanParam) == 0 {
+		delete(params, workflowParamImageScan)
+		return
+	}
+	params[workflowParamImageScan] = imageScanParam
+}
+
+// refuseUndeclaredImageScan refuses an image scan setting for an agent whose build workflow
+// doesn't declare the imageScan parameter, since its builds would never read it. A namespaced
+// Workflow must be readable. A ClusterWorkflow is read when the API in front of OpenChoreo
+// routes the cluster-scoped call; when it answers 403 or 404 instead, the setting is saved
+// unchecked. Clearing the saved setting is always allowed.
+func (c *openChoreoClient) refuseUndeclaredImageScan(ctx context.Context, namespaceName string, workflow *gen.ComponentWorkflowConfig, imageScan *ImageScanConfig) error {
+	if imageScan == nil || (imageScan.FailBuild == nil && imageScan.Severity == nil) {
+		return nil
+	}
+	if workflow == nil || workflow.Name == "" {
+		return nil
+	}
+	var properties map[string]interface{}
+	if workflow.Kind != nil && *workflow.Kind == gen.ComponentWorkflowConfigKindWorkflow {
+		var err error
+		if properties, err = c.workflowParameterProperties(ctx, namespaceName, workflow.Name); err != nil {
+			return fmt.Errorf("failed to read build workflow %q: %w", workflow.Name, err)
+		}
+	} else {
+		// An unset kind is a ClusterWorkflow, as TriggerBuild reads it.
+		var readable bool
+		var err error
+		if properties, readable, err = c.clusterWorkflowParameterProperties(ctx, workflow.Name); err != nil {
+			return fmt.Errorf("failed to read build cluster workflow %q: %w", workflow.Name, err)
+		}
+		if !readable {
+			slog.DebugContext(ctx, "Build cluster workflow cannot be read here; saving imageScan unchecked", "workflow", workflow.Name)
+			return nil
+		}
+	}
+	if _, declared := properties[workflowParamImageScan]; declared {
+		return nil
+	}
+	return utils.NewValidationErrorf(
+		"This agent's build does not take an image scan setting",
+		"imageScan is not declared by the agent's build workflow %q", workflow.Name,
+	)
+}
+
+// clusterWorkflowParameterProperties returns the top-level properties of the ClusterWorkflow's
+// openAPIV3Schema, or none when it declares no schema. readable is false when the call answers
+// 403 or 404: an organization-scoped API in front of OpenChoreo may not route a cluster-scoped
+// read (see attachBuildClient), and a ClusterWorkflow that doesn't exist builds nothing either.
+func (c *openChoreoClient) clusterWorkflowParameterProperties(ctx context.Context, name string) (properties map[string]interface{}, readable bool, err error) {
+	resp, err := c.ocClient.GetClusterWorkflowWithResponse(ctx, name)
+	if err != nil {
+		return nil, false, fmt.Errorf("failed to get cluster workflow %q: %w", name, err)
+	}
+	switch resp.StatusCode() {
+	case http.StatusOK:
+	case http.StatusForbidden, http.StatusNotFound:
+		return nil, false, nil
+	default:
+		return nil, false, fmt.Errorf("failed to get cluster workflow %q: status %d", name, resp.StatusCode())
+	}
+	if resp.JSON200 == nil || resp.JSON200.Spec == nil || resp.JSON200.Spec.Parameters == nil || resp.JSON200.Spec.Parameters.OpenAPIV3Schema == nil {
+		return map[string]interface{}{}, true, nil
+	}
+	properties, _ = (*resp.JSON200.Spec.Parameters.OpenAPIV3Schema)["properties"].(map[string]interface{})
+	return properties, true, nil
+}
+
+// imageScanFromWorkflowParameters reads the saved image scan setting from the build
+// parameters. Returns nil when none is saved.
+func imageScanFromWorkflowParameters(params map[string]any) (*models.ImageScan, error) {
+	value, ok := params[workflowParamImageScan]
+	if !ok || value == nil {
+		return nil, nil //nolint:nilnil // documented contract: nil means "none saved", not an error
+	}
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read saved image scan setting: %w", err)
+	}
+	var imageScan models.ImageScan
+	if err := json.Unmarshal(encoded, &imageScan); err != nil {
+		return nil, fmt.Errorf("failed to read saved image scan setting: %w", err)
+	}
+	return &imageScan, nil
 }
 
 func isGoogleBuildpack(language string) bool {
@@ -528,7 +800,7 @@ func buildEndpoints(req CreateComponentRequest) ([]map[string]any, error) {
 			return nil, fmt.Errorf("failed to read Chat API schema: %w", err)
 		}
 		endpoints = append(endpoints, map[string]any{
-			"name":          fmt.Sprintf("%s-endpoint", req.Name),
+			"name":          AgentEndpointName(req.Name),
 			"port":          config.GetConfig().DefaultChatAPI.DefaultHTTPPort,
 			"type":          string(utils.InputInterfaceTypeHTTP),
 			"basePath":      req.InputInterface.BasePath,
@@ -540,7 +812,7 @@ func buildEndpoints(req CreateComponentRequest) ([]map[string]any, error) {
 
 	if req.AgentType.Type == string(utils.AgentTypeAPI) && req.AgentType.SubType == string(utils.AgentSubTypeCustomAPI) && req.InputInterface != nil {
 		endpoints = append(endpoints, map[string]any{
-			"name":           fmt.Sprintf("%s-endpoint", req.Name),
+			"name":           AgentEndpointName(req.Name),
 			"port":           req.InputInterface.Port,
 			"type":           req.InputInterface.Type,
 			"basePath":       req.InputInterface.BasePath,
@@ -561,7 +833,7 @@ func buildEndpoints(req CreateComponentRequest) ([]map[string]any, error) {
 			basePath = "/"
 		}
 		endpoints = append(endpoints, map[string]any{
-			"name":       fmt.Sprintf("%s-endpoint", req.Name),
+			"name":       AgentEndpointName(req.Name),
 			"port":       req.InputInterface.Port,
 			"type":       req.InputInterface.Type,
 			"basePath":   basePath,
@@ -682,7 +954,35 @@ func reconcileBlockFromConditions(conditions *[]gen.Condition) *ComponentReconci
 	return nil
 }
 
+// GetComponent returns the component named componentName in projectName. OpenChoreo names
+// components per namespace, not per project, so the lookup is by name and the project is
+// checked here: a component of that name in another project is reported as not found, as
+// if it did not exist. Without the check a request naming one project acts on another
+// project's agent of the same name. An empty projectName skips the check, for callers that
+// know only the name.
 func (c *openChoreoClient) GetComponent(ctx context.Context, ouID, projectName, componentName string) (*models.AgentResponse, error) {
+	component, err := c.getComponentByName(ctx, ouID, componentName)
+	if err != nil {
+		return nil, err
+	}
+	if err := requireComponentProject(component, projectName); err != nil {
+		return nil, err
+	}
+	return component, nil
+}
+
+// requireComponentProject returns a not-found error when component is not in projectName.
+// An empty projectName matches any project.
+func requireComponentProject(component *models.AgentResponse, projectName string) error {
+	if projectName == "" || strings.EqualFold(component.ProjectName, projectName) {
+		return nil
+	}
+	return fmt.Errorf("%w: component %q is not in project %q", utils.ErrNotFound, component.Name, projectName)
+}
+
+// getComponentByName returns the component named componentName in the organization's
+// namespace, whatever its project.
+func (c *openChoreoClient) getComponentByName(ctx context.Context, ouID, componentName string) (*models.AgentResponse, error) {
 	namespaceName := c.NamespaceFor(ouID)
 	resp, err := c.ocClient.GetComponentWithResponse(ctx, namespaceName, componentName)
 	if err != nil {
@@ -1314,7 +1614,13 @@ func toInt32(v interface{}) (int32, bool) {
 	return 0, false
 }
 
+// DeleteComponent deletes the component named componentName in projectName. OpenChoreo
+// deletes by name alone, so the component's project is checked first: a component of that
+// name in another project is left alone and reported as not found.
 func (c *openChoreoClient) DeleteComponent(ctx context.Context, ouID, projectName, componentName string) error {
+	if _, err := c.GetComponent(ctx, ouID, projectName, componentName); err != nil {
+		return err
+	}
 	namespaceName := c.NamespaceFor(ouID)
 	resp, err := c.ocClient.DeleteComponentWithResponse(ctx, namespaceName, componentName)
 	if err != nil {
@@ -1333,46 +1639,77 @@ func (c *openChoreoClient) DeleteComponent(ctx context.Context, ouID, projectNam
 
 func (c *openChoreoClient) ListComponents(ctx context.Context, ouID, projectName string) ([]*models.AgentResponse, error) {
 	namespaceName := c.NamespaceFor(ouID)
-	resp, err := c.ocClient.ListComponentsWithResponse(ctx, namespaceName, &gen.ListComponentsParams{
-		Project: &projectName,
-		Limit:   &defaultListLimit,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("failed to list components: %w", err)
-	}
-	if resp.StatusCode() != http.StatusOK {
-		return nil, handleErrorResponse(resp.StatusCode(), ErrorResponses{
-			JSON401: resp.JSON401,
-			JSON403: resp.JSON403,
-			JSON404: resp.JSON404,
-			JSON500: resp.JSON500,
+	// OpenChoreo pages the list, so reading only the first page would drop every agent
+	// past it once a project outgrows one page, and callers would total and paginate a
+	// truncated set. Follow the cursor so they always see the complete set, and fail
+	// rather than return part of it.
+	components := []*models.AgentResponse{}
+	var cursor *gen.CursorParam
+	seen := map[string]bool{}
+	for page := 0; page < maxListPages; page++ {
+		resp, err := c.ocClient.ListComponentsWithResponse(ctx, namespaceName, &gen.ListComponentsParams{
+			Project: &projectName,
+			Limit:   &defaultListLimit,
+			Cursor:  cursor,
 		})
-	}
-	if resp.JSON200 == nil || len(resp.JSON200.Items) == 0 {
-		return []*models.AgentResponse{}, nil
-	}
-
-	components := make([]*models.AgentResponse, 0, len(resp.JSON200.Items))
-	for i := range resp.JSON200.Items {
-		item := &resp.JSON200.Items[i]
-		if isTerminating(item.Metadata) {
-			// Already deleted and waiting on its cleanup finalizer — see isTerminating.
-			continue
-		}
-		if item.Spec == nil || !isAgentComponentType(item.Spec.ComponentType.Name) {
-			// Projects are shared across WSO2 Cloud products, so a project can contain
-			// components other products created (e.g. a plain "deployment/service").
-			// Agent Manager should only ever list components it itself provisions.
-			continue
-		}
-		comp, err := convertComponentFromTyped(item)
 		if err != nil {
-			slog.Error("failed to convert component", "component", item.Metadata.Name, "error", err)
-			continue
+			return nil, fmt.Errorf("failed to list components: %w", err)
 		}
-		components = append(components, comp)
+		if resp.StatusCode() != http.StatusOK {
+			return nil, handleErrorResponse(resp.StatusCode(), ErrorResponses{
+				JSON401: resp.JSON401,
+				JSON403: resp.JSON403,
+				JSON404: resp.JSON404,
+				JSON500: resp.JSON500,
+			})
+		}
+		if resp.JSON200 == nil {
+			// A 200 with no list body (not JSON) is an empty project only on the first page;
+			// on a later one the list was cut short, and returning the earlier pages would
+			// be the partial result this loop exists to avoid.
+			if page == 0 {
+				return components, nil
+			}
+			return nil, fmt.Errorf("failed to list components: page %d returned no component list", page+1)
+		}
+
+		for i := range resp.JSON200.Items {
+			item := &resp.JSON200.Items[i]
+			if isTerminating(item.Metadata) {
+				// Already deleted and waiting on its cleanup finalizer — see isTerminating.
+				continue
+			}
+			if item.Spec == nil || !isAgentComponentType(item.Spec.ComponentType.Name) {
+				// Projects are shared across WSO2 Cloud products, so a project can contain
+				// components other products created (e.g. a plain "deployment/service").
+				// Agent Manager should only ever list components it itself provisions.
+				continue
+			}
+			comp, err := convertComponentFromTyped(item)
+			if err != nil {
+				slog.Error("failed to convert component", "component", item.Metadata.Name, "error", err)
+				continue
+			}
+			components = append(components, comp)
+		}
+
+		nextCursor := resp.JSON200.Pagination.NextCursor
+		if nextCursor == nil || *nextCursor == "" {
+			return components, nil
+		}
+		// A cursor already followed would list the same agents again, round and round;
+		// fail rather than return duplicates and a wrong total.
+		if seen[*nextCursor] {
+			return nil, fmt.Errorf("failed to list components: pagination cursor %q repeated", *nextCursor)
+		}
+		seen[*nextCursor] = true
+		next := gen.CursorParam(*nextCursor)
+		cursor = &next
 	}
-	return components, nil
+	// Still more pages after the cap: a project this large, or a server that never ends the
+	// list. Either way the set is incomplete, and callers total and paginate it.
+	return nil, fmt.Errorf("failed to list components: project %s has more than %d pages of components",
+		projectName, maxListPages)
 }
 
 // CountProjectComponents counts every component in the project, whichever product created it.
@@ -1474,9 +1811,10 @@ func (c *openChoreoClient) ListComponentsByKind(ctx context.Context, ouID, proje
 	return components, nil
 }
 
+// ComponentExists reports whether the name is taken in the organization, in any project:
+// OpenChoreo names components per namespace, so a name used in another project is not free.
 func (c *openChoreoClient) ComponentExists(ctx context.Context, ouID, projectName, componentName string) (bool, error) {
-	namespaceName := c.NamespaceFor(ouID)
-	_, err := c.GetComponent(ctx, namespaceName, projectName, componentName)
+	_, err := c.getComponentByName(ctx, ouID, componentName)
 	if err != nil {
 		if errors.Is(err, utils.ErrNotFound) {
 			return false, nil
@@ -2796,17 +3134,17 @@ func (c *openChoreoClient) buildEnvInjectionTraitParameters(opts ...TraitOption)
 	for _, opt := range opts {
 		opt(params)
 	}
-	agentApiKeySecretRef, _ := params["agentApiKeySecretRef"].(string)
-	if agentApiKeySecretRef == "" {
-		return nil, fmt.Errorf("agent API key secret reference is required for env injection trait")
-	}
 
 	// otelEndpoint is no longer set here — the env-injection trait derives it from the
 	// apiGatewayName convention ("api-platform-<org>-<env>") + the gateway runtime
 	// in-cluster Service. The trait still honours an explicit override via
 	// environmentConfigs.otelEndpoint / parameters.otelEndpoint when set.
-	result := map[string]interface{}{
-		"agentApiKeySecretRef": agentApiKeySecretRef,
+	//
+	// The agent API key's remote store path is set only for agents created before the key
+	// moved to the agent's env vars; the trait delivers the key itself only when it has one.
+	result := map[string]interface{}{}
+	if v, ok := params["agentApiKeySecretRef"].(string); ok && v != "" {
+		result["agentApiKeySecretRef"] = v
 	}
 	if v, ok := params["agentApiKeySecretProperty"].(string); ok && v != "" {
 		result["agentApiKeySecretProperty"] = v
@@ -3219,6 +3557,7 @@ func convertComponentFromTyped(comp *gen.Component) (*models.AgentResponse, erro
 		}
 	}
 
+	agent.HasBuildWorkflow = comp.Spec.Workflow != nil && comp.Spec.Workflow.Name != ""
 	if comp.Spec.Workflow != nil {
 		agent.Provisioning.Repository = extractRepositoryFromTyped(comp.Spec.Workflow)
 		if comp.Spec.Workflow.Parameters != nil {
@@ -3236,6 +3575,18 @@ func convertComponentFromTyped(comp *gen.Component) (*models.AgentResponse, erro
 					agent.InputInterface.Visibility = inputInterface.Visibility
 				}
 			}
+			// A saved value that can't be read is left out rather than failing: callers drop an
+			// agent that fails to convert from the agent list, and builds copy the value as is.
+			healthChecks, err := healthChecksFromWorkflowParameters(params)
+			if err != nil {
+				slog.Warn("failed to read saved health checks", "component", comp.Metadata.Name, "error", err)
+			}
+			agent.HealthChecks = healthChecks
+			imageScan, err := imageScanFromWorkflowParameters(params)
+			if err != nil {
+				slog.Warn("failed to read saved image scan setting", "component", comp.Metadata.Name, "error", err)
+			}
+			agent.ImageScan = imageScan
 		}
 	}
 

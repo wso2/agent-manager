@@ -18,6 +18,7 @@ data:
   AUTH_HEADER: {{ .Values.agentManagerService.config.authHeader | default "Authorization" | quote }}
   DB_OPERATION_TIMEOUT_SECONDS: {{ .Values.agentManagerService.config.dbOperationTimeout | quote }}
   HEALTH_CHECK_TIMEOUT_SECONDS: {{ .Values.agentManagerService.config.healthCheckTimeout | quote }}
+  TRUSTED_PROXY_HOPS: {{ .Values.agentManagerService.config.trustedProxyHops | quote }}
   CORS_ALLOWED_ORIGIN: {{ .Values.agentManagerService.config.corsAllowedOrigin | quote }}
   AGENT_WORKLOAD_CORS_ALLOWED_ORIGIN: {{ .Values.agentManagerService.agentWorkload.cors.allowedOrigin | quote }}
   AGENT_WORKLOAD_CORS_ALLOWED_METHODS: {{ .Values.agentManagerService.agentWorkload.cors.allowedMethods | quote }}
@@ -34,6 +35,18 @@ data:
   KEY_MANAGER_JWKS_URL: {{ .Values.agentManagerService.config.keyManager.jwksUrl | quote }}                                         
   SERVER_PUBLIC_URL: {{ .Values.agentManagerService.config.serverPublicURL | default "" | quote }}
   OAUTH_AUTHORIZATION_SERVERS: {{ .Values.agentManagerService.config.oauthAuthorizationServers | default .Values.agentManagerService.config.keyManager.issuer | quote }}
+  # Shadow Agent Discovery source code scan command: on unless
+  # shadowRunner.enabled is false. The image is the runner's own version on the
+  # public registry: the customer's machine pulls it, so global.ampImageRegistry
+  # does not move it to a registry that needs a sign-in. An empty resource
+  # requests the scan token for none.
+  AMP_SHADOW_RUNNER_ENABLED: {{ dig "shadowRunner" "enabled" true .Values.agentManagerService.config | quote }}
+  {{- $runner := .Values.agentManagerService.config.shadowRunner.image }}
+  AMP_SHADOW_RUNNER_IMAGE: {{ printf "%s:%s" $runner.repository (required "agentManagerService.config.shadowRunner.image.tag is required" $runner.tag) | quote }}
+  AMP_SHADOW_RUNNER_RESOURCE: {{ dig "shadowRunner" "resource" "" .Values.agentManagerService.config | quote }}
+  AMP_SHADOW_RUNNER_CLIENT_ID: {{ dig "shadowRunner" "clientId" "" .Values.agentManagerService.config | quote }}
+  AMP_SHADOW_RUNNER_ORG_TOKEN_ENDPOINT_ENABLED: {{ dig "shadowRunner" "orgTokenEndpointEnabled" false .Values.agentManagerService.config | quote }}
+  SHADOW_AGENTS_ALLOW_PRIVATE_ENDPOINTS: {{ dig "shadowAgents" "allowPrivateEndpoints" false .Values.agentManagerService.config | quote }}
   # Domain suffix env-Thunder's developer-facing hostnames are built from:
   # "<handle>.<IDP_HOST_BASE_DOMAIN>". Must match the value the
   # deployment-wide provisioning uses, or the identity-provider endpoints the API
@@ -63,7 +76,6 @@ data:
   {{- end }}
   IDP_TOKEN_URL: {{ .Values.agentManagerService.config.oidc.tokenUrl | quote }}
   IDP_CLIENT_ID: {{ .Values.agentManagerService.config.oidc.clientId | quote }}
-  IDP_CLIENT_SECRET: {{ .Values.agentManagerService.config.oidc.clientSecret | quote }}
   JWT_SIGNING_PRIVATE_KEY_PATH: {{ .Values.agentManagerService.config.jwtSigning.privateKeyPath | default "/app/keys/private.pem" | quote }}
   JWT_SIGNING_PUBLIC_KEYS_CONFIG: {{ .Values.agentManagerService.config.jwtSigning.publicKeysConfig | default "/app/keys/public-keys-config.json" | quote }}
   JWT_SIGNING_ACTIVE_KEY_ID: {{ .Values.agentManagerService.config.jwtSigning.activeKeyId | default "key-1" | quote }}
@@ -92,6 +104,9 @@ data:
   AMP_USE_THUNDER_DEFAULT_RESOURCE_SERVER: {{ .Values.agentManagerService.config.thunder.useDefaultResourceServer | default false | quote }}
   AMP_THUNDER_SYSTEM_RESOURCE_IDENTIFIER: {{ .Values.agentManagerService.config.thunder.systemResourceIdentifier | default "" | quote }}
   THUNDER_CLIENT_ID: {{ .Values.agentManagerService.config.thunder.clientId | default "" | quote }}
+  # MCP token audience check. `dig`, not `default`: Helm's `default` treats
+  # boolean false as empty, so `enabled: false` would render as "true".
+  MCP_AUDIENCE_VALIDATION_ENABLED: {{ dig "mcpAudienceValidation" "enabled" true .Values.agentManagerService.config | quote }}
   # Agent resource limits (per-agent upper bounds)
   RESOURCE_MAX_REPLICAS: {{ .Values.agentManagerService.config.perAgentResourceLimits.maxReplicas | default 10 | quote }}
   RESOURCE_MAX_CPU: {{ .Values.agentManagerService.config.perAgentResourceLimits.maxCPU | default "500m" | quote }}
@@ -118,6 +133,31 @@ data:
   AUDIT_BUFFER_SIZE: {{ .Values.agentManagerService.config.audit.bufferSize | default 4096 | quote }}
   AUDIT_BATCH_SIZE: {{ .Values.agentManagerService.config.audit.batchSize | default 200 | quote }}
   AUDIT_FLUSH_INTERVAL_MS: {{ .Values.agentManagerService.config.audit.flushIntervalMs | default 1000 | quote }}
+  # Platform events. events.mode decides the event bus; the event dispatcher
+  # runs inside the service whenever the bus is on.
+  {{- $eventsMode := include "agent-management-platform.eventsMode" . }}
+  {{- if not (has $eventsMode (list "nats" "embedded" "off")) }}
+  {{- fail (printf "agentManagerService.config.events.mode must be nats, embedded or off, got %q" $eventsMode) }}
+  {{- end }}
+  {{- if eq $eventsMode "embedded" }}
+  {{- if gt (int .Values.agentManagerService.replicaCount) 1 }}
+  {{- fail "agentManagerService.config.events.mode=embedded keeps events in one process and supports a single replica; use nats with replicaCount > 1" }}
+  {{- end }}
+  {{- with .Values.agentManagerService.autoscaling }}
+  {{- if and .enabled (gt (int .maxReplicas) 1) }}
+  {{- fail "agentManagerService.config.events.mode=embedded keeps events in one process and supports a single replica, but autoscaling may add more; set agentManagerService.autoscaling.enabled=false, or use nats" }}
+  {{- end }}
+  {{- end }}
+  {{- end }}
+  EVENTS_MODE: {{ $eventsMode | quote }}
+  EVENTS_NATS_URL: {{ include "agent-management-platform.natsUrl" . | quote }}
+  {{- with .Values.agentManagerService.config.events }}
+  EVENTS_DELIVERY_MAX_ATTEMPTS: {{ .deliveryMaxAttempts | default 6 | quote }}
+  EVENTS_DELIVERY_RETENTION_DAYS: {{ .deliveryRetentionDays | default 14 | quote }}
+  EVENTS_ALLOW_PRIVATE_DESTINATIONS: {{ dig "allowPrivateDestinations" false . | quote }}
+  {{- end }}
+  # Public policy hub URL; an explicit "" disables the hub.
+  POLICY_HUB_BASE_URL: {{ .Values.agentManagerService.config.policyHub.baseUrl | quote }}
   # Org audit trail read API. Credentials come from a Secret (deployment.yaml).
   {{- $auditQuery := dig "auditQuery" dict .Values.agentManagerService.config }}
   AUDIT_QUERY_ENABLED: {{ dig "enabled" false $auditQuery | quote }}

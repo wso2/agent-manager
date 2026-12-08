@@ -30,6 +30,20 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 )
 
+type renderGatewayKey struct{}
+
+// WithRenderGateway marks ctx as a render for gateway: the gateway its content will be deployed on.
+func WithRenderGateway(ctx context.Context, gateway uuid.UUID) context.Context {
+	return context.WithValue(ctx, renderGatewayKey{}, gateway)
+}
+
+// RenderGateway is the gateway a render's content will be deployed on. ok is false for a save's validation render,
+// whose gateway is not chosen yet and whose content is never deployed.
+func RenderGateway(ctx context.Context) (gateway uuid.UUID, ok bool) {
+	gateway, ok = ctx.Value(renderGatewayKey{}).(uuid.UUID)
+	return gateway, ok && gateway != uuid.Nil
+}
+
 // Rendered is one artifact's content as a deployment stores it.
 type Rendered struct {
 	Name    string
@@ -53,8 +67,9 @@ type Kind interface {
 	Name() string
 	// Render returns the artifact's content from the kind's own tables, read through db.DB(ctx): an inline render
 	// runs in the saving transaction and must see its writes. It takes no gateway, so a save's validation render
-	// and the worker's render produce the same thing. An environment-addressed kind re-checks its record and returns
-	// ErrRecordGone when it is gone; InputNotReady when a dependency isn't there yet.
+	// and the worker's render produce the same thing. A render whose content is deployed also carries the gateway it
+	// is deployed on in ctx (RenderGateway), for content that names that gateway. An environment-addressed kind
+	// re-checks its record and returns ErrRecordGone when it is gone; InputNotReady when a dependency isn't there yet.
 	Render(ctx context.Context, artifact models.ArtifactRef) (Rendered, error)
 	// GatewayArtifactID is the id the gateway stores the artifact under: its UUID, or an LLM proxy's handle.
 	GatewayArtifactID(artifact models.ArtifactRef) string
@@ -103,8 +118,8 @@ type AfterLiveHook interface {
 	AfterLive(ctx context.Context, tx *gorm.DB, placement models.Placement, deploymentID uuid.UUID) error
 }
 
-// DriftChecker reports whether a DEPLOYED placement's inputs moved since it was rendered. The worker's drift loop
-// asks it and marks a drifted placement for a re-render.
+// DriftChecker reports whether a placement needs a fresh render. The worker's drift loop asks it and queues
+// a re-render when needed.
 type DriftChecker interface {
 	Drifted(ctx context.Context, placement models.Placement) (reason string, drifted bool, err error)
 }

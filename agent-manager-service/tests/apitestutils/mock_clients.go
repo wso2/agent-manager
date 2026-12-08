@@ -103,7 +103,7 @@ func CreateMockOpenChoreoClient() *clientmocks.OpenChoreoClientMock {
 		UpdateComponentDeploymentConfigFunc: func(ctx context.Context, namespaceName string, projectName string, componentName string, req client.ComponentDeploymentConfigRequest) error {
 			return nil
 		},
-		TriggerBuildFunc: func(_ context.Context, namespaceName string, projectName string, componentName string, commitID string, workflowRunName string, _ []client.EnvVar) (*models.BuildResponse, error) {
+		TriggerBuildFunc: func(_ context.Context, namespaceName string, projectName string, componentName string, commitID string, workflowRunName string, _ []client.EnvVar, _ client.BuildClientSource) (*models.BuildResponse, error) {
 			if workflowRunName == "" {
 				workflowRunName = fmt.Sprintf("%s-build-1", componentName)
 			}
@@ -247,6 +247,11 @@ func CreateMockOpenChoreoClient() *clientmocks.OpenChoreoClientMock {
 		GetComponentConfigurationsFunc: func(ctx context.Context, namespaceName string, projectName string, componentName string, environment string) ([]models.EnvVars, error) {
 			return nil, nil
 		},
+		// No agent API key seeded on the Component: an API agent's deploy looks for one when its
+		// environment has none yet.
+		GetComponentBaseEnvVarsFunc: func(ctx context.Context, ouID string, componentName string) ([]client.EnvVar, error) {
+			return []client.EnvVar{}, nil
+		},
 		GetComponentFileMountsFunc: func(ctx context.Context, namespaceName string, projectName string, componentName string, environment string) ([]models.FileMountEntry, error) {
 			return nil, nil
 		},
@@ -269,6 +274,9 @@ func CreateMockSecretManagementClient() *clientmocks.SecretManagementClientMock 
 			return nil, secretmanagersvc.ErrSecretNotFound
 		},
 		DeleteSecretFunc: func(ctx context.Context, location secretmanagersvc.SecretLocation, secretRefName string) error {
+			return nil
+		},
+		DeleteSecretByNameFunc: func(ctx context.Context, orgName, secretRefName string) error {
 			return nil
 		},
 		PatchSecretFunc: func(ctx context.Context, location secretmanagersvc.SecretLocation, data map[string]string, keysToDelete []string) (string, error) {

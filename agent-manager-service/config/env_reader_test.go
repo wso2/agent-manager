@@ -63,3 +63,35 @@ func TestReadOptionalBool(t *testing.T) {
 		})
 	}
 }
+
+// A security switch must not fall back silently: a typo would turn the protection off with no error.
+func TestReadStrictOptionalBool(t *testing.T) {
+	const env = "AMP_TEST_STRICT_BOOL"
+	tests := []struct {
+		name    string
+		value   string
+		want    bool
+		wantErr bool
+	}{
+		{name: "unset uses default", value: "", want: false},
+		{name: "true", value: "true", want: true},
+		{name: "padded true is trimmed", value: " true ", want: true},
+		{name: "false", value: "false", want: false},
+		{name: "typo is an error", value: "ture", want: false, wantErr: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(env, tc.value)
+			r := &configReader{}
+			if got := r.readStrictOptionalBool(env, false); got != tc.want {
+				t.Errorf("readStrictOptionalBool(%q) = %v, want %v", tc.value, got, tc.want)
+			}
+			if gotErr := len(r.errors) > 0; gotErr != tc.wantErr {
+				t.Errorf("errors = %v, wantErr %v", r.errors, tc.wantErr)
+			}
+			if tc.wantErr && !strings.Contains(r.errors[0].Error(), env) {
+				t.Errorf("error does not name the variable: %v", r.errors[0])
+			}
+		})
+	}
+}

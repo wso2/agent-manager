@@ -51,9 +51,13 @@ const (
 )
 
 // awaitEnvProvisionTimeout caps how long ProvisionForAgent holds its caller
-// (agent creation) waiting for the awaitEnv attempt. A healthy attempt takes
-// well under a second, but each Thunder call may take up to 30s, so a slow
-// Thunder must not hold the create request near the server's write timeout.
+// (agent creation) waiting for the awaitEnv attempt. A healthy attempt through
+// an environment's own Thunder (LEGACY_DIRECT) takes well under a second, but
+// each Thunder call may take up to 30s, so a slow Thunder must not hold the
+// create request near the server's write timeout. In CP_MANAGED mode the
+// attempt creates the AgentID on the control plane, waits for a captured
+// version and applies it, which takes 10 to 18 seconds even when it succeeds,
+// so that mode never waits (see startProvisioningAttempts).
 const awaitEnvProvisionTimeout = 10 * time.Second
 
 // provisionRetryDelay is the flat delay before every retry (no escalation to
@@ -64,6 +68,17 @@ const awaitEnvProvisionTimeout = 10 * time.Second
 // the first, so the whole retry budget for one binding resolves — success or
 // FAILED — within the 15-minute SLA.
 const provisionRetryDelay = 3 * time.Minute
+
+// promotionPathRetryDelay is how long a promotion target waits before asking
+// again when the identity service has no promotion path for its edge yet. It is
+// a wait for an external system, so it is slower than the source wait.
+const promotionPathRetryDelay = 3 * time.Minute
+
+// promotionPathWaitLimit bounds that wait, measured from the binding's creation.
+// Past it the missing path is treated like any other failure, so the binding
+// consumes attempts, ends FAILED and shows the retry button instead of staying
+// pending forever.
+const promotionPathWaitLimit = time.Hour
 
 // AgentThunderProvisioningService orchestrates AgentID provisioning: creating,
 // regenerating, revoking, and deleting Thunder identities per agent per
@@ -95,7 +110,11 @@ type AgentThunderProvisioningService interface {
 	// environment's attempt before returning (the rest stay in the
 	// background), so its credentials exist in time to go into the agent's
 	// first ReleaseBinding write instead of rolling the pod a second time
-	// later. The wait gives up after awaitEnvProvisionTimeout; the attempt
+	// later. In CP_MANAGED mode awaitEnv is ignored and nothing is awaited:
+	// an attempt goes through the identity control plane and takes longer
+	// than the wait (10 to 18 seconds), so waiting only held the create
+	// request until the route in front of the service cut it off. The
+	// wait gives up after awaitEnvProvisionTimeout; the attempt
 	// itself keeps running and is never cancelled part-way. A failed or late
 	// attempt is left to the reconciler, exactly like a background one.
 	ProvisionForAgent(ctx context.Context, ouID, projectName, agentName string, ownership models.AgentProvisioningType, envNames []string, requestedBy, awaitEnv string)
@@ -155,6 +174,10 @@ type AgentThunderProvisioningService interface {
 	// needing project-level visibility filtering (Section 2.1 of the
 	// architecture doc) apply it on top of this org-wide result.
 	GetIdentityViews(ctx context.Context, ouID, projectName, agentName string) ([]models.AgentIdentityEnvironmentView, error)
+
+	// ListAgentCreators returns, for every agent in the organization whose creator was
+	// recorded, the id of the user who created it (RequestedBy).
+	ListAgentCreators(ctx context.Context, ouID string) ([]repositories.AgentRef, error)
 
 	// GetBindingState returns the raw provisioning state for one (agent, env)
 	// binding — status, whether a secret is currently stored, and the last
@@ -234,10 +257,27 @@ type agentThunderProvisioningService struct {
 	logger             *slog.Logger
 	endpointResolver   *agentThunderEndpointResolver
 	bindingLocks       keyedMutex
+	// bindingDBLocker extends bindingLocks across replicas (see lockBinding).
+	// Nil when repo cannot lock, as with the generated mock in unit tests.
+	bindingDBLocker repositories.AgentThunderBindingLocker
 	// awaitTimeout is awaitEnvProvisionTimeout; a field so tests can shorten it.
 	awaitTimeout            time.Duration
 	identityManagementMode  thundersvc.IdentityManagementMode
 	projectIdentityProvider ProjectAgentIdentityProvider
+	// projectIdentitySecretProvider is projectIdentityProvider when it also
+	// implements ProjectAgentIdentitySecretProvider, else nil. Secret rotation
+	// and revocation in CP_MANAGED mode require it.
+	projectIdentitySecretProvider ProjectAgentIdentitySecretProvider
+	// projectIdentityDeletionProvider is projectIdentityProvider as a
+	// ProjectAgentIdentityDeletionProvider. SetProjectAgentIdentityProvider
+	// requires it in CP_MANAGED mode and leaves it nil in LEGACY_DIRECT mode.
+	projectIdentityDeletionProvider ProjectAgentIdentityDeletionProvider
+	// pipelineReader supplies the project's environment order in CP_MANAGED
+	// mode (see ProjectPipelineReader). Set once at startup.
+	pipelineReader ProjectPipelineReader
+	// projectIDResolver supplies the project's ID in the identity platform in CP_MANAGED mode (see
+	// ProjectIdentityIDResolver). Set once at startup; nil means the project name is the ID.
+	projectIDResolver ProjectIdentityIDResolver
 }
 
 func (s *agentThunderProvisioningService) SetEnvThunderEndpointResolver(resolver thundersvc.EnvThunderEndpointResolver) {
@@ -286,6 +326,8 @@ func (s *agentThunderProvisioningService) storeCredential(ctx context.Context, o
 		// taken, so the create conflicts and the fallback update fails. Delete
 		// that legacy SecretReference and create again: the retry is then a plain
 		// create, and from here on the provider owns it like any new binding's.
+		// Only a legacy SecretReference produces this error, so provider-owned
+		// bindings never reach the direct delete.
 		injector := s.getWorkloadInjector()
 		if injector == nil {
 			return "", err
@@ -300,6 +342,20 @@ func (s *agentThunderProvisioningService) storeCredential(ctx context.Context, o
 	}
 
 	return refName, nil
+}
+
+// cleanupLegacySecretRef deletes a legacy binding's SecretReference directly,
+// after the provider's delete, which cannot see it. Callers run it only for a
+// legacy SecretRefPath, so provider-owned bindings never call the
+// SecretReference API. Without a workload injector nothing is deleted, so it
+// returns an error: a revoke then keeps the legacy SecretRefPath and a later
+// revoke retries.
+func (s *agentThunderProvisioningService) cleanupLegacySecretRef(ctx context.Context, ouID, agentName, envName string) error {
+	injector := s.getWorkloadInjector()
+	if injector == nil {
+		return errors.New("no workload injector configured to delete the legacy SecretReference")
+	}
+	return injector.CleanupForEnvironment(ctx, ouID, agentName, envName)
 }
 
 // deleteCredential permanently removes the stored credential (and its
@@ -379,8 +435,23 @@ func reconcileWorkloadInjection(ctx context.Context, injector AgentIdentityInjec
 	}
 }
 
+// agentThunderBindingOrgContext names the binding's organization on ctx, from the trusted OU the
+// binding row carries.
 func agentThunderBindingOrgContext(ctx context.Context, binding models.AgentThunderClient) context.Context {
-	return orgctx.WithResolvedOrg(ctx, orgctx.ResolvedOrg{OUID: binding.OUID})
+	return withOrgContext(ctx, binding.OUID)
+}
+
+// withOrgContext names organization ouID on ctx so the OpenChoreo client sends it as
+// X-Impersonate-Org. A request carries its organization from the token, but work that runs outside a
+// request (the reconciler's retries, the promotion topology pass) has neither a token nor an
+// organization. Deployments that call OpenChoreo with a machine token that is not scoped to one
+// organization are refused (HTTP 400) without the header. A context that already names the same
+// organization is returned as it is, so a request keeps its organization handle.
+func withOrgContext(ctx context.Context, ouID string) context.Context {
+	if org, ok := orgctx.GetResolvedOrg(ctx); ok && org.OUID == ouID {
+		return ctx
+	}
+	return orgctx.WithResolvedOrg(ctx, orgctx.ResolvedOrg{OUID: ouID})
 }
 
 // DBBackedAgentThunderProvisioning returns a constructor to be called
@@ -412,9 +483,9 @@ func agentThunderBindingOrgContext(ctx context.Context, binding models.AgentThun
 // git/build-pipeline agent, or a kind-sourced one) would never get its AgentID
 // env vars — neither path calls InjectForEnvironment itself.
 func DBBackedAgentThunderProvisioning() func(db *gorm.DB, secretMgmtClient secretmanagersvc.SecretManagementClient, ocClient client.OpenChoreoClient, encryptionKey []byte) AgentThunderProvisioningService {
-	// The OpenChoreo client parameter is part of app.Options.AgentThunderProvisioning's
-	// factory signature, which deployments implement; this implementation does not use it.
-	return func(db *gorm.DB, secretMgmtClient secretmanagersvc.SecretManagementClient, _ client.OpenChoreoClient, encryptionKey []byte) AgentThunderProvisioningService {
+	// The OpenChoreo client is used only to read a project's deployment pipeline
+	// (its environment order) in CP_MANAGED mode; LEGACY_DIRECT never touches it.
+	return func(db *gorm.DB, secretMgmtClient secretmanagersvc.SecretManagementClient, ocClient client.OpenChoreoClient, encryptionKey []byte) AgentThunderProvisioningService {
 		envThunderRepo := repositories.NewEnvThunderSystemClientRepo(db)
 		envThunderURLRepo := repositories.NewEnvThunderURLRepo(db)
 		endpointResolver := &agentThunderEndpointResolver{}
@@ -429,7 +500,12 @@ func DBBackedAgentThunderProvisioning() func(db *gorm.DB, secretMgmtClient secre
 			nil, // workload injector — see doc comment above
 			slog.Default(),
 		)
-		service.(*agentThunderProvisioningService).endpointResolver = endpointResolver
+		provisioning := service.(*agentThunderProvisioningService)
+		provisioning.endpointResolver = endpointResolver
+		if ocClient != nil {
+			provisioning.pipelineReader = NewOpenChoreoProjectPipelineReader(ocClient)
+			provisioning.projectIDResolver = NewOpenChoreoProjectIdentityIDResolver(ocClient)
+		}
 		return service
 	}
 }
@@ -443,7 +519,7 @@ func NewAgentThunderProvisioningService(
 	workloadInjector AgentIdentityInjectionService,
 	logger *slog.Logger,
 ) AgentThunderProvisioningService {
-	return &agentThunderProvisioningService{
+	svc := &agentThunderProvisioningService{
 		repo:                   repo,
 		envResolver:            envResolver,
 		secretMgmtClient:       secretMgmtClient,
@@ -452,13 +528,47 @@ func NewAgentThunderProvisioningService(
 		awaitTimeout:           awaitEnvProvisionTimeout,
 		identityManagementMode: thundersvc.IdentityManagementLegacyDirect,
 	}
+	if locker, ok := repo.(repositories.AgentThunderBindingLocker); ok {
+		svc.bindingDBLocker = locker
+	}
+	return svc
 }
 
-// keyedMutex serializes RegenerateSecret/RevokeSecret per binding within this
-// process, so two concurrent rotations for the same binding can't interleave
-// their Thunder call and OpenBao write and leave the stored secret mismatched
-// with what Thunder actually considers active. In-process only — it does not
-// protect across multiple replicas of this service. Entries are refcounted
+// lockAgentIdentity reserves the empty environment key for CP lifecycle operations across replicas.
+func (s *agentThunderProvisioningService) lockAgentIdentity(ctx context.Context, ouID, projectName, agentName string) (func(), error) {
+	return s.lockBinding(ctx, ouID, projectName, agentName, "")
+}
+
+// lockBinding serializes AttemptProvision, RegenerateSecret, RevokeSecret and
+// DeleteAllBindings per binding across every replica, so two of them can't
+// interleave their Thunder calls and secret store writes and leave the stored
+// secret mismatched with what Thunder actually considers active.
+//
+// It takes the in-process lock first and the database lock second, so
+// callers on one replica queue in memory and each replica holds at most one
+// database connection per binding. The release func drops them in reverse.
+func (s *agentThunderProvisioningService) lockBinding(ctx context.Context, ouID, projectName, agentName, envName string) (func(), error) {
+	key := bindingLockKey(ouID, projectName, agentName, envName)
+	release, err := s.bindingLocks.Lock(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	if s.bindingDBLocker == nil {
+		return release, nil
+	}
+	dbRelease, err := s.bindingDBLocker.LockBinding(ctx, key)
+	if err != nil {
+		release()
+		return nil, err
+	}
+	return func() {
+		dbRelease()
+		release()
+	}, nil
+}
+
+// keyedMutex is lockBinding's in-process half: it serializes work per binding
+// within this process. Entries are refcounted
 // and removed once the last waiter releases, so the map doesn't grow
 // unbounded with every binding ever rotated over a long-lived process.
 //
@@ -538,18 +648,49 @@ func (s *agentThunderProvisioningService) ProvisionForAgent(
 	ctx context.Context, ouID, projectName, agentName string, ownership models.AgentProvisioningType, envNames []string, requestedBy, awaitEnv string,
 ) {
 	if s.identityManagementMode == thundersvc.IdentityManagementCPManaged {
-		source, err := s.projectIdentityProvider.SourceEnvironment(ctx, ouID, projectName, projectName)
-		if err != nil {
-			// Preserve write-ahead candidates for every known environment. Each
-			// attempt resolves the authoritative source again before writing to CP,
-			// so a transient project-mapping outage cannot strand the agent.
-			s.logger.Warn("Failed to resolve project identity source environment; provisioning will retry",
-				"ouID", ouID, "projectName", projectName, "agentName", agentName, "error", err)
-		} else {
-			// The provider owns project mapping. Trust its source even if the
-			// caller's environment list is briefly stale.
-			envNames = []string{source}
+		if _, ok := s.projectIdentityProvider.(ProjectAgentIdentityPromotionProvider); !ok {
+			source, err := s.projectSourceEnvironment(ctx, ouID, projectName)
+			if err != nil {
+				s.logger.Warn("Project AgentID source environment is unavailable; persisted candidates will retry",
+					"ouID", ouID, "projectName", projectName, "agentName", agentName, "error", err)
+				s.startProvisioningAttempts(ctx, s.writeAheadBindings(ctx, ouID, projectName, agentName, ownership, envNames, requestedBy), awaitEnv)
+				return
+			}
+			s.startProvisioningAttempts(ctx, s.writeAheadBindings(ctx, ouID, projectName, agentName, ownership, []string{source}, requestedBy), awaitEnv)
+			return
 		}
+		bindings, err := s.ensureProjectPromotionBindings(ctx, repositories.AgentRef{
+			OUID: ouID, ProjectName: projectName, AgentName: agentName, ProvisioningType: ownership,
+		}, requestedBy)
+		if err != nil {
+			// Keep the agent: persist a candidate row for every known environment.
+			// Each attempt resolves the authoritative source again, so a transient
+			// pipeline outage cannot strand it and the reconciler heals it later.
+			s.logger.Warn("Project AgentID promotion topology is not fully available; persisted bindings will retry",
+				"ouID", ouID, "projectName", projectName, "agentName", agentName, "error", err)
+			if len(bindings) == 0 {
+				bindings = s.writeAheadBindings(ctx, ouID, projectName, agentName, ownership, envNames, requestedBy)
+			}
+		}
+		s.startProvisioningAttempts(ctx, bindings, awaitEnv)
+		return
+	}
+	bindings := s.writeAheadBindings(ctx, ouID, projectName, agentName, ownership, envNames, requestedBy)
+
+	s.startProvisioningAttempts(ctx, bindings, awaitEnv)
+}
+
+func (s *agentThunderProvisioningService) writeAheadBindings(
+	ctx context.Context, ouID, projectName, agentName string, ownership models.AgentProvisioningType,
+	envNames []string, requestedBy string,
+) []models.AgentThunderClient {
+	if s.identityManagementMode == thundersvc.IdentityManagementCPManaged {
+		release, err := s.lockAgentIdentity(ctx, ouID, projectName, agentName)
+		if err != nil {
+			s.logger.Error("Failed to lock project identity before writing bindings", "ouID", ouID, "projectName", projectName, "agentName", agentName, "error", err)
+			return nil
+		}
+		defer release()
 	}
 	bindings := make([]models.AgentThunderClient, 0, len(envNames))
 	for _, env := range envNames {
@@ -578,12 +719,22 @@ func (s *agentThunderProvisioningService) ProvisionForAgent(
 		}
 		bindings = append(bindings, b)
 	}
+	return bindings
+}
 
-	// Detach from the request context so the background attempt survives the
-	// HTTP handler returning, mirroring the existing deleteAgentLLMConfigurations
-	// pattern in agent_manager.go.
+func (s *agentThunderProvisioningService) startProvisioningAttempts(
+	ctx context.Context, bindings []models.AgentThunderClient, awaitEnv string,
+) {
 	detached := context.WithoutCancel(ctx)
-	if awaitEnv != "" {
+	// In CP_MANAGED mode every attempt runs in the background and the caller is never held for
+	// one. The attempt outlasts the wait whether it succeeds or not (it reaches the control plane,
+	// waits for a captured version and applies it), so the wait never delivered its benefit and
+	// cost the create request ten seconds, which on top of the other steps ran past the route's
+	// limit: the request was cancelled, the steps after the wait were skipped (the initial build,
+	// the identity variables, the gateway exposure) and the caller got a timeout. The attempt
+	// writes its outcome to its binding, and once it succeeds reconcileWorkloadInjection puts
+	// the credentials into the live workload at once.
+	if awaitEnv != "" && s.identityManagementMode != thundersvc.IdentityManagementCPManaged {
 		background := make([]models.AgentThunderClient, 0, len(bindings))
 		for _, b := range bindings {
 			if b.EnvironmentName == awaitEnv {
@@ -635,12 +786,29 @@ func (s *agentThunderProvisioningService) ProvisionForEnvironmentIfMissing(
 		return false, fmt.Errorf("check existing agent thunder binding: %w", err)
 	}
 	if s.identityManagementMode == thundersvc.IdentityManagementCPManaged {
-		source, resolveErr := s.projectIdentityProvider.SourceEnvironment(ctx, ouID, projectName, projectName)
+		source, resolveErr := s.projectSourceEnvironment(ctx, ouID, projectName)
 		if resolveErr != nil {
-			return false, fmt.Errorf("resolve project identity source environment: %w", resolveErr)
+			return false, resolveErr
 		}
 		if envName != source {
-			return false, fmt.Errorf("%w: %s", ErrProjectAgentIdentityRequiresPromotion, envName)
+			if _, ok := s.projectIdentityProvider.(ProjectAgentIdentityPromotionProvider); !ok {
+				return false, fmt.Errorf("%w: %s", ErrProjectAgentIdentityRequiresPromotion, envName)
+			}
+			// An environment added after the agent exists: write the missing
+			// promotion rows now and start them, instead of leaving the agent
+			// without an identity there until the next topology pass.
+			created, ensureErr := s.ensureProjectPromotionBindings(ctx, repositories.AgentRef{
+				OUID: ouID, ProjectName: projectName, AgentName: agentName, ProvisioningType: ownership,
+			}, requestedBy)
+			// Rows written before a failure are still started; the reconciler
+			// picks up the rest.
+			if len(created) > 0 {
+				go s.attemptAll(context.WithoutCancel(ctx), created)
+			}
+			if ensureErr != nil {
+				return false, ensureErr
+			}
+			return false, nil
 		}
 	}
 
@@ -692,13 +860,26 @@ func (s *agentThunderProvisioningService) RetryProvisioning(ctx context.Context,
 }
 
 func (s *agentThunderProvisioningService) AttemptProvision(ctx context.Context, binding models.AgentThunderClient) {
+	// An attempt reads the project's pipeline from OpenChoreo, and the first attempt runs with the
+	// creating request's context while every retry runs from the reconciler's, which has no
+	// organization. Name the binding's organization here, once, for every caller and every call below.
+	ctx = agentThunderBindingOrgContext(ctx, binding)
+	if s.identityManagementMode == thundersvc.IdentityManagementCPManaged {
+		releaseAgent, err := s.lockAgentIdentity(ctx, binding.OUID, binding.ProjectName, binding.AgentName)
+		if err != nil {
+			s.logger.Warn("Agent identity attempt cancelled while waiting for project identity lock", "bindingID", binding.ID, "error", err)
+			return
+		}
+		defer releaseAgent()
+	}
+
 	// Held for the entire attempt so this can't interleave its Thunder
 	// RegenerateAgentSecret/OpenBao Store calls with a concurrent
 	// RegenerateSecret/RevokeSecret on the same binding. ctx here is normally
 	// either detached (ProvisionForAgent's background goroutine) or the
 	// reconciler's own long-lived context, so in practice this only returns
-	// early on process shutdown — see keyedMutex.Lock's doc comment.
-	release, err := s.bindingLocks.Lock(ctx, bindingLockKey(binding.OUID, binding.ProjectName, binding.AgentName, binding.EnvironmentName))
+	// early on process shutdown — see lockBinding.
+	release, err := s.lockBinding(ctx, binding.OUID, binding.ProjectName, binding.AgentName, binding.EnvironmentName)
 	if err != nil {
 		s.logger.Warn("Agent thunder provisioning attempt cancelled while waiting for binding lock",
 			"bindingID", binding.ID, "agentName", binding.AgentName, "envName", binding.EnvironmentName, "error", err)
@@ -737,76 +918,227 @@ func (s *agentThunderProvisioningService) AttemptProvision(ctx context.Context, 
 		return
 	}
 
-	// External agents only need a client ID at provisioning time.
-	// Secrets are minted on demand via RegenerateSecret and never persisted.
+	// External agents do not persist a secret, but CP source activation still
+	// needs the provider to return one temporarily so the DP receives a usable
+	// credential. It is passed to Activate below and then discarded.
 	isExternal := binding.ProvisioningType == models.AgentProvisioningTypeExternal
+
+	// The project as the identity platform knows it, read once for every request below. An outage of
+	// OpenChoreo waits for the next tick without using an attempt: the name would put the AgentID in a
+	// project the provider invents.
+	projectID := binding.ProjectName
+	if s.identityManagementMode == thundersvc.IdentityManagementCPManaged {
+		resolved, resolveErr := s.projectIdentityID(ctx, binding.OUID, binding.ProjectName)
+		if errors.Is(resolveErr, utils.ErrProjectNotFound) {
+			// The project is gone, not unreachable: waiting would never end. It fails like any other
+			// attempt, with the same bounded retries, and says so.
+			s.recordFailure(ctx, binding, binding.ThunderAgentID, binding.ThunderClientID, binding.SecretRefPath, resolveErr)
+			return
+		}
+		if resolveErr != nil {
+			s.logger.Warn("Cannot read the project's ID for the AgentID; deferring",
+				"ouID", binding.OUID, "projectName", binding.ProjectName, "agentName", binding.AgentName,
+				"envName", binding.EnvironmentName, "error", resolveErr)
+			s.deferPromotionUntil(ctx, binding, time.Now().Add(reconcilerTickInterval),
+				"Waiting to read the project's ID from OpenChoreo.")
+			return
+		}
+		projectID = resolved
+	}
 
 	thunderAgentID := binding.ThunderAgentID
 	clientID := binding.ThunderClientID
 	var clientSecret string
+	promoted := false
+	// The agent's creator for the provider request, resolved in the source branch
+	// below. The stored binding.RequestedBy is untouched (audit attribution).
+	requestedBy := binding.RequestedBy
 
 	if s.identityManagementMode == thundersvc.IdentityManagementCPManaged {
-		source, sourceErr := s.projectIdentityProvider.SourceEnvironment(
-			ctx, binding.OUID, binding.ProjectName, binding.ProjectName,
-		)
-		if sourceErr != nil {
-			s.recordFailure(ctx, binding, thunderAgentID, clientID, binding.SecretRefPath,
-				fmt.Errorf("resolve project identity source environment: %w", sourceErr))
-			return
-		}
-		if binding.EnvironmentName != source {
-			// Candidates are written only while source resolution is unavailable.
-			// Once mapping recovers, first establish the authoritative source row;
-			// it may not have been present in the creation-time environment list.
-			// Only then remove this empty non-source candidate. Promotion owns
-			// creation of the real target binding.
-			if binding.ThunderAgentID == "" && binding.ThunderClientID == "" && binding.SecretRefPath == "" {
-				sourceBinding := models.AgentThunderClient{
-					OUID:             binding.OUID,
-					ProjectName:      binding.ProjectName,
-					AgentName:        binding.AgentName,
-					EnvironmentName:  source,
-					ProvisioningType: binding.ProvisioningType,
-					Status:           models.AgentThunderStatusPending,
-					RequestedBy:      binding.RequestedBy,
-				}
-				if upsertErr := s.repo.Upsert(ctx, &sourceBinding); upsertErr != nil {
-					s.recordFailure(ctx, binding, "", "", "",
-						fmt.Errorf("write authoritative project identity source binding: %w", upsertErr))
-					return
-				}
-				if deleteErr := s.repo.DeleteByIDs(ctx, []uuid.UUID{binding.ID}); deleteErr != nil {
-					s.recordFailure(ctx, binding, "", "", "",
-						fmt.Errorf("remove non-source project identity candidate: %w", deleteErr))
-				}
+		if binding.PromotionSource != "" {
+			promoter, ok := s.projectIdentityProvider.(ProjectAgentIdentityPromotionProvider)
+			if !ok {
+				s.recordFailure(ctx, binding, thunderAgentID, clientID, binding.SecretRefPath,
+					errProjectAgentIdentityPromotionUnavailable)
 				return
 			}
-			s.recordFailure(ctx, binding, thunderAgentID, clientID, binding.SecretRefPath,
-				fmt.Errorf("%w: %s", ErrProjectAgentIdentityRequiresPromotion, binding.EnvironmentName))
-			return
-		}
+			promotionSource, pipelineErr := s.effectivePromotionSource(ctx, binding)
+			if pipelineErr != nil {
+				s.recordFailure(ctx, binding, thunderAgentID, clientID, binding.SecretRefPath, pipelineErr)
+				return
+			}
+			source, sourceErr := s.repo.Get(ctx, binding.OUID, binding.ProjectName, binding.AgentName, promotionSource)
+			switch {
+			case errors.Is(sourceErr, repositories.ErrAgentThunderClientNotFound),
+				sourceErr == nil && source.Status == models.AgentThunderStatusFailed:
+				// Waiting cannot help: the source identity is gone or exhausted its
+				// retries. Fail this target so it surfaces instead of waiting forever.
+				s.recordFailure(ctx, binding, thunderAgentID, clientID, binding.SecretRefPath,
+					fmt.Errorf("%w: %s", ErrProjectAgentIdentitySourceUnavailable, promotionSource))
+				return
+			case sourceErr != nil:
+				// A read error says nothing about the source: defer without consuming
+				// an attempt, but make it visible.
+				s.logger.Error("Failed to read the source environment binding for project AgentID promotion",
+					"ouID", binding.OUID, "projectName", binding.ProjectName, "agentName", binding.AgentName,
+					"envName", binding.EnvironmentName, "error", sourceErr)
+				s.deferPromotion(ctx, binding)
+				return
+			case source.Status != models.AgentThunderStatusCompleted:
+				// PENDING or IN_PROGRESS: the source is still being provisioned.
+				s.deferPromotion(ctx, binding)
+				return
+			}
+			targetClientID := binding.ThunderClientID
+			if targetClientID == "" {
+				targetClientID, err = thundersvc.GenerateClientID()
+				if err != nil {
+					s.recordFailure(ctx, binding, thunderAgentID, clientID, binding.SecretRefPath,
+						fmt.Errorf("generate target client ID: %w", err))
+					return
+				}
+			}
+			// A fresh secret per attempt. Promote must set it on the target
+			// unconditionally (see its contract), and what Promote returns is
+			// what gets stored below, so a retry after any partial failure still
+			// ends with the target and the stored credential holding one value.
+			targetClientSecret, secretErr := thundersvc.GenerateClientSecret()
+			if secretErr != nil {
+				s.recordFailure(ctx, binding, thunderAgentID, targetClientID, binding.SecretRefPath,
+					fmt.Errorf("generate target client secret: %w", secretErr))
+				return
+			}
+			request := ProjectAgentIdentityPromotionRequest{
+				OrganizationID: binding.OUID, ProjectID: projectID, ProjectName: binding.ProjectName,
+				AgentName: binding.AgentName, SourceEnvironment: promotionSource,
+				TargetEnvironment: binding.EnvironmentName, ProvisioningType: binding.ProvisioningType,
+				ExistingAgentID: source.ThunderAgentID, ExistingClientID: source.ThunderClientID,
+				TargetClientID: targetClientID, TargetClientSecret: targetClientSecret,
+				// Always true for an internal agent, even when a secret reference
+				// already exists: the target secret is overwritten on every
+				// Promote, so the stored one must be overwritten with it.
+				NeedsSecret: !isExternal,
+			}
+			result, promotionErr := promoter.Promote(ctx, request)
+			if errors.Is(promotionErr, ErrProjectAgentIdentityPromotionPathUnavailable) &&
+				(binding.CreatedAt.IsZero() || time.Since(binding.CreatedAt) < promotionPathWaitLimit) {
+				// The identity service has no path for this edge yet. That is a wait,
+				// not a failure: defer without consuming an attempt. Once the wait
+				// limit has passed it falls through to the failure path below. Nothing was
+				// applied, so the target client ID is not persisted here and the
+				// next attempt generates its own (ReleaseClaim cannot store it, and
+				// UpdateAfterAttempt would consume an attempt).
+				s.logger.Warn("Project AgentID promotion path is not available yet, deferring",
+					"ouID", binding.OUID, "projectName", binding.ProjectName, "agentName", binding.AgentName,
+					"sourceEnvironment", promotionSource, "targetEnvironment", binding.EnvironmentName)
+				s.deferPromotionUntil(ctx, binding, time.Now().Add(promotionPathRetryDelay),
+					"Waiting for the identity service to open the promotion path to this environment.")
+				return
+			}
+			if promotionErr != nil {
+				// Promote may have applied the credential before its response was
+				// lost. Keep the generated ID so a retry is idempotent.
+				s.recordFailure(ctx, binding, source.ThunderAgentID, targetClientID, binding.SecretRefPath,
+					fmt.Errorf("promote project AgentID: %w", promotionErr))
+				return
+			}
+			thunderAgentID, clientID, clientSecret = result.AgentID, result.ClientID, result.ClientSecret
+			// From here every failure keeps the generated target client ID, so the
+			// retry reuses it instead of generating a second one.
+			if thunderAgentID == "" || clientID == "" {
+				s.recordFailure(ctx, binding, thunderAgentID, targetClientID, binding.SecretRefPath,
+					errors.New("project AgentID promotion returned an incomplete identity"))
+				return
+			}
+			if isExternal {
+				// Never stored: an external agent obtains a secret only by regenerating it.
+				clientSecret = ""
+			} else if clientSecret == "" {
+				s.recordFailure(ctx, binding, thunderAgentID, targetClientID, binding.SecretRefPath,
+					errors.New("project AgentID promotion did not return the required client secret"))
+				return
+			}
+			if clientID != targetClientID || (!isExternal && clientSecret != targetClientSecret) {
+				// The provider did not set the credential it was handed, so the
+				// target and what would be stored could differ.
+				s.recordFailure(ctx, binding, thunderAgentID, targetClientID, binding.SecretRefPath,
+					errors.New("project AgentID promotion did not apply the requested target credential"))
+				return
+			}
+			promoted = true
+		} else {
+			source, sourceErr := s.projectSourceEnvironment(ctx, binding.OUID, binding.ProjectName)
+			if sourceErr != nil {
+				s.recordFailure(ctx, binding, thunderAgentID, clientID, binding.SecretRefPath, sourceErr)
+				return
+			}
+			if binding.EnvironmentName != source {
+				// Candidates are written only while source resolution is unavailable.
+				// Once mapping recovers, first establish the authoritative source row;
+				// it may not have been present in the creation-time environment list.
+				// Only then remove this empty non-source candidate. Promotion owns
+				// creation of the real target binding.
+				if binding.ThunderAgentID == "" && binding.ThunderClientID == "" && binding.SecretRefPath == "" {
+					sourceBinding := models.AgentThunderClient{
+						OUID:             binding.OUID,
+						ProjectName:      binding.ProjectName,
+						AgentName:        binding.AgentName,
+						EnvironmentName:  source,
+						ProvisioningType: binding.ProvisioningType,
+						Status:           models.AgentThunderStatusPending,
+						RequestedBy:      binding.RequestedBy,
+					}
+					if upsertErr := s.repo.Upsert(ctx, &sourceBinding); upsertErr != nil {
+						s.recordFailure(ctx, binding, "", "", "",
+							fmt.Errorf("write authoritative project identity source binding: %w", upsertErr))
+						return
+					}
+					if deleteErr := s.repo.DeleteByIDs(ctx, []uuid.UUID{binding.ID}); deleteErr != nil {
+						s.recordFailure(ctx, binding, "", "", "",
+							fmt.Errorf("remove non-source project identity candidate: %w", deleteErr))
+					}
+					return
+				}
+				s.recordFailure(ctx, binding, thunderAgentID, clientID, binding.SecretRefPath,
+					fmt.Errorf("%w: %s", ErrProjectAgentIdentityRequiresPromotion, binding.EnvironmentName))
+				return
+			}
 
-		request := ProjectAgentIdentityRequest{
-			OrganizationID: binding.OUID, ProjectID: binding.ProjectName, ProjectName: binding.ProjectName,
-			Environment: binding.EnvironmentName, AgentName: binding.AgentName,
-			ProvisioningType: binding.ProvisioningType, ExistingAgentID: thunderAgentID,
-			ExistingClientID: clientID, NeedsSecret: !isExternal && binding.SecretRefPath == "",
-		}
-		result, provisionErr := s.projectIdentityProvider.Provision(ctx, request)
-		if provisionErr != nil {
-			s.recordFailure(ctx, binding, thunderAgentID, clientID, binding.SecretRefPath, fmt.Errorf("provision project agent identity: %w", provisionErr))
-			return
-		}
-		thunderAgentID, clientID, clientSecret = result.AgentID, result.ClientID, result.ClientSecret
-		if thunderAgentID == "" || clientID == "" {
-			s.recordFailure(ctx, binding, thunderAgentID, clientID, binding.SecretRefPath, errors.New("project AgentID provider returned an incomplete identity"))
-			return
-		}
-		if isExternal {
-			clientSecret = ""
-		} else if request.NeedsSecret && clientSecret == "" {
-			s.recordFailure(ctx, binding, thunderAgentID, clientID, binding.SecretRefPath, errors.New("project AgentID provider did not return the required client secret"))
-			return
+			creator, creatorErr := s.agentCreator(ctx, binding)
+			if creatorErr != nil {
+				// An unverified subject could record the wrong person as the owner:
+				// a repair binding carries the repair caller. Try again later
+				// without using up an attempt.
+				s.deferPromotionUntil(ctx, binding, time.Now().Add(reconcilerTickInterval),
+					"Waiting to find the agent's creator.")
+				return
+			}
+			requestedBy = creator
+			request := ProjectAgentIdentityRequest{
+				OrganizationID: binding.OUID, ProjectID: projectID, ProjectName: binding.ProjectName,
+				Environment: binding.EnvironmentName, AgentName: binding.AgentName,
+				ProvisioningType: binding.ProvisioningType, ExistingAgentID: thunderAgentID,
+				ExistingClientID: clientID, RequestedBy: requestedBy,
+				// An external agent also asks for a secret: in CP mode the control
+				// plane needs a secret value on the environment to apply the AgentID,
+				// so the provider returns one. It is passed to Activate below and
+				// never stored or logged.
+				NeedsSecret: isExternal || binding.SecretRefPath == "",
+			}
+			result, provisionErr := s.projectIdentityProvider.Provision(ctx, request)
+			if provisionErr != nil {
+				s.recordFailure(ctx, binding, thunderAgentID, clientID, binding.SecretRefPath, fmt.Errorf("provision project agent identity: %w", provisionErr))
+				return
+			}
+			thunderAgentID, clientID, clientSecret = result.AgentID, result.ClientID, result.ClientSecret
+			if thunderAgentID == "" || clientID == "" {
+				s.recordFailure(ctx, binding, thunderAgentID, clientID, binding.SecretRefPath, errors.New("project AgentID provider returned an incomplete identity"))
+				return
+			}
+			if request.NeedsSecret && clientSecret == "" {
+				s.recordFailure(ctx, binding, thunderAgentID, clientID, binding.SecretRefPath, errors.New("project AgentID provider did not return the required client secret"))
+				return
+			}
 		}
 	} else {
 		thunderClient, resolveErr := ResolveEnvThunderClient(ctx, s.envResolver, binding.OUID, binding.EnvironmentName)
@@ -873,12 +1205,13 @@ func (s *agentThunderProvisioningService) AttemptProvision(ctx context.Context, 
 		}
 	}
 
-	if s.identityManagementMode == thundersvc.IdentityManagementCPManaged {
+	if s.identityManagementMode == thundersvc.IdentityManagementCPManaged && !promoted {
 		request := ProjectAgentIdentityRequest{
-			OrganizationID: binding.OUID, ProjectID: binding.ProjectName, ProjectName: binding.ProjectName,
+			OrganizationID: binding.OUID, ProjectID: projectID, ProjectName: binding.ProjectName,
 			Environment: binding.EnvironmentName, AgentName: binding.AgentName,
 			ProvisioningType: binding.ProvisioningType, ExistingAgentID: thunderAgentID,
-			ExistingClientID: clientID, NeedsSecret: !isExternal,
+			ExistingClientID: clientID, ClientSecret: clientSecret, RequestedBy: requestedBy,
+			NeedsSecret: !isExternal,
 		}
 		if err := s.projectIdentityProvider.Activate(ctx, request, thunderAgentID); err != nil {
 			s.recordFailure(ctx, binding, thunderAgentID, clientID, secretRefPath, fmt.Errorf("activate project agent identity: %w", err))
@@ -894,6 +1227,21 @@ func (s *agentThunderProvisioningService) AttemptProvision(ctx context.Context, 
 	}); err != nil {
 		s.logger.Error("Failed to record successful agent thunder provisioning", "bindingID", binding.ID, "error", err)
 		return
+	}
+
+	if s.identityManagementMode == thundersvc.IdentityManagementCPManaged && binding.PromotionSource == "" {
+		if _, ok := s.projectIdentityProvider.(ProjectAgentIdentityPromotionProvider); ok {
+			ref := repositories.AgentRef{
+				OUID: binding.OUID, ProjectName: binding.ProjectName, AgentName: binding.AgentName,
+				ProvisioningType: binding.ProvisioningType,
+			}
+			if targets, topologyErr := s.ensureProjectPromotionBindingsLocked(ctx, ref, binding.RequestedBy); topologyErr != nil {
+				s.logger.Warn("Failed to create downstream project AgentID promotion bindings",
+					"ouID", binding.OUID, "projectName", binding.ProjectName, "agentName", binding.AgentName, "error", topologyErr)
+			} else if len(targets) > 0 {
+				go s.attemptAll(context.WithoutCancel(ctx), targets)
+			}
+		}
 	}
 
 	// A credential issued with no request behind it: the actor is this service,
@@ -922,6 +1270,51 @@ func (s *agentThunderProvisioningService) AttemptProvision(ctx context.Context, 
 	// reconciler's periodic sweep lands the credentials once the workload
 	// appears — see reconcileWorkloadInjection.
 	reconcileWorkloadInjection(ctx, s.getWorkloadInjector(), binding, s.logger)
+}
+
+// agentCreator returns the subject recorded as the agent's creator in a provider
+// request: the RequestedBy of the agent's oldest binding, since the first binding
+// is written at agent creation by the creator. That value is empty when the agent
+// was created without a user, for example by a system, and it stays empty: a
+// later binding written by a repair or promotion kick-off carries that caller, who
+// must not become the owner. When the agent has no bindings at all, the binding
+// itself is the only one known, so its own requester is returned. When the
+// bindings cannot be read it returns the error, so the caller defers the attempt
+// instead of sending an unverified subject. It never logs a subject.
+func (s *agentThunderProvisioningService) agentCreator(ctx context.Context, binding models.AgentThunderClient) (string, error) {
+	bindings, err := s.repo.FindByAgent(ctx, binding.OUID, binding.ProjectName, binding.AgentName)
+	if err != nil {
+		s.logger.Warn("Failed to read the agent's bindings to find its creator; deferring the attempt",
+			"ouID", binding.OUID, "projectName", binding.ProjectName, "agentName", binding.AgentName, "error", err)
+		return "", err
+	}
+	if len(bindings) == 0 {
+		return binding.RequestedBy, nil
+	}
+	oldest := bindings[0]
+	for _, b := range bindings[1:] {
+		if b.CreatedAt.Before(oldest.CreatedAt) {
+			oldest = b
+		}
+	}
+	return oldest.RequestedBy, nil
+}
+
+// deferPromotion puts a promotion target back to pending until the reconciler's
+// next tick, without consuming an attempt, while its source environment
+// identity is still being provisioned or cannot be read right now.
+func (s *agentThunderProvisioningService) deferPromotion(ctx context.Context, binding models.AgentThunderClient) {
+	s.deferPromotionUntil(ctx, binding, time.Now().Add(reconcilerTickInterval), "Waiting for the source environment identity.")
+}
+
+// deferPromotionUntil releases the claim on a promotion target with the given
+// next attempt time and note, without consuming an attempt.
+func (s *agentThunderProvisioningService) deferPromotionUntil(
+	ctx context.Context, binding models.AgentThunderClient, next time.Time, note string,
+) {
+	if releaseErr := s.repo.ReleaseClaim(ctx, binding.ID, next, note); releaseErr != nil {
+		s.logger.Error("Failed to defer project AgentID promotion", "bindingID", binding.ID, "error", releaseErr)
+	}
 }
 
 // recordFailure retries cause up to maxProvisionAttempts times before marking
@@ -997,17 +1390,64 @@ func (s *agentThunderProvisioningService) recordFailure(
 // different remediation; everything else collapses to one generic message.
 func userFacingProvisioningError(cause error) string {
 	switch {
+	case errors.Is(cause, utils.ErrProjectNotFound):
+		return "The project no longer exists."
 	case errors.Is(cause, thundersvc.ErrThunderNotProvisioned):
 		return "Identity provider is not set up for this environment yet."
 	case errors.Is(cause, thundersvc.ErrThunderUnreachable):
 		return "Identity provider is temporarily unreachable. Please retry."
+	case errors.Is(cause, ErrProjectAgentIdentitySourceUnavailable):
+		return "The source environment's identity is missing or failed. Fix it first, then retry."
+	case errors.Is(cause, ErrProjectAgentIdentityPromotionPathUnavailable):
+		return "The identity service has no promotion path to this environment yet. Retry once it is enabled."
+	case errors.Is(cause, ErrProjectAgentIdentityEnvironmentIsPipelineSource):
+		return "This environment is now the first environment of the project's pipeline, so its identity cannot be promoted from another environment."
+	case errors.Is(cause, ErrProjectAgentIdentityEnvironmentNotInPipeline):
+		return "This environment is no longer a promotion target in the project's pipeline. Add it back to the pipeline, then retry."
 	default:
 		return "Identity provisioning failed. Please retry."
 	}
 }
 
+// setProjectAgentIdentitySecret generates a fresh secret in AMS and makes it the
+// only valid secret of the binding's AgentID in the binding's environment
+// through the project AgentID provider (CP_MANAGED mode). It returns the secret
+// only after the provider accepted it. It fails closed when the provider cannot
+// set secrets: the legacy per-environment Thunder client is never used here.
+// errPrefix, when set, prefixes the returned error. Neither the secret nor any
+// error returned contains the secret value.
+func (s *agentThunderProvisioningService) setProjectAgentIdentitySecret(
+	ctx context.Context, ouID, projectName, agentName, envName string, binding *models.AgentThunderClient, errPrefix string,
+) (string, error) {
+	wrap := func(err error) error {
+		if errPrefix != "" {
+			return fmt.Errorf("%s: %w", errPrefix, err)
+		}
+		return err
+	}
+	if s.projectIdentitySecretProvider == nil {
+		return "", wrap(errProjectAgentIdentitySecretUnavailable)
+	}
+	projectID, err := s.projectIdentityID(ctx, ouID, projectName)
+	if err != nil {
+		return "", wrap(err)
+	}
+	newSecret, err := thundersvc.GenerateClientSecret()
+	if err != nil {
+		return "", wrap(fmt.Errorf("generate client secret: %w", err))
+	}
+	if err := s.projectIdentitySecretProvider.SetSecret(ctx, ProjectAgentIdentitySecretRequest{
+		OrganizationID: ouID, ProjectID: projectID, ProjectName: projectName,
+		Environment: envName, AgentName: agentName,
+		AgentID: binding.ThunderAgentID, ClientID: binding.ThunderClientID, ClientSecret: newSecret,
+	}); err != nil {
+		return "", wrap(fmt.Errorf("set project agent identity secret: %w", err))
+	}
+	return newSecret, nil
+}
+
 func (s *agentThunderProvisioningService) RegenerateSecret(ctx context.Context, ouID, projectName, agentName, envName string) (models.AgentProvisioningType, string, string, error) {
-	release, err := s.bindingLocks.Lock(ctx, bindingLockKey(ouID, projectName, agentName, envName))
+	release, err := s.lockBinding(ctx, ouID, projectName, agentName, envName)
 	if err != nil {
 		return "", "", "", fmt.Errorf("wait for agent thunder binding lock: %w", err)
 	}
@@ -1024,14 +1464,27 @@ func (s *agentThunderProvisioningService) RegenerateSecret(ctx context.Context, 
 		return "", "", "", fmt.Errorf("%w: %s in %s", utils.ErrAgentIdentityNotProvisioned, agentName, envName)
 	}
 
-	thunderClient, err := ResolveEnvThunderClient(ctx, s.envResolver, ouID, envName)
-	if err != nil {
-		return "", "", "", err
-	}
+	var newSecret string
+	if s.identityManagementMode == thundersvc.IdentityManagementCPManaged {
+		// CP_MANAGED: AMS owns the secret value and the identity control plane is
+		// authoritative, so it must accept the secret BEFORE anything is stored
+		// or returned. If it succeeded but the store below fails, the call errors
+		// and a retry simply regenerates and sets a new secret; a secret the
+		// identity control plane did not accept is never stored or returned.
+		newSecret, err = s.setProjectAgentIdentitySecret(ctx, ouID, projectName, agentName, envName, binding, "")
+		if err != nil {
+			return "", "", "", err
+		}
+	} else {
+		thunderClient, err := ResolveEnvThunderClient(ctx, s.envResolver, ouID, envName)
+		if err != nil {
+			return "", "", "", err
+		}
 
-	newSecret, err := thunderClient.RegenerateAgentSecret(ctx, binding.ThunderAgentID)
-	if err != nil {
-		return "", "", "", err
+		newSecret, err = thunderClient.RegenerateAgentSecret(ctx, binding.ThunderAgentID)
+		if err != nil {
+			return "", "", "", err
+		}
 	}
 
 	// External agent secrets are only returned to the caller and never persisted.
@@ -1063,6 +1516,10 @@ func (s *agentThunderProvisioningService) GetAgentRoles(ctx context.Context, ouI
 		return nil, fmt.Errorf("%w: %s in %s", utils.ErrAgentIdentityNotProvisioned, agentName, envName)
 	}
 
+	if cp, provider := IdentityRolesViaControlPlane(); cp {
+		return agentRolesViaProvider(ctx, provider, ouID, envName, binding.ThunderAgentID)
+	}
+
 	client, err := ResolveEnvThunderIdentity(ctx, s.envResolver, ouID, envName)
 	if err != nil {
 		return nil, err
@@ -1089,6 +1546,10 @@ func (s *agentThunderProvisioningService) GetAgentGroups(ctx context.Context, ou
 		return nil, fmt.Errorf("%w: %s in %s", utils.ErrAgentIdentityNotProvisioned, agentName, envName)
 	}
 
+	if cp, provider := IdentityGroupsViaControlPlane(); cp {
+		return agentGroupsViaProvider(ctx, provider, ouID, envName, binding.ThunderAgentID)
+	}
+
 	client, err := ResolveEnvThunderIdentity(ctx, s.envResolver, ouID, envName)
 	if err != nil {
 		return nil, err
@@ -1107,7 +1568,7 @@ func (s *agentThunderProvisioningService) GetAgentGroups(ctx context.Context, ou
 }
 
 func (s *agentThunderProvisioningService) RevokeSecret(ctx context.Context, ouID, projectName, agentName, envName string) (string, error) {
-	release, err := s.bindingLocks.Lock(ctx, bindingLockKey(ouID, projectName, agentName, envName))
+	release, err := s.lockBinding(ctx, ouID, projectName, agentName, envName)
 	if err != nil {
 		return "", fmt.Errorf("wait for agent thunder binding lock: %w", err)
 	}
@@ -1124,15 +1585,23 @@ func (s *agentThunderProvisioningService) RevokeSecret(ctx context.Context, ouID
 		return "", fmt.Errorf("%w: %s in %s", utils.ErrAgentIdentityNotProvisioned, agentName, envName)
 	}
 
-	thunderClient, err := ResolveEnvThunderClient(ctx, s.envResolver, ouID, envName)
-	if err != nil {
-		return "", err
-	}
-
 	// Rotating without storing the result is deliberate: revoke is a kill
 	// switch, not "give me a fresh usable one" — that is what regenerate is for.
-	if _, err := thunderClient.RegenerateAgentSecret(ctx, binding.ThunderAgentID); err != nil {
-		return "", fmt.Errorf("revoke (rotate) secret: %w", err)
+	if s.identityManagementMode == thundersvc.IdentityManagementCPManaged {
+		// CP_MANAGED: the identity control plane is told a freshly generated secret
+		// that is discarded here (never logged, stored or returned), so the old
+		// secret stops working there. The stored copy is removed below.
+		if _, err := s.setProjectAgentIdentitySecret(ctx, ouID, projectName, agentName, envName, binding, "revoke (rotate) secret"); err != nil {
+			return "", err
+		}
+	} else {
+		thunderClient, err := ResolveEnvThunderClient(ctx, s.envResolver, ouID, envName)
+		if err != nil {
+			return "", err
+		}
+		if _, err := thunderClient.RegenerateAgentSecret(ctx, binding.ThunderAgentID); err != nil {
+			return "", fmt.Errorf("revoke (rotate) secret: %w", err)
+		}
 	}
 
 	if binding.SecretRefPath != "" {
@@ -1144,6 +1613,14 @@ func (s *agentThunderProvisioningService) RevokeSecret(ctx context.Context, ouID
 			// SecretReference CR with no path left pointing at them.
 			s.logger.Warn("Failed to delete stored secret during revoke; leaving secret_ref_path set so a re-revoke retries", "bindingID", binding.ID, "error", err)
 			return binding.ThunderClientID, nil
+		}
+		// The provider cannot see a legacy SecretReference, so delete it
+		// directly, with the same re-revoke retry as above.
+		if isLegacySecretRefPath(binding.SecretRefPath) {
+			if err := s.cleanupLegacySecretRef(ctx, ouID, agentName, envName); err != nil {
+				s.logger.Warn("Failed to clean up legacy SecretReference during revoke; leaving secret_ref_path set so a re-revoke retries", "bindingID", binding.ID, "error", err)
+				return binding.ThunderClientID, nil
+			}
 		}
 		if err := s.repo.UpdateSecretRef(ctx, binding.ID, ""); err != nil {
 			return "", err
@@ -1168,10 +1645,15 @@ func (s *agentThunderProvisioningService) GetIdentityViews(ctx context.Context, 
 			ClientID:         b.ThunderClientID,
 			LastError:        b.LastError,
 			RequestedBy:      b.RequestedBy,
+			CreatedAt:        b.CreatedAt,
 		})
 	}
 
 	return views, nil
+}
+
+func (s *agentThunderProvisioningService) ListAgentCreators(ctx context.Context, ouID string) ([]repositories.AgentRef, error) {
+	return s.repo.ListCreatorsByOu(ctx, ouID)
 }
 
 func (s *agentThunderProvisioningService) GetBindingState(ctx context.Context, ouID, projectName, agentName, envName string) (*AgentThunderBindingState, error) {
@@ -1191,6 +1673,13 @@ func (s *agentThunderProvisioningService) GetBindingState(ctx context.Context, o
 }
 
 func (s *agentThunderProvisioningService) DeleteAllBindings(ctx context.Context, ouID, projectName, agentName string) {
+	if s.identityManagementMode == thundersvc.IdentityManagementCPManaged {
+		if _, err := s.deleteCPIdentityBindings(ctx, ouID, projectName, agentName, nil); err != nil {
+			s.logger.Error("Failed to delete CP-managed AgentIDs; identity bindings retained for retry",
+				"ouID", ouID, "projectName", projectName, "agentName", agentName, "error", err)
+		}
+		return
+	}
 	snapshot, err := s.repo.FindByAgent(ctx, ouID, projectName, agentName)
 	if err != nil {
 		s.logger.Error("Failed to fetch agent thunder bindings for deletion", "ouID", ouID, "agentName", agentName, "error", err)
@@ -1216,7 +1705,7 @@ func (s *agentThunderProvisioningService) DeleteAllBindings(ctx context.Context,
 	bindings := make([]models.AgentThunderClient, 0, len(snapshot))
 	releases := make([]func(), 0, len(snapshot))
 	for _, b := range snapshot {
-		release, lockErr := s.bindingLocks.Lock(ctx, bindingLockKey(ouID, projectName, agentName, b.EnvironmentName))
+		release, lockErr := s.lockBinding(ctx, ouID, projectName, agentName, b.EnvironmentName)
 		if lockErr != nil {
 			s.logger.Warn("Agent thunder binding deletion cancelled while waiting for binding lock",
 				"ouID", ouID, "bindingID", b.ID, "agentName", agentName, "env", b.EnvironmentName, "error", lockErr)
@@ -1287,7 +1776,6 @@ func (s *agentThunderProvisioningService) DeleteAllBindings(ctx context.Context,
 	// otherwise a binding with a fast cleanup would still sit blocked behind
 	// however long its siblings' Thunder/OpenBao calls take, even though
 	// nothing about it depends on them.
-	injector := s.getWorkloadInjector()
 	for i, b := range bindings {
 		func() {
 			defer releases[i]()
@@ -1297,23 +1785,18 @@ func (s *agentThunderProvisioningService) DeleteAllBindings(ctx context.Context,
 			// that never completed (a crash between storeCredential creating it and
 			// UpdateAfterAttempt persisting ThunderAgentID/SecretRefPath would
 			// otherwise leave it permanently orphaned, since it precedes the
-			// early-return below).
-			//
-			// The secret provider deletes first: it owns the SecretReference and
-			// its stored value, and finds them through the secret API. Deleting the
-			// SecretReference directly before that would hide it from the provider,
-			// which then skips the delete and leaves the stored value behind. The
-			// direct cleanup runs after, for a legacy SecretReference the identity
-			// injection service created itself, which the secret API cannot see.
+			// early-return below). The secret provider owns the SecretReference
+			// and deletes it with the stored value. A legacy binding's
+			// SecretReference is invisible to the provider, so it is deleted
+			// directly afterwards.
 			if b.ProvisioningType == models.AgentProvisioningTypeInternal {
 				if err := s.deleteCredential(ctx, ouID, projectName, agentName, b.EnvironmentName); err != nil {
 					s.logger.Warn("Failed to delete stored agent secret", "ouID", ouID, "bindingID", b.ID, "agentName", agentName, "env", b.EnvironmentName, "error", err)
 				}
-				if injector == nil {
-					s.logger.Warn("Skipping agent identity SecretReference cleanup: no workload injector configured",
-						"ouID", ouID, "bindingID", b.ID, "agentName", agentName, "env", b.EnvironmentName)
-				} else if err := injector.CleanupForEnvironment(ctx, ouID, agentName, b.EnvironmentName); err != nil {
-					s.logger.Warn("Failed to clean up agent identity data-plane SecretReference", "ouID", ouID, "bindingID", b.ID, "agentName", agentName, "env", b.EnvironmentName, "error", err)
+				if isLegacySecretRefPath(b.SecretRefPath) {
+					if err := s.cleanupLegacySecretRef(ctx, ouID, agentName, b.EnvironmentName); err != nil {
+						s.logger.Warn("Failed to clean up legacy agent identity SecretReference", "ouID", ouID, "bindingID", b.ID, "agentName", agentName, "env", b.EnvironmentName, "error", err)
+					}
 				}
 			}
 			if b.ThunderAgentID == "" {

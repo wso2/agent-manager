@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -71,14 +72,14 @@ type MCPProxyDeploymentYAML struct {
 
 // MCPProxyDeploymentSpec represents the deployment spec section.
 type MCPProxyDeploymentSpec struct {
-	DisplayName string             `yaml:"displayName" json:"displayName"`
-	Version     string             `yaml:"version" json:"version"`
-	Context     string             `yaml:"context" json:"context"`
-	Vhost       *string            `yaml:"vhost" json:"vhost"`
-	Upstream    MCPProxyUpstream   `yaml:"upstream" json:"upstream"`
-	Resilience  *models.Resilience `yaml:"resilience,omitempty" json:"resilience,omitempty"`
-	SpecVersion string             `yaml:"specVersion" json:"specVersion"`
-	Policies    []models.MCPPolicy `yaml:"policies,omitempty" json:"policies,omitempty"`
+	DisplayName  string             `yaml:"displayName" json:"displayName"`
+	Version      string             `yaml:"version" json:"version"`
+	Context      string             `yaml:"context" json:"context"`
+	Vhost        *string            `yaml:"vhost" json:"vhost"`
+	Upstream     MCPProxyUpstream   `yaml:"upstream" json:"upstream"`
+	Resilience   *models.Resilience `yaml:"resilience,omitempty" json:"resilience,omitempty"`
+	SpecVersions []string           `yaml:"specVersions,omitempty" json:"specVersions,omitempty"`
+	Policies     []models.MCPPolicy `yaml:"policies,omitempty" json:"policies,omitempty"`
 }
 
 // MCPProxyUpstream represents the flat upstream shape expected by the gateway.
@@ -118,6 +119,10 @@ func mcpProxyEnvArtifactHandle(proxyHandle, endpointHandle, envID string) string
 // (buildAgentMCPConfigProxy) this is the proxy's OWN artifact: the context/version/vhost
 // inherit from the parent proxy's shared metadata — shared by every agent that references
 // it — and the artifact identity is the stable (endpoint, environment) ArtifactUUID.
+//
+// A project proxy is served at its project-prefixed context (mcpGatewayContext) under the
+// display name "<project> <name>"; an org proxy's context and display name (its handle) are
+// unchanged.
 func buildMCPProxyEnvArtifact(source *models.MCPProxy, endpoint *models.MCPProxyEndpoint, ee *models.MCPProxyEndpointEnvironment) *models.MCPProxy {
 	proxyHandle := source.Handle
 	if source.Artifact != nil && source.Artifact.Handle != "" {
@@ -140,17 +145,33 @@ func buildMCPProxyEnvArtifact(source *models.MCPProxy, endpoint *models.MCPProxy
 		upstream.Main = &endpointCopy
 	}
 
+	contextPath := source.Configuration.Context
+	// The gateway display name only; the artifacts row keeps the handle as its name, which keeps
+	// uq_artifact_name_version_ou_id apart from the proxy's own row and its other environments.
+	var displayArtifact *models.Artifact
+	if source.ProjectUUID != nil {
+		gatewayContext := mcpGatewayContext(source, "")
+		contextPath = &gatewayContext
+		displayArtifact = &models.Artifact{
+			UUID: ee.ArtifactUUID, Handle: handle, Version: version, Kind: models.KindMCPMapping,
+			Name: models.MCPProxyGatewayDisplayName(source.ProjectName, source.Configuration.Name),
+		}
+	}
+
 	return &models.MCPProxy{
 		UUID:        ee.ArtifactUUID,
 		Description: source.Description,
 		Status:      source.Status,
+		Artifact:    displayArtifact,
 		Configuration: models.MCPProxyConfig{
 			Name:         handle,
 			Version:      version,
-			Context:      source.Configuration.Context,
+			Context:      contextPath,
 			Vhost:        source.Configuration.Vhost,
 			SpecVersion:  source.Configuration.SpecVersion,
+			SpecVersions: cfg.SpecVersions,
 			Upstream:     upstream,
+			Resilience:   cfg.Resilience,
 			Policies:     cfg.Policies,
 			Capabilities: cfg.Capabilities,
 			Security:     cfg.Security,
@@ -230,10 +251,13 @@ func (s *MCPProxyService) deployMCPProxyEndpoints(ctx context.Context, tx *gorm.
 			return fmt.Errorf("%s: %w", d.label, err)
 		}
 	}
+	sort.SliceStable(deploys, func(i, j int) bool { return gatewayOrderKey(deploys[i].gateway) < gatewayOrderKey(deploys[j].gateway) })
+	if err := s.lockMCPGateways(tx, deploys); err != nil {
+		return err
+	}
 	if err := s.lockMCPStatusRows(ctx, tx, deploys, ouID); err != nil {
 		return err
 	}
-	sort.SliceStable(deploys, func(i, j int) bool { return gatewayOrderKey(deploys[i].gateway) < gatewayOrderKey(deploys[j].gateway) })
 	for _, d := range deploys {
 		if err := s.deployMCPArtifact(ctx, tx, d.artifact, ouID, d.env, d.gateway); err != nil {
 			return fmt.Errorf("%s: deploy: %w", d.label, err)
@@ -242,8 +266,29 @@ func (s *MCPProxyService) deployMCPProxyEndpoints(ctx context.Context, tx *gorm.
 	return nil
 }
 
-// lockMCPStatusRows takes the save's status-row locks before its first event takes a gateway's, the order a render of
-// one binding takes: deploying binding a publishes on the gateway before binding b's row is written.
+// lockMCPGateways takes the gateway lock of every binding with a gateway, in gateway order (deploys is sorted), before
+// lockMCPStatusRows. A render's write-back takes its gateway's lock and then writes the status row, so a save that held
+// status rows while waiting for a gateway could deadlock with it. The deploy takes the same locks again, which a
+// transaction-level advisory lock allows.
+func (s *MCPProxyService) lockMCPGateways(tx *gorm.DB, deploys []mcpEnvDeploy) error {
+	if s.gatewayRepo == nil {
+		return nil
+	}
+	var last uuid.UUID
+	for _, d := range deploys {
+		if d.gateway == nil || *d.gateway == last {
+			continue
+		}
+		last = *d.gateway
+		if err := s.gatewayRepo.AcquireGatewayLock(tx, last.String()); err != nil {
+			return fmt.Errorf("failed to lock gateway %s: %w", last, err)
+		}
+	}
+	return nil
+}
+
+// lockMCPStatusRows takes the save's status-row locks after its gateway locks (lockMCPGateways) and before its first
+// event: deploying binding a publishes on the gateway before binding b's row is written.
 func (s *MCPProxyService) lockMCPStatusRows(ctx context.Context, tx *gorm.DB, deploys []mcpEnvDeploy, ouID string) error {
 	if s.deploymentRepo == nil {
 		return nil
@@ -336,7 +381,15 @@ func (s *MCPProxyService) deleteMCPProxyEnvironmentArtifacts(ctx context.Context
 			if err != nil {
 				return err
 			}
+			// The artifact's API keys go with its rows; the gateways are told in the same transaction.
+			publishRevoked, err := s.apiKeyBroadcaster.stageArtifactKeysRevokedTx(ctx, tx, ouID, artifactUUID)
+			if err != nil {
+				return err
+			}
 			if err := deleteMCPArtifactRows(tx, artifactUUID, ouID); err != nil {
+				return err
+			}
+			if err := publishRevoked(); err != nil {
 				return err
 			}
 			return events.Publish(ctx, tx)
@@ -376,14 +429,14 @@ func (s *MCPProxyService) prepareMCPArtifactDeletes(
 	return events, nil
 }
 
-func (s *MCPProxyService) generateMCPProxyDeploymentYAML(proxy *models.MCPProxy, proxyHandle string, scopes []models.MCPProxyScope) (string, error) {
-	return renderMCPProxy(proxy, proxyHandle, scopes)
+func (s *MCPProxyService) generateMCPProxyDeploymentYAML(proxy *models.MCPProxy, proxyHandle string, scopes []models.MCPProxyScope, audiences ...string) (string, error) {
+	return renderMCPProxy(proxy, proxyHandle, scopes, audiences...)
 }
 
 // renderMCPProxy is one (endpoint, environment) artifact's gateway configuration; proxyHandle is the source proxy's
 // handle the scope policies are prefixed with.
-func renderMCPProxy(proxy *models.MCPProxy, proxyHandle string, scopes []models.MCPProxyScope) (string, error) {
-	deployment, err := buildMCPProxyDeploymentYAML(proxy, proxyHandle, scopes)
+func renderMCPProxy(proxy *models.MCPProxy, proxyHandle string, scopes []models.MCPProxyScope, audiences ...string) (string, error) {
+	deployment, err := buildMCPProxyDeploymentYAML(proxy, proxyHandle, scopes, audiences...)
 	if err != nil {
 		return "", err
 	}
@@ -394,15 +447,18 @@ func renderMCPProxy(proxy *models.MCPProxy, proxyHandle string, scopes []models.
 	return string(yamlBytes), nil
 }
 
-func buildMCPProxyDeploymentYAML(proxy *models.MCPProxy, proxyHandle string, scopes []models.MCPProxyScope) (*MCPProxyDeploymentYAML, error) {
+func buildMCPProxyDeploymentYAML(proxy *models.MCPProxy, proxyHandle string, scopes []models.MCPProxyScope, audiences ...string) (*MCPProxyDeploymentYAML, error) {
 	contextValue := "/"
 	if proxy.Configuration.Context != nil && strings.TrimSpace(*proxy.Configuration.Context) != "" {
 		contextValue = *proxy.Configuration.Context
 	}
 
-	specVersion := proxy.Configuration.SpecVersion
-	if strings.TrimSpace(specVersion) == "" {
-		specVersion = mcpProtocolVersion
+	// The gateway always gets the MCP versions as the specVersions list. A proxy saved before the
+	// list existed has only the single SpecVersion, sent as a one-item list; with neither, the
+	// default version is sent.
+	specVersions := []string{mcpSpecVersionJune2025}
+	if storedVersions := obtainStoredMCPSpecVersions(proxy.Configuration); storedVersions != nil {
+		specVersions = *storedVersions
 	}
 
 	upstream := MCPProxyUpstream{}
@@ -419,7 +475,7 @@ func buildMCPProxyDeploymentYAML(proxy *models.MCPProxy, proxyHandle string, sco
 	if err != nil {
 		return nil, err
 	}
-	policies = appendMCPIdentityAuthPolicies(policies, proxy.Configuration.Security, proxyHandle, scopes)
+	policies = appendMCPIdentityAuthPolicies(policies, proxy.Configuration.Security, proxyHandle, scopes, audiences...)
 	policies = appendMCPBackendAuthPolicy(policies, upstreamAuth)
 	policies = mergeMCPPoliciesForDeployment(normalizeMCPPoliciesForDeployment(policies))
 	handle := proxy.Handle
@@ -445,14 +501,14 @@ func buildMCPProxyDeploymentYAML(proxy *models.MCPProxy, proxyHandle string, sco
 		Kind:       kindMCPProxy,
 		Metadata:   DeploymentMetadata{Name: handle},
 		Spec: MCPProxyDeploymentSpec{
-			DisplayName: displayName,
-			Version:     version,
-			Context:     contextValue,
-			Vhost:       proxy.Configuration.Vhost,
-			Upstream:    upstream,
-			Resilience:  proxy.Configuration.Resilience,
-			SpecVersion: specVersion,
-			Policies:    policies,
+			DisplayName:  displayName,
+			Version:      version,
+			Context:      contextValue,
+			Vhost:        proxy.Configuration.Vhost,
+			Upstream:     upstream,
+			Resilience:   proxy.Configuration.Resilience,
+			SpecVersions: specVersions,
+			Policies:     policies,
 		},
 	}, nil
 }
@@ -528,19 +584,14 @@ func appendMCPAPIKeyAuthPolicy(policies []models.MCPPolicy, security *models.Sec
 // it before delegating to jwt-auth (wso2/gateway-controllers commit 7045133,
 // mcp-auth v1.1.1). Tools with no covering scope get no mcp-authz rule — gateway
 // default-permit means authenticated-only.
-func appendMCPIdentityAuthPolicies(policies []models.MCPPolicy, security *models.SecurityConfig, proxyHandle string, scopes []models.MCPProxyScope) []models.MCPPolicy {
+func appendMCPIdentityAuthPolicies(policies []models.MCPPolicy, security *models.SecurityConfig, proxyHandle string, scopes []models.MCPProxyScope, audiences ...string) []models.MCPPolicy {
 	if !mcpIdentityEnabled(security) {
 		return policies
 	}
 
-	// Invert scope->tools into one mcp-authz rule per tool. ONE rule per tool is
-	// load-bearing: the gateway ANDs multiple matching rules together but ORs the
-	// scopes inside a rule (checkScopes in wso2/gateway-controllers
-	// policies/mcp-authz/mcp-authz.go:515 passes on the FIRST matching token
-	// scope). A tool covered by several scopes must therefore carry them all in
-	// a single rule's requiredScopes. NOTE: that policy's definition YAML
-	// *describes* all-of semantics; the shipped code is any-of. Re-verify on any
-	// gateway policy version bump.
+	// The v1 gateway policy requires every matching rule to pass and accepts any
+	// listed scope within a rule. Emit one rule per tool and scope so a caller
+	// must hold every scope assigned to the tool.
 	toolScopes := map[string][]string{}
 	scopeSet := map[string]struct{}{}
 	for _, sc := range scopes {
@@ -559,11 +610,21 @@ func appendMCPIdentityAuthPolicies(policies []models.MCPPolicy, security *models
 	for _, tool := range toolNames {
 		reqs := toolScopes[tool]
 		sort.Strings(reqs)
-		toolRules = append(toolRules, map[string]interface{}{"name": tool, "requiredScopes": reqs})
+		for _, scope := range slices.Compact(reqs) {
+			toolRules = append(toolRules, map[string]interface{}{"name": tool, "requiredScopes": []string{scope}})
+		}
 	}
 
 	authParams := map[string]interface{}{
 		"issuers": []interface{}{mcpIdentityIssuerKeyManager},
+	}
+	// audiences, when given, make mcp-auth (jwt-auth) reject tokens minted for another resource.
+	if len(audiences) > 0 {
+		aud := make([]interface{}, 0, len(audiences))
+		for _, a := range audiences {
+			aud = append(aud, a)
+		}
+		authParams["audiences"] = aud
 	}
 	// Every scope of the proxy, including ones covering no tool: the union is what
 	// a client should ask for, not what any single call enforces.

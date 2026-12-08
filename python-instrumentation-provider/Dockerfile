@@ -5,7 +5,7 @@
 ARG PYTHON_VERSION=3.11
 # traceloop-sdk (OpenLLMetry) version pinned into this image. One pinned version
 # per AMP instrumentation image; bump it by building a new AMP instrumentation version.
-ARG TRACELOOP_VERSION=0.62.4
+ARG TRACELOOP_VERSION=0.63.1
 
 ############### STAGE 1 — BUILD INSTRUMENTATION PACKAGES ###############
 FROM public.ecr.aws/docker/library/python:${PYTHON_VERSION}-slim AS otel-tracing
@@ -47,4 +47,7 @@ RUN chmod +x /usr/local/bin/setup-instrumentation.py
 USER 1000:1000
 
 ENV INSTRUMENTATION_PROVIDER=otel-tracing
+# Kubernetes tracks init completion by the copy script's exit status.
+HEALTHCHECK NONE
+
 CMD ["python3", "/usr/local/bin/setup-instrumentation.py"]

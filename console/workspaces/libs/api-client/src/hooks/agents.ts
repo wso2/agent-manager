@@ -24,7 +24,7 @@ import {
   provisionAgentIdentity, regenerateAgentIdentitySecret, retryAgentIdentityProvisioning,
   revokeAgentIdentitySecret,
 } from "../apis";
-import { SLOW_POLL_INTERVAL } from "../utils";
+import { SLOW_POLL_INTERVAL, listAllPages } from "../utils";
 import type {
   AgentListResponse,
   AgentResponse,
@@ -32,6 +32,7 @@ import type {
   AgentSummaryListResponse,
   CreateAgentPathParams,
   CreateAgentRequest,
+  AgentDeleteResponse,
   DeleteAgentPathParams,
   GetAgentPathParams,
   ListAgentsPathParams,
@@ -75,6 +76,31 @@ export function useListAgents(
   return useApiQuery<AgentListResponse>({
     queryKey: ['agents', params, query],
     queryFn: () => listAgents(params, query, getToken),
+    enabled: !!params.orgName && !!params.projName,
+  });
+}
+
+/** Every agent in a project, across all pages. */
+export async function listAllAgents(
+  params: ListAgentsPathParams,
+  getToken?: () => Promise<string>,
+): Promise<AgentListResponse> {
+  const { first, all } = await listAllPages(
+    (query) => listAgents(params, query, getToken),
+    (page) => page.agents,
+  );
+  return { ...first, agents: all, limit: all.length };
+}
+
+/**
+ * Hook to list every agent in a project, for pickers that must offer all of
+ * them.
+ */
+export function useListAllAgents(params: ListAgentsPathParams) {
+  const { getToken } = useAuthHooks();
+  return useApiQuery<AgentListResponse>({
+    queryKey: ['agents', params, 'all'],
+    queryFn: () => listAllAgents(params, getToken),
     enabled: !!params.orgName && !!params.projName,
   });
 }
@@ -192,12 +218,19 @@ export function useUpdateAgentBuildParameters() {
 export function useDeleteAgent() {
     const { getToken } = useAuthHooks();
     const queryClient = useQueryClient();
-    return useApiMutation<void, unknown, DeleteAgentPathParams>({
+    return useApiMutation<AgentDeleteResponse | undefined, unknown, DeleteAgentPathParams>({
       action: { verb: 'delete', target: 'agent' },
         mutationFn: (params) => deleteAgent(params, getToken),
-        onSuccess: () => {
+        // On failure too: the delete can fail after it removed the agent and its link (for
+        // example in the artifact cleanup), and the lists must not keep showing it.
+        onSettled: () => {
             queryClient.invalidateQueries({ queryKey: ['agents'] });
             queryClient.invalidateQueries({ queryKey: ['org-agents'] });
+            // The delete also clears the agent's Shadow Agent Discovery link, so refresh the
+            // scans, the Discovery counts and Agent Registry's unmanaged list. Refresh the
+            // managed list too, so the agent is not shown as managed and unmanaged at once.
+            queryClient.invalidateQueries({ queryKey: ['shadow-agents'] });
+            queryClient.invalidateQueries({ queryKey: ['agent-registry'] });
         },
     });
 }

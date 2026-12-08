@@ -50,7 +50,11 @@ func MainMCPScopes() []string {
 		AgentBuild,
 		AgentEnvNonProduction,
 		AgentSuspend,
+		AgentUpdate,
 		EnvironmentRead,
+		LLMProviderRead,
+		LLMProviderUpdate,
+		MCPServerRead,
 	}
 	scopes := make([]string, 0, len(permissions))
 	for _, permission := range permissions {
@@ -214,6 +218,36 @@ const (
 	MonitorExecute      Permission = "monitor:execute"
 	MonitorScoreRead    Permission = "monitor:score-read"
 	MonitorScorePublish Permission = "monitor:score-publish"
+)
+
+// Events permissions — event destinations, org subscriptions and the org's
+// delivery log, granted to Admin only. Project and agent subscriptions are
+// part of the project or agent and use their read and update permissions.
+const (
+	EventsRead   Permission = "events:read"
+	EventsManage Permission = "events:manage"
+)
+
+// Shadow Agent Discovery permissions — provider connections (which hold
+// admin credentials), scans, findings and onboarding, granted to Admin only:
+// findings expose the org's provider usage and owner hints. Publish is carried
+// by the scan command's short-lived token (minted with the scan client,
+// AMP_SHADOW_RUNNER_CLIENT_ID, never amp-api-client) to publish source code
+// scan results.
+const (
+	ShadowAgentRead    Permission = "shadow-agent:read"
+	ShadowAgentManage  Permission = "shadow-agent:manage"
+	ShadowAgentPublish Permission = "shadow-agent:publish"
+)
+
+// Agent registry permissions — the org-level registry: one view of every agent across all
+// projects, with its governance (AgentID status, LLM configurations and guardrails, MCP servers
+// and tools, monitors, endpoint security). Granted to Admin only, as Shadow Agent Discovery is;
+// it is required on top of agent:read by the registry views (view=registry) of the agent list
+// and of an agent. It gates this aggregated view, not the data in it: most of it can also be read
+// agent by agent through routes that need agent:read (and monitor:read for monitors).
+const (
+	AgentRegistryRead Permission = "agent-registry:read"
 )
 
 // Observability permissions — data-read scopes enforced by agent-manager-observer

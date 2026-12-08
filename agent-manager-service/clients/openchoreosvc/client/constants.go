@@ -372,3 +372,13 @@ var defaultListLimit = 100
 // maxListPages bounds the number of pages fetched when paging through an OpenChoreo list API,
 // guarding against an unbounded loop if the server keeps returning a next cursor.
 const maxListPages = 100
+
+// componentLabelKey is the label OpenChoreo puts on every release binding, naming its component.
+const componentLabelKey = "openchoreo.dev/component"
+
+// agentNamesPerBindingQuery is how many agent names one release binding query filters by, so the
+// label selector stays well within a URL's length (agent names are at most 63 characters).
+const agentNamesPerBindingQuery = 50
+
+// maxConcurrentBindingQueries caps how many of those queries run at once.
+const maxConcurrentBindingQueries = 4

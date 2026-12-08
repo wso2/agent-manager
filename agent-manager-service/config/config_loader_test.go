@@ -20,6 +20,8 @@ import (
 	"bytes"
 	"fmt"
 	"log/slog"
+	"os"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -376,6 +378,67 @@ func TestValidateServerPublicURL(t *testing.T) {
 	}
 }
 
+func TestValidateShadowRunnerAMPURL(t *testing.T) {
+	tests := []struct {
+		name        string
+		url         string
+		wantErrors  int
+		errContains string
+	}{
+		{name: "empty is not checked", url: "", wantErrors: 0},
+		{name: "valid https URL", url: "https://amp.example.com", wantErrors: 0},
+		{name: "valid http URL with port", url: "http://localhost:9000", wantErrors: 0},
+		{
+			name:        "non-http(s) scheme rejected",
+			url:         "ftp://amp.example.com",
+			wantErrors:  1,
+			errContains: "AMP_SHADOW_RUNNER_AMP_URL \"ftp://amp.example.com\" must use http or https",
+		},
+		{
+			name:        "missing host rejected",
+			url:         "https://",
+			wantErrors:  1,
+			errContains: "must have a non-empty host",
+		},
+		{
+			name:        "bare string rejected",
+			url:         "not-a-url",
+			wantErrors:  2,
+			errContains: "AMP_SHADOW_RUNNER_AMP_URL",
+		},
+		{
+			name:        "unparsable URL rejected",
+			url:         "http://[::1",
+			wantErrors:  1,
+			errContains: "is not a valid URL",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := &Config{ShadowRunner: ShadowRunnerConfig{AMPURL: tc.url}}
+			r := &configReader{}
+			validateShadowRunnerAMPURL(cfg, r)
+
+			if len(r.errors) != tc.wantErrors {
+				t.Fatalf("expected %d errors, got %d: %v", tc.wantErrors, len(r.errors), r.errors)
+			}
+			if tc.errContains != "" {
+				found := false
+				for _, e := range r.errors {
+					if strings.Contains(e.Error(), tc.errContains) {
+						found = true
+						break
+					}
+				}
+				if !found {
+					t.Errorf("expected an error containing %q, got %v", tc.errContains, r.errors)
+				}
+			}
+		})
+	}
+}
+
 func TestValidateObserverURLs(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -561,7 +624,7 @@ func TestValidateSecretManagerConfig(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg := &Config{SecretManager: SecretManagerConfig{AgentIdentityRefreshInterval: tc.interval}}
+			cfg := &Config{SecretManager: SecretManagerConfig{AgentIdentityRefreshInterval: tc.interval, AgentIdentityForceSyncWait: "20s", AgentIdentityForceSyncApplyTimeout: "2m"}}
 			r := &configReader{}
 			validateSecretManagerConfig(cfg, r)
 
@@ -1272,6 +1335,169 @@ func TestValidateAuditQueryConfig(t *testing.T) {
 			}
 			if tt.errContains != "" && !strings.Contains(errs[0].Error(), tt.errContains) {
 				t.Fatalf("error %q does not mention %q", errs[0].Error(), tt.errContains)
+			}
+		})
+	}
+}
+
+func TestValidateSecretManagerConfig_ForceSyncWait(t *testing.T) {
+	for _, tc := range []struct {
+		wait    string
+		wantErr bool
+	}{{"20s", false}, {"1m", false}, {"bad", true}, {"0s", true}, {"-1s", true}} {
+		for _, name := range []string{"AGENT_IDENTITY_FORCE_SYNC_WAIT", "AGENT_IDENTITY_FORCE_SYNC_APPLY_TIMEOUT"} {
+			sm := SecretManagerConfig{AgentIdentityRefreshInterval: "15s", AgentIdentityForceSyncWait: "20s", AgentIdentityForceSyncApplyTimeout: "2m"}
+			if name == "AGENT_IDENTITY_FORCE_SYNC_WAIT" {
+				sm.AgentIdentityForceSyncWait = tc.wait
+			} else {
+				sm.AgentIdentityForceSyncApplyTimeout = tc.wait
+			}
+			r := &configReader{}
+			validateSecretManagerConfig(&Config{SecretManager: sm}, r)
+			if (len(r.errors) > 0) != tc.wantErr {
+				t.Errorf("%s %q: wantErr=%v got %v", name, tc.wait, tc.wantErr, r.errors)
+			}
+			if tc.wantErr && (len(r.errors) != 1 || !strings.Contains(r.errors[0].Error(), name)) {
+				t.Errorf("%s %q: expected one error naming the variable, got %v", name, tc.wait, r.errors)
+			}
+		}
+	}
+}
+
+func TestLoadEnvs_AgentIdentityForceSyncWait(t *testing.T) {
+	for k, v := range map[string]string{
+		"OPEN_CHOREO_BASE_URL": "http://localhost/api/v1",
+		"DB_HOST":              "localhost",
+		"DB_USER":              "unit",
+		"DB_PASSWORD":          "unit",
+		"DB_NAME":              "unit",
+	} {
+		t.Setenv(k, v)
+	}
+
+	t.Run("periodic fallback defaults to 10m", func(t *testing.T) {
+		t.Setenv("AGENT_IDENTITY_REFRESH_INTERVAL", "")
+		loadEnvs()
+		if got := config.SecretManager.AgentIdentityRefreshInterval; got != "10m" {
+			t.Errorf("AgentIdentityRefreshInterval = %q, want 10m", got)
+		}
+	})
+
+	t.Run("defaults to 20s", func(t *testing.T) {
+		t.Setenv("AGENT_IDENTITY_FORCE_SYNC_WAIT", "")
+		loadEnvs()
+		if got := config.SecretManager.AgentIdentityForceSyncWait; got != "20s" {
+			t.Errorf("AgentIdentityForceSyncWait = %q, want 20s", got)
+		}
+	})
+
+	t.Run("override is honored", func(t *testing.T) {
+		t.Setenv("AGENT_IDENTITY_FORCE_SYNC_WAIT", "45s")
+		loadEnvs()
+		if got := config.SecretManager.AgentIdentityForceSyncWait; got != "45s" {
+			t.Errorf("AgentIdentityForceSyncWait = %q, want 45s", got)
+		}
+	})
+
+	t.Run("apply timeout defaults to 2m and can be overridden", func(t *testing.T) {
+		t.Setenv("AGENT_IDENTITY_FORCE_SYNC_APPLY_TIMEOUT", "")
+		loadEnvs()
+		if got := config.SecretManager.AgentIdentityForceSyncApplyTimeout; got != "2m" {
+			t.Errorf("AgentIdentityForceSyncApplyTimeout = %q, want 2m", got)
+		}
+		t.Setenv("AGENT_IDENTITY_FORCE_SYNC_APPLY_TIMEOUT", "5m")
+		loadEnvs()
+		if got := config.SecretManager.AgentIdentityForceSyncApplyTimeout; got != "5m" {
+			t.Errorf("AgentIdentityForceSyncApplyTimeout = %q, want 5m", got)
+		}
+	})
+}
+
+func TestLoadEnvs_A2ACardTestUpstreamHosts(t *testing.T) {
+	requiredEnv := map[string]string{
+		"OPEN_CHOREO_BASE_URL": "http://localhost/api/v1",
+		"DB_HOST":              "localhost",
+		"DB_USER":              "unit",
+		"DB_PASSWORD":          "unit",
+		"DB_NAME":              "unit",
+	}
+
+	t.Run("entries are trimmed and empty ones dropped", func(t *testing.T) {
+		for k, v := range requiredEnv {
+			t.Setenv(k, v)
+		}
+		t.Setenv("A2A_CARD_TEST_UPSTREAM_HOSTS", " A.example ,, c.example. ")
+		loadEnvs()
+
+		want := []string{"A.example", "c.example."}
+		if got := config.A2ACardTestUpstreamHosts; !reflect.DeepEqual(got, want) {
+			t.Errorf("A2ACardTestUpstreamHosts = %v, want %v", got, want)
+		}
+	})
+
+	t.Run("unset loads empty", func(t *testing.T) {
+		for k, v := range requiredEnv {
+			t.Setenv(k, v)
+		}
+		t.Setenv("A2A_CARD_TEST_UPSTREAM_HOSTS", "")
+		loadEnvs()
+
+		if got := config.A2ACardTestUpstreamHosts; len(got) != 0 {
+			t.Errorf("A2ACardTestUpstreamHosts = %v, want empty", got)
+		}
+	})
+}
+
+func TestReadPolicyHubBaseURL(t *testing.T) {
+	t.Run("unset uses public default", func(t *testing.T) {
+		t.Setenv("POLICY_HUB_BASE_URL", "")
+		if err := os.Unsetenv("POLICY_HUB_BASE_URL"); err != nil {
+			t.Fatal(err)
+		}
+		if got := readPolicyHubBaseURL(); got != defaultPolicyHubBaseURL {
+			t.Errorf("got %q, want default %q", got, defaultPolicyHubBaseURL)
+		}
+	})
+	t.Run("set empty disables the hub", func(t *testing.T) {
+		t.Setenv("POLICY_HUB_BASE_URL", "")
+		if got := readPolicyHubBaseURL(); got != "" {
+			t.Errorf("got %q, want empty", got)
+		}
+	})
+	t.Run("custom value is used as-is", func(t *testing.T) {
+		t.Setenv("POLICY_HUB_BASE_URL", "https://hub.example.com/policies")
+		if got := readPolicyHubBaseURL(); got != "https://hub.example.com/policies" {
+			t.Errorf("got %q", got)
+		}
+	})
+}
+
+func TestValidatePolicyHubBaseURL(t *testing.T) {
+	tests := []struct {
+		name       string
+		url        string
+		wantErrors int
+	}{
+		{"valid https", "https://hub.example.com/policies", 0},
+		{"valid http", "http://localhost:8080/policies", 0},
+		{"empty disables the hub", "", 0},
+		{"unparsable", "%", 1},
+		{"relative path", "/policies", 1},
+		{"unsupported scheme", "ftp://x", 1},
+		{"missing host", "https:///policies", 1},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := &Config{PolicyHub: PolicyHubConfig{BaseURL: tc.url}}
+			r := &configReader{}
+			validatePolicyHubBaseURL(cfg, r)
+			if len(r.errors) != tc.wantErrors {
+				t.Fatalf("expected %d errors, got %d: %v", tc.wantErrors, len(r.errors), r.errors)
+			}
+			for _, e := range r.errors {
+				if !strings.Contains(e.Error(), "POLICY_HUB_BASE_URL") {
+					t.Errorf("error should name the variable: %v", e)
+				}
 			}
 		})
 	}

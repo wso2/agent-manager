@@ -27,9 +27,15 @@ export const rootRouteMap: AppRoute = {
             children: {},
         },
         org: {
-            path: '/org/:orgId',
+            path: '/organizations/:orgId',
             index: true,
             children: {
+                // Left-menu item opened at a level it does not live at.
+                levelGate: {
+                    path: 'go/:navKey',
+                    index: true,
+                    children: {},
+                },
                 profile: {
                     path: 'profile',
                     index: true,
@@ -118,6 +124,11 @@ export const rootRouteMap: AppRoute = {
                             path: 'view/:providerId',
                             index: true,
                             children: {
+                                edit: {
+                                    path: 'edit',
+                                    index: true,
+                                    children: {},
+                                },
                                 deploy: {
                                     path: 'deploy',
                                     index: true,
@@ -184,7 +195,13 @@ export const rootRouteMap: AppRoute = {
                         view: {
                             path: 'view/:proxyId',
                             index: true,
-                            children: {},
+                            children: {
+                                edit: {
+                                    path: 'edit',
+                                    index: true,
+                                    children: {},
+                                },
+                            },
                         },
                     },
                 },
@@ -209,6 +226,32 @@ export const rootRouteMap: AppRoute = {
                         },
                     },
                 },
+                events: {
+                    path: 'events',
+                    index: true,
+                    children: {},
+                },
+                shadowAgentDiscovery: {
+                    path: 'shadow-agent-discovery',
+                    index: true,
+                    children: {
+                        scan: {
+                            path: 'scans/:scanId',
+                            index: true,
+                            children: {},
+                        },
+                        newConnection: {
+                            path: 'platforms/new',
+                            index: true,
+                            children: {},
+                        },
+                        editConnection: {
+                            path: 'platforms/:connectionId/edit',
+                            index: true,
+                            children: {},
+                        },
+                    },
+                },
                 deploymentPipelines: {
                     path: 'deployment-pipelines',
                     index: true,
@@ -228,6 +271,11 @@ export const rootRouteMap: AppRoute = {
                             path: ':envName',
                             index: true,
                             children: {
+                                edit: {
+                                    path: 'edit',
+                                    index: true,
+                                    children: {},
+                                },
                                 identityProvider: {
                                     path: 'identity-provider',
                                     index: true,
@@ -248,15 +296,88 @@ export const rootRouteMap: AppRoute = {
                         }
                     },
                 },
+                agentRegistry: {
+                    path: 'agent-registry',
+                    index: true,
+                    children: {
+                        // Own param names: the layout reads :projectId and :agentId to
+                        // show the project and agent menus, which this org page must not.
+                        agent: {
+                            path: 'projects/:registryProjectId/agents/:registryAgentId',
+                            index: true,
+                            children: {},
+                        },
+                        // A shadow agent: no project, so it is found by its discovery finding.
+                        unmanagedAgent: {
+                            path: 'unmanaged/:findingId',
+                            index: true,
+                            children: {
+                                onboard: {
+                                    path: 'onboard',
+                                    index: true,
+                                    children: {},
+                                },
+                            },
+                        },
+                    },
+                },
                 newProject: {
                     path: 'newProject',
                     index: true,
                     children: {},
                 },
+                projectListing: {
+                    path: 'projects',
+                    index: true,
+                    children: {},
+                },
                 projects: {
-                    path: 'project/:projectId',
+                    path: 'projects/:projectId',
                     index: true,
                     children: {
+                        // Left-menu item opened at a level it does not live at.
+                        levelGate: {
+                            path: 'go/:navKey',
+                            index: true,
+                            children: {},
+                        },
+                        events: {
+                            path: 'events',
+                            index: true,
+                            children: {},
+                        },
+                        mcpProxies: {
+                            path: 'mcp-proxies',
+                            index: true,
+                            children: {
+                                add: {
+                                    path: 'add',
+                                    index: true,
+                                    children: {},
+                                },
+                                view: {
+                                    path: 'view/:proxyId',
+                                    index: true,
+                                    children: {
+                                        edit: {
+                                            path: 'edit',
+                                            index: true,
+                                            children: {},
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                        agentListing: {
+                            path: 'agents',
+                            index: true,
+                            children: {},
+                        },
+                        edit: {
+                            path: 'edit',
+                            index: true,
+                            children: {},
+                        },
                         newAgent: {
                             path: 'newAgent',
                             index: true,
@@ -294,6 +415,17 @@ export const rootRouteMap: AppRoute = {
                             path: 'agents/:agentId',
                             index: true,
                             children: {
+                                // Left-menu item opened at a level it does not live at.
+                                levelGate: {
+                                    path: 'go/:navKey',
+                                    index: true,
+                                    children: {},
+                                },
+                                edit: {
+                                    path: 'edit',
+                                    index: true,
+                                    children: {},
+                                },
                                 agentId: {
                                     path: 'agent-id',
                                     index: true,
@@ -344,6 +476,11 @@ export const rootRouteMap: AppRoute = {
                                 },
                                 build: {
                                     path: 'build',
+                                    index: true,
+                                    children: {},
+                                },
+                                events: {
+                                    path: 'events',
                                     index: true,
                                     children: {},
                                 },

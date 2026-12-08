@@ -19,6 +19,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import {
+  normalizePolicyVersionToMajor,
   useLLMPoliciesCatalog,
   type GuardrailDefinition,
 } from "@agent-management-platform/api-client";
@@ -45,12 +46,13 @@ import {
   TablePagination,
   Typography,
 } from "@wso2/oxygen-ui";
-import { ChevronDown, Plus, Search, ShieldAlert } from "@wso2/oxygen-ui-icons-react";
+import { ChevronDown, Plus, Search, Braces } from "@wso2/oxygen-ui-icons-react";
 import {
   PolicySelectorDrawer,
   type ParameterValues,
   useUnsavedChangesGuard,
 } from "@agent-management-platform/shared-component";
+import { useResourceAccess } from "@agent-management-platform/feature-management";
 import { useOpenApiSpec } from "../hooks/useOpenApiSpec";
 import {
   extractResourcesFromSpec,
@@ -78,6 +80,16 @@ const PoliciesPayloadSchema = z.object({
   policies: z.array(PolicySchema),
 });
 
+// A saved guardrail uses a catalog item of the same name and major version, so
+// the saved version stays consistent with the parameter schema it is edited in.
+function matchesSaved(g: GuardrailDefinition, p: LLMPolicy): boolean {
+  return (
+    g.name === p.name &&
+    normalizePolicyVersionToMajor(g.version) ===
+      normalizePolicyVersionToMajor(p.version)
+  );
+}
+
 function isGlobalPath(p: LLMPolicyPath): boolean {
   return p.path === "/*" && (p.methods?.includes("*") ?? false);
 }
@@ -104,7 +116,21 @@ type EditingContext = {
   guardrailName: string;
   guardrailVersion: string;
   params: Record<string, unknown>;
+  /** The saved guardrail has no installed catalog item; show it read-only. */
+  unavailable?: boolean;
+  displayName?: string;
 };
+
+function UnavailableChip() {
+  return (
+    <Chip
+      label="Not available on this gateway"
+      size="small"
+      color="warning"
+      variant="outlined"
+    />
+  );
+}
 
 export type LLMProviderGuardrailsTabProps = {
   providerData: LLMProviderResponse | null | undefined;
@@ -123,8 +149,9 @@ export function LLMProviderGuardrailsTab({
   onUpdate,
   isUpdating,
 }: LLMProviderGuardrailsTabProps) {
+  const { canWrite } = useResourceAccess("llm_provider");
   const { orgId } = useParams<{ orgId: string }>();
-  const { data: catalogData } = useLLMPoliciesCatalog(
+  const { data: catalogData, error: catalogError } = useLLMPoliciesCatalog(
     orgId,
     true,
     providerData?.uuid,
@@ -133,6 +160,29 @@ export function LLMProviderGuardrailsTab({
   const availableGuardrails = useMemo(
     () => catalogData?.data ?? [],
     [catalogData],
+  );
+
+  // Unavailable only once the catalog has loaded cleanly, so nothing flashes
+  // while it loads or when it fails.
+  const catalogReady = Boolean(catalogData) && !catalogError;
+  // False when no gateway has reported yet: nothing is flagged unavailable then.
+  const availabilityKnown = catalogData?.availabilityKnown ?? true;
+  // A catalog row a saved guardrail can be edited against: installed, or while
+  // availability is unknown, any row that carries a schema.
+  const canEditAgainst = useCallback(
+    (g: GuardrailDefinition) =>
+      g.status === "installed" ||
+      (!availabilityKnown && g.parameters !== undefined),
+    [availabilityKnown],
+  );
+  const isUnavailable = useCallback(
+    (p: LLMPolicy) =>
+      catalogReady &&
+      availabilityKnown &&
+      !availableGuardrails.some(
+        (g) => g.status === "installed" && matchesSaved(g, p),
+      ),
+    [catalogReady, availabilityKnown, availableGuardrails],
   );
 
   const [status, setStatus] = useState<{
@@ -363,9 +413,9 @@ export function LLMProviderGuardrailsTab({
   const handleOpenEditDrawer = useCallback(
     (entry: PolicyEntry) => {
       const guardrailDef = availableGuardrails.find(
-        (g) => g.name === entry.policy.name && g.version === entry.policy.version,
+        (g) => canEditAgainst(g) && matchesSaved(g, entry.policy),
       );
-      if (!guardrailDef) return;
+      if (!guardrailDef && !catalogReady) return;
 
       const pathEntry = entry.path;
       const context: DrawerContext = isGlobalPath(pathEntry)
@@ -379,10 +429,12 @@ export function LLMProviderGuardrailsTab({
         guardrailName: entry.policy.name,
         guardrailVersion: entry.policy.version,
         params: (pathEntry.params ?? {}) as Record<string, unknown>,
+        unavailable: !guardrailDef,
+        displayName: guardrailDef?.displayName,
       });
       setDrawerOpen(true);
     },
-    [availableGuardrails],
+    [availableGuardrails, catalogReady, canEditAgainst],
   );
 
   const handleCloseDrawer = useCallback(() => {
@@ -403,11 +455,22 @@ export function LLMProviderGuardrailsTab({
     [drawerContext, editingContext, handleAddGuardrail, handleEditGuardrail, handleCloseDrawer],
   );
 
+  // An item of the saved guardrail's name and major opens for editing.
+  const matchEdit = useCallback(
+    (g: GuardrailDefinition) =>
+      canEditAgainst(g) &&
+      editingContext !== null &&
+      matchesSaved(g, {
+        name: editingContext.guardrailName,
+        version: editingContext.guardrailVersion,
+      } as LLMPolicy),
+    [editingContext, canEditAgainst],
+  );
+
   const getDisplayName = useCallback(
     (p: LLMPolicy): string => {
       const def = availableGuardrails.find(
-        (g: GuardrailDefinition) =>
-          g.name === p.name && g.version === p.version,
+        (g: GuardrailDefinition) => matchesSaved(g, p),
       );
       return def?.displayName ?? p.name;
     },
@@ -483,19 +546,29 @@ export function LLMProviderGuardrailsTab({
               </Typography>
               <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
                 {globalEntries.map((entry) => (
-                  <Chip
+                  <Stack
                     key={`${entry.policyIndex}-${entry.pathIndex}`}
-                    label={`${getDisplayName(entry.policy)} (${formatPolicyVersion(entry.policy.version)})`}
-                    color="warning"
-                    variant="outlined"
-                    onClick={() => handleOpenEditDrawer(entry)}
-                    onDelete={() =>
-                      handleRemoveGuardrail(entry.policyIndex, entry.pathIndex)
-                    }
-                    disabled={isUpdating}
-                    sx={{ cursor: "pointer" }}
-                  />
+                    direction="row"
+                    spacing={0.5}
+                    alignItems="center"
+                  >
+                    <Chip
+                      label={`${getDisplayName(entry.policy)} (${formatPolicyVersion(entry.policy.version)})`}
+                      color="warning"
+                      variant="outlined"
+                      onClick={canWrite ? () => handleOpenEditDrawer(entry) : undefined}
+                      onDelete={
+                        canWrite
+                          ? () => handleRemoveGuardrail(entry.policyIndex, entry.pathIndex)
+                          : undefined
+                      }
+                      disabled={isUpdating}
+                      sx={{ cursor: canWrite ? "pointer" : undefined }}
+                    />
+                    {isUnavailable(entry.policy) && <UnavailableChip />}
+                  </Stack>
                 ))}
+                {canWrite && (
                 <Button
                   variant="contained"
                   size="small"
@@ -503,8 +576,9 @@ export function LLMProviderGuardrailsTab({
                   onClick={() => handleOpenDrawer({ type: "global" })}
                   disabled={isUpdating}
                 >
-                  Add Guardrail
+                  Add guardrail
                 </Button>
+                )}
               </Stack>
             </Box>
 
@@ -522,7 +596,7 @@ export function LLMProviderGuardrailsTab({
               ) : resources.length === 0 ? (
                 <ListingTable.Container>
                   <ListingTable.EmptyState
-                    illustration={<ShieldAlert size={64} />}
+                    illustration={<Braces size={64} />}
                     title="No resources found"
                     description="Add an OpenAPI specification to define resources for resource-wise guardrails."
                   />
@@ -530,10 +604,12 @@ export function LLMProviderGuardrailsTab({
               ) : (
                 <Box>
                   <SearchBar
-                    placeholder="Search resources…"
+                    placeholder="Search resources"
+                    size="small"
+                    width="standard"
                     value={resourceSearch}
                     onChange={(e) => setResourceSearch(e.target.value)}
-                    sx={{ mb: 1, width: "100%" }}
+                    sx={{ mb: 1 }}
                   />
                   {filteredResources.length === 0 ? (
                     <ListingTable.Container>
@@ -596,24 +672,37 @@ export function LLMProviderGuardrailsTab({
                                 </Typography>
                               ) : (
                                 resourceGuardrails.map((entry) => (
-                                  <Chip
+                                  <Stack
                                     key={`${resource.path}-${entry.policyIndex}-${entry.pathIndex}`}
+                                    direction="row"
+                                    spacing={0.5}
+                                    alignItems="center"
+                                  >
+                                  <Chip
                                     label={`${getDisplayName(entry.policy)} (${formatPolicyVersion(entry.policy.version)})`}
                                     color="warning"
                                     variant="outlined"
-                                    onClick={() => handleOpenEditDrawer(entry)}
-                                    onDelete={() =>
-                                      handleRemoveGuardrail(
-                                        entry.policyIndex,
-                                        entry.pathIndex,
-                                      )
+                                    onClick={
+                                      canWrite ? () => handleOpenEditDrawer(entry) : undefined
+                                    }
+                                    onDelete={
+                                      canWrite
+                                        ? () =>
+                                            handleRemoveGuardrail(
+                                              entry.policyIndex,
+                                              entry.pathIndex,
+                                            )
+                                        : undefined
                                     }
                                     disabled={isUpdating}
-                                    sx={{ cursor: "pointer" }}
+                                    sx={{ cursor: canWrite ? "pointer" : undefined }}
                                   />
+                                    {isUnavailable(entry.policy) && <UnavailableChip />}
+                                  </Stack>
                                 ))
                               )}
                             </Stack>
+                            {canWrite && (
                             <Button
                               variant="outlined"
                               size="small"
@@ -627,8 +716,9 @@ export function LLMProviderGuardrailsTab({
                               }
                               disabled={isUpdating}
                             >
-                              Add Guardrail
+                              Add guardrail
                             </Button>
+                            )}
                           </AccordionDetails>
                         </Accordion>
                       );
@@ -652,6 +742,8 @@ export function LLMProviderGuardrailsTab({
         </Stack>
       </Box>
 
+      {canWrite && (
+      <>
       <Divider />
       <Stack direction="row" spacing={1.5} justifyContent="flex-end" sx={{ pt: 2 }}>
         <Button
@@ -669,20 +761,32 @@ export function LLMProviderGuardrailsTab({
           {isUpdating ? "Saving..." : "Save"}
         </Button>
       </Stack>
+      </>
+      )}
 
       <PolicySelectorDrawer
-        open={drawerOpen}
+        open={canWrite && drawerOpen}
         onClose={handleCloseDrawer}
         onSubmit={handleDrawerSubmit}
         providerId={providerData?.uuid}
+        catalogData={catalogData}
         policyNoun="guardrail"
         loadingLabel="Loading guardrails..."
-        searchPlaceholder="Search guardrails..."
+        searchPlaceholder="Search guardrails"
         catalogErrorLabel="Failed to load guardrails."
         emptySearchTitle="No guardrails match your search"
         emptyCatalogTitle="No guardrails available"
         emptyCatalogDescription="No guardrail policies are available in the catalog."
         existingSettings={editingContext?.params}
+        unavailablePolicy={
+          editingContext?.unavailable
+            ? {
+                name: editingContext.guardrailName,
+                displayName: editingContext.displayName,
+              }
+            : undefined
+        }
+        matchEdit={matchEdit}
         editPolicyKey={
           editingContext
             ? `${editingContext.guardrailName}@${editingContext.guardrailVersion}`

@@ -126,15 +126,6 @@ func docTime(m map[string]any, path ...string) (time.Time, bool) {
 	return t.UTC(), true
 }
 
-func firstNonEmpty(values ...string) string {
-	for _, v := range values {
-		if v != "" {
-			return v
-		}
-	}
-	return ""
-}
-
 // --- source and category ----------------------------------------------------
 
 // auditSourceOf reports where a record came from. Fluent Bit stamps

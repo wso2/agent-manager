@@ -55,6 +55,47 @@ const (
 	ActionThunderURLSet    Action = "thunder-url:set"
 	ActionThunderURLDelete Action = "thunder-url:delete"
 
+	// An event destination decides where event data leaves the platform and
+	// may hold a secret (a webhook's signing secret, a service URL's token).
+	ActionEventDestinationCreate       Action = "event-destination:create"
+	ActionEventDestinationUpdate       Action = "event-destination:update"
+	ActionEventDestinationDelete       Action = "event-destination:delete"
+	ActionEventDestinationRotateSecret Action = "event-destination:rotate-secret"
+	ActionEventDestinationTest         Action = "event-destination:test"
+
+	// Shadow Agent Discovery. A connection holds a platform credential (an API
+	// key, a client secret, an access key or a service account key), so its
+	// lifecycle is a credential operation. Scans and reviews change no
+	// credential.
+	ActionShadowConnectionCreate Action = "shadow-connection:create"
+	ActionShadowConnectionUpdate Action = "shadow-connection:update"
+	ActionShadowConnectionDelete Action = "shadow-connection:delete"
+	ActionShadowConnectionTest   Action = "shadow-connection:test"
+	ActionShadowScanCreate       Action = "shadow-scan:create"
+	ActionShadowScanClear        Action = "shadow-scan:clear"
+	ActionShadowScanCancel       Action = "shadow-scan:cancel"
+	ActionShadowScanDelete       Action = "shadow-scan:delete"
+	ActionShadowFindingOnboard   Action = "shadow-finding:onboard"
+	ActionShadowFindingHide      Action = "shadow-finding:hide"
+	ActionShadowFindingDelete    Action = "shadow-finding:delete"
+	ActionShadowFindingClear     Action = "shadow-finding:clear"
+	// A source code scan command: a pending scan and the organization-scoped
+	// scan token (amp:shadow-agent:publish) the command publishes with.
+	ActionShadowScanTokenIssue Action = "shadow-scan-token:issue"
+	// ActionShadowScanPublish is a source code scan command publishing the
+	// code agents it found, with its scan token, or a signed-in user
+	// uploading its results file from the console.
+	ActionShadowScanPublish Action = "shadow-scan:publish"
+	// ActionShadowInventoryUpload is a signed-in user uploading a Bring your
+	// own inventory file: a finished scan of the connection whose agents
+	// replace the ones it listed before.
+	ActionShadowInventoryUpload Action = "shadow-inventory:upload"
+
+	// An event subscription decides which events are sent to a destination.
+	ActionEventSubscriptionCreate Action = "event-subscription:create"
+	ActionEventSubscriptionUpdate Action = "event-subscription:update"
+	ActionEventSubscriptionDelete Action = "event-subscription:delete"
+
 	// Identity and privilege. These are the escalation path: a record that says
 	// only "a role was updated" is useless, so each names what actually changed.
 	ActionRoleGrantPermission  Action = "role:grant-permission"
@@ -76,6 +117,16 @@ const (
 	ActionAgentRead       Action = "agent:read"
 	ActionProjectRead     Action = "project:read"
 	ActionEnvironmentRead Action = "environment:read"
+
+	// Connections: LLM providers and MCP proxies. Each equals the action the
+	// REST route for the same operation derives from its gating permission.
+	ActionLLMProviderRead   Action = "llm-provider:read"
+	ActionLLMProviderUpdate Action = "llm-provider:update"
+	ActionMCPServerRead     Action = "mcp-server:read"
+
+	// Binding a model or MCP config to an agent; the REST routes are gated by
+	// agent:update alone, so that is the action they derive.
+	ActionAgentUpdate Action = "agent:update"
 
 	// ActionAuditRead is a search of the org's audit trail. Unlike the other
 	// reads it is recorded (the route is a sensitive read), with what was
@@ -122,6 +173,12 @@ const (
 	// Score publishing by the evaluation job.
 	ActionMonitorScorePublish Action = "monitor-score:publish"
 
+	// A source build's workload step publishing the Workload it generated, through
+	// the build publisher endpoint, and the organization-scoped build token that
+	// authorizes it.
+	ActionBuildWorkloadPublish Action = "build-workload:publish"
+	ActionBuildTokenIssue      Action = "build-token:issue"
+
 	// Monitors: scheduled evaluations that read agent traces and call an LLM
 	// judge, so starting or rerunning one spends money and reads data.
 	ActionMonitorCreate  Action = "monitor:create"
@@ -146,23 +203,29 @@ const (
 	APIKeyOwnerLLMProxy    = "llm-proxy"
 	APIKeyOwnerModelConfig = "model-config"
 	APIKeyOwnerMCPConfig   = "mcp-config"
+	APIKeyOwnerMCPProxy    = "mcp-proxy"
 )
 
 // Resource type names used in records. Kept as constants so a query written
 // against one emit site matches every other.
 const (
-	ResourceAPIKey         = "api-key"
-	ResourceGitSecret      = "git-secret"
-	ResourceGateway        = "gateway"
-	ResourceGatewayToken   = "gateway-token"
-	ResourceAgent          = "agent"
-	ResourceRole           = "role"
-	ResourceGroup          = "group"
-	ResourceUser           = "user"
-	ResourceAgentIdentity  = "agent-identity"
-	ResourceEnvironment    = "environment"
-	ResourceServiceAccount = "service-account"
-	ResourceThunderURL     = "thunder-url"
+	ResourceAPIKey            = "api-key"
+	ResourceGitSecret         = "git-secret"
+	ResourceGateway           = "gateway"
+	ResourceGatewayToken      = "gateway-token"
+	ResourceAgent             = "agent"
+	ResourceRole              = "role"
+	ResourceGroup             = "group"
+	ResourceUser              = "user"
+	ResourceAgentIdentity     = "agent-identity"
+	ResourceEnvironment       = "environment"
+	ResourceServiceAccount    = "service-account"
+	ResourceThunderURL        = "thunder-url"
+	ResourceEventDestination  = "event-destination"
+	ResourceEventSubscription = "event-subscription"
+	ResourceShadowConnection  = "shadow-connection"
+	ResourceShadowFinding     = "shadow-finding"
+	ResourceBuildToken        = "build-token"
 )
 
 // class, severity and permitted detail keys next to the action itself keeps the
@@ -264,6 +327,108 @@ func init() {
 	registerCredential(ActionServiceAccountRemove, map[string]FieldKind{
 		"environment": KindName,
 	})
+
+	// A destination is recorded as scheme and host only, since a URL path is
+	// often a credential. Secrets never reach the record.
+	eventDestinationFields := map[string]FieldKind{
+		"kind":         KindEnum,
+		"destination":  KindURL,
+		"availability": KindEnum,
+		"projects":     KindNameList,
+	}
+	registerCredential(ActionEventDestinationCreate, eventDestinationFields)
+	registerCredential(ActionEventDestinationUpdate, eventDestinationFields)
+	registerCredential(ActionEventDestinationDelete, eventDestinationFields)
+	registerCredential(ActionEventDestinationRotateSecret, eventDestinationFields)
+	// A test send changes nothing, but it does send a request to the
+	// configured destination, so it is recorded above info.
+	Register(ActionEventDestinationTest, ClassConfig, SeverityNotice)
+	RegisterDetailSchema(ActionEventDestinationTest, nil)
+
+	// A connection is recorded by provider and the scheme and host of its
+	// main endpoint; the credential never reaches the record.
+	shadowConnectionFields := map[string]FieldKind{
+		"provider":      KindEnum,
+		"endpoint":      KindURL,
+		"secretChanged": KindFlag,
+		// Update only: an endpoint moved to another origin, so the stored
+		// credential was discarded and entered again.
+		"endpointsChanged": KindFlag,
+	}
+	registerCredential(ActionShadowConnectionCreate, shadowConnectionFields)
+	registerCredential(ActionShadowConnectionUpdate, shadowConnectionFields)
+	registerCredential(ActionShadowConnectionDelete, shadowConnectionFields)
+	// A test reads the provider with the stored credential.
+	Register(ActionShadowConnectionTest, ClassConfig, SeverityNotice)
+	RegisterDetailSchema(ActionShadowConnectionTest, nil)
+	Register(ActionShadowScanCreate, ClassConfig, SeverityNotice)
+	RegisterDetailSchema(ActionShadowScanCreate, nil)
+	Register(ActionShadowScanClear, ClassConfig, SeverityNotice)
+	RegisterDetailSchema(ActionShadowScanClear, nil)
+	Register(ActionShadowScanCancel, ClassConfig, SeverityNotice)
+	RegisterDetailSchema(ActionShadowScanCancel, nil)
+	Register(ActionShadowScanDelete, ClassConfig, SeverityNotice)
+	RegisterDetailSchema(ActionShadowScanDelete, nil)
+	Register(ActionShadowFindingOnboard, ClassConfig, SeverityNotice)
+	RegisterDetailSchema(ActionShadowFindingOnboard, nil)
+	Register(ActionShadowFindingHide, ClassConfig, SeverityNotice)
+	RegisterDetailSchema(ActionShadowFindingHide, nil)
+	Register(ActionShadowFindingDelete, ClassConfig, SeverityNotice)
+	RegisterDetailSchema(ActionShadowFindingDelete, nil)
+	Register(ActionShadowFindingClear, ClassConfig, SeverityNotice)
+	RegisterDetailSchema(ActionShadowFindingClear, nil)
+	// A scan token is recorded by the connection it scans, the scan it
+	// publishes to and the client it was issued to; the token never reaches
+	// the record.
+	registerCredential(ActionShadowScanTokenIssue, map[string]FieldKind{
+		"provider": KindEnum,
+		"scanId":   KindIdentifier,
+		"clientId": KindIdentifier,
+		"aiReview": KindFlag,
+	})
+	// A scan command publishing with its scan token, or a signed-in user
+	// uploading its results file. With a scan token no RBAC user is behind
+	// it, so this record is the only account of which scan changed the
+	// organization's agents. Agents and repositories are counted, never
+	// named.
+	Register(ActionShadowScanPublish, ClassConfig, SeverityNotice)
+	RegisterDetailSchema(ActionShadowScanPublish, map[string]FieldKind{
+		"provider":            KindEnum,
+		"scanId":              KindIdentifier,
+		"agents":              KindCount,
+		"scannedRepositories": KindCount,
+		"failedRepositories":  KindCount,
+		"complete":            KindFlag,
+	})
+	// An inventory file upload changes the organization's agents. The file's
+	// name and contents never reach the record: its format and counts do.
+	Register(ActionShadowInventoryUpload, ClassConfig, SeverityNotice)
+	RegisterDetailSchema(ActionShadowInventoryUpload, map[string]FieldKind{
+		"provider":       KindEnum,
+		"scanId":         KindIdentifier,
+		"format":         KindEnum,
+		"agentsRead":     KindCount,
+		"agents":         KindCount,
+		"leftOut":        KindCount,
+		"ignoredColumns": KindCount,
+	})
+
+	// A subscription holds no credential, but it decides which event data
+	// reaches a destination outside the platform.
+	eventSubscriptionFields := map[string]FieldKind{
+		"scope":         KindEnum,
+		"destinationId": KindIdentifier,
+		"eventCount":    KindCount,
+		"allEvents":     KindFlag,
+		"environments":  KindNameList,
+		"enabled":       KindFlag,
+	}
+	for _, action := range []Action{
+		ActionEventSubscriptionCreate, ActionEventSubscriptionUpdate, ActionEventSubscriptionDelete,
+	} {
+		Register(action, ClassConfig, SeverityNotice)
+		RegisterDetailSchema(action, eventSubscriptionFields)
+	}
 
 	// Identity and privilege changes. Critical for the same reason credential
 	// changes are: they decide who can do what.
@@ -514,6 +679,22 @@ func init() {
 		"monitorId":  KindIdentifier,
 		"runId":      KindIdentifier,
 		"scoreCount": KindCount,
+	})
+
+	// A build's workload step publishing what it built. Like the score route, this
+	// one carries no RBAC permission: an organization-scoped build token (issued to
+	// IDP_CLIENT_ID) authorizes it, so its record is the only account of which
+	// build changed the agent's first environment, and to which image.
+	Register(ActionBuildWorkloadPublish, ClassDeployment, SeverityNotice)
+	RegisterDetailSchema(ActionBuildWorkloadPublish, map[string]FieldKind{
+		"agentName": KindName,
+		"buildName": KindName,
+		"imageId":   KindIdentifier,
+	})
+	// Issuing a build token hands a live access token for an organization to a
+	// build, so it is recorded fail-closed like any other credential.
+	registerCredential(ActionBuildTokenIssue, map[string]FieldKind{
+		"clientId": KindIdentifier,
 	})
 
 	// The provisioning reconciler issues real credentials with no request

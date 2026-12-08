@@ -24,6 +24,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/wso2/agent-manager/agent-manager-service/workloadpolicy"
+
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/clients/openchoreosvc/client"
 	"github.com/wso2/agent-manager/agent-manager-service/db"
@@ -64,6 +66,7 @@ type monitorSchedulerService struct {
 	logger      *slog.Logger
 	executor    MonitorExecutor
 	monitorRepo repositories.MonitorRepository
+	runObserver MonitorRunObserver
 	stopCh      chan struct{}
 	stopOnce    sync.Once
 }
@@ -77,6 +80,7 @@ func NewMonitorSchedulerService(
 	logger *slog.Logger,
 	executor MonitorExecutor,
 	monitorRepo repositories.MonitorRepository,
+	runObserver MonitorRunObserver,
 ) MonitorSchedulerService {
 	return &monitorSchedulerService{
 		ocClient:    ocClient,
@@ -84,6 +88,7 @@ func NewMonitorSchedulerService(
 		logger:      logger,
 		executor:    executor,
 		monitorRepo: monitorRepo,
+		runObserver: runObserver,
 		stopCh:      make(chan struct{}),
 	}
 }
@@ -184,6 +189,13 @@ func (s *monitorSchedulerService) triggerPendingMonitors(ctx context.Context) er
 
 // triggerMonitor creates a WorkflowRun CR for a single monitor
 func (s *monitorSchedulerService) triggerMonitor(ctx context.Context, monitor *models.Monitor) error {
+	if err := workloadpolicy.Check(ctx, monitor.OUID); err != nil {
+		if errors.Is(err, workloadpolicy.ErrSuspended) {
+			s.logger.DebugContext(ctx, "Skipping monitor for suspended subscription", "orgID", monitor.OUID, "monitor", monitor.Name)
+			return nil
+		}
+		return fmt.Errorf("check monitor workload admission: %w", err)
+	}
 	if monitor.IntervalMinutes == nil {
 		return fmt.Errorf("interval_minutes is nil for monitor %s", monitor.Name)
 	}
@@ -233,12 +245,22 @@ func (s *monitorSchedulerService) triggerMonitor(ctx context.Context, monitor *m
 			audit.Result(err),
 		)
 		s.logger.Error("Failed to execute monitor run", "error", err)
+		s.runObserver.OnMonitorTriggerFailed(ctx, monitor, err)
 		s.backOff(ctx, monitor, interval)
 		return err
 	}
 
-	if err := s.executor.UpdateNextRunTime(ctx, monitor.ID, nextRunTime); err != nil {
+	// Advance the schedule only if it is still the one this cycle selected the monitor with.
+	// A user can stop (next_run_time NULL) or restart the monitor while the run above was
+	// being created; an unconditional write here would undo that and re-activate it.
+	advanced, err := s.executor.AdvanceNextRunTime(ctx, monitor.ID, *monitor.NextRunTime, nextRunTime)
+	if err != nil {
 		return fmt.Errorf("failed to update next_run_time for monitor %s: %w", monitor.Name, err)
+	}
+	if !advanced {
+		s.logger.Info("Monitor was stopped or restarted during its scheduled run; leaving its schedule as set",
+			"monitor", monitor.Name, "workflowRunName", result.Name)
+		return nil
 	}
 
 	s.logger.Info("Monitor triggered successfully",
@@ -263,9 +285,17 @@ func (s *monitorSchedulerService) backOff(ctx context.Context, monitor *models.M
 	}
 
 	retryAt := time.Now().Add(delay)
-	if err := s.executor.UpdateNextRunTime(ctx, monitor.ID, retryAt); err != nil {
+	// Compare-and-set for the same reason as the success path: a stop or restart made while
+	// this trigger was failing must not be overwritten by the backoff.
+	advanced, err := s.executor.AdvanceNextRunTime(ctx, monitor.ID, *monitor.NextRunTime, retryAt)
+	if err != nil {
 		s.logger.Error("Failed to back off failed monitor",
 			"monitor", monitor.Name, "error", err)
+		return
+	}
+	if !advanced {
+		s.logger.Info("Monitor was stopped or restarted while its trigger failed; leaving its schedule as set",
+			"monitor", monitor.Name)
 		return
 	}
 
@@ -274,6 +304,12 @@ func (s *monitorSchedulerService) backOff(ctx context.Context, monitor *models.M
 
 // syncRunStatus queries OpenChoreo API for pending/running workflows and updates DB
 func (s *monitorSchedulerService) syncRunStatus(ctx context.Context) error {
+	// Replay even when no workflows remain pending/running.
+	if reconciler, ok := s.runObserver.(interface{ Reconcile(context.Context) error }); ok {
+		if err := reconciler.Reconcile(ctx); err != nil {
+			s.logger.Error("Failed to replay monitor events", "error", err)
+		}
+	}
 	runs, err := s.monitorRepo.ListPendingOrRunningRuns(100)
 	if err != nil {
 		return fmt.Errorf("failed to query pending/running runs: %w", err)
@@ -322,7 +358,7 @@ func (s *monitorSchedulerService) syncSingleRunStatus(ctx context.Context, run *
 		// for the duration of an OpenChoreo outage — including ones that then succeed.
 		if errors.Is(err, utils.ErrNotFound) {
 			s.logger.Warn("WorkflowRun not found", "workflowRunName", run.Name)
-			failed, failErr := s.failStaleRun(run, "workflow run no longer exists and has exceeded the run timeout")
+			failed, failErr := s.failStaleRun(ctx, monitor, run, "workflow run no longer exists and has exceeded the run timeout")
 			if failErr != nil {
 				return failErr
 			}
@@ -351,7 +387,7 @@ func (s *monitorSchedulerService) syncSingleRunStatus(ctx context.Context, run *
 		updates["error_message"] = "workflow completed with failure"
 
 	case "Running":
-		failed, failErr := s.failStaleRun(run, "workflow exceeded the run timeout while running")
+		failed, failErr := s.failStaleRun(ctx, monitor, run, "workflow exceeded the run timeout while running")
 		if failErr != nil {
 			return failErr
 		}
@@ -366,20 +402,37 @@ func (s *monitorSchedulerService) syncSingleRunStatus(ctx context.Context, run *
 		// A workflow whose pod cannot start — most often a secret it mounts that never
 		// syncs — sits here indefinitely, and enough of them fill the capped pending
 		// query and starve real runs out of status sync.
-		_, failErr := s.failStaleRun(run, "workflow never left Pending within the run timeout")
+		_, failErr := s.failStaleRun(ctx, monitor, run, "workflow never left Pending within the run timeout")
 		return failErr
 
 	default:
 		s.logger.Warn("Unknown workflow status", "status", workflowRun.Status, "workflowRunName", run.Name)
-		_, failErr := s.failStaleRun(run, "workflow reported no terminal status within the run timeout")
+		_, failErr := s.failStaleRun(ctx, monitor, run, "workflow reported no terminal status within the run timeout")
 		return failErr
 	}
 
 	if len(updates) > 0 {
+		publish := func() {}
+		if status, ok := updates["status"].(string); ok && (status == models.RunStatusSuccess || status == models.RunStatusFailed) {
+			errMsg, _ := updates["error_message"].(string)
+			var err error
+			snapshot := *run
+			completedAt := updates["completed_at"].(time.Time)
+			snapshot.CompletedAt = &completedAt
+			if _, disabled := s.runObserver.(NoopMonitorRunObserver); disabled {
+				updates["event_queued_at"] = completedAt
+			}
+			publish, err = s.runObserver.PrepareMonitorRunFinished(ctx, monitor, &snapshot, status, errMsg)
+			if err != nil {
+				s.logger.Error("Failed to prepare monitor run event", "runID", run.ID, "error", err)
+				publish = func() {}
+			}
+		}
 		if err := s.monitorRepo.UpdateMonitorRun(run, updates); err != nil {
 			return fmt.Errorf("failed to update run status: %w", err)
 		}
 		s.logger.Info("Updated run status", "runID", run.ID, "status", updates["status"])
+		publish()
 	}
 
 	return nil
@@ -390,7 +443,7 @@ func (s *monitorSchedulerService) syncSingleRunStatus(ctx context.Context, run *
 // judge and are left alone, reported as (false, nil). A persistence failure is returned
 // rather than folded into false, so callers can tell "this run was fine" apart from
 // "the write did not land".
-func (s *monitorSchedulerService) failStaleRun(run *models.MonitorRun, reason string) (bool, error) {
+func (s *monitorSchedulerService) failStaleRun(ctx context.Context, monitor *models.Monitor, run *models.MonitorRun, reason string) (bool, error) {
 	if run.StartedAt == nil || time.Since(*run.StartedAt) <= runStuckTimeout {
 		return false, nil
 	}
@@ -400,12 +453,24 @@ func (s *monitorSchedulerService) failStaleRun(run *models.MonitorRun, reason st
 		"completed_at":  time.Now(),
 		"error_message": reason,
 	}
+	snapshot := *run
+	completedAt := updates["completed_at"].(time.Time)
+	snapshot.CompletedAt = &completedAt
+	if _, disabled := s.runObserver.(NoopMonitorRunObserver); disabled {
+		updates["event_queued_at"] = completedAt
+	}
+	publish, err := s.runObserver.PrepareMonitorRunFinished(ctx, monitor, &snapshot, models.RunStatusFailed, reason)
+	if err != nil {
+		s.logger.Error("Failed to prepare stale monitor run event", "runID", run.ID, "error", err)
+		publish = func() {}
+	}
 	if err := s.monitorRepo.UpdateMonitorRun(run, updates); err != nil {
 		return false, fmt.Errorf("failed to mark stale run %s as failed: %w", run.Name, err)
 	}
 
 	s.logger.Warn("Marked stale monitor run as failed",
 		"runID", run.ID, "runName", run.Name, "startedAt", run.StartedAt, "reason", reason)
+	publish()
 	return true, nil
 }
 

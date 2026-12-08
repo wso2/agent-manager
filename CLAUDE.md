@@ -17,3 +17,13 @@ Key routing rules:
 - Save progress → invoke /context-save
 - Resume context → invoke /context-restore
 - Author a backlog-ready spec/issue → invoke /spec
+
+## Oxygen UI
+
+For Oxygen UI component guidelines and patterns, see [.claude/oxygen-ui/](.claude/oxygen-ui/) (`components.md`, `patterns.md`, `theming.md`, `migration.md`).
+
+For console UI/UX rules (page actions, create/edit pages, listings, empty states, forms), see [console/UX_GUIDELINES.md](console/UX_GUIDELINES.md).
+
+## License headers
+
+New and modified source files use the Choreo Labs Apache 2.0 header, not the WSO2 one (single year for new files, a created–modified year range for modified ones) — see [AGENTS.md](AGENTS.md#license-headers) for the exact text and the `agent-manager-service` Go exception.

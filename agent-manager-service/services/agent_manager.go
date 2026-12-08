@@ -18,12 +18,15 @@ package services
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -50,11 +53,24 @@ import (
 type AgentManagerService interface {
 	ListAgents(ctx context.Context, ouID string, projName string, labelFilter map[string]string, limit int32, offset int32) ([]*models.AgentResponse, int32, error)
 	ListOrgAgents(ctx context.Context, ouID string) ([]*models.AgentSummary, error)
+	// ListOrgAgentRegistry is ListOrgAgents with each agent's registry record attached
+	// (GET /orgs/{org}/agents?view=registry).
+	ListOrgAgentRegistry(ctx context.Context, ouID string) ([]*models.AgentSummary, error)
+	// GetAgentWithRegistry returns the agent with its registry record, including its governance
+	// in each environment, for the org-level agent overview.
+	GetAgentWithRegistry(ctx context.Context, ouID string, projectName string, agentName string) (*models.AgentResponse, error)
 	CreateAgent(ctx context.Context, ouID string, projectName string, req *spec.CreateAgentRequest) error
+	// SetEntitlementChecker installs an optional subscription check for agent
+	// creates. It is called once during startup, before the HTTP server begins serving.
+	SetEntitlementChecker(checker EntitlementChecker)
+	// SetComponentImageCleaner installs an optional cleanup of a deleted agent's build
+	// images. It is called once during startup, before the HTTP server begins serving.
+	SetComponentImageCleaner(cleaner ComponentImageCleaner)
 	UpdateAgentBasicInfo(ctx context.Context, ouID string, projectName string, agentName string, req *spec.UpdateAgentBasicInfoRequest) (*models.AgentResponse, error)
 	UpdateAgentBuildParameters(ctx context.Context, ouID string, projectName string, agentName string, req *spec.UpdateAgentBuildParametersRequest) (*models.AgentResponse, error)
 	BuildAgent(ctx context.Context, ouID string, projectName string, agentName string, commitId string) (*models.BuildResponse, error)
-	DeleteAgent(ctx context.Context, ouID string, projectName string, agentName string) error
+	// DeleteAgent returns warnings for follow-up the user must do after a successful delete.
+	DeleteAgent(ctx context.Context, ouID string, projectName string, agentName string) ([]AgentDeleteWarning, error)
 	DeployAgent(ctx context.Context, ouID string, projectName string, agentName string, req *spec.DeployAgentRequest) (string, error)
 	GetAgent(ctx context.Context, ouID string, projectName string, agentName string) (*models.AgentResponse, error)
 	ListAgentBuilds(ctx context.Context, ouID string, projectName string, agentName string, limit int32, offset int32) ([]*models.BuildResponse, int32, error)
@@ -98,13 +114,19 @@ type agentManagerService struct {
 	agentIdentityInjection    AgentIdentityInjectionService
 	identityClient            thundersvc.IdentityClient
 	buildSecretProvisioner    BuildSecretProvisioner
+	entitlementChecker        EntitlementChecker
+	imageCleaner              ComponentImageCleaner
+	buildTokens               BuildTokenIssuer
 	a2aPublisher              *A2APublisher
 	a2aCardRepo               repositories.A2AAgentCardRepository
 	deploymentRepo            repositories.DeploymentRepository
 	gatewayEventsService      *GatewayEventsService
 	exposure                  *AgentExposurePublisher
 	restAgentKind             *RestAgentKind
-	logger                    *slog.Logger
+	// shadowAgentRepo unlinks Shadow Agent Discovery findings onboarded as an
+	// agent once the agent is deleted. Nil when the service has no database.
+	shadowAgentRepo repositories.ShadowAgentRepository
+	logger          *slog.Logger
 }
 
 func NewAgentManagerService(
@@ -124,6 +146,7 @@ func NewAgentManagerService(
 	agentIdentityInjection AgentIdentityInjectionService,
 	identityClient thundersvc.IdentityClient,
 	buildSecretProvisioner BuildSecretProvisioner,
+	buildTokens BuildTokenIssuer,
 	a2aPublisher *A2APublisher,
 	a2aCardRepo repositories.A2AAgentCardRepository,
 	deploymentRepo repositories.DeploymentRepository,
@@ -132,7 +155,7 @@ func NewAgentManagerService(
 	restAgentKind *RestAgentKind,
 	logger *slog.Logger,
 ) AgentManagerService {
-	return &agentManagerService{
+	s := &agentManagerService{
 		db:                        db,
 		ocClient:                  OpenChoreoClient,
 		secretMgmtClient:          secretMgmtClient,
@@ -146,6 +169,7 @@ func NewAgentManagerService(
 		agentIdentityInjection:    agentIdentityInjection,
 		identityClient:            identityClient,
 		buildSecretProvisioner:    buildSecretProvisioner,
+		buildTokens:               buildTokens,
 		a2aPublisher:              a2aPublisher,
 		a2aCardRepo:               a2aCardRepo,
 		deploymentRepo:            deploymentRepo,
@@ -157,6 +181,12 @@ func NewAgentManagerService(
 		gatewayRepo:               gatewayRepo,
 		logger:                    logger,
 	}
+	// Built here rather than injected, so the exported constructor and the
+	// wiring stay as they are.
+	if db != nil {
+		s.shadowAgentRepo = repositories.NewShadowAgentRepository(db)
+	}
+	return s
 }
 
 // -----------------------------------------------------------------------------
@@ -405,6 +435,47 @@ func mapInputInterface(specInterface *spec.InputInterface) *client.InputInterfac
 	return config
 }
 
+// mapHealthChecks converts the request's health checks for the client, which saves them in
+// the build parameters. Nil stays nil, meaning "not sent".
+func mapHealthChecks(specHealthChecks *spec.HealthChecks) *client.HealthChecksConfig {
+	if specHealthChecks == nil {
+		return nil
+	}
+	return &client.HealthChecksConfig{
+		Startup:   mapHealthCheck(specHealthChecks.Startup),
+		Readiness: mapHealthCheck(specHealthChecks.Readiness),
+		Liveness:  mapHealthCheck(specHealthChecks.Liveness),
+	}
+}
+
+// mapImageScan converts the request's image scan setting for the client, which saves it in
+// the build parameters. Nil stays nil, keeping the saved setting.
+func mapImageScan(specImageScan *spec.ImageScan) *client.ImageScanConfig {
+	if specImageScan == nil {
+		return nil
+	}
+	return &client.ImageScanConfig{
+		FailBuild: specImageScan.FailBuild,
+		Severity:  specImageScan.Severity,
+	}
+}
+
+func mapHealthCheck(specHealthCheck *spec.HealthCheck) *client.HealthCheckConfig {
+	if specHealthCheck == nil {
+		return nil
+	}
+	return &client.HealthCheckConfig{
+		Enabled:             specHealthCheck.Enabled,
+		Type:                specHealthCheck.Type,
+		Path:                specHealthCheck.Path,
+		Port:                specHealthCheck.Port,
+		InitialDelaySeconds: specHealthCheck.InitialDelaySeconds,
+		PeriodSeconds:       specHealthCheck.PeriodSeconds,
+		TimeoutSeconds:      specHealthCheck.TimeoutSeconds,
+		FailureThreshold:    specHealthCheck.FailureThreshold,
+	}
+}
+
 // resolveResilienceTimeoutSeconds resolves the effective resilience timeout from
 // (in precedence order) an explicit request value, the persisted config, and the
 // default. An explicitly requested value outside [MinResilienceTimeoutSeconds,
@@ -431,8 +502,14 @@ func resolveResilienceTimeoutSeconds(existingConfig *models.AgentConfig, request
 // buildCreateTraitRequests collects all traits needed during agent creation into a single
 // list so they can be attached in one GET-UPDATE cycle, avoiding resource version conflicts.
 // An API agent gets no route trait: it is served only through its environment's ingress gateway.
-func (s *agentManagerService) buildCreateTraitRequests(ctx context.Context, ouID, projectName, envName string, req *spec.CreateAgentRequest) ([]client.TraitRequest, error) {
+//
+// It also returns the agent API key env var for the first environment. The key is
+// delivered by SecretReference name through the agent's env vars, not by the
+// env-injection trait: a trait can only take a remote store path, which the
+// platform does not expose.
+func (s *agentManagerService) buildCreateTraitRequests(ctx context.Context, ouID, projectName, envName string, req *spec.CreateAgentRequest) ([]client.TraitRequest, []client.EnvVar, error) {
 	var traits []client.TraitRequest
+	var apiKeyEnvVars []client.EnvVar
 
 	// Determine instrumentation settings
 	autoInstrumentation := req.Configurations == nil || req.Configurations.EnableAutoInstrumentation == nil || *req.Configurations.EnableAutoInstrumentation
@@ -444,18 +521,16 @@ func (s *agentManagerService) buildCreateTraitRequests(ctx context.Context, ouID
 
 	// Attach instrumentation traits at creation.
 	// env-injection is always attached for all API agents — it is the sole injector of
-	// AMP_OTEL_ENDPOINT and AMP_AGENT_API_KEY (includeWhen on patches is not supported).
+	// AMP_OTEL_ENDPOINT, and of the agent API key under a language-specific name such as
+	// Ballerina's (includeWhen on patches is not supported).
 	// python-otel-instrumentation-trait is only attached for Python buildpack agents with
 	// auto-instrumentation enabled; it handles the init container, SDK volume, and PYTHONPATH.
 	if isAPIAgent && isPythonBuildpack {
-		apiKey, err := s.generateAgentAPIKey(ctx, ouID, projectName, req.Name, envName)
+		apiKeyEnvVar, err := s.provisionAgentAPIKeyEnvVar(ctx, ouID, projectName, req.Name, envName)
 		if err != nil {
-			return nil, fmt.Errorf("failed to generate agent API key: %w", err)
+			return nil, nil, err
 		}
-		apiKeySecretRef, apiKeySecretProperty, err := s.storeAgentAPIKey(ctx, ouID, projectName, req.Name, envName, apiKey)
-		if err != nil {
-			return nil, fmt.Errorf("failed to store agent API key: %w", err)
-		}
+		apiKeyEnvVars = append(apiKeyEnvVars, apiKeyEnvVar)
 
 		// Always attach OTEL trait; patches are gated by instrumentationEnabled via 'where' on target,
 		// enabling per-environment control through traitEnvironmentConfigs.
@@ -478,20 +553,14 @@ func (s *agentManagerService) buildCreateTraitRequests(ctx context.Context, ouID
 		traits = append(traits, client.TraitRequest{
 			TraitKind: client.TraitKindTrait,
 			TraitType: client.TraitEnvInjection,
-			Opts: []client.TraitOption{
-				client.WithAgentApiKeySecretRef(apiKeySecretRef),
-				client.WithAgentApiKeySecretProperty(apiKeySecretProperty),
-			},
+			Opts:      []client.TraitOption{},
 		})
 	} else if isAPIAgent && isBallerinaBuildpack {
-		apiKey, err := s.generateAgentAPIKey(ctx, ouID, projectName, req.Name, envName)
+		apiKeyEnvVar, err := s.provisionAgentAPIKeyEnvVar(ctx, ouID, projectName, req.Name, envName)
 		if err != nil {
-			return nil, fmt.Errorf("failed to generate agent API key: %w", err)
+			return nil, nil, err
 		}
-		apiKeySecretRef, apiKeySecretProperty, err := s.storeAgentAPIKey(ctx, ouID, projectName, req.Name, envName, apiKey)
-		if err != nil {
-			return nil, fmt.Errorf("failed to store agent API key: %w", err)
-		}
+		apiKeyEnvVars = append(apiKeyEnvVars, apiKeyEnvVar)
 		// Gate env injection on the same autoInstrumentation flag as the Ballerina
 		// OTEL trait, so when instrumentation is disabled the OTEL endpoint and API
 		// key env vars are not injected either. Patches are gated by the 'where'
@@ -500,8 +569,6 @@ func (s *agentManagerService) buildCreateTraitRequests(ctx context.Context, ouID
 			TraitKind: client.TraitKindTrait,
 			TraitType: client.TraitEnvInjection,
 			Opts: []client.TraitOption{
-				client.WithAgentApiKeySecretRef(apiKeySecretRef),
-				client.WithAgentApiKeySecretProperty(apiKeySecretProperty),
 				client.WithOtelEndpointEnvName(client.BalConfigVarOTELEndpoint),
 				client.WithApiKeyEnvName(client.BalConfigVarAgentAPIKey),
 				client.WithEnvInjectionEnabled(autoInstrumentation),
@@ -516,25 +583,19 @@ func (s *agentManagerService) buildCreateTraitRequests(ctx context.Context, ouID
 		})
 	} else if isAPIAgent && isDocker {
 		// Docker: attach only env-injection trait (no init container needed)
-		apiKey, err := s.generateAgentAPIKey(ctx, ouID, projectName, req.Name, envName)
+		apiKeyEnvVar, err := s.provisionAgentAPIKeyEnvVar(ctx, ouID, projectName, req.Name, envName)
 		if err != nil {
-			return nil, fmt.Errorf("failed to generate agent API key: %w", err)
+			return nil, nil, err
 		}
-		apiKeySecretRef, apiKeySecretProperty, err := s.storeAgentAPIKey(ctx, ouID, projectName, req.Name, envName, apiKey)
-		if err != nil {
-			return nil, fmt.Errorf("failed to store agent API key: %w", err)
-		}
+		apiKeyEnvVars = append(apiKeyEnvVars, apiKeyEnvVar)
 		traits = append(traits, client.TraitRequest{
 			TraitKind: client.TraitKindTrait,
 			TraitType: client.TraitEnvInjection,
-			Opts: []client.TraitOption{
-				client.WithAgentApiKeySecretRef(apiKeySecretRef),
-				client.WithAgentApiKeySecretProperty(apiKeySecretProperty),
-			},
+			Opts:      []client.TraitOption{},
 		})
 	}
 
-	return traits, nil
+	return traits, apiKeyEnvVars, nil
 }
 
 // requireImageOwnedByAgent rejects a deploy whose image this agent has no claim
@@ -639,6 +700,132 @@ func (s *agentManagerService) requireImageOwnedByAgent(ctx context.Context, ouID
 	return utils.NewInvalidInputError(
 		"The image does not belong to this agent. "+hint,
 		fmt.Sprintf("imageId %q is not a build, kind version or current deployment of agent %q", imageID, agentName))
+}
+
+// healthChecksForDeploy returns the health checks to write onto the environment when deploying
+// the image: those of the build that produced it (nil means the defaults).
+//
+// If the build can't be looked up (e.g. OpenChoreo's build list is unavailable), a redeploy of
+// the image the environment already runs must still work, as the ownership check allows, and the
+// environment's current health checks are that image's: keepCurrent is true and they are left as
+// they are. Any other image would run with another build's checks, so an error is returned and
+// the deploy fails before anything is written.
+func (s *agentManagerService) healthChecksForDeploy(ctx context.Context, ouID, projectName, pipelineName, agentName, kindName, environment, imageID string) (healthChecks *models.HealthChecks, keepCurrent bool, err error) {
+	healthChecks, lookupErr := s.healthChecksOfImageBuild(ctx, ouID, projectName, agentName, kindName, imageID)
+	if lookupErr == nil {
+		return healthChecks, false, nil
+	}
+	if !s.environmentRunsImage(ctx, ouID, projectName, pipelineName, agentName, environment, imageID) {
+		return nil, false, fmt.Errorf("failed to read the health checks of image %s: %w", imageID, lookupErr)
+	}
+	s.logger.Warn("Could not find the deployed build's health checks; the environment keeps its current ones, as it already runs this image",
+		"agentName", agentName, "imageId", imageID, "error", lookupErr)
+	return nil, true, nil
+}
+
+// environmentRunsImage reports whether the environment's current deployment of the agent runs
+// the image. A failed read counts as no: the caller only uses a yes to let a deploy through.
+func (s *agentManagerService) environmentRunsImage(ctx context.Context, ouID, projectName, pipelineName, agentName, environment, imageID string) bool {
+	deployments, err := s.ocClient.GetDeployments(ctx, ouID, pipelineName, projectName, agentName)
+	if err != nil {
+		s.logger.Warn("Could not read the agent's deployments to compare images",
+			"agentName", agentName, "environment", environment, "error", err)
+		return false
+	}
+	for _, deployment := range deployments {
+		if deployment != nil && deployment.Environment == environment && deployment.ImageId == imageID {
+			return true
+		}
+	}
+	return false
+}
+
+// healthChecksOfImageBuild returns the health checks recorded by the build that produced the
+// image being deployed, so an environment runs each build with that build's own checks.
+// A deploy names only the image, so the build is found from it:
+//
+//  1. one of the agent's own builds produced the image: that build's checks;
+//  2. the agent was created from a catalog version with this image: the checks of the
+//     build the version was published from;
+//  3. no build is found (e.g. its record was deleted): nil, so the environment uses the
+//     default checks rather than keeping another build's.
+//
+// Nil also means the build itself recorded no health checks. A lookup failure is returned
+// rather than treated as "no build", which would quietly switch the environment to the
+// defaults; the caller decides what a failed lookup means.
+func (s *agentManagerService) healthChecksOfImageBuild(ctx context.Context, ouID, projectName, agentName, kindName, imageID string) (*models.HealthChecks, error) {
+	// Step 1: the agent's own builds.
+	builds, err := s.ocClient.ListBuilds(ctx, ouID, projectName, agentName)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list builds to find the deployed image's health checks: %w", err)
+	}
+	for _, build := range builds {
+		if build != nil && build.ImageId == imageID {
+			return build.HealthChecks, nil
+		}
+	}
+
+	// Step 2: the catalog version the agent was created from.
+	if kindName != "" {
+		kind, err := s.agentKindService.GetKind(ctx, ouID, kindName)
+		// The kind was deleted: none of its versions can name the build, so no build is found.
+		if errors.Is(err, utils.ErrAgentKindNotFound) {
+			kind = &models.AgentKindResponse{}
+		} else if err != nil {
+			return nil, fmt.Errorf("failed to read agent kind %q to find the deployed image's health checks: %w", kindName, err)
+		}
+		for _, version := range kind.Versions {
+			if version.ImageId != imageID || version.BuildName == "" {
+				continue
+			}
+			build, err := s.ocClient.GetBuildByName(ctx, ouID, version.BuildName)
+			// This version's build record is gone (e.g. its source agent was deleted). Another
+			// version published from the same image may still have its build, so keep looking.
+			if errors.Is(err, utils.ErrNotFound) {
+				continue
+			}
+			if err != nil {
+				return nil, fmt.Errorf("failed to read build %q of kind version %q: %w", version.BuildName, version.Version, err)
+			}
+			return build.HealthChecks, nil
+		}
+	}
+
+	// Step 3: no build found.
+	s.logger.Warn("No build found for the deployed image; the environment uses the default health checks",
+		"agentName", agentName, "ouID", ouID, "projectName", projectName, "imageId", imageID)
+	return nil, nil //nolint:nilnil // documented contract: nil means the default health checks
+}
+
+// kindAgentFirstBindingComponentTypeConfigs returns the component-type configs for the first
+// binding of an agent created from a kind version: the health checks of the build the version
+// was published from, as deploy writes them, or an explicit nil (the defaults) when that build
+// has none. If the build can't be looked up the agent is still created, with the default health
+// checks; a later deploy of the version writes the right ones. Nil for an agent that is not an
+// API agent (firstEnv is nil), which writes no component-type configs, as before.
+//
+// When there are health checks, the map also carries the first environment's runtimeClassName:
+// a non-nil map is authoritative for it, so without it a binding that already exists (an agent
+// recreated under the same name, or adopted on a 409) in a gVisor environment would lose it.
+func (s *agentManagerService) kindAgentFirstBindingComponentTypeConfigs(ctx context.Context, ouID, projectName, agentName, kindName, imageID string, firstEnv *models.EnvironmentResponse) map[string]interface{} {
+	// Only API agents get component-type configs, as on deploy; firstEnv is only read for them.
+	if firstEnv == nil {
+		return nil
+	}
+	configs := buildComponentTypeEnvConfigs(firstEnv)
+	healthChecks, err := s.healthChecksOfImageBuild(ctx, ouID, projectName, agentName, kindName, imageID)
+	if err != nil {
+		s.logger.Warn("Could not find the kind version build's health checks; the agent starts with the default ones",
+			"agentName", agentName, "imageId", imageID, "error", err)
+	}
+	// An explicit (untyped) nil removes any health checks a binding of the same name already
+	// holds, so the agent starts with the defaults; a typed nil pointer would not match that rule.
+	if err != nil || healthChecks == nil {
+		configs["healthChecks"] = nil
+		return configs
+	}
+	configs["healthChecks"] = healthChecks
+	return configs
 }
 
 // kindBuildInputInterface reads the input interface off the build that produced a
@@ -986,55 +1173,82 @@ func agentAPIKeySecretLocation(ouID, projectName, agentName, envName string) sec
 	}
 }
 
-// storeAgentAPIKey stores the agent API key (JWT) in the secret store and returns the
-// remote reference (key/path + optional property) that the env-injection trait uses to
-// build its ExternalSecret. This keeps the raw key out of the control plane — only the
-// reference is ever passed to the trait.
-//
-// The reference is resolved from the SecretReference CR rather than computed locally:
-// CreateSecret returns the SecretReference name, and only the SecretReference knows the
-// provider's real remote reference. (The provider manages the SecretReference and its
-// remoteRef internally — location.KVPath() is not the real reference, so we must read
-// it back from the SecretReference.)
-func (s *agentManagerService) storeAgentAPIKey(ctx context.Context, ouID, projectName, agentName, envName, apiKey string) (key string, property string, err error) {
+// storeAgentAPIKey stores the agent API key (JWT) in the secret store and returns the name
+// of the SecretReference that holds it. The raw key never reaches the control plane, and
+// neither does its remote store path: the agent receives the key through
+// agentAPIKeyEnvVar, which references the SecretReference by name and leaves resolving it
+// to OpenChoreo.
+func (s *agentManagerService) storeAgentAPIKey(ctx context.Context, ouID, projectName, agentName, envName, apiKey string) (string, error) {
 	if s.secretMgmtClient == nil {
-		return "", "", fmt.Errorf("secret management is not initialized; cannot store agent API key")
+		return "", fmt.Errorf("secret management is not initialized; cannot store agent API key")
 	}
 	location := agentAPIKeySecretLocation(ouID, projectName, agentName, envName)
 	secretRefName, err := s.secretMgmtClient.CreateSecret(ctx, location, map[string]string{
 		secretmanagersvc.SecretKeyAPIKey: apiKey,
 	})
 	if err != nil {
-		return "", "", fmt.Errorf("failed to store agent API key in secret store: %w", err)
-	}
-
-	secretRef, err := s.ocClient.GetSecretReference(ctx, ouID, secretRefName)
-	if err != nil {
-		return "", "", fmt.Errorf("failed to resolve agent API key secret reference %q: %w", secretRefName, err)
-	}
-	for _, ds := range secretRef.Data {
-		if ds.SecretKey == secretmanagersvc.SecretKeyAPIKey {
-			key, property = ds.RemoteRef.Key, ds.RemoteRef.Property
-			break
-		}
-	}
-	if key == "" {
-		return "", "", fmt.Errorf("agent API key secret reference %q has no %q data source", secretRefName, secretmanagersvc.SecretKeyAPIKey)
+		return "", fmt.Errorf("failed to store agent API key in secret store: %w", err)
 	}
 	s.logger.Debug("Stored agent API key in secret store", "agentName", agentName, "environment", envName,
-		"secretRefName", secretRefName, "remoteKey", key)
-	return key, property, nil
+		"secretRefName", secretRefName)
+	return secretRefName, nil
 }
 
-// injectAgentAPIKeySecretRef adds the env-injection trait's per-environment agentApiKeySecretRef
-// (and property) into a traitEnvConfigs map, preserving any config already set for that trait
-// instance. buildTraitEnvConfigs omits this field, and UpdateReleaseBindingTraitConfigs REPLACES
-// the binding's trait configs wholesale — so without re-injecting here, a promoted environment
-// loses its per-env key ref and the env-injection trait falls back to the base (lowest env's) ref.
-func injectAgentAPIKeySecretRef(traitEnvConfigs map[string]interface{}, agentName, secretRef, secretProperty string) {
-	if secretRef == "" {
-		return
+// provisionAgentAPIKeyEnvVar generates an agent API key for one environment, stores it, and
+// returns the env var that delivers it to the agent.
+func (s *agentManagerService) provisionAgentAPIKeyEnvVar(ctx context.Context, ouID, projectName, agentName, envName string) (client.EnvVar, error) {
+	apiKey, err := s.generateAgentAPIKey(ctx, ouID, projectName, agentName, envName)
+	if err != nil {
+		return client.EnvVar{}, fmt.Errorf("failed to generate agent API key: %w", err)
 	}
+	secretRefName, err := s.storeAgentAPIKey(ctx, ouID, projectName, agentName, envName, apiKey)
+	if err != nil {
+		return client.EnvVar{}, fmt.Errorf("failed to store agent API key: %w", err)
+	}
+	return agentAPIKeyEnvVar(secretRefName), nil
+}
+
+// agentAPIKeyEnvVar is the AMP_AGENT_API_KEY env var, read from the SecretReference that
+// storeAgentAPIKey returned. It is per environment and system-owned: deploys and
+// configuration updates carry it forward (getSystemManagedEnvVars) and drop user-echoed
+// copies (mergeAgentAPIKeyEnvVarKey). Agents that read the key under another name, such
+// as Ballerina, get it copied there by the env-injection trait.
+func agentAPIKeyEnvVar(secretRefName string) client.EnvVar {
+	return client.EnvVar{
+		Key: client.EnvVarAgentAPIKey,
+		ValueFrom: &client.EnvVarValueFrom{
+			SecretKeyRef: &client.SecretKeyRef{
+				Name: secretRefName,
+				Key:  secretmanagersvc.SecretKeyAPIKey,
+			},
+		},
+	}
+}
+
+// isSystemAgentAPIKeyEnvVar reports whether an env var is the agent API key the platform
+// issued (agentAPIKeyEnvVar), as opposed to a user's own variable of the same name, which
+// reads its value under the variable's name.
+func isSystemAgentAPIKeyEnvVar(key, secretKey string) bool {
+	return key == client.EnvVarAgentAPIKey && secretKey == secretmanagersvc.SecretKeyAPIKey
+}
+
+// mergeAgentAPIKeyEnvVarKey marks the agent API key env var as system-managed in dst,
+// allocating it first if nil, so callers that rewrite env vars from user input drop
+// user-echoed copies of it. Only call it for agents that receive a system key.
+func mergeAgentAPIKeyEnvVarKey(dst map[string]bool) map[string]bool {
+	if dst == nil {
+		dst = make(map[string]bool, 1)
+	}
+	dst[client.EnvVarAgentAPIKey] = true
+	return dst
+}
+
+// setTraitAgentAPIKeySecretRef sets the env-injection trait's agentApiKeySecretRef (and property)
+// for the environment these trait configs are written to, preserving any config already set for
+// that trait instance. An empty secretRef stops the trait from delivering the key there, leaving
+// it to the agent's AMP_AGENT_API_KEY env var. Without it, an agent created before the key moved
+// to the env var would still get the path from the trait's parameters, which overrides the env var.
+func setTraitAgentAPIKeySecretRef(traitEnvConfigs map[string]interface{}, agentName, secretRef, secretProperty string) {
 	envInjKey := agentName + "-" + string(client.TraitEnvInjection)
 	envInjCfg, _ := traitEnvConfigs[envInjKey].(map[string]interface{})
 	if envInjCfg == nil {
@@ -1045,6 +1259,35 @@ func injectAgentAPIKeySecretRef(traitEnvConfigs map[string]interface{}, agentNam
 		envInjCfg["agentApiKeySecretProperty"] = secretProperty
 	}
 	traitEnvConfigs[envInjKey] = envInjCfg
+}
+
+// promoteAgentAPIKey issues the promotion target its own agent API key, appending its env var to
+// envOverrides and telling the env-injection trait how to deliver it. releaseTrait is the source
+// release's env-injection trait (GetReleaseAgentAPIKeyTrait); agents whose source release has none
+// get no key, as at creation.
+//
+// A promotion binds the source environment's release, whose trait is frozen as it was when that
+// release was cut. One cut before the trait could leave the key to the env var fetches the key
+// from agentApiKeySecretRef whatever its value. PromoteAgent refuses to promote such a release
+// unless the target has a path of its own, so here the trait config is left unset and the binding
+// update carries that path forward. It now holds the key just issued.
+func (s *agentManagerService) promoteAgentAPIKey(
+	ctx context.Context, ouID, projectName, agentName, targetEnv string,
+	releaseTrait client.ReleaseAgentAPIKeyTrait, envOverrides *[]client.EnvVar, traitEnvConfigs map[string]interface{},
+) error {
+	if !releaseTrait.Attached {
+		return nil
+	}
+	apiKeyEnvVar, err := s.provisionAgentAPIKeyEnvVar(ctx, ouID, projectName, agentName, targetEnv)
+	if err != nil {
+		return fmt.Errorf("failed to issue agent API key for environment %q: %w", targetEnv, err)
+	}
+	*envOverrides = append(*envOverrides, apiKeyEnvVar)
+
+	if releaseTrait.TakesEnvVarKey {
+		setTraitAgentAPIKeySecretRef(traitEnvConfigs, agentName, "", "")
+	}
+	return nil
 }
 
 // TracingTokenRotationResult is the outcome of a tracing-token regeneration. The raw JWT is never
@@ -1059,7 +1302,9 @@ type TracingTokenRotationResult struct {
 // under the agent's stable secret reference. It does NOT restart the workload: the running pod
 // picks up the new key on the next rollout, which the caller triggers via the standard Apply
 // (UpdateAgentConfigurations) path — the same ExternalSecret + restartedAt mechanism used for every
-// other secret. Rotating the key never invalidates previously issued ones; they remain valid until
+// other secret. The new key is stored where the old one was, so it also forces the environment's
+// ExternalSecret to re-sync (forceAgentAPIKeySecretSync); otherwise that rollout could still read
+// the old key. Rotating the key never invalidates previously issued ones; they remain valid until
 // their own expiry.
 func (s *agentManagerService) RegenerateAgentTracingToken(ctx context.Context, ouID, projectName, agentName, environmentName, expiresIn string) (*TracingTokenRotationResult, error) {
 	s.logger.Info("Regenerating agent tracing token", "agentName", agentName, "ouID", ouID, "projectName", projectName, "environment", environmentName)
@@ -1100,16 +1345,101 @@ func (s *agentManagerService) RegenerateAgentTracingToken(ctx context.Context, o
 		return nil, fmt.Errorf("failed to generate agent tracing token: %w", err)
 	}
 
-	if _, _, err := s.storeAgentAPIKey(ctx, ouID, projectName, agentName, environmentName, tokenResp.Token); err != nil {
+	if _, err := s.storeAgentAPIKey(ctx, ouID, projectName, agentName, environmentName, tokenResp.Token); err != nil {
 		s.logger.Error("Failed to store rotated agent tracing token", "agentName", agentName, "environment", environmentName, "error", err)
 		return nil, fmt.Errorf("failed to store agent tracing token: %w", err)
 	}
+	s.forceAgentAPIKeySecretSync(ctx, ouID, projectName, agentName, environmentName)
 
 	return &TracingTokenRotationResult{
 		EnvironmentName: environmentName,
 		ExpiresAt:       tokenResp.ExpiresAt,
 		RotatedAt:       time.Now().Unix(),
 	}, nil
+}
+
+// tracingTokenForceSyncTimeout bounds how long a tracing-token regeneration waits for the
+// environment's ExternalSecret to pick up the force-sync revision. The caller is waiting on the
+// request, so it is much shorter than the identity service's background wait.
+const tracingTokenForceSyncTimeout = 30 * time.Second
+
+// tracingTokenForceSyncPollInterval is how often the regeneration checks the force-sync revision.
+// It is shorter than the identity service's interval because the caller is waiting.
+const tracingTokenForceSyncPollInterval = 1 * time.Second
+
+// forceAgentAPIKeySecretSync makes the environment's secret-env ExternalSecret re-fetch the agent
+// API key just stored at its existing location. Without it the ExternalSecret keeps the old value
+// until its refresh interval passes, and a restart in the meantime starts the agent with the old
+// key. It writes a fresh secretSyncRevision to the release binding and waits, bounded, until the
+// live ExternalSecret carries it. The key is already stored, so this is best-effort: a failure or
+// timeout is logged and the key reaches the agent at the next refresh instead.
+//
+// Only an environment whose binding carries the AMP_AGENT_API_KEY env var reads the key through
+// that ExternalSecret. Agents created before the key moved to the env var get it from the
+// env-injection trait's own ExternalSecret, which has no force-sync annotation, so waiting for
+// one would only run out the timeout.
+func (s *agentManagerService) forceAgentAPIKeySecretSync(ctx context.Context, ouID, projectName, agentName, envName string) {
+	const fallback = "the agent picks up the new key after the ExternalSecret's refresh interval"
+
+	syncCtx, cancel := context.WithTimeout(ctx, tracingTokenForceSyncTimeout)
+	defer cancel()
+
+	configs, err := s.ocClient.GetComponentConfigurations(syncCtx, ouID, projectName, agentName, envName)
+	if err != nil {
+		s.logger.Warn("Could not tell how the agent receives its API key; "+fallback,
+			"agentName", agentName, "environment", envName, "error", err)
+		return
+	}
+	if !slices.ContainsFunc(configs, func(c models.EnvVars) bool { return isSystemAgentAPIKeyEnvVar(c.Key, c.SecretKey) }) {
+		s.logger.Debug("The environment does not receive the agent API key by env var; skipping the force-sync",
+			"agentName", agentName, "environment", envName)
+		return
+	}
+
+	declared, err := s.ocClient.ComponentTypeDeclaresEnvironmentConfig(syncCtx, ouID, agentName, client.SecretSyncRevisionField)
+	switch {
+	case err != nil:
+		s.logger.Warn("Could not tell whether the ComponentType supports force-syncing the agent API key ExternalSecret; "+fallback,
+			"agentName", agentName, "environment", envName, "error", err)
+		return
+	case !declared:
+		s.logger.Info("The installed ComponentType does not declare "+client.SecretSyncRevisionField+"; "+fallback,
+			"agentName", agentName, "environment", envName)
+		return
+	}
+
+	revision := strconv.FormatInt(time.Now().UnixNano(), 10)
+	if err := withReleaseBindingRetry(syncCtx, func() error {
+		return s.ocClient.SetReleaseBindingSecretSyncRevision(syncCtx, ouID, agentName, envName, revision)
+	}); err != nil {
+		if errors.Is(err, utils.ErrNotFound) {
+			// Not deployed in this environment yet: the first deploy renders the ExternalSecret
+			// with the new key, so there is nothing to re-sync.
+			s.logger.Debug("No release binding to force-sync the agent API key for", "agentName", agentName, "environment", envName)
+			return
+		}
+		s.logger.Warn("Could not force the agent API key ExternalSecret to re-sync; "+fallback,
+			"agentName", agentName, "environment", envName, "error", err)
+		return
+	}
+
+	ticker := time.NewTicker(tracingTokenForceSyncPollInterval)
+	defer ticker.Stop()
+	var lastErr error
+	for {
+		applied, err := s.ocClient.IsSecretSyncRevisionApplied(syncCtx, ouID, agentName, envName, revision)
+		if err == nil && applied {
+			return
+		}
+		lastErr = err
+		select {
+		case <-ticker.C:
+		case <-syncCtx.Done():
+			s.logger.Warn("The force-sync revision was not seen applied to the agent API key ExternalSecret in time; "+fallback,
+				"agentName", agentName, "environment", envName, "timeout", tracingTokenForceSyncTimeout.String(), "lastError", lastErr)
+			return
+		}
+	}
 }
 
 func (s *agentManagerService) GetAgent(ctx context.Context, ouID string, projectName string, agentName string) (*models.AgentResponse, error) {
@@ -1209,36 +1539,29 @@ func (s *agentManagerService) populateCreatedBy(ctx context.Context, ouID, proje
 		s.logger.Warn("Failed to fetch agent identity views for createdBy", "agentName", agentName, "ouID", ouID, "error", err)
 		return
 	}
-	// requestedBy is captured once at creation time and copied to every
-	// environment's binding, so any non-empty value is equivalent.
-	var requestedBy string
-	for _, v := range views {
-		if v.RequestedBy != "" {
-			requestedBy = v.RequestedBy
-			break
-		}
-	}
-	if requestedBy == "" {
-		return
-	}
+	agent.CreatedBy = s.agentCreator(ctx, views)
+}
 
-	createdBy := &models.AgentCreatedBy{ID: requestedBy}
-	user, err := s.identityClient.GetUser(ctx, requestedBy)
-	// A nil user with no error shouldn't happen, but this path is best-effort
-	// decoration of a GetAgent response — never let it panic the request.
-	if err != nil || user == nil {
-		if err != nil && !thundersvc.IsNotFound(err) {
-			s.logger.Warn("Failed to resolve agent creator", "agentName", agentName, "requestedBy", requestedBy, "error", err)
+// agentCreator returns who created the agent, from its identity records: the requester of the
+// oldest one, which is written when the agent is created, with the user's name when it can be
+// looked up. A later record, written when someone promotes the agent to another environment or
+// repairs its identity, carries that person instead, who must not be shown as the creator; this
+// is the same rule the identity provisioning uses for the agent's owner. Nil when the oldest
+// record has no requester (for example, an agent created by a system).
+func (s *agentManagerService) agentCreator(ctx context.Context, views []models.AgentIdentityEnvironmentView) *models.AgentCreatedBy {
+	if len(views) == 0 {
+		return nil
+	}
+	oldest := views[0]
+	for _, v := range views[1:] {
+		if v.CreatedAt.Before(oldest.CreatedAt) {
+			oldest = v
 		}
-		agent.CreatedBy = createdBy
-		return
 	}
-	if username, ok := user.Attributes["username"].(string); ok && username != "" {
-		createdBy.Display = username
-	} else {
-		createdBy.Display = user.Display
+	if oldest.RequestedBy == "" {
+		return nil
 	}
-	agent.CreatedBy = createdBy
+	return &models.AgentCreatedBy{ID: oldest.RequestedBy, Display: s.resolveUserDisplay(ctx, oldest.RequestedBy)}
 }
 
 func (s *agentManagerService) ListAgents(ctx context.Context, ouID string, projName string, labelFilter map[string]string, limit int32, offset int32) ([]*models.AgentResponse, int32, error) {
@@ -1281,26 +1604,610 @@ func (s *agentManagerService) ListAgents(ctx context.Context, ouID string, projN
 func (s *agentManagerService) ListOrgAgents(ctx context.Context, ouID string) ([]*models.AgentSummary, error) {
 	s.logger.Info("Listing all agents in organization", "ouID", ouID)
 
+	projects, agents, err := s.listOrgProjectsAndAgents(ctx, ouID)
+	if err != nil {
+		return nil, err
+	}
+	summaries := agentSummaries(projects, agents)
+
+	s.logger.Info("Listed org agents successfully", "ouID", ouID, "totalAgents", len(summaries))
+	return summaries, nil
+}
+
+// ListOrgAgentRegistry returns every agent across all projects in the organization, like
+// ListOrgAgents, with each agent's registry record attached.
+func (s *agentManagerService) ListOrgAgentRegistry(ctx context.Context, ouID string) ([]*models.AgentSummary, error) {
+	s.logger.Info("Listing the agent registry of organization", "ouID", ouID)
+
+	// Step 1: read everything at once. The org-wide reads and the creators do not depend on
+	// the projects, so they do not wait for them. The deployments do: only the agents'
+	// release bindings are read, by name.
+	var (
+		projects    []*models.ProjectResponse
+		agents      []*models.AgentResponse
+		projectsErr error
+		deployments []models.AgentDeploymentState
+		orgData     registryOrgData
+		creators    map[string]*models.AgentCreatedBy
+	)
+	g, gctx := errgroup.WithContext(ctx)
+	g.Go(func() error {
+		projects, agents, projectsErr = s.listOrgProjectsAndAgents(gctx, ouID)
+		if projectsErr != nil {
+			return projectsErr
+		}
+		agentNames := make([]string, len(agents))
+		for i, a := range agents {
+			agentNames[i] = a.Name
+		}
+		var err error
+		deployments, err = s.ocClient.ListAgentDeploymentStates(gctx, ouID, agentNames)
+		if err != nil {
+			s.logger.Error("Failed to read agent deployments", "ouID", ouID, "error", err)
+			return fmt.Errorf("failed to list agent deployments: %w", err)
+		}
+		return nil
+	})
+	g.Go(func() error {
+		var err error
+		orgData, err = s.readRegistryOrgData(gctx, ouID)
+		if err != nil {
+			s.logger.Error("Failed to read the organization's environments and agent configurations", "ouID", ouID, "error", err)
+		}
+		return err
+	})
+	g.Go(func() error {
+		// Best-effort, like GetAgent's createdBy: never fails the listing.
+		creators = s.readRegistryCreators(gctx, ouID)
+		return nil
+	})
+	if err := g.Wait(); err != nil {
+		// A missing organization is reported as such, whichever read failed first. Any other
+		// error is the first one: a later read may only have been cancelled by it.
+		if errors.Is(projectsErr, utils.ErrOrganizationNotFound) {
+			return nil, projectsErr
+		}
+		return nil, err
+	}
+	orgData.deployments = deployments
+	summaries := agentSummaries(projects, agents)
+
+	// Step 2: what each agent is, from its component, and who created it.
+	for i, a := range agents {
+		summaries[i].Registry = registryRecordFromComponent(a)
+		summaries[i].Registry.CreatedBy = creators[summaries[i].ProjectName+"/"+summaries[i].Name]
+	}
+
+	// Step 3: each agent's deployment in every environment of its project's pipeline.
+	attachRegistryEnvironments(orgData, projects, summaries)
+
+	s.logger.Info("Listed org agent registry successfully", "ouID", ouID, "totalAgents", len(summaries))
+	return summaries, nil
+}
+
+func (s *agentManagerService) GetAgentWithRegistry(ctx context.Context, ouID, projectName, agentName string) (*models.AgentResponse, error) {
+	// Step 1: read everything at once: the organization and the agent's component (what it
+	// is), its deployments, and its governance in every environment. Not GetAgent: the
+	// registry does not show the agent page's configuration, and the creator is read with the
+	// identities below.
+	// The organization, component, environments and deployments are required: without them
+	// there is nothing to show, so their failure fails the request. Governance reads are
+	// best-effort: a failure is logged and its section marked unavailable, so one broken table
+	// does not hide the agent.
+	var (
+		agent        *models.AgentResponse
+		orgErr       error
+		agentErr     error
+		creator      *models.AgentCreatedBy
+		project      *models.ProjectResponse
+		environments []*models.EnvironmentResponse
+		deployments  []*models.DeploymentResponse
+		identities   []models.AgentIdentityEnvironmentView
+		resources    map[string]*models.AgentEnvironmentResources
+		monitors     []models.MonitorResponse
+		cards        []models.A2AAgentCard
+		endpoints    []models.AgentConfig
+		unavailable  registryUnavailable
+	)
+	g, gctx := errgroup.WithContext(ctx)
+	g.Go(func() error {
+		if _, err := s.ocClient.GetOrganization(gctx, ouID); err != nil {
+			orgErr = translateOrgError(err)
+			return orgErr
+		}
+		return nil
+	})
+	g.Go(func() error {
+		// Only for the project's display name, so the console needs no separate request.
+		// Best-effort: without it the page shows the project's name.
+		var err error
+		project, err = s.ocClient.GetProject(gctx, ouID, projectName)
+		if err != nil && !errors.Is(err, context.Canceled) {
+			s.logger.Warn("Failed to read the agent's project for its display name", "projectName", projectName, "error", err)
+		}
+		return nil
+	})
+	g.Go(func() error {
+		var err error
+		agent, err = s.ocClient.GetComponent(gctx, ouID, projectName, agentName)
+		if err != nil {
+			agentErr = translateAgentError(err)
+			return agentErr
+		}
+		return nil
+	})
+	g.Go(func() error {
+		var err error
+		environments, err = s.ocClient.ListEnvironments(gctx, ouID)
+		if err != nil {
+			return fmt.Errorf("failed to list environments: %w", err)
+		}
+		return nil
+	})
+	g.Go(func() error {
+		var err error
+		// The full deployment status: unlike the registry list, it reads each binding's runtime
+		// state. GetDeployments reads the project's pipeline itself; its pipeline name argument
+		// is unused, so no project read is needed for it.
+		deployments, err = s.ocClient.GetDeployments(gctx, ouID, "", projectName, agentName)
+		if err != nil {
+			return fmt.Errorf("failed to get deployments: %w", err)
+		}
+		return nil
+	})
+	optional := func(section string, read func() error) {
+		g.Go(func() error {
+			if err := read(); err != nil {
+				s.logger.Warn("Failed to read part of the agent's registry record; showing it as unavailable",
+					"agentName", agentName, "projectName", projectName, "section", section, "error", err)
+				unavailable.mark(section)
+			}
+			return nil
+		})
+	}
+	if s.agentThunderProvisioning != nil {
+		optional(models.AgentRegistrySectionIdentity, func() (err error) {
+			identities, err = s.agentThunderProvisioning.GetIdentityViews(gctx, ouID, projectName, agentName)
+			if err != nil {
+				return err
+			}
+			// Who created the agent, from the same records. Best-effort, like GetAgent's createdBy.
+			if s.identityClient != nil {
+				creator = s.agentCreator(gctx, identities)
+			}
+			return nil
+		})
+	}
+	if s.agentConfigurationService != nil {
+		optional(models.AgentRegistrySectionLLMsAndMCPServers, func() (err error) {
+			resources, err = s.agentConfigurationService.ListAgentEnvironmentResources(gctx, ouID, projectName, agentName)
+			return err
+		})
+	}
+	if s.monitorManagerService != nil {
+		optional(models.AgentRegistrySectionMonitors, func() (err error) {
+			monitors, err = s.monitorManagerService.ListMonitorStatuses(gctx, ouID, projectName, agentName)
+			return err
+		})
+	}
+	if s.a2aCardRepo != nil {
+		optional(models.AgentRegistrySectionA2ASkills, func() (err error) {
+			cards, err = s.a2aCardRepo.ListForAgent(gctx, ouID, projectName, agentName)
+			return err
+		})
+	}
+	// Read for every agent, so the read need not wait for the component; an external agent's
+	// is dropped below.
+	if s.agentConfigRepo != nil {
+		optional(models.AgentRegistrySectionEndpointSecurity, func() (err error) {
+			// Every environment's saved endpoint security in one query.
+			endpoints, err = s.agentConfigRepo.ListByAgent(gctx, ouID, projectName, agentName)
+			return err
+		})
+	}
+	if err := g.Wait(); err != nil {
+		s.logger.Error("Failed to read the agent's registry record", "agentName", agentName, "projectName", projectName, "error", err)
+		// A missing organization or agent is reported as such, whichever read failed first.
+		// Any other error is the first one: a later read may only have been cancelled by it.
+		switch {
+		case errors.Is(orgErr, utils.ErrOrganizationNotFound):
+			return nil, orgErr
+		case errors.Is(agentErr, utils.ErrAgentNotFound):
+			return nil, agentErr
+		}
+		return nil, err
+	}
+	// The component is looked up by name across the organization, so a URL naming another
+	// project still finds it. Its project must be the one asked for: otherwise the page would show
+	// this agent with the other project's (empty) governance.
+	if agent.ProjectName != projectName {
+		return nil, utils.ErrAgentNotFound
+	}
+	record := &models.AgentRegistryDetail{}
+	if project != nil {
+		record.ProjectDisplayName = project.DisplayName
+	}
+	agent.CreatedBy = creator
+	// Agent Manager does not serve an external agent's endpoint, so it has no security to show.
+	if agent.Provisioning.Type == string(utils.ExternalAgent) {
+		endpoints = nil
+		unavailable.unmark(models.AgentRegistrySectionEndpointSecurity)
+	}
+
+	environmentByName := make(map[string]*models.EnvironmentResponse, len(environments))
+	for _, env := range environments {
+		environmentByName[env.Name] = env
+	}
+	identityStatusByEnv := make(map[string]string, len(identities))
+	for _, identity := range identities {
+		identityStatusByEnv[identity.EnvironmentName] = string(identity.Status)
+	}
+	monitorsByEnv := make(map[string][]models.AgentRegistryMonitor)
+	for _, m := range monitors {
+		monitorsByEnv[m.EnvironmentName] = append(monitorsByEnv[m.EnvironmentName],
+			models.AgentRegistryMonitor{Name: m.Name, DisplayName: m.DisplayName, Status: string(m.Status)})
+	}
+	skillsByEnv := make(map[string][]models.AgentRegistryA2ASkill, len(cards))
+	for _, card := range cards {
+		if skills, ok := a2aCardSkills(card.Card); ok {
+			skillsByEnv[card.EnvironmentName] = skills
+		}
+	}
+	// Nothing saved for an environment means nothing is shown for it: no assumption.
+	inboundByEnv := make(map[string]*models.AgentRegistryInboundSecurity, len(endpoints))
+	for _, cfg := range endpoints {
+		inboundByEnv[cfg.EnvironmentName] = &models.AgentRegistryInboundSecurity{
+			APIKey: cfg.EnableApiKeySecurity, OAuth: cfg.EnableOAuthSecurity,
+		}
+	}
+	unavailableSections := unavailable.list()
+
+	// Step 3: one entry per environment of the pipeline, in pipeline order.
+	record.Environments = make([]models.AgentRegistryEnvironment, 0, len(deployments))
+	for _, d := range deployments {
+		// A kind-sourced agent with no pipeline is reported with no environment: nothing to show.
+		if d == nil || d.Environment == "" {
+			continue
+		}
+		entry := models.AgentRegistryEnvironment{
+			Name:             d.Environment,
+			DisplayName:      d.EnvironmentDisplayName,
+			DeploymentStatus: d.Status,
+			LastDeployedAt:   d.LastDeployedAt,
+			LLMProviders:     []models.AgentRegistryResourceRef{},
+			MCPServers:       []models.AgentRegistryResourceRef{},
+		}
+		if entry.DisplayName == "" {
+			entry.DisplayName = d.Environment
+		}
+		if env, ok := environmentByName[d.Environment]; ok {
+			entry.IsProduction = env.IsProduction
+		}
+		llmConfigurations := []models.AgentRegistryLLMConfiguration{}
+		if r, ok := resources[d.EnvironmentUUID]; ok {
+			entry.LLMProviders = r.LLMProviders()
+			if r.MCPServers != nil {
+				entry.MCPServers = r.MCPServers
+			}
+			if r.LLMConfigurations != nil {
+				llmConfigurations = r.LLMConfigurations
+			}
+		}
+		envMonitors := monitorsByEnv[d.Environment]
+		if envMonitors == nil {
+			envMonitors = []models.AgentRegistryMonitor{}
+		}
+		entry.Governance = &models.AgentRegistryGovernance{
+			AgentIDStatus:     identityStatusByEnv[d.Environment],
+			LLMConfigurations: llmConfigurations,
+			Monitors:          envMonitors,
+			InboundSecurity:   inboundByEnv[d.Environment],
+			A2ASkills:         skillsByEnv[d.Environment],
+			Unavailable:       unavailableSections,
+		}
+		record.Environments = append(record.Environments, entry)
+	}
+
+	agent.Registry = record
+	return agent, nil
+}
+
+// registryUnavailable collects the governance sections of an agent's registry record that
+// could not be read. The reads run concurrently, so it is guarded by a mutex.
+type registryUnavailable struct {
+	mu       sync.Mutex
+	sections []string
+}
+
+func (u *registryUnavailable) mark(section string) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.sections = append(u.sections, section)
+}
+
+// unmark removes a section that turned out not to apply to the agent.
+func (u *registryUnavailable) unmark(section string) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.sections = slices.DeleteFunc(u.sections, func(s string) bool { return s == section })
+}
+
+// list returns the sections in a fixed order, so the response does not depend on which read
+// finished first; nil when every read succeeded.
+func (u *registryUnavailable) list() []string {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if len(u.sections) == 0 {
+		return nil
+	}
+	out := slices.Clone(u.sections)
+	slices.Sort(out)
+	return out
+}
+
+// a2aCardSkills returns the skills on a stored A2A card; false when no card is stored or it
+// has no skills array.
+func a2aCardSkills(card json.RawMessage) ([]models.AgentRegistryA2ASkill, bool) {
+	if len(card) == 0 {
+		return nil, false
+	}
+	var parsed struct {
+		Skills []models.AgentRegistryA2ASkill `json:"skills"`
+	}
+	if err := json.Unmarshal(card, &parsed); err != nil || parsed.Skills == nil {
+		return nil, false
+	}
+	return parsed.Skills, true
+}
+
+// readRegistryOrgData reads what the registry list needs about the organization's environments
+// and every agent's configuration: the environments, the pipelines, and the LLM providers and
+// MCP servers each agent is configured with. It costs four org-wide reads, however many agents
+// there are. The deployments are read separately, once the agents are known.
+func (s *agentManagerService) readRegistryOrgData(ctx context.Context, ouID string) (registryOrgData, error) {
+	var (
+		environments []*models.EnvironmentResponse
+		pipelines    []*models.DeploymentPipelineResponse
+		llmProviders []repositories.AgentEnvironmentResource
+		mcpServers   []repositories.AgentEnvironmentResource
+	)
+	g, gctx := errgroup.WithContext(ctx)
+	g.Go(func() error {
+		var err error
+		environments, err = s.ocClient.ListEnvironments(gctx, ouID)
+		if err != nil {
+			return fmt.Errorf("failed to list environments: %w", err)
+		}
+		return nil
+	})
+	g.Go(func() error {
+		var err error
+		pipelines, err = s.ocClient.ListDeploymentPipelines(gctx, ouID)
+		if err != nil {
+			return fmt.Errorf("failed to list deployment pipelines: %w", err)
+		}
+		return nil
+	})
+	if s.agentConfigurationService != nil {
+		g.Go(func() error {
+			var err error
+			llmProviders, err = s.agentConfigurationService.ListOrgAgentLLMProviders(gctx, ouID)
+			if err != nil {
+				return fmt.Errorf("failed to list agent LLM providers: %w", err)
+			}
+			return nil
+		})
+		g.Go(func() error {
+			var err error
+			mcpServers, err = s.agentConfigurationService.ListOrgAgentMCPServers(gctx, ouID)
+			if err != nil {
+				return fmt.Errorf("failed to list agent MCP servers: %w", err)
+			}
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return registryOrgData{}, err
+	}
+	return registryOrgData{
+		environments: environments, pipelines: pipelines,
+		llmProviders: llmProviders, mcpServers: mcpServers,
+	}, nil
+}
+
+// registryOrgData is the organization-wide data the registry list is built from; deployments
+// holds the agents' release bindings.
+type registryOrgData struct {
+	environments []*models.EnvironmentResponse
+	pipelines    []*models.DeploymentPipelineResponse
+	deployments  []models.AgentDeploymentState
+	llmProviders []repositories.AgentEnvironmentResource
+	mcpServers   []repositories.AgentEnvironmentResource
+}
+
+// attachRegistryEnvironments gives each agent one entry per environment of its project's
+// pipeline, in pipeline order, from the organization-wide data.
+func attachRegistryEnvironments(data registryOrgData, projects []*models.ProjectResponse, summaries []*models.AgentSummary) {
+	environments, pipelines, deployments := data.environments, data.pipelines, data.deployments
+	environmentByName := make(map[string]*models.EnvironmentResponse, len(environments))
+	environmentNameByUUID := make(map[string]string, len(environments))
+	for _, env := range environments {
+		environmentByName[env.Name] = env
+		environmentNameByUUID[env.UUID] = env.Name
+	}
+	pipelineOrder := make(map[string][]string, len(pipelines))
+	for _, p := range pipelines {
+		pipelineOrder[p.Name] = client.PipelineEnvironments(p.PromotionPaths)
+	}
+	projectPipeline := make(map[string]string, len(projects))
+	for _, p := range projects {
+		projectPipeline[p.Name] = p.DeploymentPipeline
+	}
+	deploymentByKey := make(map[string]models.AgentDeploymentState, len(deployments))
+	for _, d := range deployments {
+		deploymentByKey[agentEnvironmentKey(d.ProjectName, d.AgentName, d.EnvironmentName)] = d
+	}
+	llmProvidersByKey := registryResourcesByKey(data.llmProviders, environmentNameByUUID)
+	mcpServersByKey := registryResourcesByKey(data.mcpServers, environmentNameByUUID)
+
+	for _, summary := range summaries {
+		order := pipelineOrder[projectPipeline[summary.ProjectName]]
+		envs := make([]models.AgentRegistryEnvironment, 0, len(order))
+		for _, envName := range order {
+			entry := models.AgentRegistryEnvironment{
+				Name:             envName,
+				DisplayName:      envName,
+				DeploymentStatus: client.DeploymentStatusNotDeployed,
+				LLMProviders:     []models.AgentRegistryResourceRef{},
+				MCPServers:       []models.AgentRegistryResourceRef{},
+			}
+			if env, ok := environmentByName[envName]; ok {
+				if env.DisplayName != "" {
+					entry.DisplayName = env.DisplayName
+				}
+				entry.IsProduction = env.IsProduction
+			}
+			// No binding in an environment means the agent was never deployed there.
+			key := agentEnvironmentKey(summary.ProjectName, summary.Name, envName)
+			if d, ok := deploymentByKey[key]; ok {
+				entry.DeploymentStatus = d.Status
+				entry.LastDeployedAt = d.LastDeployedAt
+			}
+			if refs, ok := llmProvidersByKey[key]; ok {
+				entry.LLMProviders = refs
+			}
+			if refs, ok := mcpServersByKey[key]; ok {
+				entry.MCPServers = refs
+			}
+			envs = append(envs, entry)
+		}
+		summary.Registry.Environments = envs
+	}
+}
+
+// registryResourcesByKey groups LLM providers or MCP servers by agent and environment name.
+// A row whose environment is not in the organization any more is dropped.
+func registryResourcesByKey(
+	rows []repositories.AgentEnvironmentResource, environmentNameByUUID map[string]string,
+) map[string][]models.AgentRegistryResourceRef {
+	byKey := make(map[string][]models.AgentRegistryResourceRef)
+	for _, row := range rows {
+		envName, ok := environmentNameByUUID[row.EnvironmentUUID.String()]
+		if !ok {
+			continue
+		}
+		key := agentEnvironmentKey(row.ProjectName, row.AgentID, envName)
+		byKey[key] = append(byKey[key], models.AgentRegistryResourceRef{ID: row.Handle, DisplayName: row.Name})
+	}
+	return byKey
+}
+
+// readRegistryCreators returns each agent's creator, keyed by "project/agent", from its AgentID
+// record, with the user's name looked up once per distinct user. Best-effort: an agent whose
+// creator was not recorded is not in the map, and a user who cannot be looked up keeps only
+// the id.
+func (s *agentManagerService) readRegistryCreators(ctx context.Context, ouID string) map[string]*models.AgentCreatedBy {
+	if s.agentThunderProvisioning == nil {
+		return nil
+	}
+	creators, err := s.agentThunderProvisioning.ListAgentCreators(ctx, ouID)
+	if err != nil {
+		s.logger.Warn("Failed to list agent creators", "ouID", ouID, "error", err)
+		return nil
+	}
+	creatorByAgent := make(map[string]string, len(creators))
+	for _, c := range creators {
+		creatorByAgent[c.ProjectName+"/"+c.AgentName] = c.RequestedBy
+	}
+
+	// Look up each distinct user once. The goroutines write only to their own slot of
+	// displays, so nothing reads a map while another goroutine writes it.
+	userIDs := make([]string, 0, len(creatorByAgent))
+	seenUser := make(map[string]bool, len(creatorByAgent))
+	for _, userID := range creatorByAgent {
+		if !seenUser[userID] {
+			seenUser[userID] = true
+			userIDs = append(userIDs, userID)
+		}
+	}
+	displays := make([]string, len(userIDs))
+	if s.identityClient != nil {
+		g, gctx := errgroup.WithContext(ctx)
+		g.SetLimit(8)
+		for i, userID := range userIDs {
+			g.Go(func() error {
+				displays[i] = s.resolveUserDisplay(gctx, userID)
+				return nil
+			})
+		}
+		_ = g.Wait() // the lookups never return an error
+	}
+	displayByUser := make(map[string]string, len(userIDs))
+	for i, userID := range userIDs {
+		displayByUser[userID] = displays[i]
+	}
+
+	createdBy := make(map[string]*models.AgentCreatedBy, len(creatorByAgent))
+	for agentKey, userID := range creatorByAgent {
+		createdBy[agentKey] = &models.AgentCreatedBy{ID: userID, Display: displayByUser[userID]}
+	}
+	return createdBy
+}
+
+// resolveUserDisplay returns the user's username, else their display name, else "" when the
+// user cannot be looked up (for example, deleted).
+func (s *agentManagerService) resolveUserDisplay(ctx context.Context, userID string) string {
+	if s.identityClient == nil {
+		return ""
+	}
+	user, err := s.identityClient.GetUser(ctx, userID)
+	if err != nil || user == nil {
+		if err != nil && !thundersvc.IsNotFound(err) {
+			s.logger.Warn("Failed to resolve agent creator", "requestedBy", userID, "error", err)
+		}
+		return ""
+	}
+	if username, ok := user.Attributes["username"].(string); ok && username != "" {
+		return username
+	}
+	return user.Display
+}
+
+// agentEnvironmentKey identifies one agent in one environment; agent names are unique only
+// within a project.
+func agentEnvironmentKey(projectName, agentName, environmentName string) string {
+	return projectName + "/" + agentName + "/" + environmentName
+}
+
+// listOrgProjectsAndAgents checks the organization exists, then fetches its projects and
+// every agent in them. Shared by the org-wide listings ListOrgAgents and ListOrgAgentRegistry.
+func (s *agentManagerService) listOrgProjectsAndAgents(
+	ctx context.Context, ouID string,
+) ([]*models.ProjectResponse, []*models.AgentResponse, error) {
 	// Validate organization exists
 	if _, err := s.ocClient.GetOrganization(ctx, ouID); err != nil {
 		s.logger.Error("Failed to find organization", "ouID", ouID, "error", err)
-		return nil, translateOrgError(err)
+		return nil, nil, translateOrgError(err)
 	}
 
 	projects, err := listOrgProjects(ctx, s.ocClient, ouID)
 	if err != nil {
 		s.logger.Error("Failed to list projects", "ouID", ouID, "error", err)
-		return nil, err
+		return nil, nil, err
 	}
 
 	agents, err := fetchAcrossOrgProjects(ctx, projects, ouID, s.ocClient.ListComponents)
 	if err != nil {
 		s.logger.Error("Failed to list agents across projects", "ouID", ouID, "error", err)
-		return nil, err
+		return nil, nil, err
 	}
+	return projects, agents, nil
+}
 
-	// The project list is already in hand from the fan-out above, so attaching each
-	// agent's project display name costs an in-memory lookup, not another round trip.
+// agentSummaries builds one summary per agent, in the same order as agents.
+func agentSummaries(projects []*models.ProjectResponse, agents []*models.AgentResponse) []*models.AgentSummary {
+	// The project list is already in hand from the fan-out, so attaching each agent's
+	// project display name costs an in-memory lookup, not another round trip.
 	projectDisplayNames := make(map[string]string, len(projects))
 	for _, p := range projects {
 		projectDisplayNames[p.Name] = p.DisplayName
@@ -1314,9 +2221,31 @@ func (s *agentManagerService) ListOrgAgents(ctx context.Context, ouID string) ([
 			ProjectDisplayName: projectDisplayNames[a.ProjectName],
 		}
 	}
+	return summaries
+}
 
-	s.logger.Info("Listed org agents successfully", "ouID", ouID, "totalAgents", len(summaries))
-	return summaries, nil
+// registryRecordFromComponent fills the registry fields the agent's component carries:
+// description, hosting, interface, kind, labels and creation time. Environments start
+// empty; the steps that read deployments and configurations fill them.
+func registryRecordFromComponent(agent *models.AgentResponse) *models.AgentRegistryRecord {
+	hosting := models.AgentRegistryHostingPlatform
+	if agent.Provisioning.Type == string(utils.ExternalAgent) {
+		hosting = models.AgentRegistryHostingExternal
+	}
+	labels := agent.Labels
+	if labels == nil {
+		labels = map[string]string{}
+	}
+	return &models.AgentRegistryRecord{
+		Description:  agent.Description,
+		Hosting:      hosting,
+		Interface:    agent.Type.SubType,
+		KindName:     agent.KindName,
+		KindVersion:  agent.KindVersion,
+		Labels:       labels,
+		CreatedAt:    agent.CreatedAt,
+		Environments: []models.AgentRegistryEnvironment{},
+	}
 }
 
 // listOrgProjects fetches every project in the org, wrapping the error consistently for
@@ -1331,9 +2260,13 @@ func listOrgProjects(ctx context.Context, ocClient client.OpenChoreoClient, ouID
 	return projects, nil
 }
 
-// fetchAcrossOrgProjects concurrently invokes fetch for each of the given projects and
-// aggregates the results. Shared by any org-wide listing that fans out per-project (see
-// also AgentKindService.ListKindAgents).
+// maxConcurrentProjectReads caps how many projects an org-wide listing reads at once, so an
+// organization with many projects does not send OpenChoreo a call per project all at once.
+const maxConcurrentProjectReads = 10
+
+// fetchAcrossOrgProjects concurrently invokes fetch for each of the given projects, at most
+// maxConcurrentProjectReads at a time, and aggregates the results. Shared by any org-wide
+// listing that fans out per-project (see also AgentKindService.ListKindAgents).
 func fetchAcrossOrgProjects(
 	ctx context.Context,
 	projects []*models.ProjectResponse,
@@ -1342,6 +2275,7 @@ func fetchAcrossOrgProjects(
 ) ([]*models.AgentResponse, error) {
 	results := make([][]*models.AgentResponse, len(projects))
 	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(maxConcurrentProjectReads)
 	for i, p := range projects {
 		i, projectName := i, p.Name
 		g.Go(func() error {
@@ -1532,6 +2466,86 @@ func (s *agentManagerService) CreateAgent(ctx context.Context, ouID string, proj
 	return s.createComponentAgent(ctx, ouID, projectName, req, imageID)
 }
 
+func (s *agentManagerService) SetEntitlementChecker(checker EntitlementChecker) {
+	s.entitlementChecker = checker
+}
+
+func (s *agentManagerService) SetComponentImageCleaner(cleaner ComponentImageCleaner) {
+	s.imageCleaner = cleaner
+}
+
+// cleanupAgentImagesAsync asks the installed ComponentImageCleaner to delete a deleted agent's
+// build images. It runs in the background on a context detached from the request, so the
+// agent delete neither waits for it nor fails with it. It starts right after the component
+// delete is accepted: a registry cleanup that finds images through the component's Workload
+// can still see it while OpenChoreo is removing the component.
+//
+// Only an internal agent's component with its own build workflow owns build images. Kind
+// instances use their source agent's repository, and a component without Agent Manager's
+// internal provisioning label (another product's component, or an unknown type) is not
+// known to be built by Agent Manager. If the component cannot be read (including an
+// already-gone retry), leave images for operator cleanup rather than guessing.
+func (s *agentManagerService) cleanupAgentImagesAsync(ctx context.Context, ouID, projectName, agentName string, ownsBuildImages bool) {
+	if s.imageCleaner == nil || !ownsBuildImages {
+		return
+	}
+
+	go func() {
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), componentImageCleanupTimeout)
+		defer cancel()
+		if err := s.imageCleaner.DeleteComponentImages(cleanupCtx, ouID, projectName, agentName); err != nil {
+			s.logger.Warn("Failed to delete agent build images; they stay in the registry",
+				"ouID", ouID, "projectName", projectName, "agentName", agentName, "error", err)
+			return
+		}
+		s.logger.Info("Agent build image cleanup completed", "ouID", ouID, "projectName", projectName, "agentName", agentName)
+	}()
+}
+
+// checkAgentEntitlement asks the installed EntitlementChecker whether the
+// organization may create one more agent of the requested kind. Internal and
+// external agents are separate component types, so each is limited on its own.
+func (s *agentManagerService) checkAgentEntitlement(ctx context.Context, ouID string, req *spec.CreateAgentRequest) error {
+	if s.entitlementChecker == nil {
+		return nil
+	}
+	componentType := client.ComponentTypeInternalAgentAPI
+	if req.Provisioning.Type == string(utils.ExternalAgent) {
+		componentType = client.ComponentTypeExternalAgentAPI
+	}
+	err := s.entitlementChecker.CheckCreate(ctx, ouID, string(componentType), 1)
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, utils.ErrEntitlementDenied):
+		s.logger.Info("Agent create refused by entitlement check", "agentName", req.Name, "ouID", ouID, "componentType", componentType, "error", err)
+		return err
+	default:
+		s.logger.Error("Entitlement check failed", "agentName", req.Name, "ouID", ouID, "componentType", componentType, "error", err)
+		return fmt.Errorf("entitlement check for %s: %w", componentType, err)
+	}
+}
+
+// checkBuildEntitlement asks the installed checker, when it also checks builds,
+// whether the organization may start another build.
+func (s *agentManagerService) checkBuildEntitlement(ctx context.Context, ouID, agentName string) error {
+	checker, ok := s.entitlementChecker.(BuildEntitlementChecker)
+	if !ok {
+		return nil
+	}
+	err := checker.CheckBuild(ctx, ouID)
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, utils.ErrEntitlementDenied):
+		s.logger.Info("Build refused by entitlement check", "agentName", agentName, "ouID", ouID, "error", err)
+		return err
+	default:
+		s.logger.Error("Build entitlement check failed", "agentName", agentName, "ouID", ouID, "error", err)
+		return fmt.Errorf("build entitlement check: %w", err)
+	}
+}
+
 // createComponentAgent is the shared agent creation flow for all internal agents.
 // For source-based (imageID == ""): CreateComponent (with Workflow) → AttachTraits → TriggerBuild
 // For kind-based (imageID != ""): CreateComponent (no Workflow) → AttachTraits → CreateInternalAgentFromKindWorkload
@@ -1572,8 +2586,11 @@ func (s *agentManagerService) createComponentAgent(ctx context.Context, ouID, pr
 	pipelineEnvs := client.PipelineEnvironments(pipeline.PromotionPaths)
 
 	var firstEnvUUID string
+	// Kept for the kind agent's first binding below, which needs its isolation tier.
+	var firstEnvDetails *models.EnvironmentResponse
 	if req.AgentType.Type == string(utils.AgentTypeAPI) {
-		firstEnvDetails, envErr := s.ocClient.GetEnvironment(ctx, ouID, firstEnv)
+		var envErr error
+		firstEnvDetails, envErr = s.ocClient.GetEnvironment(ctx, ouID, firstEnv)
 		if envErr != nil {
 			s.logger.Error("Failed to get environment details", "environment", firstEnv, "error", envErr)
 			return translateEnvironmentError(envErr)
@@ -1603,17 +2620,26 @@ func (s *agentManagerService) createComponentAgent(ctx context.Context, ouID, pr
 		for _, mc := range req.McpConfig {
 			handles = append(handles, mc.ProxyName)
 		}
-		if err := s.agentConfigurationService.ValidateMCPProxiesInCatalog(ctx, ouID, handles); err != nil {
+		if err := s.agentConfigurationService.ValidateMCPProxiesInCatalog(ctx, ouID, projectName, handles); err != nil {
 			return err
 		}
 	}
 
-	secretLocation := secretmanagersvc.SecretLocation{
-		OrgName:         ouID,
-		ProjectName:     projectName,
-		EnvironmentName: firstEnv,
-		EntityName:      req.Name,
+	// Preflight: ask whether the subscription allows another agent of this type
+	// before creating anything that would need rolling back.
+	if err := s.checkAgentEntitlement(ctx, ouID, req); err != nil {
+		return err
 	}
+	// An agent built from source starts its first build in the background once
+	// it exists, so whether it may build is asked now, while a refusal leaves
+	// nothing to roll back.
+	if imageID == "" && req.Provisioning.Type == string(utils.InternalAgent) {
+		if err := s.checkBuildEntitlement(ctx, ouID, req.Name); err != nil {
+			return err
+		}
+	}
+
+	secretLocation := agentConfigSecretLocation(ouID, projectName, req.Name, firstEnv)
 
 	hasSecrets := false
 	if req.Configurations != nil {
@@ -1663,10 +2689,24 @@ func (s *agentManagerService) createComponentAgent(ctx context.Context, ouID, pr
 	}
 
 	createAgentReq := s.toCreateAgentRequestWithSecrets(req, secretReference)
+	createStartedAt := time.Now()
 	if err := s.ocClient.CreateComponent(ctx, ouID, projectName, createAgentReq); err != nil {
 		s.logger.Error("Failed to create agent component", "agentName", req.Name, "error", err)
 		if hasSecrets {
 			s.cleanupSecretsOnRollback(ctx, secretLocation)
+		}
+		// A cancellation or deadline hides whether the create reached OpenChoreo, so a component
+		// it made may exist. An error raised before the create was sent leaves none, and any
+		// component found would be another request's.
+		interrupted := errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+		if interrupted && !errors.Is(err, client.ErrComponentCreateNotSent) {
+			s.deleteComponentCreatedSince(ctx, ouID, projectName, req.Name, createStartedAt)
+		}
+		if errors.Is(err, utils.ErrConflict) {
+			// Component names are per organization, not per project: the name may be taken in
+			// another project.
+			return fmt.Errorf("%w: agent name %q is already used in this organization; choose another name: %w",
+				utils.ErrAgentAlreadyExists, req.Name, err)
 		}
 		return err
 	}
@@ -1676,9 +2716,7 @@ func (s *agentManagerService) createComponentAgent(ctx context.Context, ouID, pr
 		if hasSecrets {
 			s.cleanupSecretsOnRollback(ctx, secretLocation)
 		}
-		if errDeletion := s.ocClient.DeleteComponent(ctx, ouID, projectName, req.Name); errDeletion != nil {
-			s.logger.Error("Failed to rollback agent component after card cleanup failure", "agentName", req.Name, "error", errDeletion)
-		}
+		s.deleteComponentOnRollback(ctx, ouID, projectName, req.Name, "card cleanup failure")
 		return err
 	}
 
@@ -1690,14 +2728,15 @@ func (s *agentManagerService) createComponentAgent(ctx context.Context, ouID, pr
 			if hasSecrets {
 				s.cleanupSecretsOnRollback(ctx, secretLocation)
 			}
-			if errDeletion := s.ocClient.DeleteComponent(ctx, ouID, projectName, req.Name); errDeletion != nil {
-				s.logger.Error("Failed to rollback agent component after API artifact create failure", "agentName", req.Name, "error", errDeletion)
-			}
+			s.deleteComponentOnRollback(ctx, ouID, projectName, req.Name, "API artifact create failure")
 			return fmt.Errorf("failed to create agent API artifact record: %w", err)
 		}
 	}
 
 	identityProvisioned := false
+	// The environment an agent API key secret may have been stored in, once
+	// buildCreateTraitRequests has been called; empty before that.
+	apiKeyEnv := ""
 	rollbackAgentCreate := func(reason string) {
 		if identityProvisioned {
 			go s.agentThunderProvisioning.DeleteAllBindings(context.WithoutCancel(ctx), ouID, projectName, req.Name)
@@ -1705,17 +2744,21 @@ func (s *agentManagerService) createComponentAgent(ctx context.Context, ouID, pr
 		// Best-effort cleanup of any LLM/MCP configurations created before the failure.
 		// Each per-config create rolls back only its own in-flight resources, so configs
 		// completed earlier in the loop (and their proxies/mappings/keys/secrets) would
-		// otherwise be orphaned once the component is deleted below. Use a non-cancellable
-		// context so cleanup still runs if the request context was cancelled.
+		// otherwise be orphaned once the component is deleted below. Detached from the
+		// request so cleanup still runs if the caller has gone, and bounded so a wedged
+		// gateway cannot hold the request forever.
 		isExternalAgent := req.Provisioning.Type == string(utils.ExternalAgent)
-		s.deleteAgentLLMConfigurations(context.WithoutCancel(ctx), ouID, projectName, req.Name, isExternalAgent)
+		llmCleanupCtx, cancelLLMCleanup := detachedCleanupContext(ctx)
+		s.deleteAgentLLMConfigurations(llmCleanupCtx, ouID, projectName, req.Name, isExternalAgent)
+		cancelLLMCleanup()
 
 		if hasSecrets {
 			s.cleanupSecretsOnRollback(ctx, secretLocation)
 		}
-		if errDeletion := s.ocClient.DeleteComponent(ctx, ouID, projectName, req.Name); errDeletion != nil {
-			s.logger.Error("Failed to rollback agent component", "agentName", req.Name, "reason", reason, "error", errDeletion)
+		if apiKeyEnv != "" {
+			s.cleanupSecretsOnRollback(ctx, agentAPIKeySecretLocation(ouID, projectName, req.Name, apiKeyEnv))
 		}
+		s.deleteComponentOnRollback(ctx, ouID, projectName, req.Name, reason)
 		if agentAPIArtifact != nil {
 			if errDeletion := s.artifactRepo.Delete(s.db, agentAPIArtifact.UUID.String()); errDeletion != nil {
 				s.logger.Error("Failed to rollback agent API artifact record", "agentName", req.Name, "reason", reason, "error", errDeletion)
@@ -1754,7 +2797,9 @@ func (s *agentManagerService) createComponentAgent(ctx context.Context, ouID, pr
 		if pipeErr == nil {
 			lowestEnvName = findLowestEnvironment(createPipeline.PromotionPaths)
 		}
-		traitRequests, err := s.buildCreateTraitRequests(ctx, ouID, projectName, lowestEnvName, req)
+		// Set before the call: it stores the key before it can fail on a later trait.
+		apiKeyEnv = lowestEnvName
+		traitRequests, apiKeyEnvVars, err := s.buildCreateTraitRequests(ctx, ouID, projectName, lowestEnvName, req)
 		if err != nil {
 			s.logger.Error("Failed to build trait requests", "agentName", req.Name, "error", err)
 			rollbackAgentCreate("trait build failure")
@@ -1796,6 +2841,7 @@ func (s *agentManagerService) createComponentAgent(ctx context.Context, ouID, pr
 				return envErr
 			}
 			kindEnvVars = append(kindEnvVars, identityEnvVars...)
+			kindEnvVars = append(kindEnvVars, apiKeyEnvVars...)
 			kindEndpoints := inputInterfaceToEndpoints(createAgentReq.InputInterface, req.Name)
 			// Env/Files are carried to the binding below, not the Workload: a value on the
 			// Workload is inherited by every environment and a binding can replace but never
@@ -1815,8 +2861,9 @@ func (s *agentManagerService) createComponentAgent(ctx context.Context, ouID, pr
 			// amp-generate-workload does for source-built agents; kind components are
 			// created with autoDeploy off so nothing else deploys them. Deploy goes through
 			// the same call, which is how a later kind-version switch reaches the pod.
+			kindComponentTypeConfigs := s.kindAgentFirstBindingComponentTypeConfigs(ctx, ouID, projectName, req.Name, req.Provisioning.AgentKind.Name, imageID, firstEnvDetails)
 			if err := s.ocClient.EnsureReleaseAndBinding(
-				ctx, ouID, projectName, req.Name, firstEnv, kindEnvVars, kindFileVars, nil, nil,
+				ctx, ouID, projectName, req.Name, firstEnv, kindEnvVars, kindFileVars, nil, kindComponentTypeConfigs,
 			); err != nil {
 				s.logger.Error("Failed to create release binding for kind-sourced agent",
 					"agentName", req.Name, "ouID", ouID, "projectName", projectName,
@@ -1834,11 +2881,19 @@ func (s *agentManagerService) createComponentAgent(ctx context.Context, ouID, pr
 					return fmt.Errorf("failed to persist GitHub App source binding: %w", err)
 				}
 			}
-			if err := s.triggerInitialBuild(ctx, ouID, projectName, req, identityEnvVars); err != nil {
-				s.logger.Warn("Failed to trigger initial build for agent, build can be triggered manually", "agentName", req.Name, "error", err)
-			} else {
-				s.logger.Debug("Triggered initial build for agent", "agentName", req.Name)
+			// The agent API key env var is seeded on the Component rather than this run, so
+			// that a later build still carries it if this one fails before creating the first
+			// ReleaseBinding.
+			if len(apiKeyEnvVars) > 0 {
+				if err := s.ocClient.UpdateComponentEnvVars(ctx, ouID, projectName, req.Name, apiKeyEnvVars); err != nil {
+					s.logger.Error("Failed to seed agent API key env var", "agentName", req.Name, "error", err)
+					rollbackAgentCreate("agent API key env var failure")
+					return fmt.Errorf("failed to seed agent API key env var: %w", err)
+				}
 			}
+			s.startInitialBuild(ctx, req.Name, func(buildCtx context.Context) error {
+				return s.triggerInitialBuild(buildCtx, ouID, projectName, req, identityEnvVars)
+			})
 		}
 
 		enableAutoInstrumentation := true
@@ -1862,6 +2917,38 @@ func (s *agentManagerService) createComponentAgent(ctx context.Context, ouID, pr
 
 	s.logger.Info("Agent created successfully", "agentName", req.Name, "ouID", ouID, "projectName", projectName, "provisioningType", req.Provisioning.Type)
 	return nil
+}
+
+// initialBuildTimeout bounds an initial build trigger that runs in the background.
+const initialBuildTimeout = 2 * time.Minute
+
+// startInitialBuild triggers the agent's first build. The trigger is best-effort: a failure is logged
+// and the build can be started by hand. Under CP_MANAGED identity it runs in the background, because
+// it asks GitHub for the latest commit and then OpenChoreo for the build, which takes several seconds
+// and, after the component, secrets and traits, pushed the create request past the edge route's 15
+// seconds. The edge then cancelled the request: the build trigger and the steps after it were skipped
+// and the caller got a 504 for an agent that had been created. In the background the build runs to the
+// end and the request returns when the agent is created. It carries no AgentID env vars then, as none
+// is ready to carry (the reconciler injects them). Under LEGACY_DIRECT the first environment's AgentID
+// is provisioned inline before this call and its env vars ride on this run, so it stays inline.
+func (s *agentManagerService) startInitialBuild(ctx context.Context, agentName string, trigger func(context.Context) error) {
+	run := func(runCtx context.Context) {
+		if err := trigger(runCtx); err != nil {
+			s.logger.Warn("Failed to trigger initial build for agent, build can be triggered manually", "agentName", agentName, "error", err)
+			return
+		}
+		s.logger.Debug("Triggered initial build for agent", "agentName", agentName)
+	}
+	if !s.identityManagedByControlPlane() {
+		run(ctx)
+		return
+	}
+	go func() {
+		// The request's values (caller identity) stay, its cancellation does not.
+		backgroundCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), initialBuildTimeout)
+		defer cancel()
+		run(backgroundCtx)
+	}()
 }
 
 // provisionAgentIdentities starts AgentID provisioning for the agent: one Thunder
@@ -1945,6 +3032,20 @@ func (s *agentManagerService) prepareBuild(ctx context.Context, ouID, projectNam
 	return workflowRunName, nil
 }
 
+// buildClientFor returns where a build run gets its organization-scoped build
+// token from, or nil when build tokens are disabled. Nothing is issued here:
+// TriggerBuild calls the source only when the run's workflow takes the token,
+// so a build whose workflow does not take it keeps its previous path even while
+// issuing would fail.
+func (s *agentManagerService) buildClientFor(ouID string) client.BuildClientSource {
+	if s.buildTokens == nil {
+		return nil
+	}
+	return func(ctx context.Context) (*client.BuildClientParams, error) {
+		return s.buildTokens.IssueBuildToken(ctx, ouID)
+	}
+}
+
 // identityEnvVars ride on this run only, so the first ReleaseBinding the build creates
 // already carries them (see firstBindingIdentityEnvVars).
 func (s *agentManagerService) triggerInitialBuild(ctx context.Context, ouID, projectName string, req *spec.CreateAgentRequest, identityEnvVars []client.EnvVar) error {
@@ -1969,7 +3070,7 @@ func (s *agentManagerService) triggerInitialBuild(ctx context.Context, ouID, pro
 		return fmt.Errorf("failed to prepare initial build: %w", err)
 	}
 	// Trigger build only after any deployment-specific per-run secret exists.
-	build, err := s.ocClient.TriggerBuild(ctx, ouID, projectName, req.Name, commitId, workflowRunName, identityEnvVars)
+	build, err := s.ocClient.TriggerBuild(ctx, ouID, projectName, req.Name, commitId, workflowRunName, identityEnvVars, s.buildClientFor(ouID))
 	if err != nil {
 		return fmt.Errorf("failed to trigger initial build: agentName %s, error: %w", req.Name, err)
 	}
@@ -2144,6 +3245,7 @@ func (s *agentManagerService) toCreateAgentRequestWithSecrets(req *spec.CreateAg
 		AgentKind:        agentKindRef,
 		Build:            mapBuildConfig(req.Build),
 		InputInterface:   mapInputInterface(req.InputInterface),
+		HealthChecks:     mapHealthChecks(req.HealthChecks),
 		Labels:           labels,
 	}
 
@@ -2194,13 +3296,68 @@ func (s *agentManagerService) saveSecretsAndCreateReference(
 	return secretRef, nil
 }
 
-// cleanupSecretsOnRollback removes secrets from KV and deletes SecretReference CR during rollback.
+// createRollbackTimeout bounds each step of a failed create's rollback.
+const createRollbackTimeout = 2 * time.Minute
+
+// createRollbackContext returns the context a failed create rolls back on. A create most
+// often fails because its request context ended (the cloud edge cuts a request at ~15s,
+// clients give up sooner or later), and a rollback on that context would be cancelled
+// with it, leaving a half-created component and its secrets behind. WithoutCancel keeps
+// the request's values (caller identity, trace IDs) and drops its cancellation; the
+// timeout puts a ceiling back on.
+func createRollbackContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), createRollbackTimeout)
+}
+
+// deleteComponentOnRollback deletes the component a failed create made, on a rollback context.
+func (s *agentManagerService) deleteComponentOnRollback(ctx context.Context, ouID, projectName, agentName, reason string) {
+	rollbackCtx, cancel := createRollbackContext(ctx)
+	defer cancel()
+	if err := s.ocClient.DeleteComponent(rollbackCtx, ouID, projectName, agentName); err != nil {
+		s.logger.Error("Failed to rollback agent component", "agentName", agentName, "reason", reason, "error", err)
+	}
+}
+
+// componentCreateClockSkew is how far the control plane's clock may run behind this
+// service's when deleteComponentCreatedSince compares a Component's creation time with the
+// time the create was sent.
+const componentCreateClockSkew = 30 * time.Second
+
+// deleteComponentCreatedSince deletes the component a create whose request context ended may
+// still have made. The context error hides the server's answer, so the create may have
+// succeeded or, if the name was already taken, been refused with a conflict. Only a Component
+// created at or after createStartedAt, give or take componentCreateClockSkew, is taken as this
+// create's; an older one belongs to an existing agent and is left alone.
+func (s *agentManagerService) deleteComponentCreatedSince(ctx context.Context, ouID, projectName, agentName string, createStartedAt time.Time) {
+	rollbackCtx, cancel := createRollbackContext(ctx)
+	defer cancel()
+	component, err := s.ocClient.GetComponent(rollbackCtx, ouID, projectName, agentName)
+	if err != nil {
+		if errors.Is(err, utils.ErrAgentNotFound) || errors.Is(err, utils.ErrNotFound) {
+			s.logger.Debug("Interrupted create left no component behind", "agentName", agentName)
+			return
+		}
+		s.logger.Warn("Failed to check for a component left by an interrupted create", "agentName", agentName, "error", err)
+		return
+	}
+	if component.CreatedAt.Before(createStartedAt.Add(-componentCreateClockSkew)) {
+		s.logger.Warn("Leaving a component that predates the interrupted create; it belongs to an existing agent",
+			"agentName", agentName, "componentCreatedAt", component.CreatedAt, "createStartedAt", createStartedAt)
+		return
+	}
+	if err := s.ocClient.DeleteComponent(rollbackCtx, ouID, projectName, agentName); err != nil {
+		s.logger.Error("Failed to delete the component left by an interrupted create", "agentName", agentName, "error", err)
+	}
+}
+
+// cleanupSecretsOnRollback deletes a secret a failed create stored, on a rollback context.
 // This is a best-effort cleanup - errors are logged but not returned since we're already handling a failure.
 func (s *agentManagerService) cleanupSecretsOnRollback(ctx context.Context, location secretmanagersvc.SecretLocation) {
-	// Delete secrets from KV and SecretReference
 	if s.secretMgmtClient != nil {
+		rollbackCtx, cancel := createRollbackContext(ctx)
+		defer cancel()
 		kvPath, _ := location.KVPath()
-		if err := s.secretMgmtClient.DeleteSecret(ctx, location, location.SecretRefName()); err != nil {
+		if err := s.secretMgmtClient.DeleteSecret(rollbackCtx, location, location.SecretRefName()); err != nil {
 			s.logger.Warn("Failed to cleanup secrets during rollback", "kvPath", kvPath, "error", err)
 		} else {
 			s.logger.Debug("Cleaned up secrets during rollback", "kvPath", kvPath)
@@ -2611,6 +3768,8 @@ func buildUpdateBuildParametersRequest(req *spec.UpdateAgentBuildParametersReque
 		Repository:     mapRepository(req.Provisioning.Repository),
 		Build:          mapBuildConfig(&req.Build),
 		InputInterface: mapInputInterface(&req.InputInterface),
+		HealthChecks:   mapHealthChecks(req.HealthChecks),
+		ImageScan:      mapImageScan(req.ImageScan),
 		AgentType: client.AgentTypeConfig{
 			Type:    req.AgentType.Type,
 			SubType: subType,
@@ -2799,7 +3958,20 @@ func (s *agentManagerService) generateUniqueAgentName(ctx context.Context, ouID 
 	return uniqueName, nil
 }
 
-func (s *agentManagerService) DeleteAgent(ctx context.Context, ouID string, projectName string, agentName string) error {
+// DeleteAgent deletes an agent's component and everything Agent Manager created for it: its
+// secrets, LLM/MCP configurations, AgentID bindings, GitHub App source binding, configuration
+// rows, API artifacts and monitors. The component delete is the commit point: a failure before
+// it leaves the agent intact, and cleanup after it is best-effort, so deleting the agent again
+// retries what was left. An agent that is the source of an agent kind cannot be deleted.
+func (s *agentManagerService) DeleteAgent(ctx context.Context, ouID string, projectName string, agentName string) ([]AgentDeleteWarning, error) {
+	var warnings []AgentDeleteWarning
+	if err := s.deleteAgent(ctx, ouID, projectName, agentName, &warnings); err != nil {
+		return nil, err
+	}
+	return warnings, nil
+}
+
+func (s *agentManagerService) deleteAgent(ctx context.Context, ouID string, projectName string, agentName string, warnings *[]AgentDeleteWarning) error {
 	s.logger.Info("Deleting agent", "agentName", agentName, "ouID", ouID, "projectName", projectName)
 	// Validate organization exists
 	_, err := s.ocClient.GetOrganization(ctx, ouID)
@@ -2825,29 +3997,29 @@ func (s *agentManagerService) DeleteAgent(ctx context.Context, ouID string, proj
 		return utils.ErrAgentIsKindSource
 	}
 
-	// Step 1: Fetch workload and check for secret references in env vars
+	// Read the secret references the agent's Component, ReleaseBindings and Workload hold
+	// while they still exist; the secrets themselves are deleted only once the component
+	// delete below is confirmed, so a failed delete leaves a working agent behind.
 	secretRefNames, err := s.ocClient.GetWorkloadSecretRefNames(ctx, ouID, projectName, agentName)
 	if err != nil {
-		s.logger.Warn("Failed to get workload secret references", "agentName", agentName, "error", err)
-		// Continue with deletion even if we can't get secret refs
-	}
-
-	// Step 2-4: For each secret reference, get its details, delete from KV, then delete the CR
-	for _, secretRefName := range secretRefNames {
-		s.cleanupSecretReference(ctx, ouID, secretRefName)
+		// deleteAgentSecrets still removes the secrets at their known locations.
+		s.logger.Warn("Failed to get agent secret references", "agentName", agentName, "error", err)
 	}
 
 	// Resolve agent type before component deletion so LLM config cleanup does not need
 	// to call GetComponent after the component is gone.
 	isExternalAgent := false
 	isA2AAgent := false
+	ownsBuildImages := false
 	agentComp, compErr := s.ocClient.GetComponent(ctx, ouID, projectName, agentName)
 	if compErr != nil {
-		s.logger.Warn("Failed to determine agent type before deletion, assuming internal",
+		s.logger.Warn("Failed to determine agent type before deletion; treating it as internal, without build image cleanup",
 			"agentName", agentName, "error", compErr)
 	} else {
 		isExternalAgent = isExternalProvisioned(agentComp)
 		isA2AAgent = a2aCapable(agentComp)
+		ownsBuildImages = agentComp.Provisioning.Type == string(utils.InternalAgent) &&
+			agentComp.KindName == "" && agentComp.HasBuildWorkflow
 	}
 
 	// Recheck immediately before the actual delete call (the commit point) rather
@@ -2874,6 +4046,14 @@ func (s *agentManagerService) DeleteAgent(ctx context.Context, ouID string, proj
 	// failure leaves the system fully intact and the delete can be retried cleanly.
 	s.logger.Debug("Deleting oc agent", "agentName", agentName, "ouID", ouID, "projectName", projectName)
 
+	// From here the delete runs to completion even if the caller stops waiting. The AgentID
+	// cleanup below can queue behind an in-flight provisioning attempt on the identity lock and
+	// then spend most of a minute on identity platform calls, so a client or edge that gives up
+	// first (a 30s HTTP client, the gateway's upstream cut) would otherwise cancel it halfway and
+	// leave the agent behind, with nothing left to retry it.
+	ctx, cancelDelete := detachedDeleteContext(ctx)
+	defer cancelDelete()
+
 	// Deletion is irreversible and cascades into configs, identities and
 	// monitors, so it is refused when it cannot be recorded.
 	deleteAttempt, auditErr := audit.Begin(
@@ -2889,13 +4069,44 @@ func (s *agentManagerService) DeleteAgent(ctx context.Context, ouID string, proj
 		return auditErr
 	}
 
-	err = s.ocClient.DeleteComponent(ctx, ouID, projectName, agentName)
+	identityCleanupHandled := false
+	var outsidePipeline []string
+	if cleanup, ok := s.agentThunderProvisioning.(ProjectAgentIdentityCleanup); ok {
+		identityCleanupHandled, outsidePipeline, err = cleanup.DeleteAgentWithIdentityCleanup(ctx, ouID, projectName, agentName, func(deleteCtx context.Context) error {
+			deleteErr := s.ocClient.DeleteComponent(deleteCtx, ouID, projectName, agentName)
+			if errors.Is(translateAgentError(deleteErr), utils.ErrAgentNotFound) {
+				return nil
+			}
+			return deleteErr
+		})
+	}
+	if !identityCleanupHandled && err == nil {
+		err = s.ocClient.DeleteComponent(ctx, ouID, projectName, agentName)
+	}
 	deleteAttempt.Complete(ctx, err)
+	if err == nil && len(outsidePipeline) > 0 {
+		s.logger.Warn("Agent deleted; AgentID may remain outside the project pipeline", "ouID", ouID,
+			"projectName", projectName, "agentName", agentName, "environments", outsidePipeline)
+		*warnings = append(*warnings, outsidePipelineWarning(outsidePipeline))
+	}
+	if identityCleanupHandled && err != nil {
+		if errors.Is(err, utils.ErrConflict) {
+			return err
+		}
+		s.logger.Error("CP-managed agent deletion incomplete; retry deletion", "ouID", ouID,
+			"projectName", projectName, "agentName", agentName, "error", err)
+		return fmt.Errorf("%w: AgentID cleanup or agent deletion did not complete; retry deletion", utils.ErrServiceUnavailable)
+	}
 	if err != nil {
 		translatedErr := translateAgentError(err)
 		if errors.Is(translatedErr, utils.ErrAgentNotFound) {
 			s.logger.Warn("Agent not found during deletion, delete is idempotent", "agentName", agentName, "ouID", ouID, "projectName", projectName)
+			// Retry cleanup only when this request still has positive ownership evidence.
+			s.cleanupAgentImagesAsync(ctx, ouID, projectName, agentName, ownsBuildImages)
 			s.cleanupGitHubAppSource(ctx, ouID, projectName, agentName)
+			// A previous delete, or a create rollback, may have removed the component
+			// without its secrets.
+			s.deleteAgentSecretsDetached(ctx, ouID, projectName, agentName, secretRefNames)
 			// The component is already gone but a previous partially-completed delete may
 			// have left agent_configurations rows behind, each still holding a live LLM
 			// proxy credential, so run the same revocation cleanup here.
@@ -2907,8 +4118,10 @@ func (s *agentManagerService) DeleteAgent(ctx context.Context, ouID string, proj
 			if configErr := s.agentConfigRepo.DeleteAllByAgent(ctx, ouID, projectName, agentName); configErr != nil {
 				s.logger.Warn("Failed to delete agent configs from database", "agentName", agentName, "error", configErr)
 			}
+			// A previous delete may have stopped before unlinking.
+			s.unlinkShadowFindings(ctx, ouID, projectName, agentName)
 			artifactErr := s.deleteAgentAPIArtifact(ctx, ouID, projectName, agentName, isA2AAgent)
-			if s.agentThunderProvisioning != nil {
+			if s.agentThunderProvisioning != nil && !identityCleanupHandled {
 				go s.agentThunderProvisioning.DeleteAllBindings(context.WithoutCancel(ctx), ouID, projectName, agentName)
 			}
 			s.cleanupAgentMonitors(ctx, ouID, projectName, agentName)
@@ -2918,6 +4131,9 @@ func (s *agentManagerService) DeleteAgent(ctx context.Context, ouID string, proj
 		return translatedErr
 	}
 
+	// First, while OpenChoreo may still hold the component's Workload.
+	s.cleanupAgentImagesAsync(ctx, ouID, projectName, agentName, ownsBuildImages)
+
 	// Component confirmed deleted — clean up LLM proxy resources and DB records in the
 	// background, on a context that outlives the request but is still bounded
 	// (see detachedCleanupContext).
@@ -2926,10 +4142,11 @@ func (s *agentManagerService) DeleteAgent(ctx context.Context, ouID string, proj
 		defer cancel()
 		s.deleteAgentLLMConfigurations(cleanupCtx, ouID, projectName, agentName, isExternalAgent)
 	}()
-	if s.agentThunderProvisioning != nil {
+	if s.agentThunderProvisioning != nil && !identityCleanupHandled {
 		go s.agentThunderProvisioning.DeleteAllBindings(context.WithoutCancel(ctx), ouID, projectName, agentName)
 	}
 	s.cleanupGitHubAppSource(ctx, ouID, projectName, agentName)
+	s.deleteAgentSecretsDetached(ctx, ouID, projectName, agentName, secretRefNames)
 
 	// Cleanup agent_configs (per-environment instrumentation, CORS and security settings).
 	// Unrelated to the LLM proxy records the goroutine above revokes, so it does not wait
@@ -2939,6 +4156,9 @@ func (s *agentManagerService) DeleteAgent(ctx context.Context, ouID string, proj
 		// Don't fail the deletion - configs will be orphaned but harmless
 	}
 
+	// Discovery findings onboarded as this agent are unmanaged again.
+	s.unlinkShadowFindings(ctx, ouID, projectName, agentName)
+
 	// Cleanup env-scoped API artifact record.
 	artifactErr := s.deleteAgentAPIArtifact(ctx, ouID, projectName, agentName, isA2AAgent)
 
@@ -2947,6 +4167,39 @@ func (s *agentManagerService) DeleteAgent(ctx context.Context, ouID string, proj
 
 	s.logger.Debug("Agent deleted from OpenChoreo successfully", "ouID", ouID, "agentName", agentName)
 	return artifactErr
+}
+
+// unlinkShadowFindings removes the Shadow Agent Discovery onboarding link to
+// a deleted agent, so its findings count as unmanaged again. Best effort: a
+// failure is logged and deleting the agent again retries it.
+func (s *agentManagerService) unlinkShadowFindings(ctx context.Context, ouID, projectName, agentName string) {
+	if s.shadowAgentRepo == nil {
+		return
+	}
+	n, err := s.shadowAgentRepo.UnlinkAgent(ctx, ouID, projectName, agentName)
+	if err != nil {
+		s.logger.Warn("Failed to unlink discovered agents from the deleted agent; delete the agent again to retry",
+			"ouID", ouID, "projectName", projectName, "agentName", agentName, "error", err)
+		return
+	}
+	if n > 0 {
+		s.logger.Info("Unlinked discovered agents from the deleted agent",
+			"ouID", ouID, "projectName", projectName, "agentName", agentName, "findings", n)
+	}
+}
+
+// agentSecretCleanupTimeout bounds deleteAgentSecretsDetached.
+const agentSecretCleanupTimeout = 2 * time.Minute
+
+// deleteAgentSecretsDetached deletes a deleted agent's secrets before the delete returns, on
+// a context detached from the request and bounded by agentSecretCleanupTimeout. Inline, so a
+// client that waits for the delete to finish and then creates an agent of the same name cannot
+// have that agent's secrets, which reuse the same names, deleted from under it. Detached, so an
+// edge that cuts the request short does not cancel the deletes and leak the secrets.
+func (s *agentManagerService) deleteAgentSecretsDetached(ctx context.Context, ouID, projectName, agentName string, secretRefNames []string) {
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), agentSecretCleanupTimeout)
+	defer cancel()
+	s.deleteAgentSecrets(cleanupCtx, ouID, projectName, agentName, secretRefNames)
 }
 
 // cleanupGitHubAppSource removes the injected provider's source binding after the component is
@@ -2983,6 +4236,19 @@ const agentCleanupTimeout = 10 * time.Minute
 // work is not cancelled when the HTTP handler returns; the timeout then puts a ceiling back on.
 func detachedCleanupContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(ctx), agentCleanupTimeout)
+}
+
+// agentDeleteCommitTimeout bounds the committed part of an agent delete once it no longer
+// follows the request (see detachedDeleteContext): waiting out one provisioning attempt on the
+// identity lock, then removing the AgentID along the pipeline and deleting the component.
+const agentDeleteCommitTimeout = 5 * time.Minute
+
+// detachedDeleteContext returns the context for the committed part of an agent delete: the
+// request's values (audit recorder, trace IDs, logger) without its cancellation, so a caller
+// that stops waiting does not abort the delete halfway, and with agentDeleteCommitTimeout as
+// the ceiling.
+func detachedDeleteContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), agentDeleteCommitTimeout)
 }
 
 // cleanupRetry bounds the retries of an idempotent cleanup step; delay is the wait after 0-based failed attempt n.
@@ -3183,31 +4449,95 @@ func (s *agentManagerService) deleteAgentLLMConfigurations(ctx context.Context, 
 	}
 }
 
-// cleanupSecretReference deletes an OpenChoreo-managed secret by name (the
-// secret name and its SecretReference name are the same); the API removes the
-// stored values and the SecretReference together. Only removes secrets owned
-// by this service (managed-by label).
-func (s *agentManagerService) cleanupSecretReference(ctx context.Context, ouID, secretRefName string) {
-	secret, err := s.ocClient.GetSecret(ctx, ouID, secretRefName)
-	if err != nil {
-		if errors.Is(err, utils.ErrNotFound) {
-			s.logger.Debug("Secret not found, skipping cleanup", "secretRefName", secretRefName)
-			return
+// agentConfigSecretLocation is where an agent's own configuration secret (its sensitive env
+// vars and file mounts) lives in one environment. Creation writes the first environment's
+// (createComponentAgent) and each deploy writes the target environment's (processEnvVars).
+func agentConfigSecretLocation(ouID, projectName, agentName, envName string) secretmanagersvc.SecretLocation {
+	return secretmanagersvc.SecretLocation{
+		OrgName:         ouID,
+		ProjectName:     projectName,
+		EnvironmentName: envName,
+		EntityName:      agentName,
+	}
+}
+
+// deleteAgentSecrets deletes, through the secret management API, every secret this service
+// created for a deleted agent. Best-effort: a failure is logged and never fails the delete,
+// because the component is already gone by the time it runs.
+//
+// Two sources are combined, as neither covers every secret on its own:
+//   - the locations the service writes to deterministically, for each environment the agent
+//     can reach (agentSecretEnvironments): its configuration secret and its agent API key. The
+//     key never appears in a ReleaseBinding of an agent that never deployed, and a lookup
+//     that fails would otherwise lose both.
+//   - secretRefNames, the SecretReferences the agent's Component, ReleaseBindings and
+//     Workload point at (GetWorkloadSecretRefNames), read before the component was deleted.
+//     They cover system-managed secrets such as LLM/MCP proxy keys, and secrets written
+//     under an environment that has since left the pipeline.
+//
+// The secret API only deletes secrets marked as managed by this service, so a reference to
+// a secret owned by something else is left alone.
+func (s *agentManagerService) deleteAgentSecrets(ctx context.Context, ouID, projectName, agentName string, secretRefNames []string) {
+	if s.secretMgmtClient == nil {
+		s.logger.Warn("Secret management is not initialized; skipping agent secret cleanup", "agentName", agentName)
+		return
+	}
+	attempted := make(map[string]struct{})
+	for _, envName := range s.agentSecretEnvironments(ctx, ouID, projectName, agentName) {
+		for _, location := range []secretmanagersvc.SecretLocation{
+			agentConfigSecretLocation(ouID, projectName, agentName, envName),
+			agentAPIKeySecretLocation(ouID, projectName, agentName, envName),
+		} {
+			name := location.SecretRefName()
+			if _, done := attempted[name]; done {
+				continue
+			}
+			attempted[name] = struct{}{}
+			s.logAgentSecretDelete(agentName, name, s.secretMgmtClient.DeleteSecret(ctx, location, name))
 		}
-		s.logger.Warn("Failed to get secret, skipping cleanup", "secretRefName", secretRefName, "error", err)
+	}
+	for _, name := range secretRefNames {
+		if _, done := attempted[name]; done || name == "" {
+			continue
+		}
+		attempted[name] = struct{}{}
+		s.logAgentSecretDelete(agentName, name, s.secretMgmtClient.DeleteSecretByName(ctx, ouID, name))
+	}
+}
+
+// logAgentSecretDelete records the outcome of one deleteAgentSecrets delete. A secret that is
+// already gone counts as deleted.
+func (s *agentManagerService) logAgentSecretDelete(agentName, secretRefName string, err error) {
+	if err == nil || errors.Is(err, secretmanagersvc.ErrSecretNotFound) || errors.Is(err, utils.ErrNotFound) {
+		s.logger.Debug("Deleted agent secret", "agentName", agentName, "secretRefName", secretRefName)
 		return
 	}
+	s.logger.Warn("Failed to delete agent secret", "agentName", agentName, "secretRefName", secretRefName, "error", err)
+}
 
-	if secret.Labels[secretmanagersvc.LabelKeyManagedBy] != secretmanagersvc.DefaultManagedBy {
-		s.logger.Warn("Secret not managed by this service, skipping cleanup", "secretRefName", secretRefName)
-		return
+// agentSecretEnvironments lists the environments an agent can hold secrets in: its project's
+// deployment pipeline, or every environment of the organization when the pipeline cannot be
+// read. Deletes are idempotent, so the wider list only costs lookups.
+func (s *agentManagerService) agentSecretEnvironments(ctx context.Context, ouID, projectName, agentName string) []string {
+	pipeline, err := s.ocClient.GetProjectDeploymentPipeline(ctx, ouID, projectName)
+	if err == nil && pipeline != nil {
+		return client.PipelineEnvironments(pipeline.PromotionPaths)
 	}
-
-	if err := s.ocClient.DeleteSecret(ctx, ouID, secretRefName); err != nil && !errors.Is(err, utils.ErrNotFound) {
-		s.logger.Warn("Failed to delete secret during cleanup", "secretRefName", secretRefName, "error", err)
-	} else {
-		s.logger.Debug("Deleted secret during cleanup", "secretRefName", secretRefName)
+	s.logger.Warn("Failed to get deployment pipeline for agent secret cleanup; using the organization's environments",
+		"agentName", agentName, "projectName", projectName, "error", err)
+	envs, err := s.ocClient.ListEnvironments(ctx, ouID)
+	if err != nil {
+		s.logger.Warn("Failed to list environments for agent secret cleanup; only referenced secrets will be deleted",
+			"agentName", agentName, "error", err)
+		return nil
 	}
+	names := make([]string, 0, len(envs))
+	for _, env := range envs {
+		if env != nil && env.Name != "" {
+			names = append(names, env.Name)
+		}
+	}
+	return names
 }
 
 // BuildAgent triggers a build for an agent.
@@ -3243,6 +4573,9 @@ func (s *agentManagerService) BuildAgent(ctx context.Context, ouID string, proje
 			return nil, err
 		}
 	}
+	if err := s.checkBuildEntitlement(ctx, ouID, agentName); err != nil {
+		return nil, err
+	}
 	workflowRunName, err := s.prepareBuild(ctx, ouID, projectName, agentName)
 	if err != nil {
 		return nil, translateBuildError(err)
@@ -3257,7 +4590,7 @@ func (s *agentManagerService) BuildAgent(ctx context.Context, ouID string, proje
 	if pipeline, pipeErr := s.ocClient.GetProjectDeploymentPipeline(ctx, ouID, projectName); pipeErr == nil {
 		identityEnvVars = s.firstBindingIdentityEnvVars(ctx, ouID, projectName, agentName, findLowestEnvironment(pipeline.PromotionPaths))
 	}
-	build, err := s.ocClient.TriggerBuild(ctx, ouID, projectName, agentName, commitId, workflowRunName, identityEnvVars)
+	build, err := s.ocClient.TriggerBuild(ctx, ouID, projectName, agentName, commitId, workflowRunName, identityEnvVars, s.buildClientFor(ouID))
 	audit.Record(
 		ctx, audit.ActionAgentBuild,
 		audit.Org(ouID),
@@ -3319,6 +4652,10 @@ func (s *agentManagerService) DeployAgent(ctx context.Context, ouID string, proj
 	if err != nil {
 		return "", err
 	}
+	// The caller read the pipeline separately, and its env vars and files are meant for the environment it expected.
+	if expected := req.GetExpectedEnvironment(); expected != "" && expected != lowestEnv {
+		return "", fmt.Errorf("%w: it is %q, not %q", utils.ErrDeployEnvironmentMismatch, lowestEnv, expected)
+	}
 	if agent.Type.Type == string(utils.AgentTypeAPI) {
 		if err := s.requireIngressGateway(ouID, targetEnv); err != nil {
 			return "", err
@@ -3345,6 +4682,18 @@ func (s *agentManagerService) DeployAgent(ctx context.Context, ouID string, proj
 	// learns nothing about which images exist) and before any write.
 	if err := s.requireImageOwnedByAgent(ctx, ouID, projectName, pipeline.Name, agentName, agent.KindName, req.ImageId); err != nil {
 		return "", err
+	}
+
+	// The health checks of the build being deployed, written onto the environment in the same
+	// update as its release. Only API agents run them (the component-type configs below are
+	// written for API agents only), so others skip the lookup.
+	var deployHealthChecks *models.HealthChecks
+	keepCurrentHealthChecks := false
+	if agent.Type.Type == string(utils.AgentTypeAPI) {
+		deployHealthChecks, keepCurrentHealthChecks, err = s.healthChecksForDeploy(ctx, ouID, projectName, pipeline.Name, agentName, agent.KindName, lowestEnv, req.ImageId)
+		if err != nil {
+			return "", err
+		}
 	}
 
 	// The cell namespace for (project, environment) is owned by a
@@ -3391,6 +4740,25 @@ func (s *agentManagerService) DeployAgent(ctx context.Context, ouID string, proj
 			"agentName", agentName, "ouID", ouID, "projectName", projectName, "error", sysEnvErr)
 		return "", fmt.Errorf("failed to fetch system-managed env vars for agent %s: %w", agentName, sysEnvErr)
 	}
+	// The agent API key seeded at creation sits on the Component until the build writes it into
+	// the first release binding. When a deploy creates that binding instead, for example after a
+	// build pushed its image but failed before writing the binding, getSystemManagedEnvVars cannot
+	// see the key, and the override write below would drop it for good.
+	if agent.Type.Type == string(utils.AgentTypeAPI) && !systemManagedKeys[client.EnvVarAgentAPIKey] {
+		baseEnvVars, baseErr := s.ocClient.GetComponentBaseEnvVars(ctx, ouID, agentName)
+		if baseErr != nil {
+			s.logger.Error("Failed to read the agent's seeded env vars, aborting deploy to prevent data loss",
+				"agentName", agentName, "ouID", ouID, "projectName", projectName, "error", baseErr)
+			return "", fmt.Errorf("failed to read seeded env vars for agent %s: %w", agentName, baseErr)
+		}
+		for _, ev := range baseEnvVars {
+			if ev.ValueFrom != nil && ev.ValueFrom.SecretKeyRef != nil && isSystemAgentAPIKeyEnvVar(ev.Key, ev.ValueFrom.SecretKeyRef.Key) {
+				systemManagedEnvVars = append(systemManagedEnvVars, agentAPIKeyEnvVar(ev.ValueFrom.SecretKeyRef.Name))
+				systemManagedKeys = mergeAgentAPIKeyEnvVarKey(systemManagedKeys)
+				break
+			}
+		}
+	}
 	if len(systemManagedEnvVars) > 0 {
 		s.logger.Info("Preserving system-managed env vars during deploy", "agentName", agentName, "count", len(systemManagedEnvVars))
 		for _, sysEnv := range systemManagedEnvVars {
@@ -3422,6 +4790,9 @@ func (s *agentManagerService) DeployAgent(ctx context.Context, ouID string, proj
 	// Always filter user-echoed copies of the identity keys (the console reads
 	// configurations back and may round-trip them), even when there is nothing
 	// to re-inject — these keys are system-owned, never user-writable.
+	// The agent API key is reserved only when the system's own was found, in the environment
+	// or seeded on the Component, so agents that never receive one keep AMP_AGENT_API_KEY as an
+	// ordinary variable.
 	systemManagedKeys = mergeAgentIdentityEnvVarKeys(systemManagedKeys)
 
 	// Filter out system-managed env vars from the deploy request before processEnvVars.
@@ -3636,6 +5007,15 @@ func (s *agentManagerService) DeployAgent(ctx context.Context, ouID string, proj
 	var deployCTConfigs map[string]interface{}
 	if isAPIAgent {
 		deployCTConfigs = buildComponentTypeEnvConfigs(targetEnv)
+		// The build's checks replace the environment's; an explicit nil (the build has none)
+		// removes them; leaving the key out keeps them (the build couldn't be looked up).
+		switch {
+		case keepCurrentHealthChecks:
+		case deployHealthChecks == nil:
+			deployCTConfigs["healthChecks"] = nil
+		default:
+			deployCTConfigs["healthChecks"] = deployHealthChecks
+		}
 	}
 
 	// Cut the release this deploy actually runs and pin the environment's binding to it, carrying
@@ -4058,8 +5438,9 @@ func buildTraitEnvConfigs(agentName string, policies []map[string]interface{}, a
 			"instrumentationEnabled": autoInstrumentation,
 		}
 		// Gate env injection together with Ballerina instrumentation so the OTEL
-		// endpoint and API key env vars are only injected when instrumentation is
-		// enabled for this environment.
+		// endpoint and the Ballerina-named API key env vars are only injected when
+		// instrumentation is enabled for this environment. The agent's own
+		// AMP_AGENT_API_KEY env var, which the latter copies, is not gated.
 		traitEnvConfigs[instanceName(client.TraitEnvInjection)] = map[string]interface{}{
 			"envInjectionEnabled": autoInstrumentation,
 		}
@@ -4283,6 +5664,12 @@ func (s *agentManagerService) RegenerateAgentIdentitySecret(ctx context.Context,
 	if s.agentThunderProvisioning == nil {
 		return nil, utils.ErrAgentIdentityNotProvisioned
 	}
+	// AgentIDs are bound across every org environment, so the caller's project
+	// scope has to be enforced here: rotate and return a secret only for an
+	// environment the project's pipeline can see.
+	if err := s.requireVisibleEnvironment(ctx, ouID, projectName, environmentName); err != nil {
+		return nil, err
+	}
 	ownership, clientID, newSecret, err := s.agentThunderProvisioning.RegenerateSecret(ctx, ouID, projectName, agentName, environmentName)
 	if err != nil {
 		return nil, err
@@ -4324,6 +5711,9 @@ func (s *agentManagerService) RevokeAgentIdentitySecret(ctx context.Context, ouI
 	if s.agentThunderProvisioning == nil {
 		return models.AgentRevokeSecretResponse{}, utils.ErrAgentIdentityNotProvisioned
 	}
+	if err := s.requireVisibleEnvironment(ctx, ouID, projectName, environmentName); err != nil {
+		return models.AgentRevokeSecretResponse{}, err
+	}
 	clientID, err := s.agentThunderProvisioning.RevokeSecret(ctx, ouID, projectName, agentName, environmentName)
 	if err != nil {
 		return models.AgentRevokeSecretResponse{}, err
@@ -4343,19 +5733,37 @@ func (s *agentManagerService) RevokeAgentIdentitySecret(ctx context.Context, ouI
 	// reference the revoked credential.
 	var workloadRefreshWarning string
 	includeWorkloadLevel := false
+	lowestEnv := ""
 	if pipeline, pipeErr := s.ocClient.GetProjectDeploymentPipeline(ctx, ouID, projectName); pipeErr != nil {
 		s.logger.Warn("Failed to resolve deployment pipeline during identity revoke cleanup; skipping workload-level env removal",
 			"agentName", agentName, "environment", environmentName, "error", pipeErr)
 		workloadRefreshWarning = "Could not confirm whether this is the deployment pipeline's lowest environment, " +
 			"so its shared workload-level credentials were left untouched as a precaution."
 	} else {
-		includeWorkloadLevel = findLowestEnvironment(pipeline.PromotionPaths) == environmentName
+		lowestEnv = findLowestEnvironment(pipeline.PromotionPaths)
+		includeWorkloadLevel = lowestEnv == environmentName
 	}
 	if removeErr := s.agentIdentityInjection.RemoveForEnvironment(ctx, ouID, projectName, agentName, environmentName, includeWorkloadLevel); removeErr != nil {
 		s.logger.Warn("Failed to remove agent identity credentials from workload after revoke",
 			"agentName", agentName, "environment", environmentName, "error", removeErr)
 		workloadRefreshWarning = "The secret was revoked, but the running workload could not be refreshed automatically; " +
 			"it may keep referencing the revoked credential until this is confirmed or the workload is redeployed."
+	} else if s.identityManagedByControlPlane() && lowestEnv != "" && !includeWorkloadLevel {
+		// Removing a non-lowest environment's overrides would hand it the lowest
+		// environment's credential through the shared Workload, so keep it
+		// neutralized until a regenerate writes the environment's own.
+		placeholders, placeholderErr := s.neutralIdentityEnvVars(ctx, ouID, projectName, agentName, lowestEnv)
+		if placeholderErr == nil && len(placeholders) > 0 {
+			placeholderErr = withReleaseBindingRetry(ctx, func() error {
+				return s.ocClient.UpdateReleaseBindingEnvVars(ctx, ouID, projectName, agentName, environmentName, placeholders)
+			})
+		}
+		if placeholderErr != nil {
+			s.logger.Warn("Failed to neutralize agent identity env vars after revoke",
+				"agentName", agentName, "environment", environmentName, "error", placeholderErr)
+			workloadRefreshWarning = "The secret was revoked, but the running workload could not be refreshed automatically; " +
+				"it may keep referencing another environment's credential until this is confirmed or the workload is redeployed."
+		}
 	}
 
 	return models.AgentRevokeSecretResponse{
@@ -4379,6 +5787,9 @@ func (s *agentManagerService) RevokeAgentIdentitySecret(ctx context.Context, ouI
 func (s *agentManagerService) ProvisionAgentIdentity(ctx context.Context, ouID string, projectName string, agentName string, environmentName string) (models.AgentIdentityEnvironmentView, bool, error) {
 	if s.agentThunderProvisioning == nil {
 		return models.AgentIdentityEnvironmentView{}, false, utils.ErrAgentIdentityNotProvisioned
+	}
+	if err := s.requireVisibleEnvironment(ctx, ouID, projectName, environmentName); err != nil {
+		return models.AgentIdentityEnvironmentView{}, false, err
 	}
 	agent, err := s.ocClient.GetComponent(ctx, ouID, projectName, agentName)
 	if err != nil {
@@ -4434,6 +5845,9 @@ func (s *agentManagerService) ProvisionAgentIdentity(ctx context.Context, ouID s
 func (s *agentManagerService) RetryAgentIdentityProvisioning(ctx context.Context, ouID string, projectName string, agentName string, environmentName string) (models.AgentIdentityEnvironmentView, error) {
 	if s.agentThunderProvisioning == nil {
 		return models.AgentIdentityEnvironmentView{}, utils.ErrAgentIdentityNotProvisioned
+	}
+	if err := s.requireVisibleEnvironment(ctx, ouID, projectName, environmentName); err != nil {
+		return models.AgentIdentityEnvironmentView{}, err
 	}
 	return s.agentThunderProvisioning.RetryProvisioning(ctx, ouID, projectName, agentName, environmentName)
 }
@@ -4625,6 +6039,43 @@ func (s *agentManagerService) PromoteAgent(ctx context.Context, ouID string, pro
 	srcSystemKeys = mergeAgentIdentityEnvVarKeys(srcSystemKeys)
 	tgtSystemKeys = mergeAgentIdentityEnvVarKeys(tgtSystemKeys)
 
+	// The agent API key is system-owned only for agents whose source release has the
+	// env-injection trait: promoteAgentAPIKey issues the target its own key below, so copies
+	// cloned from the source or sent in the request are dropped. Other agents never receive
+	// one, so AMP_AGENT_API_KEY stays an ordinary variable for them.
+	var agentAPIKeyTrait client.ReleaseAgentAPIKeyTrait
+	if isAPIAgent {
+		agentAPIKeyTrait, err = s.ocClient.GetReleaseAgentAPIKeyTrait(ctx, ouID, agentName, req.SourceEnvironment)
+		if err != nil {
+			return fmt.Errorf("failed to read the source environment's env-injection trait: %w", err)
+		}
+		// A release built before the key moved to env vars fetches the key from the trait's
+		// path, and AMS can only give the target a path of its own by reading the
+		// SecretReference, which is not allowed everywhere. Without the target's own path the
+		// release would fall back to the first environment's key, and the target's traces
+		// would be attributed to that environment, so refuse before the key is issued or the
+		// target is promoted.
+		if agentAPIKeyTrait.Attached && !agentAPIKeyTrait.TakesEnvVarKey {
+			targetAPIKeySecretRef, err := s.ocClient.GetReleaseBindingAgentAPIKeySecretRef(ctx, ouID, agentName, req.TargetEnvironment)
+			if err != nil {
+				return fmt.Errorf("failed to read the target environment's agent API key config: %w", err)
+			}
+			if targetAPIKeySecretRef == "" {
+				s.logPromotionBlocked(ouID, projectName, agentName, req.TargetEnvironment,
+					"the source release predates delivering the agent API key by env var and the target has no key path of its own",
+					"sourceEnvironment", req.SourceEnvironment)
+				return fmt.Errorf("%w: the release in %q was built before the agent API key moved to environment variables; "+
+					"deploy the agent again, promote the new release up to %q if it is not the first environment, "+
+					"then promote it to %q",
+					utils.ErrPromotionNeedsRedeploy, req.SourceEnvironment, req.SourceEnvironment, req.TargetEnvironment)
+			}
+		}
+		if agentAPIKeyTrait.Attached {
+			srcSystemKeys = mergeAgentAPIKeyEnvVarKey(srcSystemKeys)
+			tgtSystemKeys = mergeAgentAPIKeyEnvVarKey(tgtSystemKeys)
+		}
+	}
+
 	// Best-effort kick-off: the target environment may have been added to the
 	// org AFTER this agent was created, so its AgentID binding could be
 	// missing entirely (agent-creation only provisions into environments that
@@ -4633,7 +6084,13 @@ func (s *agentManagerService) PromoteAgent(ctx context.Context, ouID string, pro
 	// already resolved. Skipped when AgentThunder provisioning is disabled
 	// for this deployment — nothing can create a new binding in that case,
 	// but the readiness check and hard block below still apply.
-	if s.agentThunderProvisioning != nil {
+	//
+	// CP_MANAGED never triggers or waits for AgentID provisioning here: workload
+	// promotion and AgentID promotion are separate. AgentIDs are promoted only
+	// in the background (at agent creation and by the topology pass), so this
+	// request just reads whatever the target has.
+	cpManaged := s.identityManagedByControlPlane()
+	if !cpManaged && s.agentThunderProvisioning != nil {
 		var requestedBy string
 		if callerClaims := jwtassertion.GetTokenClaims(ctx); callerClaims != nil {
 			requestedBy = callerClaims.Sub
@@ -4650,13 +6107,16 @@ func (s *agentManagerService) PromoteAgent(ctx context.Context, ouID string, pro
 	// kick-off above), not reading one that already exists — a real
 	// credential can still be sitting in the shared Workload CR even after
 	// provisioning is later disabled for this deployment.
+	// identityNeutralized is set when the CP_MANAGED path below promotes with
+	// empty placeholders instead of the target's own credentials.
+	identityNeutralized := false
 	tgtIdentityEnvVars, idErr := s.agentIdentityInjection.EnvVarsForEnvironment(ctx, ouID, projectName, agentName, req.TargetEnvironment)
 	if idErr != nil {
 		s.logger.Error("Failed to build target env agent identity env vars, aborting promotion to prevent credential loss",
 			"agentName", agentName, "environment", req.TargetEnvironment, "error", idErr)
 		return fmt.Errorf("failed to build target env agent identity env vars: %w", idErr)
 	}
-	if len(tgtIdentityEnvVars) == 0 && s.agentThunderProvisioning != nil {
+	if len(tgtIdentityEnvVars) == 0 && !cpManaged && s.agentThunderProvisioning != nil {
 		// The kick-off above only just wrote a PENDING row and kicked off its
 		// Thunder call on a detached goroutine — checking readiness this soon
 		// virtually always sees it still in flight, so promoting to a brand
@@ -4669,24 +6129,46 @@ func (s *agentManagerService) PromoteAgent(ctx context.Context, ouID string, pro
 		tgtIdentityEnvVars = s.pollForTargetIdentityReady(ctx, ouID, projectName, agentName, req.TargetEnvironment)
 	}
 	if len(tgtIdentityEnvVars) == 0 {
-		// HARD BLOCK, not best-effort: the lowest environment's real identity
-		// is written into the shared OpenChoreo Workload CR, inherited by
-		// every environment unless a ReleaseBinding overrides it. If the
-		// target's own identity isn't ready, nothing overrides those keys and
-		// the promoted pod would silently start up with the lowest
-		// environment's real credentials — a cross-environment leak. Only
-		// enforced when the lowest environment actually holds a real
-		// credential; a pipeline that has never used AgentID has nothing to
-		// leak and must not be blocked from promoting.
 		lowestEnv := findLowestEnvironment(pipeline.PromotionPaths)
-		lowestEnvVars, lowestErr := s.agentIdentityInjection.EnvVarsForEnvironment(ctx, ouID, projectName, agentName, lowestEnv)
-		if lowestErr != nil {
-			s.logger.Error("Failed to check lowest env agent identity state for promotion safety, aborting promotion to prevent credential loss",
-				"agentName", agentName, "lowestEnvironment", lowestEnv, "error", lowestErr)
-			return fmt.Errorf("failed to check lowest environment agent identity state: %w", lowestErr)
-		}
-		if len(lowestEnvVars) > 0 {
-			return s.buildPromotionIdentityBlockedError(ctx, ouID, projectName, agentName, req.TargetEnvironment)
+		if cpManaged {
+			// CP_MANAGED: an AgentID problem must never stop the workload from
+			// promoting. Neutralize instead of blocking: an empty override for
+			// every identity key keeps the target pod from inheriting the
+			// lowest environment's credentials, and the real values replace the
+			// placeholders when the binding completes (see
+			// identityEnvVarsInSync and the reconcile after the promote below).
+			placeholders, placeholderErr := s.neutralIdentityEnvVars(ctx, ouID, projectName, agentName, lowestEnv)
+			if placeholderErr != nil {
+				s.logger.Error("Failed to check lowest env agent identity state for promotion safety, aborting promotion to prevent credential loss",
+					"agentName", agentName, "lowestEnvironment", lowestEnv, "error", placeholderErr)
+				return fmt.Errorf("failed to check lowest environment agent identity state: %w", placeholderErr)
+			}
+			if len(placeholders) > 0 {
+				tgtIdentityEnvVars = placeholders
+				identityNeutralized = true
+				s.logger.Warn("Promoting without the target environment's own AgentID; its credentials will be injected when ready",
+					"ouID", ouID, "projectName", projectName, "agentName", agentName,
+					"targetEnvironment", req.TargetEnvironment, "bindingStatus", s.identityBindingStatusForLog(ctx, ouID, projectName, agentName, req.TargetEnvironment))
+			}
+		} else {
+			// HARD BLOCK in LEGACY_DIRECT: the lowest environment's real
+			// identity is written into the shared OpenChoreo Workload CR,
+			// inherited by every environment unless a ReleaseBinding overrides
+			// it. If the target's own identity isn't ready, nothing overrides
+			// those keys and the promoted pod would silently start up with the
+			// lowest environment's real credentials: a cross-environment leak.
+			// Only enforced when the lowest environment actually holds a real
+			// credential; a pipeline that has never used AgentID has nothing to
+			// leak and must not be blocked from promoting.
+			lowestEnvVars, lowestErr := s.agentIdentityInjection.EnvVarsForEnvironment(ctx, ouID, projectName, agentName, lowestEnv)
+			if lowestErr != nil {
+				s.logger.Error("Failed to check lowest env agent identity state for promotion safety, aborting promotion to prevent credential loss",
+					"agentName", agentName, "lowestEnvironment", lowestEnv, "error", lowestErr)
+				return fmt.Errorf("failed to check lowest environment agent identity state: %w", lowestErr)
+			}
+			if len(lowestEnvVars) > 0 {
+				return s.buildPromotionIdentityBlockedError(ctx, ouID, projectName, agentName, req.TargetEnvironment)
+			}
 		}
 	}
 
@@ -4869,13 +6351,12 @@ func (s *agentManagerService) PromoteAgent(ctx context.Context, ouID string, pro
 		traitEnvConfigs = buildTraitEnvConfigs(agentName, policies, legacyArtifactID, resilienceTimeoutSeconds, promotePythonBuildpack, promoteBallerinaBuildpack, tracingCfg.EnableAutoInstrumentation, promoteInstrumentationImage, legacyArtifact != nil)
 		promoteCTConfigs = buildComponentTypeEnvConfigs(targetEnv)
 
-		apiKey, apiKeyErr := s.generateAgentAPIKey(ctx, ouID, projectName, agentName, req.TargetEnvironment)
-		if apiKeyErr != nil {
-			s.logger.Warn("Failed to generate agent API key for promotion", "agentName", agentName, "environment", req.TargetEnvironment, "error", apiKeyErr)
-		} else if apiKeySecretRef, apiKeySecretProperty, storeErr := s.storeAgentAPIKey(ctx, ouID, projectName, agentName, req.TargetEnvironment, apiKey); storeErr != nil {
-			s.logger.Warn("Failed to store agent API key for promotion", "agentName", agentName, "environment", req.TargetEnvironment, "error", storeErr)
-		} else {
-			injectAgentAPIKeySecretRef(traitEnvConfigs, agentName, apiKeySecretRef, apiKeySecretProperty)
+		// The target environment gets its own agent API key. Copies cloned from the source
+		// environment or sent in the request were dropped above as system-managed, and the
+		// promotion replaces the target's env vars, so a key that cannot be issued aborts it
+		// rather than leave the target without one.
+		if err := s.promoteAgentAPIKey(ctx, ouID, projectName, agentName, req.TargetEnvironment, agentAPIKeyTrait, &envOverrides, traitEnvConfigs); err != nil {
+			return err
 		}
 
 		var promoteResilienceTimeoutSeconds *int32
@@ -4891,10 +6372,12 @@ func (s *agentManagerService) PromoteAgent(ctx context.Context, ouID string, pro
 		targetConfig = agentConfig
 	}
 
-	// Promote via OC client. The target environment's AgentID is already
-	// guaranteed to exist and be COMPLETED at this point — the pre-promote
-	// hard block above returns before reaching here otherwise — so there is
-	// nothing left to provision for it after a successful promote.
+	// Promote via OC client. Outside CP_MANAGED the target environment's AgentID
+	// is already guaranteed to exist and be COMPLETED at this point (the
+	// pre-promote hard block above returns before reaching here otherwise), so
+	// there is nothing left to provision for it after a successful promote. In
+	// CP_MANAGED it may still be on its way: the target then carries empty
+	// placeholders and the credentials are injected when it completes.
 	// A promotion is how an agent reaches production, so the record names both
 	// ends of the move rather than just the resource.
 	//
@@ -4926,6 +6409,17 @@ func (s *agentManagerService) PromoteAgent(ctx context.Context, ouID string, pro
 		return fmt.Errorf("failed to promote agent: %w", err)
 	}
 	promoteAttempt.Complete(ctx, nil)
+
+	if identityNeutralized {
+		// The binding may have completed after the read above and before the
+		// placeholders were written, and its own completion hook found nothing
+		// to replace then. Best-effort and cheap: a binding still not ready
+		// resolves to nothing to inject.
+		if reconcileErr := s.agentIdentityInjection.ReconcileForEnvironment(ctx, ouID, projectName, agentName, req.TargetEnvironment); reconcileErr != nil {
+			s.logger.Warn("Failed to reconcile AgentID credentials after promoting with placeholders",
+				"agentName", agentName, "environment", req.TargetEnvironment, "error", reconcileErr)
+		}
+	}
 
 	if targetConfig != nil {
 		var recordErr error
@@ -5173,11 +6667,13 @@ func mcpPromotionBlockText(names []string, targetEnv string) (message, reason st
 // so the full text goes to the log instead.
 const maxBriefUIDetail = 40
 
+var uiDetailSeparators = strings.NewReplacer("\u2028", " ", "\u2029", " ")
+
 // briefUIDetail bounds an opaque upstream string for display. The value is
 // sanitised first because it originates outside this service, matching how
 // every other untrusted string is clamped (see audit.clean).
 func briefUIDetail(detail string) string {
-	return utils.TruncateForLog(utils.SanitizeForLog(detail), maxBriefUIDetail)
+	return utils.TruncateForLog(utils.SanitizeForLog(uiDetailSeparators.Replace(detail)), maxBriefUIDetail)
 }
 
 // maxBriefConnectionList budgets the connection names a blocked promotion puts
@@ -5209,6 +6705,82 @@ var (
 	promotionIdentityPollInterval = 300 * time.Millisecond
 	promotionIdentityPollBudget   = 3 * time.Second
 )
+
+// neutralIdentityEnvVars is the one rule for an environment that has no AgentID
+// credential of its own to write: empty placeholders for every identity key
+// when the pipeline's lowest environment holds a real credential, otherwise
+// nil. The lowest environment's credential lives in the shared Workload CR and
+// is inherited by every environment that does not override it, so anything that
+// writes a non-lowest environment's env overrides without its own credential
+// must write these instead. Only meaningful in CP_MANAGED, where promotion and
+// the AgentID are decoupled. An empty lowestEnv means the pipeline could not be
+// resolved and yields nil.
+func (s *agentManagerService) neutralIdentityEnvVars(ctx context.Context, ouID, projectName, agentName, lowestEnv string) ([]client.EnvVar, error) {
+	if lowestEnv == "" {
+		return nil, nil
+	}
+	lowestEnvVars, err := s.agentIdentityInjection.EnvVarsForEnvironment(ctx, ouID, projectName, agentName, lowestEnv)
+	if err != nil {
+		return nil, err
+	}
+	if len(lowestEnvVars) == 0 {
+		return nil, nil
+	}
+	return neutralAgentIdentityEnvVars(), nil
+}
+
+// identityEnvVarsOrPlaceholders returns the identity env vars to write into
+// envName's ReleaseBinding overrides when the write REPLACES them: the
+// environment's own vars when its identity is ready; empty placeholders when it
+// is not, the deployment is CP_MANAGED, envName is not the lowest environment
+// and the lowest environment holds a real credential (see
+// neutralIdentityEnvVars); otherwise nothing, as before. LEGACY_DIRECT never
+// gets placeholders (its paths keep their existing blocks). The second result
+// reports whether placeholders were returned.
+func (s *agentManagerService) identityEnvVarsOrPlaceholders(ctx context.Context, ouID, projectName, agentName, envName string) ([]client.EnvVar, bool, error) {
+	ready, err := s.agentIdentityInjection.EnvVarsForEnvironment(ctx, ouID, projectName, agentName, envName)
+	if err != nil || len(ready) > 0 || !s.identityManagedByControlPlane() {
+		return ready, false, err
+	}
+	pipeline, err := s.ocClient.GetProjectDeploymentPipeline(ctx, ouID, projectName)
+	if err != nil {
+		return nil, false, fmt.Errorf("resolve the project pipeline to keep AgentID placeholders: %w", err)
+	}
+	lowestEnv := findLowestEnvironment(pipeline.PromotionPaths)
+	if lowestEnv == envName {
+		return nil, false, nil
+	}
+	placeholders, err := s.neutralIdentityEnvVars(ctx, ouID, projectName, agentName, lowestEnv)
+	return placeholders, len(placeholders) > 0, err
+}
+
+// identityManagedByControlPlane reports whether AgentIDs are managed by the
+// identity control plane (CP_MANAGED). Anything that cannot say so, including a
+// deployment with AgentID provisioning disabled, is LEGACY_DIRECT.
+func (s *agentManagerService) identityManagedByControlPlane() bool {
+	provider, ok := s.agentThunderProvisioning.(IdentityManagementModeProvider)
+	return ok && provider.IdentityManagementMode() == thundersvc.IdentityManagementCPManaged
+}
+
+// identityBindingStatusForLog describes the target's AgentID binding for a log
+// line: its status, "missing" when there is no row, or "unknown" when it cannot
+// be read. Never fails the caller.
+func (s *agentManagerService) identityBindingStatusForLog(ctx context.Context, ouID, projectName, agentName, envName string) string {
+	if s.agentThunderProvisioning == nil {
+		return "unknown"
+	}
+	state, err := s.agentThunderProvisioning.GetBindingState(ctx, ouID, projectName, agentName, envName)
+	switch {
+	case err != nil:
+		return "unknown"
+	case state == nil:
+		return "missing"
+	case state.Status == models.AgentThunderStatusCompleted && !state.HasSecret:
+		return "completed without secret"
+	default:
+		return string(state.Status)
+	}
+}
 
 // pollForTargetIdentityReady gives a just-kicked-off AgentID provisioning
 // attempt (ProvisionForEnvironmentIfMissing's Thunder call runs on a detached
@@ -5543,26 +7115,44 @@ func (s *agentManagerService) UpdateAgentConfigurations(ctx context.Context, ouI
 		return err
 	}
 
-	// Fetch system-managed env vars + their keys for the target env. We must filter the user's
-	// env list to drop these before processEnvVars (which would otherwise mangle their secret
-	// key refs), then re-append the canonical system values.
-	systemManagedEnvVars, systemManagedKeys, sysEnvErr := s.getSystemManagedEnvVars(ctx, ouID, projectName, req.EnvironmentName, agentName)
-	if sysEnvErr != nil {
-		s.logger.Warn("Failed to fetch system-managed env vars for configurations update", "agentName", agentName, "error", sysEnvErr)
-		systemManagedEnvVars = nil
-		systemManagedKeys = nil
-	}
+	// Only a request that carries env rewrites the overrides; a files-only request
+	// leaves them alone, has nothing to protect and must not depend on the
+	// system-managed, identity or pipeline lookups.
+	var systemManagedEnvVars []client.EnvVar
+	var systemManagedKeys map[string]bool
+	var identityEnvVars []client.EnvVar
+	identityNeutralized := false
+	if req.Env != nil {
+		// Fetch system-managed env vars + their keys for the target env. We must filter the user's
+		// env list to drop these before processEnvVars (which would otherwise mangle their secret
+		// key refs), then re-append the canonical system values.
+		var sysEnvErr error
+		systemManagedEnvVars, systemManagedKeys, sysEnvErr = s.getSystemManagedEnvVars(ctx, ouID, projectName, req.EnvironmentName, agentName)
+		// Aborts like the deploy path: the override rewrite below replaces the environment's entire
+		// env var set, and the agent API key is carried only through these vars.
+		if sysEnvErr != nil {
+			s.logger.Error("Failed to fetch system-managed env vars, aborting configurations update to prevent data loss", "agentName", agentName, "error", sysEnvErr)
+			return fmt.Errorf("failed to fetch system-managed env vars for agent %s: %w", agentName, sysEnvErr)
+		}
 
-	// AgentID credentials must survive the override rewrite below, which replaces
-	// the environment's entire env var set. Unlike the lenient LLM-var fallback
-	// above, an error here aborts: rewriting overrides without re-appending the
-	// identity vars would silently strip the agent's credentials.
-	identityEnvVars, idErr := s.agentIdentityInjection.EnvVarsForEnvironment(ctx, ouID, projectName, agentName, req.EnvironmentName)
-	if idErr != nil {
-		s.logger.Error("Failed to build agent identity env vars, aborting configurations update to prevent credential loss",
-			"agentName", agentName, "environment", req.EnvironmentName, "error", idErr)
-		return fmt.Errorf("failed to build agent identity env vars: %w", idErr)
+		// AgentID credentials must survive the override rewrite below, which replaces
+		// the environment's entire env var set. An error here aborts too: rewriting
+		// overrides without re-appending the identity vars would silently strip the
+		// agent's credentials.
+		//
+		// An environment whose identity is not ready yet (CP_MANAGED) keeps its empty
+		// placeholders, or the replace would hand it the lowest environment's
+		// credential through the shared Workload.
+		var idErr error
+		identityEnvVars, identityNeutralized, idErr = s.identityEnvVarsOrPlaceholders(ctx, ouID, projectName, agentName, req.EnvironmentName)
+		if idErr != nil {
+			s.logger.Error("Failed to build agent identity env vars, aborting configurations update to prevent credential loss",
+				"agentName", agentName, "environment", req.EnvironmentName, "error", idErr)
+			return fmt.Errorf("failed to build agent identity env vars: %w", idErr)
+		}
 	}
+	// The agent API key is reserved only when getSystemManagedEnvVars found the system's own,
+	// so agents that never receive one keep AMP_AGENT_API_KEY as an ordinary variable.
 	systemManagedKeys = mergeAgentIdentityEnvVarKeys(systemManagedKeys)
 
 	// Build env overrides (nil-vs-empty has meaning at the client layer: nil = leave existing,
@@ -5618,6 +7208,11 @@ func (s *agentManagerService) UpdateAgentConfigurations(ctx context.Context, ouI
 		return fmt.Errorf("failed to update agent configurations: %w", err)
 	}
 
+	if identityNeutralized && envOverrides != nil {
+		s.logger.Warn("Kept empty AgentID placeholders while updating configurations; the environment's own AgentID is not ready",
+			"ouID", ouID, "projectName", projectName, "agentName", agentName, "environment", req.EnvironmentName)
+	}
+
 	s.logger.Info("Agent configurations updated successfully", "agentName", agentName, "environment", req.EnvironmentName)
 	return nil
 }
@@ -5642,7 +7237,8 @@ func isValidPromotionPath(promotionPaths []models.PromotionPath, source, target 
 // System-managed secret env vars are identified by looking up the secretRef in the DB: if it is
 // recorded in agent_env_config_variables_mapping for this agent's LLM configurations, it is
 // system-managed. This is provider-agnostic — it does not rely on secret reference name
-// patterns.
+// patterns. The agent API key env var (agentAPIKeyEnvVar) is recognized by its key instead,
+// since its SecretReference is not recorded there.
 //
 // These must be handled separately from processEnvVars because processEnvVars would use the
 // env var name (e.g., "CUSTOM_API_KEY") as the SecretKeyRef.Key, but the actual key in the
@@ -5682,7 +7278,10 @@ func (s *agentManagerService) getSystemManagedEnvVars(
 		if !existing.IsSensitive || existing.SecretRef == "" {
 			continue
 		}
-		if _, isLLMRef := llmSecretRefs[existing.SecretRef]; !isLLMRef {
+		// The agent API key is system-owned whatever its SecretReference is named, but only the
+		// system's own: a user's AMP_AGENT_API_KEY in the agent's secret has another secret key.
+		_, isLLMRef := llmSecretRefs[existing.SecretRef]
+		if !isLLMRef && !isSystemAgentAPIKeyEnvVar(existing.Key, existing.SecretKey) {
 			continue
 		}
 		secretKey := existing.SecretKey
@@ -5960,6 +7559,22 @@ func (s *agentManagerService) processEnvVars(
 	secretRefName, err := s.syncSecrets(ctx, location, secretData, preservedSecretKeys, existingInfo)
 	if err != nil {
 		return nil, err
+	}
+
+	// New keys are synced when OpenChoreo renders the new ExternalSecret spec.
+	// Existing keys can retain the same remote reference across the rollout.
+	if existingInfo != nil && len(secretData) > 0 {
+		var editedKeys []string
+		for _, key := range existingInfo.Keys {
+			if _, edited := secretData[key]; edited {
+				editedKeys = append(editedKeys, key)
+			}
+		}
+		if len(editedKeys) > 0 {
+			if err := s.ocClient.SyncEditedWorkloadSecrets(ctx, ouID, componentName, environmentName, editedKeys); err != nil {
+				return nil, fmt.Errorf("%w: %w", utils.ErrWorkloadSecretSyncUnconfirmed, err)
+			}
+		}
 	}
 
 	// Second pass: build result for env vars only (file mounts are handled by processFileVars)
@@ -6592,7 +8207,7 @@ func inputInterfaceToEndpoints(cfg *client.InputInterfaceConfig, componentName s
 		return nil
 	}
 	ep := client.InputInterfaceEndpoint{
-		Name:       componentName + "-endpoint",
+		Name:       client.AgentEndpointName(componentName),
 		Port:       int(cfg.Port),
 		Type:       cfg.Type,
 		BasePath:   cfg.BasePath,

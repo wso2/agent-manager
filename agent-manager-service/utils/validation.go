@@ -82,6 +82,15 @@ func ValidateConfigName(name string) error {
 	return nil
 }
 
+// ValidateLLMProxyName reports whether name can be an LLM proxy's handle. The handle is the proxy's id in API paths
+// and names its file in the gateway's deployment archive, so it must be a single path element.
+func ValidateLLMProxyName(name string) error {
+	if !isPathElement(name) {
+		return errors.New(`LLM proxy name must not be empty, "." or "..", or contain "/", "\" or a NUL character`)
+	}
+	return nil
+}
+
 // ValidateEnvironmentVariableName validates that a generated environment variable name
 // doesn't conflict with common system variables
 func ValidateEnvironmentVariableName(varName string) error {

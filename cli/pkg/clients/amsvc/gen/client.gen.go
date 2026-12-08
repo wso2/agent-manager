@@ -139,7 +139,7 @@ type ClientInterface interface {
 	GetAgentKindVersion(ctx context.Context, orgName string, kindName string, versionTag string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListOrgAgents request
-	ListOrgAgents(ctx context.Context, orgName string, reqEditors ...RequestEditorFn) (*http.Response, error)
+	ListOrgAgents(ctx context.Context, orgName string, params *ListOrgAgentsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListCatalogResources request
 	ListCatalogResources(ctx context.Context, orgName string, params *ListCatalogResourcesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -302,6 +302,59 @@ type ClientInterface interface {
 	// GetEvaluator request
 	GetEvaluator(ctx context.Context, orgName string, evaluatorId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListOrgEventDeliveries request
+	ListOrgEventDeliveries(ctx context.Context, orgName string, params *ListOrgEventDeliveriesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListEventDestinationKinds request
+	ListEventDestinationKinds(ctx context.Context, orgName string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListEventDestinations request
+	ListEventDestinations(ctx context.Context, orgName string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateEventDestinationWithBody request with any body
+	CreateEventDestinationWithBody(ctx context.Context, orgName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	CreateEventDestination(ctx context.Context, orgName string, body CreateEventDestinationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteEventDestination request
+	DeleteEventDestination(ctx context.Context, orgName string, destinationId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetEventDestination request
+	GetEventDestination(ctx context.Context, orgName string, destinationId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateEventDestinationWithBody request with any body
+	UpdateEventDestinationWithBody(ctx context.Context, orgName string, destinationId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	UpdateEventDestination(ctx context.Context, orgName string, destinationId string, body UpdateEventDestinationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RotateEventDestinationSecret request
+	RotateEventDestinationSecret(ctx context.Context, orgName string, destinationId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// TestEventDestination request
+	TestEventDestination(ctx context.Context, orgName string, destinationId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListEventTypes request
+	ListEventTypes(ctx context.Context, orgName string, params *ListEventTypesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListOrgEventSubscriptions request
+	ListOrgEventSubscriptions(ctx context.Context, orgName string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateOrgEventSubscriptionWithBody request with any body
+	CreateOrgEventSubscriptionWithBody(ctx context.Context, orgName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	CreateOrgEventSubscription(ctx context.Context, orgName string, body CreateOrgEventSubscriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteOrgEventSubscription request
+	DeleteOrgEventSubscription(ctx context.Context, orgName string, subscriptionId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetOrgEventSubscription request
+	GetOrgEventSubscription(ctx context.Context, orgName string, subscriptionId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateOrgEventSubscriptionWithBody request with any body
+	UpdateOrgEventSubscriptionWithBody(ctx context.Context, orgName string, subscriptionId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	UpdateOrgEventSubscription(ctx context.Context, orgName string, subscriptionId string, body UpdateOrgEventSubscriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListGateways request
 	ListGateways(ctx context.Context, orgName string, params *ListGatewaysParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -322,7 +375,7 @@ type ClientInterface interface {
 	UpdateGateway(ctx context.Context, orgName string, gatewayID string, body UpdateGatewayJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetGatewayEnvironments request
-	GetGatewayEnvironments(ctx context.Context, orgName string, gatewayID string, reqEditors ...RequestEditorFn) (*http.Response, error)
+	GetGatewayEnvironments(ctx context.Context, orgName string, gatewayID string, params *GetGatewayEnvironmentsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// RemoveGatewayFromEnvironment request
 	RemoveGatewayFromEnvironment(ctx context.Context, orgName string, gatewayID string, envID string, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -502,6 +555,9 @@ type ClientInterface interface {
 	// ListLLMProviderConsumers request
 	ListLLMProviderConsumers(ctx context.Context, orgName string, providerId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListLLMProviderDeploymentHistory request
+	ListLLMProviderDeploymentHistory(ctx context.Context, orgName string, providerId string, params *ListLLMProviderDeploymentHistoryParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetLLMProviderDeployments request
 	GetLLMProviderDeployments(ctx context.Context, orgName string, providerId string, params *GetLLMProviderDeploymentsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -539,7 +595,7 @@ type ClientInterface interface {
 	FetchMCPProxyServerInfo(ctx context.Context, orgName string, body FetchMCPProxyServerInfoJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListAvailableMCPPolicies request
-	ListAvailableMCPPolicies(ctx context.Context, orgName string, reqEditors ...RequestEditorFn) (*http.Response, error)
+	ListAvailableMCPPolicies(ctx context.Context, orgName string, params *ListAvailableMCPPoliciesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// DeleteMCPProxy request
 	DeleteMCPProxy(ctx context.Context, orgName string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -599,7 +655,7 @@ type ClientInterface interface {
 	DeleteAgent(ctx context.Context, orgName string, projName string, agentName string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetAgent request
-	GetAgent(ctx context.Context, orgName string, projName string, agentName string, reqEditors ...RequestEditorFn) (*http.Response, error)
+	GetAgent(ctx context.Context, orgName string, projName string, agentName string, params *GetAgentParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// UpdateAgentWithBody request with any body
 	UpdateAgentWithBody(ctx context.Context, orgName string, projName string, agentName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -695,6 +751,31 @@ type ClientInterface interface {
 	RotateAgentAPIKeyWithBody(ctx context.Context, orgName string, projName string, agentName string, envID string, keyName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	RotateAgentAPIKey(ctx context.Context, orgName string, projName string, agentName string, envID string, keyName string, body RotateAgentAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListAgentEventDeliveries request
+	ListAgentEventDeliveries(ctx context.Context, orgName string, projName string, agentName string, params *ListAgentEventDeliveriesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListAgentEventDestinations request
+	ListAgentEventDestinations(ctx context.Context, orgName string, projName string, agentName string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListAgentEventSubscriptions request
+	ListAgentEventSubscriptions(ctx context.Context, orgName string, projName string, agentName string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateAgentEventSubscriptionWithBody request with any body
+	CreateAgentEventSubscriptionWithBody(ctx context.Context, orgName string, projName string, agentName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	CreateAgentEventSubscription(ctx context.Context, orgName string, projName string, agentName string, body CreateAgentEventSubscriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteAgentEventSubscription request
+	DeleteAgentEventSubscription(ctx context.Context, orgName string, projName string, agentName string, subscriptionId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetAgentEventSubscription request
+	GetAgentEventSubscription(ctx context.Context, orgName string, projName string, agentName string, subscriptionId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateAgentEventSubscriptionWithBody request with any body
+	UpdateAgentEventSubscriptionWithBody(ctx context.Context, orgName string, projName string, agentName string, subscriptionId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	UpdateAgentEventSubscription(ctx context.Context, orgName string, projName string, agentName string, subscriptionId string, body UpdateAgentEventSubscriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetAgentGroups request
 	GetAgentGroups(ctx context.Context, orgName string, projName string, agentName string, params *GetAgentGroupsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -807,6 +888,17 @@ type ClientInterface interface {
 
 	UpdateMonitor(ctx context.Context, orgName string, projName string, agentName string, monitorName string, body UpdateMonitorJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// DeleteMonitorAlert request
+	DeleteMonitorAlert(ctx context.Context, orgName string, projName string, agentName string, monitorName string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetMonitorAlert request
+	GetMonitorAlert(ctx context.Context, orgName string, projName string, agentName string, monitorName string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PutMonitorAlertWithBody request with any body
+	PutMonitorAlertWithBody(ctx context.Context, orgName string, projName string, agentName string, monitorName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	PutMonitorAlert(ctx context.Context, orgName string, projName string, agentName string, monitorName string, body PutMonitorAlertJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListMonitorRuns request
 	ListMonitorRuns(ctx context.Context, orgName string, projName string, agentName string, monitorName string, params *ListMonitorRunsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -874,6 +966,31 @@ type ClientInterface interface {
 	// GetDeploymentPipeline request
 	GetDeploymentPipeline(ctx context.Context, orgName string, projName string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListProjectEventDeliveries request
+	ListProjectEventDeliveries(ctx context.Context, orgName string, projName string, params *ListProjectEventDeliveriesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListProjectEventDestinations request
+	ListProjectEventDestinations(ctx context.Context, orgName string, projName string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListProjectEventSubscriptions request
+	ListProjectEventSubscriptions(ctx context.Context, orgName string, projName string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateProjectEventSubscriptionWithBody request with any body
+	CreateProjectEventSubscriptionWithBody(ctx context.Context, orgName string, projName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	CreateProjectEventSubscription(ctx context.Context, orgName string, projName string, body CreateProjectEventSubscriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteProjectEventSubscription request
+	DeleteProjectEventSubscription(ctx context.Context, orgName string, projName string, subscriptionId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetProjectEventSubscription request
+	GetProjectEventSubscription(ctx context.Context, orgName string, projName string, subscriptionId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateProjectEventSubscriptionWithBody request with any body
+	UpdateProjectEventSubscriptionWithBody(ctx context.Context, orgName string, projName string, subscriptionId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	UpdateProjectEventSubscription(ctx context.Context, orgName string, projName string, subscriptionId string, body UpdateProjectEventSubscriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListLLMProxies request
 	ListLLMProxies(ctx context.Context, orgName string, projName string, params *ListLLMProxiesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -929,6 +1046,71 @@ type ClientInterface interface {
 	// GetLLMProxyDeployment request
 	GetLLMProxyDeployment(ctx context.Context, orgName string, projName string, id string, deploymentId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListProjectMCPProxies request
+	ListProjectMCPProxies(ctx context.Context, orgName string, projName string, params *ListProjectMCPProxiesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteProjectMCPProxy request
+	DeleteProjectMCPProxy(ctx context.Context, orgName string, projName string, proxyId string, params *DeleteProjectMCPProxyParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetProjectMCPProxy request
+	GetProjectMCPProxy(ctx context.Context, orgName string, projName string, proxyId string, params *GetProjectMCPProxyParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpsertProjectMCPProxyWithBody request with any body
+	UpsertProjectMCPProxyWithBody(ctx context.Context, orgName string, projName string, proxyId string, params *UpsertProjectMCPProxyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	UpsertProjectMCPProxy(ctx context.Context, orgName string, projName string, proxyId string, params *UpsertProjectMCPProxyParams, body UpsertProjectMCPProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteProjectMCPProxyEnvironment request
+	DeleteProjectMCPProxyEnvironment(ctx context.Context, orgName string, projName string, proxyId string, envName string, params *DeleteProjectMCPProxyEnvironmentParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetProjectMCPProxyEnvironment request
+	GetProjectMCPProxyEnvironment(ctx context.Context, orgName string, projName string, proxyId string, envName string, params *GetProjectMCPProxyEnvironmentParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PutProjectMCPProxyEnvironmentWithBody request with any body
+	PutProjectMCPProxyEnvironmentWithBody(ctx context.Context, orgName string, projName string, proxyId string, envName string, params *PutProjectMCPProxyEnvironmentParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	PutProjectMCPProxyEnvironment(ctx context.Context, orgName string, projName string, proxyId string, envName string, params *PutProjectMCPProxyEnvironmentParams, body PutProjectMCPProxyEnvironmentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListProjectMCPProxyEnvironmentAPIKeys request
+	ListProjectMCPProxyEnvironmentAPIKeys(ctx context.Context, orgName string, projName string, proxyId string, envName string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateProjectMCPProxyEnvironmentAPIKeyWithBody request with any body
+	CreateProjectMCPProxyEnvironmentAPIKeyWithBody(ctx context.Context, orgName string, projName string, proxyId string, envName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	CreateProjectMCPProxyEnvironmentAPIKey(ctx context.Context, orgName string, projName string, proxyId string, envName string, body CreateProjectMCPProxyEnvironmentAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// IssueProjectMCPProxyEnvironmentTestAPIKeyWithBody request with any body
+	IssueProjectMCPProxyEnvironmentTestAPIKeyWithBody(ctx context.Context, orgName string, projName string, proxyId string, envName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	IssueProjectMCPProxyEnvironmentTestAPIKey(ctx context.Context, orgName string, projName string, proxyId string, envName string, body IssueProjectMCPProxyEnvironmentTestAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RevokeProjectMCPProxyEnvironmentAPIKey request
+	RevokeProjectMCPProxyEnvironmentAPIKey(ctx context.Context, orgName string, projName string, proxyId string, envName string, keyName string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RotateProjectMCPProxyEnvironmentAPIKeyWithBody request with any body
+	RotateProjectMCPProxyEnvironmentAPIKeyWithBody(ctx context.Context, orgName string, projName string, proxyId string, envName string, keyName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	RotateProjectMCPProxyEnvironmentAPIKey(ctx context.Context, orgName string, projName string, proxyId string, envName string, keyName string, body RotateProjectMCPProxyEnvironmentAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RefreshProjectMCPProxyEnvironmentCapabilities request
+	RefreshProjectMCPProxyEnvironmentCapabilities(ctx context.Context, orgName string, projName string, proxyId string, envName string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListProjectMCPProxyScopes request
+	ListProjectMCPProxyScopes(ctx context.Context, orgName string, projName string, proxyId string, params *ListProjectMCPProxyScopesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateProjectMCPProxyScopeWithBody request with any body
+	CreateProjectMCPProxyScopeWithBody(ctx context.Context, orgName string, projName string, proxyId string, params *CreateProjectMCPProxyScopeParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	CreateProjectMCPProxyScope(ctx context.Context, orgName string, projName string, proxyId string, params *CreateProjectMCPProxyScopeParams, body CreateProjectMCPProxyScopeJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteProjectMCPProxyScope request
+	DeleteProjectMCPProxyScope(ctx context.Context, orgName string, projName string, proxyId string, scopeAction string, params *DeleteProjectMCPProxyScopeParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateProjectMCPProxyScopeWithBody request with any body
+	UpdateProjectMCPProxyScopeWithBody(ctx context.Context, orgName string, projName string, proxyId string, scopeAction string, params *UpdateProjectMCPProxyScopeParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	UpdateProjectMCPProxyScope(ctx context.Context, orgName string, projName string, proxyId string, scopeAction string, params *UpdateProjectMCPProxyScopeParams, body UpdateProjectMCPProxyScopeJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListRepositoryBranchesWithBody request with any body
 	ListRepositoryBranchesWithBody(ctx context.Context, orgName string, params *ListRepositoryBranchesParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -938,6 +1120,120 @@ type ClientInterface interface {
 	ListRepositoryCommitsWithBody(ctx context.Context, orgName string, params *ListRepositoryCommitsParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	ListRepositoryCommits(ctx context.Context, orgName string, params *ListRepositoryCommitsParams, body ListRepositoryCommitsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListSelfHostedGateways request
+	ListSelfHostedGateways(ctx context.Context, orgName string, params *ListSelfHostedGatewaysParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RegisterSelfHostedGatewayWithBody request with any body
+	RegisterSelfHostedGatewayWithBody(ctx context.Context, orgName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	RegisterSelfHostedGateway(ctx context.Context, orgName string, body RegisterSelfHostedGatewayJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteSelfHostedGateway request
+	DeleteSelfHostedGateway(ctx context.Context, orgName string, gatewayID openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetSelfHostedGateway request
+	GetSelfHostedGateway(ctx context.Context, orgName string, gatewayID openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateSelfHostedGatewayWithBody request with any body
+	UpdateSelfHostedGatewayWithBody(ctx context.Context, orgName string, gatewayID openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	UpdateSelfHostedGateway(ctx context.Context, orgName string, gatewayID openapi_types.UUID, body UpdateSelfHostedGatewayJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListSelfHostedGatewayTokens request
+	ListSelfHostedGatewayTokens(ctx context.Context, orgName string, gatewayID openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateSelfHostedGatewayToken request
+	CreateSelfHostedGatewayToken(ctx context.Context, orgName string, gatewayID openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RevokeSelfHostedGatewayToken request
+	RevokeSelfHostedGatewayToken(ctx context.Context, orgName string, gatewayID openapi_types.UUID, tokenID string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListShadowConnections request
+	ListShadowConnections(ctx context.Context, orgName string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateShadowConnectionWithBody request with any body
+	CreateShadowConnectionWithBody(ctx context.Context, orgName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	CreateShadowConnection(ctx context.Context, orgName string, body CreateShadowConnectionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteShadowConnection request
+	DeleteShadowConnection(ctx context.Context, orgName string, connectionId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetShadowConnection request
+	GetShadowConnection(ctx context.Context, orgName string, connectionId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateShadowConnectionWithBody request with any body
+	UpdateShadowConnectionWithBody(ctx context.Context, orgName string, connectionId openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	UpdateShadowConnection(ctx context.Context, orgName string, connectionId openapi_types.UUID, body UpdateShadowConnectionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UploadShadowInventoryWithBody request with any body
+	UploadShadowInventoryWithBody(ctx context.Context, orgName string, connectionId openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateShadowRunnerScanWithBody request with any body
+	CreateShadowRunnerScanWithBody(ctx context.Context, orgName string, connectionId openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	CreateShadowRunnerScan(ctx context.Context, orgName string, connectionId openapi_types.UUID, body CreateShadowRunnerScanJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// TestShadowConnection request
+	TestShadowConnection(ctx context.Context, orgName string, connectionId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteShadowFindings request
+	DeleteShadowFindings(ctx context.Context, orgName string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListShadowFindings request
+	ListShadowFindings(ctx context.Context, orgName string, params *ListShadowFindingsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteShadowFinding request
+	DeleteShadowFinding(ctx context.Context, orgName string, findingId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetShadowFinding request
+	GetShadowFinding(ctx context.Context, orgName string, findingId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SetShadowFindingHiddenWithBody request with any body
+	SetShadowFindingHiddenWithBody(ctx context.Context, orgName string, findingId openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	SetShadowFindingHidden(ctx context.Context, orgName string, findingId openapi_types.UUID, body SetShadowFindingHiddenJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// OnboardShadowFindingWithBody request with any body
+	OnboardShadowFindingWithBody(ctx context.Context, orgName string, findingId openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	OnboardShadowFinding(ctx context.Context, orgName string, findingId openapi_types.UUID, body OnboardShadowFindingJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetShadowInventoryTemplate request
+	GetShadowInventoryTemplate(ctx context.Context, orgName string, params *GetShadowInventoryTemplateParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListShadowAgentProviders request
+	ListShadowAgentProviders(ctx context.Context, orgName string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ClearShadowScans request
+	ClearShadowScans(ctx context.Context, orgName string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListShadowScans request
+	ListShadowScans(ctx context.Context, orgName string, params *ListShadowScansParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateShadowScanWithBody request with any body
+	CreateShadowScanWithBody(ctx context.Context, orgName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	CreateShadowScan(ctx context.Context, orgName string, body CreateShadowScanJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteShadowScan request
+	DeleteShadowScan(ctx context.Context, orgName string, scanId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetShadowScan request
+	GetShadowScan(ctx context.Context, orgName string, scanId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CancelShadowScan request
+	CancelShadowScan(ctx context.Context, orgName string, scanId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UploadShadowScanResultsWithBody request with any body
+	UploadShadowScanResultsWithBody(ctx context.Context, orgName string, scanId openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	UploadShadowScanResults(ctx context.Context, orgName string, scanId openapi_types.UUID, body UploadShadowScanResultsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetShadowAgentSummary request
+	GetShadowAgentSummary(ctx context.Context, orgName string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CheckThunderUrlAvailability request
 	CheckThunderUrlAvailability(ctx context.Context, orgName string, params *CheckThunderUrlAvailabilityParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -1157,8 +1453,8 @@ func (c *Client) GetAgentKindVersion(ctx context.Context, orgName string, kindNa
 	return c.Client.Do(req)
 }
 
-func (c *Client) ListOrgAgents(ctx context.Context, orgName string, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewListOrgAgentsRequest(c.Server, orgName)
+func (c *Client) ListOrgAgents(ctx context.Context, orgName string, params *ListOrgAgentsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListOrgAgentsRequest(c.Server, orgName, params)
 	if err != nil {
 		return nil, err
 	}
@@ -1877,6 +2173,234 @@ func (c *Client) GetEvaluator(ctx context.Context, orgName string, evaluatorId s
 	return c.Client.Do(req)
 }
 
+func (c *Client) ListOrgEventDeliveries(ctx context.Context, orgName string, params *ListOrgEventDeliveriesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListOrgEventDeliveriesRequest(c.Server, orgName, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ListEventDestinationKinds(ctx context.Context, orgName string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListEventDestinationKindsRequest(c.Server, orgName)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ListEventDestinations(ctx context.Context, orgName string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListEventDestinationsRequest(c.Server, orgName)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateEventDestinationWithBody(ctx context.Context, orgName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateEventDestinationRequestWithBody(c.Server, orgName, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateEventDestination(ctx context.Context, orgName string, body CreateEventDestinationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateEventDestinationRequest(c.Server, orgName, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DeleteEventDestination(ctx context.Context, orgName string, destinationId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteEventDestinationRequest(c.Server, orgName, destinationId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetEventDestination(ctx context.Context, orgName string, destinationId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetEventDestinationRequest(c.Server, orgName, destinationId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpdateEventDestinationWithBody(ctx context.Context, orgName string, destinationId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateEventDestinationRequestWithBody(c.Server, orgName, destinationId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpdateEventDestination(ctx context.Context, orgName string, destinationId string, body UpdateEventDestinationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateEventDestinationRequest(c.Server, orgName, destinationId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RotateEventDestinationSecret(ctx context.Context, orgName string, destinationId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRotateEventDestinationSecretRequest(c.Server, orgName, destinationId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) TestEventDestination(ctx context.Context, orgName string, destinationId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewTestEventDestinationRequest(c.Server, orgName, destinationId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ListEventTypes(ctx context.Context, orgName string, params *ListEventTypesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListEventTypesRequest(c.Server, orgName, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ListOrgEventSubscriptions(ctx context.Context, orgName string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListOrgEventSubscriptionsRequest(c.Server, orgName)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateOrgEventSubscriptionWithBody(ctx context.Context, orgName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateOrgEventSubscriptionRequestWithBody(c.Server, orgName, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateOrgEventSubscription(ctx context.Context, orgName string, body CreateOrgEventSubscriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateOrgEventSubscriptionRequest(c.Server, orgName, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DeleteOrgEventSubscription(ctx context.Context, orgName string, subscriptionId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteOrgEventSubscriptionRequest(c.Server, orgName, subscriptionId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetOrgEventSubscription(ctx context.Context, orgName string, subscriptionId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetOrgEventSubscriptionRequest(c.Server, orgName, subscriptionId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpdateOrgEventSubscriptionWithBody(ctx context.Context, orgName string, subscriptionId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateOrgEventSubscriptionRequestWithBody(c.Server, orgName, subscriptionId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpdateOrgEventSubscription(ctx context.Context, orgName string, subscriptionId string, body UpdateOrgEventSubscriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateOrgEventSubscriptionRequest(c.Server, orgName, subscriptionId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 func (c *Client) ListGateways(ctx context.Context, orgName string, params *ListGatewaysParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListGatewaysRequest(c.Server, orgName, params)
 	if err != nil {
@@ -1961,8 +2485,8 @@ func (c *Client) UpdateGateway(ctx context.Context, orgName string, gatewayID st
 	return c.Client.Do(req)
 }
 
-func (c *Client) GetGatewayEnvironments(ctx context.Context, orgName string, gatewayID string, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetGatewayEnvironmentsRequest(c.Server, orgName, gatewayID)
+func (c *Client) GetGatewayEnvironments(ctx context.Context, orgName string, gatewayID string, params *GetGatewayEnvironmentsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetGatewayEnvironmentsRequest(c.Server, orgName, gatewayID, params)
 	if err != nil {
 		return nil, err
 	}
@@ -2753,6 +3277,18 @@ func (c *Client) ListLLMProviderConsumers(ctx context.Context, orgName string, p
 	return c.Client.Do(req)
 }
 
+func (c *Client) ListLLMProviderDeploymentHistory(ctx context.Context, orgName string, providerId string, params *ListLLMProviderDeploymentHistoryParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListLLMProviderDeploymentHistoryRequest(c.Server, orgName, providerId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 func (c *Client) GetLLMProviderDeployments(ctx context.Context, orgName string, providerId string, params *GetLLMProviderDeploymentsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetLLMProviderDeploymentsRequest(c.Server, orgName, providerId, params)
 	if err != nil {
@@ -2909,8 +3445,8 @@ func (c *Client) FetchMCPProxyServerInfo(ctx context.Context, orgName string, bo
 	return c.Client.Do(req)
 }
 
-func (c *Client) ListAvailableMCPPolicies(ctx context.Context, orgName string, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewListAvailableMCPPoliciesRequest(c.Server, orgName)
+func (c *Client) ListAvailableMCPPolicies(ctx context.Context, orgName string, params *ListAvailableMCPPoliciesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListAvailableMCPPoliciesRequest(c.Server, orgName, params)
 	if err != nil {
 		return nil, err
 	}
@@ -3173,8 +3709,8 @@ func (c *Client) DeleteAgent(ctx context.Context, orgName string, projName strin
 	return c.Client.Do(req)
 }
 
-func (c *Client) GetAgent(ctx context.Context, orgName string, projName string, agentName string, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetAgentRequest(c.Server, orgName, projName, agentName)
+func (c *Client) GetAgent(ctx context.Context, orgName string, projName string, agentName string, params *GetAgentParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetAgentRequest(c.Server, orgName, projName, agentName, params)
 	if err != nil {
 		return nil, err
 	}
@@ -3595,6 +4131,114 @@ func (c *Client) RotateAgentAPIKeyWithBody(ctx context.Context, orgName string, 
 
 func (c *Client) RotateAgentAPIKey(ctx context.Context, orgName string, projName string, agentName string, envID string, keyName string, body RotateAgentAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewRotateAgentAPIKeyRequest(c.Server, orgName, projName, agentName, envID, keyName, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ListAgentEventDeliveries(ctx context.Context, orgName string, projName string, agentName string, params *ListAgentEventDeliveriesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListAgentEventDeliveriesRequest(c.Server, orgName, projName, agentName, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ListAgentEventDestinations(ctx context.Context, orgName string, projName string, agentName string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListAgentEventDestinationsRequest(c.Server, orgName, projName, agentName)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ListAgentEventSubscriptions(ctx context.Context, orgName string, projName string, agentName string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListAgentEventSubscriptionsRequest(c.Server, orgName, projName, agentName)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateAgentEventSubscriptionWithBody(ctx context.Context, orgName string, projName string, agentName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateAgentEventSubscriptionRequestWithBody(c.Server, orgName, projName, agentName, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateAgentEventSubscription(ctx context.Context, orgName string, projName string, agentName string, body CreateAgentEventSubscriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateAgentEventSubscriptionRequest(c.Server, orgName, projName, agentName, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DeleteAgentEventSubscription(ctx context.Context, orgName string, projName string, agentName string, subscriptionId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteAgentEventSubscriptionRequest(c.Server, orgName, projName, agentName, subscriptionId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetAgentEventSubscription(ctx context.Context, orgName string, projName string, agentName string, subscriptionId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetAgentEventSubscriptionRequest(c.Server, orgName, projName, agentName, subscriptionId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpdateAgentEventSubscriptionWithBody(ctx context.Context, orgName string, projName string, agentName string, subscriptionId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateAgentEventSubscriptionRequestWithBody(c.Server, orgName, projName, agentName, subscriptionId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpdateAgentEventSubscription(ctx context.Context, orgName string, projName string, agentName string, subscriptionId string, body UpdateAgentEventSubscriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateAgentEventSubscriptionRequest(c.Server, orgName, projName, agentName, subscriptionId, body)
 	if err != nil {
 		return nil, err
 	}
@@ -4097,6 +4741,54 @@ func (c *Client) UpdateMonitor(ctx context.Context, orgName string, projName str
 	return c.Client.Do(req)
 }
 
+func (c *Client) DeleteMonitorAlert(ctx context.Context, orgName string, projName string, agentName string, monitorName string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteMonitorAlertRequest(c.Server, orgName, projName, agentName, monitorName)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetMonitorAlert(ctx context.Context, orgName string, projName string, agentName string, monitorName string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetMonitorAlertRequest(c.Server, orgName, projName, agentName, monitorName)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) PutMonitorAlertWithBody(ctx context.Context, orgName string, projName string, agentName string, monitorName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPutMonitorAlertRequestWithBody(c.Server, orgName, projName, agentName, monitorName, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) PutMonitorAlert(ctx context.Context, orgName string, projName string, agentName string, monitorName string, body PutMonitorAlertJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPutMonitorAlertRequest(c.Server, orgName, projName, agentName, monitorName, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 func (c *Client) ListMonitorRuns(ctx context.Context, orgName string, projName string, agentName string, monitorName string, params *ListMonitorRunsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListMonitorRunsRequest(c.Server, orgName, projName, agentName, monitorName, params)
 	if err != nil {
@@ -4385,6 +5077,114 @@ func (c *Client) GetDeploymentPipeline(ctx context.Context, orgName string, proj
 	return c.Client.Do(req)
 }
 
+func (c *Client) ListProjectEventDeliveries(ctx context.Context, orgName string, projName string, params *ListProjectEventDeliveriesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListProjectEventDeliveriesRequest(c.Server, orgName, projName, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ListProjectEventDestinations(ctx context.Context, orgName string, projName string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListProjectEventDestinationsRequest(c.Server, orgName, projName)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ListProjectEventSubscriptions(ctx context.Context, orgName string, projName string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListProjectEventSubscriptionsRequest(c.Server, orgName, projName)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateProjectEventSubscriptionWithBody(ctx context.Context, orgName string, projName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateProjectEventSubscriptionRequestWithBody(c.Server, orgName, projName, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateProjectEventSubscription(ctx context.Context, orgName string, projName string, body CreateProjectEventSubscriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateProjectEventSubscriptionRequest(c.Server, orgName, projName, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DeleteProjectEventSubscription(ctx context.Context, orgName string, projName string, subscriptionId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteProjectEventSubscriptionRequest(c.Server, orgName, projName, subscriptionId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetProjectEventSubscription(ctx context.Context, orgName string, projName string, subscriptionId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetProjectEventSubscriptionRequest(c.Server, orgName, projName, subscriptionId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpdateProjectEventSubscriptionWithBody(ctx context.Context, orgName string, projName string, subscriptionId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateProjectEventSubscriptionRequestWithBody(c.Server, orgName, projName, subscriptionId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpdateProjectEventSubscription(ctx context.Context, orgName string, projName string, subscriptionId string, body UpdateProjectEventSubscriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateProjectEventSubscriptionRequest(c.Server, orgName, projName, subscriptionId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 func (c *Client) ListLLMProxies(ctx context.Context, orgName string, projName string, params *ListLLMProxiesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListLLMProxiesRequest(c.Server, orgName, projName, params)
 	if err != nil {
@@ -4625,6 +5425,294 @@ func (c *Client) GetLLMProxyDeployment(ctx context.Context, orgName string, proj
 	return c.Client.Do(req)
 }
 
+func (c *Client) ListProjectMCPProxies(ctx context.Context, orgName string, projName string, params *ListProjectMCPProxiesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListProjectMCPProxiesRequest(c.Server, orgName, projName, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DeleteProjectMCPProxy(ctx context.Context, orgName string, projName string, proxyId string, params *DeleteProjectMCPProxyParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteProjectMCPProxyRequest(c.Server, orgName, projName, proxyId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetProjectMCPProxy(ctx context.Context, orgName string, projName string, proxyId string, params *GetProjectMCPProxyParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetProjectMCPProxyRequest(c.Server, orgName, projName, proxyId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpsertProjectMCPProxyWithBody(ctx context.Context, orgName string, projName string, proxyId string, params *UpsertProjectMCPProxyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpsertProjectMCPProxyRequestWithBody(c.Server, orgName, projName, proxyId, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpsertProjectMCPProxy(ctx context.Context, orgName string, projName string, proxyId string, params *UpsertProjectMCPProxyParams, body UpsertProjectMCPProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpsertProjectMCPProxyRequest(c.Server, orgName, projName, proxyId, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DeleteProjectMCPProxyEnvironment(ctx context.Context, orgName string, projName string, proxyId string, envName string, params *DeleteProjectMCPProxyEnvironmentParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteProjectMCPProxyEnvironmentRequest(c.Server, orgName, projName, proxyId, envName, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetProjectMCPProxyEnvironment(ctx context.Context, orgName string, projName string, proxyId string, envName string, params *GetProjectMCPProxyEnvironmentParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetProjectMCPProxyEnvironmentRequest(c.Server, orgName, projName, proxyId, envName, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) PutProjectMCPProxyEnvironmentWithBody(ctx context.Context, orgName string, projName string, proxyId string, envName string, params *PutProjectMCPProxyEnvironmentParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPutProjectMCPProxyEnvironmentRequestWithBody(c.Server, orgName, projName, proxyId, envName, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) PutProjectMCPProxyEnvironment(ctx context.Context, orgName string, projName string, proxyId string, envName string, params *PutProjectMCPProxyEnvironmentParams, body PutProjectMCPProxyEnvironmentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPutProjectMCPProxyEnvironmentRequest(c.Server, orgName, projName, proxyId, envName, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ListProjectMCPProxyEnvironmentAPIKeys(ctx context.Context, orgName string, projName string, proxyId string, envName string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListProjectMCPProxyEnvironmentAPIKeysRequest(c.Server, orgName, projName, proxyId, envName)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateProjectMCPProxyEnvironmentAPIKeyWithBody(ctx context.Context, orgName string, projName string, proxyId string, envName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateProjectMCPProxyEnvironmentAPIKeyRequestWithBody(c.Server, orgName, projName, proxyId, envName, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateProjectMCPProxyEnvironmentAPIKey(ctx context.Context, orgName string, projName string, proxyId string, envName string, body CreateProjectMCPProxyEnvironmentAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateProjectMCPProxyEnvironmentAPIKeyRequest(c.Server, orgName, projName, proxyId, envName, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) IssueProjectMCPProxyEnvironmentTestAPIKeyWithBody(ctx context.Context, orgName string, projName string, proxyId string, envName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewIssueProjectMCPProxyEnvironmentTestAPIKeyRequestWithBody(c.Server, orgName, projName, proxyId, envName, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) IssueProjectMCPProxyEnvironmentTestAPIKey(ctx context.Context, orgName string, projName string, proxyId string, envName string, body IssueProjectMCPProxyEnvironmentTestAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewIssueProjectMCPProxyEnvironmentTestAPIKeyRequest(c.Server, orgName, projName, proxyId, envName, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RevokeProjectMCPProxyEnvironmentAPIKey(ctx context.Context, orgName string, projName string, proxyId string, envName string, keyName string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRevokeProjectMCPProxyEnvironmentAPIKeyRequest(c.Server, orgName, projName, proxyId, envName, keyName)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RotateProjectMCPProxyEnvironmentAPIKeyWithBody(ctx context.Context, orgName string, projName string, proxyId string, envName string, keyName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRotateProjectMCPProxyEnvironmentAPIKeyRequestWithBody(c.Server, orgName, projName, proxyId, envName, keyName, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RotateProjectMCPProxyEnvironmentAPIKey(ctx context.Context, orgName string, projName string, proxyId string, envName string, keyName string, body RotateProjectMCPProxyEnvironmentAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRotateProjectMCPProxyEnvironmentAPIKeyRequest(c.Server, orgName, projName, proxyId, envName, keyName, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RefreshProjectMCPProxyEnvironmentCapabilities(ctx context.Context, orgName string, projName string, proxyId string, envName string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRefreshProjectMCPProxyEnvironmentCapabilitiesRequest(c.Server, orgName, projName, proxyId, envName)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ListProjectMCPProxyScopes(ctx context.Context, orgName string, projName string, proxyId string, params *ListProjectMCPProxyScopesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListProjectMCPProxyScopesRequest(c.Server, orgName, projName, proxyId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateProjectMCPProxyScopeWithBody(ctx context.Context, orgName string, projName string, proxyId string, params *CreateProjectMCPProxyScopeParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateProjectMCPProxyScopeRequestWithBody(c.Server, orgName, projName, proxyId, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateProjectMCPProxyScope(ctx context.Context, orgName string, projName string, proxyId string, params *CreateProjectMCPProxyScopeParams, body CreateProjectMCPProxyScopeJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateProjectMCPProxyScopeRequest(c.Server, orgName, projName, proxyId, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DeleteProjectMCPProxyScope(ctx context.Context, orgName string, projName string, proxyId string, scopeAction string, params *DeleteProjectMCPProxyScopeParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteProjectMCPProxyScopeRequest(c.Server, orgName, projName, proxyId, scopeAction, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpdateProjectMCPProxyScopeWithBody(ctx context.Context, orgName string, projName string, proxyId string, scopeAction string, params *UpdateProjectMCPProxyScopeParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateProjectMCPProxyScopeRequestWithBody(c.Server, orgName, projName, proxyId, scopeAction, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpdateProjectMCPProxyScope(ctx context.Context, orgName string, projName string, proxyId string, scopeAction string, params *UpdateProjectMCPProxyScopeParams, body UpdateProjectMCPProxyScopeJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateProjectMCPProxyScopeRequest(c.Server, orgName, projName, proxyId, scopeAction, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 func (c *Client) ListRepositoryBranchesWithBody(ctx context.Context, orgName string, params *ListRepositoryBranchesParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListRepositoryBranchesRequestWithBody(c.Server, orgName, params, contentType, body)
 	if err != nil {
@@ -4663,6 +5751,498 @@ func (c *Client) ListRepositoryCommitsWithBody(ctx context.Context, orgName stri
 
 func (c *Client) ListRepositoryCommits(ctx context.Context, orgName string, params *ListRepositoryCommitsParams, body ListRepositoryCommitsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListRepositoryCommitsRequest(c.Server, orgName, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ListSelfHostedGateways(ctx context.Context, orgName string, params *ListSelfHostedGatewaysParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListSelfHostedGatewaysRequest(c.Server, orgName, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RegisterSelfHostedGatewayWithBody(ctx context.Context, orgName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRegisterSelfHostedGatewayRequestWithBody(c.Server, orgName, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RegisterSelfHostedGateway(ctx context.Context, orgName string, body RegisterSelfHostedGatewayJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRegisterSelfHostedGatewayRequest(c.Server, orgName, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DeleteSelfHostedGateway(ctx context.Context, orgName string, gatewayID openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteSelfHostedGatewayRequest(c.Server, orgName, gatewayID)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetSelfHostedGateway(ctx context.Context, orgName string, gatewayID openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetSelfHostedGatewayRequest(c.Server, orgName, gatewayID)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpdateSelfHostedGatewayWithBody(ctx context.Context, orgName string, gatewayID openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateSelfHostedGatewayRequestWithBody(c.Server, orgName, gatewayID, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpdateSelfHostedGateway(ctx context.Context, orgName string, gatewayID openapi_types.UUID, body UpdateSelfHostedGatewayJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateSelfHostedGatewayRequest(c.Server, orgName, gatewayID, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ListSelfHostedGatewayTokens(ctx context.Context, orgName string, gatewayID openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListSelfHostedGatewayTokensRequest(c.Server, orgName, gatewayID)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateSelfHostedGatewayToken(ctx context.Context, orgName string, gatewayID openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateSelfHostedGatewayTokenRequest(c.Server, orgName, gatewayID)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RevokeSelfHostedGatewayToken(ctx context.Context, orgName string, gatewayID openapi_types.UUID, tokenID string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRevokeSelfHostedGatewayTokenRequest(c.Server, orgName, gatewayID, tokenID)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ListShadowConnections(ctx context.Context, orgName string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListShadowConnectionsRequest(c.Server, orgName)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateShadowConnectionWithBody(ctx context.Context, orgName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateShadowConnectionRequestWithBody(c.Server, orgName, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateShadowConnection(ctx context.Context, orgName string, body CreateShadowConnectionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateShadowConnectionRequest(c.Server, orgName, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DeleteShadowConnection(ctx context.Context, orgName string, connectionId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteShadowConnectionRequest(c.Server, orgName, connectionId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetShadowConnection(ctx context.Context, orgName string, connectionId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetShadowConnectionRequest(c.Server, orgName, connectionId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpdateShadowConnectionWithBody(ctx context.Context, orgName string, connectionId openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateShadowConnectionRequestWithBody(c.Server, orgName, connectionId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpdateShadowConnection(ctx context.Context, orgName string, connectionId openapi_types.UUID, body UpdateShadowConnectionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateShadowConnectionRequest(c.Server, orgName, connectionId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UploadShadowInventoryWithBody(ctx context.Context, orgName string, connectionId openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUploadShadowInventoryRequestWithBody(c.Server, orgName, connectionId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateShadowRunnerScanWithBody(ctx context.Context, orgName string, connectionId openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateShadowRunnerScanRequestWithBody(c.Server, orgName, connectionId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateShadowRunnerScan(ctx context.Context, orgName string, connectionId openapi_types.UUID, body CreateShadowRunnerScanJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateShadowRunnerScanRequest(c.Server, orgName, connectionId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) TestShadowConnection(ctx context.Context, orgName string, connectionId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewTestShadowConnectionRequest(c.Server, orgName, connectionId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DeleteShadowFindings(ctx context.Context, orgName string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteShadowFindingsRequest(c.Server, orgName)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ListShadowFindings(ctx context.Context, orgName string, params *ListShadowFindingsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListShadowFindingsRequest(c.Server, orgName, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DeleteShadowFinding(ctx context.Context, orgName string, findingId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteShadowFindingRequest(c.Server, orgName, findingId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetShadowFinding(ctx context.Context, orgName string, findingId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetShadowFindingRequest(c.Server, orgName, findingId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) SetShadowFindingHiddenWithBody(ctx context.Context, orgName string, findingId openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSetShadowFindingHiddenRequestWithBody(c.Server, orgName, findingId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) SetShadowFindingHidden(ctx context.Context, orgName string, findingId openapi_types.UUID, body SetShadowFindingHiddenJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSetShadowFindingHiddenRequest(c.Server, orgName, findingId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) OnboardShadowFindingWithBody(ctx context.Context, orgName string, findingId openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewOnboardShadowFindingRequestWithBody(c.Server, orgName, findingId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) OnboardShadowFinding(ctx context.Context, orgName string, findingId openapi_types.UUID, body OnboardShadowFindingJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewOnboardShadowFindingRequest(c.Server, orgName, findingId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetShadowInventoryTemplate(ctx context.Context, orgName string, params *GetShadowInventoryTemplateParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetShadowInventoryTemplateRequest(c.Server, orgName, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ListShadowAgentProviders(ctx context.Context, orgName string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListShadowAgentProvidersRequest(c.Server, orgName)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ClearShadowScans(ctx context.Context, orgName string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewClearShadowScansRequest(c.Server, orgName)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ListShadowScans(ctx context.Context, orgName string, params *ListShadowScansParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListShadowScansRequest(c.Server, orgName, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateShadowScanWithBody(ctx context.Context, orgName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateShadowScanRequestWithBody(c.Server, orgName, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateShadowScan(ctx context.Context, orgName string, body CreateShadowScanJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateShadowScanRequest(c.Server, orgName, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DeleteShadowScan(ctx context.Context, orgName string, scanId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteShadowScanRequest(c.Server, orgName, scanId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetShadowScan(ctx context.Context, orgName string, scanId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetShadowScanRequest(c.Server, orgName, scanId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CancelShadowScan(ctx context.Context, orgName string, scanId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCancelShadowScanRequest(c.Server, orgName, scanId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UploadShadowScanResultsWithBody(ctx context.Context, orgName string, scanId openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUploadShadowScanResultsRequestWithBody(c.Server, orgName, scanId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UploadShadowScanResults(ctx context.Context, orgName string, scanId openapi_types.UUID, body UploadShadowScanResultsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUploadShadowScanResultsRequest(c.Server, orgName, scanId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetShadowAgentSummary(ctx context.Context, orgName string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetShadowAgentSummaryRequest(c.Server, orgName)
 	if err != nil {
 		return nil, err
 	}
@@ -5376,7 +6956,7 @@ func NewGetAgentKindVersionRequest(server string, orgName string, kindName strin
 }
 
 // NewListOrgAgentsRequest generates requests for ListOrgAgents
-func NewListOrgAgentsRequest(server string, orgName string) (*http.Request, error) {
+func NewListOrgAgentsRequest(server string, orgName string, params *ListOrgAgentsParams) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -5399,6 +6979,28 @@ func NewListOrgAgentsRequest(server string, orgName string) (*http.Request, erro
 	queryURL, err := serverURL.Parse(operationPath)
 	if err != nil {
 		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if params.View != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "view", *params.View, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
 	}
 
 	req, err := http.NewRequest("GET", queryURL.String(), nil)
@@ -5457,6 +7059,22 @@ func NewListCatalogResourcesRequest(server string, orgName string, params *ListC
 		if params.EnvironmentId != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "environmentId", *params.EnvironmentId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "uuid"}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.GatewayHosting != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "gatewayHosting", *params.GatewayHosting, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 				return nil, err
 			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
 				return nil, err
@@ -7675,6 +9293,732 @@ func NewGetEvaluatorRequest(server string, orgName string, evaluatorId string) (
 	return req, nil
 }
 
+// NewListOrgEventDeliveriesRequest generates requests for ListOrgEventDeliveries
+func NewListOrgEventDeliveriesRequest(server string, orgName string, params *ListOrgEventDeliveriesParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/events/deliveries", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if params.DestinationId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "destinationId", *params.DestinationId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.SubscriptionId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "subscriptionId", *params.SubscriptionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Status != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "status", *params.Status, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Offset != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "offset", *params.Offset, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewListEventDestinationKindsRequest generates requests for ListEventDestinationKinds
+func NewListEventDestinationKindsRequest(server string, orgName string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/events/destination-kinds", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewListEventDestinationsRequest generates requests for ListEventDestinations
+func NewListEventDestinationsRequest(server string, orgName string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/events/destinations", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateEventDestinationRequest calls the generic CreateEventDestination builder with application/json body
+func NewCreateEventDestinationRequest(server string, orgName string, body CreateEventDestinationJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateEventDestinationRequestWithBody(server, orgName, "application/json", bodyReader)
+}
+
+// NewCreateEventDestinationRequestWithBody generates requests for CreateEventDestination with any type of body
+func NewCreateEventDestinationRequestWithBody(server string, orgName string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/events/destinations", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDeleteEventDestinationRequest generates requests for DeleteEventDestination
+func NewDeleteEventDestinationRequest(server string, orgName string, destinationId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "destinationId", destinationId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/events/destinations/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetEventDestinationRequest generates requests for GetEventDestination
+func NewGetEventDestinationRequest(server string, orgName string, destinationId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "destinationId", destinationId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/events/destinations/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewUpdateEventDestinationRequest calls the generic UpdateEventDestination builder with application/json body
+func NewUpdateEventDestinationRequest(server string, orgName string, destinationId string, body UpdateEventDestinationJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUpdateEventDestinationRequestWithBody(server, orgName, destinationId, "application/json", bodyReader)
+}
+
+// NewUpdateEventDestinationRequestWithBody generates requests for UpdateEventDestination with any type of body
+func NewUpdateEventDestinationRequestWithBody(server string, orgName string, destinationId string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "destinationId", destinationId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/events/destinations/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewRotateEventDestinationSecretRequest generates requests for RotateEventDestinationSecret
+func NewRotateEventDestinationSecretRequest(server string, orgName string, destinationId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "destinationId", destinationId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/events/destinations/%s/rotate-secret", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewTestEventDestinationRequest generates requests for TestEventDestination
+func NewTestEventDestinationRequest(server string, orgName string, destinationId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "destinationId", destinationId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/events/destinations/%s/test", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewListEventTypesRequest generates requests for ListEventTypes
+func NewListEventTypesRequest(server string, orgName string, params *ListEventTypesParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/events/event-types", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if params.Scope != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "scope", *params.Scope, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewListOrgEventSubscriptionsRequest generates requests for ListOrgEventSubscriptions
+func NewListOrgEventSubscriptionsRequest(server string, orgName string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/events/subscriptions", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateOrgEventSubscriptionRequest calls the generic CreateOrgEventSubscription builder with application/json body
+func NewCreateOrgEventSubscriptionRequest(server string, orgName string, body CreateOrgEventSubscriptionJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateOrgEventSubscriptionRequestWithBody(server, orgName, "application/json", bodyReader)
+}
+
+// NewCreateOrgEventSubscriptionRequestWithBody generates requests for CreateOrgEventSubscription with any type of body
+func NewCreateOrgEventSubscriptionRequestWithBody(server string, orgName string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/events/subscriptions", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDeleteOrgEventSubscriptionRequest generates requests for DeleteOrgEventSubscription
+func NewDeleteOrgEventSubscriptionRequest(server string, orgName string, subscriptionId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "subscriptionId", subscriptionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/events/subscriptions/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetOrgEventSubscriptionRequest generates requests for GetOrgEventSubscription
+func NewGetOrgEventSubscriptionRequest(server string, orgName string, subscriptionId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "subscriptionId", subscriptionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/events/subscriptions/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewUpdateOrgEventSubscriptionRequest calls the generic UpdateOrgEventSubscription builder with application/json body
+func NewUpdateOrgEventSubscriptionRequest(server string, orgName string, subscriptionId string, body UpdateOrgEventSubscriptionJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUpdateOrgEventSubscriptionRequestWithBody(server, orgName, subscriptionId, "application/json", bodyReader)
+}
+
+// NewUpdateOrgEventSubscriptionRequestWithBody generates requests for UpdateOrgEventSubscription with any type of body
+func NewUpdateOrgEventSubscriptionRequestWithBody(server string, orgName string, subscriptionId string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "subscriptionId", subscriptionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/events/subscriptions/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewListGatewaysRequest generates requests for ListGateways
 func NewListGatewaysRequest(server string, orgName string, params *ListGatewaysParams) (*http.Request, error) {
 	var err error
@@ -7979,7 +10323,7 @@ func NewUpdateGatewayRequestWithBody(server string, orgName string, gatewayID st
 }
 
 // NewGetGatewayEnvironmentsRequest generates requests for GetGatewayEnvironments
-func NewGetGatewayEnvironmentsRequest(server string, orgName string, gatewayID string) (*http.Request, error) {
+func NewGetGatewayEnvironmentsRequest(server string, orgName string, gatewayID string, params *GetGatewayEnvironmentsParams) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -8009,6 +10353,28 @@ func NewGetGatewayEnvironmentsRequest(server string, orgName string, gatewayID s
 	queryURL, err := serverURL.Parse(operationPath)
 	if err != nil {
 		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if params.Offset != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "offset", *params.Offset, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
 	}
 
 	req, err := http.NewRequest("GET", queryURL.String(), nil)
@@ -10420,6 +12786,101 @@ func NewListLLMProviderConsumersRequest(server string, orgName string, providerI
 	return req, nil
 }
 
+// NewListLLMProviderDeploymentHistoryRequest generates requests for ListLLMProviderDeploymentHistory
+func NewListLLMProviderDeploymentHistoryRequest(server string, orgName string, providerId string, params *ListLLMProviderDeploymentHistoryParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "providerId", providerId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/llm-providers/%s/deployment-history", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if params.Cursor != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "cursor", *params.Cursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.GatewayId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "gatewayId", *params.GatewayId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Status != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "status", *params.Status, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewGetLLMProviderDeploymentsRequest generates requests for GetLLMProviderDeployments
 func NewGetLLMProviderDeploymentsRequest(server string, orgName string, providerId string, params *GetLLMProviderDeploymentsParams) (*http.Request, error) {
 	var err error
@@ -10899,6 +13360,22 @@ func NewListMCPProxiesRequest(server string, orgName string, params *ListMCPProx
 	if params != nil {
 		queryValues := queryURL.Query()
 
+		if params.Project != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", *params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
 		if params.Limit != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
@@ -11037,7 +13514,7 @@ func NewFetchMCPProxyServerInfoRequestWithBody(server string, orgName string, co
 }
 
 // NewListAvailableMCPPoliciesRequest generates requests for ListAvailableMCPPolicies
-func NewListAvailableMCPPoliciesRequest(server string, orgName string) (*http.Request, error) {
+func NewListAvailableMCPPoliciesRequest(server string, orgName string, params *ListAvailableMCPPoliciesParams) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -11060,6 +13537,44 @@ func NewListAvailableMCPPoliciesRequest(server string, orgName string) (*http.Re
 	queryURL, err := serverURL.Parse(operationPath)
 	if err != nil {
 		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if params.ProxyId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "proxyId", *params.ProxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.EnvironmentUuid != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "environmentUuid", *params.EnvironmentUuid, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "uuid"}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
 	}
 
 	req, err := http.NewRequest("GET", queryURL.String(), nil)
@@ -11863,7 +14378,7 @@ func NewDeleteAgentRequest(server string, orgName string, projName string, agent
 }
 
 // NewGetAgentRequest generates requests for GetAgent
-func NewGetAgentRequest(server string, orgName string, projName string, agentName string) (*http.Request, error) {
+func NewGetAgentRequest(server string, orgName string, projName string, agentName string, params *GetAgentParams) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -11900,6 +14415,28 @@ func NewGetAgentRequest(server string, orgName string, projName string, agentNam
 	queryURL, err := serverURL.Parse(operationPath)
 	if err != nil {
 		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if params.View != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "view", *params.View, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
 	}
 
 	req, err := http.NewRequest("GET", queryURL.String(), nil)
@@ -13429,6 +15966,475 @@ func NewRotateAgentAPIKeyRequestWithBody(server string, orgName string, projName
 	}
 
 	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/agents/%s/environments/%s/api-keys/%s", pathParam0, pathParam1, pathParam2, pathParam3, pathParam4)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewListAgentEventDeliveriesRequest generates requests for ListAgentEventDeliveries
+func NewListAgentEventDeliveriesRequest(server string, orgName string, projName string, agentName string, params *ListAgentEventDeliveriesParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "agentName", agentName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/agents/%s/events/deliveries", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if params.DestinationId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "destinationId", *params.DestinationId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.SubscriptionId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "subscriptionId", *params.SubscriptionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Status != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "status", *params.Status, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Offset != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "offset", *params.Offset, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewListAgentEventDestinationsRequest generates requests for ListAgentEventDestinations
+func NewListAgentEventDestinationsRequest(server string, orgName string, projName string, agentName string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "agentName", agentName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/agents/%s/events/destinations", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewListAgentEventSubscriptionsRequest generates requests for ListAgentEventSubscriptions
+func NewListAgentEventSubscriptionsRequest(server string, orgName string, projName string, agentName string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "agentName", agentName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/agents/%s/events/subscriptions", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateAgentEventSubscriptionRequest calls the generic CreateAgentEventSubscription builder with application/json body
+func NewCreateAgentEventSubscriptionRequest(server string, orgName string, projName string, agentName string, body CreateAgentEventSubscriptionJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateAgentEventSubscriptionRequestWithBody(server, orgName, projName, agentName, "application/json", bodyReader)
+}
+
+// NewCreateAgentEventSubscriptionRequestWithBody generates requests for CreateAgentEventSubscription with any type of body
+func NewCreateAgentEventSubscriptionRequestWithBody(server string, orgName string, projName string, agentName string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "agentName", agentName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/agents/%s/events/subscriptions", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDeleteAgentEventSubscriptionRequest generates requests for DeleteAgentEventSubscription
+func NewDeleteAgentEventSubscriptionRequest(server string, orgName string, projName string, agentName string, subscriptionId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "agentName", agentName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam3 string
+
+	pathParam3, err = runtime.StyleParamWithOptions("simple", false, "subscriptionId", subscriptionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/agents/%s/events/subscriptions/%s", pathParam0, pathParam1, pathParam2, pathParam3)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetAgentEventSubscriptionRequest generates requests for GetAgentEventSubscription
+func NewGetAgentEventSubscriptionRequest(server string, orgName string, projName string, agentName string, subscriptionId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "agentName", agentName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam3 string
+
+	pathParam3, err = runtime.StyleParamWithOptions("simple", false, "subscriptionId", subscriptionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/agents/%s/events/subscriptions/%s", pathParam0, pathParam1, pathParam2, pathParam3)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewUpdateAgentEventSubscriptionRequest calls the generic UpdateAgentEventSubscription builder with application/json body
+func NewUpdateAgentEventSubscriptionRequest(server string, orgName string, projName string, agentName string, subscriptionId string, body UpdateAgentEventSubscriptionJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUpdateAgentEventSubscriptionRequestWithBody(server, orgName, projName, agentName, subscriptionId, "application/json", bodyReader)
+}
+
+// NewUpdateAgentEventSubscriptionRequestWithBody generates requests for UpdateAgentEventSubscription with any type of body
+func NewUpdateAgentEventSubscriptionRequestWithBody(server string, orgName string, projName string, agentName string, subscriptionId string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "agentName", agentName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam3 string
+
+	pathParam3, err = runtime.StyleParamWithOptions("simple", false, "subscriptionId", subscriptionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/agents/%s/events/subscriptions/%s", pathParam0, pathParam1, pathParam2, pathParam3)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -15373,6 +18379,184 @@ func NewUpdateMonitorRequestWithBody(server string, orgName string, projName str
 	return req, nil
 }
 
+// NewDeleteMonitorAlertRequest generates requests for DeleteMonitorAlert
+func NewDeleteMonitorAlertRequest(server string, orgName string, projName string, agentName string, monitorName string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "agentName", agentName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam3 string
+
+	pathParam3, err = runtime.StyleParamWithOptions("simple", false, "monitorName", monitorName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/agents/%s/monitors/%s/alerting", pathParam0, pathParam1, pathParam2, pathParam3)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetMonitorAlertRequest generates requests for GetMonitorAlert
+func NewGetMonitorAlertRequest(server string, orgName string, projName string, agentName string, monitorName string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "agentName", agentName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam3 string
+
+	pathParam3, err = runtime.StyleParamWithOptions("simple", false, "monitorName", monitorName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/agents/%s/monitors/%s/alerting", pathParam0, pathParam1, pathParam2, pathParam3)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewPutMonitorAlertRequest calls the generic PutMonitorAlert builder with application/json body
+func NewPutMonitorAlertRequest(server string, orgName string, projName string, agentName string, monitorName string, body PutMonitorAlertJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPutMonitorAlertRequestWithBody(server, orgName, projName, agentName, monitorName, "application/json", bodyReader)
+}
+
+// NewPutMonitorAlertRequestWithBody generates requests for PutMonitorAlert with any type of body
+func NewPutMonitorAlertRequestWithBody(server string, orgName string, projName string, agentName string, monitorName string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "agentName", agentName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam3 string
+
+	pathParam3, err = runtime.StyleParamWithOptions("simple", false, "monitorName", monitorName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/agents/%s/monitors/%s/alerting", pathParam0, pathParam1, pathParam2, pathParam3)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewListMonitorRunsRequest generates requests for ListMonitorRuns
 func NewListMonitorRunsRequest(server string, orgName string, projName string, agentName string, monitorName string, params *ListMonitorRunsParams) (*http.Request, error) {
 	var err error
@@ -16796,6 +19980,426 @@ func NewGetDeploymentPipelineRequest(server string, orgName string, projName str
 	return req, nil
 }
 
+// NewListProjectEventDeliveriesRequest generates requests for ListProjectEventDeliveries
+func NewListProjectEventDeliveriesRequest(server string, orgName string, projName string, params *ListProjectEventDeliveriesParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/events/deliveries", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if params.DestinationId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "destinationId", *params.DestinationId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.SubscriptionId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "subscriptionId", *params.SubscriptionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Status != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "status", *params.Status, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Offset != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "offset", *params.Offset, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewListProjectEventDestinationsRequest generates requests for ListProjectEventDestinations
+func NewListProjectEventDestinationsRequest(server string, orgName string, projName string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/events/destinations", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewListProjectEventSubscriptionsRequest generates requests for ListProjectEventSubscriptions
+func NewListProjectEventSubscriptionsRequest(server string, orgName string, projName string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/events/subscriptions", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateProjectEventSubscriptionRequest calls the generic CreateProjectEventSubscription builder with application/json body
+func NewCreateProjectEventSubscriptionRequest(server string, orgName string, projName string, body CreateProjectEventSubscriptionJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateProjectEventSubscriptionRequestWithBody(server, orgName, projName, "application/json", bodyReader)
+}
+
+// NewCreateProjectEventSubscriptionRequestWithBody generates requests for CreateProjectEventSubscription with any type of body
+func NewCreateProjectEventSubscriptionRequestWithBody(server string, orgName string, projName string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/events/subscriptions", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDeleteProjectEventSubscriptionRequest generates requests for DeleteProjectEventSubscription
+func NewDeleteProjectEventSubscriptionRequest(server string, orgName string, projName string, subscriptionId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "subscriptionId", subscriptionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/events/subscriptions/%s", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetProjectEventSubscriptionRequest generates requests for GetProjectEventSubscription
+func NewGetProjectEventSubscriptionRequest(server string, orgName string, projName string, subscriptionId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "subscriptionId", subscriptionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/events/subscriptions/%s", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewUpdateProjectEventSubscriptionRequest calls the generic UpdateProjectEventSubscription builder with application/json body
+func NewUpdateProjectEventSubscriptionRequest(server string, orgName string, projName string, subscriptionId string, body UpdateProjectEventSubscriptionJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUpdateProjectEventSubscriptionRequestWithBody(server, orgName, projName, subscriptionId, "application/json", bodyReader)
+}
+
+// NewUpdateProjectEventSubscriptionRequestWithBody generates requests for UpdateProjectEventSubscription with any type of body
+func NewUpdateProjectEventSubscriptionRequestWithBody(server string, orgName string, projName string, subscriptionId string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "subscriptionId", subscriptionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/events/subscriptions/%s", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewListLLMProxiesRequest generates requests for ListLLMProxies
 func NewListLLMProxiesRequest(server string, orgName string, projName string, params *ListLLMProxiesParams) (*http.Request, error) {
 	var err error
@@ -17731,6 +21335,1243 @@ func NewGetLLMProxyDeploymentRequest(server string, orgName string, projName str
 	return req, nil
 }
 
+// NewListProjectMCPProxiesRequest generates requests for ListProjectMCPProxies
+func NewListProjectMCPProxiesRequest(server string, orgName string, projName string, params *ListProjectMCPProxiesParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/mcp-proxies", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if params.Component != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "component", *params.Component, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Endpoint != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "endpoint", *params.Endpoint, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Offset != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "offset", *params.Offset, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.XImpersonateOrg != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "X-Impersonate-Org", *params.XImpersonateOrg, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: "uuid"})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("X-Impersonate-Org", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewDeleteProjectMCPProxyRequest generates requests for DeleteProjectMCPProxy
+func NewDeleteProjectMCPProxyRequest(server string, orgName string, projName string, proxyId string, params *DeleteProjectMCPProxyParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/mcp-proxies/%s", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.XImpersonateOrg != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "X-Impersonate-Org", *params.XImpersonateOrg, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: "uuid"})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("X-Impersonate-Org", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewGetProjectMCPProxyRequest generates requests for GetProjectMCPProxy
+func NewGetProjectMCPProxyRequest(server string, orgName string, projName string, proxyId string, params *GetProjectMCPProxyParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/mcp-proxies/%s", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.XImpersonateOrg != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "X-Impersonate-Org", *params.XImpersonateOrg, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: "uuid"})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("X-Impersonate-Org", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewUpsertProjectMCPProxyRequest calls the generic UpsertProjectMCPProxy builder with application/json body
+func NewUpsertProjectMCPProxyRequest(server string, orgName string, projName string, proxyId string, params *UpsertProjectMCPProxyParams, body UpsertProjectMCPProxyJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUpsertProjectMCPProxyRequestWithBody(server, orgName, projName, proxyId, params, "application/json", bodyReader)
+}
+
+// NewUpsertProjectMCPProxyRequestWithBody generates requests for UpsertProjectMCPProxy with any type of body
+func NewUpsertProjectMCPProxyRequestWithBody(server string, orgName string, projName string, proxyId string, params *UpsertProjectMCPProxyParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/mcp-proxies/%s", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		if params.IfNoneMatch != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-None-Match", *params.IfNoneMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("If-None-Match", headerParam0)
+		}
+
+		if params.XImpersonateOrg != nil {
+			var headerParam1 string
+
+			headerParam1, err = runtime.StyleParamWithOptions("simple", false, "X-Impersonate-Org", *params.XImpersonateOrg, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: "uuid"})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("X-Impersonate-Org", headerParam1)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewDeleteProjectMCPProxyEnvironmentRequest generates requests for DeleteProjectMCPProxyEnvironment
+func NewDeleteProjectMCPProxyEnvironmentRequest(server string, orgName string, projName string, proxyId string, envName string, params *DeleteProjectMCPProxyEnvironmentParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam3 string
+
+	pathParam3, err = runtime.StyleParamWithOptions("simple", false, "envName", envName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/mcp-proxies/%s/environments/%s", pathParam0, pathParam1, pathParam2, pathParam3)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.XImpersonateOrg != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "X-Impersonate-Org", *params.XImpersonateOrg, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: "uuid"})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("X-Impersonate-Org", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewGetProjectMCPProxyEnvironmentRequest generates requests for GetProjectMCPProxyEnvironment
+func NewGetProjectMCPProxyEnvironmentRequest(server string, orgName string, projName string, proxyId string, envName string, params *GetProjectMCPProxyEnvironmentParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam3 string
+
+	pathParam3, err = runtime.StyleParamWithOptions("simple", false, "envName", envName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/mcp-proxies/%s/environments/%s", pathParam0, pathParam1, pathParam2, pathParam3)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.XImpersonateOrg != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "X-Impersonate-Org", *params.XImpersonateOrg, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: "uuid"})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("X-Impersonate-Org", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewPutProjectMCPProxyEnvironmentRequest calls the generic PutProjectMCPProxyEnvironment builder with application/json body
+func NewPutProjectMCPProxyEnvironmentRequest(server string, orgName string, projName string, proxyId string, envName string, params *PutProjectMCPProxyEnvironmentParams, body PutProjectMCPProxyEnvironmentJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPutProjectMCPProxyEnvironmentRequestWithBody(server, orgName, projName, proxyId, envName, params, "application/json", bodyReader)
+}
+
+// NewPutProjectMCPProxyEnvironmentRequestWithBody generates requests for PutProjectMCPProxyEnvironment with any type of body
+func NewPutProjectMCPProxyEnvironmentRequestWithBody(server string, orgName string, projName string, proxyId string, envName string, params *PutProjectMCPProxyEnvironmentParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam3 string
+
+	pathParam3, err = runtime.StyleParamWithOptions("simple", false, "envName", envName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/mcp-proxies/%s/environments/%s", pathParam0, pathParam1, pathParam2, pathParam3)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		if params.XImpersonateOrg != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "X-Impersonate-Org", *params.XImpersonateOrg, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: "uuid"})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("X-Impersonate-Org", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewListProjectMCPProxyEnvironmentAPIKeysRequest generates requests for ListProjectMCPProxyEnvironmentAPIKeys
+func NewListProjectMCPProxyEnvironmentAPIKeysRequest(server string, orgName string, projName string, proxyId string, envName string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam3 string
+
+	pathParam3, err = runtime.StyleParamWithOptions("simple", false, "envName", envName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/mcp-proxies/%s/environments/%s/api-keys", pathParam0, pathParam1, pathParam2, pathParam3)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateProjectMCPProxyEnvironmentAPIKeyRequest calls the generic CreateProjectMCPProxyEnvironmentAPIKey builder with application/json body
+func NewCreateProjectMCPProxyEnvironmentAPIKeyRequest(server string, orgName string, projName string, proxyId string, envName string, body CreateProjectMCPProxyEnvironmentAPIKeyJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateProjectMCPProxyEnvironmentAPIKeyRequestWithBody(server, orgName, projName, proxyId, envName, "application/json", bodyReader)
+}
+
+// NewCreateProjectMCPProxyEnvironmentAPIKeyRequestWithBody generates requests for CreateProjectMCPProxyEnvironmentAPIKey with any type of body
+func NewCreateProjectMCPProxyEnvironmentAPIKeyRequestWithBody(server string, orgName string, projName string, proxyId string, envName string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam3 string
+
+	pathParam3, err = runtime.StyleParamWithOptions("simple", false, "envName", envName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/mcp-proxies/%s/environments/%s/api-keys", pathParam0, pathParam1, pathParam2, pathParam3)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewIssueProjectMCPProxyEnvironmentTestAPIKeyRequest calls the generic IssueProjectMCPProxyEnvironmentTestAPIKey builder with application/json body
+func NewIssueProjectMCPProxyEnvironmentTestAPIKeyRequest(server string, orgName string, projName string, proxyId string, envName string, body IssueProjectMCPProxyEnvironmentTestAPIKeyJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewIssueProjectMCPProxyEnvironmentTestAPIKeyRequestWithBody(server, orgName, projName, proxyId, envName, "application/json", bodyReader)
+}
+
+// NewIssueProjectMCPProxyEnvironmentTestAPIKeyRequestWithBody generates requests for IssueProjectMCPProxyEnvironmentTestAPIKey with any type of body
+func NewIssueProjectMCPProxyEnvironmentTestAPIKeyRequestWithBody(server string, orgName string, projName string, proxyId string, envName string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam3 string
+
+	pathParam3, err = runtime.StyleParamWithOptions("simple", false, "envName", envName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/mcp-proxies/%s/environments/%s/api-keys/test", pathParam0, pathParam1, pathParam2, pathParam3)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewRevokeProjectMCPProxyEnvironmentAPIKeyRequest generates requests for RevokeProjectMCPProxyEnvironmentAPIKey
+func NewRevokeProjectMCPProxyEnvironmentAPIKeyRequest(server string, orgName string, projName string, proxyId string, envName string, keyName string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam3 string
+
+	pathParam3, err = runtime.StyleParamWithOptions("simple", false, "envName", envName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam4 string
+
+	pathParam4, err = runtime.StyleParamWithOptions("simple", false, "keyName", keyName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/mcp-proxies/%s/environments/%s/api-keys/%s", pathParam0, pathParam1, pathParam2, pathParam3, pathParam4)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewRotateProjectMCPProxyEnvironmentAPIKeyRequest calls the generic RotateProjectMCPProxyEnvironmentAPIKey builder with application/json body
+func NewRotateProjectMCPProxyEnvironmentAPIKeyRequest(server string, orgName string, projName string, proxyId string, envName string, keyName string, body RotateProjectMCPProxyEnvironmentAPIKeyJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewRotateProjectMCPProxyEnvironmentAPIKeyRequestWithBody(server, orgName, projName, proxyId, envName, keyName, "application/json", bodyReader)
+}
+
+// NewRotateProjectMCPProxyEnvironmentAPIKeyRequestWithBody generates requests for RotateProjectMCPProxyEnvironmentAPIKey with any type of body
+func NewRotateProjectMCPProxyEnvironmentAPIKeyRequestWithBody(server string, orgName string, projName string, proxyId string, envName string, keyName string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam3 string
+
+	pathParam3, err = runtime.StyleParamWithOptions("simple", false, "envName", envName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam4 string
+
+	pathParam4, err = runtime.StyleParamWithOptions("simple", false, "keyName", keyName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/mcp-proxies/%s/environments/%s/api-keys/%s", pathParam0, pathParam1, pathParam2, pathParam3, pathParam4)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewRefreshProjectMCPProxyEnvironmentCapabilitiesRequest generates requests for RefreshProjectMCPProxyEnvironmentCapabilities
+func NewRefreshProjectMCPProxyEnvironmentCapabilitiesRequest(server string, orgName string, projName string, proxyId string, envName string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam3 string
+
+	pathParam3, err = runtime.StyleParamWithOptions("simple", false, "envName", envName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/mcp-proxies/%s/environments/%s/capabilities/refresh", pathParam0, pathParam1, pathParam2, pathParam3)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewListProjectMCPProxyScopesRequest generates requests for ListProjectMCPProxyScopes
+func NewListProjectMCPProxyScopesRequest(server string, orgName string, projName string, proxyId string, params *ListProjectMCPProxyScopesParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/mcp-proxies/%s/scopes", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.XImpersonateOrg != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "X-Impersonate-Org", *params.XImpersonateOrg, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("X-Impersonate-Org", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewCreateProjectMCPProxyScopeRequest calls the generic CreateProjectMCPProxyScope builder with application/json body
+func NewCreateProjectMCPProxyScopeRequest(server string, orgName string, projName string, proxyId string, params *CreateProjectMCPProxyScopeParams, body CreateProjectMCPProxyScopeJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateProjectMCPProxyScopeRequestWithBody(server, orgName, projName, proxyId, params, "application/json", bodyReader)
+}
+
+// NewCreateProjectMCPProxyScopeRequestWithBody generates requests for CreateProjectMCPProxyScope with any type of body
+func NewCreateProjectMCPProxyScopeRequestWithBody(server string, orgName string, projName string, proxyId string, params *CreateProjectMCPProxyScopeParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/mcp-proxies/%s/scopes", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		if params.XImpersonateOrg != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "X-Impersonate-Org", *params.XImpersonateOrg, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("X-Impersonate-Org", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewDeleteProjectMCPProxyScopeRequest generates requests for DeleteProjectMCPProxyScope
+func NewDeleteProjectMCPProxyScopeRequest(server string, orgName string, projName string, proxyId string, scopeAction string, params *DeleteProjectMCPProxyScopeParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam3 string
+
+	pathParam3, err = runtime.StyleParamWithOptions("simple", false, "scopeAction", scopeAction, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/mcp-proxies/%s/scopes/%s", pathParam0, pathParam1, pathParam2, pathParam3)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.XImpersonateOrg != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "X-Impersonate-Org", *params.XImpersonateOrg, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("X-Impersonate-Org", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewUpdateProjectMCPProxyScopeRequest calls the generic UpdateProjectMCPProxyScope builder with application/json body
+func NewUpdateProjectMCPProxyScopeRequest(server string, orgName string, projName string, proxyId string, scopeAction string, params *UpdateProjectMCPProxyScopeParams, body UpdateProjectMCPProxyScopeJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUpdateProjectMCPProxyScopeRequestWithBody(server, orgName, projName, proxyId, scopeAction, params, "application/json", bodyReader)
+}
+
+// NewUpdateProjectMCPProxyScopeRequestWithBody generates requests for UpdateProjectMCPProxyScope with any type of body
+func NewUpdateProjectMCPProxyScopeRequestWithBody(server string, orgName string, projName string, proxyId string, scopeAction string, params *UpdateProjectMCPProxyScopeParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam3 string
+
+	pathParam3, err = runtime.StyleParamWithOptions("simple", false, "scopeAction", scopeAction, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/mcp-proxies/%s/scopes/%s", pathParam0, pathParam1, pathParam2, pathParam3)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		if params.XImpersonateOrg != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "X-Impersonate-Org", *params.XImpersonateOrg, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("X-Impersonate-Org", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
 // NewListRepositoryBranchesRequest calls the generic ListRepositoryBranches builder with application/json body
 func NewListRepositoryBranchesRequest(server string, orgName string, params *ListRepositoryBranchesParams, body ListRepositoryBranchesJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -17897,6 +22738,1572 @@ func NewListRepositoryCommitsRequestWithBody(server string, orgName string, para
 	}
 
 	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewListSelfHostedGatewaysRequest generates requests for ListSelfHostedGateways
+func NewListSelfHostedGatewaysRequest(server string, orgName string, params *ListSelfHostedGatewaysParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/self-hosted-gateways", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Offset != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "offset", *params.Offset, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewRegisterSelfHostedGatewayRequest calls the generic RegisterSelfHostedGateway builder with application/json body
+func NewRegisterSelfHostedGatewayRequest(server string, orgName string, body RegisterSelfHostedGatewayJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewRegisterSelfHostedGatewayRequestWithBody(server, orgName, "application/json", bodyReader)
+}
+
+// NewRegisterSelfHostedGatewayRequestWithBody generates requests for RegisterSelfHostedGateway with any type of body
+func NewRegisterSelfHostedGatewayRequestWithBody(server string, orgName string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/self-hosted-gateways", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDeleteSelfHostedGatewayRequest generates requests for DeleteSelfHostedGateway
+func NewDeleteSelfHostedGatewayRequest(server string, orgName string, gatewayID openapi_types.UUID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "gatewayID", gatewayID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/self-hosted-gateways/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetSelfHostedGatewayRequest generates requests for GetSelfHostedGateway
+func NewGetSelfHostedGatewayRequest(server string, orgName string, gatewayID openapi_types.UUID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "gatewayID", gatewayID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/self-hosted-gateways/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewUpdateSelfHostedGatewayRequest calls the generic UpdateSelfHostedGateway builder with application/json body
+func NewUpdateSelfHostedGatewayRequest(server string, orgName string, gatewayID openapi_types.UUID, body UpdateSelfHostedGatewayJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUpdateSelfHostedGatewayRequestWithBody(server, orgName, gatewayID, "application/json", bodyReader)
+}
+
+// NewUpdateSelfHostedGatewayRequestWithBody generates requests for UpdateSelfHostedGateway with any type of body
+func NewUpdateSelfHostedGatewayRequestWithBody(server string, orgName string, gatewayID openapi_types.UUID, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "gatewayID", gatewayID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/self-hosted-gateways/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewListSelfHostedGatewayTokensRequest generates requests for ListSelfHostedGatewayTokens
+func NewListSelfHostedGatewayTokensRequest(server string, orgName string, gatewayID openapi_types.UUID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "gatewayID", gatewayID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/self-hosted-gateways/%s/tokens", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateSelfHostedGatewayTokenRequest generates requests for CreateSelfHostedGatewayToken
+func NewCreateSelfHostedGatewayTokenRequest(server string, orgName string, gatewayID openapi_types.UUID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "gatewayID", gatewayID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/self-hosted-gateways/%s/tokens", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewRevokeSelfHostedGatewayTokenRequest generates requests for RevokeSelfHostedGatewayToken
+func NewRevokeSelfHostedGatewayTokenRequest(server string, orgName string, gatewayID openapi_types.UUID, tokenID string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "gatewayID", gatewayID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "tokenID", tokenID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/self-hosted-gateways/%s/tokens/%s", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewListShadowConnectionsRequest generates requests for ListShadowConnections
+func NewListShadowConnectionsRequest(server string, orgName string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/shadow-agents/connections", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateShadowConnectionRequest calls the generic CreateShadowConnection builder with application/json body
+func NewCreateShadowConnectionRequest(server string, orgName string, body CreateShadowConnectionJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateShadowConnectionRequestWithBody(server, orgName, "application/json", bodyReader)
+}
+
+// NewCreateShadowConnectionRequestWithBody generates requests for CreateShadowConnection with any type of body
+func NewCreateShadowConnectionRequestWithBody(server string, orgName string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/shadow-agents/connections", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDeleteShadowConnectionRequest generates requests for DeleteShadowConnection
+func NewDeleteShadowConnectionRequest(server string, orgName string, connectionId openapi_types.UUID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "connectionId", connectionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/shadow-agents/connections/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetShadowConnectionRequest generates requests for GetShadowConnection
+func NewGetShadowConnectionRequest(server string, orgName string, connectionId openapi_types.UUID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "connectionId", connectionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/shadow-agents/connections/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewUpdateShadowConnectionRequest calls the generic UpdateShadowConnection builder with application/json body
+func NewUpdateShadowConnectionRequest(server string, orgName string, connectionId openapi_types.UUID, body UpdateShadowConnectionJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUpdateShadowConnectionRequestWithBody(server, orgName, connectionId, "application/json", bodyReader)
+}
+
+// NewUpdateShadowConnectionRequestWithBody generates requests for UpdateShadowConnection with any type of body
+func NewUpdateShadowConnectionRequestWithBody(server string, orgName string, connectionId openapi_types.UUID, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "connectionId", connectionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/shadow-agents/connections/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewUploadShadowInventoryRequestWithBody generates requests for UploadShadowInventory with any type of body
+func NewUploadShadowInventoryRequestWithBody(server string, orgName string, connectionId openapi_types.UUID, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "connectionId", connectionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/shadow-agents/connections/%s/inventory", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewCreateShadowRunnerScanRequest calls the generic CreateShadowRunnerScan builder with application/json body
+func NewCreateShadowRunnerScanRequest(server string, orgName string, connectionId openapi_types.UUID, body CreateShadowRunnerScanJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateShadowRunnerScanRequestWithBody(server, orgName, connectionId, "application/json", bodyReader)
+}
+
+// NewCreateShadowRunnerScanRequestWithBody generates requests for CreateShadowRunnerScan with any type of body
+func NewCreateShadowRunnerScanRequestWithBody(server string, orgName string, connectionId openapi_types.UUID, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "connectionId", connectionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/shadow-agents/connections/%s/runner-scans", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewTestShadowConnectionRequest generates requests for TestShadowConnection
+func NewTestShadowConnectionRequest(server string, orgName string, connectionId openapi_types.UUID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "connectionId", connectionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/shadow-agents/connections/%s/test", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewDeleteShadowFindingsRequest generates requests for DeleteShadowFindings
+func NewDeleteShadowFindingsRequest(server string, orgName string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/shadow-agents/findings", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewListShadowFindingsRequest generates requests for ListShadowFindings
+func NewListShadowFindingsRequest(server string, orgName string, params *ListShadowFindingsParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/shadow-agents/findings", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if params.Provider != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "provider", *params.Provider, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Onboarded != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "onboarded", *params.Onboarded, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.ConnectionId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "connectionId", *params.ConnectionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.ScanId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "scanId", *params.ScanId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "uuid"}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Search != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "search", *params.Search, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Offset != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "offset", *params.Offset, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewDeleteShadowFindingRequest generates requests for DeleteShadowFinding
+func NewDeleteShadowFindingRequest(server string, orgName string, findingId openapi_types.UUID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "findingId", findingId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/shadow-agents/findings/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetShadowFindingRequest generates requests for GetShadowFinding
+func NewGetShadowFindingRequest(server string, orgName string, findingId openapi_types.UUID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "findingId", findingId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/shadow-agents/findings/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewSetShadowFindingHiddenRequest calls the generic SetShadowFindingHidden builder with application/json body
+func NewSetShadowFindingHiddenRequest(server string, orgName string, findingId openapi_types.UUID, body SetShadowFindingHiddenJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewSetShadowFindingHiddenRequestWithBody(server, orgName, findingId, "application/json", bodyReader)
+}
+
+// NewSetShadowFindingHiddenRequestWithBody generates requests for SetShadowFindingHidden with any type of body
+func NewSetShadowFindingHiddenRequestWithBody(server string, orgName string, findingId openapi_types.UUID, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "findingId", findingId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/shadow-agents/findings/%s/hidden", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewOnboardShadowFindingRequest calls the generic OnboardShadowFinding builder with application/json body
+func NewOnboardShadowFindingRequest(server string, orgName string, findingId openapi_types.UUID, body OnboardShadowFindingJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewOnboardShadowFindingRequestWithBody(server, orgName, findingId, "application/json", bodyReader)
+}
+
+// NewOnboardShadowFindingRequestWithBody generates requests for OnboardShadowFinding with any type of body
+func NewOnboardShadowFindingRequestWithBody(server string, orgName string, findingId openapi_types.UUID, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "findingId", findingId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/shadow-agents/findings/%s/onboarding", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewGetShadowInventoryTemplateRequest generates requests for GetShadowInventoryTemplate
+func NewGetShadowInventoryTemplateRequest(server string, orgName string, params *GetShadowInventoryTemplateParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/shadow-agents/inventory/template", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "format", params.Format, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewListShadowAgentProvidersRequest generates requests for ListShadowAgentProviders
+func NewListShadowAgentProvidersRequest(server string, orgName string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/shadow-agents/providers", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewClearShadowScansRequest generates requests for ClearShadowScans
+func NewClearShadowScansRequest(server string, orgName string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/shadow-agents/scans", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewListShadowScansRequest generates requests for ListShadowScans
+func NewListShadowScansRequest(server string, orgName string, params *ListShadowScansParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/shadow-agents/scans", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Offset != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "offset", *params.Offset, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateShadowScanRequest calls the generic CreateShadowScan builder with application/json body
+func NewCreateShadowScanRequest(server string, orgName string, body CreateShadowScanJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateShadowScanRequestWithBody(server, orgName, "application/json", bodyReader)
+}
+
+// NewCreateShadowScanRequestWithBody generates requests for CreateShadowScan with any type of body
+func NewCreateShadowScanRequestWithBody(server string, orgName string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/shadow-agents/scans", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDeleteShadowScanRequest generates requests for DeleteShadowScan
+func NewDeleteShadowScanRequest(server string, orgName string, scanId openapi_types.UUID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "scanId", scanId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/shadow-agents/scans/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetShadowScanRequest generates requests for GetShadowScan
+func NewGetShadowScanRequest(server string, orgName string, scanId openapi_types.UUID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "scanId", scanId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/shadow-agents/scans/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCancelShadowScanRequest generates requests for CancelShadowScan
+func NewCancelShadowScanRequest(server string, orgName string, scanId openapi_types.UUID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "scanId", scanId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/shadow-agents/scans/%s/cancel", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewUploadShadowScanResultsRequest calls the generic UploadShadowScanResults builder with application/json body
+func NewUploadShadowScanResultsRequest(server string, orgName string, scanId openapi_types.UUID, body UploadShadowScanResultsJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUploadShadowScanResultsRequestWithBody(server, orgName, scanId, "application/json", bodyReader)
+}
+
+// NewUploadShadowScanResultsRequestWithBody generates requests for UploadShadowScanResults with any type of body
+func NewUploadShadowScanResultsRequestWithBody(server string, orgName string, scanId openapi_types.UUID, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "scanId", scanId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/shadow-agents/scans/%s/results", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewGetShadowAgentSummaryRequest generates requests for GetShadowAgentSummary
+func NewGetShadowAgentSummaryRequest(server string, orgName string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/shadow-agents/summary", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
 
 	return req, nil
 }
@@ -18132,7 +24539,7 @@ type ClientWithResponsesInterface interface {
 	GetAgentKindVersionWithResponse(ctx context.Context, orgName string, kindName string, versionTag string, reqEditors ...RequestEditorFn) (*GetAgentKindVersionResp, error)
 
 	// ListOrgAgentsWithResponse request
-	ListOrgAgentsWithResponse(ctx context.Context, orgName string, reqEditors ...RequestEditorFn) (*ListOrgAgentsResp, error)
+	ListOrgAgentsWithResponse(ctx context.Context, orgName string, params *ListOrgAgentsParams, reqEditors ...RequestEditorFn) (*ListOrgAgentsResp, error)
 
 	// ListCatalogResourcesWithResponse request
 	ListCatalogResourcesWithResponse(ctx context.Context, orgName string, params *ListCatalogResourcesParams, reqEditors ...RequestEditorFn) (*ListCatalogResourcesResp, error)
@@ -18295,6 +24702,59 @@ type ClientWithResponsesInterface interface {
 	// GetEvaluatorWithResponse request
 	GetEvaluatorWithResponse(ctx context.Context, orgName string, evaluatorId string, reqEditors ...RequestEditorFn) (*GetEvaluatorResp, error)
 
+	// ListOrgEventDeliveriesWithResponse request
+	ListOrgEventDeliveriesWithResponse(ctx context.Context, orgName string, params *ListOrgEventDeliveriesParams, reqEditors ...RequestEditorFn) (*ListOrgEventDeliveriesResp, error)
+
+	// ListEventDestinationKindsWithResponse request
+	ListEventDestinationKindsWithResponse(ctx context.Context, orgName string, reqEditors ...RequestEditorFn) (*ListEventDestinationKindsResp, error)
+
+	// ListEventDestinationsWithResponse request
+	ListEventDestinationsWithResponse(ctx context.Context, orgName string, reqEditors ...RequestEditorFn) (*ListEventDestinationsResp, error)
+
+	// CreateEventDestinationWithBodyWithResponse request with any body
+	CreateEventDestinationWithBodyWithResponse(ctx context.Context, orgName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateEventDestinationResp, error)
+
+	CreateEventDestinationWithResponse(ctx context.Context, orgName string, body CreateEventDestinationJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateEventDestinationResp, error)
+
+	// DeleteEventDestinationWithResponse request
+	DeleteEventDestinationWithResponse(ctx context.Context, orgName string, destinationId string, reqEditors ...RequestEditorFn) (*DeleteEventDestinationResp, error)
+
+	// GetEventDestinationWithResponse request
+	GetEventDestinationWithResponse(ctx context.Context, orgName string, destinationId string, reqEditors ...RequestEditorFn) (*GetEventDestinationResp, error)
+
+	// UpdateEventDestinationWithBodyWithResponse request with any body
+	UpdateEventDestinationWithBodyWithResponse(ctx context.Context, orgName string, destinationId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateEventDestinationResp, error)
+
+	UpdateEventDestinationWithResponse(ctx context.Context, orgName string, destinationId string, body UpdateEventDestinationJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateEventDestinationResp, error)
+
+	// RotateEventDestinationSecretWithResponse request
+	RotateEventDestinationSecretWithResponse(ctx context.Context, orgName string, destinationId string, reqEditors ...RequestEditorFn) (*RotateEventDestinationSecretResp, error)
+
+	// TestEventDestinationWithResponse request
+	TestEventDestinationWithResponse(ctx context.Context, orgName string, destinationId string, reqEditors ...RequestEditorFn) (*TestEventDestinationResp, error)
+
+	// ListEventTypesWithResponse request
+	ListEventTypesWithResponse(ctx context.Context, orgName string, params *ListEventTypesParams, reqEditors ...RequestEditorFn) (*ListEventTypesResp, error)
+
+	// ListOrgEventSubscriptionsWithResponse request
+	ListOrgEventSubscriptionsWithResponse(ctx context.Context, orgName string, reqEditors ...RequestEditorFn) (*ListOrgEventSubscriptionsResp, error)
+
+	// CreateOrgEventSubscriptionWithBodyWithResponse request with any body
+	CreateOrgEventSubscriptionWithBodyWithResponse(ctx context.Context, orgName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateOrgEventSubscriptionResp, error)
+
+	CreateOrgEventSubscriptionWithResponse(ctx context.Context, orgName string, body CreateOrgEventSubscriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateOrgEventSubscriptionResp, error)
+
+	// DeleteOrgEventSubscriptionWithResponse request
+	DeleteOrgEventSubscriptionWithResponse(ctx context.Context, orgName string, subscriptionId string, reqEditors ...RequestEditorFn) (*DeleteOrgEventSubscriptionResp, error)
+
+	// GetOrgEventSubscriptionWithResponse request
+	GetOrgEventSubscriptionWithResponse(ctx context.Context, orgName string, subscriptionId string, reqEditors ...RequestEditorFn) (*GetOrgEventSubscriptionResp, error)
+
+	// UpdateOrgEventSubscriptionWithBodyWithResponse request with any body
+	UpdateOrgEventSubscriptionWithBodyWithResponse(ctx context.Context, orgName string, subscriptionId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateOrgEventSubscriptionResp, error)
+
+	UpdateOrgEventSubscriptionWithResponse(ctx context.Context, orgName string, subscriptionId string, body UpdateOrgEventSubscriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateOrgEventSubscriptionResp, error)
+
 	// ListGatewaysWithResponse request
 	ListGatewaysWithResponse(ctx context.Context, orgName string, params *ListGatewaysParams, reqEditors ...RequestEditorFn) (*ListGatewaysResp, error)
 
@@ -18315,7 +24775,7 @@ type ClientWithResponsesInterface interface {
 	UpdateGatewayWithResponse(ctx context.Context, orgName string, gatewayID string, body UpdateGatewayJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateGatewayResp, error)
 
 	// GetGatewayEnvironmentsWithResponse request
-	GetGatewayEnvironmentsWithResponse(ctx context.Context, orgName string, gatewayID string, reqEditors ...RequestEditorFn) (*GetGatewayEnvironmentsResp, error)
+	GetGatewayEnvironmentsWithResponse(ctx context.Context, orgName string, gatewayID string, params *GetGatewayEnvironmentsParams, reqEditors ...RequestEditorFn) (*GetGatewayEnvironmentsResp, error)
 
 	// RemoveGatewayFromEnvironmentWithResponse request
 	RemoveGatewayFromEnvironmentWithResponse(ctx context.Context, orgName string, gatewayID string, envID string, reqEditors ...RequestEditorFn) (*RemoveGatewayFromEnvironmentResp, error)
@@ -18495,6 +24955,9 @@ type ClientWithResponsesInterface interface {
 	// ListLLMProviderConsumersWithResponse request
 	ListLLMProviderConsumersWithResponse(ctx context.Context, orgName string, providerId string, reqEditors ...RequestEditorFn) (*ListLLMProviderConsumersResp, error)
 
+	// ListLLMProviderDeploymentHistoryWithResponse request
+	ListLLMProviderDeploymentHistoryWithResponse(ctx context.Context, orgName string, providerId string, params *ListLLMProviderDeploymentHistoryParams, reqEditors ...RequestEditorFn) (*ListLLMProviderDeploymentHistoryResp, error)
+
 	// GetLLMProviderDeploymentsWithResponse request
 	GetLLMProviderDeploymentsWithResponse(ctx context.Context, orgName string, providerId string, params *GetLLMProviderDeploymentsParams, reqEditors ...RequestEditorFn) (*GetLLMProviderDeploymentsResp, error)
 
@@ -18532,7 +24995,7 @@ type ClientWithResponsesInterface interface {
 	FetchMCPProxyServerInfoWithResponse(ctx context.Context, orgName string, body FetchMCPProxyServerInfoJSONRequestBody, reqEditors ...RequestEditorFn) (*FetchMCPProxyServerInfoResp, error)
 
 	// ListAvailableMCPPoliciesWithResponse request
-	ListAvailableMCPPoliciesWithResponse(ctx context.Context, orgName string, reqEditors ...RequestEditorFn) (*ListAvailableMCPPoliciesResp, error)
+	ListAvailableMCPPoliciesWithResponse(ctx context.Context, orgName string, params *ListAvailableMCPPoliciesParams, reqEditors ...RequestEditorFn) (*ListAvailableMCPPoliciesResp, error)
 
 	// DeleteMCPProxyWithResponse request
 	DeleteMCPProxyWithResponse(ctx context.Context, orgName string, proxyId string, reqEditors ...RequestEditorFn) (*DeleteMCPProxyResp, error)
@@ -18592,7 +25055,7 @@ type ClientWithResponsesInterface interface {
 	DeleteAgentWithResponse(ctx context.Context, orgName string, projName string, agentName string, reqEditors ...RequestEditorFn) (*DeleteAgentResp, error)
 
 	// GetAgentWithResponse request
-	GetAgentWithResponse(ctx context.Context, orgName string, projName string, agentName string, reqEditors ...RequestEditorFn) (*GetAgentResp, error)
+	GetAgentWithResponse(ctx context.Context, orgName string, projName string, agentName string, params *GetAgentParams, reqEditors ...RequestEditorFn) (*GetAgentResp, error)
 
 	// UpdateAgentWithBodyWithResponse request with any body
 	UpdateAgentWithBodyWithResponse(ctx context.Context, orgName string, projName string, agentName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateAgentResp, error)
@@ -18688,6 +25151,31 @@ type ClientWithResponsesInterface interface {
 	RotateAgentAPIKeyWithBodyWithResponse(ctx context.Context, orgName string, projName string, agentName string, envID string, keyName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RotateAgentAPIKeyResp, error)
 
 	RotateAgentAPIKeyWithResponse(ctx context.Context, orgName string, projName string, agentName string, envID string, keyName string, body RotateAgentAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*RotateAgentAPIKeyResp, error)
+
+	// ListAgentEventDeliveriesWithResponse request
+	ListAgentEventDeliveriesWithResponse(ctx context.Context, orgName string, projName string, agentName string, params *ListAgentEventDeliveriesParams, reqEditors ...RequestEditorFn) (*ListAgentEventDeliveriesResp, error)
+
+	// ListAgentEventDestinationsWithResponse request
+	ListAgentEventDestinationsWithResponse(ctx context.Context, orgName string, projName string, agentName string, reqEditors ...RequestEditorFn) (*ListAgentEventDestinationsResp, error)
+
+	// ListAgentEventSubscriptionsWithResponse request
+	ListAgentEventSubscriptionsWithResponse(ctx context.Context, orgName string, projName string, agentName string, reqEditors ...RequestEditorFn) (*ListAgentEventSubscriptionsResp, error)
+
+	// CreateAgentEventSubscriptionWithBodyWithResponse request with any body
+	CreateAgentEventSubscriptionWithBodyWithResponse(ctx context.Context, orgName string, projName string, agentName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateAgentEventSubscriptionResp, error)
+
+	CreateAgentEventSubscriptionWithResponse(ctx context.Context, orgName string, projName string, agentName string, body CreateAgentEventSubscriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateAgentEventSubscriptionResp, error)
+
+	// DeleteAgentEventSubscriptionWithResponse request
+	DeleteAgentEventSubscriptionWithResponse(ctx context.Context, orgName string, projName string, agentName string, subscriptionId string, reqEditors ...RequestEditorFn) (*DeleteAgentEventSubscriptionResp, error)
+
+	// GetAgentEventSubscriptionWithResponse request
+	GetAgentEventSubscriptionWithResponse(ctx context.Context, orgName string, projName string, agentName string, subscriptionId string, reqEditors ...RequestEditorFn) (*GetAgentEventSubscriptionResp, error)
+
+	// UpdateAgentEventSubscriptionWithBodyWithResponse request with any body
+	UpdateAgentEventSubscriptionWithBodyWithResponse(ctx context.Context, orgName string, projName string, agentName string, subscriptionId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateAgentEventSubscriptionResp, error)
+
+	UpdateAgentEventSubscriptionWithResponse(ctx context.Context, orgName string, projName string, agentName string, subscriptionId string, body UpdateAgentEventSubscriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateAgentEventSubscriptionResp, error)
 
 	// GetAgentGroupsWithResponse request
 	GetAgentGroupsWithResponse(ctx context.Context, orgName string, projName string, agentName string, params *GetAgentGroupsParams, reqEditors ...RequestEditorFn) (*GetAgentGroupsResp, error)
@@ -18800,6 +25288,17 @@ type ClientWithResponsesInterface interface {
 
 	UpdateMonitorWithResponse(ctx context.Context, orgName string, projName string, agentName string, monitorName string, body UpdateMonitorJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateMonitorResp, error)
 
+	// DeleteMonitorAlertWithResponse request
+	DeleteMonitorAlertWithResponse(ctx context.Context, orgName string, projName string, agentName string, monitorName string, reqEditors ...RequestEditorFn) (*DeleteMonitorAlertResp, error)
+
+	// GetMonitorAlertWithResponse request
+	GetMonitorAlertWithResponse(ctx context.Context, orgName string, projName string, agentName string, monitorName string, reqEditors ...RequestEditorFn) (*GetMonitorAlertResp, error)
+
+	// PutMonitorAlertWithBodyWithResponse request with any body
+	PutMonitorAlertWithBodyWithResponse(ctx context.Context, orgName string, projName string, agentName string, monitorName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PutMonitorAlertResp, error)
+
+	PutMonitorAlertWithResponse(ctx context.Context, orgName string, projName string, agentName string, monitorName string, body PutMonitorAlertJSONRequestBody, reqEditors ...RequestEditorFn) (*PutMonitorAlertResp, error)
+
 	// ListMonitorRunsWithResponse request
 	ListMonitorRunsWithResponse(ctx context.Context, orgName string, projName string, agentName string, monitorName string, params *ListMonitorRunsParams, reqEditors ...RequestEditorFn) (*ListMonitorRunsResp, error)
 
@@ -18867,6 +25366,31 @@ type ClientWithResponsesInterface interface {
 	// GetDeploymentPipelineWithResponse request
 	GetDeploymentPipelineWithResponse(ctx context.Context, orgName string, projName string, reqEditors ...RequestEditorFn) (*GetDeploymentPipelineResp, error)
 
+	// ListProjectEventDeliveriesWithResponse request
+	ListProjectEventDeliveriesWithResponse(ctx context.Context, orgName string, projName string, params *ListProjectEventDeliveriesParams, reqEditors ...RequestEditorFn) (*ListProjectEventDeliveriesResp, error)
+
+	// ListProjectEventDestinationsWithResponse request
+	ListProjectEventDestinationsWithResponse(ctx context.Context, orgName string, projName string, reqEditors ...RequestEditorFn) (*ListProjectEventDestinationsResp, error)
+
+	// ListProjectEventSubscriptionsWithResponse request
+	ListProjectEventSubscriptionsWithResponse(ctx context.Context, orgName string, projName string, reqEditors ...RequestEditorFn) (*ListProjectEventSubscriptionsResp, error)
+
+	// CreateProjectEventSubscriptionWithBodyWithResponse request with any body
+	CreateProjectEventSubscriptionWithBodyWithResponse(ctx context.Context, orgName string, projName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateProjectEventSubscriptionResp, error)
+
+	CreateProjectEventSubscriptionWithResponse(ctx context.Context, orgName string, projName string, body CreateProjectEventSubscriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateProjectEventSubscriptionResp, error)
+
+	// DeleteProjectEventSubscriptionWithResponse request
+	DeleteProjectEventSubscriptionWithResponse(ctx context.Context, orgName string, projName string, subscriptionId string, reqEditors ...RequestEditorFn) (*DeleteProjectEventSubscriptionResp, error)
+
+	// GetProjectEventSubscriptionWithResponse request
+	GetProjectEventSubscriptionWithResponse(ctx context.Context, orgName string, projName string, subscriptionId string, reqEditors ...RequestEditorFn) (*GetProjectEventSubscriptionResp, error)
+
+	// UpdateProjectEventSubscriptionWithBodyWithResponse request with any body
+	UpdateProjectEventSubscriptionWithBodyWithResponse(ctx context.Context, orgName string, projName string, subscriptionId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateProjectEventSubscriptionResp, error)
+
+	UpdateProjectEventSubscriptionWithResponse(ctx context.Context, orgName string, projName string, subscriptionId string, body UpdateProjectEventSubscriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateProjectEventSubscriptionResp, error)
+
 	// ListLLMProxiesWithResponse request
 	ListLLMProxiesWithResponse(ctx context.Context, orgName string, projName string, params *ListLLMProxiesParams, reqEditors ...RequestEditorFn) (*ListLLMProxiesResp, error)
 
@@ -18922,6 +25446,71 @@ type ClientWithResponsesInterface interface {
 	// GetLLMProxyDeploymentWithResponse request
 	GetLLMProxyDeploymentWithResponse(ctx context.Context, orgName string, projName string, id string, deploymentId string, reqEditors ...RequestEditorFn) (*GetLLMProxyDeploymentResp, error)
 
+	// ListProjectMCPProxiesWithResponse request
+	ListProjectMCPProxiesWithResponse(ctx context.Context, orgName string, projName string, params *ListProjectMCPProxiesParams, reqEditors ...RequestEditorFn) (*ListProjectMCPProxiesResp, error)
+
+	// DeleteProjectMCPProxyWithResponse request
+	DeleteProjectMCPProxyWithResponse(ctx context.Context, orgName string, projName string, proxyId string, params *DeleteProjectMCPProxyParams, reqEditors ...RequestEditorFn) (*DeleteProjectMCPProxyResp, error)
+
+	// GetProjectMCPProxyWithResponse request
+	GetProjectMCPProxyWithResponse(ctx context.Context, orgName string, projName string, proxyId string, params *GetProjectMCPProxyParams, reqEditors ...RequestEditorFn) (*GetProjectMCPProxyResp, error)
+
+	// UpsertProjectMCPProxyWithBodyWithResponse request with any body
+	UpsertProjectMCPProxyWithBodyWithResponse(ctx context.Context, orgName string, projName string, proxyId string, params *UpsertProjectMCPProxyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpsertProjectMCPProxyResp, error)
+
+	UpsertProjectMCPProxyWithResponse(ctx context.Context, orgName string, projName string, proxyId string, params *UpsertProjectMCPProxyParams, body UpsertProjectMCPProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*UpsertProjectMCPProxyResp, error)
+
+	// DeleteProjectMCPProxyEnvironmentWithResponse request
+	DeleteProjectMCPProxyEnvironmentWithResponse(ctx context.Context, orgName string, projName string, proxyId string, envName string, params *DeleteProjectMCPProxyEnvironmentParams, reqEditors ...RequestEditorFn) (*DeleteProjectMCPProxyEnvironmentResp, error)
+
+	// GetProjectMCPProxyEnvironmentWithResponse request
+	GetProjectMCPProxyEnvironmentWithResponse(ctx context.Context, orgName string, projName string, proxyId string, envName string, params *GetProjectMCPProxyEnvironmentParams, reqEditors ...RequestEditorFn) (*GetProjectMCPProxyEnvironmentResp, error)
+
+	// PutProjectMCPProxyEnvironmentWithBodyWithResponse request with any body
+	PutProjectMCPProxyEnvironmentWithBodyWithResponse(ctx context.Context, orgName string, projName string, proxyId string, envName string, params *PutProjectMCPProxyEnvironmentParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PutProjectMCPProxyEnvironmentResp, error)
+
+	PutProjectMCPProxyEnvironmentWithResponse(ctx context.Context, orgName string, projName string, proxyId string, envName string, params *PutProjectMCPProxyEnvironmentParams, body PutProjectMCPProxyEnvironmentJSONRequestBody, reqEditors ...RequestEditorFn) (*PutProjectMCPProxyEnvironmentResp, error)
+
+	// ListProjectMCPProxyEnvironmentAPIKeysWithResponse request
+	ListProjectMCPProxyEnvironmentAPIKeysWithResponse(ctx context.Context, orgName string, projName string, proxyId string, envName string, reqEditors ...RequestEditorFn) (*ListProjectMCPProxyEnvironmentAPIKeysResp, error)
+
+	// CreateProjectMCPProxyEnvironmentAPIKeyWithBodyWithResponse request with any body
+	CreateProjectMCPProxyEnvironmentAPIKeyWithBodyWithResponse(ctx context.Context, orgName string, projName string, proxyId string, envName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateProjectMCPProxyEnvironmentAPIKeyResp, error)
+
+	CreateProjectMCPProxyEnvironmentAPIKeyWithResponse(ctx context.Context, orgName string, projName string, proxyId string, envName string, body CreateProjectMCPProxyEnvironmentAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateProjectMCPProxyEnvironmentAPIKeyResp, error)
+
+	// IssueProjectMCPProxyEnvironmentTestAPIKeyWithBodyWithResponse request with any body
+	IssueProjectMCPProxyEnvironmentTestAPIKeyWithBodyWithResponse(ctx context.Context, orgName string, projName string, proxyId string, envName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*IssueProjectMCPProxyEnvironmentTestAPIKeyResp, error)
+
+	IssueProjectMCPProxyEnvironmentTestAPIKeyWithResponse(ctx context.Context, orgName string, projName string, proxyId string, envName string, body IssueProjectMCPProxyEnvironmentTestAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*IssueProjectMCPProxyEnvironmentTestAPIKeyResp, error)
+
+	// RevokeProjectMCPProxyEnvironmentAPIKeyWithResponse request
+	RevokeProjectMCPProxyEnvironmentAPIKeyWithResponse(ctx context.Context, orgName string, projName string, proxyId string, envName string, keyName string, reqEditors ...RequestEditorFn) (*RevokeProjectMCPProxyEnvironmentAPIKeyResp, error)
+
+	// RotateProjectMCPProxyEnvironmentAPIKeyWithBodyWithResponse request with any body
+	RotateProjectMCPProxyEnvironmentAPIKeyWithBodyWithResponse(ctx context.Context, orgName string, projName string, proxyId string, envName string, keyName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RotateProjectMCPProxyEnvironmentAPIKeyResp, error)
+
+	RotateProjectMCPProxyEnvironmentAPIKeyWithResponse(ctx context.Context, orgName string, projName string, proxyId string, envName string, keyName string, body RotateProjectMCPProxyEnvironmentAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*RotateProjectMCPProxyEnvironmentAPIKeyResp, error)
+
+	// RefreshProjectMCPProxyEnvironmentCapabilitiesWithResponse request
+	RefreshProjectMCPProxyEnvironmentCapabilitiesWithResponse(ctx context.Context, orgName string, projName string, proxyId string, envName string, reqEditors ...RequestEditorFn) (*RefreshProjectMCPProxyEnvironmentCapabilitiesResp, error)
+
+	// ListProjectMCPProxyScopesWithResponse request
+	ListProjectMCPProxyScopesWithResponse(ctx context.Context, orgName string, projName string, proxyId string, params *ListProjectMCPProxyScopesParams, reqEditors ...RequestEditorFn) (*ListProjectMCPProxyScopesResp, error)
+
+	// CreateProjectMCPProxyScopeWithBodyWithResponse request with any body
+	CreateProjectMCPProxyScopeWithBodyWithResponse(ctx context.Context, orgName string, projName string, proxyId string, params *CreateProjectMCPProxyScopeParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateProjectMCPProxyScopeResp, error)
+
+	CreateProjectMCPProxyScopeWithResponse(ctx context.Context, orgName string, projName string, proxyId string, params *CreateProjectMCPProxyScopeParams, body CreateProjectMCPProxyScopeJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateProjectMCPProxyScopeResp, error)
+
+	// DeleteProjectMCPProxyScopeWithResponse request
+	DeleteProjectMCPProxyScopeWithResponse(ctx context.Context, orgName string, projName string, proxyId string, scopeAction string, params *DeleteProjectMCPProxyScopeParams, reqEditors ...RequestEditorFn) (*DeleteProjectMCPProxyScopeResp, error)
+
+	// UpdateProjectMCPProxyScopeWithBodyWithResponse request with any body
+	UpdateProjectMCPProxyScopeWithBodyWithResponse(ctx context.Context, orgName string, projName string, proxyId string, scopeAction string, params *UpdateProjectMCPProxyScopeParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateProjectMCPProxyScopeResp, error)
+
+	UpdateProjectMCPProxyScopeWithResponse(ctx context.Context, orgName string, projName string, proxyId string, scopeAction string, params *UpdateProjectMCPProxyScopeParams, body UpdateProjectMCPProxyScopeJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateProjectMCPProxyScopeResp, error)
+
 	// ListRepositoryBranchesWithBodyWithResponse request with any body
 	ListRepositoryBranchesWithBodyWithResponse(ctx context.Context, orgName string, params *ListRepositoryBranchesParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ListRepositoryBranchesResp, error)
 
@@ -18931,6 +25520,120 @@ type ClientWithResponsesInterface interface {
 	ListRepositoryCommitsWithBodyWithResponse(ctx context.Context, orgName string, params *ListRepositoryCommitsParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ListRepositoryCommitsResp, error)
 
 	ListRepositoryCommitsWithResponse(ctx context.Context, orgName string, params *ListRepositoryCommitsParams, body ListRepositoryCommitsJSONRequestBody, reqEditors ...RequestEditorFn) (*ListRepositoryCommitsResp, error)
+
+	// ListSelfHostedGatewaysWithResponse request
+	ListSelfHostedGatewaysWithResponse(ctx context.Context, orgName string, params *ListSelfHostedGatewaysParams, reqEditors ...RequestEditorFn) (*ListSelfHostedGatewaysResp, error)
+
+	// RegisterSelfHostedGatewayWithBodyWithResponse request with any body
+	RegisterSelfHostedGatewayWithBodyWithResponse(ctx context.Context, orgName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RegisterSelfHostedGatewayResp, error)
+
+	RegisterSelfHostedGatewayWithResponse(ctx context.Context, orgName string, body RegisterSelfHostedGatewayJSONRequestBody, reqEditors ...RequestEditorFn) (*RegisterSelfHostedGatewayResp, error)
+
+	// DeleteSelfHostedGatewayWithResponse request
+	DeleteSelfHostedGatewayWithResponse(ctx context.Context, orgName string, gatewayID openapi_types.UUID, reqEditors ...RequestEditorFn) (*DeleteSelfHostedGatewayResp, error)
+
+	// GetSelfHostedGatewayWithResponse request
+	GetSelfHostedGatewayWithResponse(ctx context.Context, orgName string, gatewayID openapi_types.UUID, reqEditors ...RequestEditorFn) (*GetSelfHostedGatewayResp, error)
+
+	// UpdateSelfHostedGatewayWithBodyWithResponse request with any body
+	UpdateSelfHostedGatewayWithBodyWithResponse(ctx context.Context, orgName string, gatewayID openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateSelfHostedGatewayResp, error)
+
+	UpdateSelfHostedGatewayWithResponse(ctx context.Context, orgName string, gatewayID openapi_types.UUID, body UpdateSelfHostedGatewayJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateSelfHostedGatewayResp, error)
+
+	// ListSelfHostedGatewayTokensWithResponse request
+	ListSelfHostedGatewayTokensWithResponse(ctx context.Context, orgName string, gatewayID openapi_types.UUID, reqEditors ...RequestEditorFn) (*ListSelfHostedGatewayTokensResp, error)
+
+	// CreateSelfHostedGatewayTokenWithResponse request
+	CreateSelfHostedGatewayTokenWithResponse(ctx context.Context, orgName string, gatewayID openapi_types.UUID, reqEditors ...RequestEditorFn) (*CreateSelfHostedGatewayTokenResp, error)
+
+	// RevokeSelfHostedGatewayTokenWithResponse request
+	RevokeSelfHostedGatewayTokenWithResponse(ctx context.Context, orgName string, gatewayID openapi_types.UUID, tokenID string, reqEditors ...RequestEditorFn) (*RevokeSelfHostedGatewayTokenResp, error)
+
+	// ListShadowConnectionsWithResponse request
+	ListShadowConnectionsWithResponse(ctx context.Context, orgName string, reqEditors ...RequestEditorFn) (*ListShadowConnectionsResp, error)
+
+	// CreateShadowConnectionWithBodyWithResponse request with any body
+	CreateShadowConnectionWithBodyWithResponse(ctx context.Context, orgName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateShadowConnectionResp, error)
+
+	CreateShadowConnectionWithResponse(ctx context.Context, orgName string, body CreateShadowConnectionJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateShadowConnectionResp, error)
+
+	// DeleteShadowConnectionWithResponse request
+	DeleteShadowConnectionWithResponse(ctx context.Context, orgName string, connectionId openapi_types.UUID, reqEditors ...RequestEditorFn) (*DeleteShadowConnectionResp, error)
+
+	// GetShadowConnectionWithResponse request
+	GetShadowConnectionWithResponse(ctx context.Context, orgName string, connectionId openapi_types.UUID, reqEditors ...RequestEditorFn) (*GetShadowConnectionResp, error)
+
+	// UpdateShadowConnectionWithBodyWithResponse request with any body
+	UpdateShadowConnectionWithBodyWithResponse(ctx context.Context, orgName string, connectionId openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateShadowConnectionResp, error)
+
+	UpdateShadowConnectionWithResponse(ctx context.Context, orgName string, connectionId openapi_types.UUID, body UpdateShadowConnectionJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateShadowConnectionResp, error)
+
+	// UploadShadowInventoryWithBodyWithResponse request with any body
+	UploadShadowInventoryWithBodyWithResponse(ctx context.Context, orgName string, connectionId openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UploadShadowInventoryResp, error)
+
+	// CreateShadowRunnerScanWithBodyWithResponse request with any body
+	CreateShadowRunnerScanWithBodyWithResponse(ctx context.Context, orgName string, connectionId openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateShadowRunnerScanResp, error)
+
+	CreateShadowRunnerScanWithResponse(ctx context.Context, orgName string, connectionId openapi_types.UUID, body CreateShadowRunnerScanJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateShadowRunnerScanResp, error)
+
+	// TestShadowConnectionWithResponse request
+	TestShadowConnectionWithResponse(ctx context.Context, orgName string, connectionId openapi_types.UUID, reqEditors ...RequestEditorFn) (*TestShadowConnectionResp, error)
+
+	// DeleteShadowFindingsWithResponse request
+	DeleteShadowFindingsWithResponse(ctx context.Context, orgName string, reqEditors ...RequestEditorFn) (*DeleteShadowFindingsResp, error)
+
+	// ListShadowFindingsWithResponse request
+	ListShadowFindingsWithResponse(ctx context.Context, orgName string, params *ListShadowFindingsParams, reqEditors ...RequestEditorFn) (*ListShadowFindingsResp, error)
+
+	// DeleteShadowFindingWithResponse request
+	DeleteShadowFindingWithResponse(ctx context.Context, orgName string, findingId openapi_types.UUID, reqEditors ...RequestEditorFn) (*DeleteShadowFindingResp, error)
+
+	// GetShadowFindingWithResponse request
+	GetShadowFindingWithResponse(ctx context.Context, orgName string, findingId openapi_types.UUID, reqEditors ...RequestEditorFn) (*GetShadowFindingResp, error)
+
+	// SetShadowFindingHiddenWithBodyWithResponse request with any body
+	SetShadowFindingHiddenWithBodyWithResponse(ctx context.Context, orgName string, findingId openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetShadowFindingHiddenResp, error)
+
+	SetShadowFindingHiddenWithResponse(ctx context.Context, orgName string, findingId openapi_types.UUID, body SetShadowFindingHiddenJSONRequestBody, reqEditors ...RequestEditorFn) (*SetShadowFindingHiddenResp, error)
+
+	// OnboardShadowFindingWithBodyWithResponse request with any body
+	OnboardShadowFindingWithBodyWithResponse(ctx context.Context, orgName string, findingId openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*OnboardShadowFindingResp, error)
+
+	OnboardShadowFindingWithResponse(ctx context.Context, orgName string, findingId openapi_types.UUID, body OnboardShadowFindingJSONRequestBody, reqEditors ...RequestEditorFn) (*OnboardShadowFindingResp, error)
+
+	// GetShadowInventoryTemplateWithResponse request
+	GetShadowInventoryTemplateWithResponse(ctx context.Context, orgName string, params *GetShadowInventoryTemplateParams, reqEditors ...RequestEditorFn) (*GetShadowInventoryTemplateResp, error)
+
+	// ListShadowAgentProvidersWithResponse request
+	ListShadowAgentProvidersWithResponse(ctx context.Context, orgName string, reqEditors ...RequestEditorFn) (*ListShadowAgentProvidersResp, error)
+
+	// ClearShadowScansWithResponse request
+	ClearShadowScansWithResponse(ctx context.Context, orgName string, reqEditors ...RequestEditorFn) (*ClearShadowScansResp, error)
+
+	// ListShadowScansWithResponse request
+	ListShadowScansWithResponse(ctx context.Context, orgName string, params *ListShadowScansParams, reqEditors ...RequestEditorFn) (*ListShadowScansResp, error)
+
+	// CreateShadowScanWithBodyWithResponse request with any body
+	CreateShadowScanWithBodyWithResponse(ctx context.Context, orgName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateShadowScanResp, error)
+
+	CreateShadowScanWithResponse(ctx context.Context, orgName string, body CreateShadowScanJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateShadowScanResp, error)
+
+	// DeleteShadowScanWithResponse request
+	DeleteShadowScanWithResponse(ctx context.Context, orgName string, scanId openapi_types.UUID, reqEditors ...RequestEditorFn) (*DeleteShadowScanResp, error)
+
+	// GetShadowScanWithResponse request
+	GetShadowScanWithResponse(ctx context.Context, orgName string, scanId openapi_types.UUID, reqEditors ...RequestEditorFn) (*GetShadowScanResp, error)
+
+	// CancelShadowScanWithResponse request
+	CancelShadowScanWithResponse(ctx context.Context, orgName string, scanId openapi_types.UUID, reqEditors ...RequestEditorFn) (*CancelShadowScanResp, error)
+
+	// UploadShadowScanResultsWithBodyWithResponse request with any body
+	UploadShadowScanResultsWithBodyWithResponse(ctx context.Context, orgName string, scanId openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UploadShadowScanResultsResp, error)
+
+	UploadShadowScanResultsWithResponse(ctx context.Context, orgName string, scanId openapi_types.UUID, body UploadShadowScanResultsJSONRequestBody, reqEditors ...RequestEditorFn) (*UploadShadowScanResultsResp, error)
+
+	// GetShadowAgentSummaryWithResponse request
+	GetShadowAgentSummaryWithResponse(ctx context.Context, orgName string, reqEditors ...RequestEditorFn) (*GetShadowAgentSummaryResp, error)
 
 	// CheckThunderUrlAvailabilityWithResponse request
 	CheckThunderUrlAvailabilityWithResponse(ctx context.Context, orgName string, params *CheckThunderUrlAvailabilityParams, reqEditors ...RequestEditorFn) (*CheckThunderUrlAvailabilityResp, error)
@@ -20070,6 +26773,7 @@ type UpdateAgentIdentityRoleResp struct {
 	JSON200      *map[string]interface{}
 	JSON400      *ErrorResponse
 	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
 	JSON502      *ErrorResponse
 	JSON503      *ErrorResponse
 }
@@ -20353,6 +27057,357 @@ func (r GetEvaluatorResp) StatusCode() int {
 	return 0
 }
 
+type ListOrgEventDeliveriesResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *EventDeliveryListResponse
+	JSON400      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r ListOrgEventDeliveriesResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListOrgEventDeliveriesResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ListEventDestinationKindsResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *EventDestinationKindListResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r ListEventDestinationKindsResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListEventDestinationKindsResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ListEventDestinationsResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *EventDestinationListResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r ListEventDestinationsResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListEventDestinationsResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type CreateEventDestinationResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON201      *EventDestinationResponse
+	JSON400      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateEventDestinationResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateEventDestinationResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type DeleteEventDestinationResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteEventDestinationResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteEventDestinationResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetEventDestinationResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *EventDestinationResponse
+	JSON404      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r GetEventDestinationResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetEventDestinationResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type UpdateEventDestinationResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *EventDestinationResponse
+	JSON400      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r UpdateEventDestinationResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UpdateEventDestinationResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type RotateEventDestinationSecretResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *EventDestinationSecretResponse
+	JSON400      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r RotateEventDestinationSecretResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RotateEventDestinationSecretResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type TestEventDestinationResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *EventDestinationTestResponse
+	JSON404      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r TestEventDestinationResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r TestEventDestinationResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ListEventTypesResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *EventTypeListResponse
+	JSON400      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r ListEventTypesResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListEventTypesResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ListOrgEventSubscriptionsResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *EventSubscriptionListResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r ListOrgEventSubscriptionsResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListOrgEventSubscriptionsResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type CreateOrgEventSubscriptionResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON201      *EventSubscriptionResponse
+	JSON400      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateOrgEventSubscriptionResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateOrgEventSubscriptionResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type DeleteOrgEventSubscriptionResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON404      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteOrgEventSubscriptionResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteOrgEventSubscriptionResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetOrgEventSubscriptionResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *EventSubscriptionResponse
+	JSON404      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r GetOrgEventSubscriptionResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetOrgEventSubscriptionResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type UpdateOrgEventSubscriptionResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *EventSubscriptionResponse
+	JSON400      *ErrorResponse
+	JSON404      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r UpdateOrgEventSubscriptionResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UpdateOrgEventSubscriptionResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
 type ListGatewaysResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -20384,6 +27439,7 @@ type RegisterGatewayResp struct {
 	JSON201      *GatewayResponse
 	JSON400      *ErrorResponse
 	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
 	JSON409      *ErrorResponse
 	JSON500      *ErrorResponse
 }
@@ -20485,7 +27541,16 @@ type GetGatewayEnvironmentsResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *struct {
-		Environments *[]GatewayEnvironmentResponse `json:"environments,omitempty"`
+		Environments []GatewayEnvironmentResponse `json:"environments"`
+
+		// Limit Maximum number of environments returned per page
+		Limit int `json:"limit"`
+
+		// Offset Number of environments skipped before this page
+		Offset int `json:"offset"`
+
+		// Total Total number of environments mapped to the gateway
+		Total int `json:"total"`
 	}
 	JSON400 *ErrorResponse
 	JSON401 *ErrorResponse
@@ -20695,6 +27760,7 @@ type RotateGatewayTokenResp struct {
 	JSON200      *GatewayTokenResponse
 	JSON400      *ErrorResponse
 	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
 }
@@ -21469,7 +28535,7 @@ func (r CreateLLMProviderResp) StatusCode() int {
 type ListAvailableLLMPoliciesResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
-	JSON200      *LLMPolicyAvailabilityResponse
+	JSON200      *PolicyCatalogResponse
 	JSON401      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
@@ -21727,6 +28793,32 @@ func (r ListLLMProviderConsumersResp) StatusCode() int {
 	return 0
 }
 
+type ListLLMProviderDeploymentHistoryResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *[]LLMDeploymentResponse
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r ListLLMProviderDeploymentHistoryResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListLLMProviderDeploymentHistoryResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
 type GetLLMProviderDeploymentsResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -21760,6 +28852,7 @@ type DeployLLMProviderResp struct {
 	JSON400      *ErrorResponse
 	JSON401      *ErrorResponse
 	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
 	JSON500      *ErrorResponse
 }
 
@@ -21919,6 +29012,7 @@ type ListMCPProxiesResp struct {
 	JSON200      *MCPProxyListResponse
 	JSON400      *ErrorResponse
 	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
 }
 
@@ -21970,6 +29064,7 @@ type FetchMCPProxyServerInfoResp struct {
 	JSON200      *MCPServerInfoFetchResponse
 	JSON400      *ErrorResponse
 	JSON401      *ErrorResponse
+	JSON429      *ErrorResponse
 	JSON500      *ErrorResponse
 }
 
@@ -21992,8 +29087,10 @@ func (r FetchMCPProxyServerInfoResp) StatusCode() int {
 type ListAvailableMCPPoliciesResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
-	JSON200      *MCPPolicyAvailabilityResponse
+	JSON200      *PolicyCatalogResponse
+	JSON400      *ErrorResponse
 	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
 }
 
@@ -22072,6 +29169,7 @@ type UpdateMCPProxyResp struct {
 	JSON400      *ErrorResponse
 	JSON401      *ErrorResponse
 	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
 	JSON500      *ErrorResponse
 }
 
@@ -22330,6 +29428,7 @@ type CreateAgentResp struct {
 	HTTPResponse *http.Response
 	JSON202      *AgentResponse
 	JSON400      *ErrorResponse
+	JSON402      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON409      *ErrorResponse
 	JSON500      *ErrorResponse
@@ -22354,8 +29453,11 @@ func (r CreateAgentResp) StatusCode() int {
 type DeleteAgentResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
+	JSON200      *AgentDeleteResponse
 	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON503      *ErrorResponse
 }
 
 // Status returns HTTPResponse.Status
@@ -22553,6 +29655,7 @@ type UpdateAgentConfigurationsResp struct {
 	JSON400      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON503      *ErrorResponse
 }
 
 // Status returns HTTPResponse.Status
@@ -22627,6 +29730,7 @@ type DeployAgentResp struct {
 	JSON404      *ErrorResponse
 	JSON409      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON503      *ErrorResponse
 }
 
 // Status returns HTTPResponse.Status
@@ -23023,6 +30127,168 @@ func (r RotateAgentAPIKeyResp) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r RotateAgentAPIKeyResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ListAgentEventDeliveriesResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *EventDeliveryListResponse
+	JSON400      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r ListAgentEventDeliveriesResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListAgentEventDeliveriesResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ListAgentEventDestinationsResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *EventDestinationSummaryListResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r ListAgentEventDestinationsResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListAgentEventDestinationsResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ListAgentEventSubscriptionsResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *EventSubscriptionListResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r ListAgentEventSubscriptionsResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListAgentEventSubscriptionsResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type CreateAgentEventSubscriptionResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON201      *EventSubscriptionResponse
+	JSON400      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateAgentEventSubscriptionResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateAgentEventSubscriptionResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type DeleteAgentEventSubscriptionResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON404      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteAgentEventSubscriptionResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteAgentEventSubscriptionResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetAgentEventSubscriptionResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *EventSubscriptionResponse
+	JSON404      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r GetAgentEventSubscriptionResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetAgentEventSubscriptionResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type UpdateAgentEventSubscriptionResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *EventSubscriptionResponse
+	JSON400      *ErrorResponse
+	JSON404      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r UpdateAgentEventSubscriptionResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UpdateAgentEventSubscriptionResp) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -23757,6 +31023,75 @@ func (r UpdateMonitorResp) StatusCode() int {
 	return 0
 }
 
+type DeleteMonitorAlertResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON404      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteMonitorAlertResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteMonitorAlertResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetMonitorAlertResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *MonitorAlertResponse
+	JSON404      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r GetMonitorAlertResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetMonitorAlertResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type PutMonitorAlertResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *MonitorAlertResponse
+	JSON400      *ErrorResponse
+	JSON404      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r PutMonitorAlertResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PutMonitorAlertResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
 type ListMonitorRunsResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -23990,6 +31325,7 @@ type PromoteAgentResp struct {
 	JSON404      *ErrorResponse
 	JSON409      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON503      *ErrorResponse
 }
 
 // Status returns HTTPResponse.Status
@@ -24226,6 +31562,168 @@ func (r GetDeploymentPipelineResp) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r GetDeploymentPipelineResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ListProjectEventDeliveriesResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *EventDeliveryListResponse
+	JSON400      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r ListProjectEventDeliveriesResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListProjectEventDeliveriesResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ListProjectEventDestinationsResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *EventDestinationSummaryListResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r ListProjectEventDestinationsResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListProjectEventDestinationsResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ListProjectEventSubscriptionsResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *EventSubscriptionListResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r ListProjectEventSubscriptionsResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListProjectEventSubscriptionsResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type CreateProjectEventSubscriptionResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON201      *EventSubscriptionResponse
+	JSON400      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateProjectEventSubscriptionResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateProjectEventSubscriptionResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type DeleteProjectEventSubscriptionResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON404      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteProjectEventSubscriptionResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteProjectEventSubscriptionResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetProjectEventSubscriptionResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *EventSubscriptionResponse
+	JSON404      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r GetProjectEventSubscriptionResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetProjectEventSubscriptionResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type UpdateProjectEventSubscriptionResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *EventSubscriptionResponse
+	JSON400      *ErrorResponse
+	JSON404      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r UpdateProjectEventSubscriptionResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UpdateProjectEventSubscriptionResp) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -24499,6 +31997,7 @@ type DeployLLMProxyResp struct {
 	JSON400      *ErrorResponse
 	JSON401      *ErrorResponse
 	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
 	JSON500      *ErrorResponse
 }
 
@@ -24626,6 +32125,432 @@ func (r GetLLMProxyDeploymentResp) StatusCode() int {
 	return 0
 }
 
+type ListProjectMCPProxiesResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ProjectMCPProxyListResponse
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r ListProjectMCPProxiesResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListProjectMCPProxiesResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type DeleteProjectMCPProxyResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteProjectMCPProxyResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteProjectMCPProxyResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetProjectMCPProxyResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ProjectMCPProxyResponse
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r GetProjectMCPProxyResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetProjectMCPProxyResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type UpsertProjectMCPProxyResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ProjectMCPProxyResponse
+	JSON201      *ProjectMCPProxyResponse
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON412      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r UpsertProjectMCPProxyResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UpsertProjectMCPProxyResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type DeleteProjectMCPProxyEnvironmentResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteProjectMCPProxyEnvironmentResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteProjectMCPProxyEnvironmentResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetProjectMCPProxyEnvironmentResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *MCPProxyEnvironmentResponse
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r GetProjectMCPProxyEnvironmentResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetProjectMCPProxyEnvironmentResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type PutProjectMCPProxyEnvironmentResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *MCPProxyEnvironmentResponse
+	JSON201      *MCPProxyEnvironmentResponse
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r PutProjectMCPProxyEnvironmentResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PutProjectMCPProxyEnvironmentResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ListProjectMCPProxyEnvironmentAPIKeysResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ListAPIKeysResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r ListProjectMCPProxyEnvironmentAPIKeysResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListProjectMCPProxyEnvironmentAPIKeysResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type CreateProjectMCPProxyEnvironmentAPIKeyResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON201      *CreateLLMAPIKeyResponse
+	JSON400      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateProjectMCPProxyEnvironmentAPIKeyResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateProjectMCPProxyEnvironmentAPIKeyResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type IssueProjectMCPProxyEnvironmentTestAPIKeyResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *IssueTestAPIKeyResponse
+	JSON400      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r IssueProjectMCPProxyEnvironmentTestAPIKeyResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r IssueProjectMCPProxyEnvironmentTestAPIKeyResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type RevokeProjectMCPProxyEnvironmentAPIKeyResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r RevokeProjectMCPProxyEnvironmentAPIKeyResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RevokeProjectMCPProxyEnvironmentAPIKeyResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type RotateProjectMCPProxyEnvironmentAPIKeyResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *RotateLLMAPIKeyResponse
+	JSON400      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r RotateProjectMCPProxyEnvironmentAPIKeyResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RotateProjectMCPProxyEnvironmentAPIKeyResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type RefreshProjectMCPProxyEnvironmentCapabilitiesResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON202      *MCPProxyEnvironmentResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r RefreshProjectMCPProxyEnvironmentCapabilitiesResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RefreshProjectMCPProxyEnvironmentCapabilitiesResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ListProjectMCPProxyScopesResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *MCPProxyScopeListResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r ListProjectMCPProxyScopesResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListProjectMCPProxyScopesResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type CreateProjectMCPProxyScopeResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON201      *MCPProxyScopeResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateProjectMCPProxyScopeResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateProjectMCPProxyScopeResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type DeleteProjectMCPProxyScopeResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteProjectMCPProxyScopeResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteProjectMCPProxyScopeResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type UpdateProjectMCPProxyScopeResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *MCPProxyScopeResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r UpdateProjectMCPProxyScopeResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UpdateProjectMCPProxyScopeResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
 type ListRepositoryBranchesResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -24672,6 +32597,794 @@ func (r ListRepositoryCommitsResp) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r ListRepositoryCommitsResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ListSelfHostedGatewaysResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *GatewayListResponse
+	JSON401      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r ListSelfHostedGatewaysResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListSelfHostedGatewaysResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type RegisterSelfHostedGatewayResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON201      *GatewayResponse
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r RegisterSelfHostedGatewayResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RegisterSelfHostedGatewayResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type DeleteSelfHostedGatewayResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteSelfHostedGatewayResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteSelfHostedGatewayResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetSelfHostedGatewayResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *GatewayResponse
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r GetSelfHostedGatewayResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetSelfHostedGatewayResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type UpdateSelfHostedGatewayResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *GatewayResponse
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r UpdateSelfHostedGatewayResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UpdateSelfHostedGatewayResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ListSelfHostedGatewayTokensResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *GatewayTokenListResponse
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r ListSelfHostedGatewayTokensResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListSelfHostedGatewayTokensResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type CreateSelfHostedGatewayTokenResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON201      *GatewayTokenResponse
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateSelfHostedGatewayTokenResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateSelfHostedGatewayTokenResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type RevokeSelfHostedGatewayTokenResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r RevokeSelfHostedGatewayTokenResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RevokeSelfHostedGatewayTokenResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ListShadowConnectionsResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ShadowConnectionListResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r ListShadowConnectionsResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListShadowConnectionsResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type CreateShadowConnectionResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON201      *ShadowConnectionResponse
+	JSON400      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateShadowConnectionResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateShadowConnectionResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type DeleteShadowConnectionResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteShadowConnectionResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteShadowConnectionResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetShadowConnectionResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ShadowConnectionResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r GetShadowConnectionResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetShadowConnectionResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type UpdateShadowConnectionResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ShadowConnectionResponse
+	JSON400      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r UpdateShadowConnectionResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UpdateShadowConnectionResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type UploadShadowInventoryResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ShadowInventoryUploadResponse
+	JSON400      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON500      *ErrorResponse
+	JSON503      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r UploadShadowInventoryResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UploadShadowInventoryResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type CreateShadowRunnerScanResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON201      *ShadowRunnerScanResponse
+	JSON400      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+	JSON503      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateShadowRunnerScanResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateShadowRunnerScanResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type TestShadowConnectionResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ShadowConnectionTest
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r TestShadowConnectionResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r TestShadowConnectionResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type DeleteShadowFindingsResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ShadowFindingClearResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteShadowFindingsResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteShadowFindingsResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ListShadowFindingsResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ShadowFindingListResponse
+	JSON400      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r ListShadowFindingsResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListShadowFindingsResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type DeleteShadowFindingResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteShadowFindingResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteShadowFindingResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetShadowFindingResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ShadowFindingDetail
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r GetShadowFindingResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetShadowFindingResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type SetShadowFindingHiddenResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ShadowFindingDetail
+	JSON400      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r SetShadowFindingHiddenResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SetShadowFindingHiddenResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type OnboardShadowFindingResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ShadowFindingDetail
+	JSON400      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r OnboardShadowFindingResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r OnboardShadowFindingResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetShadowInventoryTemplateResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *openapi_types.File
+	JSON400      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r GetShadowInventoryTemplateResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetShadowInventoryTemplateResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ListShadowAgentProvidersResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ShadowProviderListResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r ListShadowAgentProvidersResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListShadowAgentProvidersResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ClearShadowScansResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ShadowScanClearResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r ClearShadowScansResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ClearShadowScansResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ListShadowScansResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ShadowScanListResponse
+	JSON400      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r ListShadowScansResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListShadowScansResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type CreateShadowScanResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON202      *ShadowScanResponse
+	JSON400      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateShadowScanResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateShadowScanResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type DeleteShadowScanResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteShadowScanResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteShadowScanResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetShadowScanResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ShadowScanResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r GetShadowScanResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetShadowScanResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type CancelShadowScanResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ShadowScanResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r CancelShadowScanResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CancelShadowScanResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type UploadShadowScanResultsResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ShadowScanResultsResponse
+	JSON400      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON413      *ErrorResponse
+	JSON500      *ErrorResponse
+	JSON503      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r UploadShadowScanResultsResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UploadShadowScanResultsResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetShadowAgentSummaryResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ShadowAgentSummary
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r GetShadowAgentSummaryResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetShadowAgentSummaryResp) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -24905,8 +33618,8 @@ func (c *ClientWithResponses) GetAgentKindVersionWithResponse(ctx context.Contex
 }
 
 // ListOrgAgentsWithResponse request returning *ListOrgAgentsResp
-func (c *ClientWithResponses) ListOrgAgentsWithResponse(ctx context.Context, orgName string, reqEditors ...RequestEditorFn) (*ListOrgAgentsResp, error) {
-	rsp, err := c.ListOrgAgents(ctx, orgName, reqEditors...)
+func (c *ClientWithResponses) ListOrgAgentsWithResponse(ctx context.Context, orgName string, params *ListOrgAgentsParams, reqEditors ...RequestEditorFn) (*ListOrgAgentsResp, error) {
+	rsp, err := c.ListOrgAgents(ctx, orgName, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -25428,6 +34141,173 @@ func (c *ClientWithResponses) GetEvaluatorWithResponse(ctx context.Context, orgN
 	return ParseGetEvaluatorResp(rsp)
 }
 
+// ListOrgEventDeliveriesWithResponse request returning *ListOrgEventDeliveriesResp
+func (c *ClientWithResponses) ListOrgEventDeliveriesWithResponse(ctx context.Context, orgName string, params *ListOrgEventDeliveriesParams, reqEditors ...RequestEditorFn) (*ListOrgEventDeliveriesResp, error) {
+	rsp, err := c.ListOrgEventDeliveries(ctx, orgName, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListOrgEventDeliveriesResp(rsp)
+}
+
+// ListEventDestinationKindsWithResponse request returning *ListEventDestinationKindsResp
+func (c *ClientWithResponses) ListEventDestinationKindsWithResponse(ctx context.Context, orgName string, reqEditors ...RequestEditorFn) (*ListEventDestinationKindsResp, error) {
+	rsp, err := c.ListEventDestinationKinds(ctx, orgName, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListEventDestinationKindsResp(rsp)
+}
+
+// ListEventDestinationsWithResponse request returning *ListEventDestinationsResp
+func (c *ClientWithResponses) ListEventDestinationsWithResponse(ctx context.Context, orgName string, reqEditors ...RequestEditorFn) (*ListEventDestinationsResp, error) {
+	rsp, err := c.ListEventDestinations(ctx, orgName, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListEventDestinationsResp(rsp)
+}
+
+// CreateEventDestinationWithBodyWithResponse request with arbitrary body returning *CreateEventDestinationResp
+func (c *ClientWithResponses) CreateEventDestinationWithBodyWithResponse(ctx context.Context, orgName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateEventDestinationResp, error) {
+	rsp, err := c.CreateEventDestinationWithBody(ctx, orgName, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateEventDestinationResp(rsp)
+}
+
+func (c *ClientWithResponses) CreateEventDestinationWithResponse(ctx context.Context, orgName string, body CreateEventDestinationJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateEventDestinationResp, error) {
+	rsp, err := c.CreateEventDestination(ctx, orgName, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateEventDestinationResp(rsp)
+}
+
+// DeleteEventDestinationWithResponse request returning *DeleteEventDestinationResp
+func (c *ClientWithResponses) DeleteEventDestinationWithResponse(ctx context.Context, orgName string, destinationId string, reqEditors ...RequestEditorFn) (*DeleteEventDestinationResp, error) {
+	rsp, err := c.DeleteEventDestination(ctx, orgName, destinationId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteEventDestinationResp(rsp)
+}
+
+// GetEventDestinationWithResponse request returning *GetEventDestinationResp
+func (c *ClientWithResponses) GetEventDestinationWithResponse(ctx context.Context, orgName string, destinationId string, reqEditors ...RequestEditorFn) (*GetEventDestinationResp, error) {
+	rsp, err := c.GetEventDestination(ctx, orgName, destinationId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetEventDestinationResp(rsp)
+}
+
+// UpdateEventDestinationWithBodyWithResponse request with arbitrary body returning *UpdateEventDestinationResp
+func (c *ClientWithResponses) UpdateEventDestinationWithBodyWithResponse(ctx context.Context, orgName string, destinationId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateEventDestinationResp, error) {
+	rsp, err := c.UpdateEventDestinationWithBody(ctx, orgName, destinationId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateEventDestinationResp(rsp)
+}
+
+func (c *ClientWithResponses) UpdateEventDestinationWithResponse(ctx context.Context, orgName string, destinationId string, body UpdateEventDestinationJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateEventDestinationResp, error) {
+	rsp, err := c.UpdateEventDestination(ctx, orgName, destinationId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateEventDestinationResp(rsp)
+}
+
+// RotateEventDestinationSecretWithResponse request returning *RotateEventDestinationSecretResp
+func (c *ClientWithResponses) RotateEventDestinationSecretWithResponse(ctx context.Context, orgName string, destinationId string, reqEditors ...RequestEditorFn) (*RotateEventDestinationSecretResp, error) {
+	rsp, err := c.RotateEventDestinationSecret(ctx, orgName, destinationId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRotateEventDestinationSecretResp(rsp)
+}
+
+// TestEventDestinationWithResponse request returning *TestEventDestinationResp
+func (c *ClientWithResponses) TestEventDestinationWithResponse(ctx context.Context, orgName string, destinationId string, reqEditors ...RequestEditorFn) (*TestEventDestinationResp, error) {
+	rsp, err := c.TestEventDestination(ctx, orgName, destinationId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseTestEventDestinationResp(rsp)
+}
+
+// ListEventTypesWithResponse request returning *ListEventTypesResp
+func (c *ClientWithResponses) ListEventTypesWithResponse(ctx context.Context, orgName string, params *ListEventTypesParams, reqEditors ...RequestEditorFn) (*ListEventTypesResp, error) {
+	rsp, err := c.ListEventTypes(ctx, orgName, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListEventTypesResp(rsp)
+}
+
+// ListOrgEventSubscriptionsWithResponse request returning *ListOrgEventSubscriptionsResp
+func (c *ClientWithResponses) ListOrgEventSubscriptionsWithResponse(ctx context.Context, orgName string, reqEditors ...RequestEditorFn) (*ListOrgEventSubscriptionsResp, error) {
+	rsp, err := c.ListOrgEventSubscriptions(ctx, orgName, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListOrgEventSubscriptionsResp(rsp)
+}
+
+// CreateOrgEventSubscriptionWithBodyWithResponse request with arbitrary body returning *CreateOrgEventSubscriptionResp
+func (c *ClientWithResponses) CreateOrgEventSubscriptionWithBodyWithResponse(ctx context.Context, orgName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateOrgEventSubscriptionResp, error) {
+	rsp, err := c.CreateOrgEventSubscriptionWithBody(ctx, orgName, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateOrgEventSubscriptionResp(rsp)
+}
+
+func (c *ClientWithResponses) CreateOrgEventSubscriptionWithResponse(ctx context.Context, orgName string, body CreateOrgEventSubscriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateOrgEventSubscriptionResp, error) {
+	rsp, err := c.CreateOrgEventSubscription(ctx, orgName, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateOrgEventSubscriptionResp(rsp)
+}
+
+// DeleteOrgEventSubscriptionWithResponse request returning *DeleteOrgEventSubscriptionResp
+func (c *ClientWithResponses) DeleteOrgEventSubscriptionWithResponse(ctx context.Context, orgName string, subscriptionId string, reqEditors ...RequestEditorFn) (*DeleteOrgEventSubscriptionResp, error) {
+	rsp, err := c.DeleteOrgEventSubscription(ctx, orgName, subscriptionId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteOrgEventSubscriptionResp(rsp)
+}
+
+// GetOrgEventSubscriptionWithResponse request returning *GetOrgEventSubscriptionResp
+func (c *ClientWithResponses) GetOrgEventSubscriptionWithResponse(ctx context.Context, orgName string, subscriptionId string, reqEditors ...RequestEditorFn) (*GetOrgEventSubscriptionResp, error) {
+	rsp, err := c.GetOrgEventSubscription(ctx, orgName, subscriptionId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetOrgEventSubscriptionResp(rsp)
+}
+
+// UpdateOrgEventSubscriptionWithBodyWithResponse request with arbitrary body returning *UpdateOrgEventSubscriptionResp
+func (c *ClientWithResponses) UpdateOrgEventSubscriptionWithBodyWithResponse(ctx context.Context, orgName string, subscriptionId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateOrgEventSubscriptionResp, error) {
+	rsp, err := c.UpdateOrgEventSubscriptionWithBody(ctx, orgName, subscriptionId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateOrgEventSubscriptionResp(rsp)
+}
+
+func (c *ClientWithResponses) UpdateOrgEventSubscriptionWithResponse(ctx context.Context, orgName string, subscriptionId string, body UpdateOrgEventSubscriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateOrgEventSubscriptionResp, error) {
+	rsp, err := c.UpdateOrgEventSubscription(ctx, orgName, subscriptionId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateOrgEventSubscriptionResp(rsp)
+}
+
 // ListGatewaysWithResponse request returning *ListGatewaysResp
 func (c *ClientWithResponses) ListGatewaysWithResponse(ctx context.Context, orgName string, params *ListGatewaysParams, reqEditors ...RequestEditorFn) (*ListGatewaysResp, error) {
 	rsp, err := c.ListGateways(ctx, orgName, params, reqEditors...)
@@ -25490,8 +34370,8 @@ func (c *ClientWithResponses) UpdateGatewayWithResponse(ctx context.Context, org
 }
 
 // GetGatewayEnvironmentsWithResponse request returning *GetGatewayEnvironmentsResp
-func (c *ClientWithResponses) GetGatewayEnvironmentsWithResponse(ctx context.Context, orgName string, gatewayID string, reqEditors ...RequestEditorFn) (*GetGatewayEnvironmentsResp, error) {
-	rsp, err := c.GetGatewayEnvironments(ctx, orgName, gatewayID, reqEditors...)
+func (c *ClientWithResponses) GetGatewayEnvironmentsWithResponse(ctx context.Context, orgName string, gatewayID string, params *GetGatewayEnvironmentsParams, reqEditors ...RequestEditorFn) (*GetGatewayEnvironmentsResp, error) {
+	rsp, err := c.GetGatewayEnvironments(ctx, orgName, gatewayID, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -26066,6 +34946,15 @@ func (c *ClientWithResponses) ListLLMProviderConsumersWithResponse(ctx context.C
 	return ParseListLLMProviderConsumersResp(rsp)
 }
 
+// ListLLMProviderDeploymentHistoryWithResponse request returning *ListLLMProviderDeploymentHistoryResp
+func (c *ClientWithResponses) ListLLMProviderDeploymentHistoryWithResponse(ctx context.Context, orgName string, providerId string, params *ListLLMProviderDeploymentHistoryParams, reqEditors ...RequestEditorFn) (*ListLLMProviderDeploymentHistoryResp, error) {
+	rsp, err := c.ListLLMProviderDeploymentHistory(ctx, orgName, providerId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListLLMProviderDeploymentHistoryResp(rsp)
+}
+
 // GetLLMProviderDeploymentsWithResponse request returning *GetLLMProviderDeploymentsResp
 func (c *ClientWithResponses) GetLLMProviderDeploymentsWithResponse(ctx context.Context, orgName string, providerId string, params *GetLLMProviderDeploymentsParams, reqEditors ...RequestEditorFn) (*GetLLMProviderDeploymentsResp, error) {
 	rsp, err := c.GetLLMProviderDeployments(ctx, orgName, providerId, params, reqEditors...)
@@ -26181,8 +35070,8 @@ func (c *ClientWithResponses) FetchMCPProxyServerInfoWithResponse(ctx context.Co
 }
 
 // ListAvailableMCPPoliciesWithResponse request returning *ListAvailableMCPPoliciesResp
-func (c *ClientWithResponses) ListAvailableMCPPoliciesWithResponse(ctx context.Context, orgName string, reqEditors ...RequestEditorFn) (*ListAvailableMCPPoliciesResp, error) {
-	rsp, err := c.ListAvailableMCPPolicies(ctx, orgName, reqEditors...)
+func (c *ClientWithResponses) ListAvailableMCPPoliciesWithResponse(ctx context.Context, orgName string, params *ListAvailableMCPPoliciesParams, reqEditors ...RequestEditorFn) (*ListAvailableMCPPoliciesResp, error) {
+	rsp, err := c.ListAvailableMCPPolicies(ctx, orgName, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -26373,8 +35262,8 @@ func (c *ClientWithResponses) DeleteAgentWithResponse(ctx context.Context, orgNa
 }
 
 // GetAgentWithResponse request returning *GetAgentResp
-func (c *ClientWithResponses) GetAgentWithResponse(ctx context.Context, orgName string, projName string, agentName string, reqEditors ...RequestEditorFn) (*GetAgentResp, error) {
-	rsp, err := c.GetAgent(ctx, orgName, projName, agentName, reqEditors...)
+func (c *ClientWithResponses) GetAgentWithResponse(ctx context.Context, orgName string, projName string, agentName string, params *GetAgentParams, reqEditors ...RequestEditorFn) (*GetAgentResp, error) {
+	rsp, err := c.GetAgent(ctx, orgName, projName, agentName, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -26684,6 +35573,85 @@ func (c *ClientWithResponses) RotateAgentAPIKeyWithResponse(ctx context.Context,
 		return nil, err
 	}
 	return ParseRotateAgentAPIKeyResp(rsp)
+}
+
+// ListAgentEventDeliveriesWithResponse request returning *ListAgentEventDeliveriesResp
+func (c *ClientWithResponses) ListAgentEventDeliveriesWithResponse(ctx context.Context, orgName string, projName string, agentName string, params *ListAgentEventDeliveriesParams, reqEditors ...RequestEditorFn) (*ListAgentEventDeliveriesResp, error) {
+	rsp, err := c.ListAgentEventDeliveries(ctx, orgName, projName, agentName, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListAgentEventDeliveriesResp(rsp)
+}
+
+// ListAgentEventDestinationsWithResponse request returning *ListAgentEventDestinationsResp
+func (c *ClientWithResponses) ListAgentEventDestinationsWithResponse(ctx context.Context, orgName string, projName string, agentName string, reqEditors ...RequestEditorFn) (*ListAgentEventDestinationsResp, error) {
+	rsp, err := c.ListAgentEventDestinations(ctx, orgName, projName, agentName, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListAgentEventDestinationsResp(rsp)
+}
+
+// ListAgentEventSubscriptionsWithResponse request returning *ListAgentEventSubscriptionsResp
+func (c *ClientWithResponses) ListAgentEventSubscriptionsWithResponse(ctx context.Context, orgName string, projName string, agentName string, reqEditors ...RequestEditorFn) (*ListAgentEventSubscriptionsResp, error) {
+	rsp, err := c.ListAgentEventSubscriptions(ctx, orgName, projName, agentName, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListAgentEventSubscriptionsResp(rsp)
+}
+
+// CreateAgentEventSubscriptionWithBodyWithResponse request with arbitrary body returning *CreateAgentEventSubscriptionResp
+func (c *ClientWithResponses) CreateAgentEventSubscriptionWithBodyWithResponse(ctx context.Context, orgName string, projName string, agentName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateAgentEventSubscriptionResp, error) {
+	rsp, err := c.CreateAgentEventSubscriptionWithBody(ctx, orgName, projName, agentName, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateAgentEventSubscriptionResp(rsp)
+}
+
+func (c *ClientWithResponses) CreateAgentEventSubscriptionWithResponse(ctx context.Context, orgName string, projName string, agentName string, body CreateAgentEventSubscriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateAgentEventSubscriptionResp, error) {
+	rsp, err := c.CreateAgentEventSubscription(ctx, orgName, projName, agentName, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateAgentEventSubscriptionResp(rsp)
+}
+
+// DeleteAgentEventSubscriptionWithResponse request returning *DeleteAgentEventSubscriptionResp
+func (c *ClientWithResponses) DeleteAgentEventSubscriptionWithResponse(ctx context.Context, orgName string, projName string, agentName string, subscriptionId string, reqEditors ...RequestEditorFn) (*DeleteAgentEventSubscriptionResp, error) {
+	rsp, err := c.DeleteAgentEventSubscription(ctx, orgName, projName, agentName, subscriptionId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteAgentEventSubscriptionResp(rsp)
+}
+
+// GetAgentEventSubscriptionWithResponse request returning *GetAgentEventSubscriptionResp
+func (c *ClientWithResponses) GetAgentEventSubscriptionWithResponse(ctx context.Context, orgName string, projName string, agentName string, subscriptionId string, reqEditors ...RequestEditorFn) (*GetAgentEventSubscriptionResp, error) {
+	rsp, err := c.GetAgentEventSubscription(ctx, orgName, projName, agentName, subscriptionId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetAgentEventSubscriptionResp(rsp)
+}
+
+// UpdateAgentEventSubscriptionWithBodyWithResponse request with arbitrary body returning *UpdateAgentEventSubscriptionResp
+func (c *ClientWithResponses) UpdateAgentEventSubscriptionWithBodyWithResponse(ctx context.Context, orgName string, projName string, agentName string, subscriptionId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateAgentEventSubscriptionResp, error) {
+	rsp, err := c.UpdateAgentEventSubscriptionWithBody(ctx, orgName, projName, agentName, subscriptionId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateAgentEventSubscriptionResp(rsp)
+}
+
+func (c *ClientWithResponses) UpdateAgentEventSubscriptionWithResponse(ctx context.Context, orgName string, projName string, agentName string, subscriptionId string, body UpdateAgentEventSubscriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateAgentEventSubscriptionResp, error) {
+	rsp, err := c.UpdateAgentEventSubscription(ctx, orgName, projName, agentName, subscriptionId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateAgentEventSubscriptionResp(rsp)
 }
 
 // GetAgentGroupsWithResponse request returning *GetAgentGroupsResp
@@ -27043,6 +36011,41 @@ func (c *ClientWithResponses) UpdateMonitorWithResponse(ctx context.Context, org
 	return ParseUpdateMonitorResp(rsp)
 }
 
+// DeleteMonitorAlertWithResponse request returning *DeleteMonitorAlertResp
+func (c *ClientWithResponses) DeleteMonitorAlertWithResponse(ctx context.Context, orgName string, projName string, agentName string, monitorName string, reqEditors ...RequestEditorFn) (*DeleteMonitorAlertResp, error) {
+	rsp, err := c.DeleteMonitorAlert(ctx, orgName, projName, agentName, monitorName, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteMonitorAlertResp(rsp)
+}
+
+// GetMonitorAlertWithResponse request returning *GetMonitorAlertResp
+func (c *ClientWithResponses) GetMonitorAlertWithResponse(ctx context.Context, orgName string, projName string, agentName string, monitorName string, reqEditors ...RequestEditorFn) (*GetMonitorAlertResp, error) {
+	rsp, err := c.GetMonitorAlert(ctx, orgName, projName, agentName, monitorName, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetMonitorAlertResp(rsp)
+}
+
+// PutMonitorAlertWithBodyWithResponse request with arbitrary body returning *PutMonitorAlertResp
+func (c *ClientWithResponses) PutMonitorAlertWithBodyWithResponse(ctx context.Context, orgName string, projName string, agentName string, monitorName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PutMonitorAlertResp, error) {
+	rsp, err := c.PutMonitorAlertWithBody(ctx, orgName, projName, agentName, monitorName, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePutMonitorAlertResp(rsp)
+}
+
+func (c *ClientWithResponses) PutMonitorAlertWithResponse(ctx context.Context, orgName string, projName string, agentName string, monitorName string, body PutMonitorAlertJSONRequestBody, reqEditors ...RequestEditorFn) (*PutMonitorAlertResp, error) {
+	rsp, err := c.PutMonitorAlert(ctx, orgName, projName, agentName, monitorName, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePutMonitorAlertResp(rsp)
+}
+
 // ListMonitorRunsWithResponse request returning *ListMonitorRunsResp
 func (c *ClientWithResponses) ListMonitorRunsWithResponse(ctx context.Context, orgName string, projName string, agentName string, monitorName string, params *ListMonitorRunsParams, reqEditors ...RequestEditorFn) (*ListMonitorRunsResp, error) {
 	rsp, err := c.ListMonitorRuns(ctx, orgName, projName, agentName, monitorName, params, reqEditors...)
@@ -27254,6 +36257,85 @@ func (c *ClientWithResponses) GetDeploymentPipelineWithResponse(ctx context.Cont
 	return ParseGetDeploymentPipelineResp(rsp)
 }
 
+// ListProjectEventDeliveriesWithResponse request returning *ListProjectEventDeliveriesResp
+func (c *ClientWithResponses) ListProjectEventDeliveriesWithResponse(ctx context.Context, orgName string, projName string, params *ListProjectEventDeliveriesParams, reqEditors ...RequestEditorFn) (*ListProjectEventDeliveriesResp, error) {
+	rsp, err := c.ListProjectEventDeliveries(ctx, orgName, projName, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListProjectEventDeliveriesResp(rsp)
+}
+
+// ListProjectEventDestinationsWithResponse request returning *ListProjectEventDestinationsResp
+func (c *ClientWithResponses) ListProjectEventDestinationsWithResponse(ctx context.Context, orgName string, projName string, reqEditors ...RequestEditorFn) (*ListProjectEventDestinationsResp, error) {
+	rsp, err := c.ListProjectEventDestinations(ctx, orgName, projName, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListProjectEventDestinationsResp(rsp)
+}
+
+// ListProjectEventSubscriptionsWithResponse request returning *ListProjectEventSubscriptionsResp
+func (c *ClientWithResponses) ListProjectEventSubscriptionsWithResponse(ctx context.Context, orgName string, projName string, reqEditors ...RequestEditorFn) (*ListProjectEventSubscriptionsResp, error) {
+	rsp, err := c.ListProjectEventSubscriptions(ctx, orgName, projName, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListProjectEventSubscriptionsResp(rsp)
+}
+
+// CreateProjectEventSubscriptionWithBodyWithResponse request with arbitrary body returning *CreateProjectEventSubscriptionResp
+func (c *ClientWithResponses) CreateProjectEventSubscriptionWithBodyWithResponse(ctx context.Context, orgName string, projName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateProjectEventSubscriptionResp, error) {
+	rsp, err := c.CreateProjectEventSubscriptionWithBody(ctx, orgName, projName, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateProjectEventSubscriptionResp(rsp)
+}
+
+func (c *ClientWithResponses) CreateProjectEventSubscriptionWithResponse(ctx context.Context, orgName string, projName string, body CreateProjectEventSubscriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateProjectEventSubscriptionResp, error) {
+	rsp, err := c.CreateProjectEventSubscription(ctx, orgName, projName, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateProjectEventSubscriptionResp(rsp)
+}
+
+// DeleteProjectEventSubscriptionWithResponse request returning *DeleteProjectEventSubscriptionResp
+func (c *ClientWithResponses) DeleteProjectEventSubscriptionWithResponse(ctx context.Context, orgName string, projName string, subscriptionId string, reqEditors ...RequestEditorFn) (*DeleteProjectEventSubscriptionResp, error) {
+	rsp, err := c.DeleteProjectEventSubscription(ctx, orgName, projName, subscriptionId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteProjectEventSubscriptionResp(rsp)
+}
+
+// GetProjectEventSubscriptionWithResponse request returning *GetProjectEventSubscriptionResp
+func (c *ClientWithResponses) GetProjectEventSubscriptionWithResponse(ctx context.Context, orgName string, projName string, subscriptionId string, reqEditors ...RequestEditorFn) (*GetProjectEventSubscriptionResp, error) {
+	rsp, err := c.GetProjectEventSubscription(ctx, orgName, projName, subscriptionId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetProjectEventSubscriptionResp(rsp)
+}
+
+// UpdateProjectEventSubscriptionWithBodyWithResponse request with arbitrary body returning *UpdateProjectEventSubscriptionResp
+func (c *ClientWithResponses) UpdateProjectEventSubscriptionWithBodyWithResponse(ctx context.Context, orgName string, projName string, subscriptionId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateProjectEventSubscriptionResp, error) {
+	rsp, err := c.UpdateProjectEventSubscriptionWithBody(ctx, orgName, projName, subscriptionId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateProjectEventSubscriptionResp(rsp)
+}
+
+func (c *ClientWithResponses) UpdateProjectEventSubscriptionWithResponse(ctx context.Context, orgName string, projName string, subscriptionId string, body UpdateProjectEventSubscriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateProjectEventSubscriptionResp, error) {
+	rsp, err := c.UpdateProjectEventSubscription(ctx, orgName, projName, subscriptionId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateProjectEventSubscriptionResp(rsp)
+}
+
 // ListLLMProxiesWithResponse request returning *ListLLMProxiesResp
 func (c *ClientWithResponses) ListLLMProxiesWithResponse(ctx context.Context, orgName string, projName string, params *ListLLMProxiesParams, reqEditors ...RequestEditorFn) (*ListLLMProxiesResp, error) {
 	rsp, err := c.ListLLMProxies(ctx, orgName, projName, params, reqEditors...)
@@ -27429,6 +36511,215 @@ func (c *ClientWithResponses) GetLLMProxyDeploymentWithResponse(ctx context.Cont
 	return ParseGetLLMProxyDeploymentResp(rsp)
 }
 
+// ListProjectMCPProxiesWithResponse request returning *ListProjectMCPProxiesResp
+func (c *ClientWithResponses) ListProjectMCPProxiesWithResponse(ctx context.Context, orgName string, projName string, params *ListProjectMCPProxiesParams, reqEditors ...RequestEditorFn) (*ListProjectMCPProxiesResp, error) {
+	rsp, err := c.ListProjectMCPProxies(ctx, orgName, projName, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListProjectMCPProxiesResp(rsp)
+}
+
+// DeleteProjectMCPProxyWithResponse request returning *DeleteProjectMCPProxyResp
+func (c *ClientWithResponses) DeleteProjectMCPProxyWithResponse(ctx context.Context, orgName string, projName string, proxyId string, params *DeleteProjectMCPProxyParams, reqEditors ...RequestEditorFn) (*DeleteProjectMCPProxyResp, error) {
+	rsp, err := c.DeleteProjectMCPProxy(ctx, orgName, projName, proxyId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteProjectMCPProxyResp(rsp)
+}
+
+// GetProjectMCPProxyWithResponse request returning *GetProjectMCPProxyResp
+func (c *ClientWithResponses) GetProjectMCPProxyWithResponse(ctx context.Context, orgName string, projName string, proxyId string, params *GetProjectMCPProxyParams, reqEditors ...RequestEditorFn) (*GetProjectMCPProxyResp, error) {
+	rsp, err := c.GetProjectMCPProxy(ctx, orgName, projName, proxyId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetProjectMCPProxyResp(rsp)
+}
+
+// UpsertProjectMCPProxyWithBodyWithResponse request with arbitrary body returning *UpsertProjectMCPProxyResp
+func (c *ClientWithResponses) UpsertProjectMCPProxyWithBodyWithResponse(ctx context.Context, orgName string, projName string, proxyId string, params *UpsertProjectMCPProxyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpsertProjectMCPProxyResp, error) {
+	rsp, err := c.UpsertProjectMCPProxyWithBody(ctx, orgName, projName, proxyId, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpsertProjectMCPProxyResp(rsp)
+}
+
+func (c *ClientWithResponses) UpsertProjectMCPProxyWithResponse(ctx context.Context, orgName string, projName string, proxyId string, params *UpsertProjectMCPProxyParams, body UpsertProjectMCPProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*UpsertProjectMCPProxyResp, error) {
+	rsp, err := c.UpsertProjectMCPProxy(ctx, orgName, projName, proxyId, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpsertProjectMCPProxyResp(rsp)
+}
+
+// DeleteProjectMCPProxyEnvironmentWithResponse request returning *DeleteProjectMCPProxyEnvironmentResp
+func (c *ClientWithResponses) DeleteProjectMCPProxyEnvironmentWithResponse(ctx context.Context, orgName string, projName string, proxyId string, envName string, params *DeleteProjectMCPProxyEnvironmentParams, reqEditors ...RequestEditorFn) (*DeleteProjectMCPProxyEnvironmentResp, error) {
+	rsp, err := c.DeleteProjectMCPProxyEnvironment(ctx, orgName, projName, proxyId, envName, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteProjectMCPProxyEnvironmentResp(rsp)
+}
+
+// GetProjectMCPProxyEnvironmentWithResponse request returning *GetProjectMCPProxyEnvironmentResp
+func (c *ClientWithResponses) GetProjectMCPProxyEnvironmentWithResponse(ctx context.Context, orgName string, projName string, proxyId string, envName string, params *GetProjectMCPProxyEnvironmentParams, reqEditors ...RequestEditorFn) (*GetProjectMCPProxyEnvironmentResp, error) {
+	rsp, err := c.GetProjectMCPProxyEnvironment(ctx, orgName, projName, proxyId, envName, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetProjectMCPProxyEnvironmentResp(rsp)
+}
+
+// PutProjectMCPProxyEnvironmentWithBodyWithResponse request with arbitrary body returning *PutProjectMCPProxyEnvironmentResp
+func (c *ClientWithResponses) PutProjectMCPProxyEnvironmentWithBodyWithResponse(ctx context.Context, orgName string, projName string, proxyId string, envName string, params *PutProjectMCPProxyEnvironmentParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PutProjectMCPProxyEnvironmentResp, error) {
+	rsp, err := c.PutProjectMCPProxyEnvironmentWithBody(ctx, orgName, projName, proxyId, envName, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePutProjectMCPProxyEnvironmentResp(rsp)
+}
+
+func (c *ClientWithResponses) PutProjectMCPProxyEnvironmentWithResponse(ctx context.Context, orgName string, projName string, proxyId string, envName string, params *PutProjectMCPProxyEnvironmentParams, body PutProjectMCPProxyEnvironmentJSONRequestBody, reqEditors ...RequestEditorFn) (*PutProjectMCPProxyEnvironmentResp, error) {
+	rsp, err := c.PutProjectMCPProxyEnvironment(ctx, orgName, projName, proxyId, envName, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePutProjectMCPProxyEnvironmentResp(rsp)
+}
+
+// ListProjectMCPProxyEnvironmentAPIKeysWithResponse request returning *ListProjectMCPProxyEnvironmentAPIKeysResp
+func (c *ClientWithResponses) ListProjectMCPProxyEnvironmentAPIKeysWithResponse(ctx context.Context, orgName string, projName string, proxyId string, envName string, reqEditors ...RequestEditorFn) (*ListProjectMCPProxyEnvironmentAPIKeysResp, error) {
+	rsp, err := c.ListProjectMCPProxyEnvironmentAPIKeys(ctx, orgName, projName, proxyId, envName, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListProjectMCPProxyEnvironmentAPIKeysResp(rsp)
+}
+
+// CreateProjectMCPProxyEnvironmentAPIKeyWithBodyWithResponse request with arbitrary body returning *CreateProjectMCPProxyEnvironmentAPIKeyResp
+func (c *ClientWithResponses) CreateProjectMCPProxyEnvironmentAPIKeyWithBodyWithResponse(ctx context.Context, orgName string, projName string, proxyId string, envName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateProjectMCPProxyEnvironmentAPIKeyResp, error) {
+	rsp, err := c.CreateProjectMCPProxyEnvironmentAPIKeyWithBody(ctx, orgName, projName, proxyId, envName, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateProjectMCPProxyEnvironmentAPIKeyResp(rsp)
+}
+
+func (c *ClientWithResponses) CreateProjectMCPProxyEnvironmentAPIKeyWithResponse(ctx context.Context, orgName string, projName string, proxyId string, envName string, body CreateProjectMCPProxyEnvironmentAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateProjectMCPProxyEnvironmentAPIKeyResp, error) {
+	rsp, err := c.CreateProjectMCPProxyEnvironmentAPIKey(ctx, orgName, projName, proxyId, envName, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateProjectMCPProxyEnvironmentAPIKeyResp(rsp)
+}
+
+// IssueProjectMCPProxyEnvironmentTestAPIKeyWithBodyWithResponse request with arbitrary body returning *IssueProjectMCPProxyEnvironmentTestAPIKeyResp
+func (c *ClientWithResponses) IssueProjectMCPProxyEnvironmentTestAPIKeyWithBodyWithResponse(ctx context.Context, orgName string, projName string, proxyId string, envName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*IssueProjectMCPProxyEnvironmentTestAPIKeyResp, error) {
+	rsp, err := c.IssueProjectMCPProxyEnvironmentTestAPIKeyWithBody(ctx, orgName, projName, proxyId, envName, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseIssueProjectMCPProxyEnvironmentTestAPIKeyResp(rsp)
+}
+
+func (c *ClientWithResponses) IssueProjectMCPProxyEnvironmentTestAPIKeyWithResponse(ctx context.Context, orgName string, projName string, proxyId string, envName string, body IssueProjectMCPProxyEnvironmentTestAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*IssueProjectMCPProxyEnvironmentTestAPIKeyResp, error) {
+	rsp, err := c.IssueProjectMCPProxyEnvironmentTestAPIKey(ctx, orgName, projName, proxyId, envName, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseIssueProjectMCPProxyEnvironmentTestAPIKeyResp(rsp)
+}
+
+// RevokeProjectMCPProxyEnvironmentAPIKeyWithResponse request returning *RevokeProjectMCPProxyEnvironmentAPIKeyResp
+func (c *ClientWithResponses) RevokeProjectMCPProxyEnvironmentAPIKeyWithResponse(ctx context.Context, orgName string, projName string, proxyId string, envName string, keyName string, reqEditors ...RequestEditorFn) (*RevokeProjectMCPProxyEnvironmentAPIKeyResp, error) {
+	rsp, err := c.RevokeProjectMCPProxyEnvironmentAPIKey(ctx, orgName, projName, proxyId, envName, keyName, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRevokeProjectMCPProxyEnvironmentAPIKeyResp(rsp)
+}
+
+// RotateProjectMCPProxyEnvironmentAPIKeyWithBodyWithResponse request with arbitrary body returning *RotateProjectMCPProxyEnvironmentAPIKeyResp
+func (c *ClientWithResponses) RotateProjectMCPProxyEnvironmentAPIKeyWithBodyWithResponse(ctx context.Context, orgName string, projName string, proxyId string, envName string, keyName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RotateProjectMCPProxyEnvironmentAPIKeyResp, error) {
+	rsp, err := c.RotateProjectMCPProxyEnvironmentAPIKeyWithBody(ctx, orgName, projName, proxyId, envName, keyName, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRotateProjectMCPProxyEnvironmentAPIKeyResp(rsp)
+}
+
+func (c *ClientWithResponses) RotateProjectMCPProxyEnvironmentAPIKeyWithResponse(ctx context.Context, orgName string, projName string, proxyId string, envName string, keyName string, body RotateProjectMCPProxyEnvironmentAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*RotateProjectMCPProxyEnvironmentAPIKeyResp, error) {
+	rsp, err := c.RotateProjectMCPProxyEnvironmentAPIKey(ctx, orgName, projName, proxyId, envName, keyName, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRotateProjectMCPProxyEnvironmentAPIKeyResp(rsp)
+}
+
+// RefreshProjectMCPProxyEnvironmentCapabilitiesWithResponse request returning *RefreshProjectMCPProxyEnvironmentCapabilitiesResp
+func (c *ClientWithResponses) RefreshProjectMCPProxyEnvironmentCapabilitiesWithResponse(ctx context.Context, orgName string, projName string, proxyId string, envName string, reqEditors ...RequestEditorFn) (*RefreshProjectMCPProxyEnvironmentCapabilitiesResp, error) {
+	rsp, err := c.RefreshProjectMCPProxyEnvironmentCapabilities(ctx, orgName, projName, proxyId, envName, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRefreshProjectMCPProxyEnvironmentCapabilitiesResp(rsp)
+}
+
+// ListProjectMCPProxyScopesWithResponse request returning *ListProjectMCPProxyScopesResp
+func (c *ClientWithResponses) ListProjectMCPProxyScopesWithResponse(ctx context.Context, orgName string, projName string, proxyId string, params *ListProjectMCPProxyScopesParams, reqEditors ...RequestEditorFn) (*ListProjectMCPProxyScopesResp, error) {
+	rsp, err := c.ListProjectMCPProxyScopes(ctx, orgName, projName, proxyId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListProjectMCPProxyScopesResp(rsp)
+}
+
+// CreateProjectMCPProxyScopeWithBodyWithResponse request with arbitrary body returning *CreateProjectMCPProxyScopeResp
+func (c *ClientWithResponses) CreateProjectMCPProxyScopeWithBodyWithResponse(ctx context.Context, orgName string, projName string, proxyId string, params *CreateProjectMCPProxyScopeParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateProjectMCPProxyScopeResp, error) {
+	rsp, err := c.CreateProjectMCPProxyScopeWithBody(ctx, orgName, projName, proxyId, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateProjectMCPProxyScopeResp(rsp)
+}
+
+func (c *ClientWithResponses) CreateProjectMCPProxyScopeWithResponse(ctx context.Context, orgName string, projName string, proxyId string, params *CreateProjectMCPProxyScopeParams, body CreateProjectMCPProxyScopeJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateProjectMCPProxyScopeResp, error) {
+	rsp, err := c.CreateProjectMCPProxyScope(ctx, orgName, projName, proxyId, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateProjectMCPProxyScopeResp(rsp)
+}
+
+// DeleteProjectMCPProxyScopeWithResponse request returning *DeleteProjectMCPProxyScopeResp
+func (c *ClientWithResponses) DeleteProjectMCPProxyScopeWithResponse(ctx context.Context, orgName string, projName string, proxyId string, scopeAction string, params *DeleteProjectMCPProxyScopeParams, reqEditors ...RequestEditorFn) (*DeleteProjectMCPProxyScopeResp, error) {
+	rsp, err := c.DeleteProjectMCPProxyScope(ctx, orgName, projName, proxyId, scopeAction, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteProjectMCPProxyScopeResp(rsp)
+}
+
+// UpdateProjectMCPProxyScopeWithBodyWithResponse request with arbitrary body returning *UpdateProjectMCPProxyScopeResp
+func (c *ClientWithResponses) UpdateProjectMCPProxyScopeWithBodyWithResponse(ctx context.Context, orgName string, projName string, proxyId string, scopeAction string, params *UpdateProjectMCPProxyScopeParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateProjectMCPProxyScopeResp, error) {
+	rsp, err := c.UpdateProjectMCPProxyScopeWithBody(ctx, orgName, projName, proxyId, scopeAction, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateProjectMCPProxyScopeResp(rsp)
+}
+
+func (c *ClientWithResponses) UpdateProjectMCPProxyScopeWithResponse(ctx context.Context, orgName string, projName string, proxyId string, scopeAction string, params *UpdateProjectMCPProxyScopeParams, body UpdateProjectMCPProxyScopeJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateProjectMCPProxyScopeResp, error) {
+	rsp, err := c.UpdateProjectMCPProxyScope(ctx, orgName, projName, proxyId, scopeAction, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateProjectMCPProxyScopeResp(rsp)
+}
+
 // ListRepositoryBranchesWithBodyWithResponse request with arbitrary body returning *ListRepositoryBranchesResp
 func (c *ClientWithResponses) ListRepositoryBranchesWithBodyWithResponse(ctx context.Context, orgName string, params *ListRepositoryBranchesParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ListRepositoryBranchesResp, error) {
 	rsp, err := c.ListRepositoryBranchesWithBody(ctx, orgName, params, contentType, body, reqEditors...)
@@ -27461,6 +36752,366 @@ func (c *ClientWithResponses) ListRepositoryCommitsWithResponse(ctx context.Cont
 		return nil, err
 	}
 	return ParseListRepositoryCommitsResp(rsp)
+}
+
+// ListSelfHostedGatewaysWithResponse request returning *ListSelfHostedGatewaysResp
+func (c *ClientWithResponses) ListSelfHostedGatewaysWithResponse(ctx context.Context, orgName string, params *ListSelfHostedGatewaysParams, reqEditors ...RequestEditorFn) (*ListSelfHostedGatewaysResp, error) {
+	rsp, err := c.ListSelfHostedGateways(ctx, orgName, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListSelfHostedGatewaysResp(rsp)
+}
+
+// RegisterSelfHostedGatewayWithBodyWithResponse request with arbitrary body returning *RegisterSelfHostedGatewayResp
+func (c *ClientWithResponses) RegisterSelfHostedGatewayWithBodyWithResponse(ctx context.Context, orgName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RegisterSelfHostedGatewayResp, error) {
+	rsp, err := c.RegisterSelfHostedGatewayWithBody(ctx, orgName, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRegisterSelfHostedGatewayResp(rsp)
+}
+
+func (c *ClientWithResponses) RegisterSelfHostedGatewayWithResponse(ctx context.Context, orgName string, body RegisterSelfHostedGatewayJSONRequestBody, reqEditors ...RequestEditorFn) (*RegisterSelfHostedGatewayResp, error) {
+	rsp, err := c.RegisterSelfHostedGateway(ctx, orgName, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRegisterSelfHostedGatewayResp(rsp)
+}
+
+// DeleteSelfHostedGatewayWithResponse request returning *DeleteSelfHostedGatewayResp
+func (c *ClientWithResponses) DeleteSelfHostedGatewayWithResponse(ctx context.Context, orgName string, gatewayID openapi_types.UUID, reqEditors ...RequestEditorFn) (*DeleteSelfHostedGatewayResp, error) {
+	rsp, err := c.DeleteSelfHostedGateway(ctx, orgName, gatewayID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteSelfHostedGatewayResp(rsp)
+}
+
+// GetSelfHostedGatewayWithResponse request returning *GetSelfHostedGatewayResp
+func (c *ClientWithResponses) GetSelfHostedGatewayWithResponse(ctx context.Context, orgName string, gatewayID openapi_types.UUID, reqEditors ...RequestEditorFn) (*GetSelfHostedGatewayResp, error) {
+	rsp, err := c.GetSelfHostedGateway(ctx, orgName, gatewayID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetSelfHostedGatewayResp(rsp)
+}
+
+// UpdateSelfHostedGatewayWithBodyWithResponse request with arbitrary body returning *UpdateSelfHostedGatewayResp
+func (c *ClientWithResponses) UpdateSelfHostedGatewayWithBodyWithResponse(ctx context.Context, orgName string, gatewayID openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateSelfHostedGatewayResp, error) {
+	rsp, err := c.UpdateSelfHostedGatewayWithBody(ctx, orgName, gatewayID, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateSelfHostedGatewayResp(rsp)
+}
+
+func (c *ClientWithResponses) UpdateSelfHostedGatewayWithResponse(ctx context.Context, orgName string, gatewayID openapi_types.UUID, body UpdateSelfHostedGatewayJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateSelfHostedGatewayResp, error) {
+	rsp, err := c.UpdateSelfHostedGateway(ctx, orgName, gatewayID, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateSelfHostedGatewayResp(rsp)
+}
+
+// ListSelfHostedGatewayTokensWithResponse request returning *ListSelfHostedGatewayTokensResp
+func (c *ClientWithResponses) ListSelfHostedGatewayTokensWithResponse(ctx context.Context, orgName string, gatewayID openapi_types.UUID, reqEditors ...RequestEditorFn) (*ListSelfHostedGatewayTokensResp, error) {
+	rsp, err := c.ListSelfHostedGatewayTokens(ctx, orgName, gatewayID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListSelfHostedGatewayTokensResp(rsp)
+}
+
+// CreateSelfHostedGatewayTokenWithResponse request returning *CreateSelfHostedGatewayTokenResp
+func (c *ClientWithResponses) CreateSelfHostedGatewayTokenWithResponse(ctx context.Context, orgName string, gatewayID openapi_types.UUID, reqEditors ...RequestEditorFn) (*CreateSelfHostedGatewayTokenResp, error) {
+	rsp, err := c.CreateSelfHostedGatewayToken(ctx, orgName, gatewayID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateSelfHostedGatewayTokenResp(rsp)
+}
+
+// RevokeSelfHostedGatewayTokenWithResponse request returning *RevokeSelfHostedGatewayTokenResp
+func (c *ClientWithResponses) RevokeSelfHostedGatewayTokenWithResponse(ctx context.Context, orgName string, gatewayID openapi_types.UUID, tokenID string, reqEditors ...RequestEditorFn) (*RevokeSelfHostedGatewayTokenResp, error) {
+	rsp, err := c.RevokeSelfHostedGatewayToken(ctx, orgName, gatewayID, tokenID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRevokeSelfHostedGatewayTokenResp(rsp)
+}
+
+// ListShadowConnectionsWithResponse request returning *ListShadowConnectionsResp
+func (c *ClientWithResponses) ListShadowConnectionsWithResponse(ctx context.Context, orgName string, reqEditors ...RequestEditorFn) (*ListShadowConnectionsResp, error) {
+	rsp, err := c.ListShadowConnections(ctx, orgName, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListShadowConnectionsResp(rsp)
+}
+
+// CreateShadowConnectionWithBodyWithResponse request with arbitrary body returning *CreateShadowConnectionResp
+func (c *ClientWithResponses) CreateShadowConnectionWithBodyWithResponse(ctx context.Context, orgName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateShadowConnectionResp, error) {
+	rsp, err := c.CreateShadowConnectionWithBody(ctx, orgName, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateShadowConnectionResp(rsp)
+}
+
+func (c *ClientWithResponses) CreateShadowConnectionWithResponse(ctx context.Context, orgName string, body CreateShadowConnectionJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateShadowConnectionResp, error) {
+	rsp, err := c.CreateShadowConnection(ctx, orgName, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateShadowConnectionResp(rsp)
+}
+
+// DeleteShadowConnectionWithResponse request returning *DeleteShadowConnectionResp
+func (c *ClientWithResponses) DeleteShadowConnectionWithResponse(ctx context.Context, orgName string, connectionId openapi_types.UUID, reqEditors ...RequestEditorFn) (*DeleteShadowConnectionResp, error) {
+	rsp, err := c.DeleteShadowConnection(ctx, orgName, connectionId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteShadowConnectionResp(rsp)
+}
+
+// GetShadowConnectionWithResponse request returning *GetShadowConnectionResp
+func (c *ClientWithResponses) GetShadowConnectionWithResponse(ctx context.Context, orgName string, connectionId openapi_types.UUID, reqEditors ...RequestEditorFn) (*GetShadowConnectionResp, error) {
+	rsp, err := c.GetShadowConnection(ctx, orgName, connectionId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetShadowConnectionResp(rsp)
+}
+
+// UpdateShadowConnectionWithBodyWithResponse request with arbitrary body returning *UpdateShadowConnectionResp
+func (c *ClientWithResponses) UpdateShadowConnectionWithBodyWithResponse(ctx context.Context, orgName string, connectionId openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateShadowConnectionResp, error) {
+	rsp, err := c.UpdateShadowConnectionWithBody(ctx, orgName, connectionId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateShadowConnectionResp(rsp)
+}
+
+func (c *ClientWithResponses) UpdateShadowConnectionWithResponse(ctx context.Context, orgName string, connectionId openapi_types.UUID, body UpdateShadowConnectionJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateShadowConnectionResp, error) {
+	rsp, err := c.UpdateShadowConnection(ctx, orgName, connectionId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateShadowConnectionResp(rsp)
+}
+
+// UploadShadowInventoryWithBodyWithResponse request with arbitrary body returning *UploadShadowInventoryResp
+func (c *ClientWithResponses) UploadShadowInventoryWithBodyWithResponse(ctx context.Context, orgName string, connectionId openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UploadShadowInventoryResp, error) {
+	rsp, err := c.UploadShadowInventoryWithBody(ctx, orgName, connectionId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUploadShadowInventoryResp(rsp)
+}
+
+// CreateShadowRunnerScanWithBodyWithResponse request with arbitrary body returning *CreateShadowRunnerScanResp
+func (c *ClientWithResponses) CreateShadowRunnerScanWithBodyWithResponse(ctx context.Context, orgName string, connectionId openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateShadowRunnerScanResp, error) {
+	rsp, err := c.CreateShadowRunnerScanWithBody(ctx, orgName, connectionId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateShadowRunnerScanResp(rsp)
+}
+
+func (c *ClientWithResponses) CreateShadowRunnerScanWithResponse(ctx context.Context, orgName string, connectionId openapi_types.UUID, body CreateShadowRunnerScanJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateShadowRunnerScanResp, error) {
+	rsp, err := c.CreateShadowRunnerScan(ctx, orgName, connectionId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateShadowRunnerScanResp(rsp)
+}
+
+// TestShadowConnectionWithResponse request returning *TestShadowConnectionResp
+func (c *ClientWithResponses) TestShadowConnectionWithResponse(ctx context.Context, orgName string, connectionId openapi_types.UUID, reqEditors ...RequestEditorFn) (*TestShadowConnectionResp, error) {
+	rsp, err := c.TestShadowConnection(ctx, orgName, connectionId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseTestShadowConnectionResp(rsp)
+}
+
+// DeleteShadowFindingsWithResponse request returning *DeleteShadowFindingsResp
+func (c *ClientWithResponses) DeleteShadowFindingsWithResponse(ctx context.Context, orgName string, reqEditors ...RequestEditorFn) (*DeleteShadowFindingsResp, error) {
+	rsp, err := c.DeleteShadowFindings(ctx, orgName, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteShadowFindingsResp(rsp)
+}
+
+// ListShadowFindingsWithResponse request returning *ListShadowFindingsResp
+func (c *ClientWithResponses) ListShadowFindingsWithResponse(ctx context.Context, orgName string, params *ListShadowFindingsParams, reqEditors ...RequestEditorFn) (*ListShadowFindingsResp, error) {
+	rsp, err := c.ListShadowFindings(ctx, orgName, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListShadowFindingsResp(rsp)
+}
+
+// DeleteShadowFindingWithResponse request returning *DeleteShadowFindingResp
+func (c *ClientWithResponses) DeleteShadowFindingWithResponse(ctx context.Context, orgName string, findingId openapi_types.UUID, reqEditors ...RequestEditorFn) (*DeleteShadowFindingResp, error) {
+	rsp, err := c.DeleteShadowFinding(ctx, orgName, findingId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteShadowFindingResp(rsp)
+}
+
+// GetShadowFindingWithResponse request returning *GetShadowFindingResp
+func (c *ClientWithResponses) GetShadowFindingWithResponse(ctx context.Context, orgName string, findingId openapi_types.UUID, reqEditors ...RequestEditorFn) (*GetShadowFindingResp, error) {
+	rsp, err := c.GetShadowFinding(ctx, orgName, findingId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetShadowFindingResp(rsp)
+}
+
+// SetShadowFindingHiddenWithBodyWithResponse request with arbitrary body returning *SetShadowFindingHiddenResp
+func (c *ClientWithResponses) SetShadowFindingHiddenWithBodyWithResponse(ctx context.Context, orgName string, findingId openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetShadowFindingHiddenResp, error) {
+	rsp, err := c.SetShadowFindingHiddenWithBody(ctx, orgName, findingId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSetShadowFindingHiddenResp(rsp)
+}
+
+func (c *ClientWithResponses) SetShadowFindingHiddenWithResponse(ctx context.Context, orgName string, findingId openapi_types.UUID, body SetShadowFindingHiddenJSONRequestBody, reqEditors ...RequestEditorFn) (*SetShadowFindingHiddenResp, error) {
+	rsp, err := c.SetShadowFindingHidden(ctx, orgName, findingId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSetShadowFindingHiddenResp(rsp)
+}
+
+// OnboardShadowFindingWithBodyWithResponse request with arbitrary body returning *OnboardShadowFindingResp
+func (c *ClientWithResponses) OnboardShadowFindingWithBodyWithResponse(ctx context.Context, orgName string, findingId openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*OnboardShadowFindingResp, error) {
+	rsp, err := c.OnboardShadowFindingWithBody(ctx, orgName, findingId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseOnboardShadowFindingResp(rsp)
+}
+
+func (c *ClientWithResponses) OnboardShadowFindingWithResponse(ctx context.Context, orgName string, findingId openapi_types.UUID, body OnboardShadowFindingJSONRequestBody, reqEditors ...RequestEditorFn) (*OnboardShadowFindingResp, error) {
+	rsp, err := c.OnboardShadowFinding(ctx, orgName, findingId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseOnboardShadowFindingResp(rsp)
+}
+
+// GetShadowInventoryTemplateWithResponse request returning *GetShadowInventoryTemplateResp
+func (c *ClientWithResponses) GetShadowInventoryTemplateWithResponse(ctx context.Context, orgName string, params *GetShadowInventoryTemplateParams, reqEditors ...RequestEditorFn) (*GetShadowInventoryTemplateResp, error) {
+	rsp, err := c.GetShadowInventoryTemplate(ctx, orgName, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetShadowInventoryTemplateResp(rsp)
+}
+
+// ListShadowAgentProvidersWithResponse request returning *ListShadowAgentProvidersResp
+func (c *ClientWithResponses) ListShadowAgentProvidersWithResponse(ctx context.Context, orgName string, reqEditors ...RequestEditorFn) (*ListShadowAgentProvidersResp, error) {
+	rsp, err := c.ListShadowAgentProviders(ctx, orgName, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListShadowAgentProvidersResp(rsp)
+}
+
+// ClearShadowScansWithResponse request returning *ClearShadowScansResp
+func (c *ClientWithResponses) ClearShadowScansWithResponse(ctx context.Context, orgName string, reqEditors ...RequestEditorFn) (*ClearShadowScansResp, error) {
+	rsp, err := c.ClearShadowScans(ctx, orgName, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseClearShadowScansResp(rsp)
+}
+
+// ListShadowScansWithResponse request returning *ListShadowScansResp
+func (c *ClientWithResponses) ListShadowScansWithResponse(ctx context.Context, orgName string, params *ListShadowScansParams, reqEditors ...RequestEditorFn) (*ListShadowScansResp, error) {
+	rsp, err := c.ListShadowScans(ctx, orgName, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListShadowScansResp(rsp)
+}
+
+// CreateShadowScanWithBodyWithResponse request with arbitrary body returning *CreateShadowScanResp
+func (c *ClientWithResponses) CreateShadowScanWithBodyWithResponse(ctx context.Context, orgName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateShadowScanResp, error) {
+	rsp, err := c.CreateShadowScanWithBody(ctx, orgName, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateShadowScanResp(rsp)
+}
+
+func (c *ClientWithResponses) CreateShadowScanWithResponse(ctx context.Context, orgName string, body CreateShadowScanJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateShadowScanResp, error) {
+	rsp, err := c.CreateShadowScan(ctx, orgName, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateShadowScanResp(rsp)
+}
+
+// DeleteShadowScanWithResponse request returning *DeleteShadowScanResp
+func (c *ClientWithResponses) DeleteShadowScanWithResponse(ctx context.Context, orgName string, scanId openapi_types.UUID, reqEditors ...RequestEditorFn) (*DeleteShadowScanResp, error) {
+	rsp, err := c.DeleteShadowScan(ctx, orgName, scanId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteShadowScanResp(rsp)
+}
+
+// GetShadowScanWithResponse request returning *GetShadowScanResp
+func (c *ClientWithResponses) GetShadowScanWithResponse(ctx context.Context, orgName string, scanId openapi_types.UUID, reqEditors ...RequestEditorFn) (*GetShadowScanResp, error) {
+	rsp, err := c.GetShadowScan(ctx, orgName, scanId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetShadowScanResp(rsp)
+}
+
+// CancelShadowScanWithResponse request returning *CancelShadowScanResp
+func (c *ClientWithResponses) CancelShadowScanWithResponse(ctx context.Context, orgName string, scanId openapi_types.UUID, reqEditors ...RequestEditorFn) (*CancelShadowScanResp, error) {
+	rsp, err := c.CancelShadowScan(ctx, orgName, scanId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCancelShadowScanResp(rsp)
+}
+
+// UploadShadowScanResultsWithBodyWithResponse request with arbitrary body returning *UploadShadowScanResultsResp
+func (c *ClientWithResponses) UploadShadowScanResultsWithBodyWithResponse(ctx context.Context, orgName string, scanId openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UploadShadowScanResultsResp, error) {
+	rsp, err := c.UploadShadowScanResultsWithBody(ctx, orgName, scanId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUploadShadowScanResultsResp(rsp)
+}
+
+func (c *ClientWithResponses) UploadShadowScanResultsWithResponse(ctx context.Context, orgName string, scanId openapi_types.UUID, body UploadShadowScanResultsJSONRequestBody, reqEditors ...RequestEditorFn) (*UploadShadowScanResultsResp, error) {
+	rsp, err := c.UploadShadowScanResults(ctx, orgName, scanId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUploadShadowScanResultsResp(rsp)
+}
+
+// GetShadowAgentSummaryWithResponse request returning *GetShadowAgentSummaryResp
+func (c *ClientWithResponses) GetShadowAgentSummaryWithResponse(ctx context.Context, orgName string, reqEditors ...RequestEditorFn) (*GetShadowAgentSummaryResp, error) {
+	rsp, err := c.GetShadowAgentSummary(ctx, orgName, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetShadowAgentSummaryResp(rsp)
 }
 
 // CheckThunderUrlAvailabilityWithResponse request returning *CheckThunderUrlAvailabilityResp
@@ -29467,6 +39118,13 @@ func ParseUpdateAgentIdentityRoleResp(rsp *http.Response) (*UpdateAgentIdentityR
 		}
 		response.JSON404 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 502:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -29919,6 +39577,543 @@ func ParseGetEvaluatorResp(rsp *http.Response) (*GetEvaluatorResp, error) {
 	return response, nil
 }
 
+// ParseListOrgEventDeliveriesResp parses an HTTP response from a ListOrgEventDeliveriesWithResponse call
+func ParseListOrgEventDeliveriesResp(rsp *http.Response) (*ListOrgEventDeliveriesResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListOrgEventDeliveriesResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest EventDeliveryListResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListEventDestinationKindsResp parses an HTTP response from a ListEventDestinationKindsWithResponse call
+func ParseListEventDestinationKindsResp(rsp *http.Response) (*ListEventDestinationKindsResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListEventDestinationKindsResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest EventDestinationKindListResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListEventDestinationsResp parses an HTTP response from a ListEventDestinationsWithResponse call
+func ParseListEventDestinationsResp(rsp *http.Response) (*ListEventDestinationsResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListEventDestinationsResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest EventDestinationListResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateEventDestinationResp parses an HTTP response from a CreateEventDestinationWithResponse call
+func ParseCreateEventDestinationResp(rsp *http.Response) (*CreateEventDestinationResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateEventDestinationResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest EventDestinationResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteEventDestinationResp parses an HTTP response from a DeleteEventDestinationWithResponse call
+func ParseDeleteEventDestinationResp(rsp *http.Response) (*DeleteEventDestinationResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteEventDestinationResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetEventDestinationResp parses an HTTP response from a GetEventDestinationWithResponse call
+func ParseGetEventDestinationResp(rsp *http.Response) (*GetEventDestinationResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetEventDestinationResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest EventDestinationResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUpdateEventDestinationResp parses an HTTP response from a UpdateEventDestinationWithResponse call
+func ParseUpdateEventDestinationResp(rsp *http.Response) (*UpdateEventDestinationResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UpdateEventDestinationResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest EventDestinationResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRotateEventDestinationSecretResp parses an HTTP response from a RotateEventDestinationSecretWithResponse call
+func ParseRotateEventDestinationSecretResp(rsp *http.Response) (*RotateEventDestinationSecretResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RotateEventDestinationSecretResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest EventDestinationSecretResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseTestEventDestinationResp parses an HTTP response from a TestEventDestinationWithResponse call
+func ParseTestEventDestinationResp(rsp *http.Response) (*TestEventDestinationResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &TestEventDestinationResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest EventDestinationTestResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListEventTypesResp parses an HTTP response from a ListEventTypesWithResponse call
+func ParseListEventTypesResp(rsp *http.Response) (*ListEventTypesResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListEventTypesResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest EventTypeListResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListOrgEventSubscriptionsResp parses an HTTP response from a ListOrgEventSubscriptionsWithResponse call
+func ParseListOrgEventSubscriptionsResp(rsp *http.Response) (*ListOrgEventSubscriptionsResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListOrgEventSubscriptionsResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest EventSubscriptionListResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateOrgEventSubscriptionResp parses an HTTP response from a CreateOrgEventSubscriptionWithResponse call
+func ParseCreateOrgEventSubscriptionResp(rsp *http.Response) (*CreateOrgEventSubscriptionResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateOrgEventSubscriptionResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest EventSubscriptionResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteOrgEventSubscriptionResp parses an HTTP response from a DeleteOrgEventSubscriptionWithResponse call
+func ParseDeleteOrgEventSubscriptionResp(rsp *http.Response) (*DeleteOrgEventSubscriptionResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteOrgEventSubscriptionResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetOrgEventSubscriptionResp parses an HTTP response from a GetOrgEventSubscriptionWithResponse call
+func ParseGetOrgEventSubscriptionResp(rsp *http.Response) (*GetOrgEventSubscriptionResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetOrgEventSubscriptionResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest EventSubscriptionResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUpdateOrgEventSubscriptionResp parses an HTTP response from a UpdateOrgEventSubscriptionWithResponse call
+func ParseUpdateOrgEventSubscriptionResp(rsp *http.Response) (*UpdateOrgEventSubscriptionResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UpdateOrgEventSubscriptionResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest EventSubscriptionResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseListGatewaysResp parses an HTTP response from a ListGatewaysWithResponse call
 func ParseListGatewaysResp(rsp *http.Response) (*ListGatewaysResp, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -30000,6 +40195,13 @@ func ParseRegisterGatewayResp(rsp *http.Response) (*RegisterGatewayResp, error) 
 			return nil, err
 		}
 		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
 		var dest ErrorResponse
@@ -30191,7 +40393,16 @@ func ParseGetGatewayEnvironmentsResp(rsp *http.Response) (*GetGatewayEnvironment
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest struct {
-			Environments *[]GatewayEnvironmentResponse `json:"environments,omitempty"`
+			Environments []GatewayEnvironmentResponse `json:"environments"`
+
+			// Limit Maximum number of environments returned per page
+			Limit int `json:"limit"`
+
+			// Offset Number of environments skipped before this page
+			Offset int `json:"offset"`
+
+			// Total Total number of environments mapped to the gateway
+			Total int `json:"total"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -30629,6 +40840,13 @@ func ParseRotateGatewayTokenResp(rsp *http.Response) (*RotateGatewayTokenResp, e
 			return nil, err
 		}
 		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
@@ -32081,7 +42299,7 @@ func ParseListAvailableLLMPoliciesResp(rsp *http.Response) (*ListAvailableLLMPol
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest LLMPolicyAvailabilityResponse
+		var dest PolicyCatalogResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -32613,6 +42831,60 @@ func ParseListLLMProviderConsumersResp(rsp *http.Response) (*ListLLMProviderCons
 	return response, nil
 }
 
+// ParseListLLMProviderDeploymentHistoryResp parses an HTTP response from a ListLLMProviderDeploymentHistoryWithResponse call
+func ParseListLLMProviderDeploymentHistoryResp(rsp *http.Response) (*ListLLMProviderDeploymentHistoryResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListLLMProviderDeploymentHistoryResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest []LLMDeploymentResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseGetLLMProviderDeploymentsResp parses an HTTP response from a GetLLMProviderDeploymentsWithResponse call
 func ParseGetLLMProviderDeploymentsResp(rsp *http.Response) (*GetLLMProviderDeploymentsResp, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -32708,6 +42980,13 @@ func ParseDeployLLMProviderResp(rsp *http.Response) (*DeployLLMProviderResp, err
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ErrorResponse
@@ -33042,6 +43321,13 @@ func ParseListMCPProxiesResp(rsp *http.Response) (*ListMCPProxiesResp, error) {
 		}
 		response.JSON401 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -33143,6 +43429,13 @@ func ParseFetchMCPProxyServerInfoResp(rsp *http.Response) (*FetchMCPProxyServerI
 		}
 		response.JSON401 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -33170,11 +43463,18 @@ func ParseListAvailableMCPPoliciesResp(rsp *http.Response) (*ListAvailableMCPPol
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest MCPPolicyAvailabilityResponse
+		var dest PolicyCatalogResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest ErrorResponse
@@ -33182,6 +43482,13 @@ func ParseListAvailableMCPPoliciesResp(rsp *http.Response) (*ListAvailableMCPPol
 			return nil, err
 		}
 		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ErrorResponse
@@ -33344,6 +43651,13 @@ func ParseUpdateMCPProxyResp(rsp *http.Response) (*UpdateMCPProxyResp, error) {
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ErrorResponse
@@ -33740,6 +44054,13 @@ func ParseCreateAgentResp(rsp *http.Response) (*CreateAgentResp, error) {
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 402:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON402 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -33780,6 +44101,13 @@ func ParseDeleteAgentResp(rsp *http.Response) (*DeleteAgentResp, error) {
 	}
 
 	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AgentDeleteResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -33787,12 +44115,26 @@ func ParseDeleteAgentResp(rsp *http.Response) (*DeleteAgentResp, error) {
 		}
 		response.JSON404 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	}
 
@@ -34149,6 +44491,13 @@ func ParseUpdateAgentConfigurationsResp(rsp *http.Response) (*UpdateAgentConfigu
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
 	}
 
 	return response, nil
@@ -34282,6 +44631,13 @@ func ParseDeployAgentResp(rsp *http.Response) (*DeployAgentResp, error) {
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	}
 
@@ -35050,6 +45406,244 @@ func ParseRotateAgentAPIKeyResp(rsp *http.Response) (*RotateAgentAPIKeyResp, err
 			return nil, err
 		}
 		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListAgentEventDeliveriesResp parses an HTTP response from a ListAgentEventDeliveriesWithResponse call
+func ParseListAgentEventDeliveriesResp(rsp *http.Response) (*ListAgentEventDeliveriesResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListAgentEventDeliveriesResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest EventDeliveryListResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListAgentEventDestinationsResp parses an HTTP response from a ListAgentEventDestinationsWithResponse call
+func ParseListAgentEventDestinationsResp(rsp *http.Response) (*ListAgentEventDestinationsResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListAgentEventDestinationsResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest EventDestinationSummaryListResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListAgentEventSubscriptionsResp parses an HTTP response from a ListAgentEventSubscriptionsWithResponse call
+func ParseListAgentEventSubscriptionsResp(rsp *http.Response) (*ListAgentEventSubscriptionsResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListAgentEventSubscriptionsResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest EventSubscriptionListResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateAgentEventSubscriptionResp parses an HTTP response from a CreateAgentEventSubscriptionWithResponse call
+func ParseCreateAgentEventSubscriptionResp(rsp *http.Response) (*CreateAgentEventSubscriptionResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateAgentEventSubscriptionResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest EventSubscriptionResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteAgentEventSubscriptionResp parses an HTTP response from a DeleteAgentEventSubscriptionWithResponse call
+func ParseDeleteAgentEventSubscriptionResp(rsp *http.Response) (*DeleteAgentEventSubscriptionResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteAgentEventSubscriptionResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetAgentEventSubscriptionResp parses an HTTP response from a GetAgentEventSubscriptionWithResponse call
+func ParseGetAgentEventSubscriptionResp(rsp *http.Response) (*GetAgentEventSubscriptionResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetAgentEventSubscriptionResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest EventSubscriptionResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUpdateAgentEventSubscriptionResp parses an HTTP response from a UpdateAgentEventSubscriptionWithResponse call
+func ParseUpdateAgentEventSubscriptionResp(rsp *http.Response) (*UpdateAgentEventSubscriptionResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UpdateAgentEventSubscriptionResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest EventSubscriptionResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
 
 	}
 
@@ -36440,6 +47034,105 @@ func ParseUpdateMonitorResp(rsp *http.Response) (*UpdateMonitorResp, error) {
 	return response, nil
 }
 
+// ParseDeleteMonitorAlertResp parses an HTTP response from a DeleteMonitorAlertWithResponse call
+func ParseDeleteMonitorAlertResp(rsp *http.Response) (*DeleteMonitorAlertResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteMonitorAlertResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetMonitorAlertResp parses an HTTP response from a GetMonitorAlertWithResponse call
+func ParseGetMonitorAlertResp(rsp *http.Response) (*GetMonitorAlertResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetMonitorAlertResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest MonitorAlertResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePutMonitorAlertResp parses an HTTP response from a PutMonitorAlertWithResponse call
+func ParsePutMonitorAlertResp(rsp *http.Response) (*PutMonitorAlertResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PutMonitorAlertResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest MonitorAlertResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseListMonitorRunsResp parses an HTTP response from a ListMonitorRunsWithResponse call
 func ParseListMonitorRunsResp(rsp *http.Response) (*ListMonitorRunsResp, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -36912,6 +47605,13 @@ func ParsePromoteAgentResp(rsp *http.Response) (*PromoteAgentResp, error) {
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
 	}
 
 	return response, nil
@@ -37327,6 +48027,244 @@ func ParseGetDeploymentPipelineResp(rsp *http.Response) (*GetDeploymentPipelineR
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListProjectEventDeliveriesResp parses an HTTP response from a ListProjectEventDeliveriesWithResponse call
+func ParseListProjectEventDeliveriesResp(rsp *http.Response) (*ListProjectEventDeliveriesResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListProjectEventDeliveriesResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest EventDeliveryListResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListProjectEventDestinationsResp parses an HTTP response from a ListProjectEventDestinationsWithResponse call
+func ParseListProjectEventDestinationsResp(rsp *http.Response) (*ListProjectEventDestinationsResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListProjectEventDestinationsResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest EventDestinationSummaryListResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListProjectEventSubscriptionsResp parses an HTTP response from a ListProjectEventSubscriptionsWithResponse call
+func ParseListProjectEventSubscriptionsResp(rsp *http.Response) (*ListProjectEventSubscriptionsResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListProjectEventSubscriptionsResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest EventSubscriptionListResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateProjectEventSubscriptionResp parses an HTTP response from a CreateProjectEventSubscriptionWithResponse call
+func ParseCreateProjectEventSubscriptionResp(rsp *http.Response) (*CreateProjectEventSubscriptionResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateProjectEventSubscriptionResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest EventSubscriptionResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteProjectEventSubscriptionResp parses an HTTP response from a DeleteProjectEventSubscriptionWithResponse call
+func ParseDeleteProjectEventSubscriptionResp(rsp *http.Response) (*DeleteProjectEventSubscriptionResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteProjectEventSubscriptionResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetProjectEventSubscriptionResp parses an HTTP response from a GetProjectEventSubscriptionWithResponse call
+func ParseGetProjectEventSubscriptionResp(rsp *http.Response) (*GetProjectEventSubscriptionResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetProjectEventSubscriptionResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest EventSubscriptionResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUpdateProjectEventSubscriptionResp parses an HTTP response from a UpdateProjectEventSubscriptionWithResponse call
+func ParseUpdateProjectEventSubscriptionResp(rsp *http.Response) (*UpdateProjectEventSubscriptionResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UpdateProjectEventSubscriptionResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest EventSubscriptionResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
 
 	}
 
@@ -37915,6 +48853,13 @@ func ParseDeployLLMProxyResp(rsp *http.Response) (*DeployLLMProxyResp, error) {
 		}
 		response.JSON404 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -38159,6 +49104,809 @@ func ParseGetLLMProxyDeploymentResp(rsp *http.Response) (*GetLLMProxyDeploymentR
 	return response, nil
 }
 
+// ParseListProjectMCPProxiesResp parses an HTTP response from a ListProjectMCPProxiesWithResponse call
+func ParseListProjectMCPProxiesResp(rsp *http.Response) (*ListProjectMCPProxiesResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListProjectMCPProxiesResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ProjectMCPProxyListResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteProjectMCPProxyResp parses an HTTP response from a DeleteProjectMCPProxyWithResponse call
+func ParseDeleteProjectMCPProxyResp(rsp *http.Response) (*DeleteProjectMCPProxyResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteProjectMCPProxyResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetProjectMCPProxyResp parses an HTTP response from a GetProjectMCPProxyWithResponse call
+func ParseGetProjectMCPProxyResp(rsp *http.Response) (*GetProjectMCPProxyResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetProjectMCPProxyResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ProjectMCPProxyResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUpsertProjectMCPProxyResp parses an HTTP response from a UpsertProjectMCPProxyWithResponse call
+func ParseUpsertProjectMCPProxyResp(rsp *http.Response) (*UpsertProjectMCPProxyResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UpsertProjectMCPProxyResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ProjectMCPProxyResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest ProjectMCPProxyResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 412:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON412 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteProjectMCPProxyEnvironmentResp parses an HTTP response from a DeleteProjectMCPProxyEnvironmentWithResponse call
+func ParseDeleteProjectMCPProxyEnvironmentResp(rsp *http.Response) (*DeleteProjectMCPProxyEnvironmentResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteProjectMCPProxyEnvironmentResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetProjectMCPProxyEnvironmentResp parses an HTTP response from a GetProjectMCPProxyEnvironmentWithResponse call
+func ParseGetProjectMCPProxyEnvironmentResp(rsp *http.Response) (*GetProjectMCPProxyEnvironmentResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetProjectMCPProxyEnvironmentResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest MCPProxyEnvironmentResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePutProjectMCPProxyEnvironmentResp parses an HTTP response from a PutProjectMCPProxyEnvironmentWithResponse call
+func ParsePutProjectMCPProxyEnvironmentResp(rsp *http.Response) (*PutProjectMCPProxyEnvironmentResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PutProjectMCPProxyEnvironmentResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest MCPProxyEnvironmentResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest MCPProxyEnvironmentResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListProjectMCPProxyEnvironmentAPIKeysResp parses an HTTP response from a ListProjectMCPProxyEnvironmentAPIKeysWithResponse call
+func ParseListProjectMCPProxyEnvironmentAPIKeysResp(rsp *http.Response) (*ListProjectMCPProxyEnvironmentAPIKeysResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListProjectMCPProxyEnvironmentAPIKeysResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ListAPIKeysResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateProjectMCPProxyEnvironmentAPIKeyResp parses an HTTP response from a CreateProjectMCPProxyEnvironmentAPIKeyWithResponse call
+func ParseCreateProjectMCPProxyEnvironmentAPIKeyResp(rsp *http.Response) (*CreateProjectMCPProxyEnvironmentAPIKeyResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateProjectMCPProxyEnvironmentAPIKeyResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest CreateLLMAPIKeyResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseIssueProjectMCPProxyEnvironmentTestAPIKeyResp parses an HTTP response from a IssueProjectMCPProxyEnvironmentTestAPIKeyWithResponse call
+func ParseIssueProjectMCPProxyEnvironmentTestAPIKeyResp(rsp *http.Response) (*IssueProjectMCPProxyEnvironmentTestAPIKeyResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &IssueProjectMCPProxyEnvironmentTestAPIKeyResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest IssueTestAPIKeyResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRevokeProjectMCPProxyEnvironmentAPIKeyResp parses an HTTP response from a RevokeProjectMCPProxyEnvironmentAPIKeyWithResponse call
+func ParseRevokeProjectMCPProxyEnvironmentAPIKeyResp(rsp *http.Response) (*RevokeProjectMCPProxyEnvironmentAPIKeyResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RevokeProjectMCPProxyEnvironmentAPIKeyResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRotateProjectMCPProxyEnvironmentAPIKeyResp parses an HTTP response from a RotateProjectMCPProxyEnvironmentAPIKeyWithResponse call
+func ParseRotateProjectMCPProxyEnvironmentAPIKeyResp(rsp *http.Response) (*RotateProjectMCPProxyEnvironmentAPIKeyResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RotateProjectMCPProxyEnvironmentAPIKeyResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest RotateLLMAPIKeyResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRefreshProjectMCPProxyEnvironmentCapabilitiesResp parses an HTTP response from a RefreshProjectMCPProxyEnvironmentCapabilitiesWithResponse call
+func ParseRefreshProjectMCPProxyEnvironmentCapabilitiesResp(rsp *http.Response) (*RefreshProjectMCPProxyEnvironmentCapabilitiesResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RefreshProjectMCPProxyEnvironmentCapabilitiesResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 202:
+		var dest MCPProxyEnvironmentResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON202 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListProjectMCPProxyScopesResp parses an HTTP response from a ListProjectMCPProxyScopesWithResponse call
+func ParseListProjectMCPProxyScopesResp(rsp *http.Response) (*ListProjectMCPProxyScopesResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListProjectMCPProxyScopesResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest MCPProxyScopeListResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateProjectMCPProxyScopeResp parses an HTTP response from a CreateProjectMCPProxyScopeWithResponse call
+func ParseCreateProjectMCPProxyScopeResp(rsp *http.Response) (*CreateProjectMCPProxyScopeResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateProjectMCPProxyScopeResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest MCPProxyScopeResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteProjectMCPProxyScopeResp parses an HTTP response from a DeleteProjectMCPProxyScopeWithResponse call
+func ParseDeleteProjectMCPProxyScopeResp(rsp *http.Response) (*DeleteProjectMCPProxyScopeResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteProjectMCPProxyScopeResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	return response, nil
+}
+
+// ParseUpdateProjectMCPProxyScopeResp parses an HTTP response from a UpdateProjectMCPProxyScopeWithResponse call
+func ParseUpdateProjectMCPProxyScopeResp(rsp *http.Response) (*UpdateProjectMCPProxyScopeResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UpdateProjectMCPProxyScopeResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest MCPProxyScopeResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseListRepositoryBranchesResp parses an HTTP response from a ListRepositoryBranchesWithResponse call
 func ParseListRepositoryBranchesResp(rsp *http.Response) (*ListRepositoryBranchesResp, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -38254,6 +50002,1429 @@ func ParseListRepositoryCommitsResp(rsp *http.Response) (*ListRepositoryCommitsR
 			return nil, err
 		}
 		response.JSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListSelfHostedGatewaysResp parses an HTTP response from a ListSelfHostedGatewaysWithResponse call
+func ParseListSelfHostedGatewaysResp(rsp *http.Response) (*ListSelfHostedGatewaysResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListSelfHostedGatewaysResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest GatewayListResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRegisterSelfHostedGatewayResp parses an HTTP response from a RegisterSelfHostedGatewayWithResponse call
+func ParseRegisterSelfHostedGatewayResp(rsp *http.Response) (*RegisterSelfHostedGatewayResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RegisterSelfHostedGatewayResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest GatewayResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteSelfHostedGatewayResp parses an HTTP response from a DeleteSelfHostedGatewayWithResponse call
+func ParseDeleteSelfHostedGatewayResp(rsp *http.Response) (*DeleteSelfHostedGatewayResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteSelfHostedGatewayResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetSelfHostedGatewayResp parses an HTTP response from a GetSelfHostedGatewayWithResponse call
+func ParseGetSelfHostedGatewayResp(rsp *http.Response) (*GetSelfHostedGatewayResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetSelfHostedGatewayResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest GatewayResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUpdateSelfHostedGatewayResp parses an HTTP response from a UpdateSelfHostedGatewayWithResponse call
+func ParseUpdateSelfHostedGatewayResp(rsp *http.Response) (*UpdateSelfHostedGatewayResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UpdateSelfHostedGatewayResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest GatewayResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListSelfHostedGatewayTokensResp parses an HTTP response from a ListSelfHostedGatewayTokensWithResponse call
+func ParseListSelfHostedGatewayTokensResp(rsp *http.Response) (*ListSelfHostedGatewayTokensResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListSelfHostedGatewayTokensResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest GatewayTokenListResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateSelfHostedGatewayTokenResp parses an HTTP response from a CreateSelfHostedGatewayTokenWithResponse call
+func ParseCreateSelfHostedGatewayTokenResp(rsp *http.Response) (*CreateSelfHostedGatewayTokenResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateSelfHostedGatewayTokenResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest GatewayTokenResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRevokeSelfHostedGatewayTokenResp parses an HTTP response from a RevokeSelfHostedGatewayTokenWithResponse call
+func ParseRevokeSelfHostedGatewayTokenResp(rsp *http.Response) (*RevokeSelfHostedGatewayTokenResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RevokeSelfHostedGatewayTokenResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListShadowConnectionsResp parses an HTTP response from a ListShadowConnectionsWithResponse call
+func ParseListShadowConnectionsResp(rsp *http.Response) (*ListShadowConnectionsResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListShadowConnectionsResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ShadowConnectionListResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateShadowConnectionResp parses an HTTP response from a CreateShadowConnectionWithResponse call
+func ParseCreateShadowConnectionResp(rsp *http.Response) (*CreateShadowConnectionResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateShadowConnectionResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest ShadowConnectionResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteShadowConnectionResp parses an HTTP response from a DeleteShadowConnectionWithResponse call
+func ParseDeleteShadowConnectionResp(rsp *http.Response) (*DeleteShadowConnectionResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteShadowConnectionResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetShadowConnectionResp parses an HTTP response from a GetShadowConnectionWithResponse call
+func ParseGetShadowConnectionResp(rsp *http.Response) (*GetShadowConnectionResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetShadowConnectionResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ShadowConnectionResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUpdateShadowConnectionResp parses an HTTP response from a UpdateShadowConnectionWithResponse call
+func ParseUpdateShadowConnectionResp(rsp *http.Response) (*UpdateShadowConnectionResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UpdateShadowConnectionResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ShadowConnectionResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUploadShadowInventoryResp parses an HTTP response from a UploadShadowInventoryWithResponse call
+func ParseUploadShadowInventoryResp(rsp *http.Response) (*UploadShadowInventoryResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UploadShadowInventoryResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ShadowInventoryUploadResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateShadowRunnerScanResp parses an HTTP response from a CreateShadowRunnerScanWithResponse call
+func ParseCreateShadowRunnerScanResp(rsp *http.Response) (*CreateShadowRunnerScanResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateShadowRunnerScanResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest ShadowRunnerScanResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseTestShadowConnectionResp parses an HTTP response from a TestShadowConnectionWithResponse call
+func ParseTestShadowConnectionResp(rsp *http.Response) (*TestShadowConnectionResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &TestShadowConnectionResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ShadowConnectionTest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteShadowFindingsResp parses an HTTP response from a DeleteShadowFindingsWithResponse call
+func ParseDeleteShadowFindingsResp(rsp *http.Response) (*DeleteShadowFindingsResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteShadowFindingsResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ShadowFindingClearResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListShadowFindingsResp parses an HTTP response from a ListShadowFindingsWithResponse call
+func ParseListShadowFindingsResp(rsp *http.Response) (*ListShadowFindingsResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListShadowFindingsResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ShadowFindingListResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteShadowFindingResp parses an HTTP response from a DeleteShadowFindingWithResponse call
+func ParseDeleteShadowFindingResp(rsp *http.Response) (*DeleteShadowFindingResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteShadowFindingResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetShadowFindingResp parses an HTTP response from a GetShadowFindingWithResponse call
+func ParseGetShadowFindingResp(rsp *http.Response) (*GetShadowFindingResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetShadowFindingResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ShadowFindingDetail
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseSetShadowFindingHiddenResp parses an HTTP response from a SetShadowFindingHiddenWithResponse call
+func ParseSetShadowFindingHiddenResp(rsp *http.Response) (*SetShadowFindingHiddenResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SetShadowFindingHiddenResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ShadowFindingDetail
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseOnboardShadowFindingResp parses an HTTP response from a OnboardShadowFindingWithResponse call
+func ParseOnboardShadowFindingResp(rsp *http.Response) (*OnboardShadowFindingResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &OnboardShadowFindingResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ShadowFindingDetail
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetShadowInventoryTemplateResp parses an HTTP response from a GetShadowInventoryTemplateWithResponse call
+func ParseGetShadowInventoryTemplateResp(rsp *http.Response) (*GetShadowInventoryTemplateResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetShadowInventoryTemplateResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest openapi_types.File
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case rsp.StatusCode == 200:
+		// Content-type (text/csv) unsupported
+
+	}
+
+	return response, nil
+}
+
+// ParseListShadowAgentProvidersResp parses an HTTP response from a ListShadowAgentProvidersWithResponse call
+func ParseListShadowAgentProvidersResp(rsp *http.Response) (*ListShadowAgentProvidersResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListShadowAgentProvidersResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ShadowProviderListResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseClearShadowScansResp parses an HTTP response from a ClearShadowScansWithResponse call
+func ParseClearShadowScansResp(rsp *http.Response) (*ClearShadowScansResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ClearShadowScansResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ShadowScanClearResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListShadowScansResp parses an HTTP response from a ListShadowScansWithResponse call
+func ParseListShadowScansResp(rsp *http.Response) (*ListShadowScansResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListShadowScansResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ShadowScanListResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateShadowScanResp parses an HTTP response from a CreateShadowScanWithResponse call
+func ParseCreateShadowScanResp(rsp *http.Response) (*CreateShadowScanResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateShadowScanResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 202:
+		var dest ShadowScanResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON202 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteShadowScanResp parses an HTTP response from a DeleteShadowScanWithResponse call
+func ParseDeleteShadowScanResp(rsp *http.Response) (*DeleteShadowScanResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteShadowScanResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetShadowScanResp parses an HTTP response from a GetShadowScanWithResponse call
+func ParseGetShadowScanResp(rsp *http.Response) (*GetShadowScanResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetShadowScanResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ShadowScanResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCancelShadowScanResp parses an HTTP response from a CancelShadowScanWithResponse call
+func ParseCancelShadowScanResp(rsp *http.Response) (*CancelShadowScanResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CancelShadowScanResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ShadowScanResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUploadShadowScanResultsResp parses an HTTP response from a UploadShadowScanResultsWithResponse call
+func ParseUploadShadowScanResultsResp(rsp *http.Response) (*UploadShadowScanResultsResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UploadShadowScanResultsResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ShadowScanResultsResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetShadowAgentSummaryResp parses an HTTP response from a GetShadowAgentSummaryWithResponse call
+func ParseGetShadowAgentSummaryResp(rsp *http.Response) (*GetShadowAgentSummaryResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetShadowAgentSummaryResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ShadowAgentSummary
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ErrorResponse

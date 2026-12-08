@@ -40,6 +40,7 @@ import {
   Rocket,
   Circle,
   XCircle,
+  Hammer,
 } from "@wso2/oxygen-ui-icons-react";
 import {
   generatePath,
@@ -281,9 +282,7 @@ export function BuildTable() {
                         size="small"
                         startIcon={<Rocket size={16} />}
                       >
-                        {row.status === "Running" || row.status === "Pending"
-                          ? "Building"
-                          : "Deploy"}
+                        Deploy
                       </Button>
                     </Box>
                   </ListingTable.Cell>
@@ -291,22 +290,24 @@ export function BuildTable() {
               ))}
             </ListingTable.Body>
           </ListingTable>
-            <TablePagination
-              rowsPerPageOptions={[5, 10, 25]}
-              component="div"
-              count={rows.length}
-              rowsPerPage={rowsPerPage}
-              page={page}
-              onPageChange={(_, newPage) => setPage(newPage)}
-              onRowsPerPageChange={(e) => {
-                setRowsPerPage(parseInt(e.target.value, 10));
-                setPage(0);
-              }}
-            />
+            {rows.length > 5 && (
+              <TablePagination
+                rowsPerPageOptions={[5, 10, 25]}
+                component="div"
+                count={rows.length}
+                rowsPerPage={rowsPerPage}
+                page={page}
+                onPageChange={(_, newPage) => setPage(newPage)}
+                onRowsPerPageChange={(e) => {
+                  setRowsPerPage(parseInt(e.target.value, 10));
+                  setPage(0);
+                }}
+              />
+            )}
           </>
           ) : (
             <ListingTable.EmptyState
-              illustration={<Rocket size={64} />}
+              illustration={<Hammer size={64} />}
               title="No builds yet"
               description="Trigger a build to see it listed here"
             />

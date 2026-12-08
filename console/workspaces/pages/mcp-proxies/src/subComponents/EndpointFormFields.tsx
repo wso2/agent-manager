@@ -26,6 +26,7 @@ import {
   type GatewayResponse,
   type MCPServerInfoFetchResponse,
   INPUT_LIMITS,
+  inferredEgressGateway,
 } from "@agent-management-platform/types";
 import {
   Accordion,
@@ -40,14 +41,13 @@ import {
   Divider,
   Form,
   FormControl,
-  FormLabel,
   Stack,
-  TextField,
+  Grid,
   Tooltip,
   Typography,
 } from "@wso2/oxygen-ui";
 import { ChevronDown, HelpCircle } from "@wso2/oxygen-ui-icons-react";
-import { useSnackBar } from "@agent-management-platform/views";
+import { TextInput, useSnackBar } from "@agent-management-platform/views";
 import {
   EnvironmentGatewaySelectorView,
   getErrorMessage,
@@ -56,6 +56,13 @@ import {
 } from "@agent-management-platform/shared-component";
 import { MCPCapabilitiesView } from "../components/MCPCapabilitiesView";
 import { AuthHeaderRow } from "./AuthHeaderRow";
+import {
+  getOriginChangeWarningMessage,
+  getUpstreamAuthValidationError,
+  hasUpstreamOriginChanged,
+  MASKED_CREDENTIAL_VALUE,
+  nextCredentialStateForUrlChange,
+} from "./upstreamAuthOrigin";
 
 // EndpointDraft is a single endpoint captured in the form. Its `id` maps to the backend
 // endpoint handle (unique within the parent proxy); a fresh draft carries a temporary
@@ -81,10 +88,6 @@ export interface EndpointDraft {
   serverName?: string;
   serverVersion?: string;
 }
-
-// Sentinel shown in place of a stored auth value (never returned by the API). While
-// this is present untouched, the endpoint keeps its existing credential.
-const MASKED_CREDENTIAL_VALUE = "••••••••••••";
 
 // How long to wait after the last URL/auth edit before auto-fetching server info,
 // so a fetch isn't fired on every keystroke.
@@ -118,18 +121,27 @@ export function EndpointFormFields({
   const { pushSnackBar } = useSnackBar();
 
   const isEditing = Boolean(initialDraft);
-  const hasStoredCredential = Boolean(initialDraft?.authHeader);
+  const hasStoredCredential = Boolean(
+    initialDraft?.authHeader && !initialDraft?.authValue,
+  );
 
   const [name, setName] = useState(initialDraft?.name ?? "");
   const [url, setUrl] = useState(initialDraft?.url ?? "");
   const [authHeader, setAuthHeader] = useState(initialDraft?.authHeader ?? "");
   const [authValue, setAuthValue] = useState(
-    hasStoredCredential ? MASKED_CREDENTIAL_VALUE : "",
+    hasStoredCredential
+      ? MASKED_CREDENTIAL_VALUE
+      : (initialDraft?.authValue ?? ""),
   );
   const [isCredentialMasked, setIsCredentialMasked] =
     useState(hasStoredCredential);
+  const [isCredentialEdited, setIsCredentialEdited] = useState(
+    Boolean(initialDraft?.authValue),
+  );
   const [showAuthValue, setShowAuthValue] = useState(false);
-  const [advancedOpen, setAdvancedOpen] = useState(hasStoredCredential);
+  const [advancedOpen, setAdvancedOpen] = useState(
+    Boolean(initialDraft?.authHeader),
+  );
   // Mirrors Postman's per-header checkbox: unchecking excludes the header from the
   // fetch/save without losing the typed key/value.
   const [authEnabled, setAuthEnabled] = useState(true);
@@ -188,8 +200,7 @@ export function EndpointFormFields({
   );
 
   // Egress-capable gateways (EGRESS or BOTH), grouped by the environment UUIDs
-  // they're attached to. An environment with 0-1 candidates needs no picker: the
-  // server infers the sole candidate, or there's genuinely nothing to deploy to.
+  // they're attached to.
   const egressGatewaysByEnv = useMemo(() => {
     const map: Record<string, GatewayResponse[]> = {};
     gateways.forEach((gateway) => {
@@ -205,16 +216,15 @@ export function EndpointFormFields({
   }, [gateways]);
 
   // initialDraft.gatewayByEnv reflects what was actually persisted. An environment
-  // with exactly one egress candidate may have been saved before that gateway was
-  // recorded explicitly — filling it in here keeps the load-time change comparison
-  // (below) honest about real edits rather than flagging a since-changed convention.
+  // saved without an explicit gateway is on the one the server inferred — filling it
+  // in here keeps the load-time change comparison (below) honest about real edits.
   const normalizedInitialGatewayByEnv = useMemo(() => {
     if (!initialDraft) return {};
     const base: Record<string, string> = { ...(initialDraft.gatewayByEnv ?? {}) };
     initialDraft.environments.forEach((envId) => {
       if (base[envId]) return;
-      const candidates = egressGatewaysByEnv[envId] ?? [];
-      if (candidates.length === 1) base[envId] = candidates[0].uuid;
+      const inferred = inferredEgressGateway(egressGatewaysByEnv[envId] ?? []);
+      if (inferred) base[envId] = inferred.uuid;
     });
     return base;
   }, [initialDraft, egressGatewaysByEnv]);
@@ -234,7 +244,10 @@ export function EndpointFormFields({
     name !== (initialDraft?.name ?? "") ||
     url !== (initialDraft?.url ?? "") ||
     authHeader !== (initialDraft?.authHeader ?? "") ||
-    authValue !== (hasStoredCredential ? MASKED_CREDENTIAL_VALUE : "") ||
+    authValue !==
+      (hasStoredCredential
+        ? MASKED_CREDENTIAL_VALUE
+        : (initialDraft?.authValue ?? "")) ||
     !authEnabled ||
     resilienceTimeout !== (initialDraft?.resilienceTimeout ?? "") ||
     resilienceIdleTimeout !== (initialDraft?.resilienceIdleTimeout ?? "") ||
@@ -280,6 +293,29 @@ export function EndpointFormFields({
   const effectiveAuthHeader = authEnabled ? authHeader.trim() : "";
   const effectiveAuthValue = authEnabled ? authValue.trim() : "";
   const resolvedAuthValue = isCredentialMasked ? "" : effectiveAuthValue;
+
+  const savedUrl = (initialDraft?.url ?? "").trim();
+  const originChanged = hasUpstreamOriginChanged({
+    savedUrl,
+    currentUrl: trimmedUrl,
+    hasStoredCredential,
+    isEditable: isEditing,
+  });
+  const originWarningMessage = getOriginChangeWarningMessage({
+    originChanged,
+    effectiveAuthHeader,
+    hasTypedCredential: Boolean(resolvedAuthValue),
+  });
+  const authValidationError = getUpstreamAuthValidationError({
+    originChanged,
+    hasStoredCredential,
+    authEnabled,
+    effectiveAuthHeader,
+    typedCredential: resolvedAuthValue,
+    isCredentialMasked,
+    isCredentialEdited,
+  });
+
   // In edit mode, Save stays disabled until the user actually changes something; a
   // brand-new endpoint (no initialDraft) is always a change. The credential counts as
   // changed only once the masked stored value has been replaced, and a re-fetch counts
@@ -289,9 +325,7 @@ export function EndpointFormFields({
     name.trim() !== initialDraft.name ||
     trimmedUrl !== initialDraft.url ||
     effectiveAuthHeader !== initialDraft.authHeader ||
-    Boolean(resolvedAuthValue) ||
-    authHeader.trim() !== initialDraft.authHeader ||
-    (!isCredentialMasked && authValue.trim().length > 0) ||
+    resolvedAuthValue !== (initialDraft.authValue ?? "") ||
     resilienceTimeout.trim() !== (initialDraft.resilienceTimeout ?? "") ||
     resilienceIdleTimeout.trim() !== (initialDraft.resilienceIdleTimeout ?? "") ||
     !sameIdSet(selectedEnvIds, initialDraft.environments) ||
@@ -308,19 +342,30 @@ export function EndpointFormFields({
   const canSave =
     canAdd &&
     hasChanges &&
+    !authValidationError &&
     isGatewaySelectionValid &&
     !resilienceTimeoutError &&
     !resilienceIdleTimeoutError;
-
-  const clearFetched = useCallback(() => {
-    setFetchedInfo(null);
-  }, []);
 
   // Identifies the latest performFetch call whose network request should be allowed
   // to update state. A slow request can still be in flight when the debounced URL/auth
   // change fires the next one; without this, whichever resolves last wins, which isn't
   // necessarily the latest input.
   const fetchGenerationRef = useRef(0);
+  // The in-flight probe. A newer probe aborts it, so it stops holding one of the
+  // limited server-side probe slots for a result that would be dropped anyway.
+  const fetchAbortRef = useRef<AbortController | null>(null);
+  useEffect(() => () => fetchAbortRef.current?.abort(), []);
+
+  // A field edit makes any in-flight probe stale: abort it and retire its
+  // generation, so its result can't restore info for the old endpoint.
+  const clearFetched = useCallback(() => {
+    fetchGenerationRef.current++;
+    fetchAbortRef.current?.abort();
+    fetchAbortRef.current = null;
+    setFetchedInfo(null);
+  }, []);
+
 
   const performFetch = useCallback(async () => {
     const urlValidationError = validateEndpointUrl(trimmedUrl, {
@@ -333,6 +378,14 @@ export function EndpointFormFields({
       return;
     }
     setUrlError(null);
+
+    if (originChanged && effectiveAuthHeader && !resolvedAuthValue) {
+      setAdvancedOpen(true);
+      setAuthError(
+        "Enter a new authentication value for the new host, or uncheck the header to remove authentication.",
+      );
+      return;
+    }
 
     // The stored credential is never returned, so it can't be replayed to the
     // live fetch — ask the user to re-enter it before re-fetching.
@@ -365,17 +418,23 @@ export function EndpointFormFields({
         : { url: trimmedUrl };
 
     const generation = ++fetchGenerationRef.current;
+    fetchAbortRef.current?.abort();
+    const controller = new AbortController();
+    fetchAbortRef.current = controller;
     try {
       const result = await fetchServerInfo.mutateAsync({
         params: { orgName: orgId },
         body,
+        signal: controller.signal,
       });
       // A newer fetch was started while this one was in flight — its result (or
       // the newer one still pending) takes precedence, so drop this stale one.
       if (generation !== fetchGenerationRef.current) return;
       setFetchedInfo(result);
     } catch (err: unknown) {
-      if (generation !== fetchGenerationRef.current) return;
+      if (generation !== fetchGenerationRef.current || controller.signal.aborted) {
+        return;
+      }
       setFetchedInfo(null);
       if (
         typeof err === "object" &&
@@ -398,6 +457,8 @@ export function EndpointFormFields({
     effectiveAuthHeader,
     effectiveAuthValue,
     isCredentialMasked,
+    originChanged,
+    resolvedAuthValue,
     fetchServerInfo,
     orgId,
     pushSnackBar,
@@ -435,7 +496,8 @@ export function EndpointFormFields({
     }
     if (!trimmedUrl) return;
     debouncedFetch();
-  }, [trimmedUrl, authHeader, authValue, authEnabled, debouncedFetch]);
+    // Keyed on the raw `url`: a whitespace-only edit also clears the fetched info.
+  }, [url, trimmedUrl, authHeader, authValue, authEnabled, debouncedFetch]);
 
   const handleAdd = useCallback(() => {
     if (!fetchedInfo || selectedEnvIds.length === 0) return;
@@ -479,117 +541,154 @@ export function EndpointFormFields({
 
   return (
     <Form.Stack spacing={2.5}>
-      <FormControl fullWidth>
-        <FormLabel>Endpoint Name</FormLabel>
-        <TextField
-          slotProps={{ htmlInput: { maxLength: INPUT_LIMITS.NAME } }}
-          fullWidth
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-          placeholder="Primary"
-          helperText="Optional. A handle is derived from the name (or URL) when left blank."
-        />
-      </FormControl>
-
-      <FormControl fullWidth error={Boolean(urlError)}>
-        <FormLabel required>MCP Server Endpoint URL</FormLabel>
-        <TextField
-          slotProps={{ htmlInput: { maxLength: INPUT_LIMITS.URL } }}
-          fullWidth
-          value={url}
-          onChange={(event) => {
-            setUrl(event.target.value);
-            clearFetched();
-            setUrlError(null);
-          }}
-          placeholder="Enter URL of your MCP Server"
-          error={Boolean(urlError)}
-          helperText={urlError}
-        />
-      </FormControl>
-
-      <Accordion
-        expanded={advancedOpen}
-        onChange={(_, expanded) => setAdvancedOpen(expanded)}
-        disableGutters
-        variant="outlined"
-      >
-        <AccordionSummary expandIcon={<ChevronDown size={18} />}>
-          <Stack direction="row" alignItems="center" spacing={1}>
-            <Typography variant="subtitle2" fontWeight={600}>
-              Advanced Configurations
-            </Typography>
-            <Tooltip title="Configure an optional authentication header sent to the MCP server.">
-              <HelpCircle size={16} />
-            </Tooltip>
-          </Stack>
-        </AccordionSummary>
-        <AccordionDetails>
-          <AuthHeaderRow
-            enabled={authEnabled}
-            onEnabledChange={(enabled) => {
-              setAuthEnabled(enabled);
+      <Grid container spacing={2}>
+        <Grid size={{ xs: 12, md: 12, xl: 8 }}>
+          <TextInput
+            label="Endpoint Name (optional)"
+            maxLength={INPUT_LIMITS.NAME}
+            hideCharacterCount={(name?.length ?? 0) < INPUT_LIMITS.NAME}
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            placeholder="Primary"
+            helperText="A handle is derived from the name (or URL) when left blank."
+          />
+        </Grid>
+        <Grid size={{ xs: 12, md: 12, xl: 8 }}>
+          <TextInput
+            label="MCP Server Endpoint URL"
+            maxLength={INPUT_LIMITS.URL}
+            hideCharacterCount={(url?.length ?? 0) < INPUT_LIMITS.URL}
+            value={url}
+            onChange={(event) => {
+              const nextUrl = event.target.value;
+              setUrl(nextUrl);
               clearFetched();
+              setUrlError(null);
               setAuthError(null);
-            }}
-            headerValue={authHeader}
-            onHeaderChange={(value) => {
-              setAuthHeader(value);
-              clearFetched();
-              setAuthError(null);
-            }}
-            valueValue={authValue}
-            onValueFocus={() => {
-              // Reveal a blank field so the user replaces the hidden
-              // stored credential rather than editing the mask.
-              if (isCredentialMasked) {
-                setAuthValue("");
-                setIsCredentialMasked(false);
-                clearFetched();
+              const nextCredState = nextCredentialStateForUrlChange({
+                savedUrl,
+                nextUrl,
+                hasStoredCredential,
+                isEditable: isEditing,
+                isCredentialMasked,
+                isCredentialEdited,
+                credentialValue: authValue,
+              });
+              if (nextCredState) {
+                setAuthValue(nextCredState.credentialValue);
+                setIsCredentialMasked(nextCredState.isCredentialMasked);
+                if (nextCredState.expandAdvanced) {
+                  setAdvancedOpen(true);
+                }
               }
             }}
-            onValueChange={(value) => {
-              setAuthValue(value);
-              setIsCredentialMasked(false);
-              clearFetched();
-              setAuthError(null);
-            }}
-            showValue={showAuthValue}
-            onToggleShowValue={() => setShowAuthValue((prev) => !prev)}
-            error={Boolean(authError)}
-            caption={
-              authError ??
-              (isCredentialMasked
-                ? "Leave unchanged to keep the stored value."
-                : null)
-            }
-            captionColor={authError ? "error" : "text.secondary"}
+            placeholder="Enter URL of your MCP Server"
+            error={Boolean(urlError)}
+            helperText={urlError}
           />
-        </AccordionDetails>
-      </Accordion>
+        </Grid>
+      </Grid>
 
-      <ResilienceTimeoutFields
-        requestTimeout={resilienceTimeout}
-        onRequestTimeoutChange={(value) => {
-          setResilienceTimeout(value);
-          setResilienceTimeoutError(
-            value.trim() && !DURATION_PATTERN.test(value.trim())
-              ? "Enter a duration like 5s, 500ms, or 1m"
-              : null,
-          );
+      {/* One parent with no spacing, so the two sections join into a single accordion group
+          that shares one border between them. */}
+      <Box
+        sx={{
+          "& > .MuiAccordion-root:not(:last-of-type)": { borderBottom: 0 },
+          "& > .MuiAccordion-root::before": { display: "none" },
         }}
-        requestTimeoutError={resilienceTimeoutError}
-        idleTimeout={resilienceIdleTimeout}
-        onIdleTimeoutChange={(value) => {
-          setResilienceIdleTimeout(value);
-          setResilienceIdleTimeoutError(
-            value.trim() && !DURATION_PATTERN.test(value.trim())
-              ? "Enter a duration like 5s, 500ms, or 1m"
-              : null,
-          );
-        }}
-        idleTimeoutError={resilienceIdleTimeoutError}
-      />
+      >
+        <Accordion
+          expanded={advancedOpen}
+          onChange={(_, expanded) => setAdvancedOpen(expanded)}
+          disableGutters
+          variant="outlined"
+        >
+          <AccordionSummary expandIcon={<ChevronDown size={18} />}>
+            <Stack direction="row" alignItems="center" spacing={1}>
+              <Typography variant="subtitle2" fontWeight={600}>
+                Advanced Configurations
+              </Typography>
+              <Tooltip title="Configure an optional authentication header sent to the MCP server.">
+                <HelpCircle size={16} />
+              </Tooltip>
+            </Stack>
+          </AccordionSummary>
+          <AccordionDetails>
+            <Stack spacing={2}>
+              {originWarningMessage && (
+                <Alert severity="warning">{originWarningMessage}</Alert>
+              )}
+              <AuthHeaderRow
+                enabled={authEnabled}
+                onEnabledChange={(enabled) => {
+                  setAuthEnabled(enabled);
+                  clearFetched();
+                  setAuthError(null);
+                }}
+                headerValue={authHeader}
+                onHeaderChange={(value) => {
+                  setAuthHeader(value);
+                  clearFetched();
+                  setAuthError(null);
+                }}
+                valueValue={authValue}
+                onValueFocus={() => {
+                  // Reveal a blank field so the user replaces the hidden
+                  // stored credential rather than editing the mask.
+                  if (isCredentialMasked) {
+                    setAuthValue("");
+                    setIsCredentialMasked(false);
+                    clearFetched();
+                  }
+                }}
+                onValueChange={(value) => {
+                  setAuthValue(value);
+                  setIsCredentialMasked(false);
+                  setIsCredentialEdited(true);
+                  clearFetched();
+                  setAuthError(null);
+                }}
+                showValue={showAuthValue}
+                onToggleShowValue={() => setShowAuthValue((prev) => !prev)}
+                error={Boolean(authError || authValidationError)}
+                caption={
+                  authError ??
+                  authValidationError ??
+                  (isCredentialMasked && !originChanged
+                    ? "Leave unchanged to keep the stored value."
+                    : null)
+                }
+                captionColor={
+                  authError || authValidationError ? "error" : "text.secondary"
+                }
+              />
+            </Stack>
+          </AccordionDetails>
+        </Accordion>
+
+        <ResilienceTimeoutFields
+          requestTimeout={resilienceTimeout}
+          onRequestTimeoutChange={(value) => {
+            setResilienceTimeout(value);
+            setResilienceTimeoutError(
+              value.trim() && !DURATION_PATTERN.test(value.trim())
+                ? "Enter a duration like 5s, 500ms, or 1m"
+                : null,
+            );
+          }}
+          requestTimeoutError={resilienceTimeoutError}
+          idleTimeout={resilienceIdleTimeout}
+          onIdleTimeoutChange={(value) => {
+            setResilienceIdleTimeout(value);
+            setResilienceIdleTimeoutError(
+              value.trim() && !DURATION_PATTERN.test(value.trim())
+                ? "Enter a duration like 5s, 500ms, or 1m"
+                : null,
+            );
+          }}
+          idleTimeoutError={resilienceIdleTimeoutError}
+        />
+      </Box>
 
       {isSingleGatewayChoice ? (
         <EnvironmentGatewaySelectorView
@@ -691,7 +790,7 @@ export function EndpointFormFields({
           onClick={handleAdd}
           disabled={!canSave || isFetching}
         >
-          {isEditing ? "Update Endpoint" : "Add Endpoint"}
+          {isEditing ? "Update endpoint" : "Add endpoint"}
         </Button>
       </Box>
     </Form.Stack>

@@ -17,6 +17,7 @@
  */
 
 import type { ThunderIDProviderProps } from "@thunderid/react";
+import type { FeatureFlags } from "@agent-management-platform/feature-management";
 import { TraceListTimeRange } from "../api/traces";
 import { type Duration, sub } from "date-fns";
 export interface AppConfig {
@@ -111,13 +112,6 @@ export interface AppConfig {
    * provisions the matching scheme.
    */
   tlsEnabled?: boolean;
-  guardrailsCatalogUrl: string;
-  guardrailsDefinitionBaseUrl: string;
-  /**
-   * Capability flags that unlock guardrail policies requiring external system configuration.
-   * OOTB policies are always shown regardless of these flags.
-   */
-  guardrailCapabilities?: GuardrailCapabilities;
   /**
    * Largest request body, in bytes, the console will send on a write. Unset or
    * "0" means no limit (the default). Set it on deployments behind a WAF that
@@ -131,8 +125,27 @@ export interface AppConfig {
    * FILE_MOUNT_MAX_FILE_BYTES. Read it via getFileMountMaxFileBytes().
    */
   fileMountMaxFileBytes?: string | number;
+  /**
+   * Host of an external app that owns project management (e.g.
+   * "https://console.example.com"). When set, projects are managed there: the
+   * console hides project deletion, and the project overview's Settings sends the user to
+   * `<externalProjectManagementUrl>/projects/<projectHandle>/settings`. Empty
+   * (the default) manages projects in this console.
+   */
+  externalProjectManagementUrl?: string;
+  /**
+   * Product name shown in the UI. `brand` is the leading word set in bold in the logo
+   * ("Choreo"), `name` the rest ("AI & Agent Management"). Read it via getProductBrand(),
+   * getProductName() and getProductFullName(), which fall back to the defaults.
+   */
+  product?: {
+    brand?: string;
+    name?: string;
+  };
   /** URL for the product documentation. Shown as a "Docs" link in the footer. */
   docsUrl?: string;
+  /** Base URL of the Identity Platform console for configuring agent delegation. */
+  identityPlatformConsoleUrl?: string;
   /** URLs rendered in the footer. */
   footerLinks?: {
     privacyPolicyUrl?: string;
@@ -146,58 +159,9 @@ export interface AppConfig {
     /** Path to the AMP instrumentation version mapping section. */
     versionMapping?: string;
   };
-  /** Feature flags. All default to false (disabled) unless explicitly enabled. */
-  featureFlags?: FeatureFlags;
+  /** Feature flags, read through @agent-management-platform/feature-management. */
+  featureFlags?: Partial<FeatureFlags>;
 }
-
-export type FeatureFlags = {
-  /** Hides the environment ThunderID console link; other Agent ID features are unchanged. */
-  disableThunderConsole?: boolean;
-  /** Shows the private Git repository option when building agents from source. */
-  enablePrivateRepoSupport?: boolean;
-  /**
-   * When true, identity provider management calls the REST API directly instead of
-   * rendering the self-hosted manage-identity-provider.sh script snippet.
-   */
-  enableIdentityProviderManagedMode?: boolean;
-  /**
-   * When false, the Profile Settings text fields and Save Changes button are
-   * hidden/disabled, and the Change Password tab is disabled. It also hides the
-   * organization Settings navigation (users, roles, groups) and the Profile
-   * Settings menu entry, for deployments where an external identity platform
-   * owns user and organization management.
-   */
-  enableProfileManagement?: boolean;
-  /**
-   * When false, the Add User, Invite User, Create Role, and Create Group
-   * buttons on the Settings page are disabled.
-   */
-  enableUserManagement?: boolean;
-  /**
-   * Shows the Agent ID surfaces: the per-agent Agent ID page, the
-   * organization-level identity groups/roles pages, and the roles & groups
-   * section on the agent overview.
-   */
-  enableAgentIdentity?: boolean;
-  /**
-   * Shows the organization Audit Logs page and its navigation entry. Off by
-   * default until the audit query API is deployed alongside the console.
-   */
-  enableAuditLogs?: boolean;
-};
-
-export type GuardrailCapabilities = {
-  /** Unlocks: aws-bedrock-guardrail */
-  awsBedrock?: boolean;
-  /** Unlocks: azure-content-safety-content-moderation */
-  azureContentSafety?: boolean;
-  /** Unlocks: granite-guardian-prompt-injection */
-  graniteGuardian?: boolean;
-  /** Unlocks: nvidia-nemoguard-content-safety */
-  nemoGuard?: boolean;
-  /** Unlocks: semantic-prompt-guard, semantic-cache */
-  semanticGuardrails?: boolean;
-};
 
 // Extend the Window interface to include our config
 declare global {
@@ -208,14 +172,19 @@ declare global {
 
 export const globalConfig: AppConfig = window.__RUNTIME_CONFIG__;
 
-/**
- * Whether the Agent ID surfaces are shown. Read through this rather than the
- * flag directly — the feature spans the nav, routes and the agent overview, and
- * every "value missing" path (older hand-written config.js, unsubstituted
- * template placeholder) has to land on disabled.
- */
-export const isAgentIdentityEnabled = (): boolean =>
-  globalConfig.featureFlags?.enableAgentIdentity === true;
+const DEFAULT_PRODUCT_BRAND = "Choreo";
+const DEFAULT_PRODUCT_NAME = "AI & Agent Management";
+
+/** The brand word of the product name, e.g. "Choreo". */
+export const getProductBrand = (): string =>
+  globalConfig?.product?.brand?.trim() || DEFAULT_PRODUCT_BRAND;
+
+/** The product name without the brand, e.g. "AI & Agent Management", as used in running text. */
+export const getProductName = (): string =>
+  globalConfig?.product?.name?.trim() || DEFAULT_PRODUCT_NAME;
+
+/** The full product name, e.g. "Choreo AI & Agent Management". */
+export const getProductFullName = (): string => `${getProductBrand()} ${getProductName()}`;
 
 /**
  * Normalised base path: no trailing slash, leading slash when non-empty.
@@ -227,7 +196,7 @@ export const getBasePath = (): string => {
 };
 
 /**
- * Prefix a router-relative path ("/org/x") with the base path for use in
+ * Prefix a router-relative path ("/organizations/x") with the base path for use in
  * `window.location.assign`, `window.open`, `href` and anything else that
  * bypasses react-router (which already applies the basename).
  *
@@ -251,6 +220,34 @@ export const stripBasePath = (pathname: string): string => {
   if (pathname === base) return "/";
   return pathname.startsWith(`${base}/`) ? pathname.slice(base.length) : pathname;
 };
+
+/**
+ * The configured external project-management host without a trailing slash, or
+ * undefined when unset or not an absolute http(s) URL (a bare host such as
+ * "console.example.com" would otherwise be followed as a relative path).
+ */
+const getExternalProjectManagementHost = (): string | undefined => {
+  const host = (globalConfig?.externalProjectManagementUrl ?? "")
+    .trim()
+    .replace(/\/+$/, "");
+  return /^https?:\/\/[^/]/i.test(host) ? host : undefined;
+};
+
+/**
+ * Where to manage a project when an external app owns project management, or
+ * undefined when projects are managed in this console.
+ */
+export const getExternalProjectManageUrl = (
+  projectHandle: string,
+): string | undefined => {
+  const host = getExternalProjectManagementHost();
+  if (!host) return undefined;
+  return `${host}/projects/${encodeURIComponent(projectHandle)}/settings`;
+};
+
+/** Whether an external app owns project management (see externalProjectManagementUrl). */
+export const isProjectManagedExternally = (): boolean =>
+  getExternalProjectManagementHost() !== undefined;
 
 const buildRange = (duration: Duration) => {
   const endTime = new Date();

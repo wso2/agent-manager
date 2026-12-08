@@ -84,10 +84,9 @@ var thunderAskTrustedRateLimit = newTokenBucketLimiter(50, 100)
 // mechanism calls before issuing a certificate for any hostname under the
 // env-Thunder wildcard. A valid handle is always a single DNS label (see
 // validateThunderHandle) — a dotted label is rejected outright, without ever
-// consulting the registry. caddyfile() (deployments/vm/lib-vm.sh) matches the
-// per-env gateway and deployed-agent wildcards BEFORE ever proxying here, so
-// every request this handler actually sees is already known to be
-// env-Thunder-shaped.
+// consulting the registry. caddyfile() (deployments/vm/lib-vm.sh) answers the
+// fixed hosts and the per-env gateway and deployed-agent wildcards itself, so
+// anything here that is not a registered handle is refused.
 //
 // The route itself stays open to the public internet (Caddy's ask client
 // can't authenticate any other way, and this endpoint is reachable through
@@ -109,16 +108,12 @@ func registerThunderAskRoute(mux *http.ServeMux, environmentService services.Env
 			return
 		}
 
-		domain := r.URL.Query().Get("domain")
-		label, isEnvThunderHost := strings.CutSuffix(domain, "."+config.GetConfig().ThunderHostBaseDomain)
-		if !isEnvThunderHost {
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-		if label == "" || strings.Contains(label, ".") {
-			// The bare base domain is never a valid handle, and neither is a
-			// dotted label — every registered handle is a single DNS label
-			// (see validateThunderHandle).
+		// DNS names are case-insensitive and may carry a trailing dot.
+		domain := strings.TrimSuffix(strings.ToLower(r.URL.Query().Get("domain")), ".")
+		label, isEnvThunderHost := strings.CutSuffix(domain, "."+strings.ToLower(config.GetConfig().ThunderHostBaseDomain))
+		if !isEnvThunderHost || label == "" || strings.Contains(label, ".") {
+			// Every registered handle is a single DNS label directly under the
+			// base domain (see validateThunderHandle).
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}

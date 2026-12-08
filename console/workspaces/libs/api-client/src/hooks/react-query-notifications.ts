@@ -150,6 +150,11 @@ export function extractServerErrorMessage(
   return undefined;
 }
 
+/** Reports whether a request was aborted by its caller. */
+function isAbortError(error: unknown): boolean {
+  return (error as { name?: string } | null)?.name === "AbortError";
+}
+
 /**
  * Handles auth/session-related failures (may call `logout`) and other cases
  * where a generic error snackbar should not appear. Returns true when the
@@ -394,9 +399,13 @@ export function useApiMutation<
     },
     onError: (error, variables, onMutateResult, context) => {
       if (
-        showError &&
+        // A mutation is only aborted by its caller, on purpose: not an error to show.
+        !isAbortError(error) &&
         isAuthenticated &&
-        !handleAuthAndExpectedErrors(error, logout, reportSessionExpired)
+        // Auth failures are handled (and can log the user out) even when showError is
+        // off, as for a silent query: showError only suppresses the notice.
+        !handleAuthAndExpectedErrors(error, logout, reportSessionExpired) &&
+        showError
       ) {
         // Surface an explicit error message when available, preferring a
         // caller-supplied resolver, then the server-provided message (e.g. a

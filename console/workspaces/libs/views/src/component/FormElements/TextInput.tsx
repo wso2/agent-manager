@@ -61,6 +61,8 @@ export const TextInput = ({
   hideCharacterCount = false,
   helperText,
   error,
+  id,
+  InputProps,
   ...props
 }: TextInputProps) => {
   const [copied, setCopied] = useState(false);
@@ -84,6 +86,9 @@ export const TextInput = ({
     }
     return copied ? 'Copied!' : 'Copy';
   };
+
+  // Shared by the label and the input so clicking the label focuses the field.
+  const inputId = id ?? label;
 
   const isPasswordField = type === 'password' && showPasswordToggle;
   const displayType = isPasswordField && showPassword ? 'text' : type;
@@ -117,8 +122,12 @@ export const TextInput = ({
 
   const mergedSlotProps = {
     ...slotProps,
+    // Keep the legacy InputProps a caller passes (MUI Autocomplete hands its
+    // ref, chips and popup button through it): an explicit slotProps.input
+    // would otherwise replace them, leaving a bare text box with no list.
     input: {
-      ...slotProps?.input,
+      ...InputProps,
+      ...(slotProps?.input as object | undefined),
       ...(endAdornment && { endAdornment }),
     },
     ...(maxLength != null && {
@@ -150,7 +159,7 @@ export const TextInput = ({
   return (
     <FormControl fullWidth>
       {label && (
-        <FormLabel htmlFor={label} required={required}>
+        <FormLabel htmlFor={inputId} required={required}>
           <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
             {label}
             {labelAction}
@@ -158,7 +167,7 @@ export const TextInput = ({
         </FormLabel>
       )}
       <TextField
-        id={label}
+        id={inputId}
         sx={{
           minWidth: 100,
         }}

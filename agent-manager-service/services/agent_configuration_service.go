@@ -25,16 +25,20 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"golang.org/x/sync/errgroup"
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/clients/openchoreosvc/client"
 	"github.com/wso2/agent-manager/agent-manager-service/clients/secretmanagersvc"
 	"github.com/wso2/agent-manager/agent-manager-service/config"
+	"github.com/wso2/agent-manager/agent-manager-service/middleware/logger"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/reconcile"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
@@ -56,7 +60,21 @@ type AgentConfigurationService interface {
 	Create(ctx context.Context, ouID, projectName, agentID string,
 		req models.CreateAgentModelConfigRequest, createdBy string) (*models.AgentModelConfigResponse, error)
 	ValidateProvidersInCatalog(ctx context.Context, ouID string, providerHandles []string) error
-	ValidateMCPProxiesInCatalog(ctx context.Context, ouID string, proxyHandles []string) error
+	// ListOrgAgentLLMProviders returns the LLM providers every agent in the organization is
+	// configured with, per environment.
+	ListOrgAgentLLMProviders(ctx context.Context, ouID string) ([]repositories.AgentEnvironmentResource, error)
+	// ListOrgAgentMCPServers returns the MCP proxies every agent in the organization is
+	// configured with, per environment.
+	ListOrgAgentMCPServers(ctx context.Context, ouID string) ([]repositories.AgentEnvironmentResource, error)
+	// ListAgentEnvironmentResources returns, keyed by environment UUID, the LLM configurations
+	// (each with its provider and guardrails) and MCP servers (with their tools) of one agent.
+	// The caller matches the keys to the environments it already read.
+	ListAgentEnvironmentResources(ctx context.Context, ouID, projectName, agentName string) (map[string]*models.AgentEnvironmentResources, error)
+	// ProviderEnvironments returns, in org order, the environments where the agent can use the LLM
+	// provider: those where the provider is placed on a gateway this kind of agent may use. It is the
+	// check Create makes per environment, so a create mapped to these environments passes it.
+	ProviderEnvironments(ctx context.Context, ouID, projectName, agentID, providerHandle string) ([]string, error)
+	ValidateMCPProxiesInCatalog(ctx context.Context, ouID, projectName string, proxyHandles []string) error
 	Get(ctx context.Context, configUUID uuid.UUID, ouID, projectName, agentName string) (*models.AgentModelConfigResponse, error)
 	GetMCP(ctx context.Context, configUUID uuid.UUID, ouID, projectName, agentName string) (*models.AgentModelConfigResponse, error)
 	GetByAgent(ctx context.Context, agentID, ouID string) (*models.AgentModelConfigResponse, error)
@@ -300,20 +318,9 @@ func mcpMappingProxyName(projectName, agentID, configName, envName string) strin
 	return fmt.Sprintf("%s-proxy", scopedProxyIdentifier(projectName, agentID, configName, envName))
 }
 
-// agentProxyAPIKeyPurpose returns the purpose for the API key auto-generated for
-// an agent's LLM proxy. External agents manage this key themselves (view the
-// masked key, regenerate or delete it from the console), so it is user-managed.
-// Managed agents have the platform inject the key, so it stays console-managed.
-func agentProxyAPIKeyPurpose(isExternalAgent bool) int {
-	if isExternalAgent {
-		return models.APIKeyPurposeUserManaged
-	}
-	return models.APIKeyPurposeConsoleManaged
-}
-
 // ensureExternalAgentForAPIKey gates the user-managed API key flows
 // (create/rotate/revoke) for a config-scoped proxy. These keys are only
-// user-managed for external agents (see agentProxyAPIKeyPurpose); managed/internal
+// user-managed for external agents (see placementPolicy.apiKeyPurpose); managed/internal
 // agents have the platform inject console-managed keys, so user-driven actions must
 // not proceed. When the agent backing the config is not external it returns
 // utils.ErrAgentConfigNotExternal, which the controller maps to a 403. The check
@@ -380,18 +387,23 @@ func buildInternalProxyURL(gateway *models.Gateway, contextPath *string) (string
 	return base, nil
 }
 
-// buildLLMEnvVars constructs the two env vars (URL and API key) from the env config templates.
-func buildLLMEnvVars(templates []EnvConfigTemplate, proxyURL, secretRefName string) []client.EnvVar {
-	var urlTemplate, apiKeyTemplate EnvConfigTemplate
+// buildLLMEnvVars constructs the LLM env vars from the env config templates: the URL, the
+// API key and, when the config has a "provider" template and the handle is known, the LLM
+// provider's template handle (for example "openai" or "anthropic"). A config created before
+// the provider variable existed has no such template, so it gets none.
+func buildLLMEnvVars(templates []EnvConfigTemplate, proxyURL, secretRefName, providerHandle string) []client.EnvVar {
+	var urlTemplate, apiKeyTemplate, providerTemplate EnvConfigTemplate
 	for _, t := range templates {
 		switch t.Key {
 		case "url":
 			urlTemplate = t
 		case "apikey":
 			apiKeyTemplate = t
+		case "provider":
+			providerTemplate = t
 		}
 	}
-	return []client.EnvVar{
+	envVars := []client.EnvVar{
 		{Key: urlTemplate.Name, Value: proxyURL},
 		{
 			Key: apiKeyTemplate.Name,
@@ -403,6 +415,27 @@ func buildLLMEnvVars(templates []EnvConfigTemplate, proxyURL, secretRefName stri
 			},
 		},
 	}
+	if providerTemplate.Name != "" && providerHandle != "" {
+		envVars = append(envVars, client.EnvVar{Key: providerTemplate.Name, Value: providerHandle})
+	}
+	return envVars
+}
+
+// providerTemplateHandle returns the template handle (openai, anthropic, ...) of the LLM provider
+// with the given UUID. Best-effort: the handle only feeds an informational env var, so a failed
+// lookup is logged and yields "" (the variable is then left out) rather than failing the config
+// operation that is already under way.
+func (s *agentConfigurationService) providerTemplateHandle(providerUUID, ouID string) string {
+	if providerUUID == "" {
+		return ""
+	}
+	provider, err := s.llmProviderRepo.GetByUUID(providerUUID, ouID)
+	if err != nil || provider == nil {
+		s.logger.Warn("failed to resolve LLM provider template handle; omitting the provider env var",
+			"providerUUID", providerUUID, "err", err)
+		return ""
+	}
+	return strings.TrimSpace(provider.TemplateHandle)
 }
 
 // internalLLMEnvVars builds a platform-hosted agent's LLM env vars against the gateway's
@@ -411,13 +444,13 @@ func buildLLMEnvVars(templates []EnvConfigTemplate, proxyURL, secretRefName stri
 // Its sibling buildMCPEnvVars still takes a plain URL: an MCP proxy's address is
 // legitimately public, since it doubles as the OAuth resource identifier.
 func internalLLMEnvVars(
-	templates []EnvConfigTemplate, gateway *models.Gateway, contextPath *string, secretRefName string,
+	templates []EnvConfigTemplate, gateway *models.Gateway, contextPath *string, secretRefName, providerHandle string,
 ) ([]client.EnvVar, error) {
 	proxyURL, err := buildInternalProxyURL(gateway, contextPath)
 	if err != nil {
 		return nil, err
 	}
-	return buildLLMEnvVars(templates, proxyURL, secretRefName), nil
+	return buildLLMEnvVars(templates, proxyURL, secretRefName, providerHandle), nil
 }
 
 func buildMCPEnvVars(templates []EnvConfigTemplate, proxyURL, secretRefName string) []client.EnvVar {
@@ -793,6 +826,9 @@ func (s *agentConfigurationService) CreateMCPConfigAPIKey(
 	if err := s.ensureExternalAgentForAPIKey(ctx, ouID, projectName, agentName); err != nil {
 		return nil, err
 	}
+	if _, err := requireEnvironmentTier(ctx, s.ocClient, s.logger, ouID, envName); err != nil {
+		return nil, err
+	}
 	storageUUID, apiID, err := s.resolveMCPMappingKeyBinding(ctx, ouID, projectName, agentName, configUUID, envName)
 	if err != nil {
 		return nil, err
@@ -811,6 +847,9 @@ func (s *agentConfigurationService) RotateMCPConfigAPIKey(
 	if err := s.ensureExternalAgentForAPIKey(ctx, ouID, projectName, agentName); err != nil {
 		return nil, err
 	}
+	if _, err := requireEnvironmentTier(ctx, s.ocClient, s.logger, ouID, envName); err != nil {
+		return nil, err
+	}
 	storageUUID, apiID, err := s.resolveMCPMappingKeyBinding(ctx, ouID, projectName, agentName, configUUID, envName)
 	if err != nil {
 		return nil, err
@@ -826,6 +865,9 @@ func (s *agentConfigurationService) RevokeMCPConfigAPIKey(
 		return fmt.Errorf("API key service is not configured")
 	}
 	if err := s.ensureExternalAgentForAPIKey(ctx, ouID, projectName, agentName); err != nil {
+		return err
+	}
+	if _, err := requireEnvironmentTier(ctx, s.ocClient, s.logger, ouID, envName); err != nil {
 		return err
 	}
 	storageUUID, apiID, err := s.resolveMCPMappingKeyBinding(ctx, ouID, projectName, agentName, configUUID, envName)
@@ -879,6 +921,9 @@ func (s *agentConfigurationService) CreateLLMConfigAPIKey(
 	if err := s.ensureExternalAgentForAPIKey(ctx, ouID, projectName, agentName); err != nil {
 		return nil, err
 	}
+	if _, err := requireEnvironmentTier(ctx, s.ocClient, s.logger, ouID, envName); err != nil {
+		return nil, err
+	}
 	handle, err := s.resolveLLMProxyHandleForConfig(ctx, ouID, projectName, agentName, configUUID, envName)
 	if err != nil {
 		return nil, err
@@ -897,6 +942,9 @@ func (s *agentConfigurationService) RotateLLMConfigAPIKey(
 	if err := s.ensureExternalAgentForAPIKey(ctx, ouID, projectName, agentName); err != nil {
 		return nil, err
 	}
+	if _, err := requireEnvironmentTier(ctx, s.ocClient, s.logger, ouID, envName); err != nil {
+		return nil, err
+	}
 	handle, err := s.resolveLLMProxyHandleForConfig(ctx, ouID, projectName, agentName, configUUID, envName)
 	if err != nil {
 		return nil, err
@@ -912,6 +960,9 @@ func (s *agentConfigurationService) RevokeLLMConfigAPIKey(
 		return fmt.Errorf("API key service is not configured")
 	}
 	if err := s.ensureExternalAgentForAPIKey(ctx, ouID, projectName, agentName); err != nil {
+		return err
+	}
+	if _, err := requireEnvironmentTier(ctx, s.ocClient, s.logger, ouID, envName); err != nil {
 		return err
 	}
 	handle, err := s.resolveLLMProxyHandleForConfig(ctx, ouID, projectName, agentName, configUUID, envName)
@@ -998,6 +1049,179 @@ func (s *agentConfigurationService) compensatingDeleteConfig(ctx context.Context
 	}
 }
 
+func (s *agentConfigurationService) ListOrgAgentLLMProviders(ctx context.Context, ouID string) ([]repositories.AgentEnvironmentResource, error) {
+	return s.envMappingRepo.ListAgentLLMProvidersByOu(ctx, ouID)
+}
+
+func (s *agentConfigurationService) ListOrgAgentMCPServers(ctx context.Context, ouID string) ([]repositories.AgentEnvironmentResource, error) {
+	return s.envMCPMappingRepo.ListAgentMCPServersByOu(ctx, ouID)
+}
+
+func (s *agentConfigurationService) ListAgentEnvironmentResources(
+	ctx context.Context, ouID, projectName, agentName string,
+) (map[string]*models.AgentEnvironmentResources, error) {
+	byEnv := make(map[string]*models.AgentEnvironmentResources)
+	// resourcesIn returns the environment's entry. An environment that no longer exists gets an
+	// entry too; no deployment matches it, so the caller never shows it.
+	resourcesIn := func(envUUID uuid.UUID) *models.AgentEnvironmentResources {
+		key := envUUID.String()
+		if byEnv[key] == nil {
+			byEnv[key] = &models.AgentEnvironmentResources{}
+		}
+		return byEnv[key]
+	}
+
+	// Step 1: read the LLM configurations (then their providers) and the MCP servers at the
+	// same time; the two do not depend on each other.
+	var (
+		llmConfigs   []models.AgentConfiguration
+		providerList []*models.LLMProvider
+		mcpConfigs   []models.AgentConfiguration
+	)
+	g, gctx := errgroup.WithContext(ctx)
+	g.Go(func() error {
+		// One query for every LLM configuration, with its mappings and proxies; no cap, so none
+		// is left out.
+		var err error
+		llmConfigs, err = s.agentConfigRepo.ListLLMConfigsByAgent(gctx, ouID, projectName, agentName)
+		if err != nil {
+			return fmt.Errorf("failed to list LLM configurations: %w", err)
+		}
+		// Every provider those configurations use, in one query.
+		var providerIDs []string
+		seenProvider := make(map[uuid.UUID]bool)
+		for _, config := range llmConfigs {
+			for _, mapping := range config.EnvMappings {
+				if mapping.LLMProxy != nil && !seenProvider[mapping.LLMProxy.ProviderUUID] {
+					seenProvider[mapping.LLMProxy.ProviderUUID] = true
+					providerIDs = append(providerIDs, mapping.LLMProxy.ProviderUUID.String())
+				}
+			}
+		}
+		providerList, err = s.llmProviderRepo.ListByUUIDs(gctx, providerIDs, ouID)
+		if err != nil {
+			return fmt.Errorf("failed to list LLM providers: %w", err)
+		}
+		return nil
+	})
+	g.Go(func() error {
+		// Only the relations shown here: proxy, its name, and its endpoints' tools.
+		var err error
+		mcpConfigs, err = s.agentConfigRepo.ListMCPServersByAgent(gctx, ouID, projectName, agentName)
+		if err != nil {
+			return fmt.Errorf("failed to list MCP configurations: %w", err)
+		}
+		return nil
+	})
+	if err := g.Wait(); err != nil {
+		return nil, err
+	}
+
+	// Step 2: each LLM configuration, with its provider and the guardrails on the configuration
+	// and on the provider.
+	providers := make(map[uuid.UUID]*models.LLMProvider, len(providerList))
+	for _, provider := range providerList {
+		providers[provider.UUID] = provider
+	}
+	for _, config := range llmConfigs {
+		for _, mapping := range config.EnvMappings {
+			if mapping.LLMProxy == nil {
+				continue
+			}
+			provider := providers[mapping.LLMProxy.ProviderUUID]
+			if provider == nil || provider.Artifact == nil {
+				continue // the provider was deleted
+			}
+			guardrails := []string{}
+			for _, policy := range mapping.PolicyConfiguration {
+				guardrails = appendUnique(guardrails, policy.Name)
+			}
+			for _, policy := range provider.Configuration.Policies {
+				guardrails = appendUnique(guardrails, policy.Name)
+			}
+			resources := resourcesIn(mapping.EnvironmentUUID)
+			resources.LLMConfigurations = append(resources.LLMConfigurations, models.AgentRegistryLLMConfiguration{
+				Name:       config.Name,
+				Provider:   models.AgentRegistryResourceRef{ID: provider.Artifact.Handle, DisplayName: provider.Artifact.Name},
+				Guardrails: guardrails,
+			})
+		}
+	}
+
+	// Step 3: MCP servers, and the tools discovered on each.
+	for _, config := range mcpConfigs {
+		for _, mapping := range config.EnvMCPMappings {
+			if mapping.MCPProxy == nil || mapping.MCPProxy.Artifact == nil {
+				continue
+			}
+			resources := resourcesIn(mapping.EnvironmentUUID)
+			resources.MCPServers = appendResourceRef(resources.MCPServers, models.AgentRegistryResourceRef{
+				ID:          mapping.MCPProxy.Artifact.Handle,
+				DisplayName: mapping.MCPProxy.Artifact.Name,
+				Tools:       mcpToolNames(mapping),
+			})
+		}
+	}
+	return byEnv, nil
+}
+
+// mcpToolNames returns the names of the tools discovered on the MCP server an agent's mapping
+// uses in its environment. The tools are on the server's endpoints: the endpoint deployed as the
+// mapping's artifact, else every endpoint deployed in the mapping's environment (an agent's
+// mapping can have its own artifact). With neither, the server's own tools.
+func mcpToolNames(mapping models.EnvAgentMCPMapping) []string {
+	var byArtifact, byEnvironment []*models.MCPProxyCapabilities
+	for _, endpoint := range mapping.MCPProxy.Endpoints {
+		if endpoint.Configuration.Capabilities == nil {
+			continue
+		}
+		for _, env := range endpoint.Environments {
+			if env.ArtifactUUID == mapping.ArtifactUUID {
+				byArtifact = append(byArtifact, endpoint.Configuration.Capabilities)
+			} else if env.EnvironmentUUID == mapping.EnvironmentUUID {
+				byEnvironment = append(byEnvironment, endpoint.Configuration.Capabilities)
+			}
+		}
+	}
+	sources := byArtifact
+	if len(sources) == 0 {
+		sources = byEnvironment
+	}
+	if len(sources) == 0 && mapping.MCPProxy.Configuration.Capabilities != nil {
+		sources = []*models.MCPProxyCapabilities{mapping.MCPProxy.Configuration.Capabilities}
+	}
+	names := []string{}
+	for _, capabilities := range sources {
+		if capabilities.Tools == nil {
+			continue
+		}
+		for _, tool := range *capabilities.Tools {
+			if name, ok := tool["name"].(string); ok {
+				names = appendUnique(names, name)
+			}
+		}
+	}
+	return names
+}
+
+// appendResourceRef adds ref unless one with the same ID is already there.
+func appendResourceRef(refs []models.AgentRegistryResourceRef, ref models.AgentRegistryResourceRef) []models.AgentRegistryResourceRef {
+	for _, existing := range refs {
+		if existing.ID == ref.ID {
+			return refs
+		}
+	}
+	return append(refs, ref)
+}
+
+// appendUnique adds value unless it is empty or already there.
+func appendUnique(values []string, value string) []string {
+	if value == "" || slices.Contains(values, value) {
+		return values
+	}
+	return append(values, value)
+}
+
 // ValidateProvidersInCatalog verifies each handle resolves to an existing provider
 // that is in catalog. Returns ErrLLMProviderNotFound (missing) or ErrInvalidInput
 // (empty handle / not in catalog). Handles are deduped.
@@ -1032,7 +1256,7 @@ func (s *agentConfigurationService) ValidateProvidersInCatalog(
 // that is published in the catalog. Mirrors ValidateProvidersInCatalog and is used by the
 // MCP auto-wiring preflight so a bad proxy fails fast before the component is created.
 func (s *agentConfigurationService) ValidateMCPProxiesInCatalog(
-	ctx context.Context, ouID string, proxyHandles []string,
+	ctx context.Context, ouID, projectName string, proxyHandles []string,
 ) error {
 	if s.mcpProxyRepo == nil {
 		return fmt.Errorf("MCP configuration service is not fully configured")
@@ -1055,8 +1279,8 @@ func (s *agentConfigurationService) ValidateMCPProxiesInCatalog(
 			}
 			return fmt.Errorf("failed to validate MCP proxy %s: %w", handle, err)
 		}
-		if proxy.Artifact == nil || !proxy.Artifact.InCatalog {
-			return fmt.Errorf("%w: MCP proxy %s must be in catalog", utils.ErrInvalidInput, handle)
+		if err := s.requireMCPProxyBindable(ctx, proxy, ouID, projectName); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -1077,8 +1301,7 @@ func (s *agentConfigurationService) Create(ctx context.Context, ouID, projectNam
 		return nil, fmt.Errorf("failed to validate agent: %w", err)
 	}
 
-	// Determine if this is an external agent
-	isExternalAgent := agent.Provisioning.Type == string(utils.ExternalAgent)
+	policy := placementPolicyFor(agent)
 
 	if err := s.rejectIfBuildInProgress(ctx, ouID, projectName, agentID, agent.KindName); err != nil {
 		return nil, err
@@ -1086,9 +1309,9 @@ func (s *agentConfigurationService) Create(ctx context.Context, ouID, projectNam
 
 	switch req.Type {
 	case models.AgentConfigTypeMCP:
-		return s.createMCPConfig(ctx, ouID, projectName, agentID, req, createdBy, isExternalAgent)
+		return s.createMCPConfig(ctx, ouID, projectName, agentID, req, createdBy, policy)
 	default:
-		return s.createLLMConfig(ctx, ouID, projectName, agentID, req, createdBy, isExternalAgent)
+		return s.createLLMConfig(ctx, ouID, projectName, agentID, req, createdBy, policy)
 	}
 }
 
@@ -1117,7 +1340,7 @@ func (s *agentConfigurationService) rejectIfBuildInProgress(ctx context.Context,
 }
 
 func (s *agentConfigurationService) createLLMConfig(ctx context.Context, ouID, projectName, agentID string,
-	req models.CreateAgentModelConfigRequest, createdBy string, isExternalAgent bool,
+	req models.CreateAgentModelConfigRequest, createdBy string, policy placementPolicy,
 ) (*models.AgentModelConfigResponse, error) {
 	// Validate that at least one environment mapping is provided (CRIT-5).
 	// The binding:"required,min=1" tag on the DTO is ignored by net/http + json.NewDecoder,
@@ -1162,6 +1385,10 @@ func (s *agentConfigurationService) createLLMConfig(ctx context.Context, ouID, p
 		}
 	}
 
+	if err := s.requireProviderPlacements(ctx, ouID, req.EnvMappings, envMap, nil, policy); err != nil {
+		return nil, err
+	}
+
 	// Build config struct (UUID assigned on Create)
 	config := &models.AgentConfiguration{
 		Name:        req.Name,
@@ -1197,13 +1424,13 @@ func (s *agentConfigurationService) createLLMConfig(ctx context.Context, ouID, p
 
 	// Track credentials for external agents.
 	var envCredentials map[string]envCredentialData
-	if isExternalAgent {
+	if policy.external() {
 		envCredentials = make(map[string]envCredentialData)
 	}
 
 	// Resolve first/dev environment name for ReleaseBinding patch (internal agents only).
 	firstEnvName := ""
-	if !isExternalAgent {
+	if !policy.external() {
 		pipeline, pipelineErr := s.ocClient.GetProjectDeploymentPipeline(ctx, ouID, projectName)
 		if pipelineErr != nil {
 			s.logger.Warn("failed to get deployment pipeline; ReleaseBinding patch will be skipped", "err", pipelineErr)
@@ -1246,7 +1473,7 @@ func (s *agentConfigurationService) createLLMConfig(ctx context.Context, ouID, p
 		}
 
 		// Resolve gateway where the provider is deployed (ensures proxy uses the same gateway)
-		gateway, err := s.resolveGatewayForProvider(ctx, providerUUID, ouID, envUUID)
+		gateway, err := s.resolveGatewayForProvider(ctx, providerUUID, ouID, envUUID, policy)
 		if err != nil {
 			s.processRollBack(ctx, rollbackResources, ouID, config.UUID)
 			return nil, fmt.Errorf("failed to resolve gateway for environment %s: %w", envName, err)
@@ -1278,7 +1505,7 @@ func (s *agentConfigurationService) createLLMConfig(ctx context.Context, ouID, p
 
 		proxyAPIKey, err := s.llmProxyAPIKeyService.CreateAPIKey(ctx, ouID, proxy.Handle, &models.CreateAPIKeyRequest{
 			Name:    fmt.Sprintf("%s-key", scopedID),
-			Purpose: agentProxyAPIKeyPurpose(isExternalAgent),
+			Purpose: policy.apiKeyPurpose(),
 		})
 		if err != nil {
 			s.rollbackProxies(ctx, rollbackResources, ouID)
@@ -1326,7 +1553,7 @@ func (s *agentConfigurationService) createLLMConfig(ctx context.Context, ouID, p
 		proxyURL := buildPublicProxyURL(gateway, proxyContext)
 
 		// Capture credentials for external agents.
-		if isExternalAgent {
+		if policy.external() {
 			envCredentials[envUUID.String()] = envCredentialData{
 				apiKey:   proxyAPIKey.APIKey,
 				proxyURL: proxyURL,
@@ -1380,9 +1607,9 @@ func (s *agentConfigurationService) createLLMConfig(ctx context.Context, ouID, p
 		// SecretReference is already created by secretClient.CreateSecret above.
 		// The Component CR (global, shared across envs) is updated once after the loop using the
 		// first-environment's vars to avoid last-write-wins clobbering (HIGH-3).
-		if !isExternalAgent {
+		if !policy.external() {
 			// Build the two env vars (URL plain, API key via secretKeyRef).
-			envVarsToInject, urlErr := internalLLMEnvVars(envConfigTemplates, gateway, proxyContext, secretRefName)
+			envVarsToInject, urlErr := internalLLMEnvVars(envConfigTemplates, gateway, proxyContext, secretRefName, s.providerTemplateHandle(providerUUID, ouID))
 			if urlErr != nil {
 				s.rollbackProxies(ctx, rollbackResources, ouID)
 				s.compensatingDeleteConfig(ctx, config.UUID, ouID)
@@ -1437,14 +1664,14 @@ func (s *agentConfigurationService) createLLMConfig(ctx context.Context, ouID, p
 	)
 
 	// Return created configuration with credentials for external agents
-	if isExternalAgent {
+	if policy.external() {
 		return s.buildExternalAgentConfigResponse(ctx, config, envCredentials)
 	}
 	return s.Get(ctx, config.UUID, ouID, projectName, agentID)
 }
 
 func (s *agentConfigurationService) createMCPConfig(ctx context.Context, ouID, projectName, agentID string,
-	req models.CreateAgentModelConfigRequest, createdBy string, isExternalAgent bool,
+	req models.CreateAgentModelConfigRequest, createdBy string, policy placementPolicy,
 ) (*models.AgentModelConfigResponse, error) {
 	if s.mcpProxyRepo == nil || s.envMCPMappingRepo == nil || s.mcpProxyService == nil {
 		return nil, fmt.Errorf("MCP configuration service is not fully configured")
@@ -1469,6 +1696,9 @@ func (s *agentConfigurationService) createMCPConfig(ctx context.Context, ouID, p
 			}
 			return nil, fmt.Errorf("failed to validate MCP proxy for environment %s: %w", envName, err)
 		}
+		if err := s.requireProjectProxyInProject(ctx, proxy, ouID, projectName); err != nil {
+			return nil, err
+		}
 		proxiesByEnv[envName] = proxy
 	}
 	if err := requireSingleMCPProxy(proxiesByEnv); err != nil {
@@ -1487,6 +1717,11 @@ func (s *agentConfigurationService) createMCPConfig(ctx context.Context, ouID, p
 		if _, exists := envMap[envName]; !exists {
 			return nil, fmt.Errorf("%w: %s", utils.ErrEnvironmentNotFound, envName)
 		}
+	}
+
+	gateways, err := s.resolveMCPEnvGateways(ctx, ouID, proxiesByEnv, envMap, policy)
+	if err != nil {
+		return nil, err
 	}
 
 	config := &models.AgentConfiguration{
@@ -1525,14 +1760,14 @@ func (s *agentConfigurationService) createMCPConfig(ctx context.Context, ouID, p
 	}
 
 	firstEnvName := ""
-	if !isExternalAgent {
+	if !policy.external() {
 		if pipeline, pipelineErr := s.ocClient.GetProjectDeploymentPipeline(ctx, ouID, projectName); pipelineErr == nil && pipeline != nil {
 			firstEnvName = client.FindFirstEnvironment(pipeline.PromotionPaths)
 		}
 	}
 
 	var envCredentials map[string]envCredentialData
-	if isExternalAgent {
+	if policy.external() {
 		envCredentials = make(map[string]envCredentialData)
 	}
 
@@ -1558,7 +1793,7 @@ func (s *agentConfigurationService) createMCPConfig(ctx context.Context, ouID, p
 		// The proxy is selected for the agent regardless of environment, but it is only
 		// deployable in some of them. Elsewhere, create no mapping/deployment and inject empty
 		// env vars.
-		gateway, gwErr := s.resolveDeployableMCPGateway(ctx, sourceProxy, ouID, envUUID)
+		gateway, gwErr := gateways[envName].gateway, gateways[envName].err
 		if gwErr != nil {
 			// A connection now spans the whole pipeline at creation, so a misconfigured or
 			// flaky higher environment (no egress-designated gateway, an ambiguous one, a
@@ -1583,7 +1818,7 @@ func (s *agentConfigurationService) createMCPConfig(ctx context.Context, ouID, p
 					"configName", config.Name, "agentName", agentID, "environment", envName, "error", gwErr)
 			}
 			if err := s.provisionUnconfiguredMCPEnv(ctx, config, envUUID, envName, ouID, projectName, agentID,
-				envTemplates, isExternalAgent, firstEnvName, envCredentials); err != nil {
+				envTemplates, policy, firstEnvName, envCredentials); err != nil {
 				s.cleanupMCPConfig(ctx, config.UUID, ouID)
 				return nil, err
 			}
@@ -1688,7 +1923,7 @@ func (s *agentConfigurationService) createMCPConfig(ctx context.Context, ouID, p
 		}
 
 		proxyURL := buildMCPProxyURL(gateway, deployedProxy.Configuration)
-		if isExternalAgent {
+		if policy.external() {
 			apiKey := ""
 			if proxyAPIKey != nil {
 				apiKey = proxyAPIKey.APIKey
@@ -1698,7 +1933,7 @@ func (s *agentConfigurationService) createMCPConfig(ctx context.Context, ouID, p
 				proxyURL: proxyURL,
 			}
 		}
-		if !isExternalAgent {
+		if !policy.external() {
 			envVarsToInject := buildMCPEnvVars(envTemplates, proxyURL, secretRefName)
 			if err := s.ocClient.UpdateReleaseBindingEnvVars(ctx, ouID, projectName, agentID, envName, envVarsToInject); err != nil {
 				s.logger.Warn("failed to patch ReleaseBinding for MCP env var injection", "environment", envName, "err", err)
@@ -1729,7 +1964,7 @@ func (s *agentConfigurationService) createMCPConfig(ctx context.Context, ouID, p
 	// already-running pod picks up the new scopes right away instead of waiting
 	// for its next deploy/promote/rotation. refreshTouchedMCPEnvironments already
 	// no-ops safely for external/unprovisioned agents, so this is safe to call
-	// unconditionally rather than duplicating the isExternalAgent branch here.
+	// unconditionally rather than duplicating the external-agent branch here.
 	touchedEnvNames := make(map[string]struct{}, len(req.EnvMappings))
 	for envName := range req.EnvMappings {
 		touchedEnvNames[envName] = struct{}{}
@@ -1740,7 +1975,7 @@ func (s *agentConfigurationService) createMCPConfig(ctx context.Context, ouID, p
 		s.refreshTouchedMCPEnvironments(refreshCtx, ouID, projectName, agentID, touchedEnvNames)
 	}()
 
-	if isExternalAgent {
+	if policy.external() {
 		return s.buildExternalAgentConfigResponse(ctx, config, envCredentials)
 	}
 	return s.GetMCP(ctx, config.UUID, ouID, projectName, agentID)
@@ -1766,11 +2001,11 @@ func (s *agentConfigurationService) Get(ctx context.Context, configUUID uuid.UUI
 	if err != nil {
 		// If we can't determine agent type, assume internal (safer default)
 		s.logger.Warn("Failed to get agent type, assuming internal", "error", err)
-		return s.buildConfigResponse(ctx, config, false)
+		return s.buildConfigResponse(ctx, config, platformAgentPolicy)
 	}
-	isExternal := agent.Provisioning.Type == string(utils.ExternalAgent)
+	policy := placementPolicyFor(agent)
 
-	return s.buildConfigResponse(ctx, config, isExternal)
+	return s.buildConfigResponse(ctx, config, policy)
 }
 
 // GetMCP retrieves an MCP proxy mapping by UUID with project and agent scoping validation.
@@ -1789,10 +2024,10 @@ func (s *agentConfigurationService) GetMCP(ctx context.Context, configUUID uuid.
 	agent, err := s.ocClient.GetComponent(ctx, ouID, projectName, agentName)
 	if err != nil {
 		s.logger.Warn("Failed to get agent type, assuming internal", "error", err)
-		return s.buildConfigResponse(ctx, config, false)
+		return s.buildConfigResponse(ctx, config, platformAgentPolicy)
 	}
-	isExternal := agent.Provisioning.Type == string(utils.ExternalAgent)
-	return s.buildConfigResponse(ctx, config, isExternal)
+	policy := placementPolicyFor(agent)
+	return s.buildConfigResponse(ctx, config, policy)
 }
 
 // GetByAgent retrieves configuration by agent ID
@@ -1810,11 +2045,11 @@ func (s *agentConfigurationService) GetByAgent(ctx context.Context, agentID, ouI
 	if err != nil {
 		// If we can't determine agent type, assume internal (safer default)
 		s.logger.Warn("Failed to get agent type, assuming internal", "error", err)
-		return s.buildConfigResponse(ctx, config, false)
+		return s.buildConfigResponse(ctx, config, platformAgentPolicy)
 	}
-	isExternal := agent.Provisioning.Type == string(utils.ExternalAgent)
+	policy := placementPolicyFor(agent)
 
-	return s.buildConfigResponse(ctx, config, isExternal)
+	return s.buildConfigResponse(ctx, config, policy)
 }
 
 // List lists all configurations for an organization, project, and agent
@@ -1908,7 +2143,7 @@ func (s *agentConfigurationService) processEnvProviderChange(
 	existingMapping *models.EnvAgentModelMapping,
 	ouID string,
 	existingVarNames map[string]string,
-	isExternalAgent bool,
+	policy placementPolicy,
 	firstEnvName string,
 ) (oldProxyHandle string, rbRes rollbackResource, pendingBind pendingAppBinding, err error) {
 	s.logger.Info("Provider changed for environment, recreating proxy",
@@ -1922,7 +2157,7 @@ func (s *agentConfigurationService) processEnvProviderChange(
 	}
 
 	// Resolve gateway where the new provider is deployed
-	gateway, err := s.resolveGatewayForProvider(ctx, providerUUID, ouID, envUUID)
+	gateway, err := s.resolveGatewayForProvider(ctx, providerUUID, ouID, envUUID, policy)
 	if err != nil {
 		return "", rollbackResource{}, pendingAppBinding{}, fmt.Errorf("failed to resolve gateway for environment %s: %w", envName, err)
 	}
@@ -1951,7 +2186,7 @@ func (s *agentConfigurationService) processEnvProviderChange(
 
 	proxyAPIKey, err := s.llmProxyAPIKeyService.CreateAPIKey(ctx, ouID, proxy.Handle, &models.CreateAPIKeyRequest{
 		Name:    fmt.Sprintf("%s-key", scopedID),
-		Purpose: agentProxyAPIKeyPurpose(isExternalAgent),
+		Purpose: policy.apiKeyPurpose(),
 	})
 	if err != nil {
 		return "", rbRes, pendingAppBinding{}, fmt.Errorf("failed to generate API key for environment %s: %w", envName, err)
@@ -2045,8 +2280,8 @@ func (s *agentConfigurationService) processEnvProviderChange(
 	// per-environment, and the Component CR is component-wide, so writing them there for anything
 	// but a bootstrap default is last-write-wins across environments. The Component CR write is
 	// therefore scoped to the first environment, matching every other injection site in this file.
-	if !isExternalAgent {
-		envVarsToInject, urlErr := internalLLMEnvVars(envConfigTemplates, gateway, proxy.Configuration.Context, secretRefName)
+	if !policy.external() {
+		envVarsToInject, urlErr := internalLLMEnvVars(envConfigTemplates, gateway, proxy.Configuration.Context, secretRefName, s.providerTemplateHandle(providerUUID, ouID))
 		if urlErr != nil {
 			return "", rbRes, pendingAppBinding{}, fmt.Errorf("failed to resolve internal proxy URL for environment %s: %w", envName, urlErr)
 		}
@@ -2077,6 +2312,7 @@ func (s *agentConfigurationService) processEnvProxyUpdate(
 	envMapping models.EnvModelConfigRequest,
 	existingMapping *models.EnvAgentModelMapping,
 	ouID string,
+	policy placementPolicy,
 ) (rollbackResource, error) {
 	s.logger.Info("Updating proxy configuration for environment",
 		"environment", envName,
@@ -2086,7 +2322,7 @@ func (s *agentConfigurationService) processEnvProxyUpdate(
 		return rollbackResource{}, fmt.Errorf("existing proxy not found for environment %s", envName)
 	}
 
-	gateway, err := s.resolveGatewayForProxy(ctx, existingMapping.LLMProxy.Handle, ouID, envUUID)
+	gateway, err := s.llmProxyGateway(ctx, policy, existingMapping.LLMProxy.Handle, ouID, envUUID)
 	if err != nil {
 		return rollbackResource{}, fmt.Errorf("failed to resolve gateway for environment %s: %w", envName, err)
 	}
@@ -2197,7 +2433,7 @@ func (s *agentConfigurationService) processNewEnv(
 	envMapping models.EnvModelConfigRequest,
 	ouID string,
 	existingVarNames map[string]string,
-	isExternalAgent bool,
+	policy placementPolicy,
 	firstEnvName string,
 ) (rollbackResource, pendingAppBinding, error) {
 	s.logger.Info("Adding new environment to configuration",
@@ -2210,7 +2446,7 @@ func (s *agentConfigurationService) processNewEnv(
 	}
 
 	// Resolve gateway where the provider is deployed
-	gateway, err := s.resolveGatewayForProvider(ctx, providerUUID, ouID, envUUID)
+	gateway, err := s.resolveGatewayForProvider(ctx, providerUUID, ouID, envUUID, policy)
 	if err != nil {
 		return rollbackResource{}, pendingAppBinding{}, fmt.Errorf("failed to resolve gateway for environment %s: %w", envName, err)
 	}
@@ -2233,7 +2469,7 @@ func (s *agentConfigurationService) processNewEnv(
 
 	proxyAPIKey, err := s.llmProxyAPIKeyService.CreateAPIKey(ctx, ouID, proxy.Handle, &models.CreateAPIKeyRequest{
 		Name:    fmt.Sprintf("%s-key", scopedID),
-		Purpose: agentProxyAPIKeyPurpose(isExternalAgent),
+		Purpose: policy.apiKeyPurpose(),
 	})
 	if err != nil {
 		return rbRes, pendingAppBinding{}, fmt.Errorf("failed to generate API key for environment %s: %w", envName, err)
@@ -2311,9 +2547,9 @@ func (s *agentConfigurationService) processNewEnv(
 	// SecretReference is already created by secretClient.CreateSecret above.
 	// The Component CR (global) is updated only for the first/dev environment to avoid
 	// last-write-wins clobbering across multiple environments (HIGH-3).
-	if !isExternalAgent {
+	if !policy.external() {
 		// Reuse the gateway already resolved for deployment (resolveGatewayForProvider)
-		envVarsToInject, urlErr := internalLLMEnvVars(envConfigTemplates, gateway, proxy.Configuration.Context, secretRefName)
+		envVarsToInject, urlErr := internalLLMEnvVars(envConfigTemplates, gateway, proxy.Configuration.Context, secretRefName, s.providerTemplateHandle(providerUUID, ouID))
 		if urlErr != nil {
 			s.rollbackProxies(ctx, []rollbackResource{rbRes}, ouID)
 			return rollbackResource{}, pendingAppBinding{}, fmt.Errorf("failed to resolve internal proxy URL for environment %s: %w", envName, urlErr)
@@ -2333,6 +2569,18 @@ func (s *agentConfigurationService) processNewEnv(
 	return rbRes, pendingBind, nil
 }
 
+// deleteProxyAPIKeySecret deletes a proxy API key secret and its SecretReference
+// through the Secret Manager API. It deletes by persistedSecretRefName, the name
+// returned when the secret was created, when there is one: loc derives the name
+// from the configuration's current name, which misses a secret created before
+// the configuration was renamed.
+func (s *agentConfigurationService) deleteProxyAPIKeySecret(ctx context.Context, loc secretmanagersvc.SecretLocation, persistedSecretRefName string) error {
+	if persistedSecretRefName != "" {
+		return s.secretClient.DeleteSecretByName(ctx, loc.OrgName, persistedSecretRefName)
+	}
+	return s.secretClient.DeleteSecret(ctx, loc, loc.SecretRefName())
+}
+
 // processEnvRemoval handles Scenario D: environment removed from the request.
 // Removes env vars from the ReleaseBinding and, only when this is the last
 // remaining environment (isLastEnv == true), also clears the Component CR.
@@ -2346,7 +2594,7 @@ func (s *agentConfigurationService) processEnvRemoval(
 	ouID string,
 	projectName string,
 	agentName string,
-	isExternalAgent bool,
+	policy placementPolicy,
 	existingVarNames map[string]string,
 	isLastEnv bool,
 ) error {
@@ -2364,7 +2612,7 @@ func (s *agentConfigurationService) processEnvRemoval(
 	}
 
 	// Internal-agent only: remove env vars from Component CR and the removed environment's ReleaseBinding.
-	if !isExternalAgent && envName != "" {
+	if !policy.external() && envName != "" {
 		// Build the list of env var keys from DB-persisted names so user-overridden names are respected.
 		envConfigTemplates, buildErr := s.buildEnvironmentVariables(configName, varNamesToOverrides(existingVarNames))
 		if buildErr != nil {
@@ -2388,23 +2636,32 @@ func (s *agentConfigurationService) processEnvRemoval(
 			}
 		}
 
-		// Delete SecretReference CR after consumer refs have been cleaned up (best-effort).
-		// Use the persisted SecretReference from AgentEnvConfigVariable (set at creation time)
-		// rather than deriving it from mutable fields like configName which may have been renamed.
-		vars, varLoadErr := s.envVariableRepo.ListByConfigAndEnv(ctx, configUUID, envUUIDParsed)
-		if varLoadErr != nil {
-			s.logger.Warn("failed to load env config variables for SecretReference lookup in Scenario D", "err", varLoadErr)
-		} else {
-			for _, v := range vars {
-				if v.SecretReference != "" {
-					s.logger.Info("Scenario D: using persisted SecretReference for deletion",
-						"secretRef", v.SecretReference, "variableName", v.VariableName,
-						"configUUID", configUUID, "environment", envName)
-					if delErr := s.ocClient.DeleteSecretReference(ctx, ouID, v.SecretReference); delErr != nil {
-						s.logger.Warn("failed to delete SecretReference in Scenario D", "name", v.SecretReference, "err", delErr)
+		// Delete the proxy API key secret after consumer refs have been cleaned up (best-effort).
+		// The Secret Manager API also removes the SecretReference it manages.
+		if mapping.LLMProxy != nil {
+			var persistedSecretRefName string
+			vars, varLoadErr := s.envVariableRepo.ListByConfigAndEnv(ctx, configUUID, envUUIDParsed)
+			if varLoadErr != nil {
+				s.logger.Warn("failed to load env config variables for SecretReference lookup in Scenario D", "err", varLoadErr)
+			} else {
+				for _, v := range vars {
+					if v.SecretReference != "" {
+						persistedSecretRefName = v.SecretReference
+						break // Only one secret ref per config+env
 					}
-					break // Only one secret ref per config+env
 				}
+			}
+			proxySecretLoc := secretmanagersvc.SecretLocation{
+				OrgName:         ouID,
+				ProjectName:     projectName,
+				AgentName:       agentName,
+				EnvironmentName: envName,
+				ConfigName:      configName,
+				EntityName:      mapping.LLMProxy.Handle,
+				SecretKey:       secretmanagersvc.SecretKeyAPIKey,
+			}
+			if delErr := s.deleteProxyAPIKeySecret(ctx, proxySecretLoc, persistedSecretRefName); delErr != nil {
+				s.logger.Warn("failed to delete proxy API key secret in Scenario D", "secretRef", persistedSecretRefName, "err", delErr)
 			}
 		}
 	}
@@ -2440,7 +2697,7 @@ func (s *agentConfigurationService) updateMCPConfig(ctx context.Context, existin
 
 	// Resolved before anything is persisted: a failure here aborts the update, and the name
 	// and description must not already be written when it does.
-	isExternalAgent, firstEnvName, agentErr := s.agentDeploymentShape(ctx, ouID, projectName, agentName)
+	policy, firstEnvName, agentErr := s.agentDeploymentShape(ctx, ouID, projectName, agentName)
 	if agentErr != nil {
 		return nil, agentErr
 	}
@@ -2461,7 +2718,7 @@ func (s *agentConfigurationService) updateMCPConfig(ctx context.Context, existin
 	}
 
 	if len(req.EnvironmentVariables) > 0 {
-		if err := s.updateMCPConfigEnvironmentVariableNames(ctx, existingConfig, ouID, projectName, agentName, uuidToEnvName, isExternalAgent, firstEnvName, req.EnvironmentVariables); err != nil {
+		if err := s.updateMCPConfigEnvironmentVariableNames(ctx, existingConfig, ouID, projectName, agentName, uuidToEnvName, policy, firstEnvName, req.EnvironmentVariables); err != nil {
 			return nil, err
 		}
 	}
@@ -2473,7 +2730,7 @@ func (s *agentConfigurationService) updateMCPConfig(ctx context.Context, existin
 
 	if req.EnvMappings == nil {
 		if nameChanged {
-			if err := s.refreshAllMCPMappings(ctx, existingConfig, ouID, uuidToEnvName, envTemplates, isExternalAgent, firstEnvName); err != nil {
+			if err := s.refreshAllMCPMappings(ctx, existingConfig, ouID, uuidToEnvName, envTemplates, policy, firstEnvName); err != nil {
 				return nil, err
 			}
 		}
@@ -2495,6 +2752,9 @@ func (s *agentConfigurationService) updateMCPConfig(ctx context.Context, existin
 				return nil, fmt.Errorf("MCP proxy for environment %s not found: %w", envName, utils.ErrMCPProxyNotFound)
 			}
 			return nil, fmt.Errorf("failed to validate MCP proxy for environment %s: %w", envName, err)
+		}
+		if err := s.requireProjectProxyInProject(ctx, proxy, ouID, projectName); err != nil {
+			return nil, err
 		}
 		proxiesByEnv[envName] = proxy
 	}
@@ -2526,6 +2786,14 @@ func (s *agentConfigurationService) updateMCPConfig(ctx context.Context, existin
 		touchedEnvNames[envName] = struct{}{}
 	}
 
+	// Every environment's gateway is resolved once, before anything is recorded or applied: the
+	// steps below commit one by one, so a self-hosted refusal must come first, and the loop
+	// reuses these resolutions rather than racing a second lookup.
+	gateways, err := s.resolveMCPEnvGateways(ctx, ouID, proxiesByEnv, envMap, policy)
+	if err != nil {
+		return nil, err
+	}
+
 	// Record the scope the request expresses before any environment is applied or torn
 	// down — see recordMCPRequestScope. The per-environment steps below commit one by one,
 	// so recording intent last let a mid-update failure (a teardown that errored after an
@@ -2550,7 +2818,7 @@ func (s *agentConfigurationService) updateMCPConfig(ctx context.Context, existin
 		sourceVersion := mcpProxyArtifactVersion(sourceProxy)
 		// A non-deployable environment gets its mapping torn down / never created and its env
 		// vars injected empty.
-		_, gwErr := s.resolveDeployableMCPGateway(ctx, sourceProxy, ouID, envUUID)
+		gwErr := gateways[envName].err
 		if gwErr != nil && !errors.Is(gwErr, errMCPEnvNotDeployable) {
 			return nil, fmt.Errorf("failed to resolve gateway for MCP environment %s: %w", envName, gwErr)
 		}
@@ -2563,12 +2831,12 @@ func (s *agentConfigurationService) updateMCPConfig(ctx context.Context, existin
 				if err := s.updateExistingMCPMapping(ctx, existingConfig, mapping, sourceProxy, envName, ouID, handle, artifactName, sourceVersion, false); err != nil {
 					return nil, err
 				}
-				if err := s.reconcileMCPMappingCredentials(ctx, existingConfig, mapping, sourceProxy, envName, ouID, envTemplates, isExternalAgent, firstEnvName); err != nil {
+				if err := s.reconcileMCPMappingCredentials(ctx, existingConfig, mapping, sourceProxy, envName, ouID, envTemplates, policy, firstEnvName); err != nil {
 					return nil, err
 				}
 				// No per-agent deployment; refresh the injected env vars when the proxy or
 				// its name changed so the URL / api key reference stays correct.
-				if shouldRefresh && !isExternalAgent {
+				if shouldRefresh && !policy.external() {
 					if err := s.injectMCPMappingEnvVars(ctx, existingConfig, mapping, sourceProxy, envName, ouID, envTemplates, firstEnvName); err != nil {
 						s.logger.Warn("failed to inject updated MCP mapping env vars", "environment", envName, "err", err)
 					}
@@ -2580,7 +2848,7 @@ func (s *agentConfigurationService) updateMCPConfig(ctx context.Context, existin
 				if err := s.teardownMCPMappingKeepEnvVars(ctx, existingConfig, mapping, envName, ouID); err != nil {
 					return nil, err
 				}
-				if !isExternalAgent {
+				if !policy.external() {
 					if err := s.updateMCPMappingSecretReference(ctx, existingConfig.UUID, mapping.EnvironmentUUID, ""); err != nil {
 						s.logger.Warn("failed to clear MCP secret reference after teardown", "environment", envName, "err", err)
 					}
@@ -2601,7 +2869,7 @@ func (s *agentConfigurationService) updateMCPConfig(ctx context.Context, existin
 
 		if !deployable {
 			if err := s.provisionUnconfiguredMCPEnv(ctx, existingConfig, envUUID, envName, ouID, projectName, agentName,
-				envTemplates, isExternalAgent, firstEnvName, nil); err != nil {
+				envTemplates, policy, firstEnvName, nil); err != nil {
 				return nil, err
 			}
 			continue
@@ -2609,9 +2877,9 @@ func (s *agentConfigurationService) updateMCPConfig(ctx context.Context, existin
 
 		if err := s.activateMCPMappingForEnv(ctx, existingConfig, sourceProxy, envUUID, envName, ouID,
 			mcpActivationInputs{
-				envTemplates:    envTemplates,
-				isExternalAgent: isExternalAgent,
-				firstEnvName:    firstEnvName,
+				envTemplates: envTemplates,
+				policy:       policy,
+				firstEnvName: firstEnvName,
 			}); err != nil {
 			return nil, fmt.Errorf("failed to bind MCP proxy for environment %s: %w", envName, err)
 		}
@@ -2620,7 +2888,7 @@ func (s *agentConfigurationService) updateMCPConfig(ctx context.Context, existin
 	survivingEnvCount := len(req.EnvMappings)
 	for envName, mapping := range existingEnvMap {
 		isLastEnv := survivingEnvCount == 0
-		if err := s.removeMCPMappingEnvironment(ctx, existingConfig, mapping, envName, ouID, projectName, agentName, envTemplates, isExternalAgent, isLastEnv); err != nil {
+		if err := s.removeMCPMappingEnvironment(ctx, existingConfig, mapping, envName, ouID, projectName, agentName, envTemplates, policy, isLastEnv); err != nil {
 			return nil, err
 		}
 	}
@@ -2707,7 +2975,7 @@ func (s *agentConfigurationService) updateMCPConfigEnvironmentVariableNames(
 	config *models.AgentConfiguration,
 	ouID, projectName, agentName string,
 	uuidToEnvName map[string]string,
-	isExternalAgent bool,
+	policy placementPolicy,
 	firstEnvName string,
 	overrides []models.EnvironmentVariableConfig,
 ) error {
@@ -2781,7 +3049,7 @@ func (s *agentConfigurationService) updateMCPConfigEnvironmentVariableNames(
 			return fmt.Errorf("failed to bump MCP configuration updatedAt: %w", err)
 		}
 
-		if isExternalAgent {
+		if policy.external() {
 			return nil
 		}
 		var applyErr error
@@ -3190,7 +3458,10 @@ func (s *agentConfigurationService) renamedMCPProxyURL(
 		s.logger.Warn("MCP proxy has no endpoint bound to environment; renamed URL env var will be empty", "environment", envName)
 		return "", nil
 	}
-	gateway, err := s.resolveGatewayForMCPArtifact(ctx, sharedArtifactUUID, ouID, mapping.EnvironmentUUID)
+	gateway, err := s.mcpArtifactGateway(ctx, platformAgentPolicy, proxy, sharedArtifactUUID, ouID, mapping.EnvironmentUUID)
+	if errors.Is(err, errMCPGatewayNotManaged) {
+		return "", nil
+	}
 	if err != nil {
 		return "", fmt.Errorf("failed to resolve MCP gateway for environment %s: %w", envName, err)
 	}
@@ -3224,7 +3495,7 @@ func buildRenamedMCPEnvVars(templates []EnvConfigTemplate, proxyURL, secretRefNa
 }
 
 func (s *agentConfigurationService) refreshAllMCPMappings(ctx context.Context, config *models.AgentConfiguration, ouID string, uuidToEnvName map[string]string,
-	envTemplates []EnvConfigTemplate, isExternalAgent bool, firstEnvName string,
+	envTemplates []EnvConfigTemplate, policy placementPolicy, firstEnvName string,
 ) error {
 	for i := range config.EnvMCPMappings {
 		mapping := &config.EnvMCPMappings[i]
@@ -3242,12 +3513,12 @@ func (s *agentConfigurationService) refreshAllMCPMappings(ctx context.Context, c
 		if err := s.updateExistingMCPMapping(ctx, config, mapping, mapping.MCPProxy, envName, ouID, handle, artifactName, version, false); err != nil {
 			return err
 		}
-		if err := s.reconcileMCPMappingCredentials(ctx, config, mapping, mapping.MCPProxy, envName, ouID, envTemplates, isExternalAgent, firstEnvName); err != nil {
+		if err := s.reconcileMCPMappingCredentials(ctx, config, mapping, mapping.MCPProxy, envName, ouID, envTemplates, policy, firstEnvName); err != nil {
 			return err
 		}
 		// No per-agent gateway deployment: the proxy owns the single per-environment
 		// artifact. We only refresh the injected env vars (URL / api key reference).
-		if !isExternalAgent {
+		if !policy.external() {
 			if err := s.injectMCPMappingEnvVars(ctx, config, mapping, mapping.MCPProxy, envName, ouID, envTemplates, firstEnvName); err != nil {
 				s.logger.Warn("failed to inject refreshed MCP mapping env vars", "environment", envName, "err", err)
 			}
@@ -3310,17 +3581,20 @@ func (s *agentConfigurationService) injectMCPMappingEnvVars(ctx context.Context,
 	if sharedArtifactUUID == uuid.Nil {
 		return fmt.Errorf("MCP proxy shared artifact not found for environment %s", envName)
 	}
-	gateway, err := s.resolveGatewayForMCPArtifact(ctx, sharedArtifactUUID, ouID, mapping.EnvironmentUUID)
-	if err != nil {
+	gateway, err := s.mcpArtifactGateway(ctx, platformAgentPolicy, sourceProxy, sharedArtifactUUID, ouID, mapping.EnvironmentUUID)
+	if err != nil && !errors.Is(err, errMCPGatewayNotManaged) {
 		return err
 	}
-	handle := mcpMappingProxyName(config.ProjectName, config.AgentID, config.Name, envName)
-	deployedProxy := buildAgentMCPConfigProxy(config, mapping, sourceProxy, envName, ouID, handle)
-	secretRefName, err := s.loadSecretRefForConfigEnv(ctx, config.UUID, mapping.EnvironmentUUID)
-	if err != nil {
-		return err
+	envVarsToInject := buildEmptyMCPEnvVars(envTemplates)
+	if gateway != nil {
+		handle := mcpMappingProxyName(config.ProjectName, config.AgentID, config.Name, envName)
+		deployedProxy := buildAgentMCPConfigProxy(config, mapping, sourceProxy, envName, ouID, handle)
+		secretRefName, err := s.loadSecretRefForConfigEnv(ctx, config.UUID, mapping.EnvironmentUUID)
+		if err != nil {
+			return err
+		}
+		envVarsToInject = buildMCPEnvVars(envTemplates, buildMCPProxyURL(gateway, deployedProxy.Configuration), secretRefName)
 	}
-	envVarsToInject := buildMCPEnvVars(envTemplates, buildMCPProxyURL(gateway, deployedProxy.Configuration), secretRefName)
 	if err := s.ocClient.UpdateReleaseBindingEnvVars(ctx, ouID, config.ProjectName, config.AgentID, envName, envVarsToInject); err != nil {
 		return err
 	}
@@ -3340,7 +3614,7 @@ func (s *agentConfigurationService) injectMCPMappingEnvVars(ctx context.Context,
 // mirroring the configured path.
 func (s *agentConfigurationService) provisionUnconfiguredMCPEnv(ctx context.Context,
 	config *models.AgentConfiguration, envUUID uuid.UUID, envName, ouID, projectName, agentID string,
-	envTemplates []EnvConfigTemplate, isExternalAgent bool, firstEnvName string,
+	envTemplates []EnvConfigTemplate, policy placementPolicy, firstEnvName string,
 	envCredentials map[string]envCredentialData,
 ) error {
 	// Reuse the idempotent row-creation helper so repeated updateMCPConfig calls for an
@@ -3350,7 +3624,7 @@ func (s *agentConfigurationService) provisionUnconfiguredMCPEnv(ctx context.Cont
 		return fmt.Errorf("failed to create MCP environment variables for %s: %w", envName, err)
 	}
 
-	if isExternalAgent {
+	if policy.external() {
 		if envCredentials != nil {
 			envCredentials[envUUID.String()] = envCredentialData{apiKey: "", proxyURL: ""}
 		}
@@ -3403,9 +3677,9 @@ func (s *agentConfigurationService) cleanupMCPMappingCredentials(ctx context.Con
 }
 
 func (s *agentConfigurationService) removeMCPMappingEnvironment(ctx context.Context, config *models.AgentConfiguration, mapping *models.EnvAgentMCPMapping,
-	envName, ouID, projectName, agentName string, envTemplates []EnvConfigTemplate, isExternalAgent, isLastEnv bool,
+	envName, ouID, projectName, agentName string, envTemplates []EnvConfigTemplate, policy placementPolicy, isLastEnv bool,
 ) error {
-	if !isExternalAgent && envName != "" {
+	if !policy.external() && envName != "" {
 		keysToRemove := make([]string, 0, len(envTemplates))
 		for _, t := range envTemplates {
 			keysToRemove = append(keysToRemove, t.Name)
@@ -3549,6 +3823,8 @@ func (s *agentConfigurationService) Update(ctx context.Context, configUUID uuid.
 	if err := s.rejectIfBuildInProgress(ctx, ouID, projectName, agentName, agent.KindName); err != nil {
 		return nil, err
 	}
+	// Fail-closed: a GetComponent error above returns rather than defaulting to internal, which could corrupt CRs.
+	policy := placementPolicyFor(agent)
 
 	if existingConfig.TypeID == models.AgentConfigTypeIDMCP {
 		return s.updateMCPConfig(ctx, existingConfig, ouID, projectName, agentName, req)
@@ -3596,6 +3872,10 @@ func (s *agentConfigurationService) Update(ctx context.Context, configUUID uuid.
 				return nil, fmt.Errorf("%w: provider %s must be in catalog for environment %s", utils.ErrInvalidInput, envMapping.ProviderName, envName)
 			}
 		}
+	}
+
+	if err := s.requireProviderPlacements(ctx, ouID, req.EnvMappings, envMap, existingEnvMap, policy); err != nil {
+		return nil, err
 	}
 
 	// Phase 1 — Short TX: update name/description only.
@@ -3659,7 +3939,9 @@ func (s *agentConfigurationService) Update(ctx context.Context, configUUID uuid.
 			if existingConfig.TypeID == models.AgentConfigTypeIDMCP {
 				_, validateErr = s.buildMCPMappingEnvironmentVariables(existingConfig.Name, mergedOverrides)
 			} else {
-				_, validateErr = s.buildEnvironmentVariables(existingConfig.Name, mergedOverrides)
+				// Only the variables this config actually has: a legacy config has no provider
+				// variable, and its would-be default name must not reject a valid rename.
+				_, validateErr = s.buildEnvironmentVariablesForKeys(existingConfig.Name, mergedOverrides, persistedLLMEnvVarKeys(persistedVarNames))
 			}
 			if validateErr != nil {
 				return errors.Join(utils.ErrInvalidInput, validateErr)
@@ -3713,12 +3995,11 @@ func (s *agentConfigurationService) Update(ctx context.Context, configUUID uuid.
 					if existingConfig.TypeID == models.AgentConfigTypeIDMCP {
 						newEnvConfigTemplates, buildErr = s.buildMCPMappingEnvironmentVariables(existingConfig.Name, newOverrides)
 					} else {
-						newEnvConfigTemplates, buildErr = s.buildEnvironmentVariables(existingConfig.Name, newOverrides)
+						newEnvConfigTemplates, buildErr = s.buildEnvironmentVariablesForKeys(existingConfig.Name, newOverrides, persistedLLMEnvVarKeys(oldVarNames))
 					}
 					if buildErr != nil {
 						s.logger.Warn("Phase 1b: failed to build new env var templates for re-injection after rename", "err", buildErr)
 					}
-
 					// Determine first env for Component CR bootstrap update.
 					firstEnvName1b := ""
 					if pipeline, pipelineErr := s.ocClient.GetProjectDeploymentPipeline(ctx, ouID, projectName); pipelineErr == nil && pipeline != nil {
@@ -3745,7 +4026,7 @@ func (s *agentConfigurationService) Update(ctx context.Context, configUUID uuid.
 								s.logger.Warn("Phase 1b: missing MCP shared artifact for re-injection", "environment", envName)
 								continue
 							}
-							gateway, gwErr := s.resolveGatewayForMCPArtifact(ctx, sharedArtifactUUID, ouID, envEnvUUID)
+							gateway, gwErr := s.mcpArtifactGateway(ctx, platformAgentPolicy, mapping.MCPProxy, sharedArtifactUUID, ouID, envEnvUUID)
 							if gwErr != nil {
 								s.logger.Warn("Phase 1b: failed to resolve MCP gateway for re-injection", "environment", envName, "err", gwErr)
 								continue
@@ -3781,7 +4062,7 @@ func (s *agentConfigurationService) Update(ctx context.Context, configUUID uuid.
 							if parseErr != nil {
 								continue
 							}
-							gateway, gwErr := s.resolveGatewayForProxy(ctx, mapping.LLMProxy.Handle, ouID, envEnvUUID)
+							gateway, gwErr := s.llmProxyGateway(ctx, platformAgentPolicy, mapping.LLMProxy.Handle, ouID, envEnvUUID)
 							if gwErr != nil {
 								s.logger.Warn("Phase 1b: failed to resolve gateway for re-injection", "environment", envName, "err", gwErr)
 								continue
@@ -3806,7 +4087,11 @@ func (s *agentConfigurationService) Update(ctx context.Context, configUUID uuid.
 								s.logger.Warn("Phase 1b: no persisted SecretReference found, skipping re-injection", "environment", envName)
 								continue
 							}
-							envVarsToInject, urlErr := internalLLMEnvVars(newEnvConfigTemplates, gateway, mapping.LLMProxy.Configuration.Context, secretRefName)
+							// Templates are config-wide, but the rows are per environment: an environment
+							// added after the provider variable shipped has the row, an older one does not.
+							// Inject only what this environment tracks so later renames can manage it.
+							envTemplates := templatesTrackedIn(newEnvConfigTemplates, envVars1b)
+							envVarsToInject, urlErr := internalLLMEnvVars(envTemplates, gateway, mapping.LLMProxy.Configuration.Context, secretRefName, s.providerTemplateHandle(mapping.LLMProxy.Configuration.Provider, ouID))
 							if urlErr != nil {
 								s.logger.Warn("Phase 1b: failed to resolve internal proxy URL for re-injection", "environment", envName, "err", urlErr)
 								continue
@@ -3840,13 +4125,9 @@ func (s *agentConfigurationService) Update(ctx context.Context, configUUID uuid.
 		return nil, err
 	}
 
-	// Determine agent type and first env for internal-agent env var injection.
-	// agent was already loaded above (fail-closed: that earlier GetComponent
-	// error already returns rather than defaulting to internal, which could
-	// corrupt CRs), so reuse it instead of re-fetching the same component.
-	isExternalAgent := agent.Provisioning.Type == string(utils.ExternalAgent)
+	// First env for internal-agent env var injection.
 	firstEnvName := ""
-	if !isExternalAgent {
+	if !policy.external() {
 		if pipeline, pipelineErr := s.ocClient.GetProjectDeploymentPipeline(ctx, ouID, projectName); pipelineErr == nil && pipeline != nil {
 			firstEnvName = client.FindFirstEnvironment(pipeline.PromotionPaths)
 		}
@@ -3901,7 +4182,7 @@ func (s *agentConfigurationService) Update(ctx context.Context, configUUID uuid.
 			if providerChanged {
 				// Scenario A: provider changed — create new proxy, update mapping, schedule old proxy for cleanup.
 				oldHandle, rbRes, pendingBind, err := s.processEnvProviderChange(
-					ctx, configUUID, existingConfig, env, envUUID, envName, envMapping, existingMapping, ouID, existingVarNames, isExternalAgent, firstEnvName,
+					ctx, configUUID, existingConfig, env, envUUID, envName, envMapping, existingMapping, ouID, existingVarNames, policy, firstEnvName,
 				)
 				if err != nil {
 					// rbRes may already hold resources created before the failure (e.g. a
@@ -3918,7 +4199,7 @@ func (s *agentConfigurationService) Update(ctx context.Context, configUUID uuid.
 			} else {
 				// Scenario B: same provider — update proxy config and redeploy. No DB TX needed.
 				rbRes, err := s.processEnvProxyUpdate(
-					ctx, existingConfig, env, envUUID, envName, envMapping, existingMapping, ouID,
+					ctx, existingConfig, env, envUUID, envName, envMapping, existingMapping, ouID, policy,
 				)
 				if err != nil {
 					s.rollbackProxies(ctx, append(rollbackResources, rbRes), ouID)
@@ -3932,7 +4213,7 @@ func (s *agentConfigurationService) Update(ctx context.Context, configUUID uuid.
 		} else {
 			// Scenario C: new environment — create proxy and mapping.
 			rbRes, pendingBind, err := s.processNewEnv(
-				ctx, configUUID, existingConfig, env, envUUID, envName, envMapping, ouID, existingVarNames, isExternalAgent, firstEnvName,
+				ctx, configUUID, existingConfig, env, envUUID, envName, envMapping, ouID, existingVarNames, policy, firstEnvName,
 			)
 			if err != nil {
 				s.rollbackProxies(ctx, append(rollbackResources, rbRes), ouID)
@@ -3961,7 +4242,7 @@ func (s *agentConfigurationService) Update(ctx context.Context, configUUID uuid.
 		}
 		removedEnvName := uuidToEnvName[mapping.EnvironmentUUID.String()]
 		isLastEnv := survivingEnvCount == 0
-		if err := s.processEnvRemoval(ctx, configUUID, mapping.EnvironmentUUID.String(), mapping, existingConfig.Name, removedEnvName, ouID, projectName, agentName, isExternalAgent, existingVarNames, isLastEnv); err != nil {
+		if err := s.processEnvRemoval(ctx, configUUID, mapping.EnvironmentUUID.String(), mapping, existingConfig.Name, removedEnvName, ouID, projectName, agentName, policy, existingVarNames, isLastEnv); err != nil {
 			// HIGH-6: Phase 2-3 DB changes are already committed. Log enough information for manual reconciliation.
 			s.logger.Error(
 				"Partial update failure — manual reconciliation required",
@@ -4114,7 +4395,7 @@ func (s *agentConfigurationService) deleteLLMConfig(ctx context.Context, existin
 	if agentErr != nil {
 		return fmt.Errorf("failed to determine agent type: %w", agentErr)
 	}
-	isExternalAgent := agentComp.Provisioning.Type == string(utils.ExternalAgent)
+	policy := placementPolicyFor(agentComp)
 
 	s.logger.Info("Deleting agent configuration", "configUUID", existingConfig.UUID, "name", existingConfig.Name)
 
@@ -4204,22 +4485,6 @@ func (s *agentConfigurationService) deleteLLMConfig(ctx context.Context, existin
 				}
 			}
 		}
-		if persistedSecretRefName == "" {
-			s.logger.Warn("no persisted SecretReference found for config, skipping SecretReference deletion",
-				"configUUID", configUUID, "environment", env)
-		}
-
-		// Step 1b: Delete SecretReference CR (internal agents only, best-effort).
-		if !isExternalAgent && persistedSecretRefName != "" {
-			s.logger.Info("Delete: using persisted SecretReference for deletion",
-				"secretRef", persistedSecretRefName,
-				"configUUID", configUUID, "environment", env)
-			if err := s.ocClient.DeleteSecretReference(ctx, ouID, persistedSecretRefName); err != nil {
-				s.logger.Warn("failed to delete SecretReference on config delete",
-					"name", persistedSecretRefName, "err", err)
-			}
-		}
-
 		// Step 2: Undeploy proxy deployments.
 		s.logger.Info(
 			"Cleaning up proxy deployments for deleted config",
@@ -4255,8 +4520,7 @@ func (s *agentConfigurationService) deleteLLMConfig(ctx context.Context, existin
 		// Delete proxy API key secret
 		// Step 4: Delete KV secrets for proxy API key (used by SecretReference CR).
 		// Note: provider upstream auth is encrypted in the DB and deleted with the proxy record.
-		// SecretReference CR is already deleted in Step 1b above, so we pass the persisted name
-		// to avoid a redundant (and potentially incorrect) deletion attempt.
+		// The Secret Manager API also removes the SecretReference it manages.
 		proxySecretLoc := secretmanagersvc.SecretLocation{
 			OrgName:         existingConfig.OUID,
 			ProjectName:     existingConfig.ProjectName,
@@ -4266,14 +4530,7 @@ func (s *agentConfigurationService) deleteLLMConfig(ctx context.Context, existin
 			EntityName:      proxyHandle,
 			SecretKey:       secretmanagersvc.SecretKeyAPIKey,
 		}
-		// Use persisted name when available; fall back to computed name so the
-		// KV secret deletion (location-based) still proceeds and DeleteSecret
-		// receives a valid SecretReference name for its internal cleanup.
-		secretRefForDelete := persistedSecretRefName
-		if secretRefForDelete == "" {
-			secretRefForDelete = proxySecretLoc.SecretRefName()
-		}
-		if err := s.secretClient.DeleteSecret(ctx, proxySecretLoc, secretRefForDelete); err != nil {
+		if err := s.deleteProxyAPIKeySecret(ctx, proxySecretLoc, persistedSecretRefName); err != nil {
 			return fmt.Errorf("failed to delete proxy API key from KV for proxy %q: %w",
 				proxyHandle, err)
 		}
@@ -4281,7 +4538,7 @@ func (s *agentConfigurationService) deleteLLMConfig(ctx context.Context, existin
 
 	// Step 4b: Remove env vars from Component CR and all ReleaseBindings (internal agents only, best-effort).
 	// Must use names from DB (not auto-generated) to handle user-overridden names correctly.
-	if !isExternalAgent {
+	if !policy.external() {
 		existingVarNames, varErr := s.loadExistingVarNames(ctx, configUUID)
 		if varErr != nil {
 			s.logger.Warn("failed to load var names for cleanup, skipping env var removal", "err", varErr)
@@ -4519,8 +4776,8 @@ func (s *agentConfigurationService) deleteMCPConfig(ctx context.Context, existin
 	if agentErr != nil {
 		return fmt.Errorf("failed to determine agent type: %w", agentErr)
 	}
-	isExternalAgent := agentComp.Provisioning.Type == string(utils.ExternalAgent)
-	if !isExternalAgent {
+	policy := placementPolicyFor(agentComp)
+	if !policy.external() {
 		existingVars, varErr := s.envVariableRepo.ListByConfig(ctx, existingConfig.UUID)
 		if varErr != nil {
 			s.logger.Warn("failed to load MCP var names for cleanup, skipping env var removal", "err", varErr)
@@ -4623,31 +4880,121 @@ func (s *agentConfigurationService) deleteMCPConfigForAgentDeletion(ctx context.
 
 // Helper methods
 
-// resolveGatewayForProvider returns the gateway this LLM provider is placed on in the given
-// environment, or the environment's single egress gateway when it isn't placed there.
+// resolveGatewayForProvider is the gateway the agent's LLM proxy for this provider lands on in the environment
+// (placementPolicy.providerGateway).
 func (s *agentConfigurationService) resolveGatewayForProvider(
-	ctx context.Context, providerUUIDStr, ouID string, envUUID uuid.UUID,
+	ctx context.Context, providerUUIDStr, ouID string, envUUID uuid.UUID, policy placementPolicy,
 ) (*models.Gateway, error) {
-	var deployed []string
-	if providerUUID, err := uuid.Parse(providerUUIDStr); err == nil {
-		ids, gwErr := s.llmProxyDeploymentService.PlacedGateways(ctx, ouID, providerUUID)
-		if gwErr != nil {
-			return nil, fmt.Errorf("failed to list deployed gateways for provider %s: %w", providerUUIDStr, gwErr)
-		}
-		deployed = ids
-	}
-	return resolveEgressGatewayForArtifact(s.gatewayRepo, ouID, envUUID, deployed, nil)
+	return policy.providerGateway(ctx, s.llmProxyDeploymentService, s.gatewayRepo, ouID, providerUUIDStr, envUUID)
 }
 
-// resolveGatewayForProxy returns the gateway the LLM proxy is placed on, whatever the placement's status.
-func (s *agentConfigurationService) resolveGatewayForProxy(
-	ctx context.Context, proxyHandle, ouID string, envUUID uuid.UUID,
+func (s *agentConfigurationService) ProviderEnvironments(
+	ctx context.Context, ouID, projectName, agentID, providerHandle string,
+) ([]string, error) {
+	agent, err := s.ocClient.GetComponent(ctx, ouID, projectName, agentID)
+	if err != nil {
+		if errors.Is(err, utils.ErrAgentNotFound) {
+			return nil, utils.ErrAgentNotFound
+		}
+		return nil, fmt.Errorf("failed to validate agent: %w", err)
+	}
+	policy := placementPolicyFor(agent)
+
+	provider, err := s.llmProviderRepo.GetByHandle(providerHandle, ouID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, fmt.Errorf("provider %s not found: %w", providerHandle, utils.ErrLLMProviderNotFound)
+		}
+		return nil, fmt.Errorf("failed to get provider: %w", err)
+	}
+	placed, err := s.llmProxyDeploymentService.PlacedGateways(ctx, ouID, provider.UUID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list deployed gateways for provider %s: %w", provider.UUID, err)
+	}
+	envs, err := s.infraResourceManager.ListOrgEnvironments(ctx, ouID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list environments: %w", err)
+	}
+
+	names := []string{}
+	for _, env := range envs {
+		envUUID, err := uuid.Parse(env.UUID)
+		if err != nil {
+			return nil, fmt.Errorf("invalid environment id %q: %w", env.Name, err)
+		}
+		// The anchor requireProvider accepts; reading the placed gateways once keeps this to one query per
+		// environment instead of two.
+		anchor, err := policy.providerAnchor(s.gatewayRepo, envUUID, placed)
+		if err != nil {
+			return nil, err
+		}
+		if anchor != nil {
+			names = append(names, env.Name)
+		}
+	}
+	return names, nil
+}
+
+// requireProviderPlacements checks, before anything is created or changed, every requested
+// environment that would get a new or re-pointed LLM proxy. existing is the config's current mappings
+// by environment name (nil on create); an environment keeping its provider is not re-checked.
+func (s *agentConfigurationService) requireProviderPlacements(
+	ctx context.Context, ouID string, requested map[string]models.EnvModelConfigRequest,
+	envMap map[string]*models.EnvironmentResponse, existing map[string]*models.EnvAgentModelMapping,
+	policy placementPolicy,
+) error {
+	envNames := make([]string, 0, len(requested))
+	for envName := range requested {
+		envNames = append(envNames, envName)
+	}
+	sort.Strings(envNames)
+	for _, envName := range envNames {
+		env, ok := envMap[envName]
+		if !ok {
+			continue
+		}
+		envUUID, err := uuid.Parse(env.UUID)
+		if err != nil {
+			return fmt.Errorf("invalid environment id %q: %w", envName, err)
+		}
+		provider, err := s.llmProviderRepo.GetByHandle(requested[envName].ProviderName, ouID)
+		if err != nil {
+			return fmt.Errorf("failed to get provider: %w", err)
+		}
+		if current := existing[envName]; current != nil && current.LLMProxy != nil &&
+			current.LLMProxy.Configuration.Provider == provider.UUID.String() {
+			continue
+		}
+		if err := policy.requireProvider(ctx, s.llmProxyDeploymentService, s.gatewayRepo,
+			ouID, provider.UUID, envUUID); err != nil {
+			// The returned message names the provider and environment; the ids are for operators.
+			logger.GetLogger(ctx).Info("Refused LLM provider placement",
+				"ouID", ouID, "providerUUID", provider.UUID, "environmentUUID", envUUID, "error", err)
+			return fmt.Errorf("LLM provider %q in environment %s: %w", requested[envName].ProviderName, envName, err)
+		}
+	}
+	return nil
+}
+
+// llmProxyGateway is the gateway the agent's LLM proxy is placed on in the environment, whatever the placement's
+// status (placementPolicy.ownGateway).
+func (s *agentConfigurationService) llmProxyGateway(
+	ctx context.Context, policy placementPolicy, proxyHandle, ouID string, envUUID uuid.UUID,
 ) (*models.Gateway, error) {
+	placed, err := s.placedGatewaysOfProxy(ctx, proxyHandle, ouID)
+	if err != nil {
+		return nil, err
+	}
+	return policy.ownGateway(s.gatewayRepo, ouID, envUUID, placed)
+}
+
+// placedGatewaysOfProxy is the gateways the LLM proxy is placed on; none when the proxy is gone.
+func (s *agentConfigurationService) placedGatewaysOfProxy(ctx context.Context, proxyHandle, ouID string) ([]string, error) {
 	placed, err := s.llmProxyDeploymentService.PlacedGatewaysOfProxy(ctx, proxyHandle, ouID)
 	if err != nil && !errors.Is(err, utils.ErrLLMProxyNotFound) {
 		return nil, fmt.Errorf("failed to list the gateways proxy %s is placed on: %w", proxyHandle, err)
 	}
-	return resolveEgressGatewayForArtifact(s.gatewayRepo, ouID, envUUID, placed, nil)
+	return placed, nil
 }
 
 // errMCPEnvNotDeployable reports that an MCP proxy cannot back an agent binding in an
@@ -4673,7 +5020,7 @@ func (s *agentConfigurationService) resolveDeployableMCPGateway(
 			"environmentUUID", envUUID, "mcpProxyUUID", proxy.UUID)
 		return nil, errMCPEnvNotDeployable
 	}
-	gateway, err := s.resolveGatewayForMCPArtifact(ctx, sharedArtifactUUID, ouID, envUUID)
+	gateway, err := s.placedGatewayForMCPArtifact(ctx, sharedArtifactUUID, ouID, envUUID)
 	if err != nil {
 		if errors.Is(err, errNoGatewayForEnvironment) {
 			return nil, errMCPEnvNotDeployable
@@ -4683,9 +5030,84 @@ func (s *agentConfigurationService) resolveDeployableMCPGateway(
 	return gateway, nil
 }
 
-// resolveGatewayForMCPArtifact returns the gateway the MCP proxy's shared per-environment
-// artifact is placed on, whatever the placement's status.
-func (s *agentConfigurationService) resolveGatewayForMCPArtifact(
+// mcpEnvGateway is one environment's resolution of the gateway an MCP proxy binding would use.
+type mcpEnvGateway struct {
+	gateway *models.Gateway
+	err     error
+}
+
+// resolveMCPEnvGateways resolves every requested environment's gateway exactly once and refuses, before
+// the caller changes anything, a binding the agent cannot use. A platform-hosted agent is refused any
+// self-hosted gateway; an external agent is refused one only where the proxy uses Agent Identity, which
+// self-hosted gateways cannot validate. A resolution that fails is kept in the result for the caller's
+// per-environment handling (deferred, strict or not deployable).
+func (s *agentConfigurationService) resolveMCPEnvGateways(
+	ctx context.Context, ouID string, proxiesByEnv map[string]*models.MCPProxy, envMap map[string]*models.EnvironmentResponse,
+	policy placementPolicy,
+) (map[string]mcpEnvGateway, error) {
+	resolved := make(map[string]mcpEnvGateway, len(proxiesByEnv))
+	for envName, proxy := range proxiesByEnv {
+		envUUID, err := uuid.Parse(envMap[envName].UUID)
+		if err != nil {
+			return nil, fmt.Errorf("invalid environment id %q: %w", envName, err)
+		}
+		gateway, err := s.resolveDeployableMCPGateway(ctx, proxy, ouID, envUUID)
+		if err == nil {
+			refused := policy.refusedBy(gateway, mcpProxySecurityForEnv(proxy, envUUID.String()))
+			switch {
+			case refused.has(ruleManagedConsumer):
+				return nil, errMCPProxyOnSelfHostedGateway(proxy, envName)
+			case refused.has(ruleAgentIdentity):
+				return nil, fmt.Errorf("%w: MCP proxy %s is on self-hosted gateway %s in environment %s; use API key security",
+					errMCPIdentityOnSelfHostedGateway, mcpProxyHandle(proxy), gateway.Name, envName)
+			}
+		}
+		resolved[envName] = mcpEnvGateway{gateway: gateway, err: err}
+	}
+	return resolved, nil
+}
+
+// errMCPProxyOnSelfHostedGateway refuses a platform-hosted agent's binding to an MCP proxy whose
+// gateway in the environment is self-hosted (see placementPolicy).
+func errMCPProxyOnSelfHostedGateway(proxy *models.MCPProxy, envName string) error {
+	return fmt.Errorf("%w: MCP proxy %s is on a self-hosted gateway in environment %s; platform-hosted agents can only use MCP proxies on managed gateways; use a separate MCP proxy for self-hosted gateways",
+		utils.ErrInvalidInput, mcpProxyHandle(proxy), envName)
+}
+
+// errMCPGatewayNotManaged reports that an MCP proxy resolves to a self-hosted gateway in an environment
+// where the agent may not use it: the agent may only use managed gateways, or the proxy uses Agent
+// Identity there, which a self-hosted gateway cannot validate. The proxy-side and binding checks keep
+// this from happening; if it does anyway, the agent gets no URL there rather than one that points its
+// traffic at a gateway it cannot use.
+var errMCPGatewayNotManaged = errors.New("MCP proxy is on a self-hosted gateway in this environment")
+
+// mcpArtifactGateway is the gateway the agent reaches the MCP proxy's shared per-environment artifact
+// through, or errMCPGatewayNotManaged (logged) when the policy refuses that gateway for the proxy's
+// security in the environment.
+func (s *agentConfigurationService) mcpArtifactGateway(
+	ctx context.Context, policy placementPolicy, proxy *models.MCPProxy, artifactUUID uuid.UUID, ouID string, envUUID uuid.UUID,
+) (*models.Gateway, error) {
+	gateway, err := s.placedGatewayForMCPArtifact(ctx, artifactUUID, ouID, envUUID)
+	if err != nil {
+		return nil, err
+	}
+	refused := policy.refusedBy(gateway, mcpProxySecurityForEnv(proxy, envUUID.String()))
+	switch {
+	case refused.has(ruleManagedConsumer):
+		s.logger.Warn("Leaving the agent's MCP URL empty; the proxy is on a self-hosted gateway in this environment",
+			"ouID", ouID, "environmentUUID", envUUID, "artifactUUID", artifactUUID, "gatewayUUID", gateway.UUID)
+		return nil, errMCPGatewayNotManaged
+	case refused.has(ruleAgentIdentity):
+		s.logger.Warn("Leaving the agent's MCP URL empty; the proxy uses Agent Identity on a self-hosted gateway in this environment",
+			"ouID", ouID, "environmentUUID", envUUID, "artifactUUID", artifactUUID, "gatewayUUID", gateway.UUID)
+		return nil, errMCPGatewayNotManaged
+	}
+	return gateway, nil
+}
+
+// placedGatewayForMCPArtifact returns the gateway the MCP proxy's shared per-environment
+// artifact is placed on, whatever the placement's status and hosting.
+func (s *agentConfigurationService) placedGatewayForMCPArtifact(
 	ctx context.Context, artifactUUID uuid.UUID, ouID string, envUUID uuid.UUID,
 ) (*models.Gateway, error) {
 	var deployed []string
@@ -4844,10 +5266,83 @@ func (s *agentConfigurationService) buildLLMProxyUpdateConfig(
 	return proxyConfig, providerUUID, nil
 }
 
+// siblingProviderVarName derives the provider variable name from the URL and API key names the
+// config already uses, so all three variables share one prefix. Those two names are kept as
+// persisted when a config is renamed or its provider switched, while the config name moves on;
+// deriving from the config name alone would then give the provider variable a different prefix.
+// It only applies while both names still follow the default <PREFIX>_URL / <PREFIX>_API_KEY pair
+// with the same prefix (or the bare URL / API_KEY). Any other name, for example a custom
+// OPENAI_BASE_URL, is the user's own choice and gives no prefix to infer, so it returns false
+// and the caller falls back to the config name.
+func siblingProviderVarName(urlName, apiKeyName string) (string, bool) {
+	fromURL, okURL := providerNameFromDefault(urlName, "URL")
+	fromKey, okKey := providerNameFromDefault(apiKeyName, "API_KEY")
+	if !okURL || !okKey || fromURL != fromKey {
+		return "", false
+	}
+	return fromURL, true
+}
+
+// providerNameFromDefault returns the provider variable name that goes with name when name is the
+// default variable for suffix: "<PREFIX>_<suffix>" gives "<PREFIX>_PROVIDER" and the bare
+// "<suffix>" gives "PROVIDER".
+func providerNameFromDefault(name, suffix string) (string, bool) {
+	switch {
+	case name == suffix:
+		return "PROVIDER", true
+	case strings.HasSuffix(name, "_"+suffix):
+		return strings.TrimSuffix(name, suffix) + "PROVIDER", true
+	}
+	return "", false
+}
+
 // buildEnvironmentVariables generates environment variable templates from config name.
 // If overrides are provided, user-supplied names take precedence over auto-generated ones.
 // Validates all names using ValidateEnvironmentVariableName.
 func (s *agentConfigurationService) buildEnvironmentVariables(configName string, overrides []models.EnvironmentVariableConfig) ([]EnvConfigTemplate, error) {
+	return s.buildEnvironmentVariablesForKeys(configName, overrides, llmEnvVarKeyOrder)
+}
+
+// templatesTrackedIn keeps the templates whose key has a row in rows (one environment's stored
+// variables). A config's templates are built once for all environments, but a variable can exist
+// in some environments only, so injection must follow each environment's own rows.
+func templatesTrackedIn(templates []EnvConfigTemplate, rows []models.AgentEnvConfigVariable) []EnvConfigTemplate {
+	tracked := make(map[string]bool, len(rows))
+	for _, v := range rows {
+		tracked[v.VariableKey] = true
+	}
+	kept := make([]EnvConfigTemplate, 0, len(templates))
+	for _, t := range templates {
+		if tracked[t.Key] {
+			kept = append(kept, t)
+		}
+	}
+	return kept
+}
+
+// llmEnvVarKeyOrder is the fixed order of an LLM configuration's env var keys.
+var llmEnvVarKeyOrder = []string{"url", "apikey", "provider"}
+
+// persistedLLMEnvVarKeys returns the LLM env var keys present in names (key -> variable name),
+// in the fixed order. A config created before the provider variable existed has no "provider"
+// entry; a rename of its other variables must neither validate nor re-inject one. Falls back to
+// every key when names holds none of them, so a config with no stored rows behaves as before.
+func persistedLLMEnvVarKeys(names map[string]string) []string {
+	keys := make([]string, 0, len(llmEnvVarKeyOrder))
+	for _, k := range llmEnvVarKeyOrder {
+		if _, ok := names[k]; ok {
+			keys = append(keys, k)
+		}
+	}
+	if len(keys) == 0 {
+		return llmEnvVarKeyOrder
+	}
+	return keys
+}
+
+// buildEnvironmentVariablesForKeys is buildEnvironmentVariables restricted to the given keys:
+// only those are generated, and only their names are checked for duplicates.
+func (s *agentConfigurationService) buildEnvironmentVariablesForKeys(configName string, overrides []models.EnvironmentVariableConfig, keyOrder []string) ([]EnvConfigTemplate, error) {
 	// Sanitize: Replace any character not in A-Za-z0-9_ with '_'
 	prefix := strings.Map(func(r rune) rune {
 		if (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '_' {
@@ -4872,6 +5367,8 @@ func (s *agentConfigurationService) buildEnvironmentVariables(configName string,
 	knownKeys := map[string]keyMeta{
 		"url":    {isSecret: false, autoName: fmt.Sprintf("%s_URL", prefix)},
 		"apikey": {isSecret: true, autoName: fmt.Sprintf("%s_API_KEY", prefix)},
+		// The LLM provider's template handle (openai, anthropic, ...). Plain value, never a secret.
+		"provider": {isSecret: false, autoName: fmt.Sprintf("%s_PROVIDER", prefix)},
 	}
 
 	// Build override map from user input; reject unknown keys
@@ -4879,7 +5376,7 @@ func (s *agentConfigurationService) buildEnvironmentVariables(configName string,
 	seen := make(map[string]bool)
 	for _, ov := range overrides {
 		if _, known := knownKeys[ov.Key]; !known {
-			return nil, fmt.Errorf("unknown environment variable key %q: must be one of url, apikey", ov.Key)
+			return nil, fmt.Errorf("unknown environment variable key %q: must be one of url, apikey, provider", ov.Key)
 		}
 		if seen[ov.Key] {
 			return nil, fmt.Errorf("duplicate environment variable key %q", ov.Key)
@@ -4888,10 +5385,17 @@ func (s *agentConfigurationService) buildEnvironmentVariables(configName string,
 		overrideMap[ov.Key] = ov.Name
 	}
 
+	// With no explicit provider name, follow the prefix of the URL / API key names (see
+	// siblingProviderVarName) instead of the current config name.
+	if _, ok := overrideMap["provider"]; !ok {
+		if name, ok := siblingProviderVarName(overrideMap["url"], overrideMap["apikey"]); ok {
+			knownKeys["provider"] = keyMeta{isSecret: false, autoName: name}
+		}
+	}
+
 	// Determine final name for each key (override wins, then auto-generate).
 	// Iterate in a fixed order so the returned slice is deterministic.
-	keyOrder := []string{"url", "apikey"}
-	envConfigTemplates := make([]EnvConfigTemplate, 0, len(knownKeys))
+	envConfigTemplates := make([]EnvConfigTemplate, 0, len(keyOrder))
 	usedNames := make(map[string]string) // name -> key, for duplicate detection
 	for _, key := range keyOrder {
 		meta := knownKeys[key]
@@ -4989,10 +5493,9 @@ func buildAgentMCPConfigProxy(
 	// gateway artifact the proxy deployed for this environment. That artifact lives at the
 	// proxy's base context, so the injected proxy URL derived from this value is the shared
 	// per-environment URL (identical for every agent that references the proxy).
-	context := ""
-	if source.Configuration.Context != nil {
-		context = *source.Configuration.Context
-	}
+	// A project proxy is served at /<project><context>, so the URL injected into the agent must
+	// carry the project prefix; an org proxy's context is used as is.
+	context := mcpGatewayContext(source, "")
 	name := handle
 	version := source.Version
 	if source.Artifact != nil && source.Artifact.Version != "" {
@@ -5013,6 +5516,7 @@ func buildAgentMCPConfigProxy(
 	var policies []models.MCPPolicy
 	var capabilities *models.MCPProxyCapabilities
 	var security *models.SecurityConfig
+	var specVersions []string
 	if endpoint != nil {
 		cfg := endpoint.Configuration
 		if cfg.Upstream != nil {
@@ -5023,6 +5527,7 @@ func buildAgentMCPConfigProxy(
 		policies = cfg.Policies
 		capabilities = cfg.Capabilities
 		security = cfg.Security
+		specVersions = cfg.SpecVersions
 	}
 
 	return &models.MCPProxy{
@@ -5035,6 +5540,7 @@ func buildAgentMCPConfigProxy(
 			Context:      &context,
 			Vhost:        source.Configuration.Vhost,
 			SpecVersion:  source.Configuration.SpecVersion,
+			SpecVersions: specVersions,
 			Upstream:     upstream,
 			Resilience:   resilience,
 			Policies:     policies,
@@ -5132,11 +5638,11 @@ func (s *agentConfigurationService) CleanupEnvironmentMCPArtifacts(ctx context.C
 			continue
 		}
 
-		isExternalAgent := false
+		policy := platformAgentPolicy
 		if agentComp, agentErr := s.ocClient.GetComponent(ctx, ouID, config.ProjectName, config.AgentID); agentErr != nil {
 			s.logger.Warn("failed to determine agent type during MCP env cleanup, assuming internal", "configUUID", config.UUID, "err", agentErr)
 		} else {
-			isExternalAgent = agentComp.Provisioning.Type == string(utils.ExternalAgent)
+			policy = placementPolicyFor(agentComp)
 		}
 
 		existingVarNames, err := s.loadExistingVarNames(ctx, config.UUID)
@@ -5164,7 +5670,7 @@ func (s *agentConfigurationService) CleanupEnvironmentMCPArtifacts(ctx context.C
 			}
 		}
 
-		if err := s.removeMCPMappingEnvironment(ctx, config, mapping, envName, ouID, config.ProjectName, config.AgentID, envTemplates, isExternalAgent, isLastEnv); err != nil {
+		if err := s.removeMCPMappingEnvironment(ctx, config, mapping, envName, ouID, config.ProjectName, config.AgentID, envTemplates, policy, isLastEnv); err != nil {
 			errs = append(errs, fmt.Errorf("mapping %s: teardown: %w", mapping.ArtifactUUID, err))
 		}
 	}
@@ -5173,7 +5679,7 @@ func (s *agentConfigurationService) CleanupEnvironmentMCPArtifacts(ctx context.C
 	if s.mcpProxyRepo != nil && s.mcpProxyService != nil {
 		const pageSize = 100
 		for offset := 0; ; offset += pageSize {
-			proxies, listErr := s.mcpProxyRepo.List(ctx, ouID, pageSize, offset)
+			proxies, _, listErr := s.mcpProxyRepo.List(ctx, ouID, repositories.MCPProxyListFilter{AllProjects: true, Limit: pageSize, Offset: offset})
 			if listErr != nil {
 				errs = append(errs, fmt.Errorf("list MCP proxies (offset %d): %w", offset, listErr))
 				break
@@ -5405,7 +5911,7 @@ func (s *agentConfigurationService) ensureMCPMappingCredentials(ctx context.Cont
 	return newSecretRefName, nil
 }
 
-func (s *agentConfigurationService) reconcileMCPMappingCredentials(ctx context.Context, config *models.AgentConfiguration, mapping *models.EnvAgentMCPMapping, sourceProxy *models.MCPProxy, envName, ouID string, envTemplates []EnvConfigTemplate, isExternalAgent bool, firstEnvName string) error {
+func (s *agentConfigurationService) reconcileMCPMappingCredentials(ctx context.Context, config *models.AgentConfiguration, mapping *models.EnvAgentMCPMapping, sourceProxy *models.MCPProxy, envName, ouID string, envTemplates []EnvConfigTemplate, policy placementPolicy, firstEnvName string) error {
 	if mcpProxyAPIKeySecurityEnabled(sourceProxy, mapping.EnvironmentUUID.String()) {
 		if _, err := s.ensureMCPMappingCredentials(ctx, config, mapping, envName, ouID); err != nil {
 			return err
@@ -5417,7 +5923,7 @@ func (s *agentConfigurationService) reconcileMCPMappingCredentials(ctx context.C
 	if err := s.updateMCPMappingSecretReference(ctx, config.UUID, mapping.EnvironmentUUID, ""); err != nil {
 		return fmt.Errorf("failed to clear MCP API key env reference for %s: %w", envName, err)
 	}
-	if !isExternalAgent {
+	if !policy.external() {
 		s.removeMCPMappingAPIKeyEnvVar(ctx, config, envName, envTemplates, firstEnvName)
 	}
 	return nil
@@ -5699,7 +6205,7 @@ func (s *agentConfigurationService) rollbackProxies(ctx context.Context, resourc
 }
 
 // buildConfigResponse builds the full configuration response
-func (s *agentConfigurationService) buildConfigResponse(ctx context.Context, config *models.AgentConfiguration, includeProxyURL bool) (*models.AgentModelConfigResponse, error) {
+func (s *agentConfigurationService) buildConfigResponse(ctx context.Context, config *models.AgentConfiguration, policy placementPolicy) (*models.AgentModelConfigResponse, error) {
 	// Get environment names from OpenChoreo
 	envs, err := s.infraResourceManager.ListOrgEnvironments(ctx, config.OUID)
 	if err != nil {
@@ -5742,14 +6248,10 @@ func (s *agentConfigurationService) buildConfigResponse(ctx context.Context, con
 			}
 
 			// Add proxy URL for external agents (subsequent GET calls)
-			if includeProxyURL {
-				gateway, err := s.resolveGatewayForProxy(ctx, mapping.LLMProxy.Handle, config.OUID, mapping.EnvironmentUUID)
-				if err == nil && mapping.LLMProxy.Configuration.Context != nil {
-					url := fmt.Sprintf("%s%s", gateway.Vhost, *mapping.LLMProxy.Configuration.Context)
-					proxyInfo.URL = &url
-				} else if err == nil {
-					// If no context, just use gateway vhost
-					url := gateway.Vhost
+			if policy.external() {
+				gateway, err := s.llmProxyGateway(ctx, policy, mapping.LLMProxy.Handle, config.OUID, mapping.EnvironmentUUID)
+				if err == nil {
+					url := buildPublicProxyURL(gateway, mapping.LLMProxy.Configuration.Context)
 					proxyInfo.URL = &url
 				}
 			}
@@ -5780,7 +6282,7 @@ func (s *agentConfigurationService) buildConfigResponse(ctx context.Context, con
 				AuthHeaderName: utils.StrAsStrPointer(mcpProxyAPIKeyHeaderName(mapping.MCPProxy, mapping.EnvironmentUUID.String())),
 			}
 			sharedArtifactUUID := s.resolveMCPMappingAPIID(ctx, &mapping, config.OUID)
-			if gateway, err := s.resolveGatewayForMCPArtifact(ctx, sharedArtifactUUID, config.OUID, mapping.EnvironmentUUID); err == nil && sharedArtifactUUID != uuid.Nil {
+			if gateway, err := s.mcpArtifactGateway(ctx, policy, mapping.MCPProxy, sharedArtifactUUID, config.OUID, mapping.EnvironmentUUID); err == nil && sharedArtifactUUID != uuid.Nil {
 				deployedProxy := buildAgentMCPConfigProxy(config, &mapping, mapping.MCPProxy, envName, config.OUID,
 					mcpMappingProxyName(config.ProjectName, config.AgentID, config.Name, envName))
 				// User-facing invoke URL in the config response: externally-reachable vhost.
@@ -5928,7 +6430,7 @@ func (s *agentConfigurationService) buildExternalAgentConfigResponse(
 			var gateway *models.Gateway
 			var gwErr error
 			if sharedArtifactUUID != uuid.Nil {
-				gateway, gwErr = s.resolveGatewayForMCPArtifact(ctx, sharedArtifactUUID, config.OUID, mapping.EnvironmentUUID)
+				gateway, gwErr = s.mcpArtifactGateway(ctx, externalAgentPolicy, mapping.MCPProxy, sharedArtifactUUID, config.OUID, mapping.EnvironmentUUID)
 			} else {
 				gwErr = errNoGatewayForEnvironment
 			}
@@ -6132,9 +6634,10 @@ func (s *agentConfigurationService) BuildSystemManagedEnvVarsFromConfig(
 		}
 
 		urlValue := ""
+		providerValue := ""
 		switch config.TypeID {
 		case models.AgentConfigTypeIDLLM:
-			urlValue, err = s.systemManagedLLMURL(ctx, config, ouID, environmentName, envUUID)
+			urlValue, providerValue, err = s.systemManagedLLMURL(ctx, config, ouID, environmentName, envUUID)
 		case models.AgentConfigTypeIDMCP:
 			urlValue, err = s.systemManagedMCPURL(ctx, config, ouID, environmentName, envUUID)
 		default:
@@ -6156,6 +6659,12 @@ func (s *agentConfigurationService) BuildSystemManagedEnvVarsFromConfig(
 				}
 			case v.VariableKey == "url":
 				envVar.Value = urlValue
+			case v.VariableKey == "provider":
+				if providerValue == "" {
+					// Unresolved handle: leave the variable out, as buildLLMEnvVars does.
+					continue
+				}
+				envVar.Value = providerValue
 			default:
 				envVar.Value = ""
 			}
@@ -6169,15 +6678,17 @@ func (s *agentConfigurationService) BuildSystemManagedEnvVarsFromConfig(
 // systemManagedLLMURL returns the gateway's IN-CLUSTER address for the config's LLM proxy.
 // Its only consumer builds Workload/ReleaseBinding CRs, i.e. addresses read by an agent pod.
 // Do not reuse it for an API response — see systemManagedMCPURL for the public counterpart.
+// It also returns the LLM provider's template handle ("" when it cannot be resolved) for the
+// optional provider env var.
 func (s *agentConfigurationService) systemManagedLLMURL(
 	ctx context.Context, config *models.AgentConfiguration, ouID, environmentName string, envUUID uuid.UUID,
-) (string, error) {
+) (string, string, error) {
 	mapping, err := s.envMappingRepo.GetByConfigAndEnv(ctx, config.UUID, envUUID)
 	if err != nil {
-		return "", fmt.Errorf("failed to get LLM env mapping for %s: %w", environmentName, err)
+		return "", "", fmt.Errorf("failed to get LLM env mapping for %s: %w", environmentName, err)
 	}
 	if mapping.LLMProxy == nil {
-		return "", fmt.Errorf("LLM proxy not found for mapping in environment %s", environmentName)
+		return "", "", fmt.Errorf("LLM proxy not found for mapping in environment %s", environmentName)
 	}
 
 	proxyHandle := strings.TrimSpace(mapping.LLMProxy.Handle)
@@ -6185,14 +6696,18 @@ func (s *agentConfigurationService) systemManagedLLMURL(
 		proxyHandle = strings.TrimSpace(mapping.LLMProxy.Configuration.Name)
 	}
 	if proxyHandle == "" {
-		return "", fmt.Errorf("LLM proxy handle not found for mapping in environment %s", environmentName)
+		return "", "", fmt.Errorf("LLM proxy handle not found for mapping in environment %s", environmentName)
 	}
 
-	gateway, err := s.resolveGatewayForProxy(ctx, proxyHandle, ouID, envUUID)
+	gateway, err := s.llmProxyGateway(ctx, platformAgentPolicy, proxyHandle, ouID, envUUID)
 	if err != nil {
-		return "", fmt.Errorf("failed to resolve gateway for LLM proxy in %s: %w", environmentName, err)
+		return "", "", fmt.Errorf("failed to resolve gateway for LLM proxy in %s: %w", environmentName, err)
 	}
-	return buildInternalProxyURL(gateway, mapping.LLMProxy.Configuration.Context)
+	proxyURL, err := buildInternalProxyURL(gateway, mapping.LLMProxy.Configuration.Context)
+	if err != nil {
+		return "", "", err
+	}
+	return proxyURL, s.providerTemplateHandle(mapping.LLMProxy.Configuration.Provider, ouID), nil
 }
 
 // systemManagedMCPURL returns the PUBLIC address for the config's MCP proxy. Unlike its LLM
@@ -6217,7 +6732,10 @@ func (s *agentConfigurationService) systemManagedMCPURL(
 		if sharedArtifactUUID == uuid.Nil {
 			return "", fmt.Errorf("MCP proxy shared artifact not found for mapping in environment %s", environmentName)
 		}
-		gateway, err := s.resolveGatewayForMCPArtifact(ctx, sharedArtifactUUID, ouID, envUUID)
+		gateway, err := s.mcpArtifactGateway(ctx, platformAgentPolicy, mapping.MCPProxy, sharedArtifactUUID, ouID, envUUID)
+		if errors.Is(err, errMCPGatewayNotManaged) {
+			return "", nil
+		}
 		if err != nil {
 			return "", fmt.Errorf("failed to resolve gateway for MCP proxy in %s: %w", environmentName, err)
 		}
@@ -6226,4 +6744,49 @@ func (s *agentConfigurationService) systemManagedMCPURL(
 		return buildMCPProxyURL(gateway, deployedProxy.Configuration), nil
 	}
 	return "", nil
+}
+
+// mcpProxyBindableFromProject reports whether an agent in the project with agentProjectUUID may bind
+// the proxy as a tool. An org proxy must be published to the catalog; a project proxy must belong to
+// the agent's own project, and any other project's proxy is reported as not found so its existence
+// isn't leaked.
+func mcpProxyBindableFromProject(proxy *models.MCPProxy, agentProjectUUID string) error {
+	if proxy.ProjectUUID != nil {
+		if *proxy.ProjectUUID != agentProjectUUID {
+			return fmt.Errorf("MCP proxy %s not found: %w", proxyHandleOf(proxy), utils.ErrMCPProxyNotFound)
+		}
+		return nil
+	}
+	if proxy.Artifact == nil || !proxy.Artifact.InCatalog {
+		return fmt.Errorf("%w: MCP proxy %s must be in catalog", utils.ErrInvalidInput, proxyHandleOf(proxy))
+	}
+	return nil
+}
+
+// requireProjectProxyInProject enforces only the project-proxy rule for createMCPConfig/updateMCPConfig: a
+// project proxy must belong to the agent's project (else not found). An org proxy is not checked here, as
+// before; the catalog requirement for org proxies lives in ValidateMCPProxiesInCatalog.
+func (s *agentConfigurationService) requireProjectProxyInProject(
+	ctx context.Context, proxy *models.MCPProxy, ouID, projectName string,
+) error {
+	if proxy.ProjectUUID == nil {
+		return nil
+	}
+	return s.requireMCPProxyBindable(ctx, proxy, ouID, projectName)
+}
+
+// requireMCPProxyBindable applies mcpProxyBindableFromProject for an agent in projectName. The
+// project's UUID is only looked up for a project proxy; an org proxy doesn't need it.
+func (s *agentConfigurationService) requireMCPProxyBindable(
+	ctx context.Context, proxy *models.MCPProxy, ouID, projectName string,
+) error {
+	agentProjectUUID := ""
+	if proxy.ProjectUUID != nil {
+		project, err := s.ocClient.GetProject(ctx, ouID, projectName)
+		if err != nil {
+			return fmt.Errorf("failed to resolve project %s: %w", projectName, err)
+		}
+		agentProjectUUID = project.UUID
+	}
+	return mcpProxyBindableFromProject(proxy, agentProjectUUID)
 }

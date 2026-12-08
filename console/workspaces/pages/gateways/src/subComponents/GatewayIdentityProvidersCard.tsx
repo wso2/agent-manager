@@ -32,6 +32,7 @@ import {
 } from "@wso2/oxygen-ui";
 import { AlertTriangle, KeyRound, Plus, Trash } from "@wso2/oxygen-ui-icons-react";
 import { useListIdentityProviders } from "@agent-management-platform/api-client";
+import { identityProviderLabel } from "@agent-management-platform/shared-component";
 import type {
   GatewayEnvironmentResponse,
   IdentityProvider,
@@ -40,6 +41,7 @@ import {
   ManageIdentityProviderDialog,
   type ManageIdentityProviderMode,
 } from "./ManageIdentityProviderDialog";
+import { useGatewayFeatures } from "@agent-management-platform/feature-management";
 
 interface GatewayIdentityProvidersCardProps {
   orgId: string;
@@ -55,6 +57,7 @@ export function GatewayIdentityProvidersCard({
   environments,
 }: GatewayIdentityProvidersCardProps) {
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
+  const { canWrite } = useGatewayFeatures();
   const [dialogMode, setDialogMode] =
     useState<ManageIdentityProviderMode>("upsert");
   const [dialogProvider, setDialogProvider] = useState<IdentityProvider | null>(
@@ -96,7 +99,7 @@ export function GatewayIdentityProvidersCard({
     [gatewayId, gatewayName, environments],
   );
 
-  const addButton = (
+  const addButton = canWrite ? (
     <Button
       variant="contained"
       color="primary"
@@ -104,11 +107,11 @@ export function GatewayIdentityProvidersCard({
       startIcon={<Plus size={16} />}
       onClick={openAdd}
     >
-      Add Identity Provider
+      Add identity provider
     </Button>
-  );
+  ) : undefined;
 
-  const dialog = (
+  const dialog = canWrite && (
     <ManageIdentityProviderDialog
       open={dialogOpen}
       onClose={() => setDialogOpen(false)}
@@ -205,17 +208,20 @@ export function GatewayIdentityProvidersCard({
                   <ListingTable.CellIcon
                     icon={
                       <Avatar
+                        variant="light"
                         sx={{
                           width: 28,
                           height: 28,
-                          bgcolor: isSystem ? "action.selected" : "primary.main",
-                          color: isSystem ? "text.secondary" : "primary.contrastText",
+                          ...(isSystem && {
+                            bgcolor: "action.selected",
+                            color: "text.secondary",
+                          }),
                         }}
                       >
                         <KeyRound size={16} />
                       </Avatar>
                     }
-                    primary={provider.name}
+                    primary={identityProviderLabel(provider.name)}
                   />
                 </ListingTable.Cell>
                 <ListingTable.Cell>
@@ -245,7 +251,7 @@ export function GatewayIdentityProvidersCard({
                     justifyContent="flex-end"
                     sx={{ minHeight: 32 }}
                   >
-                    {hoveredKey === key && !isSystem ? (
+                    {canWrite && hoveredKey === key && !isSystem ? (
                       <Tooltip title="Remove identity provider">
                         <IconButton
                           color="error"
@@ -291,7 +297,7 @@ export function GatewayIdentityProvidersCard({
                 with OAuth.
               </Typography>
             </Stack>
-            {!isLoading && !error && providers.length > 0 ? addButton : null}
+            {!isLoading && !error && providers.length > 0 ? (addButton ?? null) : null}
           </Stack>
           {renderBody()}
         </Stack>

@@ -89,6 +89,12 @@ type OpenChoreoClient interface {
 	// across WSO2 Cloud products, so a project can also hold components another product
 	// created; those are deliberately left out (see isAgentComponentType).
 	ListComponents(ctx context.Context, ouID, projectName string) ([]*models.AgentResponse, error)
+	// ListAgentDeploymentStates returns the release bindings of the named agents, each as one
+	// agent's status and last deploy time in one environment. Bindings of other components in
+	// the namespace (another product's, in a shared project) are not read. It reads the bindings only:
+	// unlike GetDeployments it does not fetch each binding's runtime state, so an agent
+	// whose binding is Ready but whose pods never became ready is reported active.
+	ListAgentDeploymentStates(ctx context.Context, ouID string, agentNames []string) ([]models.AgentDeploymentState, error)
 	// CountProjectComponents counts every component in the project, including those other
 	// products created. Emptiness checks must use this rather than ListComponents, which
 	// would report a project still holding another product's components as empty.
@@ -106,6 +112,10 @@ type OpenChoreoClient interface {
 	UpdateReleaseBindingEnvVars(ctx context.Context, ouID, projectName, componentName, envName string, envVars []EnvVar) error
 	RemoveComponentEnvironmentVariables(ctx context.Context, ouID, projectName, componentName string, envVarKeys []string) error
 	RemoveReleaseBindingEnvVars(ctx context.Context, ouID, projectName, componentName, envName string, envVarKeys []string) error
+	SetReleaseBindingSecretSyncRevision(ctx context.Context, ouID, componentName, envName, revision string) error
+	ComponentTypeDeclaresEnvironmentConfig(ctx context.Context, ouID, componentName, field string) (bool, error)
+	IsSecretSyncRevisionApplied(ctx context.Context, ouID, componentName, envName, revision string) (bool, error)
+	SyncEditedWorkloadSecrets(ctx context.Context, ouID, componentName, envName string, editedKeys []string) error
 	ReplaceReleaseBindingEnvVars(ctx context.Context, ouID, projectName, componentName, envName string, keysToRemove []string, envVarsToAdd []EnvVar) error
 	RemoveWorkloadEnvVars(ctx context.Context, ouID, componentName string, envVarKeys []string) error
 	GetComponentEndpoints(ctx context.Context, ouID, projectName, componentName, environment string) (map[string]models.EndpointsResponse, error)
@@ -115,11 +125,23 @@ type OpenChoreoClient interface {
 	// reports it. Empty string with a nil error means the binding has not
 	// published one yet.
 	GetReleaseBindingServiceURL(ctx context.Context, ouID, componentName, environment string) (string, error)
+	// GetReleaseBindingEndpointServiceURL returns the in-cluster service URL of one named endpoint
+	// of a component's release binding, scoped to the project; releaseBindingName picks the binding when
+	// the component has more than one in the environment. "" with a nil error means the binding has not
+	// reconciled yet; ErrReleaseBindingNotFound, ErrAmbiguousReleaseBinding, ErrReleaseBindingMismatch or
+	// ErrEndpointNotFound otherwise.
+	GetReleaseBindingEndpointServiceURL(ctx context.Context, ouID, projectName, componentName, endpointName, environment, releaseBindingName string) (string, error)
 	// GetReleaseBindingRollout reports the binding's release and whether its rollout has finished.
 	GetReleaseBindingRollout(ctx context.Context, ouID, componentName, environment string) (ReleaseBindingRollout, error)
 	// GetReleaseBindingTraits names the traits on the release bound in the environment; bound is false when the
 	// environment has no binding.
 	GetReleaseBindingTraits(ctx context.Context, ouID, componentName, environment string) (traits []TraitType, bound bool, err error)
+	// GetReleaseAgentAPIKeyTrait reads how the env-injection trait frozen into the release bound in the
+	// environment delivers the agent API key.
+	GetReleaseAgentAPIKeyTrait(ctx context.Context, ouID, componentName, environment string) (ReleaseAgentAPIKeyTrait, error)
+	// GetReleaseBindingAgentAPIKeySecretRef returns the env-injection trait's per-environment
+	// agentApiKeySecretRef on the release binding in the environment, or "" when there is none.
+	GetReleaseBindingAgentAPIKeySecretRef(ctx context.Context, ouID, componentName, environment string) (string, error)
 	GetComponentConfigurations(ctx context.Context, ouID, projectName, componentName, environment string) ([]models.EnvVars, error)
 	GetComponentFileMounts(ctx context.Context, ouID, projectName, componentName, environment string) ([]models.FileMountEntry, error)
 
@@ -129,7 +151,21 @@ type OpenChoreoClient interface {
 	// lets the client generate the name. runEnvVars are added to this run's environment
 	// variables only, never to the component; the build applies them only if it creates the
 	// first environment's ReleaseBinding, so they don't change a binding that already exists.
-	TriggerBuild(ctx context.Context, ouID, projectName, componentName, commitID, workflowRunName string, runEnvVars []EnvVar) (*models.BuildResponse, error)
+	// buildClient, when non-nil, issues the run's organization-scoped build token; it is
+	// called, and the token attached to this run as the ampBuild parameter, only when the
+	// component's build workflow is listed in config.BuildClient.Workflows and, for a
+	// namespaced Workflow, declares ampBuild; a listed ClusterWorkflow is not read (see
+	// attachBuildClient and withBuildClient).
+	TriggerBuild(ctx context.Context, ouID, projectName, componentName, commitID, workflowRunName string, runEnvVars []EnvVar, buildClient BuildClientSource) (*models.BuildResponse, error)
+	// GetBuildRun returns what the build publisher endpoint needs to know about a
+	// WorkflowRun: its owner labels, the workflow it runs and its status. A run that
+	// does not exist in the organization's namespace is utils.ErrNotFound.
+	GetBuildRun(ctx context.Context, ouID, runName string) (*BuildRunInfo, error)
+	// PublishBuildWorkload performs what a build's workload step does once it has
+	// generated the Workload: write it, record it on the WorkflowRun, cut a
+	// ComponentRelease named after the run and bind the project's first environment
+	// to it. See publishBuildWorkload for the exact contract.
+	PublishBuildWorkload(ctx context.Context, ouID string, req PublishBuildWorkloadRequest) error
 	GetBuild(ctx context.Context, ouID, projectName, componentName, buildName string) (*models.BuildDetailsResponse, error)
 	GetBuildByName(ctx context.Context, ouID, buildName string) (*models.BuildDetailsResponse, error)
 	ListBuilds(ctx context.Context, ouID, projectName, componentName string) ([]*models.BuildResponse, error)

@@ -194,7 +194,7 @@ func (r ApiDeleteMCPProxyRequest) Execute() (*http.Response, error) {
 /*
 DeleteMCPProxy Delete MCP proxy
 
-Deletes an MCP proxy if no agent mappings still reference it.
+Deletes an MCP proxy if no agent mappings still reference it. A project proxy is refused with 409 PROJECT_OWNED while its project exists in OpenChoreo; once the project is gone (looked up by the project name stored on the proxy), this route deletes it with the same teardown.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param orgName Organization name/handle
@@ -452,6 +452,17 @@ func (a *MCPProxiesAPIService) FetchMCPProxyServerInfoExecute(r ApiFetchMCPProxy
 			newErr.model = v
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
+		if localVarHTTPResponse.StatusCode == 429 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
 		if localVarHTTPResponse.StatusCode == 500 {
 			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
@@ -491,7 +502,7 @@ func (r ApiGetMCPProxyRequest) Execute() (*MCPProxyResponse, *http.Response, err
 /*
 GetMCPProxy Get MCP proxy details
 
-Retrieve detailed information about an MCP proxy.
+Retrieve detailed information about an MCP proxy. Also returns a project's proxy (read only), with projectName set and no endpoints; its per-environment data (security, deployment status) is on GET /orgs/{orgName}/projects/{projName}/mcp-proxies/{proxyId}.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param orgName Organization name/handle
@@ -629,19 +640,33 @@ func (a *MCPProxiesAPIService) GetMCPProxyExecute(r ApiGetMCPProxyRequest) (*MCP
 }
 
 type ApiListAvailableMCPPoliciesRequest struct {
-	ctx        context.Context
-	ApiService *MCPProxiesAPIService
-	orgName    string
+	ctx             context.Context
+	ApiService      *MCPProxiesAPIService
+	orgName         string
+	proxyId         *string
+	environmentUuid *string
 }
 
-func (r ApiListAvailableMCPPoliciesRequest) Execute() (*MCPPolicyAvailabilityResponse, *http.Response, error) {
+// MCP proxy handle (same identifier as /mcp-proxies/{proxyId}). When set, scope the result to the gateways this MCP proxy is deployed to, instead of every active managed gateway in the organization.
+func (r ApiListAvailableMCPPoliciesRequest) ProxyId(proxyId string) ApiListAvailableMCPPoliciesRequest {
+	r.proxyId = &proxyId
+	return r
+}
+
+// Environment UUID; with proxyId, availability is checked only against the gateways of the proxy&#39;s binding in this environment.
+func (r ApiListAvailableMCPPoliciesRequest) EnvironmentUuid(environmentUuid string) ApiListAvailableMCPPoliciesRequest {
+	r.environmentUuid = &environmentUuid
+	return r
+}
+
+func (r ApiListAvailableMCPPoliciesRequest) Execute() (*PolicyCatalogResponse, *http.Response, error) {
 	return r.ApiService.ListAvailableMCPPoliciesExecute(r)
 }
 
 /*
 ListAvailableMCPPolicies List available MCP policies
 
-Returns MCP policy names and versions reported by active gateways.
+Returns the merged MCP policy catalog (policy hub plus gateway-reported policies) with per-gateway installation status.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param orgName Organization name/handle
@@ -657,13 +682,13 @@ func (a *MCPProxiesAPIService) ListAvailableMCPPolicies(ctx context.Context, org
 
 // Execute executes the request
 //
-//	@return MCPPolicyAvailabilityResponse
-func (a *MCPProxiesAPIService) ListAvailableMCPPoliciesExecute(r ApiListAvailableMCPPoliciesRequest) (*MCPPolicyAvailabilityResponse, *http.Response, error) {
+//	@return PolicyCatalogResponse
+func (a *MCPProxiesAPIService) ListAvailableMCPPoliciesExecute(r ApiListAvailableMCPPoliciesRequest) (*PolicyCatalogResponse, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
 		formFiles           []formFile
-		localVarReturnValue *MCPPolicyAvailabilityResponse
+		localVarReturnValue *PolicyCatalogResponse
 	)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "MCPProxiesAPIService.ListAvailableMCPPolicies")
@@ -678,6 +703,12 @@ func (a *MCPProxiesAPIService) ListAvailableMCPPoliciesExecute(r ApiListAvailabl
 	localVarQueryParams := url.Values{}
 	localVarFormParams := url.Values{}
 
+	if r.proxyId != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "proxyId", r.proxyId, "")
+	}
+	if r.environmentUuid != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "environmentUuid", r.environmentUuid, "")
+	}
 	// to determine the Content-Type header
 	localVarHTTPContentTypes := []string{}
 
@@ -717,7 +748,29 @@ func (a *MCPProxiesAPIService) ListAvailableMCPPoliciesExecute(r ApiListAvailabl
 			body:  localVarBody,
 			error: localVarHTTPResponse.Status,
 		}
+		if localVarHTTPResponse.StatusCode == 400 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
 		if localVarHTTPResponse.StatusCode == 401 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 404 {
 			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
@@ -757,8 +810,15 @@ type ApiListMCPProxiesRequest struct {
 	ctx        context.Context
 	ApiService *MCPProxiesAPIService
 	orgName    string
+	project    *string
 	limit      *int32
 	offset     *int32
+}
+
+// Also include this project&#39;s proxies, read only. Without it only org-level proxies are returned. Unknown project returns 404 PROJECT_NOT_FOUND. The agent Tools picker passes the agent&#39;s project.
+func (r ApiListMCPProxiesRequest) Project(project string) ApiListMCPProxiesRequest {
+	r.project = &project
+	return r
 }
 
 // Maximum number of results to return
@@ -817,6 +877,9 @@ func (a *MCPProxiesAPIService) ListMCPProxiesExecute(r ApiListMCPProxiesRequest)
 	localVarQueryParams := url.Values{}
 	localVarFormParams := url.Values{}
 
+	if r.project != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "project", r.project, "")
+	}
 	if r.limit != nil {
 		parameterAddToHeaderOrQuery(localVarQueryParams, "limit", r.limit, "")
 	}
@@ -874,6 +937,17 @@ func (a *MCPProxiesAPIService) ListMCPProxiesExecute(r ApiListMCPProxiesRequest)
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 401 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 404 {
 			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
@@ -1036,6 +1110,17 @@ func (a *MCPProxiesAPIService) UpdateMCPProxyExecute(r ApiUpdateMCPProxyRequest)
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 404 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 409 {
 			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {

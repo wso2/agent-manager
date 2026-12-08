@@ -18,7 +18,13 @@
 
 import React, { useCallback, useMemo } from "react";
 import { EnvironmentSelector } from "@agent-management-platform/shared-component";
-import { NoDataFound, PageLayout, TimeRangeSelector, useTimeRangeParams } from "@agent-management-platform/views";
+import {
+  NoDataFound,
+  PageLayout,
+  TIME_RANGE_OPTIONS,
+  TimeRangeSelector,
+  useTimeRangeParams,
+} from "@agent-management-platform/views";
 import { useParams, useSearchParams } from "react-router-dom";
 import { TraceListTimeRange } from "@agent-management-platform/types";
 import {
@@ -36,16 +42,6 @@ import {
   Stack,
 } from "@wso2/oxygen-ui";
 import { PauseCircle, RefreshCcw } from "@wso2/oxygen-ui-icons-react";
-
-const TIME_RANGE_OPTIONS = [
-  { value: TraceListTimeRange.TEN_MINUTES, label: "10 Minutes" },
-  { value: TraceListTimeRange.THIRTY_MINUTES, label: "30 Minutes" },
-  { value: TraceListTimeRange.ONE_HOUR, label: "1 Hour" },
-  { value: TraceListTimeRange.SIX_HOURS, label: "6 Hours" },
-  { value: TraceListTimeRange.TWELVE_HOURS, label: "12 Hours" },
-  { value: TraceListTimeRange.ONE_DAY, label: "1 Day" },
-  { value: TraceListTimeRange.SEVEN_DAYS, label: "7 Days" },
-];
 
 export const MetricsComponent: React.FC = () => {
   const { agentId, orgId, projectId, envId } = useParams();
@@ -71,10 +67,21 @@ export const MetricsComponent: React.FC = () => {
     [searchParams, hasCustomRange],
   );
 
-  const { data: deployments } = useListAgentDeployments(
+  const {
+    data: deployments,
+    isError: isDeploymentsError,
+    isLoading: isDeploymentsLoading,
+  } = useListAgentDeployments(
     { orgName: orgId, projName: projectId, agentName: agentId },
   );
-  const isSuspended = deployments === undefined ? undefined : deployments[envId ?? ""]?.status === "suspended";
+  // Undefined while the deployments load. A failed deployments request counts as not
+  // suspended, so metrics still load rather than waiting on it forever.
+  const isSuspended =
+    deployments !== undefined
+      ? deployments[envId ?? ""]?.status === "suspended"
+      : isDeploymentsError
+        ? false
+        : undefined;
 
   const metricsFilterRequest = useMemo(
     () => ({
@@ -173,7 +180,11 @@ export const MetricsComponent: React.FC = () => {
       ) : (
         <MetricsView
           metrics={metrics}
-          isLoading={isLoading}
+          // The metrics query stays disabled while the deployments load, and a disabled
+          // query reports isLoading false; count that wait as loading too, or the empty
+          // state flashes before the first fetch starts. Tied to the deployments
+          // request itself, so a deployments query that never runs can't spin forever.
+          isLoading={isLoading || isDeploymentsLoading}
           error={error}
         />
       )}

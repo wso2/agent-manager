@@ -27,11 +27,11 @@ import {
   Divider,
   Form,
   FormControl,
+  Grid,
   IconButton,
   ListingTable,
   MenuItem,
   Select,
-  Skeleton,
   Stack,
   Tab,
   Tabs,
@@ -50,7 +50,12 @@ import {
   Trash,
 } from "@wso2/oxygen-ui-icons-react";
 import { useParams, useSearchParams } from "react-router-dom";
-import { IDENTITY_ENV_PARAM, type ThunderGroup, type ThunderRole } from "@agent-management-platform/types";
+import {
+  globalConfig,
+  IDENTITY_ENV_PARAM,
+  type ThunderGroup,
+  type ThunderRole,
+} from "@agent-management-platform/types";
 import { PageLayout, TextInput } from "@agent-management-platform/views";
 import {
   useAddAgentIdentityGroupMembers,
@@ -58,6 +63,7 @@ import {
   useListAgentIdentityAgents,
   useListAgentIdentityGroups,
   useListAgentIdentityRoles,
+  useRuntimeConfig,
   useListEnvironments,
   useRemoveAgentIdentityGroupMembers,
   useRemoveAgentIdentityRoleAssignees,
@@ -72,6 +78,7 @@ import {
   useUnsavedChangesGuard,
 } from "@agent-management-platform/shared-component";
 import { useAssignmentDelta } from "../subComponents/agentIdentity/useAssignmentDelta";
+import { DelegatedAccessSection, chooseDelegatedAccessTarget } from "./DelegatedAccessSection";
 
 type IdentityItem = {
   id: string;
@@ -102,10 +109,9 @@ function IdentityAssignmentTable({
 }) {
   if (isLoading) {
     return (
-      <Stack spacing={1}>
-        <Skeleton variant="rounded" height={48} />
-        <Skeleton variant="rounded" height={48} />
-      </Stack>
+      <Box display="flex" justifyContent="center" alignItems="center" minHeight={104}>
+        <CircularProgress size={24} aria-label="Loading" />
+      </Box>
     );
   }
 
@@ -137,7 +143,7 @@ function IdentityAssignmentTable({
               <ListingTable.Cell>
                 <ListingTable.CellIcon
                   icon={
-                    <Avatar sx={{ width: 28, height: 28, fontSize: 12 }}>
+                    <Avatar variant="light" sx={{ width: 28, height: 28, fontSize: 12 }}>
                       {item.name.charAt(0).toUpperCase()}
                     </Avatar>
                   }
@@ -197,7 +203,11 @@ const QueryStateFallback: React.FC<{
   isEmptyValue, emptyIcon, emptyTitle, emptyDescription,
 }) => {
     if (isLoading) {
-      return <Skeleton variant="rounded" height={120} />;
+      return (
+        <Box display="flex" justifyContent="center" alignItems="center" minHeight={160}>
+          <CircularProgress aria-label="Loading" />
+        </Box>
+      );
     }
     if (isError) {
       return (
@@ -261,6 +271,11 @@ const AgentIdentitySection: React.FC<AgentIdentitySectionProps> = ({
 
   const { data: identityAgentsData, isLoading: isLoadingIdentityAgents } =
     useListAgentIdentityAgents({ orgName: orgId, envName: envId });
+  const { data: runtimeConfig, isError: isRuntimeConfigError } = useRuntimeConfig();
+  const delegatedAccessTarget = chooseDelegatedAccessTarget(
+    runtimeConfig,
+    globalConfig.identityPlatformConsoleUrl,
+  );
   const { data: allRolesData, isLoading: isLoadingAllRoles } = useListAgentIdentityRoles(
     { orgName: orgId, envName: envId },
     { offset: 0, limit: CATALOG_PAGE_SIZE },
@@ -442,7 +457,16 @@ const AgentIdentitySection: React.FC<AgentIdentitySectionProps> = ({
   ) : undefined;
 
   let body: React.ReactNode;
-  if (revealed || binding.clientId) {
+  if (binding.status === "pending" || binding.status === "in_progress") {
+    body = (
+      <Box role="status" display="flex" alignItems="center" gap={1}>
+        <CircularProgress size={16} aria-hidden="true" />
+        <Typography variant="body2" color="text.secondary">
+          Provisioning Agent ID…
+        </Typography>
+      </Box>
+    );
+  } else if (revealed || binding.clientId) {
     // The client ID itself isn't sensitive, unlike the secret, so it's always
     // safe to show. Outside of `revealed` (only populated once, right after
     // regenerating — the backend never stores the secret) the secret field is
@@ -486,7 +510,7 @@ const AgentIdentitySection: React.FC<AgentIdentitySectionProps> = ({
   } else {
     body = (
       <Typography variant="body2" color="text.secondary">
-        Provisioning in progress…
+        Client credentials are unavailable.
       </Typography>
     );
   }
@@ -519,9 +543,9 @@ const AgentIdentitySection: React.FC<AgentIdentitySectionProps> = ({
 
       <TabPanel value={activeTab} index={0}>
         <Stack spacing={3}>
-          <Form.Section>
+          <Form.Stack spacing={3}>
             <Box display="flex" alignItems="center" justifyContent="space-between">
-              <Form.Subheader>Client Credentials</Form.Subheader>
+              <Typography variant="subtitle1">Client Credentials</Typography>
               {provisioned && (
                 <Button
                   variant="text"
@@ -532,28 +556,30 @@ const AgentIdentitySection: React.FC<AgentIdentitySectionProps> = ({
                     isRegenerating ? <CircularProgress size={16} /> : <RotateCcwKey size={16} />
                   }
                 >
-                  {isRegenerating ? "Regenerating..." : "Regenerate Secret"}
+                  {isRegenerating ? "Regenerating..." : "Regenerate secret"}
                 </Button>
               )}
             </Box>
 
             {body}
 
-            {thunderAgentId && (
-              <TextInput
-                slotProps={{ input: { readOnly: true } }}
-                label="Agent ID"
-                value={thunderAgentId}
-                copyable
-                fullWidth
-                size="small"
-                sx={monospaceInputSx}
-              />
+            {provisioned && binding.agentId && (
+              <Grid container spacing={2}>
+                <Grid size={{ xs: 12, md: 12, xl: 8 }}>
+                  <TextInput
+                    slotProps={{ input: { readOnly: true } }}
+                    label="Agent ID"
+                    value={binding.agentId}
+                    copyable
+                    fullWidth
+                    size="small"
+                    sx={monospaceInputSx}
+                  />
+                </Grid>
+              </Grid>
             )}
-          </Form.Section>
 
-          <Form.Section>
-            <Form.Subheader>OAuth2 Endpoints</Form.Subheader>
+            <Typography variant="subtitle1">OAuth2 Endpoints</Typography>
 
             {isLoadingThunderInstance || isThunderInstanceError || !thunderInstance ? (
               <QueryStateFallback
@@ -567,7 +593,8 @@ const AgentIdentitySection: React.FC<AgentIdentitySectionProps> = ({
                 emptyDescription="No identity provider found for this environment."
               />
             ) : (
-              <Stack spacing={1.5}>
+              <Grid container spacing={2}>
+                <Grid size={{ xs: 12, md: 12, xl: 8 }}>
                 <TextInput
                   slotProps={{ input: { readOnly: true } }}
                   label="Issuer URL"
@@ -577,6 +604,8 @@ const AgentIdentitySection: React.FC<AgentIdentitySectionProps> = ({
                   size="small"
                   sx={monospaceInputSx}
                 />
+                </Grid>
+                <Grid size={{ xs: 12, md: 12, xl: 8 }}>
                 <TextInput
                   slotProps={{ input: { readOnly: true } }}
                   label="Token Endpoint"
@@ -586,6 +615,8 @@ const AgentIdentitySection: React.FC<AgentIdentitySectionProps> = ({
                   size="small"
                   sx={monospaceInputSx}
                 />
+                </Grid>
+                <Grid size={{ xs: 12, md: 12, xl: 8 }}>
                 <TextInput
                   slotProps={{ input: { readOnly: true } }}
                   label="JWKS Endpoint"
@@ -595,9 +626,10 @@ const AgentIdentitySection: React.FC<AgentIdentitySectionProps> = ({
                   size="small"
                   sx={monospaceInputSx}
                 />
-              </Stack>
+                </Grid>
+              </Grid>
             )}
-          </Form.Section>
+          </Form.Stack>
 
           {isExternal && thunderInstance && (
             <Alert severity="info">
@@ -607,6 +639,29 @@ const AgentIdentitySection: React.FC<AgentIdentitySectionProps> = ({
                 authenticate its requests.
               </Typography>
             </Alert>
+          )}
+          {/* A ThunderID lookup error is already shown above; only a failed
+              runtime config needs its own note, or the section just vanishes. */}
+          {isRuntimeConfigError ? (
+            <Alert severity="warning">
+              <Typography variant="body2">
+                Delegated access (OBO) setup is unavailable because the console
+                configuration failed to load. Refresh the page to try again.
+              </Typography>
+            </Alert>
+          ) : delegatedAccessTarget && (
+            <DelegatedAccessSection
+              target={delegatedAccessTarget}
+              consoleUrl={
+                delegatedAccessTarget === "identityPlatform"
+                  ? globalConfig.identityPlatformConsoleUrl
+                  : thunderInstance?.issuerUrl
+              }
+              orgName={orgId}
+              projectName={projectId}
+              identityId={provisioned ? binding.agentId : undefined}
+              isExternal={isExternal}
+            />
           )}
         </Stack>
       </TabPanel>
@@ -696,7 +751,7 @@ const AgentIdentitySection: React.FC<AgentIdentitySectionProps> = ({
               Cancel
             </Button>
             <Button variant="contained" disabled={isSaving} onClick={() => void handleSaveChanges()}>
-              {isSaving ? "Saving..." : "Save Changes"}
+              {isSaving ? "Saving..." : "Save changes"}
             </Button>
           </Stack>
         </Box>

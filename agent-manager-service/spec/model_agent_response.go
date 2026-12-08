@@ -32,14 +32,17 @@ type AgentResponse struct {
 	AgentType      AgentType       `json:"agentType"`
 	Configurations *Configurations `json:"configurations,omitempty"`
 	InputInterface *InputInterface `json:"inputInterface,omitempty"`
+	HealthChecks   *HealthChecks   `json:"healthChecks,omitempty"`
+	ImageScan      *ImageScan      `json:"imageScan,omitempty"`
 	Build          *Build          `json:"build,omitempty"`
 	// Name of the Agent Kind this agent was instantiated from (absent for source-built agents)
 	KindName *string `json:"kindName,omitempty"`
 	// Version tag of the Agent Kind this agent was instantiated from (absent for source-built agents, and for kind-sourced agents created before the version was recorded)
 	KindVersion *string `json:"kindVersion,omitempty"`
 	// User-defined key/value labels. Keys are 1-63 characters of [a-zA-Z0-9._-] starting and ending alphanumeric (not enforceable here as an OpenAPI 3.0 property-name pattern — validated server-side); values follow the same rules but may be empty. At most 10 labels per resource.
-	Labels    *map[string]string `json:"labels,omitempty"`
-	CreatedBy *AgentCreatedBy    `json:"createdBy,omitempty"`
+	Labels    *map[string]string   `json:"labels,omitempty"`
+	CreatedBy *AgentCreatedBy      `json:"createdBy,omitempty"`
+	Registry  *AgentRegistryDetail `json:"registry,omitempty"`
 }
 
 // NewAgentResponse instantiates a new AgentResponse object
@@ -355,6 +358,70 @@ func (o *AgentResponse) SetInputInterface(v InputInterface) {
 	o.InputInterface = &v
 }
 
+// GetHealthChecks returns the HealthChecks field value if set, zero value otherwise.
+func (o *AgentResponse) GetHealthChecks() HealthChecks {
+	if o == nil || IsNil(o.HealthChecks) {
+		var ret HealthChecks
+		return ret
+	}
+	return *o.HealthChecks
+}
+
+// GetHealthChecksOk returns a tuple with the HealthChecks field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *AgentResponse) GetHealthChecksOk() (*HealthChecks, bool) {
+	if o == nil || IsNil(o.HealthChecks) {
+		return nil, false
+	}
+	return o.HealthChecks, true
+}
+
+// HasHealthChecks returns a boolean if a field has been set.
+func (o *AgentResponse) HasHealthChecks() bool {
+	if o != nil && !IsNil(o.HealthChecks) {
+		return true
+	}
+
+	return false
+}
+
+// SetHealthChecks gets a reference to the given HealthChecks and assigns it to the HealthChecks field.
+func (o *AgentResponse) SetHealthChecks(v HealthChecks) {
+	o.HealthChecks = &v
+}
+
+// GetImageScan returns the ImageScan field value if set, zero value otherwise.
+func (o *AgentResponse) GetImageScan() ImageScan {
+	if o == nil || IsNil(o.ImageScan) {
+		var ret ImageScan
+		return ret
+	}
+	return *o.ImageScan
+}
+
+// GetImageScanOk returns a tuple with the ImageScan field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *AgentResponse) GetImageScanOk() (*ImageScan, bool) {
+	if o == nil || IsNil(o.ImageScan) {
+		return nil, false
+	}
+	return o.ImageScan, true
+}
+
+// HasImageScan returns a boolean if a field has been set.
+func (o *AgentResponse) HasImageScan() bool {
+	if o != nil && !IsNil(o.ImageScan) {
+		return true
+	}
+
+	return false
+}
+
+// SetImageScan gets a reference to the given ImageScan and assigns it to the ImageScan field.
+func (o *AgentResponse) SetImageScan(v ImageScan) {
+	o.ImageScan = &v
+}
+
 // GetBuild returns the Build field value if set, zero value otherwise.
 func (o *AgentResponse) GetBuild() Build {
 	if o == nil || IsNil(o.Build) {
@@ -515,6 +582,38 @@ func (o *AgentResponse) SetCreatedBy(v AgentCreatedBy) {
 	o.CreatedBy = &v
 }
 
+// GetRegistry returns the Registry field value if set, zero value otherwise.
+func (o *AgentResponse) GetRegistry() AgentRegistryDetail {
+	if o == nil || IsNil(o.Registry) {
+		var ret AgentRegistryDetail
+		return ret
+	}
+	return *o.Registry
+}
+
+// GetRegistryOk returns a tuple with the Registry field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *AgentResponse) GetRegistryOk() (*AgentRegistryDetail, bool) {
+	if o == nil || IsNil(o.Registry) {
+		return nil, false
+	}
+	return o.Registry, true
+}
+
+// HasRegistry returns a boolean if a field has been set.
+func (o *AgentResponse) HasRegistry() bool {
+	if o != nil && !IsNil(o.Registry) {
+		return true
+	}
+
+	return false
+}
+
+// SetRegistry gets a reference to the given AgentRegistryDetail and assigns it to the Registry field.
+func (o *AgentResponse) SetRegistry(v AgentRegistryDetail) {
+	o.Registry = &v
+}
+
 func (o AgentResponse) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -542,6 +641,12 @@ func (o AgentResponse) ToMap() (map[string]interface{}, error) {
 	if !IsNil(o.InputInterface) {
 		toSerialize["inputInterface"] = o.InputInterface
 	}
+	if !IsNil(o.HealthChecks) {
+		toSerialize["healthChecks"] = o.HealthChecks
+	}
+	if !IsNil(o.ImageScan) {
+		toSerialize["imageScan"] = o.ImageScan
+	}
 	if !IsNil(o.Build) {
 		toSerialize["build"] = o.Build
 	}
@@ -556,6 +661,9 @@ func (o AgentResponse) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.CreatedBy) {
 		toSerialize["createdBy"] = o.CreatedBy
+	}
+	if !IsNil(o.Registry) {
+		toSerialize["registry"] = o.Registry
 	}
 	return toSerialize, nil
 }

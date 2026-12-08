@@ -33,6 +33,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/controllers"
 	"github.com/wso2/agent-manager/agent-manager-service/eventhub"
+	"github.com/wso2/agent-manager/agent-manager-service/events"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/reconcile"
@@ -47,6 +48,8 @@ type AppParams struct {
 	Logger         *slog.Logger
 	OrgResolver    middleware.OrgResolver
 	AuditRecorder  audit.Recorder
+	// OUHandleLookup maps an OU ID to its handle for middleware.ApplyOrgOverride.
+	OUHandleLookup middleware.OUHandleLookup
 
 	// Controllers
 	AgentController                  controllers.AgentController
@@ -65,11 +68,13 @@ type AppParams struct {
 	A2AProxyController               controllers.A2AProxyController
 	LLMProxyDeploymentController     controllers.LLMProxyDeploymentController
 	MCPProxyController               controllers.MCPProxyController
+	ProjectMCPProxyController        controllers.ProjectMCPProxyController
 	WebSocketController              controllers.WebSocketController
 	GatewayInternalController        controllers.GatewayInternalController
 	MonitorController                controllers.MonitorController
 	MonitorScoresController          controllers.MonitorScoresController
 	MonitorScoresPublisherController controllers.MonitorScoresPublisherController
+	BuildPublisherController         controllers.BuildPublisherController
 	EvaluatorController              controllers.EvaluatorController
 	CatalogController                controllers.CatalogController
 	AgentBuildOptionsController      controllers.AgentBuildOptionsController
@@ -78,10 +83,15 @@ type AppParams struct {
 	IdentityController               controllers.IdentityController
 	MCPProxyScopeController          controllers.MCPProxyScopeController
 	AgentIdentityController          controllers.AgentIdentityController
+	EventsController                 controllers.EventsController
+	ShadowAgentController            controllers.ShadowAgentController
+	MonitorAlertController           controllers.MonitorAlertController
 	AuditController                  controllers.AuditController
 	MonitorScheduler                 services.MonitorSchedulerService
 	AgentThunderReconciler           services.AgentThunderReconcilerService
 	A2ACardReconciler                services.A2ACardReconcilerService
+	MCPCapabilityDiscovery           services.ProjectMCPCapabilityDiscoveryService
+	ShadowAgentScanner               services.ShadowAgentScanner
 	DeploymentTimeoutSweeper         services.DeploymentTimeoutSweeper
 	ReconcileWorker                  *reconcile.Worker
 
@@ -93,6 +103,21 @@ type AppParams struct {
 	AgentTokenManagerService      services.AgentTokenManagerService
 	AgentIdentityInjectionService services.AgentIdentityInjectionService
 	EnvironmentService            services.EnvironmentService
+	EventDispatcher               services.EventDispatcherService
+	MonitorAlerts                 services.MonitorAlertProcessor
+	BuildPublisherService         services.BuildPublisherService
+	BuildTokenIssuer              services.BuildTokenIssuer
+	// Services the MCP connection tools call directly.
+	LLMProviderService           *services.LLMProviderService
+	LLMProviderDeploymentService *services.LLMProviderDeploymentService
+	PlatformGatewayService       *services.PlatformGatewayService
+	MCPProxyService              *services.MCPProxyService
+	ProjectMCPProxyService       *services.ProjectMCPProxyService
+	AgentConfigurationService    services.AgentConfigurationService
+
+	// Events
+	EventBus       events.Bus
+	EventPublisher events.Publisher
 
 	// Clients
 	OpenChoreoClient  occlient.OpenChoreoClient
@@ -113,6 +138,8 @@ type TestClients struct {
 	OpenChoreoClient  occlient.OpenChoreoClient
 	SecretMgmtClient  secretmanagersvc.SecretManagementClient
 	ObserverSvcClient observersvc.ObserverSvcClient
+	// OUHandleLookup replaces the Thunder-backed OU ID → handle lookup when set.
+	OUHandleLookup middleware.OUHandleLookup
 }
 
 func ProvideConfigFromPtr(config *config.Config) config.Config {

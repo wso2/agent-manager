@@ -16,10 +16,12 @@
  * under the License.
  */
 
+import { backendFetch, fetchWithBackendToken } from '@agent-management-platform/auth';
 import {
     formatBytes,
     getMaxRequestBodyBytes,
     globalConfig,
+    MULTIPART_PART_FRAMING_BYTES,
     utf8ByteLength,
 } from '@agent-management-platform/types';
 
@@ -107,8 +109,13 @@ async function throwIfHttpWriteNotOk(response: Response): Promise<void> {
     throw err;
 }
 
-async function finalizeHttpWriteResponse(response: Response): Promise<Response> {
+async function finalizeHttpWriteResponse(
+    response: Response,
+    signal?: AbortSignal,
+): Promise<Response> {
     await sleep(DEFAULT_TIMEOUT);
+    // An abort during the wait still reads as an abort, not as the response's error.
+    signal?.throwIfAborted();
     if (!response.ok) {
         await throwIfHttpWriteNotOk(response);
     }
@@ -145,6 +152,45 @@ export function serializeRequestBody(body: object): string {
     return serialized;
 }
 
+/**
+ * POST a multipart/form-data body (a file upload). The browser sets the
+ * Content-Type with its boundary, so it is not set here. Refused, like a JSON
+ * body, when larger than MAX_REQUEST_BODY_BYTES.
+ */
+export async function httpPOSTForm(
+    context: string,
+    form: FormData,
+    params: { token?: string, signal?: AbortSignal },
+) {
+    const {token, signal} = params;
+    const limit = getMaxRequestBodyBytes();
+    if (limit > 0) {
+        // The whole request counts: each part's content, its field and file
+        // names (a file name counted three times over, as a browser may
+        // percent-encode it), and its framing.
+        let byteLength = 0;
+        form.forEach((v, key) => {
+            byteLength += MULTIPART_PART_FRAMING_BYTES + utf8ByteLength(key) +
+                (typeof v === 'string' ? utf8ByteLength(v) : 3 * utf8ByteLength(v.name) + v.size);
+        });
+        if (byteLength > limit) {
+            const err = new Error(
+                `File is too large (${formatBytes(byteLength)} of ${formatBytes(limit)}).`
+            ) as HttpErrorWithStatus;
+            err.status = 413;
+            err.code = REQUEST_TOO_LARGE_CODE;
+            throw err;
+        }
+    }
+    const response = await backendFetch(`${globalConfig.apiBaseUrl}${context}`, {
+        method: 'POST',
+        headers: token ? {'Authorization': `Bearer ${token}`} : {},
+        body: form,
+        signal,
+    });
+    return finalizeHttpWriteResponse(response, signal);
+}
+
 export async function httpGET(
     context: string,
     params:{
@@ -165,7 +211,7 @@ export async function httpGET(
     const controller = timeoutMs ? new AbortController() : undefined;
     const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : undefined;
     try {
-        const response = await fetch(`${baseUrl}${context}?${new URLSearchParams(searchParams).toString()}`, {
+        const response = await backendFetch(`${baseUrl}${context}?${new URLSearchParams(searchParams).toString()}`, {
             method: 'GET',
             headers:  token ? {
                   'Content-Type': 'application/json',
@@ -225,7 +271,7 @@ export async function httpGETObserver(
         );
     }
     const baseUrl = obsUrl;
-    const response = await fetch(`${baseUrl}${context}?${new URLSearchParams(searchParams).toString()}`, {
+    const response = await fetchWithBackendToken(`${baseUrl}${context}?${new URLSearchParams(searchParams).toString()}`, {
         method: 'GET',
         headers: token ? {
             'Content-Type': 'application/json',
@@ -246,10 +292,15 @@ export async function httpGETObserver(
 export async function httpPOST(
     context: string, 
     body: object, 
-    params: {searchParams?: Record<string, string>, token?: string, options?: HttpOptions}) {
-    const {searchParams, token} = params;
+    params: {
+        searchParams?: Record<string, string>,
+        token?: string,
+        options?: HttpOptions,
+        signal?: AbortSignal,
+    }) {
+    const {searchParams, token, signal} = params;
     const baseUrl = globalConfig.apiBaseUrl;
-    const response = await fetch(`${baseUrl}${context}?${new URLSearchParams(searchParams).toString()}`, {
+    const response = await backendFetch(`${baseUrl}${context}?${new URLSearchParams(searchParams).toString()}`, {
         method: 'POST',
         headers: token ? {
             'Content-Type': 'application/json',
@@ -257,24 +308,29 @@ export async function httpPOST(
         } : {
             'Content-Type': 'application/json'
         },
-        body: serializeRequestBody(body)
+        body: serializeRequestBody(body),
+        signal
     });
-    return finalizeHttpWriteResponse(response);
+    return finalizeHttpWriteResponse(response, signal);
 }
 
 export async function httpPUT(
     context: string, 
     body: object, 
-    params: {searchParams?: Record<string, string>, token?: string, options?: HttpOptions}) {
-    const {searchParams, token} = params;
+    params: {
+        searchParams?: Record<string, string>,
+        token?: string,
+        options?: HttpOptions,
+        headers?: Record<string, string>,
+    }) {
+    const {searchParams, token, headers} = params;
     const baseUrl = globalConfig.apiBaseUrl;
-    const response = await fetch(`${baseUrl}${context}?${new URLSearchParams(searchParams).toString()}`, {
+    const response = await backendFetch(`${baseUrl}${context}?${new URLSearchParams(searchParams).toString()}`, {
         method: 'PUT',
-        headers: token ? {
+        headers: {
+            ...headers,
             'Content-Type': 'application/json',
-            'Authorization': `Bearer ${token}`
-        } : {
-            'Content-Type': 'application/json'
+            ...(token ? {'Authorization': `Bearer ${token}`} : {}),
         },
         body: serializeRequestBody(body)
     });
@@ -286,7 +342,7 @@ export async function httpDELETE(
     params: {searchParams?: Record<string, string>, token?: string, options?: HttpOptions}) {
     const {searchParams, token} = params;
     const baseUrl = globalConfig.apiBaseUrl;
-    const response = await fetch(`${baseUrl}${context}?${new URLSearchParams(searchParams).toString()}`, {
+    const response = await backendFetch(`${baseUrl}${context}?${new URLSearchParams(searchParams).toString()}`, {
         method: 'DELETE',
         headers: token ? {
             'Content-Type': 'application/json',
@@ -304,7 +360,7 @@ export async function httpPATCH(
     params: {searchParams?: Record<string, string>, token?: string, options?: HttpOptions}) {
     const {searchParams, token} = params;
     const baseUrl = globalConfig.apiBaseUrl;
-    const response = await fetch(`${baseUrl}${context}?${new URLSearchParams(searchParams).toString()}`, {
+    const response = await backendFetch(`${baseUrl}${context}?${new URLSearchParams(searchParams).toString()}`, {
         method: 'PATCH',
         headers: token ? {
             'Content-Type': 'application/json',

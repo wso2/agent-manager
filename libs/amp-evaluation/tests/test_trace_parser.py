@@ -1046,3 +1046,53 @@ class TestRealOTELTraces:
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
+
+
+class TestStructuredOutput:
+    """A JSON object or array reply reaches evaluators as text, not as a dict or list."""
+
+    @pytest.mark.parametrize("output", [{"answer": "Paris"}, ["Paris", 1], 42])
+    def test_trace_output_is_text(self, output):
+        trace = parse_trace_for_evaluation(dict_to_otel_trace({"input": {"q": "capital?"}, "output": output}))
+        assert trace.output == json.dumps(output, ensure_ascii=False)
+        assert trace.input == json.dumps({"q": "capital?"})
+
+    def test_non_ascii_text_stays_matchable(self):
+        trace = parse_trace_for_evaluation(dict_to_otel_trace({"output": {"note": "contraseña"}}))
+        assert "contraseña" in trace.output
+
+    def test_missing_output_is_empty(self):
+        assert parse_trace_for_evaluation(dict_to_otel_trace({"output": None})).output == ""
+
+    @pytest.mark.parametrize(
+        "output, expected",
+        [
+            (["Paris"], '["Paris"]'),
+            ({"output": {"city": "Paris"}}, '{"city": "Paris"}'),
+            ({"output": "Paris"}, "Paris"),
+            ({"city": "Paris"}, '{"city": "Paris"}'),
+            (None, ""),
+        ],
+    )
+    def test_agent_output_is_text(self, output, expected):
+        trace = parse_trace_for_evaluation(
+            dict_to_otel_trace({"spans": [{"span_id": "a1", "kind": "agent", "name": "A", "output": output}]})
+        )
+        assert trace.get_agents()[0].output == expected
+
+    @pytest.mark.parametrize(
+        "agent_input, expected",
+        [
+            ("Find Paris", "Find Paris"),
+            ({"input": "Find Paris"}, "Find Paris"),
+            ({"input": {"query": "Paris"}}, '{"query": "Paris"}'),
+            ({"query": "Paris"}, '{"query": "Paris"}'),
+            ([{"role": "user", "content": "Paris"}], '[{"role": "user", "content": "Paris"}]'),
+            (None, ""),
+        ],
+    )
+    def test_agent_input_is_text(self, agent_input, expected):
+        trace = parse_trace_for_evaluation(
+            dict_to_otel_trace({"spans": [{"span_id": "a1", "kind": "agent", "name": "A", "input": agent_input}]})
+        )
+        assert trace.get_agents()[0].input == expected

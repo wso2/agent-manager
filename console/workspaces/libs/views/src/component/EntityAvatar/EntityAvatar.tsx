@@ -32,12 +32,14 @@ export interface EntityAvatarProps {
   /**
    * Background color: a theme token (`primary.main`) or a CSS color. Defaults to
    * a deterministic color derived from `name`. Use `transparent` for logos that
-   * carry their own background.
+   * carry their own background. A palette `.main` token (`primary.main`,
+   * `success.main`, …) renders as Oxygen's `light` avatar in that color — a
+   * tinted background with the color on the content.
    */
   color?: string;
   /** `rounded` (default) reads as an entity tile; `circular` as a person. */
   shape?: EntityAvatarShape;
-  /** Edge length in px. */
+  /** Edge length in px. Left unset, the host slot's own sizing applies. */
   size?: number;
   alt?: string;
   sx?: SxProps<Theme>;
@@ -45,6 +47,19 @@ export interface EntityAvatarProps {
 
 /** Palette groups that ship a matching `contrastText`. */
 const CONTRAST_GROUPS = ['primary', 'secondary', 'error', 'warning', 'info', 'success'];
+
+type LightAvatarColor = NonNullable<AvatarProps['color']>;
+
+/** Palette groups the Oxygen `light` avatar variant can be tinted with. */
+const LIGHT_VARIANT_COLORS: readonly LightAvatarColor[] = [
+  'primary', 'secondary', 'success', 'error', 'info', 'warning',
+];
+
+/** The `light` variant color for a `<group>.main` token, or undefined. */
+function lightVariantColor(color: string | undefined): LightAvatarColor | undefined {
+  const match = color?.match(/^(\w+)\.main$/);
+  return LIGHT_VARIANT_COLORS.find((c) => c === match?.[1]);
+}
 
 /** Readable foreground for `color`, or undefined to inherit. */
 function contrastFor(color: string): string | ((theme: Theme) => string) | undefined {
@@ -79,25 +94,34 @@ export function resolveEntityAvatarProps({
   children,
   color,
   shape = 'rounded',
-  size = 40,
+  size,
   alt,
   sx,
 }: EntityAvatarProps): AvatarProps {
   const bgcolor = color ?? (src ? 'transparent' : getEntityAvatarColor(name));
+  // Theme-colored letter/icon tiles use Oxygen's `light` variant; logos and
+  // name-derived colors stay solid.
+  const light = src ? undefined : lightVariantColor(color);
 
   return {
     src,
     alt: alt ?? name,
-    variant: shape,
+    variant: light ? 'light' : shape,
+    ...(light && { color: light }),
     children: children ?? getAvatarInitials(name, { maxChars: 1, fallback: '?' }),
     sx: {
-      width: size,
-      height: size,
-      fontSize: Math.round(size * 0.42),
+      // Omitted when `size` is unset so slots that size their own avatar —
+      // Oxygen's `PageTitle.Avatar` — keep their dimensions.
+      ...(size !== undefined && {
+        width: size,
+        height: size,
+        fontSize: Math.round(size * 0.42),
+      }),
       fontWeight: 600,
-      bgcolor,
-      color: contrastFor(bgcolor),
-      ...(shape === 'rounded' && { borderRadius: size >= 48 ? 2 : 1.5 }),
+      ...(!light && { bgcolor, color: contrastFor(bgcolor) }),
+      // `light` is circular by default; keep the requested shape.
+      ...(light && shape === 'square' && { borderRadius: 0 }),
+      ...(shape === 'rounded' && { borderRadius: (size ?? 40) >= 48 ? 2 : 1.5 }),
       // Logos are rarely square — show them whole instead of cropping to fill.
       ...(src && { '& img': { objectFit: 'contain' } }),
       ...sx,
@@ -111,5 +135,5 @@ export function resolveEntityAvatarProps({
  * looks the same wherever it appears — lists, cards, and page headers.
  */
 export function EntityAvatar(props: EntityAvatarProps) {
-  return <Avatar {...resolveEntityAvatarProps(props)} />;
+  return <Avatar {...resolveEntityAvatarProps({ ...props, size: props.size ?? 40 })} />;
 }

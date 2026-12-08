@@ -19,6 +19,7 @@
 package tests
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -107,6 +108,12 @@ type stubMonitorRepo struct {
 	run *models.MonitorRun // if non-nil, GetMonitorRunByID returns this
 }
 
+func (s *stubMonitorRepo) ListUnqueuedTerminalRuns(context.Context, int) ([]models.MonitorRun, error) {
+	return []models.MonitorRun{}, nil
+}
+
+func (s *stubMonitorRepo) MarkRunEventQueued(context.Context, uuid.UUID) error { return nil }
+
 func (s *stubMonitorRepo) WithTx(_ *gorm.DB) repositories.MonitorRepository { return s }
 func (s *stubMonitorRepo) RunInTransaction(fn func(txRepo repositories.MonitorRepository) error) error {
 	return fn(s)
@@ -130,6 +137,11 @@ func (s *stubMonitorRepo) ListMonitorsByAgentEnvironment(_, _, _, _ string) ([]m
 func (s *stubMonitorRepo) UpdateMonitor(_ *models.Monitor) error             { return nil }
 func (s *stubMonitorRepo) DeleteMonitor(_ *models.Monitor) error             { return nil }
 func (s *stubMonitorRepo) UpdateNextRunTime(_ uuid.UUID, _ *time.Time) error { return nil }
+
+func (s *stubMonitorRepo) AdvanceNextRunTime(_ uuid.UUID, _, _ time.Time) (bool, error) {
+	return true, nil
+}
+
 func (s *stubMonitorRepo) ListDueMonitors(_ string, _ time.Time) ([]models.Monitor, error) {
 	return nil, nil
 }

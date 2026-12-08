@@ -28,6 +28,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/clients/openchoreosvc/gen"
+	"github.com/wso2/agent-manager/agent-manager-service/models"
+	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
 func TestMergeAgentAPIKeySecretRef(t *testing.T) {
@@ -46,11 +48,26 @@ func TestMergeAgentAPIKeySecretRef(t *testing.T) {
 		assert.Empty(t, got)
 	})
 
-	t.Run("existing entry has empty ref returns incoming unchanged", func(t *testing.T) {
+	t.Run("existing empty ref is carried forward", func(t *testing.T) {
+		// An empty ref marks an environment whose key comes from the agent's env vars;
+		// dropping it would let the trait fall back to the path in its parameters.
 		existing := map[string]interface{}{envInjKey: map[string]interface{}{"agentApiKeySecretRef": ""}}
-		incoming := map[string]interface{}{}
+		incoming := map[string]interface{}{envInjKey: map[string]interface{}{"envInjectionEnabled": true}}
 		got := mergeAgentAPIKeySecretRef(&existing, incoming, "myagent")
-		_, present := got[envInjKey]
+		entry := got[envInjKey].(map[string]interface{})
+		ref, present := entry["agentApiKeySecretRef"]
+		assert.True(t, present)
+		assert.Equal(t, "", ref)
+		assert.Equal(t, true, entry["envInjectionEnabled"])
+	})
+
+	t.Run("incoming empty ref replaces an existing path", func(t *testing.T) {
+		existing := map[string]interface{}{envInjKey: map[string]interface{}{"agentApiKeySecretRef": "old/path", "agentApiKeySecretProperty": "api-key"}}
+		incoming := map[string]interface{}{envInjKey: map[string]interface{}{"agentApiKeySecretRef": ""}}
+		got := mergeAgentAPIKeySecretRef(&existing, incoming, "myagent")
+		entry := got[envInjKey].(map[string]interface{})
+		assert.Equal(t, "", entry["agentApiKeySecretRef"])
+		_, present := entry["agentApiKeySecretProperty"]
 		assert.False(t, present)
 	})
 
@@ -465,8 +482,21 @@ func TestGetReleaseBindingRollout(t *testing.T) {
 		got, err := serve(t, binding("myagent-r2", ready)).GetReleaseBindingRollout(context.Background(), "acme", "myagent", "dev")
 		require.NoError(t, err)
 		assert.Equal(t, ReleaseBindingRollout{
-			ServiceURL: "http://b.svc:8000", ExternalURL: "http://gw.example/a", ReleaseName: "myagent-r2", Serving: true, Deployed: true,
-		}, got, "the external URL is the first endpoint by name, as the card fetch needs")
+			ServiceURL: "http://dev.svc:8000", ExternalURL: "http://gw.example/a", ReleaseName: "myagent-r2", Serving: true, Deployed: true,
+		}, got, "both URLs are the first HTTP endpoint by name")
+	})
+
+	t.Run("both URLs are the agent's own HTTP endpoint when a WebSocket endpoint is listed first", func(t *testing.T) {
+		ws, agentPort, ownPath := "ws", int32(9090), "/own"
+		b := binding("myagent-r2", ready)
+		b.Status.Endpoints = &[]gen.EndpointURLStatus{
+			{Name: "events", ServiceURL: &gen.EndpointURL{Host: "myagent.svc", Port: &port, Scheme: &ws}, ExternalURLs: &gen.EndpointGatewayURLs{Http: &gen.EndpointURL{Scheme: &scheme, Host: "gw.example", Path: &aPath}}},
+			{Name: "myagent-endpoint", ServiceURL: &gen.EndpointURL{Host: "myagent.svc", Port: &agentPort}, ExternalURLs: &gen.EndpointGatewayURLs{Http: &gen.EndpointURL{Scheme: &scheme, Host: "gw.example", Path: &ownPath}}},
+		}
+		got, err := serve(t, b).GetReleaseBindingRollout(context.Background(), "acme", "myagent", "dev")
+		require.NoError(t, err)
+		assert.Equal(t, "http://myagent.svc:9090", got.ServiceURL)
+		assert.Equal(t, "http://gw.example/own", got.ExternalURL)
 	})
 
 	t.Run("a rollout in progress is not serving its release yet", func(t *testing.T) {
@@ -500,6 +530,18 @@ func TestGetReleaseBindingRollout(t *testing.T) {
 		got, err := serve(t).GetReleaseBindingRollout(context.Background(), "acme", "myagent", "dev")
 		require.NoError(t, err)
 		assert.Equal(t, ReleaseBindingRollout{}, got)
+	})
+
+	t.Run("a refused list states the reason without blaming the caller", func(t *testing.T) {
+		c := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"success":false,"error":"X-Impersonate-Org header is required for M2M tokens that are not org-scoped"}`))
+		}))
+		_, err := c.GetReleaseBindingRollout(context.Background(), "acme", "myagent", "dev")
+		require.Error(t, err)
+		assert.NotErrorIs(t, err, utils.ErrBadRequest)
+		assert.Contains(t, err.Error(), "status 400: X-Impersonate-Org header is required")
 	})
 }
 
@@ -612,10 +654,80 @@ func TestGetReleaseBindingServiceURL(t *testing.T) {
 		assert.Equal(t, "https://dev.svc", got)
 	})
 
+	// A WebSocket endpoint and the agent's own HTTP endpoint, in either order.
+	ws := "ws"
+	wsUpper := "WS"
+	httpsUpper := "HTTPS"
+	tcp := gen.EndpointURLStatusTypeTCP
+	httpType := gen.EndpointURLStatusTypeHTTP
+	grpc := gen.EndpointURLStatusTypeGRPC
+	wsPort := int32(8080)
+	agentPort := int32(9090)
+	agentPath := "/chat-agent"
+	socket := gen.EndpointURLStatus{Name: "events", ServiceURL: &gen.EndpointURL{Host: "myagent.svc", Port: &wsPort, Scheme: &ws}}
+	own := gen.EndpointURLStatus{Name: "myagent-endpoint", ServiceURL: &gen.EndpointURL{Host: "myagent.svc", Port: &agentPort, Path: &agentPath}}
+
+	picks := map[string]struct {
+		endpoints []gen.EndpointURLStatus
+		want      string
+	}{
+		"skips a WebSocket endpoint listed before the agent's own": {
+			endpoints: []gen.EndpointURLStatus{socket, own},
+			want:      "http://myagent.svc:9090/chat-agent",
+		},
+		"skips a WebSocket endpoint whatever its scheme's case": {
+			endpoints: []gen.EndpointURLStatus{
+				{Name: "events", ServiceURL: &gen.EndpointURL{Host: "myagent.svc", Port: &wsPort, Scheme: &wsUpper}},
+				{Name: "other", ServiceURL: &gen.EndpointURL{Host: "other.svc", Port: &port}},
+			},
+			want: "http://other.svc:8000",
+		},
+		"takes the agent's own endpoint over another HTTP endpoint listed first": {
+			endpoints: []gen.EndpointURLStatus{{Name: "a", ServiceURL: &gen.EndpointURL{Host: "a.svc", Port: &port}}, own},
+			want:      "http://myagent.svc:9090/chat-agent",
+		},
+		"falls back to the first HTTP endpoint when none is named after the agent": {
+			endpoints: []gen.EndpointURLStatus{socket, {Name: "a", ServiceURL: &gen.EndpointURL{Host: "a.svc", Port: &port, Scheme: &https}}},
+			want:      "https://a.svc:8000",
+		},
+		"falls back to the HTTP endpoint whose name sorts first, whatever the list order": {
+			endpoints: []gen.EndpointURLStatus{{Name: "b", ServiceURL: &gen.EndpointURL{Host: "b.svc", Port: &port}}, {Name: "a", ServiceURL: &gen.EndpointURL{Host: "a.svc", Port: &port}}},
+			want:      "http://a.svc:8000",
+		},
+		"skips the agent's own endpoint when it is a WebSocket": {
+			endpoints: []gen.EndpointURLStatus{
+				{Name: "myagent-endpoint", ServiceURL: &gen.EndpointURL{Host: "myagent.svc", Port: &wsPort, Scheme: &ws}},
+				{Name: "other", ServiceURL: &gen.EndpointURL{Host: "other.svc", Port: &port}},
+			},
+			want: "http://other.svc:8000",
+		},
+		"skips an endpoint whose declared type is not HTTP, even without a scheme": {
+			endpoints: []gen.EndpointURLStatus{
+				{Name: "a", Type: &tcp, ServiceURL: &gen.EndpointURL{Host: "tcp.svc", Port: &wsPort}},
+				{Name: "b", Type: &httpType, ServiceURL: &gen.EndpointURL{Host: "b.svc", Port: &port}},
+			},
+			want: "http://b.svc:8000",
+		},
+		"lowercases the scheme": {
+			endpoints: []gen.EndpointURLStatus{{Name: "a", ServiceURL: &gen.EndpointURL{Host: "a.svc", Port: &port, Scheme: &httpsUpper}}},
+			want:      "https://a.svc:8000",
+		},
+	}
+	for name, tc := range picks {
+		t.Run(name, func(t *testing.T) {
+			eps := tc.endpoints
+			got, err := serve(t, http.StatusOK, withEndpoints("dev", &eps)).GetReleaseBindingServiceURL(context.Background(), "acme", "myagent", "dev")
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+
 	notReady := map[string][]gen.ReleaseBinding{
 		"no binding for the environment": {withEndpoints("prod", &[]gen.EndpointURLStatus{{Name: "a", ServiceURL: &gen.EndpointURL{Host: "prod.svc"}}})},
 		"status has no endpoints yet":    {withEndpoints("dev", nil)},
 		"no endpoint carries a host":     {withEndpoints("dev", &[]gen.EndpointURLStatus{{Name: "a"}})},
+		"only a WebSocket endpoint":      {withEndpoints("dev", &[]gen.EndpointURLStatus{socket})},
+		"only a gRPC endpoint":           {withEndpoints("dev", &[]gen.EndpointURLStatus{{Name: "a", Type: &grpc, ServiceURL: &gen.EndpointURL{Host: "grpc.svc"}}})},
 	}
 	for name, items := range notReady {
 		t.Run(name+" is not ready, not an error", func(t *testing.T) {
@@ -629,4 +741,437 @@ func TestGetReleaseBindingServiceURL(t *testing.T) {
 		_, err := serve(t, http.StatusInternalServerError).GetReleaseBindingServiceURL(context.Background(), "acme", "myagent", "dev")
 		require.Error(t, err)
 	})
+}
+
+// Deploy writes the deployed build's health checks onto the binding in the same update as
+// the release: its checks replace the earlier build's, an explicit nil (the build has none)
+// removes them, and leaving the key out (the build couldn't be looked up) keeps them. Other
+// component-type settings (here replicas) are kept as before.
+func TestEnsureReleaseAndBinding_ReplacesOrRemovesTheBuildsHealthChecks(t *testing.T) {
+	const componentName = "myagent"
+	const environment = "dev"
+	const bindingName = componentName + "-" + environment
+
+	// The binding as an earlier build left it: its readiness check plus an environment setting.
+	bindingFromEarlierBuild := func() gen.ReleaseBinding {
+		return gen.ReleaseBinding{
+			Metadata: gen.ObjectMeta{Name: bindingName},
+			Spec: &gen.ReleaseBindingSpec{
+				Environment: environment,
+				Owner: struct {
+					ComponentName string `json:"componentName"`
+					ProjectName   string `json:"projectName"`
+				}{ComponentName: componentName, ProjectName: "myproject"},
+				ComponentTypeEnvironmentConfigs: &map[string]interface{}{
+					"replicas":     float64(2),
+					"healthChecks": map[string]interface{}{"readiness": map[string]interface{}{"type": "TCP"}},
+				},
+			},
+		}
+	}
+
+	// configsWrittenByEnsureReleaseAndBinding runs EnsureReleaseAndBinding against a fake OpenChoreo,
+	// sending the given component-type configs, and returns the configs written to the binding.
+	// The binding already exists, or, with adoption, the create loses a race and it is adopted.
+	configsWrittenByEnsureReleaseAndBinding := func(t *testing.T, adoption bool, componentTypeConfigs map[string]interface{}) map[string]interface{} {
+		t.Helper()
+		var written gen.ReleaseBinding
+		srv := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/generate-release"):
+				w.WriteHeader(http.StatusCreated)
+				require.NoError(t, json.NewEncoder(w).Encode(gen.ComponentRelease{Metadata: gen.ObjectMeta{Name: "release-2"}}))
+			case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/releasebindings"):
+				items := []gen.ReleaseBinding{bindingFromEarlierBuild()}
+				if adoption {
+					items = []gen.ReleaseBinding{}
+				}
+				w.WriteHeader(http.StatusOK)
+				require.NoError(t, json.NewEncoder(w).Encode(gen.ReleaseBindingList{Items: items}))
+			case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/releasebindings"):
+				w.WriteHeader(http.StatusConflict)
+				require.NoError(t, json.NewEncoder(w).Encode(gen.Conflict{Error: "already exists"}))
+			case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/releasebindings/"+bindingName):
+				w.WriteHeader(http.StatusOK)
+				require.NoError(t, json.NewEncoder(w).Encode(bindingFromEarlierBuild()))
+			case r.Method == http.MethodPut && strings.HasSuffix(r.URL.Path, "/releasebindings/"+bindingName):
+				require.NoError(t, json.NewDecoder(r.Body).Decode(&written))
+				w.WriteHeader(http.StatusOK)
+				require.NoError(t, json.NewEncoder(w).Encode(written))
+			default:
+				t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
+			}
+		}))
+		require.NoError(t, srv.EnsureReleaseAndBinding(context.Background(), "acme", "myproject", componentName, environment,
+			nil, nil, nil, componentTypeConfigs))
+		require.NotNil(t, written.Spec, "expected the binding to be written")
+		require.NotNil(t, written.Spec.ComponentTypeEnvironmentConfigs)
+		return *written.Spec.ComponentTypeEnvironmentConfigs
+	}
+
+	httpCheck := "HTTP"
+	deployedBuildsChecks := &models.HealthChecks{Readiness: &models.HealthCheck{Type: &httpCheck}}
+
+	for _, path := range []struct {
+		name     string
+		adoption bool
+	}{{"existing-binding update path", false}, {"409-conflict-adoption path", true}} {
+		t.Run(path.name+": the deployed build's checks replace the earlier build's", func(t *testing.T) {
+			writtenConfigs := configsWrittenByEnsureReleaseAndBinding(t, path.adoption, map[string]interface{}{"healthChecks": deployedBuildsChecks})
+			assert.Equal(t, map[string]interface{}{"readiness": map[string]interface{}{"type": "HTTP"}}, writtenConfigs["healthChecks"])
+			assert.Equal(t, float64(2), writtenConfigs["replicas"], "other configs are kept")
+		})
+		t.Run(path.name+": a build without checks removes the earlier build's", func(t *testing.T) {
+			writtenConfigs := configsWrittenByEnsureReleaseAndBinding(t, path.adoption, map[string]interface{}{"healthChecks": nil})
+			assert.NotContains(t, writtenConfigs, "healthChecks")
+			assert.Equal(t, float64(2), writtenConfigs["replicas"], "other configs are kept")
+		})
+		t.Run(path.name+": no healthChecks key keeps the current ones", func(t *testing.T) {
+			writtenConfigs := configsWrittenByEnsureReleaseAndBinding(t, path.adoption, map[string]interface{}{})
+			assert.Equal(t, map[string]interface{}{"readiness": map[string]interface{}{"type": "TCP"}}, writtenConfigs["healthChecks"])
+			assert.Equal(t, float64(2), writtenConfigs["replicas"], "other configs are kept")
+		})
+	}
+
+	// The environment has no binding yet, so it is created. A build without checks sends an
+	// explicit nil, which must be left out of the create rather than written as null.
+	t.Run("new binding: a build without checks writes no healthChecks key", func(t *testing.T) {
+		var created map[string]interface{}
+		srv := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/generate-release"):
+				w.WriteHeader(http.StatusCreated)
+				require.NoError(t, json.NewEncoder(w).Encode(gen.ComponentRelease{Metadata: gen.ObjectMeta{Name: "release-2"}}))
+			case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/releasebindings"):
+				w.WriteHeader(http.StatusOK)
+				require.NoError(t, json.NewEncoder(w).Encode(gen.ReleaseBindingList{Items: []gen.ReleaseBinding{}}))
+			case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/releasebindings"):
+				require.NoError(t, json.NewDecoder(r.Body).Decode(&created))
+				w.WriteHeader(http.StatusCreated)
+				require.NoError(t, json.NewEncoder(w).Encode(gen.ReleaseBinding{Metadata: gen.ObjectMeta{Name: bindingName}}))
+			default:
+				t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
+			}
+		}))
+		componentTypeConfigs := map[string]interface{}{"healthChecks": nil, "runtimeClassName": "gvisor"}
+		require.NoError(t, srv.EnsureReleaseAndBinding(context.Background(), "acme", "myproject", componentName, environment,
+			nil, nil, nil, componentTypeConfigs))
+
+		spec, ok := created["spec"].(map[string]interface{})
+		require.True(t, ok, "expected the binding to be created")
+		writtenConfigs, ok := spec["componentTypeEnvironmentConfigs"].(map[string]interface{})
+		require.True(t, ok)
+		assert.NotContains(t, writtenConfigs, "healthChecks")
+		assert.Equal(t, "gvisor", writtenConfigs["runtimeClassName"], "other configs are kept")
+		assert.Contains(t, componentTypeConfigs, "healthChecks", "the caller's map is not changed")
+	})
+}
+
+// Promote moves the source environment's build to the target, and the build's health checks
+// travel with it, whatever the caller passed for the target's own configuration. Health checks
+// sit in the binding's component-type configs, which promote otherwise leaves alone (normal
+// target) or replaces wholesale (gVisor target); either way the target ends up with the
+// source's health checks, or none when the source has none.
+func TestPromoteComponent_CarriesTheSourcesHealthChecks(t *testing.T) {
+	const componentName = "myagent"
+	sourceChecks := map[string]interface{}{"readiness": map[string]interface{}{"type": "HTTP", "path": "/health"}}
+	olderBuildChecks := map[string]interface{}{"readiness": map[string]interface{}{"type": "TCP"}}
+
+	binding := func(environment string, componentTypeConfigs map[string]interface{}) gen.ReleaseBinding {
+		b := gen.ReleaseBinding{
+			Metadata: gen.ObjectMeta{Name: componentName + "-" + environment},
+			Spec: &gen.ReleaseBindingSpec{
+				Environment: environment,
+				Owner: struct {
+					ComponentName string `json:"componentName"`
+					ProjectName   string `json:"projectName"`
+				}{ComponentName: componentName, ProjectName: "myproject"},
+			},
+		}
+		if environment == "default" {
+			release := "release-from-build-1"
+			b.Spec.ReleaseName = &release
+		}
+		if componentTypeConfigs != nil {
+			b.Spec.ComponentTypeEnvironmentConfigs = &componentTypeConfigs
+		}
+		return b
+	}
+
+	// configsWrittenByPromote promotes default -> sandbox against a fake OpenChoreo and returns
+	// the component-type configs written to sandbox's binding. target is nil when sandbox has
+	// no binding yet (first promote, so one is created).
+	configsWrittenByPromote := func(t *testing.T, source gen.ReleaseBinding, target *gen.ReleaseBinding, componentTypeConfigs map[string]interface{}) map[string]interface{} {
+		t.Helper()
+		var written gen.ReleaseBinding
+		srv := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/releasebindings"):
+				items := []gen.ReleaseBinding{source}
+				if target != nil {
+					items = append(items, *target)
+				}
+				w.WriteHeader(http.StatusOK)
+				require.NoError(t, json.NewEncoder(w).Encode(gen.ReleaseBindingList{Items: items}))
+			case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/releasebindings/"+componentName+"-sandbox"):
+				if target == nil {
+					w.WriteHeader(http.StatusNotFound)
+					require.NoError(t, json.NewEncoder(w).Encode(gen.NotFound{Error: "not found"}))
+					return
+				}
+				w.WriteHeader(http.StatusOK)
+				require.NoError(t, json.NewEncoder(w).Encode(*target))
+			case (r.Method == http.MethodPut && strings.HasSuffix(r.URL.Path, "/releasebindings/"+componentName+"-sandbox")) ||
+				(r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/releasebindings")):
+				require.NoError(t, json.NewDecoder(r.Body).Decode(&written))
+				w.WriteHeader(map[string]int{http.MethodPut: http.StatusOK, http.MethodPost: http.StatusCreated}[r.Method])
+				require.NoError(t, json.NewEncoder(w).Encode(written))
+			default:
+				t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
+			}
+		}))
+		require.NoError(t, srv.PromoteComponent(context.Background(), "acme", "myproject", componentName,
+			"default", "sandbox", nil, nil, nil, componentTypeConfigs))
+		require.NotNil(t, written.Spec, "expected sandbox's binding to be written")
+		require.NotNil(t, written.Spec.ComponentTypeEnvironmentConfigs)
+		return *written.Spec.ComponentTypeEnvironmentConfigs
+	}
+
+	t.Run("normal target: the source's checks replace an older build's, other configs kept", func(t *testing.T) {
+		target := binding("sandbox", map[string]interface{}{"replicas": float64(2), "healthChecks": olderBuildChecks})
+		writtenConfigs := configsWrittenByPromote(t, binding("default", map[string]interface{}{"healthChecks": sourceChecks}), &target, nil)
+		assert.Equal(t, sourceChecks, writtenConfigs["healthChecks"])
+		assert.Equal(t, float64(2), writtenConfigs["replicas"], "other configs are kept")
+	})
+
+	t.Run("normal target: a source without checks removes an older build's", func(t *testing.T) {
+		target := binding("sandbox", map[string]interface{}{"replicas": float64(2), "healthChecks": olderBuildChecks})
+		writtenConfigs := configsWrittenByPromote(t, binding("default", nil), &target, nil)
+		assert.NotContains(t, writtenConfigs, "healthChecks")
+		assert.Equal(t, float64(2), writtenConfigs["replicas"], "other configs are kept")
+	})
+
+	t.Run("gVisor target: configs replaced as before, plus the source's checks", func(t *testing.T) {
+		target := binding("sandbox", map[string]interface{}{"healthChecks": olderBuildChecks})
+		passed := map[string]interface{}{"runtimeClassName": "gvisor"}
+		writtenConfigs := configsWrittenByPromote(t, binding("default", map[string]interface{}{"healthChecks": sourceChecks}), &target, passed)
+		assert.Equal(t, "gvisor", writtenConfigs["runtimeClassName"])
+		assert.Equal(t, sourceChecks, writtenConfigs["healthChecks"])
+		assert.NotContains(t, passed, "healthChecks", "the caller's map is not changed")
+	})
+
+	t.Run("first promote: the new binding gets the source's checks", func(t *testing.T) {
+		writtenConfigs := configsWrittenByPromote(t, binding("default", map[string]interface{}{"healthChecks": sourceChecks}), nil, nil)
+		assert.Equal(t, sourceChecks, writtenConfigs["healthChecks"])
+	})
+}
+
+// A deployment reports the health checks its environment runs, read from the binding where
+// the build's checks were written, so the deploy page can show them per environment.
+func TestToDeploymentDetailsResponse_ReportsTheEnvironmentsHealthChecks(t *testing.T) {
+	bindingWith := func(componentTypeConfigs map[string]interface{}) *gen.ReleaseBinding {
+		binding := &gen.ReleaseBinding{
+			Metadata: gen.ObjectMeta{Name: "myagent-default"},
+			Spec:     &gen.ReleaseBindingSpec{Environment: "default"},
+		}
+		if componentTypeConfigs != nil {
+			binding.Spec.ComponentTypeEnvironmentConfigs = &componentTypeConfigs
+		}
+		return binding
+	}
+	deploymentOf := func(t *testing.T, binding *gen.ReleaseBinding) *models.DeploymentResponse {
+		t.Helper()
+		deployment, err := toDeploymentDetailsResponse(binding, nil, nil, nil, nil, "", runtimeReplicaState{})
+		require.NoError(t, err)
+		return deployment
+	}
+
+	t.Run("the binding's health checks are reported", func(t *testing.T) {
+		deployment := deploymentOf(t, bindingWith(map[string]interface{}{
+			"replicas":     float64(1),
+			"healthChecks": map[string]interface{}{"readiness": map[string]interface{}{"type": "HTTP", "path": "/health"}},
+		}))
+		require.NotNil(t, deployment.HealthChecks)
+		require.NotNil(t, deployment.HealthChecks.Readiness)
+		assert.Equal(t, "/health", *deployment.HealthChecks.Readiness.Path)
+	})
+
+	t.Run("a binding without health checks reports none, so the defaults apply", func(t *testing.T) {
+		assert.Nil(t, deploymentOf(t, bindingWith(nil)).HealthChecks)
+		assert.Nil(t, deploymentOf(t, bindingWith(map[string]interface{}{"replicas": float64(1)})).HealthChecks)
+	})
+
+	t.Run("an unreadable value is left out instead of failing the deployment", func(t *testing.T) {
+		assert.Nil(t, deploymentOf(t, bindingWith(map[string]interface{}{"healthChecks": "not an object"})).HealthChecks)
+	})
+}
+
+func TestEndpointServiceURL(t *testing.T) {
+	port := int32(8080)
+	binding := func(project, component, env string, eps *[]gen.EndpointURLStatus) gen.ReleaseBinding {
+		b := bindingWithConfigs(nil, nil)
+		b.Metadata.Name = component + "-" + env
+		b.Spec.Environment = env
+		b.Spec.Owner.ProjectName = project
+		b.Spec.Owner.ComponentName = component
+		b.Status = &gen.ReleaseBindingStatus{Endpoints: eps}
+		return b
+	}
+	serve := func(t *testing.T, items ...gen.ReleaseBinding) *openChoreoClient {
+		t.Helper()
+		return newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			require.True(t, strings.HasSuffix(r.URL.Path, "/releasebindings"), r.URL.Path)
+			require.NoError(t, json.NewEncoder(w).Encode(gen.ReleaseBindingList{Items: items}))
+		}))
+	}
+	twoEndpoints := &[]gen.EndpointURLStatus{
+		{Name: "http", ServiceURL: &gen.EndpointURL{Host: "http.svc", Port: &port}},
+		{Name: "mcp", ServiceURL: &gen.EndpointURL{Host: "mcp.svc", Port: &port}},
+	}
+
+	t.Run("PicksNamedEndpoint", func(t *testing.T) {
+		c := serve(t, binding("proj", "orders", "dev", twoEndpoints))
+		got, err := c.GetReleaseBindingEndpointServiceURL(context.Background(), "acme", "proj", "orders", "mcp", "dev", "")
+		require.NoError(t, err)
+		assert.Equal(t, "http://mcp.svc:8080", got)
+	})
+
+	t.Run("NotReconciled_Empty", func(t *testing.T) {
+		c := serve(t, binding("proj", "orders", "dev", nil))
+		got, err := c.GetReleaseBindingEndpointServiceURL(context.Background(), "acme", "proj", "orders", "mcp", "dev", "")
+		require.NoError(t, err)
+		assert.Empty(t, got)
+	})
+
+	t.Run("EndpointWithoutHost_Empty", func(t *testing.T) {
+		c := serve(t, binding("proj", "orders", "dev", &[]gen.EndpointURLStatus{{Name: "mcp"}}))
+		got, err := c.GetReleaseBindingEndpointServiceURL(context.Background(), "acme", "proj", "orders", "mcp", "dev", "")
+		require.NoError(t, err)
+		assert.Empty(t, got)
+	})
+
+	t.Run("UnknownEndpoint_ErrEndpointNotFound", func(t *testing.T) {
+		c := serve(t, binding("proj", "orders", "dev", twoEndpoints))
+		_, err := c.GetReleaseBindingEndpointServiceURL(context.Background(), "acme", "proj", "orders", "nope", "dev", "")
+		require.ErrorIs(t, err, ErrEndpointNotFound)
+	})
+
+	t.Run("NoBinding_ErrReleaseBindingNotFound", func(t *testing.T) {
+		c := serve(t, binding("proj", "orders", "prod", twoEndpoints))
+		_, err := c.GetReleaseBindingEndpointServiceURL(context.Background(), "acme", "proj", "orders", "mcp", "dev", "")
+		require.ErrorIs(t, err, ErrReleaseBindingNotFound)
+		require.ErrorIs(t, err, utils.ErrNotFound)
+	})
+
+	t.Run("SameNamedComponentInAnotherProjectIsIgnored", func(t *testing.T) {
+		other := binding("other-proj", "orders", "dev", &[]gen.EndpointURLStatus{
+			{Name: "mcp", ServiceURL: &gen.EndpointURL{Host: "other.svc", Port: &port}},
+		})
+		mine := binding("proj", "orders", "dev", twoEndpoints)
+		got, err := serve(t, other, mine).GetReleaseBindingEndpointServiceURL(context.Background(), "acme", "proj", "orders", "mcp", "dev", "")
+		require.NoError(t, err)
+		assert.Equal(t, "http://mcp.svc:8080", got)
+
+		_, err = serve(t, other).GetReleaseBindingEndpointServiceURL(context.Background(), "acme", "proj", "orders", "mcp", "dev", "")
+		require.ErrorIs(t, err, ErrReleaseBindingNotFound)
+	})
+
+	// IP keeps a binding per deployment track, so a component can have more than one in an environment.
+	trackBinding := func(name, env, host string) gen.ReleaseBinding {
+		b := binding("proj", "orders", env, &[]gen.EndpointURLStatus{
+			{Name: "mcp", ServiceURL: &gen.EndpointURL{Host: host, Port: &port}},
+		})
+		b.Metadata.Name = name
+		return b
+	}
+	main, beta := trackBinding("orders-main-dev", "dev", "main.svc"), trackBinding("orders-beta-dev", "dev", "beta.svc")
+
+	t.Run("TwoBindingsWithoutName_ErrAmbiguousReleaseBinding", func(t *testing.T) {
+		_, err := serve(t, main, beta).GetReleaseBindingEndpointServiceURL(context.Background(), "acme", "proj", "orders", "mcp", "dev", "")
+		require.ErrorIs(t, err, ErrAmbiguousReleaseBinding)
+		assert.Contains(t, err.Error(), "orders-main-dev")
+		assert.Contains(t, err.Error(), "orders-beta-dev")
+	})
+
+	t.Run("NamePicksTheBinding", func(t *testing.T) {
+		got, err := serve(t, main, beta).GetReleaseBindingEndpointServiceURL(context.Background(), "acme", "proj", "orders", "mcp", "dev", "orders-beta-dev")
+		require.NoError(t, err)
+		assert.Equal(t, "http://beta.svc:8080", got)
+	})
+
+	t.Run("NameOfAnotherEnvironment_ErrReleaseBindingMismatch", func(t *testing.T) {
+		prod := trackBinding("orders-beta-prod", "prod", "prod.svc")
+		_, err := serve(t, main, prod).GetReleaseBindingEndpointServiceURL(context.Background(), "acme", "proj", "orders", "mcp", "dev", "orders-beta-prod")
+		require.ErrorIs(t, err, ErrReleaseBindingMismatch)
+	})
+
+	t.Run("NameOfAnotherProject_ErrReleaseBindingMismatch", func(t *testing.T) {
+		other := trackBinding("orders-other-dev", "dev", "other.svc")
+		other.Spec.Owner.ProjectName = "other-proj"
+		_, err := serve(t, main, other).GetReleaseBindingEndpointServiceURL(context.Background(), "acme", "proj", "orders", "mcp", "dev", "orders-other-dev")
+		require.ErrorIs(t, err, ErrReleaseBindingMismatch)
+	})
+
+	t.Run("UnknownName_ErrReleaseBindingNotFound", func(t *testing.T) {
+		_, err := serve(t, main, beta).GetReleaseBindingEndpointServiceURL(context.Background(), "acme", "proj", "orders", "mcp", "dev", "orders-gone-dev")
+		require.ErrorIs(t, err, ErrReleaseBindingNotFound)
+	})
+}
+
+func TestReleaseAgentAPIKeyTrait(t *testing.T) {
+	envInjectionTrait := func(create map[string]interface{}) map[string]interface{} {
+		return map[string]interface{}{
+			"kind": "Trait", "name": string(TraitEnvInjection),
+			"spec": map[string]interface{}{"creates": []interface{}{create}},
+		}
+	}
+	externalSecret := map[string]interface{}{"kind": "ExternalSecret"}
+	profile := func(params map[string]interface{}) *struct {
+		Parameters *map[string]interface{} `json:"parameters,omitempty"`
+		Traits     *[]gen.ComponentTrait   `json:"traits,omitempty"`
+	} {
+		traits := []gen.ComponentTrait{{Name: string(TraitEnvInjection), InstanceName: "a-" + string(TraitEnvInjection), Parameters: &params}}
+		return &struct {
+			Parameters *map[string]interface{} `json:"parameters,omitempty"`
+			Traits     *[]gen.ComponentTrait   `json:"traits,omitempty"`
+		}{Traits: &traits}
+	}
+
+	t.Run("trait cut before the env var key always fetches its path", func(t *testing.T) {
+		traits := []map[string]interface{}{envInjectionTrait(map[string]interface{}{"template": externalSecret})}
+		got := releaseAgentAPIKeyTrait(&gen.ComponentRelease{Spec: &gen.ComponentReleaseSpec{
+			Traits:           &traits,
+			ComponentProfile: profile(map[string]interface{}{"agentApiKeySecretRef": "kv/dev", "agentApiKeySecretProperty": "api-key"}),
+		}})
+		assert.Equal(t, ReleaseAgentAPIKeyTrait{Attached: true, SecretRef: "kv/dev", SecretProperty: "api-key"}, got)
+	})
+
+	t.Run("trait whose ExternalSecret is gated takes the env var key", func(t *testing.T) {
+		traits := []map[string]interface{}{envInjectionTrait(map[string]interface{}{
+			"includeWhen": `${parameters.agentApiKeySecretRef != ""}`, "template": externalSecret,
+		})}
+		got := releaseAgentAPIKeyTrait(&gen.ComponentRelease{Spec: &gen.ComponentReleaseSpec{
+			Traits:           &traits,
+			ComponentProfile: profile(map[string]interface{}{}),
+		}})
+		assert.Equal(t, ReleaseAgentAPIKeyTrait{Attached: true, TakesEnvVarKey: true}, got)
+	})
+
+	t.Run("release without the trait takes the env var key", func(t *testing.T) {
+		got := releaseAgentAPIKeyTrait(&gen.ComponentRelease{Spec: &gen.ComponentReleaseSpec{}})
+		assert.Equal(t, ReleaseAgentAPIKeyTrait{TakesEnvVarKey: true}, got)
+	})
+}
+
+func TestBindingAgentAPIKeySecretRef(t *testing.T) {
+	envInjKey := "myagent-" + string(TraitEnvInjection)
+	withConfigs := func(cfgs map[string]interface{}) *gen.ReleaseBinding {
+		return &gen.ReleaseBinding{Spec: &gen.ReleaseBindingSpec{TraitEnvironmentConfigs: &cfgs}}
+	}
+
+	assert.Equal(t, "", bindingAgentAPIKeySecretRef(nil, "myagent"))
+	assert.Equal(t, "", bindingAgentAPIKeySecretRef(withConfigs(map[string]interface{}{}), "myagent"))
+	assert.Equal(t, "kv/staging", bindingAgentAPIKeySecretRef(withConfigs(map[string]interface{}{
+		envInjKey: map[string]interface{}{"agentApiKeySecretRef": "kv/staging"},
+	}), "myagent"))
 }

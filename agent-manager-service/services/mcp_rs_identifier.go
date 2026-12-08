@@ -89,7 +89,30 @@ func (s *MCPProxyService) MCPResourceServerIdentifier(ctx context.Context, ouID 
 		return "", err
 	}
 
-	return buildMCPProxyURL(gateway, proxy.Configuration), nil
+	return mcpPublicURL(gateway, proxy), nil
+}
+
+// mcpPublicURL is the public URL of proxy on gateway, exactly as registered with the identity provider.
+func mcpPublicURL(gateway *models.Gateway, proxy *models.MCPProxy) string {
+	cfg := proxy.Configuration
+	gatewayContext := mcpGatewayContext(proxy, "")
+	cfg.Context = &gatewayContext
+	return buildMCPProxyURL(gateway, cfg)
+}
+
+// mcpAudiencesFor are the audiences a token for proxy on gateway may carry: the URL as registered, and
+// its RFC 8707 canonical form (what the legacy environment Thunder registers). Both name this proxy only,
+// so accepting either keeps a valid token working in every identity mode without widening access.
+func mcpAudiencesFor(gateway *models.Gateway, proxy *models.MCPProxy) ([]string, error) {
+	raw := mcpPublicURL(gateway, proxy)
+	canonical, err := thundersvc.CanonicalMCPResourceIdentifier(raw)
+	if err != nil {
+		return nil, err
+	}
+	if canonical == raw {
+		return []string{raw}, nil
+	}
+	return []string{raw, canonical}, nil
 }
 
 // EnsureResourceServer ensures proxy's resource server and given actions
@@ -103,12 +126,51 @@ func (s *MCPProxyService) EnsureResourceServer(
 	if err != nil {
 		return "", err
 	}
-	handle := proxyHandleOf(proxy)
-	name := handle
+	return client.EnsureProxyResourceServer(ctx, proxyHandleOf(proxy), mcpResourceServerDisplayName(proxy), identifier, actions)
+}
+
+// mcpResourceServerDisplayName is the proxy's display name, falling back to its handle.
+func mcpResourceServerDisplayName(proxy *models.MCPProxy) string {
 	if proxy.Artifact != nil && proxy.Artifact.Name != "" {
-		name = proxy.Artifact.Name
+		return proxy.Artifact.Name
 	}
-	return client.EnsureProxyResourceServer(ctx, handle, name, identifier, actions)
+	return proxyHandleOf(proxy)
+}
+
+// ensureProxyResourceServerInEnv registers the proxy's resource server and actions in one
+// environment through the configured MCPResourceServerProvider: each environment's own Thunder in
+// LEGACY_DIRECT mode, the identity control plane in CP_MANAGED mode. It returns the resource
+// server's ID.
+func (s *MCPProxyService) ensureProxyResourceServerInEnv(
+	ctx context.Context, ouID string, envID uuid.UUID, envName string, proxy *models.MCPProxy, actions []string,
+) (string, error) {
+	return s.ensureProxyResourceServerInEnvFrom(ctx, ouID, envID, envName, proxy, actions, "")
+}
+
+// ensureProxyResourceServerInEnvFrom is ensureProxyResourceServerInEnv for a proxy whose URL in the environment moved
+// from previousIdentifier: the resource server registered there is moved to the current URL, keeping its grants.
+func (s *MCPProxyService) ensureProxyResourceServerInEnvFrom(
+	ctx context.Context, ouID string, envID uuid.UUID, envName string, proxy *models.MCPProxy, actions []string,
+	previousIdentifier string,
+) (string, error) {
+	identifier, err := s.MCPResourceServerIdentifier(ctx, ouID, envID, proxy)
+	if err != nil {
+		return "", err
+	}
+	result, err := mcpResourceServerProviderFor(s.resolver, s.logger).EnsureMCPResourceServer(ctx, MCPResourceServerRequest{
+		OrganizationID: ouID, ProxyHandle: proxyHandleOf(proxy), DisplayName: mcpResourceServerDisplayName(proxy),
+		Environment: envName, Identifier: identifier, PreviousIdentifier: previousIdentifier, Actions: actions,
+	})
+	return result.ResourceServerID, err
+}
+
+// EnsureResourceServerInEnv ensures proxy's resource server and the given actions exist for one
+// environment, through the MCPResourceServerProvider, and returns the resource server's ID. Role
+// writes use it, so they reach the same server scope saves do, whichever identity mode is on.
+func (s *MCPProxyService) EnsureResourceServerInEnv(
+	ctx context.Context, ouID string, envID uuid.UUID, envName string, proxy *models.MCPProxy, actions []string,
+) (string, error) {
+	return s.ensureProxyResourceServerInEnv(ctx, ouID, envID, envName, proxy, actions)
 }
 
 // EnsureResourceServersForProxy best-effort registers proxy's resource server
@@ -143,6 +205,11 @@ func (s *MCPProxyService) EnsureResourceServersForProxy(ctx context.Context, ouI
 		if !mcpIdentityEnabled(endpoint.Configuration.Security) {
 			continue
 		}
+		// A project binding with an identity cleanup pending registers only once that removal is done, by its own
+		// sync: registering now would bring the old resource server's grants back.
+		if endpoint.Configuration.IdentityCleanupID != "" {
+			continue
+		}
 		for j := range endpoint.Environments {
 			ee := &endpoint.Environments[j]
 			if ee.ArtifactUUID == uuid.Nil {
@@ -152,14 +219,13 @@ func (s *MCPProxyService) EnsureResourceServersForProxy(ctx context.Context, ouI
 			if !ok {
 				continue // environment no longer exists
 			}
-			client, err := ResolveEnvThunderIdentity(ctx, s.resolver, ouID, name)
-			if err != nil {
-				s.logger.Warn("ensure resource server: env-thunder unavailable", "proxy", handle, "env", name, "error", err)
+			envCtx, cancel := context.WithTimeout(ctx, ensureResourceServerPerEnvTimeout)
+			_, err := s.ensureProxyResourceServerInEnv(envCtx, ouID, ee.EnvironmentUUID, name, proxy, actions)
+			cancel()
+			if errors.Is(err, thundersvc.ErrThunderNotProvisioned) {
+				s.logger.Info("ensure resource server: skipped, the environment has no identity provider yet", "proxy", handle, "env", name)
 				continue
 			}
-			envCtx, cancel := context.WithTimeout(ctx, ensureResourceServerPerEnvTimeout)
-			_, err = s.EnsureResourceServer(envCtx, ouID, ee.EnvironmentUUID, client, proxy, actions)
-			cancel()
 			if err != nil {
 				s.logger.Warn("ensure resource server: ensure failed", "proxy", handle, "env", name, "error", err)
 				continue

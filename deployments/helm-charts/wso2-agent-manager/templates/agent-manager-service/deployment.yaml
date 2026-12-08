@@ -162,6 +162,30 @@ spec:
                   name: {{ include "agent-management-platform.agentManagerService.fullname" . }}
                   key: api-key
                   {{- end }}
+            {{- with .Values.agentManagerService.config.oidc }}
+            - name: IDP_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  {{- if .existingSecret }}
+                  name: {{ .existingSecret | quote }}
+                  key: {{ .existingSecretKey | default "idp-client-secret" | quote }}
+                  {{- else if .clientSecret }}
+                  name: {{ include "agent-management-platform.agentManagerService.fullname" $ }}
+                  key: idp-client-secret
+                  {{- else }}
+                  name: amp-platform-oauth
+                  key: AMP_API_CLIENT_SECRET
+                  {{- end }}
+            {{- end }}
+            # The source code scan client's secret. Optional, so an install
+            # upgraded from before the key existed still starts; scan commands
+            # then stay off and say why.
+            - name: AMP_SHADOW_RUNNER_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: amp-platform-oauth
+                  key: AMP_SHADOW_SCAN_CLIENT_SECRET
+                  optional: true
             - name: GITHUB_TOKEN
               valueFrom:
                 secretKeyRef:
@@ -233,19 +257,35 @@ spec:
                   name: {{ include "agent-management-platform.agentManagerService.fullname" . }}
                   key: thunder-ask-secret
                   {{- end }}
-            {{- if or .Values.agentManagerService.config.thunder.clientSecret .Values.agentManagerService.config.thunder.existingSecret }}
+            {{- if include "agent-management-platform.bundledNats" . }}
+            - name: EVENTS_NATS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: amp-nats-auth
+                  key: token
+            {{- else if and (eq (include "agent-management-platform.eventsMode" .) "nats") .Values.agentManagerService.config.events.natsToken.existingSecret }}
+            - name: EVENTS_NATS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.agentManagerService.config.events.natsToken.existingSecret }}
+                  key: {{ .Values.agentManagerService.config.events.natsToken.existingSecretKey | default "token" }}
+            {{- end }}
+            {{- with .Values.agentManagerService.config.thunder }}
+            {{- if or .baseURL .clientSecret .existingSecret }}
             - name: THUNDER_CLIENT_SECRET
-              {{- if .Values.agentManagerService.config.thunder.existingSecret }}
               valueFrom:
                 secretKeyRef:
-                  name: {{ .Values.agentManagerService.config.thunder.existingSecret }}
-                  key: {{ .Values.agentManagerService.config.thunder.existingSecretKey | default "thunder-client-secret" }}
-              {{- else }}
-              valueFrom:
-                secretKeyRef:
-                  name: {{ include "agent-management-platform.agentManagerService.fullname" . }}
+                  {{- if .existingSecret }}
+                  name: {{ .existingSecret | quote }}
+                  key: {{ .existingSecretKey | default "thunder-client-secret" | quote }}
+                  {{- else if .clientSecret }}
+                  name: {{ include "agent-management-platform.agentManagerService.fullname" $ }}
                   key: thunder-client-secret
-              {{- end }}
+                  {{- else }}
+                  name: amp-platform-oauth
+                  key: AMP_SYSTEM_CLIENT_SECRET
+                  {{- end }}
+            {{- end }}
             {{- end }}
             {{- $auditQuery := dig "auditQuery" dict .Values.agentManagerService.config }}
             {{- if dig "enabled" false $auditQuery }}

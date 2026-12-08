@@ -47,10 +47,11 @@ import {
   useUpsertIdentityProvider,
 } from "@agent-management-platform/api-client";
 import {
-  globalConfig,
+  isManagedGateway,
   type GatewayEnvironmentResponse,
   type IdentityProvider,
   INPUT_LIMITS,
+  getProductName,
 } from "@agent-management-platform/types";
 import {
   useConfirmIfUnsaved,
@@ -61,6 +62,7 @@ import {
   type ManageIdentityProviderMode,
   type ScriptInputs,
 } from "./manageIdentityProviderScript";
+import { useFeatureFlag } from "@agent-management-platform/feature-management";
 
 export type { ManageIdentityProviderMode };
 
@@ -117,7 +119,7 @@ export function ManageIdentityProviderDialog({
   // Managed mode: when enabled, the server patches the gateway runtime config
   // directly. When off (self-hosted default), the dialog renders the script
   // snippet exactly as before.
-  const managedMode = globalConfig.featureFlags?.enableIdentityProviderManagedMode === true;
+  const managedMode = useFeatureFlag("enableIdentityProviderManagedMode");
   const upsertIdp = useUpsertIdentityProvider();
   const deleteIdp = useDeleteIdentityProvider();
   const isSubmitting = upsertIdp.isPending || deleteIdp.isPending;
@@ -158,13 +160,16 @@ export function ManageIdentityProviderDialog({
   ]);
 
   const { data: environments } = useListEnvironments({ orgName: orgId });
-  // Gateways belonging to the selected environment populate the gateway picker
-  // (only used when no gateway is locked in).
+  // The selected environment's managed gateways populate the gateway picker (only used
+  // when no gateway is locked in): a self-hosted gateway has no identity providers here.
   const { data: gatewaysResp } = useListGateways(
     { orgName: orgId },
     envName ? { environment: envName } : undefined,
   );
-  const gateways = useMemo(() => gatewaysResp?.gateways ?? [], [gatewaysResp]);
+  const gateways = useMemo(
+    () => (gatewaysResp?.gateways ?? []).filter(isManagedGateway),
+    [gatewaysResp],
+  );
 
   // Environment choices: scoped to the locked gateway when present, otherwise
   // every environment in the org.
@@ -291,7 +296,7 @@ export function ManageIdentityProviderDialog({
 
   const environmentField = (
     <FormControl fullWidth disabled={isDelete}>
-      <FormLabel required>Environment</FormLabel>
+      <FormLabel>Environment</FormLabel>
       <Select
         size="small"
         value={envName}
@@ -314,7 +319,7 @@ export function ManageIdentityProviderDialog({
 
   const gatewayField = (
     <FormControl fullWidth disabled={isDelete || (!isGatewayLocked && !envName)}>
-      <FormLabel required>Gateway</FormLabel>
+      <FormLabel>Gateway</FormLabel>
       {isGatewayLocked ? (
         <TextField
           size="small"
@@ -357,13 +362,13 @@ export function ManageIdentityProviderDialog({
           <Typography variant="body2" color="text.secondary">
             {managedMode ? (
               <>
-                Identity providers are owned by the gateway. Agent Manager patches the gateway
+                Identity providers are owned by the gateway. {getProductName()} patches the gateway
                 configuration and applies the change for you.
               </>
             ) : (
               <>
                 Identity providers are owned by the gateway. This command patches the gateway
-                configuration and syncs Agent Manager. Run it in a terminal with{" "}
+                configuration and syncs {getProductName()}. Run it in a terminal with{" "}
                 <code>kubectl</code>, <code>helm</code>, and <code>jq</code> configured against
                 your cluster — for the quickstart, run it inside the dev container shell.
               </>
@@ -387,7 +392,7 @@ export function ManageIdentityProviderDialog({
             )}
 
             <FormControl fullWidth disabled={isDelete}>
-              <FormLabel required>Name</FormLabel>
+              <FormLabel>Name</FormLabel>
               <TextField
                 slotProps={{ htmlInput: { maxLength: INPUT_LIMITS.NAME } }}
                 size="small"
@@ -429,7 +434,7 @@ export function ManageIdentityProviderDialog({
                 {discoveryError && <Alert severity="warning">{discoveryError}</Alert>}
 
                 <FormControl fullWidth>
-                  <FormLabel required>Issuer</FormLabel>
+                  <FormLabel>Issuer</FormLabel>
                   <TextField
                     slotProps={{ htmlInput: { maxLength: INPUT_LIMITS.URL } }}
                     size="small"
@@ -441,7 +446,7 @@ export function ManageIdentityProviderDialog({
                 </FormControl>
 
                 <FormControl fullWidth>
-                  <FormLabel required>JWKS URI</FormLabel>
+                  <FormLabel>JWKS URI</FormLabel>
                   <TextField
                     slotProps={{ htmlInput: { maxLength: INPUT_LIMITS.URL } }}
                     size="small"
@@ -473,13 +478,6 @@ export function ManageIdentityProviderDialog({
                 position: "relative",
                 bgcolor: "grey.900",
                 borderRadius: 1,
-                p: 2,
-                pr: 8,
-                fontFamily: "monospace",
-                fontSize: "0.8125rem",
-                color: "grey.100",
-                whiteSpace: "pre",
-                overflowX: "auto",
               }}
             >
               <Box sx={{ position: "absolute", top: 6, right: 6, display: "flex", gap: 0.5 }}>
@@ -498,7 +496,20 @@ export function ManageIdentityProviderDialog({
                   </IconButton>
                 </Tooltip>
               </Box>
-              {displayScript}
+              {/* Scrolls on its own so the copy/show icons stay put. */}
+              <Box
+                sx={{
+                  p: 2,
+                  pr: 9,
+                  fontFamily: "monospace",
+                  fontSize: "0.8125rem",
+                  color: "grey.100",
+                  whiteSpace: "pre",
+                  overflowX: "auto",
+                }}
+              >
+                {displayScript}
+              </Box>
             </Box>
             <Typography variant="caption" color="text.secondary">
               Your access token will be substituted when you copy.

@@ -17,6 +17,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"reflect"
 	"strings"
@@ -54,9 +55,11 @@ var controllerConstructors = []any{
 	controllers.NewA2AProxyController,
 	controllers.NewLLMProxyDeploymentController,
 	controllers.NewMCPProxyController,
+	controllers.NewProjectMCPProxyController,
 	controllers.NewMonitorController,
 	controllers.NewMonitorScoresController,
 	controllers.NewMonitorScoresPublisherController,
+	controllers.NewBuildPublisherController,
 	controllers.NewEvaluatorController,
 	controllers.NewCatalogController,
 	controllers.NewAgentBuildOptionsController,
@@ -65,6 +68,9 @@ var controllerConstructors = []any{
 	controllers.NewIdentityController,
 	controllers.NewMCPProxyScopeController,
 	controllers.NewAgentIdentityController,
+	controllers.NewEventsController,
+	controllers.NewShadowAgentController,
+	controllers.NewMonitorAlertController,
 	controllers.NewAuditController,
 	// Registered on the internal server rather than by registerAPIRoutes, but
 	// still needed here: its routes go through a registrar too.
@@ -75,7 +81,9 @@ var controllerConstructors = []any{
 func stubAppParams(t *testing.T) *wiring.AppParams {
 	t.Helper()
 
-	params := &wiring.AppParams{}
+	params := &wiring.AppParams{
+		OUHandleLookup: func(context.Context, string) (string, error) { return "", nil },
+	}
 	target := reflect.ValueOf(params).Elem()
 
 	for _, ctor := range controllerConstructors {

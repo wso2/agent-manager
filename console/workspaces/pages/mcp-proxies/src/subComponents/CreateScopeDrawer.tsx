@@ -38,6 +38,7 @@ import {
 } from "@agent-management-platform/views";
 import { useAuthHooks } from "@agent-management-platform/auth";
 import {
+  environmentLabel,
   useConfirmIfUnsaved,
   useUnsavedChangesGuard,
 } from "@agent-management-platform/shared-component";
@@ -98,6 +99,8 @@ interface CreateScopeDrawerProps {
   onClose: () => void;
   orgName: string;
   proxyId: string;
+  /** Set for a project MCP proxy, whose scopes are under its project's routes. */
+  projName?: string;
   /** Environments the current endpoint is deployed to with identity security enabled. */
   environments: Environment[];
   /** Tool identifiers discovered on the current endpoint, offered as scope bindings. */
@@ -116,6 +119,7 @@ export function CreateScopeDrawer({
   onClose,
   orgName,
   proxyId,
+  projName,
   environments,
   tools,
   blockedTools,
@@ -224,7 +228,7 @@ export function CreateScopeDrawer({
       let created: MCPProxyScopeResponse;
       try {
         created = await createScope.mutateAsync({
-          params: { orgName, proxyId },
+          params: { orgName, proxyId, projName },
           body: {
             action: formData.name.trim(),
             description: formData.description?.trim() || undefined,
@@ -284,6 +288,7 @@ export function CreateScopeDrawer({
       createScope,
       orgName,
       proxyId,
+      projName,
       environments,
       selectedRolesByEnv,
       updateRole,
@@ -314,7 +319,7 @@ export function CreateScopeDrawer({
             </Typography>
 
             <FormControl fullWidth error={Boolean(errors.name)}>
-              <FormLabel required>Name</FormLabel>
+              <FormLabel>Name</FormLabel>
               <TextField
                 slotProps={{ htmlInput: { maxLength: INPUT_LIMITS.NAME } }}
                 fullWidth
@@ -415,7 +420,7 @@ export function CreateScopeDrawer({
                 environments.map((env, index) => (
                   <FormControl fullWidth key={env.id ?? env.name}>
                     <FormLabel sx={{ fontSize: "0.8125rem" }}>
-                      {env.displayName ?? env.name}
+                      {environmentLabel(env)}
                     </FormLabel>
                     <Autocomplete
                       multiple
@@ -471,7 +476,7 @@ export function CreateScopeDrawer({
                 color="primary"
                 disabled={!isValid || isSubmitting}
               >
-                {isSubmitting ? "Creating..." : "Create Scope"}
+                {isSubmitting ? "Creating..." : "Create scope"}
               </Button>
             </Box>
           </Stack>

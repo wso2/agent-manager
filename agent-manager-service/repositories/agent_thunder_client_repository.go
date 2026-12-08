@@ -26,6 +26,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 )
 
@@ -162,6 +163,11 @@ type AgentThunderClientRepository interface {
 	// binding created directly in an environment (promotion_source is empty),
 	// ordered by (org, project, agent). after is nil for the first page.
 	ListHomeAgents(ctx context.Context, after *AgentRef, limit int) ([]AgentRef, error)
+
+	// ListCreatorsByOu returns one row per agent in the organization whose creator is
+	// recorded: its project, name and RequestedBy, taken from the agent's oldest binding
+	// (written at creation). Later bindings carry whoever promoted or repaired the agent.
+	ListCreatorsByOu(ctx context.Context, ouID string) ([]AgentRef, error)
 }
 
 // AgentRef identifies one agent. It doubles as the keyset cursor of ListHomeAgents.
@@ -169,7 +175,9 @@ type AgentRef struct {
 	OUID             string
 	ProjectName      string
 	AgentName        string
+	EnvironmentName  string
 	ProvisioningType models.AgentProvisioningType
+	RequestedBy      string
 }
 
 // ReconcileCursor identifies the last row returned by a previous
@@ -208,6 +216,28 @@ type AgentThunderClientRepo struct {
 // NewAgentThunderClientRepo creates a new agent Thunder client repository.
 func NewAgentThunderClientRepo(db *gorm.DB) AgentThunderClientRepository {
 	return &AgentThunderClientRepo{db: db}
+}
+
+// AgentThunderBindingLocker serializes work on one AgentID binding across every
+// replica of the service. AgentThunderClientRepo implements it; the service
+// discovers it by type assertion so the generated repository mock need not.
+type AgentThunderBindingLocker interface {
+	// LockBinding blocks until the binding's lock is free or ctx is done. On
+	// success the caller holds the lock until it calls release, exactly once.
+	LockBinding(ctx context.Context, key string) (release func(), err error)
+}
+
+var _ AgentThunderBindingLocker = (*AgentThunderClientRepo)(nil)
+
+// LockBinding holds an advisory lock on key until release, on a connection
+// from the dedicated lock pool (db.GetLockDB), so a held lock never takes a
+// connection the binding's own repository calls need. See holdAdvisoryLock.
+func (r *AgentThunderClientRepo) LockBinding(ctx context.Context, key string) (func(), error) {
+	release, err := holdAdvisoryLock(ctx, db.GetLockDB(), agentThunderBindingLockNamespace, key)
+	if err != nil {
+		return nil, fmt.Errorf("lock agent thunder binding: %w", err)
+	}
+	return release, nil
 }
 
 func (r *AgentThunderClientRepo) Upsert(ctx context.Context, c *models.AgentThunderClient) error {
@@ -482,9 +512,34 @@ func (r *AgentThunderClientRepo) SetLastError(ctx context.Context, id uuid.UUID,
 	return nil
 }
 
+func (r *AgentThunderClientRepo) ListCreatorsByOu(ctx context.Context, ouID string) ([]AgentRef, error) {
+	// Each agent's oldest binding: it is written when the agent is created, so its requester is
+	// the creator. A later binding (a promotion to another environment, an identity repair)
+	// carries whoever did that, who must not be shown as the creator. An oldest binding with no
+	// requester means the creator is unknown; the agent is left out rather than credited to a
+	// later requester.
+	var rows []models.AgentThunderClient
+	err := r.db.WithContext(ctx).Model(&models.AgentThunderClient{}).
+		Select("DISTINCT ON (project_name, agent_name) project_name, agent_name, requested_by").
+		Where("ou_id = ?", ouID).
+		Order("project_name, agent_name, created_at, id").
+		Find(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("list agent creators: %w", err)
+	}
+	refs := make([]AgentRef, 0, len(rows))
+	for _, row := range rows {
+		if row.RequestedBy == "" {
+			continue
+		}
+		refs = append(refs, AgentRef{OUID: ouID, ProjectName: row.ProjectName, AgentName: row.AgentName, RequestedBy: row.RequestedBy})
+	}
+	return refs, nil
+}
+
 func (r *AgentThunderClientRepo) ListHomeAgents(ctx context.Context, after *AgentRef, limit int) ([]AgentRef, error) {
 	q := r.db.WithContext(ctx).Model(&models.AgentThunderClient{}).
-		Select("DISTINCT ON (ou_id, project_name, agent_name) ou_id, project_name, agent_name, provisioning_type").
+		Select("DISTINCT ON (ou_id, project_name, agent_name) ou_id, project_name, agent_name, environment_name, provisioning_type, requested_by").
 		Where("status = ? AND promotion_source = ''", models.AgentThunderStatusCompleted)
 	if after != nil {
 		q = q.Where("(ou_id, project_name, agent_name) > (?, ?, ?)", after.OUID, after.ProjectName, after.AgentName)
@@ -496,7 +551,8 @@ func (r *AgentThunderClientRepo) ListHomeAgents(ctx context.Context, after *Agen
 	refs := make([]AgentRef, 0, len(rows))
 	for _, row := range rows {
 		refs = append(refs, AgentRef{
-			OUID: row.OUID, ProjectName: row.ProjectName, AgentName: row.AgentName, ProvisioningType: row.ProvisioningType,
+			OUID: row.OUID, ProjectName: row.ProjectName, AgentName: row.AgentName,
+			EnvironmentName: row.EnvironmentName, ProvisioningType: row.ProvisioningType, RequestedBy: row.RequestedBy,
 		})
 	}
 	return refs, nil

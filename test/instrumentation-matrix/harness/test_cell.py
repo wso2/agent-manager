@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 from opentelemetry import trace as otel_trace
 
+from harness.cassettes import cassette_directory
 from harness.exporter_handle import exporter_handle
 from harness.reports import CellResult, write_cell_report
 from harness.validator import ContractValidator
@@ -78,10 +79,13 @@ def _strip_response_headers(response):
 
 # pytest-recording derives the cassette filename from the test name
 # (test_emission_cell.yaml); the per-framework `vcr_cassette_dir` is what
-# disambiguates cells from each other.
+# disambiguates cells from each other. A framework version whose HTTP differs
+# (e.g. a new prompt or tool-calling style) gets its own
+# cassettes/<framework>/<version>/ directory; other versions share the
+# framework-level cassette.
 @pytest.fixture
 def vcr_cassette_dir():
-    return str(_HERE / "cassettes" / _FRAMEWORK)
+    return str(cassette_directory(_HERE / "cassettes", _FRAMEWORK, CELL_MANIFEST["framework_version"]))
 
 
 @pytest.mark.vcr

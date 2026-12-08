@@ -23,6 +23,8 @@ type UpdateAgentBuildParametersRequest struct {
 	AgentType      AgentType       `json:"agentType"`
 	Build          Build           `json:"build"`
 	InputInterface InputInterface  `json:"inputInterface"`
+	HealthChecks   *HealthChecks   `json:"healthChecks,omitempty"`
+	ImageScan      *ImageScan      `json:"imageScan,omitempty"`
 	Configurations *Configurations `json:"configurations,omitempty"`
 }
 
@@ -143,6 +145,70 @@ func (o *UpdateAgentBuildParametersRequest) SetInputInterface(v InputInterface) 
 	o.InputInterface = v
 }
 
+// GetHealthChecks returns the HealthChecks field value if set, zero value otherwise.
+func (o *UpdateAgentBuildParametersRequest) GetHealthChecks() HealthChecks {
+	if o == nil || IsNil(o.HealthChecks) {
+		var ret HealthChecks
+		return ret
+	}
+	return *o.HealthChecks
+}
+
+// GetHealthChecksOk returns a tuple with the HealthChecks field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *UpdateAgentBuildParametersRequest) GetHealthChecksOk() (*HealthChecks, bool) {
+	if o == nil || IsNil(o.HealthChecks) {
+		return nil, false
+	}
+	return o.HealthChecks, true
+}
+
+// HasHealthChecks returns a boolean if a field has been set.
+func (o *UpdateAgentBuildParametersRequest) HasHealthChecks() bool {
+	if o != nil && !IsNil(o.HealthChecks) {
+		return true
+	}
+
+	return false
+}
+
+// SetHealthChecks gets a reference to the given HealthChecks and assigns it to the HealthChecks field.
+func (o *UpdateAgentBuildParametersRequest) SetHealthChecks(v HealthChecks) {
+	o.HealthChecks = &v
+}
+
+// GetImageScan returns the ImageScan field value if set, zero value otherwise.
+func (o *UpdateAgentBuildParametersRequest) GetImageScan() ImageScan {
+	if o == nil || IsNil(o.ImageScan) {
+		var ret ImageScan
+		return ret
+	}
+	return *o.ImageScan
+}
+
+// GetImageScanOk returns a tuple with the ImageScan field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *UpdateAgentBuildParametersRequest) GetImageScanOk() (*ImageScan, bool) {
+	if o == nil || IsNil(o.ImageScan) {
+		return nil, false
+	}
+	return o.ImageScan, true
+}
+
+// HasImageScan returns a boolean if a field has been set.
+func (o *UpdateAgentBuildParametersRequest) HasImageScan() bool {
+	if o != nil && !IsNil(o.ImageScan) {
+		return true
+	}
+
+	return false
+}
+
+// SetImageScan gets a reference to the given ImageScan and assigns it to the ImageScan field.
+func (o *UpdateAgentBuildParametersRequest) SetImageScan(v ImageScan) {
+	o.ImageScan = &v
+}
+
 // GetConfigurations returns the Configurations field value if set, zero value otherwise.
 func (o *UpdateAgentBuildParametersRequest) GetConfigurations() Configurations {
 	if o == nil || IsNil(o.Configurations) {
@@ -189,6 +255,12 @@ func (o UpdateAgentBuildParametersRequest) ToMap() (map[string]interface{}, erro
 	toSerialize["agentType"] = o.AgentType
 	toSerialize["build"] = o.Build
 	toSerialize["inputInterface"] = o.InputInterface
+	if !IsNil(o.HealthChecks) {
+		toSerialize["healthChecks"] = o.HealthChecks
+	}
+	if !IsNil(o.ImageScan) {
+		toSerialize["imageScan"] = o.ImageScan
+	}
 	if !IsNil(o.Configurations) {
 		toSerialize["configurations"] = o.Configurations
 	}

@@ -16,24 +16,29 @@
  * under the License.
  */
 
-import { Box } from "@wso2/oxygen-ui";
+import { DrawerPanel } from "@wso2/oxygen-ui";
 import type { ReactNode } from "react";
 
 export interface DrawerContentProps {
   children: ReactNode;
+  /**
+   * The body stops scrolling and its child fills the height left below the
+   * header, so content that scrolls its own regions (side-by-side columns)
+   * can size itself with `height: 100%` instead of guessing the header height.
+   */
+  fill?: boolean;
 }
 
-export function DrawerContent({ children }: DrawerContentProps) {
+/** Scrollable body of a {@link DrawerWrapper}. */
+export function DrawerContent({ children, fill = false }: DrawerContentProps) {
   return (
-    <Box
-      display="flex"
-      flexDirection="column"
-      gap={2}
-      pt={1}
-      sx={{ flex: 1, overflow: "visible" }}
+    <DrawerPanel.Body
+      sx={[
+        { display: "flex", flexDirection: "column", gap: 2 },
+        fill && { overflow: "hidden", "& > *": { flex: 1, minHeight: 0 } },
+      ]}
     >
       {children}
-    </Box>
+    </DrawerPanel.Body>
   );
 }
-

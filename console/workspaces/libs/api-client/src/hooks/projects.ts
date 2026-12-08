@@ -32,6 +32,7 @@ import type {
 } from "@agent-management-platform/types";
 import { useAuthHooks } from "@agent-management-platform/auth";
 import { useApiMutation, useApiQuery } from "./react-query-notifications";
+import { listAllPages } from "../utils";
 
 export function useListProjects(
   params: ListProjectsPathParams,
@@ -41,6 +42,31 @@ export function useListProjects(
   return useApiQuery<ProjectListResponse>({
     queryKey: ['projects', params, query],
     queryFn: () => listProjects(params, query, getToken),
+    enabled: !!params.orgName,
+  });
+}
+
+/** Lists every project in an org, across all pages. */
+export async function listAllProjects(
+  params: ListProjectsPathParams,
+  getToken?: () => Promise<string>,
+): Promise<ProjectListResponse> {
+  const { first, all } = await listAllPages(
+    (query) => listProjects(params, query, getToken),
+    (page) => page.projects,
+  );
+  return { ...first, projects: all, limit: all.length };
+}
+
+/**
+ * Hook to list every project in an org, for pickers that must offer all of
+ * them.
+ */
+export function useListAllProjects(params: ListProjectsPathParams) {
+  const { getToken } = useAuthHooks();
+  return useApiQuery<ProjectListResponse>({
+    queryKey: ['projects', params, 'all'],
+    queryFn: () => listAllProjects(params, getToken),
     enabled: !!params.orgName,
   });
 }

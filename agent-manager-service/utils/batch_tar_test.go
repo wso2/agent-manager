@@ -66,13 +66,14 @@ func extractLikeTheGateway(t *testing.T, archive []byte) (map[string][]byte, []s
 }
 
 func TestCreateBatchDeploymentTarGzLayout(t *testing.T) {
-	archive, err := CreateBatchDeploymentTarGz([]BatchDeployment{
+	archive, skipped, err := CreateBatchDeploymentTarGz([]BatchDeployment{
 		{DeploymentID: "d-provider", Kind: "LlmProvider", ArtifactID: "a-1", Content: []byte("kind: LlmProvider\n")},
 		{DeploymentID: "d-proxy", Kind: "LlmProxy", ArtifactID: "proxy-handle", Content: []byte("kind: LlmProxy\n")},
 		{DeploymentID: "d-mcp", Kind: "Mcp", ArtifactID: "a-3", Content: []byte("kind: Mcp\n")},
 		{DeploymentID: "d-agent", Kind: "Agent", ArtifactID: "a-4", Content: []byte("kind: Agent\n")},
 	})
 	require.NoError(t, err)
+	assert.Empty(t, skipped)
 
 	deployments, names := extractLikeTheGateway(t, archive)
 
@@ -91,11 +92,29 @@ func TestCreateBatchDeploymentTarGzLayout(t *testing.T) {
 }
 
 func TestCreateBatchDeploymentTarGzEmpty(t *testing.T) {
-	archive, err := CreateBatchDeploymentTarGz(nil)
+	archive, _, err := CreateBatchDeploymentTarGz(nil)
 	require.NoError(t, err)
 
 	deployments, names := extractLikeTheGateway(t, archive)
 
 	assert.Empty(t, names)
 	assert.Empty(t, deployments)
+}
+
+// An LLM proxy's artifact id is its tenant-chosen handle. One that isn't a single
+// path element must not reach the archive.
+func TestCreateBatchDeploymentTarGzLeavesOutUnsafePaths(t *testing.T) {
+	archive, skipped, err := CreateBatchDeploymentTarGz([]BatchDeployment{
+		{DeploymentID: "d-ok", Kind: "LlmProxy", ArtifactID: "fine", Content: []byte("ok")},
+		{DeploymentID: "d-up", Kind: "LlmProxy", ArtifactID: "x/../../../outside/job", Content: []byte("misplaced")},
+		{DeploymentID: "d-other", Kind: "LlmProxy", ArtifactID: `x\..\d-ok\y`, Content: []byte("misplaced")},
+		{DeploymentID: "..", Kind: "Agent", ArtifactID: "a-1", Content: []byte("misplaced")},
+	})
+	require.NoError(t, err)
+
+	deployments, names := extractLikeTheGateway(t, archive)
+
+	assert.Equal(t, []string{"d-up", "d-other", ".."}, skipped)
+	assert.Equal(t, []string{"d-ok/llm-proxy-fine.yaml"}, names)
+	assert.Equal(t, map[string][]byte{"d-ok": []byte("ok")}, deployments)
 }

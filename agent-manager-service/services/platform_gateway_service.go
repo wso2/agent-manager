@@ -39,6 +39,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
+	"github.com/wso2/agent-manager/agent-manager-service/spec"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
@@ -52,10 +53,8 @@ type PlatformGatewayService struct {
 	placer EnvironmentPlacer
 	// guard refuses to unmap a gateway from an environment it still serves. Nil refuses nothing.
 	guard EnvironmentGuard
-	// verifyTokenSfg serializes the DB lookup in VerifyToken per tokenPrefix, so a
-	// burst of concurrent requests for the same (often forged) prefix triggers one
-	// repository call instead of one per request. Different prefixes still run
-	// concurrently — this is per-key, not a global lock.
+	// verifyTokenSfg coalesces failed lookups for the same prefix. Each successful
+	// verification uses an active token lookup made by that request.
 	verifyTokenSfg singleflight.Group
 }
 
@@ -67,7 +66,7 @@ func NewPlatformGatewayService(
 	gatewayRepo repositories.GatewayRepository,
 	gatewayApplier GatewayConfigApplier,
 ) *PlatformGatewayService {
-	// Initialize token cache with 5 minute TTL
+	// Cache gateway metadata for five minutes.
 	tokenCache := NewTokenCache(5 * time.Minute)
 
 	return &PlatformGatewayService{
@@ -129,8 +128,37 @@ type GatewayResponse struct {
 	IsCritical        bool                   `json:"isCritical"`
 	FunctionalityType string                 `json:"functionalityType"`
 	IsActive          bool                   `json:"isActive"`
+	Hosting           string                 `json:"hosting"`
 	CreatedAt         time.Time              `json:"createdAt"`
 	UpdatedAt         time.Time              `json:"updatedAt"`
+}
+
+// gatewayHostingWire is the gateway's hosting as the API emits it: uppercase, like roles.
+func gatewayHostingWire(gw *models.Gateway) string {
+	if gw.IsManaged() {
+		return string(spec.GATEWAYHOSTING_MANAGED)
+	}
+	return string(spec.GATEWAYHOSTING_SELF_HOSTED)
+}
+
+// toGatewayResponse maps a stored gateway to its DTO; the one-time token is never part of it.
+func toGatewayResponse(gw *models.Gateway) *GatewayResponse {
+	return &GatewayResponse{
+		ID:                gw.UUID.String(),
+		OrganizationID:    gw.OUID,
+		Name:              gw.Name,
+		DisplayName:       gw.DisplayName,
+		Description:       gw.Description,
+		Properties:        gw.Properties,
+		Vhost:             gw.Vhost,
+		RuntimeURL:        gw.RuntimeURL,
+		IsCritical:        gw.IsCritical,
+		FunctionalityType: gw.GatewayFunctionalityType,
+		IsActive:          gw.IsActive,
+		Hosting:           gatewayHostingWire(gw),
+		CreatedAt:         gw.CreatedAt,
+		UpdatedAt:         gw.UpdatedAt,
+	}
 }
 
 // GatewayListResponse represents a list of gateways
@@ -206,8 +234,10 @@ func (s *PlatformGatewayService) RegisterGateway(
 	isCritical bool, functionalityType string,
 	properties map[string]interface{},
 	environmentIDs []string,
+	hosting string,
 ) (*GatewayResponse, error) {
-	// 1. Validate inputs
+	// 1. Validate inputs. The trimmed values are the ones checked for uniqueness and stored.
+	name, displayName = strings.TrimSpace(name), strings.TrimSpace(displayName)
 	if err := s.validateGatewayInput(ouID, name, displayName, vhost); err != nil {
 		return nil, err
 	}
@@ -254,6 +284,7 @@ func (s *PlatformGatewayService) RegisterGateway(
 		RuntimeURL:               strings.TrimSpace(runtimeURL),
 		IsCritical:               isCritical,
 		GatewayFunctionalityType: role,
+		Hosting:                  hosting,
 		CreatedAt:                time.Now(),
 		UpdatedAt:                time.Now(),
 	}
@@ -290,23 +321,7 @@ func (s *PlatformGatewayService) RegisterGateway(
 	}
 	s.placeEnvironments(gateway.OUID, uniqueEnvIDs)
 
-	response := &GatewayResponse{
-		ID:                gateway.UUID.String(),
-		OrganizationID:    gateway.OUID,
-		Name:              gateway.Name,
-		DisplayName:       gateway.DisplayName,
-		Description:       gateway.Description,
-		Properties:        gateway.Properties,
-		Vhost:             gateway.Vhost,
-		RuntimeURL:        gateway.RuntimeURL,
-		IsCritical:        gateway.IsCritical,
-		FunctionalityType: gateway.GatewayFunctionalityType,
-		IsActive:          gateway.IsActive,
-		CreatedAt:         gateway.CreatedAt,
-		UpdatedAt:         gateway.UpdatedAt,
-	}
-
-	return response, nil
+	return toGatewayResponse(gateway), nil
 }
 
 // GatewayListFilters contains optional filters for listing gateways
@@ -314,6 +329,7 @@ type GatewayListFilters struct {
 	FunctionalityType *string // Filter by gateway role (ingress, egress, both)
 	Status            *bool   // Filter by is_active status
 	EnvironmentID     *string // Filter by environment UUID
+	Hosting           string  // Filter by hosting (managed, self_hosted); empty for any
 }
 
 // ListGateways retrieves gateways with constitution-compliant envelope structure and DB-level pagination
@@ -341,6 +357,7 @@ func (s *PlatformGatewayService) ListGateways(ouID *string, filters *GatewayList
 		}
 		filterOpts.Status = filters.Status
 		filterOpts.EnvironmentID = filters.EnvironmentID
+		filterOpts.Hosting = filters.Hosting
 	}
 
 	// Get total count (without pagination)
@@ -358,21 +375,7 @@ func (s *PlatformGatewayService) ListGateways(ouID *string, filters *GatewayList
 	// Convert to DTOs
 	responses := make([]GatewayResponse, 0, len(gateways))
 	for _, gw := range gateways {
-		responses = append(responses, GatewayResponse{
-			ID:                gw.UUID.String(),
-			OrganizationID:    gw.OUID,
-			Name:              gw.Name,
-			DisplayName:       gw.DisplayName,
-			Description:       gw.Description,
-			Properties:        gw.Properties,
-			Vhost:             gw.Vhost,
-			RuntimeURL:        gw.RuntimeURL,
-			IsCritical:        gw.IsCritical,
-			FunctionalityType: gw.GatewayFunctionalityType,
-			IsActive:          gw.IsActive,
-			CreatedAt:         gw.CreatedAt,
-			UpdatedAt:         gw.UpdatedAt,
-		})
+		responses = append(responses, *toGatewayResponse(gw))
 	}
 
 	// Build constitution-compliant list response with pagination metadata
@@ -430,30 +433,42 @@ func (s *PlatformGatewayService) GetGateway(gatewayID, ouID string) (*GatewayRes
 		return nil, utils.ErrGatewayNotFound
 	}
 
-	response := &GatewayResponse{
-		ID:                gateway.UUID.String(),
-		OrganizationID:    gateway.OUID,
-		Name:              gateway.Name,
-		DisplayName:       gateway.DisplayName,
-		Description:       gateway.Description,
-		Properties:        gateway.Properties,
-		Vhost:             gateway.Vhost,
-		RuntimeURL:        gateway.RuntimeURL,
-		IsCritical:        gateway.IsCritical,
-		FunctionalityType: gateway.GatewayFunctionalityType,
-		IsActive:          gateway.IsActive,
-		CreatedAt:         gateway.CreatedAt,
-		UpdatedAt:         gateway.UpdatedAt,
-	}
-
-	return response, nil
+	return toGatewayResponse(gateway), nil
 }
 
-// SaveGatewayPolicyManifest stores the latest gateway-reported policy manifest in the
-// in-process cache. Gateways re-push their full manifest on every heartbeat, so writing
-// it to the jsonb column cost a large row update per push for data that is regenerated
-// on the next push anyway. Every gateway runs the same policy bundle, so the cache keeps
-// a single newest copy shared by all of them.
+// GetGatewayPolicyManifest returns the policy manifest the gateway last reported, and
+// whether it has reported one at all. The gateway must belong to ouID.
+// Deployment-specific code uses it to read one gateway's policy definitions, including
+// their systemParameters schemas, which the policy catalog only exposes merged across
+// gateways.
+//
+// Unlike gatewayManifest, a failed cache read is returned rather than answered from the
+// row: a caller acting on one gateway's policies must not mistake an unreachable cache
+// for a gateway that has not reported, or act on the stale row. A cache miss still falls
+// back to the row, as for rows written before manifests moved out of the database.
+func (s *PlatformGatewayService) GetGatewayPolicyManifest(ctx context.Context, gatewayID, ouID string) (map[string]interface{}, bool, error) {
+	gateway, err := s.resolveGateway(gatewayID, ouID)
+	if err != nil {
+		return nil, false, err
+	}
+	if gateway.OUID != ouID {
+		return nil, false, utils.ErrGatewayNotFound
+	}
+	cached, ok, err := gatewayManifestCache.Get(ctx, gateway.UUID.String())
+	if err != nil {
+		return nil, false, fmt.Errorf("failed to read gateway manifest cache: %w", err)
+	}
+	if ok {
+		return cached, true, nil
+	}
+	return gateway.Manifest, len(gateway.Manifest) > 0, nil
+}
+
+// SaveGatewayPolicyManifest stores the policy manifest a gateway pushed in the manifest
+// cache. A gateway pushes its full manifest each time its control-plane WebSocket
+// (re)connects; the manifest is large and replaced by the next connect, so it is not
+// written to the jsonb column. The cache keeps the newest copy per gateway: a push
+// describes only the gateway that sent it.
 func (s *PlatformGatewayService) SaveGatewayPolicyManifest(ctx context.Context, gatewayID string, manifest map[string]interface{}) error {
 	gateway, err := s.gatewayRepo.GetByUUID(gatewayID)
 	if err != nil {
@@ -464,7 +479,7 @@ func (s *PlatformGatewayService) SaveGatewayPolicyManifest(ctx context.Context, 
 	}
 	slog.Info("Saving gateway policy manifest for gateway", "gatewayID", gatewayID)
 
-	return gatewayManifestCache.Set(ctx, manifest)
+	return gatewayManifestCache.Set(ctx, gateway.UUID.String(), manifest)
 }
 
 // UpdateGateway updates gateway details
@@ -491,6 +506,9 @@ func (s *PlatformGatewayService) UpdateGateway(
 		gateway.Description = *description
 	}
 	if displayName != nil {
+		if err := validateGatewayDisplayName(*displayName); err != nil {
+			return nil, err
+		}
 		gateway.DisplayName = *displayName
 	}
 	if isCritical != nil {
@@ -502,6 +520,10 @@ func (s *PlatformGatewayService) UpdateGateway(
 	// The address is mutable — unlike the role it is a fact about placement, so a stale
 	// one is simply wrong. Validated on every write for the same reason as at registration.
 	if runtimeURL != nil {
+		if !gateway.IsManaged() && strings.TrimSpace(*runtimeURL) != "" {
+			return nil, utils.NewInvalidInputError("A self-hosted gateway has no runtime URL",
+				"runtimeURL set on self-hosted gateway "+gateway.UUID.String())
+		}
 		if err := validateGatewayRuntimeURL(*runtimeURL); err != nil {
 			return nil, err
 		}
@@ -514,22 +536,7 @@ func (s *PlatformGatewayService) UpdateGateway(
 		return nil, err
 	}
 
-	updatedGateway := &GatewayResponse{
-		ID:                gateway.UUID.String(),
-		OrganizationID:    gateway.OUID,
-		Name:              gateway.Name,
-		DisplayName:       gateway.DisplayName,
-		Description:       gateway.Description,
-		Properties:        gateway.Properties,
-		Vhost:             gateway.Vhost,
-		RuntimeURL:        gateway.RuntimeURL,
-		IsCritical:        gateway.IsCritical,
-		FunctionalityType: gateway.GatewayFunctionalityType,
-		IsActive:          gateway.IsActive,
-		CreatedAt:         gateway.CreatedAt,
-		UpdatedAt:         gateway.UpdatedAt,
-	}
-	return updatedGateway, nil
+	return toGatewayResponse(gateway), nil
 }
 
 // DeleteGateway deletes a gateway after verifying no active deployments exist
@@ -565,29 +572,26 @@ func (s *PlatformGatewayService) DeleteGateway(gatewayID, ouID string) error {
 		return err
 	}
 
-	// Invalidate all cached tokens for this gateway. The cached policy manifest is not
-	// touched: it is one shared copy describing every gateway's policy bundle, so the
-	// gateways that remain still need it.
+	// Invalidate cached gateway metadata and drop the cached policy manifest.
+	// The manifest is advisory, so failing to drop it doesn't fail a committed delete.
 	s.tokenCache.InvalidateGateway(gateway.UUID)
+	if err := gatewayManifestCache.Delete(context.Background(), gateway.UUID.String()); err != nil {
+		slog.Warn("failed to drop deleted gateway's cached policy manifest", "gatewayID", gatewayID, "error", err)
+	}
 	slog.Info("gateway deleted and cache invalidated", "gatewayID", gatewayID)
 
 	return nil
 }
 
-// VerifyToken verifies a plain-text token and returns the associated gateway
-// Optimized O(1) approach using UUID prefix:
-// 1. Extract UUID prefix from token (format: {UUID}-{random})
-// 2. Single indexed DB lookup by prefix (WHERE token_prefix = ? AND status = 'active')
-// 3. Verify token hash with constant-time comparison
-// 4. Return gateway or cache result
-//
-// Takes ctx so that a client disconnecting mid-request (or an upstream timeout)
-// actually cancels the in-flight DB query instead of letting it run to
-// completion regardless. This endpoint is reachable with no authentication at
-// all — any caller can submit an arbitrary UUID-shaped prefix — so a request
-// that can't be cancelled turns into an amplification primitive: enough
-// concurrent fake keys pin one DB connection each for the full query duration.
+// VerifyToken checks the token against an active database row before using any
+// cached gateway metadata. The caller's context cancels the active token lookup.
 func (s *PlatformGatewayService) VerifyToken(ctx context.Context, plainToken string) (*models.PlatformGateway, error) {
+	gateway, _, err := s.VerifyTokenWithID(ctx, plainToken)
+	return gateway, err
+}
+
+// VerifyTokenWithID also returns the ID of the token that authenticated the connection.
+func (s *PlatformGatewayService) VerifyTokenWithID(ctx context.Context, plainToken string) (*models.PlatformGateway, uuid.UUID, error) {
 	start := time.Now()
 	defer func() {
 		slog.Debug("token verification completed", "duration_ms", time.Since(start).Milliseconds())
@@ -595,7 +599,7 @@ func (s *PlatformGatewayService) VerifyToken(ctx context.Context, plainToken str
 
 	if plainToken == "" {
 		slog.Warn("token verification failed: empty token")
-		return nil, errors.New("token is required")
+		return nil, uuid.Nil, errors.New("token is required")
 	}
 
 	// Step 1: Extract UUID prefix from token (format: UUID-random)
@@ -603,7 +607,7 @@ func (s *PlatformGatewayService) VerifyToken(ctx context.Context, plainToken str
 	parts := strings.SplitN(plainToken, "-", 6) // UUID has 5 dashes, so split into 6 parts
 	if len(parts) < 6 {
 		slog.Warn("token verification failed: invalid token format")
-		return nil, errors.New("invalid token")
+		return nil, uuid.Nil, errors.New("invalid token")
 	}
 
 	// Reconstruct UUID prefix (first 5 parts joined with dashes)
@@ -612,97 +616,100 @@ func (s *PlatformGatewayService) VerifyToken(ctx context.Context, plainToken str
 	// Validate UUID format
 	if _, err := uuid.Parse(tokenPrefix); err != nil {
 		slog.Warn("token verification failed: invalid UUID prefix")
-		return nil, errors.New("invalid token")
+		return nil, uuid.Nil, errors.New("invalid token")
 	}
 
-	// Step 2: Check cache first using prefix as key
-	// This is O(1) lookup without any hashing required
-	if entry, found := s.tokenCache.Get(tokenPrefix); found {
-		// Verify token hash with constant-time comparison (cache stores hash+salt)
-		if verifyToken(plainToken, entry.TokenHash, entry.Salt) {
-			// Cache hit with valid hash - return cached gateway directly
-			slog.Debug("token verified from cache", "tokenPrefix", tokenPrefix, "gatewayUUID", entry.GatewayUUID)
-			return entry.Gateway, nil
-		}
-		// Hash mismatch - token was rotated/revoked, invalidate stale cache
-		slog.Warn("cached token hash mismatch, invalidating cache", "tokenPrefix", tokenPrefix)
-		s.tokenCache.Invalidate(tokenPrefix)
-	}
-
-	// Step 3: Skip the DB entirely for a prefix already confirmed absent recently.
-	// Any caller can submit an arbitrary UUID-shaped prefix with no authentication,
-	// so without this a burst of fake keys turns into one real DB query per key,
-	// every time, forever.
-	if s.tokenCache.IsKnownMiss(tokenPrefix) {
-		slog.Debug("token verification failed: known-miss prefix, DB lookup skipped", "tokenPrefix", tokenPrefix)
-		return nil, errors.New("invalid token")
-	}
-
-	// Steps 4-7: Cache miss - look up the token and gateway, serialized per
-	// tokenPrefix via singleflight. A burst of concurrent requests for the same
-	// prefix (fake or real) would otherwise each start their own DB round trip;
-	// coalescing them into one caller-in-flight collapses that to a single
-	// repository call, with the result (or error) shared to every waiter.
-	// Different prefixes are unaffected and still proceed fully concurrently.
-	type verifyResult struct {
-		gateway *models.PlatformGateway
-	}
-	v, err, _ := s.verifyTokenSfg.Do(tokenPrefix, func() (interface{}, error) {
-		// Re-check under the per-prefix key: another request for this exact
-		// prefix may have already run to completion and recorded a miss while
-		// this call was waiting to be admitted.
-		if s.tokenCache.IsKnownMiss(tokenPrefix) {
-			return nil, errors.New("invalid token")
-		}
-
-		token, tokenErr := s.gatewayRepo.GetActiveTokenByPrefix(ctx, tokenPrefix)
-		if tokenErr != nil {
-			if errors.Is(tokenErr, gorm.ErrRecordNotFound) {
-				s.tokenCache.RecordMiss(tokenPrefix)
-				slog.Warn("token verification failed: no active token with prefix", "tokenPrefix", tokenPrefix)
-				return nil, errors.New("invalid token")
-			}
-			slog.Error("failed to lookup token by prefix", "tokenPrefix", tokenPrefix, "error", tokenErr)
-			return nil, fmt.Errorf("failed to verify token: %w", tokenErr)
-		}
-
-		if token == nil {
-			s.tokenCache.RecordMiss(tokenPrefix)
-			slog.Warn("token verification failed: no active token with prefix", "tokenPrefix", tokenPrefix)
-			return nil, errors.New("invalid token")
-		}
-
-		// Step 5: Verify token hash with constant-time comparison
-		if !verifyToken(plainToken, token.TokenHash, token.Salt) {
-			slog.Warn("token verification failed: hash mismatch", "tokenPrefix", tokenPrefix)
-			return nil, errors.New("invalid token")
-		}
-
-		// Step 6: Get gateway (only on cache miss)
-		gateway, gwErr := s.gatewayRepo.GetByUUID(token.GatewayUUID.String())
-		if gwErr != nil {
-			slog.Error("failed to get gateway for valid token", "gatewayUUID", token.GatewayUUID, "error", gwErr)
-			return nil, fmt.Errorf("failed to get gateway: %w", gwErr)
-		}
-
-		if gateway == nil {
-			slog.Warn("gateway not found for valid token", "gatewayUUID", token.GatewayUUID)
-			return nil, utils.ErrGatewayNotFound
-		}
-
-		// Step 7: Cache the valid token using prefix as key (stores full gateway + hash + salt)
-		s.tokenCache.Set(tokenPrefix, token.GatewayUUID, gateway, token.TokenHash, token.Salt)
-
-		return verifyResult{gateway: gateway}, nil
-	})
+	token, err := s.lookupTokenForVerification(ctx, tokenPrefix)
 	if err != nil {
+		return nil, uuid.Nil, err
+	}
+
+	if !verifyToken(plainToken, token.TokenHash, token.Salt) {
+		slog.Warn("token verification failed: hash mismatch", "tokenPrefix", tokenPrefix)
+		return nil, uuid.Nil, errors.New("invalid token")
+	}
+
+	if gateway, found := s.tokenCache.GetGateway(token.GatewayUUID); found {
+		return gateway, token.UUID, nil
+	}
+
+	gateway, err := s.gatewayRepo.GetByUUID(token.GatewayUUID.String())
+	if err != nil {
+		slog.Error("failed to get gateway for valid token", "gatewayUUID", token.GatewayUUID, "error", err)
+		return nil, uuid.Nil, fmt.Errorf("failed to get gateway: %w", err)
+	}
+	if gateway == nil {
+		return nil, uuid.Nil, utils.ErrGatewayNotFound
+	}
+
+	s.tokenCache.SetGateway(gateway)
+	slog.Debug("token verified", "tokenPrefix", tokenPrefix, "gatewayUUID", gateway.UUID)
+	return gateway, token.UUID, nil
+}
+
+// lookupTokenForVerification lets callers share lookup failures while preserving
+// their own cancellation and requiring a fresh active result for each request.
+func (s *PlatformGatewayService) lookupTokenForVerification(ctx context.Context, tokenPrefix string) (*models.GatewayToken, error) {
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	gateway := v.(verifyResult).gateway
-	slog.Info("token verified successfully and cached", "tokenPrefix", tokenPrefix, "gatewayUUID", gateway.UUID)
+	if s.tokenCache.IsKnownMiss(tokenPrefix) {
+		return nil, errors.New("invalid token")
+	}
 
-	return gateway, nil
+	// Only the request that started the lookup may use its token. The callback
+	// publishes its result through the channel before the owner reads it.
+	type tokenLookup struct {
+		token *models.GatewayToken
+	}
+	own := new(tokenLookup)
+	pending := s.verifyTokenSfg.DoChan(tokenPrefix, func() (any, error) {
+		var err error
+		own.token, err = s.lookupActiveGatewayToken(ctx, tokenPrefix)
+		return own, err
+	})
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case result := <-pending:
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if result.Val == own {
+			return own.token, result.Err
+		}
+		if result.Err != nil && !errors.Is(result.Err, context.Canceled) && !errors.Is(result.Err, context.DeadlineExceeded) {
+			return nil, result.Err
+		}
+	}
+
+	// A follower reads the token itself after a successful or canceled lookup.
+	return s.lookupActiveGatewayToken(ctx, tokenPrefix)
 }
+
+// lookupActiveGatewayToken records misses so repeated requests for an absent
+// prefix can skip the database. Unexpected DB errors leave the cache alone.
+func (s *PlatformGatewayService) lookupActiveGatewayToken(ctx context.Context, tokenPrefix string) (*models.GatewayToken, error) {
+	if s.tokenCache.IsKnownMiss(tokenPrefix) {
+		return nil, errors.New("invalid token")
+	}
+
+	token, err := s.gatewayRepo.GetActiveTokenByPrefix(ctx, tokenPrefix)
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		slog.Error("failed to lookup token by prefix", "tokenPrefix", tokenPrefix, "error", err)
+		return nil, fmt.Errorf("failed to verify token: %w", err)
+	}
+	if err != nil || token == nil {
+		s.tokenCache.RecordMiss(tokenPrefix)
+		slog.Warn("token verification failed: no active token with prefix", "tokenPrefix", tokenPrefix)
+		return nil, errors.New("invalid token")
+	}
+	return token, nil
+}
+
+// maxActiveGatewayTokens is how many active tokens a gateway may hold at once: the current one and
+// its replacement while a rotation is rolled out.
+const maxActiveGatewayTokens = 2
 
 // RotateToken generates a new token for a gateway (max 2 active tokens)
 func (s *PlatformGatewayService) RotateToken(gatewayID, ouID string) (*TokenRotationResponse, error) {
@@ -718,18 +725,7 @@ func (s *PlatformGatewayService) RotateToken(gatewayID, ouID string) (*TokenRota
 		return nil, utils.ErrGatewayNotFound
 	}
 
-	// 2. Count active tokens
-	activeCount, err := s.gatewayRepo.CountActiveTokens(gatewayID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to count active tokens: %w", err)
-	}
-
-	// 3. Check max 2 active tokens limit
-	if activeCount >= 2 {
-		return nil, errors.New("maximum 2 active tokens allowed. Revoke old tokens before rotating")
-	}
-
-	// 4. Generate new plain-text token with unique prefix and salt
+	// 2. Generate new plain-text token with unique prefix and salt
 	plainToken, tokenPrefix, err := generateToken()
 	if err != nil {
 		return nil, fmt.Errorf("failed to generate token: %w", err)
@@ -740,15 +736,15 @@ func (s *PlatformGatewayService) RotateToken(gatewayID, ouID string) (*TokenRota
 		return nil, fmt.Errorf("failed to generate salt: %w", err)
 	}
 
-	// 5. Hash new token
+	// 3. Hash new token
 	tokenHash := hashToken(plainToken, saltBytes)
 	saltHex := hex.EncodeToString(saltBytes)
 
-	// 6. Create new GatewayToken model with prefix for fast lookup
+	// 4. Create new GatewayToken model with prefix for fast lookup
 	tokenID := uuid.New()
 	gatewayToken := &models.GatewayToken{
 		UUID:        tokenID,
-		GatewayUUID: uuid.MustParse(gatewayID),
+		GatewayUUID: gateway.UUID,
 		TokenPrefix: tokenPrefix, // UUID prefix for indexed lookup
 		TokenHash:   tokenHash,
 		Salt:        saltHex,
@@ -757,12 +753,16 @@ func (s *PlatformGatewayService) RotateToken(gatewayID, ouID string) (*TokenRota
 		RevokedAt:   nil,
 	}
 
-	// 7. Insert token using repository
-	if err := s.gatewayRepo.CreateToken(gatewayToken); err != nil {
+	// 5. Insert the token unless the gateway is already at the limit. The repository counts and
+	// inserts under one per-gateway lock, so concurrent rotations cannot all see room and insert.
+	if err := s.gatewayRepo.CreateTokenWithinLimit(gatewayToken, maxActiveGatewayTokens); err != nil {
+		if errors.Is(err, utils.ErrGatewayTokenLimitReached) {
+			return nil, err
+		}
 		return nil, fmt.Errorf("failed to create token: %w", err)
 	}
 
-	// 8. Return TokenRotationResponse
+	// 6. Return TokenRotationResponse
 	response := &TokenRotationResponse{
 		ID:        tokenID.String(),
 		Token:     plainToken,
@@ -810,7 +810,7 @@ func (s *PlatformGatewayService) ListTokens(gatewayID, ouID string) (*GatewayTok
 	}, nil
 }
 
-// RevokeTokenByID revokes a token and invalidates it from cache
+// RevokeTokenByID revokes a token and records its prefix as inactive.
 func (s *PlatformGatewayService) RevokeTokenByID(tokenID, gatewayID, ouID string) error {
 	// 1. Validate gateway exists and belongs to organization
 	gateway, err := s.gatewayRepo.GetByUUID(gatewayID)
@@ -824,37 +824,36 @@ func (s *PlatformGatewayService) RevokeTokenByID(tokenID, gatewayID, ouID string
 		return utils.ErrGatewayNotFound
 	}
 
-	// 2. Get token details before revocation (for cache invalidation)
+	// 2. Read the token to verify ownership and get its prefix.
 	token, err := s.gatewayRepo.GetTokenByUUID(tokenID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return errors.New("token not found")
+			return utils.ErrGatewayTokenNotFound
 		}
 		return fmt.Errorf("failed to get token: %w", err)
 	}
 
 	// Verify token belongs to the specified gateway
 	if token.GatewayUUID.String() != gatewayID {
-		return errors.New("token does not belong to this gateway")
+		return utils.ErrGatewayTokenNotFound
 	}
 
 	// 3. Revoke the token in database
 	if err := s.gatewayRepo.RevokeToken(tokenID); err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return errors.New("token not found")
+			return utils.ErrGatewayTokenNotFound
 		}
 		return fmt.Errorf("failed to revoke token: %w", err)
 	}
 
-	// 4. Invalidate from cache using token prefix
-	s.tokenCache.Invalidate(token.TokenPrefix)
-	slog.Info("token revoked and cache invalidated", "tokenID", tokenID, "tokenPrefix", token.TokenPrefix, "gatewayID", gatewayID)
+	// 4. Remember that this prefix no longer has an active token.
+	s.tokenCache.RecordMiss(token.TokenPrefix)
+	slog.Info("token revoked", "tokenID", tokenID, "tokenPrefix", token.TokenPrefix, "gatewayID", gatewayID)
 
 	return nil
 }
 
-// InvalidateGatewayTokensCache invalidates all cached tokens for a gateway
-// Useful when a gateway is deleted or its security context changes
+// InvalidateGatewayTokensCache evicts the gateway metadata used during token verification.
 func (s *PlatformGatewayService) InvalidateGatewayTokensCache(gatewayUUID uuid.UUID) {
 	s.tokenCache.InvalidateGateway(gatewayUUID)
 }
@@ -916,25 +915,52 @@ func (s *PlatformGatewayService) GetGatewayStatus(ctx context.Context, ouID stri
 	return listResponse, nil
 }
 
-// UpdateGatewayActiveStatus updates the active status of a gateway
-func (s *PlatformGatewayService) UpdateGatewayActiveStatus(gatewayID string, isActive bool) error {
-	return s.gatewayRepo.UpdateActiveStatus(gatewayID, isActive)
+// MarkGatewayConnected marks the gateway active for the connection activated at activatedAt.
+func (s *PlatformGatewayService) MarkGatewayConnected(ctx context.Context, gatewayID string, activatedAt time.Time) error {
+	return s.gatewayRepo.MarkConnected(ctx, gatewayID, activatedAt)
+}
+
+// MarkGatewayDisconnected marks the gateway inactive when a connection closes, unless the gateway
+// has reconnected since that connection marked it active. It reports whether it marked it inactive.
+func (s *PlatformGatewayService) MarkGatewayDisconnected(ctx context.Context, gatewayID string, activatedAt time.Time) (bool, error) {
+	return s.gatewayRepo.MarkDisconnected(ctx, gatewayID, activatedAt)
 }
 
 // resolveGatewayUUID resolves a gateway identifier (UUID or name) to its UUID,
 // scoped to the organization.
 func (s *PlatformGatewayService) resolveGatewayUUID(gatewayID, ouID string) (string, error) {
-	if gw, err := s.gatewayRepo.GetByNameAndOrgID(gatewayID, ouID); err == nil {
-		return gw.UUID.String(), nil
-	}
-	gw, err := s.gatewayRepo.GetByUUID(gatewayID)
+	gw, err := s.lookupGatewayInOrg(gatewayID, ouID)
 	if err != nil {
-		return "", utils.ErrGatewayNotFound
+		return "", err
 	}
-	if gw.OUID != ouID {
+	return gw.UUID.String(), nil
+}
+
+// resolveManagedGatewayUUID is resolveGatewayUUID for operations a self-hosted gateway does
+// not support: a self-hosted gateway is reported as not found.
+func (s *PlatformGatewayService) resolveManagedGatewayUUID(gatewayID, ouID string) (string, error) {
+	gw, err := s.lookupGatewayInOrg(gatewayID, ouID)
+	if err != nil {
+		return "", err
+	}
+	if !gw.IsManaged() {
 		return "", utils.ErrGatewayNotFound
 	}
 	return gw.UUID.String(), nil
+}
+
+func (s *PlatformGatewayService) lookupGatewayInOrg(gatewayID, ouID string) (*models.Gateway, error) {
+	if gw, err := s.gatewayRepo.GetByNameAndOrgID(gatewayID, ouID); err == nil {
+		return gw, nil
+	}
+	gw, err := s.gatewayRepo.GetByUUID(gatewayID)
+	if err != nil {
+		return nil, utils.ErrGatewayNotFound
+	}
+	if gw.OUID != ouID {
+		return nil, utils.ErrGatewayNotFound
+	}
+	return gw, nil
 }
 
 // UpsertIdentityProvider creates or updates an identity provider mirror row for a
@@ -949,7 +975,7 @@ func (s *PlatformGatewayService) UpsertIdentityProvider(ctx context.Context, gat
 	if name == models.ReservedIdentityProviderName {
 		return nil, utils.ErrInvalidInput
 	}
-	gwUUIDStr, err := s.resolveGatewayUUID(gatewayID, ouID)
+	gwUUIDStr, err := s.resolveManagedGatewayUUID(gatewayID, ouID)
 	if err != nil {
 		return nil, err
 	}
@@ -1003,7 +1029,7 @@ func (s *PlatformGatewayService) UpsertIdentityProvider(ctx context.Context, gat
 // sync; if the apply fails the mirror is left untouched. System providers are skipped
 // (the repository rejects their deletion), so only custom providers are applied here.
 func (s *PlatformGatewayService) DeleteIdentityProvider(ctx context.Context, gatewayID, ouID, name string) error {
-	gwUUIDStr, err := s.resolveGatewayUUID(gatewayID, ouID)
+	gwUUIDStr, err := s.resolveManagedGatewayUUID(gatewayID, ouID)
 	if err != nil {
 		return err
 	}
@@ -1061,12 +1087,34 @@ func (s *PlatformGatewayService) AssignGatewayToEnvironment(gatewayID, environme
 	if gateway == nil {
 		return utils.ErrGatewayNotFound
 	}
+	if !gateway.IsManaged() {
+		if err := s.refuseSelfHostedNewEnvironment(gateway, environmentID); err != nil {
+			return err
+		}
+	}
 	if err := s.gatewayRepo.Transaction(func(tx *gorm.DB) error {
 		return s.assignGatewayToEnvironmentTx(tx, gateway, environmentID)
 	}); err != nil {
 		return err
 	}
 	s.placeEnvironments(gateway.OUID, []string{environmentID})
+	return nil
+}
+
+// refuseSelfHostedNewEnvironment refuses to map a self-hosted gateway to an environment it is not already mapped
+// to. Registration maps it through assignGatewayToEnvironmentTx, so the check lives only on the public route.
+func (s *PlatformGatewayService) refuseSelfHostedNewEnvironment(gateway *models.Gateway, environmentID string) error {
+	envUUID, err := uuid.Parse(environmentID)
+	if err != nil {
+		return fmt.Errorf("%w: invalid environment UUID %q", utils.ErrBadRequest, environmentID)
+	}
+	exists, err := s.gatewayRepo.EnvironmentMappingExists(gateway.UUID.String(), envUUID.String())
+	if err != nil {
+		return fmt.Errorf("failed to check existing mapping: %w", err)
+	}
+	if !exists {
+		return errSelfHostedEnvironmentFixed
+	}
 	return nil
 }
 
@@ -1149,6 +1197,9 @@ func (s *PlatformGatewayService) RemoveGatewayFromEnvironment(ctx context.Contex
 	if err != nil {
 		return fmt.Errorf("invalid environment UUID: %w", err)
 	}
+	if err := s.refuseSelfHostedEnvironmentChange(gatewayID); err != nil {
+		return err
+	}
 
 	return s.gatewayRepo.Transaction(func(tx *gorm.DB) error {
 		// The delete comes before the check: it waits for a placement holding the mapping FOR SHARE to commit, so
@@ -1161,6 +1212,21 @@ func (s *PlatformGatewayService) RemoveGatewayFromEnvironment(ctx context.Contex
 		}
 		return s.refuseWhileServing(ctx, tx, env, gateway)
 	})
+}
+
+var errSelfHostedEnvironmentFixed = fmt.Errorf("%w: a self-hosted gateway stays in the environment it was registered for",
+	utils.ErrGatewayEnvironmentFixed)
+
+// refuseSelfHostedEnvironmentChange keeps a self-hosted gateway in the one environment it was registered for.
+func (s *PlatformGatewayService) refuseSelfHostedEnvironmentChange(gatewayID string) error {
+	gw, err := s.gatewayRepo.GetByUUID(gatewayID)
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) && !errors.Is(err, utils.ErrGatewayNotFound) {
+		return fmt.Errorf("failed to get gateway: %w", err)
+	}
+	if gw != nil && !gw.IsManaged() {
+		return errSelfHostedEnvironmentFixed
+	}
+	return nil
 }
 
 func (s *PlatformGatewayService) refuseWhileServing(ctx context.Context, tx *gorm.DB, env, gateway uuid.UUID) error {
@@ -1239,47 +1305,53 @@ func (s *PlatformGatewayService) DeleteGatewayEnvironmentMappings(gatewayID stri
 func (s *PlatformGatewayService) validateGatewayInput(ouID, name, displayName, vhost string) error {
 	// Organization ID validation
 	if strings.TrimSpace(ouID) == "" {
-		return errors.New("organization name is required")
+		return utils.NewInvalidInputError("Organization is required", "organization name is required")
 	}
 
 	// Gateway name validation
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return errors.New("gateway name is required")
+		return utils.NewInvalidInputError("Gateway name is required", "gateway name is required")
 	}
 	if len(name) < 3 {
-		return errors.New("gateway name must be at least 3 characters")
+		return utils.NewInvalidInputError("Gateway name must be 3 to 64 characters", "gateway name must be at least 3 characters")
 	}
 	if len(name) > 64 {
-		return errors.New("gateway name must not exceed 64 characters")
+		return utils.NewInvalidInputError("Gateway name must be 3 to 64 characters", "gateway name must not exceed 64 characters")
 	}
 
 	// Check pattern: ^[a-z0-9-]+$
 	namePattern := regexp.MustCompile(`^[a-z0-9-]+$`)
 	if !namePattern.MatchString(name) {
-		return errors.New("gateway name must contain only lowercase letters, numbers, and hyphens")
+		return utils.NewInvalidInputError("Gateway name may contain only lowercase letters, numbers and hyphens", "gateway name must contain only lowercase letters, numbers, and hyphens")
 	}
 
 	// No leading/trailing hyphens
 	if strings.HasPrefix(name, "-") || strings.HasSuffix(name, "-") {
-		return errors.New("gateway name cannot start or end with a hyphen")
+		return utils.NewInvalidInputError("Gateway name cannot start or end with a hyphen", "gateway name cannot start or end with a hyphen")
 	}
 
-	// Display name validation
-	displayName = strings.TrimSpace(displayName)
-	if displayName == "" {
-		return errors.New("display name is required")
-	}
-	if len(displayName) > 128 {
-		return errors.New("display name must not exceed 128 characters")
+	if err := validateGatewayDisplayName(displayName); err != nil {
+		return err
 	}
 
 	// VHost validation
 	vhost = strings.TrimSpace(vhost)
 	if vhost == "" {
-		return errors.New("vhost is required")
+		return utils.NewInvalidInputError("Host is required", "vhost is required")
 	}
 
+	return nil
+}
+
+func validateGatewayDisplayName(displayName string) error {
+	displayName = strings.TrimSpace(displayName)
+	if displayName == "" {
+		return utils.NewInvalidInputError("Display name is required", "display name is required")
+	}
+	if len(displayName) > 128 {
+		return utils.NewInvalidInputError("Display name must not exceed 128 characters", "display name must not exceed 128 characters")
+	}
 	return nil
 }
 

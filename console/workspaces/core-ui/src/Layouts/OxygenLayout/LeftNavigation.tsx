@@ -16,8 +16,19 @@
  * under the License.
  */
 
-import { Sidebar, Tooltip } from "@wso2/oxygen-ui";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Box, Divider, Sidebar, Tooltip } from "@wso2/oxygen-ui";
+import { PanelLeftClose, PanelLeftOpen } from "@wso2/oxygen-ui-icons-react";
+import {
+  Fragment,
+  cloneElement,
+  isValidElement,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { Link, useNavigate, type LinkProps } from "react-router-dom";
 
 export interface NavigationItem {
@@ -26,6 +37,12 @@ export interface NavigationItem {
   href?: string;
   isActive?: boolean;
   pinBottom?: boolean;
+  /** Show after the regular navigation groups rather than above them. */
+  afterSections?: boolean;
+  /** Draw a divider above this item, starting a new group of top items. */
+  dividerBefore?: boolean;
+  /** A short label shown next to the item, such as "NEW". */
+  badge?: string;
   type: 'item';
   children?: NavigationItem[];
 }
@@ -40,36 +57,63 @@ export interface NavigationSection {
 
 interface LeftNavigationProps {
   collapsed: boolean;
+  /** Toggles the collapsed state from the control at the bottom of the sidebar. */
+  onToggleCollapse: () => void;
   activeItem: string;
   mainItems: NavigationItem[];
   groupedItems: NavigationSection[];
 }
+
+const COLLAPSE_TOGGLE_ID = "sidebar-collapse-toggle";
+
+// Shared by every sidebar tooltip so they all look alike.
+const NAV_TOOLTIP_SLOT_PROPS = {
+  tooltip: {
+    sx: {
+      typography: "body2",
+      px: 1.5,
+      py: 1,
+      bgcolor: "background.default",
+      color: "text.primary",
+      border: 1,
+      borderColor: "divider",
+      borderRadius: 1,
+      boxShadow: 1,
+    },
+  },
+} as const;
 
 /** Adds an accessible tooltip directly to a sidebar navigation link. */
 function NavigationLink({ tooltip, ...props }: LinkProps & { tooltip: string }) {
   // Oxygen wraps links in a Fragment, so its built-in tooltip cannot attach
   // hover/focus handlers. Attach the tooltip directly to the router link.
   return (
-    <Tooltip
-      title={tooltip}
-      placement="right"
-      slotProps={{
-        tooltip: {
-          sx: {
-            typography: "body2",
-            px: 1.5,
-            py: 1,
-            bgcolor: "background.default",
-            color: "text.primary",
-            border: 1,
-            borderColor: "divider",
-            borderRadius: 1,
-            boxShadow: 1,
-          },
-        },
-      }}
-    >
+    <Tooltip title={tooltip} placement="right" slotProps={NAV_TOOLTIP_SLOT_PROPS}>
       <Link {...props} />
+    </Tooltip>
+  );
+}
+
+/** Same tooltip as NavigationLink, for a sidebar item that isn't a link. */
+function NavigationTooltip({
+  tooltip,
+  expanded,
+  children,
+}: {
+  tooltip: string;
+  /** Sets aria-expanded on the item button, which Sidebar.Item doesn't expose. */
+  expanded?: boolean;
+  children?: ReactNode;
+}) {
+  const content =
+    expanded !== undefined && isValidElement(children)
+      ? cloneElement(children as ReactElement<{ "aria-expanded"?: boolean }>, {
+          "aria-expanded": expanded,
+        })
+      : children;
+  return (
+    <Tooltip title={tooltip} placement="right" slotProps={NAV_TOOLTIP_SLOT_PROPS}>
+      <Box sx={{ display: "block" }}>{content}</Box>
     </Tooltip>
   );
 }
@@ -90,6 +134,7 @@ function renderItem(item: NavigationItem, collapsed = false) {
     >
       <Sidebar.ItemIcon>{item.icon}</Sidebar.ItemIcon>
       <Sidebar.ItemLabel>{item.label}</Sidebar.ItemLabel>
+      {item.badge && <Sidebar.ItemBadge color="primary">{item.badge}</Sidebar.ItemBadge>}
       {item.children?.map((child) => renderItem(child))}
     </Sidebar.Item>
   );
@@ -132,11 +177,22 @@ export const combineNavItems = (
 /** Renders sidebar groups and routes selections from collapsed submenus. */
 export function LeftNavigation({
   collapsed,
+  onToggleCollapse,
   activeItem,
   mainItems,
   groupedItems,
 }: LeftNavigationProps) {
-  const topItems = mainItems.filter((item) => !item.pinBottom);
+  const topItems = mainItems.filter((item) => !item.pinBottom && !item.afterSections);
+  const separatedItems = mainItems.filter((item) => !item.pinBottom && item.afterSections);
+  // Top items split into groups at each item that asks for a divider above it.
+  const topGroups = topItems.reduce<NavigationItem[][]>(
+    (groups, item) => {
+      if (item.dividerBefore && groups[groups.length - 1].length > 0) groups.push([]);
+      groups[groups.length - 1].push(item);
+      return groups;
+    },
+    [[]],
+  );
   const bottomItems = mainItems.filter((item) => item.pinBottom);
   const [expandedMenus, setExpandedMenus] = useState<Record<string, boolean>>({});
   const navigate = useNavigate();
@@ -147,8 +203,8 @@ export function LeftNavigation({
   );
   const flatItems = useMemo(() => flattenWithChildren(allItems), [allItems]);
 
-  // Only force-expand when activeItem itself changes, not on every allItems
-  // reference change 
+  // Sections start collapsed; the one holding the active item opens. Only when
+  // activeItem itself changes, not on every allItems reference change.
   const lastExpandedForRef = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (lastExpandedForRef.current === activeItem) {
@@ -161,21 +217,6 @@ export function LeftNavigation({
     }
   }, [activeItem, allItems]);
 
-  // Collapsible groups start expanded, without resetting a group the user already toggled.
-  useEffect(() => {
-    setExpandedMenus((prev) => {
-      const next = { ...prev };
-      let changed = false;
-      for (const group of groupedItems) {
-        if (group.collapsible && !(group.title in next)) {
-          next[group.title] = true;
-          changed = true;
-        }
-      }
-      return changed ? next : prev;
-    });
-  }, [groupedItems]);
-
   const handleToggleExpand = (id: string) => {
     setExpandedMenus((prev) => ({ ...prev, [id]: !prev[id] }));
   };
@@ -185,6 +226,10 @@ export function LeftNavigation({
   // the clicked item's id (its label) via onSelect rather than reusing its
   // `link` element — so route it to that item's href ourselves.
   const handleSelect = (id: string) => {
+    if (id === COLLAPSE_TOGGLE_ID) {
+      onToggleCollapse();
+      return;
+    }
     const item = flatItems.find((i) => i.label === id);
     if (item?.href) {
       navigate(item.href);
@@ -200,7 +245,9 @@ export function LeftNavigation({
       onToggleExpand={handleToggleExpand}
       width={280}
     >
+      {/* Dividers only where an item asks for one, not between every section. */}
       <Sidebar.Nav
+        showDividers={false}
         sx={{
           "& .MuiButtonBase-root": {
             animation: "leftNavFadeIn 320ms ease-out",
@@ -217,7 +264,14 @@ export function LeftNavigation({
           },
         }}
       >
-        <Sidebar.Category>{topItems.map((item) => renderItem(item, collapsed))}</Sidebar.Category>
+        {topGroups.map((items, index) => (
+          <Fragment key={items[0]?.label ?? index}>
+            {index > 0 && !collapsed && <Divider sx={{ my: 1, mx: 2 }} />}
+            <Sidebar.Category>{items.map((item) => renderItem(item, collapsed))}</Sidebar.Category>
+          </Fragment>
+        ))}
+        {/* Sets the sections apart from the top items. */}
+        {groupedItems.length > 0 && !collapsed && <Divider sx={{ my: 1, mx: 2 }} />}
         {groupedItems.map((group) =>
           group.collapsible ? (
             renderItem(sectionToItem(group), collapsed)
@@ -228,14 +282,37 @@ export function LeftNavigation({
             </Sidebar.Category>
           ),
         )}
+        {separatedItems.map((item) => (
+          <Fragment key={item.label}>
+            {item.dividerBefore && !collapsed && <Divider sx={{ my: 1, mx: 2 }} />}
+            <Sidebar.Category>{renderItem(item, collapsed)}</Sidebar.Category>
+          </Fragment>
+        ))}
       </Sidebar.Nav>
-      {bottomItems.length > 0 && (
-        <Sidebar.Footer>
-          <Sidebar.Category>
-            {bottomItems.map((item) => renderItem(item, collapsed))}
-          </Sidebar.Category>
-        </Sidebar.Footer>
-      )}
+      <Sidebar.Footer>
+        {bottomItems.length > 0 && (
+          <>
+            <Sidebar.Category>
+              {bottomItems.map((item) => renderItem(item, collapsed))}
+            </Sidebar.Category>
+            <Divider sx={{ my: 1 }} />
+          </>
+        )}
+        {/* A plain item rather than Sidebar.CollapseToggle, whose tooltip can't be styled.
+            No bottom margin: the row stays the 60px the page footer is sized to match,
+            so the two dividers line up. */}
+        <Sidebar.Category sx={{ mb: 0 }}>
+          <Sidebar.Item
+            id={COLLAPSE_TOGGLE_ID}
+            link={<NavigationTooltip tooltip={collapsed ? "Expand" : ""} expanded={!collapsed} />}
+          >
+            <Sidebar.ItemIcon>
+              {collapsed ? <PanelLeftOpen size={20} /> : <PanelLeftClose size={20} />}
+            </Sidebar.ItemIcon>
+            <Sidebar.ItemLabel>{collapsed ? "Expand" : "Collapse"}</Sidebar.ItemLabel>
+          </Sidebar.Item>
+        </Sidebar.Category>
+      </Sidebar.Footer>
     </Sidebar>
   );
 }

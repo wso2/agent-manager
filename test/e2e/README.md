@@ -28,7 +28,12 @@ A spec reads as `It` steps that delegate to `operations/` and `testsetup/`.
 ## Configuration
 
 All config is environment variables with defaults matching the quick-start
-install (see `.env.example`). 
+install (see `.env.example`).
+
+`IDP_CLIENT_SECRET` and `THUNDER_SYSTEM_CLIENT_SECRET` are generated per
+install. Leave them blank and `make e2e-test` reads them from the
+`amp-thunder/amp-platform-oauth` Secret on the current cluster. A value you set
+in `.env` or the shell still takes precedence.
 
 ## Shared fixtures
 
@@ -45,6 +50,13 @@ the last rebuilds them fresh.
 | Single-env IT helpdesk agent | `testsetup.SetupSharedITHelpdeskAgent` |
 | Two-env promotion infra + agent | `testsetup.EnsurePromotableInfra` / `SetupSharedPromotableITHelpdeskAgent` |
 | Catalog kind | published by the `catalog` suite |
+| A2A sample agent (`e2e-a2a-agent`) | `testsetup.SynchronizedSharedA2AAgent`, used by the `a2a` suite |
+
+The `a2a` suite builds its own A2A sample agent once per suite; its
+external-agent specs (card source accepted and proxy deployed; the proxied
+card fetch and invocation are not covered, because the gateway cannot reach a
+`*.localhost` upstream) also need `A2A_CARD_TEST_UPSTREAM_HOSTS` set on
+both the test side and the service, and skip when the test side leaves it unset.
 
 The `agent` suite is the canonical builder; other suites reuse by name. All
 `testsetup` helpers are idempotent (check-then-reuse).

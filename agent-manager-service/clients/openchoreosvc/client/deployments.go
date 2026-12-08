@@ -20,13 +20,18 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/wso2/agent-manager/agent-manager-service/workloadpolicy"
+
+	"golang.org/x/sync/errgroup"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/wso2/agent-manager/agent-manager-service/clients/openchoreosvc/gen"
@@ -149,6 +154,9 @@ func (c *openChoreoClient) CreateInternalAgentFromKindWorkload(ctx context.Conte
 }
 
 func (c *openChoreoClient) Deploy(ctx context.Context, ouID, projectName, componentName string, req DeployRequest) error {
+	if err := workloadpolicy.Check(ctx, ouID); err != nil {
+		return err
+	}
 	namespaceName := c.NamespaceFor(ouID)
 	// List workloads to find the one for this component
 	workloadResp, err := c.ocClient.ListWorkloadsWithResponse(ctx, namespaceName, &gen.ListWorkloadsParams{
@@ -242,6 +250,9 @@ func (c *openChoreoClient) retryReleaseBindingUpdate(
 		binding := getResp.JSON200
 		before, beforeErr := json.Marshal(binding.Spec)
 		mutate(binding)
+		if binding.Spec.State != nil && *binding.Spec.State == gen.ReleaseBindingSpecStateActive && binding.Metadata.Annotations != nil && (*binding.Metadata.Annotations)["cloud.wso2.com/lifecycle-suspended-at"] != "" {
+			return workloadpolicy.ErrSuspended
+		}
 		if after, afterErr := json.Marshal(binding.Spec); beforeErr == nil && afterErr == nil && bytes.Equal(before, after) {
 			return nil // mutate changed nothing; skip the no-op write
 		}
@@ -282,12 +293,22 @@ func (c *openChoreoClient) retryReleaseBindingUpdate(
 // "no binding" is signalled by a nil return value, not utils.ErrNotFound, because most callers
 // want to distinguish "binding does not exist yet" from "the list call failed."
 func (c *openChoreoClient) findReleaseBindingForEnv(ctx context.Context, namespaceName, componentName, env string) (*gen.ReleaseBinding, error) {
+	return c.findReleaseBinding(ctx, namespaceName, "", componentName, env)
+}
+
+// listComponentReleaseBindings lists the release bindings of the named component, in every project and environment.
+func (c *openChoreoClient) listComponentReleaseBindings(ctx context.Context, namespaceName, componentName string) ([]gen.ReleaseBinding, error) {
 	listResp, err := c.ocClient.ListReleaseBindingsWithResponse(ctx, namespaceName, &gen.ListReleaseBindingsParams{
 		Component: &componentName,
 		Limit:     &defaultListLimit,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to list release bindings: %w", err)
+	}
+	// The lookup serves request paths too, where ErrBadRequest becomes a 400 blaming the caller. The
+	// control plane refusing Agent Manager's own list is an internal failure, so only its reason is kept.
+	if listResp.JSON400 != nil {
+		return nil, fmt.Errorf("unexpected error: status 400: %s", listResp.JSON400.Error)
 	}
 	if listResp.StatusCode() != http.StatusOK {
 		return nil, handleErrorResponse(listResp.StatusCode(), ErrorResponses{
@@ -300,10 +321,25 @@ func (c *openChoreoClient) findReleaseBindingForEnv(ctx context.Context, namespa
 	if listResp.JSON200 == nil {
 		return nil, fmt.Errorf("invalid OpenChoreo response: missing release binding list payload for component %q", componentName)
 	}
-	for i, b := range listResp.JSON200.Items {
-		if b.Spec != nil && b.Spec.Environment == env {
-			return &listResp.JSON200.Items[i], nil
+	return listResp.JSON200.Items, nil
+}
+
+// findReleaseBinding lists the component's bindings and picks the one for env. The list is
+// keyed by component name alone, so when projectName is non-empty a binding owned by another
+// project's same-named component is skipped (spec.owner.projectName).
+func (c *openChoreoClient) findReleaseBinding(ctx context.Context, namespaceName, projectName, componentName, env string) (*gen.ReleaseBinding, error) {
+	items, err := c.listComponentReleaseBindings(ctx, namespaceName, componentName)
+	if err != nil {
+		return nil, err
+	}
+	for i, b := range items {
+		if b.Spec == nil || b.Spec.Environment != env {
+			continue
 		}
+		if projectName != "" && b.Spec.Owner.ProjectName != projectName {
+			continue
+		}
+		return &items[i], nil
 	}
 	return nil, nil //nolint:nilnil // documented sentinel: callers distinguish "no binding" from "list failed"
 }
@@ -319,9 +355,32 @@ func bumpRestartedAt(rb *gen.ReleaseBinding) {
 	(*rb.Spec.ComponentTypeEnvironmentConfigs)["restartedAt"] = time.Now().Format(time.RFC3339Nano)
 }
 
+// replaceHealthChecksInComponentTypeConfigs returns a copy of a binding's component-type configs with healthChecks set
+// to the given value, or removed when it is nil. A copy, so a map the caller passed in is not
+// changed. Nil configs with nil health checks stay nil.
+func replaceHealthChecksInComponentTypeConfigs(componentTypeConfigs *map[string]interface{}, healthChecks interface{}) *map[string]interface{} {
+	if componentTypeConfigs == nil && healthChecks == nil {
+		return nil
+	}
+	updated := map[string]interface{}{}
+	if componentTypeConfigs != nil {
+		for k, v := range *componentTypeConfigs {
+			updated[k] = v
+		}
+	}
+	if healthChecks == nil {
+		delete(updated, "healthChecks")
+	} else {
+		updated["healthChecks"] = healthChecks
+	}
+	return &updated
+}
+
 // mergeAgentAPIKeySecretRef carries the env-injection trait's agentApiKeySecretRef/Property
 // forward from existing into incoming when incoming doesn't already set its own value, so a
-// wholesale trait-config replacement can't silently drop it. Never mutates existing or incoming
+// wholesale trait-config replacement can't silently drop it. An empty agentApiKeySecretRef is
+// a value too: it marks an environment whose agent API key comes from the agent's env vars,
+// and must survive so the trait does not fall back to the path in its parameters. Never mutates existing or incoming
 // (or their nested entries): retryReleaseBindingUpdate re-invokes its callback with a freshly
 // refetched existing on conflict, and a prior attempt's merge must not leak into that retry.
 func mergeAgentAPIKeySecretRef(existing *map[string]interface{}, incoming map[string]interface{}, componentName string) map[string]interface{} {
@@ -334,11 +393,11 @@ func mergeAgentAPIKeySecretRef(existing *map[string]interface{}, incoming map[st
 		return incoming
 	}
 	existingRef, ok := existingCfg["agentApiKeySecretRef"].(string)
-	if !ok || existingRef == "" {
+	if !ok {
 		return incoming
 	}
 	incomingCfg, _ := incoming[envInjKey].(map[string]interface{})
-	if ref, ok := incomingCfg["agentApiKeySecretRef"].(string); ok && ref != "" {
+	if _, ok := incomingCfg["agentApiKeySecretRef"].(string); ok {
 		return incoming
 	}
 	merged := make(map[string]interface{}, len(incoming)+1)
@@ -479,6 +538,177 @@ func (c *openChoreoClient) EnsureReleaseBindingRuntimeClass(ctx context.Context,
 	})
 }
 
+// SecretSyncRevisionField is the agent-api ComponentType environmentConfigs field that drives the
+// force-sync annotation of the secret-env ExternalSecret.
+const SecretSyncRevisionField = "secretSyncRevision"
+
+// forceSyncAnnotation is the ExternalSecret annotation the agent-api ComponentType renders from
+// secretSyncRevision.
+const forceSyncAnnotation = "force-sync"
+
+// ComponentTypeDeclaresEnvironmentConfig reports whether the ComponentType (or ClusterComponentType,
+// per the component's own reference) of the component declares field as a property of its
+// environmentConfigs schema. OpenChoreo keeps unknown keys in a ReleaseBinding's
+// componentTypeEnvironmentConfigs and does not prune or reject them at render time, so a key
+// written for an older ComponentType is accepted and silently has no effect; this is the only
+// way to tell. Any failure to read the component or the type is returned as an error so callers
+// can treat "cannot tell" like "not declared".
+func (c *openChoreoClient) ComponentTypeDeclaresEnvironmentConfig(ctx context.Context, ouID, componentName, field string) (bool, error) {
+	namespaceName := c.NamespaceFor(ouID)
+	compResp, err := c.ocClient.GetComponentWithResponse(ctx, namespaceName, componentName)
+	if err != nil {
+		return false, fmt.Errorf("failed to get component %q: %w", componentName, err)
+	}
+	if compResp.StatusCode() != http.StatusOK {
+		return false, handleErrorResponse(compResp.StatusCode(), ErrorResponses{
+			JSON401: compResp.JSON401,
+			JSON403: compResp.JSON403,
+			JSON404: compResp.JSON404,
+			JSON500: compResp.JSON500,
+		})
+	}
+	if compResp.JSON200 == nil || compResp.JSON200.Spec == nil {
+		return false, fmt.Errorf("empty response from get component %q", componentName)
+	}
+
+	ref := compResp.JSON200.Spec.ComponentType
+	// The name is "{workloadType}/{componentTypeName}".
+	ctName := ref.Name
+	if idx := strings.LastIndex(ctName, "/"); idx >= 0 {
+		ctName = ctName[idx+1:]
+	}
+
+	var schema *gen.SchemaSection
+	if ref.Kind != nil && *ref.Kind == gen.ComponentSpecComponentTypeKindClusterComponentType {
+		ctResp, err := c.ocClient.GetClusterComponentTypeWithResponse(ctx, ctName)
+		if err != nil {
+			return false, fmt.Errorf("failed to get cluster component type %q: %w", ctName, err)
+		}
+		if ctResp.StatusCode() != http.StatusOK {
+			return false, handleErrorResponse(ctResp.StatusCode(), ErrorResponses{
+				JSON401: ctResp.JSON401,
+				JSON403: ctResp.JSON403,
+				JSON404: ctResp.JSON404,
+				JSON500: ctResp.JSON500,
+			})
+		}
+		if ctResp.JSON200 == nil || ctResp.JSON200.Spec == nil {
+			return false, fmt.Errorf("empty response from get cluster component type %q", ctName)
+		}
+		schema = ctResp.JSON200.Spec.EnvironmentConfigs
+	} else {
+		ctResp, err := c.ocClient.GetComponentTypeWithResponse(ctx, namespaceName, ctName)
+		if err != nil {
+			return false, fmt.Errorf("failed to get component type %q: %w", ctName, err)
+		}
+		if ctResp.StatusCode() != http.StatusOK {
+			return false, handleErrorResponse(ctResp.StatusCode(), ErrorResponses{
+				JSON401: ctResp.JSON401,
+				JSON403: ctResp.JSON403,
+				JSON404: ctResp.JSON404,
+				JSON500: ctResp.JSON500,
+			})
+		}
+		if ctResp.JSON200 == nil || ctResp.JSON200.Spec == nil {
+			return false, fmt.Errorf("empty response from get component type %q", ctName)
+		}
+		schema = ctResp.JSON200.Spec.EnvironmentConfigs
+	}
+
+	if schema == nil || schema.OpenAPIV3Schema == nil {
+		return false, nil
+	}
+	props, _ := (*schema.OpenAPIV3Schema)["properties"].(map[string]interface{})
+	_, declared := props[field]
+	return declared, nil
+}
+
+// SetReleaseBindingSecretSyncRevision sets secretSyncRevision on the release binding's
+// ComponentTypeEnvironmentConfigs for (component, environment). A changed value makes the
+// ComponentType re-render the secret-env ExternalSecret with a new force-sync annotation, which
+// makes the external-secrets operator re-fetch the secret at once. It deliberately does NOT bump
+// restartedAt: the pod restart is a separate, later write.
+//
+// No read-back is done: OpenChoreo keeps unknown keys in this map, so a read-back cannot detect a
+// ComponentType that lacks the field (callers check that with ComponentTypeDeclaresEnvironmentConfig
+// first), and IsSecretSyncRevisionApplied is the real confirmation.
+func (c *openChoreoClient) SetReleaseBindingSecretSyncRevision(ctx context.Context, ouID, componentName, environment, revision string) error {
+	namespaceName := c.NamespaceFor(ouID)
+	binding, err := c.findReleaseBindingForEnv(ctx, namespaceName, componentName, environment)
+	if err != nil {
+		return err
+	}
+	if binding == nil {
+		return fmt.Errorf("no release binding found for component %q in environment %q: %w", componentName, environment, utils.ErrNotFound)
+	}
+
+	return c.retryReleaseBindingUpdate(ctx, namespaceName, binding.Metadata.Name, func(rb *gen.ReleaseBinding) {
+		if rb.Spec.ComponentTypeEnvironmentConfigs == nil {
+			overrides := make(map[string]interface{})
+			rb.Spec.ComponentTypeEnvironmentConfigs = &overrides
+		}
+		(*rb.Spec.ComponentTypeEnvironmentConfigs)[SecretSyncRevisionField] = revision
+	})
+}
+
+// IsSecretSyncRevisionApplied reports whether the live ExternalSecrets of the binding's data
+// plane resources carry force-sync == revision, i.e. OpenChoreo has re-rendered the binding and
+// applied the result. It reads the binding's resource tree, whose nodes hold the live objects.
+// True requires at least one ExternalSecret with the annotation and none carrying a different
+// non-empty value. It says nothing about whether the external-secrets operator has re-fetched the
+// secret since; that is not observable here.
+func (c *openChoreoClient) IsSecretSyncRevisionApplied(ctx context.Context, ouID, componentName, environment, revision string) (bool, error) {
+	namespaceName := c.NamespaceFor(ouID)
+	binding, err := c.findReleaseBindingForEnv(ctx, namespaceName, componentName, environment)
+	if err != nil {
+		return false, err
+	}
+	if binding == nil {
+		return false, fmt.Errorf("no release binding found for component %q in environment %q: %w", componentName, environment, utils.ErrNotFound)
+	}
+
+	resp, err := c.ocClient.GetReleaseBindingK8sResourceTreeWithResponse(ctx, namespaceName, binding.Metadata.Name)
+	if err != nil {
+		return false, fmt.Errorf("failed to get resource tree of release binding %q: %w", binding.Metadata.Name, err)
+	}
+	if resp.StatusCode() != http.StatusOK {
+		return false, handleErrorResponse(resp.StatusCode(), ErrorResponses{
+			JSON401: resp.JSON401,
+			JSON403: resp.JSON403,
+			JSON404: resp.JSON404,
+			JSON500: resp.JSON500,
+		})
+	}
+	return forceSyncRevisionApplied(resp.JSON200, revision), nil
+}
+
+// forceSyncRevisionApplied implements IsSecretSyncRevisionApplied over a resource tree.
+func forceSyncRevisionApplied(tree *gen.K8sResourceTreeResponse, revision string) bool {
+	if tree == nil || revision == "" {
+		return false
+	}
+	matched := false
+	for _, rendered := range tree.RenderedReleases {
+		for i := range rendered.Nodes {
+			node := &rendered.Nodes[i]
+			if node.Kind != "ExternalSecret" {
+				continue
+			}
+			meta, _ := node.Object["metadata"].(map[string]interface{})
+			annotations, _ := meta["annotations"].(map[string]interface{})
+			got, _ := annotations[forceSyncAnnotation].(string)
+			switch got {
+			case "":
+			case revision:
+				matched = true
+			default:
+				return false
+			}
+		}
+	}
+	return matched
+}
+
 // ReplaceReleaseBindingWorkloadOverrides replaces the container env vars and file mounts on the
 // release binding for the given (component, environment), and sets restartedAt to trigger a
 // pod rollout — all in a single Get→mutate→Update cycle.
@@ -549,6 +779,9 @@ func (c *openChoreoClient) EnsureReleaseAndBinding(
 	envOverrides []EnvVar, fileOverrides []FileVar,
 	traitEnvConfigs map[string]interface{}, componentTypeConfigs map[string]interface{},
 ) error {
+	if err := workloadpolicy.Check(ctx, ouID); err != nil {
+		return err
+	}
 	namespaceName := c.NamespaceFor(ouID)
 
 	// Step 1: cut the release from the component's current state. The name is left to the
@@ -644,11 +877,28 @@ func (c *openChoreoClient) EnsureReleaseAndBinding(
 				if _, ok := (*ctConfigs)["runtimeClassName"]; !ok {
 					delete(*rb.Spec.ComponentTypeEnvironmentConfigs, "runtimeClassName")
 				}
+				// healthChecks belong to the build this binding now runs. The caller sends the
+				// build's checks to replace the old ones (copied above), an explicit nil to clear
+				// an earlier build's (the build has none), or nothing to keep them unchanged
+				// (the build couldn't be looked up).
+				if value, ok := (*ctConfigs)["healthChecks"]; ok && value == nil {
+					delete(*rb.Spec.ComponentTypeEnvironmentConfigs, "healthChecks")
+				}
 			}
 			// Must run after the ComponentTypeEnvironmentConfigs merge above, which would
 			// otherwise leave a stale restartedAt untouched rather than bumping it.
 			bumpRestartedAt(rb)
 		})
+	}
+
+	// A new binding has no earlier build's health checks to clear, so an explicit nil (the
+	// build has none) is left out of the create rather than sent as null. ctConfigs itself is
+	// kept as is for the 409 adoption below, where the nil still clears the existing binding's.
+	createCTConfigs := ctConfigs
+	if ctConfigs != nil {
+		if value, ok := (*ctConfigs)["healthChecks"]; ok && value == nil {
+			createCTConfigs = replaceHealthChecksInComponentTypeConfigs(ctConfigs, nil)
+		}
 	}
 
 	createBody := gen.CreateReleaseBindingJSONRequestBody{
@@ -666,7 +916,7 @@ func (c *openChoreoClient) EnsureReleaseAndBinding(
 			// whose state round-trips through the read.
 			WorkloadOverrides:               workloadOverrides,
 			TraitEnvironmentConfigs:         traitConfigs,
-			ComponentTypeEnvironmentConfigs: ctConfigs,
+			ComponentTypeEnvironmentConfigs: createCTConfigs,
 			Owner: struct {
 				ComponentName string `json:"componentName"`
 				ProjectName   string `json:"projectName"`
@@ -712,6 +962,10 @@ func (c *openChoreoClient) EnsureReleaseAndBinding(
 				if _, ok := (*ctConfigs)["runtimeClassName"]; !ok {
 					delete(*rb.Spec.ComponentTypeEnvironmentConfigs, "runtimeClassName")
 				}
+				// As above: an explicit nil clears an earlier build's health checks.
+				if value, ok := (*ctConfigs)["healthChecks"]; ok && value == nil {
+					delete(*rb.Spec.ComponentTypeEnvironmentConfigs, "healthChecks")
+				}
 			}
 			bumpRestartedAt(rb)
 		})
@@ -732,6 +986,9 @@ func (c *openChoreoClient) EnsureReleaseAndBinding(
 // It finds the release name deployed in the source environment, then creates or updates
 // a release binding in the target environment using the naming convention {componentName}-{targetEnv}.
 func (c *openChoreoClient) PromoteComponent(ctx context.Context, ouID, projectName, componentName, sourceEnvironment, targetEnvironment string, envOverrides []EnvVar, fileOverrides []FileVar, traitEnvConfigs map[string]interface{}, componentTypeConfigs map[string]interface{}) error {
+	if err := workloadpolicy.Check(ctx, ouID); err != nil {
+		return err
+	}
 	namespaceName := c.NamespaceFor(ouID)
 	// Step 1: List release bindings for the component to find the source release name
 	bindingsResp, err := c.ocClient.ListReleaseBindingsWithResponse(ctx, namespaceName, &gen.ListReleaseBindingsParams{
@@ -749,8 +1006,11 @@ func (c *openChoreoClient) PromoteComponent(ctx context.Context, ouID, projectNa
 		})
 	}
 
-	// Step 2: Find the release name deployed in the source environment
+	// Step 2: Find the release name deployed in the source environment, and the health checks
+	// of the build it runs: they belong to that build, so they travel with it to the target
+	// whatever the caller chose for the environment's own configuration.
 	var sourceReleaseName string
+	var sourceHealthChecks interface{}
 	if bindingsResp.JSON200 != nil {
 		for _, b := range bindingsResp.JSON200.Items {
 			if b.Spec == nil {
@@ -761,6 +1021,9 @@ func (c *openChoreoClient) PromoteComponent(ctx context.Context, ouID, projectNa
 					return fmt.Errorf("no release found in source environment %s: %w", sourceEnvironment, utils.ErrNotFound)
 				}
 				sourceReleaseName = *b.Spec.ReleaseName
+				if b.Spec.ComponentTypeEnvironmentConfigs != nil {
+					sourceHealthChecks = (*b.Spec.ComponentTypeEnvironmentConfigs)["healthChecks"]
+				}
 				break
 			}
 		}
@@ -829,6 +1092,10 @@ func (c *openChoreoClient) PromoteComponent(ctx context.Context, ouID, projectNa
 			if ctConfigs != nil {
 				binding.Spec.ComponentTypeEnvironmentConfigs = ctConfigs
 			}
+			// Set the target's health checks to those of the build it now runs (the source's), or
+			// remove them when the source has none. Must come after the line above, which for a
+			// gVisor target replaces all of the target's settings and would otherwise drop them.
+			binding.Spec.ComponentTypeEnvironmentConfigs = replaceHealthChecksInComponentTypeConfigs(binding.Spec.ComponentTypeEnvironmentConfigs, sourceHealthChecks)
 			// Force a pod rollout, for the same reason Deploy does: a re-promotion
 			// whose source release and resolved overrides are unchanged writes back a
 			// byte-identical spec, which Kubernetes treats as a no-op — no reconcile,
@@ -857,7 +1124,7 @@ func (c *openChoreoClient) PromoteComponent(ctx context.Context, ouID, projectNa
 				State:                           &activeState,
 				WorkloadOverrides:               workloadOverrides,
 				TraitEnvironmentConfigs:         traitConfigs,
-				ComponentTypeEnvironmentConfigs: ctConfigs,
+				ComponentTypeEnvironmentConfigs: replaceHealthChecksInComponentTypeConfigs(ctConfigs, sourceHealthChecks),
 				Owner: struct {
 					ComponentName string `json:"componentName"`
 					ProjectName   string `json:"projectName"`
@@ -1209,6 +1476,103 @@ func FindFirstEnvironment(promotionPaths []models.PromotionPath) string {
 	return order[0]
 }
 
+// ListAgentDeploymentStates lists the release bindings of the given agents (component names,
+// unique in the namespace) and turns each into the agent's status and last deploy time in that
+// environment. Only the agents' bindings are read: OpenChoreo labels every binding with its
+// component (openchoreo.dev/component), so Kubernetes filters by that label, a batch of names
+// at a time, and bindings of other components in the namespace are never read. The status
+// comes from the binding alone (no runtime state lookup), so the cost grows with the number of
+// agents' bindings, not with calls per agent.
+func (c *openChoreoClient) ListAgentDeploymentStates(ctx context.Context, ouID string, agentNames []string) ([]models.AgentDeploymentState, error) {
+	namespaceName := c.NamespaceFor(ouID)
+	batches := slices.Collect(slices.Chunk(agentNames, agentNamesPerBindingQuery))
+	results := make([][]models.AgentDeploymentState, len(batches))
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(maxConcurrentBindingQueries)
+	for i, names := range batches {
+		labelSelector := gen.LabelSelectorParam(componentLabelKey + " in (" + strings.Join(names, ",") + ")")
+		g.Go(func() error {
+			states, err := c.listDeploymentStatesMatching(gctx, namespaceName, labelSelector)
+			results[i] = states
+			return err
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return nil, err
+	}
+	return slices.Concat(results...), nil
+}
+
+// listDeploymentStatesMatching lists the release bindings that match the label selector,
+// following the cursor, and fails rather than return part of the set.
+func (c *openChoreoClient) listDeploymentStatesMatching(
+	ctx context.Context, namespaceName string, labelSelector gen.LabelSelectorParam,
+) ([]models.AgentDeploymentState, error) {
+	states := []models.AgentDeploymentState{}
+	var cursor *gen.CursorParam
+	seen := map[string]bool{}
+	for page := 0; page < maxListPages; page++ {
+		resp, err := c.ocClient.ListReleaseBindingsWithResponse(ctx, namespaceName, &gen.ListReleaseBindingsParams{
+			LabelSelector: &labelSelector,
+			Limit:         &defaultListLimit,
+			Cursor:        cursor,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("failed to list release bindings: %w", err)
+		}
+		if resp.StatusCode() != http.StatusOK {
+			return nil, handleErrorResponse(resp.StatusCode(), ErrorResponses{
+				JSON401: resp.JSON401,
+				JSON403: resp.JSON403,
+				JSON404: resp.JSON404,
+				JSON500: resp.JSON500,
+			})
+		}
+		if resp.JSON200 == nil {
+			// No list body is an empty namespace only on the first page; on a later one the
+			// list was cut short, and returning part of it would hide deployments.
+			if page == 0 {
+				return states, nil
+			}
+			return nil, fmt.Errorf("failed to list release bindings: page %d returned no binding list", page+1)
+		}
+
+		for i := range resp.JSON200.Items {
+			binding := &resp.JSON200.Items[i]
+			if binding.Spec == nil {
+				continue
+			}
+			state := models.AgentDeploymentState{
+				ProjectName:     binding.Spec.Owner.ProjectName,
+				AgentName:       binding.Spec.Owner.ComponentName,
+				EnvironmentName: binding.Spec.Environment,
+				// An empty runtime state means "not looked up": the status follows the
+				// binding's own conditions (see runtimeReplicaState).
+				Status: determineDeploymentStatus(binding, runtimeReplicaState{}),
+			}
+			if t := getLastDeployedTime(binding); !t.IsZero() {
+				state.LastDeployedAt = &t
+			}
+			states = append(states, state)
+		}
+
+		nextCursor := resp.JSON200.Pagination.NextCursor
+		if nextCursor == nil || *nextCursor == "" {
+			return states, nil
+		}
+		// A cursor already followed would list the same bindings again, round and round.
+		if seen[*nextCursor] {
+			return nil, fmt.Errorf("failed to list release bindings: pagination cursor %q repeated", *nextCursor)
+		}
+		seen[*nextCursor] = true
+		next := gen.CursorParam(*nextCursor)
+		cursor = &next
+	}
+	// Still more pages after the cap: the set is incomplete, so fail rather than show some
+	// agents as not deployed.
+	return nil, fmt.Errorf("failed to list release bindings: more than %d pages", maxListPages)
+}
+
 // PipelineEnvironments returns every environment the deployment pipeline covers, in
 // promotion order (first/dev first). Callers that must provision an agent for the whole
 // pipeline rather than just its entry point use this — configuring only the first
@@ -1438,16 +1802,15 @@ func (c *openChoreoClient) fetchRuntimeReplicaState(ctx context.Context, namespa
 	return state
 }
 
-// agentStartupBudget bounds how long an agent may report "still starting" before the
-// deployment is called failed instead.
+// agentStartupBudget is the least time an agent may report "still starting" before the
+// deployment is called failed instead. bootBudget raises it for an agent whose startup
+// check allows longer.
 //
-// The number comes from the probes the agent-api component type renders (see
-// component-types/agent-api.yaml): a startup probe of initialDelaySeconds 10 +
-// periodSeconds 5 x failureThreshold 60 = 310s, after which kubelet kills the container
-// and the warm pool replaces the pod. The extra slack covers what happens before the
-// container starts at all — pulling the agent image and running the instrumentation init
-// container — which is charged to the same clock, because the only timestamp available
-// is the binding's (getLastDeployedTime), not the container's.
+// The number comes from the default startup probe the agent-api component type renders
+// (see component-types/agent-api.yaml): initialDelaySeconds 10 + periodSeconds 5 x
+// failureThreshold 60 = 310s, after which kubelet kills the container and the warm pool
+// replaces the pod, plus slack for what happens before the container starts (see
+// agentPreStartMargin). It is the floor for a short or switched-off startup check.
 //
 // Past this point the startup probe has already given up at least once, so nothing is
 // still starting. Observed case: an agent throttled at its 100m CPU limit never finished
@@ -1455,8 +1818,137 @@ func (c *openChoreoClient) fetchRuntimeReplicaState(ctx context.Context, namespa
 // showed "in progress" indefinitely.
 const agentStartupBudget = 10 * time.Minute
 
+// agentPreStartMargin covers what happens before the container starts at all — scheduling
+// the pod, pulling the agent image and running the instrumentation init container. It is
+// charged to the same clock as the startup probe, because the only timestamp available is
+// the binding's (deployAttemptTime), not the container's.
+const agentPreStartMargin = 5 * time.Minute
+
+// bootBudget returns how long this binding's agent may report "still starting" before the
+// deployment is called failed: the longest it may take to become ready, plus
+// agentPreStartMargin, and never less than agentStartupBudget. That longest is the longer of
+// its startup probe's window and its first readiness check; with the startup check off,
+// also its liveness probe's window.
+//
+// Example: a startup check of initial delay 10s + interval 10s x 120 failures allowed has a
+// window of 1210s, so the budget is 1210s + 5m = about 25 minutes. With the default checks
+// (startup 310s) the budget is 10m10s; shorter or switched-off checks get the 10-minute floor.
+func bootBudget(binding *gen.ReleaseBinding) time.Duration {
+	healthChecks := bindingHealthChecks(binding)
+	longest := max(startupProbeWindow(healthChecks.Startup), firstReadinessCheck(healthChecks.Readiness))
+
+	// With the startup check on, liveness waits until it passes, so liveness cannot let the
+	// agent start for longer. With it off, liveness runs from container start, and the agent
+	// may keep starting until liveness gives up: the console tells users to give liveness an
+	// initial delay longer than the agent takes to start.
+	startupOff := healthChecks.Startup != nil && !utils.BoolPointerAsBool(healthChecks.Startup.Enabled, true)
+	if startupOff {
+		longest = max(longest, livenessProbeWindow(healthChecks.Liveness))
+	}
+
+	budget := longest + agentPreStartMargin
+	if budget < agentStartupBudget {
+		return agentStartupBudget
+	}
+	return budget
+}
+
+// bindingHealthChecks returns the health checks written onto the binding together with its
+// release; agent-api.yaml renders the agent's probes from them. None written, or a value
+// that can't be read, gives empty checks, which stand for the default probes.
+func bindingHealthChecks(binding *gen.ReleaseBinding) models.HealthChecks {
+	if binding.Spec == nil || binding.Spec.ComponentTypeEnvironmentConfigs == nil {
+		return models.HealthChecks{}
+	}
+	healthChecks, err := healthChecksFromMap(*binding.Spec.ComponentTypeEnvironmentConfigs)
+	if err != nil {
+		slog.Debug("failed to read the health checks, using the default boot budget",
+			"binding", binding.Metadata.Name, "error", err)
+		return models.HealthChecks{}
+	}
+	if healthChecks == nil {
+		return models.HealthChecks{}
+	}
+	return *healthChecks
+}
+
+// startupProbeWindow returns how long kubelet gives the agent's startup probe before it
+// restarts the container (see restartWindow). Returns 0 when the startup check is switched
+// off, as there is no probe to wait for.
+func startupProbeWindow(startup *models.HealthCheck) time.Duration {
+	// Not set: the default probe. Set: each field that is not set falls back to its default.
+	if startup == nil {
+		startup = &models.HealthCheck{}
+	}
+
+	// Switched off: no startup probe renders.
+	if !utils.BoolPointerAsBool(startup.Enabled, true) {
+		return 0
+	}
+
+	return restartWindow(startup, utils.StartupCheckDefaults)
+}
+
+// livenessProbeWindow returns how long kubelet gives the agent's liveness probe, from
+// container start, before it restarts the container (see restartWindow). Returns 0 when
+// there is no liveness probe: none is rendered unless the check is set and not switched off.
+func livenessProbeWindow(liveness *models.HealthCheck) time.Duration {
+	// Not set, or switched off: no liveness probe renders.
+	if liveness == nil || !utils.BoolPointerAsBool(liveness.Enabled, true) {
+		return 0
+	}
+
+	return restartWindow(liveness, utils.LivenessCheckDefaults)
+}
+
+// restartWindow returns how long a probe that keeps failing takes before kubelet restarts the
+// container: initial delay + the longer of interval and timeout x failures allowed. A probe
+// still running when the next is due delays it, so the longer of the two is the real gap
+// between attempts. A field that is not set falls back to its default.
+func restartWindow(check *models.HealthCheck, defaults utils.HealthCheckDefaults) time.Duration {
+	initialDelay := int64(utils.IntPointerAsInt(check.InitialDelaySeconds, defaults.InitialDelaySeconds))
+	period := int64(utils.IntPointerAsInt(check.PeriodSeconds, defaults.PeriodSeconds))
+	timeout := int64(utils.IntPointerAsInt(check.TimeoutSeconds, defaults.TimeoutSeconds))
+	failures := int64(utils.IntPointerAsInt(check.FailureThreshold, defaults.FailureThreshold))
+	seconds := initialDelay + max(period, timeout)*failures
+
+	// Agent Manager validates health checks before saving them, but the binding can also be
+	// edited in OpenChoreo directly, whose schema sets only minimums. Keep the window between
+	// 0 and the most time.Duration can hold with agentPreStartMargin still added, so a huge
+	// window does not wrap around to a short or negative one.
+	maxSeconds := int64((math.MaxInt64 - agentPreStartMargin) / time.Second)
+	seconds = min(max(seconds, 0), maxSeconds)
+	return time.Duration(seconds) * time.Second
+}
+
+// firstReadinessCheck returns the latest the agent's first readiness check can run: its
+// initial delay + one interval. Kubelet runs no readiness check before the initial delay,
+// counted from container start whether or not a startup check is on, and the first one can
+// land up to an interval after it. An agent that loads a model behind a long readiness delay
+// cannot be ready sooner. Returns 0 when the readiness check is switched off: the agent is
+// ready as soon as it is running.
+func firstReadinessCheck(readiness *models.HealthCheck) time.Duration {
+	// Not set: the default probe. Set: each field that is not set falls back to its default.
+	if readiness == nil {
+		readiness = &models.HealthCheck{}
+	}
+
+	// Switched off: no readiness probe renders.
+	if !utils.BoolPointerAsBool(readiness.Enabled, true) {
+		return 0
+	}
+
+	// Each is an int32, so the sum fits in time.Duration; only a negative value from a direct
+	// edit in OpenChoreo needs guarding.
+	defaults := utils.ReadinessCheckDefaults
+	initialDelay := int64(utils.IntPointerAsInt(readiness.InitialDelaySeconds, defaults.InitialDelaySeconds))
+	period := int64(utils.IntPointerAsInt(readiness.PeriodSeconds, defaults.PeriodSeconds))
+	seconds := max(initialDelay+period, 0)
+	return time.Duration(seconds) * time.Second
+}
+
 // bootDeadlineExceeded reports whether a booting agent has been booting for longer than
-// any pod could plausibly take to start.
+// its pod could plausibly take to start (bootBudget).
 //
 // Measured from deployAttemptTime, never from getLastDeployedTime: the latter falls back
 // to the binding's creation timestamp, which would date a rollout that has just started
@@ -1470,7 +1962,7 @@ func bootDeadlineExceeded(binding *gen.ReleaseBinding) bool {
 	if started.IsZero() {
 		return false
 	}
-	return time.Since(started) > agentStartupBudget
+	return time.Since(started) > bootBudget(binding)
 }
 
 // probedPorts lists the ports the platform's TCP startup probe targets, taken from the
@@ -1547,7 +2039,7 @@ func determineDeploymentStatus(binding *gen.ReleaseBinding, runtime runtimeRepli
 							"binding", binding.Metadata.Name,
 							"environment", bindingEnvironment(binding),
 							"elapsed", time.Since(deployAttemptTime(binding)).Round(time.Second),
-							"budget", agentStartupBudget,
+							"budget", bootBudget(binding),
 							"probedPorts", probedPorts(binding),
 							"desiredReplicas", runtime.desired,
 							"readyReplicas", runtime.ready)
@@ -1623,6 +2115,18 @@ func toDeploymentDetailsResponse(binding *gen.ReleaseBinding, componentRelease *
 		lastDeployedAt = &t
 	}
 
+	// The health checks this environment runs: those of the build it runs, written onto the
+	// binding with its release. A value that can't be read is left out rather than failing the
+	// whole deployment list, as when reading an agent.
+	var healthChecks *models.HealthChecks
+	if binding.Spec.ComponentTypeEnvironmentConfigs != nil {
+		var err error
+		healthChecks, err = healthChecksFromMap(*binding.Spec.ComponentTypeEnvironmentConfigs)
+		if err != nil {
+			slog.Warn("failed to read an environment's health checks", "binding", binding.Metadata.Name, "error", err)
+		}
+	}
+
 	return &models.DeploymentResponse{
 		ImageId:                    deployedImage,
 		Status:                     status,
@@ -1632,6 +2136,7 @@ func toDeploymentDetailsResponse(binding *gen.ReleaseBinding, componentRelease *
 		PromotionTargetEnvironment: promotionTargetEnv,
 		LastDeployedAt:             lastDeployedAt,
 		Endpoints:                  endpoints,
+		HealthChecks:               healthChecks,
 	}, nil
 }
 
@@ -1722,6 +2227,11 @@ func extractEndpointsFromBinding(binding *gen.ReleaseBinding, workloadEndpoints 
 
 // UpdateDeploymentState updates the state of a deployment (Active or Undeploy)
 func (c *openChoreoClient) UpdateDeploymentState(ctx context.Context, ouID, projectName, componentName, environment string, state gen.ReleaseBindingSpecState) error {
+	if state == gen.ReleaseBindingSpecStateActive {
+		if err := workloadpolicy.Check(ctx, ouID); err != nil {
+			return err
+		}
+	}
 	namespaceName := c.NamespaceFor(ouID)
 	// List release bindings for the component
 	bindingsResp, err := c.ocClient.ListReleaseBindingsWithResponse(ctx, namespaceName, &gen.ListReleaseBindingsParams{
@@ -1757,6 +2267,13 @@ func (c *openChoreoClient) UpdateDeploymentState(ctx context.Context, ouID, proj
 		return fmt.Errorf("no release binding found for environment %s: %w", environment, utils.ErrNotFound)
 	}
 
+	if state == gen.ReleaseBindingSpecStateActive && targetBinding.Metadata.Annotations != nil && (*targetBinding.Metadata.Annotations)["cloud.wso2.com/lifecycle-suspended-at"] != "" {
+		return workloadpolicy.ErrSuspended
+	}
+	// An explicit stop supersedes the lifecycle restore intent.
+	if state == gen.ReleaseBindingSpecStateUndeploy && targetBinding.Metadata.Annotations != nil {
+		delete(*targetBinding.Metadata.Annotations, "cloud.wso2.com/lifecycle-suspended-at")
+	}
 	// Update the state
 	targetBinding.Spec.State = &state
 
@@ -1836,23 +2353,101 @@ func findDeployedImageFromComponentRelease(release *gen.ComponentRelease) string
 // deploy: status is populated only once the binding reconciles. Callers must
 // distinguish it from an error and retry rather than publish.
 //
-// Selection: an agent component declares exactly one endpoint (the agent-api
-// ComponentType requires at least one, and buildEndpoints emits exactly one),
-// so the first endpoint carrying a ServiceURL is taken. Scheme is defaulted to
-// http when absent — nothing in this repo reads it today, and the in-cluster
-// hop to an agent's container is plain HTTP.
+// Selection: see bindingServiceURL. A binding with no HTTP endpoint returns "",
+// the same as one that has not reconciled.
 func (c *openChoreoClient) GetReleaseBindingServiceURL(ctx context.Context, ouID, componentName, environment string) (string, error) {
 	binding, err := c.findReleaseBindingForEnv(ctx, c.NamespaceFor(ouID), componentName, environment)
 	if err != nil {
 		return "", fmt.Errorf("failed to find release binding for %s: %w", componentName, err)
 	}
-	return bindingServiceURL(binding), nil
+	return bindingServiceURL(binding, componentName), nil
+}
+
+// ErrReleaseBindingNotFound means the component has no release binding in the environment.
+// It also matches utils.ErrNotFound.
+var ErrReleaseBindingNotFound = fmt.Errorf("release binding: %w", utils.ErrNotFound)
+
+// ErrEndpointNotFound means the binding has no endpoint with the requested name.
+var ErrEndpointNotFound = errors.New("endpoint not found on release binding")
+
+// ErrAmbiguousReleaseBinding means the component has more than one release binding in the environment, one per
+// deployment track for example, and no binding name was given to pick one.
+var ErrAmbiguousReleaseBinding = errors.New("more than one release binding")
+
+// ErrReleaseBindingMismatch means the named release binding is for another project or environment.
+var ErrReleaseBindingMismatch = errors.New("release binding is for another project or environment")
+
+// GetReleaseBindingEndpointServiceURL returns the in-cluster service URL of the named endpoint
+// of a component's release binding in an environment, scoped to the project so a same-named
+// component in another project is never picked. releaseBindingName picks the binding when the
+// component has more than one in the environment; empty, the environment's only binding is used.
+// It returns "" with a nil error while the binding exists but has not reconciled the endpoint's
+// URL yet, ErrReleaseBindingNotFound when there is no such binding, ErrAmbiguousReleaseBinding
+// when no name is given and there is more than one, ErrReleaseBindingMismatch when the named
+// binding is for another project or environment, and ErrEndpointNotFound when the binding has
+// reconciled endpoints and none is named endpointName.
+func (c *openChoreoClient) GetReleaseBindingEndpointServiceURL(
+	ctx context.Context, ouID, projectName, componentName, endpointName, environment, releaseBindingName string,
+) (string, error) {
+	items, err := c.listComponentReleaseBindings(ctx, c.NamespaceFor(ouID), componentName)
+	if err != nil {
+		return "", fmt.Errorf("failed to find release binding for %s: %w", componentName, err)
+	}
+	binding, err := selectProjectReleaseBinding(items, projectName, componentName, environment, releaseBindingName)
+	if err != nil {
+		return "", err
+	}
+	if binding.Status == nil || binding.Status.Endpoints == nil || len(*binding.Status.Endpoints) == 0 {
+		return "", nil
+	}
+	for _, ep := range *binding.Status.Endpoints {
+		if ep.Name != endpointName {
+			continue
+		}
+		return serviceURLString(ep.ServiceURL), nil
+	}
+	return "", fmt.Errorf("endpoint %q on component %q: %w", endpointName, componentName, ErrEndpointNotFound)
+}
+
+// selectProjectReleaseBinding picks the component's binding in the project and environment: the one named
+// bindingName, or else the only one.
+func selectProjectReleaseBinding(items []gen.ReleaseBinding, projectName, componentName, env, bindingName string) (*gen.ReleaseBinding, error) {
+	if bindingName != "" {
+		for i, b := range items {
+			if b.Metadata.Name != bindingName {
+				continue
+			}
+			if b.Spec == nil || b.Spec.Environment != env || b.Spec.Owner.ProjectName != projectName {
+				return nil, fmt.Errorf("release binding %q of component %q: %w", bindingName, componentName, ErrReleaseBindingMismatch)
+			}
+			return &items[i], nil
+		}
+		return nil, fmt.Errorf("no release binding %q for component %q: %w", bindingName, componentName, ErrReleaseBindingNotFound)
+	}
+	var matches []int
+	for i, b := range items {
+		if b.Spec != nil && b.Spec.Environment == env && b.Spec.Owner.ProjectName == projectName {
+			matches = append(matches, i)
+		}
+	}
+	switch len(matches) {
+	case 0:
+		return nil, fmt.Errorf("no release binding for component %q in environment %q: %w", componentName, env, ErrReleaseBindingNotFound)
+	case 1:
+		return &items[matches[0]], nil
+	}
+	names := make([]string, 0, len(matches))
+	for _, i := range matches {
+		names = append(names, items[i].Metadata.Name)
+	}
+	return nil, fmt.Errorf("component %q has %d release bindings in environment %q (%s): %w",
+		componentName, len(matches), env, strings.Join(names, ", "), ErrAmbiguousReleaseBinding)
 }
 
 // ReleaseBindingRollout is the release an environment's binding points at, and whether it serves it yet.
 type ReleaseBindingRollout struct {
 	ServiceURL string
-	// ExternalURL is the first endpoint's (by name) gateway URL, or "" before it is routed.
+	// ExternalURL is the gateway URL of the same endpoint as ServiceURL, or "" before it is routed.
 	ExternalURL string
 	ReleaseName string
 	// Serving is false until the release's workload finishes rolling out, so old pods are gone.
@@ -1871,8 +2466,8 @@ func (c *openChoreoClient) GetReleaseBindingRollout(ctx context.Context, ouID, c
 	}
 	status := determineDeploymentStatus(binding, runtimeReplicaState{})
 	rollout := ReleaseBindingRollout{
-		ServiceURL:  bindingServiceURL(binding),
-		ExternalURL: bindingExternalURL(binding),
+		ServiceURL:  bindingServiceURL(binding, componentName),
+		ExternalURL: bindingExternalURL(binding, componentName),
 		Serving:     status == DeploymentStatusActive,
 		Deployed:    status != DeploymentStatusSuspended,
 	}
@@ -1922,43 +2517,203 @@ func componentReleaseTraits(release *gen.ComponentRelease) []TraitType {
 	return traits
 }
 
-// bindingExternalURL picks by endpoint name, matching GetComponentEndpoints' TLS rule.
-func bindingExternalURL(binding *gen.ReleaseBinding) string {
-	if binding.Status == nil || binding.Status.Endpoints == nil {
-		return ""
-	}
-	endpoints := slices.Clone(*binding.Status.Endpoints)
-	slices.SortFunc(endpoints, func(a, b gen.EndpointURLStatus) int { return strings.Compare(a.Name, b.Name) })
-	for _, ep := range endpoints {
-		if ep.ExternalURLs == nil {
-			continue
-		}
-		u := ep.ExternalURLs.Http
-		if config.GetConfig().TLSConfig.EnableTLS {
-			u = ep.ExternalURLs.Https
-		}
-		if u != nil {
-			return buildEndpointURLString(u)
-		}
-	}
-	return ""
+// ReleaseAgentAPIKeyTrait is how the env-injection trait frozen into a component release
+// delivers the agent API key.
+type ReleaseAgentAPIKeyTrait struct {
+	// Attached is true when the release carries the env-injection trait. Agents without it
+	// (buildpacks other than Python and Ballerina, kind-sourced agents) get no agent API key.
+	Attached bool
+	// TakesEnvVarKey is true when an empty agentApiKeySecretRef makes the trait leave the key to
+	// the agent's AMP_AGENT_API_KEY env var, or when the release has no env-injection trait.
+	// Releases cut before the trait learned that fetch the key from agentApiKeySecretRef whatever
+	// its value, so an empty one leaves their pods referencing a Secret that is never created.
+	TakesEnvVarKey bool
+	// SecretRef and SecretProperty are the remote store path the release's trait instance was
+	// given. Only agents created before the key moved to the env var have one.
+	SecretRef      string
+	SecretProperty string
 }
 
-// bindingServiceURL is the first endpoint's in-cluster URL, or "" before the binding reconciles.
-func bindingServiceURL(binding *gen.ReleaseBinding) string {
-	if binding == nil || binding.Status == nil || binding.Status.Endpoints == nil {
+// GetReleaseAgentAPIKeyTrait reads how the release bound in the environment delivers the agent
+// API key. An environment with no bound release reports TakesEnvVarKey, as there is no frozen
+// trait to contradict it.
+func (c *openChoreoClient) GetReleaseAgentAPIKeyTrait(ctx context.Context, ouID, componentName, environment string) (ReleaseAgentAPIKeyTrait, error) {
+	namespace := c.NamespaceFor(ouID)
+	binding, err := c.findReleaseBindingForEnv(ctx, namespace, componentName, environment)
+	if err != nil {
+		return ReleaseAgentAPIKeyTrait{}, fmt.Errorf("failed to find release binding for %s: %w", componentName, err)
+	}
+	if binding == nil || binding.Spec == nil || binding.Spec.ReleaseName == nil || *binding.Spec.ReleaseName == "" {
+		return ReleaseAgentAPIKeyTrait{TakesEnvVarKey: true}, nil
+	}
+	releaseName := *binding.Spec.ReleaseName
+	resp, err := c.ocClient.GetComponentReleaseWithResponse(ctx, namespace, releaseName)
+	if err != nil {
+		return ReleaseAgentAPIKeyTrait{}, fmt.Errorf("failed to get component release %s: %w", releaseName, err)
+	}
+	if resp.StatusCode() != http.StatusOK {
+		return ReleaseAgentAPIKeyTrait{}, handleErrorResponse(resp.StatusCode(), ErrorResponses{
+			JSON401: resp.JSON401,
+			JSON403: resp.JSON403,
+			JSON404: resp.JSON404,
+			JSON500: resp.JSON500,
+		})
+	}
+	if resp.JSON200 == nil {
+		return ReleaseAgentAPIKeyTrait{}, fmt.Errorf("invalid OpenChoreo response: missing component release %q payload", releaseName)
+	}
+	return releaseAgentAPIKeyTrait(resp.JSON200), nil
+}
+
+// GetReleaseBindingAgentAPIKeySecretRef returns the env-injection trait's per-environment
+// agentApiKeySecretRef on the component's release binding in the environment, or "" when the
+// binding or the setting does not exist.
+func (c *openChoreoClient) GetReleaseBindingAgentAPIKeySecretRef(ctx context.Context, ouID, componentName, environment string) (string, error) {
+	binding, err := c.findReleaseBindingForEnv(ctx, c.NamespaceFor(ouID), componentName, environment)
+	if err != nil {
+		return "", fmt.Errorf("failed to find release binding for %s: %w", componentName, err)
+	}
+	return bindingAgentAPIKeySecretRef(binding, componentName), nil
+}
+
+// bindingAgentAPIKeySecretRef reads the env-injection trait's agentApiKeySecretRef from a
+// release binding's per-environment trait configs.
+func bindingAgentAPIKeySecretRef(binding *gen.ReleaseBinding, componentName string) string {
+	if binding == nil || binding.Spec == nil || binding.Spec.TraitEnvironmentConfigs == nil {
 		return ""
 	}
-	for _, ep := range *binding.Status.Endpoints {
-		if ep.ServiceURL == nil || strings.TrimSpace(ep.ServiceURL.Host) == "" {
+	cfg, _ := (*binding.Spec.TraitEnvironmentConfigs)[componentName+"-"+string(TraitEnvInjection)].(map[string]interface{})
+	ref, _ := cfg["agentApiKeySecretRef"].(string)
+	return ref
+}
+
+// releaseAgentAPIKeyTrait reads the env-injection trait frozen into release. The trait leaves
+// the key to the env var when its ExternalSecret is gated by includeWhen.
+func releaseAgentAPIKeyTrait(release *gen.ComponentRelease) ReleaseAgentAPIKeyTrait {
+	result := ReleaseAgentAPIKeyTrait{TakesEnvVarKey: true}
+	if release.Spec == nil {
+		return result
+	}
+	if release.Spec.Traits != nil {
+		for _, trait := range *release.Spec.Traits {
+			if name, _ := trait["name"].(string); name != string(TraitEnvInjection) {
+				continue
+			}
+			result.Attached = true
+			spec, _ := trait["spec"].(map[string]interface{})
+			creates, _ := spec["creates"].([]interface{})
+			for _, item := range creates {
+				create, _ := item.(map[string]interface{})
+				template, _ := create["template"].(map[string]interface{})
+				if kind, _ := template["kind"].(string); kind != "ExternalSecret" {
+					continue
+				}
+				if includeWhen, _ := create["includeWhen"].(string); includeWhen == "" {
+					result.TakesEnvVarKey = false
+				}
+			}
+		}
+	}
+	if profile := release.Spec.ComponentProfile; profile != nil && profile.Traits != nil {
+		for _, trait := range *profile.Traits {
+			if trait.Name != string(TraitEnvInjection) || trait.Parameters == nil {
+				continue
+			}
+			result.SecretRef, _ = (*trait.Parameters)["agentApiKeySecretRef"].(string)
+			result.SecretProperty, _ = (*trait.Parameters)["agentApiKeySecretProperty"].(string)
+		}
+	}
+	return result
+}
+
+// bindingExternalURL is the gateway URL of the agent's HTTP endpoint (see agentHTTPEndpoint), taking
+// the https URL when TLS is enabled, as GetComponentEndpoints does. "" before the endpoint is routed.
+func bindingExternalURL(binding *gen.ReleaseBinding, componentName string) string {
+	ep := agentHTTPEndpoint(binding, componentName)
+	if ep == nil || ep.ExternalURLs == nil {
+		return ""
+	}
+	u := ep.ExternalURLs.Http
+	if config.GetConfig().TLSConfig.EnableTLS {
+		u = ep.ExternalURLs.Https
+	}
+	if u == nil {
+		return ""
+	}
+	return buildEndpointURLString(u)
+}
+
+// AgentEndpointName is the name an agent component's own endpoint carries in its workload.
+func AgentEndpointName(componentName string) string {
+	return componentName + "-endpoint"
+}
+
+// bindingServiceURL is the in-cluster URL of the agent's HTTP endpoint (see agentHTTPEndpoint), or ""
+// when the binding has none yet.
+func bindingServiceURL(binding *gen.ReleaseBinding, componentName string) string {
+	ep := agentHTTPEndpoint(binding, componentName)
+	if ep == nil {
+		return ""
+	}
+	return serviceURLString(ep.ServiceURL)
+}
+
+// agentHTTPEndpoint is the endpoint the agent serves HTTP on: the one named
+// AgentEndpointName(componentName) when it serves HTTP, otherwise the HTTP endpoint whose name sorts
+// first. The binding lists endpoints in no fixed order, so the fallback goes by name to stay the same
+// across reconciles. nil when no endpoint serves HTTP with an in-cluster address.
+func agentHTTPEndpoint(binding *gen.ReleaseBinding, componentName string) *gen.EndpointURLStatus {
+	if binding == nil || binding.Status == nil || binding.Status.Endpoints == nil {
+		return nil
+	}
+	own := AgentEndpointName(componentName)
+	var picked *gen.EndpointURLStatus
+	for i := range *binding.Status.Endpoints {
+		ep := &(*binding.Status.Endpoints)[i]
+		if !servesHTTP(ep) {
 			continue
 		}
-		svc := *ep.ServiceURL
-		if svc.Scheme == nil || strings.TrimSpace(*svc.Scheme) == "" {
-			scheme := "http"
-			svc.Scheme = &scheme
+		if ep.Name == own {
+			return ep
 		}
-		return buildEndpointURLString(&svc)
+		if picked == nil || ep.Name < picked.Name {
+			picked = ep
+		}
 	}
-	return ""
+	return picked
+}
+
+// servesHTTP reports whether an endpoint has an in-cluster address that takes HTTP: its declared type,
+// when the status carries one, is HTTP or GraphQL, and its service URL's scheme is http or https.
+func servesHTTP(ep *gen.EndpointURLStatus) bool {
+	if ep.Type != nil && *ep.Type != "" &&
+		!strings.EqualFold(string(*ep.Type), string(gen.EndpointURLStatusTypeHTTP)) &&
+		!strings.EqualFold(string(*ep.Type), string(gen.EndpointURLStatusTypeGraphQL)) {
+		return false
+	}
+	if serviceURLString(ep.ServiceURL) == "" {
+		return false
+	}
+	scheme := serviceURLScheme(ep.ServiceURL)
+	return scheme == "http" || scheme == "https"
+}
+
+// serviceURLString renders an endpoint's in-cluster URL with its scheme lowercased, taking http when
+// the scheme is absent. "" when there is no host.
+func serviceURLString(serviceURL *gen.EndpointURL) string {
+	if serviceURL == nil || strings.TrimSpace(serviceURL.Host) == "" {
+		return ""
+	}
+	svc := *serviceURL
+	scheme := serviceURLScheme(serviceURL)
+	svc.Scheme = &scheme
+	return buildEndpointURLString(&svc)
+}
+
+// serviceURLScheme is the URL's scheme, lowercased, or http when it has none.
+func serviceURLScheme(serviceURL *gen.EndpointURL) string {
+	if serviceURL.Scheme == nil || strings.TrimSpace(*serviceURL.Scheme) == "" {
+		return "http"
+	}
+	return strings.ToLower(strings.TrimSpace(*serviceURL.Scheme))
 }

@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -64,14 +65,28 @@ func TestAgentThunderEndpointResolverCanBeConfiguredAfterFactoryConstruction(t *
 	require.Equal(t, "http://internal.example.com", endpoints.ManagementURL)
 }
 
-type projectAgentIdentityProviderStub struct {
-	source    func(context.Context, string, string, string) (string, error)
-	provision func(context.Context, ProjectAgentIdentityRequest) (ProjectAgentIdentityResult, error)
-	activate  func(context.Context, ProjectAgentIdentityRequest, string) error
+// projectPipelineReaderFunc adapts a function to ProjectPipelineReader.
+type projectPipelineReaderFunc func(ctx context.Context, organizationID, projectName string) (string, []ProjectIdentityEnvironment, error)
+
+func (f projectPipelineReaderFunc) ProjectPipeline(
+	ctx context.Context, organizationID, projectName string,
+) (string, []ProjectIdentityEnvironment, error) {
+	return f(ctx, organizationID, projectName)
 }
 
-func (s projectAgentIdentityProviderStub) SourceEnvironment(ctx context.Context, organizationID, projectID, projectName string) (string, error) {
-	return s.source(ctx, organizationID, projectID, projectName)
+// sourceOnlyReader reports a fixed source environment and no other topology.
+func sourceOnlyReader(source string, err error) ProjectPipelineReader {
+	return projectPipelineReaderFunc(func(context.Context, string, string) (string, []ProjectIdentityEnvironment, error) {
+		if err != nil {
+			return "", nil, err
+		}
+		return source, []ProjectIdentityEnvironment{{Name: source}}, nil
+	})
+}
+
+type projectAgentIdentityProviderStub struct {
+	provision func(context.Context, ProjectAgentIdentityRequest) (ProjectAgentIdentityResult, error)
+	activate  func(context.Context, ProjectAgentIdentityRequest, string) error
 }
 
 func (s projectAgentIdentityProviderStub) Provision(ctx context.Context, request ProjectAgentIdentityRequest) (ProjectAgentIdentityResult, error) {
@@ -82,11 +97,46 @@ func (s projectAgentIdentityProviderStub) Activate(ctx context.Context, request 
 	return s.activate(ctx, request, agentID)
 }
 
+// DeleteAgentIdentity makes the stub a valid CP_MANAGED provider, which must be
+// able to delete AgentIDs. It accepts every deletion.
+func (s projectAgentIdentityProviderStub) DeleteAgentIdentity(context.Context, ProjectAgentIdentityDeleteRequest) error {
+	return nil
+}
+
+// providerWithoutDeletionStub implements only the required provider methods, so
+// it must be rejected in CP_MANAGED mode.
+type providerWithoutDeletionStub struct{}
+
+func (providerWithoutDeletionStub) Provision(context.Context, ProjectAgentIdentityRequest) (ProjectAgentIdentityResult, error) {
+	return ProjectAgentIdentityResult{}, nil
+}
+
+func (providerWithoutDeletionStub) Activate(context.Context, ProjectAgentIdentityRequest, string) error {
+	return nil
+}
+
 func TestProjectAgentIdentityProviderConfiguration(t *testing.T) {
 	svc := &agentThunderProvisioningService{}
 	require.NoError(t, svc.SetProjectAgentIdentityProvider(thundersvc.IdentityManagementLegacyDirect, nil))
 	require.Error(t, svc.SetProjectAgentIdentityProvider(thundersvc.IdentityManagementCPManaged, nil))
 	require.Error(t, svc.SetProjectAgentIdentityProvider(thundersvc.IdentityManagementMixed, projectAgentIdentityProviderStub{}))
+}
+
+func TestSetProjectAgentIdentityProviderRequiresDeletionInCPManaged(t *testing.T) {
+	svc := &agentThunderProvisioningService{}
+
+	err := svc.SetProjectAgentIdentityProvider(thundersvc.IdentityManagementCPManaged, providerWithoutDeletionStub{})
+	require.ErrorContains(t, err, "ProjectAgentIdentityDeletionProvider")
+	assert.Empty(t, svc.identityManagementMode, "a rejected provider must leave the service untouched")
+	assert.Nil(t, svc.projectIdentityProvider)
+
+	require.NoError(t, svc.SetProjectAgentIdentityProvider(thundersvc.IdentityManagementCPManaged, projectAgentIdentityProviderStub{}))
+	assert.Equal(t, thundersvc.IdentityManagementCPManaged, svc.identityManagementMode)
+	assert.NotNil(t, svc.projectIdentityDeletionProvider)
+
+	// LEGACY_DIRECT never needs a deletion provider.
+	require.NoError(t, svc.SetProjectAgentIdentityProvider(thundersvc.IdentityManagementLegacyDirect, providerWithoutDeletionStub{}))
+	assert.Nil(t, svc.projectIdentityDeletionProvider)
 }
 
 func TestAttemptProvision_CPManagedUsesProjectProvider(t *testing.T) {
@@ -97,6 +147,7 @@ func TestAttemptProvision_CPManagedUsesProjectProvider(t *testing.T) {
 	var update repositories.AgentThunderAttemptUpdate
 	var events []string
 	repo := &repomocks.AgentThunderClientRepositoryMock{
+		FindByAgentFunc:     noExistingBindings,
 		ClaimForAttemptFunc: func(context.Context, uuid.UUID) (bool, error) { return true, nil },
 		UpdateAfterAttemptFunc: func(_ context.Context, _ uuid.UUID, value repositories.AgentThunderAttemptUpdate) error {
 			update = value
@@ -111,7 +162,6 @@ func TestAttemptProvision_CPManagedUsesProjectProvider(t *testing.T) {
 	}
 	activated := false
 	provider := projectAgentIdentityProviderStub{
-		source: func(context.Context, string, string, string) (string, error) { return "development", nil },
 		provision: func(_ context.Context, request ProjectAgentIdentityRequest) (ProjectAgentIdentityResult, error) {
 			assert.Equal(t, "project-1", request.ProjectID)
 			assert.Equal(t, "project-1", request.ProjectName)
@@ -129,6 +179,7 @@ func TestAttemptProvision_CPManagedUsesProjectProvider(t *testing.T) {
 	}
 	svc := newTestProvisioningService(repo, &clientmocks.EnvThunderResolverMock{}, store)
 	require.NoError(t, svc.(ProjectAgentIdentityProviderSetter).SetProjectAgentIdentityProvider(thundersvc.IdentityManagementCPManaged, provider))
+	svc.(ProjectPipelineReaderSetter).SetProjectPipelineReader(sourceOnlyReader("development", nil))
 
 	svc.AttemptProvision(context.Background(), binding)
 
@@ -142,7 +193,7 @@ func TestAttemptProvision_CPManagedUsesProjectProvider(t *testing.T) {
 func TestAttemptProvision_CPManagedFailureState(t *testing.T) {
 	tests := []struct {
 		name          string
-		source        func(context.Context, string, string, string) (string, error)
+		reader        ProjectPipelineReader
 		provision     func(context.Context, ProjectAgentIdentityRequest) (ProjectAgentIdentityResult, error)
 		activate      func(context.Context, ProjectAgentIdentityRequest, string) error
 		wantSecretRef string
@@ -150,10 +201,8 @@ func TestAttemptProvision_CPManagedFailureState(t *testing.T) {
 		wantClientID  string
 	}{
 		{
-			name: "source resolution failure remains retryable",
-			source: func(context.Context, string, string, string) (string, error) {
-				return "", errors.New("mapping unavailable")
-			},
+			name:   "source resolution failure remains retryable",
+			reader: sourceOnlyReader("", errors.New("pipeline unavailable")),
 			provision: func(context.Context, ProjectAgentIdentityRequest) (ProjectAgentIdentityResult, error) {
 				t.Fatal("provision must not run without an authoritative source")
 				return ProjectAgentIdentityResult{}, nil
@@ -162,7 +211,7 @@ func TestAttemptProvision_CPManagedFailureState(t *testing.T) {
 		},
 		{
 			name:   "incomplete identity remains retryable",
-			source: func(context.Context, string, string, string) (string, error) { return "development", nil },
+			reader: sourceOnlyReader("development", nil),
 			provision: func(context.Context, ProjectAgentIdentityRequest) (ProjectAgentIdentityResult, error) {
 				return ProjectAgentIdentityResult{ClientID: "client-id"}, nil
 			},
@@ -171,7 +220,7 @@ func TestAttemptProvision_CPManagedFailureState(t *testing.T) {
 		},
 		{
 			name:   "missing required secret remains retryable",
-			source: func(context.Context, string, string, string) (string, error) { return "development", nil },
+			reader: sourceOnlyReader("development", nil),
 			provision: func(context.Context, ProjectAgentIdentityRequest) (ProjectAgentIdentityResult, error) {
 				return ProjectAgentIdentityResult{AgentID: "agent-id", ClientID: "client-id"}, nil
 			},
@@ -181,7 +230,7 @@ func TestAttemptProvision_CPManagedFailureState(t *testing.T) {
 		},
 		{
 			name:   "activation failure preserves stored secret",
-			source: func(context.Context, string, string, string) (string, error) { return "development", nil },
+			reader: sourceOnlyReader("development", nil),
 			provision: func(context.Context, ProjectAgentIdentityRequest) (ProjectAgentIdentityResult, error) {
 				return ProjectAgentIdentityResult{AgentID: "agent-id", ClientID: "client-id", ClientSecret: "client-secret"}, nil
 			},
@@ -202,6 +251,7 @@ func TestAttemptProvision_CPManagedFailureState(t *testing.T) {
 			}
 			var update repositories.AgentThunderAttemptUpdate
 			repo := &repomocks.AgentThunderClientRepositoryMock{
+				FindByAgentFunc:     noExistingBindings,
 				ClaimForAttemptFunc: func(context.Context, uuid.UUID) (bool, error) { return true, nil },
 				UpdateAfterAttemptFunc: func(_ context.Context, _ uuid.UUID, value repositories.AgentThunderAttemptUpdate) error {
 					update = value
@@ -213,11 +263,12 @@ func TestAttemptProvision_CPManagedFailureState(t *testing.T) {
 					return "agent-id-secret", nil
 				},
 			}
-			provider := projectAgentIdentityProviderStub{source: tt.source, provision: tt.provision, activate: tt.activate}
+			provider := projectAgentIdentityProviderStub{provision: tt.provision, activate: tt.activate}
 			svc := newTestProvisioningService(repo, &clientmocks.EnvThunderResolverMock{}, store)
 			require.NoError(t, svc.(ProjectAgentIdentityProviderSetter).SetProjectAgentIdentityProvider(
 				thundersvc.IdentityManagementCPManaged, provider,
 			))
+			svc.(ProjectPipelineReaderSetter).SetProjectPipelineReader(tt.reader)
 
 			svc.AttemptProvision(context.Background(), binding)
 
@@ -264,7 +315,6 @@ func TestAttemptProvision_CPManagedRecoversSourceMissingFromCreationEnvironmentL
 		},
 	}
 	provider := projectAgentIdentityProviderStub{
-		source: func(context.Context, string, string, string) (string, error) { return "production", nil },
 		provision: func(context.Context, ProjectAgentIdentityRequest) (ProjectAgentIdentityResult, error) {
 			t.Fatal("a non-source candidate must not provision directly")
 			return ProjectAgentIdentityResult{}, nil
@@ -275,6 +325,7 @@ func TestAttemptProvision_CPManagedRecoversSourceMissingFromCreationEnvironmentL
 	require.NoError(t, svc.(ProjectAgentIdentityProviderSetter).SetProjectAgentIdentityProvider(
 		thundersvc.IdentityManagementCPManaged, provider,
 	))
+	svc.(ProjectPipelineReaderSetter).SetProjectPipelineReader(sourceOnlyReader("production", nil))
 
 	svc.AttemptProvision(context.Background(), candidate)
 
@@ -874,17 +925,17 @@ func TestProvisionForAgent_CPManagedCreatesOnlyPipelineSource(t *testing.T) {
 	svc := newTestProvisioningService(repo, &clientmocks.EnvThunderResolverMock{}, &clientmocks.SecretManagementClientMock{})
 	setter := svc.(ProjectAgentIdentityProviderSetter)
 	require.NoError(t, setter.SetProjectAgentIdentityProvider(thundersvc.IdentityManagementCPManaged, projectAgentIdentityProviderStub{
-		source: func(_ context.Context, orgID, projectID, projectName string) (string, error) {
-			assert.Equal(t, "org-1", orgID)
-			assert.Equal(t, "project-1", projectID)
-			assert.Equal(t, "project-1", projectName)
-			return "staging", nil
-		},
 		provision: func(context.Context, ProjectAgentIdentityRequest) (ProjectAgentIdentityResult, error) {
 			return ProjectAgentIdentityResult{}, errors.New("not reached")
 		},
 		activate: func(context.Context, ProjectAgentIdentityRequest, string) error { return nil },
 	}))
+	svc.(ProjectPipelineReaderSetter).SetProjectPipelineReader(projectPipelineReaderFunc(
+		func(_ context.Context, orgID, projectName string) (string, []ProjectIdentityEnvironment, error) {
+			assert.Equal(t, "org-1", orgID)
+			assert.Equal(t, "project-1", projectName)
+			return "staging", []ProjectIdentityEnvironment{{Name: "staging"}}, nil
+		}))
 
 	svc.ProvisionForAgent(context.Background(), "org-1", "project-1", "agent-1", models.AgentProvisioningTypeInternal,
 		[]string{"development", "staging", "production"}, "user-1", "")
@@ -906,15 +957,13 @@ func TestProvisionForAgent_CPManagedSourceResolutionFailureWritesRetryableCandid
 	require.NoError(t, svc.(ProjectAgentIdentityProviderSetter).SetProjectAgentIdentityProvider(
 		thundersvc.IdentityManagementCPManaged,
 		projectAgentIdentityProviderStub{
-			source: func(context.Context, string, string, string) (string, error) {
-				return "", errors.New("mapping unavailable")
-			},
 			provision: func(context.Context, ProjectAgentIdentityRequest) (ProjectAgentIdentityResult, error) {
 				return ProjectAgentIdentityResult{}, errors.New("not reached")
 			},
 			activate: func(context.Context, ProjectAgentIdentityRequest, string) error { return nil },
 		},
 	))
+	svc.(ProjectPipelineReaderSetter).SetProjectPipelineReader(sourceOnlyReader("", errors.New("pipeline unavailable")))
 
 	svc.ProvisionForAgent(context.Background(), "org-1", "project-1", "agent-1", models.AgentProvisioningTypeInternal,
 		[]string{"development", "staging"}, "user-1", "")
@@ -938,13 +987,13 @@ func TestProvisionForAgent_CPManagedTrustsAuthoritativeSourceOutsideStaleEnviron
 	require.NoError(t, svc.(ProjectAgentIdentityProviderSetter).SetProjectAgentIdentityProvider(
 		thundersvc.IdentityManagementCPManaged,
 		projectAgentIdentityProviderStub{
-			source: func(context.Context, string, string, string) (string, error) { return "production", nil },
 			provision: func(context.Context, ProjectAgentIdentityRequest) (ProjectAgentIdentityResult, error) {
 				return ProjectAgentIdentityResult{}, errors.New("not reached")
 			},
 			activate: func(context.Context, ProjectAgentIdentityRequest, string) error { return nil },
 		},
 	))
+	svc.(ProjectPipelineReaderSetter).SetProjectPipelineReader(sourceOnlyReader("production", nil))
 
 	svc.ProvisionForAgent(context.Background(), "org-1", "project-1", "agent-1", models.AgentProvisioningTypeInternal,
 		[]string{"development", "staging"}, "user-1", "")
@@ -963,13 +1012,13 @@ func TestProvisionForEnvironmentIfMissing_CPManagedRequiresPromotion(t *testing.
 	require.NoError(t, svc.(ProjectAgentIdentityProviderSetter).SetProjectAgentIdentityProvider(
 		thundersvc.IdentityManagementCPManaged,
 		projectAgentIdentityProviderStub{
-			source: func(context.Context, string, string, string) (string, error) { return "development", nil },
 			provision: func(context.Context, ProjectAgentIdentityRequest) (ProjectAgentIdentityResult, error) {
 				return ProjectAgentIdentityResult{}, errors.New("not reached")
 			},
 			activate: func(context.Context, ProjectAgentIdentityRequest, string) error { return nil },
 		},
 	))
+	svc.(ProjectPipelineReaderSetter).SetProjectPipelineReader(sourceOnlyReader("development", nil))
 
 	alreadyExisted, err := svc.ProvisionForEnvironmentIfMissing(
 		context.Background(), "org-1", "project-1", "agent-1", "staging",
@@ -1326,7 +1375,7 @@ func TestRevokeSecret_RotatesAndClearsStoredCopy(t *testing.T) {
 	repo := &repomocks.AgentThunderClientRepositoryMock{
 		GetFunc: func(_ context.Context, _, _, _, _ string) (*models.AgentThunderClient, error) {
 			return &models.AgentThunderClient{
-				ID: uuid.New(), ThunderAgentID: "thunder-agent-1", ThunderClientID: "client-abc", SecretRefPath: "existing/path",
+				ID: uuid.New(), ThunderAgentID: "thunder-agent-1", ThunderClientID: "client-abc", SecretRefPath: "my-agent-agent-identity-staging-secrets",
 			}, nil
 		},
 		UpdateSecretRefFunc: func(_ context.Context, _ uuid.UUID, secretRefPath string) error {
@@ -2254,15 +2303,61 @@ func TestKeyedMutex_EvictsEntryAfterCtxCancelWhileWaiting(t *testing.T) {
 // in-package AgentIdentityInjectionService interface (no moq mock — see the
 // service-unit-test conventions). A nil func field panics when called, so
 // tests can prove a path is never reached, mirroring moq semantics.
-// TestDeleteAllBindings_ProviderDeletesCredentialBeforeDirectCleanup guards the
-// cleanup order for internal bindings. The secret provider owns the
-// SecretReference and its stored value and finds them through the secret API;
-// deleting the SecretReference directly first hides it from the provider, which
-// then skips the delete and leaves the stored value behind. The direct cleanup
-// still runs afterwards for a legacy SecretReference the provider cannot see,
-// and both run even for a binding that never reached Thunder, since
-// storeCredential may already have written its credential.
-func TestDeleteAllBindings_ProviderDeletesCredentialBeforeDirectCleanup(t *testing.T) {
+// TestDeleteAllBindings_ProviderDeletesCredentialForEveryInternalBinding guards
+// that agent deletion removes each internal binding's credential through the
+// secret provider, which owns the SecretReference and deletes it with the
+// stored value. It runs even for a binding that never reached Thunder, since
+// storeCredential may already have written its credential. The injector stub
+// has no funcs set, so any direct SecretReference cleanup would panic.
+func TestDeleteAllBindings_ProviderDeletesCredentialForEveryInternalBinding(t *testing.T) {
+	tc := fakeThunderClientMock()
+	tc.DeleteAgentIdentityFunc = func(context.Context, string) (bool, error) { return true, nil }
+	resolver := &clientmocks.EnvThunderResolverMock{
+		ResolveFunc: func(_ context.Context, _, _, _ string) (thundersvc.ThunderClient, error) { return tc, nil },
+	}
+	var mu sync.Mutex
+	var deletedEnvs []string
+	store := &clientmocks.SecretManagementClientMock{
+		DeleteSecretFunc: func(_ context.Context, location secretmanagersvc.SecretLocation, _ string) error {
+			mu.Lock()
+			defer mu.Unlock()
+			deletedEnvs = append(deletedEnvs, location.EnvironmentName)
+			return nil
+		},
+	}
+	seed := []models.AgentThunderClient{
+		{ID: uuid.New(), ThunderAgentID: "agent-in-dev", EnvironmentName: "dev", SecretRefPath: "my-agent-agent-identity-dev-secrets", ProvisioningType: models.AgentProvisioningTypeInternal},
+		{ID: uuid.New(), ThunderAgentID: "", EnvironmentName: "half-provisioned", ProvisioningType: models.AgentProvisioningTypeInternal},
+	}
+	repo := &repomocks.AgentThunderClientRepositoryMock{
+		FindByAgentFunc: func(context.Context, string, string, string) ([]models.AgentThunderClient, error) {
+			return seed, nil
+		},
+		GetFunc: func(_ context.Context, _, _, _, envName string) (*models.AgentThunderClient, error) {
+			for _, b := range seed {
+				if b.EnvironmentName == envName {
+					return &b, nil
+				}
+			}
+			return nil, repositories.ErrAgentThunderClientNotFound
+		},
+		UpdateSecretRefFunc: func(context.Context, uuid.UUID, string) error { return nil },
+		DeleteByIDsFunc:     func(context.Context, []uuid.UUID) error { return nil },
+	}
+
+	svc := newTestProvisioningServiceWithInjector(repo, resolver, store, &agentIdentityInjectorStub{})
+	svc.DeleteAllBindings(context.Background(), "acme", "proj1", "my-agent")
+
+	assert.ElementsMatch(t, []string{"dev", "half-provisioned"}, deletedEnvs,
+		"one provider delete per internal binding, no duplicates")
+}
+
+// TestDeleteAllBindings_LegacyBinding_CleansUpDirectlyAfterProvider guards the
+// legacy-only direct cleanup. A binding whose SecretRefPath is still a KV path
+// may have a SecretReference the identity injection service created itself,
+// which the provider cannot see, so it is deleted directly after the provider's
+// delete. A provider-owned binding never reaches the SecretReference API.
+func TestDeleteAllBindings_LegacyBinding_CleansUpDirectlyAfterProvider(t *testing.T) {
 	tc := fakeThunderClientMock()
 	tc.DeleteAgentIdentityFunc = func(context.Context, string) (bool, error) { return true, nil }
 	resolver := &clientmocks.EnvThunderResolverMock{
@@ -2288,8 +2383,8 @@ func TestDeleteAllBindings_ProviderDeletesCredentialBeforeDirectCleanup(t *testi
 		},
 	}
 	seed := []models.AgentThunderClient{
-		{ID: uuid.New(), ThunderAgentID: "agent-in-dev", EnvironmentName: "dev", SecretRefPath: "my-agent-agent-identity-dev-secrets", ProvisioningType: models.AgentProvisioningTypeInternal},
-		{ID: uuid.New(), ThunderAgentID: "", EnvironmentName: "half-provisioned", ProvisioningType: models.AgentProvisioningTypeInternal},
+		{ID: uuid.New(), ThunderAgentID: "agent-in-dev", EnvironmentName: "dev", SecretRefPath: "secret/acme/generic/my-agent-agent-identity-dev-secrets", ProvisioningType: models.AgentProvisioningTypeInternal},
+		{ID: uuid.New(), ThunderAgentID: "agent-in-prod", EnvironmentName: "prod", SecretRefPath: "my-agent-agent-identity-prod-secrets", ProvisioningType: models.AgentProvisioningTypeInternal},
 	}
 	repo := &repomocks.AgentThunderClientRepositoryMock{
 		FindByAgentFunc: func(context.Context, string, string, string) ([]models.AgentThunderClient, error) {
@@ -2310,23 +2405,127 @@ func TestDeleteAllBindings_ProviderDeletesCredentialBeforeDirectCleanup(t *testi
 	svc := newTestProvisioningServiceWithInjector(repo, resolver, store, injector)
 	svc.DeleteAllBindings(context.Background(), "acme", "proj1", "my-agent")
 
-	for _, env := range []string{"dev", "half-provisioned"} {
-		provider := indexOf(calls, "provider-delete:"+env)
-		direct := indexOf(calls, "direct-cleanup:"+env)
-		require.NotEqual(t, -1, provider, "the provider must delete %s's credential", env)
-		require.NotEqual(t, -1, direct, "the direct cleanup must still run for %s", env)
-		assert.Less(t, provider, direct, "the provider must delete %s's credential before the direct cleanup hides it", env)
-	}
-	assert.Len(t, calls, 4, "one provider delete and one direct cleanup per internal binding, no duplicates")
+	provider := slices.Index(calls, "provider-delete:dev")
+	direct := slices.Index(calls, "direct-cleanup:dev")
+	require.NotEqual(t, -1, provider, "the provider must delete the legacy binding's credential")
+	require.NotEqual(t, -1, direct, "the legacy SecretReference must be cleaned up directly")
+	assert.Less(t, provider, direct, "the provider deletes first, then the direct cleanup")
+	assert.Contains(t, calls, "provider-delete:prod")
+	assert.NotContains(t, calls, "direct-cleanup:prod", "a provider-owned binding must never be deleted directly")
+	assert.Len(t, calls, 3)
 }
 
-func indexOf(items []string, want string) int {
-	for i, item := range items {
-		if item == want {
-			return i
-		}
+// TestRevokeSecret_LegacyBinding_CleansUpDirectlyAndClearsPath guards that a
+// revoke of a legacy binding also removes the SecretReference the provider
+// cannot see, before secret_ref_path is cleared.
+func TestRevokeSecret_LegacyBinding_CleansUpDirectlyAndClearsPath(t *testing.T) {
+	tc := fakeThunderClientMock()
+	tc.RegenerateAgentSecretFunc = func(context.Context, string) (string, error) { return "unused-new-secret", nil }
+	resolver := &clientmocks.EnvThunderResolverMock{
+		ResolveFunc: func(_ context.Context, _, _, _ string) (thundersvc.ThunderClient, error) { return tc, nil },
 	}
-	return -1
+	var calls []string
+	store := &clientmocks.SecretManagementClientMock{
+		DeleteSecretFunc: func(context.Context, secretmanagersvc.SecretLocation, string) error {
+			calls = append(calls, "provider-delete")
+			return nil
+		},
+	}
+	injector := &agentIdentityInjectorStub{
+		CleanupForEnvironmentFunc: func(_ context.Context, orgName, agentName, envName string) error {
+			assert.Equal(t, "acme", orgName)
+			assert.Equal(t, "my-agent", agentName)
+			assert.Equal(t, "staging", envName)
+			calls = append(calls, "direct-cleanup")
+			return nil
+		},
+	}
+	repo := &repomocks.AgentThunderClientRepositoryMock{
+		GetFunc: func(context.Context, string, string, string, string) (*models.AgentThunderClient, error) {
+			return &models.AgentThunderClient{
+				ID: uuid.New(), ThunderAgentID: "thunder-agent-1", ThunderClientID: "client-abc",
+				SecretRefPath: "secret/acme/generic/my-agent-agent-identity-staging-secrets",
+			}, nil
+		},
+		UpdateSecretRefFunc: func(_ context.Context, _ uuid.UUID, secretRefPath string) error {
+			calls = append(calls, "clear-path:"+secretRefPath)
+			return nil
+		},
+	}
+
+	svc := newTestProvisioningServiceWithInjector(repo, resolver, store, injector)
+	_, err := svc.RevokeSecret(context.Background(), "acme", "proj1", "my-agent", "staging")
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"provider-delete", "direct-cleanup", "clear-path:"}, calls)
+}
+
+// TestRevokeSecret_LegacyBinding_NoInjector_LeavesSecretRefPathSetForRetry
+// guards that a revoke which cannot delete the legacy SecretReference (no
+// workload injector) keeps secret_ref_path, so a later revoke retries.
+func TestRevokeSecret_LegacyBinding_NoInjector_LeavesSecretRefPathSetForRetry(t *testing.T) {
+	tc := fakeThunderClientMock()
+	tc.RegenerateAgentSecretFunc = func(context.Context, string) (string, error) { return "unused-new-secret", nil }
+	resolver := &clientmocks.EnvThunderResolverMock{
+		ResolveFunc: func(_ context.Context, _, _, _ string) (thundersvc.ThunderClient, error) { return tc, nil },
+	}
+	store := &clientmocks.SecretManagementClientMock{
+		DeleteSecretFunc: func(context.Context, secretmanagersvc.SecretLocation, string) error { return nil },
+	}
+	pathCleared := false
+	repo := &repomocks.AgentThunderClientRepositoryMock{
+		GetFunc: func(context.Context, string, string, string, string) (*models.AgentThunderClient, error) {
+			return &models.AgentThunderClient{
+				ID: uuid.New(), ThunderAgentID: "thunder-agent-1", ThunderClientID: "client-abc",
+				SecretRefPath: "secret/acme/generic/my-agent-agent-identity-staging-secrets",
+			}, nil
+		},
+		UpdateSecretRefFunc: func(context.Context, uuid.UUID, string) error {
+			pathCleared = true
+			return nil
+		},
+	}
+
+	svc := newTestProvisioningService(repo, resolver, store)
+	clientID, err := svc.RevokeSecret(context.Background(), "acme", "proj1", "my-agent", "staging")
+
+	require.NoError(t, err, "the secret is rotated, so revoke still succeeds")
+	assert.Equal(t, "client-abc", clientID)
+	assert.False(t, pathCleared, "secret_ref_path must stay set so a later revoke retries the cleanup")
+}
+
+// TestRevokeSecret_ProviderOwnedBinding_NoDirectCleanup guards that revoking a
+// binding that stores a SecretReference name only deletes through the
+// provider. The injector stub has no funcs set, so a direct cleanup would
+// panic.
+func TestRevokeSecret_ProviderOwnedBinding_NoDirectCleanup(t *testing.T) {
+	tc := fakeThunderClientMock()
+	tc.RegenerateAgentSecretFunc = func(context.Context, string) (string, error) { return "unused-new-secret", nil }
+	resolver := &clientmocks.EnvThunderResolverMock{
+		ResolveFunc: func(_ context.Context, _, _, _ string) (thundersvc.ThunderClient, error) { return tc, nil },
+	}
+	deleteCalled := false
+	store := &clientmocks.SecretManagementClientMock{
+		DeleteSecretFunc: func(context.Context, secretmanagersvc.SecretLocation, string) error {
+			deleteCalled = true
+			return nil
+		},
+	}
+	repo := &repomocks.AgentThunderClientRepositoryMock{
+		GetFunc: func(context.Context, string, string, string, string) (*models.AgentThunderClient, error) {
+			return &models.AgentThunderClient{
+				ID: uuid.New(), ThunderAgentID: "thunder-agent-1", ThunderClientID: "client-abc",
+				SecretRefPath: "my-agent-agent-identity-staging-secrets",
+			}, nil
+		},
+		UpdateSecretRefFunc: func(context.Context, uuid.UUID, string) error { return nil },
+	}
+
+	svc := newTestProvisioningServiceWithInjector(repo, resolver, store, &agentIdentityInjectorStub{})
+	_, err := svc.RevokeSecret(context.Background(), "acme", "proj1", "my-agent", "staging")
+
+	require.NoError(t, err)
+	assert.True(t, deleteCalled)
 }
 
 type agentIdentityInjectorStub struct {
@@ -2634,18 +2833,12 @@ func TestAttemptProvision_RecordFailure_SkipsInjection(t *testing.T) {
 	})
 }
 
-// TestDeleteAllBindings_DeletesStoredSecretsForBindingsThatHaveOne guards two
-// separate cleanup paths at once: the stored credential
-// (secretMgmtClient.DeleteSecret, which also deletes CreateSecret's
-// auto-created SecretReference) for whichever binding actually has one, and
-// the AMS-owned data-plane SecretReference (injector.CleanupForEnvironment)
-// for every internal binding regardless of whether it has a stored secret —
-// DeleteAllBindings runs that cleanup for internal bindings that never
-// completed too, since a crash between storeCredential creating the
-// SecretReference and UpdateAfterAttempt persisting SecretRefPath would
-// otherwise leave it permanently orphaned. External bindings never have a
-// stored secret (SecretRefPath is always empty for them) and never get the
-// data-plane cleanup, since it's an internal-agent-only concept.
+// TestDeleteAllBindings_DeletesStoredSecretsForBindingsThatHaveOne guards that
+// the stored credential (secretMgmtClient.DeleteSecret, which also deletes
+// CreateSecret's auto-created SecretReference) is deleted for the internal
+// binding and skipped for the external one. External bindings never have a
+// stored secret (SecretRefPath is always empty for them). The injector stub has
+// no funcs set, so any direct SecretReference cleanup would panic.
 func TestDeleteAllBindings_DeletesStoredSecretsForBindingsThatHaveOne(t *testing.T) {
 	internalBinding := models.AgentThunderClient{
 		ID: uuid.New(), OUID: "acme", ProjectName: "proj1", AgentName: "my-agent",
@@ -2685,22 +2878,12 @@ func TestDeleteAllBindings_DeletesStoredSecretsForBindingsThatHaveOne(t *testing
 		DeleteByIDsFunc:     func(_ context.Context, _ []uuid.UUID) error { return nil },
 		UpdateSecretRefFunc: func(_ context.Context, _ uuid.UUID, _ string) error { return nil },
 	}
-	var cleanedUpEnvs []string
-	injector := &agentIdentityInjectorStub{
-		CleanupForEnvironmentFunc: func(_ context.Context, _, _, envName string) error {
-			cleanedUpEnvs = append(cleanedUpEnvs, envName)
-			return nil
-		},
-	}
-
-	svc := newTestProvisioningServiceWithInjector(repo, resolver, store, injector)
+	svc := newTestProvisioningServiceWithInjector(repo, resolver, store, &agentIdentityInjectorStub{})
 
 	svc.DeleteAllBindings(context.Background(), "acme", "proj1", "my-agent")
 
 	assert.Equal(t, []string{"dev"}, deletedEnvs,
 		"the stored secret is deleted only for the binding that actually has one")
-	assert.Equal(t, []string{"dev"}, cleanedUpEnvs,
-		"the data-plane SecretReference is cleaned up for the internal binding but not the external one")
 }
 
 func TestDeleteAllBindings_ContinuesExternalCleanupWhenDBRowDeleteFails(t *testing.T) {
@@ -2970,3 +3153,94 @@ func TestStoreCredential_ReferenceNameTaken_CleanupFails_WrapsBothErrors(t *test
 // TestRegenerateSecret_External_NeverStoresSecret guards the invariant that an
 // external agent's secret is minted by Thunder and handed straight back in
 // the response — it must never touch secretMgmtClient at all, first time or
+
+// fakeBindingDBLocker stands in for the database half of lockBinding. onLock
+// and onRelease run while lockBinding holds or is dropping the in-process lock.
+type fakeBindingDBLocker struct {
+	err       error
+	onLock    func(key string)
+	onRelease func(key string)
+}
+
+func (f *fakeBindingDBLocker) LockBinding(_ context.Context, key string) (func(), error) {
+	if f.onLock != nil {
+		f.onLock(key)
+	}
+	if f.err != nil {
+		return nil, f.err
+	}
+	return func() {
+		if f.onRelease != nil {
+			f.onRelease(key)
+		}
+	}, nil
+}
+
+// lockingThunderClientRepo is a repository that can also take binding locks,
+// as the real AgentThunderClientRepo can.
+type lockingThunderClientRepo struct {
+	*repomocks.AgentThunderClientRepositoryMock
+	fakeBindingDBLocker
+}
+
+// inProcessLockHeld reports whether key's in-process lock is held, by trying
+// to take it with a short deadline.
+func inProcessLockHeld(t *testing.T, m *keyedMutex, key string) bool {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	release, err := m.Lock(ctx, key)
+	if err != nil {
+		return true
+	}
+	release()
+	return false
+}
+
+func TestNewAgentThunderProvisioningService_UsesRepoBindingLocker(t *testing.T) {
+	repo := &lockingThunderClientRepo{AgentThunderClientRepositoryMock: &repomocks.AgentThunderClientRepositoryMock{}}
+	svc := NewAgentThunderProvisioningService(repo, nil, nil, nil, slog.Default()).(*agentThunderProvisioningService)
+	assert.NotNil(t, svc.bindingDBLocker, "a repository that can lock bindings must back lockBinding across replicas")
+
+	plain := NewAgentThunderProvisioningService(&repomocks.AgentThunderClientRepositoryMock{}, nil, nil, nil, slog.Default()).(*agentThunderProvisioningService)
+	assert.Nil(t, plain.bindingDBLocker, "a repository that cannot lock bindings leaves only the in-process lock")
+}
+
+// TestLockBinding_TakesInProcessLockBeforeDBLockAndReleasesInReverse guards
+// the ordering: callers on one replica must queue on the in-process lock, so
+// the database lock (and its connection) is only ever requested by its holder.
+func TestLockBinding_TakesInProcessLockBeforeDBLockAndReleasesInReverse(t *testing.T) {
+	const ouID, projectName, agentName, envName = "ou", "proj", "agent", "dev"
+	key := bindingLockKey(ouID, projectName, agentName, envName)
+	svc := &agentThunderProvisioningService{}
+	var dbLockedKey string
+	var heldAtDBLock, heldAtDBRelease bool
+	svc.bindingDBLocker = &fakeBindingDBLocker{
+		onLock: func(k string) {
+			dbLockedKey = k
+			heldAtDBLock = inProcessLockHeld(t, &svc.bindingLocks, key)
+		},
+		onRelease: func(string) { heldAtDBRelease = inProcessLockHeld(t, &svc.bindingLocks, key) },
+	}
+
+	release, err := svc.lockBinding(context.Background(), ouID, projectName, agentName, envName)
+	require.NoError(t, err)
+	release()
+
+	assert.Equal(t, key, dbLockedKey, "the database lock must use the same key as the in-process lock")
+	assert.True(t, heldAtDBLock, "the in-process lock must already be held when the database lock is requested")
+	assert.True(t, heldAtDBRelease, "the in-process lock must still be held when the database lock is released")
+	assert.False(t, inProcessLockHeld(t, &svc.bindingLocks, key), "release must free the in-process lock")
+}
+
+func TestLockBinding_DBLockErrorReleasesInProcessLock(t *testing.T) {
+	const ouID, projectName, agentName, envName = "ou", "proj", "agent", "dev"
+	dbErr := errors.New("database unavailable")
+	svc := &agentThunderProvisioningService{bindingDBLocker: &fakeBindingDBLocker{err: dbErr}}
+
+	release, err := svc.lockBinding(context.Background(), ouID, projectName, agentName, envName)
+	require.ErrorIs(t, err, dbErr)
+	assert.Nil(t, release)
+	assert.False(t, inProcessLockHeld(t, &svc.bindingLocks, bindingLockKey(ouID, projectName, agentName, envName)),
+		"a failed database lock must not leave the in-process lock held")
+}

@@ -15,9 +15,15 @@
  * under the License.
  */
 
-import type { ListQuery, OrgPathParams } from "./common";
+import type { ListQuery, OrgPathParams, OrgProjPathParams } from "./common";
 import type {
+  APIKeySecurity,
+  CreateLLMAPIKeyRequest,
+  CreateLLMAPIKeyResponse,
+  IdentitySecurity,
   Resilience,
+  RotateLLMAPIKeyRequest,
+  RotateLLMAPIKeyResponse,
   SecurityConfig,
   UpstreamAuth,
   UpstreamConfig,
@@ -37,16 +43,6 @@ export interface MCPProxyPolicy {
   params?: Record<string, unknown>;
 }
 
-export interface MCPPolicyAvailableItem {
-  name: string;
-  version: string;
-}
-
-export interface MCPPolicyAvailabilityResponse {
-  count: number;
-  list: MCPPolicyAvailableItem[];
-}
-
 /**
  * MCPEndpointConfig is the deployable configuration of a single MCP proxy endpoint:
  * upstream (URL + auth), policies, capabilities and security. It is the flat config
@@ -59,7 +55,27 @@ export interface MCPEndpointConfig {
   resilience?: Resilience;
   policies?: MCPProxyPolicy[];
   capabilities?: MCPProxyCapabilities;
+  /** MCP versions this endpoint's server supports, from its fetch-server-info answer. */
+  mcpSpecVersions?: string[];
   security?: SecurityConfig;
+  /**
+   * Agent Manager's discovery of these capabilities from the MCP server. Only on a
+   * project proxy's binding (carried over by projectMCPProxyEndpoints), and only
+   * while its capabilities are not the caller's.
+   */
+  capabilityDiscovery?: MCPCapabilityDiscoveryStatus;
+}
+
+/**
+ * Agent Manager's discovery of a project MCP proxy binding's capabilities from the
+ * MCP server, through the binding's gateway. Pending while queued or retrying (lastError
+ * says why the last attempt failed); Failed once given up on until the next deploy or
+ * refresh.
+ */
+export interface MCPCapabilityDiscoveryStatus {
+  status: "Pending" | "Discovered" | "Failed";
+  lastError?: string;
+  discoveredAt?: string;
 }
 
 /**
@@ -106,7 +122,127 @@ export interface MCPProxy {
   context?: string;
   vhost?: string;
   mcpSpecVersion?: string;
-  endpoints: MCPProxyEndpoint[];
+  /**
+   * Absent on a project-owned proxy (projectName set): its per-environment data is on the
+   * project route, see ProjectMCPProxy.
+   */
+  endpoints?: MCPProxyEndpoint[];
+  /** Set for a project-owned proxy (read only on the org routes). Absent for an org proxy. */
+  projectName?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+/** A project proxy binding's security: an API key, identity, or none (enabled false). */
+export interface ProjectMCPProxyEnvironmentSecurity {
+  enabled?: boolean;
+  apiKey?: APIKeySecurity;
+  identity?: IdentitySecurity;
+}
+
+/**
+ * The credential the gateway adds when it calls a project proxy's upstream, as returned:
+ * never the value.
+ */
+export interface ProjectMCPProxyEnvironmentUpstreamAuth {
+  type: "api-key" | "none";
+  header?: string;
+}
+
+/**
+ * The body of PUT .../projects/{proj}/mcp-proxies/{proxyId}/environments/{envName}. It replaces the
+ * binding's configuration: an omitted field resets to its default. An api-key upstreamAuth sent
+ * without a value keeps the stored one.
+ */
+export interface ProjectMCPProxyEnvironmentRequest {
+  gatewayId?: string;
+  releaseBindingName?: string;
+  security?: ProjectMCPProxyEnvironmentSecurity;
+  policies?: MCPProxyPolicy[];
+  upstreamAuth?: ProjectMCPProxyEnvironmentUpstreamAuth & { value?: string };
+  /**
+   * The tools, prompts and resources the server offers, stored as given. Omitted, Agent
+   * Manager discovers them through the binding's gateway and keeps what it discovered.
+   */
+  capabilities?: MCPProxyCapabilities;
+  /** The binding's request and idle timeouts; omitted, the gateway's defaults. */
+  resilience?: Resilience;
+}
+
+/** One environment binding of a project-owned MCP proxy, as the project route reports it. */
+export interface ProjectMCPProxyEnvironment {
+  environmentName: string;
+  environmentUuid: string;
+  context: string;
+  deploymentStatus?: "Deploying" | "Deployed" | "Failed";
+  deploymentStatusReason?: string;
+  gatewayId?: string;
+  releaseBindingName?: string;
+  publicUrl?: string;
+  security?: ProjectMCPProxyEnvironmentSecurity;
+  policies?: MCPProxyPolicy[];
+  upstreamAuth?: ProjectMCPProxyEnvironmentUpstreamAuth;
+  /**
+   * The binding's tools, prompts and resources: the ones given on the binding PUT, or the
+   * ones Agent Manager discovered from the MCP server (see capabilitiesSource). Absent
+   * when there are none yet.
+   */
+  capabilities?: MCPProxyCapabilities;
+  /** Where capabilities came from; absent with no capabilities. */
+  capabilitiesSource?: "caller" | "discovered";
+  /** The capability discovery, when one was queued and the capabilities are not the caller's. */
+  capabilityDiscovery?: MCPCapabilityDiscoveryStatus;
+  /** The binding's request and idle timeouts; absent when the gateway's defaults apply. */
+  resilience?: Resilience;
+  updatedAt?: string;
+}
+
+/** The OpenChoreo component endpoint a project MCP proxy fronts. */
+export interface MCPProxySource {
+  componentName: string;
+  endpointName: string;
+}
+
+/** The public MCP server URL a project proxy registered by URL fronts. */
+export interface ProjectMCPProxyUpstream {
+  url: string;
+  /**
+   * Request only. On a URL change to another origin, the environments whose stored upstream
+   * credential the update clears, rather than refuse the change. A binding with a stored
+   * credential that is not named refuses it with 409: the caller's view is out of date.
+   */
+  resetBindingAuthFor?: string[];
+}
+
+/**
+ * The body of PUT /orgs/{org}/projects/{proj}/mcp-proxies/{proxyId}. Exactly one of source
+ * (a project component endpoint) and upstream (a public URL) is set, fixed after create.
+ */
+export interface ProjectMCPProxyRequest {
+  name: string;
+  description?: string;
+  version?: string;
+  context?: string;
+  mcpSpecVersion?: string;
+  source?: MCPProxySource;
+  upstream?: ProjectMCPProxyUpstream;
+}
+
+/** A project-owned MCP proxy (GET /orgs/{org}/projects/{proj}/mcp-proxies/{proxyId}). */
+export interface ProjectMCPProxy {
+  id: string;
+  name: string;
+  description?: string;
+  version: string;
+  context: string;
+  mcpSpecVersion?: string;
+  projectName: string;
+  /** Set for a proxy that fronts a project component endpoint. */
+  source?: MCPProxySource;
+  /** Set for a proxy registered by a public URL. */
+  upstream?: ProjectMCPProxyUpstream;
+  environments: ProjectMCPProxyEnvironment[];
+  createdBy?: string;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -120,8 +256,21 @@ export interface MCPProxyListItem {
   context?: string;
   status?: "pending" | "deployed" | "failed";
   mcpSpecVersion?: string;
+  /** Set for a project-scoped proxy: the project that owns it. Absent for an org proxy. */
+  projectName?: string;
+  /** The component endpoint a project-scoped proxy fronts. Absent for an org proxy. */
+  source?: MCPProxySource;
+  /** The environments the proxy is bound to. */
+  environments?: MCPProxyListEnvironment[];
   createdAt?: string;
   updatedAt?: string;
+}
+
+/** One environment a listed MCP proxy is bound to. */
+export interface MCPProxyListEnvironment {
+  environmentUuid: string;
+  /** Set for a project-scoped proxy, whose binding is named after its environment. */
+  environmentName?: string;
 }
 
 export interface MCPProxyPagination {
@@ -147,13 +296,45 @@ export interface MCPServerInfoFetchResponse {
   tools?: Record<string, unknown>[];
   resources?: Record<string, unknown>[];
   prompts?: Record<string, unknown>[];
+  supportedVersions?: string[];
 }
 
 export type CreateMCPProxyPathParams = OrgPathParams;
 export type DeleteMCPProxyPathParams = OrgPathParams & { proxyId: string };
 export type GetMCPProxyPathParams = OrgPathParams & { proxyId: string };
+export type GetProjectMCPProxyPathParams = OrgProjPathParams & { proxyId: string };
+export type RefreshProjectMCPProxyCapabilitiesPathParams = GetProjectMCPProxyPathParams & {
+  envName: string;
+};
 export type UpdateMCPProxyPathParams = OrgPathParams & { proxyId: string };
 export type ListMCPProxiesPathParams = OrgPathParams;
 export type ListAvailableMCPPoliciesPathParams = OrgPathParams;
-export type ListMCPProxiesQuery = ListQuery;
+export interface ListAvailableMCPPoliciesQuery {
+  /** MCP proxy handle; scopes availability to the gateways the proxy is deployed on. */
+  proxyId?: string;
+  /**
+   * Environment UUID; used with proxyId to scope availability to the gateways
+   * the proxy is deployed on in that environment.
+   */
+  environmentUuid?: string;
+}
+export type ListMCPProxiesQuery = ListQuery & {
+  /**
+   * OpenChoreo project name. When set, the list also includes that project's
+   * project-scoped MCP proxies alongside the org-level ones.
+   */
+  project?: string;
+};
 export type FetchMCPProxyServerInfoPathParams = OrgPathParams;
+
+export type ProjectMCPProxyEnvironmentPathParams = GetProjectMCPProxyPathParams & {
+  envName: string | undefined;
+};
+export type ProjectMCPProxyAPIKeyPathParams = ProjectMCPProxyEnvironmentPathParams & {
+  keyName: string;
+};
+export type DeleteProjectMCPProxyPathParams = GetProjectMCPProxyPathParams;
+export type CreateProjectMCPProxyAPIKeyRequest = CreateLLMAPIKeyRequest;
+export type CreateProjectMCPProxyAPIKeyResponse = CreateLLMAPIKeyResponse;
+export type RotateProjectMCPProxyAPIKeyRequest = RotateLLMAPIKeyRequest;
+export type RotateProjectMCPProxyAPIKeyResponse = RotateLLMAPIKeyResponse;

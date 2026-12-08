@@ -36,7 +36,7 @@ import {
   getAgentManagerUrl,
   getRawScriptUrl,
 } from "@agent-management-platform/shared-component";
-import type { Environment } from "@agent-management-platform/types";
+import { getProductName, type Environment } from "@agent-management-platform/types";
 
 const TOKEN_MASK = "•••••••••••••••";
 
@@ -123,8 +123,9 @@ export function DeleteEnvironmentDrawer({
           <Typography variant="body2" color="text.secondary">
             Environments are removed by a script that deprovisions the environment&apos;s dedicated
             identity (Thunder) instance, uninstalls its API Platform Gateway via Helm, and then
-            deletes the environment in Agent Manager. Copy and run the command below in a terminal
-            with <code>kubectl</code> and <code>helm</code> configured against your cluster.
+            deletes the environment in {getProductName()}. Copy and run the command below in a
+            terminal with <code>kubectl</code> and <code>helm</code> configured against your
+            cluster.
           </Typography>
 
           <Alert severity="warning">
@@ -139,13 +140,6 @@ export function DeleteEnvironmentDrawer({
                 position: "relative",
                 bgcolor: "grey.900",
                 borderRadius: 1,
-                p: 2,
-                pr: 8,
-                fontFamily: "monospace",
-                fontSize: "0.8125rem",
-                color: "grey.100",
-                whiteSpace: "pre",
-                overflowX: "auto",
               }}
             >
               <Box sx={{ position: "absolute", top: 6, right: 6, display: "flex", gap: 0.5 }}>
@@ -168,7 +162,20 @@ export function DeleteEnvironmentDrawer({
                   </IconButton>
                 </Tooltip>
               </Box>
-              {displayScript}
+              {/* Scrolls on its own so the copy/show icons stay put. */}
+              <Box
+                sx={{
+                  p: 2,
+                  pr: 9,
+                  fontFamily: "monospace",
+                  fontSize: "0.8125rem",
+                  color: "grey.100",
+                  whiteSpace: "pre",
+                  overflowX: "auto",
+                }}
+              >
+                {displayScript}
+              </Box>
             </Box>
             <Typography variant="caption" color="text.secondary">
               Your access token will be substituted when you copy.
@@ -180,7 +187,7 @@ export function DeleteEnvironmentDrawer({
             idempotent — safe to re-run.
           </Alert>
 
-          <Box display="flex" justifyContent="flex-end">
+          <Box display="flex" justifyContent="flex-start">
             <Button variant="outlined" color="inherit" onClick={onClose}>
               Close
             </Button>

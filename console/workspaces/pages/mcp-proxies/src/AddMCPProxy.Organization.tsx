@@ -7,30 +7,38 @@
  */
 
 import { useMemo } from "react";
-import { generatePath, useNavigate, useParams } from "react-router-dom";
-import { PageLayout } from "@agent-management-platform/views";
+import { generatePath, Navigate, useNavigate, useParams } from "react-router-dom";
+import { useResourceAccess } from "@agent-management-platform/feature-management";
+import { PageLayout, useReturnTo } from "@agent-management-platform/views";
 import { absoluteRouteMap } from "@agent-management-platform/types";
-import { AddMCPProxyForm } from "./subComponents/AddMCPProxyForm";
+import { OrgAddMCPProxyForm } from "./subComponents/AddMCPProxyForm";
 
 export const AddMCPProxyOrganization = () => {
   const { orgId } = useParams<{ orgId: string }>();
   const navigate = useNavigate();
-  const backHref = useMemo(
+  const { canWrite } = useResourceAccess("mcp_server");
+  const listHref = useMemo(
     () =>
       generatePath(absoluteRouteMap.children.org.children.mcpProxies.path, {
         orgId: orgId ?? "",
       }),
     [orgId],
   );
+  // Back, Cancel and a successful save all return to the page that opened this one.
+  const returnTo = useReturnTo(listHref);
+
+  if (!canWrite) {
+    return <Navigate to={listHref} replace />;
+  }
 
   return (
     <PageLayout
       title="Register MCP Server"
-      backHref={backHref}
-      backLabel="Back to MCP Server list"
+      backHref={returnTo}
+      backLabel={returnTo === listHref ? "Back to MCP server list" : "Back"}
       disableIcon
     >
-      <AddMCPProxyForm onCancel={() => navigate(backHref)} />
+      <OrgAddMCPProxyForm returnTo={returnTo} onCancel={() => navigate(returnTo)} />
     </PageLayout>
   );
 };

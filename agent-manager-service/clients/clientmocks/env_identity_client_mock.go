@@ -46,6 +46,9 @@ import (
 //			DeleteProxyResourceServerActionFunc: func(ctx context.Context, proxyHandle string, action string) (string, error) {
 //				panic("mock out the DeleteProxyResourceServerAction method")
 //			},
+//			DeleteProxyResourceServerByIdentifierFunc: func(ctx context.Context, proxyHandle string, identifier string) error {
+//				panic("mock out the DeleteProxyResourceServerByIdentifier method")
+//			},
 //			DeleteRoleFunc: func(ctx context.Context, roleID string) error {
 //				panic("mock out the DeleteRole method")
 //			},
@@ -75,6 +78,9 @@ import (
 //			},
 //			GetGroupRolesFunc: func(ctx context.Context, groupID string) ([]thundersvc.ThunderRole, error) {
 //				panic("mock out the GetGroupRoles method")
+//			},
+//			GetOUHandleByIDFunc: func(ctx context.Context, ouID string) (string, error) {
+//				panic("mock out the GetOUHandleByID method")
 //			},
 //			GetOUIDByHandleFunc: func(ctx context.Context, handle string) (string, error) {
 //				panic("mock out the GetOUIDByHandle method")
@@ -133,6 +139,9 @@ import (
 //			RemoveRolePermissionsFunc: func(ctx context.Context, roleID string, req thundersvc.RolePermissionRequest) error {
 //				panic("mock out the RemoveRolePermissions method")
 //			},
+//			RenameProxyResourceServerIdentifierFunc: func(ctx context.Context, proxyHandle string, from string, to string) error {
+//				panic("mock out the RenameProxyResourceServerIdentifier method")
+//			},
 //			UpdateGroupFunc: func(ctx context.Context, groupID string, req thundersvc.UpdateGroupRequest) (*thundersvc.ThunderGroup, error) {
 //				panic("mock out the UpdateGroup method")
 //			},
@@ -182,6 +191,9 @@ type EnvIdentityClientMock struct {
 	// DeleteProxyResourceServerActionFunc mocks the DeleteProxyResourceServerAction method.
 	DeleteProxyResourceServerActionFunc func(ctx context.Context, proxyHandle string, action string) (string, error)
 
+	// DeleteProxyResourceServerByIdentifierFunc mocks the DeleteProxyResourceServerByIdentifier method.
+	DeleteProxyResourceServerByIdentifierFunc func(ctx context.Context, proxyHandle string, identifier string) error
+
 	// DeleteRoleFunc mocks the DeleteRole method.
 	DeleteRoleFunc func(ctx context.Context, roleID string) error
 
@@ -211,6 +223,9 @@ type EnvIdentityClientMock struct {
 
 	// GetGroupRolesFunc mocks the GetGroupRoles method.
 	GetGroupRolesFunc func(ctx context.Context, groupID string) ([]thundersvc.ThunderRole, error)
+
+	// GetOUHandleByIDFunc mocks the GetOUHandleByID method.
+	GetOUHandleByIDFunc func(ctx context.Context, ouID string) (string, error)
 
 	// GetOUIDByHandleFunc mocks the GetOUIDByHandle method.
 	GetOUIDByHandleFunc func(ctx context.Context, handle string) (string, error)
@@ -268,6 +283,9 @@ type EnvIdentityClientMock struct {
 
 	// RemoveRolePermissionsFunc mocks the RemoveRolePermissions method.
 	RemoveRolePermissionsFunc func(ctx context.Context, roleID string, req thundersvc.RolePermissionRequest) error
+
+	// RenameProxyResourceServerIdentifierFunc mocks the RenameProxyResourceServerIdentifier method.
+	RenameProxyResourceServerIdentifierFunc func(ctx context.Context, proxyHandle string, from string, to string) error
 
 	// UpdateGroupFunc mocks the UpdateGroup method.
 	UpdateGroupFunc func(ctx context.Context, groupID string, req thundersvc.UpdateGroupRequest) (*thundersvc.ThunderGroup, error)
@@ -363,6 +381,15 @@ type EnvIdentityClientMock struct {
 			// Action is the action argument value.
 			Action string
 		}
+		// DeleteProxyResourceServerByIdentifier holds details about calls to the DeleteProxyResourceServerByIdentifier method.
+		DeleteProxyResourceServerByIdentifier []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// ProxyHandle is the proxyHandle argument value.
+			ProxyHandle string
+			// Identifier is the identifier argument value.
+			Identifier string
+		}
 		// DeleteRole holds details about calls to the DeleteRole method.
 		DeleteRole []struct {
 			// Ctx is the ctx argument value.
@@ -442,6 +469,13 @@ type EnvIdentityClientMock struct {
 			Ctx context.Context
 			// GroupID is the groupID argument value.
 			GroupID string
+		}
+		// GetOUHandleByID holds details about calls to the GetOUHandleByID method.
+		GetOUHandleByID []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OuID is the ouID argument value.
+			OuID string
 		}
 		// GetOUIDByHandle holds details about calls to the GetOUIDByHandle method.
 		GetOUIDByHandle []struct {
@@ -610,6 +644,17 @@ type EnvIdentityClientMock struct {
 			// Req is the req argument value.
 			Req thundersvc.RolePermissionRequest
 		}
+		// RenameProxyResourceServerIdentifier holds details about calls to the RenameProxyResourceServerIdentifier method.
+		RenameProxyResourceServerIdentifier []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// ProxyHandle is the proxyHandle argument value.
+			ProxyHandle string
+			// From is the from argument value.
+			From string
+			// To is the to argument value.
+			To string
+		}
 		// UpdateGroup holds details about calls to the UpdateGroup method.
 		UpdateGroup []struct {
 			// Ctx is the ctx argument value.
@@ -647,49 +692,52 @@ type EnvIdentityClientMock struct {
 			Password string
 		}
 	}
-	lockAddGroupMemberEntries           sync.RWMutex
-	lockAddGroupMembers                 sync.RWMutex
-	lockAddRoleAssignees                sync.RWMutex
-	lockAddRolePermissions              sync.RWMutex
-	lockCreateGroup                     sync.RWMutex
-	lockCreateRole                      sync.RWMutex
-	lockCreateUser                      sync.RWMutex
-	lockDeleteGroup                     sync.RWMutex
-	lockDeleteProxyResourceServer       sync.RWMutex
-	lockDeleteProxyResourceServerAction sync.RWMutex
-	lockDeleteRole                      sync.RWMutex
-	lockDeleteUser                      sync.RWMutex
-	lockEnsureProxyResourceServer       sync.RWMutex
-	lockGetAgentGroups                  sync.RWMutex
-	lockGetAgentRoleAssignments         sync.RWMutex
-	lockGetAgentRoles                   sync.RWMutex
-	lockGetDefaultOUID                  sync.RWMutex
-	lockGetGroup                        sync.RWMutex
-	lockGetGroupMembers                 sync.RWMutex
-	lockGetGroupRoles                   sync.RWMutex
-	lockGetOUIDByHandle                 sync.RWMutex
-	lockGetRole                         sync.RWMutex
-	lockGetRoleAssignments              sync.RWMutex
-	lockGetUser                         sync.RWMutex
-	lockGetUserGroups                   sync.RWMutex
-	lockGetUserRoles                    sync.RWMutex
-	lockInviteUser                      sync.RWMutex
-	lockListAMPPermissions              sync.RWMutex
-	lockListChildOUs                    sync.RWMutex
-	lockListGroupMemberEntries          sync.RWMutex
-	lockListGroups                      sync.RWMutex
-	lockListGroupsByOUId                sync.RWMutex
-	lockListRoles                       sync.RWMutex
-	lockListUsers                       sync.RWMutex
-	lockListUsersByOUId                 sync.RWMutex
-	lockRemoveGroupMemberEntries        sync.RWMutex
-	lockRemoveGroupMembers              sync.RWMutex
-	lockRemoveRoleAssignees             sync.RWMutex
-	lockRemoveRolePermissions           sync.RWMutex
-	lockUpdateGroup                     sync.RWMutex
-	lockUpdateRole                      sync.RWMutex
-	lockUpdateUser                      sync.RWMutex
-	lockUpdateUserCredentials           sync.RWMutex
+	lockAddGroupMemberEntries                 sync.RWMutex
+	lockAddGroupMembers                       sync.RWMutex
+	lockAddRoleAssignees                      sync.RWMutex
+	lockAddRolePermissions                    sync.RWMutex
+	lockCreateGroup                           sync.RWMutex
+	lockCreateRole                            sync.RWMutex
+	lockCreateUser                            sync.RWMutex
+	lockDeleteGroup                           sync.RWMutex
+	lockDeleteProxyResourceServer             sync.RWMutex
+	lockDeleteProxyResourceServerAction       sync.RWMutex
+	lockDeleteProxyResourceServerByIdentifier sync.RWMutex
+	lockDeleteRole                            sync.RWMutex
+	lockDeleteUser                            sync.RWMutex
+	lockEnsureProxyResourceServer             sync.RWMutex
+	lockGetAgentGroups                        sync.RWMutex
+	lockGetAgentRoleAssignments               sync.RWMutex
+	lockGetAgentRoles                         sync.RWMutex
+	lockGetDefaultOUID                        sync.RWMutex
+	lockGetGroup                              sync.RWMutex
+	lockGetGroupMembers                       sync.RWMutex
+	lockGetGroupRoles                         sync.RWMutex
+	lockGetOUHandleByID                       sync.RWMutex
+	lockGetOUIDByHandle                       sync.RWMutex
+	lockGetRole                               sync.RWMutex
+	lockGetRoleAssignments                    sync.RWMutex
+	lockGetUser                               sync.RWMutex
+	lockGetUserGroups                         sync.RWMutex
+	lockGetUserRoles                          sync.RWMutex
+	lockInviteUser                            sync.RWMutex
+	lockListAMPPermissions                    sync.RWMutex
+	lockListChildOUs                          sync.RWMutex
+	lockListGroupMemberEntries                sync.RWMutex
+	lockListGroups                            sync.RWMutex
+	lockListGroupsByOUId                      sync.RWMutex
+	lockListRoles                             sync.RWMutex
+	lockListUsers                             sync.RWMutex
+	lockListUsersByOUId                       sync.RWMutex
+	lockRemoveGroupMemberEntries              sync.RWMutex
+	lockRemoveGroupMembers                    sync.RWMutex
+	lockRemoveRoleAssignees                   sync.RWMutex
+	lockRemoveRolePermissions                 sync.RWMutex
+	lockRenameProxyResourceServerIdentifier   sync.RWMutex
+	lockUpdateGroup                           sync.RWMutex
+	lockUpdateRole                            sync.RWMutex
+	lockUpdateUser                            sync.RWMutex
+	lockUpdateUserCredentials                 sync.RWMutex
 }
 
 // AddGroupMemberEntries calls AddGroupMemberEntriesFunc.
@@ -1072,6 +1120,46 @@ func (mock *EnvIdentityClientMock) DeleteProxyResourceServerActionCalls() []stru
 	return calls
 }
 
+// DeleteProxyResourceServerByIdentifier calls DeleteProxyResourceServerByIdentifierFunc.
+func (mock *EnvIdentityClientMock) DeleteProxyResourceServerByIdentifier(ctx context.Context, proxyHandle string, identifier string) error {
+	if mock.DeleteProxyResourceServerByIdentifierFunc == nil {
+		panic("EnvIdentityClientMock.DeleteProxyResourceServerByIdentifierFunc: method is nil but EnvIdentityClient.DeleteProxyResourceServerByIdentifier was just called")
+	}
+	callInfo := struct {
+		Ctx         context.Context
+		ProxyHandle string
+		Identifier  string
+	}{
+		Ctx:         ctx,
+		ProxyHandle: proxyHandle,
+		Identifier:  identifier,
+	}
+	mock.lockDeleteProxyResourceServerByIdentifier.Lock()
+	mock.calls.DeleteProxyResourceServerByIdentifier = append(mock.calls.DeleteProxyResourceServerByIdentifier, callInfo)
+	mock.lockDeleteProxyResourceServerByIdentifier.Unlock()
+	return mock.DeleteProxyResourceServerByIdentifierFunc(ctx, proxyHandle, identifier)
+}
+
+// DeleteProxyResourceServerByIdentifierCalls gets all the calls that were made to DeleteProxyResourceServerByIdentifier.
+// Check the length with:
+//
+//	len(mockedEnvIdentityClient.DeleteProxyResourceServerByIdentifierCalls())
+func (mock *EnvIdentityClientMock) DeleteProxyResourceServerByIdentifierCalls() []struct {
+	Ctx         context.Context
+	ProxyHandle string
+	Identifier  string
+} {
+	var calls []struct {
+		Ctx         context.Context
+		ProxyHandle string
+		Identifier  string
+	}
+	mock.lockDeleteProxyResourceServerByIdentifier.RLock()
+	calls = mock.calls.DeleteProxyResourceServerByIdentifier
+	mock.lockDeleteProxyResourceServerByIdentifier.RUnlock()
+	return calls
+}
+
 // DeleteRole calls DeleteRoleFunc.
 func (mock *EnvIdentityClientMock) DeleteRole(ctx context.Context, roleID string) error {
 	if mock.DeleteRoleFunc == nil {
@@ -1449,6 +1537,42 @@ func (mock *EnvIdentityClientMock) GetGroupRolesCalls() []struct {
 	mock.lockGetGroupRoles.RLock()
 	calls = mock.calls.GetGroupRoles
 	mock.lockGetGroupRoles.RUnlock()
+	return calls
+}
+
+// GetOUHandleByID calls GetOUHandleByIDFunc.
+func (mock *EnvIdentityClientMock) GetOUHandleByID(ctx context.Context, ouID string) (string, error) {
+	if mock.GetOUHandleByIDFunc == nil {
+		panic("EnvIdentityClientMock.GetOUHandleByIDFunc: method is nil but EnvIdentityClient.GetOUHandleByID was just called")
+	}
+	callInfo := struct {
+		Ctx  context.Context
+		OuID string
+	}{
+		Ctx:  ctx,
+		OuID: ouID,
+	}
+	mock.lockGetOUHandleByID.Lock()
+	mock.calls.GetOUHandleByID = append(mock.calls.GetOUHandleByID, callInfo)
+	mock.lockGetOUHandleByID.Unlock()
+	return mock.GetOUHandleByIDFunc(ctx, ouID)
+}
+
+// GetOUHandleByIDCalls gets all the calls that were made to GetOUHandleByID.
+// Check the length with:
+//
+//	len(mockedEnvIdentityClient.GetOUHandleByIDCalls())
+func (mock *EnvIdentityClientMock) GetOUHandleByIDCalls() []struct {
+	Ctx  context.Context
+	OuID string
+} {
+	var calls []struct {
+		Ctx  context.Context
+		OuID string
+	}
+	mock.lockGetOUHandleByID.RLock()
+	calls = mock.calls.GetOUHandleByID
+	mock.lockGetOUHandleByID.RUnlock()
 	return calls
 }
 
@@ -2201,6 +2325,50 @@ func (mock *EnvIdentityClientMock) RemoveRolePermissionsCalls() []struct {
 	mock.lockRemoveRolePermissions.RLock()
 	calls = mock.calls.RemoveRolePermissions
 	mock.lockRemoveRolePermissions.RUnlock()
+	return calls
+}
+
+// RenameProxyResourceServerIdentifier calls RenameProxyResourceServerIdentifierFunc.
+func (mock *EnvIdentityClientMock) RenameProxyResourceServerIdentifier(ctx context.Context, proxyHandle string, from string, to string) error {
+	if mock.RenameProxyResourceServerIdentifierFunc == nil {
+		panic("EnvIdentityClientMock.RenameProxyResourceServerIdentifierFunc: method is nil but EnvIdentityClient.RenameProxyResourceServerIdentifier was just called")
+	}
+	callInfo := struct {
+		Ctx         context.Context
+		ProxyHandle string
+		From        string
+		To          string
+	}{
+		Ctx:         ctx,
+		ProxyHandle: proxyHandle,
+		From:        from,
+		To:          to,
+	}
+	mock.lockRenameProxyResourceServerIdentifier.Lock()
+	mock.calls.RenameProxyResourceServerIdentifier = append(mock.calls.RenameProxyResourceServerIdentifier, callInfo)
+	mock.lockRenameProxyResourceServerIdentifier.Unlock()
+	return mock.RenameProxyResourceServerIdentifierFunc(ctx, proxyHandle, from, to)
+}
+
+// RenameProxyResourceServerIdentifierCalls gets all the calls that were made to RenameProxyResourceServerIdentifier.
+// Check the length with:
+//
+//	len(mockedEnvIdentityClient.RenameProxyResourceServerIdentifierCalls())
+func (mock *EnvIdentityClientMock) RenameProxyResourceServerIdentifierCalls() []struct {
+	Ctx         context.Context
+	ProxyHandle string
+	From        string
+	To          string
+} {
+	var calls []struct {
+		Ctx         context.Context
+		ProxyHandle string
+		From        string
+		To          string
+	}
+	mock.lockRenameProxyResourceServerIdentifier.RLock()
+	calls = mock.calls.RenameProxyResourceServerIdentifier
+	mock.lockRenameProxyResourceServerIdentifier.RUnlock()
 	return calls
 }
 

@@ -84,6 +84,27 @@ func IsValidationError(err error) *ValidationError {
 	return nil
 }
 
+// ErrEntitlementDenied is returned when the organization's subscription does
+// not allow a create. Maps to 402.
+var ErrEntitlementDenied = errors.New("not allowed by the organization's subscription")
+
+// EntitlementDeniedError carries the user-facing reason a subscription refused
+// a create, and matches ErrEntitlementDenied under errors.Is.
+type EntitlementDeniedError struct {
+	// Message is shown to the user, e.g. which limit was reached and how to raise it.
+	Message string
+}
+
+// Error implements the error interface, returning the user-facing message.
+func (e *EntitlementDeniedError) Error() string {
+	return e.Message
+}
+
+// Unwrap exposes ErrEntitlementDenied to errors.Is.
+func (e *EntitlementDeniedError) Unwrap() error {
+	return ErrEntitlementDenied
+}
+
 var (
 	// Resource not found errors
 	ErrProjectNotFound               = errors.New("project not found")
@@ -107,12 +128,18 @@ var (
 	ErrAgentIdentityNotProvisioned    = errors.New("agent identity not yet provisioned for this environment")
 	// ErrAgentIdentityRetryNotAllowed is returned when a retry is requested for
 	// a binding whose current status is not failed. Maps to 409.
-	ErrAgentIdentityRetryNotAllowed = errors.New("agent identity binding is not in a failed state and cannot be retried")
-	ErrOrganizationAlreadyExists    = errors.New("organization already exists")
-	ErrProjectAlreadyExists         = errors.New("project already exists")
-	ErrDeploymentPipelineNotFound   = errors.New("deployment pipeline not found")
-	ErrDeploymentPipelineInUse      = errors.New("deployment pipeline is referenced by one or more projects")
-	ErrDeploymentInProgress         = errors.New("a deployment is already in progress")
+	ErrAgentIdentityRetryNotAllowed    = errors.New("agent identity binding is not in a failed state and cannot be retried")
+	ErrOrganizationAlreadyExists       = errors.New("organization already exists")
+	ErrProjectAlreadyExists            = errors.New("project already exists")
+	ErrDeploymentPipelineAlreadyExists = errors.New("deployment pipeline already exists")
+	ErrDeploymentPipelineNotFound      = errors.New("deployment pipeline not found")
+	ErrDeploymentPipelineInUse         = errors.New("deployment pipeline is referenced by one or more projects")
+	ErrDeploymentInProgress            = errors.New("a deployment is already in progress")
+	// ErrPromotionNeedsRedeploy reports that the source environment's release was built before
+	// the agent API key moved to env vars and the target has no key path of its own. Promoting
+	// it would give the target the first environment's key, so the agent has to be deployed
+	// again and promoted through to the source first. Maps to 409.
+	ErrPromotionNeedsRedeploy = errors.New("the agent must be deployed again before this promotion")
 	// ErrBuildInProgress is returned when agent configuration is created/updated
 	// while a build is running. Argo Workflows resolves workflow.parameters once
 	// at WorkflowRun submission, so a config change written to the Component CR
@@ -131,6 +158,11 @@ var (
 	ErrMonitorRunNotFound             = errors.New("monitor run not found")
 	ErrMonitorAlreadyStopped          = errors.New("monitor already stopped")
 	ErrMonitorAlreadyActive           = errors.New("monitor already active")
+	ErrEventDestinationNotFound       = errors.New("event destination not found")
+	ErrEventDestinationInUse          = errors.New("event destination is used by one or more subscriptions")
+	ErrEventDestinationNameTaken      = errors.New("an event destination with this name already exists")
+	ErrEventDestinationLimitReached   = errors.New("event destination limit reached")
+	ErrEventSubscriptionNotFound      = errors.New("event subscription not found")
 	ErrEvaluatorNotFound              = errors.New("evaluator not found")
 	ErrCustomEvaluatorNotFound        = errors.New("custom evaluator not found")
 	ErrCustomEvaluatorAlreadyExists   = errors.New("custom evaluator already exists")
@@ -139,9 +171,45 @@ var (
 	ErrInvalidInput                   = errors.New("invalid input")
 	ErrImmutableFieldChange           = errors.New("cannot change immutable field")
 	ErrScopeNotFound                  = errors.New("scope not found")
+
+	ErrShadowConnectionNotFound     = errors.New("shadow agent discovery connection not found")
+	ErrShadowConnectionNameTaken    = errors.New("a connection with this name already exists")
+	ErrShadowScanNotFound           = errors.New("shadow agent discovery scan not found")
+	ErrShadowScanInProgress         = errors.New("a scan is already queued or running for this organization")
+	ErrShadowNoConnections          = errors.New("no platform connection to scan")
+	ErrShadowFindingNotFound        = errors.New("shadow agent finding not found")
+	ErrShadowScanCommandUnavailable = errors.New("source code scans are not set up on this server")
+	ErrShadowAlreadyOnboarded       = errors.New("the agent is already onboarded")
+	ErrShadowNotOnboarded           = errors.New("only an onboarded agent can be removed from the list")
+	// ErrShadowScanNotPending is a publish to, or a cancel of, a source code
+	// scan that is no longer waiting for results: it was published already,
+	// cancelled, or it expired (before pending scans stopped expiring).
+	ErrShadowScanNotPending = errors.New("the scan is not waiting for results")
+	// ErrShadowScanFinished is a cancel of a scan that has already finished:
+	// it succeeded, was partial, or failed.
+	ErrShadowScanFinished = errors.New("the scan has already finished")
+	// ErrShadowScanActive is a delete of a scan that is pending, queued or
+	// running: it must be cancelled first.
+	ErrShadowScanActive = errors.New("the scan is still pending, queued or running; cancel it before deleting it")
+	// ErrShadowScanNotRunning is a cloud scan's connection result saved after
+	// the scan stopped running: the user cancelled it, or another worker took
+	// it over.
+	ErrShadowScanNotRunning = errors.New("the scan is no longer running")
+	// ErrShadowScanTokenExpired is a publish with a scan token to a scan
+	// created longer ago than a scan token lives: its own token has expired,
+	// so its results file must be uploaded from the console.
+	ErrShadowScanTokenExpired = errors.New(
+		"the scan token of this scan has expired; upload the results file from the console")
+	// ErrShadowScanSuperseded is a publish to a source code scan after a
+	// newer scan of the same connection published its results.
+	ErrShadowScanSuperseded = errors.New("a newer scan of this platform has already published results")
+	// ErrShadowScanTokenNotForScan is a publish with a scan token that was
+	// not issued for the scan it publishes to. Maps to 403.
+	ErrShadowScanTokenNotForScan = errors.New("the scan token was not issued for this scan")
 	// ErrA2AProxyOriginChangeNeedsAuthReset keeps a stored upstream secret from following the card URL to another origin. Maps to 409.
 	ErrA2AProxyOriginChangeNeedsAuthReset = errors.New(
-		"the stored upstream credential would be sent to the new card URL's origin; clear the upstream auth before moving the card to another origin, then enter it again")
+		"the stored upstream credential would be sent to the new card URL's origin; clear the upstream auth before moving the card to another origin, then enter it again",
+	)
 
 	// HTTP errors
 	ErrBadRequest   = errors.New("bad request")
@@ -161,6 +229,8 @@ var (
 
 	// Gateway-related errors
 	ErrGatewayNotFound          = errors.New("gateway not found")
+	ErrGatewayTokenLimitReached = errors.New("maximum 2 active tokens allowed. Revoke old tokens before rotating") // 409: rotating would exceed two active tokens
+	ErrGatewayTokenNotFound     = errors.New("gateway token not found")                                            // 404: an unknown token, or a token of another gateway
 	ErrGatewayAlreadyExists     = errors.New("gateway already exists")
 	ErrInvalidAdapterType       = errors.New("invalid adapter type")
 	ErrGatewayUnreachable       = errors.New("gateway unreachable")
@@ -208,6 +278,10 @@ var (
 	// promoted into an environment with no ingress gateway. Maps to 409.
 	ErrEnvironmentHasNoGateway = errors.New("environment has no ingress gateway")
 
+	// ErrDeployEnvironmentMismatch is returned when a deploy expects another environment than the
+	// deployment pipeline's first, the one it would land in. Maps to 409.
+	ErrDeployEnvironmentMismatch = errors.New("the deployment pipeline's first environment is not the one expected")
+
 	// ErrGatewayServesEnvironment is returned when unmapping a gateway from an environment whose
 	// agents, MCP proxies or LLM proxies are still placed on it. Maps to 409.
 	ErrGatewayServesEnvironment = errors.New("gateway still serves the environment's artifacts")
@@ -233,12 +307,14 @@ var (
 	ErrLLMProviderTemplateExists   = errors.New("LLM provider template already exists")
 	ErrLLMProviderNotFound         = errors.New("LLM provider not found")
 	ErrLLMProviderExists           = errors.New("LLM provider already exists")
+	ErrLLMIdentityUnsupported      = errors.New("agent identity authentication is unavailable for LLM providers and proxies")
 	ErrLLMProviderHasProxies       = errors.New("cannot delete LLM provider: it has associated LLM proxies. Please delete all proxies before deleting the provider")
 	ErrLLMProviderUndeployFailed   = errors.New("cannot delete LLM provider: undeploying it from its gateways failed. Retry, or undeploy manually before deleting")
 	ErrLLMProviderDeleteInProgress = errors.New("cannot delete LLM provider: a delete is already in progress for it")
 	ErrLLMProviderBeingDeleted     = errors.New("cannot create LLM proxy: the LLM provider is being deleted")
 	ErrLLMProxyNotFound            = errors.New("LLM proxy not found")
 	ErrLLMProxyExists              = errors.New("LLM proxy already exists")
+	ErrLLMProxyManagedByAMS        = errors.New("this LLM proxy is managed by an agent or monitor; change the agent's or monitor's LLM configuration instead")
 	ErrMCPProxyNotFound            = errors.New("MCP proxy not found")
 	// ErrAgentArtifactNotFound means no active Agent deployment exists for this
 	// artifact on this gateway.
@@ -250,6 +326,7 @@ var (
 	ErrURLUnreachable            = errors.New("URL unreachable")
 	ErrMCPServerUnauthorized     = errors.New("MCP server unauthorized")
 	ErrMCPResponseTooLarge       = errors.New("MCP response body too large")
+	ErrTooManyRequests           = errors.New("too many requests")
 	ErrDeploymentIsDeployed      = errors.New("deployment is currently deployed")
 	ErrDeploymentAlreadyDeployed = errors.New("deployment already deployed")
 	ErrGatewayIDMismatch         = errors.New("gateway ID mismatch")
@@ -281,7 +358,8 @@ var (
 	ErrAgentConfigNotExternal = errors.New("API key management is only available for external agents")
 
 	// Secret management errors
-	ErrSecretPathConflict = errors.New("secret path is owned by another system")
+	ErrWorkloadSecretSyncUnconfirmed = errors.New("workload secret sync could not be confirmed")
+	ErrSecretPathConflict            = errors.New("secret path is owned by another system")
 
 	// Git secret errors
 	ErrGitSecretNotFound      = errors.New("git secret not found")
@@ -299,4 +377,58 @@ var (
 	ErrMissingKindConfigValue    = errors.New("missing required configuration value for agent kind")
 	ErrKindImageAlreadyPublished = errors.New("this build image is already published as a kind version")
 	ErrSourceAgentNotFound       = errors.New("source agent not found; cannot publish a kind from a deleted agent")
+)
+
+// Project-scoped MCP proxy errors.
+var (
+	// ErrMCPProxyHandleInUse means the handle belongs to an org-level proxy, another
+	// project's proxy, or another artifact (409 HANDLE_IN_USE on the project routes).
+	ErrMCPProxyHandleInUse = errors.New("MCP proxy handle already in use")
+	// ErrMCPProxyCreateNotPermitted means the caller may update project proxies but not
+	// create one, and the upsert would have created it (403 on the project routes).
+	ErrMCPProxyCreateNotPermitted = errors.New("not permitted to create MCP proxies")
+	// ErrMCPProxyProjectOwned means an org-level mutation targeted a project-scoped proxy
+	// (409 PROJECT_OWNED on the org routes). Project proxies change only via the project routes.
+	ErrMCPProxyProjectOwned = errors.New("MCP proxy belongs to a project and can only be changed through the project routes")
+	// ErrMCPUpstreamNotReady means the proxy's source component has no reachable endpoint in the
+	// environment yet (409 UPSTREAM_NOT_READY); nothing was stored.
+	ErrMCPUpstreamNotReady = errors.New("the source component is not deployed in this environment yet")
+	// ErrMCPSourceComponentNotFound: a project MCP proxy's source component is not in the project, deleted
+	// after the proxy was created for example. It wraps ErrInvalidInput, so it is a 400.
+	ErrMCPSourceComponentNotFound = fmt.Errorf("%w: source component not found", ErrInvalidInput)
+	// ErrContextInUse means an artifact's gateway context, of any kind, equals, contains or sits under another
+	// artifact's context on the same vhost of the gateway (409 CONTEXT_IN_USE).
+	ErrContextInUse = errors.New("the context is already in use on the gateway")
+	// ErrMCPContextInUse is ErrContextInUse, under the name the MCP proxy routes have used for it.
+	ErrMCPContextInUse = ErrContextInUse
+	// ErrMCPProxyEnvironmentNotBound means the proxy has no binding in the environment (404).
+	ErrMCPProxyEnvironmentNotBound = errors.New("MCP proxy is not bound to this environment")
+	// ErrMCPJWTSecurityNotAvailable is the phase-1 refusal of jwt security (400).
+	ErrMCPJWTSecurityNotAvailable = errors.New("jwt security is not available yet")
+	// ErrMCPAmbiguousGateway means the binding's environment has more than one egress gateway and the
+	// request named none (400 AMBIGUOUS_GATEWAY on the project binding routes).
+	ErrMCPAmbiguousGateway = errors.New("the environment has more than one egress gateway; specify gatewayId")
+	// ErrMCPAPIKeySecurityDisabled means a key was asked for on a project MCP proxy binding that is not secured with
+	// an API key, so the gateway would never check it (409 API_KEY_SECURITY_DISABLED).
+	ErrMCPAPIKeySecurityDisabled = errors.New("API key security is not enabled on this binding")
+	// ErrMCPCapabilitiesGivenByCaller means discovery was asked for on a project MCP proxy binding whose caller gave
+	// its capabilities, which AMS leaves alone (409 CAPABILITIES_GIVEN_BY_CALLER).
+	ErrMCPCapabilitiesGivenByCaller = errors.New("the binding's capabilities were given by its caller")
+	// ErrMCPAPIKeyNotFound means the binding has no API key of that name (404).
+	ErrMCPAPIKeyNotFound = errors.New("API key not found")
+	// ErrMCPAPIKeyExists means the binding already has an API key of that name (409 CONFLICT).
+	ErrMCPAPIKeyExists = errors.New("an API key with this name already exists on the binding")
+	// ErrAPIKeyNameTaken means an insert found the artifact already has an API key of that name: another request
+	// claimed it between the caller's read and its write.
+	ErrAPIKeyNameTaken = errors.New("API key name is already taken")
+	// ErrAPIKeyChanged means a conditional replace found the API key changed or removed by another request since it
+	// was read (409 CONFLICT).
+	ErrAPIKeyChanged = errors.New("the API key was changed by another request; retry")
+	// ErrMCPProxyURLChanged means a project MCP proxy's URL moved to another origin while a binding carrying an
+	// upstream credential was being saved: the credential was given for the old origin (409 CONFLICT).
+	// ErrMCPProxyBindingsChanged means a project MCP proxy's move to another origin found a binding with a stored
+	// upstream credential that the request's resetBindingAuthFor does not name: the caller's view of the proxy's
+	// bindings is out of date (409 CONFLICT).
+	ErrMCPProxyBindingsChanged = errors.New("the MCP proxy has a binding this request does not cover; read it again and retry")
+	ErrMCPProxyURLChanged      = errors.New("the MCP proxy's URL moved to another host while this binding was saved; read it again and retry")
 )

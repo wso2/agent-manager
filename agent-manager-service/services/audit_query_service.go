@@ -255,13 +255,6 @@ func auditReadResultError(err error) error {
 
 var errAuditReadInternal = errors.New("audit query failed")
 
-func nonNilStrings(v []string) []string {
-	if v == nil {
-		return []string{}
-	}
-	return v
-}
-
 // listEvents runs the query. q is replaced by its normalised form only when
 // normalisation succeeds, so a rejected query is recorded as the caller sent it.
 func (s *auditQueryService) listEvents(ctx context.Context, q *AuditQuery) (*spec.AuditEventListResponse, error) {

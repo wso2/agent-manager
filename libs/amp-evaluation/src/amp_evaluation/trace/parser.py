@@ -239,6 +239,18 @@ def _initialization_only(trace: OTELTrace) -> bool:
     return has_creation and not has_execution
 
 
+def _as_text(value: Any) -> str:
+    """
+    A trace's input or output as text. The export API may return a JSON object or array, which text
+    evaluators could not read. It is serialised instead of reaching them as a dict or list.
+    """
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value
+    return json.dumps(value, ensure_ascii=False, default=str)
+
+
 def parse_trace_for_evaluation(trace: OTELTrace, filter_infrastructure: bool = True) -> Trace:
     """
     Parse an OTEL/AMP Trace model into Trace format for evaluation.
@@ -258,8 +270,8 @@ def parse_trace_for_evaluation(trace: OTELTrace, filter_infrastructure: bool = T
     """
     # Extract trace-level info from Trace model
     trace_id = trace.traceId
-    trace_input = trace.input if trace.input is not None else ""
-    trace_output = trace.output if trace.output is not None else ""
+    trace_input = _as_text(trace.input)
+    trace_output = _as_text(trace.output)
     timestamp = trace.timestamp  # Uses the @property that parses startTime
 
     # Filter infrastructure spans if requested
@@ -560,19 +572,15 @@ def _parse_agent_span(otel_span: OTELSpan) -> AgentSpan:
     raw_input = amp.input
     raw_output = amp.output
 
-    if isinstance(raw_input, str):
-        agent_input = raw_input
-    elif isinstance(raw_input, dict):
-        agent_input = raw_input.get("input", str(raw_input))
+    if isinstance(raw_input, dict) and "input" in raw_input:
+        agent_input = _as_text(raw_input["input"])
     else:
-        agent_input = ""
+        agent_input = _as_text(raw_input)
 
-    if isinstance(raw_output, str):
-        agent_output = raw_output
-    elif isinstance(raw_output, dict):
-        agent_output = raw_output.get("output", str(raw_output))
+    if isinstance(raw_output, dict) and "output" in raw_output:
+        agent_output = _as_text(raw_output["output"])
     else:
-        agent_output = ""
+        agent_output = _as_text(raw_output)
 
     return AgentSpan(
         span_id=otel_span.spanId,

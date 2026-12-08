@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -17,9 +17,12 @@
 package controllers
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
+
+	"github.com/google/uuid"
 
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/logger"
@@ -36,6 +39,7 @@ type LLMDeploymentController interface {
 	DeleteLLMProviderDeployment(w http.ResponseWriter, r *http.Request)
 	GetLLMProviderDeployment(w http.ResponseWriter, r *http.Request)
 	GetLLMProviderDeployments(w http.ResponseWriter, r *http.Request)
+	ListLLMProviderDeploymentHistory(w http.ResponseWriter, r *http.Request)
 }
 
 type llmDeploymentController struct {
@@ -89,6 +93,11 @@ func (c *llmDeploymentController) DeployLLMProvider(w http.ResponseWriter, r *ht
 	deployment, err := c.deploymentService.DeployLLMProvider(providerID, &req, ouID)
 	if err != nil {
 		switch {
+		case errors.Is(err, utils.ErrContextInUse):
+			log.Warn("DeployLLMProvider: context in use on the gateway", "ouID", ouID, "error", err)
+			utils.WriteErrorResponseWithReason(w, http.StatusConflict, utils.ErrContextInUse.Error(), utils.PublicReason(err),
+				utils.ErrCodeContextInUse)
+			return
 		case errors.Is(err, utils.ErrLLMProviderNotFound):
 			log.Warn("DeployLLMProvider: provider not found", "ouID", ouID, "providerID", providerID)
 			utils.WriteErrorResponse(w, http.StatusNotFound, "LLM provider not found")
@@ -108,6 +117,13 @@ func (c *llmDeploymentController) DeployLLMProvider(w http.ResponseWriter, r *ht
 		case errors.Is(err, utils.ErrLLMProviderTemplateNotFound):
 			log.Error("DeployLLMProvider: template not found", "ouID", ouID, "providerID", providerID, "error", err)
 			utils.WriteErrorResponse(w, http.StatusBadRequest, "Referenced template not found")
+			return
+		case errors.Is(err, utils.ErrInvalidURL):
+			log.Warn("DeployLLMProvider: invalid upstream url", "ouID", ouID, "error", err)
+			utils.WriteErrorResponse(w, http.StatusBadRequest, err.Error())
+			return
+		case errors.Is(err, utils.ErrLLMIdentityUnsupported):
+			utils.WriteErrorResponse(w, http.StatusBadRequest, utils.ErrLLMIdentityUnsupported.Error())
 			return
 		case errors.Is(err, utils.ErrInvalidInput):
 			log.Error("DeployLLMProvider: invalid input", "ouID", ouID, "providerID", providerID, "error", err)
@@ -233,6 +249,11 @@ func (c *llmDeploymentController) RestoreLLMProviderDeployment(w http.ResponseWr
 	deployment, err := c.deploymentService.RestoreLLMProviderDeployment(providerID, deploymentID, gatewayID, ouID)
 	if err != nil {
 		switch {
+		case errors.Is(err, utils.ErrContextInUse):
+			log.Warn("RestoreLLMProviderDeployment: context in use on the gateway", "ouID", ouID, "error", err)
+			utils.WriteErrorResponseWithReason(w, http.StatusConflict, utils.ErrContextInUse.Error(), utils.PublicReason(err),
+				utils.ErrCodeContextInUse)
+			return
 		case errors.Is(err, utils.ErrLLMProviderNotFound):
 			log.Warn("RestoreLLMProviderDeployment: provider not found", "ouID", ouID, "providerID", providerID)
 			utils.WriteErrorResponse(w, http.StatusNotFound, "LLM provider not found")
@@ -244,6 +265,10 @@ func (c *llmDeploymentController) RestoreLLMProviderDeployment(w http.ResponseWr
 		case errors.Is(err, utils.ErrGatewayNotFound):
 			log.Warn("RestoreLLMProviderDeployment: gateway not found", "ouID", ouID, "gatewayID", gatewayID)
 			utils.WriteErrorResponse(w, http.StatusNotFound, "Gateway not found")
+			return
+		case errors.Is(err, utils.ErrInvalidURL):
+			log.Warn("RestoreLLMProviderDeployment: invalid upstream url", "ouID", ouID, "error", err)
+			utils.WriteErrorResponse(w, http.StatusBadRequest, err.Error())
 			return
 		case errors.Is(err, utils.ErrDeploymentAlreadyDeployed):
 			log.Warn("RestoreLLMProviderDeployment: deployment already deployed", "ouID", ouID, "providerID", providerID, "deploymentID", deploymentID)
@@ -364,14 +389,31 @@ func (c *llmDeploymentController) GetLLMProviderDeployment(w http.ResponseWriter
 }
 
 func (c *llmDeploymentController) GetLLMProviderDeployments(w http.ResponseWriter, r *http.Request) {
+	c.listLLMProviderDeployments(w, r, false)
+}
+
+func (c *llmDeploymentController) ListLLMProviderDeploymentHistory(w http.ResponseWriter, r *http.Request) {
+	c.listLLMProviderDeployments(w, r, true)
+}
+
+func (c *llmDeploymentController) listLLMProviderDeployments(w http.ResponseWriter, r *http.Request, paginated bool) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
 	ouID := middleware.OUIDFromRequest(r)
 	providerID := r.PathValue(utils.PathParamProviderId)
 
-	// Parse optional query parameters
-	gatewayID := r.URL.Query().Get(utils.PathParamGatewayId)
-	status := r.URL.Query().Get("status")
+	query := r.URL.Query()
+	gatewayID := query.Get(utils.PathParamGatewayId)
+	status := query.Get("status")
+	var after *models.DeploymentPageCursor
+	if rawCursor := query.Get("cursor"); paginated && rawCursor != "" {
+		cursor, ok := decodeDeploymentCursor(rawCursor)
+		if !ok {
+			utils.WriteErrorResponse(w, http.StatusBadRequest, "Invalid deployment cursor")
+			return
+		}
+		after = &cursor
+	}
 
 	log.Info("GetLLMProviderDeployments: starting", "ouID", ouID, "providerID", providerID,
 		"gatewayID", gatewayID, "status", status)
@@ -396,7 +438,14 @@ func (c *llmDeploymentController) GetLLMProviderDeployments(w http.ResponseWrite
 	log.Info("GetLLMProviderDeployments: calling service layer", "ouID", ouID, "providerID", providerID,
 		"hasGatewayFilter", gatewayIDPtr != nil, "hasStatusFilter", statusPtr != nil)
 
-	deployments, err := c.deploymentService.GetLLMProviderDeployments(providerID, ouID, gatewayIDPtr, statusPtr)
+	var deployments []*models.Deployment
+	var hasMore bool
+	var err error
+	if paginated {
+		deployments, hasMore, err = c.deploymentService.GetLLMProviderDeploymentsPage(ctx, providerID, ouID, gatewayIDPtr, statusPtr, after)
+	} else {
+		deployments, err = c.deploymentService.GetLLMProviderDeployments(providerID, ouID, gatewayIDPtr, statusPtr)
+	}
 	if err != nil {
 		switch {
 		case errors.Is(err, utils.ErrLLMProviderNotFound):
@@ -416,5 +465,30 @@ func (c *llmDeploymentController) GetLLMProviderDeployments(w http.ResponseWrite
 
 	log.Info("GetLLMProviderDeployments: retrieved successfully", "ouID", ouID, "providerID", providerID, "count", len(deployments))
 
+	if hasMore {
+		last := deployments[len(deployments)-1]
+		cursor, err := json.Marshal(models.DeploymentPageCursor{
+			GatewayUUID: last.GatewayUUID, CreatedAt: last.CreatedAt.UTC(), DeploymentID: last.DeploymentID,
+		})
+		if err != nil {
+			log.Error("Failed to encode deployment cursor", "error", err)
+			utils.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to encode deployment cursor")
+			return
+		}
+		w.Header().Set("X-Next-Cursor", base64.RawURLEncoding.EncodeToString(cursor))
+		w.Header().Add("Access-Control-Expose-Headers", "X-Next-Cursor")
+	}
 	utils.WriteSuccessResponse(w, http.StatusOK, utils.ConvertModelToSpecLLMDeploymentResponses(deployments))
+}
+
+func decodeDeploymentCursor(raw string) (models.DeploymentPageCursor, bool) {
+	var cursor models.DeploymentPageCursor
+	if len(raw) > 512 {
+		return cursor, false
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(raw)
+	if err != nil || json.Unmarshal(payload, &cursor) != nil {
+		return cursor, false
+	}
+	return cursor, cursor.GatewayUUID != uuid.Nil && cursor.DeploymentID != uuid.Nil && !cursor.CreatedAt.IsZero()
 }

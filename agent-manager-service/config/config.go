@@ -55,7 +55,12 @@ type Config struct {
 	DefaultChatAPI     DefaultChatAPIConfig
 	DefaultGatewayPort int
 	// A2ACardFetchDialAddr, when set, is the host:port every platform card fetch dials instead of its URL host.
+	// It also applies to fetches of the hosts in A2ACardTestUpstreamHosts.
 	A2ACardFetchDialAddr string
+	// A2ACardTestUpstreamHosts is a test-only list of exact hostnames the A2A card paths accept despite resolving
+	// to a private address. Entries are kept as written; the services package matches them case-insensitively,
+	// ignoring a trailing dot. Empty by default.
+	A2ACardTestUpstreamHosts []string
 
 	// JWT Signing configuration for agent API tokens
 	JWTSigning JWTSigningConfig
@@ -86,6 +91,13 @@ type Config struct {
 	// this (e.g. one upgrading without regenerating its Caddyfile) keeps today's
 	// single shared rate limit rather than breaking.
 	ThunderAskSecret string
+
+	// TrustedProxyHops is how many proxies in front of the service each append the
+	// address they received a request from to X-Forwarded-For; the OpenChoreo
+	// ingress the gateways connect through is one. The client's address is the
+	// entry that many from the right, and the entries further left are set by
+	// the caller. 0 trusts no entry and takes the connection's peer address.
+	TrustedProxyHops int
 
 	// OAuthAuthorizationServers is the list of OAuth 2.0 authorization server URLs
 	// advertised in the RFC 9728 protected resource metadata document. Each entry
@@ -127,9 +139,28 @@ type Config struct {
 
 	// Thunder admin API configuration for provisioning OAuth apps
 	Thunder ThunderConfig
+	// BuildClient configures the organization-scoped token a source build's
+	// workload step uses to call this service's build publisher endpoint instead
+	// of the OpenChoreo API. See BuildClientConfig.
+	BuildClient BuildClientConfig
+	// ShadowRunner configures the source code scan command of Shadow Agent
+	// Discovery. See ShadowRunnerConfig.
+	ShadowRunner ShadowRunnerConfig
+	// ShadowAgentsAllowPrivateEndpoints lets Shadow Agent Discovery's platform
+	// connections reach private, loopback or link-local addresses
+	// (SHADOW_AGENTS_ALLOW_PRIVATE_ENDPOINTS). Off by default so an org admin
+	// cannot point a connection at this service's own network; turn it on only
+	// where a platform is reached through a private gateway or proxy, or for
+	// local development.
+	ShadowAgentsAllowPrivateEndpoints bool
 	// IdentityManagementMode controls project AgentID creation. Existing
 	// installations remain on direct environment-Thunder management.
 	IdentityManagementMode string
+	// MCPAudienceValidationEnabled makes the gateway check the token audience on
+	// Agent Identity MCP proxies (mcp-auth "audiences" = the proxy's public URL).
+	// Off by default so released behaviour is unchanged; only takes effect on
+	// gateways that report mcp-auth v1.3.0 or newer.
+	MCPAudienceValidationEnabled bool
 
 	// RootOUHandle identifies the root/admin Organization Unit in Thunder.
 	// Client-credentials tokens issued to this OU are allowed to access any
@@ -202,6 +233,10 @@ type Config struct {
 	// Audit configures the audit trail.
 	Audit AuditConfig
 
+	// Events configures the platform event bus and the delivery of events to
+	// event destinations.
+	Events EventsConfig
+
 	// AuditQuery configures the read side of the audit trail: the org-scoped
 	// query API over the records the platform's log pipeline indexes.
 	AuditQuery AuditQueryConfig
@@ -210,6 +245,9 @@ type Config struct {
 	// cache lives. The default in-memory backend is process-local and therefore
 	// inconsistent across replicas — set Backend to "redis" in HA deployments.
 	GatewayManifestCache GatewayManifestCacheConfig
+
+	// PolicyHub configures the public WSO2 policy hub the policy catalog reads.
+	PolicyHub PolicyHubConfig
 
 	// GatewayPublicVhostFallback hands a platform-hosted agent the gateway's
 	// public vhost for its LLM proxy URL when the gateway registered no
@@ -250,6 +288,12 @@ type ReconcileConfig struct {
 	RenderAttemptBudget int
 }
 
+// PolicyHubConfig configures the public policy hub client.
+type PolicyHubConfig struct {
+	// BaseURL is the hub's policies endpoint. Empty disables the hub.
+	BaseURL string
+}
+
 // GatewayManifestCacheConfig selects and configures the backend for the
 // gateway-manifest cache (see services.GatewayManifestCacheBackend).
 type GatewayManifestCacheConfig struct {
@@ -268,6 +312,43 @@ type GatewayManifestCacheRedisConfig struct {
 	Password   string `json:"-"`
 	DB         int
 	TLSEnabled bool
+}
+
+// Event bus modes.
+const (
+	// EventsModeNATS connects to a NATS server (EVENTS_NATS_URL), with
+	// JetStream streams on disk.
+	EventsModeNATS = "nats"
+	// EventsModeEmbedded runs NATS inside the process with JetStream in
+	// memory: no server to run, but queued events are lost on restart and it
+	// supports one replica only. For quick-start installs.
+	EventsModeEmbedded = "embedded"
+	// EventsModeOff runs no event bus and publishes no events.
+	EventsModeOff = "off"
+)
+
+// EventsConfig configures the platform event bus and the delivery of events
+// to event destinations.
+type EventsConfig struct {
+	// Mode is nats, embedded or off. When unset it is nats if NATSURL is set,
+	// off otherwise.
+	Mode string
+	// NATSURL is the NATS server for nats mode, e.g. nats://nats:4222.
+	NATSURL string
+	// NATSToken authenticates to the NATS server, when it requires a token.
+	// The bus carries every org's events, so a shared server must not be
+	// open to whoever can reach it.
+	NATSToken string `json:"-"`
+	// AllowPrivateDestinations lets destination URLs resolve to private,
+	// loopback or link-local addresses, and allows plain http. Off by default
+	// so an admin cannot point the service at internal infrastructure; enable
+	// only for local development.
+	AllowPrivateDestinations bool
+	// DeliveryMaxAttempts is how many times a delivery is tried before it is
+	// marked failed.
+	DeliveryMaxAttempts int
+	// DeliveryRetentionDays is how long the delivery log is kept.
+	DeliveryRetentionDays int
 }
 
 // AuditConfig controls the audit trail.
@@ -360,13 +441,21 @@ type SecretManagerConfig struct {
 	// RefreshInterval is how often SecretReference CRs should refresh from the
 	// secret store (default: "1h")
 	RefreshInterval string
-	// AgentIdentityRefreshInterval is how long to wait after rotating an
-	// AgentID credential before rolling the pod (default: "15s"). It must cover
-	// the refresh interval of the workload's secret-env ExternalSecret, which is
-	// what delivers the rotated value to the pod (15s in the agent component
-	// types). Kept separate from RefreshInterval above so AgentID's fast
-	// rotation-to-pod requirement never depends on it.
+	// AgentIdentityRefreshInterval is the fallback wait after rotating an
+	// Agent ID credential when force-sync could not be confirmed (default: "10m").
+	// It must cover the workload's secret-env ExternalSecret refresh interval.
 	AgentIdentityRefreshInterval string
+	// AgentIdentityForceSyncWait is how long to wait after forcing the workload's
+	// secret-env ExternalSecret to re-sync on rotation, before rolling the pod
+	// (default: "20s"). Used instead of AgentIdentityRefreshInterval whenever
+	// the force-sync write succeeds.
+	AgentIdentityForceSyncWait string
+	// AgentIdentityForceSyncApplyTimeout bounds how long to wait, before the
+	// AgentIdentityForceSyncWait above, for the new force-sync revision to show
+	// up on the live ExternalSecret (default: "2m"). On timeout a warning is
+	// logged and the pod is rolled after AgentIdentityRefreshInterval, not the
+	// short force-sync wait, because the force-sync was not confirmed.
+	AgentIdentityForceSyncApplyTimeout string
 }
 
 // OpenBaoConfig holds OpenBao KV store configuration.
@@ -615,6 +704,112 @@ type InternalServerConfig struct {
 	WriteTimeoutSeconds int
 	IdleTimeoutSeconds  int
 	MaxHeaderBytes      int
+}
+
+// BuildClientConfig controls the organization-scoped build token.
+//
+// When Enabled, every source build of an agent whose build workflow is listed in
+// Workflows carries an access token for its organization. This service obtains it
+// from the identity provider's organization token endpoint
+// (<IDP_TOKEN_URL without /oauth2/token>/ou/<ouId>/oauth2/token) with its own
+// client (IDP_CLIENT_ID / IDP_CLIENT_SECRET), stores it in the secret store and
+// passes the run only the name of the SecretReference holding it, as the run's
+// ampBuild parameter. The build's workload step hands the generated Workload,
+// with that token, to this service's build publisher endpoint, which performs the
+// OpenChoreo writes for that organization only. The build never holds a client
+// secret and needs no OpenChoreo credential of its own.
+//
+// Off by default: the build workflows and their workload step must declare the
+// ampBuild parameter before it is enabled. A namespaced Workflow that does not
+// declare it is not given the parameter, and its build keeps its previous path. A
+// ClusterWorkflow is not read: listing it in Workflows is taken to mean it
+// declares ampBuild (and ampBuild.secretStore when SecretStore is set), so list
+// only ClusterWorkflows that are installed that way. The identity provider must
+// support the organization token endpoint, and KEY_MANAGER_AUDIENCE must admit
+// IDP_CLIENT_ID, the audience of the tokens it issues.
+type BuildClientConfig struct {
+	// Enabled turns on build tokens and the build publisher endpoint
+	// (AMP_BUILD_CLIENT_ENABLED). Requires IDP_TOKEN_URL (ending in /oauth2/token),
+	// IDP_CLIENT_ID and IDP_CLIENT_SECRET.
+	Enabled bool
+	// Workflows names the build workflows (Workflow or ClusterWorkflow names)
+	// whose runs receive a build token (AMP_BUILD_CLIENT_WORKFLOWS). Only list
+	// workflows that wire parameters.ampBuild through to their workload step. A
+	// listed ClusterWorkflow is given the token without its schema being read.
+	Workflows []string
+	// SecretStore names the ClusterSecretStore a build run reads its token through
+	// (AMP_BUILD_CLIENT_SECRET_STORE), passed as parameters.ampBuild.secretStore.
+	// Empty passes none, and the workflow reads the token through its workflow
+	// plane's store. Set it where the token is stored somewhere that store cannot
+	// read; a run then gets the token only if its workflow declares
+	// ampBuild.secretStore.
+	SecretStore string
+	// Resource is the RFC 8707 resource indicator the build token is requested
+	// for (AMP_BUILD_CLIENT_RESOURCE): the identifier of the resource server that
+	// defines amp:agent:build, for an identity provider whose default resource
+	// server does not (it drops a scope it does not define, so the token would
+	// carry none and every build would fail). It becomes the token's audience, so
+	// KEY_MANAGER_AUDIENCE must admit it, which startup checks. Empty requests none,
+	// and the token's audience is IDP_CLIENT_ID.
+	Resource string
+}
+
+// ShadowRunnerConfig controls the source code scan command of Shadow Agent
+// Discovery, which a customer runs on their own machine for a GitHub or Azure
+// DevOps connection. The command publishes its results to SERVER_PUBLIC_URL with
+// an organization-scoped scan token this service obtains from the identity
+// provider at IDP_TOKEN_URL (see OrgTokenEndpointEnabled) with a client of its
+// own (AMP_SHADOW_RUNNER_CLIENT_ID and AMP_SHADOW_RUNNER_CLIENT_SECRET), never
+// IDP_CLIENT_ID. While it is off, or without SERVER_PUBLIC_URL or that client,
+// creating a scan command is refused (503); the rest of the service is
+// unaffected.
+type ShadowRunnerConfig struct {
+	// Enabled turns on source code scan commands: issuing scan tokens and
+	// accepting their results (AMP_SHADOW_RUNNER_ENABLED). Off by default.
+	// Requires IDP_TOKEN_URL, AMP_SHADOW_RUNNER_CLIENT_ID,
+	// AMP_SHADOW_RUNNER_CLIENT_SECRET and SERVER_PUBLIC_URL.
+	Enabled bool
+	// ClientID is the identity provider client the scan token is issued to
+	// (AMP_SHADOW_RUNNER_CLIENT_ID). The token is shown to the customer for an
+	// hour, so the client must hold amp:shadow-agent:publish and nothing else,
+	// and no other service may trust it. It must not be IDP_CLIENT_ID, which
+	// other services trust by client ID: scan commands stay off while it is,
+	// and the scan publisher endpoint admits only this client's tokens. Empty
+	// keeps scan commands off; there is no fallback to IDP_CLIENT_ID.
+	ClientID string
+	// ClientSecret is that client's secret (AMP_SHADOW_RUNNER_CLIENT_SECRET).
+	ClientSecret string `json:"-"`
+	// Image is the scan command's container image (AMP_SHADOW_RUNNER_IMAGE).
+	// Unset, a published build gives ghcr.io/wso2/amp-agent-discovery-scanner tagged with
+	// the runner's own pinned version; any other build gives empty, which keeps
+	// scan commands off.
+	Image string
+	// AMPURL is the Agent Manager address the scan command publishes its
+	// results to (AMP_SHADOW_RUNNER_AMP_URL). Empty uses SERVER_PUBLIC_URL. Set
+	// it only where the command's container reaches this service at another
+	// address, such as local development, where localhost inside the container
+	// is not this machine (http://host.docker.internal:9000).
+	AMPURL string
+	// Resource is the RFC 8707 resource indicator the scan token is requested
+	// for (AMP_SHADOW_RUNNER_RESOURCE): the identifier of the resource server
+	// that defines amp:shadow-agent:publish, for an identity provider whose
+	// default resource server does not (it drops a scope it does not define, so
+	// the token would carry none and no scan command could be created). It
+	// becomes the token's audience, so KEY_MANAGER_AUDIENCE must admit it, which
+	// startup checks. Empty requests none, and the token's audience is
+	// AMP_SHADOW_RUNNER_CLIENT_ID, which KEY_MANAGER_AUDIENCE must then admit
+	// (scan commands stay off while it does not).
+	Resource string
+	// OrgTokenEndpointEnabled (AMP_SHADOW_RUNNER_ORG_TOKEN_ENDPOINT_ENABLED)
+	// says where the scan token is requested. True (the default) requests it
+	// from the organization token endpoint
+	// <IDP_TOKEN_URL without /oauth2/token>/ou/<ouId>/oauth2/token, for
+	// multi-org deployments such as WSO2 Cloud; the identity provider must serve
+	// that route. False requests it from IDP_TOKEN_URL itself, where the token
+	// names the scan client's own organization, so only that organization can be
+	// issued scan tokens. Single-org on-prem installs set it to false. It applies
+	// to the scan token only.
+	OrgTokenEndpointEnabled bool
 }
 
 // ThunderConfig holds Thunder admin API configuration for provisioning OAuth apps

@@ -17,6 +17,7 @@
 package repositories
 
 import (
+	"context"
 	"time"
 
 	"github.com/google/uuid"
@@ -42,6 +43,10 @@ type MonitorRepository interface {
 	UpdateMonitor(monitor *models.Monitor) error
 	DeleteMonitor(monitor *models.Monitor) error
 	UpdateNextRunTime(monitorID uuid.UUID, nextRunTime *time.Time) error
+	// AdvanceNextRunTime moves a scheduled monitor's next_run_time from `from` to `to` only if
+	// it still equals `from`, and reports whether it moved. false means a stop or start changed
+	// the schedule after the caller read it.
+	AdvanceNextRunTime(monitorID uuid.UUID, from, to time.Time) (bool, error)
 	ListDueMonitors(monitorType string, dueBy time.Time) ([]models.Monitor, error)
 	FindActiveMonitorsByEvaluatorIdentifier(ouID string, identifier string) ([]models.Monitor, error)
 
@@ -54,6 +59,8 @@ type MonitorRepository interface {
 	GetLatestMonitorRun(monitorID uuid.UUID) (*models.MonitorRun, error)
 	GetLatestMonitorRuns(monitorIDs []uuid.UUID) (map[uuid.UUID]models.MonitorRun, error)
 	UpdateMonitorRun(run *models.MonitorRun, updates map[string]interface{}) error
+	ListUnqueuedTerminalRuns(ctx context.Context, limit int) ([]models.MonitorRun, error)
+	MarkRunEventQueued(ctx context.Context, runID uuid.UUID) error
 	ListPendingOrRunningRuns(limit int) ([]models.MonitorRun, error)
 }
 
@@ -136,6 +143,18 @@ func (r *MonitorRepo) DeleteMonitor(monitor *models.Monitor) error {
 // UpdateNextRunTime updates the next_run_time field for a monitor
 func (r *MonitorRepo) UpdateNextRunTime(monitorID uuid.UUID, nextRunTime *time.Time) error {
 	return r.db.Model(&models.Monitor{}).Where("id = ?", monitorID).Update("next_run_time", nextRunTime).Error
+}
+
+// AdvanceNextRunTime moves next_run_time from `from` to `to` only if it still equals `from`
+// (compare-and-set), and reports whether it moved.
+func (r *MonitorRepo) AdvanceNextRunTime(monitorID uuid.UUID, from, to time.Time) (bool, error) {
+	result := r.db.Model(&models.Monitor{}).
+		Where("id = ? AND next_run_time = ?", monitorID, from).
+		Update("next_run_time", to)
+	if result.Error != nil {
+		return false, result.Error
+	}
+	return result.RowsAffected == 1, nil
 }
 
 // ListDueMonitors returns monitors of the given type whose next_run_time is at or before dueBy
@@ -247,4 +266,17 @@ func (r *MonitorRepo) ListPendingOrRunningRuns(limit int) ([]models.MonitorRun, 
 	}
 	err := query.Find(&runs).Error
 	return runs, err
+}
+
+// ListUnqueuedTerminalRuns returns replayable monitor outcomes in completion order.
+func (r *MonitorRepo) ListUnqueuedTerminalRuns(ctx context.Context, limit int) ([]models.MonitorRun, error) {
+	var runs []models.MonitorRun
+	err := r.db.WithContext(ctx).Where("event_queued_at IS NULL AND status IN ?", []string{models.RunStatusSuccess, models.RunStatusFailed}).
+		Order("completed_at ASC, id ASC").Limit(limit).Find(&runs).Error
+	return runs, err
+}
+
+func (r *MonitorRepo) MarkRunEventQueued(ctx context.Context, runID uuid.UUID) error {
+	return r.db.WithContext(ctx).Model(&models.MonitorRun{}).Where("id = ? AND event_queued_at IS NULL", runID).
+		Update("event_queued_at", time.Now()).Error
 }
