@@ -262,9 +262,9 @@ func TestBuildAuditSearchBody_OrgScoping(t *testing.T) {
 		{"unlabelled gateway record in another namespace", gw("", "acme-prod"), false, false},
 		// A relayed record that lost its organization sits in Agent Manager's
 		// namespace, which says nothing about its org.
-		{"relayed record without an organization", func() map[string]any {
-			d := gw("", "default-default")
-			d["relayedBy"] = "agent-manager"
+		{"unparsed line in a matching namespace", func() map[string]any {
+			d := gw("", "default-amp")
+			d["log"] = `{"component":"pol","relayedBy":"agent-manager",`
 			return d
 		}(), false, false},
 		{"record with no source", map[string]any{"@timestamp": auditFixtureTime.Format(time.RFC3339Nano), "gateway": map[string]any{"organization": "default"}}, false, false},

@@ -194,19 +194,21 @@ type relayedGuardrail struct {
 }
 
 type relayedAI struct {
-	Provider         string   `json:"provider,omitempty"`
-	ProviderVersion  string   `json:"providerVersion,omitempty"`
-	Model            string   `json:"model,omitempty"`
-	RequestModel     string   `json:"requestModel,omitempty"`
-	PromptTokens     int      `json:"promptTokens,omitempty"`
-	CompletionTokens int      `json:"completionTokens,omitempty"`
-	TotalTokens      int      `json:"totalTokens,omitempty"`
-	Cost             *float64 `json:"cost,omitempty"`
-	ModelHandle      string   `json:"modelHandle,omitempty"`
-	ModelName        string   `json:"modelName,omitempty"`
-	ModelTarget      string   `json:"modelTarget,omitempty"`
-	ProviderHandle   string   `json:"providerHandle,omitempty"`
-	ProviderTemplate string   `json:"providerTemplate,omitempty"`
+	Provider         string `json:"provider,omitempty"`
+	ProviderVersion  string `json:"providerVersion,omitempty"`
+	Model            string `json:"model,omitempty"`
+	RequestModel     string `json:"requestModel,omitempty"`
+	PromptTokens     int    `json:"promptTokens,omitempty"`
+	CompletionTokens int    `json:"completionTokens,omitempty"`
+	TotalTokens      int    `json:"totalTokens,omitempty"`
+	// Cost is any on the gateway: a number, or the raw x-llm-cost text when it
+	// did not parse. Only a number is kept (cost is a double in the index).
+	Cost             relayedNumber `json:"cost,omitzero"`
+	ModelHandle      string        `json:"modelHandle,omitempty"`
+	ModelName        string        `json:"modelName,omitempty"`
+	ModelTarget      string        `json:"modelTarget,omitempty"`
+	ProviderHandle   string        `json:"providerHandle,omitempty"`
+	ProviderTemplate string        `json:"providerTemplate,omitempty"`
 }
 
 type relayedMCP struct {
@@ -220,9 +222,10 @@ type relayedMCP struct {
 	IsError     *bool              `json:"isError,omitempty"`
 	// ErrorCode is a JSON-RPC error code: a number, or a string on servers
 	// that send one. It is a keyword in the index, so either is kept as text.
-	ErrorCode  relayedScalar  `json:"errorCode,omitempty"`
-	ResultType string         `json:"resultType,omitempty"`
-	ServerInfo map[string]any `json:"serverInfo,omitempty"`
+	ErrorCode  relayedScalar `json:"errorCode,omitempty"`
+	ResultType string        `json:"resultType,omitempty"`
+	// ServerInfo is any on the gateway; only an object is kept (flat_object).
+	ServerInfo relayedObject `json:"serverInfo,omitempty"`
 }
 
 type relayedClientInfo struct {
@@ -231,14 +234,34 @@ type relayedClientInfo struct {
 	Version                  string `json:"version,omitempty"`
 }
 
+// relayedA2A is the gateway's dto.A2AAnalytics, with its embedded request and
+// response analytics flattened as encoding/json flattens them.
 type relayedA2A struct {
 	RequestType     string `json:"requestType,omitempty"`
 	Operation       string `json:"operation,omitempty"`
 	Transport       string `json:"transport,omitempty"`
 	ProtocolVersion string `json:"protocolVersion,omitempty"`
-	Terminal        *bool  `json:"terminal,omitempty"`
-	Outcome         string `json:"outcome,omitempty"`
-	FailureOrigin   string `json:"failureOrigin,omitempty"`
+	// A2ARequestAnalytics
+	MessageID         string `json:"messageId,omitempty"`
+	TaskID            string `json:"taskId,omitempty"`
+	ContextID         string `json:"contextId,omitempty"`
+	InputPartCount    *int   `json:"inputPartCount,omitempty"`
+	ReturnImmediately *bool  `json:"returnImmediately,omitempty"`
+	HistoryLength     *int   `json:"historyLength,omitempty"`
+	// A2AResponseAnalytics
+	IsError            *bool  `json:"isError,omitempty"`
+	ErrorCode          *int   `json:"errorCode,omitempty"`
+	IsStreaming        *bool  `json:"isStreaming,omitempty"`
+	TimeToFirstEventMs *int64 `json:"timeToFirstEventMs,omitempty"`
+	StreamDurationMs   *int64 `json:"streamDurationMs,omitempty"`
+	PayloadType        string `json:"payloadType,omitempty"`
+	ResponseTaskID     string `json:"responseTaskId,omitempty"`
+	ResponseContextID  string `json:"responseContextId,omitempty"`
+	TaskState          string `json:"taskState,omitempty"`
+
+	Terminal      *bool  `json:"terminal,omitempty"`
+	Outcome       string `json:"outcome,omitempty"`
+	FailureOrigin string `json:"failureOrigin,omitempty"`
 }
 
 type relayedGraphQL struct {
@@ -261,6 +284,39 @@ type relayedLatencies struct {
 	RequestMediationLatencyUs  int64 `json:"requestMediationLatencyUs"`
 	ResponseMediationLatencyUs int64 `json:"responseMediationLatencyUs"`
 	BackendLatencyUs           int64 `json:"backendLatencyUs"`
+}
+
+// relayedNumber keeps a JSON number and drops any other value, so a field the
+// gateway types as any is never rejected and never changes type in the index.
+type relayedNumber struct{ v *float64 }
+
+func (n *relayedNumber) UnmarshalJSON(b []byte) error {
+	var f float64
+	if json.Unmarshal(b, &f) == nil {
+		n.v = &f
+	}
+	return nil
+}
+
+func (n relayedNumber) MarshalJSON() ([]byte, error) {
+	if n.v == nil {
+		return []byte("null"), nil
+	}
+	return json.Marshal(*n.v)
+}
+
+// IsZero omits a non-number cost (the field is tagged omitzero).
+func (n relayedNumber) IsZero() bool { return n.v == nil }
+
+// relayedObject keeps a JSON object and drops any other value.
+type relayedObject map[string]any
+
+func (o *relayedObject) UnmarshalJSON(b []byte) error {
+	var m map[string]any
+	if json.Unmarshal(b, &m) == nil {
+		*o = m
+	}
+	return nil
 }
 
 // relayedScalar accepts a JSON number or string and keeps it as text.

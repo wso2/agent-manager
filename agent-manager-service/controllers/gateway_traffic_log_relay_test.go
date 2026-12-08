@@ -106,7 +106,6 @@ func TestRelayTrafficLogLine_OnlyTheSchemaReachesTheIndex(t *testing.T) {
 		"string where a number is":        `"status":"200"`,
 		"array where an object is":        `"api":["x"]`,
 		"number where an object map is":   `"properties":5`,
-		"cost not a number":               `"ai":{"cost":"free"}`,
 		"errorCode an object":             `"mcp":{"errorCode":{"a":1}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -114,6 +113,29 @@ func TestRelayTrafficLogLine_OnlyTheSchemaReachesTheIndex(t *testing.T) {
 			assert.False(t, ok)
 		})
 	}
+	// Fields the gateway types as any are kept only in the index's type, and
+	// never cost the line: a cost the gateway could not parse, a serverInfo
+	// that is not an object.
+	got, ok = relayOne(t, relayLine(`"ai":{"model":"gpt","cost":"0.1 USD"},"mcp":{"method":"initialize","serverInfo":"srv"}`))
+	require.True(t, ok)
+	assert.Equal(t, map[string]any{"model": "gpt"}, got["ai"])
+	assert.Equal(t, map[string]any{"method": "initialize"}, got["mcp"])
+	got, ok = relayOne(t, relayLine(`"ai":{"cost":0.0042},"mcp":{"serverInfo":{"name":"srv"}}`))
+	require.True(t, ok)
+	assert.Equal(t, 0.0042, got["ai"].(map[string]any)["cost"])
+	assert.Equal(t, map[string]any{"name": "srv"}, got["mcp"].(map[string]any)["serverInfo"])
+
+	// The A2A block keeps the gateway's request and response facts.
+	a2a := `"a2a":{"operation":"SendMessage","messageId":"m-1","taskId":"t-1","contextId":"c-1","inputPartCount":2,` +
+		`"returnImmediately":false,"historyLength":3,"isError":false,"errorCode":-32001,"isStreaming":true,` +
+		`"timeToFirstEventMs":12,"streamDurationMs":300,"payloadType":"task","responseTaskId":"t-1",` +
+		`"responseContextId":"c-1","taskState":"completed","terminal":true,"outcome":"SUCCESS"}`
+	got, ok = relayOne(t, relayLine(a2a))
+	require.True(t, ok)
+	var want map[string]any
+	require.NoError(t, json.Unmarshal([]byte("{"+a2a+"}"), &want))
+	assert.Equal(t, want["a2a"], got["a2a"])
+
 	got, ok = relayOne(t, relayLine(`"mcp":{"errorCode":-32601}`))
 	require.True(t, ok)
 	assert.Equal(t, "-32601", got["mcp"].(map[string]any)["errorCode"])
