@@ -167,8 +167,8 @@ func TestShadowRunnerClientConflicts(t *testing.T) {
 }
 
 func TestShadowRunnerImage(t *testing.T) {
-	// Published builds get the runner's own version, never their own tag.
-	pinned := "ghcr.io/wso2/amp-agent-discovery-scanner:" + shadowRunnerVersion
+	// Published builds get the runner's own version and its digest, never their own tag.
+	pinned := "ghcr.io/wso2/amp-agent-discovery-scanner:" + shadowRunnerVersion + "@" + shadowRunnerDigest
 	tests := []struct {
 		name    string
 		env     string

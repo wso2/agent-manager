@@ -902,6 +902,13 @@
                       "minLength": 1,
                       "title": "tag",
                       "type": "string"
+                    },
+                    "digest": {
+                      "default": "sha256:c72f6734ac5d23d76b1d950f57f93f8e7c5251009e9e95e276c38e2b0edeb7ae",
+                      "description": "The digest of the image published for the tag, which the scan command pins. A mirror that rebuilds the image sets its own digest, or an empty string to use the tag alone.",
+                      "pattern": "^(sha256:[a-f0-9]{64})?$",
+                      "title": "digest",
+                      "type": "string"
                     }
                   },
                   "required": [],
