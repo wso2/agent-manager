@@ -3459,7 +3459,7 @@ type BudgetCurrentPeriod struct {
 
 	// Spent Total across the budget's usages
 	Spent            string `json:"spent"`
-	UnpricedRequests int    `json:"unpricedRequests"`
+	UnpricedRequests int64  `json:"unpricedRequests"`
 }
 
 // BudgetExemption defines model for BudgetExemption.
