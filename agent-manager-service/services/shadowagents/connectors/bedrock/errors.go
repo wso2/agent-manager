@@ -80,6 +80,9 @@ func awsError(err error) error {
 	if nce := sa.NotPublicCallError(err); nce != nil {
 		return nce
 	}
+	if tce := sa.TooLargeCallError(err); tce != nil {
+		return tce
+	}
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return &sa.CallError{Outcome: models.ShadowCallFailed, Message: cleanMessage("cancelled: " + err.Error())}
 	}

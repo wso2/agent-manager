@@ -257,7 +257,7 @@ func (c *Foundry) Scan(ctx context.Context, conn sa.Connection) *sa.Result {
 		return res
 	}
 	fs := &foundryScan{
-		c: c, conn: conn, arm: s.arm, calls: calls, findings: sa.NewFindings(),
+		c: c, conn: conn, arm: s.arm, calls: calls, findings: sa.NewFindingsFor(ctx),
 		dp: &dataPlane{client: sa.NewAzureClient(c.httpClient, s.cred, sa.AzureFoundryScope)},
 	}
 	subs, stop := s.arm.subscriptions(ctx, conn, calls, c.logger)
@@ -320,7 +320,7 @@ func (fs *foundryScan) scanAccount(ctx context.Context, acc *account) int {
 	record(fs.calls, fs.c.logger, callProjects, n, stop, err)
 	scanned := 0
 	for _, p := range projs {
-		if ctx.Err() != nil || fs.dp.authFailed {
+		if ctx.Err() != nil || fs.dp.authFailed || fs.findings.LimitReached() {
 			break
 		}
 		ep, err := projectEndpoint(p, fs.arm.base)
@@ -379,7 +379,8 @@ func (fs *foundryScan) scanProject(ctx context.Context, acc *account, p project,
 		func(a agentObject) string { return a.ID },
 		func(a agentObject) bool {
 			fs.agentFinding(acc, p, ep, a)
-			return true
+			// The listing stops once the scan keeps no more agents.
+			return !fs.findings.LimitReached()
 		})
 	record(fs.calls, fs.c.logger, callAgents, n, stop, err)
 	if fs.dp.authFailed {
@@ -460,7 +461,8 @@ func (fs *foundryScan) scanClassic(ctx context.Context, acc *account, p project,
 			modelAttributes(f, a.Model)
 			f.AddSignal(sa.Signal{Code: sa.SigFoundryClassicAgent, Source: callAssistants, Observed: map[string]any{}})
 			toolAttributes(f, a.Tools)
-			return true
+			// The listing stops once the scan keeps no more agents.
+			return !fs.findings.LimitReached()
 		})
 	if s := statusOf(err); err != nil && (s == http.StatusNotFound || s == http.StatusGone) {
 		fs.classic.unavailable++
