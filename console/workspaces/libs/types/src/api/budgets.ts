@@ -20,7 +20,7 @@ import type { ListQuery, OrgPathParams, PaginationMeta } from "./common";
 
 // Budgets and costs (agent-manager-service/docs/api_v1_openapi.yaml).
 
-export const BUDGET_API_VERSION = "gateway.api-platform.choreolabs.com/v1";
+export const BUDGET_API_VERSION = "ai-control-plane.choreolabs.com/v1";
 
 export type BudgetPeriod = "day" | "week" | "month";
 export type BudgetAction = "block" | "allow";
