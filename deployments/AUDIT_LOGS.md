@@ -200,15 +200,17 @@ curl -H "Authorization: Bearer $TOKEN" "$AMP_API/api/v1/orgs/default/audit/event
 
 A self-hosted gateway runs outside the cluster, so the log pipeline never reads its container output. Its traffic-log lines reach the audit trail through Agent Manager instead: the gateway's `traffic_logging` `http` sink posts them to `POST /api/internal/v1/gateways/traffic-logs` on the control-plane host it already connects to, authenticated with its gateway token in the `api-key` header, as on every internal route.
 
-Agent Manager accepts lines only from gateways registered as self-hosted (a managed gateway's lines are collected in-cluster), and only lines that are traffic-log records (`"component":"pol"`). For each line it:
+Agent Manager accepts lines only from gateways registered as self-hosted (a managed gateway's lines are collected in-cluster), and only lines that are traffic-log records (`"component":"pol"` with a `timestamp` no older than a day and no more than 5 minutes ahead). For each line it:
 
+- decodes it into the traffic-log schema and encodes it again, so only the gateway's own fields, with their types, reach the audit indices. Request and response headers and bodies are never kept;
 - replaces the `gateway` block with the authenticated gateway's id and its organization's handle, so a gateway can only add records to its own organization;
-- drops request and response headers and bodies, and the keys the log pipeline sets itself;
-- writes it to its own stdout with a relay marker. The observability extension's Fluent Bit accepts relayed lines only from the Agent Manager container and indexes them as gateway records.
+- writes it to its own stdout with a relay marker (`relayedBy`, shown in the record's raw view). The observability extension's Fluent Bit accepts relayed lines only from the Agent Manager container's stdout and indexes them as gateway records.
 
-A batch is at most 2 MiB and 1,000 lines, a line at most 256 KiB. A malformed line is counted and skipped, and the rest of the batch is kept. Each gateway's relay calls are recorded in the trail as `gateway:relay-traffic-logs`, at most once per 5 minutes.
+A relayed record is the self-hosted gateway's own account of the request: Agent Manager vouches for which gateway and organization it came from, not for its content.
 
-Add this to the gateway runtime's `config.toml`. With Docker Compose, it is `configs/config.toml` of the distribution, and `APIP_GW_CONTROLLER_CONTROLPLANE_TOKEN` already reaches the runtime from `api-platform.env`. With the Helm chart, put it in `gateway.config_toml`, and pass the token to the runtime through `gateway.gatewayRuntime.deployment.extraEnv` (the chart gives it to the controller only):
+A batch is at most 2 MiB and 1,000 lines. A line that is malformed, more than 256 KiB long, or more than 16 KB once re-encoded is counted and skipped, and the rest of the batch is kept; a batch with no valid line is refused (400). Each gateway may post about 2 batches a second (bursts of 10), and at most 8 batches are relayed at once; above that the relay answers 429 and the sink retries. Each gateway's relay calls are recorded in the trail as `gateway:relay-traffic-logs`, at most once per 5 minutes per gateway and status class, so a failure is recorded even after a success.
+
+Add this to the gateway runtime's `config.toml`. With Docker Compose, it is `configs/config.toml` of the distribution, and `APIP_GW_CONTROLLER_CONTROLPLANE_TOKEN` already reaches the runtime from `api-platform.env`. With the Helm chart, put it in `gateway.config_toml`, and give the runtime the token as a file rather than an environment variable: keep it in a Secret, mount it under `/secrets/gateway-runtime/` with `gateway.gatewayRuntime.deployment.extraVolumes` / `extraVolumeMounts`, and read it with `{{ file "/secrets/gateway-runtime/controlplane-token" }}`. The gateway token also authorizes the gateway's key sync, and the runtime runs the policies, so keep it out of the runtime's environment where you can.
 
 ```toml
 [collector]
@@ -236,8 +238,18 @@ type = "header"
 
 [traffic_logging.http.auth.header]
 name = "api-key"
-value = '{{ env "APIP_GW_CONTROLLER_CONTROLPLANE_TOKEN" }}'
+value = '{{ env "APIP_GW_CONTROLLER_CONTROLPLANE_TOKEN" }}'          # Docker Compose
+# value = '{{ file "/secrets/gateway-runtime/controlplane-token" }}' # Helm
+
+# Only when the control plane's certificate is not signed by a public CA (the
+# gateway's controller then usually runs with insecure_skip_verify): the CA
+# that signed it. The sink verifies the certificate and drops every batch
+# otherwise.
+# [traffic_logging.http.tls]
+# ca_file = "/secrets/gateway-runtime/controlplane-ca.crt"
 ```
+
+When the gateway's token is rotated (the console's "Reconfigure" revokes the old one), restart the gateway runtime too, or the relay answers 401 and the sink drops its batches.
 
 `<control-plane host>` is the value of `APIP_GW_CONTROLLER_CONTROLPLANE_HOST` (Docker) or `gateway.controller.controlPlane.host` (Helm). The audit fields (`gateway`, `auth`, `decision`, `eventId`) need a gateway image with the audit-fields change; see the gateway image note above.
 

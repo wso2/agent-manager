@@ -350,6 +350,10 @@ func auditOrgScope(ouID, orgHandle string, namespaceFallback bool) osQuery {
 			gatewayOrg,
 			osAnd(
 				osNot(osExists("gateway.organization")),
+				// A relayed line always has gateway.organization; one without it
+				// failed to parse and sits in Agent Manager's namespace, which
+				// says nothing about its org.
+				osNot(osExists("relayedBy")),
 				osQuery{"prefix": osQuery{"kubernetes.namespace_name": osQuery{"value": orgHandle + "-"}}},
 			),
 		)

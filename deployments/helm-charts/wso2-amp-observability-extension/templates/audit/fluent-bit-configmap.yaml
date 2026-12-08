@@ -99,13 +99,16 @@ data:
         Regex      $kubernetes['labels']['{{ $gw.podLabelKey }}'] ^{{ $gw.podLabelValue }}$
 
     # Relayed gateway lines are accepted only from Agent Manager's own
-    # container: it authenticated the gateway and set the line's organization.
+    # container, and only from its stdout (the relay writes there; stderr
+    # carries nothing it vetted): it authenticated the gateway and set the
+    # line's organization.
     [FILTER]
         Name       grep
         Match      audit.gwrelay
         Logical_Op and
         Regex      $kubernetes['container_name'] ^{{ $cp.containerName }}$
         Regex      $kubernetes['namespace_name'] ^{{ $cp.namespace }}$
+        Regex      $stream ^stdout$
 
     [FILTER]
         Name       grep

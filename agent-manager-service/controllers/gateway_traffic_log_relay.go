@@ -19,13 +19,17 @@ package controllers
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
-	"sort"
 	"sync"
+	"time"
 
+	"golang.org/x/time/rate"
+
+	"github.com/wso2/agent-manager/agent-manager-service/middleware"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/logger"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
@@ -38,28 +42,242 @@ import (
 // observability extension's Fluent Bit picks it up by the relay prefix (and
 // only from this service's container) and indexes it as a gateway record.
 //
-// Limits match the gateway sink's defaults with headroom: a batch is at most
-// batch_max_bytes (1 MiB) by default.
+// A relayed line is decoded into the traffic-log schema (relayedTrafficLog)
+// and encoded again, so only the gateway's known fields, with their types,
+// reach the shared audit indices: a gateway cannot add top-level fields or
+// change a field's type there, which would claim a mapping in the day's index
+// and make every other organization's records fail to index.
 const (
-	trafficLogRelayMaxBody  = 2 << 20
+	trafficLogRelayMaxBody = 2 << 20
+	// trafficLogRelayMaxLines bounds one batch. The sink's batch_max_events
+	// defaults to 100.
 	trafficLogRelayMaxLines = 1000
-	trafficLogRelayMaxLine  = 256 << 10
+	// trafficLogRelayMaxLine bounds a line as read. Longer lines are skipped.
+	trafficLogRelayMaxLine = 256 << 10
+	// trafficLogRelayMaxOut bounds a line as written. The container runtime
+	// splits a log line longer than 16 KiB into partial records; keeping every
+	// relayed line under that means no fragment of one can be read as a line
+	// of its own. A traffic-log line without headers and bodies is a few KiB.
+	trafficLogRelayMaxOut = 16000
 	// trafficLogRelayPrefix opens every relayed line. Fluent Bit routes on
 	// it, so it is the exact start of the line: component first, then the
 	// relay marker. A gateway's own lines start {"component":"pol", and are
 	// only accepted from gateway containers.
 	trafficLogRelayPrefix = `{"component":"pol","relayedBy":"agent-manager"`
+	// A line's own timestamp becomes the record's event time. A gateway may
+	// hold lines while Agent Manager is unreachable, so older lines are
+	// accepted for a day; a line from the future is not.
+	trafficLogRelayMaxAge  = 24 * time.Hour
+	trafficLogRelayMaxSkew = 5 * time.Minute
 )
 
-// trafficLogRelayDropped are keys a relayed line may not carry. Request and
-// response headers and bodies are not audit data and must not reach the audit
-// indices even when a self-hosted gateway captures them. The rest are keys
-// the log pipeline and the audit API set or read themselves, which a gateway
-// must not be able to supply.
-var trafficLogRelayDropped = map[string]bool{
-	"requestHeaders": true, "responseHeaders": true, "requestBody": true, "responseBody": true,
-	"relayedBy": true, "audit_source": true, "kubernetes": true, "log_type": true, "event": true,
-	"@timestamp": true, "collectedAt": true, "log": true,
+// The traffic-log line's schema, as the gateway writes it (TrafficLogEvent in
+// the gateway's policy engine). Request/response headers and bodies are
+// deliberately absent: they are not audit data. The free-form maps
+// (properties, auth.claims, mcp.serverInfo) are flat_object fields in the
+// index template, so their keys never become mappings.
+type relayedTrafficLog struct {
+	Component     string               `json:"component"`
+	RelayedBy     string               `json:"relayedBy"`
+	EventID       string               `json:"eventId,omitempty"`
+	Seq           uint64               `json:"seq,omitempty"`
+	Timestamp     string               `json:"timestamp"`
+	CorrelationID string               `json:"correlationId,omitempty"`
+	Gateway       relayedGateway       `json:"gateway"`
+	Status        int                  `json:"status,omitempty"`
+	API           *relayedAPI          `json:"api,omitempty"`
+	Operation     *relayedOperation    `json:"operation,omitempty"`
+	Target        *relayedTarget       `json:"target,omitempty"`
+	Application   *relayedApplication  `json:"application,omitempty"`
+	Client        *relayedClient       `json:"client,omitempty"`
+	Auth          *relayedAuth         `json:"auth,omitempty"`
+	Decision      *relayedDecision     `json:"decision,omitempty"`
+	ErrorType     string               `json:"errorType,omitempty"`
+	Error         *relayedError        `json:"error,omitempty"`
+	Guardrail     *relayedGuardrail    `json:"guardrail,omitempty"`
+	AI            *relayedAI           `json:"ai,omitempty"`
+	MCP           *relayedMCP          `json:"mcp,omitempty"`
+	A2A           *relayedA2A          `json:"a2a,omitempty"`
+	GraphQL       *relayedGraphQL      `json:"graphql,omitempty"`
+	Subscription  *relayedSubscription `json:"subscription,omitempty"`
+	Latencies     *relayedLatencies    `json:"latencies,omitempty"`
+	Properties    map[string]any       `json:"properties,omitempty"`
+}
+
+type relayedGateway struct {
+	ID           string `json:"id"`
+	Organization string `json:"organization"`
+	Environment  string `json:"environment,omitempty"`
+}
+
+type relayedAPI struct {
+	ID        string `json:"id,omitempty"`
+	Name      string `json:"name,omitempty"`
+	Version   string `json:"version,omitempty"`
+	Context   string `json:"context,omitempty"`
+	Kind      string `json:"kind,omitempty"`
+	ProjectID string `json:"projectId,omitempty"`
+}
+
+type relayedOperation struct {
+	Method       string `json:"method,omitempty"`
+	Path         string `json:"path,omitempty"`
+	PathTemplate string `json:"pathTemplate,omitempty"`
+}
+
+type relayedTarget struct {
+	StatusCode  int    `json:"statusCode,omitempty"`
+	Destination string `json:"destination,omitempty"`
+}
+
+type relayedApplication struct {
+	ID      string `json:"id,omitempty"`
+	Name    string `json:"name,omitempty"`
+	Owner   string `json:"owner,omitempty"`
+	KeyType string `json:"keyType,omitempty"`
+}
+
+type relayedClient struct {
+	IP        string `json:"ip,omitempty"`
+	PeerIP    string `json:"peerIp,omitempty"`
+	UserAgent string `json:"userAgent,omitempty"`
+}
+
+type relayedAuth struct {
+	Subject       string         `json:"subject,omitempty"`
+	Authenticated *bool          `json:"authenticated,omitempty"`
+	Type          string         `json:"type,omitempty"`
+	Issuer        string         `json:"issuer,omitempty"`
+	ClientID      string         `json:"clientId,omitempty"`
+	TokenID       string         `json:"tokenId,omitempty"`
+	Audience      []string       `json:"audience,omitempty"`
+	Scopes        []string       `json:"scopes,omitempty"`
+	Authorized    *bool          `json:"authorized,omitempty"`
+	Claims        map[string]any `json:"claims,omitempty"`
+}
+
+type relayedDecision struct {
+	TerminalReason string           `json:"terminalReason,omitempty"`
+	DeniedBy       *relayedDeniedBy `json:"deniedBy,omitempty"`
+}
+
+type relayedDeniedBy struct {
+	Policy  string `json:"policy,omitempty"`
+	Version string `json:"version,omitempty"`
+	Phase   string `json:"phase,omitempty"`
+}
+
+type relayedError struct {
+	ErrorCode      int                    `json:"errorCode"`
+	ErrorMessage   string                 `json:"errorMessage"`
+	Wso2ErrorCode  int                    `json:"wso2ErrorCode,omitempty"`
+	Type           string                 `json:"type,omitempty"`
+	Direction      string                 `json:"direction,omitempty"`
+	Summary        string                 `json:"summary,omitempty"`
+	Policy         string                 `json:"policy,omitempty"`
+	PolicyPhase    string                 `json:"policyPhase,omitempty"`
+	Source         string                 `json:"source,omitempty"`
+	OriginalStatus int                    `json:"originalStatus,omitempty"`
+	Guardrail      *relayedErrorGuardrail `json:"guardrail,omitempty"`
+	JSONRPCCode    int                    `json:"jsonRpcCode,omitempty"`
+}
+
+type relayedErrorGuardrail struct {
+	Name   string `json:"name,omitempty"`
+	Action string `json:"action,omitempty"`
+	Reason string `json:"reason,omitempty"`
+}
+
+type relayedGuardrail struct {
+	Hit  bool   `json:"hit"`
+	Name string `json:"name,omitempty"`
+}
+
+type relayedAI struct {
+	Provider         string   `json:"provider,omitempty"`
+	ProviderVersion  string   `json:"providerVersion,omitempty"`
+	Model            string   `json:"model,omitempty"`
+	RequestModel     string   `json:"requestModel,omitempty"`
+	PromptTokens     int      `json:"promptTokens,omitempty"`
+	CompletionTokens int      `json:"completionTokens,omitempty"`
+	TotalTokens      int      `json:"totalTokens,omitempty"`
+	Cost             *float64 `json:"cost,omitempty"`
+	ModelHandle      string   `json:"modelHandle,omitempty"`
+	ModelName        string   `json:"modelName,omitempty"`
+	ModelTarget      string   `json:"modelTarget,omitempty"`
+	ProviderHandle   string   `json:"providerHandle,omitempty"`
+	ProviderTemplate string   `json:"providerTemplate,omitempty"`
+}
+
+type relayedMCP struct {
+	Method      string             `json:"method,omitempty"`
+	ID          string             `json:"id,omitempty"`
+	Capability  string             `json:"capability,omitempty"`
+	Name        string             `json:"name,omitempty"`
+	ResourceURI string             `json:"resourceUri,omitempty"`
+	SessionID   string             `json:"sessionId,omitempty"`
+	ClientInfo  *relayedClientInfo `json:"clientInfo,omitempty"`
+	IsError     *bool              `json:"isError,omitempty"`
+	// ErrorCode is a JSON-RPC error code: a number, or a string on servers
+	// that send one. It is a keyword in the index, so either is kept as text.
+	ErrorCode  relayedScalar  `json:"errorCode,omitempty"`
+	ResultType string         `json:"resultType,omitempty"`
+	ServerInfo map[string]any `json:"serverInfo,omitempty"`
+}
+
+type relayedClientInfo struct {
+	RequestedProtocolVersion string `json:"requestedProtocolVersion,omitempty"`
+	Name                     string `json:"name,omitempty"`
+	Version                  string `json:"version,omitempty"`
+}
+
+type relayedA2A struct {
+	RequestType     string `json:"requestType,omitempty"`
+	Operation       string `json:"operation,omitempty"`
+	Transport       string `json:"transport,omitempty"`
+	ProtocolVersion string `json:"protocolVersion,omitempty"`
+	Terminal        *bool  `json:"terminal,omitempty"`
+	Outcome         string `json:"outcome,omitempty"`
+	FailureOrigin   string `json:"failureOrigin,omitempty"`
+}
+
+type relayedGraphQL struct {
+	OperationName string `json:"operationName,omitempty"`
+	OperationType string `json:"operationType,omitempty"`
+	RequestType   string `json:"requestType,omitempty"`
+	IsBatched     *bool  `json:"isBatched,omitempty"`
+	IsError       *bool  `json:"isError,omitempty"`
+}
+
+type relayedSubscription struct {
+	BillingSubscriptionID string `json:"billingSubscriptionId,omitempty"`
+	BillingCustomerID     string `json:"billingCustomerId,omitempty"`
+	PlanName              string `json:"planName,omitempty"`
+	Status                string `json:"status,omitempty"`
+}
+
+type relayedLatencies struct {
+	DurationUs                 int64 `json:"durationUs"`
+	RequestMediationLatencyUs  int64 `json:"requestMediationLatencyUs"`
+	ResponseMediationLatencyUs int64 `json:"responseMediationLatencyUs"`
+	BackendLatencyUs           int64 `json:"backendLatencyUs"`
+}
+
+// relayedScalar accepts a JSON number or string and keeps it as text.
+type relayedScalar string
+
+func (s *relayedScalar) UnmarshalJSON(b []byte) error {
+	var str string
+	if err := json.Unmarshal(b, &str); err == nil {
+		*s = relayedScalar(str)
+		return nil
+	}
+	var n json.Number
+	if err := json.Unmarshal(b, &n); err != nil {
+		return errors.New("errorCode is neither a number nor a string")
+	}
+	*s = relayedScalar(n.String())
+	return nil
 }
 
 // trafficLogRelayWriter writes relayed lines whole: one Write per batch,
@@ -85,6 +303,96 @@ func (w *trafficLogRelayWriter) write(lines [][]byte) error {
 	return err
 }
 
+// trafficLogRelayLimits bounds what the relay accepts, per gateway and in
+// total: each gateway's sink posts a batch every flush interval (5s by
+// default), so a steady rate of a few batches a second is generous, and a
+// gateway over it is told to back off (429, which its sink retries).
+type trafficLogRelayLimits struct {
+	mu       sync.Mutex
+	gateways map[string]*rate.Limiter
+	inFlight chan struct{}
+}
+
+const (
+	trafficLogRelayRatePerGateway  = 2
+	trafficLogRelayBurstPerGateway = 10
+	trafficLogRelayMaxInFlight     = 8
+	trafficLogRelayMaxGateways     = 10000
+)
+
+func newTrafficLogRelayLimits() *trafficLogRelayLimits {
+	return &trafficLogRelayLimits{
+		gateways: map[string]*rate.Limiter{},
+		inFlight: make(chan struct{}, trafficLogRelayMaxInFlight),
+	}
+}
+
+// admit reports whether the gateway may relay a batch now, and the function
+// that releases its in-flight slot.
+func (l *trafficLogRelayLimits) admit(gatewayID string) (func(), bool) {
+	l.mu.Lock()
+	lim, ok := l.gateways[gatewayID]
+	if !ok {
+		if len(l.gateways) >= trafficLogRelayMaxGateways {
+			l.gateways = map[string]*rate.Limiter{}
+		}
+		lim = rate.NewLimiter(trafficLogRelayRatePerGateway, trafficLogRelayBurstPerGateway)
+		l.gateways[gatewayID] = lim
+	}
+	l.mu.Unlock()
+	if !lim.Allow() {
+		return nil, false
+	}
+	select {
+	case l.inFlight <- struct{}{}:
+		return func() { <-l.inFlight }, true
+	default:
+		return nil, false
+	}
+}
+
+// orgHandleCache keeps the organization handle of an OU for a few minutes:
+// a self-hosted gateway posts every few seconds, and the handle comes from
+// ThunderID.
+type orgHandleCache struct {
+	mu      sync.Mutex
+	lookup  middleware.OUHandleLookup
+	entries map[string]orgHandleEntry
+	now     func() time.Time
+}
+
+type orgHandleEntry struct {
+	handle  string
+	expires time.Time
+}
+
+const orgHandleCacheTTL = 5 * time.Minute
+
+func newOrgHandleCache(lookup middleware.OUHandleLookup) *orgHandleCache {
+	return &orgHandleCache{lookup: lookup, entries: map[string]orgHandleEntry{}, now: time.Now}
+}
+
+func (c *orgHandleCache) get(ctx context.Context, ouID string) (string, error) {
+	now := c.now()
+	c.mu.Lock()
+	if e, ok := c.entries[ouID]; ok && now.Before(e.expires) {
+		c.mu.Unlock()
+		return e.handle, nil
+	}
+	c.mu.Unlock()
+	handle, err := c.lookup(ctx, ouID)
+	if err != nil || handle == "" {
+		return "", err
+	}
+	c.mu.Lock()
+	if len(c.entries) >= trafficLogRelayMaxGateways {
+		c.entries = map[string]orgHandleEntry{}
+	}
+	c.entries[ouID] = orgHandleEntry{handle: handle, expires: now.Add(orgHandleCacheTTL)}
+	c.mu.Unlock()
+	return handle, nil
+}
+
 type trafficLogRelayResponse struct {
 	Accepted int `json:"accepted"`
 	Rejected int `json:"rejected"`
@@ -96,9 +404,9 @@ type trafficLogRelayResponse struct {
 // The gateway is authenticated by its token (the api-key header, as on every
 // internal route), and the org a line belongs to is taken from that token:
 // whatever the line says, its gateway block is replaced by the authenticated
-// gateway's id and its organization's handle. A line that is not a JSON
-// object with component "pol" is rejected and counted; the rest of the batch
-// is still accepted, because the gateway's sink drops a whole batch on a 4xx.
+// gateway's id and its organization's handle. A line that is not a valid
+// traffic-log record is rejected and counted; the rest of the batch is still
+// accepted, because the gateway's sink drops a whole batch on a 4xx.
 func (c *gatewayInternalController) IngestTrafficLogs(w http.ResponseWriter, r *http.Request) {
 	identity, ok := c.authenticateGateway(w, r, "traffic-log-relay")
 	if !ok {
@@ -117,11 +425,18 @@ func (c *gatewayInternalController) relayTrafficLogs(w http.ResponseWriter, r *h
 		http.Error(w, "Only self-hosted gateways relay traffic logs", http.StatusForbidden)
 		return
 	}
-	if c.ouHandleLookup == nil {
+	if c.orgHandles == nil || c.trafficLogLimits == nil {
 		http.Error(w, "Traffic-log relay is not available", http.StatusServiceUnavailable)
 		return
 	}
-	orgHandle, err := c.ouHandleLookup(ctx, identity.OUID)
+	release, admitted := c.trafficLogLimits.admit(identity.ID)
+	if !admitted {
+		w.Header().Set("Retry-After", "1")
+		http.Error(w, "Too many traffic-log batches; retry later", http.StatusTooManyRequests)
+		return
+	}
+	defer release()
+	orgHandle, err := c.orgHandles.get(ctx, identity.OUID)
 	if err != nil || orgHandle == "" {
 		// 5xx: the gateway's sink retries the batch.
 		log.Error("Failed to resolve the gateway's organization for the traffic-log relay",
@@ -130,35 +445,41 @@ func (c *gatewayInternalController) relayTrafficLogs(w http.ResponseWriter, r *h
 		return
 	}
 
-	r.Body = http.MaxBytesReader(w, r.Body, trafficLogRelayMaxBody)
-	scanner := bufio.NewScanner(r.Body)
-	scanner.Buffer(make([]byte, 0, 64<<10), trafficLogRelayMaxLine)
+	reader := bufio.NewReaderSize(http.MaxBytesReader(w, r.Body, trafficLogRelayMaxBody), 64<<10)
+	now := time.Now()
 	var lines [][]byte
 	rejected, seen := 0, 0
-	for scanner.Scan() {
-		raw := bytes.TrimSpace(scanner.Bytes())
-		if len(raw) == 0 {
-			continue
+	for {
+		raw, tooLong, err := readRelayLine(reader)
+		if len(bytes.TrimSpace(raw)) > 0 || tooLong {
+			seen++
+			if seen > trafficLogRelayMaxLines {
+				http.Error(w, "Too many lines in one batch", http.StatusRequestEntityTooLarge)
+				return
+			}
+			if out, ok := relayTrafficLogLine(bytes.TrimSpace(raw), identity.ID, orgHandle, now); ok && !tooLong {
+				lines = append(lines, out)
+			} else {
+				rejected++
+			}
 		}
-		seen++
-		if seen > trafficLogRelayMaxLines {
-			http.Error(w, "Too many lines in one batch", http.StatusRequestEntityTooLarge)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			var tooLarge *http.MaxBytesError
+			if errors.As(err, &tooLarge) {
+				http.Error(w, "Batch too large", http.StatusRequestEntityTooLarge)
+				return
+			}
+			http.Error(w, "Failed to read the batch", http.StatusBadRequest)
 			return
 		}
-		out, ok := relayTrafficLogLine(raw, identity.ID, orgHandle)
-		if !ok {
-			rejected++
-			continue
-		}
-		lines = append(lines, out)
 	}
-	if err := scanner.Err(); err != nil {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) || errors.Is(err, bufio.ErrTooLong) {
-			http.Error(w, "Batch or line too large", http.StatusRequestEntityTooLarge)
-			return
-		}
-		http.Error(w, "Failed to read the batch", http.StatusBadRequest)
+	if len(lines) == 0 && rejected > 0 {
+		// Nothing in the batch is a traffic-log record: a misconfigured sink.
+		// A 4xx makes the sink drop it and the failure visible in its metrics.
+		http.Error(w, "No line in the batch is a traffic-log record", http.StatusBadRequest)
 		return
 	}
 	if len(lines) > 0 {
@@ -169,68 +490,52 @@ func (c *gatewayInternalController) relayTrafficLogs(w http.ResponseWriter, r *h
 		}
 	}
 	if rejected > 0 {
-		log.Warn("Rejected malformed relayed traffic-log lines", "gatewayID", identity.ID, "rejected", rejected)
+		log.Warn("Rejected relayed traffic-log lines", "gatewayID", identity.ID, "rejected", rejected)
 	}
 	utils.WriteSuccessResponse(w, http.StatusAccepted, trafficLogRelayResponse{Accepted: len(lines), Rejected: rejected})
 }
 
-// relayTrafficLogLine returns the line to write for one relayed traffic-log
-// line, or false when it is not a gateway traffic-log record.
-func relayTrafficLogLine(raw []byte, gatewayID, orgHandle string) ([]byte, bool) {
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
-		return nil, false
-	}
-	var component string
-	if err := json.Unmarshal(fields["component"], &component); err != nil || component != "pol" {
-		return nil, false
-	}
-	environment := ""
-	if gwRaw, ok := fields["gateway"]; ok {
-		var gw map[string]any
-		if json.Unmarshal(gwRaw, &gw) == nil {
-			if env, ok := gw["environment"].(string); ok {
-				environment = env
+// readRelayLine reads one line. A line longer than trafficLogRelayMaxLine is
+// consumed and reported as too long, so it is counted and skipped without
+// failing the rest of the batch.
+func readRelayLine(r *bufio.Reader) (line []byte, tooLong bool, err error) {
+	var buf []byte
+	for {
+		chunk, err := r.ReadSlice('\n')
+		if !tooLong {
+			if len(buf)+len(chunk) > trafficLogRelayMaxLine {
+				tooLong, buf = true, nil
+			} else {
+				buf = append(buf, chunk...)
 			}
 		}
-	}
-	gateway := map[string]string{"id": gatewayID, "organization": orgHandle}
-	if environment != "" {
-		gateway["environment"] = environment
-	}
-	gwJSON, err := json.Marshal(gateway)
-	if err != nil {
-		return nil, false
-	}
-	fields["gateway"] = gwJSON
-
-	keys := make([]string, 0, len(fields))
-	for k := range fields {
-		if k == "component" || trafficLogRelayDropped[k] {
+		if errors.Is(err, bufio.ErrBufferFull) {
 			continue
 		}
-		keys = append(keys, k)
+		return buf, tooLong, err
 	}
-	sort.Strings(keys)
-	var buf bytes.Buffer
-	buf.WriteString(trafficLogRelayPrefix)
-	for _, k := range keys {
-		name, err := json.Marshal(k)
-		if err != nil {
-			return nil, false
-		}
-		buf.WriteByte(',')
-		buf.Write(name)
-		buf.WriteByte(':')
-		buf.Write(fields[k])
-	}
-	buf.WriteByte('}')
-	// A value carrying a raw newline would split the line in the log
-	// pipeline. json.Unmarshal accepted it, so it can only be inside a string
-	// as an escape; compact to be sure no literal newline survives.
-	var compact bytes.Buffer
-	if err := json.Compact(&compact, buf.Bytes()); err != nil {
+}
+
+// relayTrafficLogLine returns the line to write for one relayed traffic-log
+// line, or false when it is not a valid gateway traffic-log record.
+func relayTrafficLogLine(raw []byte, gatewayID, orgHandle string, now time.Time) ([]byte, bool) {
+	var in relayedTrafficLog
+	if err := json.Unmarshal(raw, &in); err != nil || in.Component != "pol" {
 		return nil, false
 	}
-	return compact.Bytes(), true
+	ts, err := time.Parse(time.RFC3339Nano, in.Timestamp)
+	if err != nil || ts.After(now.Add(trafficLogRelayMaxSkew)) || ts.Before(now.Add(-trafficLogRelayMaxAge)) {
+		return nil, false
+	}
+	in.RelayedBy = "agent-manager"
+	in.Gateway = relayedGateway{ID: gatewayID, Organization: orgHandle, Environment: in.Gateway.Environment}
+	out, err := json.Marshal(in)
+	if err != nil || len(out) > trafficLogRelayMaxOut || !bytes.HasPrefix(out, []byte(trafficLogRelayPrefix+",")) {
+		return nil, false
+	}
+	// The marker appears once, at the start: no value in the line repeats it.
+	if bytes.Count(out, []byte(`"relayedBy"`)) != 1 {
+		return nil, false
+	}
+	return out, true
 }

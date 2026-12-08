@@ -19,6 +19,7 @@ package middleware
 import (
 	"context"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
@@ -126,7 +127,10 @@ func emitEnvelope(
 	// Routes a machine polls on a timer record once per caller per window.
 	// Without this the gateway bulk-sync endpoints alone would produce millions
 	// of near-identical records and bury everything else.
-	if meta.Coalesce > 0 && !routeCoalescer.allow(meta.Pattern+"|"+sourceKeyOf(ctx, scope), meta.Coalesce) {
+	// Keyed by status class too, so a failure is not hidden by a success of the
+	// same caller earlier in the window (nor a success by a failure).
+	if meta.Coalesce > 0 && !routeCoalescer.allow(
+		meta.Pattern+"|"+sourceKeyOf(ctx, scope)+"|"+strconv.Itoa(rec.Status()/100), meta.Coalesce) {
 		return
 	}
 	// A semantic emit already recorded what happened. Keep the envelope for

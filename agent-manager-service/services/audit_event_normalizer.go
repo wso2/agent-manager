@@ -680,6 +680,10 @@ var auditRawGatewayFields = []string{
 	"component", "eventId", "seq", "timestamp", "correlationId", "gateway", "status",
 	"api", "operation", "target", "client", "latencies", "auth", "ai", "mcp", "a2a",
 	"guardrail", "decision", "errorType", "error", "properties",
+	"graphql", "subscription",
+	// Set when Agent Manager relayed the line for a self-hosted gateway: the
+	// record is the gateway's own account, not collected in-cluster.
+	"relayedBy",
 }
 
 // auditRawControlPlaneFields are the Agent Manager audit line's own fields.

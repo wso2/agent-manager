@@ -59,7 +59,8 @@ type gatewayInternalController struct {
 	gatewayInternalService *services.GatewayInternalAPIService
 	apiKeyRepo             repositories.APIKeyRepository
 	aiApplicationRepo      repositories.AIApplicationRepository
-	ouHandleLookup         middleware.OUHandleLookup
+	orgHandles             *orgHandleCache
+	trafficLogLimits       *trafficLogRelayLimits
 	trafficLogOut          *trafficLogRelayWriter
 }
 
@@ -76,7 +77,8 @@ func NewGatewayInternalController(
 		gatewayInternalService: gatewayInternalService,
 		apiKeyRepo:             apiKeyRepo,
 		aiApplicationRepo:      aiApplicationRepo,
-		ouHandleLookup:         ouHandleLookup,
+		orgHandles:             newOrgHandleCache(ouHandleLookup),
+		trafficLogLimits:       newTrafficLogRelayLimits(),
 		trafficLogOut:          newTrafficLogRelayWriter(os.Stdout),
 	}
 }
