@@ -118,16 +118,30 @@ const KindBudget = "Budget"
 // an LLM provider.
 const BudgetFilterLLMProvider = "llmProvider"
 
-// BudgetAPIVersion is the Budget kind's apiVersion.
-const BudgetAPIVersion = "gateway.api-platform.choreolabs.com/v1"
-
-// BudgetKind is the Budget kind: what gateways receive and what pipelines
+// BudgetAPIVersion is the apiVersion of the control plane's Budget document, which pipelines
 // keep in files. Agent Manager stores only its spec, as BudgetConfig.
-type BudgetKind struct {
+const BudgetAPIVersion = "ai-control-plane.choreolabs.com/v1"
+
+// GatewayBudgetAPIVersion is the apiVersion of a gateway's Budget kind.
+const GatewayBudgetAPIVersion = "gateway.choreolabs.com/v1"
+
+// GatewayBudget is a budget as a gateway's Budget kind.
+type GatewayBudget struct {
 	APIVersion string             `json:"apiVersion" yaml:"apiVersion"`
 	Kind       string             `json:"kind" yaml:"kind"`
 	Metadata   BudgetKindMetadata `json:"metadata" yaml:"metadata"`
-	Spec       BudgetConfig       `json:"spec" yaml:"spec"`
+	Spec       GatewayBudgetSpec  `json:"spec" yaml:"spec"`
+}
+
+// GatewayBudgetSpec is what a gateway enforces. A gateway refuses a field it does not know,
+// so the control plane's display name, description and warnings are not here.
+type GatewayBudgetSpec struct {
+	// BudgetKey is what the gateway counts the budget's spend under.
+	BudgetKey  string            `json:"budgetKey,omitempty" yaml:"budgetKey,omitempty"`
+	Status     string            `json:"status" yaml:"status"`
+	Limit      BudgetLimit       `json:"limit" yaml:"limit"`
+	Filters    []BudgetFilter    `json:"filters" yaml:"filters"`
+	Exemptions []BudgetExemption `json:"exemptions" yaml:"exemptions"`
 }
 
 // BudgetKindMetadata names the budget and, by annotation, its organization.
@@ -140,9 +154,9 @@ type BudgetKindMetadata struct {
 // budget.updated events and from GET /api/internal/v1/budgets. A gateway ignores one whose
 // updatedAt is older than its stored copy.
 type BudgetGatewayPayload struct {
-	BudgetID  string     `json:"budgetId"`
-	UpdatedAt time.Time  `json:"updatedAt"`
-	Budget    BudgetKind `json:"budget"`
+	BudgetID  string        `json:"budgetId"`
+	UpdatedAt time.Time     `json:"updatedAt"`
+	Budget    GatewayBudget `json:"budget"`
 }
 
 // BudgetDeletedPayload is the payload of budget.deleted.
