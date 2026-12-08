@@ -42,7 +42,8 @@ data:
   # requests the scan token for none.
   AMP_SHADOW_RUNNER_ENABLED: {{ dig "shadowRunner" "enabled" true .Values.agentManagerService.config | quote }}
   {{- $runner := .Values.agentManagerService.config.shadowRunner.image }}
-  AMP_SHADOW_RUNNER_IMAGE: {{ printf "%s:%s" $runner.repository (required "agentManagerService.config.shadowRunner.image.tag is required" $runner.tag) | quote }}
+  {{- $runnerImage := printf "%s:%s" $runner.repository (required "agentManagerService.config.shadowRunner.image.tag is required" $runner.tag) }}
+  AMP_SHADOW_RUNNER_IMAGE: {{ ternary (printf "%s@%s" $runnerImage $runner.digest) $runnerImage (not (empty $runner.digest)) | quote }}
   AMP_SHADOW_RUNNER_RESOURCE: {{ dig "shadowRunner" "resource" "" .Values.agentManagerService.config | quote }}
   AMP_SHADOW_RUNNER_CLIENT_ID: {{ dig "shadowRunner" "clientId" "" .Values.agentManagerService.config | quote }}
   AMP_SHADOW_RUNNER_ORG_TOKEN_ENDPOINT_ENABLED: {{ dig "shadowRunner" "orgTokenEndpointEnabled" false .Values.agentManagerService.config | quote }}
