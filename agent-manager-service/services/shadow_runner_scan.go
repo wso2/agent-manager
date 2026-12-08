@@ -216,6 +216,10 @@ func (s *shadowAgentService) CreateRunnerScan(
 		s.logger.Warn("Refused a source code scan command", "ouID", ouID, "reason", err.Error())
 		return nil, err
 	}
+	// Limit how often scan commands are generated, before any token is issued.
+	if err := s.commands.take(ouID, c.ID, s.now()); err != nil {
+		return nil, err
+	}
 
 	scanID := uuid.New()
 	if !opts.DirectUpload {
