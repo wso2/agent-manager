@@ -155,7 +155,7 @@ func (h handlers) exportTraces(w http.ResponseWriter, r *http.Request) {
 			}
 			full := FullTrace{TraceOverview: overview(t), Spans: make([]Span, 0, len(spans.Spans))}
 			for _, sp := range spans.Spans {
-				full.Spans = append(full.Spans, toSpan(t.TraceID, store.SpanDetails(sp)))
+				full.Spans = append(full.Spans, toSpan(t.TraceID, sp.Details()))
 			}
 			resp.SpansTruncated = resp.SpansTruncated || len(spans.Spans) < spans.Total
 			resp.Traces = append(resp.Traces, full)
@@ -197,6 +197,11 @@ func (h handlers) listSpans(w http.ResponseWriter, r *http.Request) {
 		}
 		if sp.Status != nil {
 			sum.StatusMessage = sp.Status.Message
+		}
+		if sp.Tokens != nil {
+			sum.TokenUsage = &LLMTokenUsage{
+				InputTokens: sp.Tokens.InputTokens, OutputTokens: sp.Tokens.OutputTokens, TotalTokens: sp.Tokens.TotalTokens,
+			}
 		}
 		resp.Spans = append(resp.Spans, sum)
 	}

@@ -69,14 +69,15 @@ import {
 const EXPAND_ALL_THRESHOLD = 50;
 const INDENT_PX = 16;
 
-export type SpanColumn = "status" | "time" | "timeline";
+export type SpanColumn = "status" | "tokens" | "time" | "timeline";
 export const SPAN_COLUMNS: { key: SpanColumn; label: string }[] = [
   { key: "status", label: "Status" },
+  { key: "tokens", label: "Tokens" },
   { key: "time", label: "Time" },
   { key: "timeline", label: "Timeline" },
 ];
 // The timeline is opt-in from the Columns menu.
-const DEFAULT_SPAN_COLUMNS: SpanColumn[] = ["status", "time"];
+const DEFAULT_SPAN_COLUMNS: SpanColumn[] = ["status", "tokens", "time"];
 const COLUMNS_STORAGE_KEY = "amp.traces.spanColumns";
 
 // The column choice is a per-viewer convenience, so storage failing is fine.
@@ -160,6 +161,32 @@ function HiddenSpans({ summary }: { summary: DescendantSummary }) {
           </Box>
         )}
       </Stack>
+    </Tooltip>
+  );
+}
+
+/** The span's total tokens, split in a tooltip; a dash when it reports none. */
+function SpanTokens({ span }: { span: Span }) {
+  const usage = span.tokenUsage;
+  if (!usage) {
+    return (
+      <Typography variant="body2" component="span" color="text.disabled">
+        —
+      </Typography>
+    );
+  }
+  return (
+    <Tooltip
+      title={`${usage.inputTokens.toLocaleString()} input, ${usage.outputTokens.toLocaleString()} output`}
+    >
+      <Typography
+        variant="body2"
+        component="span"
+        color="text.secondary"
+        sx={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}
+      >
+        {usage.totalTokens.toLocaleString()}
+      </Typography>
     </Tooltip>
   );
 }
@@ -296,7 +323,7 @@ interface SpanTreeTableProps {
   onSelect: (span: Span) => void;
 }
 
-/** The trace's spans as an indented table: kind, name, status and duration. */
+/** The trace's spans as an indented table: kind, name, status, tokens and duration. */
 export function SpanTreeTable({
   spans,
   selectedSpanId,
@@ -453,6 +480,13 @@ export function SpanTreeTable({
                     </Box>
                   </ListingTable.Cell>
                 )}
+                {show("tokens") && (
+                  <ListingTable.Cell align="right" width={88}>
+                    <Box component="span" sx={fadeInSx}>
+                      Tokens
+                    </Box>
+                  </ListingTable.Cell>
+                )}
                 {show("time") && (
                   <ListingTable.Cell align="right" width={88}>
                     <Box component="span" sx={fadeInSx}>
@@ -585,6 +619,13 @@ export function SpanTreeTable({
                             {failed ? "Error" : "OK"}
                           </Typography>
                         </Stack>
+                      </ListingTable.Cell>
+                    )}
+                    {show("tokens") && (
+                      <ListingTable.Cell align="right">
+                        <Box component="span" sx={{ display: "inline-block", ...motion }}>
+                          <SpanTokens span={span} />
+                        </Box>
                       </ListingTable.Cell>
                     )}
                     {show("time") && (

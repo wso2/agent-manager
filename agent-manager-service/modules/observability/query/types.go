@@ -115,6 +115,8 @@ type SpanSummary struct {
 	DurationNs    int64     `json:"durationNs"`
 	Error         bool      `json:"error,omitempty"`
 	StatusMessage string    `json:"statusMessage,omitempty"`
+	// TokenUsage is the span's own token usage; left out when it reports none.
+	TokenUsage *LLMTokenUsage `json:"tokenUsage,omitempty"`
 }
 
 // Span is one span with its attributes.

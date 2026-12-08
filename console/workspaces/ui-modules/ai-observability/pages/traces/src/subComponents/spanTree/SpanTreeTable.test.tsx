@@ -44,7 +44,10 @@ const span = (
 
 const spans = [
   span("invoke_agent", undefined, { ampAttributes: { kind: "agent" } }),
-  span("ChatOpenAI.chat", "invoke_agent", { ampAttributes: { kind: "llm" } }),
+  span("ChatOpenAI.chat", "invoke_agent", {
+    ampAttributes: { kind: "llm" },
+    tokenUsage: { inputTokens: 1200, outputTokens: 280, totalTokens: 1480 },
+  }),
   span("search_tool", "invoke_agent", {
     ampAttributes: {
       kind: "tool",
@@ -280,11 +283,19 @@ describe("SpanTreeTable", () => {
     expect(screen.getByLabelText("Parent span missing")).toBeInTheDocument();
   });
 
-  it("shows Status and Time by default, without the timeline", () => {
+  it("shows Status, Tokens and Time by default, without the timeline", () => {
     setup();
     expect(
       screen.getAllByRole("columnheader").map((h) => h.textContent),
-    ).toEqual(["Span", "Status", "Time"]);
+    ).toEqual(["Span", "Status", "Tokens", "Time"]);
+  });
+
+  it("shows each span's own tokens, and a dash for a span that reports none", () => {
+    setup();
+    const llmRow = screen.getByText("ChatOpenAI.chat").closest("tr")!;
+    expect(within(llmRow).getByText("1,480")).toBeInTheDocument();
+    const agentRow = screen.getByText("invoke_agent").closest("tr")!;
+    expect(within(agentRow).getByText("—")).toBeInTheDocument();
   });
 
   it("draws each span on the trace's timeline", () => {
@@ -318,7 +329,7 @@ describe("SpanTreeTable", () => {
     ).toBeInTheDocument();
     expect(
       JSON.parse(localStorage.getItem("amp.traces.spanColumns") ?? "[]"),
-    ).toEqual(["time", "timeline"]);
+    ).toEqual(["tokens", "time", "timeline"]);
   });
 
   it("starts with the remembered columns", () => {

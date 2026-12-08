@@ -177,6 +177,8 @@ export interface Span {
   attributes?: Record<string, unknown>;
   resource?: Record<string, unknown>;
   ampAttributes?: AmpAttributes;
+  /** The span's own token usage, from the span list; absent when it reports none. */
+  tokenUsage?: LLMTokenUsage;
 }
 
 /** Lightweight span row from GET /api/v1/traces/{traceId}/spans (no attributes). */
@@ -190,6 +192,8 @@ export interface TraceSpanSummary {
   durationNs: number;
   error?: boolean;
   statusMessage?: string;
+  /** The span's own token usage; absent when it reports none. */
+  tokenUsage?: LLMTokenUsage;
 }
 
 export interface TraceSpanSummaryListResponse {

@@ -67,6 +67,7 @@ function traceSpanSummaryToSpan(s: TraceSpanSummary): Span {
     endTime: s.endTime,
     durationInNanos: s.durationNs,
     ampAttributes,
+    tokenUsage: s.tokenUsage,
   };
 }
 
@@ -167,9 +168,11 @@ export function TraceDetails({
       // The tree's kind always comes from the summary, unclassified ("unknown")
       // included, so loading a span's details never changes its icon, its kind
       // count or whether a kind filter keeps it.
+      // Tokens also come from the summary, which loaded details don't carry.
       return {
         ...base,
         ampAttributes: { ...base.ampAttributes, kind: s.spanKind ?? "" },
+        tokenUsage: s.tokenUsage,
       };
     });
   }, [traceDetails?.spans, loadedSpans]);

@@ -217,16 +217,27 @@ type SpanPage struct {
 
 // Span is one span in a span list.
 type Span struct {
-	SpanID             string
-	SpanName           string
-	ParentSpanID       string
-	StartTime          time.Time
-	EndTime            time.Time
-	DurationNs         int64
-	Kind               string
-	Status             *SpanStatus
+	SpanID       string
+	SpanName     string
+	ParentSpanID string
+	StartTime    time.Time
+	EndTime      time.Time
+	DurationNs   int64
+	Kind         string
+	Status       *SpanStatus
+	// Tokens is the span's own token usage, as the trace list counts it; nil when it reports none.
+	Tokens             *TokenUsage
 	Attributes         map[string]any
 	ResourceAttributes map[string]any
+}
+
+// Details is the span without its list-only fields.
+func (s Span) Details() SpanDetails {
+	return SpanDetails{
+		SpanID: s.SpanID, SpanName: s.SpanName, ParentSpanID: s.ParentSpanID,
+		StartTime: s.StartTime, EndTime: s.EndTime, DurationNs: s.DurationNs,
+		Kind: s.Kind, Status: s.Status, Attributes: s.Attributes, ResourceAttributes: s.ResourceAttributes,
+	}
 }
 
 // SpanStatus is a span's OTel status.

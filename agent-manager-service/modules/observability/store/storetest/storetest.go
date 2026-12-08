@@ -43,6 +43,7 @@ func Run(t *testing.T, newStore NewStore) {
 	t.Run("ScopeIDsFilterWithoutNames", func(t *testing.T) { testScopeIDsFilter(t, newStore) })
 	t.Run("ListAndSpansAgreeOnATrace", func(t *testing.T) { testListAndSpansAgree(t, newStore) })
 	t.Run("SpansByTrace", func(t *testing.T) { testSpansByTrace(t, newStore) })
+	t.Run("SpanTokens", func(t *testing.T) { testSpanTokens(t, newStore) })
 	t.Run("NewestSpan", func(t *testing.T) { testNewestSpan(t, newStore) })
 	t.Run("Filters", func(t *testing.T) { testFilters(t, newStore) })
 	t.Run("Overview", func(t *testing.T) { testOverview(t, newStore) })
@@ -139,6 +140,39 @@ func testListAndSpansAgree(t *testing.T, newStore NewStore) {
 	}
 	if len(page.Traces) != 1 || page.Traces[0].SpanCount != 3 || len(spans.Spans) != 3 {
 		t.Errorf("later window: list counts %+v, span list has %d; want 3 in both", page.Traces, len(spans.Spans))
+	}
+}
+
+// testSpanTokens lists each span's own token usage, and none for a span that reports none.
+func testSpanTokens(t *testing.T, newStore NewStore) {
+	ctx := context.Background()
+	sc := scopeFor("org-a", "acme")
+	start := windowEnd.Add(-time.Minute)
+	seed := traceSeed(sc, "tok", start,
+		spanSpec{id: "root", name: "POST /chat", dur: time.Second},
+		spanSpec{id: "llm", parent: "root", name: "ChatOpenAI.chat", at: time.Millisecond, dur: time.Millisecond, attrs: usage(300, 180)},
+	)
+	s := newStore(t, []Seed{seed})
+	q := store.SpanQuery{StartTime: windowStart, EndTime: windowEnd, Limit: 10, SortOrder: "asc"}
+	spans, err := s.QueryTraceSpans(ctx, sc, "tok", q)
+	if err != nil {
+		t.Fatalf("QueryTraceSpans: %v", err)
+	}
+	byTrace, err := s.QuerySpansByTrace(ctx, sc, []string{"tok"}, q)
+	if err != nil {
+		t.Fatalf("QuerySpansByTrace: %v", err)
+	}
+	want := &store.TokenUsage{InputTokens: 300, OutputTokens: 180, TotalTokens: 480}
+	for name, page := range map[string]*store.SpanPage{"QueryTraceSpans": spans, "QuerySpansByTrace": byTrace["tok"]} {
+		if page == nil || len(page.Spans) != 2 {
+			t.Fatalf("%s = %+v, want 2 spans", name, page)
+		}
+		if got := page.Spans[0].Tokens; got != nil {
+			t.Errorf("%s root tokens = %+v, want nil", name, got)
+		}
+		if got := page.Spans[1].Tokens; got == nil || *got != *want {
+			t.Errorf("%s llm tokens = %+v, want %+v", name, got, want)
+		}
 	}
 }
 
