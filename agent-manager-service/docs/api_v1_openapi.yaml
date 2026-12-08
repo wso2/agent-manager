@@ -507,7 +507,8 @@ paths:
             The agent already exists, or it is an API agent and its first environment has no ingress gateway
             to serve it (code `ENVIRONMENT_HAS_NO_GATEWAY`), or its `githubApp` repository could not be linked
             because the caller's GitHub authorization is missing or expired (code `GITHUB_AUTH_REQUIRED`; the
-            agent is not created, reconnect GitHub and retry)
+            create is rolled back, so reconnect GitHub and retry. The rollback is best effort: if a retry
+            answers `AGENT_ALREADY_EXISTS`, delete the agent, then retry)
           content:
             application/json:
               schema:
