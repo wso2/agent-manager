@@ -196,6 +196,51 @@ kubectl logs -n "$OBS_NS" daemonset/fluent-bit | grep -i "amp-audit\|error" | ta
 curl -H "Authorization: Bearer $TOKEN" "$AMP_API/api/v1/orgs/default/audit/events?limit=5"
 ```
 
+## Self-hosted gateways
+
+A self-hosted gateway runs outside the cluster, so the log pipeline never reads its container output. Its traffic-log lines reach the audit trail through Agent Manager instead: the gateway's `traffic_logging` `http` sink posts them to `POST /api/internal/v1/gateways/traffic-logs` on the control-plane host it already connects to, authenticated with its gateway token in the `api-key` header, as on every internal route.
+
+Agent Manager accepts lines only from gateways registered as self-hosted (a managed gateway's lines are collected in-cluster), and only lines that are traffic-log records (`"component":"pol"`). For each line it:
+
+- replaces the `gateway` block with the authenticated gateway's id and its organization's handle, so a gateway can only add records to its own organization;
+- drops request and response headers and bodies, and the keys the log pipeline sets itself;
+- writes it to its own stdout with a relay marker. The observability extension's Fluent Bit accepts relayed lines only from the Agent Manager container and indexes them as gateway records.
+
+A batch is at most 2 MiB and 1,000 lines, a line at most 256 KiB. A malformed line is counted and skipped, and the rest of the batch is kept. Each gateway's relay calls are recorded in the trail as `gateway:relay-traffic-logs`, at most once per 5 minutes.
+
+Add this to the gateway runtime's `config.toml`. With Docker Compose, it is `configs/config.toml` of the distribution, and `APIP_GW_CONTROLLER_CONTROLPLANE_TOKEN` already reaches the runtime from `api-platform.env`. With the Helm chart, put it in `gateway.config_toml`, and pass the token to the runtime through `gateway.gatewayRuntime.deployment.extraEnv` (the chart gives it to the controller only):
+
+```toml
+[collector]
+request_headers = false
+response_headers = false
+request_body = false
+response_body = false
+
+[traffic_logging]
+enabled = true
+outputs = ["http"]
+masked_headers = ["authorization", "x-api-key", "x-jwt-assertion", "x-amp-api-key"]
+environment = "production"   # shown in the trail; the gateway id and organization are set by Agent Manager
+audit_claims = ["act"]
+# Optional: the same key as Agent Manager's AUDIT_TOKEN_FINGERPRINT_KEY, so API-key
+# calls are attributed to their key and agent. Leave it unset otherwise.
+# token_fingerprint_key = '{{ env "AMP_TRAFFIC_LOG_FINGERPRINT_KEY" }}'
+
+[traffic_logging.http]
+endpoint = "https://<control-plane host>/api/internal/v1/gateways/traffic-logs"
+on_queue_full = "drop_new"
+
+[traffic_logging.http.auth]
+type = "header"
+
+[traffic_logging.http.auth.header]
+name = "api-key"
+value = '{{ env "APIP_GW_CONTROLLER_CONTROLPLANE_TOKEN" }}'
+```
+
+`<control-plane host>` is the value of `APIP_GW_CONTROLLER_CONTROLPLANE_HOST` (Docker) or `gateway.controller.controlPlane.host` (Helm). The audit fields (`gateway`, `auth`, `decision`, `eventId`) need a gateway image with the audit-fields change; see the gateway image note above.
+
 ## Not in this iteration
 
 - A hash chain or signed checkpoints over the trail, an export API, and legal hold.

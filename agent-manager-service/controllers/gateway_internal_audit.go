@@ -181,7 +181,7 @@ func (c *gatewayInternalController) authenticateGateway(
 	// request carries only an address, which cannot tell two gateways apart.
 	audit.IdentifyActor(r.Context(), audit.ActorGateway, gatewayID, "api-key")
 
-	return gatewayIdentity{ID: gatewayID, OUID: gateway.OUID}, true
+	return gatewayIdentity{ID: gatewayID, OUID: gateway.OUID, Hosting: gateway.Hosting}, true
 }
 
 // gatewayIdentity is the subset of an authenticated gateway the internal
@@ -189,4 +189,6 @@ func (c *gatewayInternalController) authenticateGateway(
 type gatewayIdentity struct {
 	ID   string
 	OUID string
+	// Hosting is models.GatewayHostingManaged or models.GatewayHostingSelfHosted.
+	Hosting string
 }

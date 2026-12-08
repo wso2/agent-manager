@@ -76,9 +76,13 @@ data:
     # records start {"component":"pol", (followed by "timestamp" on the stock
     # gateway and by "eventId" on gateways with audit fields). A rule token must
     # not start with a double quote: Fluent Bit reads that as a quoted string.
+    # A self-hosted gateway's lines reach the cluster through Agent Manager,
+    # which writes them with a relay marker right after the component; that
+    # rule comes first, so those lines never take the gateway rule.
     [FILTER]
         Name                  rewrite_tag
         Match                 kube.*
+        Rule                  $log ^\{"component":"pol","relayedBy":"agent-manager", audit.gwrelay true
         Rule                  $log ^\{"component":"pol", audit.gw true
         Rule                  $log msg":"audit","log_type":"audit" audit.amp true
         Emitter_Name          amp_audit_emitter
@@ -93,6 +97,15 @@ data:
         Logical_Op and
         Regex      $kubernetes['container_name'] ^{{ $gw.containerName }}$
         Regex      $kubernetes['labels']['{{ $gw.podLabelKey }}'] ^{{ $gw.podLabelValue }}$
+
+    # Relayed gateway lines are accepted only from Agent Manager's own
+    # container: it authenticated the gateway and set the line's organization.
+    [FILTER]
+        Name       grep
+        Match      audit.gwrelay
+        Logical_Op and
+        Regex      $kubernetes['container_name'] ^{{ $cp.containerName }}$
+        Regex      $kubernetes['namespace_name'] ^{{ $cp.namespace }}$
 
     [FILTER]
         Name       grep
@@ -143,6 +156,11 @@ data:
     [FILTER]
         Name  modify
         Match audit.gw
+        Set   audit_source gateway
+
+    [FILTER]
+        Name  modify
+        Match audit.gwrelay
         Set   audit_source gateway
 
     [FILTER]

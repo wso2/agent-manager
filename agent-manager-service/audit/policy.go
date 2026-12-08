@@ -162,6 +162,10 @@ var coalesceWindows = map[string]time.Duration{
 	"/llm-providers/api-keys": 5 * time.Minute,
 	"/llm-proxies/api-keys":   5 * time.Minute,
 	"/apis/api-keys":          5 * time.Minute,
+	// A self-hosted gateway's traffic-log sink posts a batch every flush
+	// interval (5s by default). The lines themselves are the record; the
+	// route's own record only needs to show the relay is in use.
+	"/gateways/traffic-logs": 5 * time.Minute,
 
 	// The gateway failure summary answers 503 when the fleet is over its
 	// failure threshold, so it is built to be a monitor's target and will be
@@ -395,6 +399,9 @@ var actionOverrides = map[string]Action{
 	// pulls.
 	"POST /deployments/fetch-batch": "deployment:sync",
 	"POST /artifacts/exists":        "artifact:check-exists",
+	// A self-hosted gateway relaying its traffic-log lines for the audit
+	// trail. Coalesced: the sink posts every few seconds.
+	"POST /gateways/traffic-logs": "gateway:relay-traffic-logs",
 
 	// Reads expressed as POST because they carry a request body.
 	// The score-publish route carries no rbac.Permission at all — it is gated
