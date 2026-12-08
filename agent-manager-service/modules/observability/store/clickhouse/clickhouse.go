@@ -446,11 +446,7 @@ func (r spanRow) span() store.Span {
 		StartTime: d.StartTime, EndTime: d.EndTime, DurationNs: d.DurationNs,
 		Kind: d.Kind, Status: d.Status, Attributes: d.Attributes, ResourceAttributes: d.ResourceAttributes,
 	}
-	if r.InputTokens > 0 || r.OutputTokens > 0 {
-		sp.Tokens = &store.TokenUsage{
-			InputTokens: r.InputTokens, OutputTokens: r.OutputTokens, TotalTokens: r.InputTokens + r.OutputTokens,
-		}
-	}
+	sp.Tokens = store.SpanTokens(r.InputTokens, r.OutputTokens)
 	return sp
 }
 

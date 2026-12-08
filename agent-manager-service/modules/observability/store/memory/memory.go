@@ -246,9 +246,7 @@ func spansOf(e entry, q store.SpanQuery) *store.SpanPage {
 			StartTime: d.StartTime, EndTime: d.EndTime, DurationNs: d.DurationNs,
 			Kind: d.Kind, Status: d.Status,
 		}
-		if in, out := store.StringAttrs(d.Attributes).Usage(); in > 0 || out > 0 {
-			sp.Tokens = &store.TokenUsage{InputTokens: in, OutputTokens: out, TotalTokens: in + out}
-		}
+		sp.Tokens = store.SpanTokens(store.StringAttrs(d.Attributes).Usage())
 		if q.IncludeAttributes {
 			sp.Attributes, sp.ResourceAttributes = d.Attributes, d.ResourceAttributes
 		}

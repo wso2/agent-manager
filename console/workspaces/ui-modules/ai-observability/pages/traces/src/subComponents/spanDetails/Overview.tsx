@@ -224,41 +224,43 @@ export function Overview({ span }: OverviewProps) {
         )}
       </Stack>
 
-      <Accordion
-        disableGutters
-        elevation={0}
-        variant="outlined"
-        sx={{ "&:before": { display: "none" } }}
-      >
-        <AccordionSummary expandIcon={<ChevronDown size={18} />}>
-          <Typography variant="subtitle2">
-            {systemPrompt || systemMessages.length > 0
-              ? "System prompt & run metadata"
-              : "Run metadata"}
-          </Typography>
-        </AccordionSummary>
-        <AccordionDetails>
-          <Stack spacing={2}>
-            {systemPrompt && (
-              <Box>
-                <Typography variant="body2" color="text.secondary" sx={{ mb: 0.5 }}>
-                  System prompt
-                </Typography>
-                <Typography
-                  variant="body2"
-                  sx={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}
-                >
-                  {formattedMessage(systemPrompt)}
-                </Typography>
-              </Box>
-            )}
-            {systemMessages.map((m, i) => (
-              <MessageCard key={`sys-${i}`} message={m} fallbackLabel="System" />
-            ))}
-            <MetaRows rows={metaRows} />
-          </Stack>
-        </AccordionDetails>
-      </Accordion>
+      <Box>
+        <Accordion
+          disableGutters
+          elevation={0}
+          variant="outlined"
+          sx={{ "&:before": { display: "none" } }}
+        >
+          <AccordionSummary expandIcon={<ChevronDown size={18} />}>
+            <Typography variant="subtitle2">
+              {systemPrompt || systemMessages.length > 0
+                ? "System prompt & run metadata"
+                : "Run metadata"}
+            </Typography>
+          </AccordionSummary>
+          <AccordionDetails>
+            <Stack spacing={2}>
+              {systemPrompt && (
+                <Box>
+                  <Typography variant="body2" color="text.secondary" sx={{ mb: 0.5 }}>
+                    System prompt
+                  </Typography>
+                  <Typography
+                    variant="body2"
+                    sx={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}
+                  >
+                    {formattedMessage(systemPrompt)}
+                  </Typography>
+                </Box>
+              )}
+              {systemMessages.map((m, i) => (
+                <MessageCard key={`sys-${i}`} message={m} fallbackLabel="System" />
+              ))}
+              <MetaRows rows={metaRows} />
+            </Stack>
+          </AccordionDetails>
+        </Accordion>
+      </Box>
     </Stack>
   );
 }

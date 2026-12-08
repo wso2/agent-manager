@@ -24,6 +24,7 @@ import {
   kindCounts,
   summarizeDescendants,
   subtreeTokens,
+  treeGuides,
   formatSpanDuration,
   timelineBar,
   timelineTicks,
@@ -64,6 +65,23 @@ describe("buildSpanTree", () => {
     expect(tree.children.get("root")).toEqual(["chain", "late"]);
     expect(tree.children.get("chain")).toEqual(["llm", "tool"]);
     expect([...tree.orphanRoots]).toEqual(["orphan"]);
+  });
+});
+
+describe("buildSpanTree with looping parents", () => {
+  it("makes a span that is its own parent a root, with what hangs under it", () => {
+    const tree = buildSpanTree([span("self", "self", 0), span("child", "self", 1)]);
+    expect(tree.roots).toEqual(["self"]);
+    expect(tree.children.get("self")).toEqual(["child"]);
+    expect([...tree.orphanRoots]).toEqual(["self"]);
+    expect(ids(visibleRows(tree, new Set(["self"]), "", NO_SPAN_FILTER))).toEqual(["self", "child"]);
+  });
+
+  it("cuts a loop of two spans at the earlier one", () => {
+    const tree = buildSpanTree([span("late", "early", 1), span("early", "late", 0)]);
+    expect(tree.roots).toEqual(["early"]);
+    expect(tree.children.get("early")).toEqual(["late"]);
+    expect(tree.children.get("late")).toEqual([]);
   });
 });
 
@@ -184,34 +202,63 @@ describe("subtreeTokens", () => {
     outputTokens: output,
     totalTokens: input + output,
   });
+  const named = (
+    id: string,
+    parent: string | undefined,
+    at: number,
+    name: string,
+    tokens?: [number, number],
+  ) => span(id, parent, at, { name, tokenUsage: tokens && usage(...tokens) });
 
-  it("adds up the LLM calls below a span, each counted once", () => {
-    // agent (reports its own total) ─┬─ chain ─┬─ llm a ── llm nested
-    //                                │         └─ tool
-    //                                └─ llm b
+  it("adds up the leaf LLM calls below a span, each counted once, as the trace list does", () => {
+    // agent (own total) ─┬─ chain ─┬─ openai.chat ── chat nested
+    //                    │         └─ tool
+    //                    └─ litellm.completion ── openai.chat
     const tree = buildSpanTree([
-      span("agent", undefined, 0, { ampAttributes: { kind: "agent" }, tokenUsage: usage(999, 999) }),
-      span("chain", "agent", 1, { ampAttributes: { kind: "chain" } }),
-      span("a", "chain", 2, { ampAttributes: { kind: "llm" }, tokenUsage: usage(100, 20) }),
-      span("nested", "a", 3, { ampAttributes: { kind: "llm" }, tokenUsage: usage(100, 20) }),
-      span("tool", "chain", 4, { ampAttributes: { kind: "tool" } }),
-      span("b", "agent", 5, { ampAttributes: { kind: "llm" }, tokenUsage: usage(30, 5) }),
+      named("agent", undefined, 0, "invoke_agent", [999, 999]),
+      named("chain", "agent", 1, "LangGraph.workflow"),
+      named("a", "chain", 2, "openai.chat", [100, 20]),
+      named("nested", "a", 3, "chat gpt-4o", [100, 20]),
+      named("tool", "chain", 4, "execute_tool lookup"),
+      named("wrap", "agent", 5, "litellm.completion", [500, 0]),
+      named("b", "wrap", 6, "openai.chat", [30, 5]),
     ]);
     const tokens = subtreeTokens(tree);
-    // The agent's own 999/999 is the total of its calls, so it isn't added again.
+    // Neither the agent's own total nor the completion wrapper is added: only leaf calls.
     expect(tokens.get("agent")).toEqual(usage(130, 25));
     expect(tokens.get("chain")).toEqual(usage(100, 20));
     expect(tokens.get("a")).toEqual(usage(100, 20));
+    expect(tokens.get("wrap")).toEqual(usage(30, 5));
     expect(tokens.get("tool")).toBeUndefined();
     expect(summarizeDescendants(tree).get("agent")?.tokens).toEqual(usage(130, 25));
   });
 
-  it("uses a span's own tokens when nothing below it reports any", () => {
+  it("falls back to a span's own tokens when no leaf call below reports any", () => {
     const tree = buildSpanTree([
-      span("agent", undefined, 0, { ampAttributes: { kind: "agent" }, tokenUsage: usage(40, 2) }),
-      span("tool", "agent", 1, { ampAttributes: { kind: "tool" } }),
+      named("agent", undefined, 0, "invoke_agent", [40, 2]),
+      named("tool", "agent", 1, "execute_tool lookup"),
     ]);
     expect(subtreeTokens(tree).get("agent")).toEqual(usage(40, 2));
+  });
+});
+
+describe("treeGuides", () => {
+  it("draws elbows, through lines and lines down to children from the rows' depths", () => {
+    // 0 root
+    // 1 ├─ a
+    // 2 │  ├─ a1
+    // 2 │  └─ a2
+    // 1 └─ b
+    // 2    └─ b1
+    const g = treeGuides([0, 1, 2, 2, 1, 2]);
+    expect(g.map((r) => r.last)).toEqual([true, false, false, true, true, true]);
+    expect(g.map((r) => r.opensBelow)).toEqual([true, true, false, false, true, false]);
+    // Root's line runs past a's children to reach b, but not past b's.
+    expect(g[2].through).toEqual([true]);
+    expect(g[3].through).toEqual([true]);
+    expect(g[5].through).toEqual([false]);
+    expect(g[0].through).toEqual([]);
+    expect(g[1].through).toEqual([]);
   });
 });
 

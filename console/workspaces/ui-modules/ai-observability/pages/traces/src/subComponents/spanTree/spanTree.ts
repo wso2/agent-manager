@@ -42,7 +42,7 @@ export interface SpanTree {
   byId: Map<string, Span>;
   children: Map<string, string[]>;
   roots: string[];
-  /** Roots whose parent span is named but missing from the trace. */
+  /** Roots whose parent span is missing from the trace, or whose parent links loop. */
   orphanRoots: Set<string>;
 }
 
@@ -55,7 +55,11 @@ export interface SpanRow {
   context: boolean;
 }
 
-/** Children in start-time order; a span whose parent is missing becomes a root. */
+/**
+ * Children in start-time order. A span whose parent is missing becomes a root, and so
+ * does the earliest span of each loop of parent links (a span its own parent, or two
+ * spans each other's), so every span is reachable from a root.
+ */
 export function buildSpanTree(spans: Span[]): SpanTree {
   const sorted = [...spans].sort(
     (a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime(),
@@ -73,6 +77,27 @@ export function buildSpanTree(spans: Span[]): SpanTree {
       if (parent) orphanRoots.add(span.spanId);
     }
   }
+
+  // Spans no root reaches sit in a loop or under one; cut each loop at its earliest span.
+  const reached = new Set<string>();
+  const reach = (root: string) => {
+    const stack = [root];
+    while (stack.length) {
+      const id = stack.pop()!;
+      if (reached.has(id)) continue;
+      reached.add(id);
+      stack.push(...(children.get(id) ?? []));
+    }
+  };
+  roots.forEach(reach);
+  for (const span of sorted) {
+    if (reached.has(span.spanId)) continue;
+    const parent = span.parentSpanId!;
+    children.set(parent, (children.get(parent) ?? []).filter((id) => id !== span.spanId));
+    roots.push(span.spanId);
+    orphanRoots.add(span.spanId);
+    reach(span.spanId);
+  }
   return { byId, children, roots, orphanRoots };
 }
 
@@ -83,6 +108,34 @@ function matches(span: Span, query: string, filter: SpanFilter): boolean {
   if (filter.status === "ok" && isErrorSpan(span)) return false;
   if (filter.kinds.length > 0 && !filter.kinds.includes(spanKindOf(span))) return false;
   return !query || span.name.toLowerCase().includes(query);
+}
+
+/** The connector lines one row draws to tie it to its parent and siblings. */
+export interface TreeGuide {
+  /** Per ancestor depth 0..depth-2: whether that ancestor's line runs past this row. */
+  through: boolean[];
+  /** Whether this is its parent's last child shown, so its elbow ends here (└, not ├). */
+  last: boolean;
+  /** Whether the next row is this row's child, so a line starts down from it. */
+  opensBelow: boolean;
+}
+
+/** Guide lines for rows listed depth first, from their depths alone. */
+export function treeGuides(depths: number[]): TreeGuide[] {
+  const out: TreeGuide[] = new Array(depths.length);
+  // seen[k]: a row of depth k comes later, before any shallower row.
+  const seen: boolean[] = [];
+  for (let i = depths.length - 1; i >= 0; i--) {
+    const d = depths[i];
+    out[i] = {
+      through: Array.from({ length: Math.max(d - 1, 0) }, (_, a) => !!seen[a + 1]),
+      last: !seen[d],
+      opensBelow: (depths[i + 1] ?? -1) > d,
+    };
+    seen[d] = true;
+    seen.length = d + 1;
+  }
+  return out;
 }
 
 /**
@@ -188,21 +241,40 @@ const addTokens = (a: LLMTokenUsage | undefined, b: LLMTokenUsage | undefined) =
   };
 
 /**
- * A subtree's tokens as the trace list counts them: an LLM span that reports tokens
- * counts once, without the spans below it; another span counts the LLM calls below it,
- * and its own tokens only when nothing below reports any, so an agent's total isn't
- * added on top of its calls.
+ * Whether a span name is a leaf LLM call, as the backend's store.IsLLMLeaf reads it:
+ * "chat", "chat {model}", "{vendor}.chat" or "openclaw.model.call".
+ */
+export function isLLMLeafName(name: string): boolean {
+  const lower = name.trim().toLowerCase();
+  return (
+    lower.endsWith(".chat") ||
+    lower === "chat" ||
+    lower.startsWith("chat ") ||
+    lower === "openclaw.model.call"
+  );
+}
+
+const reportsLeafTokens = (span: Span | undefined) =>
+  !!span && isLLMLeafName(span.name) && (span.tokenUsage?.totalTokens ?? 0) > 0;
+
+/**
+ * A subtree's tokens, counted as the trace list counts a trace's: the leaf LLM calls
+ * that report tokens, each once (one nested in another such call is left out). With
+ * none below, the span's own tokens, as the list falls back to the root's. So a
+ * collapsed root shows the trace list's total.
  */
 export function subtreeTokens(tree: SpanTree): Map<string, LLMTokenUsage | undefined> {
   const out = new Map<string, LLMTokenUsage | undefined>();
+  const counted = (span: Span) =>
+    reportsLeafTokens(span) &&
+    !reportsLeafTokens(span.parentSpanId ? tree.byId.get(span.parentSpanId) : undefined);
+  // Sums the counted calls in a subtree; the map gets the total or the fallback.
   const visit = (id: string): LLMTokenUsage | undefined => {
     const span = tree.byId.get(id);
-    const own = span?.tokenUsage;
-    let below: LLMTokenUsage | undefined;
-    for (const child of tree.children.get(id) ?? []) below = addTokens(below, visit(child));
-    const tokens = span && spanKindOf(span) === "llm" && own ? own : below ?? own;
-    out.set(id, tokens);
-    return tokens;
+    let sum = span && counted(span) ? span.tokenUsage : undefined;
+    for (const child of tree.children.get(id) ?? []) sum = addTokens(sum, visit(child));
+    out.set(id, sum ?? span?.tokenUsage);
+    return sum;
   };
   tree.roots.forEach(visit);
   return out;

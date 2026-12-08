@@ -143,7 +143,8 @@ func testListAndSpansAgree(t *testing.T, newStore NewStore) {
 	}
 }
 
-// testSpanTokens lists each span's own token usage, and none for a span that reports none.
+// testSpanTokens lists each span's own token usage, none for a span that reports none,
+// and a negative count as 0.
 func testSpanTokens(t *testing.T, newStore NewStore) {
 	ctx := context.Background()
 	sc := scopeFor("org-a", "acme")
@@ -151,6 +152,7 @@ func testSpanTokens(t *testing.T, newStore NewStore) {
 	seed := traceSeed(sc, "tok", start,
 		spanSpec{id: "root", name: "POST /chat", dur: time.Second},
 		spanSpec{id: "llm", parent: "root", name: "ChatOpenAI.chat", at: time.Millisecond, dur: time.Millisecond, attrs: usage(300, 180)},
+		spanSpec{id: "neg", parent: "root", name: "openai.chat", at: 2 * time.Millisecond, dur: time.Millisecond, attrs: usage(40, -5)},
 	)
 	s := newStore(t, []Seed{seed})
 	q := store.SpanQuery{StartTime: windowStart, EndTime: windowEnd, Limit: 10, SortOrder: "asc"}
@@ -164,14 +166,19 @@ func testSpanTokens(t *testing.T, newStore NewStore) {
 	}
 	want := &store.TokenUsage{InputTokens: 300, OutputTokens: 180, TotalTokens: 480}
 	for name, page := range map[string]*store.SpanPage{"QueryTraceSpans": spans, "QuerySpansByTrace": byTrace["tok"]} {
-		if page == nil || len(page.Spans) != 2 {
-			t.Fatalf("%s = %+v, want 2 spans", name, page)
+		if page == nil || len(page.Spans) != 3 {
+			t.Fatalf("%s = %+v, want 3 spans", name, page)
 		}
 		if got := page.Spans[0].Tokens; got != nil {
 			t.Errorf("%s root tokens = %+v, want nil", name, got)
 		}
 		if got := page.Spans[1].Tokens; got == nil || *got != *want {
 			t.Errorf("%s llm tokens = %+v, want %+v", name, got, want)
+		}
+		// A negative count reads as 0, so it never lowers the total.
+		negWant := store.TokenUsage{InputTokens: 40, OutputTokens: 0, TotalTokens: 40}
+		if got := page.Spans[2].Tokens; got == nil || *got != negWant {
+			t.Errorf("%s negative-count tokens = %+v, want %+v", name, got, negWant)
 		}
 	}
 }

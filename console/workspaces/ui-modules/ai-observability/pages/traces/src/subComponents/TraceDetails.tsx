@@ -145,37 +145,12 @@ export function TraceDetails({
   const panelSpan =
     spanDetail && spanDetail.spanId === selectedSpanId ? spanDetail : null;
 
-  // Span details arrive one selection at a time, but the summaries the tree falls
-  // back to carry no token usage. Without this the token chip of an already-loaded
-  // span disappears as soon as another span is selected.
-  const [loadedSpans, setLoadedSpans] = useState<Record<string, Span>>({});
-
-  useEffect(() => setLoadedSpans({}), [traceId]);
-
-  useEffect(() => {
-    if (!panelSpan) return;
-    setLoadedSpans((prev) =>
-      prev[panelSpan.spanId] === panelSpan
-        ? prev
-        : { ...prev, [panelSpan.spanId]: panelSpan },
-    );
-  }, [panelSpan]);
-
-  const spansForExplorer = useMemo(() => {
-    if (!traceDetails?.spans?.length) return [];
-    return traceDetails.spans.map((s) => {
-      const base = loadedSpans[s.spanId] ?? traceSpanSummaryToSpan(s);
-      // The tree's kind always comes from the summary, unclassified ("unknown")
-      // included, so loading a span's details never changes its icon, its kind
-      // count or whether a kind filter keeps it.
-      // Tokens also come from the summary, which loaded details don't carry.
-      return {
-        ...base,
-        ampAttributes: { ...base.ampAttributes, kind: s.spanKind ?? "" },
-        tokenUsage: s.tokenUsage,
-      };
-    });
-  }, [traceDetails?.spans, loadedSpans]);
+  // The tree reads only the span summaries, which carry each span's kind, status
+  // and tokens, so opening a span's details never changes its row.
+  const spansForExplorer = useMemo(
+    () => (traceDetails?.spans ?? []).map(traceSpanSummaryToSpan),
+    [traceDetails?.spans],
+  );
 
   const displaySelectedSpan = useMemo(() => {
     if (!selectedSpanId) return null;

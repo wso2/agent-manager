@@ -209,6 +209,16 @@ type TokenUsage struct {
 	TotalTokens  int64
 }
 
+// SpanTokens is a span's token usage from its counts, a negative count read as 0;
+// nil when it reports none.
+func SpanTokens(in, out int64) *TokenUsage {
+	in, out = max(in, 0), max(out, 0)
+	if in+out == 0 {
+		return nil
+	}
+	return &TokenUsage{InputTokens: in, OutputTokens: out, TotalTokens: in + out}
+}
+
 // SpanPage is one page of a trace's spans, with the trace's total.
 type SpanPage struct {
 	Spans []Span

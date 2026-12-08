@@ -27,10 +27,12 @@ import {
   ListingTable,
   SearchBar,
   Stack,
+  type SxProps,
+  type Theme,
   Tooltip,
   Typography,
 } from "@wso2/oxygen-ui";
-import { ChevronRight, Info, X, XCircle } from "@wso2/oxygen-ui-icons-react";
+import { ChevronRight, Coins, Info, X, XCircle } from "@wso2/oxygen-ui-icons-react";
 import { ColumnsMenu } from "../TraceColumnsMenu";
 import {
   enterSx,
@@ -59,6 +61,8 @@ import {
   timelineBar,
   type TimelineTick,
   timelineTicks,
+  treeGuides,
+  type TreeGuide,
   traceWindow,
   type TraceWindow,
   visibleRows,
@@ -67,7 +71,15 @@ import {
 // Above this many spans only the roots start expanded, so a large trace
 // doesn't mount hundreds of rows at once.
 const EXPAND_ALL_THRESHOLD = 50;
-const INDENT_PX = 16;
+const INDENT_PX = 20;
+// The expand button's width; a guide line runs down its middle.
+const TOGGLE_PX = 28;
+// The name cell's left padding, which the guide lines are placed from.
+const CELL_PAD_PX = 16;
+// The gap between the expand button (or its empty slot) and the kind icon.
+const ICON_GAP_PX = 8;
+// The chevron's inset inside the expand button.
+const CHEVRON_INSET_PX = 6;
 
 export type SpanColumn = "tokens" | "time" | "timeline";
 export const SPAN_COLUMNS: { key: SpanColumn; label: string }[] = [
@@ -166,7 +178,7 @@ function HiddenSpans({ summary }: { summary: DescendantSummary }) {
 
 /**
  * A span's total tokens, split in a tooltip; a dash when it reports none. On a
- * collapsed row, `summed` marks the total as the spans it hides, added up.
+ * collapsed row, `summed` marks the tokens of the span and the spans it hides.
  */
 function SpanTokens({ usage, summed }: { usage?: LLMTokenUsage; summed: boolean }) {
   if (!usage) {
@@ -178,18 +190,22 @@ function SpanTokens({ usage, summed }: { usage?: LLMTokenUsage; summed: boolean 
   }
   return (
     <Tooltip
-      title={`${summed ? "Total of the collapsed spans: " : ""}${usage.inputTokens.toLocaleString()} input, ${usage.outputTokens.toLocaleString()} output`}
+      title={`${summed ? "This span and the spans it hides: " : ""}${usage.inputTokens.toLocaleString()} input, ${usage.outputTokens.toLocaleString()} output`}
     >
       <Typography
         variant="body2"
         component="span"
         color="text.secondary"
         sx={{
+          display: "inline-flex",
+          alignItems: "center",
+          gap: 0.5,
           fontVariantNumeric: "tabular-nums",
           whiteSpace: "nowrap",
           fontWeight: summed ? 600 : undefined,
         }}
       >
+        <Coins size={14} aria-hidden style={{ flexShrink: 0 }} />
         {summed && "Σ "}
         {usage.totalTokens.toLocaleString()}
       </Typography>
@@ -329,6 +345,83 @@ interface SpanTreeTableProps {
   onSelect: (span: Span) => void;
 }
 
+const guideLine = {
+  position: "absolute",
+  bgcolor: "divider",
+  pointerEvents: "none",
+} as const;
+
+/**
+ * Lines that tie a row to its parent: the lines of ancestors that carry on below,
+ * an elbow from the parent's line into this row, and a line down to its children.
+ */
+function TreeGuides({
+  depth,
+  guide,
+  noToggle,
+  motion,
+}: {
+  depth: number;
+  guide: TreeGuide;
+  /** The row shows no expand button (a leaf, or any row while filtering). */
+  noToggle: boolean;
+  /** The row's fade, on the layer itself: a transform on a wrapper would collapse it. */
+  motion: SxProps<Theme>;
+}) {
+  // A depth's line runs down the middle of its expand button.
+  const x = (d: number) => CELL_PAD_PX + d * INDENT_PX + TOGGLE_PX / 2;
+  // Where a line into this row ends: at the chevron, or with no button, just short of
+  // the kind icon, so it never stops in the empty slot.
+  const rowStart = CELL_PAD_PX + depth * INDENT_PX;
+  const reachX = noToggle ? rowStart + TOGGLE_PX + ICON_GAP_PX - 4 : rowStart + CHEVRON_INSET_PX;
+  return (
+    <Box
+      aria-hidden
+      sx={[{ position: "absolute", inset: 0, pointerEvents: "none" }, ...(Array.isArray(motion) ? motion : [motion])]}
+    >
+      {guide.through.map((on, a) =>
+        on ? (
+          <Box key={a} sx={{ ...guideLine, left: x(a), top: 0, bottom: 0, width: "1px" }} />
+        ) : null,
+      )}
+      {depth > 0 && (
+        <>
+          <Box
+            sx={{
+              ...guideLine,
+              left: x(depth - 1),
+              top: 0,
+              width: "1px",
+              ...(guide.last ? { height: "50%" } : { bottom: 0 }),
+            }}
+          />
+          <Box
+            sx={{
+              ...guideLine,
+              left: x(depth - 1),
+              top: "50%",
+              height: "1px",
+              width: reachX - x(depth - 1),
+            }}
+          />
+        </>
+      )}
+      {guide.opensBelow &&
+        (noToggle ? (
+          // No button to hang from: the line leaves the kind icon's side and turns down.
+          <>
+            <Box sx={{ ...guideLine, left: x(depth), top: "50%", height: "1px", width: reachX - x(depth) }} />
+            <Box sx={{ ...guideLine, left: x(depth), top: "50%", bottom: 0, width: "1px" }} />
+          </>
+        ) : (
+          <Box
+            sx={{ ...guideLine, left: x(depth), top: "calc(50% + 10px)", bottom: 0, width: "1px" }}
+          />
+        ))}
+    </Box>
+  );
+}
+
 /** The trace's spans as an indented table: kind, name (marked if failed), tokens and duration. */
 export function SpanTreeTable({
   spans,
@@ -360,13 +453,18 @@ export function SpanTreeTable({
     [win.totalMs, axisWidth],
   );
 
-  const errorSpans = useMemo(() => spans.filter(isErrorSpan), [spans]);
+  // In start-time order, so "first" names the earliest failure, whatever order the API sent.
+  const errorSpans = useMemo(
+    () => [...tree.byId.values()].filter(isErrorSpan),
+    [tree],
+  );
   const kinds = useMemo(() => kindCounts(spans), [spans]);
   const rows = useMemo(
     () => visibleRows(tree, expanded, search, filter),
     [tree, expanded, search, filter],
   );
   const filtering = search.trim() !== "" || isFiltering(filter);
+  const guides = useMemo(() => treeGuides(rows.map((r) => r.depth)), [rows]);
 
   // Rows on their way out when a parent collapses: they fade, then go.
   const [leaving, setLeaving] = useState<{
@@ -472,10 +570,17 @@ export function SpanTreeTable({
         </Alert>
       )}
 
-      {/* The card scrolls under the search row, which stays in view. */}
-      <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
-        <ListingTable.Container>
-          <ListingTable density="standard" aria-label="Spans">
+      {/* Only the rows scroll: the card itself is the scroll area, so the header can stick
+          to its top while the search row above stays in view. */}
+      <Box sx={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
+        <ListingTable.Container sx={{ flex: "0 1 auto", minHeight: 0, overflowY: "auto" }}>
+          <ListingTable
+            density="standard"
+            aria-label="Spans"
+            stickyHeader
+            // Sticky cells need a solid fill, or rows show through them as they scroll by.
+            sx={{ "& .MuiTableCell-stickyHeader": { bgcolor: "background.paper", zIndex: 3 } }}
+          >
             <ListingTable.Head>
               <ListingTable.Row>
                 <ListingTable.Cell width="60%">Span</ListingTable.Cell>
@@ -506,7 +611,7 @@ export function SpanTreeTable({
               </ListingTable.Row>
             </ListingTable.Head>
             <ListingTable.Body>
-              {rows.map(({ span, depth, hasChildren, context }) => {
+              {rows.map(({ span, depth, hasChildren, context }, index) => {
                 const failed = isErrorSpan(span);
                 const open =
                   filtering ||
@@ -527,12 +632,22 @@ export function SpanTreeTable({
                     aria-selected={span.spanId === selectedSpanId}
                     onClick={() => onSelect(span)}
                   >
-                    <ListingTable.Cell>
+                    <ListingTable.Cell
+                      sx={{ position: "relative", pl: `${CELL_PAD_PX}px` }}
+                    >
+                      <TreeGuides
+                        depth={depth}
+                        guide={guides[index]}
+                        noToggle={!hasChildren || filtering}
+                        motion={motion}
+                      />
                       <Stack
                         direction="row"
                         spacing={1}
                         alignItems="center"
                         sx={{
+                          // Above the guide lines, which sit behind the row's content.
+                          position: "relative",
                           pl: `${depth * INDENT_PX}px`,
                           minWidth: 0,
                           ...motion,
@@ -541,6 +656,7 @@ export function SpanTreeTable({
                         {hasChildren && !filtering ? (
                           <IconButton
                             size="small"
+                            sx={{ width: TOGGLE_PX, height: TOGGLE_PX, flexShrink: 0 }}
                             aria-label={`${open ? "Collapse" : "Expand"} ${span.name}`}
                             aria-expanded={open}
                             onClick={(e) => {
@@ -563,7 +679,7 @@ export function SpanTreeTable({
                             </Box>
                           </IconButton>
                         ) : (
-                          <Box sx={{ width: 28, flexShrink: 0 }} />
+                          <Box sx={{ width: TOGGLE_PX, flexShrink: 0 }} />
                         )}
                         <SpanKindBadge kind={span.ampAttributes?.kind} iconOnly />
                         {/* Zero width with grow: a long name takes the room left and ends in
