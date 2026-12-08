@@ -163,6 +163,66 @@ func TestAuditAgentResolver_FingerprintJoin(t *testing.T) {
 	assert.True(t, matchBody(t, body, doc))
 }
 
+// An external agent's MCP configuration key resolves to the agent; a project
+// MCP server's key resolves to the key only: it is the project's, and any
+// caller in the project may hold it.
+func TestAuditAgentResolver_MCPKeys(t *testing.T) {
+	const key = "0123456789abcdef0123456789abcdef-test-key"
+	configKeyHash := hex.EncodeToString(sha256.New().Sum([]byte("mcp-config-key")))
+	projectKeyHash := hex.EncodeToString(sha256.New().Sum([]byte("project-mcp-key")))
+	const mappingArtifact = "6f1c3a52-0d7e-4d7b-9a51-2c4e1f0b7a10"
+
+	repo := auditTestRepo()
+	repo.ListAPIKeysFunc = func(context.Context, string) ([]repositories.AuditAPIKey, error) {
+		return []repositories.AuditAPIKey{
+			{
+				Name: "mcp-key", APIKeyHash: configKeyHash, ArtifactUUID: mappingArtifact,
+				ArtifactHandle: "ext-audit-agent-everything-dev", ArtifactKind: "McpProxyMapping",
+			},
+			{
+				Name: "team-key", APIKeyHash: projectKeyHash, ArtifactUUID: "0b8e1d2c-1111-4a4a-8f8f-000000000001",
+				ArtifactHandle: "everything", ArtifactKind: "McpProxy",
+			},
+		}, nil
+	}
+	repo.ListMCPMappingAgentsFunc = func(_ context.Context, ouID string) ([]repositories.AuditMCPMappingAgent, error) {
+		assert.Equal(t, auditTestOUID, ouID)
+		return []repositories.AuditMCPMappingAgent{
+			{ArtifactUUID: mappingArtifact, ProjectName: "default", AgentName: "ext-audit-agent"},
+		}, nil
+	}
+	idx, err := NewAuditAgentResolver(repo, key).Index(context.Background(), auditTestOUID)
+	require.NoError(t, err)
+	fp := func(hash string) string {
+		mac := hmac.New(sha256.New, []byte(key))
+		mac.Write([]byte(hash))
+		return "hmac-sha256:" + hex.EncodeToString(mac.Sum(nil))
+	}
+
+	name, agent, ok := idx.FingerprintKey(fp(configKeyHash))
+	require.True(t, ok)
+	assert.Equal(t, "mcp-key", name)
+	require.NotNil(t, agent)
+	assert.Equal(t, "default/ext-audit-agent", agent.Project+"/"+agent.Name)
+
+	name, agent, ok = idx.FingerprintKey(fp(projectKeyHash))
+	require.True(t, ok)
+	assert.Equal(t, "team-key", name)
+	assert.Nil(t, agent, "a project key is not any one agent's")
+
+	// The MCP call is attributed to the agent, and the caller stays anonymous.
+	doc := map[string]any{
+		"audit_source": auditSourceGateway,
+		"api":          map[string]any{"kind": "Mcp", "name": "everything"},
+		"auth":         map[string]any{"authenticated": true, "type": "apikey", "tokenId": fp(configKeyHash)},
+		"mcp":          map[string]any{"method": "tools/call", "toolName": "echo"},
+	}
+	e := normalizeAuditDocument("", doc, idx)
+	assert.Equal(t, "ANONYMOUS", e.Actor.Type)
+	require.NotNil(t, e.Agent.Get())
+	assert.Equal(t, "ext-audit-agent", e.Agent.Get().Name)
+}
+
 func TestAuditAgentResolver_NoFingerprintKeySkipsKeys(t *testing.T) {
 	repo := auditTestRepo()
 	repo.ListAPIKeysFunc = nil // must not be called

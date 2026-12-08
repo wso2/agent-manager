@@ -28,6 +28,9 @@ import (
 //			ListLLMProxyAgentsFunc: func(ctx context.Context, ouID string) ([]repositories.AuditLLMProxyAgent, error) {
 //				panic("mock out the ListLLMProxyAgents method")
 //			},
+//			ListMCPMappingAgentsFunc: func(ctx context.Context, ouID string) ([]repositories.AuditMCPMappingAgent, error) {
+//				panic("mock out the ListMCPMappingAgents method")
+//			},
 //		}
 //
 //		// use mockedAuditAttributionRepository in code that requires repositories.AuditAttributionRepository
@@ -46,6 +49,9 @@ type AuditAttributionRepositoryMock struct {
 
 	// ListLLMProxyAgentsFunc mocks the ListLLMProxyAgents method.
 	ListLLMProxyAgentsFunc func(ctx context.Context, ouID string) ([]repositories.AuditLLMProxyAgent, error)
+
+	// ListMCPMappingAgentsFunc mocks the ListMCPMappingAgents method.
+	ListMCPMappingAgentsFunc func(ctx context.Context, ouID string) ([]repositories.AuditMCPMappingAgent, error)
 
 	// calls tracks calls to the methods.
 	calls struct {
@@ -77,11 +83,19 @@ type AuditAttributionRepositoryMock struct {
 			// OuID is the ouID argument value.
 			OuID string
 		}
+		// ListMCPMappingAgents holds details about calls to the ListMCPMappingAgents method.
+		ListMCPMappingAgents []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OuID is the ouID argument value.
+			OuID string
+		}
 	}
-	lockListAPIKeys         sync.RWMutex
-	lockListAgentArtifacts  sync.RWMutex
-	lockListAgentIdentities sync.RWMutex
-	lockListLLMProxyAgents  sync.RWMutex
+	lockListAPIKeys          sync.RWMutex
+	lockListAgentArtifacts   sync.RWMutex
+	lockListAgentIdentities  sync.RWMutex
+	lockListLLMProxyAgents   sync.RWMutex
+	lockListMCPMappingAgents sync.RWMutex
 }
 
 // ListAPIKeys calls ListAPIKeysFunc.
@@ -225,5 +239,41 @@ func (mock *AuditAttributionRepositoryMock) ListLLMProxyAgentsCalls() []struct {
 	mock.lockListLLMProxyAgents.RLock()
 	calls = mock.calls.ListLLMProxyAgents
 	mock.lockListLLMProxyAgents.RUnlock()
+	return calls
+}
+
+// ListMCPMappingAgents calls ListMCPMappingAgentsFunc.
+func (mock *AuditAttributionRepositoryMock) ListMCPMappingAgents(ctx context.Context, ouID string) ([]repositories.AuditMCPMappingAgent, error) {
+	if mock.ListMCPMappingAgentsFunc == nil {
+		panic("AuditAttributionRepositoryMock.ListMCPMappingAgentsFunc: method is nil but AuditAttributionRepository.ListMCPMappingAgents was just called")
+	}
+	callInfo := struct {
+		Ctx  context.Context
+		OuID string
+	}{
+		Ctx:  ctx,
+		OuID: ouID,
+	}
+	mock.lockListMCPMappingAgents.Lock()
+	mock.calls.ListMCPMappingAgents = append(mock.calls.ListMCPMappingAgents, callInfo)
+	mock.lockListMCPMappingAgents.Unlock()
+	return mock.ListMCPMappingAgentsFunc(ctx, ouID)
+}
+
+// ListMCPMappingAgentsCalls gets all the calls that were made to ListMCPMappingAgents.
+// Check the length with:
+//
+//	len(mockedAuditAttributionRepository.ListMCPMappingAgentsCalls())
+func (mock *AuditAttributionRepositoryMock) ListMCPMappingAgentsCalls() []struct {
+	Ctx  context.Context
+	OuID string
+} {
+	var calls []struct {
+		Ctx  context.Context
+		OuID string
+	}
+	mock.lockListMCPMappingAgents.RLock()
+	calls = mock.calls.ListMCPMappingAgents
+	mock.lockListMCPMappingAgents.RUnlock()
 	return calls
 }

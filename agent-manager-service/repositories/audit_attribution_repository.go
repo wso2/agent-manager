@@ -60,8 +60,18 @@ type AuditAgentArtifact struct {
 type AuditAPIKey struct {
 	Name           string
 	APIKeyHash     string
+	ArtifactUUID   string
 	ArtifactHandle string
 	ArtifactKind   string
+}
+
+// AuditMCPMappingAgent links the per-environment MCP configuration artifact
+// of an external agent to that agent. The agent's MCP API key is stored under
+// this artifact, so a gateway MCP call made with the key is the agent's.
+type AuditMCPMappingAgent struct {
+	ArtifactUUID string
+	ProjectName  string
+	AgentName    string
 }
 
 // AuditAttributionRepository reads the identifiers that let audit records be
@@ -77,9 +87,13 @@ type AuditAttributionRepository interface {
 	ListAgentIdentities(ctx context.Context, ouID string) ([]AuditAgentIdentity, error)
 	// ListAgentArtifacts returns every per-environment agent API artifact in the org.
 	ListAgentArtifacts(ctx context.Context, ouID string) ([]AuditAgentArtifact, error)
-	// ListAPIKeys returns the org's API key verifiers bound to LLM proxies and
-	// LLM providers. Only called when a fingerprint key is configured.
+	// ListAPIKeys returns the org's API key verifiers bound to LLM proxies,
+	// LLM providers, MCP proxies (project MCP servers' keys) and agents' MCP
+	// configurations. Only called when a fingerprint key is configured.
 	ListAPIKeys(ctx context.Context, ouID string) ([]AuditAPIKey, error)
+	// ListMCPMappingAgents returns every external agent's per-environment MCP
+	// configuration artifact in the org.
+	ListMCPMappingAgents(ctx context.Context, ouID string) ([]AuditMCPMappingAgent, error)
 }
 
 type auditAttributionRepository struct {
@@ -138,12 +152,34 @@ func (r *auditAttributionRepository) ListAPIKeys(ctx context.Context, ouID strin
 	var rows []AuditAPIKey
 	err := r.db.WithContext(ctx).
 		Table("api_keys k").
-		Select("k.name AS name, k.api_key_hash AS api_key_hash, a.handle AS artifact_handle, a.kind AS artifact_kind").
+		Select("k.name AS name, k.api_key_hash AS api_key_hash, a.uuid::text AS artifact_uuid, "+
+			"a.handle AS artifact_handle, a.kind AS artifact_kind").
 		Joins("JOIN artifacts a ON a.uuid = k.artifact_uuid").
-		Where("k.ou_id = ? AND a.ou_id = ? AND a.kind IN ?", ouID, ouID, []string{models.KindLLMProxy, models.KindLLMProvider}).
+		Where("k.ou_id = ? AND a.ou_id = ? AND a.kind IN ?", ouID, ouID, auditAPIKeyArtifactKinds).
 		Scan(&rows).Error
 	if err != nil {
 		return nil, fmt.Errorf("list API key verifiers: %w", err)
+	}
+	return rows, nil
+}
+
+// auditAPIKeyArtifactKinds are the artifacts whose API keys gateway traffic
+// records can carry: keys to call an LLM or an MCP server through the gateway.
+var auditAPIKeyArtifactKinds = []string{
+	models.KindLLMProxy, models.KindLLMProvider, models.KindMCPProxy, models.KindMCPMapping,
+}
+
+func (r *auditAttributionRepository) ListMCPMappingAgents(ctx context.Context, ouID string) ([]AuditMCPMappingAgent, error) {
+	var rows []AuditMCPMappingAgent
+	err := r.db.WithContext(ctx).
+		Table("env_agent_mcp_mapping m").
+		Select("DISTINCT a.uuid::text AS artifact_uuid, ac.project_name AS project_name, ac.agent_id AS agent_name").
+		Joins("JOIN artifacts a ON a.uuid = m.artifact_uuid").
+		Joins("JOIN agent_configurations ac ON ac.uuid = m.config_uuid").
+		Where("ac.ou_id = ? AND a.ou_id = ? AND a.kind = ?", ouID, ouID, models.KindMCPMapping).
+		Scan(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("list agent MCP configurations: %w", err)
 	}
 	return rows, nil
 }

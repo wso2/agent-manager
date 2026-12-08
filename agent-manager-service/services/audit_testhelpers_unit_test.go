@@ -90,6 +90,9 @@ func auditTestRepo() *repomocks.AuditAttributionRepositoryMock {
 		ListAPIKeysFunc: func(_ context.Context, _ string) ([]repositories.AuditAPIKey, error) {
 			return []repositories.AuditAPIKey{}, nil
 		},
+		ListMCPMappingAgentsFunc: func(_ context.Context, _ string) ([]repositories.AuditMCPMappingAgent, error) {
+			return []repositories.AuditMCPMappingAgent{}, nil
+		},
 	}
 }
 

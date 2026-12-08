@@ -39,6 +39,7 @@ type auditSeed struct {
 	proxyArtifact uuid.UUID
 	agentArtifact uuid.UUID
 	restArtifact  uuid.UUID
+	mcpMapping    uuid.UUID
 	agentUUID     uuid.UUID
 	agentID       string
 	clientID      string
@@ -51,6 +52,7 @@ func seedAuditOrg(t *testing.T, gdb *gorm.DB) auditSeed {
 		proxyArtifact: uuid.New(),
 		agentArtifact: uuid.New(),
 		restArtifact:  uuid.New(),
+		mcpMapping:    uuid.New(),
 		agentUUID:     uuid.New(),
 		agentID:       "agentid-" + uuid.New().String()[:8],
 		clientID:      "client-" + uuid.New().String()[:8],
@@ -60,6 +62,7 @@ func seedAuditOrg(t *testing.T, gdb *gorm.DB) auditSeed {
 		{UUID: s.proxyArtifact, Handle: "bot-llm-proxy", Name: "bot-llm-proxy-" + s.ouID, Version: "v1", Kind: models.KindLLMProxy, OUID: s.ouID},
 		{UUID: s.agentArtifact, Handle: "shop/bot/dev", Name: "bot-dev-" + s.ouID, Version: "v1", Kind: models.KindAgent, OUID: s.ouID},
 		{UUID: s.restArtifact, Handle: "shop/bot/prod", Name: "bot-prod-" + s.ouID, Version: "v1", Kind: models.KindRestAPI, OUID: s.ouID},
+		{UUID: s.mcpMapping, Handle: "bot-everything-dev", Name: "bot-mcp-" + s.ouID, Version: "v1", Kind: models.KindMCPMapping, OUID: s.ouID},
 	} {
 		require.NoError(t, artifacts.Create(gdb, a))
 	}
@@ -75,8 +78,14 @@ func seedAuditOrg(t *testing.T, gdb *gorm.DB) auditSeed {
 			return err
 		}
 		defer func() { _ = tx.Exec("SET session_replication_role = 'origin'").Error }()
-		return tx.Exec(`INSERT INTO env_agent_model_mapping (config_uuid, environment_uuid, llm_proxy_uuid) VALUES (?, ?, ?)`,
-			config.UUID, uuid.New(), s.proxyArtifact).Error
+		if err := tx.Exec(`INSERT INTO env_agent_model_mapping (config_uuid, environment_uuid, llm_proxy_uuid) VALUES (?, ?, ?)`,
+			config.UUID, uuid.New(), s.proxyArtifact).Error; err != nil {
+			return err
+		}
+		// The agent's MCP configuration in one environment; its mcp_proxies
+		// row is not under test either.
+		return tx.Exec(`INSERT INTO env_agent_mcp_mapping (config_uuid, environment_uuid, mcp_proxy_uuid, artifact_uuid) VALUES (?, ?, ?, ?)`,
+			config.UUID, uuid.New(), uuid.New(), s.mcpMapping).Error
 	}))
 
 	require.NoError(t, gdb.Create(&models.AgentThunderClient{
@@ -90,10 +99,12 @@ func seedAuditOrg(t *testing.T, gdb *gorm.DB) auditSeed {
 		EnvironmentUUID: uuid.New(), ArtifactUUID: s.agentArtifact, AgentUUID: &s.agentUUID,
 	}).Error)
 
-	// One key on the LLM proxy (returned), one on the agent artifact (not an
-	// LLM kind, never returned).
-	require.NoError(t, gdb.Exec(`INSERT INTO api_keys (name, artifact_uuid, api_key_hash, ou_id) VALUES (?, ?, ?, ?), (?, ?, ?, ?)`,
+	// One key on the LLM proxy and one on the agent's MCP configuration
+	// (returned), one on the agent artifact (a key to call the agent, never
+	// returned).
+	require.NoError(t, gdb.Exec(`INSERT INTO api_keys (name, artifact_uuid, api_key_hash, ou_id) VALUES (?, ?, ?, ?), (?, ?, ?, ?), (?, ?, ?, ?)`,
 		"key-1", s.proxyArtifact, "hash-"+s.ouID, s.ouID,
+		"mcp-key", s.mcpMapping, "mcp-hash-"+s.ouID, s.ouID,
 		"agent-key", s.agentArtifact, "agent-hash-"+s.ouID, s.ouID).Error)
 
 	t.Cleanup(func() {
@@ -101,6 +112,7 @@ func seedAuditOrg(t *testing.T, gdb *gorm.DB) auditSeed {
 		gdb.Exec(`DELETE FROM platform_agent_exposures WHERE ou_id = ?`, s.ouID)
 		gdb.Exec(`DELETE FROM agent_thunder_clients WHERE ou_id = ?`, s.ouID)
 		gdb.Exec(`DELETE FROM env_agent_model_mapping WHERE config_uuid = ?`, config.UUID)
+		gdb.Exec(`DELETE FROM env_agent_mcp_mapping WHERE config_uuid = ?`, config.UUID)
 		gdb.Exec(`DELETE FROM agent_configurations WHERE uuid = ?`, config.UUID)
 		gdb.Exec(`DELETE FROM artifacts WHERE ou_id = ?`, s.ouID)
 	})
@@ -202,12 +214,35 @@ func TestAuditAttributionRepo_ListAPIKeysIsOrgScoped(t *testing.T) {
 
 	rows, err := repo.ListAPIKeys(context.Background(), a.ouID)
 	require.NoError(t, err)
-	require.Equal(t, []AuditAPIKey{{
-		Name: "key-1", APIKeyHash: "hash-" + a.ouID, ArtifactHandle: "bot-llm-proxy", ArtifactKind: models.KindLLMProxy,
-	}}, rows, "only keys bound to LLM proxies and providers, only this org's")
+	require.ElementsMatch(t, []AuditAPIKey{{
+		Name: "key-1", APIKeyHash: "hash-" + a.ouID, ArtifactUUID: a.proxyArtifact.String(),
+		ArtifactHandle: "bot-llm-proxy", ArtifactKind: models.KindLLMProxy,
+	}, {
+		Name: "mcp-key", APIKeyHash: "mcp-hash-" + a.ouID, ArtifactUUID: a.mcpMapping.String(),
+		ArtifactHandle: "bot-everything-dev", ArtifactKind: models.KindMCPMapping,
+	}}, rows, "only keys to call an LLM or an MCP server, only this org's")
 
 	rows, err = repo.ListAPIKeys(context.Background(), b.ouID)
 	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	for _, r := range rows {
+		assert.Contains(t, r.APIKeyHash, b.ouID)
+	}
+}
+
+func TestAuditAttributionRepo_ListMCPMappingAgentsIsOrgScoped(t *testing.T) {
+	gdb := db.GetDB()
+	a, b := seedAuditOrg(t, gdb), seedAuditOrg(t, gdb)
+	repo := NewAuditAttributionRepository(gdb)
+
+	rows, err := repo.ListMCPMappingAgents(context.Background(), a.ouID)
+	require.NoError(t, err)
+	require.Equal(t, []AuditMCPMappingAgent{{
+		ArtifactUUID: a.mcpMapping.String(), ProjectName: "shop", AgentName: "bot",
+	}}, rows)
+
+	rows, err = repo.ListMCPMappingAgents(context.Background(), b.ouID)
+	require.NoError(t, err)
 	require.Len(t, rows, 1)
-	assert.Equal(t, "hash-"+b.ouID, rows[0].APIKeyHash)
+	assert.Equal(t, b.mcpMapping.String(), rows[0].ArtifactUUID)
 }

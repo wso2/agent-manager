@@ -387,6 +387,14 @@ func (r *auditAgentResolver) build(ctx context.Context, ouID string) (*AuditAgen
 		if err != nil {
 			return nil, err
 		}
+		mappings, err := r.repo.ListMCPMappingAgents(ctx, ouID)
+		if err != nil {
+			return nil, err
+		}
+		mcpConfigAgents := make(map[string]AuditAgentRef, len(mappings))
+		for _, m := range mappings {
+			mcpConfigAgents[m.ArtifactUUID] = idx.agent(m.ProjectName, m.AgentName, "").ref
+		}
 		for _, k := range keys {
 			if k.APIKeyHash == "" {
 				continue
@@ -395,11 +403,22 @@ func (r *auditAgentResolver) build(ctx context.Context, ouID string) (*AuditAgen
 			kr := auditKeyRef{keyName: k.Name}
 			// A proxy's own key is bound to the proxy; the provider key the
 			// platform issues for a proxy is named after the proxy's handle.
-			owner := k.ArtifactHandle
-			if k.ArtifactKind == models.KindLLMProvider {
-				owner = k.Name
+			// An external agent's MCP key is stored under its MCP
+			// configuration's artifact. A project MCP server's key (bound to
+			// the McpProxy artifact) is the project's, used by any caller, so
+			// it names the key but no agent.
+			var ref AuditAgentRef
+			var ok bool
+			switch k.ArtifactKind {
+			case models.KindMCPMapping:
+				ref, ok = mcpConfigAgents[k.ArtifactUUID]
+			case models.KindMCPProxy:
+			case models.KindLLMProvider:
+				ref, ok = proxyAgents[k.Name]
+			default:
+				ref, ok = proxyAgents[k.ArtifactHandle]
 			}
-			if ref, ok := proxyAgents[owner]; ok {
+			if ok {
 				refCopy := ref
 				kr.agent = &refCopy
 				idx.agent(ref.Project, ref.Name, "").tokenIDs[fp] = struct{}{}
