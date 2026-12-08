@@ -343,7 +343,7 @@ describe("BudgetWizard (create)", () => {
 
 describe("BudgetWizard (edit)", () => {
   const stored: Budget = {
-    apiVersion: "gateway.api-platform.choreolabs.com/v1",
+    apiVersion: "ai-control-plane.choreolabs.com/v1",
     kind: "Budget",
     metadata: { name: "org-monthly", labels: ["finance"] },
     spec: {
@@ -603,7 +603,7 @@ describe("BudgetWizard review follow-ups", () => {
 
 describe("BudgetWizard (edit) when the budget is loaded again", () => {
   const stored = (spent: string, description: string): Budget => ({
-    apiVersion: "gateway.api-platform.choreolabs.com/v1",
+    apiVersion: "ai-control-plane.choreolabs.com/v1",
     kind: "Budget",
     metadata: { name: "org-monthly" },
     spec: {

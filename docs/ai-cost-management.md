@@ -60,7 +60,7 @@ A budget is a `Budget` document. This one caps the `ticket-triage` agent in the 
 ```bash
 curl -X POST "http://localhost:9000/m/ai-gateway/budgets" \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{
-  "apiVersion": "gateway.api-platform.choreolabs.com/v1",
+  "apiVersion": "ai-control-plane.choreolabs.com/v1",
   "kind": "Budget",
   "metadata": { "name": "ticket-triage-daily-cap", "labels": ["customer-support"] },
   "spec": {
@@ -74,7 +74,7 @@ curl -X POST "http://localhost:9000/m/ai-gateway/budgets" \
 
 The reply is the stored budget (201) with a `status` that includes who created it, when, and this period's spend. `GET`, `PUT` and `DELETE` on `/m/ai-gateway/budgets/{name}` read, replace and remove it, and `GET .../budgets/{name}/usage` lists the spend of each usage. Deleting returns 204.
 
-Every budget has a key that gateways count its spend under, shown in the reply as the `gateway.api-platform.choreolabs.com/budget-key` annotation. Leave it out and one is made from the name and 8 random characters, so a budget you delete and create again under the same name starts at zero. To carry on an earlier budget's spend, send its key when you create the budget. A key cannot be changed: an update sends it unchanged or leaves it out, and two budgets cannot have the same one.
+Every budget has a key that gateways count its spend under, shown in the reply as `spec.budgetKey`. Leave it out and one is made from the name and 8 random characters, so a budget you delete and create again under the same name starts at zero. To carry on an earlier budget's spend, send its key when you create the budget. A key cannot be changed: an update sends it unchanged or leaves it out, and two budgets cannot have the same one.
 
 To limit one API key, use `{ "type": "apiKey", "id": "support-portal-key" }` as the filter. To limit a provider, use `{ "type": "llmProvider", "id": "openai-production" }`.
 

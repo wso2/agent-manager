@@ -51,7 +51,7 @@ vi.mock("../../shared/utils", async (importOriginal) => ({
 const BASE = "/m/ai-gateway";
 const org = { orgName: "acme corp" };
 const budget = { orgName: "acme corp", budgetName: "org-daily" };
-const kind = { apiVersion: "gateway.api-platform.choreolabs.com/v1", kind: "Budget", metadata: { name: "org-daily" } };
+const kind = { apiVersion: "ai-control-plane.choreolabs.com/v1", kind: "Budget", metadata: { name: "org-daily" } };
 const httpMocks = {
   GET: vi.mocked(httpGET),
   POST: vi.mocked(httpPOST),
