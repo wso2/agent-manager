@@ -29,6 +29,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/events"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
@@ -338,6 +339,7 @@ func (d *eventDispatcher) handleDelivery(ctx context.Context, msg events.Message
 			_ = msg.Retry(eventFanoutRetryDelay)
 			return
 		}
+		recordEventDelivery(ctx, delivery, dest, models.EventDeliveryFailed, delivery.Attempts, 0)
 		log.Error("Cannot deliver to event destination", "error", err)
 		_ = msg.Drop()
 		return
@@ -373,6 +375,7 @@ func (d *eventDispatcher) handleDelivery(ctx context.Context, msg events.Message
 			// pages people twice; a log row left pending is the lesser harm.
 			log.Error("Event delivered but its outcome could not be recorded", "error", err)
 		}
+		recordEventDelivery(ctx, delivery, dest, models.EventDeliveryDelivered, attempt, res.StatusCode)
 		_ = msg.Ack()
 		return
 	}
@@ -382,6 +385,7 @@ func (d *eventDispatcher) handleDelivery(ctx context.Context, msg events.Message
 			return
 		}
 		log.Warn("Event delivery failed", "kind", dest.Kind, "attempts", attempt, "error", res.Err)
+		recordEventDelivery(ctx, delivery, dest, models.EventDeliveryFailed, attempt, res.StatusCode)
 		_ = msg.Drop()
 		return
 	}
@@ -456,6 +460,44 @@ func eventBackoff(attempt int) time.Duration {
 		return eventRetryBackoff[len(eventRetryBackoff)-1]
 	}
 	return eventRetryBackoff[attempt-1]
+}
+
+// systemActorEventDispatcher is the audit actor of event deliveries.
+const systemActorEventDispatcher = "system:event-dispatcher"
+
+// recordEventDelivery records the end of a delivery: the event left the
+// platform for dest, or every attempt failed. Only identifiers, the event
+// type and counts are recorded; the body, the destination's URL and its
+// error text are not.
+func recordEventDelivery(
+	ctx context.Context, delivery *models.EventDelivery, dest *models.EventDestination,
+	status string, attempts, statusCode int,
+) {
+	opts := []audit.Option{
+		audit.Org(delivery.OUID),
+		audit.ResourceNamed(audit.ResourceEventDestination, dest.ID.String(), dest.Name),
+		audit.Actor(audit.ActorSystem, systemActorEventDispatcher, ""),
+		audit.SurfaceOpt(audit.SurfaceSystem),
+		audit.Detail("destinationKind", dest.Kind),
+		audit.Detail("eventId", delivery.EventID),
+		audit.Detail("eventType", delivery.EventType),
+		audit.Detail("eventScope", delivery.EventScope),
+		audit.Detail("status", status),
+		audit.Detail("attempts", attempts),
+		audit.Detail("statusCode", statusCode),
+		audit.Detail("monitorAlert", delivery.MonitorAlertID != nil),
+		audit.Detail("subscriptions", len(delivery.SubscriptionIDs)),
+	}
+	if delivery.ProjectName != "" {
+		opts = append(opts, audit.Project(delivery.ProjectName))
+	}
+	if delivery.Environment != "" {
+		opts = append(opts, audit.Environment(delivery.Environment))
+	}
+	if status != models.EventDeliveryDelivered {
+		opts = append(opts, audit.OutcomeOpt(audit.OutcomeFailure))
+	}
+	audit.Record(ctx, audit.ActionSystemEventDelivery, opts...)
 }
 
 func (d *eventDispatcher) record(

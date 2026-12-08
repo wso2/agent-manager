@@ -198,6 +198,14 @@ const (
 	// connections, so the trail says which scan did, for whom, and how it
 	// ended. The outcome is a failure when every connection failed.
 	ActionSystemShadowScanFinished Action = "system:shadow-scan-finished"
+	// ActionSystemEventDelivery records the end of one event's delivery to an
+	// event destination: the event left the platform (success), or every
+	// attempt failed (failure). Retries in between are not recorded; the
+	// delivery log keeps them.
+	ActionSystemEventDelivery Action = "system:event-delivery"
+	// ActionSystemMonitorAlertFired records a monitor alert that a monitor
+	// run triggered: its notifications were queued for delivery.
+	ActionSystemMonitorAlertFired Action = "system:monitor-alert-fired"
 )
 
 // APIKeyOwner names the kind of resource an API key belongs to. Every API-key
@@ -232,6 +240,7 @@ const (
 	ResourceShadowConnection  = "shadow-connection"
 	ResourceShadowFinding     = "shadow-finding"
 	ResourceShadowScan        = "shadow-scan"
+	ResourceMonitorAlert      = "monitor-alert"
 	ResourceBuildToken        = "build-token"
 )
 
@@ -350,7 +359,39 @@ func init() {
 	// A test send changes nothing, but it does send a request to the
 	// configured destination, so it is recorded above info.
 	Register(ActionEventDestinationTest, ClassConfig, SeverityNotice)
-	RegisterDetailSchema(ActionEventDestinationTest, nil)
+	RegisterDetailSchema(ActionEventDestinationTest, map[string]FieldKind{
+		"kind":         KindEnum,
+		"destination":  KindURL,
+		"availability": KindEnum,
+		"projects":     KindNameList,
+		"delivered":    KindFlag,
+		"statusCode":   KindCount,
+	})
+	// A delivery is recorded by destination, event and attempts. The event's
+	// body, the destination's URL and the destination's error text never
+	// reach the record: a URL path or a reply can carry a credential.
+	Register(ActionSystemEventDelivery, ClassConfig, SeverityNotice)
+	RegisterDetailSchema(ActionSystemEventDelivery, map[string]FieldKind{
+		"destinationKind": KindEnum,
+		"eventId":         KindIdentifier,
+		"eventType":       KindName,
+		"eventScope":      KindEnum,
+		"status":          KindEnum,
+		"attempts":        KindCount,
+		"statusCode":      KindCount,
+		"monitorAlert":    KindFlag,
+		"subscriptions":   KindCount,
+	})
+	Register(ActionSystemMonitorAlertFired, ClassConfig, SeverityNotice)
+	RegisterDetailSchema(ActionSystemMonitorAlertFired, map[string]FieldKind{
+		"alertId":            KindIdentifier,
+		"monitorId":          KindIdentifier,
+		"monitorName":        KindName,
+		"eventId":            KindIdentifier,
+		"notifications":      KindCount,
+		"breachedThresholds": KindNameList,
+		"runFailed":          KindFlag,
+	})
 
 	// A connection is recorded by provider and the scheme and host of its
 	// main endpoint; the credential never reaches the record.

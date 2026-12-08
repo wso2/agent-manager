@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/events"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
@@ -120,7 +121,9 @@ func (n *monitorAlertProcessor) handleEvent(ctx context.Context, msg events.Mess
 		if w.OUID != run.OrgID {
 			continue
 		}
+		var fired *alertOutcome
 		err := n.repo.WithAlert(ctx, w.ID, func(current *models.MonitorAlert, txRepo repositories.MonitorAlertRepository) error {
+			fired = nil
 			if current.OUID != run.OrgID {
 				return nil
 			}
@@ -129,7 +132,12 @@ func (n *monitorAlertProcessor) handleEvent(ctx context.Context, msg events.Mess
 				return err
 			}
 			if outcome.Evaluated {
-				return txRepo.UpdateAlertBreached(ctx, current.ID, outcome.Breached, run.Time)
+				if err := txRepo.UpdateAlertBreached(ctx, current.ID, outcome.Breached, run.Time); err != nil {
+					return err
+				}
+			}
+			if len(outcome.Notifications) > 0 {
+				fired = &outcome
 			}
 			return nil
 		})
@@ -137,6 +145,9 @@ func (n *monitorAlertProcessor) handleEvent(ctx context.Context, msg events.Mess
 			log.Error("Failed to evaluate monitor alert; will retry", "alertId", w.ID, "error", err)
 			n.retry(msg, log)
 			return
+		}
+		if fired != nil {
+			recordMonitorAlertFired(ctx, w, run, fired)
 		}
 	}
 	deliveries, err := n.repo.AlertDeliveries(ctx, e.ID)
@@ -159,6 +170,36 @@ func (n *monitorAlertProcessor) handleEvent(ctx context.Context, msg events.Mess
 		}
 	}
 	_ = msg.Ack()
+}
+
+// systemActorMonitorAlerts is the audit actor of monitor alerting.
+const systemActorMonitorAlerts = "system:monitor-alerts"
+
+// recordMonitorAlertFired records an alert a monitor run triggered, after its
+// notifications were committed to the delivery queue. Each delivery is then
+// recorded by the event dispatcher (system:event-delivery). A redelivered
+// run event may record the same alert again; eventId tells them apart.
+func recordMonitorAlertFired(ctx context.Context, w *models.MonitorAlert, run monitorRunEvent, outcome *alertOutcome) {
+	opts := []audit.Option{
+		audit.Org(run.OrgID),
+		audit.Resource(audit.ResourceMonitorAlert, w.ID.String()),
+		audit.Actor(audit.ActorSystem, systemActorMonitorAlerts, ""),
+		audit.SurfaceOpt(audit.SurfaceSystem),
+		audit.Detail("alertId", w.ID.String()),
+		audit.Detail("monitorId", run.MonitorID.String()),
+		audit.Detail("monitorName", run.Monitor.Name),
+		audit.Detail("eventId", run.EventID),
+		audit.Detail("notifications", len(outcome.Notifications)),
+		audit.Detail("breachedThresholds", append([]string{}, outcome.Breached...)),
+		audit.Detail("runFailed", run.Failed),
+	}
+	if run.Project != "" {
+		opts = append(opts, audit.Project(run.Project))
+	}
+	if run.Environment != "" {
+		opts = append(opts, audit.Environment(run.Environment))
+	}
+	audit.Record(ctx, audit.ActionSystemMonitorAlertFired, opts...)
 }
 
 // retry hands msg back for another evaluation, waiting longer each time as
