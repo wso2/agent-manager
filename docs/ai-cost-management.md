@@ -11,6 +11,7 @@ How to see what your agents spend on LLM calls, and how to cap it with budgets. 
 ## Before you start
 
 - The AI Gateway module is on (see [Route LLM and MCP calls through the gateway](user-guide.md#route-llm-and-mcp-calls-through-the-gateway)).
+- Agent Manager serves the budget, cost and pricing APIs; the **Cost** pages and the gateway's cost reports need them.
 - The gateway has cost tracking and budgets switched on in its configuration:
 
   ```toml
