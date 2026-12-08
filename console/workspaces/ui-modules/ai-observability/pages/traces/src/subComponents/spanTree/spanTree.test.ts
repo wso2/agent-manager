@@ -23,6 +23,7 @@ import {
   buildSpanTree,
   kindCounts,
   summarizeDescendants,
+  subtreeTokens,
   formatSpanDuration,
   timelineBar,
   timelineTicks,
@@ -174,6 +175,43 @@ describe("summarizeDescendants", () => {
       errors: 1,
     });
     expect(summary.get("llm")).toEqual({ kinds: [], total: 0, errors: 0 });
+  });
+});
+
+describe("subtreeTokens", () => {
+  const usage = (input: number, output: number) => ({
+    inputTokens: input,
+    outputTokens: output,
+    totalTokens: input + output,
+  });
+
+  it("adds up the LLM calls below a span, each counted once", () => {
+    // agent (reports its own total) ─┬─ chain ─┬─ llm a ── llm nested
+    //                                │         └─ tool
+    //                                └─ llm b
+    const tree = buildSpanTree([
+      span("agent", undefined, 0, { ampAttributes: { kind: "agent" }, tokenUsage: usage(999, 999) }),
+      span("chain", "agent", 1, { ampAttributes: { kind: "chain" } }),
+      span("a", "chain", 2, { ampAttributes: { kind: "llm" }, tokenUsage: usage(100, 20) }),
+      span("nested", "a", 3, { ampAttributes: { kind: "llm" }, tokenUsage: usage(100, 20) }),
+      span("tool", "chain", 4, { ampAttributes: { kind: "tool" } }),
+      span("b", "agent", 5, { ampAttributes: { kind: "llm" }, tokenUsage: usage(30, 5) }),
+    ]);
+    const tokens = subtreeTokens(tree);
+    // The agent's own 999/999 is the total of its calls, so it isn't added again.
+    expect(tokens.get("agent")).toEqual(usage(130, 25));
+    expect(tokens.get("chain")).toEqual(usage(100, 20));
+    expect(tokens.get("a")).toEqual(usage(100, 20));
+    expect(tokens.get("tool")).toBeUndefined();
+    expect(summarizeDescendants(tree).get("agent")?.tokens).toEqual(usage(130, 25));
+  });
+
+  it("uses a span's own tokens when nothing below it reports any", () => {
+    const tree = buildSpanTree([
+      span("agent", undefined, 0, { ampAttributes: { kind: "agent" }, tokenUsage: usage(40, 2) }),
+      span("tool", "agent", 1, { ampAttributes: { kind: "tool" } }),
+    ]);
+    expect(subtreeTokens(tree).get("agent")).toEqual(usage(40, 2));
   });
 });
 

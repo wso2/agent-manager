@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import type { Span } from "@agent-management-platform/types";
+import type { LLMTokenUsage, Span } from "@agent-management-platform/types";
 
 export interface SpanFilter {
   status: "all" | "ok" | "error";
@@ -176,6 +176,36 @@ export interface DescendantSummary {
   kinds: [string, number][];
   total: number;
   errors: number;
+  /** Tokens of the span and everything below it, counted once; absent when none report any. */
+  tokens?: LLMTokenUsage;
+}
+
+const addTokens = (a: LLMTokenUsage | undefined, b: LLMTokenUsage | undefined) =>
+  !a ? b : !b ? a : {
+    inputTokens: a.inputTokens + b.inputTokens,
+    outputTokens: a.outputTokens + b.outputTokens,
+    totalTokens: a.totalTokens + b.totalTokens,
+  };
+
+/**
+ * A subtree's tokens as the trace list counts them: an LLM span that reports tokens
+ * counts once, without the spans below it; another span counts the LLM calls below it,
+ * and its own tokens only when nothing below reports any, so an agent's total isn't
+ * added on top of its calls.
+ */
+export function subtreeTokens(tree: SpanTree): Map<string, LLMTokenUsage | undefined> {
+  const out = new Map<string, LLMTokenUsage | undefined>();
+  const visit = (id: string): LLMTokenUsage | undefined => {
+    const span = tree.byId.get(id);
+    const own = span?.tokenUsage;
+    let below: LLMTokenUsage | undefined;
+    for (const child of tree.children.get(id) ?? []) below = addTokens(below, visit(child));
+    const tokens = span && spanKindOf(span) === "llm" && own ? own : below ?? own;
+    out.set(id, tokens);
+    return tokens;
+  };
+  tree.roots.forEach(visit);
+  return out;
 }
 
 /** Summarizes every span's descendants in one pass, for collapsed rows to show what they hide. */
@@ -197,11 +227,17 @@ export function summarizeDescendants(tree: SpanTree): Map<string, DescendantSumm
     return acc;
   };
   tree.roots.forEach(visit);
+  const tokens = subtreeTokens(tree);
 
   const out = new Map<string, DescendantSummary>();
   counts.forEach(({ kinds, errors }, id) => {
     const sorted = [...kinds].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-    out.set(id, { kinds: sorted, total: sorted.reduce((n, [, c]) => n + c, 0), errors });
+    out.set(id, {
+      kinds: sorted,
+      total: sorted.reduce((n, [, c]) => n + c, 0),
+      errors,
+      tokens: tokens.get(id),
+    });
   });
   return out;
 }

@@ -82,7 +82,7 @@ const rowNames = () =>
 describe("SpanTreeTable", () => {
   beforeEach(() => localStorage.clear());
 
-  it("lists each span with its kind, status and duration", () => {
+  it("lists each span with its kind and duration, marking only failed spans", () => {
     setup();
     // The kind is an icon, named for screen readers and on hover.
     expect(
@@ -96,10 +96,10 @@ describe("SpanTreeTable", () => {
       "search_tool",
     ]);
     const failed = screen.getAllByRole("row")[3];
-    expect(within(failed).getByText("Error")).toBeInTheDocument();
+    expect(within(failed).getByLabelText("Failed")).toBeInTheDocument();
     expect(
-      within(screen.getAllByRole("row")[2]).getByText("OK"),
-    ).toBeInTheDocument();
+      within(screen.getAllByRole("row")[2]).queryByLabelText("Failed"),
+    ).not.toBeInTheDocument();
     expect(within(failed).getByText("12.20s")).toBeInTheDocument();
   });
 
@@ -134,6 +134,21 @@ describe("SpanTreeTable", () => {
       screen.queryByRole("img", { name: /^Hides/ }),
     ).not.toBeInTheDocument();
     expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("shows a collapsed row's tokens as the sum of the spans it hides", async () => {
+    setup();
+    const agentRow = () => screen.getByText("invoke_agent").closest("tr")!;
+    expect(within(agentRow()).getByText("—")).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Collapse invoke_agent" }),
+    );
+    await waitFor(() => expect(screen.getAllByRole("row")).toHaveLength(2));
+    expect(within(agentRow()).getByText("Σ 1,480")).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Expand invoke_agent" }),
+    );
+    expect(within(agentRow()).getByText("—")).toBeInTheDocument();
   });
 
   it("expands again when clicked while its children are still fading out", async () => {
@@ -283,11 +298,11 @@ describe("SpanTreeTable", () => {
     expect(screen.getByLabelText("Parent span missing")).toBeInTheDocument();
   });
 
-  it("shows Status, Tokens and Time by default, without the timeline", () => {
+  it("shows Tokens and Time by default, without a status column or the timeline", () => {
     setup();
     expect(
       screen.getAllByRole("columnheader").map((h) => h.textContent),
-    ).toEqual(["Span", "Status", "Tokens", "Time"]);
+    ).toEqual(["Span", "Tokens", "Time"]);
   });
 
   it("shows each span's own tokens, and a dash for a span that reports none", () => {
@@ -316,20 +331,20 @@ describe("SpanTreeTable", () => {
     setup();
     fireEvent.click(screen.getByRole("button", { name: "Columns" }));
     fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Timeline" }));
-    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Status" }));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Tokens" }));
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
     expect(
       screen.getByRole("columnheader", { name: "Timeline" }),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole("columnheader", { name: "Status" }),
+      screen.queryByRole("columnheader", { name: "Tokens" }),
     ).not.toBeInTheDocument();
     expect(
       screen.getByRole("columnheader", { name: "Time" }),
     ).toBeInTheDocument();
     expect(
       JSON.parse(localStorage.getItem("amp.traces.spanColumns") ?? "[]"),
-    ).toEqual(["tokens", "time", "timeline"]);
+    ).toEqual(["time", "timeline"]);
   });
 
   it("starts with the remembered columns", () => {

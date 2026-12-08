@@ -17,7 +17,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Span } from "@agent-management-platform/types";
+import type { LLMTokenUsage, Span } from "@agent-management-platform/types";
 import {
   Alert,
   Box,
@@ -30,7 +30,7 @@ import {
   Tooltip,
   Typography,
 } from "@wso2/oxygen-ui";
-import { Check, ChevronRight, Info, X } from "@wso2/oxygen-ui-icons-react";
+import { ChevronRight, Info, X, XCircle } from "@wso2/oxygen-ui-icons-react";
 import { ColumnsMenu } from "../TraceColumnsMenu";
 import {
   enterSx,
@@ -69,15 +69,14 @@ import {
 const EXPAND_ALL_THRESHOLD = 50;
 const INDENT_PX = 16;
 
-export type SpanColumn = "status" | "tokens" | "time" | "timeline";
+export type SpanColumn = "tokens" | "time" | "timeline";
 export const SPAN_COLUMNS: { key: SpanColumn; label: string }[] = [
-  { key: "status", label: "Status" },
   { key: "tokens", label: "Tokens" },
   { key: "time", label: "Time" },
   { key: "timeline", label: "Timeline" },
 ];
 // The timeline is opt-in from the Columns menu.
-const DEFAULT_SPAN_COLUMNS: SpanColumn[] = ["status", "tokens", "time"];
+const DEFAULT_SPAN_COLUMNS: SpanColumn[] = ["tokens", "time"];
 const COLUMNS_STORAGE_KEY = "amp.traces.spanColumns";
 
 // The column choice is a per-viewer convenience, so storage failing is fine.
@@ -165,9 +164,11 @@ function HiddenSpans({ summary }: { summary: DescendantSummary }) {
   );
 }
 
-/** The span's total tokens, split in a tooltip; a dash when it reports none. */
-function SpanTokens({ span }: { span: Span }) {
-  const usage = span.tokenUsage;
+/**
+ * A span's total tokens, split in a tooltip; a dash when it reports none. On a
+ * collapsed row, `summed` marks the total as the spans it hides, added up.
+ */
+function SpanTokens({ usage, summed }: { usage?: LLMTokenUsage; summed: boolean }) {
   if (!usage) {
     return (
       <Typography variant="body2" component="span" color="text.disabled">
@@ -177,14 +178,19 @@ function SpanTokens({ span }: { span: Span }) {
   }
   return (
     <Tooltip
-      title={`${usage.inputTokens.toLocaleString()} input, ${usage.outputTokens.toLocaleString()} output`}
+      title={`${summed ? "Total of the collapsed spans: " : ""}${usage.inputTokens.toLocaleString()} input, ${usage.outputTokens.toLocaleString()} output`}
     >
       <Typography
         variant="body2"
         component="span"
         color="text.secondary"
-        sx={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}
+        sx={{
+          fontVariantNumeric: "tabular-nums",
+          whiteSpace: "nowrap",
+          fontWeight: summed ? 600 : undefined,
+        }}
       >
+        {summed && "Σ "}
         {usage.totalTokens.toLocaleString()}
       </Typography>
     </Tooltip>
@@ -323,7 +329,7 @@ interface SpanTreeTableProps {
   onSelect: (span: Span) => void;
 }
 
-/** The trace's spans as an indented table: kind, name, status, tokens and duration. */
+/** The trace's spans as an indented table: kind, name (marked if failed), tokens and duration. */
 export function SpanTreeTable({
   spans,
   selectedSpanId,
@@ -473,13 +479,6 @@ export function SpanTreeTable({
             <ListingTable.Head>
               <ListingTable.Row>
                 <ListingTable.Cell width="60%">Span</ListingTable.Cell>
-                {show("status") && (
-                  <ListingTable.Cell width={96}>
-                    <Box component="span" sx={fadeInSx}>
-                      Status
-                    </Box>
-                  </ListingTable.Cell>
-                )}
                 {show("tokens") && (
                   <ListingTable.Cell align="right" width={88}>
                     <Box component="span" sx={fadeInSx}>
@@ -567,17 +566,33 @@ export function SpanTreeTable({
                           <Box sx={{ width: 28, flexShrink: 0 }} />
                         )}
                         <SpanKindBadge kind={span.ampAttributes?.kind} iconOnly />
-                        <Tooltip title={span.name}>
-                          <Typography
-                            variant="body2"
-                            noWrap
-                            // Zero width with grow: a long name takes the room left and
-                            // ends in "…" instead of widening the table past its card.
-                            sx={{ flex: "1 1 auto", width: 0, minWidth: 0 }}
-                          >
-                            {span.name}
-                          </Typography>
-                        </Tooltip>
+                        {/* Zero width with grow: a long name takes the room left and ends in
+                            "…" instead of widening the table past its card; the failure
+                            mark stays right after the name. */}
+                        <Stack
+                          direction="row"
+                          spacing={0.75}
+                          alignItems="center"
+                          sx={{ flex: "1 1 auto", width: 0, minWidth: 0 }}
+                        >
+                          <Tooltip title={span.name}>
+                            <Typography variant="body2" noWrap sx={{ minWidth: 0 }}>
+                              {span.name}
+                            </Typography>
+                          </Tooltip>
+                          {failed && (
+                            <Tooltip
+                              title={span.ampAttributes?.status?.message || "This span failed"}
+                            >
+                              <Box
+                                component="span"
+                                sx={{ display: "inline-flex", flexShrink: 0, color: "error.main" }}
+                              >
+                                <XCircle size={16} aria-label="Failed" />
+                              </Box>
+                            </Tooltip>
+                          )}
+                        </Stack>
                         {hasChildren && !open && hidden.get(span.spanId) && (
                           <HiddenSpans summary={hidden.get(span.spanId)!} />
                         )}
@@ -599,32 +614,14 @@ export function SpanTreeTable({
                         )}
                       </Stack>
                     </ListingTable.Cell>
-                    {show("status") && (
-                      <ListingTable.Cell>
-                        <Stack
-                          direction="row"
-                          spacing={0.5}
-                          alignItems="center"
-                          sx={{
-                            color: failed ? "error.main" : "success.main",
-                            ...motion,
-                          }}
-                        >
-                          {failed ? <X size={16} /> : <Check size={16} />}
-                          <Typography
-                            variant="body2"
-                            component="span"
-                            color="inherit"
-                          >
-                            {failed ? "Error" : "OK"}
-                          </Typography>
-                        </Stack>
-                      </ListingTable.Cell>
-                    )}
                     {show("tokens") && (
                       <ListingTable.Cell align="right">
                         <Box component="span" sx={{ display: "inline-block", ...motion }}>
-                          <SpanTokens span={span} />
+                          {hasChildren && !open ? (
+                            <SpanTokens usage={hidden.get(span.spanId)?.tokens} summed />
+                          ) : (
+                            <SpanTokens usage={span.tokenUsage} summed={false} />
+                          )}
                         </Box>
                       </ListingTable.Cell>
                     )}
