@@ -63,6 +63,8 @@ import {
 } from "@agent-management-platform/types";
 import {
   AgentTypesProvider,
+  APIKeySourcesProvider,
+  type APIKeySourceOption,
   ModuleRequiredPage,
   ExternalModuleProvider,
   ResourceSummariesProvider,
@@ -778,9 +780,24 @@ function PageContributions({ children }: { children: ReactNode }) {
     }
     return list.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   }, [contributions]);
+  // API key sources on the Credentials page: active ones only, as resource cards are, and
+  // whether one is still settling, so a page that shows only for sources can wait for it.
+  const apiKeySources = useMemo(() => {
+    const sources: APIKeySourceOption[] = [];
+    let isPending = false;
+    for (const { plugin, contribution, key, state } of contributions) {
+      if (contribution.type !== "api-key-source") continue;
+      if (state === undefined) isPending = true;
+      else if (state === true) sources.push({ ...contribution, key, pluginId: plugin.id });
+    }
+    sources.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+    return { sources, isPending };
+  }, [contributions]);
   return (
     <AgentTypesProvider value={value}>
-      <ResourceSummariesProvider value={resourceSummaries}>{children}</ResourceSummariesProvider>
+      <ResourceSummariesProvider value={resourceSummaries}>
+        <APIKeySourcesProvider value={apiKeySources}>{children}</APIKeySourcesProvider>
+      </ResourceSummariesProvider>
     </AgentTypesProvider>
   );
 }

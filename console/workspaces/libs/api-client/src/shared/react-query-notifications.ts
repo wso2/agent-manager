@@ -18,6 +18,7 @@
 
 import {
   useMutation,
+  useQueries,
   useQuery,
   type QueryKey,
   type UseMutationOptions,
@@ -239,6 +240,55 @@ export function useApiQuery<
   silent = false,
   ...options
 }: ApiQueryOptions<TQueryFnData, TError, TData, TQueryKey>): UseQueryResult<TData, TError> {
+  const query = useQuery(options);
+  useQueryErrorReport(query.isError, query.error, options.queryKey, silent);
+  return query;
+}
+
+/**
+ * How urgently a failure must be reported: an invalid token (logs out) first, then a 401 (parks
+ * the session as expired), then any other error.
+ */
+function failureRank(error: unknown): number {
+  const e = error as { code?: string; status?: number; response?: { status?: number } } | null;
+  if (e?.code === "SPA-AUTH_CLIENT-VM-IV02") return 0;
+  if ((e?.status ?? e?.response?.status) === 401) return 1;
+  return 2;
+}
+
+/**
+ * useApiQuery for a list of queries whose length varies, such as one per resource. One failing
+ * query is reported, as useApiQuery reports one: auth handling, then one error snackbar. The most
+ * urgent failure wins, so an ended session is handled whichever query saw it.
+ */
+export function useApiQueries<TQueryFnData, TError = unknown>(
+  queries: Array<UseQueryOptions<TQueryFnData, TError, TQueryFnData, QueryKey>>,
+  { silent = false }: { silent?: boolean } = {},
+): Array<UseQueryResult<TQueryFnData, TError>> {
+  const results = useQueries({ queries }) as Array<UseQueryResult<TQueryFnData, TError>>;
+  const failed = results.reduce(
+    (best, r, i) =>
+      r.isError && (best < 0 || failureRank(r.error) < failureRank(results[best].error))
+        ? i
+        : best,
+    -1,
+  );
+  useQueryErrorReport(
+    failed >= 0,
+    failed >= 0 ? results[failed].error : null,
+    failed >= 0 ? queries[failed].queryKey : undefined,
+    silent,
+  );
+  return results;
+}
+
+/** What useApiQuery does when its query fails: auth handling, then one error snackbar. */
+function useQueryErrorReport(
+  isError: boolean,
+  error: unknown,
+  queryKey: QueryKey | undefined,
+  silent: boolean,
+) {
   const { pushSnackBar } = useSnackBar();
   const { isAuthenticated, logout } = useAuthHooks();
   // No useTrack() here: this hook reports nothing itself, and it is
@@ -253,12 +303,11 @@ export function useApiQuery<
     () => markSessionExpired(stripBasePath(window.location.pathname)),
     [],
   );
-  const query = useQuery(options);
   const lastErrorMessageRef = useRef<string | null>(null);
   const handledErrorRef = useRef<unknown>(undefined);
 
   useEffect(() => {
-    if (!query.isError) {
+    if (!isError) {
       lastErrorMessageRef.current = null;
       handledErrorRef.current = undefined;
       return;
@@ -277,13 +326,13 @@ export function useApiQuery<
     // many callers that build `queryKey` inline (a fresh array each time), and
     // without this an invalidated session would call `logout()` — a redirect —
     // repeatedly while the error sticks around.
-    if (handledErrorRef.current === query.error) {
+    if (handledErrorRef.current === error) {
       return;
     }
-    handledErrorRef.current = query.error;
+    handledErrorRef.current = error;
 
     // Auth failures are handled (and can log the user out) even when silent.
-    if (handleAuthAndExpectedErrors(query.error, logout, reportSessionExpired)) {
+    if (handleAuthAndExpectedErrors(error, logout, reportSessionExpired)) {
       lastErrorMessageRef.current = null;
       return;
     }
@@ -294,7 +343,7 @@ export function useApiQuery<
     }
 
     // Determine API call name for error message
-    const queryTarget = getQueryTarget(options.queryKey);
+    const queryTarget = getQueryTarget(queryKey ?? []);
     let apiCallName = "data";
     // Map common query targets to user-friendly API call names
     switch (queryTarget.toLowerCase()) {
@@ -331,7 +380,7 @@ export function useApiQuery<
     }
 
     lastErrorMessageRef.current = errorMessage;
-    if ((query.error as { status?: number })?.status === 404) {
+    if ((error as { status?: number })?.status === 404) {
       // Intentionally suppress 404 snackbars for optional-resource lookups
       // (for example: feature/existence checks where "not found" is expected UX).
       // Do not rely on this for required-resource queries (detail pages, mandatory
@@ -343,16 +392,15 @@ export function useApiQuery<
     pushSnackBar({ message: errorMessage, type: "error" });
   }, [
     isAuthenticated,
-    options.queryKey,
+    queryKey,
     pushSnackBar,
-    query.error,
-    query.isError,
+    error,
+    isError,
     logout,
     reportSessionExpired,
     silent,
   ]);
 
-  return query;
 }
 
 /** Pulls the HTTP status off the error the http helpers throw, if present. */

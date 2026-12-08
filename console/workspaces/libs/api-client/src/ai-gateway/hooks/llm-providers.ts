@@ -18,7 +18,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuthHooks } from "@agent-management-platform/auth";
-import { useApiMutation, useApiQuery } from "../../shared/react-query-notifications";
+import { useApiMutation, useApiQueries, useApiQuery } from "../../shared/react-query-notifications";
 import { useUIModulePresent } from "../../shared/useUIModulePresent";
 import { POLL_INTERVAL, transitionRefetchInterval } from "../../shared/utils";
 import type {
@@ -410,6 +410,34 @@ export function useListLLMProviderAPIKeys(params: ListLLMProviderAPIKeysPathPara
     queryFn: () => listLLMProviderAPIKeys(params, getToken),
     enabled: gatewayPresent && !!(params.orgName && params.providerId),
   });
+}
+
+/**
+ * The API keys of each provider in `providerIds`, for the organization's Credentials page.
+ * Shares the cache of useListLLMProviderAPIKeys, so its mutations refresh it.
+ */
+export function useLLMProvidersAPIKeys(orgName: string | undefined, providerIds: string[]) {
+  const gatewayPresent = useUIModulePresent("ai-gateway");
+  const { getToken } = useAuthHooks();
+  const keys = useApiQueries(
+    providerIds.map((providerId) => ({
+      queryKey: ["llm-provider-api-keys", orgName, providerId],
+      queryFn: () => listLLMProviderAPIKeys({ orgName, providerId }, getToken),
+      enabled: gatewayPresent && !!orgName,
+    })),
+  );
+  return {
+    keys: keys.flatMap((k, i) =>
+      (k.data?.keys ?? []).map((key) => ({ ...key, providerId: providerIds[i] })),
+    ),
+    isLoading: keys.some((k) => k.isLoading),
+    isError: keys.some((k) => k.isError),
+  };
+}
+
+/** A unique name for a new API key on the provider with the given handle. */
+export function llmProviderAPIKeyName(providerHandle: string): string {
+  return `provider-${providerHandle}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
 export function useCreateLLMProviderAPIKey() {
