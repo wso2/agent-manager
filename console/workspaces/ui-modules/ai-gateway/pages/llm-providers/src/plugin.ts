@@ -30,6 +30,7 @@ import {
 } from "@agent-management-platform/types";
 import { generatePath, useParams } from "react-router-dom";
 import { useListLLMProviders } from "@agent-management-platform/api-client";
+import { useLLMProviderAPIKeySource } from "./hooks/useLLMProviderAPIKeySource";
 
 // Route-map shorthands (absolute paths, used for both routes and links).
 const orgNav = absoluteRouteMap.children.org.children;
@@ -116,6 +117,20 @@ export const llmProvidersPlugin: PluginManifest = {
       icon: Network,
       route: orgNav.llmProviders,
       useActivation: useResourcesNav,
+    },
+    {
+      // The organization's Credentials page lists these providers' API keys with other resources'.
+      type: "api-key-source",
+      id: "llm-provider-api-keys",
+      resourceType: "LLM Service Provider",
+      order: 10,
+      useSource: useLLMProviderAPIKeySource,
+      // Listing a provider's keys needs the key permission, not only read: a viewer without it
+      // has no keys to see here, and would only be refused once per provider.
+      useActivation: () => {
+        const { hasAccess } = useFeatureManagement();
+        return hasAccess("llm_provider_read") && hasAccess("llm_provider_api_key_manage");
+      },
     },
   ],
 };

@@ -31,6 +31,7 @@ import {
   useUnsavedChangesGuard,
 } from "@agent-management-platform/shared-component";
 import {
+  llmProviderAPIKeyName,
   useCreateLLMProviderAPIKey,
   useListGateways,
   useListLLMDeployments,
@@ -270,8 +271,7 @@ export function LLMProviderOverviewTab({
     if (!orgName || !providerId || endpoints.length === 0) return;
     setApiKeyError(null);
     setGeneratedApiKey(null);
-    const randomSuffix = Math.random().toString(36).slice(2, 10);
-    const keyName = `provider-${providerData?.id ?? "unknown"}-${randomSuffix}`;
+    const keyName = llmProviderAPIKeyName(providerData?.id ?? "unknown");
     try {
       const res = await createApiKey.mutateAsync({
         params: { orgName, providerId },

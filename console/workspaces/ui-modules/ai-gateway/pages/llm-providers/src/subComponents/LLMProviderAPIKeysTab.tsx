@@ -17,6 +17,7 @@
  */
 
 import {
+  llmProviderAPIKeyName,
   useCreateLLMProviderAPIKey,
   useListLLMProviderAPIKeys,
   useRevokeLLMProviderAPIKey,
@@ -73,8 +74,7 @@ export function LLMProviderAPIKeysTab({
 
   const handleCreate = async ({ displayName, expiresAt }: CreateAPIKeyInput) => {
     if (!orgName || !providerId) return undefined;
-    const randomSuffix = Math.random().toString(36).slice(2, 10);
-    const name = `provider-${providerData?.id ?? providerId}-${randomSuffix}`;
+    const name = llmProviderAPIKeyName(providerData?.id ?? providerId);
     const res = await createKey({
       params: { orgName, providerId },
       body: { name, displayName, expiresAt },
