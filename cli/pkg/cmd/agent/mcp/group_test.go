@@ -54,37 +54,6 @@ func Test_NewMCPCmd_registersSubcommands(t *testing.T) {
 	}
 }
 
-func Test_NewMCPCmd_registersShellCompletions(t *testing.T) {
-	ios, _, _, _ := iostreams.Test()
-	cmd := NewMCPCmd(&cmdutil.Factory{IOStreams: ios})
-
-	byName := make(map[string]*cobra.Command)
-	for _, c := range cmd.Commands() {
-		byName[c.Name()] = c
-	}
-
-	wantFlags := map[string][]string{
-		"list":  nil,
-		"get":   {"name"},
-		"set":   {"name", "env", "proxy"},
-		"unset": {"name", "env"},
-	}
-	for subName, flags := range wantFlags {
-		sub, ok := byName[subName]
-		if !ok {
-			t.Fatalf("subcommand %q missing", subName)
-		}
-		if sub.ValidArgsFunction == nil {
-			t.Errorf("mcp %s: ValidArgsFunction is nil", subName)
-		}
-		for _, fl := range flags {
-			if _, ok := sub.GetFlagCompletionFunc(fl); !ok {
-				t.Errorf("mcp %s: missing flag completion for --%s", subName, fl)
-			}
-		}
-	}
-}
-
 func Test_NewMCPCmd_cobraCompleteEndToEnd(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

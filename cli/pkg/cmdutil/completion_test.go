@@ -20,11 +20,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -556,6 +558,24 @@ func TestCompleteBuildableAgents_AllExternalReturnsEmpty(t *testing.T) {
 	}
 }
 
+func newTestFactory(t *testing.T, serverURL, org string) *Factory {
+	t.Helper()
+	client, err := amsvc.NewClientWithResponses(serverURL)
+	if err != nil {
+		t.Fatalf("new client: %v", err)
+	}
+	cfg := &config.Config{
+		CurrentInstance: "default",
+		Instances: map[string]config.Instance{
+			"default": {URL: serverURL, CurrentOrg: org},
+		},
+	}
+	return &Factory{
+		Config:       func() (*config.Config, error) { return cfg, nil },
+		AgentManager: func(context.Context) (*amsvc.ClientWithResponses, error) { return client, nil },
+	}
+}
+
 func newEnvironmentServer(t *testing.T, expectedOrg string, status int, names []string) (*Factory, func()) {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -572,24 +592,7 @@ func newEnvironmentServer(t *testing.T, expectedOrg string, status int, names []
 			_ = json.NewEncoder(w).Encode(envs)
 		}
 	}))
-	client, err := amsvc.NewClientWithResponses(server.URL)
-	if err != nil {
-		server.Close()
-		t.Fatalf("new client: %v", err)
-	}
-	cfg := &config.Config{
-		CurrentInstance: "default",
-		Instances: map[string]config.Instance{
-			"default": {URL: server.URL, CurrentOrg: expectedOrg},
-		},
-	}
-	f := &Factory{
-		Config: func() (*config.Config, error) { return cfg, nil },
-		AgentManager: func(context.Context) (*amsvc.ClientWithResponses, error) {
-			return client, nil
-		},
-	}
-	return f, server.Close
+	return newTestFactory(t, server.URL, expectedOrg), server.Close
 }
 
 func TestCompleteEnvironments_ReturnsSortedNames(t *testing.T) {
@@ -604,6 +607,40 @@ func TestCompleteEnvironments_ReturnsSortedNames(t *testing.T) {
 	want := []string{"dev", "prod", "staging"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("CompleteEnvironments = %v, want %v", got, want)
+	}
+}
+
+func TestCompleteEnvironments_FollowsPagination(t *testing.T) {
+	total := completionPageLimit + 2
+	all := make([]amsvc.Environment, total)
+	for i := range all {
+		all[i] = amsvc.Environment{Name: fmt.Sprintf("env-%03d", total-i), CreatedAt: time.Now().UTC()}
+	}
+	var pages int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		pages++
+		offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		end := offset + limit
+		if end > len(all) {
+			end = len(all)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(all[offset:end])
+	}))
+	defer server.Close()
+
+	cmd := newCmdWithCtx(context.Background())
+	cmd.Flags().String("org", "", "")
+	cmd.Flags().String("project", "", "")
+
+	got := CompleteEnvironments(cmd, newTestFactory(t, server.URL, "acme"))
+	if pages != 2 {
+		t.Errorf("pages fetched = %d, want 2", pages)
+	}
+	if len(got) != total || got[0] != "env-001" || got[total-1] != fmt.Sprintf("env-%03d", total) {
+		t.Errorf("CompleteEnvironments len=%d first=%q last=%q, want %d items env-001..env-%03d",
+			len(got), got[0], got[len(got)-1], total, total)
 	}
 }
 
@@ -652,29 +689,13 @@ func newMCPProxyServer(t *testing.T, expectedOrg, expectedProj string, status in
 				items = append(items, amsvc.MCPProxyListItem{Id: h})
 			}
 			_ = json.NewEncoder(w).Encode(amsvc.MCPProxyListResponse{
-				Count: int32(len(items)),
-				List:  items,
+				Count:      int32(len(items)),
+				List:       items,
+				Pagination: amsvc.PaginationInfo{Count: len(items), Limit: completionPageLimit, Offset: 0},
 			})
 		}
 	}))
-	client, err := amsvc.NewClientWithResponses(server.URL)
-	if err != nil {
-		server.Close()
-		t.Fatalf("new client: %v", err)
-	}
-	cfg := &config.Config{
-		CurrentInstance: "default",
-		Instances: map[string]config.Instance{
-			"default": {URL: server.URL, CurrentOrg: expectedOrg},
-		},
-	}
-	f := &Factory{
-		Config: func() (*config.Config, error) { return cfg, nil },
-		AgentManager: func(context.Context) (*amsvc.ClientWithResponses, error) {
-			return client, nil
-		},
-	}
-	return f, server.Close
+	return newTestFactory(t, server.URL, expectedOrg), server.Close
 }
 
 func strPtr(s string) *string { return &s }
@@ -720,6 +741,50 @@ func TestCompleteMCPProxies_IncludesProjectParamWhenResolved(t *testing.T) {
 	}
 }
 
+func TestCompleteMCPProxies_FollowsPagination(t *testing.T) {
+	pages := [][]amsvc.MCPProxyListItem{
+		{{Id: strPtr("zeta-mcp")}, {Id: strPtr("mid-mcp")}},
+		{{Id: strPtr("alpha-mcp")}},
+	}
+	var calls int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if gotProj := r.URL.Query().Get("project"); gotProj != "triage" {
+			t.Errorf("query project = %q, want triage", gotProj)
+		}
+		offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+		var page []amsvc.MCPProxyListItem
+		switch offset {
+		case 0:
+			page = pages[0]
+		case 2:
+			page = pages[1]
+		default:
+			t.Errorf("unexpected offset %d", offset)
+		}
+		calls++
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(amsvc.MCPProxyListResponse{
+			Count:      int32(len(page)),
+			List:       page,
+			Pagination: amsvc.PaginationInfo{Count: 3, Limit: 2, Offset: offset},
+		})
+	}))
+	defer server.Close()
+
+	cmd := newCmdWithCtx(context.Background())
+	cmd.Flags().String("org", "", "")
+	cmd.Flags().String("project", "", "")
+	if err := cmd.Flags().Set("project", "triage"); err != nil {
+		t.Fatalf("set project flag: %v", err)
+	}
+
+	got := CompleteMCPProxies(cmd, newTestFactory(t, server.URL, "acme"))
+	want := []string{"alpha-mcp", "mid-mcp", "zeta-mcp"}
+	if calls != 2 || !reflect.DeepEqual(got, want) {
+		t.Errorf("CompleteMCPProxies = %v (calls=%d), want %v (calls=2)", got, calls, want)
+	}
+}
+
 func TestCompleteMCPProxies_ServerErrorReturnsNil(t *testing.T) {
 	f, cleanup := newMCPProxyServer(t, "acme", "", http.StatusInternalServerError, nil)
 	defer cleanup()
@@ -745,27 +810,13 @@ func newAgentConfigServer(t *testing.T, expectedOrg, expectedProj, expectedAgent
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
 		if status == http.StatusOK {
-			_ = json.NewEncoder(w).Encode(amsvc.AgentModelConfigListResponse{Configs: configs})
+			_ = json.NewEncoder(w).Encode(amsvc.AgentModelConfigListResponse{
+				Configs:    configs,
+				Pagination: amsvc.PaginationInfo{Count: len(configs), Limit: completionPageLimit, Offset: 0},
+			})
 		}
 	}))
-	client, err := amsvc.NewClientWithResponses(server.URL)
-	if err != nil {
-		server.Close()
-		t.Fatalf("new client: %v", err)
-	}
-	cfg := &config.Config{
-		CurrentInstance: "default",
-		Instances: map[string]config.Instance{
-			"default": {URL: server.URL, CurrentOrg: expectedOrg},
-		},
-	}
-	f := &Factory{
-		Config: func() (*config.Config, error) { return cfg, nil },
-		AgentManager: func(context.Context) (*amsvc.ClientWithResponses, error) {
-			return client, nil
-		},
-	}
-	return f, server.Close
+	return newTestFactory(t, server.URL, expectedOrg), server.Close
 }
 
 func TestCompleteAgentMCPConfigs_FiltersTypeAndSorts(t *testing.T) {
@@ -788,6 +839,48 @@ func TestCompleteAgentMCPConfigs_FiltersTypeAndSorts(t *testing.T) {
 	want := []string{"tools-alpha", "tools-zeta"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("CompleteAgentMCPConfigs = %v, want %v", got, want)
+	}
+}
+
+func TestCompleteAgentMCPConfigs_FollowsPaginationWithMixedTypes(t *testing.T) {
+	var calls int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+		var page []amsvc.AgentModelConfigListItem
+		switch offset {
+		case 0:
+			// Mixed types verify offset advances by raw page length (2), not filtered count (1).
+			page = []amsvc.AgentModelConfigListItem{
+				{Name: "tools-zeta", Type: "mcp"},
+				{Name: "openai-main", Type: "llm"},
+			}
+		case 2:
+			page = []amsvc.AgentModelConfigListItem{
+				{Name: "tools-alpha", Type: "mcp"},
+			}
+		default:
+			t.Errorf("unexpected offset %d", offset)
+		}
+		calls++
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(amsvc.AgentModelConfigListResponse{
+			Configs:    page,
+			Pagination: amsvc.PaginationInfo{Count: 3, Limit: 2, Offset: offset},
+		})
+	}))
+	defer server.Close()
+
+	cmd := newCmdWithCtx(context.Background())
+	cmd.Flags().String("org", "", "")
+	cmd.Flags().String("project", "", "")
+	if err := cmd.Flags().Set("project", "triage"); err != nil {
+		t.Fatalf("set project flag: %v", err)
+	}
+
+	got := CompleteAgentMCPConfigs(cmd, newTestFactory(t, server.URL, "acme"), []string{"order-bot"})
+	want := []string{"tools-alpha", "tools-zeta"}
+	if calls != 2 || !reflect.DeepEqual(got, want) {
+		t.Errorf("CompleteAgentMCPConfigs = %v (calls=%d), want %v (calls=2)", got, calls, want)
 	}
 }
 
@@ -898,6 +991,35 @@ func TestCompleteAgentLLMConfigs_FiltersTypeAndSorts(t *testing.T) {
 	want := []string{"fallback-llm", "primary-llm"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("CompleteAgentLLMConfigs = %v, want %v", got, want)
+	}
+}
+
+func TestCompleteAgentLLMConfigs_KeepsPartialResultsOnLaterPageError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+		w.Header().Set("Content-Type", "application/json")
+		if offset == 0 {
+			_ = json.NewEncoder(w).Encode(amsvc.AgentModelConfigListResponse{
+				Configs:    []amsvc.AgentModelConfigListItem{{Name: "primary-llm", Type: "llm"}},
+				Pagination: amsvc.PaginationInfo{Count: 2, Limit: 1, Offset: 0},
+			})
+			return
+		}
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer server.Close()
+
+	cmd := newCmdWithCtx(context.Background())
+	cmd.Flags().String("org", "", "")
+	cmd.Flags().String("project", "", "")
+	if err := cmd.Flags().Set("project", "triage"); err != nil {
+		t.Fatalf("set project flag: %v", err)
+	}
+
+	got := CompleteAgentLLMConfigs(cmd, newTestFactory(t, server.URL, "acme"), []string{"order-bot"})
+	want := []string{"primary-llm"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("CompleteAgentLLMConfigs partial = %v, want %v", got, want)
 	}
 }
 

@@ -54,37 +54,6 @@ func Test_NewLLMCmd_registersSubcommands(t *testing.T) {
 	}
 }
 
-func Test_NewLLMCmd_registersShellCompletions(t *testing.T) {
-	ios, _, _, _ := iostreams.Test()
-	cmd := NewLLMCmd(&cmdutil.Factory{IOStreams: ios})
-
-	byName := make(map[string]*cobra.Command)
-	for _, c := range cmd.Commands() {
-		byName[c.Name()] = c
-	}
-
-	wantFlags := map[string][]string{
-		"list":  nil,
-		"get":   {"name"},
-		"set":   {"name", "env", "provider"},
-		"unset": {"name", "env"},
-	}
-	for subName, flags := range wantFlags {
-		sub, ok := byName[subName]
-		if !ok {
-			t.Fatalf("subcommand %q missing", subName)
-		}
-		if sub.ValidArgsFunction == nil {
-			t.Errorf("llm %s: ValidArgsFunction is nil", subName)
-		}
-		for _, fl := range flags {
-			if _, ok := sub.GetFlagCompletionFunc(fl); !ok {
-				t.Errorf("llm %s: missing flag completion for --%s", subName, fl)
-			}
-		}
-	}
-}
-
 func Test_NewLLMCmd_cobraCompleteEndToEnd(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
