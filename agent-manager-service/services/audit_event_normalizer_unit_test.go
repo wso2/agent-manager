@@ -320,6 +320,51 @@ func TestNormalizeAuditDocument_ControlPlaneAgentAttribution(t *testing.T) {
 	}
 }
 
+// The records added for Shadow Agent Discovery, event deliveries and
+// background work normalise like any control-plane record: the system actor,
+// its outcome, and the agent named by projectName and details.agentName.
+func TestNormalizeAuditDocument_NewControlPlaneRecords(t *testing.T) {
+	idx := auditTestIndex(t)
+	cp := func(ev map[string]any) map[string]any {
+		ev["ouId"] = auditTestOUID
+		return map[string]any{
+			"audit_source": auditSourceControlPlane, "log_type": "audit",
+			"@timestamp": auditFixtureTime.Format(time.RFC3339Nano), "event": ev,
+		}
+	}
+
+	onboard := normalizeAuditDocument("", cp(map[string]any{
+		"action": "shadow-finding:onboard", "outcome": "success", "actorType": "user", "actorId": "u-1",
+		"resourceType": "shadow-finding", "resourceId": "f-1", "projectName": "default",
+		"details": map[string]any{"projectName": "default", "agentName": "ext-audit-agent"},
+	}), idx)
+	assert.Equal(t, "shadow-finding:onboard", onboard.Action)
+	require.NotNil(t, onboard.Agent.Get(), "an onboarded finding links to its agent")
+	assert.Equal(t, "ext-audit-agent", onboard.Agent.Get().Name)
+
+	scan := normalizeAuditDocument("", cp(map[string]any{
+		"action": "system:shadow-scan-finished", "outcome": "failure",
+		"actorType": "system", "actorId": "system:shadow-agent-scanner", "onBehalfOf": "u-1",
+		"resourceType": "shadow-scan", "resourceId": "s-1",
+	}), idx)
+	assert.Equal(t, "SYSTEM", scan.Actor.Type)
+	assert.Equal(t, "system:shadow-agent-scanner", scan.Actor.Display)
+	assert.Equal(t, AuditOutcomeFailed, string(scan.Outcome))
+	require.NotNil(t, scan.OnBehalfOf.Get())
+	assert.Equal(t, "u-1", scan.OnBehalfOf.Get().Subject)
+	assert.Nil(t, scan.Agent.Get())
+
+	delivery := normalizeAuditDocument("", cp(map[string]any{
+		"action": "system:event-delivery", "outcome": "success",
+		"actorType": "system", "actorId": "system:event-dispatcher",
+		"resourceType": "event-destination", "resourceId": "d-1", "resourceName": "pager",
+		"projectName": "default", "details": map[string]any{"agentName": "int-audit-agent"},
+	}), idx)
+	assert.Equal(t, AuditOutcomeSuccess, string(delivery.Outcome))
+	require.NotNil(t, delivery.Agent.Get())
+	assert.Equal(t, "int-audit-agent", delivery.Agent.Get().Name)
+}
+
 func TestNormalizeAuditDocument_ActChainOutermostFirst(t *testing.T) {
 	doc := map[string]any{
 		"audit_source": auditSourceGateway,

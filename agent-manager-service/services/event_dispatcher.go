@@ -491,6 +491,9 @@ func recordEventDelivery(
 	if delivery.ProjectName != "" {
 		opts = append(opts, audit.Project(delivery.ProjectName))
 	}
+	if delivery.AgentName != "" {
+		opts = append(opts, audit.Detail("agentName", delivery.AgentName))
+	}
 	if delivery.Environment != "" {
 		opts = append(opts, audit.Environment(delivery.Environment))
 	}

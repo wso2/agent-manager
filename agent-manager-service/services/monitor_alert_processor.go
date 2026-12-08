@@ -196,6 +196,9 @@ func recordMonitorAlertFired(ctx context.Context, w *models.MonitorAlert, run mo
 	if run.Project != "" {
 		opts = append(opts, audit.Project(run.Project))
 	}
+	if run.Agent != "" {
+		opts = append(opts, audit.Detail("agentName", run.Agent))
+	}
 	if run.Environment != "" {
 		opts = append(opts, audit.Environment(run.Environment))
 	}

@@ -385,6 +385,8 @@ func init() {
 		"statusCode":      KindCount,
 		"monitorAlert":    KindFlag,
 		"subscriptions":   KindCount,
+		// The agent an agent-scoped event is about, for the agent filter.
+		"agentName": KindName,
 	})
 	// What the sync added, as it reports it: resource, scope, role and client
 	// names, never a secret. Critical, like every change of who holds which
@@ -402,6 +404,7 @@ func init() {
 		"notifications":      KindCount,
 		"breachedThresholds": KindNameList,
 		"runFailed":          KindFlag,
+		"agentName":          KindName,
 	})
 
 	// A connection is recorded by provider and the scheme and host of its
