@@ -44,6 +44,9 @@ var controllerConstructors = []any{
 	controllers.NewInfraResourceController,
 	controllers.NewAgentTokenController,
 	controllers.NewEnvironmentController,
+	controllers.NewIdentityProviderController,
+	controllers.NewSettingsController,
+	controllers.NewOAuth2KeyController,
 	controllers.NewIdentityController,
 	controllers.NewEventsController,
 }

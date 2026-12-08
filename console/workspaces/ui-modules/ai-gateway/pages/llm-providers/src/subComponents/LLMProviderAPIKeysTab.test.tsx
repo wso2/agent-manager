@@ -26,7 +26,9 @@ const hoisted = vi.hoisted(() => ({
   revoke: { mutate: vi.fn(), isPending: false },
 }));
 
-vi.mock("@agent-management-platform/api-client", () => ({
+vi.mock("@agent-management-platform/api-client", async (importOriginal) => ({
+  llmProviderAPIKeyName: (await importOriginal<typeof import("@agent-management-platform/api-client")>())
+    .llmProviderAPIKeyName,
   ConsoleAction: {},
   useTrack: () => ({ track: vi.fn() }),
   useListLLMProviderAPIKeys: (args: unknown) => {

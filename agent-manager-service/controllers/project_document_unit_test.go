@@ -34,7 +34,7 @@ import (
 
 // projectDoc builds a Project document body with the given name and raw spec.
 func projectDoc(name, rawSpec string) string {
-	return `{"apiVersion":"` + documentGroupVersion + `","kind":"Project","metadata":{"name":"` + name + `"},"spec":` + rawSpec + `}`
+	return `{"apiVersion":"` + utils.DocumentGroupVersion + `","kind":"Project","metadata":{"name":"` + name + `"},"spec":` + rawSpec + `}`
 }
 
 func TestProjectDocument_Renders(t *testing.T) {
@@ -64,9 +64,9 @@ func TestProjectDocument_DecodeRejects(t *testing.T) {
 		"not json":    {`{`, "malformed body"},
 		"wrong type":  {`{"apiVersion":1}`, "invalid document"},
 		"api version": {`{"apiVersion":"x/v1","kind":"Project","metadata":{"name":"p"},"spec":{}}`, "apiVersion must be"},
-		"kind":        {`{"apiVersion":"` + documentGroupVersion + `","kind":"Agent","metadata":{"name":"p"},"spec":{}}`, "kind must be"},
+		"kind":        {`{"apiVersion":"` + utils.DocumentGroupVersion + `","kind":"Agent","metadata":{"name":"p"},"spec":{}}`, "kind must be"},
 		"no name":     {projectDoc(" ", `{"displayName":"P"}`), "metadata.name is required"},
-		"no spec":     {`{"apiVersion":"` + documentGroupVersion + `","kind":"Project","metadata":{"name":"p"}}`, "spec is required"},
+		"no spec":     {`{"apiVersion":"` + utils.DocumentGroupVersion + `","kind":"Project","metadata":{"name":"p"}}`, "spec is required"},
 		"null spec":   {projectDoc("p", `null`), "spec is required"},
 	} {
 		_, err := projectCreateFromDocument([]byte(tc.body))
