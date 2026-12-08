@@ -15,9 +15,9 @@ How to see what your agents spend on LLM calls, and how to cap it with budgets. 
 - The gateway has cost tracking and budgets switched on in its configuration:
 
   ```toml
-  [ai_cost_management.tracking]
+  [ai_cost.tracking]
   enabled = true
-  [ai_cost_management.budgets]
+  [ai_cost.budgets]
   enabled = true
   ```
 

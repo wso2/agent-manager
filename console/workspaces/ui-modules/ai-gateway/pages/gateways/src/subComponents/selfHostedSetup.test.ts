@@ -43,8 +43,18 @@ describe("dockerCommands", () => {
     expect(configure).toContain("api-platform.env");
     expect(configure).toContain(`APIP_GW_CONTROLLER_CONTROLPLANE_HOST=${HOST}`);
     expect(configure).toContain(`APIP_GW_CONTROLLER_CONTROLPLANE_TOKEN=${TOKEN}`);
-    expect(configure).toContain("APIP_GW_AI_COST_MANAGEMENT_TRACKING_ENABLED=true");
-    expect(configure).toContain("APIP_GW_AI_COST_MANAGEMENT_BUDGETS_ENABLED=true");
+  });
+
+  // The gateway reads these only from its config file. Reconfigure shows the command again,
+  // so a second run must not add the tables twice, which the gateway cannot parse.
+  it("turns on budgets and cost tracking in configs/config.toml, once", () => {
+    const { configure } = dockerCommands("2026.09.24", HOST, TOKEN);
+    expect(configure).toContain(
+      "grep -q '^\\[ai_cost\\.' configs/config.toml || cat >> configs/config.toml << 'TOML'",
+    );
+    expect(configure).toContain("[ai_cost.tracking]\nenabled = true");
+    expect(configure).toContain("[ai_cost.budgets]\nenabled = true");
+    expect(configure).not.toContain("APIP_GW_AI_COST");
   });
 
   it("runs setup.sh before the configure step", () => {

@@ -20,6 +20,7 @@ import type { GatewayTokenInfo } from "@agent-management-platform/types";
 
 const RELEASE_BASE_URL = "https://github.com/wso2/api-platform/releases/download/ai-gateway";
 const ENV_FILE = "api-platform.env";
+const CONFIG_FILE = "configs/config.toml";
 
 /** Config carries the gateway version with or without the leading "v". */
 const bareVersion = (version: string): string => version.replace(/^v/, "");
@@ -38,12 +39,20 @@ export function dockerCommands(version: string, cpHost: string, token: string): 
     download: `curl -sLO ${RELEASE_BASE_URL}/v${bare}/${distribution}.zip && unzip ${distribution}.zip`,
     setup: `cd ${distribution} && ./scripts/setup.sh`,
     // Budgets and AI cost tracking are off by default on a gateway; Agent Manager uses both.
+    // The gateway reads them only from its config file, and Reconfigure shows this again, so
+    // the tables are added only when the file has none.
     configure: `cat >> ${ENV_FILE} << 'ENVFILE'
 APIP_GW_CONTROLLER_CONTROLPLANE_HOST=${cpHost}
 APIP_GW_CONTROLLER_CONTROLPLANE_TOKEN=${token}
-APIP_GW_AI_COST_MANAGEMENT_TRACKING_ENABLED=true
-APIP_GW_AI_COST_MANAGEMENT_BUDGETS_ENABLED=true
-ENVFILE`,
+ENVFILE
+grep -q '^\\[ai_cost\\.' ${CONFIG_FILE} || cat >> ${CONFIG_FILE} << 'TOML'
+
+[ai_cost.tracking]
+enabled = true
+
+[ai_cost.budgets]
+enabled = true
+TOML`,
     start: "docker compose up",
   };
 }
