@@ -59,6 +59,13 @@ import {
   withPoliciesAdded,
 } from "./subscriptionPolicies";
 
+/** Whether a plan's expiry time has passed. An expired plan counts as inactive. */
+export const isExpired = (plan: { expiryTime?: string }, now: number = Date.now()): boolean => {
+  if (!plan.expiryTime) return false;
+  const at = Date.parse(plan.expiryTime);
+  return !Number.isNaN(at) && at <= now;
+};
+
 /** One card: a plan of the organization, or a handle the proxy offers that isn't listed. */
 export type PlanOption = {
   id: string;
@@ -66,7 +73,10 @@ export type PlanOption = {
   description?: string;
   expiryTime?: string;
   status?: SubscriptionPlan["status"];
-  /** A deprecated plan can't be offered anew; one the proxy offers stays, and can be unticked. */
+  /**
+   * A deprecated (or inactive, or expired) plan can't be offered anew; one the proxy offers
+   * stays, and can be unticked.
+   */
   deprecated?: boolean;
   conditions?: SubscriptionPlan["conditions"];
 };
@@ -79,7 +89,9 @@ export type PlanOption = {
 export function planOptions(plans: SubscriptionPlan[], selected: string[]): PlanOption[] {
   const byId = new Map(plans.map((p) => [p.id, p]));
   const options: PlanOption[] = plans
-    .filter((p) => (p.status === "ACTIVE" && !p.deprecated) || selected.includes(p.id))
+    .filter(
+      (p) => (p.status === "ACTIVE" && !p.deprecated && !isExpired(p)) || selected.includes(p.id),
+    )
     .map((p) => ({
       id: p.id,
       displayName: p.displayName,
@@ -95,9 +107,9 @@ export function planOptions(plans: SubscriptionPlan[], selected: string[]): Plan
   return options;
 }
 
-/** Whether a plan can be offered anew: active and not deprecated. */
+/** Whether a plan can be offered anew: active, not expired and not deprecated. */
 export const isAvailable = (option: PlanOption): boolean =>
-  !option.deprecated && option.status === "ACTIVE";
+  !option.deprecated && option.status === "ACTIVE" && !isExpired(option);
 
 export function samePlans(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((id) => b.includes(id));
@@ -228,15 +240,14 @@ function PlanCard({
           <Box
             sx={{ alignItems: "center", display: "flex", gap: 1, minHeight: NAME_LINE_HEIGHT }}
           >
-            <PlanName
-              name={option.displayName}
-              unavailable={option.deprecated || option.status === "INACTIVE"}
-            />
+            <PlanName name={option.displayName} unavailable={!isAvailable(option)} />
             {/* A state: the status chip, in the Pending colour. */}
-            {(option.deprecated || option.status === "INACTIVE") && (
+            {!isAvailable(option) && option.status !== undefined && (
               <Chip
                 color="warning"
-                label={option.deprecated ? "Deprecated" : "Inactive"}
+                label={
+                  option.deprecated ? "Deprecated" : option.status === "INACTIVE" ? "Inactive" : "Expired"
+                }
                 size="small"
                 sx={{ flexShrink: 0 }}
                 variant="outlined"

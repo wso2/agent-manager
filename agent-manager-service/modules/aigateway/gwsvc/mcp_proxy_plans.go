@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -34,8 +35,8 @@ const planStatusActive = "ACTIVE"
 // offeredPlans checks the subscription plans an MCP proxy is asked to offer and returns the handles to store:
 // trimmed, without repeats, in the order given. A nil request is returned as nil, which on update keeps the
 // stored list; an empty list offers none.
-//   - Each added plan must exist in the organization, be active and not be deprecated.
-//   - A plan the proxy already offers is kept, even one since deactivated or deprecated, whatever else the list
+//   - Each added plan must exist in the organization, be active, not have expired and not be deprecated.
+//   - A plan the proxy already offers is kept, even one since deactivated, expired or deprecated, whatever else the list
 //     changes: it can be removed, but not added back.
 //
 // Plans come from the module that owns them (subscription.plans/v1), so without it no plan can be added.
@@ -83,6 +84,9 @@ func (s *MCPProxyService) offeredPlans(ctx context.Context, orgUUID string, requ
 		}
 		if p, found := byHandle[h]; !found || p.Status != planStatusActive {
 			return nil, fmt.Errorf("%w: subscription plan %q was not found or is not active", httpx.ErrInvalidInput, h)
+		}
+		if p := byHandle[h]; p.ExpiryTime != nil && !time.Now().Before(*p.ExpiryTime) {
+			return nil, fmt.Errorf("%w: subscription plan %q has expired and can't be offered", httpx.ErrInvalidInput, h)
 		}
 	}
 	return handles, nil

@@ -19,6 +19,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -29,6 +30,7 @@ import (
 
 func TestOfferedPlans(t *testing.T) {
 	ctx := context.Background()
+	past, future := time.Now().Add(-time.Hour), time.Now().Add(24*time.Hour)
 	plans := NewSubscriptionPlans()
 	plans.Use(func() (subplanv1.Source, bool) {
 		return planList{
@@ -36,6 +38,8 @@ func TestOfferedPlans(t *testing.T) {
 			{ID: "2", Handle: "silver", Status: "ACTIVE"},
 			{ID: "3", Handle: "old", Status: "INACTIVE"},
 			{ID: "4", Handle: "retired", Status: "ACTIVE", Deprecated: true},
+			{ID: "5", Handle: "lapsed", Status: "ACTIVE", ExpiryTime: &past},
+			{ID: "6", Handle: "later", Status: "ACTIVE", ExpiryTime: &future},
 		}, true
 	})
 	svc := &MCPProxyService{plans: plans}
@@ -64,6 +68,20 @@ func TestOfferedPlans(t *testing.T) {
 		got, err := svc.offeredPlans(ctx, "org", list("old", "gold"), []string{"old"})
 		require.NoError(t, err)
 		assert.Equal(t, []string{"old", "gold"}, got)
+	})
+
+	t.Run("an expired plan can't be added; one already offered stays, as an inactive one does", func(t *testing.T) {
+		_, err := svc.offeredPlans(ctx, "org", list("lapsed"), nil)
+		require.True(t, errors.Is(err, httpx.ErrInvalidInput), "expired plan: %v", err)
+		assert.Contains(t, err.Error(), "has expired")
+
+		got, err := svc.offeredPlans(ctx, "org", list("lapsed", "gold"), []string{"lapsed"})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"lapsed", "gold"}, got)
+
+		got, err = svc.offeredPlans(ctx, "org", list("later"), nil)
+		require.NoError(t, err, "a plan expiring later can be added")
+		assert.Equal(t, []string{"later"}, got)
 	})
 
 	t.Run("a deprecated plan can't be added; one already offered stays beside other changes", func(t *testing.T) {

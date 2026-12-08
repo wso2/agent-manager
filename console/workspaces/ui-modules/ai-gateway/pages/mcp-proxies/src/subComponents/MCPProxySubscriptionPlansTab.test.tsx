@@ -324,6 +324,21 @@ describe("MCPProxySubscriptionPlansTab", () => {
     expect(screen.queryByRole("checkbox", { name: "Paused" })).not.toBeInTheDocument();
   });
 
+  it("treats an expired plan as inactive: not offered anew, marked Expired while offered, gone once unticked", () => {
+    const past = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+    state.plans = [
+      ...state.plans,
+      plan("lapsed", "Lapsed", { expiryTime: past }),
+      plan("ended", "Ended", { expiryTime: past }),
+    ];
+    renderTab(proxy(["lapsed"], allPolicies));
+    expect(screen.queryByRole("checkbox", { name: "Ended" })).not.toBeInTheDocument();
+    const lapsed = screen.getByRole("checkbox", { name: "Lapsed" });
+    expect(within(lapsed).getByText("Expired")).toBeInTheDocument();
+    fireEvent.click(lapsed);
+    expect(screen.queryByRole("checkbox", { name: "Lapsed" })).not.toBeInTheDocument();
+  });
+
   it("checks on hover whether a name or description is cut short", () => {
     renderTab(proxy(["gold"], allPolicies));
     const gold = screen.getByRole("checkbox", { name: "Gold" });
