@@ -18,6 +18,7 @@
 
 import { useEffect, useState } from "react";
 import {
+  Box,
   Button,
   IconButton,
   Chip,
@@ -217,24 +218,27 @@ export function BudgetsTab({
   }, [data, page, rowsPerPage, total]);
   const isEmpty = isListEmpty({ isLoading, count: total, isFiltered });
   useEffect(() => onEmptyChange?.(isEmpty), [isEmpty, onEmptyChange]);
+  // TextInput fills its container, so the container sets the filter's width.
   const statusSelect = (
-    <TextInput
-      select
-      size="small"
-      value={statusFilter}
-      onChange={(e) => {
-        setStatusFilter(e.target.value as StatusFilter);
-        setPage(0);
-      }}
-      sx={{ minWidth: 200, flexShrink: 0, ...TOOLBAR_FIELD_SX }}
-      slotProps={{ htmlInput: { "aria-label": "Filter by status" } }}
-    >
-      {STATUS_FILTERS.map((f) => (
-        <MenuItem key={f.value} value={f.value}>
-          {f.label}
-        </MenuItem>
-      ))}
-    </TextInput>
+    <Box sx={{ width: { md: 200 }, flexShrink: 0 }}>
+      <TextInput
+        select
+        size="small"
+        value={statusFilter}
+        onChange={(e) => {
+          setStatusFilter(e.target.value as StatusFilter);
+          setPage(0);
+        }}
+        sx={TOOLBAR_FIELD_SX}
+        slotProps={{ htmlInput: { "aria-label": "Filter by status" } }}
+      >
+        {STATUS_FILTERS.map((f) => (
+          <MenuItem key={f.value} value={f.value}>
+            {f.label}
+          </MenuItem>
+        ))}
+      </TextInput>
+    </Box>
   );
 
   return (

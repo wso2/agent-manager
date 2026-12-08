@@ -18,6 +18,7 @@
 
 import { useEffect, useState } from "react";
 import {
+  Box,
   ListingTable,
   MenuItem,
   SearchBar,
@@ -71,28 +72,31 @@ export function PricingList({ orgName }: { orgName?: string }) {
   const isEmpty = isListEmpty({ isLoading, count: total, isFiltered });
   const updated = formatUpdated(data?.updatedAt);
 
+  // TextInput fills its container; wide enough for the longest provider name.
   const providerSelect = (
-    <TextInput
-      select
-      size="small"
-      value={provider}
-      onChange={(e) => {
-        setProvider(e.target.value);
-        setPage(0);
-      }}
-      sx={{ minWidth: 200, flexShrink: 0, ...TOOLBAR_FIELD_SX }}
-      slotProps={{
-        htmlInput: { "aria-label": "Filter by provider" },
-        select: { displayEmpty: true },
-      }}
-    >
-      <MenuItem value="">All providers</MenuItem>
-      {(data?.providers ?? []).map((p) => (
-        <MenuItem key={p} value={p}>
-          {p}
-        </MenuItem>
-      ))}
-    </TextInput>
+    <Box sx={{ width: { md: 280 }, flexShrink: 0 }}>
+      <TextInput
+        select
+        size="small"
+        value={provider}
+        onChange={(e) => {
+          setProvider(e.target.value);
+          setPage(0);
+        }}
+        sx={TOOLBAR_FIELD_SX}
+        slotProps={{
+          htmlInput: { "aria-label": "Filter by provider" },
+          select: { displayEmpty: true },
+        }}
+      >
+        <MenuItem value="">All providers</MenuItem>
+        {(data?.providers ?? []).map((p) => (
+          <MenuItem key={p} value={p}>
+            {p}
+          </MenuItem>
+        ))}
+      </TextInput>
+    </Box>
   );
 
   return (
