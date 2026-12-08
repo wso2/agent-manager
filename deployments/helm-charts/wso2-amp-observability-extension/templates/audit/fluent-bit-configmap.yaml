@@ -98,7 +98,7 @@ data:
         Name       grep
         Match      audit.amp
         Logical_Op and
-        Regex      $kubernetes['container_name'] ^{{ $cp.containerName }}$
+        Regex      $kubernetes['container_name'] ^({{ join "|" (prepend ($cp.extraContainerNames | default list) $cp.containerName) }})$
         Regex      $kubernetes['namespace_name'] ^{{ $cp.namespace }}$
 
     # The audit indices keep only the namespace, pod and container names of

@@ -170,6 +170,9 @@ audit:
       podLabelValue: gateway-runtime
     controlPlane:
       containerName: agent-manager-service
+      # Other containers in that namespace that write Agent Manager audit
+      # records: the Thunder sync Job of each install and upgrade.
+      extraContainerNames: [thunder-sync]
       # Namespace Agent Manager is installed in.
       namespace: wso2-amp
   openSearch:

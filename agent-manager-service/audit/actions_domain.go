@@ -206,6 +206,10 @@ const (
 	// ActionSystemMonitorAlertFired records a monitor alert that a monitor
 	// run triggered: its notifications were queued for delivery.
 	ActionSystemMonitorAlertFired Action = "system:monitor-alert-fired"
+	// ActionSystemThunderSync records the Thunder sync Job of an install or
+	// upgrade: the scopes, Admin role permissions, application scopes and
+	// clients it added to the platform's ThunderID, or that it failed.
+	ActionSystemThunderSync Action = "system:thunder-sync"
 )
 
 // APIKeyOwner names the kind of resource an API key belongs to. Every API-key
@@ -381,6 +385,13 @@ func init() {
 		"statusCode":      KindCount,
 		"monitorAlert":    KindFlag,
 		"subscriptions":   KindCount,
+	})
+	// What the sync added, as it reports it: resource, scope, role and client
+	// names, never a secret. Critical, like every change of who holds which
+	// permission.
+	registerIdentity(ActionSystemThunderSync, map[string]FieldKind{
+		"changes": KindNameList,
+		"changed": KindCount,
 	})
 	Register(ActionSystemMonitorAlertFired, ClassConfig, SeverityNotice)
 	RegisterDetailSchema(ActionSystemMonitorAlertFired, map[string]FieldKind{

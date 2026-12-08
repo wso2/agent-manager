@@ -171,7 +171,9 @@ Use `--reset-then-reuse-values` when the chart version changes: `--reuse-values`
    #   --set agentManagerService.config.auditQuery.insecureSkipVerify=true
    ```
 
-6. **Grant `amp:audit:read` in ThunderID.** The Thunder extension's bootstrap runs on install only, so an upgrade does not add the new permission. Run the idempotent script once. It adds the `audit` resource with its `read` action, grants it to the Agent Manager Admin role, and adds it to the allowed scopes of the console, amctl, MCP and `amp-api-client` clients:
+6. **Grant `amp:audit:read` in ThunderID.** The Thunder extension's bootstrap runs on install only. On upgrade, the `wso2-agent-manager` chart's Thunder sync Job (`amp-thunder-sync`, on unless `thunderSync.enabled=false`) adds what is missing: the `audit` resource with its `read` action, `amp:audit:read` on the Agent Manager Admin role, and the scope on the same Agent Manager applications a fresh install's bootstrap gives it. The Job records what it added in the audit trail (`system:thunder-sync`). Nothing else is needed after step 5.
+
+   With the sync Job turned off, run the idempotent script once instead. It adds the resource and action, grants it to the Admin role, and adds it to the allowed scopes of the console, amctl, MCP and `amp-api-client` clients:
 
    ```bash
    THUNDER_URL=http://thunder.amp.localhost:8080 \

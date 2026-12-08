@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+# Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 #
-# WSO2 LLC. licenses this file to you under the Apache License,
+# Choreo Labs licenses this file to you under the Apache License,
 # Version 2.0 (the "License"); you may not use this file except
 # in compliance with the License.
 # You may obtain a copy of the License at
@@ -17,10 +17,11 @@
 #
 # Adds the amp:audit:read permission to an EXISTING Agent Manager install.
 #
-# The Thunder extension's bootstrap runs on install only, so `helm upgrade`
-# does not add a new permission to a running ThunderID. This script makes the
-# same three changes the bootstrap makes on a fresh install, through
-# ThunderID's admin API. It is idempotent: each step is skipped when already
+# The Thunder extension's bootstrap runs on install only. On upgrade, the
+# wso2-agent-manager chart's Thunder sync Job (thunderSync.enabled) adds the
+# permission; this script is for installs that run with that Job turned off.
+# It makes the same three changes the bootstrap makes on a fresh install,
+# through ThunderID's admin API. It is idempotent: each step is skipped when already
 # done.
 #
 #   1. An "audit" resource with a "read" action on the amp resource server.

@@ -102,6 +102,10 @@ spec:
                   key: {{ include "agent-management-platform.postgresql.secretPasswordKey" . }}
             - name: LOG_LEVEL
               value: "INFO"
+            # The sync writes one audit record of what it changed, as the
+            # service would (system:thunder-sync).
+            - name: AUDIT_ENABLED
+              value: {{ dig "audit" "enabled" true .Values.agentManagerService.config | quote }}
             - name: THUNDER_SYNC_ATTEMPT_SECONDS
               value: {{ .Values.thunderSync.attemptSeconds | quote }}
             - name: OPEN_CHOREO_BASE_URL

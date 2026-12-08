@@ -407,6 +407,19 @@
                   "title": "namespace",
                   "type": "string",
                   "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"
+                },
+                "extraContainerNames": {
+                  "default": [
+                    "thunder-sync"
+                  ],
+                  "description": "Other containers in the namespace that write Agent Manager audit records (the Thunder sync Job).",
+                  "title": "extraContainerNames",
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"
+                  }
                 }
               },
               "title": "controlPlane",

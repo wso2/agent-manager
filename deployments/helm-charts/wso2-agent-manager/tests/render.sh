@@ -787,6 +787,11 @@ assert_secret_ref "the scan client secret reaches the sync" "$SYNC_TMPL" \
 assert_secret_ref "the sync runs without the scan client secret" "$SYNC_TMPL" \
   AMP_SHADOW_RUNNER_CLIENT_SECRET optional "true"
 
+# The Thunder sync Job writes one audit record of what it changed.
+assert_rendered "the sync Job writes its audit record" yes "            - name: AUDIT_ENABLED"
+assert_rendered "no sync Job, no sync audit setting" no "            - name: AUDIT_ENABLED" \
+  --set thunderSync.enabled=false
+
 if ((FAILURES > 0)); then
   printf '\n%d assertion(s) failed\n' "$FAILURES"
   exit 1
