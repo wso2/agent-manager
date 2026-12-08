@@ -115,6 +115,8 @@ type SpanSummary struct {
 	DurationNs    int64     `json:"durationNs"`
 	Error         bool      `json:"error,omitempty"`
 	StatusMessage string    `json:"statusMessage,omitempty"`
+	// TokenUsage has no CacheReadInputTokens; nil when the span reports no usage.
+	TokenUsage *LLMTokenUsage `json:"tokenUsage,omitempty"`
 }
 
 // Span is one span with its attributes.

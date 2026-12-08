@@ -624,6 +624,10 @@ components:
           description: True when the span's OTel status code is error
         statusMessage:
           type: string
+        tokenUsage:
+          description: The span's token usage, without `cacheReadInputTokens`; absent when it reports none
+          allOf:
+            - $ref: "#/components/schemas/LLMTokenUsage"
 
     Span:
       type: object

@@ -139,9 +139,7 @@ export function TraceDetails({
   const panelSpan =
     spanDetail && spanDetail.spanId === selectedSpanId ? spanDetail : null;
 
-  // Span details arrive one selection at a time, but the summaries the tree falls
-  // back to carry no token usage. Without this the token chip of an already-loaded
-  // span disappears as soon as another span is selected.
+  // Details of the spans selected so far, which the tree shows over their summaries.
   const [loadedSpans, setLoadedSpans] = useState<Record<string, Span>>({});
 
   useEffect(() => setLoadedSpans({}), [traceId]);
@@ -159,10 +157,19 @@ export function TraceDetails({
     if (!traceDetails?.spans?.length) return [];
     return traceDetails.spans.map((s) => {
       const base = loadedSpans[s.spanId] ?? traceSpanSummaryToSpan(s);
-      // Pin the tree icon to the summary's name-based kind so it never flips on selection.
-      return s.spanKind
-        ? { ...base, ampAttributes: { ...base.ampAttributes, kind: s.spanKind } }
-        : base;
+      if (!s.spanKind && !s.tokenUsage) return base;
+      // Pin the icon and token count to the summary so they never change on selection.
+      const { ampAttributes } = base;
+      return {
+        ...base,
+        ampAttributes: {
+          ...ampAttributes,
+          kind: s.spanKind || ampAttributes?.kind || "",
+          ...(s.tokenUsage && {
+            data: { ...ampAttributes?.data, tokenUsage: s.tokenUsage },
+          }),
+        },
+      };
     });
   }, [traceDetails?.spans, loadedSpans]);
 

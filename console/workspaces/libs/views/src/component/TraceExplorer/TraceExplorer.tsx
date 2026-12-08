@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import type { Span, LLMData, AgentData } from '@agent-management-platform/types';
+import type { Span } from '@agent-management-platform/types';
 import {
   Box,
   ButtonBase,
@@ -60,15 +60,10 @@ interface RenderSpan {
   childrenKeys: string[] | null;
 }
 
-// Helper function to extract token usage from data based on span kind
+// The span's token usage, whatever its kind.
 function getTokenUsage(span: Span) {
-  const { kind, data } = span.ampAttributes || {};
-  if (kind === 'llm' && data) {
-    return (data as LLMData).tokenUsage;
-  } else if (kind === 'agent' && data) {
-    return (data as AgentData).tokenUsage;
-  }
-  return undefined;
+  const data = span.ampAttributes?.data;
+  return data && 'tokenUsage' in data ? data.tokenUsage : undefined;
 }
 
 export function SpanIcon({ span }: { span: Span }) {

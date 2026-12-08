@@ -198,6 +198,11 @@ func (h handlers) listSpans(w http.ResponseWriter, r *http.Request) {
 		if sp.Status != nil {
 			sum.StatusMessage = sp.Status.Message
 		}
+		if sp.Tokens != nil {
+			sum.TokenUsage = &LLMTokenUsage{
+				InputTokens: sp.Tokens.InputTokens, OutputTokens: sp.Tokens.OutputTokens, TotalTokens: sp.Tokens.TotalTokens,
+			}
+		}
 		resp.Spans = append(resp.Spans, sum)
 	}
 	h.ok(w, r, resp)

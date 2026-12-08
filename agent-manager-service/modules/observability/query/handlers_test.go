@@ -454,3 +454,34 @@ func TestSpanKindTrimsWhiteSpace(t *testing.T) {
 		}
 	}
 }
+
+// The span list has each span's token usage, and no tokenUsage for a span that reports none.
+func TestListSpansTokenUsage(t *testing.T) {
+	traces := memory.New()
+	at := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	traces.Add(botScope, store.Trace{TraceID: "t", StartTime: at},
+		store.SpanDetails{SpanID: "tool", SpanName: "execute_tool search", StartTime: at},
+		store.SpanDetails{
+			SpanID: "llm", ParentSpanID: "tool", SpanName: "openai.response", StartTime: at.Add(time.Second),
+			Attributes: map[string]any{"gen_ai.usage.input_tokens": 30, "gen_ai.usage.output_tokens": 12},
+		})
+	h := handlers{traces: traces, log: slog.New(slog.DiscardHandler)}
+	r := httptest.NewRequest(http.MethodGet, "/?"+testWindow, nil)
+	r.SetPathValue("traceId", "t")
+	w := httptest.NewRecorder()
+	h.listSpans(w, r.WithContext(context.WithValue(r.Context(), scopeKey{}, botScope)))
+
+	var list struct {
+		Spans []map[string]json.RawMessage `json:"spans"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &list); err != nil || len(list.Spans) != 2 {
+		t.Fatalf("listSpans = %d %s, want both spans", w.Code, w.Body.String())
+	}
+	if got, ok := list.Spans[0]["tokenUsage"]; ok {
+		t.Errorf("tool span tokenUsage = %s, want none", got)
+	}
+	const want = `{"inputTokens":30,"outputTokens":12,"totalTokens":42}`
+	if got := string(list.Spans[1]["tokenUsage"]); got != want {
+		t.Errorf("LLM span tokenUsage = %s, want %s", got, want)
+	}
+}

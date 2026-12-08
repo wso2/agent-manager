@@ -20,6 +20,8 @@ package storetest
 import (
 	"context"
 	"errors"
+	"fmt"
+	"maps"
 	"testing"
 	"time"
 
@@ -43,6 +45,7 @@ func Run(t *testing.T, newStore NewStore) {
 	t.Run("ScopeIDsFilterWithoutNames", func(t *testing.T) { testScopeIDsFilter(t, newStore) })
 	t.Run("ListAndSpansAgreeOnATrace", func(t *testing.T) { testListAndSpansAgree(t, newStore) })
 	t.Run("SpansByTrace", func(t *testing.T) { testSpansByTrace(t, newStore) })
+	t.Run("SpanTokens", func(t *testing.T) { testSpanTokens(t, newStore) })
 	t.Run("NewestSpan", func(t *testing.T) { testNewestSpan(t, newStore) })
 	t.Run("Filters", func(t *testing.T) { testFilters(t, newStore) })
 	t.Run("Overview", func(t *testing.T) { testOverview(t, newStore) })
@@ -177,6 +180,70 @@ func testSpansByTrace(t *testing.T, newStore NewStore) {
 	noOrg.Names.Org = ""
 	if _, err := s.QuerySpansByTrace(ctx, noOrg, []string{"trace-1"}, store.SpanQuery{}); !errors.Is(err, store.ErrMissingOrg) {
 		t.Errorf("QuerySpansByTrace with no org = %v, want ErrMissingOrg", err)
+	}
+}
+
+// testSpanTokens reads each span's token usage from every span read, with or
+// without its attributes, whatever its name; a span that reports none has nil.
+func testSpanTokens(t *testing.T, newStore NewStore) {
+	ctx := context.Background()
+	sc := scopeFor("org-a", "acme")
+	at := windowStart.Add(time.Hour)
+	withAttrs := func(id string, attrs map[string]any) store.SpanDetails {
+		d := span(id, "root", at.Add(time.Second))
+		d.Attributes = attrs
+		return d
+	}
+	s := newStore(t, []Seed{{
+		Scope: sc, Trace: store.Trace{TraceID: "trace-1", StartTime: at},
+		Spans: []store.SpanDetails{
+			span("root", "", at),
+			withAttrs("openai.chat", map[string]any{"gen_ai.usage.input_tokens": "30", "gen_ai.usage.output_tokens": "12"}),
+			withAttrs("openai.response", map[string]any{"gen_ai.usage.prompt_tokens": "7", "gen_ai.usage.completion_tokens": "5"}),
+			withAttrs("input-only", map[string]any{"gen_ai.usage.input_tokens": "9"}),
+			withAttrs("zero", map[string]any{"gen_ai.usage.input_tokens": "0", "gen_ai.usage.output_tokens": "0"}),
+			withAttrs("not-a-number", map[string]any{"gen_ai.usage.input_tokens": "many"}),
+		},
+	}})
+	want := map[string]store.TokenUsage{
+		"openai.chat":     {InputTokens: 30, OutputTokens: 12, TotalTokens: 42},
+		"openai.response": {InputTokens: 7, OutputTokens: 5, TotalTokens: 12},
+		"input-only":      {InputTokens: 9, TotalTokens: 9},
+	}
+	check := func(read string, spans []store.Span) {
+		t.Helper()
+		got := map[string]store.TokenUsage{}
+		for _, sp := range spans {
+			if sp.Tokens != nil {
+				got[sp.SpanID] = *sp.Tokens
+			}
+		}
+		if len(spans) != 6 || !maps.Equal(got, want) {
+			t.Errorf("%s = %d spans with tokens %+v, want 6 with %+v", read, len(spans), got, want)
+		}
+	}
+
+	q := store.SpanQuery{StartTime: windowStart, EndTime: windowEnd, SortOrder: "asc"}
+	for _, attrs := range []bool{false, true} {
+		q.IncludeAttributes = attrs
+		page, err := s.QueryTraceSpans(ctx, sc, "trace-1", q)
+		if err != nil {
+			t.Fatalf("QueryTraceSpans: %v", err)
+		}
+		check(fmt.Sprintf("QueryTraceSpans with attributes %t", attrs), page.Spans)
+		pages, err := s.QuerySpansByTrace(ctx, sc, []string{"trace-1"}, q)
+		if err != nil || pages["trace-1"] == nil {
+			t.Fatalf("QuerySpansByTrace = %v, %v; want trace-1", pages, err)
+		}
+		check(fmt.Sprintf("QuerySpansByTrace with attributes %t", attrs), pages["trace-1"].Spans)
+	}
+
+	d, err := s.GetSpanDetails(ctx, sc, "trace-1", "openai.chat")
+	if err != nil || d.Tokens == nil || *d.Tokens != want["openai.chat"] {
+		t.Errorf("GetSpanDetails(openai.chat) = %+v, %v; want tokens %+v", d, err, want["openai.chat"])
+	}
+	if d, err = s.GetSpanDetails(ctx, sc, "trace-1", "root"); err != nil || d.Tokens != nil {
+		t.Errorf("GetSpanDetails(root) = %+v, %v; want no tokens", d, err)
 	}
 }
 
