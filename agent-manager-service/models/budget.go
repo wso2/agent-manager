@@ -31,7 +31,7 @@ import (
 // Key is what gateways count the budget's spend under: the name and 8 random characters, made when
 // the budget is created (or set by the caller), stored with it and never changed. A budget made
 // again under a deleted one's name gets a new key, so it starts at zero. It is not part of the
-// Budget kind's spec; it travels as an annotation (BudgetKeyAnnotation).
+// Budget kind's spec; it travels as spec.budgetKey.
 type Budget struct {
 	ID            uuid.UUID
 	OUID          string

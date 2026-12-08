@@ -19,14 +19,17 @@ package models
 // BudgetKindName is the kind of a budget document. Budgets are not artifacts: they are not deployed.
 const BudgetKindName = "Budget"
 
-// BudgetAPIVersion is the Budget kind's apiVersion.
-const BudgetAPIVersion = "gateway.api-platform.choreolabs.com/v1"
+// BudgetAPIVersion is the apiVersion of the control plane's Budget document.
+const BudgetAPIVersion = "ai-control-plane.choreolabs.com/v1"
 
 // BudgetOrgAnnotation carries the organization handle in a Budget kind's metadata.
-const BudgetOrgAnnotation = "gateway.api-platform.choreolabs.com/org-id"
+const BudgetOrgAnnotation = "ai-control-plane.choreolabs.com/org-id"
 
-// BudgetKeyAnnotation carries the budget's key, which gateways count its spend under.
-const BudgetKeyAnnotation = "gateway.api-platform.choreolabs.com/budget-key"
+// The apiVersion and the organization annotation of a gateway's Budget kind.
+const (
+	GatewayBudgetAPIVersion    = "gateway.choreolabs.com/v1"
+	GatewayBudgetOrgAnnotation = "gateway.choreolabs.com/org-id"
+)
 
 // Budget statuses, limit periods, actions and consumer types.
 const (
@@ -106,13 +109,24 @@ type BudgetWarnings struct {
 	Channels []string `json:"channels"`
 }
 
-// BudgetKind is the Budget kind as REST and gateways exchange it. The control plane keeps its
-// fields in columns (see Budget) and builds the kind from them; annotations are added when it is sent.
-type BudgetKind struct {
+// GatewayBudget is a budget as a gateway's Budget kind. The control plane keeps a budget's
+// fields in columns (see Budget) and builds this from them when it sends one.
+type GatewayBudget struct {
 	APIVersion string             `json:"apiVersion" yaml:"apiVersion"`
 	Kind       string             `json:"kind" yaml:"kind"`
 	Metadata   BudgetKindMetadata `json:"metadata" yaml:"metadata"`
-	Spec       BudgetConfig       `json:"spec" yaml:"spec"`
+	Spec       GatewayBudgetSpec  `json:"spec" yaml:"spec"`
+}
+
+// GatewayBudgetSpec is what a gateway enforces. A gateway refuses a field it does not know,
+// so the control plane's display name, description, warnings and labels are not here.
+type GatewayBudgetSpec struct {
+	// BudgetKey is what the gateway counts the budget's spend under.
+	BudgetKey  string            `json:"budgetKey,omitempty" yaml:"budgetKey,omitempty"`
+	Status     string            `json:"status" yaml:"status"`
+	Limit      BudgetLimit       `json:"limit" yaml:"limit"`
+	Filters    []BudgetFilter    `json:"filters" yaml:"filters"`
+	Exemptions []BudgetExemption `json:"exemptions" yaml:"exemptions"`
 }
 
 // BudgetKindMetadata names the budget and, by annotation, its organization.

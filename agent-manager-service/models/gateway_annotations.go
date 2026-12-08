@@ -20,6 +20,6 @@ package models
 // (project, agent, environment), where budgets, cost and analytics can use them.
 const (
 	AnnotationProjectID     = "gateway.api-platform.wso2.com/project-id"
-	AnnotationAgentID       = "gateway.api-platform.choreolabs.com/agent-id"
-	AnnotationEnvironmentID = "gateway.api-platform.choreolabs.com/environment-id"
+	AnnotationAgentID       = "gateway.choreolabs.com/agent-id"
+	AnnotationEnvironmentID = "gateway.choreolabs.com/environment-id"
 )

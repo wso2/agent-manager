@@ -22,9 +22,9 @@ import "time"
 // events and from GET /api/internal/v1/budgets. A gateway ignores one whose UpdatedAt is older
 // than its stored copy. Display name, description and warnings are not part of it.
 type BudgetGatewayPayload struct {
-	BudgetID  string     `json:"budgetId"`
-	UpdatedAt time.Time  `json:"updatedAt"`
-	Budget    BudgetKind `json:"budget"`
+	BudgetID  string        `json:"budgetId"`
+	UpdatedAt time.Time     `json:"updatedAt"`
+	Budget    GatewayBudget `json:"budget"`
 }
 
 // BudgetDeletedPayload is the payload of budget.deleted.

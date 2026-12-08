@@ -16604,14 +16604,9 @@ components:
         annotations:
           type: object
           description: >-
-            gateway.api-platform.choreolabs.com/org-id is the handle of the organization that owns the budget:
+            ai-control-plane.choreolabs.com/org-id is the handle of the organization that owns the budget:
             it must be the organization in the path, and is added when left out, so every returned budget
             has it. A budget belongs to the organization; to limit a project, list a project filter.
-            gateway.api-platform.choreolabs.com/budget-key is the key gateways count the budget's spend under;
-            it is made when the budget is created (the name, a dash and 8 random characters) and returned
-            on every budget. A create may send its own, 1-64 characters of letters, digits, '.', '_' or
-            '-' that no other budget of the organization has; a budget created again with the key of a
-            deleted one continues its spend. An update may send only the budget's own key: it cannot change.
             Other annotations are ignored.
           additionalProperties:
             type: string
@@ -16630,6 +16625,15 @@ components:
       type: object
       required: [limit]
       properties:
+        budgetKey:
+          type: string
+          pattern: ^[a-zA-Z0-9._-]{1,64}$
+          description: >-
+            What gateways count the budget's spend under. Made when the budget is created (the name,
+            a dash and 8 random characters) and returned on every budget. A create may send its own,
+            1-64 characters of letters, digits, '.', '_' or '-' that no other budget of the
+            organization has; a budget created again with the key of a deleted one continues its
+            spend. An update may send only the budget's own key: it cannot change.
         displayName:
           type: string
           minLength: 1
@@ -16954,7 +16958,7 @@ components:
       properties:
         apiVersion:
           type: string
-          enum: [gateway.api-platform.choreolabs.com/v1]
+          enum: [ai-control-plane.choreolabs.com/v1]
         kind:
           type: string
           enum: [Budget]
@@ -16965,12 +16969,12 @@ components:
         status:
           $ref: "#/components/schemas/BudgetServerStatus"
       example:
-        apiVersion: gateway.api-platform.choreolabs.com/v1
+        apiVersion: ai-control-plane.choreolabs.com/v1
         kind: Budget
         metadata:
           name: api-platform-per-agent-openai
           annotations:
-            gateway.api-platform.choreolabs.com/org-id: choreo
+            ai-control-plane.choreolabs.com/org-id: choreo
         spec:
           displayName: API Platform, per agent on OpenAI
           limit:

@@ -19,6 +19,8 @@ var _ MappedNullable = &BudgetSpec{}
 
 // BudgetSpec struct for BudgetSpec
 type BudgetSpec struct {
+	// What gateways count the budget's spend under. Made when the budget is created (the name, a dash and 8 random characters) and returned on every budget. A create may send its own, 1-64 characters of letters, digits, '.', '_' or '-' that no other budget of the organization has; a budget created again with the key of a deleted one continues its spend. An update may send only the budget's own key: it cannot change.
+	BudgetKey *string `json:"budgetKey,omitempty"`
 	// Defaults to the name. Control plane only; not sent to gateways
 	DisplayName *string `json:"displayName,omitempty"`
 	// Control plane only; not sent to gateways
@@ -53,6 +55,38 @@ func NewBudgetSpecWithDefaults() *BudgetSpec {
 	var status string = "active"
 	this.Status = &status
 	return &this
+}
+
+// GetBudgetKey returns the BudgetKey field value if set, zero value otherwise.
+func (o *BudgetSpec) GetBudgetKey() string {
+	if o == nil || IsNil(o.BudgetKey) {
+		var ret string
+		return ret
+	}
+	return *o.BudgetKey
+}
+
+// GetBudgetKeyOk returns a tuple with the BudgetKey field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *BudgetSpec) GetBudgetKeyOk() (*string, bool) {
+	if o == nil || IsNil(o.BudgetKey) {
+		return nil, false
+	}
+	return o.BudgetKey, true
+}
+
+// HasBudgetKey returns a boolean if a field has been set.
+func (o *BudgetSpec) HasBudgetKey() bool {
+	if o != nil && !IsNil(o.BudgetKey) {
+		return true
+	}
+
+	return false
+}
+
+// SetBudgetKey gets a reference to the given string and assigns it to the BudgetKey field.
+func (o *BudgetSpec) SetBudgetKey(v string) {
+	o.BudgetKey = &v
 }
 
 // GetDisplayName returns the DisplayName field value if set, zero value otherwise.
@@ -281,6 +315,9 @@ func (o BudgetSpec) MarshalJSON() ([]byte, error) {
 
 func (o BudgetSpec) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
+	if !IsNil(o.BudgetKey) {
+		toSerialize["budgetKey"] = o.BudgetKey
+	}
 	if !IsNil(o.DisplayName) {
 		toSerialize["displayName"] = o.DisplayName
 	}
