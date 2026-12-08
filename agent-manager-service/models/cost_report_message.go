@@ -25,6 +25,9 @@ const GatewayMessageCostReport = "cost.report"
 // MaxCostReportRows is the most rows one cost.report message may carry.
 const MaxCostReportRows = 500
 
+// MaxCostSourceLen is the most characters the source of a cost row may have (a UUID is 36).
+const MaxCostSourceLen = 64
+
 // CostReportMessage is the payload of a cost.report message: totals, not increments, and a gateway
 // sends all of them again when it connects. Rows stay raw so that a bad row is skipped on its own
 // and never rejects the message.

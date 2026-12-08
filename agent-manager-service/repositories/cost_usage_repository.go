@@ -32,12 +32,12 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
-// CostUsageRepository keeps what LLM traffic cost per organization, month and combination of
-// values.
+// CostUsageRepository keeps what LLM traffic cost per organization, month, combination of values
+// and source.
 //
 //go:generate moq -rm -fmt goimports -skip-ensure -pkg repomocks -out repomocks/cost_usage_repository_mock.go . CostUsageRepository:CostUsageRepositoryMock
 type CostUsageRepository interface {
-	// Record keeps, for the row of each (organization, month, cost key), the higher of what
+	// Record keeps, for the row of each (organization, month, cost key, source), the higher of what
 	// is stored and what is reported, of the cost and of each count, in one transaction: on any
 	// error no row changes. A repeated or lower total changes nothing.
 	Record(ctx context.Context, ouID string, rows []models.CostUsage) error
@@ -57,15 +57,16 @@ func NewCostUsageRepository(db *gorm.DB) CostUsageRepository {
 	return &costUsageRepository{db: db}
 }
 
-// costInsertBatchSize bounds one multi-row insert (8 parameters each).
+// costInsertBatchSize bounds one multi-row insert (9 parameters each).
 const costInsertBatchSize = 200
 
 type costRowKey struct {
-	month int64
-	key   uuid.UUID
+	month  int64
+	key    uuid.UUID
+	source string
 }
 
-// highestCostRows keeps the highest total of each (month, cost key), as one statement may
+// highestCostRows keeps the highest total of each (month, cost key, source), as one statement may
 // touch a row only once, and returns them in key order, so that two writes always lock the rows
 // they share in the same order. The dimensions of the first row of a key are kept.
 func highestCostRows(rows []models.CostUsage, now time.Time) ([]models.CostUsage, error) {
@@ -73,7 +74,7 @@ func highestCostRows(rows []models.CostUsage, now time.Time) ([]models.CostUsage
 	amounts := map[costRowKey]*big.Rat{}
 	for _, u := range rows {
 		u.Month = u.Month.UTC()
-		k := costRowKey{u.Month.UnixMicro(), u.CostKey}
+		k := costRowKey{u.Month.UnixMicro(), u.CostKey, u.Source}
 		amount, ok := new(big.Rat).SetString(u.Cost)
 		if !ok || amount.Sign() < 0 {
 			return nil, fmt.Errorf("cost %s: amount is not a non-negative decimal", u.CostKey)
@@ -100,7 +101,10 @@ func highestCostRows(rows []models.CostUsage, now time.Time) ([]models.CostUsage
 		if !a.Month.Equal(b.Month) {
 			return a.Month.Before(b.Month)
 		}
-		return a.CostKey.String() < b.CostKey.String()
+		if a.CostKey != b.CostKey {
+			return a.CostKey.String() < b.CostKey.String()
+		}
+		return a.Source < b.Source
 	})
 	return out, nil
 }
@@ -128,16 +132,16 @@ func recordCostRows(tx *gorm.DB, ouID string, rows []models.CostUsage) error {
 		return nil
 	}
 	var sb strings.Builder
-	sb.WriteString("INSERT INTO cost_usages (ou_id, month, cost_key, dimensions, cost, missing_price_requests, usage_unavailable_requests, updated_at) VALUES ")
-	args := make([]any, 0, len(rows)*8)
+	sb.WriteString("INSERT INTO cost_usages (ou_id, month, cost_key, source, dimensions, cost, missing_price_requests, usage_unavailable_requests, updated_at) VALUES ")
+	args := make([]any, 0, len(rows)*9)
 	for i, u := range rows {
 		if i > 0 {
 			sb.WriteString(", ")
 		}
-		sb.WriteString("(?, ?, ?, ?::jsonb, ?, ?, ?, ?)")
-		args = append(args, ouID, u.Month, u.CostKey, u.Dimensions, u.Cost, u.MissingPriceRequests, u.UsageUnavailableRequests, u.UpdatedAt)
+		sb.WriteString("(?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?)")
+		args = append(args, ouID, u.Month, u.CostKey, u.Source, u.Dimensions, u.Cost, u.MissingPriceRequests, u.UsageUnavailableRequests, u.UpdatedAt)
 	}
-	sb.WriteString(` ON CONFLICT (ou_id, month, cost_key) DO UPDATE SET
+	sb.WriteString(` ON CONFLICT (ou_id, month, cost_key, source) DO UPDATE SET
  cost = trim_scale(GREATEST(cost_usages.cost::numeric, EXCLUDED.cost::numeric))::text,
  missing_price_requests = GREATEST(cost_usages.missing_price_requests, EXCLUDED.missing_price_requests),
  usage_unavailable_requests = GREATEST(cost_usages.usage_unavailable_requests, EXCLUDED.usage_unavailable_requests),

@@ -78,14 +78,16 @@ func (d *CostDimensions) Scan(src any) error {
 // GormDataType makes the column jsonb.
 func (CostDimensions) GormDataType() string { return "jsonb" }
 
-// CostUsage is the total for one combination of dimensions (project, agent, API key, user, LLM
-// provider, model) in one month: the highest total reported for it. The values are the names
-// gateways report. CostKey identifies the combination, as the gateway names it. Cost is a canonical
-// decimal string in USD.
+// CostUsage is the total one source counted for one combination of dimensions (project, agent, API
+// key, user, LLM provider, model) in one month; what the combination cost is the sum over its
+// sources. A source is a counter store of a gateway: a Redis hash, or a controller's memory. The
+// values are the names gateways report. CostKey identifies the combination, as the gateway names
+// it. Cost is a canonical decimal string in USD.
 type CostUsage struct {
 	OUID                     string         `gorm:"column:ou_id;primaryKey"`
 	Month                    time.Time      `gorm:"column:month;primaryKey"`
 	CostKey                  uuid.UUID      `gorm:"column:cost_key;primaryKey"`
+	Source                   string         `gorm:"column:source;primaryKey"`
 	Dimensions               CostDimensions `gorm:"column:dimensions;type:jsonb;not null"`
 	Cost                     string         `gorm:"column:cost;not null"`
 	MissingPriceRequests     int64          `gorm:"column:missing_price_requests;not null"`
