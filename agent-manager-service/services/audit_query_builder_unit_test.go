@@ -243,6 +243,20 @@ func TestBuildAuditSearchBody_OrgScoping(t *testing.T) {
 		// The OU id is authoritative; a matching handle on another OU is not ours.
 		{"control-plane record with our handle but another OU", cp("other-ou", "default"), false, false},
 		{"control-plane record with no OU", cp("", ""), false, false},
+		// A platform admin acting on this org (authz:org-override and what it
+		// then did) is filed under this org, not the admin's own.
+		{"platform admin's override of this org", func() map[string]any {
+			d := cp(auditTestOUID, "default")
+			d["event"].(map[string]any)["action"] = "authz:org-override"
+			d["event"].(map[string]any)["actorOuId"] = "platform-admin-ou"
+			return d
+		}(), true, true},
+		{"platform admin's override of another org", func() map[string]any {
+			d := cp("other-ou", "acme")
+			d["event"].(map[string]any)["action"] = "authz:org-override"
+			d["event"].(map[string]any)["actorOuId"] = auditTestOUID
+			return d
+		}(), false, false},
 		// Without gateway.organization, only the opt-in namespace fallback admits it.
 		{"unlabelled gateway record in our namespace", gw("", "default-default"), false, true},
 		{"unlabelled gateway record in another namespace", gw("", "acme-prod"), false, false},
