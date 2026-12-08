@@ -19,12 +19,14 @@ package websocket
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/gorilla/websocket"
 
 	"github.com/wso2/agent-manager/agent-manager-service/eventhub"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
@@ -55,7 +57,8 @@ type Manager struct {
 	heartbeatInterval time.Duration
 	heartbeatTimeout  time.Duration
 
-	hub eventhub.EventHub
+	hub           eventhub.EventHub
+	isTokenActive func(context.Context, uuid.UUID) (bool, error)
 
 	shutdownCtx context.Context
 	shutdownFn  context.CancelFunc
@@ -80,13 +83,14 @@ func DefaultManagerConfig() ManagerConfig {
 }
 
 // NewManager creates a new connection manager with the provided configuration
-func NewManager(config ManagerConfig, hub eventhub.EventHub) *Manager {
+func NewManager(config ManagerConfig, hub eventhub.EventHub, isTokenActive func(context.Context, uuid.UUID) (bool, error)) *Manager {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Manager{
 		maxConnections:    config.MaxConnections,
 		heartbeatInterval: config.HeartbeatInterval,
 		heartbeatTimeout:  config.HeartbeatTimeout,
 		hub:               hub,
+		isTokenActive:     isTokenActive,
 		shutdownCtx:       ctx,
 		shutdownFn:        cancel,
 	}
@@ -98,7 +102,12 @@ func NewManager(config ManagerConfig, hub eventhub.EventHub) *Manager {
 // Any existing connections for the same gateway are evicted first (singleton per
 // gateway). When kgateway reloads config it reconnects immediately; without eviction
 // the stale upstream lingers and receives no heartbeat pings.
-func (m *Manager) Register(gatewayID string, transport Transport, authToken string) (*Connection, error) {
+func (m *Manager) Register(ctx context.Context, gatewayID string, transport Transport, tokenID uuid.UUID) (*Connection, error) {
+	// Recheck after the handshake and before replacing a live connection or subscribing to events.
+	if !m.tokenAuthorized(ctx, gatewayID, tokenID) {
+		return nil, errors.New("gateway token is no longer authorized")
+	}
+
 	// registryMu ensures the LoadAndDelete → count update → Store sequence is atomic
 	// against concurrent Register/Unregister calls for the same gateway.
 	m.registryMu.Lock()
@@ -122,7 +131,7 @@ func (m *Manager) Register(gatewayID string, transport Transport, authToken stri
 	m.mu.Unlock()
 
 	connectionID := uuid.New().String()
-	conn := NewConnection(gatewayID, connectionID, transport, authToken)
+	conn := NewConnection(gatewayID, connectionID, transport, tokenID)
 
 	// Store as the sole active connection for this gateway (singleton per gateway).
 	m.connections.Store(gatewayID, []*Connection{conn})
@@ -142,9 +151,6 @@ func (m *Manager) Register(gatewayID string, transport Transport, authToken stri
 			"gatewayID", utils.SanitizeForLog(gatewayID), "connectionID", old.ConnectionID)
 	}
 
-	m.wg.Add(1)
-	go m.monitorHeartbeat(conn)
-
 	// Subscribe to the EventHub and forward events to this connection.
 	if m.hub != nil {
 		ch, err := m.hub.Subscribe(gatewayID)
@@ -158,6 +164,9 @@ func (m *Manager) Register(gatewayID string, transport Transport, authToken stri
 		m.wg.Add(1)
 		go m.forwardEvents(conn, ch)
 	}
+
+	m.wg.Add(1)
+	go m.monitorHeartbeat(conn)
 
 	if len(evicted) > 0 {
 		slog.Info("Gateway reconnected",
@@ -217,6 +226,10 @@ func (m *Manager) forwardEvents(conn *Connection, ch <-chan eventhub.Event) {
 // Unregister removes a connection from the registry and closes it gracefully.
 // This method is idempotent - calling it multiple times is safe.
 func (m *Manager) Unregister(gatewayID, connectionID string) {
+	m.unregister(gatewayID, connectionID, websocket.CloseNormalClosure, "normal closure")
+}
+
+func (m *Manager) unregister(gatewayID, connectionID string, code int, reason string) {
 	m.registryMu.Lock()
 
 	connsInterface, ok := m.connections.Load(gatewayID)
@@ -268,13 +281,14 @@ func (m *Manager) Unregister(gatewayID, connectionID string) {
 	// Warn, not Debug: a close that returns an error is not routine, and the
 	// shipped default log level is INFO — at Debug this signal would never
 	// reach production logs.
-	if err := removed.Close(1000, "normal closure"); err != nil {
+	if err := removed.Close(code, reason); err != nil {
 		slog.Warn("Connection close returned error",
 			"gatewayID", utils.SanitizeForLog(gatewayID), "connectionID", utils.SanitizeForLog(connectionID), "error", utils.SanitizeForLog(err.Error()))
 	}
 
 	slog.Info("Gateway disconnected",
-		"gatewayID", utils.SanitizeForLog(gatewayID), "connectionID", utils.SanitizeForLog(connectionID), "totalConnections", m.GetConnectionCount())
+		"gatewayID", utils.SanitizeForLog(gatewayID), "connectionID", utils.SanitizeForLog(connectionID),
+		"reason", reason, "totalConnections", m.GetConnectionCount())
 }
 
 // GetConnections retrieves all connections for a specific gateway ID.
@@ -307,7 +321,24 @@ func (m *Manager) GetConnectionCount() int {
 	return m.connectionCount
 }
 
-// monitorHeartbeat periodically sends ping frames and detects connection death.
+const gatewayTokenCheckTimeout = 3 * time.Second
+
+func (m *Manager) tokenAuthorized(ctx context.Context, gatewayID string, tokenID uuid.UUID) bool {
+	checkCtx, cancel := context.WithTimeout(ctx, gatewayTokenCheckTimeout)
+	defer cancel()
+
+	active, err := m.isTokenActive(checkCtx, tokenID)
+	if err != nil {
+		if ctx.Err() == nil {
+			slog.WarnContext(ctx, "Gateway token status check failed",
+				"gatewayID", utils.SanitizeForLog(gatewayID), "error", utils.SanitizeForLog(err.Error()))
+		}
+		return false
+	}
+	return active
+}
+
+// monitorHeartbeat periodically checks the token and sends ping frames.
 // Runs in a background goroutine for each connection.
 func (m *Manager) monitorHeartbeat(conn *Connection) {
 	defer m.wg.Done()
@@ -336,6 +367,15 @@ func (m *Manager) monitorHeartbeat(conn *Connection) {
 					"gatewayID", utils.SanitizeForLog(conn.GatewayID), "connectionID", utils.SanitizeForLog(conn.ConnectionID),
 					"secondsSinceHeartbeat", int64(sinceHeartbeat.Seconds()))
 				m.Unregister(conn.GatewayID, conn.ConnectionID)
+				return
+			}
+
+			authorized := m.tokenAuthorized(m.shutdownCtx, conn.GatewayID, conn.tokenID)
+			if m.shutdownCtx.Err() != nil {
+				return // Shutdown closes the connection with its normal close code.
+			}
+			if !authorized {
+				m.unregister(conn.GatewayID, conn.ConnectionID, websocket.ClosePolicyViolation, "gateway token is no longer authorized")
 				return
 			}
 

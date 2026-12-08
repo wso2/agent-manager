@@ -158,7 +158,7 @@ func TestEventSubscriptionService_DescribeLoadsOnlyItsOwnData(t *testing.T) {
 	assert.Equal(t, all.ID, detail.Destination.ID)
 	assert.Equal(t, 1, detail.DestinationStats.UsedBy)
 	assert.Equal(t, map[string]int{models.EventDeliveryDelivered: 2}, detail.Counts)
-	assert.Empty(t, repo.ListSubscriptionsCalls()[1:], "only the create's limit check listed the level")
+	assert.Empty(t, repo.ListSubscriptionsCalls(), "describe does not list the level")
 	assert.Empty(t, repo.DestinationStatsCalls(), "no stats for the org's other destinations")
 	counts := repo.SubscriptionCountsCalls()
 	require.Len(t, counts, 1)
@@ -271,16 +271,17 @@ func TestEventSubscriptionService_Update(t *testing.T) {
 }
 
 func TestEventSubscriptionService_Limit(t *testing.T) {
-	svc, store, _ := newTestSubscriptionService()
+	svc, store, repo := newTestSubscriptionService()
 	ctx := auditCtx(&recordingAuditor{})
 	all := putDestination(store, "Everyone", models.DestinationAvailableAll)
-	for i := 0; i < maxEventSubscriptionsPerOwner; i++ {
-		putSubscription(store, agentTarget, fmt.Sprintf("s%d", i), all.ID)
+	quotaErr := fmt.Errorf("%w: at most 25 event subscriptions are allowed here", utils.ErrInvalidInput)
+	repo.CreateSubscriptionFunc = func(context.Context, *models.EventSubscription, func(*models.EventDestination) error) error {
+		return quotaErr
 	}
+
 	_, err := svc.Create(ctx, agentTarget, subscriptionInput(all.ID, "agent.deployed"))
 	assert.ErrorIs(t, err, utils.ErrInvalidInput)
-	_, err = svc.Create(ctx, projectTarget, subscriptionInput(all.ID, "agent.deployed"))
-	assert.NoError(t, err, "the limit is per owner")
+	assert.EqualError(t, err, quotaErr.Error())
 }
 
 func TestEventSubscriptionService_AuditFailureBlocksTheChange(t *testing.T) {

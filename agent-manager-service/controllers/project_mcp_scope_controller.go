@@ -35,11 +35,11 @@ import (
 func writeProjectMCPScopeError(w http.ResponseWriter, r *http.Request, op string, err error) {
 	switch {
 	case errors.Is(err, utils.ErrInvalidInput):
-		utils.WriteErrorResponseWithReason(w, http.StatusBadRequest, err.Error(), "", utils.ErrCodeValidation)
+		utils.WriteErrorResponseWithReason(w, http.StatusBadRequest, utils.PublicMessage(err, "Invalid request"), "", utils.ErrCodeValidation)
 	case errors.Is(err, utils.ErrMCPProxyNotFound), errors.Is(err, utils.ErrScopeNotFound):
 		utils.WriteErrorResponse(w, http.StatusNotFound, "MCP proxy or scope not found")
 	case errors.Is(err, utils.ErrConflict):
-		utils.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", utils.ErrCodeConflict)
+		utils.WriteErrorResponseWithReason(w, http.StatusConflict, utils.PublicMessage(err, "The request conflicts with the current state"), "", utils.ErrCodeConflict)
 	default:
 		logger.GetLogger(r.Context()).Error("project MCP proxy scope: "+op+" failed", "error", err)
 		utils.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to "+op+" MCP proxy scope")

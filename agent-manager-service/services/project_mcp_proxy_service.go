@@ -712,10 +712,11 @@ func (s *ProjectMCPProxyService) updateBindingUpstreams(
 }
 
 // sameURLOrigin reports whether two URLs share scheme, host and port; a URL that does not parse matches nothing.
+// Shared by MCPProxyService and ProjectMCPProxyService.
 func sameURLOrigin(a, b string) bool {
 	ua, errA := url.Parse(strings.TrimSpace(a))
 	ub, errB := url.Parse(strings.TrimSpace(b))
-	if errA != nil || errB != nil || ua.Host == "" || ub.Host == "" {
+	if errA != nil || errB != nil || ua.Scheme == "" || ub.Scheme == "" || ua.Host == "" || ub.Host == "" {
 		return false
 	}
 	return isSameOrigin(ua, ub)
