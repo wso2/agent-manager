@@ -387,8 +387,10 @@ func TestUpdateImportedProviderKeepsANewerPush(t *testing.T) {
 func TestUpdateImportedProviderRevokesNoKeyWhenAPushDropsKeySecurity(t *testing.T) {
 	f := newGuardFixture(t)
 	spec := providerSpec("https://llm.example.com", providerKey)
-	spec["security"] = map[string]any{"enabled": true,
-		"apiKey": map[string]any{"enabled": true, "key": "X-API-Key", "in": "header"}}
+	spec["security"] = map[string]any{
+		"enabled": true,
+		"apiKey":  map[string]any{"enabled": true, "key": "X-API-Key", "in": "header"},
+	}
 	f.pushOK(t, f.g1, kindItem(t, kindLLMProvider, "gemini-on-gw", spec, ImportStatusDeployed, importT0, "r1"))
 	p := f.provider(t, "gemini-on-gw")
 	require.True(t, p.Configuration.Security.RequiresAPIKey())
