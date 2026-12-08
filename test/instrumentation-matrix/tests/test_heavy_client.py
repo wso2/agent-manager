@@ -64,7 +64,7 @@ def test_access_token_requests_rbac_scopes():
     requested = body["scope"][0].split()
     # Thunder v0.45 namespaces AMP scopes with the `amp:` resource-server handle;
     # the service enforces the prefixed names (rbac.Permission.Scope).
-    for required in ("amp:project:create", "amp:agent:create", "amp:agent:token-manage", "amp:project:delete"):
+    for required in ("amp:project:create", "amp:agent:create", "amp:agent:token_manage", "amp:project:delete"):
         assert required in requested
 
 

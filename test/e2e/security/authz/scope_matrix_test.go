@@ -136,7 +136,7 @@ func guardedRoutes(org string) []guardedRoute {
 		{http.MethodDelete, agentBase + "/" + absentName + inProject, []string{"amp:agent:delete"}},
 		{
 			http.MethodPost, gwBase + "/agents/" + absentName + "/api-keys" + inProject,
-			[]string{"amp:ai-gateway:agent-api-keys.manage"},
+			[]string{"amp:ai_gateway:agent_api_key:manage"},
 		},
 
 		// --- Projects --------------------------------------------------------
@@ -145,8 +145,8 @@ func guardedRoutes(org string) []guardedRoute {
 		{http.MethodDelete, "/api/v1/projects/" + absentName, []string{"amp:project:delete"}},
 
 		// --- Identity — privilege granting -----------------------------------
-		{http.MethodPost, identityBase + "/users/invite", []string{"amp:org:invite-member"}},
-		{http.MethodDelete, identityBase + "/users/" + absentName, []string{"amp:org:remove-member"}},
+		{http.MethodPost, identityBase + "/users/invite", []string{"amp:org:invite_member"}},
+		{http.MethodDelete, identityBase + "/users/" + absentName, []string{"amp:org:remove_member"}},
 		{http.MethodPost, identityBase + "/roles", []string{"amp:role:create"}},
 		{http.MethodPut, identityBase + "/roles/" + absentName, []string{"amp:role:update"}},
 		{http.MethodDelete, identityBase + "/roles/" + absentName, []string{"amp:role:delete"}},
@@ -156,10 +156,10 @@ func guardedRoutes(org string) []guardedRoute {
 		{http.MethodDelete, identityBase + "/groups/" + absentName, []string{"amp:group:delete"}},
 
 		// --- Gateways --------------------------------------------------------
-		{http.MethodPost, gwBase + "/gateways", []string{"amp:ai-gateway:gateways.create"}},
-		{http.MethodPut, gwBase + "/gateways/" + absentName, []string{"amp:ai-gateway:gateways.update"}},
-		{http.MethodDelete, gwBase + "/gateways/" + absentName, []string{"amp:ai-gateway:gateways.delete"}},
-		{http.MethodPost, gwBase + "/gateways/" + absentName + "/tokens", []string{"amp:ai-gateway:gateways.token-manage"}},
+		{http.MethodPost, gwBase + "/gateways", []string{"amp:ai_gateway:gateway:create"}},
+		{http.MethodPut, gwBase + "/gateways/" + absentName, []string{"amp:ai_gateway:gateway:update"}},
+		{http.MethodDelete, gwBase + "/gateways/" + absentName, []string{"amp:ai_gateway:gateway:delete"}},
+		{http.MethodPost, gwBase + "/gateways/" + absentName + "/tokens", []string{"amp:ai_gateway:gateway:token_manage"}},
 
 		// --- Events: delivery to external endpoints and their secrets ---------
 		{http.MethodDelete, eventsBase + "/destinations/" + absentName, []string{"amp:events:manage"}},
@@ -167,16 +167,16 @@ func guardedRoutes(org string) []guardedRoute {
 		{http.MethodDelete, eventsBase + "/subscriptions/" + absentName, []string{"amp:events:manage"}},
 
 		// --- LLM and MCP catalog: removal and key revocation ------------------
-		{http.MethodDelete, gwBase + "/llm-provider-templates/" + absentName, []string{"amp:ai-gateway:llm-provider-templates.delete"}},
-		{http.MethodDelete, gwBase + "/llm-providers/" + absentName + "/api-keys/" + absentName, []string{"amp:ai-gateway:llm-providers.api-key-manage"}},
-		{http.MethodDelete, gwBase + "/llm-proxies/" + absentName + inProject, []string{"amp:ai-gateway:llm-proxies.delete"}},
-		{http.MethodDelete, gwBase + "/mcp-proxies/" + absentName, []string{"amp:ai-gateway:mcp-servers.delete"}},
+		{http.MethodDelete, gwBase + "/llm-provider-templates/" + absentName, []string{"amp:ai_gateway:llm_provider_template:delete"}},
+		{http.MethodDelete, gwBase + "/llm-providers/" + absentName + "/api-keys/" + absentName, []string{"amp:ai_gateway:llm_provider:api_key_manage"}},
+		{http.MethodDelete, gwBase + "/llm-proxies/" + absentName + inProject, []string{"amp:ai_gateway:llm_proxy:delete"}},
+		{http.MethodDelete, gwBase + "/mcp-proxies/" + absentName, []string{"amp:ai_gateway:mcp_server:delete"}},
 
 		// --- Agent identity roles ---------------------------------------------
-		{http.MethodDelete, gwBase + "/agent-identities/roles/" + absentName, []string{"amp:ai-gateway:agent-identities.delete"}},
+		{http.MethodDelete, gwBase + "/agent-identities/roles/" + absentName, []string{"amp:ai_gateway:agent_identity:delete"}},
 
 		// --- Catalog ----------------------------------------------------------
-		{http.MethodGet, gwBase + "/catalog", []string{"amp:ai-gateway:catalog.read"}},
+		{http.MethodGet, gwBase + "/catalog", []string{"amp:ai_gateway:catalog:read"}},
 	}
 }
 

@@ -74,7 +74,7 @@ const GATEWAY_ONLY_MCP_POLICIES: {
       description:
         "Checks that the caller holds an active subscription to this MCP server " +
         "(the Subscription-Key header) and records its plan for the rate-limit policies after it.",
-      provider: "WSO2",
+      provider: "Choreo Labs",
       categories: ["MCP", "Subscription"],
       isLatest: true,
     },
@@ -85,7 +85,7 @@ const GATEWAY_ONLY_MCP_POLICIES: {
     definition: {
       displayName: "Subscription Tool Rate Limit",
       description: "Limits tool calls to the tool-call limits of the caller's subscription plan.",
-      provider: "WSO2",
+      provider: "Choreo Labs",
       categories: ["MCP", "Subscription"],
       isLatest: true,
     },

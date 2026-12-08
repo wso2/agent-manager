@@ -6,8 +6,9 @@
 # (optional). The API port and ThunderID's host and port appear in both
 # files: change them together.
 #
-# Secrets are generated on first start and kept in the amp-secrets volume.
-# Read one with: docker compose exec amp-api amp secret show admin-password
+# Secrets other than the admin password (admin unless set below) are
+# generated on first start and kept in the amp-secrets volume.
+# Read one with: docker compose exec amp-api amp secret show <name>
 # To bring your own, set it here, for example as a reference:
 #   idp: {client_secret: "${file:/run/secrets/amp-api-client-secret}"}
 
@@ -26,6 +27,11 @@ auth:
   mode: file
 
 amp:
+  # The console admin signs in as admin / admin unless you set these before
+  # the first start. A changed username applies to file sign-in only; the
+  # bundled ThunderID's admin stays "admin".
+  #admin_username: admin
+  #admin_password: admin
   # Console users besides admin: name:password[:admin], comma-separated.
   default_users: ""
 
@@ -45,7 +51,7 @@ events:
   mode: embedded
 
 console:
-  docs_url: https://wso2.com/agent-platform/docs/next
+  docs_url: https://choreolabs.com/agent-platform/docs/next
   # Console UI modules to turn on besides those the API's modules offer,
   # e.g. "agent-runtime agent-portal".
   ui_modules_enable: ""

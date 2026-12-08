@@ -167,7 +167,7 @@ func defaultValues(r *http.Request) map[string]string {
 		"SIGN_OUT_REDIRECT_URL": origin + "/login",
 		"BASE_PATH":             "/",
 		"AMP_VERSION":           cfg.PackageVersion,
-		"DOCS_URL":              "https://wso2.com/agent-platform/docs/next",
+		"DOCS_URL":              "https://choreolabs.com/agent-platform/docs/next",
 	}
 }
 

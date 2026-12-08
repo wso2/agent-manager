@@ -31,8 +31,8 @@ import (
 // returns it.
 //
 // The environment tier is an authorization axis of its own, about *where* an
-// action lands rather than what it is: ai-gateway:deploy.non-production is the floor,
-// and ai-gateway:deploy.production is held in addition to it to reach the environments
+// action lands rather than what it is: ai_gateway:deploy:non_production is the floor,
+// and ai_gateway:deploy:production is held in addition to it to reach the environments
 // flagged as production. A production environment requires both — the production
 // grant is an extra permission stacked on the floor, not a wider substitute for
 // it. That is not a free choice: the REST routes and the two MCP tools declare
@@ -73,7 +73,7 @@ func RequireEnvironmentTier(
 		required = append(required, gwperm.DeployProduction)
 	}
 	for _, perm := range required {
-		if perms.Can(ctx, strings.TrimPrefix(perm, gwperm.Module+":")) {
+		if perms.Can(ctx, strings.TrimPrefix(perm, gwperm.Namespace+":")) {
 			continue
 		}
 		// The request's own audit record carries the refusal: the 403 makes

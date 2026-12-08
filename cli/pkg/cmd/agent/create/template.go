@@ -22,7 +22,7 @@ package create
 // it in lockstep with the generated request types.
 const agentTemplate = `# Agent manifest for: amctl agent create -f <file>
 # Replace <placeholders>. Commented blocks document optional fields and variants.
-apiVersion: agent-manager.wso2.com/v1alpha1
+apiVersion: agent-manager.choreolabs.com/v1alpha1
 kind: Agent
 spec:
   name: <agent-name>            # unique resource name

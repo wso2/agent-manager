@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
@@ -174,19 +175,87 @@ func permissionName(mf modkit.Manifest, name string) rbac.Permission {
 	return rbac.Permission(mf.PermissionName(name))
 }
 
-// A permission is <action> or <resource>.<action>.
-var permissionNamePattern = regexp.MustCompile(`^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)?$`)
+// A permission is <action> or <resource>:<action>, in snake_case. The identity
+// provider builds the scope from its resource tree, amp → <namespace> →
+// <resource> → <action>, joined with colons.
+var permissionNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]*(:[a-z][a-z0-9_]*)?$`)
+
+// checkPermissionName refuses a module permission name the identity provider
+// or the permission lookup could not tell apart from a core one.
+func checkPermissionName(name string) error {
+	if !permissionNamePattern.MatchString(name) {
+		return fmt.Errorf("permission name %q must be <action> or <resource>:<action>, each lowercase letters, digits and underscores, starting with a letter", name)
+	}
+	// permission() resolves a module's own names before core ones, so a
+	// module name equal to a core permission would hide it.
+	if slices.Contains(rbac.CorePermissions, rbac.Permission(name)) {
+		return fmt.Errorf("permission name %q is a core permission; name the module's own differently", name)
+	}
+	// Resource handles are unique across the resource server: a module
+	// resource named after a core one would be refused by the identity
+	// provider.
+	if resource, _, ok := strings.Cut(name, ":"); ok && slices.Contains(rbac.ReservedResources(), resource) {
+		return fmt.Errorf("permission name %q uses the core resource %q", name, resource)
+	}
+	return nil
+}
+
+// resourceHandles are the resource handles a module adds to the identity
+// provider's amp resource server: its namespace, and the resource part of each
+// permission that has one. A module without permissions adds none.
+func resourceHandles(mf modkit.Manifest) []string {
+	if len(mf.Permissions) == 0 {
+		return nil
+	}
+	out := []string{mf.PermissionNamespace()}
+	for _, p := range mf.Permissions {
+		if resource, _, ok := strings.Cut(p.Name, ":"); ok && !slices.Contains(out, resource) {
+			out = append(out, resource)
+		}
+	}
+	return out
+}
+
+// checkResourceClash refuses a module whose resource handles repeat its own
+// namespace, the core's, or those of a module compiled in before it. The
+// identity provider refuses a handle used twice in one resource server, and
+// its bootstrap carries every compiled-in module, installed or not. The set of compiled-in
+// modules is fixed, so the host checks this once when it is built, and a
+// binary with a clash fails at startup rather than when amp init thunder
+// renders the bootstrap.
+func checkResourceClash(mf modkit.Manifest, earlier map[string]modkit.Manifest) error {
+	// The namespace is itself a resource, the parent of the module's others,
+	// so a resource named after it is a repeat within the module.
+	ns := mf.PermissionNamespace()
+	for _, p := range mf.Permissions {
+		if resource, _, ok := strings.Cut(p.Name, ":"); ok && resource == ns {
+			return fmt.Errorf("module %s declares the resource %q, which is its own namespace; resource handles must be unique in the identity provider", mf.Name, resource)
+		}
+	}
+	mine := resourceHandles(mf)
+	for _, handle := range mine {
+		if slices.Contains(rbac.ReservedResources(), handle) {
+			return fmt.Errorf("module %s declares the resource %q, which the core declares; resource handles must be unique in the identity provider", mf.Name, handle)
+		}
+	}
+	for _, other := range slices.Sorted(maps.Keys(earlier)) {
+		theirs := resourceHandles(earlier[other])
+		for _, handle := range mine {
+			if slices.Contains(theirs, handle) {
+				return fmt.Errorf("module %s declares the resource %q, which module %s also declares; resource handles must be unique in the identity provider", mf.Name, handle, other)
+			}
+		}
+	}
+	return nil
+}
 
 // declare adds a module's permissions and role grants to the registry being
 // built for a snapshot.
 func declare(reg *rbac.Registry, mf modkit.Manifest) error {
 	perms := make([]rbac.Permission, 0, len(mf.Permissions))
 	for _, p := range mf.Permissions {
-		// No colon, so an identity provider that builds scopes as
-		// <resource>:<action> gives "<module>:<name>" with the module as the
-		// resource.
-		if !permissionNamePattern.MatchString(p.Name) {
-			return fmt.Errorf("permission name %q must be <action> or <resource>.<action>, each lowercase letters, digits and dashes, starting with a letter", p.Name)
+		if err := checkPermissionName(p.Name); err != nil {
+			return err
 		}
 		perms = append(perms, permissionName(mf, p.Name))
 	}

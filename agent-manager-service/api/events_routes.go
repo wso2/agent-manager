@@ -24,8 +24,8 @@ import (
 )
 
 func registerEventsRoutes(rr *middleware.RouteRegistrar, controller controllers.EventsController) {
-	rr.HandleFuncWithValidationAndAuthz(route("GET", "/events/event-types"), rbac.OrgView, controller.ListEventTypes)
-	rr.HandleFuncWithValidationAndAuthz(route("GET", "/events/destination-kinds"), rbac.OrgView, controller.ListDestinationKinds)
+	rr.HandleFuncWithValidationAndAuthz(route("GET", "/events/event-types"), rbac.OrgRead, controller.ListEventTypes)
+	rr.HandleFuncWithValidationAndAuthz(route("GET", "/events/destination-kinds"), rbac.OrgRead, controller.ListDestinationKinds)
 
 	// Destinations are an org admin setting: only the org registers them.
 	rr.HandleFuncWithValidationAndAuthz(route("GET", "/events/destinations"), rbac.EventsRead, controller.ListDestinations)

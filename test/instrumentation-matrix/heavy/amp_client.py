@@ -44,7 +44,7 @@ _TOKEN_REFRESH_SKEW_S = 30
 # the `amp:` prefix or every call 403s.
 _TOKEN_SCOPES = (
     "amp:project:create amp:project:read amp:project:delete "
-    "amp:agent:create amp:agent:read amp:agent:delete amp:agent:token-manage "
+    "amp:agent:create amp:agent:read amp:agent:delete amp:agent:token_manage "
     "amp:observability:trace-read"
 )
 

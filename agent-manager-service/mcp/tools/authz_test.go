@@ -327,7 +327,7 @@ func TestAuthzMiddlewareRequiresAllPermissions(t *testing.T) {
 	if nextCalled {
 		t.Fatal("next handler ran with only one of two required scopes")
 	}
-	if got, want := denialText(t, result), "insufficient permissions: this tool requires the amp:agent:token-manage scope"; got != want {
+	if got, want := denialText(t, result), "insufficient permissions: this tool requires the amp:agent:token_manage scope"; got != want {
 		t.Fatalf("denial text = %q, want %q", got, want)
 	}
 }

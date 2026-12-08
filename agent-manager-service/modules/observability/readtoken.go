@@ -29,7 +29,7 @@ import (
 )
 
 // auditReadToken is the audit action of a read token's issue.
-const auditReadToken = "read-tokens.issue"
+const auditReadToken = "read_token:issue"
 
 // auditActions classify the module's audit actions. A read token is a
 // credential; like the console's test API keys it is short-lived and issued
