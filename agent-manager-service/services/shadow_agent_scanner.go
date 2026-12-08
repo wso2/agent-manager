@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -29,6 +30,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	sa "github.com/wso2/agent-manager/agent-manager-service/services/shadowagents"
@@ -262,6 +264,47 @@ func (s *shadowAgentScanner) runScan(ctx context.Context, scan *models.ShadowSca
 		return
 	}
 	log.Info("Shadow agent scan finished", "status", scan.Status, "agents", total)
+	recordShadowScanFinished(record, scan, failCount, false)
+}
+
+// systemActorShadowAgentScanner is the audit actor of background scans.
+const systemActorShadowAgentScanner = "system:shadow-agent-scanner"
+
+// recordShadowScanFinished records a cloud scan the background scanner ended:
+// the stored credentials of its connections were used against the providers.
+// The user who queued it is recorded as OnBehalfOf. Counts and providers
+// only; connection results' messages come from the providers and are left out.
+func recordShadowScanFinished(ctx context.Context, scan *models.ShadowScan, failedConnections int, gaveUp bool) {
+	providers := map[string]bool{}
+	names := []string{}
+	for _, r := range scan.Results {
+		if r.Provider != "" && !providers[r.Provider] {
+			providers[r.Provider] = true
+			names = append(names, r.Provider)
+		}
+	}
+	sort.Strings(names)
+	opts := []audit.Option{
+		audit.Org(scan.OUID),
+		audit.Resource(audit.ResourceShadowScan, scan.ID.String()),
+		audit.Actor(audit.ActorSystem, systemActorShadowAgentScanner, ""),
+		audit.SurfaceOpt(audit.SurfaceSystem),
+		audit.Detail("scanId", scan.ID.String()),
+		audit.Detail("status", scan.Status),
+		audit.Detail("connections", len(scan.ConnectionIDs)),
+		audit.Detail("failedConnections", failedConnections),
+		audit.Detail("agents", scan.FindingsCount),
+		audit.Detail("providers", names),
+		audit.Detail("attempts", scan.Attempts),
+		audit.Detail("gaveUp", gaveUp),
+	}
+	if scan.RequestedBy != "" {
+		opts = append(opts, audit.OnBehalfOf(scan.RequestedBy))
+	}
+	if scan.Status == models.ShadowScanFailed {
+		opts = append(opts, audit.OutcomeOpt(audit.OutcomeFailure))
+	}
+	audit.Record(ctx, audit.ActionSystemShadowScanFinished, opts...)
 }
 
 // giveUp fails a scan whose workers stopped too many times: each connection
@@ -290,6 +333,14 @@ func (s *shadowAgentScanner) giveUp(ctx context.Context, scan *models.ShadowScan
 		log.Error("Failed to record an abandoned scan", "error", err)
 	case !ok:
 		log.Info("Abandoned shadow agent scan was cancelled or taken over by another worker; it is not recorded")
+	default:
+		failed := 0
+		for _, r := range scan.Results {
+			if r.Outcome == shadowConnectionFailed {
+				failed++
+			}
+		}
+		recordShadowScanFinished(ctx, scan, failed, true)
 	}
 }
 

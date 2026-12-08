@@ -311,14 +311,25 @@ func (s *shadowAgentService) CancelRunnerScan(ctx context.Context, ouID string, 
 	if err != nil {
 		return nil, err
 	}
-	switch scan.Status {
+	previous := scan.Status
+	var cancelled *models.ShadowScan
+	switch previous {
 	case models.ShadowScanPending:
-		return s.cancelPendingScan(ctx, ouID, scanID)
+		cancelled, err = s.cancelPendingScan(ctx, ouID, scanID)
 	case models.ShadowScanQueued, models.ShadowScanRunning:
-		return s.cancelActiveScan(ctx, ouID, scanID)
+		cancelled, err = s.cancelActiveScan(ctx, ouID, scanID)
 	default:
 		return nil, shadowScanFinishedError(scan)
 	}
+	if err != nil {
+		return nil, err
+	}
+	audit.Record(ctx, audit.ActionShadowScanCancel,
+		audit.Org(ouID),
+		audit.Resource(audit.ResourceShadowScan, scanID.String()),
+		audit.Detail("scanId", scanID.String()),
+		audit.Detail("previousStatus", previous))
+	return cancelled, nil
 }
 
 func (s *shadowAgentService) cancelPendingScan(ctx context.Context, ouID string, scanID uuid.UUID) (*models.ShadowScan, error) {

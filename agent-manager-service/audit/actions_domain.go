@@ -192,6 +192,12 @@ const (
 	// System-initiated work. Recorded when it changes state, not on every tick.
 	ActionSystemAgentIdentityProvisioned Action = "system:agent-identity-provisioned"
 	ActionSystemAgentIdentityExhausted   Action = "system:agent-identity-exhausted"
+	// ActionSystemShadowScanFinished records a cloud scan of Shadow Agent
+	// Discovery that the background scanner ran to an end: it read the
+	// providers with the stored platform credentials of the scan's
+	// connections, so the trail says which scan did, for whom, and how it
+	// ended. The outcome is a failure when every connection failed.
+	ActionSystemShadowScanFinished Action = "system:shadow-scan-finished"
 )
 
 // APIKeyOwner names the kind of resource an API key belongs to. Every API-key
@@ -225,6 +231,7 @@ const (
 	ResourceEventSubscription = "event-subscription"
 	ResourceShadowConnection  = "shadow-connection"
 	ResourceShadowFinding     = "shadow-finding"
+	ResourceShadowScan        = "shadow-scan"
 	ResourceBuildToken        = "build-token"
 )
 
@@ -358,25 +365,67 @@ func init() {
 	registerCredential(ActionShadowConnectionCreate, shadowConnectionFields)
 	registerCredential(ActionShadowConnectionUpdate, shadowConnectionFields)
 	registerCredential(ActionShadowConnectionDelete, shadowConnectionFields)
-	// A test reads the provider with the stored credential.
+	// A test reads the provider with the stored credential. Recorded by the
+	// connection and the number of checks that passed and failed; a check's
+	// message comes from the provider and never reaches the record.
 	Register(ActionShadowConnectionTest, ClassConfig, SeverityNotice)
-	RegisterDetailSchema(ActionShadowConnectionTest, nil)
+	RegisterDetailSchema(ActionShadowConnectionTest, map[string]FieldKind{
+		"provider":     KindEnum,
+		"ok":           KindFlag,
+		"checks":       KindCount,
+		"failedChecks": KindCount,
+	})
+	// Scans and reviews change no credential. Scans are recorded by id,
+	// provider and counts; discovered agents are counted, never named, and
+	// a finding is recorded by its id only.
 	Register(ActionShadowScanCreate, ClassConfig, SeverityNotice)
-	RegisterDetailSchema(ActionShadowScanCreate, nil)
+	RegisterDetailSchema(ActionShadowScanCreate, map[string]FieldKind{
+		"scanId":      KindIdentifier,
+		"connections": KindCount,
+		"providers":   KindNameList,
+	})
 	Register(ActionShadowScanClear, ClassConfig, SeverityNotice)
-	RegisterDetailSchema(ActionShadowScanClear, nil)
+	RegisterDetailSchema(ActionShadowScanClear, map[string]FieldKind{
+		"deleted": KindCount,
+	})
 	Register(ActionShadowScanCancel, ClassConfig, SeverityNotice)
-	RegisterDetailSchema(ActionShadowScanCancel, nil)
+	RegisterDetailSchema(ActionShadowScanCancel, map[string]FieldKind{
+		"scanId":         KindIdentifier,
+		"previousStatus": KindEnum,
+	})
 	Register(ActionShadowScanDelete, ClassConfig, SeverityNotice)
-	RegisterDetailSchema(ActionShadowScanDelete, nil)
+	RegisterDetailSchema(ActionShadowScanDelete, map[string]FieldKind{
+		"scanId": KindIdentifier,
+	})
+	// Onboarding links a finding to an agent registered in Agent Manager:
+	// the project and agent are Agent Manager names, not discovered ones.
 	Register(ActionShadowFindingOnboard, ClassConfig, SeverityNotice)
-	RegisterDetailSchema(ActionShadowFindingOnboard, nil)
+	RegisterDetailSchema(ActionShadowFindingOnboard, map[string]FieldKind{
+		"projectName": KindName,
+		"agentName":   KindName,
+	})
 	Register(ActionShadowFindingHide, ClassConfig, SeverityNotice)
-	RegisterDetailSchema(ActionShadowFindingHide, nil)
+	RegisterDetailSchema(ActionShadowFindingHide, map[string]FieldKind{
+		"hidden": KindFlag,
+	})
 	Register(ActionShadowFindingDelete, ClassConfig, SeverityNotice)
 	RegisterDetailSchema(ActionShadowFindingDelete, nil)
 	Register(ActionShadowFindingClear, ClassConfig, SeverityNotice)
-	RegisterDetailSchema(ActionShadowFindingClear, nil)
+	RegisterDetailSchema(ActionShadowFindingClear, map[string]FieldKind{
+		"deleted": KindCount,
+	})
+	// A background cloud scan that ran to an end. Counted, never named.
+	Register(ActionSystemShadowScanFinished, ClassConfig, SeverityNotice)
+	RegisterDetailSchema(ActionSystemShadowScanFinished, map[string]FieldKind{
+		"scanId":            KindIdentifier,
+		"status":            KindEnum,
+		"connections":       KindCount,
+		"failedConnections": KindCount,
+		"agents":            KindCount,
+		"providers":         KindNameList,
+		"attempts":          KindCount,
+		"gaveUp":            KindFlag,
+	})
 	// A scan token is recorded by the connection it scans, the scan it
 	// publishes to and the client it was issued to; the token never reaches
 	// the record.
