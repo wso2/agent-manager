@@ -116,6 +116,7 @@ func TestShadowCreateRunnerScan_ErrorStatuses(t *testing.T) {
 		{"not found", utils.ErrShadowConnectionNotFound, http.StatusNotFound},
 		{"not set up", fmt.Errorf("%w: set it", utils.ErrShadowScanCommandUnavailable), http.StatusServiceUnavailable},
 		{"identity provider down", fmt.Errorf("%w: down", utils.ErrServiceUnavailable), http.StatusServiceUnavailable},
+		{"too many scan commands", fmt.Errorf("%w: wait", utils.ErrShadowScanCommandLimit), http.StatusTooManyRequests},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
