@@ -125,8 +125,10 @@ export function useCreateBudget() {
     action: { verb: "create", target: "budget" },
     errorMessage: budgetErrorMessage("create"),
     mutationFn: ({ params, body }) => createBudget(params, body, getToken),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["budgets"] });
+    onSuccess: async () => {
+      // A list request still loading predates the budget, as after an import.
+      await queryClient.cancelQueries({ queryKey: ["budgets"] });
+      await queryClient.invalidateQueries({ queryKey: ["budgets"] });
     },
   });
 }

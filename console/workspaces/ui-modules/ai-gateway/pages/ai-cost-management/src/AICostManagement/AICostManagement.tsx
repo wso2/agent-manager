@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   generatePath,
   Navigate,
@@ -133,6 +133,8 @@ function CostManagementPage({ view }: { view: View }) {
   // The import dialog lives here, not in the create action: that action moves between the
   // header and the empty state as the list fills, which would close the dialog.
   const [importOpen, setImportOpen] = useState(false);
+  // Its file and preview belong to one organization.
+  useEffect(() => setImportOpen(false), [orgId]);
   // The header has the create action only while the list has budgets; an empty list
   // shows it in its empty state.
   const [budgetsEmpty, setBudgetsEmpty] = useState(false);
@@ -174,6 +176,7 @@ function CostManagementPage({ view }: { view: View }) {
       )}
       {orgId && !projectId && (
         <ImportBudgetsDialog
+          key={orgId}
           open={importOpen}
           orgName={orgId}
           onClose={() => setImportOpen(false)}
