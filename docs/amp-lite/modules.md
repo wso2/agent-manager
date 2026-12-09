@@ -612,8 +612,6 @@ amp module health [<name>]
 
 In the Compose stack, run them in the API container (for example `docker compose exec amp-api amp module list`). They read the same `amp.yaml`, which may differ from a running server's until it restarts.
 
-`CONSOLE_UI_MODULES_ENABLE` turns on extra console UI modules or pages whatever the manifest says (`agent-runtime agent-portal`, or `<module>/<page>`), for pages that need no backend module.
-
 When a module is off:
 
 - its routes answer 404 (its fixed internal paths too; its internal routes and its workloads' heartbeats answer `401 module_inactive`, so workloads stand by), and its create and update hooks, event handlers and capabilities don't run;

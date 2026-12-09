@@ -31,6 +31,7 @@ import { tracesPlugin } from "@agent-management-platform/traces/plugin";
 export const aiObservabilityModule: UIModuleManifest = {
   id: "ai-observability",
   name: "AI Observability",
+  serverModule: "observability",
   description: "Traces of your agents.",
   apiVersion: PLUGIN_API_VERSION,
   installation: {

@@ -101,13 +101,10 @@ window.__RUNTIME_CONFIG__ = {
     // Resources managed outside the console; their pages are hidden.
     externallyManagedGateway: '$FEATURE_FLAG_EXTERNALLY_MANAGED_GATEWAY' === 'true',
   },
-  // Which UI modules are on comes from the server (GET /api/v1/ui-manifest).
+  // Which UI modules run comes from the server (GET /api/v1/config's modules).
   uiModules: {
     // Shows the AI module manager page (a front-end preview for now). Off by default.
     marketplace: '$ENABLE_UI_MARKETPLACE' === 'true',
-    // UI modules or "<module>/<page>" to turn on besides what the server's
-    // UI manifest lists (e.g. "ai-observability").
-    enable: '$UI_MODULES_ENABLE'.split(/[\s,]+/).filter(Boolean),
   },
   maxRequestBodyBytes: '$MAX_REQUEST_BODY_BYTES',
   docsUrl: '$DOCS_URL',

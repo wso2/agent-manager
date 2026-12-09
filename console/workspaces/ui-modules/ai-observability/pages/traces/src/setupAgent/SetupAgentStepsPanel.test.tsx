@@ -30,8 +30,8 @@ const state = vi.hoisted(() => ({
 vi.mock("@agent-management-platform/api-client", () => ({
   ConsoleAction: {},
   useTrack: () => ({ track: vi.fn() }),
-  useUIManifest: () => ({
-    data: state.modules && { modules: state.modules, pages: [] },
+  useRuntimeConfig: () => ({
+    data: state.modules && { modules: state.modules.map((m) => m.name) },
     isLoading: !state.modules,
   }),
   useAgentSetup: (enabled: boolean) => {
