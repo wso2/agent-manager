@@ -88,6 +88,9 @@ services:
       - amp-shared-secrets:/out/shared-secrets
       - thunder-config:/out/thunder
       - gateway-config:/out/gateway
+      # The gateway key folders, which it gives to amp-api.
+      - gateway-keys:/out/gateway/gateway-keys
+      - gateway-span-key:/out/gateway/gateway-span-key
       - fileauth-config:/out/fileauth
     networks: [amp]
 
@@ -162,11 +165,18 @@ services:
       # Where agents send spans, and where observability-query serves traces.
       STACK_OTLP_URL: http://localhost:${AMP_OTLP_PORT:-4318}
       STACK_QUERY_URL: http://localhost:${AMP_QUERY_PORT:-9098}
+      # Where the AI Gateway module writes the gateways' public keys, which
+      # the collector reads, and the bundled gateway's key, which
+      # gateway-runtime reads.
+      STACK_GATEWAY_SPAN_KEYS_FILE: /amp/gateway-keys/jwks.json
+      STACK_GATEWAY_SPAN_KEY_FILE: /amp/gateway-span-key/span-key
     volumes:
       - ./amp.yaml:/etc/amp/amp.yaml:ro
       - amp-data:/var/lib/agent-manager
       - amp-secrets:/var/lib/agent-manager/secrets
       - gateway-config:/amp/gw:ro
+      - gateway-keys:/amp/gateway-keys
+      - gateway-span-key:/amp/gateway-span-key
       - fileauth-config:/amp/fileauth:ro
     depends_on:
       thunder:
@@ -238,8 +248,26 @@ services:
     networks: [amp]
     restart: unless-stopped
 
+  # With the observability profile, the policy engine reads
+  # gateway-runtime.toml, with its tracing on, and sends its spans with the
+  # bundled gateway's key to the collector's port 4319. Otherwise it reads
+  # config.toml, with tracing off.
   gateway-runtime:
     image: ${GATEWAY_RUNTIME_IMAGE:-ghcr.io/wso2/api-platform/gateway-runtime:2026.09.24}
+    entrypoint:
+      - /usr/bin/tini
+      - --
+      - /bin/sh
+      - -c
+      - |
+        case ",$$(echo "$$AMP_PROFILES" | tr -d ' ')," in
+          *,observability,*)
+            export OTEL_EXPORTER_OTLP_TRACES_HEADERS="$$(cat /amp/gateway-span-key/span-key 2>/dev/null)"
+            set -- --pol.config /amp/gw/gateway-runtime.toml
+            ;;
+        esac
+        exec /usr/local/bin/docker-entrypoint.sh "$$@"
+      - gateway-runtime
     command: ["--pol.config", "/amp/gw/config.toml"]
     deploy: *bundled-gateway
     ports:
@@ -247,8 +275,11 @@ services:
     environment:
       GATEWAY_CONTROLLER_HOST: gateway-controller
       ROUTER_ADMIN_ENABLED: "false"
+      # The optional modules whose containers run here.
+      AMP_PROFILES: ${COMPOSE_PROFILES:-}
     volumes:
       - gateway-config:/amp/gw:ro
+      - gateway-span-key:/amp/gateway-span-key:ro
       - ./gateway/model_prices.json:/etc/policy-engine/llm-pricing/model_prices.json:ro
     depends_on:
       gateway-controller:
@@ -260,6 +291,7 @@ services:
     networks:
       amp:
         aliases: ["${GATEWAY_HOST:-default-default.gateway.localhost}"]
+      observability-gateway: {}
     restart: unless-stopped
 
   # --- Observability data plane (profile: observability) -------------------------
@@ -435,7 +467,9 @@ services:
   # Checks each agent key against the keys file observability-query keeps,
   # and writes spans as the writer login; its config and password are in its
   # own folder. Agents send spans to its OTLP/HTTP port, on 127.0.0.1 only
-  # (AMP_OTLP_PORT, 4318 by default).
+  # (AMP_OTLP_PORT, 4318 by default). AI gateways send theirs with their
+  # gateway key to its OTLP/gRPC port 4319 on the observability-gateway
+  # network, which is never published.
   otel-collector:
     image: ${OTEL_COLLECTOR_IMAGE:-otel/opentelemetry-collector-contrib:0.166.0}
     profiles: [observability]
@@ -444,6 +478,7 @@ services:
     volumes:
       - observability-collector-files:/etc/otelcol-contrib:ro
       - observability-keys:/amp/keys:ro
+      - gateway-keys:/amp/gateway-keys:ro
     depends_on:
       observability-query:
         condition: service_started
@@ -452,7 +487,7 @@ services:
       clickhouse:
         condition: service_healthy
         required: false
-    networks: [observability-otlp, observability-collector]
+    networks: [observability-otlp, observability-collector, observability-gateway]
     restart: unless-stopped
 
 volumes:
@@ -465,6 +500,8 @@ volumes:
   amp-shared-secrets:
   gateway-config:
   gateway-data:
+  gateway-keys:
+  gateway-span-key:
   fileauth-config:
   observability-query-credential:
   observability-query-files:
@@ -495,4 +532,7 @@ networks:
     internal: true
   # The collector and the bundled ClickHouse only. Internal.
   observability-collector:
+    internal: true
+  # The collector's port 4319 and the gateways that send to it. Internal.
+  observability-gateway:
     internal: true
