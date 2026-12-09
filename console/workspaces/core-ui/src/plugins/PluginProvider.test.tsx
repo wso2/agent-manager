@@ -27,6 +27,8 @@ import {
 } from "@agent-management-platform/types";
 import {
   useAgentTypesState,
+  useAPIKeySources,
+  useAPIKeySourcesPending,
   useExternalComponentModules,
   useIsUIModuleInstalled,
   useIsUIPageInstalled,
@@ -174,6 +176,19 @@ function gatewayModule(extra: Partial<UIModuleManifest> = {}): UIModuleManifest 
 // JSON drops undefined, so name the pending state.
 const stateOf = (state: PluginActivationState) => (state === undefined ? "pending" : state);
 
+/** An API key source with nothing in it, for contributions whose data the test ignores. */
+const noKeys = () => ({
+  resources: [],
+  keys: [],
+  isLoading: false,
+  isError: false,
+  canManage: false,
+  isCreating: false,
+  isRevoking: false,
+  create: async () => undefined,
+  revoke: () => undefined,
+});
+
 /** Renders what the consumer hooks see as JSON, without lazy components. */
 function Snapshot({ withPanels = false }: { withPanels?: boolean }) {
   const orgRoutes = usePluginRoutes("org");
@@ -188,6 +203,8 @@ function Snapshot({ withPanels = false }: { withPanels?: boolean }) {
   const gatewayExtraInstalled = useIsUIPageInstalled("gateway/gw-extra");
   const agentTypes = useAgentTypesState();
   const summaries = useResourceSummaries();
+  const apiKeySources = useAPIKeySources();
+  const apiKeySourcesPending = useAPIKeySourcesPending();
   const data = {
     org: org.map((r) => ({ key: r.key, path: r.path, index: r.index, state: stateOf(r.state) })),
     project: project.map((r) => ({ key: r.key, path: r.path, state: stateOf(r.state) })),
@@ -219,6 +236,8 @@ function Snapshot({ withPanels = false }: { withPanels?: boolean }) {
     agentTypes: agentTypes.agentTypes.map((t) => t.key),
     agentTypesPending: agentTypes.isPending,
     summaries: summaries.map((s) => s.key),
+    apiKeySources: apiKeySources.map((s) => s.key),
+    apiKeySourcesPending,
   };
   return (
     <>
@@ -837,7 +856,7 @@ describe("panels, agent types and resource summaries", () => {
     expect(screen.getByText("legacy panel")).toBeInTheDocument();
   });
 
-  it("lists settled agent types and resource summaries in order", () => {
+  it("lists settled agent types, resource summaries and API key sources in order", () => {
     const flag = createFlag(undefined);
     const core = coreModule();
     core.plugins[0].contributions.push(
@@ -886,14 +905,43 @@ describe("panels, agent types and resource summaries", () => {
         order: 1,
         useSummary: () => ({ actionLabel: "", to: "/" }),
       },
+      { type: "api-key-source", id: "k2", resourceType: "Two", order: 2, useSource: noKeys },
+      { type: "api-key-source", id: "k1", resourceType: "One", order: 1, useSource: noKeys },
+      {
+        type: "api-key-source",
+        id: "off",
+        resourceType: "Off",
+        useSource: noKeys,
+        useActivation: () => false,
+      },
     );
     render(<Host modules={[core]} />);
     // The picker panel has not settled, so the page must wait.
     expect(snapshot().agentTypesPending).toBe(true);
     expect(snapshot().agentTypes).toEqual(["core-pages:hosted", "core-pages:external"]);
     expect(snapshot().summaries).toEqual(["core-pages:s1", "core-pages:s2"]);
+    expect(snapshot().apiKeySources).toEqual(["core-pages:k1", "core-pages:k2"]);
 
     flag.set(false);
     expect(snapshot().agentTypesPending).toBe(false);
+  });
+
+  it("says whether an API key source is still settling", () => {
+    const flag = createFlag(undefined);
+    const core = coreModule();
+    core.plugins[0].contributions.push({
+      type: "api-key-source",
+      id: "k",
+      resourceType: "One",
+      useSource: noKeys,
+      useActivation: flag.useValue,
+    });
+    render(<Host modules={[core]} />);
+    expect(snapshot().apiKeySourcesPending).toBe(true);
+    expect(snapshot().apiKeySources).toEqual([]);
+
+    flag.set(true);
+    expect(snapshot().apiKeySourcesPending).toBe(false);
+    expect(snapshot().apiKeySources).toEqual(["core-pages:k"]);
   });
 });
