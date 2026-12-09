@@ -75,7 +75,11 @@ const spec = makeSpec(["POST /chat", "GET /models", "DELETE /models"]);
 
 const renderTab = (
   providerData: LLMProviderResponse | null | undefined,
-  { access = {} as Record<string, boolean>, openapiSpecUrl = undefined as string | undefined } = {},
+  {
+    access = {} as Record<string, boolean>,
+    openapiSpecUrl = undefined as string | undefined,
+    readOnly = false,
+  } = {},
 ) =>
   renderWithProviders(
     <LLMProviderAccessControlTab
@@ -83,6 +87,7 @@ const renderTab = (
       openapiSpecUrl={openapiSpecUrl}
       onUpdate={onUpdate}
       isUpdating={false}
+      readOnly={readOnly}
     />,
     { access },
   );
@@ -195,5 +200,20 @@ describe("LLMProviderAccessControlTab", () => {
   it("renders nothing without a provider", () => {
     const { container } = renderTab(undefined);
     expect(container).toBeEmptyDOMElement();
+  });
+
+  const managed =
+    "Access control is managed by the gateway that created this provider and is read-only here.";
+
+  it("locks access control for a provider created on a gateway", () => {
+    renderTab(makeProvider({ openapi: spec }), { readOnly: true });
+    expect(screen.getByText(managed)).toBeInTheDocument();
+    expect(screen.getByText("read only")).toBeInTheDocument();
+  });
+
+  it("leaves access control editable when the provider is not from a gateway", () => {
+    renderTab(makeProvider({ openapi: spec }), { readOnly: false });
+    expect(screen.queryByText(managed)).not.toBeInTheDocument();
+    expect(screen.queryByText("read only")).not.toBeInTheDocument();
   });
 });

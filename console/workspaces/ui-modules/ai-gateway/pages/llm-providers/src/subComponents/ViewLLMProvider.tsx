@@ -328,6 +328,7 @@ export const ViewLLMProvider: React.FC = () => {
                 onUpdate={updateProvider}
                 isUpdating={isUpdating}
                 onGoToDeploymentTab={() => setTab("Deployment")}
+                readOnly={Boolean(providerData?.readOnly)}
               />
             </TabPanel>
 
@@ -339,6 +340,7 @@ export const ViewLLMProvider: React.FC = () => {
                 isLoading={isLoading}
                 onUpdate={updateProvider}
                 isUpdating={isUpdating}
+                readOnly={Boolean(providerData?.readOnly)}
               />
             </TabPanel>
 
@@ -351,6 +353,7 @@ export const ViewLLMProvider: React.FC = () => {
                 isLoading={isLoading}
                 onUpdate={updateProvider}
                 isUpdating={isUpdating}
+                readOnly={Boolean(providerData?.readOnly)}
               />
             </TabPanel>
 
@@ -362,6 +365,7 @@ export const ViewLLMProvider: React.FC = () => {
                 isLoading={isLoading}
                 onUpdate={updateProvider}
                 isUpdating={isUpdating}
+                readOnly={Boolean(providerData?.readOnly)}
               />
             </TabPanel>
 
@@ -372,6 +376,7 @@ export const ViewLLMProvider: React.FC = () => {
                 isLoading={isLoading}
                 onUpdate={updateProvider}
                 isUpdating={isUpdating}
+                readOnly={Boolean(providerData?.readOnly)}
               />
             </TabPanel>
 
@@ -396,6 +401,7 @@ export const ViewLLMProvider: React.FC = () => {
                 isLoading={isLoading}
                 onUpdate={updateProvider}
                 isUpdating={isUpdating}
+                readOnly={Boolean(providerData?.readOnly)}
               />
             </TabPanel>
 
@@ -409,6 +415,7 @@ export const ViewLLMProvider: React.FC = () => {
                   providerError ? new Error(getErrorMessage(providerError)) : null}
                 onUpdate={updateProvider}
                 isUpdating={isUpdating}
+                readOnly={Boolean(providerData?.readOnly)}
               />
             </TabPanel>
 

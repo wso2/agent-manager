@@ -59,10 +59,11 @@ type TabProps = {
   onUpdate?: (fields: Record<string, unknown>) => Promise<unknown>;
   onGoToDeploymentTab?: () => void;
   onGoToSecurityTab?: () => void;
+  readOnly?: boolean;
 };
 vi.mock("./LLMProviderOverviewTab", () => ({
   LLMProviderOverviewTab: (p: TabProps) => (
-    <div>
+    <div data-readonly={String(p.readOnly)}>
       <div>{`overview tab spec=${p.openapiSpecUrl} error=${p.error?.message ?? "none"}`}</div>
       <button onClick={() => void p.onUpdate?.({ openapi: "https://new.example.com/spec.json" })}>
         overview update
@@ -72,19 +73,27 @@ vi.mock("./LLMProviderOverviewTab", () => ({
   ),
 }));
 vi.mock("./LLMProviderConnectionTab", () => ({
-  LLMProviderConnectionTab: (p: TabProps) => <div>{`connection tab prefix=[${p.valuePrefix}]`}</div>,
+  LLMProviderConnectionTab: (p: TabProps) => (
+    <div data-readonly={String(p.readOnly)}>{`connection tab prefix=[${p.valuePrefix}]`}</div>
+  ),
 }));
 vi.mock("./ModelUsage/LLMProviderUsedByModelsTab", () => ({
   LLMProviderUsedByModelsTab: () => <div>used by models tab</div>,
 }));
 vi.mock("./LLMProviderDeploymentTab", () => ({
-  LLMProviderDeploymentTab: () => <div>deployment tab</div>,
+  LLMProviderDeploymentTab: (p: TabProps) => (
+    <div data-readonly={String(p.readOnly)}>deployment tab</div>
+  ),
 }));
 vi.mock("./LLMProviderAccessControlTab", () => ({
-  LLMProviderAccessControlTab: () => <div>access control tab</div>,
+  LLMProviderAccessControlTab: (p: TabProps) => (
+    <div data-readonly={String(p.readOnly)}>access control tab</div>
+  ),
 }));
 vi.mock("./LLMProviderSecurityTab", () => ({
-  LLMProviderSecurityTab: () => <div>security tab</div>,
+  LLMProviderSecurityTab: (p: TabProps) => (
+    <div data-readonly={String(p.readOnly)}>security tab</div>
+  ),
 }));
 vi.mock("./LLMProviderAPIKeysTab", () => ({
   LLMProviderAPIKeysTab: (p: TabProps) => (
@@ -92,10 +101,14 @@ vi.mock("./LLMProviderAPIKeysTab", () => ({
   ),
 }));
 vi.mock("./LLMProviderRateLimitingTab", () => ({
-  LLMProviderRateLimitingTab: () => <div>rate limiting tab</div>,
+  LLMProviderRateLimitingTab: (p: TabProps) => (
+    <div data-readonly={String(p.readOnly)}>rate limiting tab</div>
+  ),
 }));
 vi.mock("./LLMProviderGuardrailsTab", () => ({
-  LLMProviderGuardrailsTab: () => <div>guardrails tab</div>,
+  LLMProviderGuardrailsTab: (p: TabProps) => (
+    <div data-readonly={String(p.readOnly)}>guardrails tab</div>
+  ),
 }));
 vi.mock("./LLMProviderConsumersTab", () => ({
   LLMProviderConsumersTab: () => <div>consumers tab</div>,
@@ -217,5 +230,34 @@ describe("ViewLLMProvider", () => {
     renderPage();
     expect(screen.getByText(/^overview tab .* error=forbidden$/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Edit LLM provider" })).not.toBeInTheDocument();
+  });
+
+  it("locks the runtime tabs of a provider created on a gateway", () => {
+    hoisted.provider = { data: { ...provider, readOnly: true }, isLoading: false, error: null };
+    renderPage();
+    expect(screen.queryByText("From gateway")).not.toBeInTheDocument();
+    // Its description stays editable, on the edit page.
+    expect(screen.getByRole("button", { name: "Edit LLM provider" })).toBeInTheDocument();
+    expect(screen.getByText(/^overview tab/).parentElement).toHaveAttribute("data-readonly", "true");
+    const locked = [
+      ["Connection", "connection tab prefix=[Bearer ]"],
+      ["Deployment", "deployment tab"],
+      ["Access Control", "access control tab"],
+      ["Security", "security tab"],
+      ["Rate Limiting", "rate limiting tab"],
+      ["Guardrails", "guardrails tab"],
+    ];
+    for (const [tab, text] of locked) {
+      fireEvent.click(screen.getByRole("tab", { name: tab }));
+      expect(screen.getByText(text)).toHaveAttribute("data-readonly", "true");
+    }
+  });
+
+  it("leaves the tabs unlocked for a provider that is not from a gateway", () => {
+    renderPage();
+    expect(screen.getByRole("button", { name: "Edit LLM provider" })).toBeInTheDocument();
+    expect(screen.getByText(/^overview tab/).parentElement).toHaveAttribute("data-readonly", "false");
+    fireEvent.click(screen.getByRole("tab", { name: "Deployment" }));
+    expect(screen.getByText("deployment tab")).toHaveAttribute("data-readonly", "false");
   });
 });

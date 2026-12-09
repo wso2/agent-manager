@@ -32,7 +32,7 @@ const onUpdate = vi.fn();
 
 const renderTab = (
   providerData: LLMProviderResponse | null | undefined,
-  { isLoading = false, access = {} as Record<string, boolean> } = {},
+  { isLoading = false, access = {} as Record<string, boolean>, readOnly = false } = {},
 ) =>
   renderWithProviders(
     <LLMProviderSecurityTab
@@ -40,6 +40,7 @@ const renderTab = (
       isLoading={isLoading}
       onUpdate={onUpdate}
       isUpdating={false}
+      readOnly={readOnly}
     />,
     { access },
   );
@@ -142,5 +143,30 @@ describe("LLMProviderSecurityTab", () => {
       <LLMProviderSecurityTab providerData={undefined} onUpdate={onUpdate} isUpdating={false} />,
     );
     expect(container).toBeEmptyDOMElement();
+  });
+
+  const managed =
+    "Security settings are managed by the gateway that created this provider and are read-only here.";
+
+  it("locks the security settings for a provider created on a gateway", () => {
+    renderTab(withApiKey(), { readOnly: true });
+    expect(screen.getByText(managed)).toBeInTheDocument();
+    expect(screen.getByLabelText("Header Key")).toBeDisabled();
+    expect(screen.getByRole("combobox")).toHaveAttribute("aria-disabled", "true");
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+  });
+
+  it("does not guard navigation for a gateway-managed provider with a query API key", () => {
+    renderTab(withApiKey("X-API-Key", { in: "query" }), { readOnly: true });
+    const leave = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(leave);
+    expect(leave.defaultPrevented).toBe(false);
+  });
+
+  it("leaves the security settings editable when the provider is not from a gateway", () => {
+    renderTab(withApiKey(), { readOnly: false });
+    expect(screen.queryByText(managed)).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Header Key")).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
   });
 });

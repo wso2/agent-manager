@@ -32,7 +32,7 @@ const onUpdate = vi.fn();
 
 const renderTab = (
   providerData: LLMProviderResponse | null | undefined = makeProvider(),
-  { valuePrefix = "", isLoading = false, access = {} as Record<string, boolean> } = {},
+  { valuePrefix = "", isLoading = false, access = {} as Record<string, boolean>, readOnly = false } = {},
 ) =>
   renderWithProviders(
     <LLMProviderConnectionTab
@@ -41,6 +41,7 @@ const renderTab = (
       isLoading={isLoading}
       onUpdate={onUpdate}
       isUpdating={false}
+      readOnly={readOnly}
     />,
     { access },
   );
@@ -218,5 +219,26 @@ describe("LLMProviderConnectionTab", () => {
     );
     expect(screen.queryByLabelText("Provider Endpoint")).not.toBeInTheDocument();
     expect(container).not.toBeEmptyDOMElement();
+  });
+
+  const managed =
+    "Connection settings are managed by the gateway that created this provider and are read-only here.";
+
+  it("locks the connection for a provider created on a gateway", () => {
+    renderTab(makeProvider(), { readOnly: true });
+    expect(screen.getByText(managed)).toBeInTheDocument();
+    expect(endpoint()).toBeDisabled();
+    expect(screen.getByLabelText("Authentication Header")).toBeDisabled();
+    expect(screen.getByLabelText("Credentials")).toBeDisabled();
+    expect(screen.getByRole("combobox")).toHaveAttribute("aria-disabled", "true");
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+  });
+
+  it("leaves the connection editable when the provider is not from a gateway", () => {
+    renderTab(makeProvider(), { readOnly: false });
+    expect(screen.queryByText(managed)).not.toBeInTheDocument();
+    expect(endpoint()).toBeEnabled();
+    expect(screen.getByLabelText("Credentials")).toBeEnabled();
+    expect(save()).toBeInTheDocument();
   });
 });

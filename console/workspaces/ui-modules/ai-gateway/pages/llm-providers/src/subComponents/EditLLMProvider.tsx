@@ -39,7 +39,13 @@ import {
   RESERVED_CONTEXT_MESSAGE,
   isReservedModelContext,
 } from "@agent-management-platform/shared-component";
-import { PageLayout, TextInput, useFormValidation, LoadErrorNotice } from "@agent-management-platform/views";
+import {
+  GatewayManagedNotice,
+  PageLayout,
+  TextInput,
+  useFormValidation,
+  LoadErrorNotice,
+} from "@agent-management-platform/views";
 import {
   modelErrorFromError,
   useGetLLMProvider,
@@ -84,6 +90,7 @@ export function validateRouteContext(context: string): string | null {
   return null;
 }
 import { generatePath, useNavigate, useParams } from "react-router-dom";
+import { GATEWAY_MANAGED_MESSAGES } from "../utils/gatewayManaged";
 
 interface EditLLMProviderFormProps {
   provider: LLMProviderResponse;
@@ -159,7 +166,12 @@ function EditLLMProviderForm({
   const handleSubmit = useCallback(
     async (e: React.FormEvent) => {
       e.preventDefault();
-      const result = editLLMProviderSchema.safeParse(formData);
+      // A gateway's provider keeps the name the gateway gave it, which this form's rules may
+      // not accept.
+      const schema = provider.readOnly
+        ? editLLMProviderSchema.omit({ name: true })
+        : editLLMProviderSchema;
+      const result = schema.safeParse(formData);
       if (!result.success) {
         const fieldErrors: Partial<Record<keyof EditLLMProviderFormValues, string>> = {};
         result.error.issues.forEach((issue) => {
@@ -185,8 +197,9 @@ function EditLLMProviderForm({
           params: { orgName: orgId, providerId },
           body: {
             ...provider,
-            name: formData.name.trim(),
-            description: formData.description?.trim() || undefined,
+            name: provider.readOnly ? provider.name : formData.name.trim(),
+            // Sent even when empty: an omitted description keeps the stored one.
+            description: formData.description?.trim() ?? "",
             ...(exposure !== savedExposure ? { exposure } : {}),
             ...(needsContext ? { context: context.trim() } : {}),
           },
@@ -218,6 +231,9 @@ function EditLLMProviderForm({
   return (
     <form onSubmit={handleSubmit}>
       <Stack spacing={3}>
+        {provider.readOnly && (
+          <GatewayManagedNotice message={GATEWAY_MANAGED_MESSAGES.providerEditable} />
+        )}
         {saveError && (
           <Alert severity="error">
             <Typography variant="body2">{saveError}</Typography>
@@ -246,7 +262,7 @@ function EditLLMProviderForm({
                 placeholder="e.g., Production OpenAI"
                 error={Boolean(errors.name)}
                 helperText={errors.name}
-                disabled={isUpdating}
+                disabled={isUpdating || provider.readOnly}
               />
             </Grid>
             <Grid size={{ xs: 12, md: 12, xl: 8 }}>

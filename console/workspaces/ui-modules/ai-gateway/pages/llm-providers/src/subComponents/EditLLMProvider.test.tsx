@@ -82,7 +82,7 @@ describe("EditLLMProvider", () => {
     expect(await screen.findByText("at /org/acme/llm-providers/view/p-1")).toBeInTheDocument();
     expect(hoisted.update.mutateAsync).toHaveBeenCalledWith({
       params: { orgName: "acme", providerId: "p-1" },
-      body: { ...makeProvider({ description: "Main provider" }), name: "OpenAI Primary", description: undefined },
+      body: { ...makeProvider({ description: "Main provider" }), name: "OpenAI Primary", description: "" },
     });
   });
 
@@ -191,5 +191,61 @@ describe("EditLLMProvider", () => {
     renderPage();
     expect(screen.queryByLabelText("Name")).not.toBeInTheDocument();
     expect(screen.queryByText("Couldn't load this LLM provider")).not.toBeInTheDocument();
+  });
+
+  it("lets only the description of a provider created on a gateway be edited", async () => {
+    const stored = makeProvider({ description: "Main provider", readOnly: true });
+    hoisted.provider = { ...hoisted.provider, data: stored };
+    renderPage();
+    expect(
+      screen.getByText(
+        "This provider is managed by the gateway that created it. You can edit its description and create API keys for it here.",
+      ),
+    ).toBeInTheDocument();
+    expect(nameInput()).toBeDisabled();
+    expect(descriptionInput()).toBeEnabled();
+
+    fireEvent.change(descriptionInput(), { target: { value: "Edited" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByText("at /org/acme/llm-providers/view/p-1")).toBeInTheDocument();
+    expect(hoisted.update.mutateAsync).toHaveBeenCalledTimes(1);
+    expect(hoisted.update.mutateAsync).toHaveBeenCalledWith({
+      params: { orgName: "acme", providerId: "p-1" },
+      body: { ...stored, name: stored.name, description: "Edited" },
+    });
+  });
+
+  it("saves the description even when the gateway's name breaks the form's rules", async () => {
+    const stored = makeProvider({ name: "x", readOnly: true });
+    hoisted.provider = { ...hoisted.provider, data: stored };
+    renderPage();
+
+    fireEvent.change(descriptionInput(), { target: { value: "Edited" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(hoisted.update.mutateAsync).toHaveBeenCalledTimes(1));
+    expect(hoisted.update.mutateAsync.mock.calls[0][0].body.name).toBe("x");
+    expect(screen.queryByText("Name must be at least 2 characters")).not.toBeInTheDocument();
+  });
+
+  it("clears the description of a provider created on a gateway", async () => {
+    const stored = makeProvider({ description: "Main provider", readOnly: true });
+    hoisted.provider = { ...hoisted.provider, data: stored };
+    renderPage();
+
+    fireEvent.change(descriptionInput(), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(hoisted.update.mutateAsync).toHaveBeenCalledTimes(1));
+    expect(hoisted.update.mutateAsync.mock.calls[0][0].body.description).toBe("");
+  });
+
+  it("keeps the name editable and shows no notice for a provider that is not from a gateway", () => {
+    renderPage();
+    expect(screen.queryByText(/created on a gateway/)).not.toBeInTheDocument();
+    expect(nameInput()).toBeEnabled();
+    expect(descriptionInput()).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
   });
 });

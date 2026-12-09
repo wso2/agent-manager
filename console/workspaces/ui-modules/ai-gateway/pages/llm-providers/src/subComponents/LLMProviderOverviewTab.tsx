@@ -65,7 +65,9 @@ import {
   INPUT_LIMITS,
 } from "@agent-management-platform/types";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
+import { GatewayManagedNotice } from "@agent-management-platform/views";
 import { parseOpenApiSpec } from "../utils/openapiResources";
+import { GATEWAY_MANAGED_MESSAGES } from "../utils/gatewayManaged";
 import {
   pendingStatusChip,
   requestedGatewayStatuses,
@@ -81,6 +83,8 @@ export type LLMProviderOverviewTabProps = {
   onUpdate: (fields: UpdateLLMProviderRequest) => Promise<LLMProviderResponse>;
   isUpdating: boolean;
   onGoToDeploymentTab?: () => void;
+  /** A provider a gateway created: its OpenAPI and deployment are managed there. */
+  readOnly?: boolean;
 };
 
 function buildInvokeUrl(vhost: string, context: string): string {
@@ -99,6 +103,7 @@ export function LLMProviderOverviewTab({
   onUpdate,
   isUpdating,
   onGoToDeploymentTab,
+  readOnly = false,
 }: LLMProviderOverviewTabProps) {
   const theme = useTheme();
   const { canWrite } = useResourceAccess("llm_provider");
@@ -118,14 +123,15 @@ export function LLMProviderOverviewTab({
     ).trim();
     const current = openapiValue.trim();
     const isUnchanged = current === saved;
-    if (isUnchanged) {
+    // A locked field has no local edits to keep, so it always follows the server.
+    if (readOnly || isUnchanged) {
       setOpenapiValue(providerData?.openapi?.trim() ?? openapiSpecUrl ?? "");
     } else if (!hasInitializedRef.current && saved) {
       setOpenapiValue(providerData?.openapi?.trim() ?? openapiSpecUrl ?? "");
       hasInitializedRef.current = true;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- openapiValue excluded
-  }, [providerData?.openapi, openapiSpecUrl]);
+  }, [providerData?.openapi, openapiSpecUrl, readOnly]);
 
   const handleSaveOpenapi = useCallback(async () => {
     setSaveError(null);
@@ -142,7 +148,8 @@ export function LLMProviderOverviewTab({
     openapiValue.trim() !==
     (providerData?.openapi?.trim() ?? openapiSpecUrl ?? "").trim();
 
-  useUnsavedChangesGuard(hasOpenapiChanged);
+  // Read-only users have no Save, so their edits must never trap navigation.
+  useUnsavedChangesGuard(canWrite && !readOnly && hasOpenapiChanged);
 
   const swaggerSource = useMemo(() => {
     const v = openapiValue.trim();
@@ -393,8 +400,15 @@ export function LLMProviderOverviewTab({
     return null;
   }
 
+  const gatewayNotice = canWrite
+    ? GATEWAY_MANAGED_MESSAGES.providerEditable
+    : GATEWAY_MANAGED_MESSAGES.provider;
+
   return (
     <Stack spacing={3}>
+      {readOnly && (
+        <GatewayManagedNotice message={gatewayNotice} />
+      )}
       <Grid container spacing={2}>
         {providerData.context && (
           <Grid size={{ xs: 12, sm: 6, md: 4 }}>
@@ -555,7 +569,7 @@ export function LLMProviderOverviewTab({
                   <Typography variant="body2" color="text.secondary">
                     Not deployed
                   </Typography>
-                  {onGoToDeploymentTab && (
+                  {onGoToDeploymentTab && !readOnly && (
                     <Link
                       component="button"
                       variant="body2"
@@ -582,6 +596,7 @@ export function LLMProviderOverviewTab({
           onClearApiKeyError={() => setApiKeyError(null)}
           emptyMessage="No invoke URLs available. Deploy this provider to an AI gateway to see invoke URLs and generate API keys."
           readOnly={!canWrite}
+          locked={readOnly}
         />
       )}
       <Divider />
@@ -594,16 +609,19 @@ export function LLMProviderOverviewTab({
         >
           OpenAPI Resources
         </Typography>
-        <Typography variant="body2" color="text.secondary">
-          Enter a URL and Click Save to
-          persist changes to the provider.
-        </Typography>
+        {!readOnly && (
+          <Typography variant="body2" color="text.secondary">
+            Enter a URL and Click Save to
+            persist changes to the provider.
+          </Typography>
+        )}
         <Stack direction="row" spacing={1} alignItems="flex-start">
           <TextField
             slotProps={{ htmlInput: { maxLength: INPUT_LIMITS.URL } }}
             size="small"
             fullWidth
             value={openapiValue}
+            disabled={readOnly}
             onChange={(e) => {
               setOpenapiValue(e.target.value);
               setSaveError(null);
@@ -619,7 +637,7 @@ export function LLMProviderOverviewTab({
             }}
           />
           <Stack direction="row" spacing={1} flexShrink={0}>
-            {canWrite && (
+            {canWrite && !readOnly && (
             <Button
               variant="contained"
               size="medium"

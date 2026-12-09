@@ -83,6 +83,7 @@ vi.mock("@agent-management-platform/shared-component", async (orig) => ({
   },
 }));
 
+import { GATEWAY_MANAGED_MESSAGES } from "../utils/gatewayManaged";
 import { MCPProxyManageToolsTab } from "./MCPProxyManageToolsTab";
 
 const onUpdate = vi.fn();
@@ -102,7 +103,7 @@ const config = {
   policies: [otherPolicy],
 } as unknown as MCPEndpointConfig;
 
-const renderTab = (tabConfig: MCPEndpointConfig | undefined = config) =>
+const renderTab = (tabConfig: MCPEndpointConfig | undefined = config, readOnly = false) =>
   render(
     <MCPProxyManageToolsTab
       config={tabConfig}
@@ -110,6 +111,7 @@ const renderTab = (tabConfig: MCPEndpointConfig | undefined = config) =>
       orgName="acme"
       onUpdate={onUpdate}
       isUpdating={false}
+      readOnly={readOnly}
     />,
   );
 
@@ -248,10 +250,37 @@ describe("MCPProxyManageToolsTab", () => {
     expect(screen.getByText("No Capabilities Available")).toBeInTheDocument();
   });
 
+  it("explains a gateway-managed server with no capabilities", () => {
+    renderTab({ id: "primary", capabilities: { tools: [] } } as unknown as MCPEndpointConfig, true);
+
+    const notice = screen.getByText(GATEWAY_MANAGED_MESSAGES.tools);
+    expect(notice.compareDocumentPosition(screen.getByText("No Capabilities Available")))
+      .toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
   it("passes read-only to the panel without write access", () => {
     hoisted.canWrite = false;
     renderTab();
 
     expect(screen.getByText("read only: true")).toBeInTheDocument();
+  });
+
+  const managed =
+    "Tools are managed by the gateway that created this MCP server and are read-only here.";
+
+  it("locks the tools of a server created on a gateway", () => {
+    renderTab(config, true);
+
+    expect(screen.getByText(managed)).toBeInTheDocument();
+    expect(screen.getByText("read only: true")).toBeInTheDocument();
+    expect(hoisted.panel!.readOnly).toBe(true);
+  });
+
+  it("leaves the tools editable when the server is not from a gateway", () => {
+    renderTab(config, false);
+
+    expect(screen.queryByText(managed)).not.toBeInTheDocument();
+    expect(screen.getByText("read only: false")).toBeInTheDocument();
+    expect(hoisted.panel!.readOnly).toBe(false);
   });
 });

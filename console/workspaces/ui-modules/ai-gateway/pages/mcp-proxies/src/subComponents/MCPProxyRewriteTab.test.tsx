@@ -41,6 +41,7 @@ vi.mock("@agent-management-platform/shared-component", async (orig) => ({
   useUnsavedChangesGuard: () => ({ allowNavigation: (fn: () => void) => fn() }),
 }));
 
+import { GATEWAY_MANAGED_MESSAGES } from "../utils/gatewayManaged";
 import { MCPProxyRewriteTab } from "./MCPProxyRewriteTab";
 
 const onUpdate = vi.fn();
@@ -82,7 +83,7 @@ const configWithRewrite = {
   ],
 } as unknown as MCPEndpointConfig;
 
-const renderTab = (tabConfig: MCPEndpointConfig | undefined = config) =>
+const renderTab = (tabConfig: MCPEndpointConfig | undefined = config, readOnly = false) =>
   render(
     <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <MCPProxyRewriteTab
@@ -91,6 +92,7 @@ const renderTab = (tabConfig: MCPEndpointConfig | undefined = config) =>
         orgName="acme"
         onUpdate={onUpdate}
         isUpdating={false}
+        readOnly={readOnly}
       />
     </MemoryRouter>,
   );
@@ -260,6 +262,14 @@ describe("MCPProxyRewriteTab", () => {
     expect(screen.getByText("No Capabilities Available")).toBeInTheDocument();
   });
 
+  it("explains a gateway-managed server with nothing to rewrite", () => {
+    renderTab({ id: "primary", capabilities: {} } as unknown as MCPEndpointConfig, true);
+
+    const notice = screen.getByText(GATEWAY_MANAGED_MESSAGES.rewrite);
+    expect(notice.compareDocumentPosition(screen.getByText("No Capabilities Available")))
+      .toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
   it("is read-only without write access", () => {
     hoisted.canWrite = false;
     renderTab(configWithRewrite);
@@ -274,5 +284,27 @@ describe("MCPProxyRewriteTab", () => {
     renderTab(configWithRewrite);
 
     expect(screen.queryByText("Rewrite")).not.toBeInTheDocument();
+  });
+
+  const managed =
+    "URL rewriting is managed by the gateway that created this MCP server and is read-only here.";
+
+  it("locks the rewrite of a server created on a gateway", () => {
+    renderTab(configWithRewrite, true);
+
+    expect(screen.getByText(managed)).toBeInTheDocument();
+    expect(toggle()).toBeDisabled();
+    expect(screen.getByLabelText("Name")).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Discard" })).not.toBeInTheDocument();
+  });
+
+  it("leaves the rewrite editable when the server is not from a gateway", () => {
+    renderTab(configWithRewrite, false);
+
+    expect(screen.queryByText(managed)).not.toBeInTheDocument();
+    expect(toggle()).toBeEnabled();
+    expect(screen.getByLabelText("Name")).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
   });
 });

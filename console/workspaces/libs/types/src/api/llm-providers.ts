@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import type { DocumentAudit, DocumentMetadata, DocumentStatus, OrgPathParams } from "./common";
+import type { DocumentAudit, DocumentMetadata, DocumentOrigin, DocumentStatus, OrgPathParams } from "./common";
 
 // -----------------------------------------------------------------------------
 // ExtractionIdentifier — used for token/model extraction in templates
@@ -375,6 +375,7 @@ export interface LLMProviderListItem {
   status?: "pending" | "deployed" | "failed";
   createdBy?: string;
   exposure?: LLMProviderExposure;
+  readOnly?: boolean;
   gateways?: string[];
   createdAt?: string;
   updatedAt?: string;
@@ -402,6 +403,7 @@ export interface LLMProviderResponse {
   gateways?: string[];
   inCatalog?: boolean;
   exposure?: LLMProviderExposure;
+  readOnly?: boolean;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -444,7 +446,7 @@ export interface LLMProviderDocument<S = LLMProviderSpec> {
   kind: "LlmProvider";
   metadata: DocumentMetadata;
   spec: S;
-  status?: DocumentAudit & { gateways?: GatewayPlacement[]; warnings?: string[] };
+  status?: DocumentAudit & DocumentOrigin & { gateways?: GatewayPlacement[]; warnings?: string[] };
 }
 
 export interface LLMProviderDocumentList {
@@ -504,7 +506,10 @@ export interface LlmProxyDocument {
   kind: "LlmProxy";
   metadata: DocumentMetadata;
   spec: LlmProxySpec;
-  status?: DocumentAudit & { gateways?: LlmProxyGatewayStatus[]; warnings?: string[] };
+  status?: DocumentAudit & DocumentOrigin & {
+    gateways?: LlmProxyGatewayStatus[];
+    warnings?: string[];
+  };
 }
 
 export interface LLMProxyListResponse {

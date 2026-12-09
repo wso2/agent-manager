@@ -283,6 +283,7 @@ export function providerFromDocument(doc: LLMProviderDocument): LLMProviderRespo
     gateways: spec.gateways,
     inCatalog: spec.inCatalog,
     exposure: spec.exposure,
+    readOnly: doc.status?.readOnly ?? false,
     createdAt: metadata.creationTimestamp,
     updatedAt: doc.status?.updateTimestamp,
   };

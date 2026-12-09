@@ -23,7 +23,8 @@ import {
   INPUT_LIMITS,
 } from "@agent-management-platform/types";
 import { z } from "zod";
-import { TextInput } from "@agent-management-platform/views";
+import { GatewayManagedNotice, TextInput } from "@agent-management-platform/views";
+import { GATEWAY_MANAGED_MESSAGES } from "../utils/gatewayManaged";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import { useUnsavedChangesGuard } from "@agent-management-platform/shared-component";
 import {
@@ -79,6 +80,8 @@ export type LLMProviderSecurityTabProps = {
   isLoading?: boolean;
   onUpdate: (fields: UpdateLLMProviderRequest) => Promise<LLMProviderResponse>;
   isUpdating: boolean;
+  /** Provider was created on a gateway; its runtime settings are managed there. */
+  readOnly?: boolean;
 };
 
 export function LLMProviderSecurityTab({
@@ -86,8 +89,10 @@ export function LLMProviderSecurityTab({
   isLoading = false,
   onUpdate,
   isUpdating,
+  readOnly = false,
 }: LLMProviderSecurityTabProps) {
   const { canWrite } = useResourceAccess("llm_provider");
+  const locked = !canWrite || readOnly;
 
   const [authenticationType, setAuthenticationType] = useState<
     "apiKey" | "none"
@@ -127,7 +132,8 @@ export function LLMProviderSecurityTab({
     setStatus(null);
   }, [resetToSaved]);
 
-  useUnsavedChangesGuard(isDirty);
+  // Read-only users have no Save/Discard, so their edits must never trap navigation.
+  useUnsavedChangesGuard(!locked && isDirty);
 
   const handleSave = useCallback(async () => {
     if (!providerData) return;
@@ -182,7 +188,7 @@ export function LLMProviderSecurityTab({
     onUpdate,
   ]);
 
-  const isDisabled = isLoading || !providerData || !canWrite;
+  const isDisabled = isLoading || !providerData || locked;
 
   if (isLoading) {
     return (
@@ -208,6 +214,9 @@ export function LLMProviderSecurityTab({
 
   return (
     <Stack spacing={2}>
+      {readOnly && (
+        <GatewayManagedNotice message={GATEWAY_MANAGED_MESSAGES.security} />
+      )}
       <Typography variant="h6">
         Authentication
       </Typography>
@@ -267,7 +276,7 @@ export function LLMProviderSecurityTab({
             </Alert>
           )}
         </Collapse>
-        {canWrite && (
+        {!locked && (
         <Stack direction="row" spacing={1.5} justifyContent="flex-end">
           <Button
             variant="outlined"
