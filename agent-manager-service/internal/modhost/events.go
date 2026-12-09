@@ -72,7 +72,7 @@ const (
 // knownEvent reports whether the core or a compiled-in module's manifest
 // declares an event type.
 func (h *Host) knownEvent(t string) bool {
-	if slices.Contains(coreEvents, t) || modkit.IsContractEvent(t) {
+	if slices.Contains(coreEvents, t) || modkit.IsContractTopic(t) {
 		return true
 	}
 	for _, mf := range h.manifests {

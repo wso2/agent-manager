@@ -28,7 +28,7 @@ import (
 // Gateway sync, as the gateways expect it from any control plane, through planSource (the
 // "subscription.plans/v1" capability). Plans are subscribed to in the developer portal, so a plan reaches the
 // gateways with its subscriptions: the AI Gateway pushes each subscription change, after its plan, once it is
-// committed (it subscribes to subplanv1.SubscriptionChangedEvent), and a gateway that connects
+// committed (it subscribes to subplanv1.SubscriptionChanged), and a gateway that connects
 // pulls the subscriptions and the plans they are on.
 
 // gatewayUnits are the throttle units a gateway takes for its single limit.

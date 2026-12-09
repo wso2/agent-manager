@@ -269,6 +269,15 @@ func (h *Host) buildView(ctx context.Context, on []string) (*view, error) {
 			return nil, fmt.Errorf("module %q: delete hooks: %w", name, err)
 		}
 	}
+	for _, t := range modkit.ContractTopics() {
+		mf, ok := h.manifests[strings.SplitN(t, ".", 2)[0]]
+		if !ok {
+			continue
+		}
+		if _, ok := mf.Event(t); !ok {
+			return nil, fmt.Errorf("module %q does not declare %q, which a capability contract names as its event", mf.Name, t)
+		}
+	}
 	for _, name := range on {
 		if err := h.activate(ctx, name, v); err != nil {
 			return nil, fmt.Errorf("module %q: start: %w", name, err)

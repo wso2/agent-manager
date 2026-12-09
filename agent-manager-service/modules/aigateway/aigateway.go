@@ -68,7 +68,7 @@ func (module) Manifest() modkit.Manifest {
 		Events:      gwaudit.Events,
 		Subscribes: []string{
 			modkit.EventAgentCreated, modkit.EventAgentDeleted, gwaudit.AgentBindingsChanged,
-			subplanv1.SubscriptionChangedEvent,
+			subplanv1.SubscriptionChanged.Name(),
 		},
 		AuditActions: gwaudit.Actions,
 		UI:           &ui,
@@ -159,7 +159,7 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	// subscriptions.
 	broadcaster := gwsvc.NewSubscriptionPlanBroadcaster(gwrepo.NewGatewayRepo(rt.DB()),
 		gwsvc.NewGatewayEventsService(gw.EventHub))
-	rt.Subscribe(subplanv1.SubscriptionChangedEvent, gwsvc.SubscriptionChangeHandler(gw.SubscriptionPlans.Source,
+	modkit.On(rt, subplanv1.SubscriptionChanged, gwsvc.SubscriptionChangeHandler(gw.SubscriptionPlans.Source,
 		gwsvc.NewSubscriptionArtifacts(rt.DB()), broadcaster, broadcaster))
 	registerHooks(rt, gw.AgentGateway)
 	gwapi.RegisterRoutes(gwapi.NewModuleRouter(rt), gw)

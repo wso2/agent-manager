@@ -17,7 +17,7 @@
 // Package subplanv1 holds the subscription plan capabilities between the module that owns plans (ai-hub) and the
 // gateway, which call each other through them and import neither the other:
 //   - "subscription.plans/v1" (ID), provided by the plans module: an organization's plans and the subscriptions to
-//     them. The provider publishes SubscriptionChangedEvent, with a SubscriptionChange, when a subscription
+//     them. The provider publishes SubscriptionChanged, with a SubscriptionChange, when a subscription
 //     changes; the gateway module pushes each change, after its plan, to the organization's gateways, and
 //     gateways pull the subscriptions and the plans they are on when they connect. A plan change alone isn't
 //     pushed.
@@ -41,9 +41,9 @@ var ID = modkit.Cap[Source]("subscription.plans/v1")
 // Offers is the gateway's capability that counts what offers a plan.
 var Offers = modkit.Cap[OfferCounter]("subscription.plan-offers/v1")
 
-// SubscriptionChangedEvent is the event the plans module publishes, with a SubscriptionChange, whenever a
-// subscription is created, changed or deleted.
-var SubscriptionChangedEvent = modkit.ContractEvent("ai-hub.subscription_changed")
+// SubscriptionChanged is the event the plans module declares and publishes, with a SubscriptionChange,
+// whenever a subscription is created, changed or deleted.
+var SubscriptionChanged = modkit.ContractTopic[SubscriptionChange]("ai-hub.subscription_changed")
 
 // Action is what happened to a subscription.
 type Action string

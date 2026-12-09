@@ -49,8 +49,7 @@ var (
 		"info": audit.SeverityInfo, "notice": audit.SeverityNotice,
 		"warning": audit.SeverityWarning, "critical": audit.SeverityCritical,
 	}
-	eventScopes      = []string{"", string(events.ScopeOrg), string(events.ScopeProject), string(events.ScopeAgent)}
-	eventNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$`)
+	eventScopes = []string{"", string(events.ScopeOrg), string(events.ScopeProject), string(events.ScopeAgent)}
 	// Audit actions are named like permissions, <action> or
 	// <resource>:<action> in snake_case, and recorded under the module's
 	// namespace, so a route's action reads the same as its scope.
@@ -83,7 +82,7 @@ func checkManifest(mf modkit.Manifest) error {
 		}
 	}
 	for _, e := range mf.Events {
-		if !strings.HasPrefix(e.Name, mf.Name+".") || !eventNamePattern.MatchString(strings.ReplaceAll(e.Name, "-", "_")) {
+		if !strings.HasPrefix(e.Name, mf.Name+".") || !modkit.ValidEventName(e.Name) {
 			return fmt.Errorf("event type %q must be named %s.<event>", e.Name, mf.Name)
 		}
 		if !slices.Contains(eventScopes, e.Scope) {

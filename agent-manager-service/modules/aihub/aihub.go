@@ -44,12 +44,11 @@ import (
 const Name = "ai-hub"
 
 // EventPlanChanged is published, in the same transaction, when a plan is created, updated or deprecated. Gateways
-// don't get plan changes: a plan reaches them with its subscriptions (EventSubscriptionChanged).
+// don't get plan changes: a plan reaches them with its subscriptions (subplanv1.SubscriptionChanged).
 const EventPlanChanged = Name + ".plan_changed"
 
-// EventSubscriptionChanged is published, in the same transaction, when a subscription is created, changed or
-// deleted, with a subplanv1.SubscriptionChange. The AI Gateway sends the change to the organization's gateways.
-const EventSubscriptionChanged = Name + ".subscription_changed"
+// A subscription change is published, in the same transaction, as the contract's
+// subplanv1.SubscriptionChanged; the AI Gateway sends it to the organization's gateways.
 
 // Permissions, by their short names: the host names them ai_hub:<name>, and each action
 // has its own, so the audit trail names it.
@@ -119,7 +118,7 @@ func (module) Manifest() modkit.Manifest {
 		},
 		Events: []modkit.EventType{
 			{Name: EventPlanChanged, Description: "A subscription plan was created, changed or deprecated."},
-			{Name: EventSubscriptionChanged, Description: "A subscription was created, changed or deleted."},
+			{Name: subplanv1.SubscriptionChanged.Name(), Description: "A subscription was created, changed or deleted."},
 		},
 		AuditActions: []modkit.AuditAction{
 			// A plan made in a developer portal, copied in by a signed webhook delivery: a change to the
@@ -191,7 +190,7 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	subs := &subscriptionService{
 		db: rt.DB, secrets: rt.Secrets, plans: plans,
 		publish: func(ctx context.Context, tx *gorm.DB, data subplanv1.SubscriptionChange) error {
-			return rt.PublishTx(ctx, tx, EventSubscriptionChanged, data)
+			return modkit.PublishTx(rt, ctx, tx, subplanv1.SubscriptionChanged, data)
 		},
 		log: log.With("component", "subscriptions"), now: time.Now,
 	}
@@ -225,7 +224,7 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	rt.Handle(http.MethodDelete, "/webhook-secrets/{webhookSecretId}/versions/{version}", PermWebhookSecretDelete,
 		ws.deleteSecretVersion, modkit.Audit(ActionWebhookSecretVersionDelete), failClosed)
 	// Gateways pull the subscriptions, and the plans they are on, when they connect; the AI Gateway pushes each
-	// subscription change, after its plan, on EventSubscriptionChanged.
+	// subscription change, after its plan, on subplanv1.SubscriptionChanged.
 	modkit.Provide(rt, subplanv1.ID, subplanv1.Source(planSource{plans: plans, subscriptions: subs}))
 	// The subscription plans API, under /m/ai-hub.
 	rt.Handle(http.MethodPost, "/subscription-plans", PermPlanCreate, a.createPlan)

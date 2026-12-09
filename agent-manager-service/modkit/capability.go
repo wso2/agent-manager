@@ -16,8 +16,6 @@
 
 package modkit
 
-import "sync"
-
 // Cap is a capability: a versioned id ("subscription.plans/v1") and the Go
 // type its provider implements. A contract package declares one, such as
 // `var ID = modkit.Cap[Source]("subscription.plans/v1")`, so a provider or a
@@ -42,26 +40,4 @@ func Lookup[T any](rt Runtime, c Cap[T]) (T, bool) {
 	}
 	t, ok := impl.(T)
 	return t, ok
-}
-
-var (
-	contractMu     sync.RWMutex
-	contractEvents = map[string]bool{}
-)
-
-// ContractEvent declares an event type that a capability contract carries,
-// and returns its name. A module may subscribe to it whether or not the module
-// that raises it is compiled in.
-func ContractEvent(name string) string {
-	contractMu.Lock()
-	defer contractMu.Unlock()
-	contractEvents[name] = true
-	return name
-}
-
-// IsContractEvent reports whether a capability contract declares an event type.
-func IsContractEvent(name string) bool {
-	contractMu.RLock()
-	defer contractMu.RUnlock()
-	return contractEvents[name]
 }

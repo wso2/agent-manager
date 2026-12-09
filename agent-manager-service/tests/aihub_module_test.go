@@ -105,17 +105,13 @@ func (g *planGateways) setOffers(handle string, n int) {
 }
 
 // subscriptionChanged records a published subscription change, then hands it to the gateway's own handler.
-func (g *planGateways) subscriptionChanged(plans func() (subplanv1.Source, bool)) modkit.EventHandler {
+func (g *planGateways) subscriptionChanged(plans func() (subplanv1.Source, bool)) func(context.Context, modkit.Event, subplanv1.SubscriptionChange) error {
 	send := gwsvc.SubscriptionChangeHandler(plans, standInDeployments{}, g, g)
-	return func(ctx context.Context, e modkit.Event) error {
-		var ch subplanv1.SubscriptionChange
-		if err := json.Unmarshal(e.Data, &ch); err != nil {
-			return err
-		}
+	return func(ctx context.Context, e modkit.Event, ch subplanv1.SubscriptionChange) error {
 		g.mu.Lock()
 		g.subs = append(g.subs, ch)
 		g.mu.Unlock()
-		return send(ctx, e)
+		return send(ctx, e, ch)
 	}
 }
 
@@ -194,7 +190,7 @@ const (
 func (m planGatewayModule) Manifest() modkit.Manifest {
 	return modkit.Manifest{
 		Name: planGatewayModuleName, Version: "0.1.0", CoreAPI: modkit.CoreAPIVersion,
-		Subscribes: []string{subplanv1.SubscriptionChangedEvent},
+		Subscribes: []string{subplanv1.SubscriptionChanged.Name()},
 	}
 }
 func (planGatewayModule) Migrations() fs.FS        { return nil }
@@ -205,7 +201,7 @@ func (m planGatewayModule) Start(_ context.Context, rt modkit.Runtime) error {
 	plans := func() (subplanv1.Source, bool) { return modkit.Lookup(rt, subplanv1.ID) }
 	// As the AI Gateway does: count the MCP proxies that offer a plan, and take each subscription change.
 	modkit.Provide(rt, subplanv1.Offers, subplanv1.OfferCounter(m.gateways.offering))
-	rt.Subscribe(subplanv1.SubscriptionChangedEvent, m.gateways.subscriptionChanged(plans))
+	modkit.On(rt, subplanv1.SubscriptionChanged, m.gateways.subscriptionChanged(plans))
 	return nil
 }
 

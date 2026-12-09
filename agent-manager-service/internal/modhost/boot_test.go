@@ -153,18 +153,38 @@ func TestSecondProviderIsAnError(t *testing.T) {
 
 // A module subscribes to an event a capability contract declares, whether or
 // not the module that raises it is compiled in.
-func TestSubscribeToContractEvent(t *testing.T) {
+func TestSubscribeToContractTopic(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	event := modkit.ContractEvent("t-elsewhere.thing_changed")
 	mf := manifest("t-listener")
-	mf.Subscribes = []string{event}
+	mf.Subscribes = []string{elsewhereChanged.Name()}
 	m := &testModule{manifest: mf, start: func(rt modkit.Runtime) error {
-		rt.Subscribe(event, func(context.Context, modkit.Event) error { return nil })
+		modkit.On(rt, elsewhereChanged, func(context.Context, modkit.Event, struct{}) error { return nil })
 		return nil
 	}}
 	h := migrated(t, ctx, []modkit.Module{m})
 	require.NoError(t, h.Boot(ctx, []string{"t-listener"}))
+}
+
+var (
+	elsewhereChanged = modkit.ContractTopic[struct{}]("t-elsewhere.thing_changed")
+	publisherChanged = modkit.ContractTopic[struct{}]("t-publisher.thing_changed")
+)
+
+// A contract topic named after a compiled-in module is that module's event:
+// its manifest must declare it, so the two can't drift apart.
+func TestContractTopicMustBeDeclaredByItsModule(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	h := migrated(t, ctx, []modkit.Module{&testModule{manifest: manifest("t-publisher")}})
+	err := h.Boot(ctx, nil)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `module "t-publisher" does not declare "t-publisher.thing_changed"`)
+
+	mf := manifest("t-publisher")
+	mf.Events = []modkit.EventType{{Name: publisherChanged.Name(), Description: "A thing changed."}}
+	h = migrated(t, ctx, []modkit.Module{&testModule{manifest: mf}})
+	require.NoError(t, h.Boot(ctx, nil))
 }
 
 // A database missing a migration of a compiled-in module refuses to serve,

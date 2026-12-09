@@ -54,10 +54,3 @@ func TestLookupMissingCapability(t *testing.T) {
 	assert.False(t, ok)
 	assert.Nil(t, g)
 }
-
-func TestContractEvent(t *testing.T) {
-	name := ContractEvent("test-contract.thing_changed")
-	assert.Equal(t, "test-contract.thing_changed", name)
-	assert.True(t, IsContractEvent(name))
-	assert.False(t, IsContractEvent("test-contract.other"))
-}
