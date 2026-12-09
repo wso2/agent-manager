@@ -399,9 +399,9 @@ func ReconcileModules(ctx context.Context, host *modhost.Host, defaults []string
 		}
 		return err
 	}
-	want := make([]modhost.Desired, 0, len(mods.List))
-	for _, m := range mods.List {
-		want = append(want, modhost.Desired{Name: m.Name, Enabled: m.Enabled})
+	want := make([]modhost.Desired, 0, len(mods.Names))
+	for _, n := range mods.Names {
+		want = append(want, modhost.Desired{Name: n, Enabled: true})
 	}
 	slog.Info("applying the configured modules list", "modules", want)
 	steps, err := host.Reconcile(ctx, want)

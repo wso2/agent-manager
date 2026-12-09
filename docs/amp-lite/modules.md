@@ -593,15 +593,14 @@ To declare the set instead, list it in `amp.yaml`; the server reconciles it at e
 modules:
   - widgets
   - name: reports
-    enabled: false
     config:
       retention_days: 30   # rt.Config("retention_days"), or MODULE_REPORTS_RETENTION_DAYS
 ```
 
-- Listed modules are installed with their providers and enabled or disabled as listed. A module listed disabled is installed only if it never was.
+- Listed modules are installed with their providers and enabled. An entry is a name, or `name` with the module's `config`.
 - Installed modules that aren't listed are disabled, unless a listed one requires them.
 - No `modules:` key, or one whose entries are all commented out, means no reconcile: manage modules with `amp module` instead; the server only installs the distribution's defaults that were never installed. `modules: []` declares an empty set.
-- `AMP_MODULES` overrides the list: `AMP_MODULES=widgets,reports=off`, or `AMP_MODULES=none` for the empty set.
+- `AMP_MODULES` overrides the list: `AMP_MODULES=widgets,reports`, or `AMP_MODULES=none` for the empty set.
 - Listing a module the binary doesn't have stops the server at boot.
 
 `CONSOLE_UI_MODULES_ENABLE` turns on extra console UI modules or pages whatever the manifest says (`agent-runtime agent-portal`, or `<module>/<page>`), for pages that need no backend module.
