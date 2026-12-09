@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"gorm.io/gorm"
 
@@ -188,10 +189,30 @@ func (r *llmProviderTemplateRepo) Delete(ctx context.Context, ouID, handle strin
 		return err
 	}
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Providers name their template by handle; one that is in use stays.
+		var users []string
+		if err := tx.Model(&models.LLMProvider{}).Where("org_id = ? AND template_handle = ?", t.OrgID, t.Handle).
+			Order("handle").Limit(maxNamedUsers+1).Pluck("handle", &users).Error; err != nil {
+			return err
+		}
+		if len(users) > 0 {
+			return fmt.Errorf("%w: LLM providers use it (%s)", utils.ErrLLMProviderTemplateInUse, namedUsers(users))
+		}
 		// A module that cannot remove its rows of the template rolls the delete back.
 		if err := op.Run(ctx, tx, modkit.Finalize, req); err != nil {
 			return err
 		}
 		return tx.Delete(&models.LLMProviderTemplate{}, "id = ?", t.ID).Error
 	})
+}
+
+// maxNamedUsers is how many users of a resource a refused delete names.
+const maxNamedUsers = 10
+
+// namedUsers lists the users a refused delete names, saying when there are more.
+func namedUsers(users []string) string {
+	if len(users) > maxNamedUsers {
+		return strings.Join(users[:maxNamedUsers], ", ") + " and more"
+	}
+	return strings.Join(users, ", ")
 }

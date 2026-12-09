@@ -104,6 +104,11 @@ const (
 	LLMProviderTemplateRead   Permission = "llm_provider_template:read"
 	LLMProviderTemplateUpdate Permission = "llm_provider_template:update"
 	LLMProviderTemplateDelete Permission = "llm_provider_template:delete"
+
+	LLMProviderCreate Permission = "llm_provider:create"
+	LLMProviderRead   Permission = "llm_provider:read"
+	LLMProviderUpdate Permission = "llm_provider:update"
+	LLMProviderDelete Permission = "llm_provider:delete"
 )
 
 // Events permissions — event destinations, org subscriptions and the org's

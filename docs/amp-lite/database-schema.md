@@ -133,7 +133,29 @@ Unique: (org_id, name); (org_id, id) for child composite keys.
 Unique: (org_id, handle).
 
 - Only an organization's own templates are stored. The built-in ones (`openai`, `anthropic`, ...) ship in code (`models/llm_provider_template_builtins.go`), are listed first and are read-only; their handles can't be taken.
-- A delete runs the modules' delete hooks for `llm_provider_template`; the AI Gateway's removes its settings of the template.
+- A delete runs the modules' delete hooks for `llm_provider_template`; the AI Gateway's removes its settings of the template. A template an LLM provider uses can't be deleted (409 `TEMPLATE_IN_USE`, naming the providers).
+
+## LLM providers
+
+### llm_providers
+
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| id | ID | no | PK |
+| org_id | ID | no | The organization's id; no foreign key. |
+| handle | short text (255) | no | Immutable. |
+| display_name | short text (255) | no | |
+| description | text (1024) | yes | |
+| template_handle | short text (255) | no | The template's handle, built-in or the organization's; no foreign key. |
+| upstream | JSON | no | The `main` and `sandbox` endpoints: URL or ref, and auth type, header and `secretId`. Each credential is a row of `secrets` (owner kind `llm_provider`), never the value. |
+| model_providers | JSON | yes | The model list as the API documents it. |
+| openapi | long text | yes | The provider's own OpenAPI document. |
+| created_by | short text (255) | yes | |
+| created_at, updated_at | time | no | |
+
+Unique: (org_id, handle). Index: (org_id, template_handle).
+
+- A create, update or delete raises `llm_provider.created|updated|deleted` for modules in the same transaction; a delete runs the modules' delete hooks for `llm_provider` and releases the provider's secrets.
 
 ## Agents and secrets
 

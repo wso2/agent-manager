@@ -164,7 +164,7 @@ func (t *Tools) registerLLMProviderTools(reg Registrar) {
 			"limit":  intProperty(fmt.Sprintf("Optional. Max providers to return (default %d, min %d, max %d).", gwutil.DefaultLimit, gwutil.MinLimit, gwutil.MaxLimit)),
 			"offset": intProperty(fmt.Sprintf("Optional. Pagination offset (default %d, min %d).", gwutil.DefaultOffset, gwutil.MinOffset)),
 		}, nil),
-	}, gwaudit.LLMProviderRead, listLLMProviders(t.LLMProviders), gwperm.LLMProviderRead)
+	}, gwaudit.LLMProviderRead, listLLMProviders(t.LLMProviders), gwperm.LLMProviderGatewayRead)
 
 	addTool(reg, toolDef{
 		Name: "get_llm_provider",
@@ -174,7 +174,7 @@ func (t *Tools) registerLLMProviderTools(reg Registrar) {
 		InputSchema: createSchema(map[string]any{
 			"provider_id": stringProperty("Required. LLM provider id from list_llm_providers."),
 		}, []string{"provider_id"}),
-	}, gwaudit.LLMProviderRead, getLLMProvider(t.LLMProviders, t.Core), gwperm.LLMProviderRead)
+	}, gwaudit.LLMProviderRead, getLLMProvider(t.LLMProviders, t.Core), gwperm.LLMProviderGatewayRead)
 
 	addTool(reg, toolDef{
 		Name: "add_llm_provider_guardrails",
@@ -187,7 +187,7 @@ func (t *Tools) registerLLMProviderTools(reg Registrar) {
 			"provider_id": stringProperty("Required. LLM provider id from list_llm_providers."),
 			"guardrails":  arrayProperty("Required. Guardrails to add or replace.", guardrailSchema()),
 		}, []string{"provider_id", "guardrails"}),
-	}, gwaudit.LLMProviderUpdate, addLLMProviderGuardrails(t.LLMProviders), gwperm.LLMProviderUpdate)
+	}, gwaudit.LLMProviderUpdate, addLLMProviderGuardrails(t.LLMProviders), gwperm.LLMProviderGatewayUpdate)
 
 	addTool(reg, toolDef{
 		Name: "remove_llm_provider_guardrail",
@@ -200,7 +200,7 @@ func (t *Tools) registerLLMProviderTools(reg Registrar) {
 			"name":        stringProperty("Required. Name of the guardrail to remove, as get_llm_provider lists it."),
 			"version":     stringProperty("Optional. Version of the guardrail to remove; required when the provider has more than one version of it."),
 		}, []string{"provider_id", "name"}),
-	}, gwaudit.LLMProviderUpdate, removeLLMProviderGuardrail(t.LLMProviders), gwperm.LLMProviderUpdate)
+	}, gwaudit.LLMProviderUpdate, removeLLMProviderGuardrail(t.LLMProviders), gwperm.LLMProviderGatewayUpdate)
 
 	addTool(reg, toolDef{
 		Name: "add_llm_provider_to_catalog",
@@ -210,7 +210,7 @@ func (t *Tools) registerLLMProviderTools(reg Registrar) {
 		InputSchema: createSchema(map[string]any{
 			"provider_id": stringProperty("Required. LLM provider `id` from list_llm_providers."),
 		}, []string{"provider_id"}),
-	}, gwaudit.LLMProviderUpdate, addLLMProviderToCatalog(t.LLMProviders), gwperm.LLMProviderUpdate)
+	}, gwaudit.LLMProviderUpdate, addLLMProviderToCatalog(t.LLMProviders), gwperm.LLMProviderGatewayUpdate)
 
 	addTool(reg, toolDef{
 		Name: "list_llm_guardrails",
@@ -222,7 +222,7 @@ func (t *Tools) registerLLMProviderTools(reg Registrar) {
 			"provider_id": stringProperty("Optional. LLM provider id; limits the result to guardrails on the gateways that provider is deployed to."),
 			"name":        stringProperty("Optional. A guardrail name from an earlier call; returns only that guardrail, with its parameter schema."),
 		}, nil),
-	}, gwaudit.LLMProviderRead, listLLMGuardrails(t.LLMProviders), gwperm.LLMProviderRead)
+	}, gwaudit.LLMProviderRead, listLLMGuardrails(t.LLMProviders), gwperm.LLMProviderGatewayRead)
 }
 
 func listLLMProviders(handler LLMProviderToolsetHandler) func(context.Context, listLLMProvidersInput) (any, error) {

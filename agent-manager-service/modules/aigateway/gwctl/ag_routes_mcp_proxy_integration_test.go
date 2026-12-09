@@ -200,7 +200,7 @@ func TestAGRoutesMCPProxyMissingAndForbidden(t *testing.T) {
 	require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
 	assert.Equal(t, "Project not found", errorMessage(t, rec))
 
-	readOnly := withScopes(scope(gwperm.MCPServerRead))
+	readOnly := withScopes(scope(gwperm.MCPProxyRead))
 	for _, r := range []struct{ method, path string }{
 		{http.MethodPost, "/mcp-proxies"},
 		{http.MethodPut, "/mcp-proxies/ghost"},
@@ -210,7 +210,7 @@ func TestAGRoutesMCPProxyMissingAndForbidden(t *testing.T) {
 		rec := a.do(r.method, r.path, agMCPProxyBody("ghost", gatewayID), readOnly)
 		assert.Equal(t, http.StatusForbidden, rec.Code, "%s %s: %s", r.method, r.path, rec.Body.String())
 	}
-	rec = a.do(http.MethodGet, "/mcp-proxies", nil, withScopes(scope(gwperm.MCPServerCreate)))
+	rec = a.do(http.MethodGet, "/mcp-proxies", nil, withScopes(scope(gwperm.MCPProxyCreate)))
 	assert.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
 }
 

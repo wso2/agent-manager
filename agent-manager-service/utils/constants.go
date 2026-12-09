@@ -42,6 +42,7 @@ const (
 	PathParamGroupID    = "groupID"
 	PathParamRoleID     = "roleID"
 	PathParamTemplateID = "templateId"
+	PathParamProviderID = "providerId"
 )
 
 // QueryParamProject names the project on a route whose path does not carry it.

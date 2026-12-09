@@ -96,6 +96,26 @@ CREATE TABLE llm_provider_templates (
     CONSTRAINT ck_llm_provider_templates_1 CHECK (metadata IS NULL OR json_valid(metadata))
 );
 
+CREATE TABLE llm_providers (
+    id TEXT NOT NULL,
+    org_id TEXT NOT NULL,
+    handle TEXT NOT NULL,
+    display_name TEXT NOT NULL,
+    description TEXT,
+    template_handle TEXT NOT NULL,
+    upstream TEXT NOT NULL,
+    model_providers TEXT,
+    openapi TEXT,
+    created_by TEXT,
+    created_at TIMESTAMP NOT NULL,
+    updated_at TIMESTAMP NOT NULL,
+    CONSTRAINT pk_llm_providers PRIMARY KEY (id),
+    CONSTRAINT uq_llm_providers_org_id_handle UNIQUE (org_id, handle),
+    CONSTRAINT ck_llm_providers_1 CHECK (json_valid(upstream)),
+    CONSTRAINT ck_llm_providers_2 CHECK (model_providers IS NULL OR json_valid(model_providers))
+);
+CREATE INDEX idx_llm_providers_org_id_template_handle ON llm_providers (org_id, template_handle);
+
 CREATE TABLE secrets (
     id TEXT NOT NULL,
     org_id TEXT NOT NULL,

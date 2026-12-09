@@ -75,7 +75,7 @@ func (t *Tools) registerMCPProxyTools(reg Registrar) {
 			"limit":  intProperty(fmt.Sprintf("Optional. Max proxies to return (default %d, min %d, max %d).", gwutil.DefaultLimit, gwutil.MinLimit, gwutil.MaxLimit)),
 			"offset": intProperty(fmt.Sprintf("Optional. Pagination offset (default %d, min %d).", gwutil.DefaultOffset, gwutil.MinOffset)),
 		}, nil),
-	}, gwaudit.MCPServerRead, listMCPProxies(t.MCPProxies), gwperm.MCPServerRead)
+	}, gwaudit.MCPProxyRead, listMCPProxies(t.MCPProxies), gwperm.MCPProxyRead)
 
 	addTool(reg, toolDef{
 		Name: "get_mcp_proxy",
@@ -85,7 +85,7 @@ func (t *Tools) registerMCPProxyTools(reg Registrar) {
 		InputSchema: createSchema(map[string]any{
 			"proxy_id": stringProperty("Required. MCP proxy id from list_mcp_proxies."),
 		}, []string{"proxy_id"}),
-	}, gwaudit.MCPServerRead, getMCPProxy(t.MCPProxies, t.Core), gwperm.MCPServerRead)
+	}, gwaudit.MCPProxyRead, getMCPProxy(t.MCPProxies, t.Core), gwperm.MCPProxyRead)
 }
 
 func listMCPProxies(handler MCPProxyToolsetHandler) func(context.Context, listMCPProxiesInput) (any, error) {

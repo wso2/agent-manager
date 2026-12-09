@@ -97,6 +97,23 @@ CREATE TABLE llm_provider_templates (
     CONSTRAINT pk_llm_provider_templates PRIMARY KEY (id),
     CONSTRAINT uq_llm_provider_templates_org_id_handle UNIQUE (org_id, handle)
 );
+CREATE TABLE llm_providers (
+    id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    handle VARCHAR(255) NOT NULL,
+    display_name VARCHAR(255) NOT NULL,
+    description VARCHAR(1024),
+    template_handle VARCHAR(255) NOT NULL,
+    upstream JSONB NOT NULL,
+    model_providers JSONB,
+    openapi TEXT,
+    created_by VARCHAR(255),
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_llm_providers PRIMARY KEY (id),
+    CONSTRAINT uq_llm_providers_org_id_handle UNIQUE (org_id, handle)
+);
+CREATE INDEX idx_llm_providers_org_id_template_handle ON llm_providers (org_id, template_handle);
 CREATE TABLE secrets (
     id UUID NOT NULL,
     org_id UUID NOT NULL,
@@ -929,7 +946,7 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
     applied_at TIMESTAMP NOT NULL,
     PRIMARY KEY (component, version)
 );
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('core', '001_baseline', '586bdfcf5949279bd5bedce2abceade135b32728aff6690af019041f041ec1b1', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('core', '001_baseline', '81ca7b7e524cb70612722db7ade8b352254eb758a92264604c5795442fcf5071', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', '59606459c6dfa74ef7c53c7e3ce2c293dcf7aa9a1441b87f3de037e6d048ef49', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', 'c8efe4448c8fbacbf0d3104fb39114d768b4a3fb38f5779d956ece8535eef9b1', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', 'fb8e6b30574a217b56f01a675c2eb57408f8614ddefe4c2517a2492fa1deb649', CURRENT_TIMESTAMP);

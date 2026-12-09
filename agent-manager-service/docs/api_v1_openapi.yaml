@@ -8205,277 +8205,253 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
   /llm-providers:
     get:
-      x-amp-module: ai-gateway
-      description: |-
-        Retrieve a paginated list of LLM providers
-
-        Each item is a LlmProvider document, populated for list use: every REQUIRED field is present, but heavy optional blocks may be omitted. A list item is a valid document, not necessarily a complete one - read the item itself for the full spec. (A `view=full` parameter can be added later if a bulk consumer needs it.)
-      operationId: listLLMProviders
-      parameters:
-        - description: Maximum number of results to return
-          in: query
-          name: limit
-          schema:
-            default: 20
-            format: int32
-            maximum: 100
-            minimum: 1
-            type: integer
-        - description: Number of results to skip
-          in: query
-          name: offset
-          schema:
-            default: 0
-            format: int32
-            minimum: 0
-            type: integer
-      responses:
-        "501":
-          $ref: "#/components/responses/ModuleDisabled"
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/LLMProviderListResponse'
-          description: Successfully retrieved provider list
-        "400":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Invalid request parameters
-        "401":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Unauthorized
-        "500":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Internal server error
-      summary: List all LLM providers
       tags:
         - LLM Providers
+      summary: List all LLM providers
+      description: Retrieve a paginated list of the organization's LLM providers, oldest first. Credentials are redacted.
+      operationId: listLLMProviders
+      parameters:
+        - name: limit
+          in: query
+          description: Maximum number of results to return
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          description: Number of results to skip
+          schema:
+            type: integer
+            format: int32
+            minimum: 0
+            default: 0
+      responses:
+        "200":
+          description: Successfully retrieved provider list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LLMProviderListResponse"
+        "400":
+          description: Invalid request parameters
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
     post:
-      x-amp-module: ai-gateway
       x-amp-event:
-        type: ai-gateway.llm_provider.created
+        type: llm_provider.created
         scope: org
-        category: AI Gateway
+        category: LLM Providers
         description: An LLM provider was added.
-      description: Create a new LLM provider instance from a template
+      tags:
+        - LLM Providers
+      summary: Create a new LLM provider
+      description: >-
+        Create an LLM provider on a template; metadata.name is its handle. The template supplies the main endpoint's
+        URL and auth scheme the document leaves out. Credentials (spec.upstream.*.auth.value) are stored as secrets and
+        never returned.
       operationId: createLLMProvider
       requestBody:
+        required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/LlmProviderDocument'
-        required: true
+              $ref: "#/components/schemas/LlmProviderDocument"
       responses:
-        "501":
-          $ref: "#/components/responses/ModuleDisabled"
         "201":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/LlmProviderDocument'
           description: Provider created successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LlmProviderDocument"
         "400":
+          description: Invalid request, or an unknown template
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Invalid request
+                $ref: "#/components/schemas/ErrorResponse"
         "401":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
           description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "409":
+          description: A provider with this handle already exists
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Provider already exists
+                $ref: "#/components/schemas/ErrorResponse"
         "500":
+          description: Internal server error
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Internal server error
-      summary: Create a new LLM provider
+                $ref: "#/components/schemas/ErrorResponse"
+  /llm-providers/{providerId}:
+    parameters:
+      - name: providerId
+        in: path
+        required: true
+        description: Provider handle
+        schema:
+          type: string
+    get:
       tags:
         - LLM Providers
-  /llm-providers/{providerId}:
-    delete:
-      x-amp-module: ai-gateway
+      summary: Get LLM provider details
+      description: Retrieve a provider. Credentials are redacted.
+      operationId: getLLMProvider
+      responses:
+        "200":
+          description: Successfully retrieved provider
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LlmProviderDocument"
+        "400":
+          description: Invalid provider handle
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Provider not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
       x-amp-event:
-        type: ai-gateway.llm_provider.deleted
+        type: llm_provider.updated
         scope: org
-        category: AI Gateway
+        category: LLM Providers
+        description: An LLM provider was updated.
+      tags:
+        - LLM Providers
+      summary: Update an LLM provider
+      description: >-
+        Replace a provider's spec; its handle cannot change. An endpoint's credential is kept when the document leaves
+        auth.value out or sends back the redacted value, replaced when it sends a new one, and removed with the
+        endpoint's auth block. Modules that use the provider are told of the change.
+      operationId: updateLLMProvider
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LlmProviderDocument"
+      responses:
+        "200":
+          description: Provider updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LlmProviderDocument"
+        "400":
+          description: Invalid request, or an unknown template
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Provider not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      x-amp-event:
+        type: llm_provider.deleted
+        scope: org
+        category: LLM Providers
         description: An LLM provider was deleted.
-      description: |
-        Delete an LLM provider.
-
-        The provider is undeployed from every gateway it is deployed to before it is
-        removed. Deletion is refused with a 409 while anything still references the
-        provider — an LLM proxy, or an agent's LLM configuration.
+      tags:
+        - LLM Providers
+      summary: Delete LLM provider
+      description: >-
+        Delete a provider and its credentials. A module that still uses the provider refuses the delete with a 409
+        naming what uses it, whether the module is on or off.
       operationId: deleteLLMProvider
       responses:
-        "501":
-          $ref: "#/components/responses/ModuleDisabled"
         "204":
           description: Provider deleted successfully
         "400":
+          description: Invalid provider handle
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Invalid provider ID
+                $ref: "#/components/schemas/ErrorResponse"
         "401":
+          description: Unauthorized
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Unauthorized
+                $ref: "#/components/schemas/ErrorResponse"
         "403":
+          description: Caller lacks the llm_provider:delete permission
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Caller lacks the llm-provider:delete permission
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
+          description: Provider not found
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Provider not found
+                $ref: "#/components/schemas/ErrorResponse"
         "409":
+          description: A module still uses the provider; the message names what
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: |
-            Provider still has dependents (LLM proxies or agent LLM configurations),
-            or undeploying it from its gateways failed. The message names the blocker.
+                $ref: "#/components/schemas/ErrorResponse"
         "500":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
           description: Internal server error
-      summary: Delete LLM provider
-      tags:
-        - LLM Providers
-    get:
-      x-amp-module: ai-gateway
-      description: Retrieve detailed information about a specific provider
-      operationId: getLLMProvider
-      responses:
-        "501":
-          $ref: "#/components/responses/ModuleDisabled"
-        "200":
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/LlmProviderDocument'
-          description: Successfully retrieved provider
-        "400":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Invalid provider ID
-        "401":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Unauthorized
-        "404":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Provider not found
-        "500":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Internal server error
-      summary: Get LLM provider details
-      tags:
-        - LLM Providers
-    parameters:
-      - description: Provider UUID
-        in: path
-        name: providerId
-        required: true
-        schema:
-          type: string
-    put:
-      x-amp-module: ai-gateway
-      x-amp-event:
-        type: ai-gateway.llm_provider.updated
-        scope: org
-        category: AI Gateway
-        description: An LLM provider was updated.
-      description: Update an existing LLM provider
-      operationId: updateLLMProvider
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/LlmProviderDocument'
-        required: true
-      responses:
-        "501":
-          $ref: "#/components/responses/ModuleDisabled"
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/LlmProviderDocument'
-          description: Provider updated successfully
-        "400":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Invalid request
-        "401":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Unauthorized
-        "404":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Provider not found
-        "409":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Another provider already uses this name and version in the organization
-        "500":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Internal server error
-      summary: Update LLM provider
-      tags:
-        - LLM Providers
-      x-amp-replace: document PUT replaces the fields it supplies; omitted optional fields keep their stored values
+                $ref: "#/components/schemas/ErrorResponse"
   /subscription-plans:
     get:
       x-amp-module: ai-hub
@@ -12896,7 +12872,7 @@ components:
           example: Authorization
         value:
           type: string
-          description: Authentication value/token
+          description: Authentication value/token. Write-only, stored as a secret; a read returns ***REDACTED***.
           example: Bearer sk-...
     LLMAccessControl:
       type: object
@@ -13743,96 +13719,59 @@ components:
           format: int32
           description: Total number of consumers
     LlmProviderDocument:
+      type: object
       description: An LLM provider as a document; metadata.name is its handle, spec.displayName its label.
-      properties:
-        apiVersion:
-          enum:
-            - ai-control-plane.choreolabs.com/v1
-          type: string
-        kind:
-          description: Must match the route; never ignored.
-          enum:
-            - LlmProvider
-          type: string
-        metadata:
-          $ref: '#/components/schemas/GatewayDocumentMetadata'
-        spec:
-          $ref: '#/components/schemas/LlmProviderSpec'
-        status:
-          $ref: '#/components/schemas/ResourceStatus'
       required:
         - apiVersion
         - kind
         - metadata
         - spec
-      type: object
-    LlmProviderSpec:
       properties:
-        accessControl:
-          $ref: '#/components/schemas/LLMAccessControl'
-        context:
-          default: /
-          description: API context path (must start with /, no trailing slash)
-          example: /openai
-          pattern: ^\/([a-zA-Z0-9_\-\/]*[^\/])?$
+        apiVersion:
           type: string
-        description:
-          description: Description of the LLM provider
-          example: OpenAI GPT-4 provider for production
+          enum:
+            - ai-control-plane.choreolabs.com/v1
+        kind:
           type: string
-        displayName:
-          description: Display name for the LLM provider
-          example: OpenAI Provider
-          type: string
-        gateways:
-          description: Handles (metadata.name) of the gateways the provider is placed on; a read returns handles too. A UUID is refused. Absent on a PUT leaves the placement alone; an empty list undeploys it everywhere. Declaring it needs ai_gateway:llm_provider:deploy as well as the permission of the write. An unknown gateway, or one listed twice, is refused with 400 before anything is written. A gateway that fails to deploy or undeploy is reported in status.warnings, and the resource is still saved. A handle names whichever gateway holds it when the document is written, so a gateway deleted and registered again under the same name takes over the placement on the next write.
-          items:
-            example: prod-egress
-            maxLength: 64
-            minLength: 3
-            pattern: ^[a-z0-9-]+$
-            type: string
-          type: array
-        inCatalog:
-          description: 'Whether the provider is published to the catalog. Replaces the removed PUT /llm-providers/{providerId}/catalog endpoint: catalog membership is declared here and reconciled, not toggled by a side call.'
-          type: boolean
-        modelProviders:
-          description: List of model providers and their models
-          items:
-            $ref: '#/components/schemas/LLMModelProvider'
-          type: array
-        openapi:
-          description: Custom OpenAPI specification (YAML or JSON)
-          type: string
-        policies:
-          description: List of policies applied to this provider
-          items:
-            $ref: '#/components/schemas/LLMPolicy'
-          type: array
-        rateLimiting:
-          $ref: '#/components/schemas/LLMRateLimitingConfig'
-        resilience:
-          $ref: '#/components/schemas/Resilience'
-        security:
-          $ref: '#/components/schemas/SecurityConfig'
-        template:
-          description: Template identifier being used
-          example: openai
-          type: string
-        upstream:
-          $ref: '#/components/schemas/UpstreamConfig'
-        version:
-          description: Version of the LLM provider
-          example: v1.0
-          pattern: ^v\d+\.\d+$
-          type: string
+          description: Must match the route; never ignored.
+          enum:
+            - LlmProvider
+        metadata:
+          $ref: "#/components/schemas/DocumentMetadata"
+        spec:
+          $ref: "#/components/schemas/LlmProviderSpec"
+        status:
+          $ref: "#/components/schemas/DocumentStatus"
+    LlmProviderSpec:
+      type: object
       required:
         - displayName
-        - version
-        - context
         - template
         - upstream
-      type: object
+      properties:
+        displayName:
+          type: string
+          description: Display name for the LLM provider
+          example: OpenAI Provider
+        description:
+          type: string
+          maxLength: 1024
+          description: Description of the LLM provider
+          example: OpenAI GPT-4 provider for production
+        template:
+          type: string
+          description: Handle of the template the provider is on
+          example: openai
+        upstream:
+          $ref: "#/components/schemas/UpstreamConfig"
+        modelProviders:
+          type: array
+          description: List of model providers and their models
+          items:
+            $ref: "#/components/schemas/LLMModelProvider"
+        openapi:
+          type: string
+          description: Custom OpenAPI specification (YAML or JSON)
     LLMProviderListResponse:
       properties:
         count:

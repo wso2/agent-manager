@@ -260,9 +260,10 @@ const (
 	// and environments it cannot refuse the delete: an error is logged, and
 	// a delete is refused in Validate. On projects, which take no other hook,
 	// it is how a module refuses: an error rolls the delete back, as a
-	// foreign key from the module's rows would. On LLM provider templates an
-	// error rolls the delete back too, so a template recreated under the
-	// handle never inherits rows the cleanup left.
+	// foreign key from the module's rows would. On LLM provider templates,
+	// LLM providers and MCP servers an error rolls the delete back too, so a
+	// resource recreated under the handle never inherits rows the cleanup
+	// left.
 	Finalize Phase = "finalize"
 )
 
@@ -275,6 +276,12 @@ const (
 	// ResourceLLMProviderTemplate is an organization's own LLM provider
 	// template; its ID is the template's id and Object carries its handle.
 	ResourceLLMProviderTemplate = "llm_provider_template"
+	// ResourceLLMProvider is an LLM provider; its ID is the provider's id
+	// and Object carries its handle and template.
+	ResourceLLMProvider = "llm_provider"
+	// ResourceMCPServer is an MCP server; its ID is the server's id and
+	// Object carries its handle.
+	ResourceMCPServer = "mcp_server"
 
 	ActionDelete = "delete"
 )
@@ -287,7 +294,7 @@ const OperationTimeout = 10 * time.Second
 
 // HookRequest is passed to a hook.
 type HookRequest struct {
-	Resource string `json:"resource"` // ResourceAgent, ResourceEnvironment, ResourceProject or ResourceLLMProviderTemplate
+	Resource string `json:"resource"` // one of the Resource constants
 	Action   string `json:"action"`   // ActionDelete
 	OrgID    string `json:"orgId,omitempty"`
 	// ID is the resource id.
@@ -326,6 +333,15 @@ const (
 	EventAgentCreated       = "agent.created"
 	EventAgentDeleted       = "agent.deleted"
 	EventEnvironmentCreated = "environment.created"
+	// The LLM provider and MCP server events carry the resource as
+	// CoreAPI returns it (without credentials). They are raised in the
+	// transaction of the change.
+	EventLLMProviderCreated = "llm_provider.created"
+	EventLLMProviderUpdated = "llm_provider.updated"
+	EventLLMProviderDeleted = "llm_provider.deleted"
+	EventMCPServerCreated   = "mcp_server.created"
+	EventMCPServerUpdated   = "mcp_server.updated"
+	EventMCPServerDeleted   = "mcp_server.deleted"
 )
 
 // Event is an asynchronous notification.
@@ -412,6 +428,51 @@ type LLMProviderTemplate struct {
 	OpenAPISpecURL  string `json:"openapiSpecUrl,omitempty"`
 }
 
+// LLMProvider is an LLM provider: the upstream a gateway or any other module
+// sends its requests to, and the models it serves.
+type LLMProvider struct {
+	ID          string `json:"id"`
+	Handle      string `json:"handle"`
+	DisplayName string `json:"displayName"`
+	Description string `json:"description,omitempty"`
+	// Template is the handle of the provider's template.
+	Template string    `json:"template"`
+	Main     *Upstream `json:"main,omitempty"`
+	Sandbox  *Upstream `json:"sandbox,omitempty"`
+	// ModelProviders is the provider's model list, as the API documents it.
+	ModelProviders json.RawMessage `json:"modelProviders,omitempty"`
+	// OpenAPI is the provider's own OpenAPI document, if it has one.
+	OpenAPI   string    `json:"openapi,omitempty"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// Upstream is one endpoint of a provider or server: its URL (or a reference
+// to one) and how to authenticate to it. The credential itself stays in the
+// core; CoreAPI.ReadCredential reads it.
+type Upstream struct {
+	URL        string `json:"url,omitempty"`
+	Ref        string `json:"ref,omitempty"`
+	AuthType   string `json:"authType,omitempty"`
+	AuthHeader string `json:"authHeader,omitempty"`
+	// Credential is the zero CredentialRef when the endpoint has none.
+	Credential CredentialRef `json:"credential"`
+}
+
+// CredentialRef names a credential the core keeps for one endpoint of a
+// resource.
+type CredentialRef struct {
+	OrgID string `json:"orgId,omitempty"`
+	// Kind is the resource: ResourceLLMProvider or ResourceMCPServer.
+	Kind string `json:"kind,omitempty"`
+	// ID is the resource's id.
+	ID string `json:"id,omitempty"`
+	// Endpoint is the provider's endpoint, "main" or "sandbox".
+	Endpoint string `json:"endpoint,omitempty"`
+}
+
+// IsZero reports whether ref names no credential.
+func (ref CredentialRef) IsZero() bool { return ref == CredentialRef{} }
+
 // CoreAPI is the read API the core offers to modules. Every call is scoped to
 // one organization, by its id; a resource of another organization is
 // reported as ErrNotFound. Called with the ctx of a request, hook or event,
@@ -439,6 +500,17 @@ type CoreAPI interface {
 	// the handle; ListLLMProviderTemplates lists them, the built-in ones first.
 	GetLLMProviderTemplate(ctx context.Context, orgID, handle string) (LLMProviderTemplate, error)
 	ListLLMProviderTemplates(ctx context.Context, orgID string) ([]LLMProviderTemplate, error)
+	// GetLLMProvider and GetLLMProviderByID are the provider with the handle
+	// or the id; ListLLMProviders lists the organization's, oldest first.
+	GetLLMProvider(ctx context.Context, orgID, handle string) (LLMProvider, error)
+	GetLLMProviderByID(ctx context.Context, orgID, id string) (LLMProvider, error)
+	ListLLMProviders(ctx context.Context, orgID string) ([]LLMProvider, error)
+	// ReadCredential returns the value of a credential an Upstream names.
+	// Every read is recorded in the audit trail as a credential read by the
+	// calling module, so a module reads it only when it needs the value, and
+	// never keeps it. A zero ref, or one whose resource or endpoint has no
+	// credential, is ErrNotFound.
+	ReadCredential(ctx context.Context, ref CredentialRef) (string, error)
 	// EnsureOrg returns the organization, creating it, with its default
 	// environment, if it does not exist yet. An organization exists in the
 	// core from its first request; a module's route that writes rows of an

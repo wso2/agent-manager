@@ -108,7 +108,10 @@ func (module) Manifest() modkit.Manifest {
 			{Name: "widget:write", DisplayName: "Write Widgets", Description: "Write widgets"},
 		},
 		RoleGrants: map[string][]string{"Agent Manager Admin": {"widget:read", "widget:write"}},
-		Subscribes: []string{modkit.EventAgentCreated, modkit.EventAgentDeleted, modkit.EventEnvironmentCreated, WidgetCreated},
+		Subscribes: []string{
+			modkit.EventAgentCreated, modkit.EventAgentDeleted, modkit.EventEnvironmentCreated,
+			modkit.EventLLMProviderUpdated, WidgetCreated,
+		},
 		Events: []modkit.EventType{
 			{Name: WidgetCreated, Description: "A widget was created."},
 		},
@@ -145,21 +148,16 @@ func (module) Migrations() fs.FS {
 // request, whether the module is on or off.
 func (module) DeleteHooks(h modkit.Hooks) {
 	h.OnDelete(modkit.ResourceAgent, modkit.Validate, func(ctx context.Context, req modkit.HookRequest) error {
-		// Outside the transaction: read only, through the runtime of the
-		// module's last start.
-		rt := started.Load()
-		if rt == nil {
-			return nil
-		}
+		// Outside the transaction: read only, through the hooks' database.
 		var tags []string
-		if err := (*rt).DB().WithContext(ctx).Raw(`SELECT tag FROM mod_testmod_agent_tags WHERE agent_id = ?`, req.ID).
+		if err := h.DB().WithContext(ctx).Raw(`SELECT tag FROM mod_testmod_agent_tags WHERE agent_id = ?`, req.ID).
 			Scan(&tags).Error; err != nil {
 			return err
 		}
 		if len(tags) == 1 && tags[0] == "undeletable" {
 			return &modkit.Error{Status: http.StatusConflict, Message: "the agent is tagged undeletable"}
 		}
-		if len(tags) == 1 && tags[0] == "publish-on-delete" {
+		if rt := publisher.Load(); rt != nil && len(tags) == 1 && tags[0] == "publish-on-delete" {
 			err := (*rt).Publish(ctx, WidgetCreated, map[string]string{"name": "from-delete-validate"})
 			DeletePublishErr.Store(&err)
 		}
@@ -217,9 +215,9 @@ func (module) DeleteHooks(h modkit.Hooks) {
 // invariant test checks them against this document instead.
 func OpenAPI() []byte { return openAPI }
 
-// started is the runtime of the module's last start, for its delete
-// validate hook, which runs outside the transaction and reads through it.
-var started atomic.Pointer[modkit.Runtime]
+// publisher is the runtime of the module's last start, only so its delete
+// validate hook can try to publish, which the host must refuse.
+var publisher atomic.Pointer[modkit.Runtime]
 
 // DeletePublishErr is what Publish returned when the delete validate hook
 // tried it, for an agent tagged "publish-on-delete".
@@ -245,7 +243,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	modkit.Provide(rt, Echo, Echoer(echoer{}))
-	started.Store(&rt)
+	publisher.Store(&rt)
 
 	rt.Go("ticker", func(ctx context.Context) error {
 		WorkerRuns.Add(1)
@@ -289,6 +287,14 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 			_ = json.Unmarshal(e.Data, &a)
 			subject = a.Name
 		}
+		if e.Type == modkit.EventLLMProviderUpdated {
+			// The provider's id from the event data.
+			var p struct {
+				ID string `json:"id"`
+			}
+			_ = json.Unmarshal(e.Data, &p)
+			subject = p.ID
+		}
 		if e.Type == WidgetCreated {
 			var w struct {
 				Name string `json:"name"`
@@ -311,7 +317,9 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 		return db.Exec(`INSERT INTO mod_testmod_received (event_id, event_type, org_id, subject) VALUES (?, ?, ?, ?)`,
 			e.ID, e.Type, e.OrgID, subject).Error
 	}
-	for _, t := range []string{modkit.EventAgentCreated, modkit.EventAgentDeleted, modkit.EventEnvironmentCreated, WidgetCreated} {
+	for _, t := range []string{
+		modkit.EventAgentCreated, modkit.EventAgentDeleted, modkit.EventEnvironmentCreated, modkit.EventLLMProviderUpdated, WidgetCreated,
+	} {
 		rt.Subscribe(t, record)
 	}
 
@@ -483,6 +491,25 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 			out["environment"] = e.ID
 		}
 		writeJSON(w, http.StatusOK, out)
+	})
+	// The main credential of an LLM provider, read through the core.
+	rt.Handle(http.MethodGet, "/llm-credentials/{handle}", "widget:read", func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+		p, err := rt.Core().GetLLMProvider(ctx, modkit.OrgID(ctx), r.PathValue("handle"))
+		if err != nil {
+			writeJSON(w, http.StatusNotFound, map[string]string{"message": err.Error()})
+			return
+		}
+		if p.Main == nil {
+			writeJSON(w, http.StatusNotFound, map[string]string{"message": "no main upstream"})
+			return
+		}
+		v, err := rt.Core().ReadCredential(ctx, p.Main.Credential)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"message": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"value": v, "id": p.ID})
 	})
 	rt.Handle(http.MethodPost, "/org", "widget:write", func(w http.ResponseWriter, r *http.Request) {
 		o, err := rt.Core().EnsureOrg(r.Context(), modkit.OrgID(r.Context()))

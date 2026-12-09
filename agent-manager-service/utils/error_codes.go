@@ -51,4 +51,6 @@ const (
 	ErrCodeTemplateAlreadyExists   = "LLM_PROVIDER_TEMPLATE_ALREADY_EXISTS"
 	// ErrCodeTemplateReadOnly: a built-in LLM provider template cannot be changed, deleted or shadowed.
 	ErrCodeTemplateReadOnly = "TEMPLATE_READ_ONLY"
+	// ErrCodeTemplateInUse: an LLM provider template providers use cannot be deleted.
+	ErrCodeTemplateInUse = "TEMPLATE_IN_USE"
 )

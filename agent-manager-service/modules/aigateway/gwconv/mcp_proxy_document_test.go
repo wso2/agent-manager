@@ -32,6 +32,8 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 )
 
+func ptr(s string) *string { return &s }
+
 func mcpProxy() *gwmodels.MCPProxyDTO {
 	created := time.Date(2026, 1, 15, 10, 30, 0, 0, time.UTC)
 	updated := created.Add(time.Hour)

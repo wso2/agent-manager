@@ -39,6 +39,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/api"
 	"github.com/wso2/agent-manager/agent-manager-service/app"
+	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/coreext"
 	"github.com/wso2/agent-manager/agent-manager-service/db"
@@ -114,6 +115,13 @@ func (w moduleWorld) call(t *testing.T, h http.Handler, method, path string, bod
 // them on.
 func newModuleWorld(t *testing.T) moduleWorld {
 	t.Helper()
+	return newModuleWorldWith(t, nil)
+}
+
+// newModuleWorldWith is newModuleWorld with the audit records of the signed-in
+// API going to recorder, when it is not nil.
+func newModuleWorldWith(t *testing.T, recorder audit.Recorder) moduleWorld {
+	t.Helper()
 	database := db.GetDB() // not db.DB: its operation timeout would run out before a later restart
 	log := slog.New(slog.DiscardHandler)
 	mods := []modkit.Module{testmod.Module(), testmod.Consumer()}
@@ -129,6 +137,9 @@ func newModuleWorld(t *testing.T) moduleWorld {
 		p, err := wiring.InitializeTestAppParamsWithClientMocks(config.GetConfig(), database, auth,
 			wiring.TestClients{PlatformRepository: repositories.NewPlatformRepo(database)})
 		require.NoError(t, err)
+		if recorder != nil {
+			p.AuditRecorder = recorder
+		}
 		return p
 	}
 	full := params(moduleAuth(org, handle, "amp:testmod:widget:read", "amp:testmod:widget:write"))

@@ -330,6 +330,22 @@ func (unimplementedCore) ListLLMProviderTemplates(context.Context, string) ([]mo
 	return nil, modkit.ErrNotImplemented
 }
 
+func (unimplementedCore) GetLLMProvider(context.Context, string, string) (modkit.LLMProvider, error) {
+	return modkit.LLMProvider{}, modkit.ErrNotImplemented
+}
+
+func (unimplementedCore) GetLLMProviderByID(context.Context, string, string) (modkit.LLMProvider, error) {
+	return modkit.LLMProvider{}, modkit.ErrNotImplemented
+}
+
+func (unimplementedCore) ListLLMProviders(context.Context, string) ([]modkit.LLMProvider, error) {
+	return nil, modkit.ErrNotImplemented
+}
+
+func (unimplementedCore) ReadCredential(context.Context, modkit.CredentialRef) (string, error) {
+	return "", modkit.ErrNotImplemented
+}
+
 func (unimplementedCore) EnsureOrg(context.Context, string) (modkit.Org, error) {
 	return modkit.Org{}, modkit.ErrNotImplemented
 }

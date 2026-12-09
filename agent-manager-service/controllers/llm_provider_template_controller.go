@@ -18,10 +18,8 @@ package controllers
 
 import (
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
-	"strconv"
 
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
@@ -57,6 +55,9 @@ func writeTemplateError(w http.ResponseWriter, err error, fallbackMsg string) {
 	case errors.Is(err, utils.ErrLLMProviderTemplateExists):
 		httpx.WriteErrorResponseWithReason(w, http.StatusConflict,
 			"LLM provider template already exists", err.Error(), utils.ErrCodeTemplateAlreadyExists)
+	case errors.Is(err, utils.ErrLLMProviderTemplateInUse):
+		httpx.WriteErrorResponseWithReason(w, http.StatusConflict,
+			"LLM provider template is in use", err.Error(), utils.ErrCodeTemplateInUse)
 	case errors.Is(err, utils.ErrLLMProviderTemplateReadOnly):
 		httpx.WriteErrorResponseWithReason(w, http.StatusConflict,
 			"Built-in LLM provider templates cannot be changed or deleted", err.Error(), utils.ErrCodeTemplateReadOnly)
@@ -67,22 +68,9 @@ func writeTemplateError(w http.ResponseWriter, err error, fallbackMsg string) {
 
 func (c *llmProviderTemplateController) ListLLMProviderTemplates(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	query := r.URL.Query()
-	limit, offset := utils.DefaultLimit, utils.DefaultOffset
-	var err error
-	if v := query.Get("limit"); v != "" {
-		if limit, err = strconv.Atoi(v); err != nil || limit < utils.MinLimit || limit > utils.MaxLimit {
-			httpx.WriteErrorResponse(w, http.StatusBadRequest,
-				fmt.Sprintf("Invalid limit parameter: must be between %d and %d", utils.MinLimit, utils.MaxLimit))
-			return
-		}
-	}
-	if v := query.Get("offset"); v != "" {
-		if offset, err = strconv.Atoi(v); err != nil || offset < utils.MinOffset {
-			httpx.WriteErrorResponse(w, http.StatusBadRequest,
-				fmt.Sprintf("Invalid offset parameter: must be %d or greater", utils.MinOffset))
-			return
-		}
+	limit, offset, ok := listParams(w, r)
+	if !ok {
+		return
 	}
 
 	templates, total, err := c.templates.List(ctx, middleware.OUIDFromRequest(r), int32(limit), int32(offset))

@@ -274,7 +274,7 @@ func TestAgentConfigProxyUpdateAfterAPublicUndeploySaves(t *testing.T) {
 	require.NoError(t, err)
 
 	gormDB := db.GetDB()
-	mappings := gwrepo.NewEnvAgentModelMappingRepository(gormDB, repositories.NewCoreReadAPI(gormDB))
+	mappings := gwrepo.NewEnvAgentModelMappingRepository(gormDB, repositories.NewCoreReadAPI(gormDB, nil, nil))
 	var mapping gwmodels.EnvAgentModelMapping
 	require.NoError(t, gormDB.Preload("LLMProxy").Where("llm_proxy_id = ?", proxy.UUID).First(&mapping).Error)
 	mapping.LLMProxy.Handle = proxy.Handle
@@ -514,7 +514,7 @@ func TestScenarioBPolicyWriteFailureRollsBackWithoutUndeploying(t *testing.T) {
 	require.NoError(t, err)
 
 	gormDB := db.GetDB()
-	mappings := gwrepo.NewEnvAgentModelMappingRepository(gormDB, repositories.NewCoreReadAPI(gormDB))
+	mappings := gwrepo.NewEnvAgentModelMappingRepository(gormDB, repositories.NewCoreReadAPI(gormDB, nil, nil))
 	var mapping gwmodels.EnvAgentModelMapping
 	require.NoError(t, gormDB.Preload("LLMProxy").Where("llm_proxy_id = ?", proxy.UUID).Take(&mapping).Error)
 	mapping.LLMProxy.Handle = proxy.Handle

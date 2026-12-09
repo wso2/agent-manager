@@ -24,6 +24,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
@@ -118,17 +119,17 @@ func TestLLMRoutesProviderInheritsTheCoreTemplate(t *testing.T) {
 	spec := doc["spec"].(map[string]any)
 	spec["template"] = handle
 	spec["upstream"] = map[string]any{"main": map[string]any{"auth": map[string]any{"value": "sk-test"}}}
-	created := expectInto[apiv1.LlmProviderDocument](t, a.do(http.MethodPost, "/llm-providers", doc), http.StatusCreated)
-	main := created.Spec.Upstream.Main
+	created, err := seedProviderErr(t, a, doc)
+	require.NoError(t, err)
+	main := created.Configuration.Upstream.Main
 	require.NotNil(t, main)
-	require.Equal(t, "https://llm.example.com/v1", main.GetUrl())
-	require.Equal(t, "x-llm-key", main.Auth.GetHeader())
+	require.Equal(t, "https://llm.example.com/v1", main.URL)
+	require.Equal(t, "x-llm-key", *main.Auth.Header)
 
 	doc = llmProviderDoc(unique("on-missing"))
 	doc["spec"].(map[string]any)["template"] = unique("no-such-tpl")
-	rec := a.do(http.MethodPost, "/llm-providers", doc)
-	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
-	require.Equal(t, "Referenced template not found", errorMessage(t, rec))
+	_, err = seedProviderErr(t, a, doc)
+	require.ErrorIs(t, err, gwerr.ErrLLMProviderTemplateNotFound)
 }
 
 // The gateway settings need the gateway's own permissions, not the core template's.

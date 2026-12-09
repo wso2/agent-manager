@@ -29,6 +29,6 @@ import (
 
 // TestMain has the rows' hooks look agents, projects and environments up through the core, as the module does.
 func TestMain(m *testing.M) {
-	gwmodels.UseCore(db.GetDB(), repositories.NewCoreReadAPI(db.GetDB()))
+	gwmodels.UseCore(db.GetDB(), repositories.NewCoreReadAPI(db.GetDB(), nil, nil))
 	os.Exit(m.Run())
 }

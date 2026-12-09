@@ -43,17 +43,13 @@ var routeOptions = map[string][]modkit.RouteOption{
 	"PUT /gateways/{gatewayID}/identity-providers/{name}":    {modkit.Audit("gateway:set_identity_provider"), modkit.AuditFailClosed(), modkit.AllowOrgOverride()},
 	"DELETE /gateways/{gatewayID}/identity-providers/{name}": {modkit.Audit("gateway:remove_identity_provider"), modkit.AuditFailClosed()},
 
-	// Document routes keep v1's audit actions and webhook events, so reports don't split across the migration.
-	"POST /llm-providers": {modkit.Audit("llm_provider:create")},
 	// A template's gateway settings are a part of a core resource the gateway keeps.
-	"PUT /llm-provider-templates/{templateId}/gateway-config": {modkit.Audit("llm_provider_template_gateway:update")},
-	"PUT /llm-providers/{providerId}":                         {modkit.Audit("llm_provider:update")},
-	"DELETE /llm-providers/{providerId}":                      {modkit.Audit("llm_provider:delete")},
+	"PUT /llm-provider-templates/{templateId}/gateway-config": {modkit.Audit("llm_provider_gateway:update_template")},
 
-	"POST /mcp-proxies":                                  {modkit.Audit("mcp_server:create")},
-	"PUT /mcp-proxies/{proxyId}":                         {modkit.Audit("mcp_server:update")},
-	"DELETE /mcp-proxies/{proxyId}":                      {modkit.Audit("mcp_server:delete")},
-	"POST /mcp-proxies/fetch-server-info":                {modkit.Audit("mcp_server:fetch_server_info")},
+	"POST /mcp-proxies":                                  {modkit.Audit("mcp_proxy:create")},
+	"PUT /mcp-proxies/{proxyId}":                         {modkit.Audit("mcp_proxy:update")},
+	"DELETE /mcp-proxies/{proxyId}":                      {modkit.Audit("mcp_proxy:delete")},
+	"POST /mcp-proxies/fetch-server-info":                {modkit.Audit("mcp_proxy:fetch_server_info")},
 	"POST /mcp-proxies/{proxyId}/scopes":                 {modkit.Audit("scope:create")},
 	"PUT /mcp-proxies/{proxyId}/scopes/{scopeAction}":    {modkit.Audit("scope:update")},
 	"DELETE /mcp-proxies/{proxyId}/scopes/{scopeAction}": {modkit.Audit("scope:delete")},

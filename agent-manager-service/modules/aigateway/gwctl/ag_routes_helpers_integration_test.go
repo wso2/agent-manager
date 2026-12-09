@@ -79,10 +79,7 @@ func agCreateProvider(t *testing.T, a *routeAPI, handle string, gateway *gwmodel
 			}},
 		},
 	}
-	body := expect(t, a.do(http.MethodPost, "/llm-providers", doc), http.StatusCreated)
-	uid, _ := body["metadata"].(map[string]any)["uid"].(string)
-	require.NotEmpty(t, uid)
-	return uid
+	return *seedProvider(t, a, doc).Metadata.Uid
 }
 
 // agMCPProxyBody is an MCP proxy document with one endpoint placed on gateways.

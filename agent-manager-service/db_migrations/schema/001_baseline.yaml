@@ -112,6 +112,26 @@ tables:
     primary_key: [id]
     unique: [[org_id, handle]]
 
+  # An LLM provider: its upstream endpoints (main and sandbox), whose credentials are secrets owned by the provider
+  # (owner_kind llm_provider) and named in upstream by id, and the models it serves.
+  - name: llm_providers
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: handle, type: text, size: 255}
+      - {name: display_name, type: text, size: 255}
+      - {name: description, type: text, size: 1024, nullable: true}
+      - {name: template_handle, type: text, size: 255}
+      - {name: upstream, type: json}
+      - {name: model_providers, type: json, nullable: true}
+      - {name: openapi, type: longtext, nullable: true}
+      - {name: created_by, type: text, size: 255, nullable: true}
+      - {name: created_at, type: time}
+      - {name: updated_at, type: time}
+    primary_key: [id]
+    unique: [[org_id, handle]]
+    indexes: [[org_id, template_handle]]
+
   # --- Secrets ------------------------------------------------------------------------------
 
   - name: secrets

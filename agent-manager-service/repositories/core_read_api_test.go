@@ -28,6 +28,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
+	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
@@ -38,7 +39,7 @@ import (
 func TestCoreReadAPIReads(t *testing.T) {
 	ctx := context.Background()
 	gdb := db.GetDB()
-	api := NewCoreReadAPI(gdb)
+	api := NewCoreReadAPI(gdb, nil, nil)
 	ou := newOrg(t)
 	a1 := ensureAgent(t, ou, "zeta", "bravo")
 	a2 := ensureAgent(t, ou, "alpha", "alpha-agent")
@@ -94,7 +95,7 @@ func TestCoreReadAPIReads(t *testing.T) {
 func TestCoreReadAPIScoping(t *testing.T) {
 	ctx := context.Background()
 	gdb := db.GetDB()
-	api := NewCoreReadAPI(gdb)
+	api := NewCoreReadAPI(gdb, nil, nil)
 	ou, other := newOrg(t), newOrg(t)
 	agent := ensureAgent(t, ou, "p", "a")
 	var project models.Project
@@ -173,7 +174,7 @@ func TestCoreReadAPIScoping(t *testing.T) {
 
 func TestCoreReadAPIEnsureOrg(t *testing.T) {
 	ctx := context.Background()
-	api := NewCoreReadAPI(db.GetDB())
+	api := NewCoreReadAPI(db.GetDB(), nil, nil)
 	ou := uuid.Must(uuid.NewV7()).String()
 	t.Cleanup(func() { deleteOrg(t, ou) })
 
@@ -194,7 +195,7 @@ func TestCoreReadAPIEnsureOrg(t *testing.T) {
 // GetOrg is a read: an organization that never made a core request is not found, and is not created by asking.
 func TestCoreReadAPIGetOrgDoesNotCreate(t *testing.T) {
 	gdb := db.GetDB()
-	api := NewCoreReadAPI(gdb)
+	api := NewCoreReadAPI(gdb, nil, nil)
 	ou := uuid.Must(uuid.NewV7()).String()
 	t.Cleanup(func() { deleteOrg(t, ou) })
 
@@ -208,7 +209,7 @@ func TestCoreReadAPIGetOrgDoesNotCreate(t *testing.T) {
 // The handle is the request's; outside a request, the configured default organization's, else the id.
 func TestCoreReadAPIGetOrgHandle(t *testing.T) {
 	gdb := db.GetDB()
-	api := NewCoreReadAPI(gdb)
+	api := NewCoreReadAPI(gdb, nil, nil)
 	ou := newOrg(t)
 
 	inRequest := orgctx.WithResolvedOrg(context.Background(), orgctx.ResolvedOrg{OUID: ou, OuHandle: "acme"})
@@ -238,7 +239,7 @@ func TestCoreReadAPIGetOrgHandle(t *testing.T) {
 func TestCoreReadAPILockAgent(t *testing.T) {
 	ctx := context.Background()
 	gdb := db.GetDB()
-	api := NewCoreReadAPI(gdb)
+	api := NewCoreReadAPI(gdb, nil, nil)
 	ou, other := newOrg(t), newOrg(t)
 	agent := ensureAgent(t, ou, "locks", "locked")
 
@@ -267,7 +268,7 @@ func TestCoreReadAPILockAgent(t *testing.T) {
 // another organization's.
 func TestCoreReadAPILLMProviderTemplates(t *testing.T) {
 	ctx := context.Background()
-	api := NewCoreReadAPI(db.GetDB())
+	api := NewCoreReadAPI(db.GetDB(), nil, nil)
 	templates := NewLLMProviderTemplateRepo(db.GetDB())
 	ou, other := newOrg(t), newOrg(t)
 	_, err := templates.Create(ctx, ou, LLMProviderTemplateInput{
@@ -307,3 +308,72 @@ func TestCoreReadAPILLMProviderTemplates(t *testing.T) {
 	_, err = api.GetLLMProviderTemplate(modkit.WithOrgID(ctx, other), ou, "inhouse")
 	assert.ErrorIs(t, err, modkit.ErrNotFound, "a request of another organization")
 }
+
+// Modules read an organization's providers with their credentials by reference only, and read a credential through
+// the core, which records the read; another organization's provider or credential is not found.
+func TestCoreReadAPILLMProviders(t *testing.T) {
+	ctx := context.Background()
+	secrets := testSecrets(t)
+	records := &recordedAudit{}
+	api := NewCoreReadAPI(db.GetDB(), secrets, records)
+	providers := NewLLMProviderRepo(db.GetDB(), secrets)
+	ou, other := newOrg(t), newOrg(t)
+	key := "sk-main"
+	created, err := providers.Create(ctx, ou, LLMProviderInput{
+		Handle: "openai-main", DisplayName: "OpenAI", Template: "openai",
+		Upstream: models.LLMProviderUpstream{
+			Main:    &models.LLMProviderEndpoint{URL: "https://api.openai.com/v1", Auth: &models.LLMProviderEndpointAuth{Type: "api-key", Header: "Authorization", Value: &key}},
+			Sandbox: &models.LLMProviderEndpoint{URL: "https://sandbox.example.com"},
+		},
+		ModelProviders: []byte(`[{"id":"openai"}]`),
+	})
+	require.NoError(t, err)
+
+	got, err := api.GetLLMProvider(ctx, ou, "openai-main")
+	require.NoError(t, err)
+	assert.Equal(t, created.UUID, got.ID)
+	assert.Equal(t, "openai", got.Template)
+	assert.JSONEq(t, `[{"id":"openai"}]`, string(got.ModelProviders))
+	require.NotNil(t, got.Main)
+	assert.Equal(t, modkit.CredentialRef{OrgID: ou, Kind: modkit.ResourceLLMProvider, ID: created.UUID, Endpoint: "main"}, got.Main.Credential)
+	require.NotNil(t, got.Sandbox)
+	assert.True(t, got.Sandbox.Credential.IsZero(), "an endpoint without auth has no credential")
+
+	byID, err := api.GetLLMProviderByID(ctx, ou, created.UUID)
+	require.NoError(t, err)
+	assert.Equal(t, got, byID)
+	all, err := api.ListLLMProviders(ctx, ou)
+	require.NoError(t, err)
+	assert.Equal(t, []modkit.LLMProvider{got}, all)
+
+	value, err := api.ReadCredential(ctx, got.Main.Credential)
+	require.NoError(t, err)
+	assert.Equal(t, key, value)
+	require.Len(t, records.events, 1, "the read is recorded")
+	assert.Equal(t, "llm_provider:credential_read", string(records.events[0].Action))
+
+	_, err = api.ReadCredential(ctx, got.Sandbox.Credential)
+	assert.ErrorIs(t, err, modkit.ErrNotFound)
+	foreignRef := got.Main.Credential
+	foreignRef.OrgID = other
+	_, err = api.ReadCredential(ctx, foreignRef)
+	assert.ErrorIs(t, err, modkit.ErrNotFound, "the credential under another organization")
+	_, err = api.ReadCredential(modkit.WithOrgID(ctx, other), got.Main.Credential)
+	assert.ErrorIs(t, err, modkit.ErrNotFound, "a request of another organization")
+	_, err = api.GetLLMProvider(ctx, other, "openai-main")
+	assert.ErrorIs(t, err, modkit.ErrNotFound, "another organization's provider")
+	_, err = api.GetLLMProviderByID(ctx, ou, "not-a-uuid")
+	assert.ErrorIs(t, err, modkit.ErrNotFound)
+}
+
+// recordedAudit keeps the audit records written through it.
+type recordedAudit struct{ events []audit.Event }
+
+func (r *recordedAudit) Record(_ context.Context, e audit.Event) { r.events = append(r.events, e) }
+
+func (r *recordedAudit) RecordSync(_ context.Context, e audit.Event) error {
+	r.events = append(r.events, e)
+	return nil
+}
+
+func (r *recordedAudit) Close(context.Context) error { return nil }

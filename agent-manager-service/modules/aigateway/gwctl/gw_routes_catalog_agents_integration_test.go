@@ -42,7 +42,7 @@ const (
 // gwAgentPath is path under the test agent's routes, in its project.
 func gwAgentPath(path string) string { return agentPathIn(gwProject, gwAgent, path) }
 
-// gwCreateProvider creates a catalog LLM provider through the API, placed on gateways (ids), and returns its id.
+// gwCreateProvider stores a catalog LLM provider, placed on gateways (ids), and returns its id.
 func gwCreateProvider(t *testing.T, a *routeAPI, handle string, gateways ...string) string {
 	t.Helper()
 	return gwCreateProviderWith(t, a, handle, nil, gateways...)
@@ -64,11 +64,10 @@ func gwCreateProviderWith(t *testing.T, a *routeAPI, handle string, extra map[st
 	for k, v := range extra {
 		spec[k] = v
 	}
-	doc := expectInto[apiv1.LlmProviderDocument](t, a.do(http.MethodPost, "/llm-providers", map[string]any{
+	doc := seedProvider(t, a, map[string]any{
 		"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "LlmProvider",
 		"metadata": map[string]any{"name": handle}, "spec": spec,
-	}), http.StatusCreated)
-	require.NotNil(t, doc.Metadata.Uid)
+	})
 	return *doc.Metadata.Uid
 }
 

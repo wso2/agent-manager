@@ -109,6 +109,22 @@ func (c *Core) ListLLMProviderTemplates(context.Context, string) ([]modkit.LLMPr
 	panic("gwtest.Core: ListLLMProviderTemplates")
 }
 
+func (c *Core) GetLLMProvider(context.Context, string, string) (modkit.LLMProvider, error) {
+	panic("gwtest.Core: GetLLMProvider")
+}
+
+func (c *Core) GetLLMProviderByID(context.Context, string, string) (modkit.LLMProvider, error) {
+	panic("gwtest.Core: GetLLMProviderByID")
+}
+
+func (c *Core) ListLLMProviders(context.Context, string) ([]modkit.LLMProvider, error) {
+	panic("gwtest.Core: ListLLMProviders")
+}
+
+func (c *Core) ReadCredential(context.Context, modkit.CredentialRef) (string, error) {
+	panic("gwtest.Core: ReadCredential")
+}
+
 func (c *Core) LockAgent(context.Context, *gorm.DB, string, string) (modkit.Agent, error) {
 	panic("gwtest.Core: LockAgent")
 }

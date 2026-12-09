@@ -85,9 +85,7 @@ var Actions = withDetails([]modkit.AuditAction{
 	{Name: "gateway:remove_identity_provider", Class: "credential", Severity: "critical", Description: "Remove identity provider (gateways)"},
 	{Name: "gateway:set_identity_provider", Class: "credential", Severity: "critical", Description: "Set identity provider (gateways)"},
 	{Name: "gateway:update", Class: "config", Severity: "notice", Description: "Update (gateways)"},
-	{Name: "llm_provider_template_gateway:update", Class: "config", Severity: "info", Description: "Update (gateway settings of llm provider templates)"},
-	{Name: "llm_provider:create", Class: "config", Severity: "info", Description: "Create (llm providers)"},
-	{Name: "llm_provider:delete", Class: "config", Severity: "notice", Description: "Delete (llm providers)"},
+	{Name: "llm_provider_gateway:update_template", Class: "config", Severity: "info", Description: "Update the gateway settings of an LLM provider template"},
 	{Name: "llm_provider:read", Class: "read", Severity: "info", Description: "Read (llm providers)"},
 	{Name: "llm_provider:restore", Class: "deployment", Severity: "notice", Description: "Restore (llm providers)"},
 	{Name: "llm_provider:update", Class: "config", Severity: "info", Description: "Update (llm providers)"},
@@ -95,11 +93,11 @@ var Actions = withDetails([]modkit.AuditAction{
 	{Name: "llm_proxy:delete", Class: "config", Severity: "notice", Description: "Delete (llm proxies)"},
 	{Name: "llm_proxy:restore", Class: "deployment", Severity: "notice", Description: "Restore (llm proxies)"},
 	{Name: "llm_proxy:update", Class: "config", Severity: "info", Description: "Update (llm proxies)"},
-	{Name: "mcp_server:create", Class: "config", Severity: "info", Description: "Create (mcp servers)"},
-	{Name: "mcp_server:delete", Class: "config", Severity: "notice", Description: "Delete (mcp servers)"},
-	{Name: "mcp_server:fetch_server_info", Class: "read", Severity: "info", Description: "Fetch server info (mcp servers)"},
-	{Name: "mcp_server:read", Class: "read", Severity: "info", Description: "Read (mcp servers)"},
-	{Name: "mcp_server:update", Class: "config", Severity: "info", Description: "Update (mcp servers)"},
+	{Name: "mcp_proxy:create", Class: "config", Severity: "info", Description: "Create (mcp proxies)"},
+	{Name: "mcp_proxy:delete", Class: "config", Severity: "notice", Description: "Delete (mcp proxies)"},
+	{Name: "mcp_proxy:fetch_server_info", Class: "read", Severity: "info", Description: "Fetch server info (mcp proxies)"},
+	{Name: "mcp_proxy:read", Class: "read", Severity: "info", Description: "Read (mcp proxies)"},
+	{Name: "mcp_proxy:update", Class: "config", Severity: "info", Description: "Update (mcp proxies)"},
 	{Name: "scope:create", Class: "identity", Severity: "critical", Description: "Create (scopes)"},
 	{Name: "scope:delete", Class: "identity", Severity: "critical", Description: "Delete (scopes)"},
 	{Name: "scope:update", Class: "identity", Severity: "critical", Description: "Update (scopes)"},
@@ -115,7 +113,7 @@ var (
 	DeploymentRead    = action("deployment:read")
 	LLMProviderRead   = action("llm_provider:read")
 	LLMProviderUpdate = action("llm_provider:update")
-	MCPServerRead     = action("mcp_server:read")
+	MCPProxyRead      = action("mcp_proxy:read")
 	// AgentConfigUpdate is a model or MCP configuration attached to an agent.
 	AgentConfigUpdate = action("agent_config:update")
 )
@@ -132,9 +130,6 @@ const (
 	MCPServerCreated      = "ai-gateway.mcp_server.created"
 	MCPServerUpdated      = "ai-gateway.mcp_server.updated"
 	MCPServerDeleted      = "ai-gateway.mcp_server.deleted"
-	LLMProviderCreated    = "ai-gateway.llm_provider.created"
-	LLMProviderUpdated    = "ai-gateway.llm_provider.updated"
-	LLMProviderDeleted    = "ai-gateway.llm_provider.deleted"
 	LLMProviderDeployed   = "ai-gateway.llm_provider.deployed"
 	LLMProviderUndeployed = "ai-gateway.llm_provider.undeployed"
 	GatewayCreated        = "ai-gateway.gateway.created"
@@ -192,7 +187,6 @@ func withDetails(actions []modkit.AuditAction) []modkit.AuditAction {
 			"configName": "name", "configType": "enum", "agentName": "name", "environmentCount": "count",
 		},
 		// Set when a write changes catalog membership, which v1 audited as its own update-catalog action.
-		"llm_provider:create": {"inCatalog": "flag"},
 		"llm_provider:update": {"inCatalog": "flag"},
 
 		"agent:set_card_source": {"agentName": "name", "sourceUrl": "url"},

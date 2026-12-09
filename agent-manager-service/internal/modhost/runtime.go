@@ -99,9 +99,29 @@ func (r *runtime) Config(key string) string {
 
 func (r *runtime) Core() modkit.CoreAPI {
 	if d := r.h.deps(); d.Core != nil {
-		return d.Core
+		return moduleCore{CoreAPI: d.Core, module: r.name}
 	}
 	return unimplementedCore{}
+}
+
+// CredentialReader is implemented by a core read API that records which module
+// reads a credential.
+type CredentialReader interface {
+	ReadCredentialFor(ctx context.Context, module string, ref modkit.CredentialRef) (string, error)
+}
+
+// moduleCore is the core read API as one module sees it: its credential reads
+// are recorded as the module's.
+type moduleCore struct {
+	modkit.CoreAPI
+	module string
+}
+
+func (c moduleCore) ReadCredential(ctx context.Context, ref modkit.CredentialRef) (string, error) {
+	if r, ok := c.CoreAPI.(CredentialReader); ok {
+		return r.ReadCredentialFor(ctx, c.module, ref)
+	}
+	return c.CoreAPI.ReadCredential(ctx, ref)
 }
 
 var routeMethods = []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete}

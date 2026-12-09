@@ -33,7 +33,7 @@ func llmProviderToolSpecs() []toolTestSpec {
 		{
 			name:                "list_llm_providers",
 			toolset:             "llm-provider",
-			permissions:         []rbac.Permission{gwperm.LLMProviderRead},
+			permissions:         []rbac.Permission{gwperm.LLMProviderGatewayRead},
 			descriptionKeywords: []string{"list", "provider"},
 			descriptionMinLen:   20,
 			optionalParams:      []string{"limit", "offset"},
@@ -48,7 +48,7 @@ func llmProviderToolSpecs() []toolTestSpec {
 		{
 			name:                "get_llm_provider",
 			toolset:             "llm-provider",
-			permissions:         []rbac.Permission{gwperm.LLMProviderRead},
+			permissions:         []rbac.Permission{gwperm.LLMProviderGatewayRead},
 			descriptionKeywords: []string{"provider", "guardrail", "deployed"},
 			descriptionMinLen:   20,
 			requiredParams:      []string{"provider_id"},
@@ -63,7 +63,7 @@ func llmProviderToolSpecs() []toolTestSpec {
 		{
 			name:                "add_llm_provider_guardrails",
 			toolset:             "llm-provider",
-			permissions:         []rbac.Permission{gwperm.LLMProviderUpdate},
+			permissions:         []rbac.Permission{gwperm.LLMProviderGatewayUpdate},
 			descriptionKeywords: []string{"guardrail", "provider", "redeployed"},
 			descriptionMinLen:   20,
 			requiredParams:      []string{"provider_id", "guardrails"},
@@ -93,7 +93,7 @@ func llmProviderToolSpecs() []toolTestSpec {
 		{
 			name:                "remove_llm_provider_guardrail",
 			toolset:             "llm-provider",
-			permissions:         []rbac.Permission{gwperm.LLMProviderUpdate},
+			permissions:         []rbac.Permission{gwperm.LLMProviderGatewayUpdate},
 			descriptionKeywords: []string{"remove", "guardrail", "redeployed"},
 			descriptionMinLen:   20,
 			requiredParams:      []string{"provider_id", "name"},
@@ -108,7 +108,7 @@ func llmProviderToolSpecs() []toolTestSpec {
 		{
 			name:                "add_llm_provider_to_catalog",
 			toolset:             "llm-provider",
-			permissions:         []rbac.Permission{gwperm.LLMProviderUpdate},
+			permissions:         []rbac.Permission{gwperm.LLMProviderGatewayUpdate},
 			descriptionKeywords: []string{"catalog", "provider", "in_catalog"},
 			descriptionMinLen:   20,
 			requiredParams:      []string{"provider_id"},
@@ -123,7 +123,7 @@ func llmProviderToolSpecs() []toolTestSpec {
 		{
 			name:                "list_llm_guardrails",
 			toolset:             "llm-provider",
-			permissions:         []rbac.Permission{gwperm.LLMProviderRead},
+			permissions:         []rbac.Permission{gwperm.LLMProviderGatewayRead},
 			descriptionKeywords: []string{"guardrail"},
 			descriptionMinLen:   20,
 			optionalParams:      []string{"provider_id", "name"},
@@ -144,7 +144,7 @@ func mcpProxyToolSpecs() []toolTestSpec {
 		{
 			name:                "list_mcp_proxies",
 			toolset:             "mcp-proxy",
-			permissions:         []rbac.Permission{gwperm.MCPServerRead},
+			permissions:         []rbac.Permission{gwperm.MCPProxyRead},
 			descriptionKeywords: []string{"list", "mcp proxies"},
 			descriptionMinLen:   20,
 			optionalParams:      []string{"limit", "offset"},
@@ -159,7 +159,7 @@ func mcpProxyToolSpecs() []toolTestSpec {
 		{
 			name:                "get_mcp_proxy",
 			toolset:             "mcp-proxy",
-			permissions:         []rbac.Permission{gwperm.MCPServerRead},
+			permissions:         []rbac.Permission{gwperm.MCPProxyRead},
 			descriptionKeywords: []string{"mcp proxy", "tools", "deployed"},
 			descriptionMinLen:   20,
 			requiredParams:      []string{"proxy_id"},

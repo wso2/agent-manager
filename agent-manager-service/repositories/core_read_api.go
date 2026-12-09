@@ -19,22 +19,32 @@ package repositories
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
+	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
 // coreReadAPI is the read API modules get through Runtime.Core. Every query is
 // scoped to the organization the caller names, which must be the one of the
 // request, hook or event the call is made for; only EnsureOrg creates one.
-type coreReadAPI struct{ db *gorm.DB }
+type coreReadAPI struct {
+	db       *gorm.DB
+	secrets  *SecretStore
+	recorder audit.Recorder
+}
 
-// NewCoreReadAPI returns the core read API for modules.
-func NewCoreReadAPI(db *gorm.DB) modkit.CoreAPI { return &coreReadAPI{db: db} }
+// NewCoreReadAPI returns the core read API for modules. Credentials are read from secrets, and each read is recorded
+// through the recorder of the caller's ctx, or else through recorder.
+func NewCoreReadAPI(db *gorm.DB, secrets *SecretStore, recorder audit.Recorder) modkit.CoreAPI {
+	return &coreReadAPI{db: db, secrets: secrets, recorder: recorder}
+}
 
 // parseIDs parses ids that address core rows. A malformed id addresses nothing.
 func parseIDs(ids ...string) ([]uuid.UUID, error) {
@@ -381,4 +391,100 @@ func (c *coreReadAPI) ListLLMProviderTemplates(ctx context.Context, orgID string
 		return nil, err
 	}
 	return append(out, own...), nil
+}
+
+// llmProviders are the organization's providers, oldest first, narrowed by where. A read: it never creates the
+// organization.
+func (c *coreReadAPI) llmProviders(ctx context.Context, orgID, where string, args ...any) ([]modkit.LLMProvider, error) {
+	org, ok := orgRows(orgID)
+	if !ok || foreign(ctx, orgID) {
+		return nil, nil
+	}
+	q := c.db.WithContext(ctx).Where("org_id = ?", org)
+	if where != "" {
+		q = q.Where(where, args...)
+	}
+	var rows []models.LLMProvider
+	if err := q.Order("created_at, id").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make([]modkit.LLMProvider, 0, len(rows))
+	for i := range rows {
+		p, err := llmProviderResponse(&rows[i])
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, LLMProviderForModules(p))
+	}
+	return out, nil
+}
+
+func oneLLMProvider(rows []modkit.LLMProvider, err error) (modkit.LLMProvider, error) {
+	if err != nil {
+		return modkit.LLMProvider{}, err
+	}
+	if len(rows) == 0 {
+		return modkit.LLMProvider{}, modkit.ErrNotFound
+	}
+	return rows[0], nil
+}
+
+// GetLLMProvider is the organization's provider with the handle.
+func (c *coreReadAPI) GetLLMProvider(ctx context.Context, orgID, handle string) (modkit.LLMProvider, error) {
+	return oneLLMProvider(c.llmProviders(ctx, orgID, "handle = ?", handle))
+}
+
+// GetLLMProviderByID is the organization's provider with the id.
+func (c *coreReadAPI) GetLLMProviderByID(ctx context.Context, orgID, id string) (modkit.LLMProvider, error) {
+	ids, err := parseIDs(id)
+	if err != nil {
+		return modkit.LLMProvider{}, err
+	}
+	return oneLLMProvider(c.llmProviders(ctx, orgID, "id = ?", ids[0]))
+}
+
+// ListLLMProviders lists the organization's providers, oldest first.
+func (c *coreReadAPI) ListLLMProviders(ctx context.Context, orgID string) ([]modkit.LLMProvider, error) {
+	return c.llmProviders(ctx, orgID, "")
+}
+
+// ReadCredential reads a credential for no module in particular; modules read through ReadCredentialFor.
+func (c *coreReadAPI) ReadCredential(ctx context.Context, ref modkit.CredentialRef) (string, error) {
+	return c.ReadCredentialFor(ctx, "", ref)
+}
+
+// ReadCredentialFor reads the credential ref names for module and records the read. The record is written before
+// the value is returned, and a value whose read cannot be recorded is not returned.
+func (c *coreReadAPI) ReadCredentialFor(ctx context.Context, module string, ref modkit.CredentialRef) (string, error) {
+	if ref.Kind != modkit.ResourceLLMProvider || foreign(ctx, ref.OrgID) {
+		return "", modkit.ErrNotFound
+	}
+	if !audit.HasRecorder(ctx) && c.recorder != nil {
+		// A route the core does not audit, or a worker: the read is recorded all the same.
+		ctx = audit.WithRecorder(ctx, c.recorder)
+	}
+	ids, err := parseIDs(ref.OrgID, ref.ID)
+	if err != nil {
+		return "", err
+	}
+	p, value, err := llmProviderCredential(ctx, c.db, c.secrets, ids[0], ids[1], ref.Endpoint)
+	if errors.Is(err, utils.ErrLLMProviderNotFound) || errors.Is(err, modkit.ErrNotFound) {
+		return "", modkit.ErrNotFound
+	}
+	name := ref.ID
+	if p != nil {
+		name = p.Handle
+	}
+	opts := []audit.Option{
+		audit.ResourceNamed(audit.ResourceLLMProvider, ref.ID, name), audit.Org(ref.OrgID),
+		audit.Detail("module", module), audit.Detail("upstream", ref.Endpoint),
+	}
+	if err != nil {
+		audit.Record(ctx, audit.ActionLLMProviderCredentialRead, append(opts, audit.Result(err))...)
+		return "", err
+	}
+	if err := audit.RecordSync(ctx, audit.ActionLLMProviderCredentialRead, opts...); err != nil {
+		return "", fmt.Errorf("refusing to read the credential: %w", err)
+	}
+	return value, nil
 }

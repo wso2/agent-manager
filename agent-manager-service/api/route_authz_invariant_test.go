@@ -211,12 +211,12 @@ var declaredButUnenforcedPermissions = map[string]string{
 		"once the target environment's IsProduction flag is known.",
 	"OrgAssignRole": "NOT ENFORCED: role assignment goes through " +
 		"POST /identities/roles/{roleID}/assignees/add, which requires RoleUpdate instead",
-	"OrgManageIDP":                         "NOT ENFORCED: no route consults it",
-	"OrgModifySettings":                    "NOT ENFORCED: no route consults it",
-	"gwperm.LLMProviderConfigureGuardrail": "NOT ENFORCED: guardrail config routes require LLMProviderUpdate instead",
-	"gwperm.LLMProviderConnect":            "NOT ENFORCED: no route consults it",
-	"gwperm.MCPServerConfigureGuardrail":   "NOT ENFORCED: no route consults it",
-	"gwperm.MCPServerAPIKeyManage":         "NOT ENFORCED: no route consults it",
+	"OrgManageIDP":      "NOT ENFORCED: no route consults it",
+	"OrgModifySettings": "NOT ENFORCED: no route consults it",
+	"gwperm.LLMProviderGatewayConfigureGuardrail": "NOT ENFORCED: the guardrail tools require LLMProviderGatewayUpdate instead",
+	"gwperm.LLMProviderGatewayConnect":            "NOT ENFORCED: no route consults it",
+	"gwperm.MCPProxyConfigureGuardrail":           "NOT ENFORCED: no route consults it",
+	"gwperm.MCPProxyAPIKeyManage":                 "NOT ENFORCED: no route consults it",
 
 	// --- ENFORCED BY THE MODULE HOST ---------------------------------------
 	// Routes mounted with modkit.Runtime.Handle name their permission there;

@@ -134,7 +134,7 @@ Add LLM providers and MCP servers in the console, then attach them to an agent. 
 
 Attach them on the agent's **Configure** page once the agent is registered. Over the API, `POST` them to `/api/v1/agents/{agent}/model-configs?project={project}` and `/api/v1/agents/{agent}/mcp-configs?project={project}`. Deleting an agent also removes its gateway keys and routes in the background.
 
-The gateway is the `ai-gateway` module. Its API is at `/api/v1/...` (for example `GET /api/v1/llm-providers`, which takes the org from the token), beside the core's `/api/v1`, and its permissions are the `amp:ai_gateway:<resource>:<action>` scopes, such as `amp:ai_gateway:llm_provider:read`.
+The gateway is the `ai-gateway` module. Its API is in `/api/v1` beside the core's (for example `GET /api/v1/llm-providers/{providerId}/deployments`, which takes the org from the token), and its permissions are the `amp:ai_gateway:<resource>:<action>` scopes, such as `amp:ai_gateway:llm_provider_gateway:read`. LLM providers themselves (`/api/v1/llm-providers`, `amp:llm_provider:*`) are the core's and work with the gateway off.
 
 ### Turn the gateway off
 
@@ -183,7 +183,7 @@ Releases from before permissions used snake_case colon names issued different sc
 - `amp:agent:token-manage` → `amp:agent:token_manage`
 - `amp:profile:update-attributes` → `amp:profile:update_attributes`
 
-The module scopes changed in the same way, for example `amp:ai-gateway:llm-providers.read` → `amp:ai_gateway:llm_provider:read`, `amp:ai-hub:plan-read` → `amp:ai_hub:plan:read` and `amp:observability:traces-read` → `amp:observability:trace:read`. The release notes list every rename. When upgrading past that release:
+The module scopes changed in the same way, for example `amp:ai-gateway:llm-providers.read` → `amp:llm_provider:read` (LLM providers are the core's; the gateway's parts of them are `amp:ai_gateway:llm_provider_gateway:*` and its MCP proxies `amp:ai_gateway:mcp_proxy:*`), `amp:ai-hub:plan-read` → `amp:ai_hub:plan:read` and `amp:observability:traces-read` → `amp:observability:trace:read`. The release notes list every rename. When upgrading past that release:
 
 - **Predefined roles and AMP's own clients need nothing.** The new stack's `thunder-setup` gives them the new scopes.
 - **Anything that asks for scopes by name** must ask for the new names: your own OAuth clients, scripts, `amctl` configuration, and a console scope list you set yourself: `console.auth_scopes` in `amp.yaml` or `CONSOLE_AUTH_SCOPES` (left unset, the console asks for the active modules' scopes, which are already the new ones), or `AUTH_SCOPES` in a development console's `.env`. Signing in again doesn't change a scope list written into a client.

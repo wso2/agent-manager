@@ -39,10 +39,10 @@ const project = resource('project');
 const agent = resource('agent');
 const agentIdentity = gatewayResource('agent_identity');
 const gateway = gatewayResource('gateway');
-const llmProvider = gatewayResource('llm_provider');
-const llmProviderTemplate = gatewayResource('llm_provider_template');
+const llmProvider = resource('llm_provider');
+const llmProviderTemplate = resource('llm_provider_template');
 const llmProxy = gatewayResource('llm_proxy');
-const mcpServer = gatewayResource('mcp_server');
+const mcpServer = gatewayResource('mcp_proxy');
 const evaluator = resource('evaluator');
 const monitor = resource('monitor');
 const members = ['amp:org:invite_member', 'amp:org:remove_member'];
@@ -64,7 +64,7 @@ export const SCOPE_RULES: Record<keyof FeatureAccessConfig, ScopeRule> = {
   gateway_token_write: { anyOf: [gatewayScope('gateway', 'token_manage')] },
   llm_provider_read: llmProvider.read,
   llm_provider_write: llmProvider.write,
-  llm_provider_api_key_manage: { anyOf: [gatewayScope('llm_provider', 'api_key_manage')] },
+  llm_provider_api_key_manage: { anyOf: [gatewayScope('llm_provider_gateway', 'api_key_manage')] },
   llm_provider_template_read: llmProviderTemplate.read,
   llm_provider_template_write: llmProviderTemplate.write,
   llm_proxy_read: llmProxy.read,

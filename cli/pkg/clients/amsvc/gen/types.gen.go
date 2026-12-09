@@ -3943,14 +3943,14 @@ type LlmProviderDocument struct {
 	ApiVersion LlmProviderDocumentApiVersion `json:"apiVersion"`
 
 	// Kind Must match the route; never ignored.
-	Kind     LlmProviderDocumentKind `json:"kind"`
-	Metadata GatewayDocumentMetadata `json:"metadata"`
-	Spec     LlmProviderSpec         `json:"spec"`
+	Kind LlmProviderDocumentKind `json:"kind"`
 
-	// Status Observed state. Server-populated and ignored on input.
-	//
-	// `gateways` is the authoritative placement report: one entry per gateway the resource is placed on, so a client renders a row without joining against the deployments endpoint. There is deliberately NO aggregate status field - the rule for collapsing several gateway states into one badge is a product decision, not a transport one, so a caller that wants a single badge derives it from this array.
-	Status *ResourceStatus `json:"status,omitempty"`
+	// Metadata Metadata of a document. A kind inside a project names its project in annotations.
+	Metadata DocumentMetadata `json:"metadata"`
+	Spec     LlmProviderSpec  `json:"spec"`
+
+	// Status Observed state of a kind that reports nothing else. Server-populated and ignored on input.
+	Status *DocumentStatus `json:"status,omitempty"`
 }
 
 // LlmProviderDocumentApiVersion defines model for LlmProviderDocument.ApiVersion.
@@ -3961,22 +3961,11 @@ type LlmProviderDocumentKind string
 
 // LlmProviderSpec defines model for LlmProviderSpec.
 type LlmProviderSpec struct {
-	AccessControl *LLMAccessControl `json:"accessControl,omitempty"`
-
-	// Context API context path (must start with /, no trailing slash)
-	Context string `json:"context"`
-
 	// Description Description of the LLM provider
 	Description *string `json:"description,omitempty"`
 
 	// DisplayName Display name for the LLM provider
 	DisplayName string `json:"displayName"`
-
-	// Gateways Handles (metadata.name) of the gateways the provider is placed on; a read returns handles too. A UUID is refused. Absent on a PUT leaves the placement alone; an empty list undeploys it everywhere. Declaring it needs ai_gateway:llm_provider:deploy as well as the permission of the write. An unknown gateway, or one listed twice, is refused with 400 before anything is written. A gateway that fails to deploy or undeploy is reported in status.warnings, and the resource is still saved. A handle names whichever gateway holds it when the document is written, so a gateway deleted and registered again under the same name takes over the placement on the next write.
-	Gateways *[]string `json:"gateways,omitempty"`
-
-	// InCatalog Whether the provider is published to the catalog. Replaces the removed PUT /llm-providers/{providerId}/catalog endpoint: catalog membership is declared here and reconciled, not toggled by a side call.
-	InCatalog *bool `json:"inCatalog,omitempty"`
 
 	// ModelProviders List of model providers and their models
 	ModelProviders *[]LLMModelProvider `json:"modelProviders,omitempty"`
@@ -3984,22 +3973,9 @@ type LlmProviderSpec struct {
 	// Openapi Custom OpenAPI specification (YAML or JSON)
 	Openapi *string `json:"openapi,omitempty"`
 
-	// Policies List of policies applied to this provider
-	Policies     *[]LLMPolicy           `json:"policies,omitempty"`
-	RateLimiting *LLMRateLimitingConfig `json:"rateLimiting,omitempty"`
-
-	// Resilience Route-level request/idle timeouts applied at the API level (no per-operation override for LLM providers, LLM proxies, or MCP proxies).
-	Resilience *Resilience `json:"resilience,omitempty"`
-
-	// Security Security configuration. Exactly one variant is active: apiKey or identity (both omitted / enabled=false means no security).
-	Security *SecurityConfig `json:"security,omitempty"`
-
-	// Template Template identifier being used
+	// Template Handle of the template the provider is on
 	Template string         `json:"template"`
 	Upstream UpstreamConfig `json:"upstream"`
-
-	// Version Version of the LLM provider
-	Version string `json:"version"`
 }
 
 // LlmProviderTemplateDocument An LLM provider template as a document; metadata.name is its handle, spec.displayName its label.
@@ -5075,7 +5051,7 @@ type UpstreamAuth struct {
 	// Type Authentication type
 	Type UpstreamAuthType `json:"type"`
 
-	// Value Authentication value/token
+	// Value Authentication value/token. Write-only, stored as a secret; a read returns ***REDACTED***.
 	Value *string `json:"value,omitempty"`
 }
 

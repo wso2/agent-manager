@@ -95,6 +95,15 @@ resources:
       - { name: Read, handle: read, description: "View LLM provider templates" }
       - { name: Update, handle: update, description: "Update an LLM provider template" }
       - { name: Delete, handle: delete, description: "Delete an LLM provider template" }
+  - name: LLM Provider
+    handle: llm_provider
+    parent: amp
+    description: LLM providers
+    actions:
+      - { name: Create, handle: create, description: "Create an LLM provider" }
+      - { name: Read, handle: read, description: "View LLM providers" }
+      - { name: Update, handle: update, description: "Update an LLM provider and its upstream credentials" }
+      - { name: Delete, handle: delete, description: "Delete an LLM provider" }
   - name: Events
     handle: events
     parent: amp

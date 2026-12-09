@@ -446,3 +446,10 @@ func TestDiscardCreatedProxyOutlivesTheRequest(t *testing.T) {
 	require.True(t, deleted)
 	require.NoError(t, cleanupErr, "the delete ran under a context that the request's cancel did not reach")
 }
+
+// allowAll is a permission checker that holds every permission, for tests that exercise the handler past its checks.
+func allowAll() *gwsvc.Permissions {
+	perms := gwsvc.NewPermissions()
+	perms.Use(func(context.Context, string) bool { return true })
+	return perms
+}

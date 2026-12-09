@@ -335,12 +335,10 @@ func buildCreateRequest(o *CreateOptions, key string) amsvc.LlmProviderDocument 
 	doc := amsvc.LlmProviderDocument{
 		ApiVersion: amsvc.LlmProviderDocumentApiVersion("ai-control-plane.choreolabs.com/v1"),
 		Kind:       amsvc.LlmProvider,
-		Metadata:   amsvc.GatewayDocumentMetadata{Name: o.ID},
+		Metadata:   amsvc.DocumentMetadata{Name: o.ID},
 	}
 	req := &doc.Spec
 	req.DisplayName = o.DisplayName
-	req.Version = o.Version
-	req.Context = o.Context
 	req.Template = o.Template
 	if o.Description != "" {
 		req.Description = &o.Description
@@ -365,19 +363,6 @@ func buildCreateRequest(o *CreateOptions, key string) amsvc.LlmProviderDocument 
 		}
 		req.Upstream = amsvc.UpstreamConfig{Main: main}
 	}
-
-	// spec.gateways names gateways by handle; the server resolves them.
-	if handles := gatewayHandles(o.Gateways); len(handles) > 0 {
-		req.Gateways = &handles
-	}
-
-	// Sent unconditionally: a deployed proxy defaults to deny_all server-side, so a
-	// provider created without an access control block is unreachable.
-	req.AccessControl = &amsvc.LLMAccessControl{
-		Mode:       amsvc.LLMAccessControlMode(o.accessMode()),
-		Exceptions: &[]amsvc.RouteException{},
-	}
-
 	return doc
 }
 
@@ -386,5 +371,4 @@ func printProviderSummary(ios *iostreams.IOStreams, p *amsvc.LlmProviderDocument
 	fmt.Fprintf(ios.ErrOut, "%s Created LLM provider %s\n\n", cs.SuccessIcon(), p.Metadata.Name)
 	fmt.Fprintf(ios.ErrOut, "  Name:     %s\n", p.Spec.DisplayName)
 	fmt.Fprintf(ios.ErrOut, "  Template: %s\n", p.Spec.Template)
-	fmt.Fprintf(ios.ErrOut, "  Gateways: %s\n", placement(p.Status))
 }

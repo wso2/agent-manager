@@ -41,6 +41,10 @@ const (
 	ActionWorkloadCredentialRevoke Action = "workload-credential:revoke"
 	ActionWorkloadTokenExchange    Action = "workload-token:exchange"
 
+	// A module read the credential of an LLM provider's endpoint through the
+	// core, to call the provider with it.
+	ActionLLMProviderCredentialRead Action = "llm_provider:credential_read"
+
 	ActionAgentIdentityProvision         Action = "agent-identity:provision"
 	ActionAgentIdentityRegenerateSecret  Action = "agent-identity:regenerate-secret"
 	ActionAgentIdentityRevokeSecret      Action = "agent-identity:revoke-secret"
@@ -121,6 +125,7 @@ const (
 	ResourceEnvironment       = "environment"
 	ResourceEventDestination  = "event-destination"
 	ResourceEventSubscription = "event-subscription"
+	ResourceLLMProvider       = "llm-provider"
 )
 
 // class, severity and permitted detail keys next to the action itself keeps the
@@ -165,6 +170,11 @@ func init() {
 		"credentialId": KindIdentifier,
 		"expiresIn":    KindCount,
 		"reason":       KindEnum,
+	})
+
+	registerCredential(ActionLLMProviderCredentialRead, map[string]FieldKind{
+		"module":   KindName,
+		"upstream": KindEnum,
 	})
 
 	registerCredential(ActionAgentIdentityProvision, map[string]FieldKind{

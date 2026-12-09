@@ -56,7 +56,7 @@ func covMCPProxy(t *testing.T, repo MCPProxyRepository, ou, handle, projectName 
 func TestCovMCPProxyRepoLifecycle(t *testing.T) {
 	gdb := db.GetDB()
 	secrets := gwtest.NewSecrets()
-	repo := NewMCPProxyRepo(gdb, repositories.NewCoreReadAPI(gdb), secrets)
+	repo := NewMCPProxyRepo(gdb, repositories.NewCoreReadAPI(gdb, nil, nil), secrets)
 	ou := newOrg(t)
 	orgProxy := covMCPProxy(t, repo, ou, "org-"+uuid.NewString()[:6], "")
 	projHandle := "proj-" + uuid.NewString()[:6]
@@ -133,7 +133,7 @@ func TestCovMCPProxyEndpointRepo(t *testing.T) {
 	gdb := db.GetDB()
 	repo := NewMCPProxyEndpointRepository(gdb)
 	ou := newOrg(t)
-	proxy := covMCPProxy(t, NewMCPProxyRepo(gdb, repositories.NewCoreReadAPI(gdb), gwtest.NewSecrets()), ou, "ep-"+uuid.NewString()[:6], "")
+	proxy := covMCPProxy(t, NewMCPProxyRepo(gdb, repositories.NewCoreReadAPI(gdb, nil, nil), gwtest.NewSecrets()), ou, "ep-"+uuid.NewString()[:6], "")
 	dev, prod := envOf(t, ou, "dev"), envOf(t, ou, "prod")
 
 	require.Error(t, repo.CreateEndpoint(context.Background(), gdb, nil))
@@ -195,7 +195,7 @@ func TestCovMCPProxyScopeRepo(t *testing.T) {
 	gdb := db.GetDB()
 	repo := NewMCPProxyScopeRepository(gdb)
 	ou := newOrg(t)
-	proxies := NewMCPProxyRepo(gdb, repositories.NewCoreReadAPI(gdb), gwtest.NewSecrets())
+	proxies := NewMCPProxyRepo(gdb, repositories.NewCoreReadAPI(gdb, nil, nil), gwtest.NewSecrets())
 	p1 := covMCPProxy(t, proxies, ou, "s1-"+uuid.NewString()[:6], "")
 	p2 := covMCPProxy(t, proxies, ou, "s2-"+uuid.NewString()[:6], "")
 
@@ -245,7 +245,7 @@ func TestCovMCPProxyScopeRepo(t *testing.T) {
 func TestCovMCPConfigurationMappings(t *testing.T) {
 	gdb := db.GetDB()
 	ou := newOrg(t)
-	proxies := NewMCPProxyRepo(gdb, repositories.NewCoreReadAPI(gdb), gwtest.NewSecrets())
+	proxies := NewMCPProxyRepo(gdb, repositories.NewCoreReadAPI(gdb, nil, nil), gwtest.NewSecrets())
 	configs := NewAgentConfigurationRepository(gdb)
 	mappings := NewEnvAgentMCPMappingRepository(gdb)
 	require.NotPanics(t, func() {
