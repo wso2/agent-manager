@@ -18,11 +18,13 @@ package gwctl
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwutil"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconv"
@@ -96,6 +98,10 @@ func (c *AgentGatewayController) GetAgentConfigurations(w http.ResponseWriter, r
 	agentName := r.PathValue(gwutil.PathParamAgentName)
 	environment := gwmodels.DefaultEnvironmentName
 	cfg, err := c.agentService.AgentConfigurations(ctx, ouID, projName, agentName, environment)
+	if errors.Is(err, gwrepo.ErrAgentConfigNotFound) {
+		// No settings stored yet: the response carries the defaults.
+		cfg, err = nil, nil
+	}
 	if err != nil {
 		logger.GetLogger(ctx).Error("GetAgentConfigurations: failed to read configurations", "error", err)
 		handleCommonErrors(w, err, "Failed to get configurations")

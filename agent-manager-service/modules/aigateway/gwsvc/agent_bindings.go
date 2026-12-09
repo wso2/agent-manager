@@ -124,14 +124,14 @@ func (s *AgentGatewayService) TeardownAgent(ctx context.Context, agentID string)
 }
 
 // AgentConfigurations reads an agent's gateway settings in an environment,
-// nil when none are stored yet.
+// or gwrepo.ErrAgentConfigNotFound when none are stored yet.
 func (s *AgentGatewayService) AgentConfigurations(ctx context.Context, ouID, projectName, agentName, environment string) (*gwmodels.AgentConfig, error) {
 	if _, err := LookupAgent(ctx, s.platform, ouID, projectName, agentName); err != nil {
 		return nil, err
 	}
 	cfg, err := s.agentConfigRepo.Get(ctx, ouID, projectName, agentName, environment)
 	if errors.Is(err, gwrepo.ErrAgentConfigNotFound) {
-		return nil, nil
+		return nil, err
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read gateway settings: %w", err)
