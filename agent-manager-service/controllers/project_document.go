@@ -18,12 +18,11 @@ package controllers
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/spec"
+	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
 const kindProject = "Project"
@@ -31,7 +30,7 @@ const kindProject = "Project"
 // projectDocument renders a stored project as a document.
 func projectDocument(p *models.ProjectResponse) spec.ProjectDocument {
 	doc := spec.ProjectDocument{
-		ApiVersion: documentGroupVersion,
+		ApiVersion: utils.DocumentGroupVersion,
 		Kind:       kindProject,
 		Metadata:   spec.DocumentMetadata{Name: p.Name},
 		Spec:       spec.ProjectSpec{DisplayName: p.DisplayName},
@@ -67,21 +66,11 @@ func projectList(projects []*models.ProjectResponse, limit, offset, total int32)
 // decodeProjectDocument decodes a posted Project document and checks its envelope; it also returns the raw spec.
 func decodeProjectDocument(body []byte) (spec.ProjectDocument, map[string]json.RawMessage, error) {
 	var doc spec.ProjectDocument
-	if err := json.Unmarshal(body, &doc); err != nil {
-		var syntax *json.SyntaxError
-		if errors.As(err, &syntax) || !json.Valid(body) {
-			return doc, nil, fmt.Errorf("%w: %w", errMalformedBody, err)
-		}
-		return doc, nil, fmt.Errorf("%w: %w", errDocument, err)
+	if err := unmarshalDocument(body, &doc); err != nil {
+		return doc, nil, err
 	}
-	if doc.ApiVersion != documentGroupVersion {
-		return doc, nil, fmt.Errorf("%w: apiVersion must be %q, got %q", errDocument, documentGroupVersion, doc.ApiVersion)
-	}
-	if doc.Kind != kindProject {
-		return doc, nil, fmt.Errorf("%w: kind must be %q on this route, got %q", errDocument, kindProject, doc.Kind)
-	}
-	if strings.TrimSpace(doc.Metadata.Name) == "" {
-		return doc, nil, fmt.Errorf("%w: metadata.name is required - it is the project's handle", errDocument)
+	if err := checkDocumentEnvelope(doc.ApiVersion, doc.Kind, doc.Metadata.Name, kindProject, "project"); err != nil {
+		return doc, nil, err
 	}
 	var envelope struct {
 		Spec map[string]json.RawMessage `json:"spec"`

@@ -120,6 +120,47 @@ CREATE INDEX idx_secret_jobs_available_at_id ON secret_jobs (available_at, id);
 CREATE INDEX idx_secret_jobs_secret_id ON secret_jobs (secret_id);
 CREATE INDEX idx_secret_jobs_provider_external_ref ON secret_jobs (provider, external_ref);
 
+CREATE TABLE identity_providers (
+    id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    handle VARCHAR(255) NOT NULL,
+    display_name VARCHAR(255) NOT NULL,
+    description VARCHAR(1024),
+    type VARCHAR(40) NOT NULL,
+    config JSONB NOT NULL,
+    credential_ref UUID,
+    created_by VARCHAR(255),
+    updated_by VARCHAR(255),
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_identity_providers PRIMARY KEY (id),
+    CONSTRAINT uq_identity_providers_org_id_handle UNIQUE (org_id, handle),
+    CONSTRAINT uq_identity_providers_org_id_id UNIQUE (org_id, id),
+    CONSTRAINT fk_identity_providers_org_id_credential_ref FOREIGN KEY (org_id, credential_ref) REFERENCES secrets (org_id, id)
+);
+CREATE INDEX idx_identity_providers_credential_ref ON identity_providers (credential_ref);
+
+CREATE TABLE oauth2_keys (
+    id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    handle VARCHAR(255) NOT NULL,
+    identity_provider_id UUID NOT NULL,
+    display_name VARCHAR(255) NOT NULL,
+    consumer_key VARCHAR(255) NOT NULL,
+    config JSONB NOT NULL,
+    registration_token_ref UUID,
+    created_by VARCHAR(255),
+    updated_by VARCHAR(255),
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_oauth2_keys PRIMARY KEY (id),
+    CONSTRAINT uq_oauth2_keys_org_id_handle UNIQUE (org_id, handle),
+    CONSTRAINT uq_oauth2_keys_org_id_identity_provider_id_consumer_key UNIQUE (org_id, identity_provider_id, consumer_key),
+    CONSTRAINT fk_oauth2_keys_org_id_identity_provider_id FOREIGN KEY (org_id, identity_provider_id) REFERENCES identity_providers (org_id, id),
+    CONSTRAINT fk_oauth2_keys_org_id_registration_token_ref FOREIGN KEY (org_id, registration_token_ref) REFERENCES secrets (org_id, id)
+);
+CREATE INDEX idx_oauth2_keys_registration_token_ref ON oauth2_keys (registration_token_ref);
+
 CREATE TABLE event_destinations (
     id UUID NOT NULL,
     org_id UUID NOT NULL,

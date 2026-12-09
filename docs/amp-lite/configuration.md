@@ -87,6 +87,7 @@ A value in `amp.yaml` can be a reference: `${env:NAME}` or `${file:/path}`, opti
 | `JWT_SIGNING_DEFAULT_ENVIRONMENT` | `jwt.signing_default_environment` | `default` | Environment an agent token names when none is given. |
 | `DEFAULT_ORG_OU_ID` | `default.org_ou_id` | `00000000-0000-0000-0000-000000000001` | The trial organization file sign-in tokens name. Connecting an identity provider starts in its own organization. Change it together with the AI Gateway's default_gateway_org_ou_id. |
 | `DEFAULT_ORG_HANDLE` | `default.org_handle` | `default` | The trial organization's handle. Do not change it once in use: traces are found by it. |
+| `IDENTITY_PROVIDER_ALLOW_PRIVATE_ENDPOINTS` | `identity.provider_allow_private_endpoints` | `false` | Allow identity provider endpoints over http or on private networks; for local development. |
 
 ## Identity provider
 

@@ -91,6 +91,18 @@ const (
 	ActionAgentDelete   Action = "agent:delete"
 	ActionProjectDelete Action = "project:delete"
 
+	// Identity providers: the OAuth2 authorization servers where the platform registers clients, and the
+	// credential it presents to do so.
+	ActionIdentityProviderCreate Action = "identity_provider:create"
+	ActionIdentityProviderUpdate Action = "identity_provider:update"
+	ActionIdentityProviderDelete Action = "identity_provider:delete"
+
+	// OAuth2 keys: OAuth2 clients on an identity provider, and the access tokens issued with them.
+	ActionOAuth2KeyCreate        Action = "oauth2_key:create"
+	ActionOAuth2KeyUpdate        Action = "oauth2_key:update"
+	ActionOAuth2KeyDelete        Action = "oauth2_key:delete"
+	ActionOAuth2KeyGenerateToken Action = "oauth2_key:generate_token"
+
 	// System-initiated work. Recorded when it changes state, not on every tick.
 	ActionSystemAgentIdentityProvisioned Action = "system:agent-identity-provisioned"
 	ActionSystemAgentIdentityExhausted   Action = "system:agent-identity-exhausted"
@@ -113,6 +125,8 @@ const (
 	ResourceAPIKey            = "api-key"
 	ResourceGateway           = "gateway"
 	ResourceGatewayToken      = "gateway-token"
+	ResourceIdentityProvider  = "identity-provider"
+	ResourceOAuth2Key         = "oauth2-key"
 	ResourceAgent             = "agent"
 	ResourceRole              = "role"
 	ResourceGroup             = "group"
@@ -129,6 +143,47 @@ const (
 //nolint:gochecknoinits // The registry is package state; declaring each action's
 func init() {
 	// Credential lifecycle. All critical: these grant or withdraw access.
+	// An identity provider decides where the platform registers OAuth2 clients and with which credential.
+	// secretChanged says whether a new provisioning credential was stored, never its value.
+	identityProviderFields := map[string]FieldKind{
+		"identityProviderHandle": KindIdentifier,
+		"displayName":            KindName,
+		"type":                   KindEnum,
+		"authMethod":             KindEnum,
+		"tokenEndpoint":          KindURL,
+		"registrationEndpoint":   KindURL,
+		"secretChanged":          KindFlag,
+	}
+	registerCredential(ActionIdentityProviderCreate, identityProviderFields)
+	registerCredential(ActionIdentityProviderUpdate, identityProviderFields)
+	registerCredential(ActionIdentityProviderDelete, identityProviderFields)
+
+	// An OAuth2 key is a client registered at an identity provider; its secret and tokens are never recorded.
+	oauth2KeyFields := map[string]FieldKind{
+		"keyHandle":              KindIdentifier,
+		"displayName":            KindName,
+		"identityProviderHandle": KindIdentifier,
+		"consumerKey":            KindIdentifier,
+	}
+	registerCredential(ActionOAuth2KeyCreate, oauth2KeyFields)
+	registerCredential(ActionOAuth2KeyUpdate, map[string]FieldKind{
+		"keyHandle":              KindIdentifier,
+		"displayName":            KindName,
+		"identityProviderHandle": KindIdentifier,
+		"consumerKey":            KindIdentifier,
+		// The name the update saved, on its successful outcome only; displayName is the name before.
+		"appliedDisplayName": KindName,
+	})
+	registerCredential(ActionOAuth2KeyDelete, oauth2KeyFields)
+	registerCredential(ActionOAuth2KeyGenerateToken, map[string]FieldKind{
+		"keyHandle":              KindIdentifier,
+		"displayName":            KindName,
+		"identityProviderHandle": KindIdentifier,
+		"consumerKey":            KindIdentifier,
+		"scopes":                 KindNameList,
+		"resources":              KindNameList,
+	})
+
 	// Credential class: a successful login hands back a bearer token carrying
 	// the full scope set of the user's roles.
 	registerCredential(ActionAuthLogin, map[string]FieldKind{

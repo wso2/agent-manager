@@ -98,7 +98,7 @@ func runCreate(ctx context.Context, o *CreateOptions) error {
 	}
 
 	body := amsvc.CreateProjectJSONRequestBody{
-		ApiVersion: amsvc.ProjectDocumentApiVersionAiControlPlaneChoreolabsComv1,
+		ApiVersion: amsvc.ProjectDocumentApiVersion("ai-control-plane.choreolabs.com/v1"),
 		Kind:       amsvc.ProjectDocumentKindProject,
 		Metadata:   amsvc.DocumentMetadata{Name: o.Name},
 		Spec:       amsvc.ProjectSpec{DisplayName: o.DisplayName},

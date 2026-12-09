@@ -129,6 +129,7 @@ var Settings = []Setting{
 	{Key: "EVENTS_ALLOW_PRIVATE_DESTINATIONS", Group: "Events", Default: "false", Description: "Allow webhook destinations on private networks."},
 	{Key: "EVENTS_DELIVERY_MAX_ATTEMPTS", Group: "Events", Default: "6", Description: "Delivery attempts per event."},
 	{Key: "EVENTS_DELIVERY_RETENTION_DAYS", Group: "Events", Default: "14", Description: "How long delivery records are kept."},
+	{Key: "IDENTITY_PROVIDER_ALLOW_PRIVATE_ENDPOINTS", Group: "Sign-in and tokens", Default: "false", Description: "Allow identity provider endpoints over http or on private networks; for local development."},
 	{Key: "AUDIT_ENABLED", Group: "Audit", Default: "true", Description: "Record audit events."},
 	{Key: "AUDIT_BUFFER_SIZE", Group: "Audit", Default: "4096", Description: "Audit events buffered before writes block."},
 	{Key: "AUDIT_BATCH_SIZE", Group: "Audit", Default: "200", Description: "Audit events written per batch."},

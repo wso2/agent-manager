@@ -497,6 +497,7 @@ Everything else under `agent-manager-service/` is the core (`services`, `reposit
 | `pkg/dberr` | Classifies driver errors (duplicate key, foreign key, ...) the same way on SQLite and PostgreSQL. |
 | `pkg/sqlitedialect` | The GORM SQLite dialect the core opens databases with. |
 | `pkg/ssrf` | Checks that an outbound URL points at a public host, and `ErrInvalidURL`. |
+| `pkg/oidc` | Fetches an OpenID Connect discovery document (issuer, JWKS, token and registration endpoints) through `pkg/ssrf`. |
 | `pkg/initfiles` | Writes `amp init` files: only when they change, generated once and kept, handed to a `uid:gid`. |
 | `pkg/logger` | The request-scoped `slog` logger and the correlation id carried in the context. |
 
