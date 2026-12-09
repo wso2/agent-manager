@@ -311,3 +311,74 @@ func (c *coreReadAPI) EnsureOrg(ctx context.Context, orgID string) (modkit.Org, 
 	}
 	return modkit.Org{ID: id.String(), Handle: orgHandle(ctx, id.String())}, nil
 }
+
+func toLLMProviderTemplate(t *models.LLMProviderTemplateResponse) modkit.LLMProviderTemplate {
+	out := modkit.LLMProviderTemplate{
+		Handle: t.Handle, DisplayName: t.DisplayName, Description: t.Description, BuiltIn: t.BuiltIn,
+	}
+	if m := t.Metadata; m != nil {
+		out.EndpointURL, out.LogoURL, out.OpenAPISpecURL = m.EndpointURL, m.LogoURL, m.OpenapiSpecURL
+		if a := m.Auth; a != nil {
+			out.AuthType, out.AuthHeader, out.AuthValuePrefix = a.Type, a.Header, a.ValuePrefix
+		}
+	}
+	return out
+}
+
+// orgLLMProviderTemplates are the organization's own templates, oldest first. A read: it never creates the
+// organization.
+func (c *coreReadAPI) orgLLMProviderTemplates(ctx context.Context, orgID, handle string) ([]modkit.LLMProviderTemplate, error) {
+	org, ok := orgRows(orgID)
+	if !ok || foreign(ctx, orgID) {
+		return nil, nil
+	}
+	q := c.db.WithContext(ctx).Where("org_id = ?", org)
+	if handle != "" {
+		q = q.Where("handle = ?", handle)
+	}
+	var rows []models.LLMProviderTemplate
+	if err := q.Order("created_at, id").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make([]modkit.LLMProviderTemplate, 0, len(rows))
+	for i := range rows {
+		t, err := templateResponse(&rows[i])
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, toLLMProviderTemplate(t))
+	}
+	return out, nil
+}
+
+// GetLLMProviderTemplate is the built-in template with the handle, or else the organization's.
+func (c *coreReadAPI) GetLLMProviderTemplate(ctx context.Context, orgID, handle string) (modkit.LLMProviderTemplate, error) {
+	if handle == "" {
+		return modkit.LLMProviderTemplate{}, modkit.ErrNotFound
+	}
+	if t, ok := models.BuiltInLLMProviderTemplate(handle); ok {
+		return toLLMProviderTemplate(&t), nil
+	}
+	rows, err := c.orgLLMProviderTemplates(ctx, orgID, handle)
+	if err != nil {
+		return modkit.LLMProviderTemplate{}, err
+	}
+	if len(rows) == 0 {
+		return modkit.LLMProviderTemplate{}, modkit.ErrNotFound
+	}
+	return rows[0], nil
+}
+
+// ListLLMProviderTemplates lists the built-in templates, then the organization's.
+func (c *coreReadAPI) ListLLMProviderTemplates(ctx context.Context, orgID string) ([]modkit.LLMProviderTemplate, error) {
+	builtIn := models.BuiltInLLMProviderTemplates()
+	out := make([]modkit.LLMProviderTemplate, 0, len(builtIn))
+	for i := range builtIn {
+		out = append(out, toLLMProviderTemplate(&builtIn[i]))
+	}
+	own, err := c.orgLLMProviderTemplates(ctx, orgID, "")
+	if err != nil {
+		return nil, err
+	}
+	return append(out, own...), nil
+}

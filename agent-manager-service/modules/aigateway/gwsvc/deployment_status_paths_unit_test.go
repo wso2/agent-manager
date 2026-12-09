@@ -147,7 +147,7 @@ func (f *statusPathFixture) providerService(provider *gwmodels.LLMProvider) *LLM
 	return NewLLMProviderDeploymentService(sentinelTx, f.repo, &gwrepomocks.LLMProviderRepositoryMock{
 		GetByUUIDFunc:   func(string, string) (*gwmodels.LLMProvider, error) { return provider, nil },
 		GetByHandleFunc: func(string, string) (*gwmodels.LLMProvider, error) { return provider, nil },
-	}, nil, f.gatewayRepo(), NewGatewayEventsService(f.hub), f.core(providerKindOf(provider)))
+	}, f.gatewayRepo(), NewGatewayEventsService(f.hub), f.core(providerKindOf(provider)))
 }
 
 // proxyKindOf renders proxy, fronting a renderable provider, whatever artifact it is asked for.

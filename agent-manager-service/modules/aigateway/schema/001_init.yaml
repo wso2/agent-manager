@@ -229,19 +229,16 @@ tables:
 
   # --- LLM ----------------------------------------------------------------------------------
 
+  # The gateway settings of an organization's core LLM provider template (token extraction), keyed by its handle.
+  # Built-in templates' settings ship with the module.
   - name: mod_ai_gateway_llm_provider_templates
     columns:
-      - {name: id, type: id}
       - {name: org_id, type: id}
-      - {name: handle, type: text, size: 255}
-      - {name: name, type: text, size: 253}
-      - {name: description, type: longtext, nullable: true}
+      - {name: template_handle, type: text, size: 255}
       - {name: configuration, type: json}
-      - {name: created_by, type: text, size: 255, nullable: true}
       - {name: created_at, type: time}
       - {name: updated_at, type: time}
-    primary_key: [id]
-    unique: [[org_id, handle]]
+    primary_key: [org_id, template_handle]
 
   - name: mod_ai_gateway_llm_providers
     columns:

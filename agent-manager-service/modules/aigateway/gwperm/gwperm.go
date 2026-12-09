@@ -63,10 +63,10 @@ const (
 	LLMProviderDeploy             = "ai_gateway:llm_provider:deploy"
 	LLMProviderAPIKeyManage       = "ai_gateway:llm_provider:api_key_manage"
 
-	LLMProviderTemplateCreate = "ai_gateway:llm_provider_template:create"
-	LLMProviderTemplateRead   = "ai_gateway:llm_provider_template:read"
-	LLMProviderTemplateUpdate = "ai_gateway:llm_provider_template:update"
-	LLMProviderTemplateDelete = "ai_gateway:llm_provider_template:delete"
+	// LLMProviderGatewayRead and LLMProviderGatewayUpdate gate the gateway settings of the core's LLM
+	// provider templates.
+	LLMProviderGatewayRead   = "ai_gateway:llm_provider_gateway:read"
+	LLMProviderGatewayUpdate = "ai_gateway:llm_provider_gateway:update"
 
 	LLMProxyCreate       = "ai_gateway:llm_proxy:create"
 	LLMProxyRead         = "ai_gateway:llm_proxy:read"
@@ -124,10 +124,8 @@ var Actions = []Action{
 	{"llm_provider:connect", "Connect LLM Providers", "Connect an agent to an LLM provider"},
 	{"llm_provider:deploy", "Deploy LLM Providers", "Restore an LLM provider to an earlier deployment"},
 	{"llm_provider:api_key_manage", "Manage LLM Provider API Keys", "Create, update, and delete LLM provider API keys"},
-	{"llm_provider_template:create", "Create LLM Provider Templates", "Create a provider template"},
-	{"llm_provider_template:read", "Read LLM Provider Templates", "View provider templates"},
-	{"llm_provider_template:update", "Update LLM Provider Templates", "Update a provider template"},
-	{"llm_provider_template:delete", "Delete LLM Provider Templates", "Delete a provider template"},
+	{"llm_provider_gateway:read", "Read LLM Provider Gateway Settings", "View the gateway settings of LLM provider templates"},
+	{"llm_provider_gateway:update", "Update LLM Provider Gateway Settings", "Change the gateway settings of LLM provider templates"},
 	{"llm_proxy:create", "Create LLM Proxies", "Create an LLM proxy"},
 	{"llm_proxy:read", "Read LLM Proxies", "View LLM proxies and deployments"},
 	{"llm_proxy:update", "Update LLM Proxies", "Update an LLM proxy"},
@@ -156,8 +154,8 @@ var Actions = []Action{
 }
 
 var (
-	templateAll = []string{"llm_provider_template:create", "llm_provider_template:read", "llm_provider_template:update", "llm_provider_template:delete"}
-	providerAll = []string{
+	providerGatewayAll = []string{"llm_provider_gateway:read", "llm_provider_gateway:update"}
+	providerAll        = []string{
 		"llm_provider:create", "llm_provider:read", "llm_provider:update", "llm_provider:delete",
 		"llm_provider:configure_guardrail", "llm_provider:connect", "llm_provider:deploy", "llm_provider:api_key_manage",
 	}
@@ -182,16 +180,16 @@ func join(lists ...[]string) []string {
 // RoleGrants is what each predefined role holds, by action name: what the
 // roles held of these permissions under their former names.
 var RoleGrants = map[string][]string{
-	RoleAdmin: join(gatewayAll, providerAll, templateAll, proxyAll, mcpAll, scopeAll, identityAll,
+	RoleAdmin: join(gatewayAll, providerAll, providerGatewayAll, proxyAll, mcpAll, scopeAll, identityAll,
 		[]string{"catalog:read", "agent_api_key:manage", "deploy:non_production", "deploy:production"}),
 	RoleDeveloper: join([]string{
-		"gateway:read", "llm_provider_template:read",
+		"gateway:read", "llm_provider_gateway:read",
 		"llm_provider:read", "llm_provider:configure_guardrail", "llm_provider:connect",
 		"mcp_server:read", "mcp_server:configure_guardrail", "mcp_server:connect", "mcp_server:api_key_manage",
 		"scope:read",
 	}, proxyAll, []string{"agent_identity:read", "catalog:read", "agent_api_key:manage", "deploy:non_production"}),
-	RoleAILead: join(providerAll, templateAll, mcpAll, scopeAll,
+	RoleAILead: join(providerAll, providerGatewayAll, mcpAll, scopeAll,
 		[]string{"catalog:read", "agent_api_key:manage", "deploy:non_production"}),
-	RolePlatformEngineer: join(gatewayAll, providerAll, templateAll, mcpAll, scopeAll, identityAll,
+	RolePlatformEngineer: join(gatewayAll, providerAll, providerGatewayAll, mcpAll, scopeAll, identityAll,
 		[]string{"catalog:read", "agent_api_key:manage", "deploy:non_production", "deploy:production"}),
 }

@@ -57,7 +57,6 @@ type LLMProviderDeploymentService struct {
 	tx                   TxRunner
 	deploymentRepo       gwrepo.DeploymentRepository
 	providerRepo         gwrepo.LLMProviderRepository
-	templateRepo         gwrepo.LLMProviderTemplateRepository
 	gatewayRepo          gwrepo.GatewayRepository
 	gatewayEventsService *GatewayEventsService
 	core                 *reconcile.Core
@@ -68,7 +67,6 @@ func NewLLMProviderDeploymentService(
 	tx TxRunner,
 	deploymentRepo gwrepo.DeploymentRepository,
 	providerRepo gwrepo.LLMProviderRepository,
-	templateRepo gwrepo.LLMProviderTemplateRepository,
 	gatewayRepo gwrepo.GatewayRepository,
 	gatewayEventsService *GatewayEventsService,
 	core *reconcile.Core,
@@ -78,7 +76,6 @@ func NewLLMProviderDeploymentService(
 		tx:                   tx,
 		deploymentRepo:       deploymentRepo,
 		providerRepo:         providerRepo,
-		templateRepo:         templateRepo,
 		gatewayRepo:          gatewayRepo,
 		gatewayEventsService: gatewayEventsService,
 	}

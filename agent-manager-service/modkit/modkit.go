@@ -270,6 +270,9 @@ const (
 	ResourceAgent       = "agent"
 	ResourceEnvironment = "environment"
 	ResourceProject     = "project"
+	// ResourceLLMProviderTemplate is an organization's own LLM provider
+	// template; its ID is the template's id and Object carries its handle.
+	ResourceLLMProviderTemplate = "llm_provider_template"
 
 	ActionDelete = "delete"
 )
@@ -282,7 +285,7 @@ const OperationTimeout = 10 * time.Second
 
 // HookRequest is passed to a hook.
 type HookRequest struct {
-	Resource string `json:"resource"` // ResourceAgent, ResourceEnvironment or ResourceProject
+	Resource string `json:"resource"` // ResourceAgent, ResourceEnvironment, ResourceProject or ResourceLLMProviderTemplate
 	Action   string `json:"action"`   // ActionDelete
 	OrgID    string `json:"orgId,omitempty"`
 	// ID is the resource id.
@@ -390,6 +393,23 @@ type Environment struct {
 	CreatedAt    time.Time `json:"createdAt"`
 }
 
+// LLMProviderTemplate is an LLM provider template: one of the built-in ones
+// every organization has, or the organization's own. A provider on it starts
+// with its upstream URL and authentication.
+type LLMProviderTemplate struct {
+	Handle      string `json:"handle"`
+	DisplayName string `json:"displayName"`
+	Description string `json:"description,omitempty"`
+	// BuiltIn templates ship with the server and are read-only.
+	BuiltIn         bool   `json:"builtIn"`
+	EndpointURL     string `json:"endpointUrl,omitempty"`
+	AuthType        string `json:"authType,omitempty"`
+	AuthHeader      string `json:"authHeader,omitempty"`
+	AuthValuePrefix string `json:"authValuePrefix,omitempty"`
+	LogoURL         string `json:"logoUrl,omitempty"`
+	OpenAPISpecURL  string `json:"openapiSpecUrl,omitempty"`
+}
+
 // CoreAPI is the read API the core offers to modules. Every call is scoped to
 // one organization, by its id; a resource of another organization is
 // reported as ErrNotFound. Called with the ctx of a request, hook or event,
@@ -413,6 +433,10 @@ type CoreAPI interface {
 	// own transaction, until tx ends, so that changes to the agent made
 	// meanwhile wait; it returns the agent, or ErrNotFound.
 	LockAgent(ctx context.Context, tx *gorm.DB, orgID, agentID string) (Agent, error)
+	// GetLLMProviderTemplate is the built-in or organization template with
+	// the handle; ListLLMProviderTemplates lists them, the built-in ones first.
+	GetLLMProviderTemplate(ctx context.Context, orgID, handle string) (LLMProviderTemplate, error)
+	ListLLMProviderTemplates(ctx context.Context, orgID string) ([]LLMProviderTemplate, error)
 	// EnsureOrg returns the organization, creating it, with its default
 	// environment, if it does not exist yet. An organization exists in the
 	// core from its first request; a module's route that writes rows of an

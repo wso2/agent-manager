@@ -80,6 +80,20 @@ CREATE TABLE agent_identities (
 );
 CREATE INDEX idx_agent_identities_status_next_retry_at ON agent_identities (status, next_retry_at);
 
+CREATE TABLE llm_provider_templates (
+    id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    handle VARCHAR(255) NOT NULL,
+    display_name VARCHAR(255) NOT NULL,
+    description VARCHAR(1024),
+    metadata JSONB,
+    created_by VARCHAR(255),
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_llm_provider_templates PRIMARY KEY (id),
+    CONSTRAINT uq_llm_provider_templates_org_id_handle UNIQUE (org_id, handle)
+);
+
 CREATE TABLE secrets (
     id UUID NOT NULL,
     org_id UUID NOT NULL,

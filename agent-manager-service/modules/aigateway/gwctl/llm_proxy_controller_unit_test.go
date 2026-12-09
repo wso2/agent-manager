@@ -114,7 +114,7 @@ func newProxyHarness() *proxyHarness {
 }
 
 func (h *proxyHarness) controller() LLMController {
-	providerService := gwsvc.NewLLMProviderService(nil, h.providers, nil, nil, h.proxies, nil, h.gateways, h.status, nil, nil)
+	providerService := gwsvc.NewLLMProviderService(nil, h.providers, nil, h.proxies, nil, h.gateways, h.status, nil, nil)
 	proxyService := gwsvc.NewLLMProxyService(h.proxies, h.providers)
 	deployments := gwsvc.NewLLMProxyDeploymentService(nil, h.status, h.proxies, h.providers, h.gateways, nil, nil, nil)
 	return NewLLMController(nil, providerService, proxyService, nil, deployments, nil, h.core, h.perms)
@@ -436,7 +436,7 @@ func TestDiscardCreatedProxyOutlivesTheRequest(t *testing.T) {
 		deleted = true
 		return nil
 	}
-	providerService := gwsvc.NewLLMProviderService(nil, h.providers, nil, nil, h.proxies, nil, h.gateways, h.status, nil, nil)
+	providerService := gwsvc.NewLLMProviderService(nil, h.providers, nil, h.proxies, nil, h.gateways, h.status, nil, nil)
 	proxyService := gwsvc.NewLLMProxyService(h.proxies, h.providers)
 	c := NewLLMController(nil, providerService, proxyService, nil, nil, nil, h.core, h.perms).(*llmController)
 

@@ -48,7 +48,7 @@ func TestApplyCatalogKeepsTheWrittenProvider(t *testing.T) {
 	}
 	require.NoError(t, providerRepo.Create(gdb, stored, handle, handle, "v1.0", ouID))
 
-	svc := gwsvc.NewLLMProviderService(gdb, providerRepo, nil, nil, nil, gwrepo.NewArtifactRepo(gdb, secrets), nil, nil, nil, nil)
+	svc := gwsvc.NewLLMProviderService(gdb, providerRepo, nil, nil, gwrepo.NewArtifactRepo(gdb, secrets), nil, nil, nil, nil)
 	written, err := svc.Get(stored.UUID.String(), ouID)
 	require.NoError(t, err)
 	require.NotEmpty(t, written.ModelProviders)
@@ -72,7 +72,7 @@ func TestApplyCatalogReturnsTheFailure(t *testing.T) {
 	gdb := db.GetDB()
 	ouID := dbtest.Org(t, gdb)
 	secrets := gwtest.NewSecrets()
-	svc := gwsvc.NewLLMProviderService(gdb, gwrepo.NewLLMProviderRepo(gdb, secrets), nil, nil, nil, gwrepo.NewArtifactRepo(gdb, secrets), nil, nil, nil, nil)
+	svc := gwsvc.NewLLMProviderService(gdb, gwrepo.NewLLMProviderRepo(gdb, secrets), nil, nil, gwrepo.NewArtifactRepo(gdb, secrets), nil, nil, nil, nil)
 	missing := uuid.New()
 	provider := &gwmodels.LLMProvider{UUID: missing, Artifact: &gwmodels.Artifact{UUID: missing, InCatalog: true}}
 

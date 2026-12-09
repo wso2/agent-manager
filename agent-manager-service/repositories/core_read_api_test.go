@@ -262,3 +262,48 @@ func TestCoreReadAPILockAgent(t *testing.T) {
 	})
 	require.EqualError(t, err, "rollback")
 }
+
+// Modules read the built-in templates and the organization's own, and never
+// another organization's.
+func TestCoreReadAPILLMProviderTemplates(t *testing.T) {
+	ctx := context.Background()
+	api := NewCoreReadAPI(db.GetDB())
+	templates := NewLLMProviderTemplateRepo(db.GetDB())
+	ou, other := newOrg(t), newOrg(t)
+	_, err := templates.Create(ctx, ou, LLMProviderTemplateInput{
+		Handle: "inhouse", DisplayName: "In-house", Description: "ours",
+		Metadata: &models.LLMProviderTemplateMetadata{
+			EndpointURL: "https://llm.internal/v1",
+			Auth:        &models.LLMProviderTemplateAuth{Type: "api-key", Header: "x-key", ValuePrefix: "Key "},
+		},
+	})
+	require.NoError(t, err)
+
+	all, err := api.ListLLMProviderTemplates(ctx, ou)
+	require.NoError(t, err)
+	builtIn := len(models.BuiltInLLMProviderTemplates())
+	require.Len(t, all, builtIn+1)
+	assert.Equal(t, "openai", all[0].Handle)
+	assert.True(t, all[0].BuiltIn)
+	assert.Equal(t, modkit.LLMProviderTemplate{
+		Handle: "inhouse", DisplayName: "In-house", Description: "ours",
+		EndpointURL: "https://llm.internal/v1", AuthType: "api-key", AuthHeader: "x-key", AuthValuePrefix: "Key ",
+	}, all[builtIn])
+
+	got, err := api.GetLLMProviderTemplate(ctx, ou, "inhouse")
+	require.NoError(t, err)
+	assert.Equal(t, all[builtIn], got)
+	openai, err := api.GetLLMProviderTemplate(ctx, other, "openai")
+	require.NoError(t, err)
+	assert.Equal(t, "Bearer ", openai.AuthValuePrefix)
+
+	_, err = api.GetLLMProviderTemplate(ctx, other, "inhouse")
+	assert.ErrorIs(t, err, modkit.ErrNotFound, "another organization's template")
+	_, err = api.GetLLMProviderTemplate(ctx, ou, "")
+	assert.ErrorIs(t, err, modkit.ErrNotFound)
+	theirs, err := api.ListLLMProviderTemplates(ctx, other)
+	require.NoError(t, err)
+	assert.Len(t, theirs, builtIn)
+	_, err = api.GetLLMProviderTemplate(modkit.WithOrgID(ctx, other), ou, "inhouse")
+	assert.ErrorIs(t, err, modkit.ErrNotFound, "a request of another organization")
+}

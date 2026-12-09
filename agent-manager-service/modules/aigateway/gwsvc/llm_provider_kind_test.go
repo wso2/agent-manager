@@ -29,6 +29,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/db"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
@@ -51,11 +52,11 @@ func newProviderFixture(t *testing.T) *providerFixture {
 		slog.New(slog.DiscardHandler))
 	gateways := gwrepo.NewGatewayRepo(gormDB)
 	providerRepo := gwrepo.NewLLMProviderRepo(gormDB, gwtest.NewSecrets())
-	f.deployment = NewLLMProviderDeploymentService(NewTxRunner(gormDB), f.sync.repo, providerRepo, nil, gateways, nil, core)
-	templates := NewLLMTemplateStore()
-	templates.Load([]*gwmodels.LLMProviderTemplate{{Handle: "openai"}})
-	f.providers = NewLLMProviderService(gormDB, providerRepo, gwrepo.NewLLMProviderTemplateRepo(gormDB),
-		templates, nil, nil, gateways, f.sync.repo, nil, nil)
+	f.deployment = NewLLMProviderDeploymentService(NewTxRunner(gormDB), f.sync.repo, providerRepo, gateways, nil, core)
+	templates := &gwtest.Core{GetLLMProviderTemplateFunc: func(_ context.Context, _, handle string) (modkit.LLMProviderTemplate, error) {
+		return modkit.LLMProviderTemplate{Handle: handle, BuiltIn: true}, nil
+	}}
+	f.providers = NewLLMProviderService(gormDB, providerRepo, templates, nil, nil, gateways, f.sync.repo, nil, nil)
 	return f
 }
 

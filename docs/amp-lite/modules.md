@@ -161,7 +161,7 @@ With file sign-in, the trial organization (`DEFAULT_ORG_OU_ID`) has its default 
 ### Data
 
 - `rt.DB()` is the database handle. Read and write only the module's own `mod_<name>_` tables. Nothing stops a query on another table at run time; the rule is enforced by review and by the migration runner.
-- `rt.Core()` reads the core: `GetOrg` (the organization's id and handle, the handle from the request's token; not found until the organization has its default environment, and never created by asking), `ListProjects`, `GetProject`, `ListAgents`, `GetAgent`, `ListEnvironments`, and by the names the API uses, `GetProjectByName`, `GetAgentByName` (project and agent name) and `GetEnvironmentByName`. Called with the ctx of a request, hook or event, it answers only for that ctx's organization. It also offers two calls that are not reads:
+- `rt.Core()` reads the core: `GetOrg` (the organization's id and handle, the handle from the request's token; not found until the organization has its default environment, and never created by asking), `ListProjects`, `GetProject`, `ListAgents`, `GetAgent`, `ListEnvironments`, and by the names the API uses, `GetProjectByName`, `GetAgentByName` (project and agent name) and `GetEnvironmentByName`, and the LLM provider templates, `GetLLMProviderTemplate` (by handle) and `ListLLMProviderTemplates` (the built-in ones first, `BuiltIn` set). Called with the ctx of a request, hook or event, it answers only for that ctx's organization. It also offers two calls that are not reads:
   - `LockAgent(ctx, tx, orgID, agentID)` locks the agent's row inside `tx` (a hook's `req.Tx` or your own transaction) until it ends, so changes to that agent made meanwhile wait;
   - `EnsureOrg(ctx, orgID)` creates the organization's default environment, which is all the core stores of an organization, if no core route has created it yet; call it before a route writes the first rows of an organization.
 - `rt.Secrets()` keeps secret values in the core's `secrets` table, sealed by the core's configured vault (see [Modules and vaults](#modules-and-vaults)): `Put(ctx, orgID, path, value)`, `Get` (`modkit.ErrNotFound` when there is none) and `Delete`. Paths are the module's own (`providers/<id>/api-key`: segments of letters, digits, `.`, `_` and `-`), so a module never reaches another module's secrets or the core's. With a hook's `ctx` they go through the hook's transaction; `rt.Secrets().In(tx)` writes through your own.
@@ -267,7 +267,7 @@ rt.MCPTool(modkit.MCPTool{
 
 ### Hooks
 
-Hooks run synchronously inside the core's delete of an agent, an environment or a project. A module never hooks a create or an update: a module feature is a whole operation of its own, never a field inside a core document.
+Hooks run synchronously inside the core's delete of an agent, an environment, a project or an LLM provider template (`modkit.ResourceLLMProviderTemplate`; `Object` carries its `handle`). A module never hooks a create or an update: a module feature is a whole operation of its own, never a field inside a core document.
 
 Hooks are registered in `DeleteHooks(h modkit.Hooks)`, which the core calls at boot for every compiled-in module, on or off. They run whether the module is on or off: they use only the database (`req.Tx`) and `h.Secrets()`, so turning a module off never skips its "in use" check or leaves its rows behind. Work they can't finish without the module running (revoking keys on a gateway, undeploying) is recorded in the module's tables or raised as an event, and done once the module is on.
 
@@ -421,7 +421,7 @@ reports each module that is on (or one) as `ok`, `degraded` or `inactive` (off),
 
 | You need to | Use |
 |---|---|
-| Refuse or clean up after a delete of an agent, environment or project, atomically | A delete hook |
+| Refuse or clean up after a delete of an agent, environment, project or LLM provider template, atomically | A delete hook |
 | React after something happened, where a delay and a retry are fine | An event subscription |
 | Offer a service other modules or the core call directly | A capability |
 | Read orgs, projects, agents or environments | `rt.Core()` |

@@ -47,4 +47,8 @@ const (
 	ErrCodeLLMProxyNotFound        = "LLM_PROXY_NOT_FOUND"
 	ErrCodeArtifactNotFound        = "ARTIFACT_NOT_FOUND"
 	ErrCodeAgentConfigNotFound     = "AGENT_CONFIG_NOT_FOUND"
+	ErrCodeTemplateNotFound        = "LLM_PROVIDER_TEMPLATE_NOT_FOUND"
+	ErrCodeTemplateAlreadyExists   = "LLM_PROVIDER_TEMPLATE_ALREADY_EXISTS"
+	// ErrCodeTemplateReadOnly: a built-in LLM provider template cannot be changed, deleted or shadowed.
+	ErrCodeTemplateReadOnly = "TEMPLATE_READ_ONLY"
 )

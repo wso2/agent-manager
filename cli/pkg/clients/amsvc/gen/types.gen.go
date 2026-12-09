@@ -4007,9 +4007,11 @@ type LlmProviderTemplateDocument struct {
 	ApiVersion LlmProviderTemplateDocumentApiVersion `json:"apiVersion"`
 
 	// Kind Must match the route; never ignored.
-	Kind     LlmProviderTemplateDocumentKind `json:"kind"`
-	Metadata GatewayDocumentMetadata         `json:"metadata"`
-	Spec     LlmProviderTemplateSpec         `json:"spec"`
+	Kind LlmProviderTemplateDocumentKind `json:"kind"`
+
+	// Metadata Metadata of a document. A kind inside a project names its project in annotations.
+	Metadata DocumentMetadata        `json:"metadata"`
+	Spec     LlmProviderTemplateSpec `json:"spec"`
 
 	// Status Observed state of a kind that reports nothing else. Server-populated and ignored on input.
 	Status *DocumentStatus `json:"status,omitempty"`
@@ -4021,21 +4023,24 @@ type LlmProviderTemplateDocumentApiVersion string
 // LlmProviderTemplateDocumentKind Must match the route; never ignored.
 type LlmProviderTemplateDocumentKind string
 
+// LlmProviderTemplateGatewayConfig Where the AI Gateway finds token counts and model names in the traffic of providers on a template.
+type LlmProviderTemplateGatewayConfig struct {
+	CompletionTokens *ExtractionIdentifier `json:"completionTokens,omitempty"`
+	PromptTokens     *ExtractionIdentifier `json:"promptTokens,omitempty"`
+	RemainingTokens  *ExtractionIdentifier `json:"remainingTokens,omitempty"`
+	RequestModel     *ExtractionIdentifier `json:"requestModel,omitempty"`
+	ResponseModel    *ExtractionIdentifier `json:"responseModel,omitempty"`
+	TotalTokens      *ExtractionIdentifier `json:"totalTokens,omitempty"`
+}
+
 // LlmProviderTemplateSpec defines model for LlmProviderTemplateSpec.
 type LlmProviderTemplateSpec struct {
-	CompletionTokens *ExtractionIdentifier `json:"completionTokens,omitempty"`
-
 	// Description Description of the LLM provider template
 	Description *string `json:"description,omitempty"`
 
 	// DisplayName Human-readable template name
-	DisplayName     string                       `json:"displayName"`
-	Metadata        *LLMProviderTemplateMetadata `json:"metadata,omitempty"`
-	PromptTokens    *ExtractionIdentifier        `json:"promptTokens,omitempty"`
-	RemainingTokens *ExtractionIdentifier        `json:"remainingTokens,omitempty"`
-	RequestModel    *ExtractionIdentifier        `json:"requestModel,omitempty"`
-	ResponseModel   *ExtractionIdentifier        `json:"responseModel,omitempty"`
-	TotalTokens     *ExtractionIdentifier        `json:"totalTokens,omitempty"`
+	DisplayName string                       `json:"displayName"`
+	Metadata    *LLMProviderTemplateMetadata `json:"metadata,omitempty"`
 }
 
 // LlmProxyDocument An LLM proxy in a project, as a document. metadata.name is the proxy's handle. A proxy fronts one LLM provider, named by spec.provider.
@@ -6022,6 +6027,9 @@ type CreateLLMProviderTemplateJSONRequestBody = LlmProviderTemplateDocument
 
 // UpdateLLMProviderTemplateJSONRequestBody defines body for UpdateLLMProviderTemplate for application/json ContentType.
 type UpdateLLMProviderTemplateJSONRequestBody = LlmProviderTemplateDocument
+
+// UpdateLLMProviderTemplateGatewayConfigJSONRequestBody defines body for UpdateLLMProviderTemplateGatewayConfig for application/json ContentType.
+type UpdateLLMProviderTemplateGatewayConfigJSONRequestBody = LlmProviderTemplateGatewayConfig
 
 // CreateLLMProviderJSONRequestBody defines body for CreateLLMProvider for application/json ContentType.
 type CreateLLMProviderJSONRequestBody = LlmProviderDocument

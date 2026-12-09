@@ -23,7 +23,7 @@ import (
 
 var repositoryProviderSet = wire.NewSet(
 	ProvideGatewayRepository,
-	ProvideLLMProviderTemplateRepository,
+	gwrepo.NewLLMProviderTemplateConfigRepo,
 	ProvideLLMProviderRepository,
 	ProvideLLMProxyRepository,
 	ProvideMCPProxyRepository,
@@ -55,7 +55,7 @@ var serviceProviderSet = wire.NewSet(
 	gwsvc.NewA2AProxyService,
 	ProvideA2AProxyHooks,
 	ProvidePlatformGatewayService,
-	gwsvc.NewLLMProviderTemplateService,
+	gwsvc.NewLLMProviderTemplateConfigService,
 	gwsvc.NewLLMProviderService,
 	gwsvc.NewLLMProxyService,
 	gwsvc.NewLLMProviderDeploymentService,
@@ -80,7 +80,6 @@ var serviceProviderSet = wire.NewSet(
 	gwsvc.NewGatewayInternalAPIService,
 	gwsvc.NewCatalogService,
 	gwsvc.NewAgentConfigurationService,
-	gwsvc.NewLLMTemplateStore,
 	gwsvc.NewAIApplicationService,
 	gwsvc.NewAgentGatewayService,
 )
@@ -237,10 +236,6 @@ func ProvidePlatformGatewayService(
 
 func ProvideGatewayRepository(db *gorm.DB) gwrepo.GatewayRepository {
 	return gwrepo.NewGatewayRepo(db)
-}
-
-func ProvideLLMProviderTemplateRepository(db *gorm.DB) gwrepo.LLMProviderTemplateRepository {
-	return gwrepo.NewLLMProviderTemplateRepo(db)
 }
 
 func ProvideLLMProviderRepository(db *gorm.DB, secrets modkit.Secrets) gwrepo.LLMProviderRepository {

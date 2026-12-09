@@ -73,14 +73,13 @@ func Initialize(db *gorm.DB, logger *slog.Logger, coreAPI modkit.CoreAPI, settin
 	aiApplicationService := gwsvc.NewAIApplicationService(aiApplicationRepository, gatewayRepository, gatewayEventsService, logger)
 	agentConfigurationService := gwsvc.NewAgentConfigurationService(db, agentConfigurationRepository, envAgentModelMappingRepository, envAgentMCPMappingRepository, agentEnvConfigVariableRepository, llmProviderRepository, mcpProxyRepository, gatewayRepository, llmProxyService, mcpProxyService, llmProxyDeploymentService, llmProxyAPIKeyService, gatewayEventsService, apiKeyRepository, coreAPI, llmProviderAPIKeyService, aiApplicationService, logger)
 	gatewayController := gwctl.NewGatewayController(platformGatewayService, coreAPI, agentConfigurationService)
-	llmProviderTemplateRepository := ProvideLLMProviderTemplateRepository(db)
-	llmTemplateStore := gwsvc.NewLLMTemplateStore()
-	llmProviderTemplateService := gwsvc.NewLLMProviderTemplateService(llmProviderTemplateRepository, llmTemplateStore)
+	llmProviderTemplateConfigRepository := gwrepo.NewLLMProviderTemplateConfigRepo(db)
+	llmProviderTemplateConfigService := gwsvc.NewLLMProviderTemplateConfigService(llmProviderTemplateConfigRepository, coreAPI)
 	artifactRepository := ProvideArtifactRepository(db, store)
-	llmProviderService := gwsvc.NewLLMProviderService(db, llmProviderRepository, llmProviderTemplateRepository, llmTemplateStore, llmProxyRepository, artifactRepository, gatewayRepository, deploymentRepository, envAgentModelMappingRepository, llmProviderAPIKeyService)
-	llmProviderDeploymentService := gwsvc.NewLLMProviderDeploymentService(txRunner, deploymentRepository, llmProviderRepository, llmProviderTemplateRepository, gatewayRepository, gatewayEventsService, core)
+	llmProviderService := gwsvc.NewLLMProviderService(db, llmProviderRepository, coreAPI, llmProxyRepository, artifactRepository, gatewayRepository, deploymentRepository, envAgentModelMappingRepository, llmProviderAPIKeyService)
+	llmProviderDeploymentService := gwsvc.NewLLMProviderDeploymentService(txRunner, deploymentRepository, llmProviderRepository, gatewayRepository, gatewayEventsService, core)
 	permissions := gwsvc.NewPermissions()
-	llmController := gwctl.NewLLMController(llmProviderTemplateService, llmProviderService, llmProxyService, llmProviderDeploymentService, llmProxyDeploymentService, artifactRepository, coreAPI, permissions)
+	llmController := gwctl.NewLLMController(llmProviderTemplateConfigService, llmProviderService, llmProxyService, llmProviderDeploymentService, llmProxyDeploymentService, artifactRepository, coreAPI, permissions)
 	llmDeploymentController := gwctl.NewLLMDeploymentController(llmProviderDeploymentService)
 	llmProviderAPIKeyController := gwctl.NewLLMProviderAPIKeyController(llmProviderAPIKeyService)
 	llmProxyAPIKeyController := gwctl.NewLLMProxyAPIKeyController(llmProxyAPIKeyService)
@@ -136,7 +135,6 @@ func Initialize(db *gorm.DB, logger *slog.Logger, coreAPI modkit.CoreAPI, settin
 		DeploymentTimeoutSweeper:     deploymentTimeoutSweeper,
 		ReconcileWorker:              worker,
 		DefaultGatewaySeeder:         defaultGatewaySeeder,
-		LLMTemplateStore:             llmTemplateStore,
 		WebSocketManager:             manager,
 		EventHub:                     eventHub,
 		LLMProviderService:           llmProviderService,
@@ -156,9 +154,7 @@ func Initialize(db *gorm.DB, logger *slog.Logger, coreAPI modkit.CoreAPI, settin
 // wire.go:
 
 var repositoryProviderSet = wire.NewSet(
-	ProvideGatewayRepository,
-	ProvideLLMProviderTemplateRepository,
-	ProvideLLMProviderRepository,
+	ProvideGatewayRepository, gwrepo.NewLLMProviderTemplateConfigRepo, ProvideLLMProviderRepository,
 	ProvideLLMProxyRepository,
 	ProvideMCPProxyRepository, gwrepo.NewMCPProxyEndpointRepository, ProvideDeploymentRepository,
 	ProvidePlatformAgentExposureRepository,
@@ -170,7 +166,7 @@ var repositoryProviderSet = wire.NewSet(
 )
 
 var serviceProviderSet = wire.NewSet(gwsvc.NewA2ACardFetcher, gwsvc.NewA2ACardReconcilerService, gwsvc.NewConfiguredDeploymentTimeoutSweeper, gwsvc.NewA2AAgentCardService, ProvideTxRunner, gwsvc.NewAgentExposurePublisher, gwsvc.NewA2APublisher, gwsvc.NewA2AProxyService, ProvideA2AProxyHooks,
-	ProvidePlatformGatewayService, gwsvc.NewLLMProviderTemplateService, gwsvc.NewLLMProviderService, gwsvc.NewLLMProxyService, gwsvc.NewLLMProviderDeploymentService, gwsvc.NewLLMProviderAPIKeyService, gwsvc.NewLLMProxyAPIKeyService, gwsvc.NewAgentAPIKeyService, gwsvc.NewLLMProxyDeploymentService, gwsvc.NewMCPProxyService, gwsvc.NewIdentityDirectory, gwsvc.NewSubscriptionPlans, gwsvc.NewSubscriptionArtifacts, gwsvc.NewPermissions, gwsecret.NewStore, wire.Bind(new(identityv1.Directory), new(*gwsvc.IdentityDirectory)), wire.Bind(new(modkit.Secrets), new(*gwsecret.Store)), gwsvc.NewMCPProxyScopeService, wire.Bind(new(gwsvc.MCPProxyRedeployer), new(*gwsvc.MCPProxyService)), wire.Bind(new(gwctl.MCPResourceServerIdentifierResolver), new(*gwsvc.MCPProxyService)), gwsvc.NewGatewayInternalAPIService, gwsvc.NewCatalogService, gwsvc.NewAgentConfigurationService, gwsvc.NewLLMTemplateStore, gwsvc.NewAIApplicationService, gwsvc.NewAgentGatewayService,
+	ProvidePlatformGatewayService, gwsvc.NewLLMProviderTemplateConfigService, gwsvc.NewLLMProviderService, gwsvc.NewLLMProxyService, gwsvc.NewLLMProviderDeploymentService, gwsvc.NewLLMProviderAPIKeyService, gwsvc.NewLLMProxyAPIKeyService, gwsvc.NewAgentAPIKeyService, gwsvc.NewLLMProxyDeploymentService, gwsvc.NewMCPProxyService, gwsvc.NewIdentityDirectory, gwsvc.NewSubscriptionPlans, gwsvc.NewSubscriptionArtifacts, gwsvc.NewPermissions, gwsecret.NewStore, wire.Bind(new(identityv1.Directory), new(*gwsvc.IdentityDirectory)), wire.Bind(new(modkit.Secrets), new(*gwsecret.Store)), gwsvc.NewMCPProxyScopeService, wire.Bind(new(gwsvc.MCPProxyRedeployer), new(*gwsvc.MCPProxyService)), wire.Bind(new(gwctl.MCPResourceServerIdentifierResolver), new(*gwsvc.MCPProxyService)), gwsvc.NewGatewayInternalAPIService, gwsvc.NewCatalogService, gwsvc.NewAgentConfigurationService, gwsvc.NewAIApplicationService, gwsvc.NewAgentGatewayService,
 )
 
 var controllerProviderSet = wire.NewSet(gwctl.NewGatewayController, gwctl.NewLLMController, gwctl.NewLLMDeploymentController, gwctl.NewLLMProviderAPIKeyController, gwctl.NewLLMProxyAPIKeyController, gwctl.NewAgentAPIKeyController, gwctl.NewA2AAgentCardController, gwctl.NewA2AProxyController, gwctl.NewLLMProxyDeploymentController, gwctl.NewMCPProxyController, ProvideWebSocketController, gwctl.NewGatewayInternalController, gwctl.NewCatalogController, gwctl.NewAgentConfigurationController, gwctl.NewMCPProxyScopeController, gwctl.NewAgentIdentityController, gwctl.NewAgentGatewayController)
@@ -283,10 +279,6 @@ func ProvidePlatformGatewayService(
 
 func ProvideGatewayRepository(db *gorm.DB) gwrepo.GatewayRepository {
 	return gwrepo.NewGatewayRepo(db)
-}
-
-func ProvideLLMProviderTemplateRepository(db *gorm.DB) gwrepo.LLMProviderTemplateRepository {
-	return gwrepo.NewLLMProviderTemplateRepo(db)
 }
 
 func ProvideLLMProviderRepository(db *gorm.DB, secrets modkit.Secrets) gwrepo.LLMProviderRepository {

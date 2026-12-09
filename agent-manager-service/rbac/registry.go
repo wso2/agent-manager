@@ -36,6 +36,7 @@ var CorePermissions = []Permission{
 	EnvironmentCreate, EnvironmentRead, EnvironmentUpdate, EnvironmentDelete,
 	AgentCreate, AgentRead, AgentUpdate, AgentDelete, AgentBuild,
 	AgentSuspend, AgentTokenManage,
+	LLMProviderTemplateCreate, LLMProviderTemplateRead, LLMProviderTemplateUpdate, LLMProviderTemplateDelete,
 	EventsRead, EventsManage,
 	RoleCreate, RoleRead, RoleUpdate, RoleDelete,
 	GroupCreate, GroupRead, GroupUpdate, GroupDelete,

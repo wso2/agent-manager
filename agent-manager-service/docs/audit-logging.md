@@ -447,9 +447,7 @@ AI Gateway actions (`modules/aigateway/gwaudit/gwaudit.go`), all 66 the module's
 | `ai_gateway:gateway:remove_identity_provider` | credential | 4 critical | `gatewayName`, `identityProviderName`, `issuer`, `jwksUri`, `skipTlsVerify` |
 | `ai_gateway:gateway:set_identity_provider` | credential | 4 critical | `gatewayName`, `identityProviderName`, `issuer`, `jwksUri`, `skipTlsVerify` |
 | `ai_gateway:gateway:update` | config | 2 notice | `environment`, `gatewayName`, `gatewayType`, `requestedOrgId`, `vhost` |
-| `ai_gateway:llm_provider_template:create` | config | 1 info | — |
-| `ai_gateway:llm_provider_template:delete` | config | 2 notice | — |
-| `ai_gateway:llm_provider_template:update` | config | 1 info | — |
+| `ai_gateway:llm_provider_template_gateway:update` | config | 1 info | — |
 | `ai_gateway:llm_provider:create` | config | 1 info | — |
 | `ai_gateway:llm_provider:delete` | config | 2 notice | — |
 | `ai_gateway:llm_provider:read` | read | 1 info | — |

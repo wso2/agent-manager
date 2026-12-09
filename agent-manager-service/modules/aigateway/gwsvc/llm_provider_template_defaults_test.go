@@ -17,33 +17,30 @@
 package gwsvc
 
 import (
+	"context"
 	"errors"
 	"testing"
 
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"gorm.io/gorm"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo/gwrepomocks"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
 // mistralaiLikeTemplate mirrors the shape the built-in templates actually serve, as
 // observed live: an endpoint URL plus an api-key auth block with a "Bearer " prefix.
-func mistralaiLikeTemplate() *gwmodels.LLMProviderTemplate {
-	return &gwmodels.LLMProviderTemplate{
-		Handle: "mistralai",
-		Metadata: &gwmodels.LLMProviderTemplateMetadata{
-			EndpointURL: "https://api.mistral.ai",
-			Auth: &gwmodels.LLMProviderTemplateAuth{
-				Type:        "api-key",
-				Header:      "Authorization",
-				ValuePrefix: "Bearer ",
-			},
-		},
+func mistralaiLikeTemplate() modkit.LLMProviderTemplate {
+	return modkit.LLMProviderTemplate{
+		Handle:          "mistralai",
+		BuiltIn:         true,
+		EndpointURL:     "https://api.mistral.ai",
+		AuthType:        "api-key",
+		AuthHeader:      "Authorization",
+		AuthValuePrefix: "Bearer ",
 	}
 }
 
@@ -146,7 +143,7 @@ func TestApplyTemplateUpstreamDefaults_URLOnlyStillGetsTheAuthScheme(t *testing.
 func TestApplyTemplateUpstreamDefaults_TemplateWithoutMetadataChangesNothing(t *testing.T) {
 	provider := providerWithUpstream(nil)
 
-	applyTemplateUpstreamDefaults(provider, &gwmodels.LLMProviderTemplate{Handle: "bare"})
+	applyTemplateUpstreamDefaults(provider, modkit.LLMProviderTemplate{Handle: "bare"})
 
 	assert.Nil(t, provider.Configuration.Upstream)
 }
@@ -163,113 +160,43 @@ func TestValidateProviderVersion(t *testing.T) {
 	}
 }
 
-// serviceWithTemplateRepo builds a service whose built-in store is empty, so
-// resolveTemplate always falls through to the org-template repository.
-func serviceWithTemplateRepo(
-	getByHandle func(handle, ouID string) (*gwmodels.LLMProviderTemplate, error),
-) *LLMProviderService {
-	return &LLMProviderService{
-		templateStore: NewLLMTemplateStore(),
-		templateRepo: &gwrepomocks.LLMProviderTemplateRepositoryMock{
-			GetByHandleFunc: getByHandle,
-		},
-	}
+// serviceWithTemplates builds a service that reads templates through a core
+// answering with get.
+func serviceWithTemplates(get func(ctx context.Context, orgID, handle string) (modkit.LLMProviderTemplate, error)) *LLMProviderService {
+	return &LLMProviderService{core: &gwtest.Core{GetLLMProviderTemplateFunc: get}}
 }
 
-func TestResolveTemplate_PrefersBuiltIn(t *testing.T) {
-	store := NewLLMTemplateStore()
-	store.Load([]*gwmodels.LLMProviderTemplate{mistralaiLikeTemplate()})
-	// templateRepo left nil: a built-in hit must not reach the database.
-	svc := &LLMProviderService{templateStore: store}
-
-	resolved, err := svc.resolveTemplate("mistralai", "ou-acme")
-
-	require.NoError(t, err)
-	assert.Equal(t, "https://api.mistral.ai", resolved.Metadata.EndpointURL)
-}
-
-func TestResolveTemplate_FallsBackToOrgTemplate(t *testing.T) {
-	custom := &gwmodels.LLMProviderTemplate{
-		Handle:   "inhouse",
-		Metadata: &gwmodels.LLMProviderTemplateMetadata{EndpointURL: "https://llm.internal"},
-	}
-	svc := serviceWithTemplateRepo(func(handle, ouID string) (*gwmodels.LLMProviderTemplate, error) {
+func TestResolveTemplate_ReadsTheCoreTemplate(t *testing.T) {
+	svc := serviceWithTemplates(func(_ context.Context, orgID, handle string) (modkit.LLMProviderTemplate, error) {
 		assert.Equal(t, "inhouse", handle)
-		assert.Equal(t, "ou-acme", ouID)
-		return custom, nil
+		assert.Equal(t, "ou-acme", orgID)
+		return modkit.LLMProviderTemplate{Handle: handle, EndpointURL: "https://llm.internal"}, nil
 	})
 
-	resolved, err := svc.resolveTemplate("inhouse", "ou-acme")
+	resolved, err := svc.resolveTemplate(context.Background(), "inhouse", "ou-acme")
 
 	require.NoError(t, err)
-	assert.Equal(t, "https://llm.internal", resolved.Metadata.EndpointURL)
+	assert.Equal(t, "https://llm.internal", resolved.EndpointURL)
 }
 
 func TestResolveTemplate_UnknownHandleIsTemplateNotFound(t *testing.T) {
-	svc := serviceWithTemplateRepo(func(_, _ string) (*gwmodels.LLMProviderTemplate, error) {
-		return nil, gorm.ErrRecordNotFound
+	svc := serviceWithTemplates(func(context.Context, string, string) (modkit.LLMProviderTemplate, error) {
+		return modkit.LLMProviderTemplate{}, modkit.ErrNotFound
 	})
 
-	_, err := svc.resolveTemplate("ghost", "ou-acme")
+	_, err := svc.resolveTemplate(context.Background(), "ghost", "ou-acme")
 
 	assert.ErrorIs(t, err, gwerr.ErrLLMProviderTemplateNotFound)
 }
 
-func TestResolveTemplate_RepositoryErrorIsNotMaskedAsNotFound(t *testing.T) {
+func TestResolveTemplate_CoreErrorIsNotMaskedAsNotFound(t *testing.T) {
 	boom := errors.New("connection refused")
-	svc := serviceWithTemplateRepo(func(_, _ string) (*gwmodels.LLMProviderTemplate, error) {
-		return nil, boom
+	svc := serviceWithTemplates(func(context.Context, string, string) (modkit.LLMProviderTemplate, error) {
+		return modkit.LLMProviderTemplate{}, boom
 	})
 
-	_, err := svc.resolveTemplate("inhouse", "ou-acme")
+	_, err := svc.resolveTemplate(context.Background(), "inhouse", "ou-acme")
 
 	assert.ErrorIs(t, err, boom)
 	assert.NotErrorIs(t, err, gwerr.ErrLLMProviderTemplateNotFound)
-}
-
-// The built-in templates live in one process-wide store whose Get copies only one
-// level deep: Metadata is cloned, but Metadata.Auth is a pointer the clone shares with
-// the store. Handing those fields to a provider by reference would let one
-// organization's create rewrite the template every other organization then resolves,
-// so the defaults must be copied in.
-func TestApplyTemplateUpstreamDefaults_LeavesTheSharedStoreTemplateIntact(t *testing.T) {
-	store := NewLLMTemplateStore()
-	store.Load([]*gwmodels.LLMProviderTemplate{mistralaiLikeTemplate()})
-	svc := &LLMProviderService{templateStore: store}
-
-	resolved, err := svc.resolveTemplate("mistralai", "ou-acme")
-	require.NoError(t, err)
-
-	provider := providerWithUpstream(&gwmodels.UpstreamConfig{
-		Main: &gwmodels.UpstreamEndpoint{
-			Auth: &gwmodels.UpstreamAuth{Value: strPtr("sk-caller-key")},
-		},
-	})
-	applyTemplateUpstreamDefaults(provider, resolved)
-
-	// Write through every pointer the provider now holds. Aliased defaults would
-	// carry these writes back into the store.
-	auth := provider.Configuration.Upstream.Main.Auth
-	*auth.Type = "tampered-type"
-	*auth.Header = "X-Tampered"
-	*auth.Value = "tampered-value"
-
-	stored := store.Get("mistralai")
-	require.NotNil(t, stored.Metadata.Auth)
-	assert.Equal(t, "api-key", stored.Metadata.Auth.Type)
-	assert.Equal(t, "Authorization", stored.Metadata.Auth.Header)
-	assert.Equal(t, "Bearer ", stored.Metadata.Auth.ValuePrefix)
-	assert.Equal(t, "https://api.mistral.ai", stored.Metadata.EndpointURL)
-}
-
-func TestSummarizeDeploymentFailures_NamesEachGateway(t *testing.T) {
-	summary := summarizeDeploymentFailures([]DeploymentResult{
-		{GatewayID: "gw-1", Success: false, Error: "upstream url is required"},
-		{GatewayID: "gw-2", Success: true},
-		{GatewayID: "gw-3", Success: false, Error: "gateway offline"},
-	})
-
-	assert.Contains(t, summary, "gw-1: upstream url is required")
-	assert.Contains(t, summary, "gw-3: gateway offline")
-	assert.NotContains(t, summary, "gw-2")
 }

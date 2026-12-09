@@ -4955,7 +4955,6 @@ paths:
 
   /llm-provider-templates:
     post:
-      x-amp-module: ai-gateway
       tags:
         - LLM Provider Templates
       summary: Create a new LLM provider template
@@ -4968,8 +4967,6 @@ paths:
             schema:
               $ref: "#/components/schemas/LlmProviderTemplateDocument"
       responses:
-        "501":
-          $ref: "#/components/responses/ModuleDisabled"
         "201":
           description: Template created successfully
           content:
@@ -4989,7 +4986,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: Template already exists
+          description: A template with this handle already exists, or it is a built-in template's (code TEMPLATE_READ_ONLY)
           content:
             application/json:
               schema:
@@ -5002,11 +4999,10 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
 
     get:
-      x-amp-module: ai-gateway
       tags:
         - LLM Provider Templates
       summary: List all LLM provider templates
-      description: Retrieve a paginated list of LLM provider templates, built-in ones first.
+      description: Retrieve a paginated list of LLM provider templates, the built-in ones first, then the organization's.
       operationId: listLLMProviderTemplates
       parameters:
         - name: limit
@@ -5027,8 +5023,6 @@ paths:
             minimum: 0
             default: 0
       responses:
-        "501":
-          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Successfully retrieved template list
           content:
@@ -5064,15 +5058,12 @@ paths:
           type: string
 
     get:
-      x-amp-module: ai-gateway
       tags:
         - LLM Provider Templates
       summary: Get LLM provider template details
       description: Retrieve detailed information about a specific template
       operationId: getLLMProviderTemplate
       responses:
-        "501":
-          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Successfully retrieved template
           content:
@@ -5105,7 +5096,6 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
 
     put:
-      x-amp-module: ai-gateway
       tags:
         - LLM Provider Templates
       summary: Update LLM provider template
@@ -5118,8 +5108,6 @@ paths:
             schema:
               $ref: "#/components/schemas/LlmProviderTemplateDocument"
       responses:
-        "501":
-          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Template updated successfully
           content:
@@ -5138,8 +5126,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
-        "403":
-          description: Built-in templates cannot be modified
+        "409":
+          description: Built-in templates cannot be changed (code TEMPLATE_READ_ONLY)
           content:
             application/json:
               schema:
@@ -5158,15 +5146,12 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
 
     delete:
-      x-amp-module: ai-gateway
       tags:
         - LLM Provider Templates
       summary: Delete LLM provider template
-      description: Delete an LLM provider template
+      description: Delete an LLM provider template. Built-in templates cannot be deleted.
       operationId: deleteLLMProviderTemplate
       responses:
-        "501":
-          $ref: "#/components/responses/ModuleDisabled"
         "204":
           description: Template deleted successfully
         "400":
@@ -5181,8 +5166,99 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
-        "403":
-          description: Built-in templates cannot be deleted
+        "404":
+          description: Template not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: The template is built in (code TEMPLATE_READ_ONLY), or LLM providers use it
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /llm-provider-templates/{templateId}/gateway-config:
+    parameters:
+      - name: templateId
+        in: path
+        required: true
+        description: Template handle
+        schema:
+          type: string
+
+    get:
+      x-amp-module: ai-gateway
+      tags:
+        - LLM Provider Templates
+      summary: Get an LLM provider template's gateway settings
+      description: How the AI Gateway reads token counts and model names from the traffic of providers on this template.
+      operationId: getLLMProviderTemplateGatewayConfig
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: The template's gateway settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LlmProviderTemplateGatewayConfig"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Template not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+    put:
+      x-amp-module: ai-gateway
+      tags:
+        - LLM Provider Templates
+      summary: Set an LLM provider template's gateway settings
+      description: Replace the template's gateway settings. Built-in templates' settings cannot be changed.
+      operationId: updateLLMProviderTemplateGatewayConfig
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LlmProviderTemplateGatewayConfig"
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: The template's gateway settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LlmProviderTemplateGatewayConfig"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized
           content:
             application/json:
               schema:
@@ -5194,7 +5270,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: Template is used by one or more LLM providers
+          description: Built-in templates' settings cannot be changed (code TEMPLATE_READ_ONLY)
           content:
             application/json:
               schema:
@@ -11941,7 +12017,7 @@ components:
           enum:
             - LlmProviderTemplate
         metadata:
-          $ref: "#/components/schemas/GatewayDocumentMetadata"
+          $ref: "#/components/schemas/DocumentMetadata"
         spec:
           $ref: "#/components/schemas/LlmProviderTemplateSpec"
         status:
@@ -11964,6 +12040,10 @@ components:
           example: Default OpenAI template
         metadata:
           $ref: "#/components/schemas/LLMProviderTemplateMetadata"
+    LlmProviderTemplateGatewayConfig:
+      type: object
+      description: Where the AI Gateway finds token counts and model names in the traffic of providers on a template.
+      properties:
         promptTokens:
           $ref: "#/components/schemas/ExtractionIdentifier"
         completionTokens:

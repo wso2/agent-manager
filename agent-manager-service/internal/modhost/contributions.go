@@ -322,6 +322,14 @@ func (unimplementedCore) LockAgent(context.Context, *gorm.DB, string, string) (m
 	return modkit.Agent{}, modkit.ErrNotImplemented
 }
 
+func (unimplementedCore) GetLLMProviderTemplate(context.Context, string, string) (modkit.LLMProviderTemplate, error) {
+	return modkit.LLMProviderTemplate{}, modkit.ErrNotImplemented
+}
+
+func (unimplementedCore) ListLLMProviderTemplates(context.Context, string) ([]modkit.LLMProviderTemplate, error) {
+	return nil, modkit.ErrNotImplemented
+}
+
 func (unimplementedCore) EnsureOrg(context.Context, string) (modkit.Org, error) {
 	return modkit.Org{}, modkit.ErrNotImplemented
 }

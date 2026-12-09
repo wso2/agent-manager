@@ -32,6 +32,8 @@ const (
 	// ErrCodeIdentityProviderUnsupported: a custom identity provider was added to a gateway
 	// whose identityProviderMode is UNSUPPORTED.
 	ErrCodeIdentityProviderUnsupported = "IDENTITY_PROVIDER_UNSUPPORTED"
+	// ErrCodeTemplateReadOnly: a built-in LLM provider template's gateway settings cannot be changed.
+	ErrCodeTemplateReadOnly = "TEMPLATE_READ_ONLY"
 )
 
 // The core resources a gateway route addresses by name, when they do not
@@ -81,16 +83,14 @@ var (
 	ErrGatewayIdentityProviderUnsupported = errors.New("custom identity providers can't be added to this gateway: its configuration is managed outside Agent Manager")
 	// ErrGatewayServesEnvironment is returned when unmapping a gateway from an environment whose
 	// agents, MCP proxies or LLM proxies are still placed on it. Maps to 409.
-	ErrGatewayServesEnvironment    = errors.New("gateway still serves the environment's artifacts")
-	ErrDeploymentNotFound          = errors.New("deployment not found")
-	ErrSystemTemplateImmutable     = errors.New("system templates cannot be modified or deleted")
-	ErrSystemTemplateOverride      = errors.New("cannot create user template with same handle as system template")
+	ErrGatewayServesEnvironment = errors.New("gateway still serves the environment's artifacts")
+	ErrDeploymentNotFound       = errors.New("deployment not found")
+	// ErrSystemTemplateImmutable: a built-in template's gateway settings ship with the module. Maps to 409.
+	ErrSystemTemplateImmutable     = errors.New("built-in LLM provider templates' gateway settings cannot be changed")
 	ErrGatewayHasDeployments       = errors.New("cannot delete gateway: it has active API deployments. Please undeploy all APIs before deleting the gateway")
 	ErrAPINotFound                 = errors.New("API not found")
 	ErrDeploymentNotActive         = errors.New("deployment not active")
 	ErrLLMProviderTemplateNotFound = errors.New("LLM provider template not found")
-	ErrLLMProviderTemplateExists   = errors.New("LLM provider template already exists")
-	ErrLLMProviderTemplateInUse    = errors.New("cannot delete LLM provider template: LLM providers use it. Switch those providers to another template or delete them first")
 	ErrLLMProviderNotFound         = errors.New("LLM provider not found")
 	ErrLLMProviderExists           = errors.New("LLM provider already exists")
 	ErrLLMProviderHasProxies       = errors.New("cannot delete LLM provider: it has associated LLM proxies. Please delete all proxies before deleting the provider")

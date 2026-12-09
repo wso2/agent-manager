@@ -115,6 +115,26 @@ Unique: (org_id, name); (org_id, id) for child composite keys.
 - OpenChoreo's data-plane reference, DNS prefix and pipeline fields are not carried over.
 - The full product adds more rows here, plus a pipeline table, without changing the per-environment tables.
 
+## LLM provider templates
+
+### llm_provider_templates
+
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| id | ID | no | PK |
+| org_id | ID | no | The organization's id; no foreign key. |
+| handle | short text (255) | no | What providers name the template by. Immutable. |
+| display_name | short text (255) | no | |
+| description | text (1024) | yes | |
+| metadata | JSON | yes | The upstream a provider on the template starts with: endpoint URL, auth type, header and value prefix, logo and OpenAPI spec URLs. |
+| created_by | short text (255) | yes | |
+| created_at, updated_at | time | no | |
+
+Unique: (org_id, handle).
+
+- Only an organization's own templates are stored. The built-in ones (`openai`, `anthropic`, ...) ship in code (`models/llm_provider_template_builtins.go`), are listed first and are read-only; their handles can't be taken.
+- A delete runs the modules' delete hooks for `llm_provider_template`; the AI Gateway's removes its settings of the template.
+
 ## Agents and secrets
 
 Lite has external agents only. Runtime tables (build settings, builds, deployments, env vars, resources, health checks, instrumentation) are added later if hosted agents land in Lite.
@@ -242,7 +262,7 @@ Common changes to every existing table here: `ou_id` becomes `org_id`, the organ
 
 ### LLM
 
-- `llm_provider_templates`: org templates only (built-ins ship in code, `modules/aigateway/resources/builtin_llm_templates.go`). org_id NOT NULL, unique (org_id, handle). `is_system` dropped.
+- `mod_ai_gateway_llm_provider_templates`: the gateway settings (token extraction) of the core's org templates, PK (org_id, template_handle); the template itself is the core's `llm_provider_templates`. Built-in templates' settings ship in code (`modules/aigateway/resources/builtin_llm_templates.go`). The module's template finalize hook deletes the row with the template.
 - `llm_providers`: id = artifact id. The upstream API key is in the module's secret store; `configuration` carries its path as `secretRef` ([modules.md](ai-gateway.md#where-the-gateway-stands)).
 - `llm_proxies`: id = artifact id. project_id (no key into `projects`). provider_id → llm_providers, restrict (a provider in use can't be deleted). Upstream auth, including the key minted on the provider for a proxy, is in the module's secret store; `configuration` carries its path as `secretRef`.
 

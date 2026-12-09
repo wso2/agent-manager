@@ -23,15 +23,11 @@ import (
 
 // RegisterLLMRoutes registers all LLM-related routes
 func RegisterLLMRoutes(rr Router, ctrl gwctl.LLMController) {
-	// LLM Provider Templates
-	rr.HandleFuncWithValidationAndAuthz("POST /llm-provider-templates", gwperm.LLMProviderTemplateCreate,
-		rr.Track("amp.connections.create-llm-provider.template", actionDims("created-provider-template"), ctrl.CreateLLMProviderTemplate))
-	rr.HandleFuncWithValidationAndAuthz("GET /llm-provider-templates", gwperm.LLMProviderTemplateRead, ctrl.ListLLMProviderTemplates)
-	rr.HandleFuncWithValidationAndAuthz("GET /llm-provider-templates/{templateId}", gwperm.LLMProviderTemplateRead, ctrl.GetLLMProviderTemplate)
-	rr.HandleFuncWithValidationAndAuthz("PUT /llm-provider-templates/{templateId}", gwperm.LLMProviderTemplateUpdate,
-		rr.Track("amp.connections.create-llm-provider.template", actionDims("updated-provider-template"), ctrl.UpdateLLMProviderTemplate))
-	rr.HandleFuncWithValidationAndAuthz("DELETE /llm-provider-templates/{templateId}", gwperm.LLMProviderTemplateDelete,
-		rr.Track("amp.connections.create-llm-provider.template", actionDims("deleted-provider-template"), ctrl.DeleteLLMProviderTemplate))
+	// The gateway settings of the core's LLM provider templates
+	rr.HandleFuncWithValidationAndAuthz("GET /llm-provider-templates/{templateId}/gateway-config", gwperm.LLMProviderGatewayRead,
+		ctrl.GetLLMProviderTemplateGatewayConfig)
+	rr.HandleFuncWithValidationAndAuthz("PUT /llm-provider-templates/{templateId}/gateway-config", gwperm.LLMProviderGatewayUpdate,
+		ctrl.UpdateLLMProviderTemplateGatewayConfig)
 
 	registerLLMProviderRoutes(rr, ctrl)
 	rr.HandleFuncWithValidationAndAuthz("GET /llm-providers/policies", gwperm.LLMProviderRead, ctrl.ListAvailableLLMPolicies)

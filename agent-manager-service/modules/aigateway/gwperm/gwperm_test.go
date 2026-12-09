@@ -35,11 +35,11 @@ func TestEnvironmentTierScopes(t *testing.T) {
 	}
 }
 
-// TestActions checks the module's 42 permissions: <resource>:<action> in snake_case, unique,
+// TestActions checks the module's 40 permissions: <resource>:<action> in snake_case, unique,
 // and every role grant names one of them.
 func TestActions(t *testing.T) {
-	if len(Actions) != 42 {
-		t.Errorf("%d permissions, want 42", len(Actions))
+	if len(Actions) != 40 {
+		t.Errorf("%d permissions, want 40", len(Actions))
 	}
 	name := regexp.MustCompile(`^[a-z][a-z0-9_]*:[a-z][a-z0-9_]*$`)
 	var names []string

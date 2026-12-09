@@ -46,6 +46,7 @@ var controllerConstructors = []any{
 	controllers.NewEnvironmentController,
 	controllers.NewIdentityController,
 	controllers.NewEventsController,
+	controllers.NewLLMProviderTemplateController,
 }
 
 // gatewayControllerConstructors is every controller constructor the gateway

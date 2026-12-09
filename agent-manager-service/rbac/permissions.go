@@ -98,6 +98,14 @@ const (
 	AgentTokenManage Permission = "agent:token_manage"
 )
 
+// LLM provider template permissions
+const (
+	LLMProviderTemplateCreate Permission = "llm_provider_template:create"
+	LLMProviderTemplateRead   Permission = "llm_provider_template:read"
+	LLMProviderTemplateUpdate Permission = "llm_provider_template:update"
+	LLMProviderTemplateDelete Permission = "llm_provider_template:delete"
+)
+
 // Events permissions — event destinations, org subscriptions and the org's
 // delivery log, granted to Admin only. Project and agent subscriptions are
 // part of the project or agent and use their read and update permissions.

@@ -61,7 +61,7 @@ func GetOrDefaultProxyConfig(cfg *apiv1.LLMProxyConfig) apiv1.LLMProxyConfig {
 	return *cfg
 }
 
-// ---- LLM Provider Template Conversions ----
+// ---- LLM Provider Template Gateway Settings ----
 
 // ConvertSpecToModelExtractionIdentifier converts spec to model ExtractionIdentifier
 func ConvertSpecToModelExtractionIdentifier(ei *apiv1.ExtractionIdentifier) *gwmodels.ExtractionIdentifier {
@@ -85,44 +85,28 @@ func ConvertModelToSpecExtractionIdentifier(ei *gwmodels.ExtractionIdentifier) *
 	}
 }
 
-// ConvertSpecToModelLLMProviderTemplateMetadata converts spec to model LLMProviderTemplateMetadata
-func ConvertSpecToModelLLMProviderTemplateMetadata(meta *apiv1.LLMProviderTemplateMetadata) *gwmodels.LLMProviderTemplateMetadata {
-	if meta == nil {
-		return nil
+// LLMProviderTemplateGatewayConfig renders a template's gateway settings.
+func LLMProviderTemplateGatewayConfig(cfg gwmodels.TokenExtraction) apiv1.LlmProviderTemplateGatewayConfig {
+	return apiv1.LlmProviderTemplateGatewayConfig{
+		PromptTokens:     ConvertModelToSpecExtractionIdentifier(cfg.PromptTokens),
+		CompletionTokens: ConvertModelToSpecExtractionIdentifier(cfg.CompletionTokens),
+		TotalTokens:      ConvertModelToSpecExtractionIdentifier(cfg.TotalTokens),
+		RemainingTokens:  ConvertModelToSpecExtractionIdentifier(cfg.RemainingTokens),
+		RequestModel:     ConvertModelToSpecExtractionIdentifier(cfg.RequestModel),
+		ResponseModel:    ConvertModelToSpecExtractionIdentifier(cfg.ResponseModel),
 	}
-	metadata := &gwmodels.LLMProviderTemplateMetadata{
-		EndpointURL:    ptrToString(meta.EndpointUrl),
-		LogoURL:        ptrToString(meta.LogoUrl),
-		OpenapiSpecURL: ptrToString(meta.OpenapiSpecUrl),
-	}
-	if meta.Auth != nil {
-		metadata.Auth = &gwmodels.LLMProviderTemplateAuth{
-			Type:        ptrToString(meta.Auth.Type),
-			Header:      ptrToString(meta.Auth.Header),
-			ValuePrefix: ptrToString(meta.Auth.ValuePrefix),
-		}
-	}
-	return metadata
 }
 
-// ConvertModelToSpecLLMProviderTemplateMetadata converts model to spec LLMProviderTemplateMetadata
-func ConvertModelToSpecLLMProviderTemplateMetadata(meta *gwmodels.LLMProviderTemplateMetadata) *apiv1.LLMProviderTemplateMetadata {
-	if meta == nil {
-		return nil
+// TokenExtractionFromSpec turns a put template's gateway settings into the model.
+func TokenExtractionFromSpec(cfg apiv1.LlmProviderTemplateGatewayConfig) gwmodels.TokenExtraction {
+	return gwmodels.TokenExtraction{
+		PromptTokens:     ConvertSpecToModelExtractionIdentifier(cfg.PromptTokens),
+		CompletionTokens: ConvertSpecToModelExtractionIdentifier(cfg.CompletionTokens),
+		TotalTokens:      ConvertSpecToModelExtractionIdentifier(cfg.TotalTokens),
+		RemainingTokens:  ConvertSpecToModelExtractionIdentifier(cfg.RemainingTokens),
+		RequestModel:     ConvertSpecToModelExtractionIdentifier(cfg.RequestModel),
+		ResponseModel:    ConvertSpecToModelExtractionIdentifier(cfg.ResponseModel),
 	}
-	metadata := &apiv1.LLMProviderTemplateMetadata{
-		EndpointUrl:    stringToPtr(meta.EndpointURL),
-		LogoUrl:        stringToPtr(meta.LogoURL),
-		OpenapiSpecUrl: stringToPtr(meta.OpenapiSpecURL),
-	}
-	if meta.Auth != nil {
-		metadata.Auth = &apiv1.LLMProviderTemplateAuth{
-			Type:        stringToPtr(meta.Auth.Type),
-			Header:      stringToPtr(meta.Auth.Header),
-			ValuePrefix: stringToPtr(meta.Auth.ValuePrefix),
-		}
-	}
-	return metadata
 }
 
 // ---- LLM Provider Conversions ----

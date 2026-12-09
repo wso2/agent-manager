@@ -44,9 +44,11 @@ var routeOptions = map[string][]modkit.RouteOption{
 	"DELETE /gateways/{gatewayID}/identity-providers/{name}": {modkit.Audit("gateway:remove_identity_provider"), modkit.AuditFailClosed()},
 
 	// Document routes keep v1's audit actions and webhook events, so reports don't split across the migration.
-	"POST /llm-providers":                {modkit.Audit("llm_provider:create")},
-	"PUT /llm-providers/{providerId}":    {modkit.Audit("llm_provider:update")},
-	"DELETE /llm-providers/{providerId}": {modkit.Audit("llm_provider:delete")},
+	"POST /llm-providers": {modkit.Audit("llm_provider:create")},
+	// A template's gateway settings are a part of a core resource the gateway keeps.
+	"PUT /llm-provider-templates/{templateId}/gateway-config": {modkit.Audit("llm_provider_template_gateway:update")},
+	"PUT /llm-providers/{providerId}":                         {modkit.Audit("llm_provider:update")},
+	"DELETE /llm-providers/{providerId}":                      {modkit.Audit("llm_provider:delete")},
 
 	"POST /mcp-proxies":                                  {modkit.Audit("mcp_server:create")},
 	"PUT /mcp-proxies/{proxyId}":                         {modkit.Audit("mcp_server:update")},
@@ -58,7 +60,6 @@ var routeOptions = map[string][]modkit.RouteOption{
 
 	"DELETE /agent-identities/groups/{groupID}":                              {modkit.Audit("agent_identity:delete")},
 	"DELETE /agent-identities/roles/{roleID}":                                {modkit.Audit("agent_identity:delete")},
-	"DELETE /llm-provider-templates/{templateId}":                            {modkit.Audit("llm_provider_template:delete")},
 	"DELETE /llm-providers/{providerId}/api-keys/{keyName}":                  {modkit.Audit("api_key:revoke"), modkit.AuditFailClosed()},
 	"DELETE /agents/{agentName}/a2a-proxy":                                   {modkit.Audit("agent:remove_a2a_proxy"), modkit.AuditFailClosed()},
 	"DELETE /agents/{agentName}/agent-card/source":                           {modkit.Audit("agent:remove_card_source"), modkit.AuditFailClosed()},
@@ -81,7 +82,6 @@ var routeOptions = map[string][]modkit.RouteOption{
 	"POST /agent-identities/roles":                                           {modkit.Audit("agent_identity:create")},
 	"POST /agent-identities/roles/{roleID}/assignments/add":                  {modkit.Audit("agent_identity:assign_role")},
 	"POST /agent-identities/roles/{roleID}/assignments/remove":               {modkit.Audit("agent_identity:unassign_role")},
-	"POST /llm-provider-templates":                                           {modkit.Audit("llm_provider_template:create")},
 	"POST /llm-providers/{providerId}/api-keys":                              {modkit.Audit("api_key:create"), modkit.AuditFailClosed()},
 	"POST /llm-providers/{providerId}/deployments/restore":                   {modkit.Audit("llm_provider:restore")},
 	"POST /agents/{agentName}/a2a-proxy/refresh":                             {modkit.Audit("agent:refresh_a2a_proxy")},
@@ -97,7 +97,6 @@ var routeOptions = map[string][]modkit.RouteOption{
 	"POST /llm-proxies/{proxyId}/deployments/restore":                        {modkit.Audit("llm_proxy:restore")},
 	"PUT /agent-identities/groups/{groupID}":                                 {modkit.Audit("agent_identity:update")},
 	"PUT /agent-identities/roles/{roleID}":                                   {modkit.Audit("agent_identity:update")},
-	"PUT /llm-provider-templates/{templateId}":                               {modkit.Audit("llm_provider_template:update")},
 	"PUT /llm-providers/{providerId}/api-keys/{keyName}":                     {modkit.Audit("api_key:rotate"), modkit.AuditFailClosed()},
 	"PUT /agents/{agentName}/deploy-settings":                                {modkit.Audit("agent:update_deploy_settings")},
 	"PUT /agents/{agentName}/a2a-proxy":                                      {modkit.Audit("agent:set_a2a_proxy"), modkit.AuditFailClosed()},

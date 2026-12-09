@@ -95,6 +95,23 @@ tables:
       - "status IN ('pending', 'in_progress', 'completed', 'failed')"
     indexes: [[status, next_retry_at]]
 
+  # --- LLM provider templates -----------------------------------------------------------------
+
+  # An organization's own templates. The built-in ones ship with the server and are not stored.
+  - name: llm_provider_templates
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: handle, type: text, size: 255}
+      - {name: display_name, type: text, size: 255}
+      - {name: description, type: text, size: 1024, nullable: true}
+      - {name: metadata, type: json, nullable: true}
+      - {name: created_by, type: text, size: 255, nullable: true}
+      - {name: created_at, type: time}
+      - {name: updated_at, type: time}
+    primary_key: [id]
+    unique: [[org_id, handle]]
+
   # --- Secrets ------------------------------------------------------------------------------
 
   - name: secrets

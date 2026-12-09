@@ -86,6 +86,15 @@ resources:
       - { name: Build, handle: build, description: "Trigger an agent build" }
       - { name: Suspend, handle: suspend, description: "Suspend or stop an agent deployment" }
       - { name: Manage Token, handle: token_manage, description: "Generate agent tokens" }
+  - name: LLM Provider Template
+    handle: llm_provider_template
+    parent: amp
+    description: LLM provider templates
+    actions:
+      - { name: Create, handle: create, description: "Create an LLM provider template" }
+      - { name: Read, handle: read, description: "View LLM provider templates" }
+      - { name: Update, handle: update, description: "Update an LLM provider template" }
+      - { name: Delete, handle: delete, description: "Delete an LLM provider template" }
   - name: Events
     handle: events
     parent: amp

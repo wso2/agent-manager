@@ -32,6 +32,8 @@ type Core struct {
 	GetEnvironmentFunc   func(ctx context.Context, orgID, envName string) (*modkit.Environment, error)
 	ListEnvironmentsFunc func(ctx context.Context, orgID string) ([]*modkit.Environment, error)
 	EnsureOrgFunc        func(ctx context.Context, orgID string) (modkit.Org, error)
+	// GetLLMProviderTemplateFunc answers GetLLMProviderTemplate.
+	GetLLMProviderTemplateFunc func(ctx context.Context, orgID, handle string) (modkit.LLMProviderTemplate, error)
 }
 
 var _ modkit.CoreAPI = (*Core)(nil)
@@ -99,6 +101,14 @@ func (c *Core) GetAgent(context.Context, string, string) (modkit.Agent, error) {
 	panic("gwtest.Core: GetAgent")
 }
 
+func (c *Core) GetLLMProviderTemplate(ctx context.Context, orgID, handle string) (modkit.LLMProviderTemplate, error) {
+	return c.GetLLMProviderTemplateFunc(ctx, orgID, handle)
+}
+
+func (c *Core) ListLLMProviderTemplates(context.Context, string) ([]modkit.LLMProviderTemplate, error) {
+	panic("gwtest.Core: ListLLMProviderTemplates")
+}
+
 func (c *Core) LockAgent(context.Context, *gorm.DB, string, string) (modkit.Agent, error) {
 	panic("gwtest.Core: LockAgent")
 }
@@ -117,6 +127,9 @@ func Merge(cur modkit.CoreAPI, next *Core) *Core {
 	}
 	if m.GetProjectFunc == nil {
 		m.GetProjectFunc = c.GetProjectFunc
+	}
+	if m.GetLLMProviderTemplateFunc == nil {
+		m.GetLLMProviderTemplateFunc = c.GetLLMProviderTemplateFunc
 	}
 	if m.GetEnvironmentFunc == nil {
 		m.GetEnvironmentFunc = c.GetEnvironmentFunc

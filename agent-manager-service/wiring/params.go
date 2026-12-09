@@ -58,8 +58,10 @@ type AppParams struct {
 	EnvironmentController   controllers.EnvironmentController
 	IdentityController      controllers.IdentityController
 	EventsController        controllers.EventsController
-	AgentThunderReconciler  services.AgentThunderReconcilerService
-	SecretJobWorker         services.SecretJobWorker
+	// LLMProviderTemplateController serves the LLM provider templates.
+	LLMProviderTemplateController controllers.LLMProviderTemplateController
+	AgentThunderReconciler        services.AgentThunderReconcilerService
+	SecretJobWorker               services.SecretJobWorker
 
 	// Services
 	InfraResourceManager     services.InfraResourceManager

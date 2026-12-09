@@ -31,13 +31,18 @@ import (
 // The module's tables reference core rows by id, without foreign keys. Its
 // delete hooks run whether the module is on or off: the agent's records the
 // teardown that revokes and undeploys it, the project's refuses to delete what
-// the module still uses, and the environment's removes the module's rows of it.
+// the module still uses, and the environment's and the LLM provider
+// template's remove the module's rows of them.
 func (module) DeleteHooks(h modkit.Hooks) {
 	h.OnDelete(modkit.ResourceAgent, modkit.Finalize, func(_ context.Context, req modkit.HookRequest) error {
 		return gwsvc.RecordAgentTeardown(req.Tx, req)
 	})
 	h.OnDelete(modkit.ResourceProject, modkit.Finalize, finalizeProject)
 	h.OnDelete(modkit.ResourceEnvironment, modkit.Finalize, finalizeEnvironment(h.Secrets()))
+	h.OnDelete(modkit.ResourceLLMProviderTemplate, modkit.Finalize, func(_ context.Context, req modkit.HookRequest) error {
+		handle, _ := req.Object["handle"].(string)
+		return gwrepo.DeleteLLMProviderTemplateConfig(req.Tx, req.OrgID, handle)
+	})
 }
 
 // subscribeAgentTeardown has the agent.deleted handler revoke and undeploy

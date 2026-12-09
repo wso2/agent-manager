@@ -167,7 +167,7 @@ func guardedRoutes(org string) []guardedRoute {
 		{http.MethodDelete, eventsBase + "/subscriptions/" + absentName, []string{"amp:events:manage"}},
 
 		// --- LLM and MCP catalog: removal and key revocation ------------------
-		{http.MethodDelete, gwBase + "/llm-provider-templates/" + absentName, []string{"amp:ai_gateway:llm_provider_template:delete"}},
+		{http.MethodDelete, "/api/v1/llm-provider-templates/" + absentName, []string{"amp:llm_provider_template:delete"}},
 		{http.MethodDelete, gwBase + "/llm-providers/" + absentName + "/api-keys/" + absentName, []string{"amp:ai_gateway:llm_provider:api_key_manage"}},
 		{http.MethodDelete, gwBase + "/llm-proxies/" + absentName + inProject, []string{"amp:ai_gateway:llm_proxy:delete"}},
 		{http.MethodDelete, gwBase + "/mcp-proxies/" + absentName, []string{"amp:ai_gateway:mcp_server:delete"}},

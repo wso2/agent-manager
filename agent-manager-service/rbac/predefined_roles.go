@@ -33,6 +33,7 @@ var PredefinedRolePermissions = map[string][]Permission{
 		EnvironmentCreate, EnvironmentRead, EnvironmentUpdate, EnvironmentDelete,
 		AgentCreate, AgentRead, AgentUpdate, AgentDelete, AgentBuild,
 		AgentSuspend, AgentTokenManage,
+		LLMProviderTemplateCreate, LLMProviderTemplateRead, LLMProviderTemplateUpdate, LLMProviderTemplateDelete,
 		EventsRead, EventsManage,
 		RoleCreate, RoleRead, RoleUpdate, RoleDelete,
 		GroupCreate, GroupRead, GroupUpdate, GroupDelete,
@@ -45,6 +46,7 @@ var PredefinedRolePermissions = map[string][]Permission{
 		EnvironmentRead,
 		AgentCreate, AgentRead, AgentUpdate, AgentDelete, AgentBuild,
 		AgentSuspend, AgentTokenManage,
+		LLMProviderTemplateRead,
 		ProfileRead, ProfileUpdateAttributes,
 	},
 
@@ -53,6 +55,7 @@ var PredefinedRolePermissions = map[string][]Permission{
 		ProjectRead,
 		EnvironmentRead,
 		AgentRead, AgentBuild, AgentSuspend,
+		LLMProviderTemplateCreate, LLMProviderTemplateRead, LLMProviderTemplateUpdate, LLMProviderTemplateDelete,
 		ProfileRead, ProfileUpdateAttributes,
 	},
 
@@ -61,6 +64,7 @@ var PredefinedRolePermissions = map[string][]Permission{
 		ProjectCreate, ProjectRead, ProjectUpdate, ProjectDelete,
 		EnvironmentCreate, EnvironmentRead, EnvironmentUpdate, EnvironmentDelete,
 		AgentRead, AgentBuild, AgentSuspend,
+		LLMProviderTemplateCreate, LLMProviderTemplateRead, LLMProviderTemplateUpdate, LLMProviderTemplateDelete,
 		ProfileRead, ProfileUpdateAttributes,
 	},
 }

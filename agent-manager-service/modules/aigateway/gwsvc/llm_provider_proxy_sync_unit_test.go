@@ -111,7 +111,7 @@ func newProxySyncFixture(t *testing.T) *proxySyncFixture {
 		reconcile.Config{Lease: time.Minute, AttemptBudget: 3}, slog.New(slog.DiscardHandler))
 
 	apiKeySvc := NewLLMProviderAPIKeyService(providerRepo, gatewayRepo, NewGatewayEventsService(&stubEventHub{}), apiKeyRepo)
-	f.svc = NewLLMProviderService(nil, providerRepo, nil, nil, f.proxyRepo, nil, gatewayRepo, f.deployRepo,
+	f.svc = NewLLMProviderService(nil, providerRepo, nil, f.proxyRepo, nil, gatewayRepo, f.deployRepo,
 		nil, apiKeySvc)
 	f.proxySvc = NewLLMProxyService(f.proxyRepo, providerRepo)
 	f.deploySvc = NewLLMProxyDeploymentService(nil, f.deployRepo, f.proxyRepo, providerRepo, gatewayRepo, nil, core, kind)

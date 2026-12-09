@@ -43,7 +43,6 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwwire"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/resources"
 )
 
 // Name is the module's name. It is also the resource of its permissions.
@@ -178,12 +177,7 @@ func build(rt modkit.Runtime) (*gwwire.Gateway, error) {
 	gwsvc.SetAgentCORSDefaults(settings.AgentCORS)
 	// The rows' hooks translate between stored ids and the names services use through the core.
 	gwmodels.UseCore(rt.DB(), rt.Core())
-	gw, err := gwwire.Initialize(rt.DB(), rt.Logger(), rt.Core(), settings)
-	if err != nil {
-		return nil, err
-	}
-	gw.LLMTemplateStore.Load(resources.BuiltInLLMProviderTemplates)
-	return gw, nil
+	return gwwire.Initialize(rt.DB(), rt.Logger(), rt.Core(), settings)
 }
 
 // run registers the gateway named in the module's settings, then runs the

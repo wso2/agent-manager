@@ -47,12 +47,9 @@ import (
 
 // LLMController defines interface for LLM provider HTTP handlers
 type LLMController interface {
-	// Template handlers
-	CreateLLMProviderTemplate(w http.ResponseWriter, r *http.Request)
-	ListLLMProviderTemplates(w http.ResponseWriter, r *http.Request)
-	GetLLMProviderTemplate(w http.ResponseWriter, r *http.Request)
-	UpdateLLMProviderTemplate(w http.ResponseWriter, r *http.Request)
-	DeleteLLMProviderTemplate(w http.ResponseWriter, r *http.Request)
+	// The gateway settings of the core's templates
+	GetLLMProviderTemplateGatewayConfig(w http.ResponseWriter, r *http.Request)
+	UpdateLLMProviderTemplateGatewayConfig(w http.ResponseWriter, r *http.Request)
 
 	// Provider handlers, served as documents
 	CreateLLMProvider(w http.ResponseWriter, r *http.Request)
@@ -74,7 +71,7 @@ type LLMController interface {
 }
 
 type llmController struct {
-	templateService   *gwsvc.LLMProviderTemplateService
+	templateConfigs   *gwsvc.LLMProviderTemplateConfigService
 	providerService   *gwsvc.LLMProviderService
 	proxyService      *gwsvc.LLMProxyService
 	deploymentService *gwsvc.LLMProviderDeploymentService
@@ -88,7 +85,7 @@ type llmController struct {
 
 // NewLLMController creates a new LLM controller
 func NewLLMController(
-	templateService *gwsvc.LLMProviderTemplateService,
+	templateConfigs *gwsvc.LLMProviderTemplateConfigService,
 	providerService *gwsvc.LLMProviderService,
 	proxyService *gwsvc.LLMProxyService,
 	deploymentService *gwsvc.LLMProviderDeploymentService,
@@ -98,7 +95,7 @@ func NewLLMController(
 	permissions *gwsvc.Permissions,
 ) LLMController {
 	return &llmController{
-		templateService:        templateService,
+		templateConfigs:        templateConfigs,
 		providerService:        providerService,
 		proxyService:           proxyService,
 		deploymentService:      deploymentService,
@@ -185,165 +182,47 @@ func (c *llmController) resolveProjectUUID(ctx context.Context, ouID, projectNam
 	return project.ID, nil
 }
 
-// ---- Template Handlers ----
+// ---- Template Gateway Settings Handlers ----
 
-// CreateLLMProviderTemplate handles POST /api/v1/llm-provider-templates.
-func (c *llmController) CreateLLMProviderTemplate(w http.ResponseWriter, r *http.Request) {
+// writeTemplateConfigError answers a template settings service error.
+func writeTemplateConfigError(w http.ResponseWriter, r *http.Request, op string, err error) {
+	switch {
+	case errors.Is(err, gwerr.ErrLLMProviderTemplateNotFound):
+		httpx.WriteErrorResponse(w, http.StatusNotFound, "LLM provider template not found")
+	case errors.Is(err, gwerr.ErrSystemTemplateImmutable):
+		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, "Built-in LLM provider templates' gateway settings cannot be changed",
+			err.Error(), gwerr.ErrCodeTemplateReadOnly)
+	default:
+		logger.GetLogger(r.Context()).Error(op+": failed", "error", err)
+		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to read or store the LLM provider template's gateway settings")
+	}
+}
+
+// GetLLMProviderTemplateGatewayConfig handles GET /api/v1/llm-provider-templates/{templateId}/gateway-config.
+func (c *llmController) GetLLMProviderTemplateGatewayConfig(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	log := logger.GetLogger(ctx)
-	ouID := modkit.OrgID(ctx)
+	cfg, err := c.templateConfigs.Get(ctx, modkit.OrgID(ctx), r.PathValue(gwutil.PathParamTemplateId))
+	if err != nil {
+		writeTemplateConfigError(w, r, "GetLLMProviderTemplateGatewayConfig", err)
+		return
+	}
+	httpx.WriteSuccessResponse(w, http.StatusOK, gwconv.LLMProviderTemplateGatewayConfig(cfg))
+}
 
-	var doc apiv1.LlmProviderTemplateDocument
-	if err := json.NewDecoder(io.LimitReader(r.Body, maxDocumentBytes)).Decode(&doc); err != nil {
-		log.Error("CreateLLMProviderTemplate: failed to decode the document", "ouID", ouID, "error", err)
+// UpdateLLMProviderTemplateGatewayConfig handles PUT /api/v1/llm-provider-templates/{templateId}/gateway-config.
+func (c *llmController) UpdateLLMProviderTemplateGatewayConfig(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	var body apiv1.LlmProviderTemplateGatewayConfig
+	if err := json.NewDecoder(io.LimitReader(r.Body, maxDocumentBytes)).Decode(&body); err != nil {
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
 		return
 	}
-	template, err := gwconv.LLMProviderTemplateFromDocument(doc, ouID)
+	cfg, err := c.templateConfigs.Put(ctx, modkit.OrgID(ctx), r.PathValue(gwutil.PathParamTemplateId), gwconv.TokenExtractionFromSpec(body))
 	if err != nil {
-		writeDocumentError(w, ctx, "CreateLLMProviderTemplate", ouID, err)
+		writeTemplateConfigError(w, r, "UpdateLLMProviderTemplateGatewayConfig", err)
 		return
 	}
-
-	created, err := c.templateService.Create(ouID, "system", template)
-	if err != nil {
-		switch {
-		case errors.Is(err, gwerr.ErrSystemTemplateOverride):
-			httpx.WriteErrorResponse(w, http.StatusConflict, "Cannot use handle of built-in template")
-		case errors.Is(err, gwerr.ErrLLMProviderTemplateExists):
-			httpx.WriteErrorResponse(w, http.StatusConflict, "LLM provider template already exists")
-		case errors.Is(err, httpx.ErrInvalidInput):
-			httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid input")
-		default:
-			log.Error("CreateLLMProviderTemplate: failed to create template", "error", err)
-			httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to create LLM provider template")
-		}
-		return
-	}
-
-	httpx.WriteSuccessResponse(w, http.StatusCreated, gwconv.LLMProviderTemplateDocument(created))
-}
-
-// ListLLMProviderTemplates handles GET /api/v1/llm-provider-templates.
-func (c *llmController) ListLLMProviderTemplates(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	log := logger.GetLogger(ctx)
-	ouID := modkit.OrgID(ctx)
-
-	limit, offset := listBounds(r)
-
-	templates, totalCount, err := c.templateService.List(ouID, limit, offset)
-	if err != nil {
-		log.Error("ListLLMProviderTemplates: failed to list templates", "error", err)
-		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to list LLM provider templates")
-		return
-	}
-
-	httpx.WriteSuccessResponse(w, http.StatusOK, gwconv.LLMProviderTemplateList(templates, limit, offset, totalCount))
-}
-
-// GetLLMProviderTemplate handles GET /api/v1/llm-provider-templates/{templateId}.
-func (c *llmController) GetLLMProviderTemplate(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	log := logger.GetLogger(ctx)
-	ouID := modkit.OrgID(r.Context())
-	templateID := r.PathValue(gwutil.PathParamTemplateId)
-
-	template, err := c.templateService.Get(ouID, templateID)
-	if err != nil {
-		switch {
-		case errors.Is(err, gwerr.ErrLLMProviderTemplateNotFound):
-			httpx.WriteErrorResponse(w, http.StatusNotFound, "LLM provider template not found")
-			return
-		case errors.Is(err, httpx.ErrInvalidInput):
-			httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid template id")
-			return
-		default:
-			log.Error("GetLLMProviderTemplate: failed to get template", "error", err)
-			httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to get LLM provider template")
-			return
-		}
-	}
-
-	httpx.WriteSuccessResponse(w, http.StatusOK, gwconv.LLMProviderTemplateDocument(template))
-}
-
-// UpdateLLMProviderTemplate handles PUT /api/v1/llm-provider-templates/{templateId}; the spec is replaced.
-func (c *llmController) UpdateLLMProviderTemplate(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	log := logger.GetLogger(ctx)
-	ouID := modkit.OrgID(ctx)
-	templateID := r.PathValue(gwutil.PathParamTemplateId)
-
-	var doc apiv1.LlmProviderTemplateDocument
-	if err := json.NewDecoder(io.LimitReader(r.Body, maxDocumentBytes)).Decode(&doc); err != nil {
-		log.Error("UpdateLLMProviderTemplate: failed to decode the document", "ouID", ouID, "error", err)
-		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
-		return
-	}
-	modelTemplate, err := gwconv.LLMProviderTemplateFromDocument(doc, ouID)
-	if err != nil {
-		writeDocumentError(w, ctx, "UpdateLLMProviderTemplate", ouID, err)
-		return
-	}
-	if doc.Metadata.Name != templateID {
-		log.Warn("UpdateLLMProviderTemplate: metadata.name does not match the template", "ouID", ouID,
-			"templateID", templateID, "metadataName", doc.Metadata.Name)
-		httpx.WriteErrorResponse(w, http.StatusBadRequest, "metadata.name does not match the LLM provider template in the path")
-		return
-	}
-
-	updated, err := c.templateService.Update(ouID, templateID, modelTemplate)
-	if err != nil {
-		switch {
-		case errors.Is(err, gwerr.ErrSystemTemplateImmutable):
-			httpx.WriteErrorResponse(w, http.StatusForbidden, "System templates cannot be modified")
-			return
-		case errors.Is(err, gwerr.ErrLLMProviderTemplateNotFound):
-			httpx.WriteErrorResponse(w, http.StatusNotFound, "LLM provider template not found")
-			return
-		case errors.Is(err, httpx.ErrInvalidInput):
-			httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid input")
-			return
-		default:
-			log.Error("UpdateLLMProviderTemplate: failed to update template", "error", err)
-			httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to update LLM provider template")
-			return
-		}
-	}
-
-	httpx.WriteSuccessResponse(w, http.StatusOK, gwconv.LLMProviderTemplateDocument(updated))
-}
-
-// DeleteLLMProviderTemplate handles DELETE /api/v1/llm-provider-templates/{templateId}.
-func (c *llmController) DeleteLLMProviderTemplate(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	log := logger.GetLogger(ctx)
-	ouID := modkit.OrgID(r.Context())
-	templateID := r.PathValue(gwutil.PathParamTemplateId)
-
-	if err := c.templateService.Delete(ouID, templateID); err != nil {
-		switch {
-		case errors.Is(err, gwerr.ErrSystemTemplateImmutable):
-			httpx.WriteErrorResponse(w, http.StatusForbidden, "System templates cannot be deleted")
-			return
-		case errors.Is(err, gwerr.ErrLLMProviderTemplateNotFound):
-			httpx.WriteErrorResponse(w, http.StatusNotFound, "LLM provider template not found")
-			return
-		case errors.Is(err, gwerr.ErrLLMProviderTemplateInUse):
-			httpx.WriteErrorResponse(w, http.StatusConflict, gwerr.ErrLLMProviderTemplateInUse.Error())
-			return
-		case errors.Is(err, httpx.ErrInvalidInput):
-			httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid template id")
-			return
-		default:
-			log.Error("DeleteLLMProviderTemplate: failed to delete template", "error", err)
-			httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to delete LLM provider template")
-			return
-		}
-	}
-
-	httpx.WriteSuccessResponse(w, http.StatusNoContent, struct{}{})
+	httpx.WriteSuccessResponse(w, http.StatusOK, gwconv.LLMProviderTemplateGatewayConfig(cfg))
 }
 
 // ---- Provider Handlers ----

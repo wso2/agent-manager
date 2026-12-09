@@ -211,17 +211,12 @@ CREATE INDEX idx_mod_ai_gateway_artifact_gateway_status_next_attempt_at ON mod_a
 CREATE INDEX idx_mod_ai_gateway_artifact_gateway_status_status ON mod_ai_gateway_artifact_gateway_status (status);
 
 CREATE TABLE mod_ai_gateway_llm_provider_templates (
-    id UUID NOT NULL,
     org_id UUID NOT NULL,
-    handle VARCHAR(255) NOT NULL,
-    name VARCHAR(253) NOT NULL,
-    description TEXT,
+    template_handle VARCHAR(255) NOT NULL,
     configuration JSONB NOT NULL,
-    created_by VARCHAR(255),
     created_at TIMESTAMPTZ NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
-    CONSTRAINT pk_mod_ai_gateway_llm_provider_templates PRIMARY KEY (id),
-    CONSTRAINT uq_mod_ai_gateway_llm_provider_templates_org_id_handle UNIQUE (org_id, handle)
+    CONSTRAINT pk_mod_ai_gateway_llm_provider_templates PRIMARY KEY (org_id, template_handle)
 );
 
 CREATE TABLE mod_ai_gateway_llm_providers (

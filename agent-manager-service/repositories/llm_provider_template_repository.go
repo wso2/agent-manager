@@ -1,0 +1,194 @@
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package repositories
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"gorm.io/gorm"
+
+	"github.com/wso2/agent-manager/agent-manager-service/coreext"
+	"github.com/wso2/agent-manager/agent-manager-service/models"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
+	"github.com/wso2/agent-manager/agent-manager-service/utils"
+)
+
+// LLMProviderTemplateInput is what a create or update stores of a template.
+type LLMProviderTemplateInput struct {
+	Handle      string
+	DisplayName string
+	Description string
+	Metadata    *models.LLMProviderTemplateMetadata
+	CreatedBy   string
+}
+
+// LLMProviderTemplateRepository stores an organization's own LLM provider
+// templates. The built-in ones are not stored: callers merge them in.
+//
+//go:generate moq -rm -fmt goimports -skip-ensure -pkg repomocks -out repomocks/llm_provider_template_repository_mock.go . LLMProviderTemplateRepository:LLMProviderTemplateRepositoryMock
+type LLMProviderTemplateRepository interface {
+	// List lists the organization's templates, oldest first.
+	List(ctx context.Context, ouID string) ([]*models.LLMProviderTemplateResponse, error)
+	// Get is utils.ErrLLMProviderTemplateNotFound when the organization has no template with the handle.
+	Get(ctx context.Context, ouID, handle string) (*models.LLMProviderTemplateResponse, error)
+	// Create is utils.ErrLLMProviderTemplateExists when the handle is taken.
+	Create(ctx context.Context, ouID string, in LLMProviderTemplateInput) (*models.LLMProviderTemplateResponse, error)
+	// Update replaces the template's display name, description and metadata.
+	Update(ctx context.Context, ouID string, in LLMProviderTemplateInput) (*models.LLMProviderTemplateResponse, error)
+	// Delete runs the modules' delete hooks, which may refuse it, and deletes the template.
+	Delete(ctx context.Context, ouID, handle string) error
+}
+
+type llmProviderTemplateRepo struct{ db *gorm.DB }
+
+// NewLLMProviderTemplateRepo returns the template repository on db.
+func NewLLMProviderTemplateRepo(db *gorm.DB) LLMProviderTemplateRepository {
+	return &llmProviderTemplateRepo{db: db}
+}
+
+func templateResponse(t *models.LLMProviderTemplate) (*models.LLMProviderTemplateResponse, error) {
+	out := &models.LLMProviderTemplateResponse{
+		UUID: t.ID.String(), Handle: t.Handle, DisplayName: t.DisplayName,
+		Description: deref(t.Description), CreatedBy: deref(t.CreatedBy),
+		CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
+	}
+	if len(t.Metadata) > 0 && string(t.Metadata) != "null" {
+		out.Metadata = &models.LLMProviderTemplateMetadata{}
+		if err := json.Unmarshal(t.Metadata, out.Metadata); err != nil {
+			return nil, fmt.Errorf("template %q has unreadable metadata: %w", t.Handle, err)
+		}
+	}
+	return out, nil
+}
+
+func templateMetadata(m *models.LLMProviderTemplateMetadata) (json.RawMessage, error) {
+	if m == nil {
+		return nil, nil
+	}
+	return json.Marshal(m)
+}
+
+func (r *llmProviderTemplateRepo) row(ctx context.Context, ouID, handle string) (*models.LLMProviderTemplate, error) {
+	orgID, err := EnsureOrg(ctx, r.db, ouID)
+	if err != nil {
+		return nil, err
+	}
+	var t models.LLMProviderTemplate
+	err = r.db.WithContext(ctx).Where("org_id = ? AND handle = ?", orgID, handle).First(&t).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, utils.ErrLLMProviderTemplateNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &t, nil
+}
+
+func (r *llmProviderTemplateRepo) List(ctx context.Context, ouID string) ([]*models.LLMProviderTemplateResponse, error) {
+	orgID, err := EnsureOrg(ctx, r.db, ouID)
+	if err != nil {
+		return nil, err
+	}
+	var rows []models.LLMProviderTemplate
+	if err := r.db.WithContext(ctx).Where("org_id = ?", orgID).Order("created_at, id").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make([]*models.LLMProviderTemplateResponse, 0, len(rows))
+	for i := range rows {
+		t, err := templateResponse(&rows[i])
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, nil
+}
+
+func (r *llmProviderTemplateRepo) Get(ctx context.Context, ouID, handle string) (*models.LLMProviderTemplateResponse, error) {
+	t, err := r.row(ctx, ouID, handle)
+	if err != nil {
+		return nil, err
+	}
+	return templateResponse(t)
+}
+
+func (r *llmProviderTemplateRepo) Create(ctx context.Context, ouID string, in LLMProviderTemplateInput) (*models.LLMProviderTemplateResponse, error) {
+	orgID, err := EnsureOrg(ctx, r.db, ouID)
+	if err != nil {
+		return nil, err
+	}
+	metadata, err := templateMetadata(in.Metadata)
+	if err != nil {
+		return nil, err
+	}
+	now := dbx.Now()
+	t := models.LLMProviderTemplate{
+		ID: NewID(), OrgID: orgID, Handle: in.Handle, DisplayName: in.DisplayName,
+		Description: optional(in.Description), Metadata: metadata, CreatedBy: optional(in.CreatedBy),
+		CreatedAt: now, UpdatedAt: now,
+	}
+	inserted, err := dbx.InsertIfAbsent(r.db.WithContext(ctx), &t)
+	if err != nil {
+		return nil, err
+	}
+	if !inserted {
+		return nil, utils.ErrLLMProviderTemplateExists
+	}
+	return templateResponse(&t)
+}
+
+func (r *llmProviderTemplateRepo) Update(ctx context.Context, ouID string, in LLMProviderTemplateInput) (*models.LLMProviderTemplateResponse, error) {
+	t, err := r.row(ctx, ouID, in.Handle)
+	if err != nil {
+		return nil, err
+	}
+	metadata, err := templateMetadata(in.Metadata)
+	if err != nil {
+		return nil, err
+	}
+	t.DisplayName, t.Description, t.Metadata, t.UpdatedAt = in.DisplayName, optional(in.Description), metadata, dbx.Now()
+	err = r.db.WithContext(ctx).Model(&models.LLMProviderTemplate{}).Where("id = ?", t.ID).
+		Select("display_name", "description", "metadata", "updated_at").Updates(t).Error
+	if err != nil {
+		return nil, err
+	}
+	return templateResponse(t)
+}
+
+func (r *llmProviderTemplateRepo) Delete(ctx context.Context, ouID, handle string) error {
+	t, err := r.row(ctx, ouID, handle)
+	if err != nil {
+		return err
+	}
+	op := coreext.Begin(ctx, modkit.ResourceLLMProviderTemplate)
+	req := modkit.HookRequest{
+		Action: modkit.ActionDelete, OrgID: t.OrgID.String(), ID: t.ID.String(),
+		Object: map[string]any{"id": t.ID.String(), "orgId": t.OrgID.String(), "handle": t.Handle, "displayName": t.DisplayName},
+	}
+	// Modules may refuse the delete while they still use the template.
+	if err := op.Run(ctx, nil, modkit.Validate, req); err != nil {
+		return err
+	}
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		_ = op.Run(ctx, tx, modkit.Finalize, req)
+		return tx.Delete(&models.LLMProviderTemplate{}, "id = ?", t.ID).Error
+	})
+}

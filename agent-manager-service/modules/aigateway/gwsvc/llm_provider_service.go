@@ -27,6 +27,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwutil"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
@@ -61,8 +62,7 @@ type UpdateAndSyncResponse struct {
 type LLMProviderService struct {
 	db               *gorm.DB
 	providerRepo     gwrepo.LLMProviderRepository
-	templateRepo     gwrepo.LLMProviderTemplateRepository
-	templateStore    *LLMTemplateStore
+	core             modkit.CoreAPI
 	proxyRepo        gwrepo.LLMProxyRepository
 	artifactRepo     gwrepo.ArtifactRepository
 	gatewayRepo      gwrepo.GatewayRepository
@@ -91,8 +91,7 @@ func (s *LLMProviderService) lockProviderSync(providerUUID string) func() {
 func NewLLMProviderService(
 	db *gorm.DB,
 	providerRepo gwrepo.LLMProviderRepository,
-	templateRepo gwrepo.LLMProviderTemplateRepository,
-	templateStore *LLMTemplateStore,
+	core modkit.CoreAPI,
 	proxyRepo gwrepo.LLMProxyRepository,
 	artifactRepo gwrepo.ArtifactRepository,
 	gatewayRepo gwrepo.GatewayRepository,
@@ -103,8 +102,7 @@ func NewLLMProviderService(
 	return &LLMProviderService{
 		db:               db,
 		providerRepo:     providerRepo,
-		templateRepo:     templateRepo,
-		templateStore:    templateStore,
+		core:             core,
 		proxyRepo:        proxyRepo,
 		artifactRepo:     artifactRepo,
 		gatewayRepo:      gatewayRepo,
@@ -143,23 +141,16 @@ func summarizeDeploymentFailures(results []DeploymentResult) string {
 	return strings.Join(reasons, "; ")
 }
 
-// resolveTemplate returns the built-in or org-owned template behind handle.
-func (s *LLMProviderService) resolveTemplate(handle, ouID string) (*gwmodels.LLMProviderTemplate, error) {
-	if builtin := s.templateStore.Get(handle); builtin != nil {
-		return builtin, nil
+// resolveTemplate returns the core's built-in or org-owned template behind handle.
+func (s *LLMProviderService) resolveTemplate(ctx context.Context, handle, ouID string) (modkit.LLMProviderTemplate, error) {
+	t, err := s.core.GetLLMProviderTemplate(ctx, ouID, handle)
+	if errors.Is(err, modkit.ErrNotFound) {
+		return t, gwerr.ErrLLMProviderTemplateNotFound
 	}
-
-	userTemplate, err := s.templateRepo.GetByHandle(handle, ouID)
 	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, gwerr.ErrLLMProviderTemplateNotFound
-		}
-		return nil, fmt.Errorf("failed to validate template: %w", err)
+		return t, fmt.Errorf("failed to validate template: %w", err)
 	}
-	if userTemplate == nil {
-		return nil, gwerr.ErrLLMProviderTemplateNotFound
-	}
-	return userTemplate, nil
+	return t, nil
 }
 
 // applyTemplateUpstreamDefaults fills the upstream URL and auth scheme from the
@@ -170,10 +161,9 @@ func (s *LLMProviderService) resolveTemplate(handle, ouID string) (*gwmodels.LLM
 //
 // Caller-supplied values always win, and this must run before the credential is
 // encrypted so the template's value prefix lands inside the ciphertext.
-func applyTemplateUpstreamDefaults(provider *gwmodels.LLMProvider, template *gwmodels.LLMProviderTemplate) {
-	meta := template.Metadata
-	hasInheritableDefaults := meta != nil && (meta.EndpointURL != "" || meta.Auth != nil)
-	if !hasInheritableDefaults {
+func applyTemplateUpstreamDefaults(provider *gwmodels.LLMProvider, template modkit.LLMProviderTemplate) {
+	hasAuth := template.AuthType != "" || template.AuthHeader != "" || template.AuthValuePrefix != ""
+	if template.EndpointURL == "" && !hasAuth {
 		return
 	}
 
@@ -186,10 +176,10 @@ func applyTemplateUpstreamDefaults(provider *gwmodels.LLMProvider, template *gwm
 	main := provider.Configuration.Upstream.Main
 
 	if main.URL == "" {
-		main.URL = meta.EndpointURL
+		main.URL = template.EndpointURL
 	}
-	if meta.Auth != nil {
-		main.Auth = applyTemplateAuthDefaults(main.Auth, meta.Auth)
+	if hasAuth {
+		main.Auth = applyTemplateAuthDefaults(main.Auth, template)
 	}
 }
 
@@ -197,24 +187,21 @@ func applyTemplateUpstreamDefaults(provider *gwmodels.LLMProvider, template *gwm
 // template declares. An endpoint that has a URL but no auth block still gets the
 // template's scheme, so `--upstream-url` without a credential no longer produces a
 // provider that cannot authenticate.
-func applyTemplateAuthDefaults(auth *gwmodels.UpstreamAuth, templateAuth *gwmodels.LLMProviderTemplateAuth) *gwmodels.UpstreamAuth {
+func applyTemplateAuthDefaults(auth *gwmodels.UpstreamAuth, template modkit.LLMProviderTemplate) *gwmodels.UpstreamAuth {
 	if auth == nil {
 		auth = &gwmodels.UpstreamAuth{}
 	}
-	// Copied rather than aliased: for a built-in handle templateAuth points into the
-	// process-wide template store, so handing out &templateAuth.Type would let a write
-	// through the provider corrupt the template for every organization.
-	if gwutil.StrPointerAsStr(auth.Type, "") == "" && templateAuth.Type != "" {
-		authType := templateAuth.Type
+	if gwutil.StrPointerAsStr(auth.Type, "") == "" && template.AuthType != "" {
+		authType := template.AuthType
 		auth.Type = &authType
 	}
-	if gwutil.StrPointerAsStr(auth.Header, "") == "" && templateAuth.Header != "" {
-		header := templateAuth.Header
+	if gwutil.StrPointerAsStr(auth.Header, "") == "" && template.AuthHeader != "" {
+		header := template.AuthHeader
 		auth.Header = &header
 	}
-	if templateAuth.ValuePrefix != "" && auth.Value != nil &&
-		!strings.HasPrefix(*auth.Value, templateAuth.ValuePrefix) {
-		prefixed := templateAuth.ValuePrefix + *auth.Value
+	if template.AuthValuePrefix != "" && auth.Value != nil &&
+		!strings.HasPrefix(*auth.Value, template.AuthValuePrefix) {
+		prefixed := template.AuthValuePrefix + *auth.Value
 		auth.Value = &prefixed
 	}
 	return auth
@@ -261,14 +248,14 @@ func applyDefaultProxyAPIKeyHeader(provider *gwmodels.LLMProvider) {
 
 // Create creates a new LLM provider
 func (s *LLMProviderService) Create(ctx context.Context, ouID, createdBy string, provider *gwmodels.LLMProvider) (*gwmodels.LLMProvider, error) {
-	if err := s.prepareProvider(ouID, createdBy, provider); err != nil {
+	if err := s.prepareProvider(ctx, ouID, createdBy, provider); err != nil {
 		return nil, err
 	}
 	return s.insertProvider(ouID, provider, func(*gorm.DB) error { return nil })
 }
 
 // prepareProvider validates a new provider, fills its defaults from its template and encrypts its upstream key.
-func (s *LLMProviderService) prepareProvider(ouID, createdBy string, provider *gwmodels.LLMProvider) error {
+func (s *LLMProviderService) prepareProvider(ctx context.Context, ouID, createdBy string, provider *gwmodels.LLMProvider) error {
 	slog.Info("LLMProviderService.Create: starting", "ouID", ouID, "createdBy", createdBy)
 
 	if provider == nil {
@@ -334,7 +321,7 @@ func (s *LLMProviderService) prepareProvider(ouID, createdBy string, provider *g
 	// it exists: the upstream endpoint and auth scheme every client documents as
 	// "inherited from the template" live in its metadata.
 	slog.Info("LLMProviderService.Create: resolving template", "ouID", ouID, "handle", handle, "template", template)
-	resolvedTemplate, err := s.resolveTemplate(template, ouID)
+	resolvedTemplate, err := s.resolveTemplate(ctx, template, ouID)
 	if err != nil {
 		slog.Warn("LLMProviderService.Create: template unusable", "ouID", ouID, "handle", handle, "template", template, "error", err)
 		return err
@@ -542,22 +529,13 @@ func (s *LLMProviderService) Update(ctx context.Context, providerID, ouID string
 		}
 	}
 
-	// Validate template exists (check both built-in and user templates)
+	// Validate the template exists in the core (built-in or the organization's)
 	template := updates.Configuration.Template
 	if template != "" {
 		slog.Info("LLMProviderService.Update: validating template", "ouID", ouID, "providerID", providerID, "template", template)
-		templateExists := s.templateStore.Exists(template)
-		if !templateExists {
-			// Check user templates in database
-			userTemplateExists, err := s.templateRepo.Exists(template, ouID)
-			if err != nil {
-				slog.Error("LLMProviderService.Update: failed to validate user template", "ouID", ouID, "providerID", providerID, "template", template, "error", err)
-				return nil, fmt.Errorf("failed to validate template: %w", err)
-			}
-			if !userTemplateExists {
-				slog.Warn("LLMProviderService.Update: template not found", "ouID", ouID, "providerID", providerID, "template", template)
-				return nil, gwerr.ErrLLMProviderTemplateNotFound
-			}
+		if _, err := s.resolveTemplate(ctx, template, ouID); err != nil {
+			slog.Warn("LLMProviderService.Update: template unusable", "ouID", ouID, "providerID", providerID, "template", template, "error", err)
+			return nil, err
 		}
 		// Set template handle in updates
 		updates.TemplateHandle = template
@@ -1468,7 +1446,7 @@ func (s *LLMProviderService) CreateAndDeploy(ctx context.Context, ouID, createdB
 		return nil, fmt.Errorf("all %d gateway IDs are invalid", len(gatewayIDs))
 	}
 
-	if err := s.prepareProvider(ouID, createdBy, provider); err != nil {
+	if err := s.prepareProvider(ctx, ouID, createdBy, provider); err != nil {
 		slog.Error("LLMProviderService.CreateAndDeploy: failed to create provider", "ouID", ouID, "error", err)
 		return nil, err
 	}

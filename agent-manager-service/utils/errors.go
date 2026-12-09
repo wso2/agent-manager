@@ -37,6 +37,10 @@ var (
 	ErrEventDestinationNameTaken    = errors.New("an event destination with this name already exists")
 	ErrEventSubscriptionNotFound    = errors.New("event subscription not found")
 	ErrImmutableFieldChange         = errors.New("cannot change immutable field")
+	ErrLLMProviderTemplateNotFound  = errors.New("LLM provider template not found")
+	ErrLLMProviderTemplateExists    = errors.New("an LLM provider template with this handle already exists")
+	// ErrLLMProviderTemplateReadOnly: built-in templates ship with the server and cannot be changed, deleted or shadowed.
+	ErrLLMProviderTemplateReadOnly = errors.New("built-in LLM provider templates are read-only")
 
 	// ErrResourceBeingDeleted is returned when a create collides with a same-named
 	// resource that has been deleted but is still waiting on its cleanup finalizer.

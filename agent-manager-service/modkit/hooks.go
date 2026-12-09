@@ -19,8 +19,9 @@ package modkit
 import "log/slog"
 
 // Hooks is what Module.DeleteHooks registers with. Its hooks run when the core
-// deletes an agent, an environment or a project, whether the module is on or
-// off, so they must use only the database (req.Tx) and the module's secrets.
+// deletes an agent, an environment, a project or an LLM provider template,
+// whether the module is on or off, so they must use only the database (req.Tx)
+// and the module's secrets.
 type Hooks interface {
 	// OnDelete registers a hook for deletes of resource. phase is Validate
 	// (refuse the delete, with a 409 for example; not for projects) or

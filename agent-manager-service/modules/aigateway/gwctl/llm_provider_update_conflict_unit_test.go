@@ -120,7 +120,7 @@ func TestUpdateLLMProvider_UpdateErrors(t *testing.T) {
 						return &gwmodels.Gateway{UUID: uuid.MustParse("00000000-0000-0000-0000-000000000001"), OUID: org, Name: name}, nil
 					},
 				}
-				svc := gwsvc.NewLLMProviderService(nil, repo, nil, nil, nil, nil, gatewayRepo, nil, nil, nil)
+				svc := gwsvc.NewLLMProviderService(nil, repo, nil, nil, nil, gatewayRepo, nil, nil, nil)
 				// A nil deployment service deliberately makes any attempted gateway I/O fail.
 				ctrl := NewLLMController(nil, svc, nil, nil, nil, nil, nil, allowAll())
 				body := `{"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"LlmProvider","metadata":{"name":"provider-b"},` +
@@ -159,7 +159,7 @@ func TestUpdateLLMProvider_RejectsAMismatchedName(t *testing.T) {
 	repo := &gwrepomocks.LLMProviderRepositoryMock{
 		GetByUUIDFunc: func(string, string) (*gwmodels.LLMProvider, error) { return existing, nil },
 	}
-	ctrl := NewLLMController(nil, gwsvc.NewLLMProviderService(nil, repo, nil, nil, nil, nil, nil, nil, nil, nil), nil, nil, nil, nil, nil, allowAll())
+	ctrl := NewLLMController(nil, gwsvc.NewLLMProviderService(nil, repo, nil, nil, nil, nil, nil, nil, nil), nil, nil, nil, nil, nil, allowAll())
 	body := `{"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"LlmProvider","metadata":{"name":"provider-a"},` +
 		`"spec":{"displayName":"Provider A"}}`
 	req := httptest.NewRequest(http.MethodPut, "/llm-providers/"+providerUUID.String(), strings.NewReader(body))
