@@ -157,7 +157,7 @@ beforeEach(() => {
     error: undefined,
     refetch: vi.fn(),
   };
-  hoisted.access = new Set(["cost_read", "cost_write", "cost_delete"]);
+  hoisted.access = new Set(["cost_read", "budget_update", "budget_delete"]);
 });
 
 describe("BudgetDetail", () => {
@@ -469,13 +469,28 @@ describe("BudgetDetail", () => {
   });
 
   it("offers each action only with its own permission", () => {
-    hoisted.access = new Set(["cost_read", "cost_write"]);
+    hoisted.access = new Set(["cost_read", "budget_update"]);
     const { unmount } = renderDetail();
     expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Delete" }),
     ).not.toBeInTheDocument();
     unmount();
+
+    hoisted.access = new Set(["cost_read", "budget_delete"]);
+    const deleting = renderDetail();
+    expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Edit" }),
+    ).not.toBeInTheDocument();
+    deleting.unmount();
+
+    hoisted.access = new Set(["cost_read", "budget_create"]);
+    const creating = renderDetail();
+    expect(
+      screen.queryByRole("button", { name: "Edit" }),
+    ).not.toBeInTheDocument();
+    creating.unmount();
 
     hoisted.access = new Set(["cost_read"]);
     renderDetail();
@@ -549,7 +564,7 @@ describe("BudgetDetail", () => {
     ).toBeInTheDocument();
     unmount();
 
-    hoisted.access = new Set(["cost_write"]);
+    hoisted.access = new Set(["budget_update"]);
     renderDetail({ unpricedHref: "/unpriced" });
     expect(
       screen.queryByRole("link", { name: "View requests (last 3 months)" }),

@@ -24,6 +24,8 @@ import {
   AMOUNT_PATTERN,
   exemptionKinds,
   duplicateNameError,
+  isBudgetNameTaken,
+  MAX_DESCRIPTION,
   formFieldOf,
   formFor,
   groupFilterEntries,
@@ -318,6 +320,48 @@ describe("budgetForm", () => {
       duplicateNameError("Shop weekly", budgets, "shop-weekly"),
     ).toBeUndefined();
     expect(duplicateNameError("Shop daily", budgets)).toBeUndefined();
+  });
+
+  it("does not block editing a budget over a name it already shares, only a changed one", () => {
+    // Two budgets can share a display name (the server does not require them to differ),
+    // for instance after an import; a budget with no display name counts by its handle.
+    const shared = [
+      { metadata: { name: "payments" }, spec: {} },
+      { metadata: { name: "payments-copy" }, spec: { displayName: "Payments" } },
+      { metadata: { name: "payments-eu" }, spec: { displayName: "Payments EU" } },
+    ];
+    expect(
+      duplicateNameError("Payments", shared, "payments-copy"),
+    ).toBeUndefined();
+    expect(duplicateNameError("payments", shared, "payments")).toBeUndefined();
+    // Renaming one to a name another budget uses is still refused, and so is creating one.
+    expect(duplicateNameError(" payments eu ", shared, "payments-copy")).toBe(
+      "A budget named payments eu already exists.",
+    );
+    expect(duplicateNameError("Payments", shared)).toBe(
+      "A budget named Payments already exists.",
+    );
+  });
+
+  it("limits the description to the server's characters, not UTF-16 units", () => {
+    expect(MAX_DESCRIPTION).toBe(1023);
+    const errorFor = (description: string) =>
+      validateBudgetForm(form({ description })).description;
+    expect(errorFor("x".repeat(1023))).toBeUndefined();
+    expect(errorFor("😀".repeat(1023))).toBeUndefined();
+    expect(errorFor(`  ${"x".repeat(1023)}  `)).toBeUndefined();
+    expect(errorFor("x".repeat(1024))).toBe("Use at most 1023 characters.");
+  });
+
+  it("tells a name that is taken from other failures", () => {
+    expect(isBudgetNameTaken({ status: 409 })).toBe(true);
+    expect(
+      isBudgetNameTaken({ body: { code: "BUDGET_ALREADY_EXISTS" } }),
+    ).toBe(true);
+    expect(isBudgetNameTaken({ code: "BUDGET_ALREADY_EXISTS" })).toBe(true);
+    expect(isBudgetNameTaken({ status: 400, body: { code: "VALIDATION_ERROR" } })).toBe(false);
+    expect(isBudgetNameTaken(new TypeError("Failed to fetch"))).toBe(false);
+    expect(isBudgetNameTaken(null)).toBe(false);
   });
 
   it("tells a missing budget from a failure", () => {

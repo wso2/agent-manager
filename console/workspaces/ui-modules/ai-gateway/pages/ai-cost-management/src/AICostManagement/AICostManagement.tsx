@@ -318,7 +318,7 @@ export const AICostManagement: React.FC = () => {
   const { overview, budgets, projectId, orgPricing, budgetCreate } = useScope();
   const location = useLocation();
   const { hasAccess } = useFeatureManagement();
-  // The module is active only with costs.read (plugin.ts), which reads every page;
+  // The module is active only with cost:read (plugin.ts), which reads every page;
   // creating and editing check their own access.
   return (
     <Routes>
@@ -343,7 +343,7 @@ export const AICostManagement: React.FC = () => {
       <Route
         path="budgets/create"
         element={
-          <Guard allowed={hasAccess("cost_write")} fallback={budgets}>
+          <Guard allowed={hasAccess("budget_create")} fallback={budgets}>
             {projectId ? (
               <OrgLevelOnly
                 title="Create budget"
@@ -372,7 +372,7 @@ export const AICostManagement: React.FC = () => {
 function BudgetEditRoute() {
   const { budgetName = "" } = useParams<{ budgetName: string }>();
   const { budgetView, budgetEdit, projectId } = useScope();
-  const allowed = useFeatureManagement().hasAccess("cost_write");
+  const allowed = useFeatureManagement().hasAccess("budget_update");
   // Budgets are managed at organization level only: a project's user with the access is
   // told so, with a link, rather than sent away.
   return (

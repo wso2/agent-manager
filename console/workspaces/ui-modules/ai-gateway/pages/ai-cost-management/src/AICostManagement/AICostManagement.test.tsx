@@ -255,7 +255,7 @@ const renderAt = (url: string) =>
 const where = () => screen.getByTestId("where").textContent;
 
 beforeEach(() => {
-  hoisted.access = new Set(["cost_write"]);
+  hoisted.access = new Set(["budget_create", "budget_update"]);
   hoisted.returnTo.mockClear();
   hoisted.back = undefined;
   hoisted.names = {
@@ -425,7 +425,7 @@ describe("AICostManagement", () => {
     expect(screen.queryByTestId("pricing")).toBeNull();
   });
 
-  it("sends users without cost_write from the create form to the list", () => {
+  it("sends users without budget_create from the create form to the list", () => {
     hoisted.access = new Set();
     renderAt(`${ORG}/budgets/create`);
     expect(where()).toBe(`${ORG}/budgets`);
@@ -462,7 +462,7 @@ describe("AICostManagement", () => {
     expect(hoisted.returnTo).toHaveBeenLastCalledWith(`${ORG}/budgets`);
   });
 
-  it("sends a project's user without cost_write from the create form to the list, with no notice", () => {
+  it("sends a project's user without budget_create from the create form to the list, with no notice", () => {
     hoisted.access = new Set();
     renderAt(`${PROJECT}/budgets/create`);
     expect(where()).toBe(`${PROJECT}/budgets`);
@@ -494,14 +494,14 @@ describe("AICostManagement", () => {
     expect(hoisted.returnTo).toHaveBeenLastCalledWith(`${ORG}/budgets/view/azure-eu-monthly`);
   });
 
-  it("sends a project's user without cost_write from edit to the budget's page, with no notice", () => {
+  it("sends a project's user without budget_update from edit to the budget's page, with no notice", () => {
     hoisted.access = new Set();
     renderAt(`${PROJECT}/budgets/view/azure-eu-monthly/edit`);
     expect(where()).toBe(`${PROJECT}/budgets/view/azure-eu-monthly`);
     expect(screen.queryByRole("link", { name: /organization level/i })).toBeNull();
   });
 
-  it("edits a budget with cost_write and returns to the budget on save", () => {
+  it("edits a budget with budget_update and returns to the budget on save", () => {
     renderAt(`${ORG}/budgets/view/azure-eu-monthly/edit`);
     expect(screen.getByTestId("wizard")).toHaveTextContent(
       `azure-eu-monthly ${ORG}/budgets/view/azure-eu-monthly Back to the budget`,
@@ -513,11 +513,34 @@ describe("AICostManagement", () => {
     expect(where()).toBe(`${ORG}/budgets/view/anthropic-quarterly`);
   });
 
-  it("sends users without cost_write from edit to the budget's page", () => {
+  it("sends users without budget_update from edit to the budget's page", () => {
     hoisted.access = new Set();
     renderAt(`${ORG}/budgets/view/azure-eu-monthly/edit`);
     expect(where()).toBe(`${ORG}/budgets/view/azure-eu-monthly`);
     expect(screen.getByTestId("detail")).toBeInTheDocument();
+  });
+
+  it("opens the create form for budget_create alone, and edit for budget_update alone", () => {
+    hoisted.access = new Set(["budget_create"]);
+    const created = renderAt(`${ORG}/budgets/create`);
+    expect(where()).toBe(`${ORG}/budgets/create`);
+    expect(screen.getByTestId("wizard")).toBeInTheDocument();
+    created.unmount();
+
+    hoisted.access = new Set(["budget_create"]);
+    const refused = renderAt(`${ORG}/budgets/view/azure-eu-monthly/edit`);
+    expect(where()).toBe(`${ORG}/budgets/view/azure-eu-monthly`);
+    refused.unmount();
+
+    hoisted.access = new Set(["budget_update"]);
+    const refusedCreate = renderAt(`${ORG}/budgets/create`);
+    expect(where()).toBe(`${ORG}/budgets`);
+    refusedCreate.unmount();
+
+    hoisted.access = new Set(["budget_update"]);
+    renderAt(`${ORG}/budgets/view/azure-eu-monthly/edit`);
+    expect(where()).toBe(`${ORG}/budgets/view/azure-eu-monthly/edit`);
+    expect(screen.getByTestId("wizard")).toBeInTheDocument();
   });
 
   it("redirects unknown paths to the Dashboard", () => {

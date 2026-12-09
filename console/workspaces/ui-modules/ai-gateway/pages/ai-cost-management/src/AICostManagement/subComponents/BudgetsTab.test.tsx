@@ -56,7 +56,7 @@ vi.mock("./useConfirmDeleteBudget", () => ({
   }),
 }));
 
-import { BudgetsTab } from "./BudgetsTab";
+import { BudgetCreateAction, BudgetsTab } from "./BudgetsTab";
 
 const budget = (
   name: string,
@@ -115,7 +115,7 @@ const lastCall = () =>
 beforeEach(() => {
   hoisted.useListBudgets.mockClear();
   hoisted.confirmDelete.mockClear();
-  hoisted.access = new Set(["cost_delete"]);
+  hoisted.access = new Set(["budget_delete"]);
   hoisted.state = {
     data: list([budget("azure-eu-monthly")]),
     isLoading: false,
@@ -352,5 +352,38 @@ describe("BudgetsTab when the last page empties", () => {
       </ThemeProvider>,
     );
     await waitFor(() => expect(lastCall()?.[1]).toMatchObject({ offset: 0 }));
+  });
+});
+
+describe("BudgetCreateAction", () => {
+  const renderAction = (onCreate = vi.fn(), onImport = vi.fn()) => {
+    render(
+      <ThemeProvider theme={createTheme()}>
+        <BudgetCreateAction onCreate={onCreate} onImport={onImport} />
+      </ThemeProvider>,
+    );
+    return { onCreate, onImport };
+  };
+
+  it("shows nothing without budget_create", () => {
+    hoisted.access = new Set(["budget_update", "cost_read"]);
+    renderAction();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("offers the CSV import with budget_create and budget_update", () => {
+    hoisted.access = new Set(["budget_create", "budget_update"]);
+    const { onImport } = renderAction();
+    fireEvent.click(screen.getByRole("button", { name: /Create budget/ }));
+    fireEvent.click(screen.getByText("Import from CSV"));
+    expect(onImport).toHaveBeenCalledTimes(1);
+  });
+
+  it("creates without an import menu when budgets cannot be updated: the import can update", () => {
+    hoisted.access = new Set(["budget_create"]);
+    const { onCreate } = renderAction();
+    fireEvent.click(screen.getByRole("button", { name: /Create budget/ }));
+    expect(onCreate).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Import from CSV")).not.toBeInTheDocument();
   });
 });

@@ -35,7 +35,7 @@ import {
 const orgNav = absoluteRouteMap.children.org.children;
 const agentNav = orgNav.projects.children.agents.children;
 
-/** Reading cost management (costs.read) opens the dashboard, the cost panels and budgets. */
+/** Reading cost management (cost:read) opens the dashboard, the cost panels and budgets. */
 const useCostRead = () => useFeatureManagement().hasAccess("cost_read");
 
 const loadPage = () =>

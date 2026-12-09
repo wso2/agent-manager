@@ -38,6 +38,7 @@ const hoisted = vi.hoisted(() => ({
   },
   create: vi.fn(),
   update: vi.fn(),
+  budgetsRefetch: vi.fn(),
   apiKeys: { keys: [], isLoading: false } as unknown,
   dirty: false,
   providers: [] as unknown[],
@@ -49,7 +50,10 @@ vi.mock("@agent-management-platform/api-client", () => ({
   isNetworkError: () => false,
   useTrack: () => ({ track: vi.fn() }),
   useGetBudget: () => hoisted.existing,
-  useListAllBudgets: () => ({ data: { budgets: [] } }),
+  useListAllBudgets: () => ({
+    data: { budgets: [] },
+    refetch: hoisted.budgetsRefetch,
+  }),
   useListAllLLMProviders: () => ({ data: { providers: hoisted.providers } }),
   useListAllProjects: () => ({ data: { list: [] } }),
   useListOrgAgents: () => ({ data: { agents: [] } }),
@@ -709,6 +713,41 @@ describe("BudgetWizard second review round", () => {
     fireEvent.blur(expressions(1));
     fireEvent.click(screen.getByRole("button", { name: "Remove exemption 1" }));
     expect(expressions(1)).toHaveValue("");
+  });
+
+  it("asks for the budget list again when the name is taken, so the next try gets a free handle", () => {
+    toLimit();
+    hoisted.budgetsRefetch.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Create budget" }));
+    act(() =>
+      hoisted.create.mock.calls[0][1].onError({
+        status: 409,
+        body: {
+          code: "BUDGET_ALREADY_EXISTS",
+          message: "Budget already exists",
+          additionalData: { field: "metadata.name" },
+        },
+      }),
+    );
+    expect(hoisted.budgetsRefetch).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Budget already exists")).toBeInTheDocument();
+  });
+
+  it("does not ask for the list again on another failure", () => {
+    toLimit();
+    hoisted.budgetsRefetch.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Create budget" }));
+    act(() =>
+      hoisted.create.mock.calls[0][1].onError({
+        status: 400,
+        body: {
+          code: "VALIDATION_ERROR",
+          message: "Amount is invalid",
+          additionalData: { field: "spec.limit.amount" },
+        },
+      }),
+    );
+    expect(hoisted.budgetsRefetch).not.toHaveBeenCalled();
   });
 
   it("marks the row the server names when Save added a typed expression", () => {

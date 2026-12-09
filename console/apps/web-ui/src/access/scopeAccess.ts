@@ -83,11 +83,13 @@ export const SCOPE_RULES: Record<keyof FeatureAccessConfig, ScopeRule> = {
   monitor_write: monitor.write,
   monitor_execute: { anyOf: ['amp:monitor:execute'] },
 
-  // Cost management: read opens the dashboard, cost panels and budgets; write
-  // creates, updates and imports budgets; delete deletes them.
-  cost_read: { anyOf: [gatewayScope('costs', 'read')] },
-  cost_write: { anyOf: [gatewayScope('costs', 'write')] },
-  cost_delete: { anyOf: [gatewayScope('costs', 'delete')] },
+  // Cost management: cost read opens the dashboard, cost panels, budgets and prices. Each budget
+  // action has its own scope, as for subscription plans: a role that may only update budgets
+  // doesn't get the create page.
+  cost_read: { anyOf: [gatewayScope('cost', 'read')] },
+  budget_create: { anyOf: [gatewayScope('budget', 'create')] },
+  budget_update: { anyOf: [gatewayScope('budget', 'update')] },
+  budget_delete: { anyOf: [gatewayScope('budget', 'delete')] },
   // The Users page has no read scope of its own; either member scope opens it.
   member_read: { anyOf: members },
   member_invite: { anyOf: ['amp:org:invite_member'] },

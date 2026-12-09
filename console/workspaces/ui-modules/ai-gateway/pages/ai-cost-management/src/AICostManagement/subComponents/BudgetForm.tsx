@@ -100,6 +100,8 @@ import {
   newFilter,
   startFromQuery,
   duplicateNameError,
+  isBudgetNameTaken,
+  MAX_DESCRIPTION,
   isBudgetNotFound,
   sentExemptionRows,
   sentFilterRows,
@@ -1299,6 +1301,8 @@ export function BudgetWizard({
       sentExemptionRows(sent.exemptions),
     );
     setServerErrors({ [field]: message });
+    // A name taken since the list was read: read it again, so the next try gets a free handle.
+    if (isBudgetNameTaken(err)) void budgets.refetch();
     setStep(stepOfField(field));
     setFailedChecks((n) => n + 1);
   };
@@ -1523,7 +1527,7 @@ export function BudgetWizard({
           placeholder="e.g. Payments team's OpenAI spend"
           error={!!errors.description}
           helperText={errors.description}
-          maxLength={INPUT_LIMITS.DESCRIPTION}
+          maxLength={MAX_DESCRIPTION}
           hideCharacterCount
         />
         <Labels

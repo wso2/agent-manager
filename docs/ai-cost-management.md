@@ -11,7 +11,7 @@ How to see what your agents spend on LLM calls, and how to cap it with budgets. 
 ## Before you start
 
 - The AI Gateway module is on (see [Route LLM and MCP calls through the gateway](user-guide.md#route-llm-and-mcp-calls-through-the-gateway)).
-- Agent Manager serves the budget, cost and pricing APIs; the **Cost** pages and the gateway's cost reports need them.
+- Agent Manager serves the budget, cost and pricing APIs; the **Cost** pages and the gateway's cost reports need them. Cost management is on by default. To turn it off, set `MODULE_AI_GATEWAY_COST_MANAGEMENT_ENABLED=false` where Agent Manager and `amp init` run (in the bundled Compose, on `amp-api` and `amp-init`); `cost_management_enabled: false` in the `config:` block of the `ai-gateway` entry under `modules:` in `amp.yaml` does the same, but a `modules:` list there is applied at every boot. Then the **Cost** pages disappear, the budget, cost and pricing APIs answer 404, what gateways report is ignored, and gateways set up by `amp init` come with cost tracking and budgets off.
 - The gateway has cost tracking and budgets switched on in its configuration:
 
   ```toml
@@ -22,7 +22,7 @@ How to see what your agents spend on LLM calls, and how to cap it with budgets. 
   ```
 
   With several gateways, also turn on `[counters.redis]` so they share one spend total. Without it each gateway counts and enforces on its own, and the console adds what they count.
-- You have the cost permissions: `amp:ai_gateway:costs:read` to see budgets and costs, `amp:ai_gateway:costs:write` to create, change and import budgets, and `amp:ai_gateway:costs:delete` to delete them.
+- You have the cost permissions: `amp:ai_gateway:cost:read` to see budgets, costs and prices, `amp:ai_gateway:budget:create` to create a budget, `amp:ai_gateway:budget:update` to change one, and `amp:ai_gateway:budget:delete` to delete one. Importing budgets needs both create and update, because an import can change a budget that exists.
 - For warnings, an organization notification channel exists (for example an email channel named `cost-owners-email`) and is available to the whole organization.
 
 ## How a budget works

@@ -632,6 +632,9 @@ export const LABEL_PATTERN = /^[a-zA-Z0-9]([a-zA-Z0-9._-]{0,61}[a-zA-Z0-9])?$/;
 /** The most labels a budget may have. */
 export const MAX_LABELS = 10;
 
+/** The longest description the server accepts, in characters (not UTF-16 units). */
+export const MAX_DESCRIPTION = 1023;
+
 /** What is wrong with a row's values: none picked, a repeat, or a too long expression. */
 function rowError(
   type: ScopeKind,
@@ -660,6 +663,8 @@ function rowError(
 export function validateBudgetForm(form: BudgetFormState): BudgetFormErrors {
   const errors: BudgetFormErrors = {};
   if (!form.displayName.trim()) errors.displayName = "Enter a name.";
+  if ([...form.description.trim()].length > MAX_DESCRIPTION)
+    errors.description = `Use at most ${MAX_DESCRIPTION} characters.`;
   if (!form.amount.trim()) {
     errors.amount = "Enter an amount.";
   } else if (
@@ -729,7 +734,9 @@ export function validateBudgetForm(form: BudgetFormState): BudgetFormErrors {
 
 /**
  * Another budget already uses this display name (ignoring case and spaces at either end):
- * names must tell budgets apart on every page. ownName is the budget being edited.
+ * names should tell budgets apart on every page. The server does not require it, so budgets
+ * can share one (after an import, say): editing one of them is not refused over the name it
+ * already has, only over a name changed to another's. ownName is the budget being edited.
  */
 export function duplicateNameError(
   displayName: string,
@@ -738,6 +745,11 @@ export function duplicateNameError(
 ): string | undefined {
   const name = displayName.trim().toLowerCase();
   if (!name) return undefined;
+  const own = ownName
+    ? budgets.find((b) => b.metadata.name === ownName)
+    : undefined;
+  if (own && (own.spec.displayName ?? own.metadata.name).trim().toLowerCase() === name)
+    return undefined;
   const clash = budgets.find(
     (b) =>
       b.metadata.name !== ownName &&
@@ -755,6 +767,23 @@ export function duplicateNameError(
 export function isBudgetNotFound(error: unknown): boolean {
   const e = error as { code?: unknown; status?: unknown } | null;
   return e?.status === 404 || e?.code === "BUDGET_NOT_FOUND";
+}
+
+/**
+ * The name is taken: a 409, or the server's BUDGET_ALREADY_EXISTS body. The handle comes from
+ * the budgets the page already has, so one taken since needs the list read again.
+ */
+export function isBudgetNameTaken(error: unknown): boolean {
+  const e = error as {
+    code?: unknown;
+    status?: unknown;
+    body?: { code?: unknown };
+  } | null;
+  return (
+    e?.status === 409 ||
+    e?.code === "BUDGET_ALREADY_EXISTS" ||
+    e?.body?.code === "BUDGET_ALREADY_EXISTS"
+  );
 }
 
 /** One-word labels as the shared label chips take them: each word a key, no value. */

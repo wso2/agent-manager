@@ -146,7 +146,7 @@ beforeEach(() => {
     hoisted.saveReset,
   ])
     m.mockClear();
-  hoisted.access = new Set(["cost_write"]);
+  hoisted.access = new Set(["budget_create", "budget_update"]);
   hoisted.check = { isPending: false, error: null };
   hoisted.save = { isPending: false, error: null };
   hoisted.checkResult = result(goodRows);

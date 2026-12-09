@@ -172,7 +172,7 @@ export function BudgetsTab({
   // that count its usage.
   const { hasAccess } = useFeatureManagement();
   // Row actions are for the organization's list only.
-  const canDelete = hasAccess("cost_delete") && !projectName;
+  const canDelete = hasAccess("budget_delete") && !projectName;
   const { confirmDelete } = useConfirmDeleteBudget(orgName);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
@@ -461,7 +461,10 @@ export function BudgetCreateAction({
   onCreate: () => void;
   onImport: () => void;
 }) {
-  const canCreate = useFeatureManagement().hasAccess("cost_write");
+  const { hasAccess } = useFeatureManagement();
+  const canCreate = hasAccess("budget_create");
+  // The import can also update budgets that exist, so it needs both.
+  const canImport = canCreate && hasAccess("budget_update");
   if (!canCreate) return null;
   if (projectName) {
     return (
@@ -472,6 +475,18 @@ export function BudgetCreateAction({
         sx={{ flexShrink: 0, whiteSpace: "nowrap" }}
       >
         Add budget
+      </Button>
+    );
+  }
+  if (!canImport) {
+    return (
+      <Button
+        variant="contained"
+        startIcon={<Plus size={16} />}
+        onClick={onCreate}
+        sx={{ flexShrink: 0, whiteSpace: "nowrap" }}
+      >
+        Create budget
       </Button>
     );
   }

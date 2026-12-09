@@ -112,7 +112,7 @@ const renderPage = () =>
   );
 
 beforeEach(() => {
-  hoisted.access = new Set(["cost_write"]);
+  hoisted.access = new Set(["budget_create"]);
   hoisted.names = { agent: { "payments/checkout": "Checkout Agent" } };
 });
 
@@ -182,7 +182,7 @@ describe("AgentCost", () => {
     );
   });
 
-  it("hides Add budget without cost_write", () => {
+  it("hides Add budget without budget_create", () => {
     hoisted.access = new Set(["cost_read"]);
     renderPage();
     expect(screen.queryByRole("button", { name: "Add budget" })).toBeNull();

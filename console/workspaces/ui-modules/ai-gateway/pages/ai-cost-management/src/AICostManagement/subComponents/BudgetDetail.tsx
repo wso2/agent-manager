@@ -1045,8 +1045,8 @@ export function BudgetDetail({
   const navigate = useNavigate();
   const location = useLocation();
   const { hasAccess } = useFeatureManagement();
-  const canUpdate = !readOnly && hasAccess("cost_write");
-  const canDelete = !readOnly && hasAccess("cost_delete");
+  const canUpdate = !readOnly && hasAccess("budget_update");
+  const canDelete = !readOnly && hasAccess("budget_delete");
   const canReadCost = hasAccess("cost_read");
   const {
     data: budget,

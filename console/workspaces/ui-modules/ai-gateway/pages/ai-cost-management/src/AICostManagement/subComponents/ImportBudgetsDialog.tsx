@@ -82,7 +82,7 @@ export function ImportBudgetsDialog({
   orgName,
   onClose,
 }: ImportBudgetsDialogProps) {
-  const canUpdate = useFeatureManagement().hasAccess("cost_write");
+  const canUpdate = useFeatureManagement().hasAccess("budget_update");
   const check = useCheckBudgetImport({ orgName });
   const save = useImportBudgets({ orgName });
   const input = useRef<HTMLInputElement>(null);

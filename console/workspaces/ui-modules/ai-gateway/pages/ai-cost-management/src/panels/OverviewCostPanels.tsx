@@ -21,6 +21,7 @@
 import React, { useState, type ReactNode } from "react";
 import { Box, Button, Stack, Typography } from "@wso2/oxygen-ui";
 import { ChevronRight, Plus } from "@wso2/oxygen-ui-icons-react";
+import { useUIManifest } from "@agent-management-platform/api-client";
 import { useFeatureManagement } from "@agent-management-platform/feature-management";
 import { useConfirmIfUnsaved } from "@agent-management-platform/shared-component";
 import { generatePath, Link } from "react-router-dom";
@@ -33,15 +34,18 @@ import {
 
 const orgNav = absoluteRouteMap.children.org.children;
 
+/** The server lists this page only while cost management is on (COST_MANAGEMENT_ENABLED). */
+const COST_PAGE = "ai-gateway/ai-cost-management";
+
 type AddBudgetProps = Omit<QuickBudgetDialogProps, "onClose">;
 
 /** "Add budget" and its quick form, for users who may create budgets. */
 export function AddBudget(props: AddBudgetProps): ReactNode {
-  const canWrite = useFeatureManagement().hasAccess("cost_write");
+  const canCreate = useFeatureManagement().hasAccess("budget_create");
   const [open, setOpen] = useState(false);
   // The form can leave the page; changes not saved there are asked about first.
   const confirmIfUnsaved = useConfirmIfUnsaved();
-  if (!canWrite) return null;
+  if (!canCreate) return null;
   return (
     <>
       <Button
@@ -180,7 +184,11 @@ export const LLMProviderCostSection: React.FC<{
   /** Shown to the user. */
   providerName?: string;
 }> = ({ orgId, providerId, providerName }) => {
+  const manifest = useUIManifest();
   const base = generatePath(orgNav.costManagement.path, { orgId });
+  // This section is imported by the provider page, not turned on as a plugin: it follows the
+  // manifest itself, and shows nothing until the manifest says cost management is on.
+  if (!manifest.data?.pages.includes(COST_PAGE)) return null;
   return (
     <Box sx={{ width: "100%" }}>
       <CostSectionHeader
