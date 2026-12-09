@@ -65,13 +65,6 @@ type Manifest struct {
 	Description string `json:"description,omitempty"`
 	CoreAPI     int    `json:"coreApi"`
 
-	// Capabilities are versioned contracts such as "llm.proxy/v1".
-	// Dependencies name capabilities, not modules, so a provider can be
-	// replaced without touching its consumers.
-	Requires []string `json:"requires,omitempty"`
-	Optional []string `json:"optional,omitempty"`
-	Provides []string `json:"provides,omitempty"`
-
 	// Permissions are namespaced by the core as "<namespace>:<name>" and
 	// carried in tokens as the scope "amp:<namespace>:<name>", where the
 	// namespace is the module name in snake_case (PermissionNamespace). A name
@@ -607,10 +600,11 @@ type Runtime interface {
 	// Secrets is the core's secret store, limited to the module's own paths.
 	Secrets() Secrets
 
-	// Provide registers the implementation of a capability listed in Provides.
+	// Provide registers the implementation of a capability, from Start. Use
+	// the typed modkit.Provide.
 	Provide(capability string, impl any)
-	// Capability resolves a capability listed in Requires or Optional at call
-	// time. ok is false when no active module provides it.
+	// Capability resolves a capability when it is called. ok is false when no
+	// module that is on provides it. Use the typed modkit.Lookup.
 	Capability(name string) (impl any, ok bool)
 }
 
@@ -665,17 +659,6 @@ func WithWorkload(ctx context.Context, w Workload) context.Context {
 func WorkloadFrom(ctx context.Context) (Workload, bool) {
 	w, ok := ctx.Value(workloadKey{}).(Workload)
 	return w, ok
-}
-
-// Lookup resolves a capability and asserts its contract type.
-func Lookup[T any](rt Runtime, capability string) (T, bool) {
-	var zero T
-	impl, ok := rt.Capability(capability)
-	if !ok {
-		return zero, false
-	}
-	t, ok := impl.(T)
-	return t, ok
 }
 
 var (

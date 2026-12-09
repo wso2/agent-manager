@@ -45,8 +45,6 @@ const (
 	Name = "testmod"
 	// ConsumerName is the module that only consumes Name's capability.
 	ConsumerName = "testcap"
-	// Echo is the capability Name provides.
-	Echo = "testmod.echo/v1"
 	// WidgetCreated is the event Name publishes.
 	WidgetCreated = "testmod.widget_created"
 	// WidgetArchived is the webhook event Name's archive route emits.
@@ -83,6 +81,9 @@ var (
 	WorkerRunning atomic.Int32
 )
 
+// Echo is the capability Name provides.
+var Echo = modkit.Cap[Echoer]("testmod.echo/v1")
+
 // Echoer is the contract of the Echo capability.
 type Echoer interface {
 	Echo(s string) string
@@ -95,7 +96,7 @@ func (echoer) Echo(s string) string { return "echo:" + s }
 // Module returns the module that owns tags, hooks and events.
 func Module() modkit.Module { return module{} }
 
-// Consumer returns the module that requires Module's capability.
+// Consumer returns the module that uses Module's capability.
 func Consumer() modkit.Module { return consumer{} }
 
 type module struct{}
@@ -106,7 +107,6 @@ func (module) Manifest() modkit.Manifest {
 		DisplayName: "Test Module",
 		Version:     "1.0.0",
 		CoreAPI:     modkit.CoreAPIVersion,
-		Provides:    []string{Echo},
 		Permissions: []modkit.Permission{
 			{Name: "widget:read", DisplayName: "Read Widgets", Description: "Read widgets"},
 			{Name: "widget:write", DisplayName: "Write Widgets", Description: "Write widgets"},
@@ -220,7 +220,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func (module) Start(_ context.Context, rt modkit.Runtime) error {
-	rt.Provide(Echo, echoer{})
+	modkit.Provide(rt, Echo, Echoer(echoer{}))
 
 	rt.Hook(modkit.ResourceAgent, modkit.Validate, func(ctx context.Context, req modkit.HookRequest) error {
 		if req.Action == modkit.ActionDelete {
@@ -663,7 +663,7 @@ var upgrader = websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return
 type consumer struct{}
 
 func (consumer) Manifest() modkit.Manifest {
-	return modkit.Manifest{Name: ConsumerName, Version: "1.0.0", CoreAPI: modkit.CoreAPIVersion, Requires: []string{Echo}}
+	return modkit.Manifest{Name: ConsumerName, Version: "1.0.0", CoreAPI: modkit.CoreAPIVersion}
 }
 
 func (consumer) Migrations() fs.FS { return nil }
@@ -671,7 +671,7 @@ func (consumer) UI() fs.FS         { return nil }
 
 func (consumer) Start(_ context.Context, rt modkit.Runtime) error {
 	rt.Handle(http.MethodGet, "/echo", "", func(w http.ResponseWriter, r *http.Request) {
-		e, ok := modkit.Lookup[Echoer](rt, Echo)
+		e, ok := modkit.Lookup(rt, Echo)
 		if !ok {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"message": "no echo provider"})
 			return

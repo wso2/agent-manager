@@ -32,8 +32,6 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/identityv1"
-	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/llmv1"
-	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/mcpv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/subplanv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwapi"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwaudit"
@@ -60,16 +58,11 @@ func (module) Manifest() modkit.Manifest {
 		perms = append(perms, modkit.Permission{Name: a.Name, DisplayName: a.DisplayName, Description: a.Description})
 	}
 	return modkit.Manifest{
-		Name:        Name,
-		DisplayName: "AI Gateway",
-		Version:     "1.0.0",
-		Description: "AI Gateway: gateways, LLM providers and proxies, MCP proxies, A2A and agent identities",
-		CoreAPI:     modkit.CoreAPIVersion,
-		// The subscriptions its gateways pull, and whose changes it pushes to them with their plans, from the
-		// module that owns them when it is active.
-		Provides:     []string{llmv1.ID, mcpv1.ID},
-		Requires:     []string{identityv1.ID},
-		Optional:     []string{subplanv1.ID},
+		Name:         Name,
+		DisplayName:  "AI Gateway",
+		Version:      "1.0.0",
+		Description:  "AI Gateway: gateways, LLM providers and proxies, MCP proxies, A2A and agent identities",
+		CoreAPI:      modkit.CoreAPIVersion,
 		Permissions:  perms,
 		RoleGrants:   gwperm.RoleGrants,
 		Events:       gwaudit.Events,
@@ -148,29 +141,22 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 		current.Store(built)
 		gw = built
 	}
-	gw.IdentityDirectory.Use(func() (identityv1.Directory, bool) {
-		return modkit.Lookup[identityv1.Directory](rt, identityv1.ID)
-	})
+	// Capabilities of other modules and the core are looked up when they are needed: a module that is off,
+	// or starts after this one, is simply not found yet.
+	gw.IdentityDirectory.Use(func() (identityv1.Directory, bool) { return modkit.Lookup(rt, identityv1.ID) })
 	gw.Permissions.Use(rt.Can)
 	gw.Secrets.Use(rt.Secrets())
-	rt.Provide(llmv1.ID, gw.AgentGateway.LLM())
-	rt.Provide(mcpv1.ID, gw.AgentGateway.MCP())
-	gw.SubscriptionPlans.Use(func() (subplanv1.Source, bool) {
-		return modkit.Lookup[subplanv1.Source](rt, subplanv1.ID)
-	})
-	// Subscription changes are pushed while the plans module is on, on the event it names; it starts first, as
-	// it provides a capability this module uses. Gateways also pull when they reconnect. A plan made or changed
-	// here is not pushed:
-	// plans are subscribed to in the developer portal, so a plan reaches the gateways with its subscriptions.
-	if source, ok := gw.SubscriptionPlans.Source(); ok {
-		// The plans module reports how many MCP proxies offer a plan (offering doesn't lock it): it asks this module.
-		source.CountOffersWith(gwsvc.NewPlanOffers(rt.DB()).ProxiesOffering)
-		broadcaster := gwsvc.NewSubscriptionPlanBroadcaster(gwrepo.NewGatewayRepo(rt.DB()),
-			gwsvc.NewGatewayEventsService(gw.EventHub))
-		// Each change is pushed to the organization's gateways, for the MCP proxy it is to, after its plan.
-		rt.Subscribe(source.SubscriptionChangeEvent(), gwsvc.SubscriptionChangeHandler(gw.SubscriptionPlans.Source,
-			gwsvc.NewSubscriptionArtifacts(rt.DB()), broadcaster, broadcaster))
-	}
+	gw.SubscriptionPlans.Use(func() (subplanv1.Source, bool) { return modkit.Lookup(rt, subplanv1.ID) })
+	// The plans module reports how many MCP proxies offer a plan (offering doesn't lock it): it asks this module.
+	modkit.Provide(rt, subplanv1.Offers, gwsvc.NewPlanOffers(rt.DB()).ProxiesOffering)
+	// Each subscription change is pushed to the organization's gateways, for the MCP proxy it is to, after its
+	// plan, while the plans module is on; gateways also pull when they reconnect. A plan made or changed here is
+	// not pushed: plans are subscribed to in the developer portal, so a plan reaches the gateways with its
+	// subscriptions.
+	broadcaster := gwsvc.NewSubscriptionPlanBroadcaster(gwrepo.NewGatewayRepo(rt.DB()),
+		gwsvc.NewGatewayEventsService(gw.EventHub))
+	rt.Subscribe(subplanv1.SubscriptionChangedEvent, gwsvc.SubscriptionChangeHandler(gw.SubscriptionPlans.Source,
+		gwsvc.NewSubscriptionArtifacts(rt.DB()), broadcaster, broadcaster))
 	registerHooks(rt, gw.AgentGateway)
 	gwapi.RegisterRoutes(gwapi.NewModuleRouter(rt), gw)
 	gwapi.RegisterInternalRoutes(gwapi.NewModuleInternalRouter(rt), gw)

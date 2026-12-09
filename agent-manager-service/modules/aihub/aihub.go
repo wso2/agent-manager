@@ -95,9 +95,6 @@ func (module) Manifest() modkit.Manifest {
 		Description: "AI Hub: subscription plans for MCP servers and agents",
 		CoreAPI:     modkit.CoreAPIVersion,
 		Settings:    settings,
-		// Its plans and subscriptions, for gateways. It depends on no gateway: the AI Gateway reads them and
-		// subscribes to EventSubscriptionChanged, so the dependency runs one way only.
-		Provides: []string{subplanv1.ID},
 		Permissions: []modkit.Permission{
 			{Name: PermPlanRead, DisplayName: "View Subscription Plans", Description: "View subscription plans"},
 			{Name: PermPlanCreate, DisplayName: "Create Subscription Plans", Description: "Create subscription plans"},
@@ -185,6 +182,8 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 		now: time.Now,
 	}
 	plans.usage = plans.proxyUsage
+	// The AI Gateway counts the MCP proxies that offer a plan, while it is on.
+	plans.offers = func() (subplanv1.OfferCounter, bool) { return modkit.Lookup(rt, subplanv1.Offers) }
 	subs := &subscriptionService{
 		db: rt.DB, secrets: rt.Secrets, plans: plans,
 		publish: func(ctx context.Context, tx *gorm.DB, data subplanv1.SubscriptionChange) error {
@@ -223,7 +222,7 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 		ws.deleteSecretVersion, modkit.Audit(ActionWebhookSecretVersionDelete), failClosed)
 	// Gateways pull the subscriptions, and the plans they are on, when they connect; the AI Gateway pushes each
 	// subscription change, after its plan, on EventSubscriptionChanged.
-	rt.Provide(subplanv1.ID, planSource{plans: plans, subscriptions: subs})
+	modkit.Provide(rt, subplanv1.ID, subplanv1.Source(planSource{plans: plans, subscriptions: subs}))
 	// The subscription plans API, under /m/ai-hub.
 	rt.Handle(http.MethodPost, "/subscription-plans", PermPlanCreate, a.createPlan)
 	rt.Handle(http.MethodGet, "/subscription-plans", PermPlanRead, a.listPlans)

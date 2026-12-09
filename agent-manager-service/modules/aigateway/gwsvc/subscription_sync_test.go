@@ -37,8 +37,6 @@ type planList []subplanv1.Plan
 
 func (l planList) ListPlans(context.Context, string) ([]subplanv1.Plan, error) { return l, nil }
 
-func (planList) CountOffersWith(subplanv1.OfferCounter) {}
-
 func (l planList) GetPlan(_ context.Context, _ string, id string) (subplanv1.Plan, bool, error) {
 	for _, p := range l {
 		if p.ID == id {
@@ -59,8 +57,6 @@ func (planList) SubscribedPlanIDs(context.Context, string, string, []string) ([]
 func (planList) GetSubscription(context.Context, string, string) (subplanv1.Subscription, bool, error) {
 	return subplanv1.Subscription{}, false, nil
 }
-
-func (planList) SubscriptionChangeEvent() string { return "ai-hub.subscription_changed" }
 
 type sentChange struct {
 	org    string

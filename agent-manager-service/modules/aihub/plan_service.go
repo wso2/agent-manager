@@ -24,7 +24,6 @@ import (
 	"log/slog"
 	"regexp"
 	"strings"
-	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -149,9 +148,9 @@ type planService struct {
 	publish func(ctx context.Context, tx *gorm.DB, data planChanged) error
 	// usage counts what offers or uses a plan: the MCP proxies that offer it and the subscriptions on it.
 	usage func(ctx context.Context, tx *gorm.DB, orgID, handle string) (usage, error)
-	// offers counts the MCP proxies that offer a plan, as the AI Gateway reports them
-	// (subplanv1.Source.CountOffersWith); nil without a gateway.
-	offers atomic.Pointer[subplanv1.OfferCounter]
+	// offers finds the AI Gateway's count of the MCP proxies that offer a plan (subplanv1.Offers); ok is false,
+	// or offers nil, while the gateway is off.
+	offers func() (subplanv1.OfferCounter, bool)
 	log    *slog.Logger
 	now    func() time.Time
 }
@@ -679,18 +678,21 @@ func nullable(s string) *string {
 	return &s
 }
 
-// proxyUsage counts what uses a plan: the subscriptions on it, and the MCP proxies that offer it, with the
-// counter the AI Gateway handed over (without one, nothing offers plans).
+// proxyUsage counts what uses a plan: the subscriptions on it, and the MCP proxies that offer it, with the AI
+// Gateway's counter (without the gateway, nothing offers plans).
 func (s *planService) proxyUsage(ctx context.Context, tx *gorm.DB, orgID, handle string) (usage, error) {
 	subs, err := countOnPlan(tx, orgID, handle)
 	if err != nil {
 		return usage{}, err
 	}
-	count := s.offers.Load()
-	if count == nil || *count == nil {
+	var count subplanv1.OfferCounter
+	if s.offers != nil {
+		count, _ = s.offers()
+	}
+	if count == nil {
 		return usage{Subscriptions: subs}, nil
 	}
-	n, err := (*count)(ctx, orgID, handle)
+	n, err := count(ctx, orgID, handle)
 	if err != nil {
 		return usage{}, fmt.Errorf("count MCP proxies offering plan %s: %w", handle, err)
 	}

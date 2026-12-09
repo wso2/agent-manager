@@ -118,8 +118,6 @@ func TestWorkersStartAfterEveryModuleStarted(t *testing.T) {
 		rt.Provide("late/v1", struct{}{})
 		return nil
 	}}
-	early.manifest.Optional = []string{"late/v1"}
-	late.manifest.Provides = []string{"late/v1"}
 	h := migrated(t, ctx, []modkit.Module{early, late})
 	require.NoError(t, h.Boot(ctx, []string{"t-a-early", "t-b-late"}))
 	select {
@@ -136,4 +134,33 @@ func TestBootTwiceIsAnError(t *testing.T) {
 	h := migrated(t, ctx, []modkit.Module{&testModule{manifest: manifest("t-twice")}})
 	require.NoError(t, h.Boot(ctx, []string{"t-twice"}))
 	assert.Error(t, h.Boot(ctx, []string{"t-twice"}))
+}
+
+func TestSecondProviderIsAnError(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	provider := func(name string) *testModule {
+		return &testModule{manifest: manifest(name), start: func(rt modkit.Runtime) error {
+			rt.Provide("x/v1", struct{}{})
+			return nil
+		}}
+	}
+	h := migrated(t, ctx, []modkit.Module{provider("t-a"), provider("t-b")})
+	err := h.Boot(ctx, []string{"t-a", "t-b"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `capability "x/v1" is provided by both t-a and t-b`)
+}
+
+// A module subscribes to an event a capability contract declares, whether or
+// not the module that raises it is compiled in.
+func TestSubscribeToContractEvent(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	event := modkit.ContractEvent("t-elsewhere.thing_changed")
+	m := &testModule{manifest: manifest("t-listener"), start: func(rt modkit.Runtime) error {
+		rt.Subscribe(event, func(context.Context, modkit.Event) error { return nil })
+		return nil
+	}}
+	h := migrated(t, ctx, []modkit.Module{m})
+	require.NoError(t, h.Boot(ctx, []string{"t-listener"}))
 }

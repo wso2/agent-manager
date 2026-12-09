@@ -50,7 +50,7 @@ If the answers are no, it belongs in a module. If a module needs something from 
 The sections below are the reference; this is the path through them. `tests/modules/testmod` exercises routes, hooks, events, capabilities, workloads, workers, MCP tools, secrets and core lookups; `modules/aigateway` is a large real one and shows the audit, webhook-data, org-override, `Track`, `UI`, `OnInstall` and `InitComponent` surfaces. What the contract adds to the proof of concept, and where it differs, is listed in [Beyond the proof of concept](#beyond-the-proof-of-concept).
 
 1. **Decide it is a module** ([Core or module?](#core-or-module)), then create `modules/<name without dashes>/` (the directory `make spec MODULE=<name>` expects) with a Go file holding the module type and `init() { modkit.Register(module{}) }` ([Layout](#layout)). testmod leaves out the `init()`; a real module needs it.
-2. **Write the manifest:** name, version, `CoreAPI`, what it `Provides` and `Requires`, its events and audit actions ([The manifest](#the-manifest)).
+2. **Write the manifest:** name, version, `CoreAPI`, its permissions, events and audit actions ([The manifest](#the-manifest)).
 3. **Declare permissions and role grants** in the manifest, by short name (`widget:read`); they become the permission `<namespace>:widget:read` and the token scope `amp:<namespace>:widget:read`, where the namespace is the module name in snake_case. On the Compose stack, `make up` with the rebuilt image reruns `amp-init`, which writes ThunderID's bootstrap with the new scopes, and `thunder-setup`, which applies it to the existing ThunderID database (additively). Elsewhere, run `amp init thunder <dir>` into the directory your ThunderID setup reads and apply it with ThunderID's setup. File sign-in picks up `RoleGrants` with no step ([The manifest](#the-manifest)).
 4. **Add tables** as YAML under `schema/`, run `make schema`, commit both `migrations/sqlite` and `migrations/postgres`, and embed them from `Migrations()`; tables are `mod_<name>_*` and never reference core tables. Add migration files; never edit one that has shipped ([Migrations](#migrations)).
 5. **Write `Start`:** register routes with `rt.Handle`, each with a permission and its route options (audit action, `Emits` for webhook events, `AlsoRequires`, `AllowOrgOverride`, ...), and annotate records and events from handlers with `AuditResource`/`AuditDetail` and `EventEnvironment`/`EventData`/`EmitAlso`. `Start` registers; work that writes belongs in a worker. With file sign-in the trial organization and its environment already exist when it runs; a write route calls `rt.Core().EnsureOrg` before an organization's first rows ([Start and the Runtime](#start-and-the-runtime), [Routes](#routes)).
@@ -92,7 +92,6 @@ return modkit.Manifest{
 	DisplayName: "Test Module",
 	Version:     "1.0.0",
 	CoreAPI:     modkit.CoreAPIVersion,
-	Provides:    []string{Echo},
 	Permissions: []modkit.Permission{
 		{Name: "widget:read", DisplayName: "Read Widgets", Description: "Read widgets"},
 		{Name: "widget:write", DisplayName: "Write Widgets", Description: "Write widgets"},
@@ -112,7 +111,6 @@ return modkit.Manifest{
 
 - **Name:** lowercase letters, digits and dashes, starting with a letter, at most 24 characters. Two modules can't have names whose table prefixes overlap (`a-b` and `a_b`, or `t` and `t-x`). An installable module can't be named after a core permission resource (`agent`, `project`, `environment`, ...), since its permissions would then read like the core's.
 - **CoreAPI:** `modkit.CoreAPIVersion` (currently `1`). The core refuses a module written against another version.
-- **Requires, Optional, Provides:** capability ids, versioned like `llm.proxy/v1`. Dependencies name capabilities, not modules, so a provider can be replaced without touching its consumers. `Requires` must be satisfied for the module to install or enable; `Optional` is used when present.
 - **DisplayName:** how people see the module, such as the name of its resource in ThunderID; `Name` when empty.
 - **Permissions:** an action (`export`) or a resource and an action (`widget:read`), each segment snake_case: lowercase letters, digits and underscores. The host prefixes the module's namespace, its name with hyphens turned into underscores: `widget:read` in module `testmod` becomes the permission `testmod:widget:read` and the token scope `amp:testmod:widget:read`; the AI Gateway's `llm_provider:read` becomes `ai_gateway:llm_provider:read` and `amp:ai_gateway:llm_provider:read`. ThunderID gets a namespace resource under `amp` and one child resource per resource, so a resource handle, the namespace included, must be unique across the core and every compiled-in module, and a permission cannot name a core resource (`agent`, `org`, ...). The server refuses to start when a module repeats a handle of the core's or of another compiled-in module, naming both, whether or not either module is installed; `amp init thunder` refuses the bootstrap too. A permission's `DisplayName` names its action in ThunderID (the action segment when empty).
 - **RoleGrants:** predefined role name (`rbac.RoleAdmin` is `"Agent Manager Admin"`, also `Developer`, `AI Lead`, `Platform Engineer`) to the module's permission names. File sign-in grants them while the module is active. ThunderID roles are rendered by `amp init thunder` from every compiled-in module, so a new module's permissions reach ThunderID on the next `amp init`.
@@ -322,24 +320,26 @@ return rt.PublishTx(r.Context(), tx, WidgetCreated, map[string]string{"name": bo
 
 ### Capabilities
 
-A capability is a versioned Go interface in `modkit/contracts/<name>v<N>/`, with its id as a constant:
+A capability is how one module (or the core) offers a service to others without either importing the other. It is a versioned Go interface in `modkit/contracts/<name>v<N>/`, declared as a typed `modkit.Cap`:
 
 ```go
-package llmv1
+package subplanv1
 
-const ID = "llm.proxy/v1"
+var ID = modkit.Cap[Source]("subscription.plans/v1")
 
-type Proxy interface {
-	ValidateProviders(ctx context.Context, orgID string, providers []string) error
+type Source interface {
+	ListPlans(ctx context.Context, orgID string) ([]Plan, error)
+	// ...
 }
 ```
 
-- The provider calls `rt.Provide(llmv1.ID, impl)` for each id in its `Provides`.
-- A consuming module lists the id in `Requires` or `Optional` and resolves it at call time with `modkit.Lookup[llmv1.Proxy](rt, llmv1.ID)`. The core does the same with `coreext.Lookup[llmv1.Proxy](llmv1.ID)`.
-- Lookups always see the current set of active modules. `ok` is false when no active module provides it, so handle that, typically with a 400 naming the capability.
-- A capability is a call between modules, not a way for the core to drive one. The core never calls `llm.proxy/v1` or `mcp.proxy/v1`; agent bindings reach the gateway through its extension block and hooks (see [Where the gateway stands](ai-gateway.md#where-the-gateway-stands)).
-- A new major version is a new id (`llm.proxy/v2`) and package; providers can offer both while consumers move.
-- **Core capabilities.** The core provides a few capabilities itself, listed in `modhost.CoreCapabilities` (today `identity.directory/v1`). A module lists one in `Requires` like any other; it is always satisfied, and no module may provide it (a manifest that does is refused at startup). The server supplies the implementations when it attaches the host; a CLI host has none, so a lookup there returns `ok` false.
+- The provider registers it in `Start` with `modkit.Provide(rt, subplanv1.ID, impl)`. A wrong type does not compile. Two modules that are on providing one id stop the server at boot.
+- A consumer resolves it with `modkit.Lookup(rt, subplanv1.ID)` **when it needs it**, not once in `Start`: modules start in name order, so a provider may start after its consumer. The core does the same with `coreext.Lookup[T](id)`.
+- `ok` is false when no module that is on provides it, so handle that: carry on without it, or answer with a 400 naming the capability. Nothing is declared in the manifest, and there is no start order between modules.
+- Two modules that call each other both ways use one capability each (the plans module provides `subscription.plans/v1`, the gateway `subscription.plan-offers/v1`).
+- An event a contract carries is declared in the contract with `modkit.ContractEvent("ai-hub.subscription_changed")`, so a module can subscribe to it whether or not the module that raises it is compiled in.
+- A new major version is a new id (`subscription.plans/v2`) and package; providers can offer both while consumers move.
+- **Core capabilities.** The core provides a few capabilities itself, listed in `modhost.CoreCapabilities` (today `identity.directory/v1`), so a module could later take one over without changing its consumers. No module may provide one (its `Start` fails). The server supplies the implementations when it attaches the host; a CLI host has none, so a lookup there returns `ok` false.
 
 ### Optional interfaces
 
@@ -524,9 +524,8 @@ Capabilities today:
 | Capability | Version | Provider | Methods | Consumers |
 |---|---|---|---|---|
 | `identity.directory/v1` (`modkit/contracts/identityv1`) | 1 | the core | `For(org, environment)` opens an environment's directory; the client lists, gets, creates, updates and deletes groups and roles, changes group members, role permissions and role assignments, and ensures or removes MCP resource servers. `ListProvisionedAgents(org, environment)` lists the agents the core provisions identities for there, from the core's own records. In Lite only the default environment has one (the platform ThunderID); any other answers `ErrNotProvisioned`. With file sign-in there is no identity provider, so every environment answers `ErrNotProvisioned` and no agent has an identity; the capability is still offered, as modules require it. | `ai-gateway` (agent-identity pages, MCP proxy scopes) |
-| `llm.proxy/v1` (`modkit/contracts/llmv1`) | 1 | `ai-gateway` | `ValidateProviders` | none in this repository |
-| `mcp.proxy/v1` (`modkit/contracts/mcpv1`) | 1 | `ai-gateway` | `ValidateProxies` | none in this repository |
-| `subscription.plans/v1` (`modkit/contracts/subplanv1`) | 1 | `ai-hub` | `ListPlans(org)` and `GetPlan(org, id)`: plans, deprecated ones included (`Deprecated`), with their conditions and the single throttle limit older gateways read. `ListSubscriptions(org, kind, handle)` and `GetSubscription(org, id)`: subscriptions to an artifact (an MCP proxy, kind `Mcp`), with their keys. `SubscribedPlanIDs(org, kind, handles)`: the plans a subscription to those artifacts is on, without reading any key. `SubscriptionChangeEvent()`: the event published with a `SubscriptionChange` (`ai-hub.subscription_changed`). `CountOffersWith(counter)`: the consumer hands over its count of the MCP proxies offering a plan, which the plan reports as its usage | `ai-gateway`: the subscriptions, and the plans they are on, that its controllers pull on connect, and, on the subscription change event it subscribes to, what it pushes to the organization's gateways: the subscription's plan, then the subscription. A plan change alone is not pushed. It refuses to add a deprecated plan to an MCP proxy. It hands over its count of offers on every activation. The dependency runs one way (the gateway lists it as `Optional`); AI Hub depends on no gateway, since two modules that list each other's capabilities form a cycle the host refuses. |
+| `subscription.plans/v1` (`modkit/contracts/subplanv1`) | 1 | `ai-hub` | `ListPlans(org)` and `GetPlan(org, id)`: plans, deprecated ones included (`Deprecated`), with their conditions and the single throttle limit older gateways read. `ListSubscriptions(org, kind, handle)` and `GetSubscription(org, id)`: subscriptions to an artifact (an MCP proxy, kind `Mcp`), with their keys. `SubscribedPlanIDs(org, kind, handles)`: the plans a subscription to those artifacts is on, without reading any key. The contract also declares `SubscriptionChangedEvent` (`ai-hub.subscription_changed`), published with a `SubscriptionChange` | `ai-gateway`: the subscriptions, and the plans they are on, that its controllers pull on connect, and, on the subscription change event it subscribes to, what it pushes to the organization's gateways: the subscription's plan, then the subscription. A plan change alone is not pushed. It refuses to add a deprecated plan to an MCP proxy. Each module looks the other up when it needs it. |
+| `subscription.plan-offers/v1` (`modkit/contracts/subplanv1`, `Offers`) | 1 | `ai-gateway` | An `OfferCounter`: how many MCP proxies of an organization offer a plan | `ai-hub`: reports it as the plan's usage; with the gateway off, nothing offers plans |
 
 ## Testing
 

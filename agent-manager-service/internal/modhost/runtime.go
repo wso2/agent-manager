@@ -461,28 +461,24 @@ func (r *runtime) RevokeCredential(ctx context.Context, id string) error {
 }
 
 func (r *runtime) Provide(capability string, impl any) {
-	if !slices.Contains(r.mf.Provides, capability) {
-		r.fail(fmt.Errorf("provides %s, which its manifest does not list", capability))
-		return
-	}
 	if !r.registering("Provide " + capability) {
 		return
 	}
+	if isCoreCapability(capability) {
+		r.fail(fmt.Errorf("provides %s, which the core provides", capability))
+		return
+	}
 	if by, ok := r.v.capBy[capability]; ok && by != r.name {
-		r.fail(fmt.Errorf("provides %s, already provided by %s", capability, by))
+		r.fail(fmt.Errorf("capability %q is provided by both %s and %s", capability, by, r.name))
 		return
 	}
 	r.v.caps[capability] = impl
 	r.v.capBy[capability] = r.name
 }
 
-// Capability resolves against the snapshot current at the time of the call,
-// so a provider disabled since the caller activated is no longer returned.
+// Capability resolves when it is called: after boot against the started
+// modules, during Start against those started so far.
 func (r *runtime) Capability(name string) (any, bool) {
-	if !slices.Contains(r.mf.Requires, name) && !slices.Contains(r.mf.Optional, name) {
-		r.log.Warn("modhost:capability is not listed in Requires or Optional", "capability", name)
-		return nil, false
-	}
 	v := r.h.current()
 	if r.pinned || r.building.Load() {
 		v = r.v

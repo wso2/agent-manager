@@ -168,11 +168,6 @@ func checkReserved(mf modkit.Manifest) error {
 	if ns := mf.PermissionNamespace(); slices.Contains(rbac.ReservedResources(), ns) {
 		return fmt.Errorf("modhost: module name %q is reserved for the core's %s:* permissions", mf.Name, ns)
 	}
-	for _, c := range mf.Provides {
-		if isCoreCapability(c) {
-			return fmt.Errorf("modhost: module %q provides %s, which the core provides", mf.Name, c)
-		}
-	}
 	return nil
 }
 
@@ -251,15 +246,11 @@ func (h *Host) Boot(ctx context.Context, on []string) error {
 	return nil
 }
 
-// buildView starts the modules in on into a new snapshot. The first module
-// that fails to start stops it.
+// buildView starts the modules in on, in name order, into a new snapshot. The
+// first module that fails to start stops it.
 func (h *Host) buildView(ctx context.Context, on []string) (*view, error) {
 	v := h.seedCore(newView())
-	order, cycles := ActivationOrder(on, h.manifests)
-	for _, c := range cycles {
-		return nil, fmt.Errorf("dependency cycle: %s", strings.Join(c, " -> "))
-	}
-	for _, name := range order {
+	for _, name := range on {
 		if err := h.activate(ctx, name, v); err != nil {
 			return nil, fmt.Errorf("module %q: start: %w", name, err)
 		}
@@ -269,8 +260,7 @@ func (h *Host) buildView(ctx context.Context, on []string) (*view, error) {
 }
 
 // activate runs one module's Start against the snapshot being built. A module
-// whose required capabilities are not all provided, or that uses a Runtime
-// feature this core does not implement yet, fails to start.
+// that uses a Runtime feature this core does not implement yet fails to start.
 func (h *Host) activate(ctx context.Context, name string, v *view) error {
 	mf := h.manifests[name]
 	if mf.CoreAPI != modkit.CoreAPIVersion {
@@ -278,11 +268,6 @@ func (h *Host) activate(ctx context.Context, name string, v *view) error {
 	}
 	if err := checkWorkloads(mf); err != nil {
 		return err
-	}
-	for _, c := range mf.Requires {
-		if _, ok := v.caps[c]; !ok && !isCoreCapability(c) {
-			return fmt.Errorf("required capability %s is not provided by a module that is on", c)
-		}
 	}
 	rt := h.runtime(name, v)
 	rt.building.Store(true)

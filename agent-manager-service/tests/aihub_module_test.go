@@ -181,20 +181,16 @@ const (
 func (m planGatewayModule) Manifest() modkit.Manifest {
 	return modkit.Manifest{
 		Name: planGatewayModuleName, Version: "0.1.0", CoreAPI: modkit.CoreAPIVersion,
-		Provides: []string{planGatewayReady},
-		Optional: []string{subplanv1.ID},
 	}
 }
 func (planGatewayModule) Migrations() fs.FS { return nil }
 func (planGatewayModule) UI() fs.FS         { return nil }
 func (m planGatewayModule) Start(_ context.Context, rt modkit.Runtime) error {
 	rt.Provide(planGatewayReady, true)
-	plans := func() (subplanv1.Source, bool) { return modkit.Lookup[subplanv1.Source](rt, subplanv1.ID) }
-	// As the AI Gateway does: subscribe to the event the plans module names, while it is active.
-	if source, ok := plans(); ok {
-		rt.Subscribe(source.SubscriptionChangeEvent(), m.gateways.subscriptionChanged(plans))
-		source.CountOffersWith(m.gateways.offering)
-	}
+	plans := func() (subplanv1.Source, bool) { return modkit.Lookup(rt, subplanv1.ID) }
+	// As the AI Gateway does: count the MCP proxies that offer a plan, and take each subscription change.
+	modkit.Provide(rt, subplanv1.Offers, subplanv1.OfferCounter(m.gateways.offering))
+	rt.Subscribe(subplanv1.SubscriptionChangedEvent, m.gateways.subscriptionChanged(plans))
 	return nil
 }
 
@@ -972,7 +968,7 @@ func TestSubscriptionPlanGatewaySync(t *testing.T) {
 	})
 
 	t.Run("gateways that connect pull only the plans subscribed to", func(t *testing.T) {
-		source, ok := coreext.Lookup[subplanv1.Source](subplanv1.ID)
+		source, ok := coreext.Lookup[subplanv1.Source](subplanv1.ID.ID())
 		require.True(t, ok)
 		plans, err := source.ListPlans(ctx, w.org)
 		require.NoError(t, err)
@@ -1051,7 +1047,7 @@ func TestSubscriptionsFromThePortal(t *testing.T) {
 	planRef := func(h string) map[string]any { return map[string]any{"subscription_plan": map[string]any{"ref_id": h}} }
 	list := func(t *testing.T) []subplanv1.Subscription {
 		t.Helper()
-		source, ok := coreext.Lookup[subplanv1.Source](subplanv1.ID)
+		source, ok := coreext.Lookup[subplanv1.Source](subplanv1.ID.ID())
 		require.True(t, ok)
 		subs, err := source.ListSubscriptions(ctx, w.org, subplanv1.ArtifactKindMCP, "docs-mcp")
 		require.NoError(t, err)
@@ -1136,7 +1132,7 @@ func TestSubscriptionsFromThePortal(t *testing.T) {
 		assert.Equal(t, silver, subs[0].PlanHandle)
 		assert.Equal(t, subplanv1.SubscriptionActive, subs[0].Status)
 
-		source, ok := coreext.Lookup[subplanv1.Source](subplanv1.ID)
+		source, ok := coreext.Lookup[subplanv1.Source](subplanv1.ID.ID())
 		require.True(t, ok)
 		plans, err := source.ListPlans(ctx, w.org)
 		require.NoError(t, err)
@@ -1213,7 +1209,7 @@ func TestSubscriptionsFromThePortal(t *testing.T) {
 }
 
 // TestPlanOfferedByMCPProxies counts the MCP proxies the gateway reports as offering a plan
-// (subplanv1.Source.CountOffersWith) in the plan's usage. An offer doesn't lock the plan: only subscriptions do.
+// (subplanv1.Offers) in the plan's usage. An offer doesn't lock the plan: only subscriptions do.
 func TestPlanOfferedByMCPProxies(t *testing.T) {
 	w := newPlansWorld(t)
 	code, body := w.call(t, w.full, http.MethodPost, "/api/v1/projects",
