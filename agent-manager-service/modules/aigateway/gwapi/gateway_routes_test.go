@@ -23,6 +23,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
@@ -41,6 +42,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo/gwrepomocks"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspankey"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 )
@@ -91,6 +93,7 @@ type gatewayFixture struct {
 	managed    *gwmodels.Gateway
 	selfHosted *gwmodels.Gateway
 	token      *gwmodels.GatewayToken
+	spanKeys   *fakeSpanKeys
 	mutations  []string
 }
 
@@ -164,8 +167,41 @@ func newGatewayFixture(t *testing.T) *gatewayFixture {
 	}
 	ctrl := gwctl.NewGatewayController(gwsvc.NewPlatformGatewayService(repo), ocClient, nil)
 	f.mux = http.NewServeMux()
-	RegisterGatewayRoutes(coreRouter{middleware.NewRouteRegistrar(f.mux, nil, f.audits)}, ctrl)
+	f.spanKeys = &fakeSpanKeys{}
+	RegisterGatewayRoutes(coreRouter{middleware.NewRouteRegistrar(f.mux, nil, f.audits)}, ctrl,
+		gwctl.NewGatewaySpanKeyController(f.spanKeys))
 	return f
+}
+
+// fakeSpanKeys is a gateway key service holding one key, "key-1", of the self-hosted gateway.
+type fakeSpanKeys struct {
+	mu    sync.Mutex
+	syncs int
+}
+
+func (k *fakeSpanKeys) Make(_ context.Context, orgID, _ string) (gwspankey.Made, error) {
+	if orgID != gatewayTestOU {
+		return gwspankey.Made{}, gwerr.ErrGatewayNotFound
+	}
+	return gwspankey.Made{ID: "key-2", Key: "header.claims.signature", CreatedAt: time.Now()}, nil
+}
+
+func (k *fakeSpanKeys) List(context.Context, string, string) ([]gwspankey.Key, error) {
+	return []gwspankey.Key{{ID: "key-1", PublicKey: `{"kid":"key-1"}`, CreatedAt: time.Now()}}, nil
+}
+
+func (k *fakeSpanKeys) Cancel(_ context.Context, _, _, keyID string) error {
+	if keyID != "key-1" {
+		return gwspankey.ErrKeyNotFound
+	}
+	return nil
+}
+
+func (k *fakeSpanKeys) Sync(context.Context) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.syncs++
+	return nil
 }
 
 func (f *gatewayFixture) call(method, path, body string, perm rbac.Permission) *httptest.ResponseRecorder {
@@ -199,6 +235,9 @@ func TestGatewayRoutes_SelfHostedGatewaySucceeds(t *testing.T) {
 		{"list tokens", http.MethodGet, tokenPath, "", gwperm.TokenManage, http.StatusOK, false},
 		{"rotate token", http.MethodPost, tokenPath, "", gwperm.TokenManage, http.StatusCreated, true},
 		{"revoke token", http.MethodDelete, tokenPath + "/" + f.token.UUID.String(), "", gwperm.TokenManage, http.StatusNoContent, true},
+		{"list gateway keys", http.MethodGet, "/" + id + "/span-keys", "", gwperm.TokenManage, http.StatusOK, false},
+		{"make gateway key", http.MethodPost, "/" + id + "/span-keys", "", gwperm.TokenManage, http.StatusCreated, true},
+		{"cancel gateway key", http.MethodDelete, "/" + id + "/span-keys/key-1", "", gwperm.TokenManage, http.StatusNoContent, true},
 		{"delete", http.MethodDelete, "/" + id, "", gwperm.Delete, http.StatusNoContent, true},
 	}
 	for _, tt := range tests {
@@ -221,6 +260,32 @@ func TestGatewayRoutes_SelfHostedGatewaySucceeds(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestGatewayRoutes_GatewayKeys(t *testing.T) {
+	f := newGatewayFixture(t)
+	path := "/" + f.selfHosted.UUID.String() + "/span-keys"
+
+	rec := f.call(http.MethodPost, path, "", gwperm.TokenManage)
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), `"key":"header.claims.signature"`, "a made key is shown once")
+
+	rec = f.call(http.MethodGet, path, "", gwperm.TokenManage)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), `"id":"key-1"`)
+	assert.NotContains(t, rec.Body.String(), `"key"`, "a listed key is never shown")
+	assert.NotContains(t, rec.Body.String(), "kid", "nor its public key")
+
+	rec = f.call(http.MethodDelete, path+"/key-9", "", gwperm.TokenManage)
+	assert.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
+
+	rec = f.call(http.MethodPost, path, "", gwperm.Read)
+	assert.Equal(t, http.StatusForbidden, rec.Code, "making a key needs token_manage")
+
+	before := f.spanKeys.syncs
+	rec = f.call(http.MethodDelete, "/"+f.selfHosted.UUID.String(), "", gwperm.Delete)
+	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+	assert.Equal(t, before+1, f.spanKeys.syncs, "deleting a gateway rewrites the gateway keys file")
 }
 
 func TestGatewayRoutes_CreateReturnsNoToken(t *testing.T) {

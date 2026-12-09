@@ -79,6 +79,9 @@ var Actions = withDetails([]modkit.AuditAction{
 	{Name: "budget:update", Class: "config", Severity: "info", Description: "Update (budgets)"},
 	{Name: "deployment:read", Class: "read", Severity: "info", Description: "Read (deployments)"},
 	{Name: "deployment:sync", Class: "read", Severity: "notice", Description: "Sync (deployments)"},
+	{Name: "gateway_span_key:cancel", Class: "credential", Severity: "critical", Description: "Cancel (gateway keys)"},
+	{Name: "gateway_span_key:create", Class: "credential", Severity: "critical", Description: "Create (gateway keys)"},
+	{Name: "gateway_span_key:list", Class: "read", Severity: "notice", Description: "List (gateway keys)"},
 	{Name: "gateway_token:list", Class: "read", Severity: "notice", Description: "List (gateway tokens)"},
 	{Name: "gateway_token:revoke", Class: "credential", Severity: "critical", Description: "Revoke (gateway tokens)"},
 	{Name: "gateway_token:rotate", Class: "credential", Severity: "critical", Description: "Rotate (gateway tokens)"},
@@ -171,7 +174,9 @@ func withDetails(actions []modkit.AuditAction) []modkit.AuditAction {
 		"gateway_token:rotate": {
 			"gatewayName": "name", "tokenId": "identifier", "expiresAt": "name", "requestedOrgId": "identifier",
 		},
-		"gateway_token:revoke": {"gatewayName": "name", "tokenId": "identifier"},
+		"gateway_token:revoke":    {"gatewayName": "name", "tokenId": "identifier"},
+		"gateway_span_key:create": {"gatewayName": "name", "keyId": "identifier"},
+		"gateway_span_key:cancel": {"gatewayName": "name", "keyId": "identifier"},
 
 		"gateway:create":        gatewayFields,
 		"gateway:update":        gatewayFields,
