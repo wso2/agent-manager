@@ -104,6 +104,11 @@ jobs:
           test "$(COMPOSE_PROFILES=observability AMP_MODULES=none mods)" = none
           test -z "$(docker compose config --services | grep -x observability-query || true)"
           COMPOSE_PROFILES=observability docker compose config --services | grep -x observability-query >/dev/null
+          # gateway-runtime sends spans when the profiles it is given name
+          # observability.
+          profiles() { docker compose config --format json | jq -r '.services["gateway-runtime"].environment.AMP_PROFILES'; }
+          test "$(profiles)" = ""
+          test "$(COMPOSE_PROFILES=observability,ai-hub profiles)" = observability,ai-hub
           # The bundled gateway and ClickHouse run unless set to 0; amp-core
           # leaves the gateway and the whole observability data plane out.
           bundled() { docker compose "$@" --profile observability config --format json |
