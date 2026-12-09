@@ -297,6 +297,14 @@ install_agent_management_platform() {
 AUDIT_READER_SECRET="${AUDIT_READER_SECRET:-amp-audit-opensearch-reader}"
 AUDIT_READER_USERNAME="amp_audit_reader"
 AUDIT_FLUENT_BIT_CONFIGMAP="amp-fluent-bit"
+# The token fingerprint key the default environment's gateway protects API-key
+# fingerprints with (traffic_logging.token_fingerprint_key), shared with Agent
+# Manager so it can join an API-key call back to the key and its agent. Each
+# side's chart would otherwise generate a key of its own (or none), and no
+# API-key call could be attributed.
+AUDIT_FINGERPRINT_SECRET="${AUDIT_FINGERPRINT_SECRET:-amp-audit-token-fingerprint}"
+# The default environment's gateway namespace (install_gateway_extension).
+AUDIT_DEFAULT_GATEWAY_NS="default-default"
 AUDIT_LOGS_PREPARED=false
 
 # prepare_audit_logs creates the read-only OpenSearch identity's Secret in both
@@ -344,7 +352,37 @@ prepare_audit_logs() {
     GATEWAY_HELM_ARGS+=(
         --set audit.trafficLogging.enabled=true
     )
+    prepare_audit_fingerprint_key || return 1
     AUDIT_LOGS_PREPARED=true
+}
+
+# prepare_audit_fingerprint_key puts one token fingerprint key in Agent
+# Manager's namespace and in the default gateway's, and points both charts at
+# it. Idempotent: an existing key is reused, so a re-run never changes it (a new
+# key would make earlier fingerprints unmatchable). The key goes through stdin,
+# never the process arguments.
+prepare_audit_fingerprint_key() {
+    local ns key=""
+    for ns in "${AMP_NS}" "${AUDIT_DEFAULT_GATEWAY_NS}"; do
+        key="$(kubectl get secret "${AUDIT_FINGERPRINT_SECRET}" -n "${ns}" \
+            -o jsonpath='{.data.fingerprint-key}' 2>/dev/null | base64 -d 2>/dev/null || true)"
+        [[ -n "${key}" ]] && break
+    done
+    if [[ -z "${key}" ]]; then
+        key="$(openssl rand -hex 32)" || return 1
+    fi
+    for ns in "${AMP_NS}" "${AUDIT_DEFAULT_GATEWAY_NS}"; do
+        kubectl create namespace "${ns}" --dry-run=client -o yaml | kubectl apply -f - >/dev/null || return 1
+        printf '%s' "${key}" | kubectl create secret generic "${AUDIT_FINGERPRINT_SECRET}" -n "${ns}" \
+            --from-file=fingerprint-key=/dev/stdin \
+            --dry-run=client -o yaml | kubectl apply -f - >/dev/null || return 1
+    done
+    AMP_HELM_ARGS+=(
+        --set agentManagerService.config.auditQuery.fingerprintKeySecret.name="${AUDIT_FINGERPRINT_SECRET}"
+    )
+    GATEWAY_HELM_ARGS+=(
+        --set audit.trafficLogging.fingerprintKeySecret.name="${AUDIT_FINGERPRINT_SECRET}"
+    )
 }
 
 # enable_audit_log_collection switches the logs module's Fluent Bit to the
@@ -605,7 +643,7 @@ install_gateway_extension() {
     local idp_skip_tls_verify="${IDP_SKIP_TLS_VERIFY:-true}"
     # Per-org-env namespace isolation: the default env's gateway stack lives in
     # its own "<org>-<env>" namespace, mirroring add-environment.sh.
-    local gateway_namespace="default-default"
+    local gateway_namespace="${AUDIT_DEFAULT_GATEWAY_NS}"
     local otel_restapi="${release_name}-otel-restapi"
     # gateway-operator's own child Helm release inserts a "-gw-" infix between
     # the APIGateway release name and each of its component names 
