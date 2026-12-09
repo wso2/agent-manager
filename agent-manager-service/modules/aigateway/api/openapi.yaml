@@ -2806,6 +2806,150 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /mcp-proxies/{proxyId}/deploy:
+    parameters:
+      - name: proxyId
+        in: path
+        required: true
+        description: MCP proxy UUID or handle
+        schema:
+          type: string
+
+    post:
+      tags:
+        - MCP Proxies
+      summary: Deploy an MCP proxy endpoint to a gateway
+      description: >-
+        Adds the gateway to the endpoint's spec.endpoints[].gateways and deploys the endpoint there, as a PUT that
+        lists it would. On the gateway the endpoint is already placed on, it renders the current configuration
+        again. Needs ai_gateway:mcp_server:deploy.
+      operationId: deployMCPProxy
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/McpProxyDeployRequest"
+      responses:
+        "200":
+          description: The endpoint was already placed on the gateway, and a new render was started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeploymentSummary"
+        "201":
+          description: The gateway was added to the endpoint's gateways, and the deploy was started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeploymentSummary"
+        "400":
+          description: >-
+            Invalid request, an unknown endpoint, an unknown or ingress-only gateway, a UUID instead of a handle, a
+            gateway that already carries another endpoint of the proxy, or a gateway in an environment the endpoint
+            is already placed in through another gateway
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: MCP proxy not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: "PROJECT_OWNED: the proxy belongs to a project and is managed only through the project routes; or CONTEXT_IN_USE: the endpoint's context equals, contains or sits under another artifact's context on the same vhost of the gateway. Nothing is changed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: The gateway could not be sent the deployment; the endpoint's gateways are left unchanged
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /mcp-proxies/{proxyId}/undeploy:
+    parameters:
+      - name: proxyId
+        in: path
+        required: true
+        description: MCP proxy UUID or handle
+        schema:
+          type: string
+
+    post:
+      tags:
+        - MCP Proxies
+      summary: Undeploy an MCP proxy endpoint from a gateway
+      description: >-
+        Removes the gateway from the endpoint's spec.endpoints[].gateways and undeploys the endpoint there, as a PUT
+        that leaves it out would. Needs ai_gateway:mcp_server:deploy.
+      operationId: undeployMCPProxy
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/McpProxyDeployRequest"
+      responses:
+        "200":
+          description: The gateway was removed from the endpoint's gateways, and the undeploy was started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeploymentSummary"
+        "400":
+          description: Invalid request, an unknown endpoint, an unknown gateway, or a UUID instead of a handle
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: MCP proxy not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: "PROJECT_OWNED: the proxy belongs to a project and is managed only through the project routes; or NOT_PLACED: the endpoint is not placed on the gateway"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: The gateway could not be sent the undeploy; the endpoint's gateways are left unchanged
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /mcp-proxies/{proxyId}/scopes:
     parameters:
       - name: proxyId
@@ -3077,6 +3221,147 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "500":
           description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /llm-providers/{providerId}/deploy:
+    parameters:
+      - name: providerId
+        in: path
+        required: true
+        description: Provider UUID or handle
+        schema:
+          type: string
+
+    post:
+      tags:
+        - LLM Deployments
+      summary: Deploy an LLM provider to a gateway
+      description: >-
+        Adds the gateway to the provider's spec.gateways and deploys the provider's current configuration there,
+        as a PUT that lists it would. On a gateway the provider is already placed on, it renders the current
+        configuration again. Needs ai_gateway:llm_provider:deploy.
+      operationId: deployLLMProvider
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GatewayDeployRequest"
+      responses:
+        "200":
+          description: The provider was already placed on the gateway, and a new render was started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeploymentSummary"
+        "201":
+          description: The gateway was added to spec.gateways, and the deploy was started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeploymentSummary"
+        "400":
+          description: Invalid request, an unknown gateway, a UUID instead of a handle, or an ingress-only gateway
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Provider not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: "CONTEXT_IN_USE: the provider's context equals, contains or sits under another artifact's context on the same vhost of the gateway; nothing is changed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: The gateway could not be sent the deployment; spec.gateways is left unchanged
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /llm-providers/{providerId}/undeploy:
+    parameters:
+      - name: providerId
+        in: path
+        required: true
+        description: Provider UUID or handle
+        schema:
+          type: string
+
+    post:
+      tags:
+        - LLM Deployments
+      summary: Undeploy an LLM provider from a gateway
+      description: >-
+        Removes the gateway from the provider's spec.gateways and undeploys the provider there, as a PUT that leaves
+        it out would. The deployment is kept, so it can be restored later. Needs ai_gateway:llm_provider:deploy.
+      operationId: undeployLLMProvider
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GatewayDeployRequest"
+      responses:
+        "200":
+          description: The gateway was removed from spec.gateways, and the undeploy was started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeploymentSummary"
+        "400":
+          description: Invalid request, an unknown gateway, or a UUID instead of a handle
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Provider not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: "NOT_PLACED: the provider is not placed on the gateway; or PROVIDER_IN_USE: an LLM proxy deployed on the gateway still uses the provider"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: The gateway could not be sent the undeploy; spec.gateways is left unchanged
           content:
             application/json:
               schema:
@@ -3416,6 +3701,150 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "500":
           description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /llm-proxies/{proxyId}/deploy:
+    parameters:
+      - name: proxyId
+        in: path
+        required: true
+        description: Proxy handle
+        schema:
+          type: string
+
+    post:
+      tags:
+        - LLM Deployments
+      summary: Deploy an LLM proxy to a gateway
+      description: >-
+        Adds the gateway to the proxy's spec.gateways and deploys the proxy's current configuration there, as a PUT
+        that lists it would. On a gateway the proxy is already placed on, it renders the current configuration
+        again. The project is the proxy's own, so the route takes none. Needs ai_gateway:llm_proxy:deploy.
+      operationId: deployLLMProxy
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GatewayDeployRequest"
+      responses:
+        "200":
+          description: The proxy was already placed on the gateway, and a new render was started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeploymentSummary"
+        "201":
+          description: The gateway was added to spec.gateways, and the deploy was started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeploymentSummary"
+        "400":
+          description: >-
+            Invalid request, an unknown gateway, a UUID instead of a handle, an ingress-only gateway, or a gateway in
+            an environment the proxy is already placed in through another gateway
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Proxy not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: "CONTEXT_IN_USE: the proxy's context equals, contains or sits under another artifact's context on the same vhost of the gateway; or PROVIDER_NOT_DEPLOYED: the proxy's provider is not deployed on the gateway. Nothing is changed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: The gateway could not be sent the deployment; spec.gateways is left unchanged
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /llm-proxies/{proxyId}/undeploy:
+    parameters:
+      - name: proxyId
+        in: path
+        required: true
+        description: Proxy handle
+        schema:
+          type: string
+
+    post:
+      tags:
+        - LLM Deployments
+      summary: Undeploy an LLM proxy from a gateway
+      description: >-
+        Removes the gateway from the proxy's spec.gateways and undeploys the proxy there, as a PUT that leaves it out
+        would. The deployment is kept, so it can be restored later. The project is the proxy's own, so the route takes
+        none. Needs ai_gateway:llm_proxy:deploy.
+      operationId: undeployLLMProxy
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GatewayDeployRequest"
+      responses:
+        "200":
+          description: The gateway was removed from spec.gateways, and the undeploy was started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeploymentSummary"
+        "400":
+          description: Invalid request, an unknown gateway, or a UUID instead of a handle
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Proxy not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: "NOT_PLACED: the proxy is not placed on the gateway"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: The gateway could not be sent the undeploy; spec.gateways is left unchanged
           content:
             application/json:
               schema:
@@ -8664,6 +9093,39 @@ components:
         - gatewayName
         - status
       type: object
+    GatewayDeployRequest:
+      type: object
+      description: The gateway a deploy or undeploy acts on.
+      required:
+        - gateway
+      properties:
+        gateway:
+          type: string
+          description: Handle (metadata.name) of the gateway. A UUID is refused.
+          pattern: '^[a-z0-9-]+$'
+          minLength: 3
+          maxLength: 64
+          example: prod-egress
+      additionalProperties: false
+    McpProxyDeployRequest:
+      type: object
+      description: The MCP proxy endpoint and the gateway a deploy or undeploy acts on.
+      required:
+        - endpoint
+        - gateway
+      properties:
+        endpoint:
+          type: string
+          description: Id of the proxy's endpoint, as in spec.endpoints[].id.
+          example: primary
+        gateway:
+          type: string
+          description: Handle (metadata.name) of the egress gateway. A UUID is refused.
+          pattern: '^[a-z0-9-]+$'
+          minLength: 3
+          maxLength: 64
+          example: prod-egress
+      additionalProperties: false
     Pagination:
       description: Where this page sits in the collection.
       properties:
