@@ -19,8 +19,8 @@
 // token and custom conditions) that MCP proxies offer and agents subscribe to. The gateway enforces them with the
 // subscription-validation (v2) and subscription rate-limit policies.
 //
-// It is an optional module: the amp distribution links it, and an operator installs it with
-// `amp module install ai-hub`. It holds the plans: their API (plan_controller.go) at /m/ai-hub, and a webhook
+// It is an optional module: the amp distribution links it, and an operator turns it on by listing it under
+// `modules:` in amp.yaml. It holds the plans: their API (plan_controller.go) at /m/ai-hub, and a webhook
 // (plan_webhook_controller.go) at /m/ai-hub/webhooks/events on the internal server, through which plans made in
 // a developer portal are copied in, with the subscriptions made there. Gateways get each subscription, and the
 // plan it is on, through the AI Gateway (subplanv1).
@@ -173,9 +173,8 @@ var openAPI []byte
 // OpenAPI is the module's API document, at /m/ai-hub.
 func (module) OpenAPI() []byte { return openAPI }
 
-// Activate registers the routes. It runs on every replica whenever the set of active modules changes, so it only
-// registers.
-func (module) Activate(_ context.Context, rt modkit.Runtime) error {
+// Start registers the routes. It runs once, at boot, on every replica.
+func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	log := rt.Logger()
 	plans := &planService{
 		db: rt.DB,

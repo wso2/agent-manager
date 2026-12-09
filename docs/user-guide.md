@@ -138,15 +138,18 @@ The gateway is the `ai-gateway` module. Its API is at `/m/ai-gateway/...` (for e
 
 ### Turn the gateway off
 
-The gateway is installed when AMP first starts, and you can switch it off and on without a restart:
+The gateway is on by default. To turn it off, list the modules you want on in `amp.yaml`, leaving `ai-gateway` out, and restart:
+
+```yaml
+modules: []   # or, for example, [observability]
+```
 
 ```bash
-docker compose exec amp-api amp module disable ai-gateway
-docker compose exec amp-api amp module enable ai-gateway
+docker compose up -d --wait amp-api
 docker compose exec amp-api amp module health ai-gateway
 ```
 
-While it is off, its console pages, API and scopes are gone, an agent registered with LLM providers or MCP servers is refused, and its data is kept; your choice survives restarts. `amp module uninstall ai-gateway --purge` deletes its data. In this preview the gateway controller restarts in a loop while the gateway is off, and the gateway runtime keeps serving its last configuration; after `enable` it connects again on its next restart. `amp module health ai-gateway` lists each gateway and whether it is connected.
+While it is off, its console pages, API and scopes are gone, an agent registered with LLM providers or MCP servers is refused, and its data is kept. Listing it again and restarting turns it back on. In this preview the gateway controller restarts in a loop while the gateway is off, and the gateway runtime keeps serving its last configuration; once the gateway is on again it connects on its next restart. `amp module health ai-gateway` lists each gateway and whether it is connected.
 
 ## Command line
 

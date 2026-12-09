@@ -34,8 +34,8 @@ import (
 
 // subscriber is a module that handles agent.created with fn.
 func subscriber(name string, fn modkit.EventHandler) *testModule {
-	mf := manifest(name, nil, nil)
-	return &testModule{manifest: mf, activate: func(rt modkit.Runtime) error {
+	mf := manifest(name)
+	return &testModule{manifest: mf, start: func(rt modkit.Runtime) error {
 		rt.Subscribe(modkit.EventAgentCreated, fn)
 		return nil
 	}}
@@ -104,7 +104,7 @@ func TestShutdownDoesNotCountAsAFailedAttempt(t *testing.T) {
 	})
 	g := d.open(t)
 	h := bootWith(t, ctx, d, g, []modkit.Module{m}, nil)
-	installAll(t, h, "t-held")
+	require.NoError(t, h.Boot(ctx, []string{"t-held"}))
 	emit(t, h, newOrg(t, g))
 	<-started
 	cancel()
@@ -150,37 +150,31 @@ func eventRetentionAndUninstallPurge(t *testing.T, d database) {
 	h.ExpireEvents(ctx, "")
 	assert.EqualValues(t, 1, count(t, g, `SELECT count(*) FROM module_event_deliveries WHERE module = 't-keep'`), "the expired delivery is gone")
 	assert.EqualValues(t, 2, count(t, g, `SELECT count(*) FROM module_events`), "and so is its event")
-
-	require.NoError(t, h.Uninstall(ctx, "t-gone", false))
-	assert.Zero(t, count(t, g, `SELECT count(*) FROM module_event_deliveries WHERE module = 't-gone'`), "an uninstalled module's deliveries are dropped")
-	assert.EqualValues(t, 1, count(t, g, `SELECT count(*) FROM module_events`))
 }
 
 func TestModulesCannotTakeCoreResourceNames(t *testing.T) {
 	for _, name := range []string{"agent", "org", "amp", "events"} {
 		assert.Panics(t, func() {
-			modhost.NewWith(nil, "sqlite", quiet, []modkit.Module{&testModule{manifest: manifest(name, nil, nil)}})
+			modhost.NewWith(nil, "sqlite", quiet, []modkit.Module{&testModule{manifest: manifest(name)}})
 		}, name)
 	}
 	// The AI Gateway's permissions are its own, so no core resource is
 	// named after it.
 	assert.NotPanics(t, func() {
-		modhost.NewWith(nil, "sqlite", quiet, []modkit.Module{&testModule{manifest: manifest("ai-gateway", nil, nil)}})
+		modhost.NewWith(nil, "sqlite", quiet, []modkit.Module{&testModule{manifest: manifest("ai-gateway")}})
 	})
 }
 
-// bootWith migrates and boots a host for mods on g, after configure.
+// bootWith migrates g and creates a host for mods, after configure; the test boots it.
 func bootWith(t *testing.T, ctx context.Context, d database, g *gorm.DB, mods []modkit.Module, configure func(*modhost.Host)) *modhost.Host {
 	t.Helper()
 	require.NoError(t, dbmigrations.MigrateBaseline(g, d.driver))
 	h := modhost.NewWith(g, d.driver, quiet, mods)
-	h.PollInterval = 20 * time.Millisecond
 	if configure != nil {
 		configure(h)
 	}
 	_, err := h.Migrate(ctx)
 	require.NoError(t, err)
-	require.NoError(t, h.Boot(ctx))
 	return h
 }
 

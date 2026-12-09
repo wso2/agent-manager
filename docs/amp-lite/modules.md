@@ -12,16 +12,16 @@ func init() {
 }
 ```
 
-Being compiled in doesn't install it. Installing, enabling, disabling and uninstalling are changes to rows in the core's `modules` table. Every change bumps `module_generation`; each replica polls it every 2 seconds and reloads its set of active modules, so no restart is needed.
+Being compiled in doesn't turn it on. The modules that are on are listed in `amp.yaml` (or `AMP_MODULES`); the server reads that list once at boot and starts each of them once. Changing the list takes a restart; nothing about modules is kept in the database.
 
-- **Every compiled-in module** starts as *available* and is installed by an operator (see [Operating modules](#operating-modules)), or by the server as a distribution default. `ai-gateway` (the AI Gateway) is one, `observability` (the control part of traces, whose data plane runs outside the binary: see [Traces](observability.md)) another, and `ai-hub` (the AI Hub) a third; only `ai-gateway` is a default. `tests/modules/testmod` is linked into no binary: tests hand it to the host.
-- **Distribution defaults.** A distribution's `main` passes its default modules to `cli.Main` (`cmd/amp`: `cli.Main("amp", "ai-gateway")`; `cmd/amp-core` none). With no modules list declared, the server installs each default at boot, with its providers, only if it was never installed (or was purged), and changes nothing else, so a default an operator disabled or uninstalled stays that way across restarts. A declared list replaces the defaults.
+- **Every compiled-in module** is on when the modules list names it (see [Operating modules](#operating-modules)), or, with no list, when it is a distribution default. `ai-gateway` (the AI Gateway) is one, `observability` (the control part of traces, whose data plane runs outside the binary: see [Traces](observability.md)) another, and `ai-hub` (the AI Hub) a third; only `ai-gateway` is a default. `tests/modules/testmod` is linked into no binary: tests hand it to the host.
+- **Distribution defaults.** A distribution's `main` passes its default modules to `cli.Main` (`cmd/amp`: `cli.Main("amp", "ai-gateway")`; `cmd/amp-core` none). With no modules list declared, the defaults are on. A declared list replaces them; `modules: []` turns every module off.
 
 A distribution is a `main` package that chooses its modules with blank imports:
 
 | Distribution | `main` | Modules |
 |---|---|---|
-| `amp` | `cmd/amp/main.go` imports `modules/all` | everything in `modules/all/all.go`: `ai-gateway` (installed by default), `observability`, and `ai-hub` (installed with `amp module install ai-hub`) |
+| `amp` | `cmd/amp/main.go` imports `modules/all` | everything in `modules/all/all.go`: `ai-gateway` (on by default), `observability`, and `ai-hub` (on when the modules list names them) |
 | `amp-core` | `cmd/amp-core/main.go` imports nothing | none |
 
 Both call `cli.Main`, so they share every command. The Dockerfile builds one or the other with `--build-arg DISTRIBUTION=amp|amp-core`.
@@ -53,13 +53,13 @@ The sections below are the reference; this is the path through them. `tests/modu
 2. **Write the manifest:** name, version, `CoreAPI`, what it `Provides` and `Requires`, its events and audit actions ([The manifest](#the-manifest)).
 3. **Declare permissions and role grants** in the manifest, by short name (`widget:read`); they become the permission `<namespace>:widget:read` and the token scope `amp:<namespace>:widget:read`, where the namespace is the module name in snake_case. On the Compose stack, `make up` with the rebuilt image reruns `amp-init`, which writes ThunderID's bootstrap with the new scopes, and `thunder-setup`, which applies it to the existing ThunderID database (additively). Elsewhere, run `amp init thunder <dir>` into the directory your ThunderID setup reads and apply it with ThunderID's setup. File sign-in picks up `RoleGrants` with no step ([The manifest](#the-manifest)).
 4. **Add tables** as YAML under `schema/`, run `make schema`, commit both `migrations/sqlite` and `migrations/postgres`, and embed them from `Migrations()`; tables are `mod_<name>_*` and never reference core tables. Add migration files; never edit one that has shipped ([Migrations](#migrations)).
-5. **Write `Activate`:** register routes with `rt.Handle`, each with a permission and its route options (audit action, `Emits` for webhook events, `AlsoRequires`, `AllowOrgOverride`, ...), and annotate records and events from handlers with `AuditResource`/`AuditDetail` and `EventEnvironment`/`EventData`/`EmitAlso`. `Activate` registers only: it must not write. With file sign-in the trial organization and its environment already exist when it runs; a write route calls `rt.Core().EnsureOrg` before an organization's first rows ([Activate and the Runtime](#activate-and-the-runtime), [Routes](#routes)).
+5. **Write `Start`:** register routes with `rt.Handle`, each with a permission and its route options (audit action, `Emits` for webhook events, `AlsoRequires`, `AllowOrgOverride`, ...), and annotate records and events from handlers with `AuditResource`/`AuditDetail` and `EventEnvironment`/`EventData`/`EmitAlso`. `Start` registers; work that writes belongs in a worker. With file sign-in the trial organization and its environment already exist when it runs; a write route calls `rt.Core().EnsureOrg` before an organization's first rows ([Start and the Runtime](#start-and-the-runtime), [Routes](#routes)).
 6. **React to the core** with hooks on agents, projects and environments, and subscribe to or publish events ([Hooks](#hooks), [Events](#events)).
 7. **Add the rest it needs:** workers with `rt.Go`, MCP tools with `rt.MCPTool`, secrets with `rt.Secrets()`, settings with `rt.Config` ([Background workers](#background-workers), [MCP tools](#mcp-tools), [Data](#data)).
 8. **Offer or use capabilities** for calls between modules, or into the core (`identity.directory/v1`) ([Capabilities](#capabilities)).
 9. **Describe its API** in `api/openapi.yaml`, set `info.x-amp-module` and `servers: [{url: /m/<name>}]`, run `make spec MODULE=<name>` (`make codegenfmt-check` must stay clean), and add a `Test<Module>SpecMatchesRoutes` to `api/module_routes_invariant_test.go` that calls `checkModuleSpec` ([API document](#api-document)).
 10. **Add console pages** in a UI module and list them in `UI.Pages` ([Console UI](#console-ui)).
-11. **Add it to a distribution:** import it in `modules/all/all.go` so `cmd/amp` links it. It is then installed with `amp module install` or a `modules:` list; to install it by default, add it to the default list `cmd/amp` passes to `cli.Main` ([What a module is](#what-a-module-is), [Operating modules](#operating-modules)).
+11. **Add it to a distribution:** import it in `modules/all/all.go` so `cmd/amp` links it. It is then on when an install's `modules:` list names it; to turn it on by default, add it to the default list `cmd/amp` passes to `cli.Main` ([What a module is](#what-a-module-is), [Operating modules](#operating-modules)).
 12. **If it ships a service** beside the server, declare it as a workload, and write its files at `amp init <name> DIR` with `modkit.InitComponent` ([Workloads](#workloads), [Optional interfaces](#optional-interfaces)).
 13. **Test it** ([Testing](#testing)):
     - unit tests;
@@ -74,7 +74,7 @@ The sections below are the reference; this is the path through them. `tests/modu
 
 ```text
 modules/<name without dashes>/
-├── <name>.go          # Manifest, Migrations, UI, Activate, init()
+├── <name>.go          # Manifest, Migrations, UI, Start, init()
 ├── schema/            # 001_<description>.yaml ...  (what you edit)
 ├── migrations/        # sqlite/ and postgres/       (rendered by make schema)
 └── api/openapi.yaml   # the module's own API document, if it has routes
@@ -167,11 +167,11 @@ tables:
 
 Agent Manager's migrations change only the core database; the core applies no schema to a store outside it. The observability module keeps its spans in ClickHouse and chose to apply that store's schema from its own data plane (`amp-observability migrate`), which holds the store's logins and reaches amp only as a [workload](#workloads), so amp never opens the store.
 
-## Activate and the Runtime
+## Start and the Runtime
 
-`Activate(ctx, rt)` registers everything the module adds. The host calls it on every replica each time the set of active modules changes, with a fresh `modkit.Runtime`, so it must be cheap and free of side effects. Installing a module also runs it inside the lifecycle change's transaction, to check it activates before the change commits, so it must not write: on SQLite a write on another connection waits on that transaction and the install fails. Write from a worker (`rt.Go`), `OnInstall` or a request instead. If it returns an error, or a registration fails (a write route without a permission, an undeclared capability, ...), the module stays inactive.
+`Start(ctx, rt)` registers everything the module adds. The host calls it once, at boot, on every replica, for a module that is on. It may seed small idempotent rows; work that must run once across replicas belongs in a worker (`rt.Go`) under a lease. If it returns an error, or a registration fails (a write route without a permission, an undeclared capability, ...), the server does not start: the error names the module.
 
-With file sign-in, the trial organization (`DEFAULT_ORG_OU_ID`) has its default environment by the time `Activate` runs: the core creates it before any module activates, so no module hook or event sees its creation. With an identity provider, no organization is set up at startup. `Activate` stays registration-only either way: a module that seeds rows for an organization does it from a worker or a request handler, calling `rt.Core().EnsureOrg` first.
+With file sign-in, the trial organization (`DEFAULT_ORG_OU_ID`) has its default environment by the time `Start` runs: the core creates it before any module starts, so no module hook or event sees its creation. With an identity provider, no organization is set up at startup. Either way, a module that seeds rows for an organization does it from a worker or a request handler, calling `rt.Core().EnsureOrg` first.
 
 ### Data
 
@@ -268,7 +268,7 @@ rt.Go("reconciler", func(ctx context.Context) error {
 })
 ```
 
-`rt.Go(name, fn)` runs `fn` on every replica where the module is active, from when the activation is in effect until the module is disabled or uninstalled, or the server stops. Then `fn`'s ctx is cancelled and it must return: a worker gets 10 seconds before it is abandoned. A module that stays active keeps its running workers when another module changes, so a reload never starts a second copy on a replica. A worker that returns an error or panics is restarted with backoff (1 second, doubling, at most a minute); one that returns `nil` is done. Commands such as `amp module install` run no workers. Work that must happen once across replicas needs its own claim, such as a row lock or a lease in the module's tables.
+`rt.Go(name, fn)` runs `fn` on every replica where the module is on, from when every module has started until the server stops. Then `fn`'s ctx is cancelled and it must return: a worker gets 10 seconds before it is abandoned. Workers start after every module's `Start` has returned, so a worker finds the capabilities of modules that start after its own. A worker that returns an error or panics is restarted with backoff (1 second, doubling, at most a minute); one that returns `nil` is done. Commands such as `amp module health` run no workers. Work that must happen once across replicas needs its own claim, such as a row lock or a lease in the module's tables.
 
 ### MCP tools
 
@@ -317,7 +317,7 @@ return rt.PublishTx(r.Context(), tx, WidgetCreated, map[string]string{"name": bo
 - Core events: `agent.created`, `agent.deleted`, `environment.created`. A module can also subscribe to any event a compiled-in module declares.
 - `PublishTx` writes the event in your transaction, so it is delivered only if the transaction commits. `Publish` writes it on its own, or through the hook's transaction when called with a hook's `ctx`. Both refuse an event type the manifest doesn't declare.
 - Delivery is asynchronous and **at least once**: one `module_event_deliveries` row per subscribing module, claimed by a replica that runs the module, with a 30-second deadline per delivery. A failed delivery is retried with backoff (2 seconds, doubling, at most 5 minutes) up to 10 attempts, then kept as failed. A handler that overruns may still be running when the retry starts, so handlers must be idempotent and safe to run concurrently; `testmod` checks for the event id before inserting.
-- Deliveries are kept for 7 days. A disabled module's queued deliveries wait for it within that window; uninstalling drops them.
+- Deliveries are kept for 7 days. Deliveries are queued only for modules that are on.
 - A route that emits a webhook event (`modkit.Emits`) can add to it from its handler: `modkit.EventEnvironment(ctx, name)` sets the environment when the path does not name it (an id in the path, a name in the body), and `modkit.EventData(ctx, key, value)` adds a field to the event's data. `modkit.EmitAlso(ctx, type, data)` raises one more event after the 2xx response, about the same resource and caller: one of the module's own event types, no narrower in scope than the route's event (whose project and agent it takes), with `data` as its data (redacted like a response). Any other type, a core one included, is logged and skipped. A route that changes something only sometimes uses it, as the AI Gateway's provider update raises `deployed` for each gateway it newly placed the provider on. All three do nothing outside such a route.
 
 ### Capabilities
@@ -343,7 +343,6 @@ type Proxy interface {
 
 ### Optional interfaces
 
-- `modkit.Installer`: `OnInstall(ctx, rt)` runs once when the module is installed, to catch up with core state that existed before it (agents created earlier, for example). If it fails, the module stays installed and the error is reported.
 - `modkit.InitComponent`: `Init(ctx, req)` writes the module's own files at `amp init <module> DIR`, the way the core writes ThunderID's at `amp init thunder DIR`, for a service the module ships beside the server. It runs before any server, with no Runtime: `req.Config` reads the module's settings as `rt.Config` does, `req.Dir` is where its files go, and `req.CoreOwner` is the `uid:gid` for files the core reads back. It runs on every `amp init`, so it keeps what an earlier run generated. `pkg/initfiles` has the helpers.
 - `modkit.HealthReporter`: `Health(ctx, rt) map[string]any` adds the module's own detail to `amp module health`. It runs within 5 seconds and must read only shared state (its tables), never one replica's memory, so every replica gives the same answer.
 
@@ -414,7 +413,7 @@ POST /api/internal/v1/workloads/heartbeat
   |---|---|---|---|
   | 400 | `invalid_request` | No credential or protocol, or a value with spaces | Fix its configuration |
   | 401 | `invalid_credential` | Unknown or revoked credential | Stands by and retries |
-  | 401 | `module_inactive` | The module is disabled or not installed | Stands by and retries |
+  | 401 | `module_inactive` | The module is off on this replica | Stands by and retries |
   | 409 | `unsupported_protocol` | The module doesn't accept this protocol; `protocols` lists what it does | Stops: deploy a matching version |
 
   Internal routes answer `401 module_inactive` too while the module is inactive, `401 invalid_token` for a missing or bad token, and `403 insufficient_scope` for a token of another module or without the route's scope.
@@ -425,7 +424,7 @@ POST /api/internal/v1/workloads/heartbeat
 amp module health [<module>]
 ```
 
-reports each installed module (or one) as `ok`, `degraded` or `inactive`, with its workloads and their connected instances (those that heartbeated in the last 30 seconds), and the module's own `HealthReporter` detail. A module is `degraded` when a required service has no connected instance or it failed to activate. Health is read from the database, so every replica, and the command, agree.
+reports each module that is on (or one) as `ok`, `degraded` or `inactive` (off), with its workloads and their connected instances (those that heartbeated in the last 30 seconds), and the module's own `HealthReporter` detail. A module is `degraded` when a required service has no connected instance. Health is read from the database, so every replica, and the command, agree.
 
 ## Connecting to the core
 
@@ -447,7 +446,7 @@ A module must not:
 - import the core's packages (`services`, `repositories`, `controllers`, `models`, ...): see [Module boundaries](#module-boundaries) for what it may import (`tests/modules/testmod` and `modules/aigateway` use only `modkit`, `pkg/` and their own packages);
 - read or write core tables, or another module's tables; use `rt.Core()`, a capability or an event instead;
 - be named after a core permission resource, or declare permissions outside its own namespace;
-- do work in `Activate` beyond registering: it runs on every replica on every module change.
+- do long work in `Start`: it runs on every replica at boot, and the server waits for it.
 
 ### The AI Gateway
 
@@ -468,7 +467,7 @@ Other modules will read traces through observability-query's HTTP API as the `tr
 
 ### Modules and vaults
 
-Modules and vaults are separate extension points. A module is a feature: it is installed, activated and uninstalled at run time through `modkit.Register`, and it reaches secrets only through `rt.Secrets()`. A vault is infrastructure: it decides where secret values are stored for the core and every module, is compiled in with `vault.Register`, and is chosen once at boot by `SECRET_VAULT_PROVIDER` (readers by `SECRET_VAULT_READERS`), reading its own settings from the environment. A module never picks or implements a vault, and switching vaults needs no module change.
+Modules and vaults are separate extension points. A module is a feature: it is compiled in through `modkit.Register` and turned on in the modules list, and it reaches secrets only through `rt.Secrets()`. A vault is infrastructure: it decides where secret values are stored for the core and every module, is compiled in with `vault.Register`, and is chosen once at boot by `SECRET_VAULT_PROVIDER` (readers by `SECRET_VAULT_READERS`), reading its own settings from the environment. A module never picks or implements a vault, and switching vaults needs no module change.
 
 ## Module boundaries
 
@@ -531,7 +530,7 @@ Capabilities today:
 
 ## Testing
 
-- **Unit tests** for the module's own logic, with no database. The host's lifecycle (install, enable, disable, dependency resolution, reconcile) is covered in `internal/modhost`; you don't need to repeat it.
+- **Unit tests** for the module's own logic, with no database. The host's boot (starting the modules that are on, refusing unknown ones, start errors) is covered in `internal/modhost`; you don't need to repeat it.
 - **Integration tests** in the style of `tests/module_contract_test.go` (`TestModuleContract`): build a host with `modhost.NewWith(db, driver, log, []modkit.Module{...})` so the test binary stands in for a distribution, then check what your module changes over the real API: routes 404 before install and after disable, permissions 403 and 200, hooks refusing and writing, events delivered after commit, capabilities found. Run them on both databases: `make test-integration` uses SQLite, and `DB_DRIVER=postgres make test-integration` uses the server in `.env.test`.
 - **Invariant tests** in `api/` walk every route and permission of the modules they list: every route is authorized (`route_authz_invariant_test.go`), every mutating route is audited (`audit_coverage_test.go`, and for module routes `module_routes_invariant_test.go`, which also checks that each action is declared), every permission has one owner and reaches roles and ThunderID (`permission_owner_invariant_test.go`), a module's OpenAPI document describes exactly the routes it mounts (`checkModuleSpec`), and the core's document holds no `/m/` path. For a new module, blank-import it in `api/route_authz_invariant_test.go` and `api/permission_owner_invariant_test.go`, add its route package to `routePackages` (and its permission package to `modulePermissionPackages`), and add `Test<Module>RoutesAreAudited` and `Test<Module>SpecMatchesRoutes` to `api/module_routes_invariant_test.go`. If it calls `rt.Track`, add its packages to `routeDirs` in `middleware/growthanalytics/taxonomy_test.go` and its features to `taxonomy.yaml`. They run in `make test-unit`; `make security-test-static` at the repository root runs the authorization ones alone.
 - **Smoke tests** against a running stack: `make up` then `make smoke`, and `make up-core` then `make smoke-core` (`deployments/standalone/scripts/smoke.sh amp|amp-core`); `smoke.sh amp-off` checks the full stack with the gateway disabled. The checks name the gateway's routes, so add checks for a new module's routes. Run both whenever a change touches the line between the core and a module.
@@ -575,19 +574,7 @@ After sign-in the console reads `GET /api/v1/ui-manifest`. A UI module with no l
 
 ## Operating modules
 
-```bash
-amp module list                       # NAME VERSION STATE PROVIDES REQUIRES
-amp module install <name> [--with-deps]
-amp module enable <name>
-amp module disable <name>
-amp module uninstall <name> [--purge]
-amp module credential <name> <workload> [--subject S] [--out FILE]
-amp module health [<name>]
-```
-
-In the Compose stack, run them in the API container (for example `docker compose exec amp-api amp module list`). Changes reach running servers within seconds. `install --with-deps` also installs the modules that provide what it `Requires`; disable and uninstall are refused while an active module requires it.
-
-To declare the set instead, list it in `amp.yaml`; the server reconciles it at every boot:
+The modules that are on are listed in `amp.yaml`; the server reads the list at boot:
 
 ```yaml
 modules:
@@ -597,23 +584,29 @@ modules:
       retention_days: 30   # rt.Config("retention_days"), or MODULE_REPORTS_RETENTION_DAYS
 ```
 
-- Listed modules are installed with their providers and enabled. An entry is a name, or `name` with the module's `config`.
-- Installed modules that aren't listed are disabled, unless a listed one requires them.
-- No `modules:` key, or one whose entries are all commented out, means no reconcile: manage modules with `amp module` instead; the server only installs the distribution's defaults that were never installed. `modules: []` declares an empty set.
+- A listed module is on; one that isn't listed is off. An entry is a name, or `name` with the module's `config`.
+- No `modules:` key, or one whose entries are all commented out, means the distribution's defaults. `modules: []` turns every module off.
 - `AMP_MODULES` overrides the list: `AMP_MODULES=widgets,reports`, or `AMP_MODULES=none` for the empty set.
 - Listing a module the binary doesn't have stops the server at boot.
+- Changing the list takes a restart. During a rolling restart, replicas may briefly differ.
+
+```bash
+amp module list                       # NAME ON DESCRIPTION, from amp.yaml or AMP_MODULES
+amp module credential <name> <workload> [--subject S] [--out FILE]
+amp module health [<name>]
+```
+
+In the Compose stack, run them in the API container (for example `docker compose exec amp-api amp module list`). They read the same `amp.yaml`, which may differ from a running server's until it restarts.
 
 `CONSOLE_UI_MODULES_ENABLE` turns on extra console UI modules or pages whatever the manifest says (`agent-runtime agent-portal`, or `<module>/<page>`), for pages that need no backend module.
 
-When a module is disabled:
+When a module is off:
 
-- its routes answer 404 at once (its fixed internal paths too; its internal routes and its workloads' heartbeats answer `401 module_inactive`, so workloads stand by), and its hooks, event handlers and capabilities stop;
-- its workers are stopped on every replica, its MCP tools leave `/mcp`, and its webhook events leave the event catalog;
+- its routes answer 404 (its fixed internal paths too; its internal routes and its workloads' heartbeats answer `401 module_inactive`, so workloads stand by), and its hooks, event handlers and capabilities don't run;
+- it runs no workers, its MCP tools are not on `/mcp`, and its webhook events are not in the event catalog;
 - a request with an `extensions` block for it is a 400, and capability lookups fail (a core feature that needs it answers 400 naming the capability);
-- its pages leave the UI manifest, and its permissions leave file sign-in roles and the console's sign-in scopes;
-- its tables and data stay, and events queued for it wait up to 7 days. Uninstall keeps the data too, but drops queued events. Installing or enabling again picks up where it left off.
-
-`amp module uninstall <name> --purge` (also on a module already uninstalled) empties its `mod_<name>_*` tables, deletes its secrets, revokes its workload credentials and forgets it, in one transaction. The tables themselves stay, as in the proof of concept, so installing it again runs no migration; reference data a migration seeded is restored by the module's `OnInstall` (the gateway re-creates its drift scan lease row). Purge does not touch a store outside the core database: the observability module's spans stay in ClickHouse until its data plane's TTL (`clickhouse.ttl-days`, see [Traces](observability.md#data-plane-settings)) removes them.
+- its pages are not in the UI manifest, and its permissions are not in file sign-in roles or the console's sign-in scopes;
+- its tables and data stay; turning it on again is a restart and picks up where it left off.
 
 ## Beyond the proof of concept
 
@@ -656,8 +649,8 @@ The contract follows the public proof of concept, [a5anka/amp-modular-poc](https
 | [`rt.IssueToken` for a signed-in user](#routes): subject `user:<principal>`, empty `wl` and `inst`, a scope of the module's own | A service outside amp serves a user's reads without calling amp, as observability's read tokens do: amp checks the user's permission and mints a short-lived token, scoped by the module, that the service checks against the core's public keys. |
 | [A workload checks core-signed tokens itself, offline](observability.md#how-the-key-is-checked), against the core's public keys (`/auth/external/jwks.json`) from a file a refresher keeps; it refuses an unknown key without fetching | observability-query checks a read token on every request without calling amp, so reads go on while amp-api is down, and no request makes it fetch keys. |
 | [A module's data plane as its own binary under `cmd/`](#the-observability-module) (`cmd/amp-observability`), linking only `pkg/` and the module's data-plane packages, kept out of `cmd/amp` and `cmd/amp-core` by a test | Span content never passes through amp-api, so a data plane can run in the customer's network. The PoC's precedent: `cmd/amp-eval-worker`, a workload binary outside the core. |
-| [The trial organization exists at `Activate`](#activate-and-the-runtime) | Lite is multi-organization and sets organizations up on first use; a module that seeds rows for the trial organization (the gateway's bundled gateway) needs it to exist before its routes are mounted. |
-| [Distribution default modules](#what-a-module-is) | A full install should run the AI Gateway without an operator step, as before it was a module, while `amp module disable` or `uninstall` still sticks across restarts; a reconciled default list would undo those on every boot. |
+| [The trial organization exists at `Start`](#start-and-the-runtime) | Lite is multi-organization and sets organizations up on first use; a module that seeds rows for the trial organization (the gateway's bundled gateway) needs it to exist before its routes are mounted. |
+| [Distribution default modules](#what-a-module-is) | A full install should run the AI Gateway without an operator step, as before it was a module; an install's own modules list replaces the defaults. |
 | [Document metadata helpers](#document-metadata): `AnnotationProjectID`, `AnnotationAgent`, `ProjectOf`, `AgentOf`, `ProjectAnnotations`, `AgentAnnotations`, `CheckAnnotations`, `CheckAgentAnnotations` | The core and the modules share one document shape. The contract owns which annotations a document may carry and how an agent-scoped one is checked, so every module refuses the same keys and reports the same errors. |
 | [Core capabilities](#capabilities) (`identity.directory/v1`) | A module reaches a core service through a versioned contract instead of a core import. The proof of concept has only module-to-module capabilities. |
 

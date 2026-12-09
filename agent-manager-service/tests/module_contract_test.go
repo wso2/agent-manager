@@ -83,6 +83,10 @@ type moduleWorld struct {
 	freshOrg func() (http.Handler, string)
 	org      string
 	handle   string
+	// restart stops this world's host and boots a new one with the modules
+	// in on, on the same database and organization, as a server restart
+	// after amp.yaml changes would.
+	restart func(on ...string) moduleWorld
 }
 
 func (w moduleWorld) call(t *testing.T, h http.Handler, method, path string, body any, header ...string) (int, []byte) {
@@ -105,18 +109,16 @@ func (w moduleWorld) call(t *testing.T, h http.Handler, method, path string, bod
 	return rec.Code, out
 }
 
+// newModuleWorld boots the test modules with every module off; restart turns
+// them on.
 func newModuleWorld(t *testing.T) moduleWorld {
 	t.Helper()
-	ctx, cancel := context.WithCancel(context.Background())
-	database := db.DB(context.Background())
+	database := db.GetDB() // not db.DB: its operation timeout would run out before a later restart
 	log := slog.New(slog.DiscardHandler)
 	mods := []modkit.Module{testmod.Module(), testmod.Consumer()}
-	host := modhost.NewWith(database, config.GetConfig().Database.Driver, log, mods)
-	host.PollInterval = 50 * time.Millisecond
-	host.EventRetryBase = 200 * time.Millisecond
 	// The server's login cannot create tables; the test module's are created
 	// as the database's owner would.
-	_, err := modhost.NewWith(dbtest.AdminDB(t), config.GetConfig().Database.Driver, log, mods).Migrate(ctx)
+	_, err := modhost.NewWith(dbtest.AdminDB(t), config.GetConfig().Database.Driver, log, mods).Migrate(context.Background())
 	require.NoError(t, err)
 
 	org := uuid.Must(uuid.NewV7()).String()
@@ -131,32 +133,45 @@ func newModuleWorld(t *testing.T) moduleWorld {
 	full := params(moduleAuth(org, handle, "amp:testmod:widget:read", "amp:testmod:widget:write"))
 	limited := params(moduleAuth(org, handle))
 
-	stop, err := app.StartModules(ctx, host, database, full)
-	require.NoError(t, err)
+	var stopCurrent func()
+	var start func(on ...string) moduleWorld
+	start = func(on ...string) moduleWorld {
+		if stopCurrent != nil {
+			stopCurrent()
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		host := modhost.NewWith(database, config.GetConfig().Database.Driver, log, mods)
+		host.EventRetryBase = 200 * time.Millisecond
+		stop, err := app.StartModules(ctx, host, on, database, full)
+		require.NoError(t, err)
+		stopCurrent = func() {
+			stop()
+			cancel()
+			coreext.Set(nil)
+			rbac.SetCurrent(rbac.NewRegistry())
+		}
+		return moduleWorld{
+			host:     host,
+			full:     api.MakeHTTPHandlerWithModules(full, nil, nil, host),
+			limited:  api.MakeHTTPHandlerWithModules(limited, nil, nil, host),
+			internal: api.MakeInternalHTTPHandlerWithModules(full, host),
+			signer:   full.AgentTokenManagerService.(services.WorkloadTokenSigner),
+			freshOrg: func() (http.Handler, string) {
+				id := uuid.Must(uuid.NewV7()).String()
+				h := "mod-" + id[len(id)-8:]
+				return api.MakeHTTPHandlerWithModules(params(moduleAuth(id, h)), nil, nil, host), h
+			},
+			org:     org,
+			handle:  handle,
+			restart: start,
+		}
+	}
 	t.Cleanup(func() {
-		stop()
-		cancel()
-		coreext.Set(nil)
-		rbac.SetCurrent(rbac.NewRegistry())
-		// Leave the shared database as the core binary expects it.
-		for _, m := range []string{testmod.ConsumerName, testmod.Name} {
-			_ = host.Uninstall(context.Background(), m, false)
+		if stopCurrent != nil {
+			stopCurrent()
 		}
 	})
-	return moduleWorld{
-		host:     host,
-		full:     api.MakeHTTPHandlerWithModules(full, nil, nil, host),
-		limited:  api.MakeHTTPHandlerWithModules(limited, nil, nil, host),
-		internal: api.MakeInternalHTTPHandlerWithModules(full, host),
-		signer:   full.AgentTokenManagerService.(services.WorkloadTokenSigner),
-		freshOrg: func() (http.Handler, string) {
-			id := uuid.Must(uuid.NewV7()).String()
-			h := "mod-" + id[len(id)-8:]
-			return api.MakeHTTPHandlerWithModules(params(moduleAuth(id, h)), nil, nil, host), h
-		},
-		org:    org,
-		handle: handle,
-	}
+	return start()
 }
 
 func eventually(t *testing.T, what string, ok func() bool) {
@@ -196,12 +211,12 @@ func TestModuleContract(t *testing.T) {
 		return agentDoc(name, b)
 	}
 
-	t.Run("routes of an uninstalled module are not found", func(t *testing.T) {
+	t.Run("routes of a module that is off are not found", func(t *testing.T) {
 		code, _ := w.call(t, w.full, http.MethodGet, "/m/testmod/whoami", nil)
 		assert.Equal(t, http.StatusNotFound, code)
 	})
 
-	t.Run("an extension block for an inactive module is rejected", func(t *testing.T) {
+	t.Run("an extension block for a module that is off is rejected", func(t *testing.T) {
 		code, body := w.call(t, w.full, http.MethodPost, "/api/v1/projects",
 			projectDocument(project, "Module project", nil))
 		require.Equal(t, http.StatusAccepted, code, string(body))
@@ -212,10 +227,7 @@ func TestModuleContract(t *testing.T) {
 		assert.Equal(t, http.StatusBadRequest, code)
 	})
 
-	_, err := w.host.Install(ctx, testmod.Name, false)
-	require.NoError(t, err)
-	_, err = w.host.Install(ctx, testmod.ConsumerName, false)
-	require.NoError(t, err)
+	w = w.restart(testmod.Name, testmod.ConsumerName)
 
 	t.Run("routes need sign-in and the module's permission", func(t *testing.T) {
 		code, body := w.call(t, w.full, http.MethodGet, "/m/testmod/whoami", nil)
@@ -596,26 +608,26 @@ func TestModuleContract(t *testing.T) {
 		assertIssuerSeparation(t, w, hb.Token)
 	})
 
-	t.Run("disabling a module removes its routes at once", func(t *testing.T) {
+	t.Run("turning a module off removes its routes", func(t *testing.T) {
 		code, body := w.call(t, w.full, http.MethodPost, "/m/testmod/workloads", nil)
 		require.Equal(t, http.StatusCreated, code, string(body))
 		var issued struct{ Token, CredentialID, Secret string }
 		require.NoError(t, json.Unmarshal(body, &issued))
 
-		require.NoError(t, w.host.Disable(ctx, testmod.ConsumerName))
+		w := w.restart(testmod.Name)
 		code, _ = w.call(t, w.full, http.MethodGet, "/m/testcap/echo?s=hi", nil)
 		assert.Equal(t, http.StatusNotFound, code)
-		require.NoError(t, w.host.Disable(ctx, testmod.Name))
+		w = w.restart()
 		code, _ = w.call(t, w.full, http.MethodGet, "/m/testmod/whoami", nil)
 		assert.Equal(t, http.StatusNotFound, code)
 		code, body = w.call(t, w.full, http.MethodPost, agentsPath, agentBody("late", map[string]any{"testmod": map[string]any{"tag": "x"}}))
 		assert.Equal(t, http.StatusBadRequest, code, string(body))
 
 		code, body = w.call(t, w.internal, http.MethodGet, "/m/testmod/internal/ping", nil, "Authorization", "Bearer "+issued.Token)
-		assert.Equal(t, http.StatusUnauthorized, code, "workloads of an inactive module stand by")
+		assert.Equal(t, http.StatusUnauthorized, code, "workloads of a module that is off stand by")
 		assert.Contains(t, string(body), `"error":"module_inactive"`)
 		code, _ = w.call(t, w.internal, http.MethodGet, testmod.LegacyPath, nil, "api-key", testmod.LegacyKey)
-		assert.Equal(t, http.StatusNotFound, code, "a disabled module's fixed internal routes are gone")
+		assert.Equal(t, http.StatusNotFound, code, "the fixed internal routes of a module that is off are gone")
 		assert.Zero(t, testmod.WorkerRunning.Load(), "and its workers stopped")
 		assert.Empty(t, w.host.MCPTools(), "and its MCP tools")
 		code, body = w.call(t, w.full, http.MethodGet, "/api/v1/events/event-types", nil)
@@ -623,7 +635,7 @@ func TestModuleContract(t *testing.T) {
 		assert.NotContains(t, string(body), testmod.WidgetArchived, "and its webhook events")
 		code, body = w.call(t, w.internal, http.MethodPost, "/api/internal/v1/workloads/heartbeat",
 			map[string]string{"credential": issued.Secret, "protocol": testmod.PingerProtocol})
-		assert.Equal(t, http.StatusUnauthorized, code, "a credential of an inactive module")
+		assert.Equal(t, http.StatusUnauthorized, code, "a credential of a module that is off")
 		assert.Contains(t, string(body), `"error":"module_inactive"`)
 	})
 }

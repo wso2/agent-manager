@@ -116,7 +116,7 @@ func (module) UI() fs.FS { return nil }
 // OpenAPI describes the routes the module mounts.
 func (module) OpenAPI() []byte { return openAPI }
 
-func (module) Activate(_ context.Context, rt modkit.Runtime) error {
+func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	warnStoreSettings(rt.Config, rt.Logger())
 	setup, err := agentSetup(rt.Config)
 	if err != nil {

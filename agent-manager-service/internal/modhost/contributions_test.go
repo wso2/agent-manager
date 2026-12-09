@@ -43,23 +43,21 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/vault/vaulttest"
 )
 
-// configured is replica with the host's settings changed before it boots.
+// configured is replica with the host's settings changed; the test boots it.
 func configured(t *testing.T, ctx context.Context, d database, mods []modkit.Module, set func(*modhost.Host)) *modhost.Host {
 	t.Helper()
 	g := d.open(t)
 	closeAtCleanup(t, g)
 	require.NoError(t, dbmigrations.MigrateBaseline(g, d.driver))
 	h := modhost.NewWith(g, d.driver, quiet, mods)
-	h.PollInterval = 20 * time.Millisecond
 	set(h)
 	_, err := h.Migrate(ctx)
 	require.NoError(t, err)
-	require.NoError(t, h.Boot(ctx))
 	return h
 }
 
 // booted is replica, with its database closed before the test's temporary
-// directory is removed, so the host's poller cannot write to it meanwhile.
+// directory is removed, so the host's workers cannot write to it meanwhile.
 func booted(t *testing.T, ctx context.Context, d database, mods []modkit.Module) (*modhost.Host, *gorm.DB) {
 	t.Helper()
 	h, g := replica(t, ctx, d, mods)
@@ -103,7 +101,7 @@ func workersFollowTheModule(t *testing.T, d database) {
 	defer cancel()
 	var c counter
 	var flaky atomic.Int32
-	worker := &testModule{manifest: manifest("t-work", nil, nil), activate: func(rt modkit.Runtime) error {
+	worker := &testModule{manifest: manifest("t-work"), start: func(rt modkit.Runtime) error {
 		rt.Go("count", c.work)
 		rt.Go("flaky", func(context.Context) error {
 			if flaky.Add(1) < 3 {
@@ -113,26 +111,14 @@ func workersFollowTheModule(t *testing.T, d database) {
 		})
 		return nil
 	}}
-	other := &testModule{manifest: manifest("t-other", nil, nil)}
+	other := &testModule{manifest: manifest("t-other")}
 	h := configured(t, ctx, d, []modkit.Module{worker, other}, func(h *modhost.Host) { h.WorkerRetryBase = 10 * time.Millisecond })
 	defer h.StopWorkers()
 
-	assert.Zero(t, c.runs.Load(), "an uninstalled module runs no workers")
 	installAll(t, h, "t-work")
 	waitFor(t, "the worker to start", func() bool { return c.running.Load() == 1 })
 	waitFor(t, "the failing worker to be restarted", func() bool { return flaky.Load() >= 4 })
-
-	installAll(t, h, "t-other")
-	time.Sleep(50 * time.Millisecond)
-	assert.EqualValues(t, 1, c.runs.Load(), "another module's change keeps the running worker")
-	assert.EqualValues(t, 1, c.running.Load())
-
-	require.NoError(t, h.Disable(ctx, "t-work"))
-	assert.Zero(t, c.running.Load(), "disabling the module stops its worker before Disable returns")
-
-	require.NoError(t, h.Enable(ctx, "t-work"))
-	waitFor(t, "the worker to start again", func() bool { return c.running.Load() == 1 })
-	assert.EqualValues(t, 2, c.runs.Load())
+	assert.EqualValues(t, 1, c.runs.Load())
 
 	h.StopWorkers()
 	assert.Zero(t, c.running.Load(), "stopping the server stops the workers")
@@ -143,7 +129,7 @@ func TestWorkerThatIgnoresCancelIsAbandoned(t *testing.T) {
 	defer cancel()
 	release := make(chan struct{})
 	defer close(release)
-	m := &testModule{manifest: manifest("t-stuck", nil, nil), activate: func(rt modkit.Runtime) error {
+	m := &testModule{manifest: manifest("t-stuck"), start: func(rt modkit.Runtime) error {
 		rt.Go("stuck", func(context.Context) error {
 			<-release
 			return nil
@@ -153,22 +139,22 @@ func TestWorkerThatIgnoresCancelIsAbandoned(t *testing.T) {
 	h := configured(t, ctx, databases(t)[0], []modkit.Module{m}, func(h *modhost.Host) { h.WorkerDrainTimeout = 50 * time.Millisecond })
 	installAll(t, h, "t-stuck")
 	start := time.Now()
-	require.NoError(t, h.Disable(ctx, "t-stuck"))
-	assert.Less(t, time.Since(start), 2*time.Second, "a stuck worker holds a disable no longer than the drain timeout")
+	h.StopWorkers()
+	assert.Less(t, time.Since(start), 2*time.Second, "a stuck worker holds a stop no longer than the drain timeout")
 }
 
 func TestPassiveHostRunsNoWorkers(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var c counter
-	m := &testModule{manifest: manifest("t-work", nil, nil), activate: func(rt modkit.Runtime) error {
+	m := &testModule{manifest: manifest("t-work"), start: func(rt modkit.Runtime) error {
 		rt.Go("count", c.work)
 		return nil
 	}}
 	p := configured(t, ctx, databases(t)[0], []modkit.Module{m}, func(h *modhost.Host) { h.Passive = true })
 	installAll(t, p, "t-work")
 	time.Sleep(50 * time.Millisecond)
-	assert.Zero(t, c.runs.Load(), "a CLI command that installs a module does not run its workers")
+	assert.Zero(t, c.runs.Load(), "a CLI command does not run a module's workers")
 }
 
 // A host told to run no workers still activates the module, as a test server
@@ -178,7 +164,7 @@ func TestHostWithoutWorkersActivatesTheModule(t *testing.T) {
 	defer cancel()
 	var c counter
 	var activated atomic.Bool
-	m := &testModule{manifest: manifest("t-work", nil, nil), activate: func(rt modkit.Runtime) error {
+	m := &testModule{manifest: manifest("t-work"), start: func(rt modkit.Runtime) error {
 		activated.Store(true)
 		rt.Go("count", c.work)
 		return nil
@@ -191,9 +177,9 @@ func TestHostWithoutWorkersActivatesTheModule(t *testing.T) {
 }
 
 func toolModule(name, tool string) *testModule {
-	mf := manifest(name, nil, nil)
+	mf := manifest(name)
 	mf.Permissions = []modkit.Permission{{Name: "use"}}
-	return &testModule{manifest: mf, activate: func(rt modkit.Runtime) error {
+	return &testModule{manifest: mf, start: func(rt modkit.Runtime) error {
 		rt.MCPTool(modkit.MCPTool{Name: tool, Description: "A tool", ReadOnly: true}, "use",
 			func(context.Context, json.RawMessage) (any, error) { return "ok", nil })
 		return nil
@@ -205,10 +191,10 @@ func TestMCPToolsFollowTheModule(t *testing.T) { eachDatabase(t, mcpToolsFollowT
 func mcpToolsFollowTheModule(t *testing.T, d database) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	h, _ := booted(t, ctx, d, []modkit.Module{
+	mods := []modkit.Module{
 		toolModule("t-tool", "t_tool_run"), toolModule("t-tool2", "t_tool_run"), toolModule("t-a-tool", "t_tool_run"),
-	})
-	assert.Empty(t, h.MCPTools())
+	}
+	h, g := booted(t, ctx, d, mods)
 	installAll(t, h, "t-tool")
 	tools := h.MCPTools()
 	require.Len(t, tools, 1)
@@ -216,14 +202,13 @@ func mcpToolsFollowTheModule(t *testing.T, d database) {
 	assert.EqualValues(t, "t_tool:use", tools[0].Permission)
 	assert.Equal(t, "t_tool:use", tools[0].Action, "the permission names the audit action")
 
-	_, err := h.Install(ctx, "t-tool2", false)
-	require.Error(t, err, "a second module cannot add a tool of the same name")
-	_, err = h.Install(ctx, "t-a-tool", false)
-	require.Error(t, err, "nor take it from the module that has it, though it activates first")
-	assert.Equal(t, []string{"t-tool"}, h.Active())
-
-	require.NoError(t, h.Disable(ctx, "t-tool"))
-	assert.Empty(t, h.MCPTools(), "a disabled module's tools are gone")
+	for _, on := range [][]string{{"t-tool", "t-tool2"}, {"t-a-tool", "t-tool"}} {
+		err := modhost.NewWith(g, d.driver, quiet, mods).Boot(ctx, on)
+		require.Error(t, err, "two modules that are on cannot add a tool of the same name: %v", on)
+	}
+	off := modhost.NewWith(g, d.driver, quiet, mods)
+	require.NoError(t, off.Boot(ctx, nil))
+	assert.Empty(t, off.MCPTools(), "a module that is off adds no tools")
 }
 
 func TestProjectFinalizeCanRefuse(t *testing.T) { eachDatabase(t, projectFinalizeCanRefuse) }
@@ -232,7 +217,7 @@ func projectFinalizeCanRefuse(t *testing.T, d database) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var refuse atomic.Bool
-	m := &testModule{manifest: manifest("t-proj", nil, nil), activate: func(rt modkit.Runtime) error {
+	m := &testModule{manifest: manifest("t-proj"), start: func(rt modkit.Runtime) error {
 		rt.Hook(modkit.ResourceProject, modkit.Finalize, func(_ context.Context, req modkit.HookRequest) error {
 			// A write the refusal must undo.
 			if err := req.Tx.Exec(`UPDATE module_generation SET value = value WHERE id = 1`).Error; err != nil {
@@ -273,7 +258,7 @@ type secretsModule struct {
 
 func newSecretsModule(name string) *secretsModule {
 	s := &secretsModule{}
-	s.testModule = &testModule{manifest: manifest(name, nil, nil), activate: func(rt modkit.Runtime) error {
+	s.testModule = &testModule{manifest: manifest(name), start: func(rt modkit.Runtime) error {
 		s.rt.Store(&rt)
 		return nil
 	}}
@@ -337,9 +322,9 @@ func secretsStayInTheModule(t *testing.T, d database) {
 func TestHandleInternalAt(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	mf := manifest("t-at", nil, nil)
+	mf := manifest("t-at")
 	mf.AuditActions = []modkit.AuditAction{{Name: "sync"}}
-	m := &testModule{manifest: mf, activate: func(rt modkit.Runtime) error {
+	m := &testModule{manifest: mf, start: func(rt modkit.Runtime) error {
 		rt.HandleInternalAt(http.MethodGet, "/api/internal/v1/things/{id}", func(w http.ResponseWriter, r *http.Request) {
 			_, _ = w.Write([]byte(r.PathValue("id")))
 		})
@@ -348,28 +333,31 @@ func TestHandleInternalAt(t *testing.T) {
 		}, modkit.Audit("sync"))
 		return nil
 	}}
-	clash := &testModule{manifest: manifest("t-clash", nil, nil), activate: func(rt modkit.Runtime) error {
+	clash := &testModule{manifest: manifest("t-clash"), start: func(rt modkit.Runtime) error {
 		rt.HandleInternalAt(http.MethodGet, "/api/internal/v1/things/{id}", func(http.ResponseWriter, *http.Request) {})
 		return nil
 	}}
-	h, _ := booted(t, ctx, databases(t)[0], []modkit.Module{m, clash})
+	mods := []modkit.Module{m, clash}
+	h, g := booted(t, ctx, databases(t)[0], mods)
 	serve := func(method, path string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
 		h.ServeInternalAt().ServeHTTP(rec, httptest.NewRequest(method, path, nil))
 		return rec
 	}
-	assert.Equal(t, http.StatusNotFound, serve(http.MethodGet, "/things/7").Code)
 	installAll(t, h, "t-at")
 	rec := serve(http.MethodGet, "/things/7")
 	assert.Equal(t, http.StatusOK, rec.Code)
 	assert.Equal(t, "7", rec.Body.String())
 	assert.Equal(t, http.StatusAccepted, serve(http.MethodPost, "/things").Code)
 
-	_, err := h.Install(ctx, "t-clash", false)
+	err := modhost.NewWith(g, "sqlite", quiet, mods).Boot(ctx, []string{"t-at", "t-clash"})
 	require.Error(t, err, "two modules cannot claim one internal path")
 
-	require.NoError(t, h.Disable(ctx, "t-at"))
-	assert.Equal(t, http.StatusNotFound, serve(http.MethodGet, "/things/7").Code, "gone with its module")
+	off := modhost.NewWith(g, "sqlite", quiet, mods)
+	require.NoError(t, off.Boot(ctx, nil))
+	rec = httptest.NewRecorder()
+	off.ServeInternalAt().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/things/7", nil))
+	assert.Equal(t, http.StatusNotFound, rec.Code, "not served while its module is off")
 }
 
 func TestRouteOptions(t *testing.T) {
@@ -377,13 +365,13 @@ func TestRouteOptions(t *testing.T) {
 	defer cancel()
 	defer events.SetModuleTypes(nil)
 	defer audit.SetModuleActions(nil)
-	mf := manifest("t-opt", nil, nil)
+	mf := manifest("t-opt")
 	mf.DisplayName = "Options"
 	mf.Permissions = []modkit.Permission{{Name: "key:manage"}}
 	mf.AuditActions = []modkit.AuditAction{{Name: "key:rotate", Class: "credential"}, {Name: "key:list", Class: "credential", Severity: "warning"}}
 	mf.Events = []modkit.EventType{{Name: "t-opt.key_rotated", Scope: "agent", Description: "A key was rotated."}, {Name: "t-opt.internal"}}
 	ok := func(http.ResponseWriter, *http.Request) {}
-	m := &testModule{manifest: mf, activate: func(rt modkit.Runtime) error {
+	m := &testModule{manifest: mf, start: func(rt modkit.Runtime) error {
 		rt.Handle(http.MethodPost, "/keys/{id}/rotate", "key:manage", ok, modkit.Audit("key:rotate"), modkit.EmitsWithoutData("t-opt.key_rotated"))
 		rt.Handle(http.MethodGet, "/keys", "key:manage", ok, modkit.Audit("key:list"))
 		rt.Handle(http.MethodGet, "/plain", "", ok)
@@ -423,11 +411,6 @@ func TestRouteOptions(t *testing.T) {
 	assert.Equal(t, audit.ClassCredential, audit.Action("t_opt:key:rotate").Class())
 	assert.Equal(t, audit.SeverityCritical, audit.Action("t_opt:key:rotate").Severity())
 	assert.Equal(t, audit.SeverityWarning, audit.Action("t_opt:key:list").Severity())
-
-	require.NoError(t, h.Disable(ctx, "t-opt"))
-	_, found = events.Lookup("t-opt.key_rotated")
-	assert.False(t, found, "gone with its module")
-	assert.Nil(t, h.Routes("t-opt"))
 }
 
 func TestRegistrationsThatFailActivationG1(t *testing.T) {
@@ -496,17 +479,16 @@ func TestRegistrationsThatFailActivationG1(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			mf := manifest("t-bad", nil, nil)
+			mf := manifest("t-bad")
 			mf.Permissions = []modkit.Permission{{Name: "p"}}
 			mf.AuditActions = []modkit.AuditAction{{Name: "act"}}
 			mf.Events = []modkit.EventType{{Name: "t-bad.quiet"}}
-			m := &testModule{manifest: mf, activate: func(rt modkit.Runtime) error {
+			m := &testModule{manifest: mf, start: func(rt modkit.Runtime) error {
 				register(rt)
 				return nil
 			}}
 			h, _ := booted(t, ctx, databases(t)[0], []modkit.Module{m})
-			_, err := h.Install(ctx, "t-bad", false)
-			require.Error(t, err)
+			require.Error(t, h.Boot(ctx, []string{"t-bad"}))
 			assert.Empty(t, h.Active())
 		})
 	}
@@ -520,11 +502,10 @@ func TestRegistrationsThatFailActivationG1(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			mf := manifest("t-bad", nil, nil)
+			mf := manifest("t-bad")
 			change(&mf)
 			h, _ := booted(t, ctx, databases(t)[0], []modkit.Module{&testModule{manifest: mf}})
-			_, err := h.Install(ctx, "t-bad", false)
-			require.Error(t, err)
+			require.Error(t, h.Boot(ctx, []string{"t-bad"}))
 		})
 	}
 }
@@ -577,9 +558,9 @@ func TestHandleWebhookUsers(t *testing.T) {
 func TestWebhooks(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	mf := manifest("t-hook", nil, nil)
+	mf := manifest("t-hook")
 	mf.AuditActions = []modkit.AuditAction{{Name: "sync"}}
-	m := &testModule{manifest: mf, activate: func(rt modkit.Runtime) error {
+	m := &testModule{manifest: mf, start: func(rt modkit.Runtime) error {
 		rt.HandleWebhook(http.MethodPost, "/events", func(w http.ResponseWriter, r *http.Request) {
 			if r.Header.Get("X-Signature") != "good" {
 				w.WriteHeader(http.StatusUnauthorized)
@@ -589,7 +570,7 @@ func TestWebhooks(t *testing.T) {
 		}, modkit.Audit("sync"))
 		return nil
 	}}
-	h, _ := booted(t, ctx, databases(t)[0], []modkit.Module{m})
+	h, g := booted(t, ctx, databases(t)[0], []modkit.Module{m})
 	installAll(t, h, "t-hook")
 	srv := h.ServeInternal()
 	post := func(signature string) *httptest.ResponseRecorder {
@@ -612,12 +593,12 @@ func TestWebhooks(t *testing.T) {
 	})
 
 	t.Run("while the module is off it answers module_inactive", func(t *testing.T) {
-		require.NoError(t, h.Disable(ctx, "t-hook"))
-		rec := post("good")
+		off := modhost.NewWith(g, "sqlite", quiet, []modkit.Module{m})
+		require.NoError(t, off.Boot(ctx, nil))
+		rec := httptest.NewRecorder()
+		off.ServeInternal().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/m/t-hook/webhooks/events", nil))
 		assert.Equal(t, http.StatusUnauthorized, rec.Code)
 		assert.Contains(t, rec.Body.String(), modhost.ErrModuleInactive)
-		require.NoError(t, h.Enable(ctx, "t-hook"))
-		assert.Equal(t, http.StatusOK, post("good").Code)
 	})
 }
 

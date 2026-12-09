@@ -29,7 +29,7 @@ Agent Manager uses SQLite by default and creates its tables itself. On PostgreSQ
 Agent Manager needs these privileges, and no others:
 
 - `USAGE` on the schema the tables are in.
-- `SELECT, INSERT, UPDATE, DELETE, TRUNCATE` on those tables. `TRUNCATE` is used by `amp module uninstall --purge`.
+- `SELECT, INSERT, UPDATE, DELETE, TRUNCATE` on those tables.
 
 The recommended setup is a separate owner: a DBA applies the file, and Agent Manager's login gets only the privileges above. For example, with tables in `public`:
 

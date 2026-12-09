@@ -437,24 +437,22 @@ type Health struct {
 const healthTimeout = 5 * time.Second
 
 // Health reports a compiled-in module's health from the shared state, so
-// every replica (and `amp module health`) gives the same answer: an active
-// module is degraded when it failed to activate here or a required service
+// every replica (and `amp module health`) gives the same answer: a module
+// that is on is degraded when a required service
 // workload has no instance connected (LiveWindow).
 func (h *Host) Health(ctx context.Context, module string) (Health, error) {
 	mf, ok := h.manifests[module]
 	if !ok {
 		return Health{}, &ResolveError{Msg: module + " is not compiled into this binary"}
 	}
-	h.mu.RLock()
-	st, failed := stateOf(module, h.states), h.failed[module]
-	h.mu.RUnlock()
+
 	out := Health{Module: module, Status: HealthOK}
 	for _, wl := range mf.Workloads {
 		out.Workloads = append(out.Workloads, WorkloadStatus{Name: wl.Name, Kind: wl.Kind, Required: wl.Required, Instances: []InstanceStatus{}})
 	}
-	if st != StateActive {
+	if !h.On(module) {
 		out.Status = HealthInactive
-		out.Reasons = []string{module + " is " + st}
+		out.Reasons = []string{module + " is off"}
 		return out, nil
 	}
 	var rows []struct {
@@ -481,10 +479,6 @@ func (h *Host) Health(ctx context.Context, module string) (Health, error) {
 			out.Status = HealthDegraded
 			out.Reasons = append(out.Reasons, "no "+ws.Name+" instance is connected")
 		}
-	}
-	if failed != nil {
-		out.Status = HealthDegraded
-		out.Reasons = append(out.Reasons, "failed to activate: "+failed.Error())
 	}
 	if hr, ok := h.mods[module].(modkit.HealthReporter); ok {
 		out.Detail = h.reported(ctx, module, hr)

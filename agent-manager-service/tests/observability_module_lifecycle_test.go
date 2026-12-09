@@ -40,8 +40,7 @@ import (
 func TestObservabilityModuleSwitchesOffAndOn(t *testing.T) {
 	w := newObsWorld(t)
 	ctx := context.Background()
-	_, err := w.host.Install(ctx, observability.Name, false)
-	require.NoError(t, err)
+	w = w.restart(observability.Name)
 	w.withAgents(t)
 	cred, err := w.host.IssueCredential(audit.WithRecorder(ctx, audit.NewNoopRecorder()),
 		observability.Name, observability.QueryWorkload, observability.QueryWorkload)
@@ -90,13 +89,13 @@ func TestObservabilityModuleSwitchesOffAndOn(t *testing.T) {
 	assert.Equal(t, http.StatusOK, active["read-token"])
 	assert.Equal(t, []any{http.StatusOK, 1}, active["lease"])
 
-	require.NoError(t, w.host.Disable(ctx, observability.Name))
+	w = w.restart()
 	off := results()
 	assert.Equal(t, http.StatusUnauthorized, off["heartbeat"])
 	assert.Equal(t, http.StatusNotFound, off["setup"].([]any)[0])
 	assert.Equal(t, http.StatusNotFound, off["read-token"])
 	assert.Equal(t, []any{http.StatusUnauthorized, 0}, off["lease"])
 
-	require.NoError(t, w.host.Enable(ctx, observability.Name))
-	assert.Equal(t, active, results(), "enabled again, the same results")
+	w = w.restart(observability.Name)
+	assert.Equal(t, active, results(), "on again after a restart, the same results")
 }

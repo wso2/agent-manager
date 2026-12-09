@@ -49,9 +49,8 @@ func MakeAppClientWithHost(t *testing.T, testClients wiring.TestClients, authMid
 	return makeAppClient(t, testClients, authMiddleware, false)
 }
 
-// MakeAppClientWithModules is MakeAppClientWithHost with more of the linked modules on the host (by name),
-// beside the AI Gateway, for tests of how modules work together. A module is installed only when the test
-// installs it.
+// MakeAppClientWithModules is MakeAppClientWithHost with more of the linked modules on (by name),
+// beside the AI Gateway, for tests of how modules work together.
 func MakeAppClientWithModules(t *testing.T, testClients wiring.TestClients, authMiddleware jwtassertion.Middleware, names ...string) (http.Handler, *modhost.Host) {
 	return makeAppClient(t, testClients, authMiddleware, false, names...)
 }
@@ -76,24 +75,25 @@ func makeAppClient(t *testing.T, testClients wiring.TestClients, authMiddleware 
 	// on a module host, as in the server: its routes, capabilities and hooks
 	// (its finalize hooks remove its rows of a deleted agent).
 	var mods []modkit.Module
+	on := []string{aigateway.Name}
 	for _, m := range modkit.Registered() {
 		if name := m.Manifest().Name; name == aigateway.Name || slices.Contains(also, name) {
 			mods = append(mods, m)
+			if name != aigateway.Name {
+				on = append(on, name)
+			}
 		}
 	}
 	host := modhost.NewWith(db, config.GetConfig().Database.Driver, slog.Default(), mods)
 	host.NoWorkers = !workers
-	// The host follows module changes until the test ends.
+	// The modules run until the test ends.
 	ctx, cancel := context.WithCancel(context.Background())
-	stop, err := app.StartModules(ctx, host, db, appParams)
+	stop, err := app.StartModules(ctx, host, on, db, appParams)
 	if err != nil {
 		cancel()
 		t.Fatalf("failed to start the modules: %v", err)
 	}
 	t.Cleanup(func() { stop(); cancel() })
-	if _, err := host.InstallDefaults(ctx, []string{aigateway.Name}); err != nil {
-		t.Fatalf("failed to install the default modules: %v", err)
-	}
 
 	// Create HTTP handler
 	handler := api.MakeHTTPHandlerWithModules(appParams, nil, nil, host)

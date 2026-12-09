@@ -349,26 +349,6 @@ func (h *Host) ExpireEvents(ctx context.Context, module string) {
 	}
 }
 
-// dropDeliveries deletes the deliveries of events created before cutoff (all
-// of them when cutoff is zero), for one module or all, then orphaned events.
-func dropDeliveries(db *gorm.DB, module string, cutoff time.Time) error {
-	q := `DELETE FROM module_event_deliveries WHERE 1 = 1`
-	var args []any
-	if module != "" {
-		q += ` AND module = ?`
-		args = append(args, module)
-	}
-	if !cutoff.IsZero() {
-		q += ` AND event_id IN (SELECT id FROM module_events WHERE created_at < ?)`
-		args = append(args, cutoff)
-	}
-	if err := db.Exec(q, args...).Error; err != nil {
-		return err
-	}
-	return db.Exec(`DELETE FROM module_events WHERE NOT EXISTS
-		(SELECT 1 FROM module_event_deliveries WHERE module_event_deliveries.event_id = module_events.id)`).Error
-}
-
 func (h *Host) retryBase() time.Duration {
 	if h.EventRetryBase > 0 {
 		return h.EventRetryBase
@@ -409,4 +389,24 @@ func (h *Host) finish(db *gorm.DB, d deliveryRow, lease string, failure error) {
 	h.log.Warn("modhost:module event delivery failed; retrying", "eventId", d.EventID, "module", d.Module, "attempts", attempts, "retryIn", delay, "error", failure)
 	_ = db.Exec(`UPDATE module_event_deliveries SET attempts = ?, last_error = ?, available_at = ?, claimed_by = NULL
 		WHERE event_id = ? AND module = ? AND claimed_by = ?`, attempts, msg, now.Add(delay), d.EventID, d.Module, lease).Error
+}
+
+// dropDeliveries deletes the deliveries of events created before cutoff (all
+// of them when cutoff is zero), for one module or all, then orphaned events.
+func dropDeliveries(db *gorm.DB, module string, cutoff time.Time) error {
+	q := `DELETE FROM module_event_deliveries WHERE 1 = 1`
+	var args []any
+	if module != "" {
+		q += ` AND module = ?`
+		args = append(args, module)
+	}
+	if !cutoff.IsZero() {
+		q += ` AND event_id IN (SELECT id FROM module_events WHERE created_at < ?)`
+		args = append(args, cutoff)
+	}
+	if err := db.Exec(q, args...).Error; err != nil {
+		return err
+	}
+	return db.Exec(`DELETE FROM module_events WHERE NOT EXISTS
+		(SELECT 1 FROM module_event_deliveries WHERE module_event_deliveries.event_id = module_events.id)`).Error
 }

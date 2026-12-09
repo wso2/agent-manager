@@ -42,15 +42,15 @@ func TestUsageErrors(t *testing.T) {
 		{"init", "thunder"},
 		{"module"},
 		{"module", "list", "extra"},
-		{"module", "install"},
-		{"module", "install", "a", "b"},
-		{"module", "enable", "a", "--with-deps"},
-		{"module", "disable", "--force", "a"},
+		{"module", "install", "a"},
+		{"module", "install", "a", "--with-deps"},
+		{"module", "enable", "a"},
+		{"module", "disable", "a"},
+		{"module", "uninstall", "a", "--purge"},
 		{"module", "credential", "a"},
 		{"module", "credential", "a", "w", "x"},
 		{"module", "credential", "a", "w", "--subject"},
 		{"module", "credential", "a", "w", "--out", "--subject", "s"},
-		{"module", "install", "a", "--subject", "s"},
 		{"module", "health", "a", "b"},
 	} {
 		assert.ErrorIs(t, run("amp", args), errUsage, "%v", args)
@@ -61,9 +61,6 @@ func TestModuleArgs(t *testing.T) {
 	a, err := parseModuleArgs("credential", []string{"--subject", "default", "ai-gateway", "gateway-controller", "--out=/amp/gw/credential"})
 	assert.NoError(t, err)
 	assert.Equal(t, moduleArgs{pos: []string{"ai-gateway", "gateway-controller"}, subject: "default", out: "/amp/gw/credential"}, a)
-	a, err = parseModuleArgs("install", []string{"x", "--with-deps"})
-	assert.NoError(t, err)
-	assert.True(t, a.withDeps)
 	a, err = parseModuleArgs("health", nil)
 	assert.NoError(t, err)
 	assert.Empty(t, a.pos)
@@ -88,14 +85,15 @@ func TestInitRejectsUnknownComponent(t *testing.T) {
 func TestList(t *testing.T) {
 	var b bytes.Buffer
 	err := list(&b, []modhost.ModuleInfo{
-		{Manifest: modkit.Manifest{Name: "widgets", Version: "1.0.0"}, State: modhost.StateActive},
-		{Manifest: modkit.Manifest{Name: "ai-gateway", Version: "1.2.0", Provides: []string{"llm.proxy/v1"}}, State: modhost.StateAvailable},
+		{Manifest: modkit.Manifest{Name: "ai-gateway", Description: "AI gateways"}, On: true},
+		{Manifest: modkit.Manifest{Name: "ai-hub", Description: "Subscription plans"}},
 	})
 	assert.NoError(t, err)
 	assert.Equal(t, ""+
-		"NAME        VERSION  STATE      PROVIDES      REQUIRES\n"+
-		"widgets     1.0.0    active     -             -\n"+
-		"ai-gateway  1.2.0    available  llm.proxy/v1  -\n", b.String())
+		"NAME        ON   DESCRIPTION\n"+
+		"ai-gateway  on   AI gateways\n"+
+		"ai-hub      off  Subscription plans\n"+
+		"\nRead from amp.yaml (or AMP_MODULES) by this process; a running server may differ until it restarts.\n", b.String())
 }
 
 func TestConfigFlag(t *testing.T) {

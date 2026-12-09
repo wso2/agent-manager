@@ -239,38 +239,6 @@ func (h *Host) migrateModule(ctx context.Context, name string) (MigrationResult,
 	return res, err
 }
 
-// recordVersions moves every installed module's recorded version to the
-// compiled one. Boot runs it, since on PostgreSQL nothing else migrates.
-func (h *Host) recordVersions(ctx context.Context) error {
-	return h.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := dbx.LockRow(tx, "module_generation", "value", "id = ?", 1); err != nil {
-			return err
-		}
-		for _, name := range h.names() {
-			if err := h.recordVersion(tx, name); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-}
-
-// recordVersion moves an installed module's version to the compiled one, and
-// bumps the generation when it changed.
-func (h *Host) recordVersion(tx *gorm.DB, name string) error {
-	mf := h.manifests[name]
-	r := tx.Exec(`UPDATE modules SET version = ?, updated_at = ? WHERE name = ? AND version <> ? AND state <> 'uninstalled'`,
-		mf.Version, dbx.Now(), name, mf.Version)
-	if r.Error != nil {
-		return r.Error
-	}
-	if r.RowsAffected == 0 {
-		return nil
-	}
-	h.log.Info("modhost:module version recorded", "module", name, "version", mf.Version)
-	return bump(tx)
-}
-
 // SchemaBehindError means the database has not been migrated for this binary.
 type SchemaBehindError struct {
 	Pending map[string]int
@@ -319,26 +287,6 @@ func (h *Host) checkCoreTables() error {
 	for _, t := range []string{"modules", "module_generation", "module_migrations"} {
 		if !h.db.Migrator().HasTable(t) {
 			return fmt.Errorf("table %s is missing: %s", t, dbmigrations.MissingSchemaHint(h.driver))
-		}
-	}
-	return nil
-}
-
-// schemaReady is the install/enable precondition: the module's migrations
-// must already have been applied by Migrate.
-func (h *Host) schemaReady(tx *gorm.DB, name string) error {
-	ms, err := loadMigrations(name, h.driver, h.mods[name].Migrations())
-	if err != nil {
-		return err
-	}
-	p, err := pending(tx, name, ms)
-	if err != nil {
-		return err
-	}
-	if len(p) > 0 {
-		return &ResolveError{
-			Msg:  fmt.Sprintf("%s has %d migration(s) not applied to this database", name, len(p)),
-			Hint: dbmigrations.SchemaHint(h.driver) + "; module tables are created by the schema, not at install",
 		}
 	}
 	return nil

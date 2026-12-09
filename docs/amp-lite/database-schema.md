@@ -381,7 +381,7 @@ Modules are compiled into the binary (`cmd/amp` links them, `cmd/amp-core` links
 | state | short text (16) | no | CHECK `active`, `disabled` or `uninstalled`. |
 | created_at, updated_at | time | no | |
 
-A compiled-in module with no row is available but not installed; `amp` installs `ai-gateway` at boot while it has no row and no modules list is declared. `amp module uninstall --purge` empties the module's `mod_<name>_*` tables, deletes its rows in `secrets` (owner kind `mod:<name>`), revokes its `workload_credentials` and deletes its row, in one transaction.
+The server no longer reads this table, nor `module_generation` below: which modules are on comes from `amp.yaml` (or `AMP_MODULES`) at boot.
 
 ### module_generation
 

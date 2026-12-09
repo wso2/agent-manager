@@ -46,7 +46,7 @@ type runtime struct {
 	v    *view
 	log  *slog.Logger
 
-	// building is true while Activate runs, when v is not yet the current snapshot.
+	// building is true while Start runs, when v is not yet the current snapshot.
 	building atomic.Bool
 	// pinned runtimes resolve capabilities from v, the snapshot they were
 	// made for, rather than the current one.
@@ -54,7 +54,7 @@ type runtime struct {
 
 	mu   sync.Mutex
 	errs []error
-	// What Activate registered, added to the snapshot only if it succeeds.
+	// What Start registered, added to the snapshot only if it succeeds.
 	routes   []Route
 	internal []Route
 	hooks    []hookEntry
@@ -84,10 +84,10 @@ func (r *runtime) err() error {
 }
 
 // registering reports whether registrations are allowed now, and records an
-// error when they are not: a module registers only from Activate.
+// error when they are not: a module registers only from Start.
 func (r *runtime) registering(what string) bool {
 	if !r.building.Load() {
-		r.fail(fmt.Errorf("%s outside Activate", what))
+		r.fail(fmt.Errorf("%s outside Start", what))
 		return false
 	}
 	return true

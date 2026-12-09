@@ -150,10 +150,9 @@ Its subcommands:
 |---|---|
 | `amp serve` | Run the API server, migrating SQLite first; on first run it generates the encryption key, JWT signing keys and secrets nothing sets, under `AMP_DATA_DIR` |
 | `amp init [secrets <dir>] thunder <dir> [ai-gateway <dir>] [fileauth <dir>]` | Generate the secrets nothing sets (kept afterwards), write component configuration and exit |
-| `amp module list` | List compiled-in modules and their state |
-| `amp module install <name> [--with-deps]`, `enable`, `disable`, `uninstall [--purge]` | Change a module's state; running servers pick it up without a restart. `--purge` also empties the module's tables, deletes its secrets and revokes its workload credentials |
+| `amp module list` | List the compiled-in modules and whether `amp.yaml` (or `AMP_MODULES`) turns each on |
 | `amp module credential <name> <workload> [--subject S] [--out FILE]` | Mint a workload credential, shown once; the workload trades it for short-lived tokens at `POST /api/internal/v1/workloads/heartbeat` |
-| `amp module health [<name>]` | Module state and, for each workload, whether it is connected |
+| `amp module health [<name>]` | Whether a module is on and, for each workload, whether it is connected |
 | `amp secret list`, `amp secret show <name>` | List the generated secrets, or print one (for example `admin-password` to sign in) |
 
 The `-init-*` flags of earlier releases (`-init-thunder=<dir>`, ...) still work.

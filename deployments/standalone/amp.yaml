@@ -56,5 +56,6 @@ console:
   # e.g. "agent-runtime agent-portal".
   ui_modules_enable: ""
 
-# Modules are managed with `amp module ...`; ai-gateway is installed on first
-# start. A modules: list here would instead be applied at every boot.
+# The modules that are on. With no list, ai-gateway is on. Changing the list
+# takes a restart (AMP_MODULES replaces it, for example in make
+# up-observability).

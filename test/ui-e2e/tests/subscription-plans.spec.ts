@@ -2,8 +2,8 @@ import { McpServerPlansTab, PlanFormPage, SubscriptionPlansPage } from '../pages
 import { uniqueName } from '../support/env';
 import { expect, test } from '../support/fixtures';
 
-// Subscription plans belong to the AI Hub module, which a stack installs with
-// `amp module install ai-hub`. A plan is never removed, only deprecated: it
+// Subscription plans belong to the AI Hub module, which a stack turns on by
+// listing it in amp.yaml's modules (or AMP_MODULES). A plan is never removed, only deprecated: it
 // stays, read only, for the subscriptions on it, so these journeys leave their
 // plans behind, deprecated.
 test.describe.serial('Subscription plans', () => {

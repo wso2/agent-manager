@@ -55,8 +55,8 @@ import (
 // Options holds the configuration options for running the application.
 // These are typically parsed from command-line flags in main.
 type Options struct {
-	// DefaultModules are installed at boot when no modules list is declared,
-	// unless they were installed before (cmd/amp: ai-gateway).
+	// DefaultModules are the modules that are on when amp.yaml and
+	// AMP_MODULES declare no modules list (cmd/amp: ai-gateway).
 	DefaultModules []string
 	// APIMiddleware wraps the authenticated API mux before dispatch.
 	APIMiddleware func(*http.ServeMux) http.Handler
@@ -191,23 +191,23 @@ func Run(secretProvider secretmanagersvc.Provider, opts Options) {
 		os.Exit(1)
 	}
 
-	// Load the active modules and follow lifecycle changes made elsewhere. The
-	// host gets the core services modules use first, so the snapshot it
-	// builds carries their routes. The default organization is created first,
-	// so it exists when modules activate.
+	// Start the modules that are on, once. The host gets the core services
+	// modules use first, so the snapshot it builds carries their routes. The
+	// default organization is created first, so it exists when modules start.
 	modulesCtx, modulesCancel := context.WithCancel(context.Background())
 	defer modulesCancel()
 	if err := ensureDefaultOrg(audit.WithRecorder(modulesCtx, dependencies.AuditRecorder), database, cfg.AuthMode, cfg.DefaultOrg); err != nil {
 		slog.Error("failed to create the default organization", "error", err)
 		os.Exit(1)
 	}
-	stopModules, err := StartModules(modulesCtx, moduleHost(), database, dependencies)
+	on, err := config.ModulesOn(opts.DefaultModules, moduleHost().Modules())
 	if err != nil {
-		slog.Error("failed to start the module host", "error", err)
+		slog.Error("invalid modules list", "error", err)
 		os.Exit(1)
 	}
-	if err := ReconcileModules(modulesCtx, moduleHost(), opts.DefaultModules); err != nil {
-		slog.Error("failed to apply the configured modules list", "error", err)
+	stopModules, err := StartModules(modulesCtx, moduleHost(), on, database, dependencies)
+	if err != nil {
+		slog.Error("failed to start the modules", "error", err)
 		os.Exit(1)
 	}
 
@@ -354,11 +354,11 @@ func Run(secretProvider secretmanagersvc.Provider, opts Options) {
 	slog.Info("All servers shut down successfully")
 }
 
-// StartModules attaches the core services to the module host, boots it, and
-// makes the core's resource code run module hooks. The host drains module
-// events and runs module workers itself. The returned function stops the
-// workers and detaches the host from the core.
-func StartModules(ctx context.Context, host *modhost.Host, database *gorm.DB, deps *wiring.AppParams) (func(), error) {
+// StartModules attaches the core services to the module host, boots it with
+// the modules in on, and makes the core's resource code run module hooks. The
+// host drains module events and runs module workers itself. The returned
+// function stops the workers and detaches the host from the core.
+func StartModules(ctx context.Context, host *modhost.Host, on []string, database *gorm.DB, deps *wiring.AppParams) (func(), error) {
 	attach := modhost.Deps{
 		Mount:         api.ModuleMounter(deps),
 		MountInternal: api.ModuleInternalMounter(deps),
@@ -371,7 +371,7 @@ func StartModules(ctx context.Context, host *modhost.Host, database *gorm.DB, de
 		attach.Tokens = signer
 	}
 	host.Attach(attach)
-	if err := host.Boot(ctx); err != nil {
+	if err := host.Boot(ctx, on); err != nil {
 		return func() {}, err
 	}
 	coreext.Set(host)
@@ -379,39 +379,6 @@ func StartModules(ctx context.Context, host *modhost.Host, database *gorm.DB, de
 		host.StopWorkers()
 		coreext.Set(nil)
 	}, nil
-}
-
-// ReconcileModules applies the declarative modules list (amp.yaml `modules:`
-// or AMP_MODULES), if one is configured: listed modules are installed and
-// enabled or disabled as listed; others are disabled. With no list, it
-// installs the distribution's default modules that were never installed and
-// changes nothing else. Every replica runs it at boot; it changes nothing once
-// the database matches.
-func ReconcileModules(ctx context.Context, host *modhost.Host, defaults []string) error {
-	mods, err := config.GetModules()
-	if err != nil {
-		return err
-	}
-	if !mods.Declared {
-		steps, err := host.InstallDefaults(ctx, defaults)
-		for _, s := range steps {
-			slog.Info("default module installed", "module", s.Module, "action", s.Action)
-		}
-		return err
-	}
-	want := make([]modhost.Desired, 0, len(mods.Names))
-	for _, n := range mods.Names {
-		want = append(want, modhost.Desired{Name: n, Enabled: true})
-	}
-	slog.Info("applying the configured modules list", "modules", want)
-	steps, err := host.Reconcile(ctx, want)
-	for _, s := range steps {
-		slog.Info("modules list applied", "module", s.Module, "action", s.Action)
-	}
-	if err == nil && len(steps) == 0 {
-		slog.Info("modules already match the configured list")
-	}
-	return err
 }
 
 // recordStartupPosture writes the audit trail's own opening bookend. The record

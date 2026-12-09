@@ -219,7 +219,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-func (module) Activate(_ context.Context, rt modkit.Runtime) error {
+func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	rt.Provide(Echo, echoer{})
 
 	rt.Hook(modkit.ResourceAgent, modkit.Validate, func(ctx context.Context, req modkit.HookRequest) error {
@@ -669,7 +669,7 @@ func (consumer) Manifest() modkit.Manifest {
 func (consumer) Migrations() fs.FS { return nil }
 func (consumer) UI() fs.FS         { return nil }
 
-func (consumer) Activate(_ context.Context, rt modkit.Runtime) error {
+func (consumer) Start(_ context.Context, rt modkit.Runtime) error {
 	rt.Handle(http.MethodGet, "/echo", "", func(w http.ResponseWriter, r *http.Request) {
 		e, ok := modkit.Lookup[Echoer](rt, Echo)
 		if !ok {

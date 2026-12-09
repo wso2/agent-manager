@@ -13,7 +13,7 @@ Startup, in order:
 
 1. `amp-init` (the `amp-api` image, `amp init thunder … ai-gateway … fileauth …`) generates the secrets nothing sets (client secrets, the admin and gateway passwords) into the `amp-secrets` volume, then writes ThunderID's configuration and bootstrap resources and the AI Gateway's `config.toml` from `amp.yaml`: public URLs, client IDs and secrets, default users. Scope lists and role grants come from Agent Manager's own permission catalog. On the first run it also creates the gateway's encryption key, listener certificate and registration token, and keeps all of these afterwards.
 2. `thunder-setup` runs ThunderID's setup when the generated bootstrap differs from the one last applied. A rerun is additive: it updates AMP's clients, roles and settings and keeps everything else in ThunderID's database. It also sets the admin password to the one in `amp-secrets` again.
-3. `amp-api` (`amp serve`) migrates the core's and every module's tables on SQLite (on PostgreSQL it checks the schema instead), starts the module host, and, with file sign-in, gives the trial organization (`DEFAULT_ORG_*`) its `default` environment if needed. The `ai-gateway` module, which `amp` installs at first boot, then registers the default gateway (`MODULE_AI_GATEWAY_DEFAULT_GATEWAY_*`) with the token from step 1 ([how the default gateway registers itself](../../docs/amp-lite/ai-gateway.md#how-the-default-gateway-registers-itself)).
+3. `amp-api` (`amp serve`) migrates the core's and every module's tables on SQLite (on PostgreSQL it checks the schema instead), starts the module host, and, with file sign-in, gives the trial organization (`DEFAULT_ORG_*`) its `default` environment if needed. The `ai-gateway` module, on by default in `amp`, then registers the default gateway (`MODULE_AI_GATEWAY_DEFAULT_GATEWAY_*`) with the token from step 1 ([how the default gateway registers itself](../../docs/amp-lite/ai-gateway.md#how-the-default-gateway-registers-itself)).
 4. `gateway-controller` connects to `amp-api` with that token and receives its APIs.
 
 The stack runs no trace store, and the gateway serves no `/otel` trace-ingest API. `make up-observability` adds the observability data plane with a bundled ClickHouse for development, and real installs add it for their own ClickHouse: see [Traces](#traces).
@@ -78,7 +78,7 @@ The bundled gateway is registered to file sign-in's trial organization. A stack 
          default_gateway_org_ou_id: 01900000-0000-7000-8000-000000000001   # the provider's organization id
    ```
 
-   A `modules:` list is authoritative: a module it leaves out is turned off. `amp` installs only `ai-gateway` by default, so list any other module you have turned on as well. `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_ORG_OU_ID` on `amp-api` does the same.
+   A `modules:` list is authoritative: a module it leaves out is off. With no list only `ai-gateway` is on, so list any other module you want on as well. `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_ORG_OU_ID` on `amp-api` does the same.
 3. Start the stack (`make up`), sign in through the provider, and check that **Infrastructure → Gateways** lists *Default AI Gateway* as active.
 
 This works only before the bundled gateway has registered elsewhere. After a trial with file sign-in its registration token belongs to the trial organization, and pointing it at another organization leaves the gateway unregistered: the gateway module keeps retrying and logs "its token's prefix belongs to another token". Register a new gateway for the provider's organization from the console instead (**Add gateway**).
@@ -121,13 +121,11 @@ docker compose -p amp-lite-core -f docker-compose.yml -f docker-compose.build.ym
 
 ### Traces
 
-`make up-observability` (or `make dev-up-observability`) starts the stack with the observability data plane from `docker-compose.observability.yml`, and the bundled ClickHouse, for development only, from `docker-compose.observability-clickhouse.yml`, in the `observability` profile, and installs the observability module. When `.env` sets `MODULE_OBSERVABILITY_CLICKHOUSE_URL`, they use that ClickHouse instead. Agents send spans over OTLP/HTTP to the OTel collector at `http://localhost:4318` (`AMP_OTLP_PORT`), with their agent key as `Authorization: Bearer`, and the console and `amctl` read them from observability-query at `http://localhost:9098` (`AMP_QUERY_PORT`) with read tokens; both are published on 127.0.0.1 only, and `amp-api` is in neither path. `make smoke-observability` checks it. `make down` and `make reset` stop it with the rest. Without make, from this folder:
+`make up-observability` (or `make dev-up-observability`) starts the stack with the observability data plane from `docker-compose.observability.yml`, and the bundled ClickHouse, for development only, from `docker-compose.observability-clickhouse.yml`, in the `observability` profile, with the observability module on (`AMP_MODULES=ai-gateway,observability`). When `.env` sets `MODULE_OBSERVABILITY_CLICKHOUSE_URL`, they use that ClickHouse instead. Agents send spans over OTLP/HTTP to the OTel collector at `http://localhost:4318` (`AMP_OTLP_PORT`), with their agent key as `Authorization: Bearer`, and the console and `amctl` read them from observability-query at `http://localhost:9098` (`AMP_QUERY_PORT`) with read tokens; both are published on 127.0.0.1 only, and `amp-api` is in neither path. `make smoke-observability` checks it. `make down` and `make reset` stop it with the rest. Without make, from this folder:
 
 ```bash
 obs=(-f docker-compose.yml -f docker-compose.build.yml -f docker-compose.observability.yml -f docker-compose.observability-build.yml -f docker-compose.observability-clickhouse.yml --profile observability)
-docker compose "${obs[@]}" up -d --build --wait amp-api
-docker compose "${obs[@]}" exec amp-api amp module install observability
-docker compose "${obs[@]}" up -d --build --wait
+AMP_MODULES=ai-gateway,observability docker compose "${obs[@]}" up -d --build --wait
 ```
 
 Real installs use their own ClickHouse, declared once in `.env` (`MODULE_OBSERVABILITY_CLICKHOUSE_URL`, `COMPOSE_FILE=docker-compose.yml:docker-compose.observability.yml` and `COMPOSE_PROFILES=observability`), with the module installed and the setup SQL `observability-init` prints applied once; then `docker compose up -d --wait`. [Traces](../../docs/amp-lite/observability.md) has the steps, and covers reading traces, read tokens, how the collector checks keys, rotating the signing key and turning it off.

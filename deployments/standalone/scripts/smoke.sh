@@ -4,9 +4,8 @@
 #   scripts/smoke.sh amp|amp-core|amp-off [--no-console]
 #
 # amp is the full stack (`make up`), amp-core the core binary without the AI
-# Gateway (`make up-core`), and amp-off the full stack with the ai-gateway
-# module disabled (`amp module disable ai-gateway`), which must look like
-# amp-core. The checks cover sign-in, the core API, which
+# Gateway (`make up-core`), and amp-off the full stack with every module off
+# (AMP_MODULES=none), which must look like amp-core. The checks cover sign-in, the core API, which
 # routes each distribution serves, the console the API serves and the UI
 # manifest. --no-console skips the console files, for an
 # image built with CONSOLE=none.
@@ -156,7 +155,7 @@ check monitors 404 "$(code "${A[@]}" "$B/projects/$P/agents/$AG/monitors")"
 check evaluators 404 "$(code "${A[@]}" "$B/evaluators")"
 check module-route-404 404 "$(code "${A[@]}" "$API/m/testmod/whoami")"
 # Trace content is served by observability-query, outside amp: amp-api has no
-# trace routes, whether or not the observability module is installed.
+# trace routes, whether or not the observability module is on.
 OBS=$API/m/observability/traces
 WINDOW="startTime=2026-01-01T00:00:00Z&endTime=2026-01-02T00:00:00Z"
 check traces-not-in-amp 404 "$(code "${A[@]}" "$OBS?project=$P&agent=$AG&$WINDOW")"

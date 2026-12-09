@@ -1,0 +1,139 @@
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package modhost_test
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/wso2/agent-manager/agent-manager-service/internal/modhost"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+)
+
+// migrated opens a database with the core's and mods' migrations applied, and
+// a host for mods that has not booted.
+func migrated(t *testing.T, ctx context.Context, mods []modkit.Module) *modhost.Host {
+	t.Helper()
+	d := databases(t)[0]
+	g := d.open(t)
+	migrate(t, ctx, g, d.driver, mods)
+	return modhost.NewWith(g, d.driver, quiet, mods)
+}
+
+func TestBootStartsOnlyModulesThatAreOn(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var offStarted atomic.Bool
+	on := &testModule{manifest: manifest("t-on"), start: func(rt modkit.Runtime) error {
+		rt.Handle(http.MethodGet, "/ping", "", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+		return nil
+	}}
+	off := &testModule{manifest: manifest("t-off"), start: func(rt modkit.Runtime) error {
+		offStarted.Store(true)
+		rt.Handle(http.MethodGet, "/ping", "", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+		return nil
+	}}
+	h := migrated(t, ctx, []modkit.Module{on, off})
+	h.Attach(modhost.Deps{Mount: func(mux *http.ServeMux, r modhost.Route) { mux.HandleFunc(r.Pattern(), r.Handler) }})
+	require.NoError(t, h.Boot(ctx, []string{"t-on"}))
+
+	assert.Equal(t, []string{"t-on"}, h.Active())
+	assert.True(t, h.On("t-on"))
+	assert.False(t, h.On("t-off"))
+	assert.False(t, offStarted.Load(), "a module that is off never starts")
+	for name, want := range map[string]int{"t-on": http.StatusNoContent, "t-off": http.StatusNotFound} {
+		rec := httptest.NewRecorder()
+		h.ServeAPI().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/m/"+name+"/ping", nil))
+		assert.Equal(t, want, rec.Code, name)
+	}
+}
+
+func TestBootRefusesUnknownModule(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	h := migrated(t, ctx, []modkit.Module{&testModule{manifest: manifest("t-known")}})
+	err := h.Boot(ctx, []string{"nope"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `unknown module "nope"`)
+}
+
+func TestBootStopsOnStartError(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	failing := &testModule{manifest: manifest("t-failing"), start: func(modkit.Runtime) error { return errors.New("boom") }}
+	h := migrated(t, ctx, []modkit.Module{failing})
+	err := h.Boot(ctx, []string{"t-failing"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `module "t-failing": start: boom`)
+}
+
+func TestBootStartsEachModuleOnce(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var starts atomic.Int32
+	m := &testModule{manifest: manifest("t-once"), start: func(modkit.Runtime) error { starts.Add(1); return nil }}
+	h := migrated(t, ctx, []modkit.Module{m})
+	require.NoError(t, h.Boot(ctx, []string{"t-once"}))
+	time.Sleep(200 * time.Millisecond)
+	assert.EqualValues(t, 1, starts.Load(), "nothing restarts a module after boot")
+}
+
+// A module's workers run once every module has started, so a worker finds a
+// capability whichever module starts first.
+func TestWorkersStartAfterEveryModuleStarted(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	found := make(chan bool, 1)
+	early := &testModule{manifest: manifest("t-a-early"), start: func(rt modkit.Runtime) error {
+		rt.Go("look", func(context.Context) error {
+			_, ok := rt.Capability("late/v1")
+			found <- ok
+			return nil
+		})
+		return nil
+	}}
+	late := &testModule{manifest: manifest("t-b-late"), start: func(rt modkit.Runtime) error {
+		rt.Provide("late/v1", struct{}{})
+		return nil
+	}}
+	early.manifest.Optional = []string{"late/v1"}
+	late.manifest.Provides = []string{"late/v1"}
+	h := migrated(t, ctx, []modkit.Module{early, late})
+	require.NoError(t, h.Boot(ctx, []string{"t-a-early", "t-b-late"}))
+	select {
+	case ok := <-found:
+		assert.True(t, ok, "the worker sees a capability of a module that starts after its own")
+	case <-time.After(5 * time.Second):
+		t.Fatal("worker did not run")
+	}
+}
+
+func TestBootTwiceIsAnError(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	h := migrated(t, ctx, []modkit.Module{&testModule{manifest: manifest("t-twice")}})
+	require.NoError(t, h.Boot(ctx, []string{"t-twice"}))
+	assert.Error(t, h.Boot(ctx, []string{"t-twice"}))
+}
