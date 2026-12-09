@@ -28,10 +28,10 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories/repomocks"
-	"github.com/wso2/agent-manager/agent-manager-service/spec"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
@@ -70,8 +70,8 @@ func withCaller(ctx context.Context, sub string) context.Context {
 	return jwtassertion.ContextWithTokenClaims(ctx, &jwtassertion.TokenClaims{Sub: sub, OuId: "ou-1"})
 }
 
-func externalAgentRequest(name string) *spec.CreateAgentRequest {
-	return &spec.CreateAgentRequest{Name: name, DisplayName: "Agent", Provisioning: spec.Provisioning{Type: string(utils.ExternalAgent)}}
+func externalAgentRequest(name string) *apiv1.CreateAgentRequest {
+	return &apiv1.CreateAgentRequest{Name: name, DisplayName: "Agent", Provisioning: apiv1.Provisioning{Type: string(utils.ExternalAgent)}}
 }
 
 func TestCreateAgent_RejectsHostedAgents(t *testing.T) {
@@ -167,7 +167,7 @@ func TestCreateAgent_UnencodableExtensionIsRejected(t *testing.T) {
 	var mErr *modkit.Error
 	require.ErrorAs(t, err, &mErr)
 
-	_, err = svc.UpdateAgentBasicInfo(context.Background(), "ou-1", "p", "a", &spec.UpdateAgentBasicInfoRequest{Extensions: &ext})
+	_, err = svc.UpdateAgentBasicInfo(context.Background(), "ou-1", "p", "a", &apiv1.UpdateAgentBasicInfoRequest{Extensions: &ext})
 	require.ErrorAs(t, err, &mErr)
 }
 
@@ -276,7 +276,7 @@ func TestGenerateName(t *testing.T) {
 			},
 			AgentExistsFunc: func(context.Context, string, string, string) (bool, error) { return false, nil },
 		}, logger: discardLogger()}
-		name, err := svc.GenerateName(ctx, "ou", spec.ResourceNameRequest{DisplayName: "My Agent", ResourceType: string(utils.ResourceTypeAgent), ProjectName: project})
+		name, err := svc.GenerateName(ctx, "ou", apiv1.ResourceNameRequest{DisplayName: "My Agent", ResourceType: string(utils.ResourceTypeAgent), ProjectName: project})
 		require.NoError(t, err)
 		assert.Equal(t, "my-agent", name)
 	})
@@ -289,7 +289,7 @@ func TestGenerateName(t *testing.T) {
 			},
 			AgentExistsFunc: func(_ context.Context, _, _, name string) (bool, error) { return name == "my-agent", nil },
 		}, logger: discardLogger()}
-		name, err := svc.GenerateName(ctx, "ou", spec.ResourceNameRequest{DisplayName: "My Agent", ResourceType: string(utils.ResourceTypeAgent), ProjectName: project})
+		name, err := svc.GenerateName(ctx, "ou", apiv1.ResourceNameRequest{DisplayName: "My Agent", ResourceType: string(utils.ResourceTypeAgent), ProjectName: project})
 		require.NoError(t, err)
 		assert.True(t, strings.HasPrefix(name, "my-agent-"), name)
 	})
@@ -303,7 +303,7 @@ func TestGenerateName(t *testing.T) {
 			},
 			AgentExistsFunc: func(context.Context, string, string, string) (bool, error) { return false, errDB },
 		}, logger: discardLogger()}
-		_, err := svc.GenerateName(ctx, "ou", spec.ResourceNameRequest{DisplayName: "x", ResourceType: string(utils.ResourceTypeAgent), ProjectName: project})
+		_, err := svc.GenerateName(ctx, "ou", apiv1.ResourceNameRequest{DisplayName: "x", ResourceType: string(utils.ResourceTypeAgent), ProjectName: project})
 		require.ErrorIs(t, err, errDB)
 	})
 
@@ -314,7 +314,7 @@ func TestGenerateName(t *testing.T) {
 				return nil, utils.ErrProjectNotFound
 			},
 		}, logger: discardLogger()}
-		_, err := svc.GenerateName(ctx, "ou", spec.ResourceNameRequest{DisplayName: "x", ResourceType: string(utils.ResourceTypeAgent), ProjectName: project})
+		_, err := svc.GenerateName(ctx, "ou", apiv1.ResourceNameRequest{DisplayName: "x", ResourceType: string(utils.ResourceTypeAgent), ProjectName: project})
 		require.ErrorIs(t, err, utils.ErrProjectNotFound)
 	})
 
@@ -329,10 +329,10 @@ func TestGenerateName(t *testing.T) {
 				return nil, utils.ErrProjectNotFound
 			},
 		}, logger: discardLogger()}
-		name, err := svc.GenerateName(ctx, "ou", spec.ResourceNameRequest{DisplayName: "Search", ResourceType: string(utils.ResourceTypeProject)})
+		name, err := svc.GenerateName(ctx, "ou", apiv1.ResourceNameRequest{DisplayName: "Search", ResourceType: string(utils.ResourceTypeProject)})
 		require.NoError(t, err)
 		assert.Equal(t, "search", name)
-		name, err = svc.GenerateName(ctx, "ou", spec.ResourceNameRequest{DisplayName: "Billing", ResourceType: string(utils.ResourceTypeProject)})
+		name, err = svc.GenerateName(ctx, "ou", apiv1.ResourceNameRequest{DisplayName: "Billing", ResourceType: string(utils.ResourceTypeProject)})
 		require.NoError(t, err)
 		assert.True(t, strings.HasPrefix(name, "billing-"), name)
 	})
@@ -345,15 +345,15 @@ func TestGenerateName(t *testing.T) {
 				return nil, errDB
 			},
 		}, logger: discardLogger()}
-		_, err := svc.GenerateName(ctx, "ou", spec.ResourceNameRequest{DisplayName: "x", ResourceType: string(utils.ResourceTypeProject)})
+		_, err := svc.GenerateName(ctx, "ou", apiv1.ResourceNameRequest{DisplayName: "x", ResourceType: string(utils.ResourceTypeProject)})
 		require.ErrorIs(t, err, errDB)
 	})
 
 	t.Run("other resource types", func(t *testing.T) {
 		svc := &agentManagerService{platform: &repomocks.PlatformRepositoryMock{GetOrganizationFunc: org}, logger: discardLogger()}
-		_, err := svc.GenerateName(ctx, "ou", spec.ResourceNameRequest{DisplayName: "x", ResourceType: string(utils.ResourceTypeEnvironment)})
+		_, err := svc.GenerateName(ctx, "ou", apiv1.ResourceNameRequest{DisplayName: "x", ResourceType: string(utils.ResourceTypeEnvironment)})
 		require.ErrorIs(t, err, httpx.ErrNotImplemented)
-		_, err = svc.GenerateName(ctx, "ou", spec.ResourceNameRequest{DisplayName: "x", ResourceType: "gizmo"})
+		_, err = svc.GenerateName(ctx, "ou", apiv1.ResourceNameRequest{DisplayName: "x", ResourceType: "gizmo"})
 		require.ErrorContains(t, err, "invalid resource type")
 	})
 
@@ -363,7 +363,7 @@ func TestGenerateName(t *testing.T) {
 				return nil, utils.ErrOrganizationNotFound
 			},
 		}, logger: discardLogger()}
-		_, err := svc.GenerateName(ctx, "ou", spec.ResourceNameRequest{DisplayName: "x", ResourceType: string(utils.ResourceTypeProject)})
+		_, err := svc.GenerateName(ctx, "ou", apiv1.ResourceNameRequest{DisplayName: "x", ResourceType: string(utils.ResourceTypeProject)})
 		require.ErrorIs(t, err, utils.ErrOrganizationNotFound)
 	})
 }

@@ -224,7 +224,7 @@ func serveRouteEventAt(t *testing.T, pattern, target string, pathValues map[stri
 	pub := &capturePublisher{}
 	method, path, _ := strings.Cut(pattern, " ")
 	meta := audit.RouteMeta{Pattern: pattern, Method: method, Path: path, Params: extractPathParams(pattern)}
-	h := withRouteEvent(pub, meta, "testmod.widget_updated", events.ScopeAgent, false)(handler)
+	h := withRouteEvent(pub, meta, "ai-gateway.agent.configuration_updated", events.ScopeAgent, false)(handler)
 	req := httptest.NewRequest(method, target, nil)
 	for k, v := range pathValues {
 		req.SetPathValue(k, v)
@@ -270,31 +270,25 @@ func TestWithEvents_CreateEventsNameADocumentByMetadataName(t *testing.T) {
 }
 
 func TestWithEvents_EmitAlsoRaisesMoreEvents(t *testing.T) {
-	events.SetModuleTypes([]events.Type{
-		{Name: "testmod.widget_deployed", Scope: events.ScopeAgent},
-		{Name: "testmod.widget_counted", Scope: events.ScopeOrg},
-		{Name: "othermod.widget_deployed", Scope: events.ScopeAgent},
-	})
-	t.Cleanup(func() { events.SetModuleTypes(nil) })
-
-	pub := serveRouteEventAt(t, "PUT /m/testmod/agents/{agentName}", "/x?project=p1",
+	// The AI Gateway's types, from the spec: an agent-scoped and an org-scoped one.
+	const agentExtra, orgExtra = "ai-gateway.agent.api_key_created", "ai-gateway.llm_provider.deployed"
+	pub := serveRouteEventAt(t, "PUT /agents/{agentName}/deploy-settings", "/x?project=p1",
 		map[string]string{"agentName": "a1"}, func(w http.ResponseWriter, r *http.Request) {
-			modkit.EmitAlso(r.Context(), "testmod.widget_deployed", map[string]any{
+			modkit.EmitAlso(r.Context(), agentExtra, map[string]any{
 				"gatewayId": "gw-1", "apiKey": "secret",
 				"nested": map[string]string{"token": "secret", "name": "n"},
 				"typed":  struct{ Password, Kind string }{"secret", "k"},
 			})
-			modkit.EmitAlso(r.Context(), "testmod.not_declared", map[string]any{"x": 1})
+			modkit.EmitAlso(r.Context(), "ai-gateway.not_declared", map[string]any{"x": 1})
 			modkit.EmitAlso(r.Context(), "project.deleted", nil)
-			modkit.EmitAlso(r.Context(), "othermod.widget_deployed", nil)
-			modkit.EmitAlso(r.Context(), "testmod.widget_counted", nil)
+			modkit.EmitAlso(r.Context(), orgExtra, nil)
 			w.WriteHeader(http.StatusOK)
 		})
 
-	require.Len(t, pub.got, 3, "the route's event and its module's two extras; undeclared, core and other modules' types are skipped")
+	require.Len(t, pub.got, 3, "the route's event and its module's two extras; undeclared and core types are skipped")
 	route, deployed, counted := pub.got[0], pub.got[1], pub.got[2]
-	assert.Equal(t, "testmod.widget_updated", route.Name())
-	assert.Equal(t, "testmod.widget_deployed", deployed.Name())
+	assert.Equal(t, "ai-gateway.agent.configuration_updated", route.Name())
+	assert.Equal(t, agentExtra, deployed.Name())
 	assert.Equal(t, map[string]any{
 		"gatewayId": "gw-1",
 		"nested":    map[string]any{"name": "n"},
@@ -309,28 +303,28 @@ func TestWithEvents_EmitAlsoRaisesMoreEvents(t *testing.T) {
 	}
 	assert.Nil(t, counted.Data, "an extra with no data carries none")
 
-	failed := serveRouteEventAt(t, "PUT /m/testmod/agents/{agentName}", "/x",
+	failed := serveRouteEventAt(t, "PUT /agents/{agentName}/deploy-settings", "/x",
 		map[string]string{"agentName": "a1"}, func(w http.ResponseWriter, r *http.Request) {
-			modkit.EmitAlso(r.Context(), "testmod.widget_deployed", nil)
+			modkit.EmitAlso(r.Context(), agentExtra, nil)
 			w.WriteHeader(http.StatusConflict)
 		})
 	assert.Empty(t, failed.got, "nothing is raised on a failed request")
 
 	// An org-level route cannot raise an agent-scoped extra: it would carry no agent.
 	orgPub := &capturePublisher{}
-	meta := audit.RouteMeta{Pattern: "PUT /m/testmod/widgets/{widgetId}", Method: http.MethodPut, Path: "/m/testmod/widgets/{widgetId}", Params: []string{"widgetId"}}
-	h := withRouteEvent(orgPub, meta, "testmod.widget_updated", events.ScopeOrg, false)(func(w http.ResponseWriter, r *http.Request) {
-		modkit.EmitAlso(r.Context(), "testmod.widget_deployed", nil)
-		modkit.EmitAlso(r.Context(), "testmod.widget_counted", nil)
+	meta := audit.RouteMeta{Pattern: "PUT /gateways/{gatewayID}", Method: http.MethodPut, Path: "/gateways/{gatewayID}", Params: []string{"gatewayID"}}
+	h := withRouteEvent(orgPub, meta, "ai-gateway.gateway.updated", events.ScopeOrg, false)(func(w http.ResponseWriter, r *http.Request) {
+		modkit.EmitAlso(r.Context(), agentExtra, nil)
+		modkit.EmitAlso(r.Context(), orgExtra, nil)
 		w.WriteHeader(http.StatusOK)
 	})
 	req := httptest.NewRequest(http.MethodPut, "/x", nil)
-	req.SetPathValue("widgetId", "w1")
+	req.SetPathValue("gatewayID", "gw-1")
 	req = req.WithContext(orgctx.WithResolvedOrg(req.Context(), orgctx.ResolvedOrg{OUID: "ou-1", OuHandle: "acme"}))
 	h(httptest.NewRecorder(), req)
 	require.Len(t, orgPub.got, 2, "the narrower agent-scoped extra is skipped")
-	assert.Equal(t, "testmod.widget_counted", orgPub.got[1].Name())
+	assert.Equal(t, orgExtra, orgPub.got[1].Name())
 
 	// Outside an event-emitting route, EmitAlso does nothing.
-	modkit.EmitAlso(context.Background(), "testmod.widget_deployed", nil)
+	modkit.EmitAlso(context.Background(), agentExtra, nil)
 }

@@ -47,8 +47,6 @@ const (
 	ConsumerName = "testcap"
 	// WidgetCreated is the event Name publishes.
 	WidgetCreated = "testmod.widget_created"
-	// WidgetArchived is the webhook event Name's archive route emits.
-	WidgetArchived = "testmod.widget_archived"
 	// Tool is the MCP tool Name adds.
 	Tool = "testmod_count_tags"
 	// LegacyPath is the fixed internal path Name serves with
@@ -105,7 +103,6 @@ func (module) Manifest() modkit.Manifest {
 	return modkit.Manifest{
 		Name:        Name,
 		DisplayName: "Test Module",
-		Version:     "1.0.0",
 		CoreAPI:     modkit.CoreAPIVersion,
 		Permissions: []modkit.Permission{
 			{Name: "widget:read", DisplayName: "Read Widgets", Description: "Read widgets"},
@@ -115,7 +112,6 @@ func (module) Manifest() modkit.Manifest {
 		Subscribes: []string{modkit.EventAgentCreated, modkit.EventAgentDeleted, modkit.EventEnvironmentCreated, WidgetCreated},
 		Events: []modkit.EventType{
 			{Name: WidgetCreated, Description: "A widget was created."},
-			{Name: WidgetArchived, Scope: "org", Description: "A widget was archived."},
 		},
 		AuditActions: []modkit.AuditAction{
 			{Name: "widget:archive", Description: "Archive a widget"},
@@ -144,8 +140,6 @@ func (module) Migrations() fs.FS {
 	}
 	return sub
 }
-
-func (module) UI() fs.FS { return nil }
 
 // DeleteHooks clears an agent's tags and a project's pins, whether the module
 // is on or off.
@@ -188,8 +182,10 @@ func (module) DeleteHooks(h modkit.Hooks) {
 	})
 }
 
-// OpenAPI describes the routes Name mounts with Handle.
-func (module) OpenAPI() []byte { return openAPI }
+// OpenAPI describes the routes Name mounts with Handle. testmod is compiled
+// only into tests, so its operations are not in the API spec: the route
+// invariant test checks them against this document instead.
+func OpenAPI() []byte { return openAPI }
 
 // extension is the agent extension block Name accepts.
 type extension struct {
@@ -529,7 +525,7 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 
 	rt.Handle(http.MethodPost, "/widgets/{name}/archive", "widget:write", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"name": r.PathValue("name"), "state": "archived"})
-	}, modkit.Audit("widget:archive"), modkit.Emits(WidgetArchived))
+	}, modkit.Audit("widget:archive"))
 	// Routes that need more than one permission, any of several, or the
 	// platform-admin organization.
 	ok := func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusOK, map[string]string{}) }
@@ -669,11 +665,10 @@ var upgrader = websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return
 type consumer struct{}
 
 func (consumer) Manifest() modkit.Manifest {
-	return modkit.Manifest{Name: ConsumerName, Version: "1.0.0", CoreAPI: modkit.CoreAPIVersion}
+	return modkit.Manifest{Name: ConsumerName, CoreAPI: modkit.CoreAPIVersion}
 }
 
 func (consumer) Migrations() fs.FS { return nil }
-func (consumer) UI() fs.FS         { return nil }
 
 func (consumer) DeleteHooks(modkit.Hooks) {}
 

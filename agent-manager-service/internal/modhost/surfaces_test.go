@@ -293,7 +293,7 @@ func modulePermissionsAndRoutes(t *testing.T, d database) {
 	assert.Equal(t, map[string]rbac.Permission{"/things": "t_perm:thing:read", "/agents": rbac.AgentRead}, perms)
 
 	rec := httptest.NewRecorder()
-	h.ServeAPI().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/m/t-perm/things", nil))
+	h.APIRoutes()["GET /things"].ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/things", nil))
 	assert.Equal(t, http.StatusTeapot, rec.Code)
 }
 

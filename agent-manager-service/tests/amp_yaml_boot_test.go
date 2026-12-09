@@ -106,7 +106,7 @@ func TestServeFromAmpYAMLAlone(t *testing.T) {
 		}
 		require.NoError(t, json.NewDecoder(resp.Body).Decode(&tok))
 		require.NotEmpty(t, tok.AccessToken)
-		req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, base+"/api/v1/ui-manifest", nil)
+		req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, base+"/api/v1/projects", nil)
 		req.Header.Set("Authorization", "Bearer "+tok.AccessToken)
 		got, err := http.DefaultClient.Do(req)
 		require.NoError(t, err)

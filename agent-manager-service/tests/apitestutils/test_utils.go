@@ -62,15 +62,18 @@ func MakeAppClientWithWorkers(t *testing.T, testClients wiring.TestClients, auth
 	return makeAppClient(t, testClients, authMiddleware, true)
 }
 
-func makeAppClient(t *testing.T, testClients wiring.TestClients, authMiddleware jwtassertion.Middleware, workers bool, also ...string) (http.Handler, *modhost.Host) {
-	// Use wire to initialize the app parameters with test clients. The plain
-	// handle, as the server uses: db.DB(ctx) carries an operation timeout
-	// that starts now, which would expire under the module host's workers.
-	db := db.GetDB()
-	appParams, err := wiring.InitializeTestAppParamsWithClientMocks(config.GetConfig(), db, authMiddleware, testClients)
-	if err != nil {
-		t.Fatalf("failed to initialize test app params: %v", err)
+// MakeAppClientOn builds the app with exactly the named modules compiled in, and the ones in on started.
+func MakeAppClientOn(t *testing.T, testClients wiring.TestClients, authMiddleware jwtassertion.Middleware, compiled, on []string) (http.Handler, *modhost.Host) {
+	var mods []modkit.Module
+	for _, m := range modkit.Registered() {
+		if slices.Contains(compiled, m.Manifest().Name) {
+			mods = append(mods, m)
+		}
 	}
+	return buildApp(t, testClients, authMiddleware, false, mods, on)
+}
+
+func makeAppClient(t *testing.T, testClients wiring.TestClients, authMiddleware jwtassertion.Middleware, workers bool, also ...string) (http.Handler, *modhost.Host) {
 	// The AI Gateway, which the full distribution installs by default, runs
 	// on a module host, as in the server: its routes, capabilities and hooks
 	// (its finalize hooks remove its rows of a deleted agent).
@@ -83,6 +86,18 @@ func makeAppClient(t *testing.T, testClients wiring.TestClients, authMiddleware 
 				on = append(on, name)
 			}
 		}
+	}
+	return buildApp(t, testClients, authMiddleware, workers, mods, on)
+}
+
+func buildApp(t *testing.T, testClients wiring.TestClients, authMiddleware jwtassertion.Middleware, workers bool, mods []modkit.Module, on []string) (http.Handler, *modhost.Host) {
+	// Use wire to initialize the app parameters with test clients. The plain
+	// handle, as the server uses: db.DB(ctx) carries an operation timeout
+	// that starts now, which would expire under the module host's workers.
+	db := db.GetDB()
+	appParams, err := wiring.InitializeTestAppParamsWithClientMocks(config.GetConfig(), db, authMiddleware, testClients)
+	if err != nil {
+		t.Fatalf("failed to initialize test app params: %v", err)
 	}
 	host := modhost.NewWith(db, config.GetConfig().Database.Driver, slog.Default(), mods)
 	host.NoWorkers = !workers

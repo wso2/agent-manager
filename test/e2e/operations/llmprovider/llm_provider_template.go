@@ -25,7 +25,7 @@ import (
 )
 
 // templatesPath is the LLM provider template collection.
-const templatesPath = "/m/ai-gateway/llm-provider-templates"
+const templatesPath = "/api/v1/llm-provider-templates"
 
 // CreateLLMProviderTemplate creates an LLM provider template from its document.
 func CreateLLMProviderTemplate(g Gomega, client *framework.AMPClient, doc framework.LLMProviderTemplateDocument) framework.LLMProviderTemplateDocument {

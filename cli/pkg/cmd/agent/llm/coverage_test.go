@@ -24,7 +24,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
+	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
 	"github.com/wso2/agent-manager/cli/pkg/config"
 	"github.com/wso2/agent-manager/cli/pkg/iostreams"
@@ -50,7 +50,7 @@ func testRoot(ios *iostreams.IOStreams, client clientFn) *cobra.Command {
 	return root
 }
 
-func failingClient(context.Context) (*aigateway.ClientWithResponses, error) {
+func failingClient(context.Context) (*amsvc.ClientWithResponses, error) {
 	return nil, errors.New("no client")
 }
 

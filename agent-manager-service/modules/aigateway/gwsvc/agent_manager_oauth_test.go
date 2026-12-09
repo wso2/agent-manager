@@ -21,7 +21,7 @@ import (
 	"testing"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
@@ -96,7 +96,7 @@ func TestResolveAPIConfig_OAuthDefaults(t *testing.T) {
 }
 
 func TestResolveAPIConfig_OAuthFromRequest(t *testing.T) {
-	cfg := resolveAPIConfig(nil, boolPtr(false), nil, boolPtr(true), &gwspec.OAuthConfig{
+	cfg := resolveAPIConfig(nil, boolPtr(false), nil, boolPtr(true), &apiv1.OAuthConfig{
 		Issuers:          []string{"CustomKeyManager"},
 		Audiences:        []string{"my-api"},
 		HeaderName:       strPtr("X-Token"),

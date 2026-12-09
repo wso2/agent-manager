@@ -28,7 +28,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/spf13/cobra"
 
-	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
+	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 	"github.com/wso2/agent-manager/cli/pkg/clierr"
 	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
 	"github.com/wso2/agent-manager/cli/pkg/iostreams"
@@ -61,7 +61,7 @@ var versionRegex = regexp.MustCompile(`^v\d+\.\d+$`)
 
 type CreateOptions struct {
 	IO             *iostreams.IOStreams
-	ProviderClient func(context.Context) (*aigateway.ClientWithResponses, error)
+	ProviderClient func(context.Context) (*amsvc.ClientWithResponses, error)
 	MakeScope      func(org, proj string) render.Scope
 
 	Scope render.Scope
@@ -331,11 +331,11 @@ func runCreate(ctx context.Context, o *CreateOptions) error {
 // buildCreateRequest maps the resolved options into the provider document. The
 // upstream block is attached only when the user supplies a URL or an auth input,
 // so a bare `create <id> --display-name --template` defers entirely to the template.
-func buildCreateRequest(o *CreateOptions, key string) aigateway.LlmProviderDocument {
-	doc := aigateway.LlmProviderDocument{
-		ApiVersion: aigateway.LlmProviderDocumentApiVersion("ai-control-plane.choreolabs.com/v1"),
-		Kind:       aigateway.LlmProviderDocumentKindLlmProvider,
-		Metadata:   aigateway.DocumentMetadata{Name: o.ID},
+func buildCreateRequest(o *CreateOptions, key string) amsvc.LlmProviderDocument {
+	doc := amsvc.LlmProviderDocument{
+		ApiVersion: amsvc.LlmProviderDocumentApiVersion("ai-control-plane.choreolabs.com/v1"),
+		Kind:       amsvc.LlmProviderDocumentKindLlmProvider,
+		Metadata:   amsvc.GatewayDocumentMetadata{Name: o.ID},
 	}
 	req := &doc.Spec
 	req.DisplayName = o.DisplayName
@@ -349,12 +349,12 @@ func buildCreateRequest(o *CreateOptions, key string) aigateway.LlmProviderDocum
 	keyProvided := key != ""
 	attachAuth := keyProvided || o.AuthTypeSet || o.AuthHeaderSet
 	if attachAuth || o.UpstreamURL != "" {
-		main := &aigateway.UpstreamEndpoint{}
+		main := &amsvc.UpstreamEndpoint{}
 		if o.UpstreamURL != "" {
 			main.Url = &o.UpstreamURL
 		}
 		if attachAuth {
-			auth := &aigateway.UpstreamAuth{Type: aigateway.UpstreamAuthType(o.AuthType)}
+			auth := &amsvc.UpstreamAuth{Type: amsvc.UpstreamAuthType(o.AuthType)}
 			if o.AuthHeader != "" {
 				auth.Header = &o.AuthHeader
 			}
@@ -363,7 +363,7 @@ func buildCreateRequest(o *CreateOptions, key string) aigateway.LlmProviderDocum
 			}
 			main.Auth = auth
 		}
-		req.Upstream = aigateway.UpstreamConfig{Main: main}
+		req.Upstream = amsvc.UpstreamConfig{Main: main}
 	}
 
 	// spec.gateways names gateways by handle; the server resolves them.
@@ -373,15 +373,15 @@ func buildCreateRequest(o *CreateOptions, key string) aigateway.LlmProviderDocum
 
 	// Sent unconditionally: a deployed proxy defaults to deny_all server-side, so a
 	// provider created without an access control block is unreachable.
-	req.AccessControl = &aigateway.LLMAccessControl{
-		Mode:       aigateway.LLMAccessControlMode(o.accessMode()),
-		Exceptions: &[]aigateway.RouteException{},
+	req.AccessControl = &amsvc.LLMAccessControl{
+		Mode:       amsvc.LLMAccessControlMode(o.accessMode()),
+		Exceptions: &[]amsvc.RouteException{},
 	}
 
 	return doc
 }
 
-func printProviderSummary(ios *iostreams.IOStreams, p *aigateway.LlmProviderDocument) {
+func printProviderSummary(ios *iostreams.IOStreams, p *amsvc.LlmProviderDocument) {
 	cs := ios.StderrColorScheme()
 	fmt.Fprintf(ios.ErrOut, "%s Created LLM provider %s\n\n", cs.SuccessIcon(), p.Metadata.Name)
 	fmt.Fprintf(ios.ErrOut, "  Name:     %s\n", p.Spec.DisplayName)

@@ -14,8 +14,8 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Package gwapi registers the AI Gateway's routes: its public API at
-// /m/ai-gateway and the controller-facing routes below /api/internal/v1.
+// Package gwapi registers the AI Gateway's routes: its operations under
+// /api/v1 and the controller-facing routes below /api/internal/v1.
 package gwapi
 
 import (

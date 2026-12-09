@@ -26,8 +26,8 @@ import (
 	gomcp "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
-	"github.com/wso2/agent-manager/agent-manager-service/spec"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
@@ -59,8 +59,8 @@ type createExternalAgentInput struct {
 
 // output structs and helpers
 type listAgentItem struct {
-	Name         string            `json:"name"`
-	Provisioning spec.Provisioning `json:"provisioning"`
+	Name         string             `json:"name"`
+	Provisioning apiv1.Provisioning `json:"provisioning"`
 }
 type listAgentsOutput struct {
 	Total       int32           `json:"total"`
@@ -160,7 +160,7 @@ func listAgents(handler AgentToolsetHandler) func(context.Context, *gomcp.CallTo
 			}
 			formatted = append(formatted, listAgentItem{
 				Name: agent.Name,
-				Provisioning: spec.Provisioning{
+				Provisioning: apiv1.Provisioning{
 					Type: agent.Provisioning.Type,
 				},
 			})
@@ -305,15 +305,15 @@ func matchesSearch(value, search string) bool {
 	return strings.Contains(strings.ToLower(value), needle)
 }
 
-func buildExternalAgentRequest(name, displayName string, description *string) spec.CreateAgentRequest {
-	return spec.CreateAgentRequest{
+func buildExternalAgentRequest(name, displayName string, description *string) apiv1.CreateAgentRequest {
+	return apiv1.CreateAgentRequest{
 		Name:        name,
 		DisplayName: displayName,
 		Description: description,
-		Provisioning: spec.Provisioning{
+		Provisioning: apiv1.Provisioning{
 			Type: "external",
 		},
-		AgentType: &spec.AgentType{
+		AgentType: &apiv1.AgentType{
 			Type: "external-agent-api",
 		},
 	}

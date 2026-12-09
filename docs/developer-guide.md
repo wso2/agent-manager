@@ -102,7 +102,7 @@ pnpm lint
 pnpm build
 ```
 
-[console/UX_GUIDELINES.md](../console/UX_GUIDELINES.md) covers page layout and wording. Components come from Oxygen UI. Pages belong to UI modules; which ones show is decided by the API (`GET /api/v1/ui-manifest`), so a new page is also listed in its backend module's manifest ([console/AGENTS.md](../console/AGENTS.md)).
+[console/UX_GUIDELINES.md](../console/UX_GUIDELINES.md) covers page layout and wording. Components come from Oxygen UI. Pages belong to UI modules; which ones run follows the modules that are on (`GET /api/v1/config`'s `modules`), so a new page needs only its UI module's `serverModule` ([console/AGENTS.md](../console/AGENTS.md)).
 
 ### Observer and CLI
 

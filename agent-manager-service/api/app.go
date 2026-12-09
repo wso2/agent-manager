@@ -21,12 +21,12 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/config"
-	"github.com/wso2/agent-manager/agent-manager-service/events"
 	"github.com/wso2/agent-manager/agent-manager-service/internal/modhost"
 	"github.com/wso2/agent-manager/agent-manager-service/mcp"
 	"github.com/wso2/agent-manager/agent-manager-service/mcp/tools"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 	"github.com/wso2/agent-manager/agent-manager-service/webconsole"
 	"github.com/wso2/agent-manager/agent-manager-service/wiring"
@@ -63,8 +63,13 @@ func MakeHTTPHandlerWithMiddleware(params *wiring.AppParams, extraAPIRoutes func
 
 // Modules serves the routes of the active modules.
 type Modules interface {
-	// ServeAPI serves /m/<module>/... on the API port, behind sign-in.
-	ServeAPI() http.Handler
+	// APIRoutes maps each started module's route pattern, relative to
+	// /api/v1, to the handler that serves it.
+	APIRoutes() map[string]http.Handler
+	// On reports whether a module is on.
+	On(name string) bool
+	// Active lists the modules that are on, sorted.
+	Active() []string
 	// ServeInternal serves /m/<module>/internal/... on the internal server,
 	// for module workloads.
 	ServeInternal() http.Handler
@@ -107,19 +112,15 @@ func mountModuleRoute(rr *middleware.RouteRegistrar, r modhost.Route, lookup mid
 	rr.HandleModuleRoute(r.Pattern(), r.Permission, policy, r.Handler)
 }
 
-// modulePolicy is what a module route declared for the audit trail and
-// webhooks.
+// modulePolicy is what a module route declared for the audit trail.
 func modulePolicy(r modhost.Route) middleware.ModuleRoutePolicy {
 	return middleware.ModuleRoutePolicy{
 		Audit: audit.RoutePolicy{
 			Action: audit.Action(r.AuditAction), Read: r.AuditRead, Coalesce: r.AuditCoalesce, FailClosed: r.AuditFailClosed,
 		},
-		Event:            r.Event,
-		EventScope:       events.Scope(r.EventScope),
-		EventWithoutData: r.EventWithoutData,
-		AlsoRequires:     r.AlsoRequires,
-		AnyOf:            r.AnyOf,
-		PlatformAdmin:    r.PlatformAdmin,
+		AlsoRequires:  r.AlsoRequires,
+		AnyOf:         r.AnyOf,
+		PlatformAdmin: r.PlatformAdmin,
 	}
 }
 
@@ -142,7 +143,11 @@ func MakeHTTPHandlerWithModules(params *wiring.AppParams, extraAPIRoutes func(*h
 	registerFileAuthRoutes(mux, params.FileAuthService, params.AuditRecorder, config.GetConfig().CORSAllowedOrigin)
 
 	// Register service-configuration discovery endpoint at root level (no authentication required)
-	registerConfigRoutes(mux)
+	var onModules func() []string
+	if modules != nil {
+		onModules = modules.Active
+	}
+	registerConfigRoutes(mux, onModules)
 
 	// Register MCP at root level, with the core's tools and those the
 	// built-in features add.
@@ -178,23 +183,22 @@ func MakeHTTPHandlerWithModules(params *wiring.AppParams, extraAPIRoutes func(*h
 	rr := middleware.NewRouteRegistrar(apiMux, params.OrgResolver, params.AuditRecorder)
 	rr.SetEventPublisher(params.EventPublisher)
 	registerAPIRoutes(rr, params)
-	var ui UISource
-	if src, ok := modules.(UISource); ok {
-		ui = src
-	}
-	registerUIManifestRoute(rr, ui)
 	if extraAPIRoutes != nil {
 		extraAPIRoutes(apiMux, params)
 	}
+	// Module operations are part of the API: the modules that are on serve
+	// theirs behind the same chain as the core's, and every other module
+	// operation in the spec answers 501.
+	on := func(string) bool { return false }
+	if modules != nil {
+		for pattern, h := range modules.APIRoutes() {
+			apiMux.Handle(pattern, h)
+		}
+		on = modules.On
+	}
+	registerModuleDisabled(apiMux, apiv1.Operations, on)
 
 	mux.Handle("/api/v1/", http.StripPrefix("/api/v1", signedIn(params, apiMux, apiMiddleware)))
-	if modules != nil {
-		// Module APIs live beside the core's, at /m/<module>, behind the same
-		// chain. Only the modules that are on serve them.
-		moduleMux := http.NewServeMux()
-		moduleMux.Handle("/m/", modules.ServeAPI())
-		mux.Handle("/m/", signedIn(params, moduleMux, apiMiddleware))
-	}
 
 	// The console, at the root: its files, its runtime config and, for any
 	// other path, its index page. Every API path above is more specific.

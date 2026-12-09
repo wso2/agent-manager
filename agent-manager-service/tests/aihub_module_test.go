@@ -54,7 +54,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/wiring"
 )
 
-const plansPath = "/m/ai-hub/subscription-plans"
+const plansPath = "/api/v1/subscription-plans"
 
 type plansWorld struct {
 	moduleWorld
@@ -189,12 +189,11 @@ const (
 
 func (m planGatewayModule) Manifest() modkit.Manifest {
 	return modkit.Manifest{
-		Name: planGatewayModuleName, Version: "0.1.0", CoreAPI: modkit.CoreAPIVersion,
+		Name: planGatewayModuleName, CoreAPI: modkit.CoreAPIVersion,
 		Subscribes: []string{subplanv1.SubscriptionChanged.Name()},
 	}
 }
 func (planGatewayModule) Migrations() fs.FS        { return nil }
-func (planGatewayModule) UI() fs.FS                { return nil }
 func (planGatewayModule) DeleteHooks(modkit.Hooks) {}
 func (m planGatewayModule) Start(_ context.Context, rt modkit.Runtime) error {
 	rt.Provide(planGatewayReady, true)
@@ -689,7 +688,7 @@ var webhookSecret string
 // the suite's deliveries with it.
 func usePortalSecret(t *testing.T, w plansWorld) {
 	t.Helper()
-	code, body := w.call(t, w.full, http.MethodPost, "/m/ai-hub/webhook-secrets",
+	code, body := w.call(t, w.full, http.MethodPost, "/api/v1/webhook-secrets",
 		map[string]any{"id": "portal-" + uuid.NewString()[:8], "name": "Developer portal"})
 	require.Equal(t, http.StatusCreated, code, string(body))
 	var created struct {
@@ -885,12 +884,12 @@ func TestSubscriptionPlanWebhook(t *testing.T) {
 	})
 }
 
-// deactivatePlans restarts the world with every module off and checks the plans routes are gone.
+// deactivatePlans restarts the world with every module off and checks the plans routes answer 501.
 func deactivatePlans(t *testing.T, w plansWorld) plansWorld {
 	t.Helper()
 	w = w.restart()
 	code, _ := w.call(t, w.full, http.MethodGet, plansPath, nil)
-	require.Equal(t, http.StatusNotFound, code)
+	require.Equal(t, http.StatusNotImplemented, code)
 	return w
 }
 

@@ -42,7 +42,7 @@ import (
 
 // The AI Gateway starts when the modules list turns it on: its routes answer, its worker registers the
 // configured default gateway, and the drift scan lease its migration seeds is there. With the module off, its
-// routes answer 404 and nothing is built.
+// operations answer 501 and nothing is built.
 func TestGatewayModuleFollowsTheModulesList(t *testing.T) {
 	// The module's workers act on every organization. On PostgreSQL the
 	// packages share one database in parallel, so they would place and render
@@ -66,9 +66,7 @@ func TestGatewayModuleFollowsTheModulesList(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	require.NoError(t, off.Boot(ctx, nil))
-	rr := httptest.NewRecorder()
-	off.ServeAPI().ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/m/ai-gateway/gateways", nil))
-	assert.Equal(t, http.StatusNotFound, rr.Code, "a module that is off serves nothing")
+	assert.Empty(t, off.APIRoutes(), "a module that is off serves nothing")
 
 	// Another test of this package may have left a gateway built before the settings above.
 	aigateway.SetCurrent(nil)
@@ -77,8 +75,8 @@ func TestGatewayModuleFollowsTheModulesList(t *testing.T) {
 		PlatformRepository: apitestutils.CreateMockPlatformRepository(),
 		SecretMgmtClient:   apitestutils.CreateMockSecretManagementClient(),
 	}, jwtassertion.NewMockMiddleware(t))
-	rr = httptest.NewRecorder()
-	app.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/m/ai-gateway/gateways", nil))
+	rr := httptest.NewRecorder()
+	app.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/api/v1/gateways", nil))
 	assert.Equal(t, http.StatusOK, rr.Code)
 	require.NotNil(t, aigateway.Current())
 	var leases int64

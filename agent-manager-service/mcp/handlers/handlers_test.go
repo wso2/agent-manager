@@ -25,8 +25,8 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
-	"github.com/wso2/agent-manager/agent-manager-service/spec"
 )
 
 // Each stub embeds the service interface so an unexpected call panics on the nil embedded value.
@@ -35,7 +35,7 @@ type agentSvcStub struct {
 	services.AgentManagerService
 	listFn   func(ouID, proj string, labels map[string]string, limit, offset int32) ([]*models.AgentResponse, int32, error)
 	getFn    func(ouID, proj, agent string) (*models.AgentResponse, error)
-	createFn func(ouID, proj string, req *spec.CreateAgentRequest) error
+	createFn func(ouID, proj string, req *apiv1.CreateAgentRequest) error
 }
 
 func (s *agentSvcStub) ListAgents(_ context.Context, ouID, proj string, labels map[string]string, limit, offset int32) ([]*models.AgentResponse, int32, error) {
@@ -46,7 +46,7 @@ func (s *agentSvcStub) GetAgent(_ context.Context, ouID, proj, agent string) (*m
 	return s.getFn(ouID, proj, agent)
 }
 
-func (s *agentSvcStub) CreateAgent(_ context.Context, ouID, proj string, req *spec.CreateAgentRequest) error {
+func (s *agentSvcStub) CreateAgent(_ context.Context, ouID, proj string, req *apiv1.CreateAgentRequest) error {
 	return s.createFn(ouID, proj, req)
 }
 
@@ -56,12 +56,12 @@ type tokenSvcStub struct {
 	err error
 }
 
-func (s *tokenSvcStub) GenerateToken(_ context.Context, req services.GenerateTokenRequest) (*spec.TokenResponse, error) {
+func (s *tokenSvcStub) GenerateToken(_ context.Context, req services.GenerateTokenRequest) (*apiv1.TokenResponse, error) {
 	s.got = req
 	if s.err != nil {
 		return nil, s.err
 	}
-	return &spec.TokenResponse{Token: "signed"}, nil
+	return &apiv1.TokenResponse{Token: "signed"}, nil
 }
 
 func TestAgentHandlerForwardsToService(t *testing.T) {
@@ -81,7 +81,7 @@ func TestAgentHandlerForwardsToService(t *testing.T) {
 			}
 			return &models.AgentResponse{Name: agent}, nil
 		},
-		createFn: func(ouID, proj string, req *spec.CreateAgentRequest) error {
+		createFn: func(ouID, proj string, req *apiv1.CreateAgentRequest) error {
 			assert.Equal(t, "new", req.Name)
 			return errBoom
 		},
@@ -102,7 +102,7 @@ func TestAgentHandlerForwardsToService(t *testing.T) {
 	_, err = h.GetAgent(ctx, "org", "proj", "missing")
 	require.ErrorIs(t, err, errBoom)
 
-	require.ErrorIs(t, h.CreateAgent(ctx, "org", "proj", &spec.CreateAgentRequest{Name: "new"}), errBoom)
+	require.ErrorIs(t, h.CreateAgent(ctx, "org", "proj", &apiv1.CreateAgentRequest{Name: "new"}), errBoom)
 }
 
 func TestAgentHandlerGenerateToken(t *testing.T) {
@@ -187,7 +187,7 @@ func TestEnvironmentHandler(t *testing.T) {
 type infraSvcStub struct {
 	services.InfraResourceManager
 	gotLimit, gotOffset int
-	gotPayload          spec.CreateProjectRequest
+	gotPayload          apiv1.CreateProjectRequest
 	err                 error
 }
 
@@ -196,7 +196,7 @@ func (s *infraSvcStub) ListProjects(_ context.Context, ouID string, limit, offse
 	return []*models.ProjectResponse{{Name: "p1", OrgName: ouID}}, 1, s.err
 }
 
-func (s *infraSvcStub) CreateProject(_ context.Context, ouID string, payload spec.CreateProjectRequest) (*models.ProjectResponse, error) {
+func (s *infraSvcStub) CreateProject(_ context.Context, ouID string, payload apiv1.CreateProjectRequest) (*models.ProjectResponse, error) {
 	s.gotPayload = payload
 	if s.err != nil {
 		return nil, s.err
@@ -215,12 +215,12 @@ func TestProjectHandler(t *testing.T) {
 	assert.Equal(t, 3, svc.gotLimit)
 	assert.Equal(t, 6, svc.gotOffset)
 
-	p, err := h.CreateProject(context.Background(), "org", spec.CreateProjectRequest{Name: "new"})
+	p, err := h.CreateProject(context.Background(), "org", apiv1.CreateProjectRequest{Name: "new"})
 	require.NoError(t, err)
 	assert.Equal(t, "new", p.Name)
 	assert.Equal(t, "new", svc.gotPayload.Name)
 
 	svc.err = errors.New("conflict")
-	_, err = h.CreateProject(context.Background(), "org", spec.CreateProjectRequest{Name: "dup"})
+	_, err = h.CreateProject(context.Background(), "org", apiv1.CreateProjectRequest{Name: "dup"})
 	require.ErrorIs(t, err, svc.err)
 }

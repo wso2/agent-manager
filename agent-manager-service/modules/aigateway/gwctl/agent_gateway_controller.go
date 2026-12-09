@@ -26,8 +26,8 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwutil"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconv"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 )
@@ -51,7 +51,7 @@ func (c *AgentGatewayController) UpdateAgentDeploySettings(w http.ResponseWriter
 	projName := gwutil.Project(r)
 	agentName := r.PathValue(gwutil.PathParamAgentName)
 
-	var payload gwspec.UpdateAgentDeploySettingsRequest
+	var payload apiv1.UpdateAgentDeploySettingsRequest
 	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 		log.Error("UpdateAgentDeploySettings: failed to decode request body", "error", err)
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
@@ -101,15 +101,15 @@ func (c *AgentGatewayController) GetAgentConfigurations(w http.ResponseWriter, r
 		handleCommonErrors(w, err, "Failed to get configurations")
 		return
 	}
-	resp := gwspec.AgentConfigurationResponse{
+	resp := apiv1.AgentConfigurationResponse{
 		ProjectName: projName,
 		AgentName:   agentName,
 		Environment: environment,
-		Bindings:    make([]gwspec.AgentBinding, 0, len(bindings)),
+		Bindings:    make([]apiv1.AgentBinding, 0, len(bindings)),
 	}
 	gwconv.PopulateAgentConfiguration(&resp, cfg)
 	for _, b := range bindings {
-		item := gwspec.AgentBinding{Kind: b.Kind, Position: int32(b.Position), Target: b.Target, State: b.State, LastError: b.LastError}
+		item := apiv1.AgentBinding{Kind: b.Kind, Position: int32(b.Position), Target: b.Target, State: b.State, LastError: b.LastError}
 		if b.ConfigID != nil {
 			item.ConfigId = gwutil.StrAsStrPointer(b.ConfigID.String())
 		}

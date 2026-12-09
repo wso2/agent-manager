@@ -411,6 +411,13 @@ export interface UIModuleManifest {
    */
   core?: boolean;
   /**
+   * The server module whose operations the pages call ("ai-gateway",
+   * "observability"): the pages run while it is listed in GET
+   * /api/v1/config's modules, and show locked otherwise. Omit for a core
+   * module.
+   */
+  serverModule?: string;
+  /**
    * How the module's backend gets installed. Each module has a setup page
    * (/org/:orgId/ui-modules/<id>) that walks through these steps. Omit for a
    * module that needs nothing beyond the console.

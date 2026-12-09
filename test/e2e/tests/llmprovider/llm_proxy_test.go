@@ -60,7 +60,7 @@ var _ = Describe("Project LLM proxies:", Label("llm-provider", "llm-proxy"), Ord
 			if proxyID != "" {
 				framework.Send(Default, Client, http.MethodDelete, px("/%s", proxyID), nil)
 			}
-			framework.Send(Default, Client, http.MethodDelete, "/m/ai-gateway/llm-providers/"+providerName, nil)
+			framework.Send(Default, Client, http.MethodDelete, "/api/v1/llm-providers/"+providerName, nil)
 		})
 	})
 
@@ -165,7 +165,7 @@ var _ = Describe("Project LLM proxies:", Label("llm-provider", "llm-proxy"), Ord
 		agentProxy := cfg.Status.ProxyUuid
 		Expect(agentProxy).NotTo(BeEmpty())
 
-		consumers := framework.CallObj(Default, Client, http.MethodGet, "/m/ai-gateway/llm-providers/"+providerID+"/consumers", nil, http.StatusOK)
+		consumers := framework.CallObj(Default, Client, http.MethodGet, "/api/v1/llm-providers/"+providerID+"/consumers", nil, http.StatusOK)
 		Expect(consumers["total"]).To(BeNumerically(">=", 1))
 		Expect(cliagent.ListAgentLLM(Default, H, H.Org(), proj, agentName).Names()).To(ContainElement(configName))
 
@@ -185,7 +185,7 @@ var _ = Describe("Project LLM proxies:", Label("llm-provider", "llm-proxy"), Ord
 	})
 
 	It("refuses to delete the provider while it has consumers, and keeps it", func() {
-		framework.CallError(Default, Client, http.MethodDelete, "/m/ai-gateway/llm-providers/"+providerName, nil, http.StatusConflict)
+		framework.CallError(Default, Client, http.MethodDelete, "/api/v1/llm-providers/"+providerName, nil, http.StatusConflict)
 		Expect(llmproviderop.GetLLMProvider(Default, Client, providerName).Metadata.UID).To(Equal(providerID))
 	})
 
@@ -197,7 +197,7 @@ var _ = Describe("Project LLM proxies:", Label("llm-provider", "llm-proxy"), Ord
 		framework.CallError(Default, Client, http.MethodGet, px("/%s", proxyID), nil, http.StatusNotFound)
 		proxyID = ""
 		Eventually(func(g Gomega) {
-			framework.Call(g, Client, http.MethodDelete, "/m/ai-gateway/llm-providers/"+providerName, nil, http.StatusNoContent)
+			framework.Call(g, Client, http.MethodDelete, "/api/v1/llm-providers/"+providerName, nil, http.StatusNoContent)
 		}).WithTimeout(time.Minute).WithPolling(2 * time.Second).Should(Succeed())
 	})
 })

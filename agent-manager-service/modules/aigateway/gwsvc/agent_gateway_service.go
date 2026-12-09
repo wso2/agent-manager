@@ -31,7 +31,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
@@ -148,7 +148,7 @@ func resolveResilienceTimeoutSeconds(existingConfig *gwmodels.AgentConfig, reque
 // The consequence is that promoting an agent with an LLM provider still requires the
 // target environment to be configured first, and the promotion guard says so.
 func (s *AgentGatewayService) createLLMConfig(
-	ctx context.Context, ouID, projectName, agentName, firstEnv, configName string, mc gwspec.ModelConfigRequest,
+	ctx context.Context, ouID, projectName, agentName, firstEnv, configName string, mc apiv1.ModelConfigRequest,
 ) (string, error) {
 	cfg := gwmodels.EnvProviderConfiguration{}
 	if mc.Configuration != nil {
@@ -177,7 +177,7 @@ func (s *AgentGatewayService) createLLMConfig(
 // records the connection there with its variables injected empty, which is the state
 // ReconcileMCPBindingsForProxy later completes once the proxy becomes deployable.
 func (s *AgentGatewayService) createMCPConfig(
-	ctx context.Context, ouID, projectName, agentName string, pipelineEnvs []string, configName string, mc gwspec.MCPConfigRequest,
+	ctx context.Context, ouID, projectName, agentName string, pipelineEnvs []string, configName string, mc apiv1.MCPConfigRequest,
 ) (string, error) {
 	envMappings := make(map[string]gwmodels.EnvModelConfigRequest, len(pipelineEnvs))
 	for _, envName := range pipelineEnvs {
@@ -201,7 +201,7 @@ func (s *AgentGatewayService) createMCPConfig(
 
 // convertConfiguration maps a generated provider configuration to the model type,
 // preserving guardrail policies. Replaces the per-env conversion that convertEnvMappings did.
-func convertConfiguration(cfg gwspec.EnvProviderConfiguration) gwmodels.EnvProviderConfiguration {
+func convertConfiguration(cfg apiv1.EnvProviderConfiguration) gwmodels.EnvProviderConfiguration {
 	policies := make([]gwmodels.LLMPolicy, 0, len(cfg.Policies))
 	for _, p := range cfg.Policies {
 		paths := make([]gwmodels.LLMPolicyPath, 0, len(p.Paths))
@@ -224,7 +224,7 @@ func convertConfiguration(cfg gwspec.EnvProviderConfiguration) gwmodels.EnvProvi
 	}
 }
 
-func convertEnvVars(specVars []gwspec.EnvironmentVariableConfig) []gwmodels.EnvironmentVariableConfig {
+func convertEnvVars(specVars []apiv1.EnvironmentVariableConfig) []gwmodels.EnvironmentVariableConfig {
 	result := make([]gwmodels.EnvironmentVariableConfig, 0, len(specVars))
 	for _, v := range specVars {
 		result = append(result, gwmodels.EnvironmentVariableConfig{Name: v.Name, Key: v.Key})
@@ -384,7 +384,7 @@ func resolveTracingConfig(existingConfig *gwmodels.AgentConfig, enableAutoInstru
 }
 
 // resolveAPIConfig resolves CORS, API key, and OAuth security config: request > DB > env-var defaults (only if withDefaults).
-func resolveAPIConfig(existingConfig *gwmodels.AgentConfig, enableApiKeySecurity *bool, corsConfig *gwspec.CORSConfig, enableOAuthSecurity *bool, oauthConfig *gwspec.OAuthConfig, withDefaults bool) resolvedCORSConfig {
+func resolveAPIConfig(existingConfig *gwmodels.AgentConfig, enableApiKeySecurity *bool, corsConfig *apiv1.CORSConfig, enableOAuthSecurity *bool, oauthConfig *apiv1.OAuthConfig, withDefaults bool) resolvedCORSConfig {
 	var resolved resolvedCORSConfig
 	if withDefaults {
 		defaultCORS := agentCORSDefaults.Load()
@@ -556,7 +556,7 @@ func buildPolicies(cfg resolvedCORSConfig) []map[string]interface{} {
 // auto instrumentation) on an existing release binding without redeploying or promoting the
 // agent. Triggers a pod rollout so policy changes take effect immediately. Any field omitted
 // from the request keeps its current DB value.
-func (s *AgentGatewayService) UpdateAgentDeploySettings(ctx context.Context, ouID, projectName, agentName, envName string, req *gwspec.UpdateAgentDeploySettingsRequest) error {
+func (s *AgentGatewayService) UpdateAgentDeploySettings(ctx context.Context, ouID, projectName, agentName, envName string, req *apiv1.UpdateAgentDeploySettingsRequest) error {
 	s.logger.Info("Updating agent deploy settings", "agentName", agentName, "ouID", ouID, "projectName", projectName, "environment", envName)
 
 	if envName == "" {
@@ -803,7 +803,7 @@ func (s *AgentGatewayService) agentExposureKeyFor(
 }
 
 // resilienceOf converts the resilience of an agent-create model config.
-func resilienceOf(r *gwspec.Resilience) *gwmodels.Resilience {
+func resilienceOf(r *apiv1.Resilience) *gwmodels.Resilience {
 	if r == nil {
 		return nil
 	}

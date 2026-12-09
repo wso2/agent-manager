@@ -24,7 +24,7 @@ import (
 	"path"
 	"strings"
 
-	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
+	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 	"github.com/wso2/agent-manager/cli/pkg/clierr"
 	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
 )
@@ -70,10 +70,10 @@ func CheckCardURL(flag, raw string, proxied bool) error {
 }
 
 // ApplySource saves the card URL and, when proxy is set, routes the card through the gateway.
-func ApplySource(ctx context.Context, client *aigateway.ClientWithResponses, t Target, cardURL string, proxy bool) (SourceResult, error) {
+func ApplySource(ctx context.Context, client *amsvc.ClientWithResponses, t Target, cardURL string, proxy bool) (SourceResult, error) {
 	res := SourceResult{URL: cardURL}
 
-	src, err := client.SetAgentCardSourceWithResponse(ctx, t.Agent, &aigateway.SetAgentCardSourceParams{Project: t.Proj}, aigateway.SetAgentCardSourceRequest{Url: cardURL})
+	src, err := client.SetAgentCardSourceWithResponse(ctx, t.Agent, &amsvc.SetAgentCardSourceParams{Project: t.Proj}, amsvc.SetAgentCardSourceRequest{Url: cardURL})
 	if err != nil {
 		return res, clierr.Newf(clierr.Transport, "%v", err)
 	}
@@ -81,7 +81,7 @@ func ApplySource(ctx context.Context, client *aigateway.ClientWithResponses, t T
 		return res, sourceError(src)
 	}
 
-	cur, err := client.GetA2AProxyWithResponse(ctx, t.Agent, &aigateway.GetA2AProxyParams{Project: t.Proj})
+	cur, err := client.GetA2AProxyWithResponse(ctx, t.Agent, &amsvc.GetA2AProxyParams{Project: t.Proj})
 	if err != nil {
 		return res, partialFailure(res, clierr.Newf(clierr.Transport, "%v", err))
 	}
@@ -98,7 +98,7 @@ func ApplySource(ctx context.Context, client *aigateway.ClientWithResponses, t T
 		return res, nil
 	}
 
-	put, err := client.SetA2AProxyWithResponse(ctx, t.Agent, &aigateway.SetA2AProxyParams{Project: t.Proj}, aigateway.SetA2AProxyRequest{})
+	put, err := client.SetA2AProxyWithResponse(ctx, t.Agent, &amsvc.SetA2AProxyParams{Project: t.Proj}, amsvc.SetA2AProxyRequest{})
 	if err != nil {
 		return res, partialFailure(res, clierr.Newf(clierr.Transport, "%v", err))
 	}
@@ -110,7 +110,7 @@ func ApplySource(ctx context.Context, client *aigateway.ClientWithResponses, t T
 	return res, nil
 }
 
-func sourceError(src *aigateway.SetAgentCardSourceResp) clierr.CLIError {
+func sourceError(src *amsvc.SetAgentCardSourceResp) clierr.CLIError {
 	e := cmdutil.ErrorFromServer(src.HTTPResponse,
 		cmdutil.FirstNonNil(src.JSON400, src.JSON403, src.JSON404, src.JSON409, src.JSON500))
 	if strings.Contains(e.Message, "publicly reachable") {

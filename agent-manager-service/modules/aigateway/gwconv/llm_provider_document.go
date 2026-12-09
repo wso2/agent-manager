@@ -27,7 +27,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 )
 
 // GroupVersion is the document schema version.
@@ -39,10 +39,10 @@ const KindLlmProvider = "LlmProvider"
 // LLMProviderDocument renders a provider as its document.
 func LLMProviderDocument(
 	model *gwmodels.LLMProvider, placement []gwmodels.DeploymentSummary,
-) (gwspec.LlmProviderDocument, error) {
+) (apiv1.LlmProviderDocument, error) {
 	// metadata.name comes entirely from the joined artifact, so a row without one cannot be named.
 	if model == nil || model.Artifact == nil {
-		return gwspec.LlmProviderDocument{}, errors.New("provider has no artifact: cannot name the document")
+		return apiv1.LlmProviderDocument{}, errors.New("provider has no artifact: cannot name the document")
 	}
 
 	// Bridged through JSON: both sides are generated from the same schemas, so a hand-written
@@ -51,11 +51,11 @@ func LLMProviderDocument(
 	v1 := ConvertModelToSpecLLMProviderResponse(model)
 	raw, err := json.Marshal(v1)
 	if err != nil {
-		return gwspec.LlmProviderDocument{}, fmt.Errorf("marshal provider %s: %w", model.UUID, err)
+		return apiv1.LlmProviderDocument{}, fmt.Errorf("marshal provider %s: %w", model.UUID, err)
 	}
-	var spec gwspec.LlmProviderSpec
+	var spec apiv1.LlmProviderSpec
 	if err := json.Unmarshal(raw, &spec); err != nil {
-		return gwspec.LlmProviderDocument{}, fmt.Errorf("unmarshal provider %s into its document spec: %w", model.UUID, err)
+		return apiv1.LlmProviderDocument{}, fmt.Errorf("unmarshal provider %s into its document spec: %w", model.UUID, err)
 	}
 
 	// §5.2 rename: v1's `name` is the label, which v2 carries as spec.displayName.
@@ -76,7 +76,7 @@ func LLMProviderDocument(
 		spec.Gateways = gateways
 	}
 
-	meta := gwspec.DocumentMetadata{Name: model.Artifact.Handle}
+	meta := apiv1.GatewayDocumentMetadata{Name: model.Artifact.Handle}
 	if uid := model.UUID.String(); uid != "" {
 		meta.Uid = &uid
 	}
@@ -85,7 +85,7 @@ func LLMProviderDocument(
 		meta.CreationTimestamp = &created
 	}
 
-	return gwspec.LlmProviderDocument{
+	return apiv1.LlmProviderDocument{
 		ApiVersion: GroupVersion,
 		Kind:       KindLlmProvider,
 		Metadata:   meta,
@@ -100,8 +100,8 @@ func LLMProviderDocument(
 //
 // It also carries who created the resource and when it last changed, which are server-written facts and so live in
 // status, not in metadata.
-func resourceStatus(placement []gwmodels.DeploymentSummary, createdBy string, updated time.Time) *gwspec.ResourceStatus {
-	status := &gwspec.ResourceStatus{}
+func resourceStatus(placement []gwmodels.DeploymentSummary, createdBy string, updated time.Time) *apiv1.ResourceStatus {
+	status := &apiv1.ResourceStatus{}
 	status.CreatedBy, status.UpdateTimestamp = auditFields(createdBy, updated)
 	if placement == nil {
 		if status.CreatedBy == nil && status.UpdateTimestamp == nil {
@@ -109,10 +109,10 @@ func resourceStatus(placement []gwmodels.DeploymentSummary, createdBy string, up
 		}
 		return status
 	}
-	gateways := make([]gwspec.DeploymentSummary, 0, len(placement))
+	gateways := make([]apiv1.DeploymentSummary, 0, len(placement))
 	for _, p := range placement {
 		id, name, status := p.GatewayID.String(), p.GatewayName, string(p.Status)
-		entry := gwspec.DeploymentSummary{GatewayId: id, GatewayName: name, Status: status}
+		entry := apiv1.DeploymentSummary{GatewayId: id, GatewayName: name, Status: status}
 		if p.DeployedAt != nil {
 			entry.DeployedAt = p.DeployedAt
 		}
@@ -166,12 +166,12 @@ func AllFailed(deployed []gwmodels.GatewayDeploymentResult) bool {
 }
 
 // WithWarnings returns status carrying warnings, creating it when the resource reported no placement.
-func WithWarnings(status *gwspec.ResourceStatus, warnings []string) *gwspec.ResourceStatus {
+func WithWarnings(status *apiv1.ResourceStatus, warnings []string) *apiv1.ResourceStatus {
 	if len(warnings) == 0 {
 		return status
 	}
 	if status == nil {
-		status = &gwspec.ResourceStatus{}
+		status = &apiv1.ResourceStatus{}
 	}
 	status.Warnings = warnings
 	return status
@@ -184,12 +184,12 @@ func LLMProviderList(
 	models []*gwmodels.LLMProvider,
 	placement map[uuid.UUID][]gwmodels.DeploymentSummary,
 	limit, offset, total int,
-) (gwspec.LLMProviderListResponse, error) {
-	docs := make([]gwspec.LlmProviderDocument, 0, len(models))
+) (apiv1.LLMProviderListResponse, error) {
+	docs := make([]apiv1.LlmProviderDocument, 0, len(models))
 	for _, m := range models {
 		doc, err := LLMProviderDocument(m, placement[m.UUID])
 		if err != nil {
-			return gwspec.LLMProviderListResponse{}, err
+			return apiv1.LLMProviderListResponse{}, err
 		}
 		doc.Spec.Openapi = nil
 		docs = append(docs, doc)
@@ -197,10 +197,10 @@ func LLMProviderList(
 
 	count := int32(len(docs))
 	lim, off, tot := int32(limit), int32(offset), int32(total)
-	return gwspec.LLMProviderListResponse{
+	return apiv1.LLMProviderListResponse{
 		Count:      &count,
 		List:       docs,
-		Pagination: &gwspec.Pagination{Limit: &lim, Offset: &off, Total: &tot},
+		Pagination: &apiv1.Pagination{Limit: &lim, Offset: &off, Total: &tot},
 	}, nil
 }
 
@@ -214,18 +214,18 @@ var ErrDocument = errors.New("invalid document")
 var ErrMalformedBody = errors.New("invalid request body")
 
 // LLMProviderFromDocument turns a posted document into the create request the service takes.
-func LLMProviderFromDocument(doc gwspec.LlmProviderDocument) (gwspec.CreateLLMProviderRequest, error) {
+func LLMProviderFromDocument(doc apiv1.LlmProviderDocument) (apiv1.CreateLLMProviderRequest, error) {
 	if err := checkDocument(doc); err != nil {
-		return gwspec.CreateLLMProviderRequest{}, err
+		return apiv1.CreateLLMProviderRequest{}, err
 	}
 
 	raw, err := json.Marshal(doc.Spec)
 	if err != nil {
-		return gwspec.CreateLLMProviderRequest{}, fmt.Errorf("marshal the posted spec: %w", err)
+		return apiv1.CreateLLMProviderRequest{}, fmt.Errorf("marshal the posted spec: %w", err)
 	}
-	var req gwspec.CreateLLMProviderRequest
+	var req apiv1.CreateLLMProviderRequest
 	if err := json.Unmarshal(raw, &req); err != nil {
-		return gwspec.CreateLLMProviderRequest{}, fmt.Errorf("%w: %w", ErrDocument, err)
+		return apiv1.CreateLLMProviderRequest{}, fmt.Errorf("%w: %w", ErrDocument, err)
 	}
 
 	// The §5.2 rename in reverse: handle from metadata.name, label from spec.displayName.
@@ -246,22 +246,22 @@ func LLMProviderFromDocument(doc gwspec.LlmProviderDocument) (gwspec.CreateLLMPr
 // identically to an absent key, which must preserve placement.
 func LLMProviderUpdateFromDocument(
 	body []byte,
-) (gwspec.LlmProviderDocument, gwspec.UpdateLLMProviderRequest, error) {
-	var doc gwspec.LlmProviderDocument
+) (apiv1.LlmProviderDocument, apiv1.UpdateLLMProviderRequest, error) {
+	var doc apiv1.LlmProviderDocument
 	if err := json.Unmarshal(body, &doc); err != nil {
-		return doc, gwspec.UpdateLLMProviderRequest{}, fmt.Errorf("%w: %w", ErrDocument, err)
+		return doc, apiv1.UpdateLLMProviderRequest{}, fmt.Errorf("%w: %w", ErrDocument, err)
 	}
 	if err := checkDocument(doc); err != nil {
-		return doc, gwspec.UpdateLLMProviderRequest{}, err
+		return doc, apiv1.UpdateLLMProviderRequest{}, err
 	}
 
 	rawSpec, err := rawSpecOf(body)
 	if err != nil {
-		return doc, gwspec.UpdateLLMProviderRequest{}, err
+		return doc, apiv1.UpdateLLMProviderRequest{}, err
 	}
-	var req gwspec.UpdateLLMProviderRequest
+	var req apiv1.UpdateLLMProviderRequest
 	if err := json.Unmarshal(rawSpec, &req); err != nil {
-		return doc, gwspec.UpdateLLMProviderRequest{}, fmt.Errorf("%w: %w", ErrDocument, err)
+		return doc, apiv1.UpdateLLMProviderRequest{}, fmt.Errorf("%w: %w", ErrDocument, err)
 	}
 
 	// displayName is the label; metadata.name is checked against the stored handle by the caller.
@@ -273,7 +273,7 @@ func LLMProviderUpdateFromDocument(
 	if !declares(rawSpec, "gateways") {
 		req.Gateways = nil
 	} else if req.Gateways == nil {
-		return doc, gwspec.UpdateLLMProviderRequest{}, fmt.Errorf(
+		return doc, apiv1.UpdateLLMProviderRequest{}, fmt.Errorf(
 			"%w: spec.gateways must be an array; use [] to undeploy everywhere", ErrDocument)
 	}
 
@@ -282,7 +282,7 @@ func LLMProviderUpdateFromDocument(
 
 // checkDocument verifies the parts a Go type cannot: a kind that does not match the route would
 // otherwise be built out of whatever fields happened to line up.
-func checkDocument(doc gwspec.LlmProviderDocument) error {
+func checkDocument(doc apiv1.LlmProviderDocument) error {
 	if doc.ApiVersion != GroupVersion {
 		return fmt.Errorf("%w: apiVersion must be %q, got %q", ErrDocument, GroupVersion, doc.ApiVersion)
 	}

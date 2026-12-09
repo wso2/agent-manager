@@ -60,7 +60,6 @@ func (module) Manifest() modkit.Manifest {
 	return modkit.Manifest{
 		Name:        Name,
 		DisplayName: "AI Gateway",
-		Version:     "1.0.0",
 		Description: "AI Gateway: gateways, LLM providers and proxies, MCP proxies, A2A and agent identities",
 		CoreAPI:     modkit.CoreAPIVersion,
 		Permissions: perms,
@@ -71,7 +70,6 @@ func (module) Manifest() modkit.Manifest {
 			subplanv1.SubscriptionChanged.Name(),
 		},
 		AuditActions: gwaudit.Actions,
-		UI:           &ui,
 		Workloads:    workloads,
 		Settings:     settings,
 	}
@@ -91,20 +89,6 @@ var workloads = []modkit.WorkloadSpec{{
 }}
 
 // ui turns on the console's AI Gateway pages and its agent identity page.
-var ui = modkit.UI{Pages: []modkit.Page{
-	{ID: "ai-gateway/gateways", Permission: "gateway:read"},
-	{ID: "ai-gateway/llm-providers", Permission: "llm_provider:read"},
-	{ID: "ai-gateway/mcp-proxies", Permission: "mcp_server:read"},
-	{ID: "ai-gateway/agent-security", Permission: gwperm.AgentRead},
-	{ID: "ai-gateway/configure-agent", Permission: gwperm.AgentRead},
-	{ID: "agent-identity/agent-identity", Permission: "agent_identity:read"},
-}}
-
-//go:embed api/openapi.yaml
-var openAPI []byte
-
-// OpenAPI is the module's API document, at /m/ai-gateway.
-func (module) OpenAPI() []byte { return openAPI }
 
 //go:embed migrations
 var migrations embed.FS
@@ -118,7 +102,6 @@ func (module) Migrations() fs.FS {
 	}
 	return sub
 }
-func (module) UI() fs.FS { return nil }
 
 // Init writes the gateway's config.toml, encryption key, listener certificate
 // and registration token at "amp init ai-gateway DIR".

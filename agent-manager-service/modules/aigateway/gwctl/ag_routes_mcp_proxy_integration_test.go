@@ -27,8 +27,8 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 )
 
 // TestAGRoutesMCPProxyLifecycle creates, reads, lists, updates and deletes an
@@ -37,7 +37,7 @@ func TestAGRoutesMCPProxyLifecycle(t *testing.T) {
 	a, gw := agSetup(t)
 	gatewayID := agGatewayIn(t, a, a.defaultEnv().String())
 
-	created := expectInto[gwspec.McpProxyDocument](t,
+	created := expectInto[apiv1.McpProxyDocument](t,
 		a.do(http.MethodPost, "/mcp-proxies", agMCPProxyBody("weather", gatewayID)), http.StatusCreated)
 	assert.Equal(t, "ai-control-plane.choreolabs.com/v1", created.ApiVersion)
 	assert.Equal(t, "McpProxy", created.Kind)
@@ -54,7 +54,7 @@ func TestAGRoutesMCPProxyLifecycle(t *testing.T) {
 	require.NotNil(t, created.Status)
 	require.Len(t, created.Status.Gateways, 1)
 
-	got := expectInto[gwspec.McpProxyDocument](t, a.do(http.MethodGet, "/mcp-proxies/weather", nil), http.StatusOK)
+	got := expectInto[apiv1.McpProxyDocument](t, a.do(http.MethodGet, "/mcp-proxies/weather", nil), http.StatusOK)
 	assert.Equal(t, []string{gw.Name}, got.Spec.Endpoints[0].Gateways, "the endpoint is placed on the named gateway")
 	require.NotNil(t, got.Status)
 	require.Len(t, got.Status.Gateways, 1)
@@ -79,9 +79,9 @@ func TestAGRoutesMCPProxyLifecycle(t *testing.T) {
 	update := agMCPProxyBody("weather", gatewayID)
 	update["spec"].(map[string]any)["displayName"] = "Weather v2"
 	update["spec"].(map[string]any)["description"] = "renamed"
-	updated := expectInto[gwspec.McpProxyDocument](t, a.do(http.MethodPut, "/mcp-proxies/weather", update), http.StatusOK)
+	updated := expectInto[apiv1.McpProxyDocument](t, a.do(http.MethodPut, "/mcp-proxies/weather", update), http.StatusOK)
 	assert.Equal(t, "Weather v2", updated.Spec.DisplayName)
-	got = expectInto[gwspec.McpProxyDocument](t, a.do(http.MethodGet, "/mcp-proxies/weather", nil), http.StatusOK)
+	got = expectInto[apiv1.McpProxyDocument](t, a.do(http.MethodGet, "/mcp-proxies/weather", nil), http.StatusOK)
 	assert.Equal(t, "Weather v2", got.Spec.DisplayName)
 	assert.Equal(t, "renamed", *got.Spec.Description)
 
@@ -104,14 +104,14 @@ func TestAGRoutesMCPProxyMovesAnEndpointBetweenGateways(t *testing.T) {
 	rec := a.do(http.MethodPut, "/mcp-proxies/mover", agMCPProxyBody("mover", second))
 	require.Equal(t, http.StatusBadRequest, rec.Code, "a deployed endpoint does not jump gateways: %s", rec.Body.String())
 
-	unplaced := expectInto[gwspec.McpProxyDocument](t,
+	unplaced := expectInto[apiv1.McpProxyDocument](t,
 		a.do(http.MethodPut, "/mcp-proxies/mover", agMCPProxyBody("mover")), http.StatusOK)
 	require.Len(t, unplaced.Spec.Endpoints, 1, "the endpoint is kept")
 	assert.Empty(t, unplaced.Spec.Endpoints[0].Gateways, "the endpoint is placed nowhere")
 	require.NotNil(t, unplaced.Status)
 	assert.Empty(t, unplaced.Status.Gateways)
 
-	moved := expectInto[gwspec.McpProxyDocument](t,
+	moved := expectInto[apiv1.McpProxyDocument](t,
 		a.do(http.MethodPut, "/mcp-proxies/mover", agMCPProxyBody("mover", second)), http.StatusOK)
 	assert.Equal(t, []string{second}, moved.Spec.Endpoints[0].Gateways)
 	require.NotNil(t, moved.Status)

@@ -49,7 +49,6 @@ type testModule struct {
 
 func (m *testModule) Manifest() modkit.Manifest { return m.manifest }
 func (m *testModule) Migrations() fs.FS         { return m.migrations }
-func (m *testModule) UI() fs.FS                 { return nil }
 func (m *testModule) DeleteHooks(modkit.Hooks)  {}
 
 func (m *testModule) Start(_ context.Context, rt modkit.Runtime) error {
@@ -60,7 +59,7 @@ func (m *testModule) Start(_ context.Context, rt modkit.Runtime) error {
 }
 
 func manifest(name string) modkit.Manifest {
-	return modkit.Manifest{Name: name, Version: "1.0.0", CoreAPI: modkit.CoreAPIVersion}
+	return modkit.Manifest{Name: name, CoreAPI: modkit.CoreAPIVersion}
 }
 
 // rendered renders module schema files with the same generator `make schema` uses.

@@ -61,7 +61,6 @@ type Manifest struct {
 	// DisplayName names the module to people, such as its permissions'
 	// resource in the identity provider; empty means Name.
 	DisplayName string `json:"displayName,omitempty"`
-	Version     string `json:"version"`
 	Description string `json:"description,omitempty"`
 	CoreAPI     int    `json:"coreApi"`
 
@@ -87,8 +86,6 @@ type Manifest struct {
 	// AuditActions lists the audit actions the module's routes and tools
 	// name with Audit, and classifies any of its permissions that name one.
 	AuditActions []AuditAction `json:"auditActions,omitempty"`
-
-	UI *UI `json:"ui,omitempty"`
 
 	// Workloads are the parts of the module that run outside the core
 	// binary, such as a gateway runtime or a worker pool. They talk to the
@@ -198,46 +195,6 @@ type Permission struct {
 	Description string `json:"description"`
 }
 
-// UI lists what the module adds to the console. GET /api/v1/ui-manifest
-// lists the UI of the core and of every active module, filtered by the
-// caller's permissions, and the console turns on only what it lists.
-type UI struct {
-	// Pages turns on pages of the UI modules built into the console, by
-	// "<console module>/<page>" ("ai-gateway/gateways"). A console module
-	// with no page listed by the core or an active module is hidden.
-	Pages []Page `json:"pages,omitempty"`
-	// Nav and Slots name components of the module's own bundle (UI()):
-	// pages under Nav, slot components under Slots.
-	Nav   []NavItem          `json:"nav,omitempty"`
-	Slots []SlotContribution `json:"slots,omitempty"`
-	// OwnSlots lists extension points this module renders and others may fill.
-	OwnSlots []string `json:"ownSlots,omitempty"`
-}
-
-// Page is a page of a UI module built into the console.
-type Page struct {
-	// ID is "<console module>/<page>": the console module's id and the
-	// page plugin's id.
-	ID string `json:"id"`
-	// Permission, if set, is one the caller must hold to see the page: one
-	// of the module's own (as named in Permissions) or a core permission.
-	Permission string `json:"permission,omitempty"`
-}
-
-// NavItem adds a console navigation entry that opens one of the module's pages.
-type NavItem struct {
-	Label      string `json:"label"`
-	Page       string `json:"page"`
-	Permission string `json:"permission,omitempty"`
-}
-
-// SlotContribution fills an extension point owned by the core or another module.
-type SlotContribution struct {
-	Slot       string `json:"slot"`
-	Component  string `json:"component"`
-	Permission string `json:"permission,omitempty"`
-}
-
 // Module is implemented by every module.
 type Module interface {
 	Manifest() Manifest
@@ -245,8 +202,6 @@ type Module interface {
 	// database ("sqlite/001_x.sql", "postgres/001_x.sql"), or nil. They are
 	// rendered from the module's schema YAML by `make schema`.
 	Migrations() fs.FS
-	// UI returns the module's prebuilt console bundle, or nil.
-	UI() fs.FS
 	// DeleteHooks registers the module's delete hooks. The core calls it once,
 	// at boot, for every compiled-in module, on or off: delete hooks need only
 	// the database, so turning a module off never skips its "in use" check or
@@ -529,9 +484,10 @@ type Runtime interface {
 	// joined with "." ("limits.max"); "" when unset.
 	Config(key string) string
 
-	// Handle mounts an API route at /m/<module><path> on the API port, beside
-	// the core's /api/v1, behind the same sign-in, permission check and audit
-	// trail as the core's routes. path is a net/http pattern path
+	// Handle mounts an API route at /api/v1<path> on the API port, beside the
+	// core's, behind the same sign-in, permission check and audit trail. The
+	// route must be an operation of the API spec tagged with the module
+	// (x-amp-module); while the module is off the core answers it with 501. path is a net/http pattern path
 	// ("/widgets/{id}"); paths under /internal are the workload routes'. perm
 	// is one of the module's permissions (as named in its manifest) or a core
 	// permission; "" means any signed-in user of the organization, which only

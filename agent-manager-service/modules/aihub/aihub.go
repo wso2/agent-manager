@@ -20,7 +20,7 @@
 // subscription-validation (v2) and subscription rate-limit policies.
 //
 // It is an optional module: the amp distribution links it, and an operator turns it on by listing it under
-// `modules:` in amp.yaml. It holds the plans: their API (plan_controller.go) at /m/ai-hub, and a webhook
+// `modules:` in amp.yaml. It holds the plans: their API (plan_controller.go) under /api/v1, and a webhook
 // (plan_webhook_controller.go) at /m/ai-hub/webhooks/events on the internal server, through which plans made in
 // a developer portal are copied in, with the subscriptions made there. Gateways get each subscription, and the
 // plan it is on, through the AI Gateway (subplanv1).
@@ -39,7 +39,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/subplanv1"
 )
 
-// Name is the module's name: its routes are under /m/ai-hub (the plans API at /m/ai-hub/subscription-plans),
+// Name is the module's name: its routes are under /api/v1 (the plans API at /api/v1/subscription-plans),
 // its tables are mod_ai_hub_*, and its permissions are ai_hub:plan:<verb>.
 const Name = "ai-hub"
 
@@ -90,7 +90,6 @@ func (module) Manifest() modkit.Manifest {
 	return modkit.Manifest{
 		Name:        Name,
 		DisplayName: "AI Hub",
-		Version:     "0.1.0",
 		Description: "AI Hub: subscription plans for MCP servers and agents",
 		CoreAPI:     modkit.CoreAPIVersion,
 		Settings:    settings,
@@ -145,7 +144,6 @@ func (module) Manifest() modkit.Manifest {
 			},
 		},
 		// The console's Organization > Manage > Subscription Plans page (UI module "ai-hub").
-		UI: &modkit.UI{Pages: []modkit.Page{{ID: "ai-hub/subscription-plans", Permission: PermPlanRead}}},
 	}
 }
 
@@ -161,17 +159,9 @@ func (module) Migrations() fs.FS {
 	return sub
 }
 
-func (module) UI() fs.FS { return nil }
-
 // DeleteHooks registers none: plans and subscriptions belong to the organization, not to a project, agent or
 // environment.
 func (module) DeleteHooks(modkit.Hooks) {}
-
-//go:embed api/openapi.yaml
-var openAPI []byte
-
-// OpenAPI is the module's API document, at /m/ai-hub.
-func (module) OpenAPI() []byte { return openAPI }
 
 // Start registers the routes. It runs once, at boot, on every replica.
 func (module) Start(_ context.Context, rt modkit.Runtime) error {
@@ -210,7 +200,7 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 		cfg: cfg, plans: plans, subscriptions: subs, secrets: secrets, core: rt.Core(),
 		log: log.With("component", "plan-webhook"), now: time.Now,
 	}).ServeHTTP, modkit.Audit(ActionPortalSync))
-	// The organization's webhook secrets, one per developer portal that sends it deliveries, under /m/ai-hub.
+	// The organization's webhook secrets, one per developer portal that sends it deliveries.
 	// Changes to them are credential changes, so they are audited fail-closed, as the AI Gateway's API keys and
 	// gateway tokens are: the core writes an intent record before the handler runs, and answers 503 when it can't.
 	ws := &webhookSecretController{secrets: secrets, core: rt.Core, log: log}
@@ -226,7 +216,7 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	// Gateways pull the subscriptions, and the plans they are on, when they connect; the AI Gateway pushes each
 	// subscription change, after its plan, on subplanv1.SubscriptionChanged.
 	modkit.Provide(rt, subplanv1.ID, subplanv1.Source(planSource{plans: plans, subscriptions: subs}))
-	// The subscription plans API, under /m/ai-hub.
+	// The subscription plans API.
 	rt.Handle(http.MethodPost, "/subscription-plans", PermPlanCreate, a.createPlan)
 	rt.Handle(http.MethodGet, "/subscription-plans", PermPlanRead, a.listPlans)
 	rt.Handle(http.MethodGet, "/subscription-plans/{subscriptionPlanId}", PermPlanRead, a.getPlan)

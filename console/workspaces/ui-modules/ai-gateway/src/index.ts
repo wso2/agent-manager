@@ -35,6 +35,7 @@ import { configureAgentPlugin } from "@agent-management-platform/configure-agent
 export const aiGatewayModule: UIModuleManifest = {
   id: "ai-gateway",
   name: "AI Gateway",
+  serverModule: "ai-gateway",
   description:
     "Gateways, LLM service providers, MCP servers, agent credentials, and each agent's " +
     "LLM, MCP and A2A configuration.",

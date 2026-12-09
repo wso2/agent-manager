@@ -32,7 +32,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 )
 
-// The webhook secrets API, under /m/ai-hub/webhook-secrets: an organization's secrets for the developer portals
+// The webhook secrets API, under /api/v1/webhook-secrets: an organization's secrets for the developer portals
 // that send it deliveries. A secret's value is returned once, when it is created or rotated; reads return a
 // masked value and the hash a delivery names it by.
 

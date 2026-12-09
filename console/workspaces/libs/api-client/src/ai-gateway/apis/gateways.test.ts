@@ -47,7 +47,7 @@ vi.mock("../../shared/utils", async (importOriginal) => ({
   httpDELETE: vi.fn(),
 }));
 
-const GW = "/m/ai-gateway/gateways";
+const GW = "/api/v1/gateways";
 const ID = "3f2c1a9e-0000-4000-8000-000000000001";
 const params = { orgName: "acme", gatewayId: ID };
 const getToken = async () => "jwt";
@@ -189,12 +189,12 @@ describeHttpCases("gateway API", httpMocks, [
   },
   {
     name: "listIdentityProviders", call: () => listIdentityProviders({ orgName: "acme corp" }, getToken),
-    method: "GET", url: "/m/ai-gateway/identity-providers",
+    method: "GET", url: "/api/v1/identity-providers",
   },
   {
     name: "discoverOidc passes the discovery URL as a query param",
     call: () => discoverOidc({ orgName: "acme corp" }, { url: "https://idp.example/.well-known" }, getToken),
-    method: "GET", url: "/m/ai-gateway/identity-providers/discover",
+    method: "GET", url: "/api/v1/identity-providers/discover",
     searchParams: { url: "https://idp.example/.well-known" },
   },
   {
