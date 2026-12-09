@@ -25,10 +25,11 @@ import (
 // MaxAmountLength is the longest amount string a gateway may report.
 const MaxAmountLength = 32
 
-var canonicalAmount = regexp.MustCompile(`^(0|[1-9][0-9]*)(\.[0-9]{1,12})?$`)
+var canonicalAmount = regexp.MustCompile(`^(0|[1-9][0-9]*)(\.[0-9]{0,11}[1-9])?$`)
 
-// IsCanonicalAmount reports whether s is a canonical non-negative decimal: digits without
-// a sign, exponent, fraction form or leading zeros, at most 12 decimals and 32 characters.
+// IsCanonicalAmount reports whether s is a canonical non-negative decimal, the form
+// CanonicalDecimal writes: digits without a sign, exponent, leading zeros or trailing zeros
+// after the point, at most 12 decimals and 32 characters ("0", "12.5", not "12.50" or "1.0").
 func IsCanonicalAmount(s string) bool {
 	return len(s) <= MaxAmountLength && canonicalAmount.MatchString(s)
 }

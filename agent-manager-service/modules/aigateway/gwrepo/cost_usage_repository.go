@@ -98,7 +98,7 @@ func highestCostTotals(ouID string, rows []gwmodels.CostUsage, now time.Time) ([
 		if !ok {
 			return nil, fmt.Errorf("cost %q of %s is not a decimal", u.Cost, u.CostKey)
 		}
-		u.OUID, u.Month, u.Cost, u.UpdatedAt = ouID, u.Month.UTC(), FormatCostDecimal(cost), now
+		u.OUID, u.Month, u.Cost, u.UpdatedAt = ouID, u.Month.UTC(), gwutil.CanonicalDecimal(cost), now
 		k := costRowKeyOf(u)
 		if kept, seen := byKey[k]; seen {
 			u, _ = HigherCost(kept, u)
@@ -136,18 +136,6 @@ func HigherCost(current, report gwmodels.CostUsage) (gwmodels.CostUsage, bool) {
 		merged.UpdatedAt = report.UpdatedAt
 	}
 	return merged, changed
-}
-
-// FormatCostDecimal is a decimal exactly as stored: no trailing zeros, up to 12 decimals.
-func FormatCostDecimal(r *big.Rat) string {
-	s := r.FloatString(12)
-	for s[len(s)-1] == '0' {
-		s = s[:len(s)-1]
-	}
-	if s[len(s)-1] == '.' {
-		s = s[:len(s)-1]
-	}
-	return s
 }
 
 // writeCostTotals writes a batch of totals as writeUsageBatch writes budget spend: one read
