@@ -110,7 +110,7 @@ Both are plain Go modules. Run `go build ./... && go test ./...` in `agent-manag
 
 ### Diagrams
 
-The architecture and data-model diagrams are generated. Edit the generators in [docs/amp-lite/src](amp-lite/src) and run `docs/amp-lite/src/render.sh` (it needs Python 3 and Google Chrome). It also regenerates the ER diagram in `agent-manager-service/docs/database-er.md` from `lite.yaml`, so run it after a schema change.
+The architecture and data-model diagrams are generated. Edit the generators in [docs/amp-lite/src](amp-lite/src) and run `docs/amp-lite/src/render.sh` (it needs Python 3 and Google Chrome). It also regenerates the ER diagram in `agent-manager-service/docs/database-er.md` from `001_baseline.yaml`, so run it after a schema change.
 
 ## Tests
 
