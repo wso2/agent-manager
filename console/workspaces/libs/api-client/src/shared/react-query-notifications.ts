@@ -354,6 +354,20 @@ export function useApiQuery<
     silent,
   ]);
 
+  // An operation of a module that is off (501 module_disabled) is not an error
+  // to the page: it gets no data and shows its empty state, as it would for a
+  // module with nothing in it. Only a tab open across a restart that turned the
+  // module off meets this; a reload shows the module's pages locked.
+  if (query.isError && isModuleDisabledError(query.error)) {
+    return {
+      ...query,
+      data: undefined,
+      error: null,
+      isError: false,
+      isSuccess: true,
+      status: "success",
+    } as unknown as UseQueryResult<TData, TError>;
+  }
   return query;
 }
 

@@ -118,8 +118,18 @@ describe("useApiQuery", () => {
     expect(ui.pushSnackBar).not.toHaveBeenCalled();
   });
 
-  it("shows no snackbar for an operation of a module that is off", async () => {
-    await failingQuery(httpError(501, { body: { code: "module_disabled", module: "ai-gateway" } }));
+  it("treats an operation of a module that is off as no data, so pages show their empty state", async () => {
+    const hook = await renderHook(() =>
+      useApiQuery({
+        queryKey: ["gateways"],
+        queryFn: () => Promise.reject(httpError(501, { body: { code: "module_disabled", module: "ai-gateway" } })),
+      }),
+    );
+    rendered = hook;
+    await waitFor(() => !hook.result.current.isPending);
+    expect(hook.result.current.isError).toBe(false);
+    expect(hook.result.current.error).toBeNull();
+    expect(hook.result.current.data).toBeUndefined();
     expect(ui.pushSnackBar).not.toHaveBeenCalled();
   });
 
