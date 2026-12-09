@@ -319,6 +319,12 @@ var actionOverrides = map[string]Action{
 	"DELETE /orgs/{orgName}/projects/{projName}/llm-proxies/{id}/api-keys/{keyName}": "api-key:revoke",
 
 	// One permission, several operations — model/MCP config API keys.
+	// A model or MCP configuration change is recorded on success as
+	// agent-config:*; its refusals must not read as a change to the agent.
+	"PUT /orgs/{orgName}/projects/{projName}/agents/{agentName}/model-configs/{configId}":                                              "agent-config:update",
+	"DELETE /orgs/{orgName}/projects/{projName}/agents/{agentName}/model-configs/{configId}":                                           "agent-config:delete",
+	"PUT /orgs/{orgName}/projects/{projName}/agents/{agentName}/mcp-configs/{configId}":                                                "agent-config:update",
+	"DELETE /orgs/{orgName}/projects/{projName}/agents/{agentName}/mcp-configs/{configId}":                                             "agent-config:delete",
 	"POST /orgs/{orgName}/projects/{projName}/agents/{agentName}/model-configs/{configId}/environments/{envName}/api-keys":             "api-key:create",
 	"PUT /orgs/{orgName}/projects/{projName}/agents/{agentName}/model-configs/{configId}/environments/{envName}/api-keys/{keyName}":    "api-key:rotate",
 	"DELETE /orgs/{orgName}/projects/{projName}/agents/{agentName}/model-configs/{configId}/environments/{envName}/api-keys/{keyName}": "api-key:revoke",

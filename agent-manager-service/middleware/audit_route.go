@@ -252,8 +252,10 @@ var pathParamAliases = map[string]string{
 
 // pathParamNamesResource reports whether a path parameter identifies an object
 // of the resource type: its name without the identifier suffix ("agentName",
-// "gatewayID", "providerId" give "agent", "gateway", "provider") is one of the
-// type's segments ("llm-provider" has "llm" and "provider").
+// "gatewayID", "providerId" give "agent", "gateway", "provider") is the type's
+// head noun, its last segment ("provider" of "llm-provider"). Only the head
+// noun: the earlier segments name a parent ("agent" of "agent-kind" or
+// "agent-token"), whose id is not the action's object.
 func pathParamNamesResource(param, resourceType string) bool {
 	base := param
 	for _, suffix := range []string{"Name", "Id", "ID", "Handle", "Tag", "Action", "UUID", "Uuid"} {
@@ -262,13 +264,11 @@ func pathParamNamesResource(param, resourceType string) bool {
 			break
 		}
 	}
-	alias := pathParamAliases[base]
-	for _, segment := range strings.Split(resourceType, "-") {
-		if segment == base || (alias != "" && segment == alias) {
-			return true
-		}
+	head := resourceType
+	if i := strings.LastIndex(resourceType, "-"); i >= 0 {
+		head = resourceType[i+1:]
 	}
-	return false
+	return head == base || head == pathParamAliases[base]
 }
 
 // responseIdentity reads the identifier and name of a JSON object response:

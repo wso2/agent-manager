@@ -155,19 +155,29 @@ func TestEnvelopeResourceIsAlwaysTheActionsOwnObject(t *testing.T) {
 			rbac.AgentUpdate, http.StatusCreated, `{"uuid":"cfg-uuid","name":"bot-llm"}`, "agent", "bot",
 		},
 		{
-			"a model config updated on an agent names the agent",
-			"PUT /orgs/{orgName}/projects/{projName}/agents/{agentName}/model-configs/{configId}", "/orgs/acme/projects/shop/agents/bot/model-configs/cfg-uuid",
-			rbac.AgentUpdate, http.StatusBadRequest, `{}`, "agent", "bot",
-		},
-		{
 			"an LLM provider deployment names the provider, not the deployment",
 			"POST /orgs/{orgName}/llm-providers/{providerId}/deployments", "/orgs/acme/llm-providers/prov-1/deployments",
 			rbac.LLMProviderDeploy, http.StatusCreated, `{"id":"dep-7","name":"dep"}`, "llm-provider", "prov-1",
 		},
 		{
-			"a monitor's alerting names the monitor",
+			"a failed model config update names the config, as its success record does",
+			"PUT /orgs/{orgName}/projects/{projName}/agents/{agentName}/model-configs/{configId}", "/orgs/acme/projects/shop/agents/bot/model-configs/cfg-uuid",
+			rbac.AgentUpdate, http.StatusForbidden, `{}`, "agent-config", "cfg-uuid",
+		},
+		{
+			"a monitor's alerting names no alert: the monitor is its parent",
 			"PUT /orgs/{orgName}/projects/{projName}/agents/{agentName}/monitors/{monitorName}/alerting", "/orgs/acme/projects/shop/agents/bot/monitors/mon-1/alerting",
-			rbac.MonitorUpdate, http.StatusOK, `{}`, "monitor-alert", "mon-1",
+			rbac.MonitorUpdate, http.StatusOK, `{}`, "", "",
+		},
+		{
+			"publishing an agent as a kind names no kind",
+			"POST /orgs/{orgName}/projects/{projName}/agents/{agentName}/publish-kind", "/orgs/acme/projects/shop/agents/bot/publish-kind",
+			rbac.AgentKindCreate, http.StatusCreated, `{"name":"bot-kind"}`, "", "",
+		},
+		{
+			"rotating a gateway's token names no token",
+			"POST /orgs/{orgName}/gateways/{gatewayID}/tokens", "/orgs/acme/gateways/gw-1/tokens",
+			rbac.GatewayTokenManage, http.StatusInternalServerError, `{}`, "", "",
 		},
 	}
 	for _, c := range cases {
@@ -209,7 +219,13 @@ func TestPathParamNamesResource(t *testing.T) {
 		{"proxyId", "mcp-server", true},
 		{"proxyId", "llm-proxy", true},
 		{"destinationId", "event-destination", true},
-		{"monitorName", "monitor-alert", true},
+		{"tokenID", "gateway-token", true},
+		{"configId", "agent-config", true},
+		{"monitorName", "monitor-alert", false},
+		{"agentName", "agent-kind", false},
+		{"agentName", "agent-token", false},
+		{"gatewayID", "gateway-token", false},
+		{"monitorId", "monitor-score", false},
 		{"envID", "gateway", false},
 		{"configId", "agent", false},
 		{"name", "gateway", false},
