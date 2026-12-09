@@ -854,8 +854,6 @@ CREATE TABLE mod_ai_gateway_locks (
     CONSTRAINT pk_mod_ai_gateway_locks PRIMARY KEY (name)
 );
 INSERT INTO mod_ai_gateway_locks (name) VALUES ('drift_scan');
-
--- module ai-gateway 003_budgets
 CREATE TABLE mod_ai_gateway_budgets (
     id UUID NOT NULL,
     org_id UUID NOT NULL,
@@ -907,8 +905,6 @@ CREATE TABLE mod_ai_gateway_cost_usage (
     CONSTRAINT pk_mod_ai_gateway_cost_usage PRIMARY KEY (org_id, month, cost_key, source)
 );
 CREATE INDEX idx_mod_ai_gateway_cost_usage_month ON mod_ai_gateway_cost_usage (month);
-
--- module ai-gateway 004_pricing
 CREATE TABLE mod_ai_gateway_model_prices (
     org_id UUID NOT NULL,
     model VARCHAR(255) NOT NULL,
@@ -1027,9 +1023,7 @@ CREATE TABLE migration_history (
     PRIMARY KEY (id)
 );
 INSERT INTO migration_history (id) VALUES ('001');
-INSERT INTO module_migrations (module, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', 'dccdda6700ad9568e2574c86ca85ac13d1d449f47f61e312e3abe304229c97ac', CURRENT_TIMESTAMP);
-INSERT INTO module_migrations (module, version, checksum, applied_at) VALUES ('ai-gateway', '003_budgets', '5d12aecaaffb49de679659556fe82fa4d00174bfc30e4dcef5a70518e53b7d68', CURRENT_TIMESTAMP);
-INSERT INTO module_migrations (module, version, checksum, applied_at) VALUES ('ai-gateway', '004_pricing', '275677d875a292fee1cb2d17f162eb74f2f2ea44ff2e17695f5cb035c4989363', CURRENT_TIMESTAMP);
+INSERT INTO module_migrations (module, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', 'e09a9b576e0000ef7604842548f1b15a0efa9be8beda75865985645694c5dc15', CURRENT_TIMESTAMP);
 INSERT INTO module_migrations (module, version, checksum, applied_at) VALUES ('ai-hub', '001_init', 'c8efe4448c8fbacbf0d3104fb39114d768b4a3fb38f5779d956ece8535eef9b1', CURRENT_TIMESTAMP);
 INSERT INTO module_migrations (module, version, checksum, applied_at) VALUES ('observability', '001_init', 'fb8e6b30574a217b56f01a675c2eb57408f8614ddefe4c2517a2492fa1deb649', CURRENT_TIMESTAMP);
 

@@ -560,3 +560,101 @@ tables:
     primary_key: [name]
     seed:
       - {name: drift_scan}
+
+  # Budgets and AI costs. A budget is a spend limit on LLM traffic, created in the
+  # control plane. Names are unique in the organization, which is its only owner. A
+  # budget made on a gateway stays on that gateway and is not known here.
+  # Each field of the Budget kind has its own column; its limit (limit_config: "limit" is a
+  # reserved word) and its lists are JSON columns, matched
+  # in code. What is not set is NULL; a budget without warnings has no thresholds or
+  # channels. origin says who created the budget; every budget here is control_plane.
+  # budget_key is what gateways count the budget's spend under: made once when the budget
+  # is created, and never changed, so a budget deleted and created again under the same
+  # name starts at zero.
+
+  - name: mod_ai_gateway_budgets
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: name, type: text, size: 255}
+      - {name: budget_key, type: text, size: 64}
+      - {name: origin, type: text, size: 16}
+      - {name: display_name, type: text, size: 255}
+      - {name: description, type: text, size: 1023, nullable: true}
+      - {name: status, type: text, size: 16}
+      - {name: limit_config, type: json}
+      - {name: filters, type: json}
+      - {name: exemptions, type: json}
+      - {name: thresholds, type: json, nullable: true}
+      - {name: channels, type: json, nullable: true}
+      - {name: labels, type: json}
+      - {name: created_by, type: text, size: 255, nullable: true}
+      - {name: created_at, type: time}
+      - {name: updated_at, type: time}
+    primary_key: [id]
+    unique: [[org_id, name], [org_id, id], [org_id, budget_key]]
+    checks:
+      - "origin IN ('control_plane', 'gateway_api')"
+
+  # One row per budget usage, period and source: its spend, as gateways report it. A
+  # source is a counter of a gateway's store (a store that lost its data is a new one);
+  # a reported total only raises its source's row, and the usage's spend is the sum over
+  # its sources. A gateway that reports no source is the source "-": an empty string
+  # cannot be part of a key on every database.
+  # Spend is a decimal string in USD, compared in code. A warning threshold is
+  # crossed by the one write that takes the spend past it.
+  - name: mod_ai_gateway_budget_usage
+    columns:
+      - {name: budget_id, type: id}
+      - {name: budget_usage_id, type: id}
+      - {name: org_id, type: id}
+      - {name: budget_usage, type: json}
+      - {name: period_start, type: time}
+      - {name: source, type: text, size: 64}
+      - {name: spent, type: text, size: 32}
+      - {name: unpriced_requests, type: bigint}
+      - {name: updated_at, type: time}
+    primary_key: [budget_id, budget_usage_id, period_start, source]
+    foreign_keys:
+      - {columns: [org_id, budget_id], references: mod_ai_gateway_budgets, ref_columns: [org_id, id], on_delete: cascade}
+    indexes: [[org_id, budget_id, period_start]]
+
+  # What LLM traffic cost per month and combination of dimensions, as gateways
+  # report it. dimensions is a JSON object of the names gateways report, keyed
+  # project, agent, apiKey, user, llmProvider and model; a key is absent when
+  # the value is unknown. A row is the running total one source counted (the
+  # data set a gateway counts in); a reported total only raises it, and the cost
+  # of a combination is the sum over its sources. A row is kept 3 months. Cost
+  # is a decimal string in USD.
+  - name: mod_ai_gateway_cost_usage
+    columns:
+      - {name: org_id, type: id}
+      - {name: month, type: time}
+      - {name: cost_key, type: id}
+      - {name: source, type: text, size: 64}
+      - {name: dimensions, type: json}
+      - {name: cost, type: text, size: 32}
+      - {name: missing_price_requests, type: bigint}
+      - {name: usage_unavailable_requests, type: bigint}
+      - {name: updated_at, type: time}
+    primary_key: [org_id, month, cost_key, source]
+    indexes: [[month]]
+
+  # Model prices, as the gateways' price files list them: one catalog per organization,
+  # read-only through the API. A gateway posts its file after it connects
+  # (POST /api/internal/v1/gateways/{gatewayId}/pricing) and its organization's catalog takes
+  # it: models not stored yet are added and a changed price replaces the stored one, so the last
+  # push wins. Models a file no longer lists are kept. It belongs to no gateway.
+  # Prices are USD per 1M tokens, as exact decimal strings.
+
+  - name: mod_ai_gateway_model_prices
+    columns:
+      - {name: org_id, type: id}
+      - {name: model, type: text, size: 255}
+      - {name: provider, type: text, size: 64, nullable: true}
+      - {name: input_per_million, type: text, size: 32, nullable: true}
+      - {name: output_per_million, type: text, size: 32, nullable: true}
+      - {name: cached_input_per_million, type: text, size: 32, nullable: true}
+      - {name: updated_at, type: time}
+    primary_key: [org_id, model]
+    indexes: [[org_id, provider]]
