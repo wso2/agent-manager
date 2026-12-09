@@ -63,6 +63,7 @@ type proxySyncFixture struct {
 	proxyRepo    *gwrepomocks.LLMProxyRepositoryMock
 	deployRepo   *gwrepomocks.DeploymentRepositoryMock
 	revokedKeys  []string
+	mintedKeys   []string
 	writtenBack  []uuid.UUID
 	savedConfigs []gwmodels.LLMProxyConfig
 	svc          *LLMProviderService
@@ -96,7 +97,10 @@ func newProxySyncFixture(t *testing.T) *proxySyncFixture {
 		},
 	}
 	apiKeyRepo := &gwrepomocks.APIKeyRepositoryMock{
-		UpsertFunc: func(*gwmodels.StoredAPIKey) error { return nil },
+		UpsertFunc: func(k *gwmodels.StoredAPIKey) error {
+			f.mintedKeys = append(f.mintedKeys, k.Name)
+			return nil
+		},
 		DeleteFunc: func(_, name string) error {
 			f.revokedKeys = append(f.revokedKeys, name)
 			return nil
@@ -222,4 +226,36 @@ func TestSyncProxyAuthHeaderClearsPendingGatewaysInTheSave(t *testing.T) {
 	require.Len(t, f.savedConfigs, 1)
 	assert.NotNil(t, f.savedConfigs[0].AuthRolloutPendingGateways)
 	assert.Empty(t, f.savedConfigs[0].AuthRolloutPendingGateways)
+}
+
+// An imported proxy's runtime is its gateway's: a provider's key settings changing reaches AMP's proxies over it, and
+// never mints a key for the import, which nothing would own.
+func TestSyncDependentProxyAuthHeadersLeavesImportedProxies(t *testing.T) {
+	f := newProxySyncFixture(t)
+	imported := goldenProxy()
+	imported.UUID, imported.Handle, imported.Origin = uuid.New(), "gateway-proxy", gwmodels.OriginGatewayAPI
+	imported.Configuration.Name, imported.Configuration.UpstreamAuth = "Gateway Proxy", nil
+	pushed := *goldenProxy()
+	pushed.UUID, pushed.Handle, pushed.Origin = imported.UUID, imported.Handle, imported.Origin
+	pushed.Configuration.Name, pushed.Configuration.UpstreamAuth = imported.Configuration.Name, nil
+	ampGetByID := f.proxyRepo.GetByIDFunc
+	f.proxyRepo.GetByIDFunc = func(id, ouID string) (*gwmodels.LLMProxy, error) {
+		if id == imported.Handle {
+			current := pushed
+			return &current, nil
+		}
+		return ampGetByID(id, ouID)
+	}
+	f.proxyRepo.ListByProviderFunc = func(string, string, int, int) ([]*gwmodels.LLMProxy, error) {
+		amp := *f.proxy
+		return []*gwmodels.LLMProxy{imported, &amp}, nil
+	}
+	f.placeOnGateways([]uuid.UUID{uuid.New()}, func(uuid.UUID) error { return nil })
+
+	require.NoError(t, f.svc.SyncDependentProxyAuthHeaders(auditableCtx(t), f.provider, "ou-acme", f.proxySvc, f.deploySvc))
+
+	assert.Equal(t, []string{f.proxy.Configuration.Name}, f.mintedKeys, "a key is minted for AMP's proxy, the control")
+	require.Len(t, f.savedConfigs, 1)
+	assert.Equal(t, f.proxy.Configuration.Name, f.savedConfigs[0].Name)
+	assert.Equal(t, pushed.Configuration, imported.Configuration, "the import is left as pushed")
 }

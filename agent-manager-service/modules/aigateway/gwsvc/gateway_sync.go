@@ -32,6 +32,7 @@ import (
 )
 
 // ListGatewayDeployments is the gateway's startup sync list: what it should hold, as it stored it. It only reads.
+// A deployment a gateway pushed is left out: that gateway already holds it.
 func (s *GatewayInternalAPIService) ListGatewayDeployments(ctx context.Context, ouID, gatewayID string) ([]gwmodels.ControlPlaneDeployment, error) {
 	rows, err := s.deploymentRepo.ListForGatewaySync(ctx, ouID, gatewayID)
 	if err != nil {
@@ -39,6 +40,9 @@ func (s *GatewayInternalAPIService) ListGatewayDeployments(ctx context.Context, 
 	}
 	deployments := make([]gwmodels.ControlPlaneDeployment, 0, len(rows))
 	for _, row := range rows {
+		if row.Imported {
+			continue
+		}
 		kind, artifactID, ok := s.artifacts.GatewayArtifact(row.ArtifactRef)
 		if !ok {
 			slog.Warn("GatewayInternalAPIService: skipping a gateway deployment of a kind the gateway doesn't sync",
@@ -75,7 +79,8 @@ func syncEtag(artifactID, deploymentID string, deployedAt time.Time) string {
 
 // FetchDeploymentBatch returns the gateway's deployments among deploymentIDs, with secrets resolved as the single pull
 // resolves them. An id that isn't one of this gateway's deployments is skipped, and so is a deployment whose secrets
-// can't be resolved, so one bad deployment doesn't fail the gateway's whole batch.
+// can't be resolved, so one bad deployment doesn't fail the gateway's whole batch. A deployment a gateway pushed is
+// skipped too, before its secrets are read: that gateway already holds it.
 func (s *GatewayInternalAPIService) FetchDeploymentBatch(
 	ctx context.Context, ouID, gatewayID string, deploymentIDs []string,
 ) ([]gwutil.BatchDeployment, error) {
@@ -94,6 +99,9 @@ func (s *GatewayInternalAPIService) FetchDeploymentBatch(
 	}
 	batch := make([]gwutil.BatchDeployment, 0, len(contents))
 	for _, c := range contents {
+		if c.Imported {
+			continue
+		}
 		kind, artifactID, ok := s.artifacts.GatewayArtifact(c.ArtifactRef)
 		if !ok {
 			continue

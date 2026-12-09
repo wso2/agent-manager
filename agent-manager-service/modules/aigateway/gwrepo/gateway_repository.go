@@ -453,7 +453,7 @@ func (r *GatewayRepo) CountActiveTokens(gatewayId string) (int, error) {
 // deployment and isn't UNDEPLOYED. PENDING rows were never sent, and UNDEPLOYED rows are kept for good. An undeploy
 // that FAILED (most often timed out, as on a gateway that never connected) doesn't count: the user asked for the
 // artifact to go, and deleting the gateway removes its rows and revokes its tokens. An undeploy still in flight does,
-// so a connected gateway gets its timeout to confirm it.
+// so a connected gateway gets its timeout to confirm it. An import is the gateway's own and doesn't count.
 func (r *GatewayRepo) HasGatewayDeployments(gatewayID, ouID string) (bool, error) {
 	var count int64
 	err := r.db.Model(&gwmodels.DeploymentStatusRecord{}).
@@ -461,6 +461,7 @@ func (r *GatewayRepo) HasGatewayDeployments(gatewayID, ouID string) (bool, error
 			gatewayID, ouID, gwmodels.DeploymentStatusUndeployed).
 		Where("NOT (status_desired = ? AND status = ?)",
 			gwmodels.DeploymentStatusUndeployed, gwmodels.DeploymentStatusFailed).
+		Where(NotImported(gwmodels.DeploymentStatusRecord{}.TableName() + ".artifact_id")).
 		Count(&count).Error
 	if err != nil {
 		return false, err

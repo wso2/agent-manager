@@ -67,6 +67,39 @@ func TestApplyCatalogKeepsTheWrittenProvider(t *testing.T) {
 	require.False(t, reread.Artifact.InCatalog, "the catalog change must be stored")
 }
 
+// An import stays in the catalog: a declared change is not applied to it.
+func TestApplyCatalogLeavesAnImport(t *testing.T) {
+	gdb := db.GetDB()
+	ouID := dbtest.Org(t, gdb)
+	secrets := gwtest.NewSecrets()
+	providerRepo := gwrepo.NewLLMProviderRepo(gdb, secrets)
+	artifacts := gwrepo.NewArtifactRepo(gdb, secrets)
+	handle := "catalog-" + uuid.NewString()[:8]
+	stored := &gwmodels.LLMProvider{
+		TemplateHandle: "openai",
+		Configuration:  gwmodels.LLMProviderConfig{Name: handle, Handle: handle, Version: "v1.0", Template: "openai"},
+		Status:         "CREATED",
+	}
+	require.NoError(t, providerRepo.Create(gdb, stored, handle, handle, "v1.0", ouID))
+	require.NoError(t, artifacts.MarkImported(gdb, ouID, stored.UUID))
+
+	svc := gwsvc.NewLLMProviderService(gdb, providerRepo, nil, nil, nil, artifacts, nil, nil, nil, nil)
+	imported, err := svc.Get(stored.UUID.String(), ouID)
+	require.NoError(t, err)
+	require.True(t, imported.Imported())
+	require.True(t, imported.Artifact.InCatalog)
+
+	ctrl := &llmController{providerService: svc}
+	inCatalog := false
+	got, err := ctrl.applyCatalog(context.Background(), "test", ouID, imported, &inCatalog)
+	require.NoError(t, err)
+
+	require.True(t, got.InCatalog)
+	reread, err := svc.Get(stored.UUID.String(), ouID)
+	require.NoError(t, err)
+	require.True(t, reread.Artifact.InCatalog, "an import's catalog status is not changed")
+}
+
 // A failed catalog change is returned, so the handler can fail the request.
 func TestApplyCatalogReturnsTheFailure(t *testing.T) {
 	gdb := db.GetDB()

@@ -58,6 +58,7 @@ type GatewayInternalController interface {
 	CheckArtifactsExist(w http.ResponseWriter, r *http.Request)
 	GetApplications(w http.ResponseWriter, r *http.Request)
 	PushGatewayManifest(w http.ResponseWriter, r *http.Request)
+	ImportGatewayArtifacts(w http.ResponseWriter, r *http.Request)
 }
 
 type gatewayInternalController struct {
@@ -67,6 +68,7 @@ type gatewayInternalController struct {
 	aiApplicationRepo      gwrepo.AIApplicationRepository
 	plans                  *gwsvc.SubscriptionPlans
 	subscriptionArtifacts  gwsvc.SubscriptionArtifacts
+	importService          *gwsvc.ArtifactImportService
 }
 
 // NewGatewayInternalController creates a new gateway internal controller
@@ -77,6 +79,7 @@ func NewGatewayInternalController(
 	aiApplicationRepo gwrepo.AIApplicationRepository,
 	plans *gwsvc.SubscriptionPlans,
 	subscriptionArtifacts gwsvc.SubscriptionArtifacts,
+	importService *gwsvc.ArtifactImportService,
 ) GatewayInternalController {
 	return &gatewayInternalController{
 		gatewayService:         gatewayService,
@@ -85,6 +88,7 @@ func NewGatewayInternalController(
 		aiApplicationRepo:      aiApplicationRepo,
 		plans:                  plans,
 		subscriptionArtifacts:  subscriptionArtifacts,
+		importService:          importService,
 	}
 }
 

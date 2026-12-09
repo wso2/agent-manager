@@ -44,6 +44,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/reconcile"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/dberr"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/ssrf"
 )
@@ -324,6 +325,10 @@ func (s *MCPProxyService) Create(ctx context.Context, orgUUID, createdBy string,
 		if mapped := s.mapMCPProxyWriteError(err, handle, orgUUID); mapped != nil {
 			return nil, mapped
 		}
+		// The handle is unique across kinds, so a clash can be with a provider or another kind's artifact.
+		if dberr.IsDuplicateKey(err) {
+			return nil, fmt.Errorf("%w: proxy id %q is already in use", gwerr.ErrMCPProxyExists, handle)
+		}
 		return nil, fmt.Errorf("failed to create MCP proxy: %w", err)
 	}
 
@@ -339,6 +344,161 @@ func (s *MCPProxyService) Create(ctx context.Context, orgUUID, createdBy string,
 	dto := convertModelMCPProxyToSpec(created)
 	s.reportWrittenMCPPlacement(ctx, orgUUID, created, dto, req.Endpoints)
 	return dto, nil
+}
+
+// mcpImportEndpointHandle is the handle of the one endpoint an imported MCP proxy has.
+const mcpImportEndpointHandle = "default"
+
+// importFromGateway saves, in tx, an MCP proxy a gateway created itself as a proxy of project, or of the
+// organization when project is nil, whose one endpoint is bound to envID, and returns that binding's artifact.
+// existing is the stored proxy of the handle, or nil. Only writeFullMetadata writes; otherwise the existing binding
+// is used. Nothing is deployed: the gateway runs it.
+func (s *MCPProxyService) importFromGateway(
+	ctx context.Context, tx *gorm.DB, ouID string, envID uuid.UUID, handle string, spec MCPProxyDeploymentSpec,
+	project *modkit.Project, existing *gwmodels.MCPProxy, mode metadataWriteMode,
+) (gwmodels.ArtifactRef, error) {
+	if existing != nil {
+		if !inImportProject(existing, project) {
+			// An import stays where it was created, as LLM proxy imports do, so a push naming another place fails.
+			return gwmodels.ArtifactRef{}, newItemError("MCP proxy %q belongs to another project", handle)
+		}
+		binding, bound := mcpEnvBinding(ouID, existing, envID)
+		switch {
+		case !bound:
+			// An import stays in the environment it was created in, so a push from another one is not taken.
+			return gwmodels.ArtifactRef{}, newItemError("MCP proxy %q is bound to another environment", handle)
+		case mode != writeFullMetadata:
+			return binding, nil
+		}
+	}
+
+	endpoint, config := importedMCPProxy(spec, envID)
+	var index *existingMCPEndpointIndex
+	if existing != nil {
+		idx := indexExistingMCPEndpoints(existing.Endpoints)
+		// The push is the gateway's whole configuration, so a credential it leaves out is not kept.
+		idx.authByEndpointHandle = nil
+		index = &idx
+	}
+	endpoints, err := s.buildMCPEndpointsForStorage([]gwmodels.MCPProxyEndpointDTO{endpoint}, index)
+	if err != nil {
+		return gwmodels.ArtifactRef{}, err
+	}
+	proxy := existing
+	if proxy == nil {
+		var projectID, projectName *string
+		if project != nil {
+			projectID, projectName = &project.ID, &project.Name
+		}
+		name := gwmodels.MCPProxyArtifactName(projectName, handle, spec.DisplayName)
+		proxy = &gwmodels.MCPProxy{CreatedBy: importedBy, Status: gwmodels.StatusCreated, Configuration: config}
+		if err := s.repo.Create(ctx, tx, proxy, handle, name, spec.Version, ouID, projectID, projectName); err != nil {
+			return gwmodels.ArtifactRef{}, fmt.Errorf("failed to create the imported MCP proxy: %w", err)
+		}
+	} else if err := s.replaceImportedProxy(ctx, tx, proxy, config, ouID); err != nil {
+		return gwmodels.ArtifactRef{}, err
+	}
+	if err := s.persistMCPEndpoints(ctx, tx, proxy.UUID, handle, spec.Version, endpoints, ouID); err != nil {
+		return gwmodels.ArtifactRef{}, err
+	}
+
+	saved, err := s.repo.GetByHandleForUpdate(ctx, tx, handle, ouID)
+	if err != nil {
+		return gwmodels.ArtifactRef{}, fmt.Errorf("failed to read the imported MCP proxy: %w", err)
+	}
+	binding, bound := mcpEnvBinding(ouID, saved, envID)
+	if !bound {
+		return gwmodels.ArtifactRef{}, fmt.Errorf("imported MCP proxy %q is not bound to environment %s", handle, envID)
+	}
+	if existing == nil {
+		if err := s.artifactRepo.MarkImported(tx, ouID, proxy.UUID, binding.ArtifactUUID); err != nil {
+			return gwmodels.ArtifactRef{}, fmt.Errorf("failed to mark the MCP proxy imported: %w", err)
+		}
+	}
+	return binding, nil
+}
+
+// inImportProject reports whether p belongs to project, a nil project meaning the organization.
+func inImportProject(p *gwmodels.MCPProxy, project *modkit.Project) bool {
+	if p.ProjectUUID == nil || project == nil {
+		return p.ProjectUUID == nil && project == nil
+	}
+	return strings.EqualFold(*p.ProjectUUID, project.ID)
+}
+
+// replaceImportedProxy saves config on an imported proxy and deletes its endpoints, in tx, for the push to write them
+// again. Its description and catalog flag are AMP's, so they stay.
+func (s *MCPProxyService) replaceImportedProxy(
+	ctx context.Context, tx *gorm.DB, proxy *gwmodels.MCPProxy, config gwmodels.MCPProxyConfig, ouID string,
+) error {
+	proxy.Configuration = config
+	if err := s.repo.Update(ctx, tx, proxy, ouID); err != nil {
+		return fmt.Errorf("failed to update the imported MCP proxy: %w", err)
+	}
+	for _, endpoint := range proxy.Endpoints {
+		if err := s.endpointRepo.DeleteEndpoint(ctx, tx, endpoint.UUID); err != nil {
+			return fmt.Errorf("failed to delete the imported MCP proxy's endpoint: %w", err)
+		}
+	}
+	return nil
+}
+
+// importedMCPProxy is the endpoint, bound to envID, and the configuration a gateway's pushed MCP proxy spec describes.
+func importedMCPProxy(
+	spec MCPProxyDeploymentSpec, envID uuid.UUID,
+) (gwmodels.MCPProxyEndpointDTO, gwmodels.MCPProxyConfig) {
+	var auth *gwmodels.UpstreamAuth
+	if spec.Upstream.Auth != nil {
+		// Storing seals the copy in place; the pushed document stays as it was.
+		pushed := *spec.Upstream.Auth
+		auth = &pushed
+	}
+	security, policies := importedMCPSecurity(spec.Policies)
+	endpoint := gwmodels.MCPProxyEndpointDTO{
+		ID: mcpImportEndpointHandle,
+		Upstream: gwmodels.UpstreamConfig{
+			Main: &gwmodels.UpstreamEndpoint{URL: spec.Upstream.URL, Ref: spec.Upstream.Ref, Auth: auth},
+		},
+		Resilience: spec.Resilience, Policies: &policies, McpSpecVersions: &spec.SpecVersions,
+		Security: security, Environments: []gwmodels.MCPEndpointEnvironmentDTO{{EnvironmentUUID: envID.String()}},
+	}
+	config := gwmodels.MCPProxyConfig{Name: spec.DisplayName, Version: spec.Version, Vhost: spec.Vhost}
+	if spec.Context != "" {
+		config.Context = &spec.Context
+	}
+	if len(spec.SpecVersions) > 0 {
+		config.SpecVersion = spec.SpecVersions[0]
+	}
+	return endpoint, config
+}
+
+// importedBinding is the artifact of the proxy's endpoint bound to envID, read in tx; false when none is. Every
+// gateway of the environment runs that one artifact.
+func (s *MCPProxyService) importedBinding(
+	ctx context.Context, tx *gorm.DB, ouID string, proxyUUID, envID uuid.UUID,
+) (gwmodels.ArtifactRef, bool, error) {
+	proxy, err := gwrepo.NewMCPProxyRepo(tx, nil, nil).GetByUUID(ctx, proxyUUID.String(), ouID)
+	if err != nil {
+		return gwmodels.ArtifactRef{}, false, fmt.Errorf("failed to get MCP proxy: %w", err)
+	}
+	binding, bound := mcpEnvBinding(ouID, proxy, envID)
+	return binding, bound, nil
+}
+
+// mcpEnvBinding is the artifact of the proxy's endpoint bound to envID, as AMP deploys it; false when none is.
+func mcpEnvBinding(ouID string, proxy *gwmodels.MCPProxy, envID uuid.UUID) (gwmodels.ArtifactRef, bool) {
+	for i := range proxy.Endpoints {
+		endpoint := &proxy.Endpoints[i]
+		for j := range endpoint.Environments {
+			if ee := &endpoint.Environments[j]; ee.EnvironmentUUID == envID {
+				artifact := buildMCPProxyEnvArtifact(proxy, endpoint, ee)
+				return gwmodels.ArtifactRef{
+					OUID: ouID, ArtifactUUID: artifact.UUID, Kind: gwmodels.KindMCPMapping, Handle: artifact.Handle,
+				}, true
+			}
+		}
+	}
+	return gwmodels.ArtifactRef{}, false
 }
 
 // List retrieves MCP proxies for an organization. With a nil projectUUID it returns
@@ -365,8 +525,14 @@ func (s *MCPProxyService) List(ctx context.Context, orgUUID string, projectUUID 
 			Offset: offset,
 		},
 	}
+	placement, err := s.listMCPPlacement(ctx, orgUUID, proxies)
+	if err != nil {
+		return nil, err
+	}
 	for _, proxy := range proxies {
-		resp.List = append(resp.List, convertModelMCPProxyToListItem(proxy))
+		item := convertModelMCPProxyToListItem(proxy)
+		item.Placement = placement[proxy.UUID]
+		resp.List = append(resp.List, item)
 	}
 	return resp, nil
 }
@@ -457,7 +623,8 @@ func (s *MCPProxyService) Get(ctx context.Context, orgUUID, proxyID string) (*gw
 	if err := s.reportMCPPlacement(ctx, orgUUID, proxy, dto); err != nil {
 		return nil, err
 	}
-	if dto != nil && proxy.ProjectUUID != nil {
+	// An import's one endpoint is a plain endpoint, and no project route serves it, so it stays.
+	if dto != nil && proxy.ProjectUUID != nil && !proxy.Imported() {
 		dto.Endpoints = nil
 	}
 	return dto, nil
@@ -487,8 +654,16 @@ func (s *MCPProxyService) Update(ctx context.Context, orgUUID, proxyID string, r
 
 	// Refuse a project proxy before any validation or network work; it is re-checked on
 	// the locked row below.
-	if existing, err := s.repo.GetByHandle(ctx, handle, orgUUID); err == nil && existing != nil && existing.ProjectUUID != nil {
-		return nil, gwerr.ErrMCPProxyProjectOwned
+	if existing, err := s.repo.GetByHandle(ctx, handle, orgUUID); err == nil && existing != nil {
+		if existing.ProjectUUID != nil {
+			return nil, gwerr.ErrMCPProxyProjectOwned
+		}
+		if existing.Imported() {
+			updated, err := s.updateImported(ctx, orgUUID, handle, req)
+			if !errors.Is(err, errNoLongerImported) {
+				return updated, err
+			}
+		}
 	}
 
 	// Validate the endpoints outside the transaction so the placement check's DB reads and
@@ -673,8 +848,8 @@ func (s *MCPProxyService) Update(ctx context.Context, orgUUID, proxyID string, r
 
 // Delete removes an MCP proxy by handle. MCP proxy mappings are deployable artifacts
 // derived from an MCP proxy, so the source proxy cannot be deleted while mappings exist.
-// A project proxy is refused (gwerr.ErrMCPProxyProjectOwned) unless the platform store no longer
-// has its project.
+// A project proxy AMP made is refused (gwerr.ErrMCPProxyProjectOwned) unless the platform store no
+// longer has its project.
 func (s *MCPProxyService) Delete(ctx context.Context, orgUUID, proxyID string) error {
 	handle := strings.TrimSpace(proxyID)
 	if handle == "" {
@@ -688,7 +863,8 @@ func (s *MCPProxyService) Delete(ctx context.Context, orgUUID, proxyID string) e
 		}
 		return fmt.Errorf("failed to get MCP proxy before delete: %w", err)
 	}
-	if proxy.ProjectUUID != nil {
+	// An import has no project route, so the org route removes it under the import rule.
+	if proxy.ProjectUUID != nil && !proxy.Imported() {
 		// A project proxy is removed through its project's routes, unless the project is gone:
 		// then the org route is the way to remove what it left.
 		gone, err := s.projectGone(ctx, orgUUID, proxy)
@@ -700,10 +876,98 @@ func (s *MCPProxyService) Delete(ctx context.Context, orgUUID, proxyID string) e
 		}
 	}
 
+	if proxy.Imported() {
+		if err := requireImportUndeployed(ctx, s.deploymentRepo, orgUUID, mcpBindingArtifacts(proxy)...); err != nil {
+			return err
+		}
+	}
 	if err := s.ensureMCPProxyNotInUse(ctx, orgUUID, proxy); err != nil {
 		return err
 	}
 	return s.deleteLoadedMCPProxy(ctx, orgUUID, handle, proxy)
+}
+
+// mcpBindingArtifacts are the artifacts of the proxy's (endpoint, environment) bindings, which carry its deployments.
+func mcpBindingArtifacts(proxy *gwmodels.MCPProxy) []uuid.UUID {
+	var ids []uuid.UUID
+	for _, endpoint := range proxy.Endpoints {
+		for _, ee := range endpoint.Environments {
+			if ee.ArtifactUUID != uuid.Nil {
+				ids = append(ids, ee.ArtifactUUID)
+			}
+		}
+	}
+	return ids
+}
+
+// deleteImportedMCPProxy deletes an import and its bindings in one transaction, telling no gateway, once the
+// status-row lock shows none placed: a push can record one as deployed after Delete's own check.
+func (s *MCPProxyService) deleteImportedMCPProxy(ctx context.Context, orgUUID, handle string, artifactUUIDs []uuid.UUID) error {
+	return s.tx(ctx, func(tx *gorm.DB) error {
+		if err := s.deploymentRepo.LockStatusRows(ctx, tx, orgUUID, artifactUUIDs); err != nil {
+			return err
+		}
+		if err := requireImportUndeployed(ctx, s.deploymentRepo.WithTx(tx), orgUUID, artifactUUIDs...); err != nil {
+			return err
+		}
+		for _, artifactUUID := range artifactUUIDs {
+			ref := gwmodels.ArtifactRef{OUID: orgUUID, ArtifactUUID: artifactUUID, Kind: gwmodels.KindMCPMapping}
+			events, err := s.core.PrepareDelete(ctx, tx, ref)
+			if err != nil {
+				return err
+			}
+			if err := deleteMCPArtifactRows(tx, artifactUUID, orgUUID); err != nil {
+				return err
+			}
+			if err := events.Publish(ctx, tx); err != nil {
+				return err
+			}
+		}
+		return s.repo.Delete(ctx, tx, handle, orgUUID)
+	})
+}
+
+// errNoLongerImported: the handle no longer names an import under the lock, so the caller updates it as AMP's own.
+var errNoLongerImported = errors.New("the MCP proxy is no longer imported")
+
+// updateImported saves the description of an import, the one field AMP owns. The stored configuration, endpoints and
+// bindings stay as the gateway pushed them, and nothing is redeployed.
+func (s *MCPProxyService) updateImported(ctx context.Context, orgUUID, handle string, req *gwmodels.MCPProxyDTO) (*gwmodels.MCPProxyDTO, error) {
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		proxy, err := s.repo.GetByHandleForUpdate(ctx, tx, handle, orgUUID)
+		if err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return gwerr.ErrMCPProxyNotFound
+			}
+			return fmt.Errorf("failed to get MCP proxy before update: %w", err)
+		}
+		if !proxy.Imported() {
+			return errNoLongerImported
+		}
+		if req.SubscriptionPlans != nil && !samePlanSet(*req.SubscriptionPlans, proxy.Configuration.SubscriptionPlans) {
+			return gwerr.ErrArtifactReadOnly
+		}
+		proxy.Description = valueOrEmpty(req.Description)
+		return s.repo.Update(ctx, tx, proxy, orgUUID)
+	})
+	if err != nil {
+		if errors.Is(err, gwerr.ErrMCPProxyNotFound) || errors.Is(err, gwerr.ErrArtifactReadOnly) ||
+			errors.Is(err, errNoLongerImported) {
+			return nil, err
+		}
+		return nil, fmt.Errorf("failed to update MCP proxy: %w", err)
+	}
+	updated, err := s.repo.GetByHandle(ctx, handle, orgUUID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, gwerr.ErrMCPProxyNotFound
+		}
+		return nil, fmt.Errorf("failed to retrieve MCP proxy: %w", err)
+	}
+	dto := convertModelMCPProxyToSpec(updated)
+	// The request names no gateway for an import, so a failed placement read reports none.
+	s.reportWrittenMCPPlacement(ctx, orgUUID, updated, dto, nil)
+	return dto, nil
 }
 
 // projectGone reports whether the platform store no longer has the project a project proxy was published by, looked up
@@ -788,14 +1052,18 @@ func (s *MCPProxyService) deleteLoadedMCPProxy(ctx context.Context, orgUUID, han
 			artifactUUIDs = append(artifactUUIDs, ee.ArtifactUUID)
 		}
 	}
-	if err := s.deleteMCPProxyEnvironmentArtifacts(ctx, artifactUUIDs, orgUUID); err != nil {
-		s.logger.Warn("Failed to delete MCP proxy endpoint artifacts during proxy delete", "proxyID", proxy.UUID, "error", err)
-	}
-
-	if err := s.repo.Delete(ctx, handle, orgUUID); err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return gwerr.ErrMCPProxyNotFound
+	if proxy.Imported() {
+		err = s.deleteImportedMCPProxy(ctx, orgUUID, handle, artifactUUIDs)
+	} else {
+		if err := s.deleteMCPProxyEnvironmentArtifacts(ctx, artifactUUIDs, orgUUID); err != nil {
+			s.logger.Warn("Failed to delete MCP proxy endpoint artifacts during proxy delete", "proxyID", proxy.UUID, "error", err)
 		}
+		err = s.repo.Delete(ctx, s.db, handle, orgUUID)
+	}
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return gwerr.ErrMCPProxyNotFound
+	}
+	if err != nil {
 		return fmt.Errorf("failed to delete MCP proxy: %w", err)
 	}
 
@@ -1224,6 +1492,7 @@ func convertModelMCPProxyToSpec(proxy *gwmodels.MCPProxy) *gwmodels.MCPProxyDTO 
 		version = proxy.Configuration.Version
 	}
 	return &gwmodels.MCPProxyDTO{
+		Origin:         mcpProxyOrigin(proxy),
 		Context:        proxy.Configuration.Context,
 		CreatedAt:      timePtrIfNotZero(createdAt),
 		CreatedBy:      stringPtrIfNotEmpty(proxy.CreatedBy),
@@ -1239,6 +1508,14 @@ func convertModelMCPProxyToSpec(proxy *gwmodels.MCPProxy) *gwmodels.MCPProxyDTO 
 		// Project proxies are published from a component and offer no plans.
 		SubscriptionPlans: offeredPlansDTO(proxy.Configuration.SubscriptionPlans),
 	}
+}
+
+// mcpProxyOrigin reads the origin off the joined artifact; a proxy without one is Agent Manager's own.
+func mcpProxyOrigin(proxy *gwmodels.MCPProxy) string {
+	if proxy.Artifact == nil {
+		return gwmodels.OriginControlPlane
+	}
+	return proxy.Artifact.Origin
 }
 
 func convertModelMCPProxyToListItem(proxy *gwmodels.MCPProxy) gwmodels.MCPProxyListItem {
@@ -1264,6 +1541,7 @@ func convertModelMCPProxyToListItem(proxy *gwmodels.MCPProxy) gwmodels.MCPProxyL
 		version = proxy.Configuration.Version
 	}
 	return gwmodels.MCPProxyListItem{
+		Origin:         mcpProxyOrigin(proxy),
 		Context:        proxy.Configuration.Context,
 		CreatedAt:      timePtrIfNotZero(createdAt),
 		CreatedBy:      stringPtrIfNotEmpty(proxy.CreatedBy),
@@ -1995,7 +2273,7 @@ func (s *MCPProxyService) persistMCPEndpoints(ctx context.Context, tx *gorm.DB, 
 			// whose environment remapped to a different endpoint (new handle) is still
 			// found, avoiding a primary-key collision on re-create.
 			artifactHandle := mcpProxyEnvArtifactHandle(proxyHandle, endpoint.handle, envUUIDStr)
-			if _, err := s.artifactRepo.GetByUUID(artifactUUID.String(), ouID); errors.Is(err, gwerr.ErrArtifactNotFound) || errors.Is(err, gorm.ErrRecordNotFound) {
+			if _, err := s.artifactRepo.WithTx(tx.WithContext(ctx)).GetByUUID(artifactUUID.String(), ouID); errors.Is(err, gwerr.ErrArtifactNotFound) || errors.Is(err, gorm.ErrRecordNotFound) {
 				if err := s.artifactRepo.Create(tx.WithContext(ctx), &gwmodels.Artifact{
 					UUID:      artifactUUID,
 					Handle:    artifactHandle,

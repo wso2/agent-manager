@@ -198,12 +198,14 @@ tables:
       - {name: name, type: text, size: 255}
       - {name: version, type: text, size: 30}
       - {name: in_catalog, type: bool}
+      - {name: origin, type: text, size: 20}
       - {name: created_at, type: time}
       - {name: updated_at, type: time}
     primary_key: [id]
     unique: [[org_id, handle], [org_id, name, version], [org_id, id]]
     checks:
       - "kind IN ('RestApi', 'WebSubAPI', 'LlmProvider', 'LlmProxy', 'Agent', 'McpProxy', 'McpProxyMapping', 'Model', 'ModelEndpoint')"
+      - "origin IN ('control_plane', 'gateway_api')"
 
   - name: mod_ai_gateway_artifact_deployments
     columns:
@@ -261,10 +263,13 @@ tables:
       - {name: description, type: longtext, nullable: true}
       - {name: configuration, type: json}
       - {name: created_by, type: text, size: 255, nullable: true}
+      - {name: origin, type: text, size: 20}
       - {name: created_at, type: time}
       - {name: updated_at, type: time}
     primary_key: [id]
     unique: [[org_id, handle]]
+    checks:
+      - "origin IN ('control_plane', 'gateway_api')"
 
   - name: mod_ai_gateway_llm_providers
     columns:

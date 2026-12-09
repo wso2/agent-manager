@@ -213,6 +213,9 @@ func (s *LLMProviderDeploymentService) DeployLLMProvider(providerID string, req 
 		slog.Warn("LLMProviderDeploymentService.DeployLLMProvider: provider not found", "providerID", providerID, "ouID", ouID)
 		return nil, gwerr.ErrLLMProviderNotFound
 	}
+	if provider.Imported() {
+		return nil, gwerr.ErrArtifactReadOnly
+	}
 
 	ctx := context.Background()
 	existing, err := s.deploymentRepo.PlacedGateways(ctx, ouID, provider.UUID)
@@ -321,6 +324,9 @@ func (s *LLMProviderDeploymentService) RestoreLLMProviderDeployment(providerID, 
 	}
 	if provider == nil {
 		return nil, gwerr.ErrLLMProviderNotFound
+	}
+	if provider.Imported() {
+		return nil, gwerr.ErrArtifactReadOnly
 	}
 
 	deployment, err := s.restorableDeployment(deploymentID, provider.UUID.String(), ouID)

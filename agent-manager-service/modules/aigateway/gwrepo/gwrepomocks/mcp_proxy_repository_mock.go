@@ -25,7 +25,7 @@ import (
 //			CreateFunc: func(ctx context.Context, tx *gorm.DB, p *gwmodels.MCPProxy, handle string, name string, version string, orgUUID string, projectUUID *string, projectName *string) error {
 //				panic("mock out the Create method")
 //			},
-//			DeleteFunc: func(ctx context.Context, handle string, orgUUID string) error {
+//			DeleteFunc: func(ctx context.Context, tx *gorm.DB, handle string, orgUUID string) error {
 //				panic("mock out the Delete method")
 //			},
 //			ExistsFunc: func(ctx context.Context, handle string, orgUUID string) (bool, error) {
@@ -69,7 +69,7 @@ type MCPProxyRepositoryMock struct {
 	CreateFunc func(ctx context.Context, tx *gorm.DB, p *gwmodels.MCPProxy, handle string, name string, version string, orgUUID string, projectUUID *string, projectName *string) error
 
 	// DeleteFunc mocks the Delete method.
-	DeleteFunc func(ctx context.Context, handle string, orgUUID string) error
+	DeleteFunc func(ctx context.Context, tx *gorm.DB, handle string, orgUUID string) error
 
 	// ExistsFunc mocks the Exists method.
 	ExistsFunc func(ctx context.Context, handle string, orgUUID string) (bool, error)
@@ -132,6 +132,8 @@ type MCPProxyRepositoryMock struct {
 		Delete []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
+			// Tx is the tx argument value.
+			Tx *gorm.DB
 			// Handle is the handle argument value.
 			Handle string
 			// OrgUUID is the orgUUID argument value.
@@ -350,23 +352,25 @@ func (mock *MCPProxyRepositoryMock) CreateCalls() []struct {
 }
 
 // Delete calls DeleteFunc.
-func (mock *MCPProxyRepositoryMock) Delete(ctx context.Context, handle string, orgUUID string) error {
+func (mock *MCPProxyRepositoryMock) Delete(ctx context.Context, tx *gorm.DB, handle string, orgUUID string) error {
 	if mock.DeleteFunc == nil {
 		panic("MCPProxyRepositoryMock.DeleteFunc: method is nil but MCPProxyRepository.Delete was just called")
 	}
 	callInfo := struct {
 		Ctx     context.Context
+		Tx      *gorm.DB
 		Handle  string
 		OrgUUID string
 	}{
 		Ctx:     ctx,
+		Tx:      tx,
 		Handle:  handle,
 		OrgUUID: orgUUID,
 	}
 	mock.lockDelete.Lock()
 	mock.calls.Delete = append(mock.calls.Delete, callInfo)
 	mock.lockDelete.Unlock()
-	return mock.DeleteFunc(ctx, handle, orgUUID)
+	return mock.DeleteFunc(ctx, tx, handle, orgUUID)
 }
 
 // DeleteCalls gets all the calls that were made to Delete.
@@ -375,11 +379,13 @@ func (mock *MCPProxyRepositoryMock) Delete(ctx context.Context, handle string, o
 //	len(mockedMCPProxyRepository.DeleteCalls())
 func (mock *MCPProxyRepositoryMock) DeleteCalls() []struct {
 	Ctx     context.Context
+	Tx      *gorm.DB
 	Handle  string
 	OrgUUID string
 } {
 	var calls []struct {
 		Ctx     context.Context
+		Tx      *gorm.DB
 		Handle  string
 		OrgUUID string
 	}

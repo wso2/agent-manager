@@ -22,15 +22,21 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 )
 
-// mcpGatewayContext is the context the gateway serves the proxy at. A project proxy's context is
-// relative to its project, so the gateway serves it at /<project><context>; an org proxy's context is
+// servedUnderProject reports whether the gateway serves the proxy under its project's name. Only the project
+// proxies AMP makes are; an imported one keeps the context the gateway gave it.
+func servedUnderProject(p *gwmodels.MCPProxy) bool {
+	return p.ProjectUUID != nil && !p.Imported()
+}
+
+// mcpGatewayContext is the context the gateway serves the proxy at. A project proxy AMP made has a context
+// relative to its project, so the gateway serves it at /<project><context>; any other proxy's context is
 // served as is. projectName falls back to the proxy's own project when empty.
 func mcpGatewayContext(proxy *gwmodels.MCPProxy, projectName string) string {
 	context := ""
 	if proxy.Configuration.Context != nil {
 		context = strings.TrimSpace(*proxy.Configuration.Context)
 	}
-	if proxy.ProjectUUID == nil {
+	if !servedUnderProject(proxy) {
 		return context
 	}
 	if projectName == "" && proxy.ProjectName != nil {

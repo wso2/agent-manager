@@ -92,6 +92,9 @@ func (c *llmProxyDeploymentController) RestoreLLMProxyDeployment(w http.Response
 
 	deployment, err := c.deploymentService.RestoreLLMProxyDeployment(proxyID, deploymentID, gatewayID, ouID)
 	if err != nil {
+		if writeArtifactGuardError(w, err) {
+			return
+		}
 		switch {
 		case errors.Is(err, gwerr.ErrContextInUse):
 			log.Warn("RestoreLLMProxyDeployment: context in use on the gateway", "ouID", ouID, "error", err)

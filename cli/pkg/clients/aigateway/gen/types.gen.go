@@ -395,6 +395,24 @@ func (e DeploymentSummaryStatus) Valid() bool {
 	}
 }
 
+// Defines values for DocumentStatusOrigin.
+const (
+	DocumentStatusOriginControlPlane DocumentStatusOrigin = "control_plane"
+	DocumentStatusOriginGatewayApi   DocumentStatusOrigin = "gateway_api"
+)
+
+// Valid indicates whether the value is a known member of the DocumentStatusOrigin enum.
+func (e DocumentStatusOrigin) Valid() bool {
+	switch e {
+	case DocumentStatusOriginControlPlane:
+		return true
+	case DocumentStatusOriginGatewayApi:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ExtractionIdentifierLocation.
 const (
 	ExtractionIdentifierLocationHeader     ExtractionIdentifierLocation = "header"
@@ -929,6 +947,24 @@ func (e RateLimitResetWindowUnit) Valid() bool {
 	case RateLimitResetWindowUnitMinute:
 		return true
 	case RateLimitResetWindowUnitSecond:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ResourceStatusOrigin.
+const (
+	ResourceStatusOriginControlPlane ResourceStatusOrigin = "control_plane"
+	ResourceStatusOriginGatewayApi   ResourceStatusOrigin = "gateway_api"
+)
+
+// Valid indicates whether the value is a known member of the ResourceStatusOrigin enum.
+func (e ResourceStatusOrigin) Valid() bool {
+	switch e {
+	case ResourceStatusOriginControlPlane:
+		return true
+	case ResourceStatusOriginGatewayApi:
 		return true
 	default:
 		return false
@@ -1777,9 +1813,18 @@ type DocumentStatus struct {
 	// CreatedBy Subject that created the resource, when known.
 	CreatedBy *string `json:"createdBy,omitempty"`
 
+	// Origin Where the resource was created: in Agent Manager, or on a gateway that pushed it.
+	Origin *DocumentStatusOrigin `json:"origin,omitempty"`
+
+	// ReadOnly True when a gateway created the resource and manages its runtime configuration.
+	ReadOnly *bool `json:"readOnly,omitempty"`
+
 	// UpdateTimestamp When the resource last changed.
 	UpdateTimestamp *time.Time `json:"updateTimestamp,omitempty"`
 }
+
+// DocumentStatusOrigin Where the resource was created: in Agent Manager, or on a gateway that pushed it.
+type DocumentStatusOrigin string
 
 // EnvProviderConfiguration defines model for EnvProviderConfiguration.
 type EnvProviderConfiguration struct {
@@ -2907,6 +2952,12 @@ type ResourceStatus struct {
 	// Gateways Per-gateway placement and state. Reuses DeploymentSummary, which is already the shape the deployments endpoints report.
 	Gateways *[]DeploymentSummary `json:"gateways,omitempty"`
 
+	// Origin Where the resource was created: in Agent Manager, or on a gateway that pushed it.
+	Origin *ResourceStatusOrigin `json:"origin,omitempty"`
+
+	// ReadOnly True when a gateway created the resource and manages its runtime configuration.
+	ReadOnly *bool `json:"readOnly,omitempty"`
+
 	// UpdateTimestamp When the resource last changed.
 	UpdateTimestamp *time.Time `json:"updateTimestamp,omitempty"`
 
@@ -2914,6 +2965,9 @@ type ResourceStatus struct {
 	Warnings             *[]string              `json:"warnings,omitempty"`
 	AdditionalProperties map[string]interface{} `json:"-"`
 }
+
+// ResourceStatusOrigin Where the resource was created: in Agent Manager, or on a gateway that pushed it.
+type ResourceStatusOrigin string
 
 // ResourceWiseRateLimitingConfig defines model for ResourceWiseRateLimitingConfig.
 type ResourceWiseRateLimitingConfig struct {
@@ -3736,6 +3790,22 @@ func (a *ResourceStatus) UnmarshalJSON(b []byte) error {
 		delete(object, "gateways")
 	}
 
+	if raw, found := object["origin"]; found {
+		err = json.Unmarshal(raw, &a.Origin)
+		if err != nil {
+			return fmt.Errorf("error reading 'origin': %w", err)
+		}
+		delete(object, "origin")
+	}
+
+	if raw, found := object["readOnly"]; found {
+		err = json.Unmarshal(raw, &a.ReadOnly)
+		if err != nil {
+			return fmt.Errorf("error reading 'readOnly': %w", err)
+		}
+		delete(object, "readOnly")
+	}
+
 	if raw, found := object["updateTimestamp"]; found {
 		err = json.Unmarshal(raw, &a.UpdateTimestamp)
 		if err != nil {
@@ -3789,6 +3859,20 @@ func (a ResourceStatus) MarshalJSON() ([]byte, error) {
 		object["gateways"], err = json.Marshal(a.Gateways)
 		if err != nil {
 			return nil, fmt.Errorf("error marshaling 'gateways': %w", err)
+		}
+	}
+
+	if a.Origin != nil {
+		object["origin"], err = json.Marshal(a.Origin)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'origin': %w", err)
+		}
+	}
+
+	if a.ReadOnly != nil {
+		object["readOnly"], err = json.Marshal(a.ReadOnly)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'readOnly': %w", err)
 		}
 	}
 

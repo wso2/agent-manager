@@ -148,6 +148,14 @@ func documentMetadata(handle string, id uuid.UUID, a *gwmodels.Artifact) gwspec.
 	return meta
 }
 
+// artifactOrigin is where the artifact was created; empty without an artifact row.
+func artifactOrigin(a *gwmodels.Artifact) string {
+	if a == nil {
+		return ""
+	}
+	return a.Origin
+}
+
 // artifactUpdated is when the artifact last changed; zero when there is none.
 func artifactUpdated(a *gwmodels.Artifact) time.Time {
 	if a == nil {
@@ -183,7 +191,7 @@ func modelDocument(v *gwsvc.ModelView) gwspec.ModelDocument {
 		ApiVersion: gwconv.GroupVersion, Kind: kindModel,
 		Metadata: documentMetadata(m.Configuration.Handle, m.UUID, m.Artifact),
 		Spec:     spec,
-		Status:   gwconv.ResourceStatus(placement, m.CreatedBy, artifactUpdated(m.Artifact)),
+		Status:   gwconv.ResourceStatus(placement, m.CreatedBy, artifactUpdated(m.Artifact), artifactOrigin(m.Artifact)),
 	}
 }
 
@@ -234,7 +242,7 @@ func modelEndpointDocument(v *gwsvc.ModelEndpointView) gwspec.ModelEndpointDocum
 			Provider: provider, Template: t.Template, Type: t.Type, Version: t.Version, Params: t.Params,
 		})
 	}
-	if rs := gwconv.ResourceStatus(v.Placement, "", time.Time{}); rs != nil {
+	if rs := gwconv.ResourceStatus(v.Placement, "", time.Time{}, ""); rs != nil {
 		status.Gateways = rs.Gateways
 	} else {
 		status.Gateways = []gwspec.DeploymentSummary{}

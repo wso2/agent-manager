@@ -41,6 +41,11 @@ type LLMProvider struct {
 	InCatalog      bool               `gorm:"-" json:"inCatalog"`                // Populated from Artifact.InCatalog via join
 }
 
+// Imported reports whether the provider was created by a gateway rather than in Agent Manager.
+func (p *LLMProvider) Imported() bool {
+	return p.Artifact != nil && p.Artifact.Imported()
+}
+
 // TableName returns the table name for the LLMProvider model
 func (LLMProvider) TableName() string {
 	return "mod_ai_gateway_llm_providers"

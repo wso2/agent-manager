@@ -174,13 +174,15 @@ CREATE TABLE mod_ai_gateway_artifacts (
     name VARCHAR(255) NOT NULL,
     version VARCHAR(30) NOT NULL,
     in_catalog BOOLEAN NOT NULL,
+    origin VARCHAR(20) NOT NULL,
     created_at TIMESTAMPTZ NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
     CONSTRAINT pk_mod_ai_gateway_artifacts PRIMARY KEY (id),
     CONSTRAINT uq_mod_ai_gateway_artifacts_org_id_handle UNIQUE (org_id, handle),
     CONSTRAINT uq_mod_ai_gateway_artifacts_org_id_name_version UNIQUE (org_id, name, version),
     CONSTRAINT uq_mod_ai_gateway_artifacts_org_id_id UNIQUE (org_id, id),
-    CONSTRAINT ck_mod_ai_gateway_artifacts_1 CHECK (kind IN ('RestApi', 'WebSubAPI', 'LlmProvider', 'LlmProxy', 'Agent', 'McpProxy', 'McpProxyMapping', 'Model', 'ModelEndpoint'))
+    CONSTRAINT ck_mod_ai_gateway_artifacts_1 CHECK (kind IN ('RestApi', 'WebSubAPI', 'LlmProvider', 'LlmProxy', 'Agent', 'McpProxy', 'McpProxyMapping', 'Model', 'ModelEndpoint')),
+    CONSTRAINT ck_mod_ai_gateway_artifacts_2 CHECK (origin IN ('control_plane', 'gateway_api'))
 );
 
 CREATE TABLE mod_ai_gateway_artifact_deployments (
@@ -238,10 +240,12 @@ CREATE TABLE mod_ai_gateway_llm_provider_templates (
     description TEXT,
     configuration JSONB NOT NULL,
     created_by VARCHAR(255),
+    origin VARCHAR(20) NOT NULL,
     created_at TIMESTAMPTZ NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
     CONSTRAINT pk_mod_ai_gateway_llm_provider_templates PRIMARY KEY (id),
-    CONSTRAINT uq_mod_ai_gateway_llm_provider_templates_org_id_handle UNIQUE (org_id, handle)
+    CONSTRAINT uq_mod_ai_gateway_llm_provider_templates_org_id_handle UNIQUE (org_id, handle),
+    CONSTRAINT ck_mod_ai_gateway_llm_provider_templates_1 CHECK (origin IN ('control_plane', 'gateway_api'))
 );
 
 CREATE TABLE mod_ai_gateway_llm_providers (

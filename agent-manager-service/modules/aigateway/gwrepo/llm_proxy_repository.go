@@ -36,6 +36,8 @@ import (
 //
 //go:generate moq -rm -fmt goimports -skip-ensure -pkg gwrepomocks -out gwrepomocks/llm_proxy_repository_mock.go . LLMProxyRepository:LLMProxyRepositoryMock
 type LLMProxyRepository interface {
+	// WithTx returns the repository bound to tx.
+	WithTx(tx *gorm.DB) LLMProxyRepository
 	Create(ctx context.Context, p *gwmodels.LLMProxy, handle, name, version string, ouID string) error
 	GetByID(proxyID, ouID string) (*gwmodels.LLMProxy, error)
 	// GetByIDCtx is GetByID with context propagation, for call paths (e.g.
@@ -51,6 +53,10 @@ type LLMProxyRepository interface {
 	CountByProject(ouID, projectUUID string) (int, error)
 	CountByProvider(ouID, providerUUID string) (int, error)
 	Update(p *gwmodels.LLMProxy, handle string, ouID string) error
+	// UpdateDescription writes only the proxy's description. It is gorm.ErrRecordNotFound when the proxy is gone.
+	UpdateDescription(handle, ouID, description string) error
+	// UpdateRuntime is Update without the description and OpenAPI spec, so a concurrent UpdateDescription stays.
+	UpdateRuntime(p *gwmodels.LLMProxy, handle, ouID string) error
 	Delete(proxyID, ouID string) error
 	DeleteInProject(ctx context.Context, proxyID, ouID, projectUUID string) error
 	DeleteInProjectTx(ctx context.Context, tx *gorm.DB, proxyID, ouID, projectUUID string) error
@@ -78,11 +84,19 @@ func NewLLMProxyRepo(db *gorm.DB, secrets modkit.Secrets) LLMProxyRepository {
 	}
 }
 
+// WithTx returns the repository bound to tx.
+func (r *LLMProxyRepo) WithTx(tx *gorm.DB) LLMProxyRepository {
+	return &LLMProxyRepo{
+		db: tx, artifactRepo: r.artifactRepo.WithTx(tx), providerRepo: r.providerRepo.WithTx(tx), secrets: r.secrets,
+	}
+}
+
 // proxyWithArtifact is a helper struct for joining LLM proxies with artifact data
 type proxyWithArtifact struct {
 	gwmodels.LLMProxy
 	ArtifactOrgName   string    `gorm:"column:artifact_org_name"`
 	ArtifactHandle    string    `gorm:"column:artifact_handle"`
+	ArtifactOrigin    string    `gorm:"column:artifact_origin"`
 	ArtifactName      string    `gorm:"column:artifact_name"`
 	ArtifactVersion   string    `gorm:"column:artifact_version"`
 	ArtifactCreatedAt time.Time `gorm:"column:artifact_created_at"`
@@ -98,6 +112,7 @@ func populateProxyArtifactFields(proxy *gwmodels.LLMProxy, result proxyWithArtif
 	proxy.CreatedAt = result.ArtifactCreatedAt
 	proxy.UpdatedAt = result.ArtifactUpdatedAt
 	proxy.Handle = result.ArtifactHandle
+	proxy.Origin = result.ArtifactOrigin
 }
 
 // convertProxyResults converts proxyWithArtifact results to LLMProxy slice
@@ -189,7 +204,7 @@ func (r *LLMProxyRepo) GetByIDCtx(ctx context.Context, proxyID, ouID string) (*g
 
 	err := r.db.WithContext(ctx).
 		Table("mod_ai_gateway_llm_proxies").
-		Select("mod_ai_gateway_llm_proxies.*, a.org_id as artifact_org_uuid, a.handle as artifact_handle, a.name as artifact_name, a.version as artifact_version, a.created_at as artifact_created_at, a.updated_at as artifact_updated_at").
+		Select("mod_ai_gateway_llm_proxies.*, a.org_id as artifact_org_uuid, a.handle as artifact_handle, a.origin as artifact_origin, a.name as artifact_name, a.version as artifact_version, a.created_at as artifact_created_at, a.updated_at as artifact_updated_at").
 		Joins("JOIN mod_ai_gateway_artifacts a ON mod_ai_gateway_llm_proxies.id = a.id").
 		Where("a.handle = ? AND a.org_id = ? AND a.kind = ?", proxyID, ouID, gwmodels.KindLLMProxy).
 		Take(&result).Error
@@ -215,7 +230,7 @@ func (r *LLMProxyRepo) GetByIDAndProject(proxyID, ouID, projectUUID string) (*gw
 
 	err := r.db.
 		Table("mod_ai_gateway_llm_proxies").
-		Select("mod_ai_gateway_llm_proxies.*, a.org_id as artifact_org_uuid, a.handle as artifact_handle, a.name as artifact_name, a.version as artifact_version, a.created_at as artifact_created_at, a.updated_at as artifact_updated_at").
+		Select("mod_ai_gateway_llm_proxies.*, a.org_id as artifact_org_uuid, a.handle as artifact_handle, a.origin as artifact_origin, a.name as artifact_name, a.version as artifact_version, a.created_at as artifact_created_at, a.updated_at as artifact_updated_at").
 		Joins("JOIN mod_ai_gateway_artifacts a ON mod_ai_gateway_llm_proxies.id = a.id").
 		Where("a.handle = ? AND a.org_id = ? AND mod_ai_gateway_llm_proxies.project_id = ? AND a.kind = ?", proxyID, ouID, projectUUID, gwmodels.KindLLMProxy).
 		Take(&result).Error
@@ -238,7 +253,7 @@ func (r *LLMProxyRepo) List(ouID string, limit, offset int) ([]*gwmodels.LLMProx
 	var results []proxyWithArtifact
 	err := r.db.
 		Table("mod_ai_gateway_llm_proxies").
-		Select("mod_ai_gateway_llm_proxies.*, a.org_id as artifact_org_uuid, a.handle as artifact_handle, a.name as artifact_name, a.version as artifact_version, a.created_at as artifact_created_at, a.updated_at as artifact_updated_at").
+		Select("mod_ai_gateway_llm_proxies.*, a.org_id as artifact_org_uuid, a.handle as artifact_handle, a.origin as artifact_origin, a.name as artifact_name, a.version as artifact_version, a.created_at as artifact_created_at, a.updated_at as artifact_updated_at").
 		Joins("JOIN mod_ai_gateway_artifacts a ON mod_ai_gateway_llm_proxies.id = a.id").
 		Where("a.org_id = ? AND a.kind = ?", ouID, gwmodels.KindLLMProxy).
 		Order("a.created_at DESC").
@@ -257,7 +272,7 @@ func (r *LLMProxyRepo) ListByProject(ouID, projectUUID string, limit, offset int
 	var results []proxyWithArtifact
 	err := r.db.
 		Table("mod_ai_gateway_llm_proxies").
-		Select("mod_ai_gateway_llm_proxies.*, a.org_id as artifact_org_uuid, a.handle as artifact_handle, a.name as artifact_name, a.version as artifact_version, a.created_at as artifact_created_at, a.updated_at as artifact_updated_at").
+		Select("mod_ai_gateway_llm_proxies.*, a.org_id as artifact_org_uuid, a.handle as artifact_handle, a.origin as artifact_origin, a.name as artifact_name, a.version as artifact_version, a.created_at as artifact_created_at, a.updated_at as artifact_updated_at").
 		Joins("JOIN mod_ai_gateway_artifacts a ON mod_ai_gateway_llm_proxies.id = a.id").
 		Where("a.org_id = ? AND mod_ai_gateway_llm_proxies.project_id = ? AND a.kind = ?", ouID, projectUUID, gwmodels.KindLLMProxy).
 		Order("a.created_at DESC").
@@ -276,7 +291,7 @@ func (r *LLMProxyRepo) ListByProvider(ouID, providerUUID string, limit, offset i
 	var results []proxyWithArtifact
 	err := r.db.
 		Table("mod_ai_gateway_llm_proxies").
-		Select("mod_ai_gateway_llm_proxies.*, a.org_id as artifact_org_uuid, a.handle as artifact_handle, a.name as artifact_name, a.version as artifact_version, a.created_at as artifact_created_at, a.updated_at as artifact_updated_at").
+		Select("mod_ai_gateway_llm_proxies.*, a.org_id as artifact_org_uuid, a.handle as artifact_handle, a.origin as artifact_origin, a.name as artifact_name, a.version as artifact_version, a.created_at as artifact_created_at, a.updated_at as artifact_updated_at").
 		Joins("JOIN mod_ai_gateway_artifacts a ON mod_ai_gateway_llm_proxies.id = a.id").
 		Where("a.org_id = ? AND mod_ai_gateway_llm_proxies.provider_id = ? AND a.kind = ?", ouID, providerUUID, gwmodels.KindLLMProxy).
 		// uuid breaks ties on created_at: proxies provisioned together share a
@@ -321,6 +336,16 @@ func (r *LLMProxyRepo) CountByProvider(ouID, providerUUID string) (int, error) {
 
 // Update modifies an existing LLM proxy
 func (r *LLMProxyRepo) Update(p *gwmodels.LLMProxy, handle string, ouID string) error {
+	return r.update(p, handle, ouID, map[string]any{"description": p.Description, "openapi_spec": p.OpenAPISpec})
+}
+
+// UpdateRuntime implements LLMProxyRepository.
+func (r *LLMProxyRepo) UpdateRuntime(p *gwmodels.LLMProxy, handle, ouID string) error {
+	return r.update(p, handle, ouID, nil)
+}
+
+// update seals p's credential and writes its provider and configuration, and the columns in details.
+func (r *LLMProxyRepo) update(p *gwmodels.LLMProxy, handle, ouID string, details map[string]any) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		// Get the proxy UUID from handle
 		proxyUUID, err := r.getProxyUUIDByHandle(tx, handle, ouID)
@@ -332,20 +357,34 @@ func (r *LLMProxyRepo) Update(p *gwmodels.LLMProxy, handle string, ouID string) 
 			return err
 		}
 
-		// Update llm_proxies table
-		updateResult := tx.Model(&gwmodels.LLMProxy{}).
-			Where("id = ?", proxyUUID).
-			Updates(map[string]any{
-				"description":   p.Description,
-				"provider_id":   p.ProviderUUID,
-				"openapi_spec":  p.OpenAPISpec,
-				"configuration": dbx.JSON(p.Configuration),
-			})
+		columns := map[string]any{"provider_id": p.ProviderUUID, "configuration": dbx.JSON(p.Configuration)}
+		for column, value := range details {
+			columns[column] = value
+		}
+		updateResult := tx.Model(&gwmodels.LLMProxy{}).Where("id = ?", proxyUUID).Updates(columns)
 
 		if updateResult.Error != nil {
 			return fmt.Errorf("failed to update proxy: %w", updateResult.Error)
 		}
 		if updateResult.RowsAffected == 0 {
+			return gorm.ErrRecordNotFound
+		}
+		return nil
+	})
+}
+
+// UpdateDescription implements LLMProxyRepository.
+func (r *LLMProxyRepo) UpdateDescription(handle, ouID, description string) error {
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		proxyUUID, err := r.getProxyUUIDByHandle(tx, handle, ouID)
+		if err != nil {
+			return err
+		}
+		result := tx.Model(&gwmodels.LLMProxy{}).Where("id = ?", proxyUUID).Update("description", description)
+		if result.Error != nil {
+			return fmt.Errorf("failed to update proxy description: %w", result.Error)
+		}
+		if result.RowsAffected == 0 {
 			return gorm.ErrRecordNotFound
 		}
 		return nil

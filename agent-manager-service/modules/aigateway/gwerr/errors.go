@@ -36,6 +36,10 @@ const (
 	// ErrCodeIdentityProviderUnsupported: a custom identity provider was added to a gateway
 	// whose identityProviderMode is UNSUPPORTED.
 	ErrCodeIdentityProviderUnsupported = "IDENTITY_PROVIDER_UNSUPPORTED"
+	// ErrCodeArtifactReadOnly: a runtime operation was attempted on a gateway-created artifact.
+	ErrCodeArtifactReadOnly = "ARTIFACT_READ_ONLY"
+	// ErrCodeArtifactDeployed: a gateway-created artifact is still deployed on its gateway.
+	ErrCodeArtifactDeployed = "ARTIFACT_DEPLOYED"
 )
 
 // The core resources a gateway route addresses by name, when they do not
@@ -85,7 +89,11 @@ var (
 	ErrGatewayIdentityProviderUnsupported = errors.New("custom identity providers can't be added to this gateway: its configuration is managed outside Agent Manager")
 	// ErrGatewayServesEnvironment is returned when unmapping a gateway from an environment whose
 	// agents, MCP proxies or LLM proxies are still placed on it. Maps to 409.
-	ErrGatewayServesEnvironment    = errors.New("gateway still serves the environment's artifacts")
+	ErrGatewayServesEnvironment = errors.New("gateway still serves the environment's artifacts")
+	// ErrArtifactReadOnly is returned for a runtime operation on an artifact a gateway created. Maps to 403.
+	ErrArtifactReadOnly = errors.New("the artifact was created on a gateway, which manages its runtime configuration")
+	// ErrArtifactDeployed is returned when deleting a gateway-created artifact that is still deployed. Maps to 409.
+	ErrArtifactDeployed            = errors.New("the artifact is still deployed on the gateway that created it; remove it there first")
 	ErrDeploymentNotFound          = errors.New("deployment not found")
 	ErrSystemTemplateImmutable     = errors.New("system templates cannot be modified or deleted")
 	ErrSystemTemplateOverride      = errors.New("cannot create user template with same handle as system template")
