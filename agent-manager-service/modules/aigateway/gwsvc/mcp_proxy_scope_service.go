@@ -121,6 +121,10 @@ func (s *mcpProxyScopeService) resolveOrgOwnedProxy(ctx context.Context, ouID, p
 	if proxy.ProjectUUID != nil {
 		return nil, gwerr.ErrMCPProxyProjectOwned
 	}
+	// An import's scopes are the gateway's; saving one would re-render the binding the gateway runs.
+	if proxy.Imported() {
+		return nil, gwerr.ErrArtifactReadOnly
+	}
 	return proxy, nil
 }
 

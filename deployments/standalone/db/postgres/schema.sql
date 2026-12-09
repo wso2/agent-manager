@@ -529,13 +529,15 @@ CREATE TABLE mod_ai_gateway_artifacts (
     name VARCHAR(255) NOT NULL,
     version VARCHAR(30) NOT NULL,
     in_catalog BOOLEAN NOT NULL,
+    origin VARCHAR(20) NOT NULL,
     created_at TIMESTAMPTZ NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
     CONSTRAINT pk_mod_ai_gateway_artifacts PRIMARY KEY (id),
     CONSTRAINT uq_mod_ai_gateway_artifacts_org_id_handle UNIQUE (org_id, handle),
     CONSTRAINT uq_mod_ai_gateway_artifacts_org_id_name_version UNIQUE (org_id, name, version),
     CONSTRAINT uq_mod_ai_gateway_artifacts_org_id_id UNIQUE (org_id, id),
-    CONSTRAINT ck_mod_ai_gateway_artifacts_1 CHECK (kind IN ('RestApi', 'WebSubAPI', 'LlmProvider', 'LlmProxy', 'Agent', 'McpProxy', 'McpProxyMapping'))
+    CONSTRAINT ck_mod_ai_gateway_artifacts_1 CHECK (kind IN ('RestApi', 'WebSubAPI', 'LlmProvider', 'LlmProxy', 'Agent', 'McpProxy', 'McpProxyMapping')),
+    CONSTRAINT ck_mod_ai_gateway_artifacts_2 CHECK (origin IN ('control_plane', 'gateway_api'))
 );
 CREATE TABLE mod_ai_gateway_artifact_deployments (
     id UUID NOT NULL,
@@ -590,10 +592,12 @@ CREATE TABLE mod_ai_gateway_llm_provider_templates (
     description TEXT,
     configuration JSONB NOT NULL,
     created_by VARCHAR(255),
+    origin VARCHAR(20) NOT NULL,
     created_at TIMESTAMPTZ NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
     CONSTRAINT pk_mod_ai_gateway_llm_provider_templates PRIMARY KEY (id),
-    CONSTRAINT uq_mod_ai_gateway_llm_provider_templates_org_id_handle UNIQUE (org_id, handle)
+    CONSTRAINT uq_mod_ai_gateway_llm_provider_templates_org_id_handle UNIQUE (org_id, handle),
+    CONSTRAINT ck_mod_ai_gateway_llm_provider_templates_1 CHECK (origin IN ('control_plane', 'gateway_api'))
 );
 CREATE TABLE mod_ai_gateway_llm_providers (
     id UUID NOT NULL,
@@ -961,7 +965,7 @@ CREATE TABLE migration_history (
     PRIMARY KEY (id)
 );
 INSERT INTO migration_history (id) VALUES ('001');
-INSERT INTO module_migrations (module, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', 'dccdda6700ad9568e2574c86ca85ac13d1d449f47f61e312e3abe304229c97ac', CURRENT_TIMESTAMP);
+INSERT INTO module_migrations (module, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', '7618554c51bd42794a8f129a25b8e3b78ae9889cdec89670b7cc4844c8a8fc56', CURRENT_TIMESTAMP);
 INSERT INTO module_migrations (module, version, checksum, applied_at) VALUES ('ai-hub', '001_init', 'c8efe4448c8fbacbf0d3104fb39114d768b4a3fb38f5779d956ece8535eef9b1', CURRENT_TIMESTAMP);
 INSERT INTO module_migrations (module, version, checksum, applied_at) VALUES ('observability', '001_init', 'fb8e6b30574a217b56f01a675c2eb57408f8614ddefe4c2517a2492fa1deb649', CURRENT_TIMESTAMP);
 

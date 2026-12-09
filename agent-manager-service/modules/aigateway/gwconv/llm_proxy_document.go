@@ -83,7 +83,7 @@ func LLMProxyDocument(
 		Kind:       KindLlmProxy,
 		Metadata:   meta,
 		Spec:       spec,
-		Status:     resourceStatus(placement, model.CreatedBy, model.UpdatedAt),
+		Status:     resourceStatus(placement, model.CreatedBy, model.UpdatedAt, model.Origin),
 	}, nil
 }
 

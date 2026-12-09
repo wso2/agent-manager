@@ -72,6 +72,7 @@ var Actions = withDetails([]modkit.AuditAction{
 	{Name: "api_key:rotate", Class: "credential", Severity: "critical", Description: "Rotate (api keys)"},
 	{Name: "api_key:sync", Class: "read", Severity: "notice", Description: "Sync (api keys)"},
 	{Name: "artifact:check_exists", Class: "read", Severity: "info", Description: "Check exists (artifacts)"},
+	{Name: "artifact:import", Class: "config", Severity: "info", Description: "Import (artifacts)"},
 	{Name: "deployment:read", Class: "read", Severity: "info", Description: "Read (deployments)"},
 	{Name: "deployment:sync", Class: "read", Severity: "notice", Description: "Sync (deployments)"},
 	{Name: "gateway_token:list", Class: "read", Severity: "notice", Description: "List (gateway tokens)"},
@@ -211,6 +212,7 @@ func withDetails(actions []modkit.AuditAction) []modkit.AuditAction {
 		"gateway:set_identity_provider":    idpFields,
 		"gateway:remove_identity_provider": idpFields,
 		"gateway:push_manifest":            {"policyCount": "count"},
+		"artifact:import":                  {"artifactCount": "count", "failedCount": "count"},
 
 		"agent_config:update": {
 			"configName": "name", "configType": "enum", "agentName": "name", "updatedFields": "name-list",

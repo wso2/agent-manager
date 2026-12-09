@@ -166,6 +166,7 @@ func (h *proxyHarness) acceptsWrites() {
 	h.txDeployments.GetStatusRecordFunc = func(context.Context, gwmodels.Placement) (*gwmodels.DeploymentStatusRecord, error) {
 		return &gwmodels.DeploymentStatusRecord{PerformedAt: gwmodels.NewPerformedAt(time.Now())}, nil
 	}
+	h.deployments.IsImportedFunc = notImported
 	h.deployments.BeginUndeployFunc = func(context.Context, *gorm.DB, gwmodels.Placement) (bool, error) { return true, nil }
 	h.deployments.QueueRenderFunc = func(context.Context, *gorm.DB, string, uuid.UUID, []uuid.UUID, string,
 		gwrepo.QueueScope,

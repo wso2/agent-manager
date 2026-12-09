@@ -89,7 +89,9 @@ func TestLLMProviderTemplateDocumentWithoutOptionalFields(t *testing.T) {
 	doc := LLMProviderTemplateDocument(&gwmodels.LLMProviderTemplate{Handle: "t", Name: "T", Metadata: model.Metadata})
 
 	assert.Nil(t, doc.Metadata.Uid)
-	assert.Nil(t, doc.Status)
+	require.NotNil(t, doc.Status, "status always reports the origin")
+	assert.Nil(t, doc.Status.CreatedBy)
+	assert.Nil(t, doc.Status.UpdateTimestamp)
 	assert.Nil(t, doc.Metadata.CreationTimestamp)
 	assert.Nil(t, doc.Spec.Description)
 	assert.Equal(t, &gwspec.LLMProviderTemplateMetadata{}, doc.Spec.Metadata)
@@ -134,4 +136,25 @@ func TestLLMProviderTemplateList(t *testing.T) {
 	assert.Equal(t, int32(20), *list.Pagination.Limit)
 	assert.Equal(t, int32(0), *list.Pagination.Offset)
 	assert.Equal(t, int32(7), *list.Pagination.Total)
+}
+
+func TestLLMProviderTemplateDocumentOrigin(t *testing.T) {
+	for name, tc := range map[string]struct {
+		origin   string
+		want     string
+		readOnly bool
+	}{
+		"gateway":       {gwmodels.OriginGatewayAPI, "gateway_api", true},
+		"control plane": {gwmodels.OriginControlPlane, "control_plane", false},
+		"unset":         {"", "control_plane", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			doc := LLMProviderTemplateDocument(&gwmodels.LLMProviderTemplate{Handle: "t", Name: "T", Origin: tc.origin})
+			require.NotNil(t, doc.Status)
+			require.NotNil(t, doc.Status.Origin)
+			require.Equal(t, tc.want, *doc.Status.Origin)
+			require.NotNil(t, doc.Status.ReadOnly)
+			require.Equal(t, tc.readOnly, *doc.Status.ReadOnly)
+		})
+	}
 }

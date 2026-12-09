@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"gorm.io/gorm"
 )
 
@@ -65,6 +66,15 @@ import (
 //			UpdateFunc: func(p *gwmodels.LLMProxy, handle string, ouID string) error {
 //				panic("mock out the Update method")
 //			},
+//			UpdateDescriptionFunc: func(handle string, ouID string, description string) error {
+//				panic("mock out the UpdateDescription method")
+//			},
+//			UpdateRuntimeFunc: func(p *gwmodels.LLMProxy, handle string, ouID string) error {
+//				panic("mock out the UpdateRuntime method")
+//			},
+//			WithTxFunc: func(tx *gorm.DB) gwrepo.LLMProxyRepository {
+//				panic("mock out the WithTx method")
+//			},
 //		}
 //
 //		// use mockedLLMProxyRepository in code that requires gwrepo.LLMProxyRepository
@@ -119,6 +129,15 @@ type LLMProxyRepositoryMock struct {
 
 	// UpdateFunc mocks the Update method.
 	UpdateFunc func(p *gwmodels.LLMProxy, handle string, ouID string) error
+
+	// UpdateDescriptionFunc mocks the UpdateDescription method.
+	UpdateDescriptionFunc func(handle string, ouID string, description string) error
+
+	// UpdateRuntimeFunc mocks the UpdateRuntime method.
+	UpdateRuntimeFunc func(p *gwmodels.LLMProxy, handle string, ouID string) error
+
+	// WithTxFunc mocks the WithTx method.
+	WithTxFunc func(tx *gorm.DB) gwrepo.LLMProxyRepository
 
 	// calls tracks calls to the methods.
 	calls struct {
@@ -268,6 +287,29 @@ type LLMProxyRepositoryMock struct {
 			// OuID is the ouID argument value.
 			OuID string
 		}
+		// UpdateDescription holds details about calls to the UpdateDescription method.
+		UpdateDescription []struct {
+			// Handle is the handle argument value.
+			Handle string
+			// OuID is the ouID argument value.
+			OuID string
+			// Description is the description argument value.
+			Description string
+		}
+		// UpdateRuntime holds details about calls to the UpdateRuntime method.
+		UpdateRuntime []struct {
+			// P is the p argument value.
+			P *gwmodels.LLMProxy
+			// Handle is the handle argument value.
+			Handle string
+			// OuID is the ouID argument value.
+			OuID string
+		}
+		// WithTx holds details about calls to the WithTx method.
+		WithTx []struct {
+			// Tx is the tx argument value.
+			Tx *gorm.DB
+		}
 	}
 	lockCount                 sync.RWMutex
 	lockCountByProject        sync.RWMutex
@@ -285,6 +327,9 @@ type LLMProxyRepositoryMock struct {
 	lockListByProject         sync.RWMutex
 	lockListByProvider        sync.RWMutex
 	lockUpdate                sync.RWMutex
+	lockUpdateDescription     sync.RWMutex
+	lockUpdateRuntime         sync.RWMutex
+	lockWithTx                sync.RWMutex
 }
 
 // Count calls CountFunc.
@@ -928,5 +973,117 @@ func (mock *LLMProxyRepositoryMock) UpdateCalls() []struct {
 	mock.lockUpdate.RLock()
 	calls = mock.calls.Update
 	mock.lockUpdate.RUnlock()
+	return calls
+}
+
+// UpdateDescription calls UpdateDescriptionFunc.
+func (mock *LLMProxyRepositoryMock) UpdateDescription(handle string, ouID string, description string) error {
+	if mock.UpdateDescriptionFunc == nil {
+		panic("LLMProxyRepositoryMock.UpdateDescriptionFunc: method is nil but LLMProxyRepository.UpdateDescription was just called")
+	}
+	callInfo := struct {
+		Handle      string
+		OuID        string
+		Description string
+	}{
+		Handle:      handle,
+		OuID:        ouID,
+		Description: description,
+	}
+	mock.lockUpdateDescription.Lock()
+	mock.calls.UpdateDescription = append(mock.calls.UpdateDescription, callInfo)
+	mock.lockUpdateDescription.Unlock()
+	return mock.UpdateDescriptionFunc(handle, ouID, description)
+}
+
+// UpdateDescriptionCalls gets all the calls that were made to UpdateDescription.
+// Check the length with:
+//
+//	len(mockedLLMProxyRepository.UpdateDescriptionCalls())
+func (mock *LLMProxyRepositoryMock) UpdateDescriptionCalls() []struct {
+	Handle      string
+	OuID        string
+	Description string
+} {
+	var calls []struct {
+		Handle      string
+		OuID        string
+		Description string
+	}
+	mock.lockUpdateDescription.RLock()
+	calls = mock.calls.UpdateDescription
+	mock.lockUpdateDescription.RUnlock()
+	return calls
+}
+
+// UpdateRuntime calls UpdateRuntimeFunc.
+func (mock *LLMProxyRepositoryMock) UpdateRuntime(p *gwmodels.LLMProxy, handle string, ouID string) error {
+	if mock.UpdateRuntimeFunc == nil {
+		panic("LLMProxyRepositoryMock.UpdateRuntimeFunc: method is nil but LLMProxyRepository.UpdateRuntime was just called")
+	}
+	callInfo := struct {
+		P      *gwmodels.LLMProxy
+		Handle string
+		OuID   string
+	}{
+		P:      p,
+		Handle: handle,
+		OuID:   ouID,
+	}
+	mock.lockUpdateRuntime.Lock()
+	mock.calls.UpdateRuntime = append(mock.calls.UpdateRuntime, callInfo)
+	mock.lockUpdateRuntime.Unlock()
+	return mock.UpdateRuntimeFunc(p, handle, ouID)
+}
+
+// UpdateRuntimeCalls gets all the calls that were made to UpdateRuntime.
+// Check the length with:
+//
+//	len(mockedLLMProxyRepository.UpdateRuntimeCalls())
+func (mock *LLMProxyRepositoryMock) UpdateRuntimeCalls() []struct {
+	P      *gwmodels.LLMProxy
+	Handle string
+	OuID   string
+} {
+	var calls []struct {
+		P      *gwmodels.LLMProxy
+		Handle string
+		OuID   string
+	}
+	mock.lockUpdateRuntime.RLock()
+	calls = mock.calls.UpdateRuntime
+	mock.lockUpdateRuntime.RUnlock()
+	return calls
+}
+
+// WithTx calls WithTxFunc.
+func (mock *LLMProxyRepositoryMock) WithTx(tx *gorm.DB) gwrepo.LLMProxyRepository {
+	if mock.WithTxFunc == nil {
+		panic("LLMProxyRepositoryMock.WithTxFunc: method is nil but LLMProxyRepository.WithTx was just called")
+	}
+	callInfo := struct {
+		Tx *gorm.DB
+	}{
+		Tx: tx,
+	}
+	mock.lockWithTx.Lock()
+	mock.calls.WithTx = append(mock.calls.WithTx, callInfo)
+	mock.lockWithTx.Unlock()
+	return mock.WithTxFunc(tx)
+}
+
+// WithTxCalls gets all the calls that were made to WithTx.
+// Check the length with:
+//
+//	len(mockedLLMProxyRepository.WithTxCalls())
+func (mock *LLMProxyRepositoryMock) WithTxCalls() []struct {
+	Tx *gorm.DB
+} {
+	var calls []struct {
+		Tx *gorm.DB
+	}
+	mock.lockWithTx.RLock()
+	calls = mock.calls.WithTx
+	mock.lockWithTx.RUnlock()
 	return calls
 }

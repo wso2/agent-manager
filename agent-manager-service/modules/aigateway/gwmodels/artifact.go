@@ -31,6 +31,7 @@ type Artifact struct {
 	Kind      string    `gorm:"column:kind" json:"kind"`
 	OUID      string    `gorm:"column:org_id" json:"-"`
 	InCatalog bool      `gorm:"column:in_catalog" json:"inCatalog"`
+	Origin    string    `gorm:"column:origin" json:"-"`
 	CreatedAt time.Time `gorm:"column:created_at" json:"created_at"`
 	UpdatedAt time.Time `gorm:"column:updated_at" json:"updated_at"`
 }
@@ -38,6 +39,17 @@ type Artifact struct {
 // TableName returns the table name for the Artifact model
 func (Artifact) TableName() string {
 	return "mod_ai_gateway_artifacts"
+}
+
+// Artifact origins: who created the artifact. An imported artifact is read-only in Agent Manager.
+const (
+	OriginControlPlane = "control_plane"
+	OriginGatewayAPI   = "gateway_api"
+)
+
+// Imported reports whether the artifact was created by a gateway rather than in Agent Manager.
+func (a *Artifact) Imported() bool {
+	return a.Origin == OriginGatewayAPI
 }
 
 // Artifact Kind constants
