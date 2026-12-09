@@ -223,3 +223,11 @@ enabled = false
 artifacts_dir = "/etc/api-platform-gateway/immutable_gateway/artifacts"
 [mcp]
 append_resource_path_to_backend = false
+# Off in the shared file, so the router makes no spans. On in gateway-runtime.toml,
+# so the policy engine sends its spans to the observability collector's port 4319
+# with the gateway key from OTEL_EXPORTER_OTLP_TRACES_HEADERS.
+[tracing]
+enabled = {{GATEWAY_TRACING}}
+endpoint = "otel-collector:4319"
+insecure = true
+sampling_rate = 1.0

@@ -44,6 +44,19 @@ jobs:
             .github/scripts/*.sh
         shell: bash
 
+      # gateway-runtime.toml is config.toml with the policy engine's tracing on.
+      - name: Check the gateway files render.sh writes
+        run: |
+          set -euo pipefail
+          out="$(mktemp -d)"
+          echo token > "$out/registration-token"
+          OUT_DIR="$out" GATEWAY_FILE_OWNER="$(id -u):$(id -g)" GATEWAY_CONTROLPLANE_HOST=amp-api:9243 \
+            GATEWAY_AMP_JWKS_URL=http://amp-api:8080/auth/external/jwks.json GATEWAY_HOST=gw.localhost \
+            sh deployments/compose/gateway/render.sh
+          test "$(diff "$out/config.toml" "$out/gateway-runtime.toml" | grep '^[<>] [^#]' || true)" = \
+            "$(printf '%s\n' '< enabled = false' '> enabled = true')"
+        shell: bash
+
       - name: Test carrying amp archives over in a promotion
         run: bash .github/scripts/test-promote-amp-archives.sh
         shell: bash
