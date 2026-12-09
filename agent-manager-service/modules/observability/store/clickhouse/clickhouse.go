@@ -432,6 +432,69 @@ func (r spanRow) details() store.SpanDetails {
 const spanColumns = `SpanId, SpanName, ParentSpanId, toUnixTimestamp64Nano(Timestamp) AS start_ns,
   Duration, SpanKind, StatusCode, StatusMessage, SpanAttributes['` + store.AttrSpanSource + `'] AS source`
 
+// gatewayFilter is the WHERE clause for the Scope organization's gateway spans,
+// which name no agent.
+func gatewayFilter(sc store.Scope, params map[string]string) string {
+	params["org"] = strParam(sc.OrgID)
+	return "org_id = {org:String} AND agent_id = '' AND " + attr(store.AttrSpanSource) + " = " + lit(store.SourceGateway)
+}
+
+// keptGatewaySpans reads the organization's gateway spans in the traces that
+// traces selects, within window, and returns per trace those that pass the
+// parent check against the Scope's spans of that trace in the same window.
+func (s *Store) keptGatewaySpans(ctx context.Context, sc store.Scope, traces, window string, params map[string]string) (map[string]map[string]bool, error) {
+	sql := "SELECT TraceId, SpanId, ParentSpanId, (TraceId, ParentSpanId) IN (SELECT TraceId, SpanId FROM " + Table +
+		" WHERE " + scopeFilter(sc, params) + traces + window + ") AS agent_parent FROM " + Table +
+		" WHERE " + gatewayFilter(sc, params) + traces + window
+	candidates := map[string][]store.GatewaySpan{}
+	parents := map[string]map[string]bool{}
+	err := s.c.query(ctx, sql, params, func(line []byte) error {
+		var r struct {
+			TraceID      string `json:"TraceId"`
+			SpanID       string `json:"SpanId"`
+			ParentSpanID string `json:"ParentSpanId"`
+			AgentParent  uint8  `json:"agent_parent"`
+		}
+		if err := json.Unmarshal(line, &r); err != nil {
+			return err
+		}
+		candidates[r.TraceID] = append(candidates[r.TraceID], store.GatewaySpan{SpanID: r.SpanID, ParentSpanID: r.ParentSpanID})
+		if r.AgentParent != 0 {
+			if parents[r.TraceID] == nil {
+				parents[r.TraceID] = map[string]bool{}
+			}
+			parents[r.TraceID][r.ParentSpanID] = true
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	kept := map[string]map[string]bool{}
+	for traceID, gw := range candidates {
+		if k := store.KeptGatewaySpans(parents[traceID], gw); len(k) > 0 {
+			kept[traceID] = k
+		}
+	}
+	return kept, nil
+}
+
+// withGatewaySpans widens a Scope filter to the kept gateway spans, bound as
+// gw_spans: (trace, span) pairs.
+func withGatewaySpans(sc store.Scope, scope string, kept map[string]map[string]bool, params map[string]string) string {
+	if len(kept) == 0 {
+		return scope
+	}
+	var pairs []string
+	for traceID, spans := range kept {
+		for spanID := range spans {
+			pairs = append(pairs, "("+lit(traceID)+","+lit(spanID)+")")
+		}
+	}
+	params["gw_spans"] = "[" + strings.Join(pairs, ",") + "]"
+	return "((" + scope + ") OR (" + gatewayFilter(sc, params) + " AND (TraceId, SpanId) IN {gw_spans:Array(Tuple(String, String))}))"
+}
+
 // spanListColumns are a span list's columns: spanColumns, the span's own token
 // counts, and whether it failed (store.Attrs.IsError).
 var spanListColumns = spanColumns + ", " + spanInputTokens + " AS input_tokens, " + spanOutputTokens +
@@ -462,7 +525,11 @@ func (s *Store) QueryTraceSpans(ctx context.Context, sc store.Scope, traceID str
 	if empty {
 		return &store.SpanPage{Spans: []store.Span{}}, nil
 	}
-	where := scopeFilter(sc, params) + " AND TraceId = {trace:String}" + window
+	kept, err := s.keptGatewaySpans(ctx, sc, " AND TraceId = {trace:String}", window, params)
+	if err != nil {
+		return nil, err
+	}
+	where := withGatewaySpans(sc, scopeFilter(sc, params), kept, params) + " AND TraceId = {trace:String}" + window
 	cols := spanListColumns
 	if q.IncludeAttributes {
 		cols += ", SpanAttributes, ResourceAttributes"
@@ -472,7 +539,7 @@ func (s *Store) QueryTraceSpans(ctx context.Context, sc store.Scope, traceID str
 		" WHERE " + where + " ORDER BY Timestamp " + dir + ", SpanId " + dir + limitClause(q.Limit, params)
 
 	page := &store.SpanPage{Spans: []store.Span{}}
-	err := s.c.query(ctx, sql, params, func(line []byte) error {
+	err = s.c.query(ctx, sql, params, func(line []byte) error {
 		var r spanRow
 		if err := json.Unmarshal(line, &r); err != nil {
 			return err
@@ -502,7 +569,11 @@ func (s *Store) QuerySpansByTrace(ctx context.Context, sc store.Scope, traceIDs 
 	if empty {
 		return pages, nil
 	}
-	where := scopeFilter(sc, params) + " AND TraceId IN {traces:Array(String)}" + window
+	kept, err := s.keptGatewaySpans(ctx, sc, " AND TraceId IN {traces:Array(String)}", window, params)
+	if err != nil {
+		return nil, err
+	}
+	where := withGatewaySpans(sc, scopeFilter(sc, params), kept, params) + " AND TraceId IN {traces:Array(String)}" + window
 	cols := "TraceId, " + spanListColumns
 	if q.IncludeAttributes {
 		cols += ", SpanAttributes, ResourceAttributes"
@@ -516,7 +587,7 @@ func (s *Store) QuerySpansByTrace(ctx context.Context, sc store.Scope, traceIDs 
 	sql := "SELECT " + cols + ", count() OVER (PARTITION BY TraceId) AS total FROM " + Table +
 		" WHERE " + where + " ORDER BY TraceId, Timestamp " + dir + ", SpanId " + dir + limit
 
-	err := s.c.query(ctx, sql, params, func(line []byte) error {
+	err = s.c.query(ctx, sql, params, func(line []byte) error {
 		var r spanRow
 		if err := json.Unmarshal(line, &r); err != nil {
 			return err
@@ -535,15 +606,33 @@ func (s *Store) QuerySpansByTrace(ctx context.Context, sc store.Scope, traceIDs 
 	return pages, nil
 }
 
-// GetSpanDetails reads one span of the Scope's trace.
+// GetSpanDetails reads one span of the Scope's trace, or one of the
+// organization's gateway spans that passes the parent check against it.
 func (s *Store) GetSpanDetails(ctx context.Context, sc store.Scope, traceID, spanID string) (*store.SpanDetails, error) {
 	if err := sc.Validate(); err != nil {
 		return nil, err
 	}
 	params := map[string]string{"trace": strParam(traceID), "span": strParam(spanID)}
-	where := scopeFilter(sc, params) + " AND TraceId = {trace:String} AND SpanId = {span:String}"
+	found, err := s.spanDetails(ctx, scopeFilter(sc, params), params)
+	if err != nil || found != nil {
+		return found, err
+	}
+	kept, err := s.keptGatewaySpans(ctx, sc, " AND TraceId = {trace:String}", "", params)
+	if err != nil {
+		return nil, err
+	}
+	if kept[traceID][spanID] {
+		if found, err = s.spanDetails(ctx, gatewayFilter(sc, params), params); err != nil || found != nil {
+			return found, err
+		}
+	}
+	return nil, store.ErrNotFound
+}
+
+// spanDetails reads the span bound as trace and span that where selects; nil when there is none.
+func (s *Store) spanDetails(ctx context.Context, where string, params map[string]string) (*store.SpanDetails, error) {
 	sql := "SELECT " + spanColumns + ", SpanAttributes, ResourceAttributes FROM " + Table +
-		" WHERE " + where + " LIMIT 1"
+		" WHERE " + where + " AND TraceId = {trace:String} AND SpanId = {span:String} LIMIT 1"
 
 	var found *store.SpanDetails
 	err := s.c.query(ctx, sql, params, func(line []byte) error {
@@ -557,9 +646,6 @@ func (s *Store) GetSpanDetails(ctx context.Context, sc store.Scope, traceID, spa
 	})
 	if err != nil {
 		return nil, err
-	}
-	if found == nil {
-		return nil, store.ErrNotFound
 	}
 	return found, nil
 }
