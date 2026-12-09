@@ -1,9 +1,9 @@
 # AMP Lite without Kubernetes: `docker compose up` from this directory.
 # Agent Manager's settings are in amp.yaml; .env is optional and only changes
 # images, host ports and ThunderID's network name. Secrets are generated on
-# first start and kept in the amp-secrets volume; the two other containers
-# read (the admin and PostgreSQL passwords) are copied to amp-shared-secrets,
-# the only secrets volume those containers mount. Each service publishes its
+# first start and kept in the amp-secrets volume; the one other containers
+# read (the admin password) is copied to amp-shared-secrets, the only secrets
+# volume those containers mount. Each service publishes its
 # own port; there is no ingress controller or reverse proxy. Browsers use the
 # public names (*.localhost resolves to 127.0.0.1); containers dial the
 # service names, and ThunderID's public URL stays the token issuer everywhere.
@@ -41,7 +41,7 @@ services:
     environment:
       AMP_CONFIG: /etc/amp/amp.yaml
       AMP_DATA_DIR: /var/lib/agent-manager
-      # The admin and PostgreSQL passwords, for the containers that read them.
+      # The admin password, for the containers that read it.
       AMP_SHARED_SECRETS_DIR: /out/shared-secrets
       # What only Compose knows: ports and service names.
       THUNDER_PORT: ${THUNDER_PORT:-8080}
@@ -109,36 +109,12 @@ services:
         aliases: ["${THUNDER_HOST:-thunder.amp.localhost}"]
     restart: unless-stopped
 
-  # --- Database (optional) ------------------------------------------------------
-  # SQLite is the default. With COMPOSE_PROFILES=postgres in .env and the db:
-  # block in amp.yaml set to postgres, amp-api uses this PostgreSQL instead;
-  # its password is generated with the other secrets.
-  postgres:
-    image: ${POSTGRES_IMAGE:-postgres:18-alpine}
-    profiles: ["postgres"]
-    environment:
-      POSTGRES_USER: amp
-      POSTGRES_PASSWORD_FILE: /amp/secrets/db-password
-      POSTGRES_DB: agent_manager
-    volumes:
-      - amp-shared-secrets:/amp/secrets:ro
-      - postgres-data:/var/lib/postgresql
-    depends_on:
-      amp-init:
-        condition: service_completed_successfully
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U amp -d agent_manager"]
-      interval: 3s
-      retries: 40
-    networks: [amp]
-    restart: unless-stopped
-
   # --- Agent Manager ------------------------------------------------------------
   # The API, and the console on the same port. Its settings are in amp.yaml;
   # what remains here is what only Compose knows.
   amp-api:
     image: ${AMP_API_IMAGE:-amp-api:lite}
-    command: ["serve", "--migrate"]
+    command: ["serve"]
     ports:
       - "${AMP_API_PORT:-9000}:8080"
       - "${AMP_INTERNAL_PORT:-9243}:9243"
@@ -181,9 +157,6 @@ services:
     depends_on:
       thunder:
         condition: service_healthy
-      postgres:
-        condition: service_healthy
-        required: false
     healthcheck:
       # amp checks itself, so the image needs no curl or wget.
       test: ["CMD", "amp", "health"]
@@ -242,7 +215,6 @@ volumes:
   thunder-db:
   thunder-certs:
   thunder-secrets:
-  postgres-data:
   amp-data:
   amp-secrets:
   amp-shared-secrets:

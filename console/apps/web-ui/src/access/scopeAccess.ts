@@ -28,8 +28,8 @@ const resource = (name: string) => ({
   write: { anyOf: crud(name) },
 });
 
-/** A resource of the AI Gateway module, whose scopes are amp:ai-gateway:<resource>.<action>. */
-const gatewayScope = (name: string, action: string) => `amp:ai-gateway:${name}.${action}`;
+/** A resource of the AI Gateway module, whose scopes are amp:ai_gateway:<resource>:<action>. */
+const gatewayScope = (name: string, action: string) => `amp:ai_gateway:${name}:${action}`;
 const gatewayResource = (name: string) => ({
   read: { anyOf: [gatewayScope(name, 'read')] },
   write: { anyOf: ['create', 'update', 'delete'].map((action) => gatewayScope(name, action)) },
@@ -37,16 +37,16 @@ const gatewayResource = (name: string) => ({
 
 const project = resource('project');
 const agent = resource('agent');
-const agentIdentity = gatewayResource('agent-identities');
-const gateway = gatewayResource('gateways');
-const llmProvider = gatewayResource('llm-providers');
-const llmProviderTemplate = gatewayResource('llm-provider-templates');
-const llmProxy = gatewayResource('llm-proxies');
-const mcpServer = gatewayResource('mcp-servers');
-const model = gatewayResource('models');
+const agentIdentity = gatewayResource('agent_identity');
+const gateway = gatewayResource('gateway');
+const llmProvider = gatewayResource('llm_provider');
+const llmProviderTemplate = gatewayResource('llm_provider_template');
+const llmProxy = gatewayResource('llm_proxy');
+const mcpServer = gatewayResource('mcp_server');
+const model = gatewayResource('model');
 const evaluator = resource('evaluator');
 const monitor = resource('monitor');
-const members = ['amp:org:invite-member', 'amp:org:remove-member'];
+const members = ['amp:org:invite_member', 'amp:org:remove_member'];
 const roleScopes = ['amp:role:read', ...crud('role')];
 const groupScopes = ['amp:group:read', ...crud('group')];
 
@@ -62,27 +62,27 @@ export const SCOPE_RULES: Record<keyof FeatureAccessConfig, ScopeRule> = {
   agent_identity_write: agentIdentity.write,
   gateway_read: gateway.read,
   gateway_write: gateway.write,
-  gateway_token_write: { anyOf: [gatewayScope('gateways', 'token-manage')] },
+  gateway_token_write: { anyOf: [gatewayScope('gateway', 'token_manage')] },
   llm_provider_read: llmProvider.read,
   llm_provider_write: llmProvider.write,
-  llm_provider_api_key_manage: { anyOf: [gatewayScope('llm-providers', 'api-key-manage')] },
+  llm_provider_api_key_manage: { anyOf: [gatewayScope('llm_provider', 'api_key_manage')] },
   llm_provider_template_read: llmProviderTemplate.read,
   llm_provider_template_write: llmProviderTemplate.write,
   llm_proxy_read: llmProxy.read,
   llm_proxy_write: llmProxy.write,
   mcp_server_read: mcpServer.read,
   mcp_server_write: mcpServer.write,
-  // Models and model endpoints share the models.* scopes.
+  // Models and model endpoints share the model:* scopes.
   model_read: model.read,
   model_write: model.write,
-  model_deploy: { anyOf: [gatewayScope('models', 'deploy')] },
-  model_api_key_manage: { anyOf: [gatewayScope('models', 'api-key-manage')] },
+  model_deploy: { anyOf: [gatewayScope('model', 'deploy')] },
+  model_api_key_manage: { anyOf: [gatewayScope('model', 'api_key_manage')] },
   // Subscription plans (the installable AI Hub module). Each action has its own scope, so a role
   // that may only deprecate plans doesn't get the edit page or the status switch.
-  subscription_plan_read: { anyOf: ['amp:ai-hub:plan-read'] },
-  subscription_plan_create: { anyOf: ['amp:ai-hub:plan-create'] },
-  subscription_plan_update: { anyOf: ['amp:ai-hub:plan-update'] },
-  subscription_plan_delete: { anyOf: ['amp:ai-hub:plan-delete'] },
+  subscription_plan_read: { anyOf: ['amp:ai_hub:plan:read'] },
+  subscription_plan_create: { anyOf: ['amp:ai_hub:plan:create'] },
+  subscription_plan_update: { anyOf: ['amp:ai_hub:plan:update'] },
+  subscription_plan_delete: { anyOf: ['amp:ai_hub:plan:delete'] },
   evaluator_read: evaluator.read,
   evaluator_write: evaluator.write,
   monitor_read: monitor.read,
@@ -90,15 +90,15 @@ export const SCOPE_RULES: Record<keyof FeatureAccessConfig, ScopeRule> = {
   monitor_execute: { anyOf: ['amp:monitor:execute'] },
   // The Users page has no read scope of its own; either member scope opens it.
   member_read: { anyOf: members },
-  member_invite: { anyOf: ['amp:org:invite-member'] },
-  member_remove: { anyOf: ['amp:org:remove-member'] },
+  member_invite: { anyOf: ['amp:org:invite_member'] },
+  member_remove: { anyOf: ['amp:org:remove_member'] },
   // Any role or group scope opens its page, as the nav did before.
   role_read: { anyOf: roleScopes },
   role_write: { anyOf: crud('role') },
   group_read: { anyOf: groupScopes },
   group_write: { anyOf: crud('group') },
-  agent_api_key_manage: { anyOf: [gatewayScope('agent-api-keys', 'manage')] },
-  agent_token_manage: { anyOf: ['amp:agent:token-manage'] },
+  agent_api_key_manage: { anyOf: [gatewayScope('agent_api_key', 'manage')] },
+  agent_token_manage: { anyOf: ['amp:agent:token_manage'] },
 };
 
 export function accessFromScopes(scopes: ReadonlySet<string>): FeatureAccessConfig {

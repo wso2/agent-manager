@@ -170,9 +170,18 @@ type AgentDocument struct {
 // AnnotationProjectID is the annotation that names the project a project-scoped document lives in.
 const AnnotationProjectID = "ai-control-plane.choreolabs.com/project-id"
 
+// AnnotationAgent is the annotation that names the agent an agent-scoped document (AgentModelConfig,
+// AgentMcpConfig) belongs to. Its value is the agent's handle, and it must match the agent in the request path.
+const AnnotationAgent = "ai-control-plane.choreolabs.com/agent"
+
 // projectAnnotations returns the annotations that place a document in project.
 func projectAnnotations(project string) map[string]string {
 	return map[string]string{AnnotationProjectID: project}
+}
+
+// agentAnnotations returns the annotations that place a document in project under agent.
+func agentAnnotations(project, agent string) map[string]string {
+	return map[string]string{AnnotationProjectID: project, AnnotationAgent: agent}
 }
 
 // Project is the project the agent document lives in.
@@ -922,20 +931,20 @@ type AgentConfigListResponse struct {
 	List  []AgentConfigDocument `json:"list"`
 }
 
-// NewModelConfigDocument returns a model configuration binding the agent to an LLM provider.
-func NewModelConfigDocument(project, name, provider string) AgentConfigDocument {
+// NewModelConfigDocument returns a model configuration binding agent to an LLM provider.
+func NewModelConfigDocument(project, agent, name, provider string) AgentConfigDocument {
 	return AgentConfigDocument{
 		APIVersion: AgentDocumentAPIVersion, Kind: "AgentModelConfig",
-		Metadata: AgentMetadata{Name: name, Annotations: projectAnnotations(project)},
+		Metadata: AgentMetadata{Name: name, Annotations: agentAnnotations(project, agent)},
 		Spec:     AgentConfigSpec{ProviderName: provider},
 	}
 }
 
-// NewMCPConfigDocument returns an MCP configuration binding the agent to an MCP proxy.
-func NewMCPConfigDocument(project, name, proxy string) AgentConfigDocument {
+// NewMCPConfigDocument returns an MCP configuration binding agent to an MCP proxy.
+func NewMCPConfigDocument(project, agent, name, proxy string) AgentConfigDocument {
 	return AgentConfigDocument{
 		APIVersion: AgentDocumentAPIVersion, Kind: "AgentMcpConfig",
-		Metadata: AgentMetadata{Name: name, Annotations: projectAnnotations(project)},
+		Metadata: AgentMetadata{Name: name, Annotations: agentAnnotations(project, agent)},
 		Spec:     AgentConfigSpec{ProxyName: proxy},
 	}
 }

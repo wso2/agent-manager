@@ -270,9 +270,11 @@ func (s *testSession) MCPTool(tool modkit.MCPTool, perm string, h modkit.MCPTool
 }
 
 func (s *testSession) can(_ context.Context, perm string) bool {
+	// As the module host resolves it: a core permission as it is, any other
+	// name one of the module's own.
 	full := rbac.Permission(perm)
-	if !strings.Contains(perm, ":") {
-		full = rbac.Permission(gwperm.Module + ":" + perm)
+	if !slices.Contains(rbac.CorePermissions, full) {
+		full = rbac.Permission(gwperm.Namespace + ":" + perm)
 	}
 	for _, sc := range s.scopes {
 		if sc == full.Scope() {

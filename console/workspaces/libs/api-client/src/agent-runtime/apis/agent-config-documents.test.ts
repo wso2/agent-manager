@@ -40,14 +40,14 @@ const modelDoc = {
 
 describe("agentConfigDocumentFromCreateRequest", () => {
   it("binds the default environment's provider", () => {
-    const doc = agentConfigDocumentFromCreateRequest("AgentModelConfig", "p1", {
+    const doc = agentConfigDocumentFromCreateRequest("AgentModelConfig", "p1", "bot", {
       name: "chat", type: "llm", description: "d",
       envMappings: { dev: { providerName: "other", configuration: {} }, default: { providerName: "openai", configuration: { policies } } },
     } as never);
     expect(doc).toEqual({
       apiVersion: "ai-control-plane.choreolabs.com/v1",
       kind: "AgentModelConfig",
-      metadata: { name: "chat", annotations: { "ai-control-plane.choreolabs.com/project-id": "p1" } },
+      metadata: { name: "chat", annotations: { "ai-control-plane.choreolabs.com/project-id": "p1", "ai-control-plane.choreolabs.com/agent": "bot" } },
       spec: { description: "d", providerName: "openai", configuration: { policies }, environmentVariables: undefined },
     });
   });
@@ -55,7 +55,7 @@ describe("agentConfigDocumentFromCreateRequest", () => {
   it.each([
     [{ proxyName: "a" }], [{ proxyId: "a" }], [{ mcpProxyName: "a" }], [{ mcpProxyId: "a" }], [{ providerName: "a" }],
   ])("names an MCP config's proxy from %j", (mapping) => {
-    const doc = agentConfigDocumentFromCreateRequest("AgentMcpConfig", "p1", {
+    const doc = agentConfigDocumentFromCreateRequest("AgentMcpConfig", "p1", "bot", {
       name: "tools", type: "mcp", envMappings: { only: { ...mapping, configuration: {} } },
     } as never);
     expect(doc.spec.proxyName).toBe("a");
@@ -65,14 +65,14 @@ describe("agentConfigDocumentFromCreateRequest", () => {
 
 describe("agentConfigDocumentFromUpdateRequest", () => {
   it("keeps what the update omits", () => {
-    const doc = agentConfigDocumentFromUpdateRequest("AgentModelConfig", "p1", { description: "new" }, modelDoc);
-    expect(doc.metadata).toEqual({ name: "chat", annotations: { "ai-control-plane.choreolabs.com/project-id": "p1" } });
+    const doc = agentConfigDocumentFromUpdateRequest("AgentModelConfig", "p1", "bot", { description: "new" }, modelDoc);
+    expect(doc.metadata).toEqual({ name: "chat", annotations: { "ai-control-plane.choreolabs.com/project-id": "p1", "ai-control-plane.choreolabs.com/agent": "bot" } });
     expect(doc.spec).toEqual({ ...modelDoc.spec, description: "new" });
     expect(doc).not.toHaveProperty("status");
   });
 
   it("renames and re-points the provider", () => {
-    const doc = agentConfigDocumentFromUpdateRequest("AgentModelConfig", "p1", {
+    const doc = agentConfigDocumentFromUpdateRequest("AgentModelConfig", "p1", "bot", {
       name: "chat2", envMappings: { default: { providerName: "anthropic", configuration: {} } },
     } as never, modelDoc);
     expect(doc.metadata.name).toBe("chat2");

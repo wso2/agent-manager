@@ -202,7 +202,7 @@ export function useDeleteModel(options?: ModelMutationOptions) {
   });
 }
 
-// Model API keys (need models.api-key-manage; gate with `enabled`).
+// Model API keys (need model:api_key_manage; gate with `enabled`).
 
 export function useListModelAPIKeys(
   params: ListModelAPIKeysPathParams,

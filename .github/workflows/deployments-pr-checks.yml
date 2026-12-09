@@ -51,19 +51,17 @@ jobs:
           docker compose config -q
           docker compose -f docker-compose.yml -f docker-compose.build.yml -f docker-compose.dev.yml config -q
           docker compose -f docker-compose.yml -f docker-compose.build.yml -f docker-compose.core.yml config -q
-          COMPOSE_PROFILES=postgres docker compose -f docker-compose.yml -f docker-compose.postgres.yml config -q
           # Every profile without the observability overlays, as make
           # down-core and reset-core name them: the build overlay alone
           # declares no observability service.
-          docker compose -f docker-compose.yml -f docker-compose.build.yml --profile postgres --profile observability config -q
-          docker compose -f docker-compose.yml -f docker-compose.build.yml -f docker-compose.core.yml --profile postgres --profile observability config -q
+          docker compose -f docker-compose.yml -f docker-compose.build.yml --profile observability config -q
+          docker compose -f docker-compose.yml -f docker-compose.build.yml -f docker-compose.core.yml --profile observability config -q
           # The observability overlay alone (your own ClickHouse); with the
-          # bundled ClickHouse, alone, with PostgreSQL and with dev (after the
-          # overlays, as make orders them); and dev with your own.
+          # bundled ClickHouse, alone and with dev (after the overlays, as make
+          # orders them); and dev with your own.
           obs="-f docker-compose.observability.yml -f docker-compose.observability-clickhouse.yml"
           docker compose -f docker-compose.yml -f docker-compose.observability.yml --profile observability config -q
           docker compose -f docker-compose.yml $obs --profile observability config -q
-          docker compose -f docker-compose.yml -f docker-compose.postgres.yml $obs --profile postgres --profile observability config -q
           docker compose -f docker-compose.yml -f docker-compose.build.yml $obs -f docker-compose.observability-build.yml -f docker-compose.dev.yml --profile observability config -q
           own=(-f docker-compose.yml -f docker-compose.build.yml -f docker-compose.observability.yml -f docker-compose.observability-build.yml -f docker-compose.dev.yml --profile observability)
           docker compose "${own[@]}" config -q
@@ -91,7 +89,6 @@ jobs:
           combos=(
             "-f docker-compose.yml -f docker-compose.observability.yml"
             "-f docker-compose.yml -f docker-compose.observability.yml -f docker-compose.observability-clickhouse.yml"
-            "-f docker-compose.yml -f docker-compose.postgres.yml -f docker-compose.observability.yml -f docker-compose.observability-clickhouse.yml --profile postgres"
             "-f docker-compose.yml -f docker-compose.build.yml -f docker-compose.observability.yml -f docker-compose.observability-clickhouse.yml -f docker-compose.observability-build.yml -f docker-compose.dev.yml"
             "-f docker-compose.yml -f docker-compose.build.yml -f docker-compose.observability.yml -f docker-compose.observability-build.yml -f docker-compose.dev.yml"
           )
@@ -185,7 +182,7 @@ jobs:
           cd "$work"
           bash .github/scripts/pin-standalone-images.sh v0.0.0-check ghcr.io/wso2
           bash .github/scripts/build-standalone-bundle.sh 0.0.0-check dist
-          mkdir unpacked && tar xzf dist/wso2-agent-manager-standalone-0.0.0-check.tar.gz -C unpacked
+          mkdir unpacked && tar xzf dist/choreo-agent-manager-standalone-0.0.0-check.tar.gz -C unpacked
           cd unpacked/standalone
           test ! -e docker-compose.build.yml && test ! -e docker-compose.dev.yml && test ! -e docker-compose.core.yml
           test ! -e docker-compose.observability-build.yml
@@ -209,8 +206,8 @@ jobs:
           test -z "$(docker compose config --services | grep -x clickhouse || true)"
           # The .zip (for Windows) holds the same files as the .tar.gz.
           cd "$work"
-          diff <(tar -tzf dist/wso2-agent-manager-standalone-0.0.0-check.tar.gz | sort) \
-            <(unzip -Z1 dist/wso2-agent-manager-standalone-0.0.0-check.zip | sort)
+          diff <(tar -tzf dist/choreo-agent-manager-standalone-0.0.0-check.tar.gz | sort) \
+            <(unzip -Z1 dist/choreo-agent-manager-standalone-0.0.0-check.zip | sort)
         shell: bash
 
   observability-data-plane-config:

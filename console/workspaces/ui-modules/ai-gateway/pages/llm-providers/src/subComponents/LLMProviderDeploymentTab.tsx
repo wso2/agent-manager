@@ -23,6 +23,7 @@ import type {
 } from "@agent-management-platform/types";
 import {
   modelErrorFromError,
+  useListGateways,
   useListLLMDeployments,
 } from "@agent-management-platform/api-client";
 import {
@@ -46,7 +47,7 @@ export type LLMProviderDeploymentTabProps = {
 const sameGatewaySet = (a: string[], b: string[]): boolean => {
   const setA = new Set(a);
   const setB = new Set(b);
-  return setA.size === setB.size && [...setA].every((uuid) => setB.has(uuid));
+  return setA.size === setB.size && [...setA].every((handle) => setB.has(handle));
 };
 
 export function LLMProviderDeploymentTab({
@@ -59,6 +60,7 @@ export function LLMProviderDeploymentTab({
 }: LLMProviderDeploymentTabProps) {
   const { canWrite } = useResourceAccess("llm_provider");
   const seededRef = useRef<{ uuid: string; gateways: string[] } | null>(null);
+  // Gateway handles (metadata.name), the form spec.gateways takes.
   const [selectedGatewayIds, setSelectedGatewayIds] = useState<string[]>([]);
   const [isSelectionValid, setIsSelectionValid] = useState(true);
   const [status, setStatus] = useState<{
@@ -96,14 +98,26 @@ export function LLMProviderDeploymentTab({
       providerId: providerId ?? "",
     });
 
-  // Undefined until the deployments list arrives, so the selector falls back
-  // to locking the whole requested set.
+  // Deployment rows name their gateway by UUID; the gateway list translates
+  // them to the handles the placement uses. Same query as the selector's, so
+  // it shares the cache.
+  const { data: gatewaysData, isLoading: isLoadingGateways } = useListGateways(
+    { orgName: orgName ?? "" },
+    { limit: 500 },
+  );
+
+  // Undefined until the deployments and gateway lists arrive, so the selector
+  // falls back to locking the whole requested set.
   const gatewayStatuses = useMemo(
     () =>
-      deployments
-        ? requestedGatewayStatuses(deployments, requestedGatewayIds)
+      deployments && gatewaysData
+        ? requestedGatewayStatuses(
+            deployments,
+            requestedGatewayIds,
+            gatewaysData.gateways,
+          )
         : undefined,
-    [deployments, requestedGatewayIds],
+    [deployments, gatewaysData, requestedGatewayIds],
   );
 
   // Only a gateway that finished deploying has a placement to protect.
@@ -111,7 +125,7 @@ export function LLMProviderDeploymentTab({
     () =>
       gatewayStatuses
         ? requestedGatewayIds.filter(
-            (uuid) => gatewayStatuses.get(uuid)?.status === "DEPLOYED",
+            (handle) => gatewayStatuses.get(handle)?.status === "DEPLOYED",
           )
         : requestedGatewayIds,
     [gatewayStatuses, requestedGatewayIds],
@@ -183,7 +197,7 @@ export function LLMProviderDeploymentTab({
     void runUpdate();
   }, [providerData, selectedGatewayIds, addConfirmation, runUpdate]);
 
-  if (isLoading || isLoadingDeployments) {
+  if (isLoading || isLoadingDeployments || isLoadingGateways) {
     return (
       <Stack spacing={1}>
         {[1, 2, 3].map((i) => (

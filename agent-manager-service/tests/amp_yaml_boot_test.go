@@ -65,7 +65,7 @@ func TestServeFromAmpYAMLAlone(t *testing.T) {
 		logs, err := os.Create(logPath)
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = logs.Close() })
-		cmd := exec.Command(bin, "serve", "--migrate")
+		cmd := exec.Command(bin, "serve")
 		cmd.Dir = dir
 		cmd.Env = []string{"AMP_CONFIG=" + cfg, "PATH=" + os.Getenv("PATH"), "HOME=" + dir}
 		cmd.Stdout, cmd.Stderr = logs, logs

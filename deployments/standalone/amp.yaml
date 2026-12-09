@@ -6,8 +6,9 @@
 # (optional). The API port and ThunderID's host and port appear in both
 # files: change them together.
 #
-# Secrets are generated on first start and kept in the amp-secrets volume.
-# Read one with: docker compose exec amp-api amp secret show admin-password
+# Secrets other than the admin password (admin unless set below) are
+# generated on first start and kept in the amp-secrets volume.
+# Read one with: docker compose exec amp-api amp secret show <name>
 # To bring your own, set it here, for example as a reference:
 #   idp: {client_secret: "${file:/run/secrets/amp-api-client-secret}"}
 
@@ -26,21 +27,31 @@ auth:
   mode: file
 
 amp:
+  # The console admin signs in as admin / admin unless you set these before
+  # the first start. A changed username applies to file sign-in only; the
+  # bundled ThunderID's admin stays "admin".
+  #admin_username: admin
+  #admin_password: admin
   # Console users besides admin: name:password[:admin], comma-separated.
   default_users: ""
 
 db:
-  # sqlite (in the amp-data volume). For the bundled PostgreSQL, run
-  # `make up DB=postgres` (docker-compose.postgres.yml), or set
-  # COMPOSE_PROFILES=postgres in .env and driver: postgres, host: postgres,
-  # user: amp, name: agent_manager here. Its password is generated.
+  # sqlite (in the amp-data volume). For PostgreSQL, create its tables first
+  # (db/postgres/README.md), then replace this block:
+  #   driver: postgres
+  #   host: db.example.internal
+  #   port: 5432
+  #   name: agent_manager
+  #   user: amp_app
+  #   password: "${file:/run/secrets/amp-db-password}"
+  #   ssl_mode: verify-full
   driver: sqlite
 
 events:
   mode: embedded
 
 console:
-  docs_url: https://wso2.com/agent-platform/docs/next
+  docs_url: https://choreolabs.com/agent-platform/docs/next
   # Console UI modules to turn on besides those the API's modules offer,
   # e.g. "agent-runtime agent-portal".
   ui_modules_enable: ""

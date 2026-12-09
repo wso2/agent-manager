@@ -37,7 +37,7 @@ import (
 )
 
 var _ = Describe("Subscription Plans offered by an MCP proxy", Label("ai-hub", "subscription-plans", "mcp-proxy"), Ordered, func() {
-	var planID, proxyID, otherProxyID, envUUID, gatewayID string
+	var planID, proxyID, otherProxyID, envUUID, gatewayHandle string
 
 	proxySpec := func(id string, plans ...string) framework.MCPProxySpec {
 		ctxPath := "/" + id
@@ -47,7 +47,7 @@ var _ = Describe("Subscription Plans offered by an MCP proxy", Label("ai-hub", "
 			Endpoints: []framework.MCPProxyEndpoint{{
 				ID:       "primary",
 				Upstream: framework.UpstreamConfig{Main: &framework.UpstreamEndpoint{URL: &upstream}},
-				Gateways: []string{gatewayID},
+				Gateways: []string{gatewayHandle},
 			}},
 			SubscriptionPlans: plans,
 		}
@@ -61,7 +61,7 @@ var _ = Describe("Subscription Plans offered by an MCP proxy", Label("ai-hub", "
 
 	BeforeAll(func() {
 		skipWithoutAIHub()
-		gatewayID, envUUID = gateway.WaitForActiveGatewayForEnvWithEnvUUID(Client, Cfg.DefaultOrg, Cfg.DefaultEnv, 3*time.Minute)
+		_, gatewayHandle, envUUID = gateway.WaitForActiveGatewayRef(Client, Cfg.DefaultOrg, Cfg.DefaultEnv, 3*time.Minute)
 		Expect(envUUID).NotTo(BeEmpty(), "expected an environment UUID for %s", Cfg.DefaultEnv)
 		suffix := uuid.New().String()[:8]
 		planID = "e2e-test-offered-plan-" + suffix

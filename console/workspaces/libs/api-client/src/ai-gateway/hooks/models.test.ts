@@ -116,7 +116,7 @@ describeQueryHooks("Model queries", [
     name: "useListModelAPIKeys",
     use: () => useListModelAPIKeys(model),
     api: m.listModelAPIKeys, args: [model], key: ["model-api-keys", model],
-    // Users without models.api-key-manage never call it.
+    // Users without model:api_key_manage never call it.
     idle: [() => useListModelAPIKeys(model, { enabled: false })],
   },
   {

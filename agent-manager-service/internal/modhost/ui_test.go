@@ -53,11 +53,11 @@ func TestUIListsActiveModulesWithResolvedPermissions(t *testing.T) {
 	require.Len(t, got, 1)
 	assert.Equal(t, "t-ui", got[0].Name)
 	assert.Equal(t, []modhost.UIEntry{
-		{ID: "widgets/list", Permission: "t-ui:view"},
+		{ID: "widgets/list", Permission: "t_ui:view"},
 		{ID: "widgets/agents", Permission: "agent:read"},
 		{ID: "widgets/open"},
 	}, got[0].Pages)
-	assert.Equal(t, []modhost.UIEntry{{ID: "list", Label: "Widgets", Permission: "t-ui:view"}}, got[0].Nav)
+	assert.Equal(t, []modhost.UIEntry{{ID: "list", Label: "Widgets", Permission: "t_ui:view"}}, got[0].Nav)
 
 	require.NoError(t, h.Disable(ctx, "t-ui"))
 	assert.Empty(t, h.UI())

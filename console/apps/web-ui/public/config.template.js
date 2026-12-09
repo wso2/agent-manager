@@ -112,8 +112,8 @@ window.__RUNTIME_CONFIG__ = {
   maxRequestBodyBytes: '$MAX_REQUEST_BODY_BYTES',
   docsUrl: '$DOCS_URL',
   footerLinks: {
-    privacyPolicyUrl: 'https://wso2.com/agent-platform/agent-manager/',
-    termsOfUseUrl: 'https://wso2.com/agent-platform/agent-manager/',
+    privacyPolicyUrl: 'https://choreolabs.com/agent-platform/agent-manager/',
+    termsOfUseUrl: 'https://choreolabs.com/agent-platform/agent-manager/',
     supportUrl: 'https://discord.com/invite/wso2',
   },
   instrumentationDocLinks: {

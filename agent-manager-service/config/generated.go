@@ -33,7 +33,6 @@ var GeneratedSecrets = map[string]string{
 	"THUNDER_CLIENT_SECRET":            "amp-system-client-secret",
 	"AMP_ADMIN_PASSWORD":               "admin-password",
 	"MODULE_AI_GATEWAY_ADMIN_PASSWORD": "gateway-admin-password",
-	"DB_PASSWORD":                      "db-password",
 }
 
 // GeneratedFile is the file a generated secret is kept in.

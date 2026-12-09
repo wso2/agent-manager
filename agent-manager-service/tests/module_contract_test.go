@@ -42,6 +42,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/coreext"
 	"github.com/wso2/agent-manager/agent-manager-service/db"
+	"github.com/wso2/agent-manager/agent-manager-service/db/dbtest"
 	"github.com/wso2/agent-manager/agent-manager-service/internal/modhost"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
@@ -109,11 +110,13 @@ func newModuleWorld(t *testing.T) moduleWorld {
 	ctx, cancel := context.WithCancel(context.Background())
 	database := db.DB(context.Background())
 	log := slog.New(slog.DiscardHandler)
-	host := modhost.NewWith(database, config.GetConfig().Database.Driver, log,
-		[]modkit.Module{testmod.Module(), testmod.Consumer()})
+	mods := []modkit.Module{testmod.Module(), testmod.Consumer()}
+	host := modhost.NewWith(database, config.GetConfig().Database.Driver, log, mods)
 	host.PollInterval = 50 * time.Millisecond
 	host.EventRetryBase = 200 * time.Millisecond
-	_, err := host.Migrate(ctx)
+	// The server's login cannot create tables; the test module's are created
+	// as the database's owner would.
+	_, err := modhost.NewWith(dbtest.AdminDB(t), config.GetConfig().Database.Driver, log, mods).Migrate(ctx)
 	require.NoError(t, err)
 
 	org := uuid.Must(uuid.NewV7()).String()
@@ -125,7 +128,7 @@ func newModuleWorld(t *testing.T) moduleWorld {
 		require.NoError(t, err)
 		return p
 	}
-	full := params(moduleAuth(org, handle, "amp:testmod:widget-read", "amp:testmod:widget-write"))
+	full := params(moduleAuth(org, handle, "amp:testmod:widget:read", "amp:testmod:widget:write"))
 	limited := params(moduleAuth(org, handle))
 
 	stop, err := app.StartModules(ctx, host, database, full)

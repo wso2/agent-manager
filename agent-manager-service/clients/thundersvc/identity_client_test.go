@@ -754,12 +754,15 @@ func TestListAMPPermissions_DescendsIntoAnchorResourceChildren(t *testing.T) {
 				"resources":    []any{map[string]string{"id": "child-1", "handle": "org", "name": "Organization"}},
 				"totalResults": 1,
 			})
+		case r.Method == http.MethodGet && r.URL.Path == "/resource-servers/amp-rs/resources":
+			// A leaf resource: no children.
+			_ = json.NewEncoder(w).Encode(map[string]any{"resources": []any{}, "totalResults": 0})
 		case r.Method == http.MethodGet && r.URL.Path == "/resource-servers/amp-rs/resources/anchor-1/actions":
 			_ = json.NewEncoder(w).Encode(map[string]any{"actions": []any{}, "totalResults": 0})
 		case r.Method == http.MethodGet && r.URL.Path == "/resource-servers/amp-rs/resources/child-1/actions":
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"actions": []any{map[string]string{
-					"id": "act-1", "handle": "view", "name": "View", "permission": "amp:org:view",
+					"id": "act-1", "handle": "view", "name": "View", "permission": "amp:org:read",
 				}},
 				"totalResults": 1,
 			})
@@ -773,9 +776,48 @@ func TestListAMPPermissions_DescendsIntoAnchorResourceChildren(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "amp-rs", rsID)
 	require.Len(t, perms, 1, "the anchor resource's own child permission must be included, not just the (action-less) anchor itself")
-	assert.Equal(t, "amp:org:view", perms[0].Name)
+	assert.Equal(t, "amp:org:read", perms[0].Name)
 	assert.Equal(t, "Organization", perms[0].ResourceName)
 	assert.Equal(t, "View", perms[0].ActionName)
+}
+
+// TestListAMPPermissions_DescendsIntoModuleResources: a module's permissions
+// sit two levels below the anchor (amp > ai_gateway > llm_provider), and an
+// action Thunder returns without its computed permission is named from the
+// whole path below the anchor.
+func TestListAMPPermissions_DescendsIntoModuleResources(t *testing.T) {
+	children := map[string][]any{
+		"":         {map[string]string{"id": "anchor-1", "handle": "amp", "name": "Agent Manager"}},
+		"anchor-1": {map[string]string{"id": "ns-1", "handle": "ai_gateway", "name": "AI Gateway"}},
+		"ns-1":     {map[string]string{"id": "res-1", "handle": "llm_provider", "name": "llm provider"}},
+	}
+	srv := newTestThunderServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/resource-servers":
+			_ = json.NewEncoder(w).Encode(map[string]any{"resourceServers": []any{map[string]string{"id": "amp-rs", "identifier": "urn:wso2:amp"}}, "totalResults": 1})
+		case r.Method == http.MethodGet && r.URL.Path == "/resource-servers/amp-rs/resources":
+			page := children[r.URL.Query().Get("parentId")]
+			if page == nil {
+				page = []any{}
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"resources": page, "totalResults": len(page)})
+		case r.Method == http.MethodGet && r.URL.Path == "/resource-servers/amp-rs/resources/res-1/actions":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"actions":      []any{map[string]string{"id": "act-1", "handle": "read", "name": "Read LLM Providers"}},
+				"totalResults": 1,
+			})
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/actions"):
+			_ = json.NewEncoder(w).Encode(map[string]any{"actions": []any{}, "totalResults": 0})
+		default:
+			t.Fatalf("unexpected call %s %s", r.Method, r.URL.Path)
+		}
+	})
+	defer srv.Close()
+	client := NewIdentityClient(srv.URL, "sys-client", "sys-secret")
+	perms, _, err := client.ListAMPPermissions(context.Background())
+	require.NoError(t, err)
+	require.Len(t, perms, 1)
+	assert.Equal(t, "ai_gateway:llm_provider:read", perms[0].Name)
 }
 
 // TestListAMPPermissions_PaginatesMoreThan20ChildrenUnderAnchor mirrors the
@@ -798,6 +840,9 @@ func TestListAMPPermissions_PaginatesMoreThan20ChildrenUnderAnchor(t *testing.T)
 				page = append(page, map[string]string{"id": fmt.Sprintf("child-%d", i), "handle": fmt.Sprintf("res-%d", i), "name": fmt.Sprintf("Resource %d", i)})
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"resources": page, "totalResults": childCount})
+		case r.Method == http.MethodGet && r.URL.Path == "/resource-servers/amp-rs/resources":
+			// A leaf resource: no children.
+			_ = json.NewEncoder(w).Encode(map[string]any{"resources": []any{}, "totalResults": 0})
 		case r.Method == http.MethodGet && r.URL.Path == "/resource-servers/amp-rs/resources/anchor-1/actions":
 			_ = json.NewEncoder(w).Encode(map[string]any{"actions": []any{}, "totalResults": 0})
 		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/resource-servers/amp-rs/resources/child-"):

@@ -40,7 +40,7 @@ import (
 )
 
 // Name is the module's name: its routes are under /m/ai-hub (the plans API at /m/ai-hub/subscription-plans),
-// its tables are mod_ai_hub_*, and its permissions are ai-hub:plan-<verb>.
+// its tables are mod_ai_hub_*, and its permissions are ai_hub:plan:<verb>.
 const Name = "ai-hub"
 
 // EventPlanChanged is published, in the same transaction, when a plan is created, updated or deprecated. Gateways
@@ -51,27 +51,27 @@ const EventPlanChanged = Name + ".plan_changed"
 // deleted, with a subplanv1.SubscriptionChange. The AI Gateway sends the change to the organization's gateways.
 const EventSubscriptionChanged = Name + ".subscription_changed"
 
-// Permissions, by their short names: the host names them ai-hub:<name>, and each action
+// Permissions, by their short names: the host names them ai_hub:<name>, and each action
 // has its own, so the audit trail names it.
 const (
-	PermPlanRead   = "plan-read"
-	PermPlanCreate = "plan-create"
-	PermPlanUpdate = "plan-update"
-	PermPlanDelete = "plan-delete"
+	PermPlanRead   = "plan:read"
+	PermPlanCreate = "plan:create"
+	PermPlanUpdate = "plan:update"
+	PermPlanDelete = "plan:delete"
 
-	PermWebhookSecretRead   = "webhook-secret-read"
-	PermWebhookSecretCreate = "webhook-secret-create"
-	PermWebhookSecretRotate = "webhook-secret-rotate"
-	PermWebhookSecretDelete = "webhook-secret-delete"
+	PermWebhookSecretRead   = "webhook_secret:read"
+	PermWebhookSecretCreate = "webhook_secret:create"
+	PermWebhookSecretRotate = "webhook_secret:rotate"
+	PermWebhookSecretDelete = "webhook_secret:delete"
 )
 
 // ActionPortalSync is the audit action of a developer portal's webhook delivery, which creates, changes or
 // deletes a plan or a subscription.
-const ActionPortalSync = "portal-sync"
+const ActionPortalSync = "portal:sync"
 
 // ActionWebhookSecretVersionDelete is the audit action of deleting one version of a webhook secret, which the
 // webhook-secret-delete permission gates with deleting the whole secret.
-const ActionWebhookSecretVersionDelete = "webhook-secret-versions.delete"
+const ActionWebhookSecretVersionDelete = "webhook_secret:version_delete"
 
 // auditResourceWebhookSecret and auditDetailVersion name, in the audit records of webhook secret changes, the secret
 // and the version made or removed.

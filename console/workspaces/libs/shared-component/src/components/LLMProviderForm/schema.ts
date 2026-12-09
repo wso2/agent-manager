@@ -107,6 +107,7 @@ export const addLLMProviderSchema = z.object({
     .refine((v) => !v || DURATION_PATTERN.test(v), "Enter a duration like 5s, 500ms, or 1m")
     .optional()
     .or(z.literal("")),
+  // Gateway handles (metadata.name), sent as spec.gateways.
   gatewayIds: z.array(z.string()).optional(),
   /** "route" (default): the provider's own API route; "none": Models only. */
   exposure: z.enum(["route", "none"]).optional(),

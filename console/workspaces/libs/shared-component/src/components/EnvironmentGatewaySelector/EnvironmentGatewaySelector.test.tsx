@@ -60,16 +60,18 @@ const makeEnvironment = (id: string, name: string): Environment => ({
 });
 
 // A gateway belongs to exactly one environment; the wire shape is an array.
+// The selector keys gateways by handle (name), so the UUID deliberately differs:
+// a selector that emitted or matched UUIDs would fail these tests.
 const makeGateway = (
-  uuid: string,
+  name: string,
   envId: string,
   gatewayType: GatewayType = "EGRESS",
   hosting: GatewayHosting = "MANAGED",
 ): GatewayResponse => ({
-  uuid,
+  uuid: `uuid-of-${name}`,
   organizationName: "org",
-  name: uuid,
-  displayName: `Gateway ${uuid}`,
+  name,
+  displayName: `Gateway ${name}`,
   gatewayType,
   hosting,
   vhost: "example.com",
@@ -548,7 +550,7 @@ interface Fixture {
   gateways: GatewayResponse[];
   lockedGatewayIds: string[];
   initialValue: string[];
-  envIdByUuid: Record<string, string | undefined>;
+  envIdByHandle: Record<string, string | undefined>;
 }
 
 const generateFixture = (rand: () => number): Fixture => {
@@ -564,28 +566,28 @@ const generateFixture = (rand: () => number): Fixture => {
     ),
   );
 
-  const envIdByUuid: Record<string, string | undefined> = {};
+  const envIdByHandle: Record<string, string | undefined> = {};
   gateways.forEach((gateway) => {
-    envIdByUuid[gateway.uuid] = gateway.environments?.[0]?.id;
+    envIdByHandle[gateway.name] = gateway.environments?.[0]?.id;
   });
 
   const lockedGatewayIds: string[] = [];
   const lockedEnvIds = new Set<string>();
   gateways.forEach((gateway) => {
     if (rand() >= 0.35) return;
-    const envId = envIdByUuid[gateway.uuid];
+    const envId = envIdByHandle[gateway.name];
     if (!envId || lockedEnvIds.has(envId)) return;
-    lockedGatewayIds.push(gateway.uuid);
+    lockedGatewayIds.push(gateway.name);
     lockedEnvIds.add(envId);
   });
 
   const initialValue = [...lockedGatewayIds];
   if (rand() < 0.3) {
     initialValue.push("ghost-gw");
-    envIdByUuid["ghost-gw"] = undefined;
+    envIdByHandle["ghost-gw"] = undefined;
   }
 
-  return { environments, gateways, lockedGatewayIds, initialValue, envIdByUuid };
+  return { environments, gateways, lockedGatewayIds, initialValue, envIdByHandle };
 };
 
 const performRandomAction = (rand: () => number) => {
@@ -634,8 +636,8 @@ describe("EnvironmentGatewaySelectorView placement invariant", () => {
         for (; verified < emissions.length; verified += 1) {
           const emitted = emissions[verified];
           const coveredEnvIds = new Set<string>();
-          emitted.forEach((uuid) => {
-            const envId = fixture.envIdByUuid[uuid];
+          emitted.forEach((handle) => {
+            const envId = fixture.envIdByHandle[handle];
             if (!envId) return;
             if (coveredEnvIds.has(envId)) {
               throw new Error(

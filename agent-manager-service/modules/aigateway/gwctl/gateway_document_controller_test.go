@@ -118,7 +118,7 @@ func TestRegisterGateway_SelfHostedInTheDefaultEnvironment(t *testing.T) {
 	assert.Equal(t, "rack 4", *doc.Spec.Description)
 	assert.Equal(t, map[string]interface{}{"site": "berlin"}, doc.Spec.Properties)
 
-	event := audit.BuildEvent(ctx, "ai-gateway:gateways.create")
+	event := audit.BuildEvent(ctx, "ai_gateway:gateway:create")
 	assert.Equal(t, "ai", event.Details["gatewayType"])
 	assert.Equal(t, "https://edge.example.com", event.Details["vhost"], "the record carries the stored vhost")
 }

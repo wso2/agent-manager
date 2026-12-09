@@ -11,7 +11,7 @@ Agent Manager reads each setting from, first found:
 5. for a generated secret, its file in the secrets directory (`amp secret list`);
 6. its default.
 
-A value in `amp.yaml` can be a reference: `${env:NAME}` or `${file:/path}`, optionally with a default (`${env:NAME:-default}`). A reference that does not resolve stops startup when `amp.yaml`'s value is the one used, or when nothing reads that setting; a setting the environment overrides may hold one. `amp serve` generates the secrets marked _generated_ on first run when nothing sets them, and keeps them; `amp init` generates them all except `ENCRYPTION_KEY`, which only `amp serve` creates because it first checks that the database holds no data. Both generate `DB_PASSWORD` only when the database is PostgreSQL. For these secrets, an empty value or an empty file counts as unset. A generated secret's file that exists but cannot be read stops startup and is never replaced.
+A value in `amp.yaml` can be a reference: `${env:NAME}` or `${file:/path}`, optionally with a default (`${env:NAME:-default}`). A reference that does not resolve stops startup when `amp.yaml`'s value is the one used, or when nothing reads that setting; a setting the environment overrides may hold one. `amp serve` generates the secrets marked _generated_ on first run when nothing sets them, and keeps them; `amp init` generates them all except `ENCRYPTION_KEY`, which only `amp serve` creates because it first checks that the database holds no data. For these secrets, an empty value or an empty file counts as unset. A generated secret's file that exists but cannot be read stops startup and is never replaced.
 
 ## Public URLs
 
@@ -52,7 +52,7 @@ A value in `amp.yaml` can be a reference: `${env:NAME}` or `${file:/path}`, opti
 | `DB_HOST` | `db.host` |  | PostgreSQL host. |
 | `DB_PORT` | `db.port` | `5432` | PostgreSQL port. |
 | `DB_USER` | `db.user` |  | PostgreSQL user. |
-| `DB_PASSWORD` | `db.password` | `generated with postgres` | PostgreSQL password. **Secret.** |
+| `DB_PASSWORD` | `db.password` |  | PostgreSQL password. **Secret.** |
 | `DB_NAME` | `db.name` |  | PostgreSQL database. |
 | `DB_SSL_MODE` | `db.ssl_mode` |  | PostgreSQL sslmode (disable, require, verify-full, ...); empty leaves the driver default. |
 | `DB_SSL_ROOT_CERT` | `db.ssl_root_cert` |  | PostgreSQL sslrootcert: a CA bundle path, or "system". |
@@ -117,7 +117,7 @@ A value in `amp.yaml` can be a reference: `${env:NAME}` or `${file:/path}`, opti
 |---|---|---|---|
 | `AMP_DATA_DIR` | `amp.data_dir` | `data (/var/lib/agent-manager in the image)` | Where state lives: the SQLite file, certificates and generated secrets. |
 | `AMP_SECRETS_DIR` | `amp.secrets_dir` | `<data dir>/secrets` | Where generated secrets are kept; `amp secret list` names them. |
-| `AMP_SHARED_SECRETS_DIR` | `amp.shared_secrets_dir` |  | amp init copies the secrets other containers read (the admin and PostgreSQL passwords) here, for a volume only those containers mount. |
+| `AMP_SHARED_SECRETS_DIR` | `amp.shared_secrets_dir` |  | amp init copies the secrets other containers read (the admin password) here, for a volume only those containers mount. |
 | `ENCRYPTION_KEY` | `encryption.key` | `generated on first start` | AES-256 key (64 hex characters) stored secrets are sealed with. Losing it makes them unreadable. **Secret.** |
 | `ENCRYPTION_KEY_PREVIOUS` | `encryption.key_previous` |  | Earlier keys, comma-separated, kept after a rotation so older secrets stay readable. **Secret.** |
 | `SECRET_MANAGER_PROVIDER` | `secret.manager_provider` | `inhouse` | Where agent credentials are kept: inhouse (the database) or unsupported (refuses writes). |
@@ -164,7 +164,7 @@ A value in `amp.yaml` can be a reference: `${env:NAME}` or `${file:/path}`, opti
 | `CONSOLE_SIGN_IN_REDIRECT_URL` | `console.sign_in_redirect_url` | `SERVER_PUBLIC_URL/login` | Where sign-in returns. |
 | `CONSOLE_SIGN_OUT_REDIRECT_URL` | `console.sign_out_redirect_url` | `SERVER_PUBLIC_URL/login` | Where sign-out returns. |
 | `CONSOLE_BASE_PATH` | `console.base_path` | `/` | Path the console is served under. |
-| `CONSOLE_DOCS_URL` | `console.docs_url` | `https://wso2.com/agent-platform/docs/next` | Documentation the console links to. |
+| `CONSOLE_DOCS_URL` | `console.docs_url` | `https://choreolabs.com/agent-platform/docs/next` | Documentation the console links to. |
 | `CONSOLE_UI_MODULES_ENABLE` | `console.ui_modules_enable` |  | Console UI modules to turn on besides those the API's modules offer, space-separated. |
 | `CONSOLE_GATEWAY_CONTROL_PLANE_URL` | `console.gateway_control_plane_url` |  | The internal server URL a gateway is told to connect to. |
 | `CONSOLE_GATEWAY_VERSION` | `console.gateway_version` |  | Gateway version shown in setup instructions. |
@@ -196,7 +196,7 @@ A value in `amp.yaml` can be a reference: `${env:NAME}` or `${file:/path}`, opti
 | Setting | amp.yaml | Default | Description |
 |---|---|---|---|
 | `AMP_ADMIN_USERNAME` | `amp.admin_username` | `admin` | The console admin account. |
-| `AMP_ADMIN_PASSWORD` | `amp.admin_password` | `generated` | Its password, for file sign-in and ThunderID alike. **Secret.** |
+| `AMP_ADMIN_PASSWORD` | `amp.admin_password` | `admin` | Its password, for file sign-in and ThunderID alike. **Secret.** |
 | `AMP_DEFAULT_USERS` | `amp.default_users` |  | More console users: name:password[:admin], comma-separated. **Secret.** |
 | `CONSOLE_URL` | `console.url` | `SERVER_PUBLIC_URL` | Where the console runs, for its sign-in client. |
 | `CONSOLE_REDIRECT_URIS` | `console.redirect_uris` | `CONSOLE_URL/login` | More sign-in redirects for the console client, comma-separated; CONSOLE_URL/login is always one. |
@@ -298,7 +298,6 @@ modules:
 |---|---|---|---|
 | `webhook_enabled` | `MODULE_AI_HUB_WEBHOOK_ENABLED` | `true` | Accept developer portal deliveries at /m/ai-hub/webhooks/events, each signed with one of an organization's webhook secrets; false refuses every delivery. |
 | `webhook_secret_max_versions` | `MODULE_AI_HUB_WEBHOOK_SECRET_MAX_VERSIONS` | `3` | Versions an organization's webhook secret keeps through rotation; at least 2. |
-| `webhook_legacy_shared_secret` | `MODULE_AI_HUB_WEBHOOK_LEGACY_SHARED_SECRET` | `false` | Accept deliveries with no secret_hash, from a portal that predates it, checked against the named organization's webhook secrets (at most 32). |
 | `webhook_signature_header` | `MODULE_AI_HUB_WEBHOOK_SIGNATURE_HEADER` | `X-Api-Portal-Signature` | The header carrying a delivery's t=...,v1=... signature; must match the portal's. |
 | `webhook_signature_tolerance` | `MODULE_AI_HUB_WEBHOOK_SIGNATURE_TOLERANCE` | `5m` | How far a delivery's signature time may be from the server's clock (replay protection). |
 | `webhook_max_body_size` | `MODULE_AI_HUB_WEBHOOK_MAX_BODY_SIZE` | `1048576` | The largest delivery body accepted, in bytes. |

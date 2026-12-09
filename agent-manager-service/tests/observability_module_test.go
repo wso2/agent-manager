@@ -43,6 +43,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/coreext"
 	"github.com/wso2/agent-manager/agent-manager-service/db"
+	"github.com/wso2/agent-manager/agent-manager-service/db/dbtest"
 	"github.com/wso2/agent-manager/agent-manager-service/internal/modhost"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
@@ -57,7 +58,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/wiring"
 )
 
-const tracesReadScope = "amp:observability:traces-read"
+const tracesReadScope = "amp:observability:trace:read"
 
 // obsOrg is an organization signed in with the module's permission (full)
 // and without it (limited), with the project and agent withAgents gives it.
@@ -81,11 +82,11 @@ func newObsWorld(t *testing.T) obsWorld {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	database := db.DB(context.Background())
-	host := modhost.NewWith(database, config.GetConfig().Database.Driver, slog.New(slog.DiscardHandler),
-		[]modkit.Module{observability.New()})
+	mods := []modkit.Module{observability.New()}
+	host := modhost.NewWith(database, config.GetConfig().Database.Driver, slog.New(slog.DiscardHandler), mods)
 	host.PollInterval = 50 * time.Millisecond
 	host.EventRetryBase = 200 * time.Millisecond
-	_, err := host.Migrate(ctx)
+	_, err := modhost.NewWith(dbtest.AdminDB(t), config.GetConfig().Database.Driver, slog.New(slog.DiscardHandler), mods).Migrate(ctx)
 	require.NoError(t, err)
 
 	params := func(auth jwtassertion.Middleware) *wiring.AppParams {
@@ -212,7 +213,7 @@ func TestObservabilitySetup(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, code, "after disable")
 }
 
-// TestObservabilityReadTokens: a read token needs traces-read, names a
+// TestObservabilityReadTokens: a read token needs trace:read, names a
 // project, agent and environment of the caller's organization only, and is
 // what observability-query accepts: each organization's token reads only its
 // own agent's traces, though both share the names.
@@ -225,7 +226,7 @@ func TestObservabilityReadTokens(t *testing.T) {
 	agent := map[string]string{"project": obsProject, "agent": obsAgent}
 
 	code, _, _ := w.mintReadToken(t, w.a.limited, agent)
-	assert.Equal(t, http.StatusForbidden, code, "without traces-read")
+	assert.Equal(t, http.StatusForbidden, code, "without trace:read")
 	for name, tc := range map[string]struct {
 		body any
 		want int

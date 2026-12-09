@@ -1,6 +1,6 @@
-# Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+# Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 #
-# WSO2 LLC. licenses this file to you under the Apache License,
+# Choreo Labs LLC licenses this file to you under the Apache License,
 # Version 2.0 (the "License"); you may not use this file except
 # in compliance with the License.
 # You may obtain a copy of the License at
@@ -573,7 +573,7 @@ def main() -> None:
     if gateway_enabled:
         assert llm_api_base and llm_api_key
 
-        # Route every judge completion through the WSO2 gateway: the SDK sends
+        # Route every judge completion through the Choreo gateway: the SDK sends
         # each request to this base URL and the gateway api-key is injected as a
         # request header on the underlying provider client by the evaluation lib.
         from amp_evaluation.config import get_config

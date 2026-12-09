@@ -66,10 +66,17 @@ import { EntityHeader } from "./components/EntityHeader";
 
 type ActiveTab = "permissions" | "users" | "groups";
 
-const permLabel = (p: ThunderPermission) =>
-  p.actionName || p.name.split(":")[1] || p.name;
+// A permission name is "<resource>:<action>" or, for a module's,
+// "<namespace>:<resource>:<action>", optionally prefixed with "amp:". The
+// action is the last segment and the group is everything before it.
+const permSegments = (p: ThunderPermission) =>
+  p.name.replace(/^amp:/, "").split(":");
+const permLabel = (p: ThunderPermission) => {
+  const segments = permSegments(p);
+  return p.actionName || segments[segments.length - 1] || p.name;
+};
 const permGroup = (p: ThunderPermission) =>
-  p.resourceName || p.name.split(":")[0];
+  p.resourceName || permSegments(p).slice(0, -1).join(":") || p.name;
 
 export const RoleEditPage: React.FC = () => {
   const { orgId, roleId } = useParams<{ orgId: string; roleId: string }>();

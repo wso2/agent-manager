@@ -164,21 +164,27 @@ export function LLMProviderOverviewTab({
     { limit: 500 },
   );
 
-  // Undefined while the deployments list is unavailable: the chips then show
-  // placement only, with no status.
+  // Keyed by gateway handle (what providerData.gateways holds); the gateway
+  // list maps each deployment row's gateway UUID to its handle. Undefined
+  // while the deployments list is unavailable: the chips then show placement
+  // only, with no status.
   const gatewayStatuses = useMemo(
     () =>
       Array.isArray(deploymentsData)
-        ? requestedGatewayStatuses(deploymentsData, providerData?.gateways ?? [])
+        ? requestedGatewayStatuses(
+            deploymentsData,
+            providerData?.gateways ?? [],
+            gatewaysData?.gateways ?? [],
+          )
         : undefined,
-    [deploymentsData, providerData?.gateways],
+    [deploymentsData, providerData?.gateways, gatewaysData],
   );
 
   const endpoints = useMemo<InvokeEndpoint[]>(() => {
     if (!providerData?.context || !orgName || !providerId) return [];
     const gateways = gatewaysData?.gateways ?? [];
     return gateways
-      .filter((g) => gatewayStatuses?.get(g.uuid)?.status === "DEPLOYED")
+      .filter((g) => gatewayStatuses?.get(g.name)?.status === "DEPLOYED")
       .map((g) => ({
         gatewayId: g.uuid,
         url: buildInvokeUrl(g.vhost, providerData.context),
@@ -195,26 +201,27 @@ export function LLMProviderOverviewTab({
   ]);
 
   const deployedPlacement = useMemo(() => {
-    const deployedIds = new Set(providerData?.gateways ?? []);
+    // providerData.gateways holds gateway handles (metadata.name).
+    const deployedHandles = new Set(providerData?.gateways ?? []);
     const allGateways = gatewaysData?.gateways ?? [];
-    const knownIds = new Set(allGateways.map((g) => g.uuid));
+    const knownHandles = new Set(allGateways.map((g) => g.name));
     const environmentChips = new Map<
       string,
       { label: string; color: "success" | "info" | "warning"; reason?: string }
     >();
-    // A deployed UUID absent from the fetched gateway list (deleted gateway,
+    // A deployed handle absent from the fetched gateway list (deleted gateway,
     // truncated page) still gets a chip rather than vanishing from the card.
-    const unmappedGatewayUuids = [...deployedIds].filter(
-      (uuid) => !knownIds.has(uuid),
+    const unmappedGateways = [...deployedHandles].filter(
+      (handle) => !knownHandles.has(handle),
     );
     allGateways.forEach((g) => {
-      if (!deployedIds.has(g.uuid)) return;
+      if (!deployedHandles.has(g.name)) return;
       const environments = g.environments ?? [];
       if (environments.length === 0) {
-        unmappedGatewayUuids.push(g.uuid);
+        unmappedGateways.push(g.name);
         return;
       }
-      const status = gatewayStatuses?.get(g.uuid);
+      const status = gatewayStatuses?.get(g.name);
       const pending = status && pendingStatusChip(status);
       environments.forEach((env) => {
         const name = env.displayName || env.name;
@@ -227,7 +234,7 @@ export function LLMProviderOverviewTab({
     });
     return {
       environmentChips: [...environmentChips],
-      unmappedGatewayUuids,
+      unmappedGateways,
     };
   }, [providerData?.gateways, gatewaysData, gatewayStatuses]);
 
@@ -512,7 +519,7 @@ export function LLMProviderOverviewTab({
               >
                 Deployment
               </Typography>
-              {/* Until the gateway list arrives, every deployed UUID would
+              {/* Until the gateway list arrives, every deployed handle would
                   wrongly render as "Unmapped"; until the deployments list
                   arrives, every gateway would read as deploying. */}
               {(providerData.gateways ?? []).length > 0 &&
@@ -533,9 +540,9 @@ export function LLMProviderOverviewTab({
                       />
                     </Tooltip>
                   ))}
-                  {deployedPlacement.unmappedGatewayUuids.map((uuid) => (
+                  {deployedPlacement.unmappedGateways.map((handle) => (
                     <Chip
-                      key={uuid}
+                      key={handle}
                       label="Unmapped"
                       size="small"
                       variant="outlined"

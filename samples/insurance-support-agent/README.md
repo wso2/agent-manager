@@ -1,6 +1,6 @@
 # Insurance Support Agent
 
-An end-to-end sample: a Strands agent registered with WSO2 Agent Manager as an
+An end-to-end sample: a Strands agent registered with Choreo Agent Manager as an
 external agent, plus a browser UI that chats with it and can log a
 customer in with OAuth2.
 
@@ -54,8 +54,8 @@ and hosting the server, not custom server or client code.
 You run the agent yourself; Agent Manager registers it and issues its API key.
 
 1. Sign in to the console at <http://localhost:9000> (the port is
-   `AMP_API_PORT` in `deployments/standalone/.env`) as `admin`; the password
-   is `AMP_ADMIN_PASSWORD` in the same file.
+   `AMP_API_PORT` in `deployments/standalone/.env`) as `admin` with the password
+   `admin`.
 2. A new install has no projects, so create one first: click **Add project**
    (**Create project** on the organization overview), enter a **Name** and
    click **Create**.

@@ -46,8 +46,8 @@ WORKDIR /var/lib/agent-manager
 # The API and console, and the internal port the AI Gateway connects to.
 EXPOSE 8080 9243
 HEALTHCHECK --interval=10s --timeout=6s --start-period=30s CMD ["amp", "health"]
-LABEL org.opencontainers.image.title="WSO2 Agent Manager (amp)" \
+LABEL org.opencontainers.image.title="Choreo Agent Manager (amp)" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.licenses="Apache-2.0"
 ENTRYPOINT ["amp"]
-CMD ["serve", "--migrate"]
+CMD ["serve"]
