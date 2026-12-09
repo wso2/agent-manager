@@ -224,7 +224,11 @@ describe("ModelViewPage · API keys", () => {
     }) as never;
     renderKeys();
     expect(screen.getByRole("button", { name: "Rotate billing" })).toBeInTheDocument();
-    expect(screen.getByText("Issued here")).toBeInTheDocument();
+    expect(screen.getAllByRole("columnheader").map((c) => c.textContent)).toEqual([
+      "Name", "Key", "Status", "Expires", "Created", "Actions",
+    ]);
+    expect(screen.getAllByText("Active")).toHaveLength(2);
+    // The agent that owns a key is named under the key's name.
     expect(screen.getByRole("link", { name: "support-agent" })).toHaveAttribute(
       "href",
       "/org/acme/project/care/agents/support-agent/configure",

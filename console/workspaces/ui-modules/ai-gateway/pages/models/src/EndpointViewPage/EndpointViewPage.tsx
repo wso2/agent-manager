@@ -18,12 +18,10 @@
 
 import { useState } from "react";
 import { Alert, AlertTitle, Box, Button, Chip, Stack } from "@wso2/oxygen-ui";
-import { Edit, Trash } from "@wso2/oxygen-ui-icons-react";
-import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { Edit } from "@wso2/oxygen-ui-icons-react";
+import { Link, useLocation, useParams } from "react-router-dom";
 import {
-  MODEL_DIALOG_REFUSAL_CODES,
   modelEndpointDocument,
-  useDeleteModelEndpoint,
   useGetModelEndpoint,
   useListModels,
   useUpdateModelEndpoint,
@@ -41,7 +39,7 @@ import { refusalFromError, refusalTitle, type Refusal } from "../utils/refusals"
 import { editEndpointPath, endpointsPath } from "../utils/paths";
 import { RefusalAlert } from "../subComponents/RefusalAlert";
 import { ResourceLoadState } from "../subComponents/ResourceLoadState";
-import { DangerZone, FactCard, FactGrid } from "../subComponents/SectionCard";
+import { FactCard, FactGrid } from "../subComponents/SectionCard";
 import { BaseUrlsCard, type EndpointGatewayAction } from "./subComponents/BaseUrlsCard";
 import { EndpointModelsCard } from "./subComponents/EndpointModelsCard";
 
@@ -49,7 +47,6 @@ import { EndpointModelsCard } from "./subComponents/EndpointModelsCard";
 export function EndpointViewPage() {
   const { orgId = "", endpointId = "" } = useParams<{ orgId: string; endpointId: string }>();
   const location = useLocation();
-  const navigate = useNavigate();
   const { canWrite, canDeploy } = useModelsAccess();
   const { addConfirmation } = useConfirmationDialog();
   const { data: endpoint, isLoading, error } = useGetModelEndpoint({
@@ -65,11 +62,7 @@ export function EndpointViewPage() {
   const { mutateAsync: updateEndpoint, isPending: updating } = useUpdateModelEndpoint({
     showError: false,
   });
-  const { mutateAsync: deleteEndpoint, isPending: deleting } = useDeleteModelEndpoint({
-    quietCodes: MODEL_DIALOG_REFUSAL_CODES,
-  });
   const [placementRefusal, setPlacementRefusal] = useState<{ title: string; refusal: Refusal }>();
-  const [deleteRefusal, setDeleteRefusal] = useState<Refusal>();
 
   if (isLoading || !endpoint) {
     return (
@@ -139,25 +132,6 @@ export function EndpointViewPage() {
       onConfirm: () => void applyPlacement(action, gatewayId, gatewayName),
     });
   };
-
-  const confirmDelete = () =>
-    addConfirmation({
-      analytics: { entity: "model-endpoint", action: "delete" },
-      title: `Delete ${spec.displayName}?`,
-      description: `Deleting removes ${metadata.name} from every gateway. This can't be undone.`,
-      confirmButtonText: "Delete",
-      confirmButtonColor: "error",
-      confirmButtonIcon: <Trash size={16} />,
-      onConfirm: () => {
-        setDeleteRefusal(undefined);
-        deleteEndpoint({ orgName: orgId, endpointId: metadata.name })
-          .then(() => navigate(endpointsPath(orgId), { replace: true }))
-          .catch((err: unknown) => {
-            const r = refusalFromError(err);
-            if (r.kind !== "message") setDeleteRefusal(r);
-          });
-      },
-    });
 
   return (
     <PageLayout
@@ -230,30 +204,6 @@ export function EndpointViewPage() {
           isLoading={modelsQuery.isLoading}
           isError={modelsQuery.isError}
         />
-        {!reserved && canWrite && (
-          <DangerZone
-            description={
-              `Deleting undeploys ${spec.displayName} from its gateways. You can't delete it ` +
-              "while any model is exposed through it."
-            }
-            buttonLabel="Delete endpoint"
-            onClick={confirmDelete}
-            disabled={deleting}
-          >
-            {deleteRefusal && (
-              <RefusalAlert
-                title={
-                  deleteRefusal.kind === "message"
-                    ? refusalTitle(deleteRefusal.code, `Can't delete ${spec.displayName}`)
-                    : `Can't delete ${spec.displayName}`
-                }
-                refusal={deleteRefusal}
-                displayNames={displayNames}
-                onClose={() => setDeleteRefusal(undefined)}
-              />
-            )}
-          </DangerZone>
-        )}
       </Stack>
     </PageLayout>
   );

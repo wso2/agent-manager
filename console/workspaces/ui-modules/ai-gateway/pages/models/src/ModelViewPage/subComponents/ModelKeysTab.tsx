@@ -22,6 +22,7 @@ import {
   AlertTitle,
   Box,
   Button,
+  Chip,
   IconButton,
   Link,
   ListingTable,
@@ -56,6 +57,8 @@ export interface ModelKeysTabProps {
   orgId: string;
   model: ModelDocument;
 }
+
+const capitalize = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
 
 const formatDate = (value: string | undefined) => {
   if (!value) return "Never";
@@ -118,7 +121,7 @@ export function ModelKeysTab({ orgId, model }: ModelKeysTabProps) {
     addConfirmation({
       analytics: { entity: "model-api-key", action: "rotate" },
       title: `Rotate ${key.name}?`,
-      description: "A new value replaces the key. The old value stops working within a few seconds.",
+      description: "The old key will be revoked and can't be used any more.",
       confirmButtonText: "Rotate",
       onConfirm: () => {
         rotateKey({ params: { orgName: orgId, modelId, keyName: key.name }, body: {} })
@@ -209,7 +212,7 @@ export function ModelKeysTab({ orgId, model }: ModelKeysTabProps) {
                 <ListingTable.Row>
                   <ListingTable.Cell>Name</ListingTable.Cell>
                   <ListingTable.Cell>Key</ListingTable.Cell>
-                  <ListingTable.Cell>Used by</ListingTable.Cell>
+                  <ListingTable.Cell>Status</ListingTable.Cell>
                   <ListingTable.Cell>Expires</ListingTable.Cell>
                   <ListingTable.Cell>Created</ListingTable.Cell>
                   <ListingTable.Cell align="right">Actions</ListingTable.Cell>
@@ -224,6 +227,22 @@ export function ModelKeysTab({ orgId, model }: ModelKeysTabProps) {
                         <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>
                           {k.name}
                         </Typography>
+                        {k.managedBy && (
+                          <Typography variant="caption" color="text.secondary" component="div">
+                            {"Agent "}
+                            {project ? (
+                              <Link
+                                component={RouterLink}
+                                to={agentConfigurePath(orgId, project, k.managedBy.agentName)}
+                              >
+                                {k.managedBy.agentName}
+                              </Link>
+                            ) : (
+                              k.managedBy.agentName
+                            )}
+                            {` · ${k.managedBy.configurationName}`}
+                          </Typography>
+                        )}
                       </ListingTable.Cell>
                       <ListingTable.Cell>
                         <Typography variant="body2" component="code">
@@ -231,29 +250,12 @@ export function ModelKeysTab({ orgId, model }: ModelKeysTabProps) {
                         </Typography>
                       </ListingTable.Cell>
                       <ListingTable.Cell>
-                        {k.managedBy ? (
-                          <Box>
-                            <Typography variant="body2">
-                              {"Agent "}
-                              {project ? (
-                                <Link
-                                  component={RouterLink}
-                                  to={agentConfigurePath(orgId, project, k.managedBy.agentName)}
-                                >
-                                  {k.managedBy.agentName}
-                                </Link>
-                              ) : (
-                                k.managedBy.agentName
-                              )}
-                              {` · ${k.managedBy.configurationName}`}
-                            </Typography>
-                            <Typography variant="caption" color="text.secondary">
-                              Managed from the agent&apos;s model configuration
-                            </Typography>
-                          </Box>
-                        ) : (
-                          "Issued here"
-                        )}
+                        <Chip
+                          label={capitalize(k.status)}
+                          size="small"
+                          variant="outlined"
+                          color={k.status === "active" ? "success" : "default"}
+                        />
                       </ListingTable.Cell>
                       <ListingTable.Cell>{formatDate(k.expiresAt)}</ListingTable.Cell>
                       <ListingTable.Cell>{formatRelativeTime(k.createdAt)}</ListingTable.Cell>

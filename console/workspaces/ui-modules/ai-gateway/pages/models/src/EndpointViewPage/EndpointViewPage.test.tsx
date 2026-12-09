@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { fireEvent, screen, within } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@agent-management-platform/api-client", async () =>
@@ -64,7 +64,7 @@ describe("EndpointViewPage", () => {
     expect(screen.queryByRole("button", { name: "Undeploy" })).not.toBeInTheDocument();
   });
 
-  it("flags a model the gateway doesn't serve here and lists the models that block a delete", async () => {
+  it("flags a model the gateway doesn't serve here with no delete on the page", async () => {
     api.endpoint = query(
       makeEndpoint("partners", {}, {
         modelCount: 1,
@@ -79,11 +79,6 @@ describe("EndpointViewPage", () => {
         }),
       ],
     }) as never;
-    api.deleteEndpoint.mutateAsync.mockRejectedValue({
-      code: "MODEL_ENDPOINT_IN_USE",
-      message: "1 model names partners",
-      additionalData: { models: [{ model: "support-router" }] },
-    });
     renderView("partners");
     expect(screen.getByText("Deployed · not served here")).toBeInTheDocument();
     expect(screen.getByText("route denies it")).toBeInTheDocument();
@@ -93,14 +88,7 @@ describe("EndpointViewPage", () => {
     expect(screen.queryByText(/OpenAI format/)).not.toBeInTheDocument();
     expect(screen.queryByText("Models that name this endpoint.")).not.toBeInTheDocument();
     expect(screen.queryByText("support-router")).not.toBeInTheDocument();
-    expect(
-      screen.getByText(/You can't delete it while any model is exposed through it\./),
-    ).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "Delete endpoint" }));
-    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }));
-    expect(await screen.findByText("Can't delete partners")).toBeInTheDocument();
-    // Once in "Models on this endpoint", once in the refusal.
-    expect(await screen.findAllByRole("link", { name: "Support Router" })).toHaveLength(2);
+    // Deleting is on the endpoints table, not here.
+    expect(screen.queryByRole("button", { name: "Delete endpoint" })).not.toBeInTheDocument();
   });
 });

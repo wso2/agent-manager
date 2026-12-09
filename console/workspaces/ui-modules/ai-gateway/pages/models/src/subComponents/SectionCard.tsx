@@ -17,7 +17,7 @@
  */
 
 import type { ReactNode } from "react";
-import { Box, Button, Card, CardContent, Stack, Typography } from "@wso2/oxygen-ui";
+import { Box, Card, CardContent, Stack, Typography } from "@wso2/oxygen-ui";
 
 export interface SectionCardProps {
   title: ReactNode;
@@ -91,45 +91,6 @@ export function FactGrid({ children }: { children: ReactNode }) {
       }}
     >
       {children}
-    </Box>
-  );
-}
-
-export interface DangerZoneProps {
-  description: ReactNode;
-  buttonLabel: string;
-  onClick: () => void;
-  disabled?: boolean;
-  /** A refusal shown under the button. */
-  children?: ReactNode;
-}
-
-/** The destructive action at the bottom of a view page. */
-export function DangerZone({
-  description,
-  buttonLabel,
-  onClick,
-  disabled,
-  children,
-}: DangerZoneProps) {
-  return (
-    <Box
-      component="section"
-      aria-labelledby="danger-zone-title"
-      sx={{ border: 1, borderColor: "error.main", borderRadius: 1, p: 2 }}
-    >
-      <Stack spacing={1.5} alignItems="flex-start">
-        <Typography id="danger-zone-title" variant="h6" component="h2" color="error">
-          Danger zone
-        </Typography>
-        <Typography variant="body2" color="text.secondary">
-          {description}
-        </Typography>
-        <Button variant="outlined" color="error" onClick={onClick} disabled={disabled}>
-          {buttonLabel}
-        </Button>
-        {children && <Box sx={{ width: "100%" }}>{children}</Box>}
-      </Stack>
     </Box>
   );
 }
