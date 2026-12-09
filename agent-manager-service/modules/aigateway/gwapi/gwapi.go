@@ -27,7 +27,7 @@ import (
 
 // RegisterRoutes registers the gateway's public routes.
 func RegisterRoutes(rr Router, gw *gwwire.Gateway) {
-	RegisterGatewayRoutes(rr, gw.GatewayController)
+	RegisterGatewayRoutes(rr, gw.GatewayController, gw.GatewaySpanKeyController)
 	RegisterPlatformGatewayHealthRoutes(rr, gw.GatewayController)
 	registerAgentGatewayRoutes(rr, gw.AgentGatewayController)
 	registerCatalogRoutes(rr, gw.CatalogController)
