@@ -42,6 +42,12 @@ func TestWriteGatewayKeepsGeneratedToken(t *testing.T) {
 		t.Error("a rerun replaced the generated token")
 	}
 
+	for _, sub := range []string{KeysDir, SpanKeyDir} {
+		if fi, err := os.Stat(filepath.Join(dir, sub)); err != nil || !fi.IsDir() {
+			t.Errorf("key folder %s: %v", sub, err)
+		}
+	}
+
 	configured, _ := gatewaytoken.New()
 	if err := WriteGateway(&GatewayConfig{RegistrationToken: configured}, dir); err != nil {
 		t.Fatal(err)
