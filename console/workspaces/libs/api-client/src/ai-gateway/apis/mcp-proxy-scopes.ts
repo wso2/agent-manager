@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { encodeRequired, httpDELETE, httpGET, httpPOST, httpPUT, GATEWAY_BASE } from "../../shared/utils";
+import { encodeRequired, httpDELETE, httpGET, httpPOST, httpPUT, SERVICE_BASE } from "../../shared/utils";
 import type {
   MCPProxyScopeDocument,
   MCPProxyScopeDocumentList,
@@ -34,7 +34,7 @@ const KIND = "McpProxyScope";
 
 // Required: a missing proxy would request `/mcp-proxies/undefined/scopes`.
 const scopesBase = (proxyId: string | undefined) =>
-  `${GATEWAY_BASE}/mcp-proxies/${encodeRequired(proxyId, "proxyId")}/scopes`;
+  `${SERVICE_BASE}/mcp-proxies/${encodeRequired(proxyId, "proxyId")}/scopes`;
 
 /**
  * List an MCP proxy's scopes

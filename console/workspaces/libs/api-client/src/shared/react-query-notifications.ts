@@ -29,7 +29,7 @@ import { useSnackBar } from "@agent-management-platform/views";
 import { stripBasePath } from "@agent-management-platform/types";
 import { useEffect, useRef, useCallback} from "react";
 import { useAuthHooks } from "@agent-management-platform/auth";
-import { isRequestTooLargeError } from "./utils";
+import { isModuleDisabledError, isRequestTooLargeError } from "./utils";
 import { ConsoleAction, markSessionExpired, useTrack } from "../acp-core/hooks/telemetry";
 
 type MutationAction =
@@ -288,7 +288,9 @@ export function useApiQuery<
       return;
     }
 
-    if (silent) {
+    // An operation of a module that is off: the page shows the feature as
+    // off, so there is no error to report.
+    if (silent || isModuleDisabledError(query.error)) {
       lastErrorMessageRef.current = null;
       return;
     }

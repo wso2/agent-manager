@@ -69,7 +69,7 @@ export async function listAgentDocuments(params, query, getToken) {
 }
 ```
 - HTTP helpers are `httpGET/POST/PUT/PATCH/DELETE` from `shared/utils` — they read `globalConfig.apiBaseUrl` and set the `Authorization: Bearer` header. Do not hand-roll `fetch`.
-- `SERVICE_BASE = '/api/v1'` (`utils/utils.ts`). Module APIs use `moduleBase('<module>')`, which is `/m/<module>`; `GATEWAY_BASE` is `moduleBase('ai-gateway')`. Trace calls go to the observability module at `moduleBase('observability')`. Other observer calls (logs, metrics) go through `httpGETObserver`, which needs a trace service URL set with `setObserverBaseUrl`; nothing sets it while the stack runs no trace service.
+- `SERVICE_BASE = '/api/v1'` (`utils/utils.ts`), for the core's operations and every module's alike. A module that is off answers its operations with `501` and `code: module_disabled`; `useApiQuery` shows no toast for it (`isModuleDisabledError`), so a page shows the feature as off. Trace calls go to the observability module at `${SERVICE_BASE}/observability/...`. Other observer calls (logs, metrics) go through `httpGETObserver`, which needs a trace service URL set with `setObserverBaseUrl`; nothing sets it while the stack runs no trace service.
 
 **`hooks/<resource>.ts`** — wrap with `useApiQuery` / `useApiMutation` (not raw `useQuery`/`useMutation`):
 ```ts

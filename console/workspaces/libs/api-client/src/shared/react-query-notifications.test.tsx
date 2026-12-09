@@ -118,6 +118,16 @@ describe("useApiQuery", () => {
     expect(ui.pushSnackBar).not.toHaveBeenCalled();
   });
 
+  it("shows no snackbar for an operation of a module that is off", async () => {
+    await failingQuery(httpError(501, { body: { code: "module_disabled", module: "ai-gateway" } }));
+    expect(ui.pushSnackBar).not.toHaveBeenCalled();
+  });
+
+  it("still shows one for any other 501", async () => {
+    await failingQuery(httpError(501));
+    expect(ui.pushSnackBar).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps a silent query quiet", async () => {
     await failingQuery(httpError(500), ["agents"], { silent: true });
     expect(ui.pushSnackBar).not.toHaveBeenCalled();
