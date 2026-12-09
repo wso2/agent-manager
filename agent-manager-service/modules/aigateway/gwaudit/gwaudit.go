@@ -85,10 +85,10 @@ var Actions = withDetails([]modkit.AuditAction{
 	{Name: "gateway:remove_identity_provider", Class: "credential", Severity: "critical", Description: "Remove identity provider (gateways)"},
 	{Name: "gateway:set_identity_provider", Class: "credential", Severity: "critical", Description: "Set identity provider (gateways)"},
 	{Name: "gateway:update", Class: "config", Severity: "notice", Description: "Update (gateways)"},
+	{Name: "llm_provider_gateway:read", Class: "read", Severity: "info", Description: "Read the gateway settings of LLM providers"},
+	{Name: "llm_provider_gateway:restore", Class: "deployment", Severity: "notice", Description: "Restore an LLM provider's earlier deployment"},
+	{Name: "llm_provider_gateway:update", Class: "config", Severity: "info", Description: "Update the gateway settings of an LLM provider"},
 	{Name: "llm_provider_gateway:update_template", Class: "config", Severity: "info", Description: "Update the gateway settings of an LLM provider template"},
-	{Name: "llm_provider:read", Class: "read", Severity: "info", Description: "Read (llm providers)"},
-	{Name: "llm_provider:restore", Class: "deployment", Severity: "notice", Description: "Restore (llm providers)"},
-	{Name: "llm_provider:update", Class: "config", Severity: "info", Description: "Update (llm providers)"},
 	{Name: "llm_proxy:create", Class: "config", Severity: "info", Description: "Create (llm proxies)"},
 	{Name: "llm_proxy:delete", Class: "config", Severity: "notice", Description: "Delete (llm proxies)"},
 	{Name: "llm_proxy:restore", Class: "deployment", Severity: "notice", Description: "Restore (llm proxies)"},
@@ -111,8 +111,8 @@ func action(name string) Action { return Action(gwperm.Namespace + ":" + name) }
 var (
 	// DeploymentRead is listing an agent's gateway deployments.
 	DeploymentRead    = action("deployment:read")
-	LLMProviderRead   = action("llm_provider:read")
-	LLMProviderUpdate = action("llm_provider:update")
+	LLMProviderRead   = action("llm_provider_gateway:read")
+	LLMProviderUpdate = action("llm_provider_gateway:update")
 	MCPProxyRead      = action("mcp_proxy:read")
 	// AgentConfigUpdate is a model or MCP configuration attached to an agent.
 	AgentConfigUpdate = action("agent_config:update")
@@ -187,7 +187,7 @@ func withDetails(actions []modkit.AuditAction) []modkit.AuditAction {
 			"configName": "name", "configType": "enum", "agentName": "name", "environmentCount": "count",
 		},
 		// Set when a write changes catalog membership, which v1 audited as its own update-catalog action.
-		"llm_provider:update": {"inCatalog": "flag"},
+		"llm_provider_gateway:update": {"inCatalog": "flag"},
 
 		"agent:set_card_source": {"agentName": "name", "sourceUrl": "url"},
 		// Removing the source of a proxied environment removes the proxy too.

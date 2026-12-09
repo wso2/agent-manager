@@ -19,6 +19,7 @@
 package tests
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"testing"
@@ -27,6 +28,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/db"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/tests/apitestutils"
@@ -212,4 +214,44 @@ func TestTemplateInUseCannotBeDeleted(t *testing.T) {
 
 	mustCall(t, app, http.StatusNoContent, http.MethodDelete, providersPath("/uses-inhouse"), nil)
 	mustCall(t, app, http.StatusNoContent, http.MethodDelete, templatesPath("/inhouse"), nil)
+}
+
+// A PUT that leaves an endpoint's auth block out removes its credential, even
+// when the provider's template has an auth scheme: the secret is released and
+// modules find no credential to read.
+func TestProviderUpdateWithoutAuthRemovesTheCredential(t *testing.T) {
+	app, org := providersApp(t)
+	mustCall(t, app, http.StatusCreated, http.MethodPost, providersPath(""),
+		providerDocument("drop-auth", "Drop auth", "openai",
+			apiKeyEndpoint("https://api.openai.com/v1", "Bearer sk-main"), apiKeyEndpoint("https://sandbox.example.com", "sk-sandbox")))
+	core := repositories.NewCoreReadAPI(db.GetDB(), nil, nil)
+	before, err := core.GetLLMProvider(context.Background(), org, "drop-auth")
+	require.NoError(t, err)
+	require.False(t, before.Main.Credential.IsZero())
+	secrets := func() int64 {
+		var n int64
+		require.NoError(t, db.GetDB().Raw(`SELECT count(*) FROM secrets WHERE org_id = ? AND owner_kind = 'llm_provider'`, org).
+			Scan(&n).Error)
+		return n
+	}
+	require.EqualValues(t, 2, secrets())
+
+	// The sandbox keeps its URL but drops its auth block.
+	got := decodeAs[providerDoc](t, mustCall(t, app, http.StatusOK, http.MethodPut, providersPath("/drop-auth"),
+		providerDocument("drop-auth", "Drop auth", "openai",
+			apiKeyEndpoint("https://api.openai.com/v1", "***REDACTED***"), map[string]any{"url": "https://sandbox.example.com"})))
+	assert.Nil(t, got.Spec.Upstream.Sandbox.Auth, "the sandbox has no auth")
+	assert.EqualValues(t, 1, secrets(), "the sandbox secret is released")
+
+	// The main endpoint drops its auth block, although openai has an auth scheme.
+	got = decodeAs[providerDoc](t, mustCall(t, app, http.StatusOK, http.MethodPut, providersPath("/drop-auth"),
+		providerDocument("drop-auth", "Drop auth", "openai", map[string]any{"url": "https://api.openai.com/v1"}, nil)))
+	assert.Nil(t, got.Spec.Upstream.Main.Auth, "the main endpoint has no auth")
+	assert.Zero(t, secrets(), "the main secret is released")
+
+	after, err := core.GetLLMProvider(context.Background(), org, "drop-auth")
+	require.NoError(t, err)
+	assert.True(t, after.Main.Credential.IsZero(), "no credential to read")
+	_, err = core.ReadCredential(context.Background(), before.Main.Credential)
+	assert.ErrorIs(t, err, modkit.ErrNotFound)
 }

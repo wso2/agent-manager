@@ -104,3 +104,21 @@ func TestLLMProviderCreateRefusals(t *testing.T) {
 		})
 	}
 }
+
+// An update gets no auth block from the template: an endpoint sent without one loses its credential.
+func TestLLMProviderUpdateAddsNoAuthBlock(t *testing.T) {
+	var got repositories.LLMProviderInput
+	repo := &repomocks.LLMProviderRepositoryMock{
+		UpdateFunc: func(_ context.Context, _ string, in repositories.LLMProviderInput) (*models.LLMProviderResponse, error) {
+			got = in
+			return &models.LLMProviderResponse{Handle: in.Handle}, nil
+		},
+	}
+	_, err := providerService(repo).Update(context.Background(), "ou", repositories.LLMProviderInput{
+		Handle: "openai-main", DisplayName: "OpenAI", Template: "openai",
+		Upstream: models.LLMProviderUpstream{Main: &models.LLMProviderEndpoint{}},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "https://api.openai.com/v1", got.Upstream.Main.URL, "the URL still comes from the template")
+	assert.Nil(t, got.Upstream.Main.Auth)
+}

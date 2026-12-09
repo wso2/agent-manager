@@ -77,3 +77,13 @@ func TestEveryTierGrantSitsAboveTheFloor(t *testing.T) {
 		}
 	}
 }
+
+// TestEveryRoleReadsTheGatewayPartsOfProviders keeps the read every predefined
+// role held of providers in the gateway, now that providers are the core's.
+func TestEveryRoleReadsTheGatewayPartsOfProviders(t *testing.T) {
+	for _, role := range []string{RoleAdmin, RoleDeveloper, RoleAILead, RolePlatformEngineer} {
+		if !slices.Contains(RoleGrants[role], "llm_provider_gateway:read") {
+			t.Errorf("%s does not hold llm_provider_gateway:read", role)
+		}
+	}
+}

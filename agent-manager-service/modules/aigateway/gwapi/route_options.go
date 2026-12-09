@@ -79,7 +79,7 @@ var routeOptions = map[string][]modkit.RouteOption{
 	"POST /agent-identities/roles/{roleID}/assignments/add":                  {modkit.Audit("agent_identity:assign_role")},
 	"POST /agent-identities/roles/{roleID}/assignments/remove":               {modkit.Audit("agent_identity:unassign_role")},
 	"POST /llm-providers/{providerId}/api-keys":                              {modkit.Audit("api_key:create"), modkit.AuditFailClosed()},
-	"POST /llm-providers/{providerId}/deployments/restore":                   {modkit.Audit("llm_provider:restore")},
+	"POST /llm-providers/{providerId}/deployments/restore":                   {modkit.Audit("llm_provider_gateway:restore")},
 	"POST /agents/{agentName}/a2a-proxy/refresh":                             {modkit.Audit("agent:refresh_a2a_proxy")},
 	"POST /agents/{agentName}/agent-card/refresh":                            {modkit.Audit("agent:refresh_card")},
 	"POST /agents/{agentName}/api-keys":                                      {modkit.Audit("api_key:create"), modkit.AuditFailClosed()},

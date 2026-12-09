@@ -328,3 +328,37 @@ func TestWithEvents_EmitAlsoRaisesMoreEvents(t *testing.T) {
 	// Outside an event-emitting route, EmitAlso does nothing.
 	modkit.EmitAlso(context.Background(), agentExtra, nil)
 }
+
+// The core's LLM provider routes raise llm_provider.* with the response as data: the provider document, whose
+// credentials the controller already redacts.
+func TestWithEvents_LLMProviderEventsCarryTheDocument(t *testing.T) {
+	doc := `{"kind":"LlmProvider","metadata":{"name":"openai-main"},"spec":{"displayName":"OpenAI","template":"openai",` +
+		`"upstream":{"main":{"url":"https://api.openai.com/v1","auth":{"type":"api-key","header":"Authorization","value":"***REDACTED***"}}}}}`
+	for _, tc := range []struct {
+		pattern, want string
+		status        int
+	}{
+		{"POST /llm-providers", "llm_provider.created", http.StatusCreated},
+		{"PUT /llm-providers/{providerId}", "llm_provider.updated", http.StatusOK},
+	} {
+		pub := serveEvent(t, tc.pattern, map[string]string{"providerId": "openai-main"},
+			func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(doc))
+			})
+		require.Len(t, pub.got, 1, tc.pattern)
+		e := pub.got[0]
+		assert.Equal(t, tc.want, e.Name())
+		assert.Equal(t, "openai-main", e.Subject)
+		data := e.Data.(map[string]any)
+		assert.Equal(t, "openai-main", data["metadata"].(map[string]any)["name"])
+		auth := data["spec"].(map[string]any)["upstream"].(map[string]any)["main"].(map[string]any)["auth"].(map[string]any)
+		assert.Equal(t, "***REDACTED***", auth["value"])
+	}
+
+	pub := serveEvent(t, "DELETE /llm-providers/{providerId}", map[string]string{"providerId": "openai-main"},
+		func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	require.Len(t, pub.got, 1)
+	assert.Equal(t, "llm_provider.deleted", pub.got[0].Name())
+	assert.Equal(t, "openai-main", pub.got[0].Subject)
+}

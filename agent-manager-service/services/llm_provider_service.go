@@ -67,8 +67,10 @@ func validateProviderHandle(handle string) error {
 }
 
 // prepare checks a provider and fills what its template supplies: the main endpoint's URL and its auth type and
-// header where the caller left them unset, and the template's value prefix on a new credential.
-func (s *llmProviderService) prepare(ctx context.Context, ouID string, in *repositories.LLMProviderInput) error {
+// header where the caller left them unset, and the template's value prefix on a new credential. A create gets the
+// template's auth block when it sends none; an update does not, since there an absent auth block removes the
+// endpoint's credential.
+func (s *llmProviderService) prepare(ctx context.Context, ouID string, in *repositories.LLMProviderInput, create bool) error {
 	if err := validateProviderHandle(in.Handle); err != nil {
 		return err
 	}
@@ -86,7 +88,7 @@ func (s *llmProviderService) prepare(ctx context.Context, ouID string, in *repos
 	if err != nil {
 		return err
 	}
-	applyTemplateDefaults(&in.Upstream, t.Metadata)
+	applyTemplateDefaults(&in.Upstream, t.Metadata, create)
 	if in.Upstream.Main == nil || (in.Upstream.Main.URL == "" && in.Upstream.Main.Ref == "") {
 		return httpx.NewInvalidInputError("Missing upstream", "spec.upstream.main needs a url or a ref (or a template that supplies one)")
 	}
@@ -105,9 +107,9 @@ func (s *llmProviderService) prepare(ctx context.Context, ouID string, in *repos
 	return nil
 }
 
-// applyTemplateDefaults fills the main endpoint from the template's metadata wherever the caller left it unset.
-// Caller-supplied values always win.
-func applyTemplateDefaults(up *models.LLMProviderUpstream, m *models.LLMProviderTemplateMetadata) {
+// applyTemplateDefaults fills the main endpoint from the template's metadata wherever the caller left it unset;
+// it adds an auth block only when addAuth is set. Caller-supplied values always win.
+func applyTemplateDefaults(up *models.LLMProviderUpstream, m *models.LLMProviderTemplateMetadata, addAuth bool) {
 	if m == nil {
 		return
 	}
@@ -126,6 +128,9 @@ func applyTemplateDefaults(up *models.LLMProviderUpstream, m *models.LLMProvider
 		return
 	}
 	if main.Auth == nil {
+		if !addAuth {
+			return
+		}
 		main.Auth = &models.LLMProviderEndpointAuth{}
 	}
 	if main.Auth.Type == "" {
@@ -159,7 +164,7 @@ func (s *llmProviderService) Get(ctx context.Context, ouID, handle string) (*mod
 }
 
 func (s *llmProviderService) Create(ctx context.Context, ouID string, in repositories.LLMProviderInput) (*models.LLMProviderResponse, error) {
-	if err := s.prepare(ctx, ouID, &in); err != nil {
+	if err := s.prepare(ctx, ouID, &in, true); err != nil {
 		return nil, err
 	}
 	if claims := jwtassertion.GetTokenClaims(ctx); claims != nil {
@@ -169,7 +174,7 @@ func (s *llmProviderService) Create(ctx context.Context, ouID string, in reposit
 }
 
 func (s *llmProviderService) Update(ctx context.Context, ouID string, in repositories.LLMProviderInput) (*models.LLMProviderResponse, error) {
-	if err := s.prepare(ctx, ouID, &in); err != nil {
+	if err := s.prepare(ctx, ouID, &in, false); err != nil {
 		return nil, err
 	}
 	return s.repo.Update(ctx, ouID, in)
