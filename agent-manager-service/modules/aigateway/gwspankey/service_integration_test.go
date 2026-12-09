@@ -115,6 +115,26 @@ func TestCancelRemovesTheKeyFromTheKeysFile(t *testing.T) {
 	assert.NotContains(t, kids, gone.ID)
 	assert.Contains(t, kids, kept.ID)
 	assert.ErrorIs(t, svc.Cancel(ctx, org, gw.UUID.String(), gone.ID), ErrKeyNotFound, "cancelled twice")
+	assert.ErrorIs(t, svc.Cancel(ctx, org, gw.UUID.String(), "not-a-key-id"), ErrKeyNotFound, "not a key ID")
+}
+
+func TestKeysNameTheGatewayByIDOrName(t *testing.T) {
+	ctx := context.Background()
+	org := dbtest.Org(t, db.GetDB())
+	gw := gwtest.Gateway(t, db.GetDB(), org, "both")
+	svc, file := newService(t, gwconfig.DefaultGateway{})
+
+	made, err := svc.Make(ctx, org, gw.Name)
+	require.NoError(t, err)
+	keys, err := svc.List(ctx, org, gw.UUID.String())
+	require.NoError(t, err)
+	require.Len(t, keys, 1)
+	assert.Equal(t, gw.UUID.String(), keys[0].GatewayID)
+	require.NoError(t, svc.Cancel(ctx, org, gw.Name, made.ID))
+	assert.NotContains(t, fileKids(t, file), made.ID)
+
+	_, err = svc.Make(ctx, org, "no-such-gateway")
+	assert.ErrorIs(t, err, gwerr.ErrGatewayNotFound)
 }
 
 func TestDeletingTheGatewayRemovesItsKeys(t *testing.T) {

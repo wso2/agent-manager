@@ -30,6 +30,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconfig"
@@ -83,8 +84,9 @@ type Made struct {
 }
 
 // Make makes a gateway key for the organization's gateway and writes the keys file.
-func (s *Service) Make(ctx context.Context, orgID, gatewayID string) (Made, error) {
-	if err := s.gatewayExists(ctx, orgID, gatewayID); err != nil {
+func (s *Service) Make(ctx context.Context, orgID, gatewayRef string) (Made, error) {
+	gatewayID, err := s.gatewayOf(ctx, orgID, gatewayRef)
+	if err != nil {
 		return Made{}, err
 	}
 	token, key, err := Mint(orgID, gatewayID, s.now())
@@ -95,18 +97,23 @@ func (s *Service) Make(ctx context.Context, orgID, gatewayID string) (Made, erro
 		return Made{}, fmt.Errorf("store gateway key: %w", err)
 	}
 	if err := s.Sync(ctx); err != nil {
+		// Nobody gets this key, so it is not kept.
+		if delErr := s.db.WithContext(ctx).Delete(&Key{}, "id = ?", key.ID).Error; delErr != nil {
+			s.log.Error("Failed to remove a gateway key that was not handed out", "keyID", key.ID, "error", delErr)
+		}
 		return Made{}, err
 	}
 	return Made{ID: key.ID, Key: token, CreatedAt: key.CreatedAt}, nil
 }
 
 // List returns the gateway's keys, oldest first.
-func (s *Service) List(ctx context.Context, orgID, gatewayID string) ([]Key, error) {
-	if err := s.gatewayExists(ctx, orgID, gatewayID); err != nil {
+func (s *Service) List(ctx context.Context, orgID, gatewayRef string) ([]Key, error) {
+	gatewayID, err := s.gatewayOf(ctx, orgID, gatewayRef)
+	if err != nil {
 		return nil, err
 	}
 	var keys []Key
-	err := s.db.WithContext(ctx).Where("org_id = ? AND gateway_id = ?", orgID, gatewayID).
+	err = s.db.WithContext(ctx).Where("org_id = ? AND gateway_id = ?", orgID, gatewayID).
 		Order("created_at, id").Find(&keys).Error
 	if err != nil {
 		return nil, fmt.Errorf("list gateway keys: %w", err)
@@ -115,9 +122,13 @@ func (s *Service) List(ctx context.Context, orgID, gatewayID string) ([]Key, err
 }
 
 // Cancel removes the gateway's key and writes the keys file without it.
-func (s *Service) Cancel(ctx context.Context, orgID, gatewayID, keyID string) error {
-	if err := s.gatewayExists(ctx, orgID, gatewayID); err != nil {
+func (s *Service) Cancel(ctx context.Context, orgID, gatewayRef, keyID string) error {
+	gatewayID, err := s.gatewayOf(ctx, orgID, gatewayRef)
+	if err != nil {
 		return err
+	}
+	if _, err := uuid.Parse(keyID); err != nil {
+		return ErrKeyNotFound
 	}
 	res := s.db.WithContext(ctx).Where("id = ? AND org_id = ? AND gateway_id = ?", keyID, orgID, gatewayID).Delete(&Key{})
 	if res.Error != nil {
@@ -129,17 +140,20 @@ func (s *Service) Cancel(ctx context.Context, orgID, gatewayID, keyID string) er
 	return s.Sync(ctx)
 }
 
-// gatewayExists reports ErrGatewayNotFound unless the organization has the gateway.
-func (s *Service) gatewayExists(ctx context.Context, orgID, gatewayID string) error {
-	var n int64
-	err := s.db.WithContext(ctx).Model(&gwmodels.Gateway{}).Where("id = ? AND org_id = ?", gatewayID, orgID).Count(&n).Error
-	if err != nil {
-		return fmt.Errorf("look up gateway: %w", err)
+// gatewayOf returns the ID of the organization's gateway named by ID or name.
+func (s *Service) gatewayOf(ctx context.Context, orgID, ref string) (string, error) {
+	q := s.db.WithContext(ctx).Where("name = ? AND org_id = ?", ref, orgID)
+	if _, err := uuid.Parse(ref); err == nil {
+		q = s.db.WithContext(ctx).Where("id = ? AND org_id = ?", ref, orgID)
 	}
-	if n == 0 {
-		return gwerr.ErrGatewayNotFound
+	var gw gwmodels.Gateway
+	if err := q.First(&gw).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return "", gwerr.ErrGatewayNotFound
+		}
+		return "", fmt.Errorf("look up gateway: %w", err)
 	}
-	return nil
+	return gw.UUID.String(), nil
 }
 
 // Sync writes every stored public key to the keys file, when one is set and it changed.

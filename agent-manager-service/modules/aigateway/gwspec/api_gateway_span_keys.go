@@ -39,7 +39,7 @@ CancelGatewaySpanKey Cancel a gateway key
 Cancels a gateway key. Its public key leaves the gateway keys file, and the collector refuses spans sent with it from then on.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param gatewayID Gateway UUID
+	@param gatewayID Gateway UUID or name
 	@param keyID Gateway key ID
 	@return ApiCancelGatewaySpanKeyRequest
 */
@@ -177,7 +177,7 @@ ListGatewaySpanKeys List gateway keys
 Lists the gateway's keys, the pass it sends its spans to the observability collector with. The keys themselves are never shown again.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param gatewayID Gateway UUID
+	@param gatewayID Gateway UUID or name
 	@return ApiListGatewaySpanKeysRequest
 */
 func (a *GatewaySpanKeysAPIService) ListGatewaySpanKeys(ctx context.Context, gatewayID string) ApiListGatewaySpanKeysRequest {
@@ -328,7 +328,7 @@ is returned only in this response. A gateway may have more than one, so it can m
 new key before the old one is cancelled.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param gatewayID Gateway UUID
+	@param gatewayID Gateway UUID or name
 	@return ApiMakeGatewaySpanKeyRequest
 */
 func (a *GatewaySpanKeysAPIService) MakeGatewaySpanKey(ctx context.Context, gatewayID string) ApiMakeGatewaySpanKeyRequest {
