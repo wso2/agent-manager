@@ -293,7 +293,22 @@ func (d *eventDispatcher) handleDelivery(ctx context.Context, msg events.Message
 	delivery, err := d.repo.GetDelivery(ctx, destinationID, e.ID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			_ = msg.Drop() // the destination was deleted, and its log with it
+			// The destination was deleted, and its delivery log with it: the
+			// event is never sent, and only the trail can still say so. The
+			// delivery is rebuilt from the event as fan-out recorded it.
+			if e.OrgID != "" {
+				recordEventDeliveryEnd(ctx, &models.EventDelivery{
+					OUID:          e.OrgID,
+					DestinationID: destinationID,
+					EventID:       e.ID,
+					EventType:     e.Name(),
+					EventScope:    string(e.Scope),
+					ProjectName:   e.Project,
+					AgentName:     e.Agent,
+					Environment:   e.Environment,
+				}, &models.EventDestination{ID: destinationID}, models.EventDeliverySkipped, 0, 0, eventSkipDestinationDeleted)
+			}
+			_ = msg.Drop()
 			return
 		}
 		log.Error("Failed to load event delivery; will retry", "error", err)
@@ -309,6 +324,10 @@ func (d *eventDispatcher) handleDelivery(ctx context.Context, msg events.Message
 	dest, err := d.repo.GetDestination(ctx, delivery.OUID, destinationID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
+			// The destination was deleted: the event is never sent, and the
+			// delivery row went with the destination, so only the trail says so.
+			recordEventDeliveryEnd(ctx, delivery, &models.EventDestination{ID: destinationID},
+				models.EventDeliverySkipped, delivery.Attempts, 0, eventSkipDestinationDeleted)
 			_ = msg.Drop()
 			return
 		}
@@ -330,6 +349,7 @@ func (d *eventDispatcher) handleDelivery(ctx context.Context, msg events.Message
 			_ = msg.Retry(eventFanoutRetryDelay)
 			return
 		}
+		recordEventDeliveryEnd(ctx, delivery, dest, models.EventDeliverySkipped, delivery.Attempts, 0, eventSkipUnsubscribed)
 		_ = msg.Drop()
 		return
 	}
@@ -465,6 +485,14 @@ func eventBackoff(attempt int) time.Duration {
 // systemActorEventDispatcher is the audit actor of event deliveries.
 const systemActorEventDispatcher = "system:event-dispatcher"
 
+// Why a delivery was skipped (the "reason" detail of a skipped delivery).
+const (
+	// No active subscription or monitor alert wants the event any more.
+	eventSkipUnsubscribed = "unsubscribed"
+	// The destination was deleted before the event was sent.
+	eventSkipDestinationDeleted = "destination-deleted"
+)
+
 // recordEventDelivery records the end of a delivery: the event left the
 // platform for dest, or every attempt failed. Only identifiers, the event
 // type and counts are recorded; the body, the destination's URL and its
@@ -472,6 +500,18 @@ const systemActorEventDispatcher = "system:event-dispatcher"
 func recordEventDelivery(
 	ctx context.Context, delivery *models.EventDelivery, dest *models.EventDestination,
 	status string, attempts, statusCode int,
+) {
+	recordEventDeliveryEnd(ctx, delivery, dest, status, attempts, statusCode, "")
+}
+
+// recordEventDeliveryEnd is recordEventDelivery with the reason a delivery was
+// skipped: the platform stopped sending an event, perhaps after failed
+// attempts, and without this record the trail showed neither the attempts nor
+// that the event was never delivered. dest may hold only its id (a deleted
+// destination).
+func recordEventDeliveryEnd(
+	ctx context.Context, delivery *models.EventDelivery, dest *models.EventDestination,
+	status string, attempts, statusCode int, skipReason string,
 ) {
 	opts := []audit.Option{
 		audit.Org(delivery.OUID),
@@ -496,6 +536,9 @@ func recordEventDelivery(
 	}
 	if delivery.Environment != "" {
 		opts = append(opts, audit.Environment(delivery.Environment))
+	}
+	if skipReason != "" {
+		opts = append(opts, audit.Detail("reason", skipReason))
 	}
 	if status != models.EventDeliveryDelivered {
 		opts = append(opts, audit.OutcomeOpt(audit.OutcomeFailure))

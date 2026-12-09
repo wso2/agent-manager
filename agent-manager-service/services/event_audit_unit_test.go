@@ -89,7 +89,7 @@ func TestEventDispatcher_RecordsTheEndOfEachDelivery(t *testing.T) {
 
 // A destination whose settings cannot be read fails its delivery for good and
 // is recorded; a delivery nobody wants any more is skipped, sends nothing out,
-// and is not recorded.
+// and is recorded as skipped, with the reason.
 func TestEventDispatcher_UnreadableDestinationAndSkippedDeliveries(t *testing.T) {
 	f := newDispatcherFixture(t)
 	dest := f.destination(models.DestinationAvailableAll)
@@ -107,7 +107,13 @@ func TestEventDispatcher_UnreadableDestinationAndSkippedDeliveries(t *testing.T)
 	f.subscriptions[sub.ID] = disabled
 	f.dispatcher.handleDelivery(ctx, &answeredMessage{data: body, attempt: 1})
 	assert.Equal(t, models.EventDeliverySkipped, f.recorded[len(f.recorded)-1].Status)
-	assert.Empty(t, rec.events, "a skipped delivery sent nothing out")
+	skipped := rec.only(t, audit.ActionSystemEventDelivery)
+	assert.Equal(t, audit.OutcomeFailure, skipped.Outcome, "the event was never delivered")
+	assert.Equal(t, models.EventDeliverySkipped, skipped.Details["status"])
+	assert.Equal(t, "unsubscribed", skipped.Details["reason"])
+	assert.Equal(t, dest.ID.String(), skipped.ResourceID)
+	assertShadowRecordSafe(t, skipped)
+	rec.events = nil
 
 	// Unreadable: the destination's kind has no driver.
 	f.subscriptions[sub.ID] = sub
@@ -265,4 +271,33 @@ func TestMonitorAlerts_NothingIsRecordedWhenTheAlertCannotBeQueued(t *testing.T)
 	newTestMonitorAlerts(repo).handleEvent(audit.WithRecorder(context.Background(), rec), msg)
 	assert.Equal(t, "retry", msg.outcome)
 	assert.Empty(t, rec.events)
+}
+
+// A destination deleted, with its delivery log, while a delivery was still
+// queued: the event is never sent, and the trail says so, with the org taken
+// from the event as fan-out recorded it.
+func TestEventDispatcher_DeletedDestinationRecordsTheSkippedDelivery(t *testing.T) {
+	f := newDispatcherFixture(t)
+	dest := f.destination(models.DestinationAvailableAll)
+	f.subscription("agent", "payments", "refund-agent", dest.ID, "agent.deployed")
+	rec := &shadowAuditRecorder{}
+	ctx := audit.WithRecorder(context.Background(), rec)
+	evt := matcherEvent("agent.deployed", events.ScopeAgent, "payments", "refund-agent", "")
+	f.dispatcher.handleEvent(ctx, publish(t, evt))
+	body := f.bus.enqueued[evt.ID+":"+dest.ID.String()]
+	require.NotNil(t, body)
+
+	delete(f.destinations, dest.ID)
+	delete(f.deliveries, deliveryKey(dest.ID, evt.ID))
+	f.dispatcher.handleDelivery(ctx, &answeredMessage{data: body, attempt: 1})
+
+	e := rec.only(t, audit.ActionSystemEventDelivery)
+	assert.Equal(t, audit.OutcomeFailure, e.Outcome)
+	assert.Equal(t, evt.OrgID, e.OUID, "the org-scoped audit API finds it")
+	assert.Equal(t, dest.ID.String(), e.ResourceID)
+	assert.Equal(t, models.EventDeliverySkipped, e.Details["status"])
+	assert.Equal(t, "destination-deleted", e.Details["reason"])
+	assert.Equal(t, evt.ID, e.Details["eventId"])
+	assert.Equal(t, "refund-agent", e.Details["agentName"])
+	assertShadowRecordSafe(t, e)
 }

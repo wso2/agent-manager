@@ -199,8 +199,10 @@ const (
 	// ended. The outcome is a failure when every connection failed.
 	ActionSystemShadowScanFinished Action = "system:shadow-scan-finished"
 	// ActionSystemEventDelivery records the end of one event's delivery to an
-	// event destination: the event left the platform (success), or every
-	// attempt failed (failure). Retries in between are not recorded; the
+	// event destination: the event left the platform (success), every attempt
+	// failed (failure), or the platform stopped sending it because nothing
+	// wants it any more or its destination was deleted (failure, status
+	// "skipped", with the reason). Retries in between are not recorded; the
 	// delivery log keeps them.
 	ActionSystemEventDelivery Action = "system:event-delivery"
 	// ActionSystemMonitorAlertFired records a monitor alert that a monitor
@@ -381,6 +383,7 @@ func init() {
 		"eventType":       KindName,
 		"eventScope":      KindEnum,
 		"status":          KindEnum,
+		"reason":          KindEnum,
 		"attempts":        KindCount,
 		"statusCode":      KindCount,
 		"monitorAlert":    KindFlag,
