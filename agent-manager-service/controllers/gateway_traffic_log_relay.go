@@ -532,18 +532,17 @@ func (c *gatewayInternalController) relayTrafficLogs(w http.ResponseWriter, r *h
 			return
 		}
 	}
-	if len(lines) == 0 && rejected > 0 {
-		// Nothing in the batch is a traffic-log record: a misconfigured sink.
+	if len(lines) == 0 {
+		// Nothing in the batch is a traffic-log record, or the batch is empty:
+		// a misconfigured sink (the gateway's sink never posts an empty batch).
 		// A 4xx makes the sink drop it and the failure visible in its metrics.
 		http.Error(w, "No line in the batch is a traffic-log record", http.StatusBadRequest)
 		return
 	}
-	if len(lines) > 0 {
-		if err := c.trafficLogOut.write(lines); err != nil {
-			log.Error("Failed to write relayed traffic-log lines", "gatewayID", identity.ID, "error", err)
-			http.Error(w, "Failed to accept the batch", http.StatusServiceUnavailable)
-			return
-		}
+	if err := c.trafficLogOut.write(lines); err != nil {
+		log.Error("Failed to write relayed traffic-log lines", "gatewayID", identity.ID, "error", err)
+		http.Error(w, "Failed to accept the batch", http.StatusServiceUnavailable)
+		return
 	}
 	if rejected > 0 {
 		log.Warn("Rejected relayed traffic-log lines", "gatewayID", identity.ID, "rejected", rejected)

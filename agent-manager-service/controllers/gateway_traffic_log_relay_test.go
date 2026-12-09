@@ -229,6 +229,13 @@ func TestRelayTrafficLogs_Refusals(t *testing.T) {
 		assert.Equal(t, http.StatusRequestEntityTooLarge, w.Code)
 		assert.Empty(t, out.String())
 	})
+	t.Run("an empty batch", func(t *testing.T) {
+		var out bytes.Buffer
+		w := httptest.NewRecorder()
+		relayController(&out, "acme", nil).relayTrafficLogs(w, relayRequest(""), selfHosted)
+		assert.Equal(t, http.StatusBadRequest, w.Code, "a sink never posts an empty batch")
+		assert.Empty(t, out.String())
+	})
 	t.Run("a batch with no traffic-log line", func(t *testing.T) {
 		var out bytes.Buffer
 		w := httptest.NewRecorder()
