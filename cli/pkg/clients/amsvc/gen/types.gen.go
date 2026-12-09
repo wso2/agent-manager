@@ -1214,6 +1214,21 @@ func (e McpProxyScopeDocumentKind) Valid() bool {
 	}
 }
 
+// Defines values for ModuleDisabledResponseCode.
+const (
+	ModuleDisabledResponseCodeModuleDisabled ModuleDisabledResponseCode = "module_disabled"
+)
+
+// Valid indicates whether the value is a known member of the ModuleDisabledResponseCode enum.
+func (e ModuleDisabledResponseCode) Valid() bool {
+	switch e {
+	case ModuleDisabledResponseCodeModuleDisabled:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ProjectDocumentApiVersion.
 const (
 	ProjectDocumentApiVersionAiControlPlaneChoreolabsComv1 ProjectDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
@@ -4394,6 +4409,18 @@ type ModelConfigRequest struct {
 	ProviderName string `json:"providerName"`
 }
 
+// ModuleDisabledResponse defines model for ModuleDisabledResponse.
+type ModuleDisabledResponse struct {
+	Code    ModuleDisabledResponseCode `json:"code"`
+	Message string                     `json:"message"`
+
+	// Module The module the operation belongs to.
+	Module string `json:"module"`
+}
+
+// ModuleDisabledResponseCode defines model for ModuleDisabledResponse.Code.
+type ModuleDisabledResponseCode string
+
 // OAuthConfig OAuth security configuration for the agent endpoint. Callers authenticate with a standard Authorization Bearer token validated by the gateway.
 type OAuthConfig struct {
 	// Audiences Accepted token audiences (aud claim). Validation succeeds only when at least one configured audience is present in the token. Empty disables audience validation.
@@ -5290,6 +5317,9 @@ type AgentIdentityRoleID = string
 
 // AIHubError defines model for AIHubError.
 type AIHubError = AIHubErrorResponse
+
+// ModuleDisabled defines model for ModuleDisabled.
+type ModuleDisabled = ModuleDisabledResponse
 
 // ObservabilityNotFound defines model for ObservabilityNotFound.
 type ObservabilityNotFound = ObservabilityErrorResponse

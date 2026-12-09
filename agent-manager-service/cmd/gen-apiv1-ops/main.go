@@ -64,9 +64,10 @@ type event struct {
 }
 
 type operation struct {
-	OperationID string `yaml:"operationId"`
-	Module      string `yaml:"x-amp-module"`
-	Event       *event `yaml:"x-amp-event"`
+	OperationID string               `yaml:"operationId"`
+	Module      string               `yaml:"x-amp-module"`
+	Event       *event               `yaml:"x-amp-event"`
+	Responses   map[string]yaml.Node `yaml:"responses"`
 }
 
 type document struct {
@@ -101,6 +102,9 @@ func gen(spec []byte) ([]byte, error) {
 				return nil, fmt.Errorf("%s %s: %w", strings.ToUpper(name), path, err)
 			}
 			m := strings.ToUpper(name)
+			if _, ok := o.Responses["501"]; o.Module != "" && !ok {
+				return nil, fmt.Errorf("%s %s (%s) does not declare its \"501\" response (module_disabled)", m, path, o.Module)
+			}
 			ops = append(ops, op{m, path, o})
 			if o.Event != nil {
 				e := *o.Event
@@ -110,6 +114,12 @@ func gen(spec []byte) ([]byte, error) {
 		}
 	}
 	events = append(events, doc.Events...)
+	modules := map[string]bool{}
+	for _, o := range ops {
+		if o.Module != "" {
+			modules[o.Module] = true
+		}
+	}
 	seen := map[string]bool{}
 	for _, e := range events {
 		where := e.Type
@@ -127,6 +137,10 @@ func gen(spec []byte) ([]byte, error) {
 			return nil, fmt.Errorf("event type %s needs a category and a description", where)
 		case e.Data != "" && e.Data != "none":
 			return nil, fmt.Errorf("event type %s: data may only be none", where)
+		case e.Module != "" && !strings.HasPrefix(e.Type, e.Module+"."):
+			return nil, fmt.Errorf("event type %s is raised by module %s, so it must be named %s.<event>", where, e.Module, e.Module)
+		case e.Module == "" && modules[strings.SplitN(e.Type, ".", 2)[0]]:
+			return nil, fmt.Errorf("event type %s is named after a module, but the core raises it", where)
 		}
 		seen[e.Type] = true
 	}

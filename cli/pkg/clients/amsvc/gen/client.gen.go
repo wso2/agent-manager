@@ -14705,6 +14705,7 @@ type ListAgentIdentityAgentsResp struct {
 	HTTPResponse *http.Response
 	JSON200      *AgentIdentityAgentListResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -14728,6 +14729,7 @@ type ListAgentIdentityGroupsResp struct {
 	HTTPResponse *http.Response
 	JSON200      *map[string]interface{}
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 	JSON503      *ErrorResponse
 }
 
@@ -14753,6 +14755,7 @@ type CreateAgentIdentityGroupResp struct {
 	JSON201      *map[string]interface{}
 	JSON400      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 	JSON503      *ErrorResponse
 }
 
@@ -14776,6 +14779,7 @@ type DeleteAgentIdentityGroupResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON404      *ErrorResponse
+	JSON501      *ModuleDisabled
 	JSON503      *ErrorResponse
 }
 
@@ -14800,6 +14804,7 @@ type GetAgentIdentityGroupResp struct {
 	HTTPResponse *http.Response
 	JSON200      *map[string]interface{}
 	JSON404      *ErrorResponse
+	JSON501      *ModuleDisabled
 	JSON503      *ErrorResponse
 }
 
@@ -14824,6 +14829,7 @@ type UpdateAgentIdentityGroupResp struct {
 	HTTPResponse *http.Response
 	JSON200      *map[string]interface{}
 	JSON404      *ErrorResponse
+	JSON501      *ModuleDisabled
 	JSON503      *ErrorResponse
 }
 
@@ -14847,6 +14853,7 @@ type GetAgentIdentityGroupMembersResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *map[string]interface{}
+	JSON501      *ModuleDisabled
 	JSON503      *ErrorResponse
 }
 
@@ -14871,6 +14878,7 @@ type AddAgentIdentityGroupMembersResp struct {
 	HTTPResponse *http.Response
 	JSON200      *map[string]interface{}
 	JSON400      *ErrorResponse
+	JSON501      *ModuleDisabled
 	JSON503      *ErrorResponse
 }
 
@@ -14895,6 +14903,7 @@ type RemoveAgentIdentityGroupMembersResp struct {
 	HTTPResponse *http.Response
 	JSON200      *map[string]interface{}
 	JSON400      *ErrorResponse
+	JSON501      *ModuleDisabled
 	JSON503      *ErrorResponse
 }
 
@@ -14918,6 +14927,7 @@ type GetAgentIdentityGroupRolesResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *map[string]interface{}
+	JSON501      *ModuleDisabled
 	JSON503      *ErrorResponse
 }
 
@@ -14941,6 +14951,7 @@ type ListAgentIdentityRolesResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *map[string]interface{}
+	JSON501      *ModuleDisabled
 	JSON503      *ErrorResponse
 }
 
@@ -14965,6 +14976,7 @@ type CreateAgentIdentityRoleResp struct {
 	HTTPResponse *http.Response
 	JSON201      *map[string]interface{}
 	JSON400      *ErrorResponse
+	JSON501      *ModuleDisabled
 	JSON502      *ErrorResponse
 	JSON503      *ErrorResponse
 }
@@ -14989,6 +15001,7 @@ type DeleteAgentIdentityRoleResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON404      *ErrorResponse
+	JSON501      *ModuleDisabled
 	JSON503      *ErrorResponse
 }
 
@@ -15013,6 +15026,7 @@ type GetAgentIdentityRoleResp struct {
 	HTTPResponse *http.Response
 	JSON200      *map[string]interface{}
 	JSON404      *ErrorResponse
+	JSON501      *ModuleDisabled
 	JSON503      *ErrorResponse
 }
 
@@ -15038,6 +15052,7 @@ type UpdateAgentIdentityRoleResp struct {
 	JSON200      *map[string]interface{}
 	JSON400      *ErrorResponse
 	JSON404      *ErrorResponse
+	JSON501      *ModuleDisabled
 	JSON502      *ErrorResponse
 	JSON503      *ErrorResponse
 }
@@ -15062,6 +15077,7 @@ type GetAgentIdentityRoleAssignmentsResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *AgentIdentityRoleAssignmentsResponse
+	JSON501      *ModuleDisabled
 	JSON503      *ErrorResponse
 }
 
@@ -15086,6 +15102,7 @@ type AddAgentIdentityRoleAssigneesResp struct {
 	HTTPResponse *http.Response
 	JSON200      *map[string]interface{}
 	JSON400      *ErrorResponse
+	JSON501      *ModuleDisabled
 	JSON503      *ErrorResponse
 }
 
@@ -15110,6 +15127,7 @@ type RemoveAgentIdentityRoleAssigneesResp struct {
 	HTTPResponse *http.Response
 	JSON200      *map[string]interface{}
 	JSON400      *ErrorResponse
+	JSON501      *ModuleDisabled
 	JSON503      *ErrorResponse
 }
 
@@ -15133,6 +15151,7 @@ type ListAgentIdentityScopesResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *AgentIdentityScopeListResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -15281,6 +15300,7 @@ type DeleteA2AProxyResp struct {
 	JSON403      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 	JSON503      *ErrorResponse
 }
 
@@ -15307,6 +15327,7 @@ type GetA2AProxyResp struct {
 	JSON401      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -15333,6 +15354,7 @@ type SetA2AProxyResp struct {
 	JSON404      *ErrorResponse
 	JSON409      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 	JSON503      *ErrorResponse
 }
 
@@ -15359,6 +15381,7 @@ type RefreshA2AProxyResp struct {
 	JSON403      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -15384,6 +15407,7 @@ type GetAgentCardResp struct {
 	JSON401      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -15409,6 +15433,7 @@ type RefreshAgentCardResp struct {
 	JSON403      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -15434,6 +15459,7 @@ type DeleteAgentCardSourceResp struct {
 	JSON403      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 	JSON503      *ErrorResponse
 }
 
@@ -15461,6 +15487,7 @@ type SetAgentCardSourceResp struct {
 	JSON404      *ErrorResponse
 	JSON409      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -15486,6 +15513,7 @@ type ListAgentAPIKeysResp struct {
 	JSON401      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -15512,6 +15540,7 @@ type CreateAgentAPIKeyResp struct {
 	JSON401      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 	JSON503      *ErrorResponse
 }
 
@@ -15538,6 +15567,7 @@ type IssueTestAgentAPIKeyResp struct {
 	JSON401      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 	JSON503      *ErrorResponse
 }
 
@@ -15563,6 +15593,7 @@ type RevokeAgentAPIKeyResp struct {
 	JSON401      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 	JSON503      *ErrorResponse
 }
 
@@ -15590,6 +15621,7 @@ type RotateAgentAPIKeyResp struct {
 	JSON401      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 	JSON503      *ErrorResponse
 }
 
@@ -15615,6 +15647,7 @@ type GetAgentConfigurationsResp struct {
 	JSON200      *AgentConfigurationResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -15639,6 +15672,7 @@ type UpdateAgentDeploySettingsResp struct {
 	JSON400      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -15663,6 +15697,7 @@ type ListAgentDeploymentsResp struct {
 	JSON200      *DeploymentListResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -15843,6 +15878,7 @@ type ListAgentMCPConfigsResp struct {
 	HTTPResponse *http.Response
 	JSON200      *AgentMcpConfigListResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -15870,6 +15906,7 @@ type CreateAgentMCPConfigResp struct {
 	JSON404      *ErrorResponse
 	JSON409      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -15894,6 +15931,7 @@ type DeleteAgentMCPConfigResp struct {
 	JSON400      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -15919,6 +15957,7 @@ type GetAgentMCPConfigResp struct {
 	JSON400      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -15944,6 +15983,7 @@ type UpdateAgentMCPConfigResp struct {
 	JSON400      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -15968,6 +16008,7 @@ type ListMCPConfigAPIKeysResp struct {
 	JSON200      *ListAPIKeysResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -15994,6 +16035,7 @@ type CreateMCPConfigAPIKeyResp struct {
 	JSON403      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 	JSON503      *ErrorResponse
 }
 
@@ -16019,6 +16061,7 @@ type RevokeMCPConfigAPIKeyResp struct {
 	JSON403      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -16044,6 +16087,7 @@ type RotateMCPConfigAPIKeyResp struct {
 	JSON403      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 	JSON503      *ErrorResponse
 }
 
@@ -16068,6 +16112,7 @@ type ListAgentModelConfigsResp struct {
 	HTTPResponse *http.Response
 	JSON200      *AgentModelConfigListResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -16095,6 +16140,7 @@ type CreateAgentModelConfigResp struct {
 	JSON404      *ErrorResponse
 	JSON409      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -16119,6 +16165,7 @@ type DeleteAgentModelConfigResp struct {
 	JSON400      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -16144,6 +16191,7 @@ type GetAgentModelConfigResp struct {
 	JSON400      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -16169,6 +16217,7 @@ type UpdateAgentModelConfigResp struct {
 	JSON400      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -16193,6 +16242,7 @@ type ListLLMConfigAPIKeysResp struct {
 	JSON200      *ListAPIKeysResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -16219,6 +16269,7 @@ type CreateLLMConfigAPIKeyResp struct {
 	JSON403      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 	JSON503      *ErrorResponse
 }
 
@@ -16244,6 +16295,7 @@ type RevokeLLMConfigAPIKeyResp struct {
 	JSON403      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -16269,6 +16321,7 @@ type RotateLLMConfigAPIKeyResp struct {
 	JSON403      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 	JSON503      *ErrorResponse
 }
 
@@ -16370,6 +16423,7 @@ type ListCatalogResourcesResp struct {
 	JSON401      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -16819,6 +16873,7 @@ type ListGatewaysResp struct {
 	JSON400      *ErrorResponse
 	JSON401      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -16846,6 +16901,7 @@ type RegisterGatewayResp struct {
 	JSON403      *ErrorResponse
 	JSON409      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -16868,6 +16924,7 @@ type GetGatewayStatusResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *map[string]interface{}
+	JSON501      *ModuleDisabled
 	JSONDefault  *ErrorResponse
 }
 
@@ -16895,6 +16952,7 @@ type DeleteGatewayResp struct {
 	JSON404      *ErrorResponse
 	JSON409      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -16920,6 +16978,7 @@ type GetGatewayResp struct {
 	JSON401      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -16947,6 +17006,7 @@ type UpdateGatewayResp struct {
 	JSON403      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -16973,6 +17033,7 @@ type CheckGatewayHealthResp struct {
 	JSON401      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -16998,6 +17059,7 @@ type ListGatewayIdentityProvidersResp struct {
 	JSON401      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -17023,6 +17085,7 @@ type DeleteGatewayIdentityProviderResp struct {
 	JSON401      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -17050,6 +17113,7 @@ type UpsertGatewayIdentityProviderResp struct {
 	JSON404      *ErrorResponse
 	JSON409      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -17075,6 +17139,7 @@ type ListGatewayTokensResp struct {
 	JSON401      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -17103,6 +17168,7 @@ type RotateGatewayTokenResp struct {
 	JSON404      *ErrorResponse
 	JSON409      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -17128,6 +17194,7 @@ type RevokeGatewayTokenResp struct {
 	JSON401      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -17603,6 +17670,7 @@ type ListIdentityProvidersResp struct {
 	JSON200      *IdentityProviderListResponse
 	JSON401      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -17628,6 +17696,7 @@ type DiscoverOidcConfigurationResp struct {
 	JSON400      *ErrorResponse
 	JSON401      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -17653,6 +17722,7 @@ type ListLLMProviderTemplatesResp struct {
 	JSON400      *ErrorResponse
 	JSON401      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -17679,6 +17749,7 @@ type CreateLLMProviderTemplateResp struct {
 	JSON401      *ErrorResponse
 	JSON409      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -17706,6 +17777,7 @@ type DeleteLLMProviderTemplateResp struct {
 	JSON404      *ErrorResponse
 	JSON409      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -17732,6 +17804,7 @@ type GetLLMProviderTemplateResp struct {
 	JSON401      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -17759,6 +17832,7 @@ type UpdateLLMProviderTemplateResp struct {
 	JSON403      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -17784,6 +17858,7 @@ type ListLLMProvidersResp struct {
 	JSON400      *ErrorResponse
 	JSON401      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -17810,6 +17885,7 @@ type CreateLLMProviderResp struct {
 	JSON401      *ErrorResponse
 	JSON409      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -17835,6 +17911,7 @@ type ListAvailableLLMPoliciesResp struct {
 	JSON401      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -17862,6 +17939,7 @@ type DeleteLLMProviderResp struct {
 	JSON404      *ErrorResponse
 	JSON409      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -17888,6 +17966,7 @@ type GetLLMProviderResp struct {
 	JSON401      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -17915,6 +17994,7 @@ type UpdateLLMProviderResp struct {
 	JSON404      *ErrorResponse
 	JSON409      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -17940,6 +18020,7 @@ type ListLLMProviderAPIKeysResp struct {
 	JSON401      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -17966,6 +18047,7 @@ type CreateLLMProviderAPIKeyResp struct {
 	JSON401      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 	JSON503      *ErrorResponse
 }
 
@@ -17991,6 +18073,7 @@ type RevokeLLMProviderAPIKeyResp struct {
 	JSON401      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 	JSON503      *ErrorResponse
 }
 
@@ -18018,6 +18101,7 @@ type RotateLLMProviderAPIKeyResp struct {
 	JSON401      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 	JSON503      *ErrorResponse
 }
 
@@ -18045,6 +18129,7 @@ type ListLLMProviderConsumersResp struct {
 	JSON401      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -18071,6 +18156,7 @@ type GetLLMProviderDeploymentsResp struct {
 	JSON401      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -18098,6 +18184,7 @@ type RestoreLLMProviderDeploymentResp struct {
 	JSON404      *ErrorResponse
 	JSON409      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -18124,6 +18211,7 @@ type ListLLMProxiesResp struct {
 	JSON401      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -18151,6 +18239,7 @@ type CreateLLMProxyResp struct {
 	JSON404      *ErrorResponse
 	JSON409      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -18176,6 +18265,7 @@ type DeleteLLMProxyResp struct {
 	JSON401      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -18202,6 +18292,7 @@ type GetLLMProxyResp struct {
 	JSON401      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -18228,6 +18319,7 @@ type UpdateLLMProxyResp struct {
 	JSON401      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -18253,6 +18345,7 @@ type ListLLMProxyAPIKeysResp struct {
 	JSON401      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -18279,6 +18372,7 @@ type CreateLLMProxyAPIKeyResp struct {
 	JSON401      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 	JSON503      *ErrorResponse
 }
 
@@ -18304,6 +18398,7 @@ type RevokeLLMProxyAPIKeyResp struct {
 	JSON401      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 	JSON503      *ErrorResponse
 }
 
@@ -18331,6 +18426,7 @@ type RotateLLMProxyAPIKeyResp struct {
 	JSON401      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 	JSON503      *ErrorResponse
 }
 
@@ -18358,6 +18454,7 @@ type GetLLMProxyDeploymentsResp struct {
 	JSON401      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -18385,6 +18482,7 @@ type RestoreLLMProxyDeploymentResp struct {
 	JSON404      *ErrorResponse
 	JSON409      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -18411,6 +18509,7 @@ type ListMCPProxiesResp struct {
 	JSON401      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -18437,6 +18536,7 @@ type CreateMCPProxyResp struct {
 	JSON401      *ErrorResponse
 	JSON409      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -18463,6 +18563,7 @@ type FetchMCPProxyServerInfoResp struct {
 	JSON401      *ErrorResponse
 	JSON429      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -18487,6 +18588,7 @@ type ListAvailableMCPPoliciesResp struct {
 	JSON200      *MCPPolicyAvailabilityResponse
 	JSON401      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -18513,6 +18615,7 @@ type DeleteMCPProxyResp struct {
 	JSON404      *ErrorResponse
 	JSON409      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -18539,6 +18642,7 @@ type GetMCPProxyResp struct {
 	JSON401      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -18566,6 +18670,7 @@ type UpdateMCPProxyResp struct {
 	JSON404      *ErrorResponse
 	JSON409      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -18589,6 +18694,7 @@ type ListMCPProxyScopesResp struct {
 	HTTPResponse *http.Response
 	JSON200      *MCPProxyScopeListResponse
 	JSON404      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -18614,6 +18720,7 @@ type CreateMCPProxyScopeResp struct {
 	JSON400      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON409      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -18636,6 +18743,7 @@ type DeleteMCPProxyScopeResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON404      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -18660,6 +18768,7 @@ type UpdateMCPProxyScopeResp struct {
 	JSON200      *McpProxyScopeDocument
 	JSON400      *ErrorResponse
 	JSON404      *ErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -18686,6 +18795,7 @@ type MintReadTokenResp struct {
 	JSON401      *ObservabilityUnauthorized
 	JSON403      *ObservabilityErrorResponse
 	JSON404      *ObservabilityErrorResponse
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -18710,6 +18820,7 @@ type GetAgentSetupResp struct {
 	JSON200      *AgentSetup
 	JSON401      *ObservabilityUnauthorized
 	JSON404      *ObservabilityNotFound
+	JSON501      *ModuleDisabled
 }
 
 // Status returns HTTPResponse.Status
@@ -18780,6 +18891,7 @@ type GetPlatformGatewayFailureSummaryResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *map[string]interface{}
+	JSON501      *ModuleDisabled
 	JSON503      *map[string]interface{}
 	JSONDefault  *ErrorResponse
 }
@@ -19252,6 +19364,7 @@ type ListSubscriptionPlansResp struct {
 	HTTPResponse *http.Response
 	JSON200      *SubscriptionPlanListResponse
 	YAML200      *SubscriptionPlanListResponse
+	JSON501      *ModuleDisabled
 	JSONDefault  *AIHubError
 }
 
@@ -19276,6 +19389,7 @@ type CreateSubscriptionPlanResp struct {
 	HTTPResponse *http.Response
 	JSON201      *SubscriptionPlanDocument
 	YAML201      *SubscriptionPlanDocument
+	JSON501      *ModuleDisabled
 	JSONDefault  *AIHubError
 }
 
@@ -19300,6 +19414,7 @@ type DeprecateSubscriptionPlanResp struct {
 	HTTPResponse *http.Response
 	JSON200      *SubscriptionPlanDocument
 	YAML200      *SubscriptionPlanDocument
+	JSON501      *ModuleDisabled
 	JSONDefault  *AIHubError
 }
 
@@ -19324,6 +19439,7 @@ type GetSubscriptionPlanResp struct {
 	HTTPResponse *http.Response
 	JSON200      *SubscriptionPlanDocument
 	YAML200      *SubscriptionPlanDocument
+	JSON501      *ModuleDisabled
 	JSONDefault  *AIHubError
 }
 
@@ -19348,6 +19464,7 @@ type UpdateSubscriptionPlanResp struct {
 	HTTPResponse *http.Response
 	JSON200      *SubscriptionPlanDocument
 	YAML200      *SubscriptionPlanDocument
+	JSON501      *ModuleDisabled
 	JSONDefault  *AIHubError
 }
 
@@ -19421,6 +19538,7 @@ type ListWebhookSecretsResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *WebhookSecretListResponse
+	JSON501      *ModuleDisabled
 	JSONDefault  *AIHubError
 }
 
@@ -19444,6 +19562,7 @@ type CreateWebhookSecretResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON201      *WebhookSecret
+	JSON501      *ModuleDisabled
 	JSONDefault  *AIHubError
 }
 
@@ -19466,6 +19585,7 @@ func (r CreateWebhookSecretResp) StatusCode() int {
 type DeleteWebhookSecretResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
+	JSON501      *ModuleDisabled
 	JSONDefault  *AIHubError
 }
 
@@ -19489,6 +19609,7 @@ type GetWebhookSecretResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *WebhookSecret
+	JSON501      *ModuleDisabled
 	JSONDefault  *AIHubError
 }
 
@@ -19512,6 +19633,7 @@ type RotateWebhookSecretResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *WebhookSecret
+	JSON501      *ModuleDisabled
 	JSONDefault  *AIHubError
 }
 
@@ -19534,6 +19656,7 @@ func (r RotateWebhookSecretResp) StatusCode() int {
 type DeleteWebhookSecretVersionResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
+	JSON501      *ModuleDisabled
 	JSONDefault  *AIHubError
 }
 
@@ -21897,6 +22020,13 @@ func ParseListAgentIdentityAgentsResp(rsp *http.Response) (*ListAgentIdentityAge
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	}
 
 	return response, nil
@@ -21929,6 +22059,13 @@ func ParseListAgentIdentityGroupsResp(rsp *http.Response) (*ListAgentIdentityGro
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ErrorResponse
@@ -21977,6 +22114,13 @@ func ParseCreateAgentIdentityGroupResp(rsp *http.Response) (*CreateAgentIdentity
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -22009,6 +22153,13 @@ func ParseDeleteAgentIdentityGroupResp(rsp *http.Response) (*DeleteAgentIdentity
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ErrorResponse
@@ -22050,6 +22201,13 @@ func ParseGetAgentIdentityGroupResp(rsp *http.Response) (*GetAgentIdentityGroupR
 		}
 		response.JSON404 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -22090,6 +22248,13 @@ func ParseUpdateAgentIdentityGroupResp(rsp *http.Response) (*UpdateAgentIdentity
 		}
 		response.JSON404 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -22122,6 +22287,13 @@ func ParseGetAgentIdentityGroupMembersResp(rsp *http.Response) (*GetAgentIdentit
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ErrorResponse
@@ -22163,6 +22335,13 @@ func ParseAddAgentIdentityGroupMembersResp(rsp *http.Response) (*AddAgentIdentit
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -22203,6 +22382,13 @@ func ParseRemoveAgentIdentityGroupMembersResp(rsp *http.Response) (*RemoveAgentI
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -22236,6 +22422,13 @@ func ParseGetAgentIdentityGroupRolesResp(rsp *http.Response) (*GetAgentIdentityG
 		}
 		response.JSON200 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -22268,6 +22461,13 @@ func ParseListAgentIdentityRolesResp(rsp *http.Response) (*ListAgentIdentityRole
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ErrorResponse
@@ -22309,6 +22509,13 @@ func ParseCreateAgentIdentityRoleResp(rsp *http.Response) (*CreateAgentIdentityR
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 502:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -22349,6 +22556,13 @@ func ParseDeleteAgentIdentityRoleResp(rsp *http.Response) (*DeleteAgentIdentityR
 		}
 		response.JSON404 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -22388,6 +22602,13 @@ func ParseGetAgentIdentityRoleResp(rsp *http.Response) (*GetAgentIdentityRoleRes
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ErrorResponse
@@ -22436,6 +22657,13 @@ func ParseUpdateAgentIdentityRoleResp(rsp *http.Response) (*UpdateAgentIdentityR
 		}
 		response.JSON404 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 502:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -22475,6 +22703,13 @@ func ParseGetAgentIdentityRoleAssignmentsResp(rsp *http.Response) (*GetAgentIden
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ErrorResponse
@@ -22516,6 +22751,13 @@ func ParseAddAgentIdentityRoleAssigneesResp(rsp *http.Response) (*AddAgentIdenti
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -22556,6 +22798,13 @@ func ParseRemoveAgentIdentityRoleAssigneesResp(rsp *http.Response) (*RemoveAgent
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -22588,6 +22837,13 @@ func ParseListAgentIdentityScopesResp(rsp *http.Response) (*ListAgentIdentitySco
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	}
 
@@ -22857,6 +23113,13 @@ func ParseDeleteA2AProxyResp(rsp *http.Response) (*DeleteA2AProxyResp, error) {
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -22910,6 +23173,13 @@ func ParseGetA2AProxyResp(rsp *http.Response) (*GetA2AProxyResp, error) {
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	}
 
@@ -22965,6 +23235,13 @@ func ParseSetA2AProxyResp(rsp *http.Response) (*SetA2AProxyResp, error) {
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -23019,6 +23296,13 @@ func ParseRefreshA2AProxyResp(rsp *http.Response) (*RefreshA2AProxyResp, error) 
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	}
 
 	return response, nil
@@ -23065,6 +23349,13 @@ func ParseGetAgentCardResp(rsp *http.Response) (*GetAgentCardResp, error) {
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	}
 
@@ -23113,6 +23404,13 @@ func ParseRefreshAgentCardResp(rsp *http.Response) (*RefreshAgentCardResp, error
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	}
 
 	return response, nil
@@ -23159,6 +23457,13 @@ func ParseDeleteAgentCardSourceResp(rsp *http.Response) (*DeleteAgentCardSourceR
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ErrorResponse
@@ -23221,6 +23526,13 @@ func ParseSetAgentCardSourceResp(rsp *http.Response) (*SetAgentCardSourceResp, e
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	}
 
 	return response, nil
@@ -23267,6 +23579,13 @@ func ParseListAgentAPIKeysResp(rsp *http.Response) (*ListAgentAPIKeysResp, error
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	}
 
@@ -23322,6 +23641,13 @@ func ParseCreateAgentAPIKeyResp(rsp *http.Response) (*CreateAgentAPIKeyResp, err
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -23376,6 +23702,13 @@ func ParseIssueTestAgentAPIKeyResp(rsp *http.Response) (*IssueTestAgentAPIKeyRes
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -23422,6 +23755,13 @@ func ParseRevokeAgentAPIKeyResp(rsp *http.Response) (*RevokeAgentAPIKeyResp, err
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ErrorResponse
@@ -23484,6 +23824,13 @@ func ParseRotateAgentAPIKeyResp(rsp *http.Response) (*RotateAgentAPIKeyResp, err
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -23531,6 +23878,13 @@ func ParseGetAgentConfigurationsResp(rsp *http.Response) (*GetAgentConfiguration
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	}
 
 	return response, nil
@@ -23571,6 +23925,13 @@ func ParseUpdateAgentDeploySettingsResp(rsp *http.Response) (*UpdateAgentDeployS
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	}
 
 	return response, nil
@@ -23610,6 +23971,13 @@ func ParseListAgentDeploymentsResp(rsp *http.Response) (*ListAgentDeploymentsRes
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	}
 
@@ -23975,6 +24343,13 @@ func ParseListAgentMCPConfigsResp(rsp *http.Response) (*ListAgentMCPConfigsResp,
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	}
 
 	return response, nil
@@ -24036,6 +24411,13 @@ func ParseCreateAgentMCPConfigResp(rsp *http.Response) (*CreateAgentMCPConfigRes
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	}
 
 	return response, nil
@@ -24075,6 +24457,13 @@ func ParseDeleteAgentMCPConfigResp(rsp *http.Response) (*DeleteAgentMCPConfigRes
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	}
 
@@ -24123,6 +24512,13 @@ func ParseGetAgentMCPConfigResp(rsp *http.Response) (*GetAgentMCPConfigResp, err
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	}
 
 	return response, nil
@@ -24170,6 +24566,13 @@ func ParseUpdateAgentMCPConfigResp(rsp *http.Response) (*UpdateAgentMCPConfigRes
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	}
 
 	return response, nil
@@ -24209,6 +24612,13 @@ func ParseListMCPConfigAPIKeysResp(rsp *http.Response) (*ListMCPConfigAPIKeysRes
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	}
 
@@ -24264,6 +24674,13 @@ func ParseCreateMCPConfigAPIKeyResp(rsp *http.Response) (*CreateMCPConfigAPIKeyR
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -24310,6 +24727,13 @@ func ParseRevokeMCPConfigAPIKeyResp(rsp *http.Response) (*RevokeMCPConfigAPIKeyR
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	}
 
@@ -24358,6 +24782,13 @@ func ParseRotateMCPConfigAPIKeyResp(rsp *http.Response) (*RotateMCPConfigAPIKeyR
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -24397,6 +24828,13 @@ func ParseListAgentModelConfigsResp(rsp *http.Response) (*ListAgentModelConfigsR
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	}
 
@@ -24459,6 +24897,13 @@ func ParseCreateAgentModelConfigResp(rsp *http.Response) (*CreateAgentModelConfi
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	}
 
 	return response, nil
@@ -24498,6 +24943,13 @@ func ParseDeleteAgentModelConfigResp(rsp *http.Response) (*DeleteAgentModelConfi
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	}
 
@@ -24546,6 +24998,13 @@ func ParseGetAgentModelConfigResp(rsp *http.Response) (*GetAgentModelConfigResp,
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	}
 
 	return response, nil
@@ -24593,6 +25052,13 @@ func ParseUpdateAgentModelConfigResp(rsp *http.Response) (*UpdateAgentModelConfi
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	}
 
 	return response, nil
@@ -24632,6 +25098,13 @@ func ParseListLLMConfigAPIKeysResp(rsp *http.Response) (*ListLLMConfigAPIKeysRes
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	}
 
@@ -24687,6 +25160,13 @@ func ParseCreateLLMConfigAPIKeyResp(rsp *http.Response) (*CreateLLMConfigAPIKeyR
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -24734,6 +25214,13 @@ func ParseRevokeLLMConfigAPIKeyResp(rsp *http.Response) (*RevokeLLMConfigAPIKeyR
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	}
 
 	return response, nil
@@ -24780,6 +25267,13 @@ func ParseRotateLLMConfigAPIKeyResp(rsp *http.Response) (*RotateLLMConfigAPIKeyR
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ErrorResponse
@@ -24975,6 +25469,13 @@ func ParseListCatalogResourcesResp(rsp *http.Response) (*ListCatalogResourcesRes
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	}
 
@@ -25687,6 +26188,13 @@ func ParseListGatewaysResp(rsp *http.Response) (*ListGatewaysResp, error) {
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	}
 
 	return response, nil
@@ -25748,6 +26256,13 @@ func ParseRegisterGatewayResp(rsp *http.Response) (*RegisterGatewayResp, error) 
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	}
 
 	return response, nil
@@ -25773,6 +26288,13 @@ func ParseGetGatewayStatusResp(rsp *http.Response) (*GetGatewayStatusResp, error
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest ErrorResponse
@@ -25835,6 +26357,13 @@ func ParseDeleteGatewayResp(rsp *http.Response) (*DeleteGatewayResp, error) {
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	}
 
 	return response, nil
@@ -25881,6 +26410,13 @@ func ParseGetGatewayResp(rsp *http.Response) (*GetGatewayResp, error) {
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	}
 
@@ -25943,6 +26479,13 @@ func ParseUpdateGatewayResp(rsp *http.Response) (*UpdateGatewayResp, error) {
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	}
 
 	return response, nil
@@ -25997,6 +26540,13 @@ func ParseCheckGatewayHealthResp(rsp *http.Response) (*CheckGatewayHealthResp, e
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	}
 
 	return response, nil
@@ -26044,6 +26594,13 @@ func ParseListGatewayIdentityProvidersResp(rsp *http.Response) (*ListGatewayIden
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	}
 
 	return response, nil
@@ -26090,6 +26647,13 @@ func ParseDeleteGatewayIdentityProviderResp(rsp *http.Response) (*DeleteGatewayI
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	}
 
@@ -26152,6 +26716,13 @@ func ParseUpsertGatewayIdentityProviderResp(rsp *http.Response) (*UpsertGatewayI
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	}
 
 	return response, nil
@@ -26198,6 +26769,13 @@ func ParseListGatewayTokensResp(rsp *http.Response) (*ListGatewayTokensResp, err
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	}
 
@@ -26267,6 +26845,13 @@ func ParseRotateGatewayTokenResp(rsp *http.Response) (*RotateGatewayTokenResp, e
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	}
 
 	return response, nil
@@ -26313,6 +26898,13 @@ func ParseRevokeGatewayTokenResp(rsp *http.Response) (*RevokeGatewayTokenResp, e
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	}
 
@@ -27195,6 +27787,13 @@ func ParseListIdentityProvidersResp(rsp *http.Response) (*ListIdentityProvidersR
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	}
 
 	return response, nil
@@ -27242,6 +27841,13 @@ func ParseDiscoverOidcConfigurationResp(rsp *http.Response) (*DiscoverOidcConfig
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	}
 
 	return response, nil
@@ -27288,6 +27894,13 @@ func ParseListLLMProviderTemplatesResp(rsp *http.Response) (*ListLLMProviderTemp
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	}
 
@@ -27342,6 +27955,13 @@ func ParseCreateLLMProviderTemplateResp(rsp *http.Response) (*CreateLLMProviderT
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	}
 
@@ -27404,6 +28024,13 @@ func ParseDeleteLLMProviderTemplateResp(rsp *http.Response) (*DeleteLLMProviderT
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	}
 
 	return response, nil
@@ -27457,6 +28084,13 @@ func ParseGetLLMProviderTemplateResp(rsp *http.Response) (*GetLLMProviderTemplat
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	}
 
@@ -27519,6 +28153,13 @@ func ParseUpdateLLMProviderTemplateResp(rsp *http.Response) (*UpdateLLMProviderT
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	}
 
 	return response, nil
@@ -27565,6 +28206,13 @@ func ParseListLLMProvidersResp(rsp *http.Response) (*ListLLMProvidersResp, error
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	}
 
@@ -27620,6 +28268,13 @@ func ParseCreateLLMProviderResp(rsp *http.Response) (*CreateLLMProviderResp, err
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	}
 
 	return response, nil
@@ -27666,6 +28321,13 @@ func ParseListAvailableLLMPoliciesResp(rsp *http.Response) (*ListAvailableLLMPol
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	}
 
@@ -27728,6 +28390,13 @@ func ParseDeleteLLMProviderResp(rsp *http.Response) (*DeleteLLMProviderResp, err
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	}
 
 	return response, nil
@@ -27781,6 +28450,13 @@ func ParseGetLLMProviderResp(rsp *http.Response) (*GetLLMProviderResp, error) {
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	}
 
@@ -27843,6 +28519,13 @@ func ParseUpdateLLMProviderResp(rsp *http.Response) (*UpdateLLMProviderResp, err
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	}
 
 	return response, nil
@@ -27889,6 +28572,13 @@ func ParseListLLMProviderAPIKeysResp(rsp *http.Response) (*ListLLMProviderAPIKey
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	}
 
@@ -27944,6 +28634,13 @@ func ParseCreateLLMProviderAPIKeyResp(rsp *http.Response) (*CreateLLMProviderAPI
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -27990,6 +28687,13 @@ func ParseRevokeLLMProviderAPIKeyResp(rsp *http.Response) (*RevokeLLMProviderAPI
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ErrorResponse
@@ -28052,6 +28756,13 @@ func ParseRotateLLMProviderAPIKeyResp(rsp *http.Response) (*RotateLLMProviderAPI
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -28113,6 +28824,13 @@ func ParseListLLMProviderConsumersResp(rsp *http.Response) (*ListLLMProviderCons
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	}
 
 	return response, nil
@@ -28166,6 +28884,13 @@ func ParseGetLLMProviderDeploymentsResp(rsp *http.Response) (*GetLLMProviderDepl
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	}
 
@@ -28228,6 +28953,13 @@ func ParseRestoreLLMProviderDeploymentResp(rsp *http.Response) (*RestoreLLMProvi
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	}
 
 	return response, nil
@@ -28281,6 +29013,13 @@ func ParseListLLMProxiesResp(rsp *http.Response) (*ListLLMProxiesResp, error) {
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	}
 
@@ -28343,6 +29082,13 @@ func ParseCreateLLMProxyResp(rsp *http.Response) (*CreateLLMProxyResp, error) {
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	}
 
 	return response, nil
@@ -28389,6 +29135,13 @@ func ParseDeleteLLMProxyResp(rsp *http.Response) (*DeleteLLMProxyResp, error) {
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	}
 
@@ -28444,6 +29197,13 @@ func ParseGetLLMProxyResp(rsp *http.Response) (*GetLLMProxyResp, error) {
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	}
 
 	return response, nil
@@ -28498,6 +29258,13 @@ func ParseUpdateLLMProxyResp(rsp *http.Response) (*UpdateLLMProxyResp, error) {
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	}
 
 	return response, nil
@@ -28544,6 +29311,13 @@ func ParseListLLMProxyAPIKeysResp(rsp *http.Response) (*ListLLMProxyAPIKeysResp,
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	}
 
@@ -28599,6 +29373,13 @@ func ParseCreateLLMProxyAPIKeyResp(rsp *http.Response) (*CreateLLMProxyAPIKeyRes
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -28645,6 +29426,13 @@ func ParseRevokeLLMProxyAPIKeyResp(rsp *http.Response) (*RevokeLLMProxyAPIKeyRes
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ErrorResponse
@@ -28707,6 +29495,13 @@ func ParseRotateLLMProxyAPIKeyResp(rsp *http.Response) (*RotateLLMProxyAPIKeyRes
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -28767,6 +29562,13 @@ func ParseGetLLMProxyDeploymentsResp(rsp *http.Response) (*GetLLMProxyDeployment
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	}
 
@@ -28829,6 +29631,13 @@ func ParseRestoreLLMProxyDeploymentResp(rsp *http.Response) (*RestoreLLMProxyDep
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	}
 
 	return response, nil
@@ -28882,6 +29691,13 @@ func ParseListMCPProxiesResp(rsp *http.Response) (*ListMCPProxiesResp, error) {
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	}
 
@@ -28937,6 +29753,13 @@ func ParseCreateMCPProxyResp(rsp *http.Response) (*CreateMCPProxyResp, error) {
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	}
 
 	return response, nil
@@ -28991,6 +29814,13 @@ func ParseFetchMCPProxyServerInfoResp(rsp *http.Response) (*FetchMCPProxyServerI
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	}
 
 	return response, nil
@@ -29030,6 +29860,13 @@ func ParseListAvailableMCPPoliciesResp(rsp *http.Response) (*ListAvailableMCPPol
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	}
 
@@ -29085,6 +29922,13 @@ func ParseDeleteMCPProxyResp(rsp *http.Response) (*DeleteMCPProxyResp, error) {
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	}
 
 	return response, nil
@@ -29138,6 +29982,13 @@ func ParseGetMCPProxyResp(rsp *http.Response) (*GetMCPProxyResp, error) {
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	}
 
@@ -29200,6 +30051,13 @@ func ParseUpdateMCPProxyResp(rsp *http.Response) (*UpdateMCPProxyResp, error) {
 		}
 		response.JSON500 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	}
 
 	return response, nil
@@ -29232,6 +30090,13 @@ func ParseListMCPProxyScopesResp(rsp *http.Response) (*ListMCPProxyScopesResp, e
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	}
 
@@ -29280,6 +30145,13 @@ func ParseCreateMCPProxyScopeResp(rsp *http.Response) (*CreateMCPProxyScopeResp,
 		}
 		response.JSON409 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	}
 
 	return response, nil
@@ -29305,6 +30177,13 @@ func ParseDeleteMCPProxyScopeResp(rsp *http.Response) (*DeleteMCPProxyScopeResp,
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	}
 
@@ -29345,6 +30224,13 @@ func ParseUpdateMCPProxyScopeResp(rsp *http.Response) (*UpdateMCPProxyScopeResp,
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	}
 
@@ -29400,6 +30286,13 @@ func ParseMintReadTokenResp(rsp *http.Response) (*MintReadTokenResp, error) {
 		}
 		response.JSON404 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	}
 
 	return response, nil
@@ -29439,6 +30332,13 @@ func ParseGetAgentSetupResp(rsp *http.Response) (*GetAgentSetupResp, error) {
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	}
 
@@ -29545,6 +30445,13 @@ func ParseGetPlatformGatewayFailureSummaryResp(rsp *http.Response) (*GetPlatform
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest map[string]interface{}
@@ -30283,6 +31190,13 @@ func ParseListSubscriptionPlansResp(rsp *http.Response) (*ListSubscriptionPlansR
 		}
 		response.JSON200 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest AIHubError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -30322,6 +31236,13 @@ func ParseCreateSubscriptionPlanResp(rsp *http.Response) (*CreateSubscriptionPla
 			return nil, err
 		}
 		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest AIHubError
@@ -30363,6 +31284,13 @@ func ParseDeprecateSubscriptionPlanResp(rsp *http.Response) (*DeprecateSubscript
 		}
 		response.JSON200 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest AIHubError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -30403,6 +31331,13 @@ func ParseGetSubscriptionPlanResp(rsp *http.Response) (*GetSubscriptionPlanResp,
 		}
 		response.JSON200 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest AIHubError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -30442,6 +31377,13 @@ func ParseUpdateSubscriptionPlanResp(rsp *http.Response) (*UpdateSubscriptionPla
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest AIHubError
@@ -30577,6 +31519,13 @@ func ParseListWebhookSecretsResp(rsp *http.Response) (*ListWebhookSecretsResp, e
 		}
 		response.JSON200 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest AIHubError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -30610,6 +31559,13 @@ func ParseCreateWebhookSecretResp(rsp *http.Response) (*CreateWebhookSecretResp,
 		}
 		response.JSON201 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest AIHubError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -30636,6 +31592,13 @@ func ParseDeleteWebhookSecretResp(rsp *http.Response) (*DeleteWebhookSecretResp,
 	}
 
 	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest AIHubError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -30668,6 +31631,13 @@ func ParseGetWebhookSecretResp(rsp *http.Response) (*GetWebhookSecretResp, error
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest AIHubError
@@ -30702,6 +31672,13 @@ func ParseRotateWebhookSecretResp(rsp *http.Response) (*RotateWebhookSecretResp,
 		}
 		response.JSON200 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest AIHubError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -30728,6 +31705,13 @@ func ParseDeleteWebhookSecretVersionResp(rsp *http.Response) (*DeleteWebhookSecr
 	}
 
 	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest AIHubError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {

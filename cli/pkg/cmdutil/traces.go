@@ -116,10 +116,10 @@ func readTokenError(status int, body []byte) clierr.CLIError {
 		Message string `json:"message"`
 	}
 	_ = json.Unmarshal(body, &e)
-	if status == http.StatusNotFound && e.Error == "" {
+	if status == http.StatusNotImplemented {
 		return clierr.CLIError{
 			Status: status, Code: clierr.FeatureUnavailable,
-			Message: "the observability module is not enabled on this server", AdditionalData: map[string]any{},
+			Message: "the observability module is not on in this deployment", AdditionalData: map[string]any{},
 		}
 	}
 	code := clierr.ServerError

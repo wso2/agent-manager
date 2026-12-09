@@ -149,7 +149,7 @@ func TestTracesExplainsARefusedReadToken(t *testing.T) {
 		code     string
 		message  string
 	}{
-		"module not enabled": {http.StatusNotFound, `{"message":"Not found"}`, "", clierr.FeatureUnavailable, "the observability module is not enabled on this server"},
+		"module not on":      {http.StatusNotImplemented, `{"code":"module_disabled","module":"observability","message":"The observability module is not on in this deployment."}`, "", clierr.FeatureUnavailable, "the observability module is not on in this deployment"},
 		"unknown agent":      {http.StatusNotFound, `{"error":"Not Found","message":"agent not found"}`, "", clierr.NotFound, "agent not found"},
 		"no permission":      {http.StatusForbidden, `{"message":"missing permission"}`, "", clierr.Forbidden, "missing permission"},
 		"a bodiless failure": {http.StatusBadGateway, "", "", clierr.ServerError, "the observability module returned 502"},

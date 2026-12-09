@@ -51,6 +51,9 @@ paths:
     post:
       operationId: createGateway
       x-amp-module: ai-gateway
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
       x-amp-event:
         type: ai-gateway.gateway.created
         scope: org
@@ -105,4 +108,35 @@ func indexOf(s, sub string) int {
 		}
 	}
 	return -1
+}
+
+// A module operation answers 501 while its module is off, so the spec says so:
+// generated clients then decode the module_disabled body.
+func TestGenRequiresModuleDisabledResponse(t *testing.T) {
+	_, err := gen([]byte(`
+paths:
+  /gateways:
+    get:
+      operationId: listGateways
+      x-amp-module: ai-gateway
+      responses:
+        "200":
+          description: ok
+`))
+	assert.ErrorContains(t, err, `GET /gateways (ai-gateway) does not declare its "501" response`)
+}
+
+// A module operation raises its own module's event types, a core one the core's.
+func TestGenRequiresEventTypesOfTheOperationsModule(t *testing.T) {
+	_, err := gen([]byte(`
+paths:
+  /gateways:
+    get:
+      x-amp-module: ai-gateway
+      responses: {"501": {description: off}}
+  /agents:
+    post:
+      x-amp-event: {type: ai-gateway.thing.created, scope: org, category: X, description: d}
+`))
+	assert.ErrorContains(t, err, "ai-gateway.thing.created (POST /agents) is named after a module")
 }

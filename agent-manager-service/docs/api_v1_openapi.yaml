@@ -2973,6 +2973,8 @@ paths:
           schema:
             type: string
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Map of environment names to deployment details, ordered by deployment pipeline sequence
           content:
@@ -3012,6 +3014,8 @@ paths:
           schema:
             type: string
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Agent configuration details
           content:
@@ -3067,6 +3071,8 @@ paths:
             schema:
               $ref: "#/components/schemas/UpdateAgentDeploySettingsRequest"
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "204":
           description: Deploy settings updated successfully
         "400":
@@ -3135,6 +3141,8 @@ paths:
           schema:
             $ref: "#/components/schemas/GatewayHosting"
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: A page of gateways
           content:
@@ -3184,6 +3192,8 @@ paths:
             schema:
               $ref: "#/components/schemas/GatewayRegistrationDocument"
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "201":
           description: Gateway registered
           content:
@@ -3237,6 +3247,8 @@ paths:
       summary: Get a gateway
       operationId: getGateway
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: The gateway
           content:
@@ -3285,6 +3297,8 @@ paths:
             schema:
               $ref: "#/components/schemas/GatewayDocument"
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Gateway updated
           content:
@@ -3335,6 +3349,8 @@ paths:
       description: Deletes a self-hosted gateway and its environment mapping. A managed gateway is read-only.
       operationId: deleteGateway
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "204":
           description: Gateway deregistered
         "401":
@@ -3392,6 +3408,8 @@ paths:
         - Return detailed health information
       operationId: checkGatewayHealth
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Health check completed (status in response body)
           content:
@@ -3440,6 +3458,8 @@ paths:
       description: Retrieve all active authentication tokens for a specific gateway.
       operationId: listGatewayTokens
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: List of gateway tokens
           content:
@@ -3487,6 +3507,8 @@ paths:
             schema:
               $ref: "#/components/schemas/RotateGatewayTokenRequest"
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "201":
           description: Token rotated successfully
           content:
@@ -3567,6 +3589,8 @@ paths:
         - Security incident response
       operationId: revokeGatewayToken
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "204":
           description: Token revoked successfully
         "400":
@@ -3609,6 +3633,8 @@ paths:
         included.
       operationId: listIdentityProviders
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: List of identity providers in the organization
           content:
@@ -3651,6 +3677,8 @@ paths:
           schema:
             type: string
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Discovered OIDC metadata
           content:
@@ -3699,6 +3727,8 @@ paths:
         provider used for platform trace ingestion is never included.
       operationId: listGatewayIdentityProviders
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: List of gateway identity providers
           content:
@@ -3771,6 +3801,8 @@ paths:
             schema:
               $ref: "#/components/schemas/UpsertIdentityProviderRequest"
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Identity provider upserted successfully
           content:
@@ -3827,6 +3859,8 @@ paths:
         at runtime.
       operationId: deleteGatewayIdentityProvider
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "204":
           description: Identity provider deleted successfully
         "400":
@@ -3880,6 +3914,8 @@ paths:
             schema:
               $ref: "#/components/schemas/AgentModelConfigDocument"
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "201":
           description: Agent model configuration created successfully
           content:
@@ -3952,6 +3988,8 @@ paths:
             minimum: 0
           description: Number of results to skip
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: List of agent model configurations
           content:
@@ -3992,6 +4030,8 @@ paths:
             format: uuid
           description: Configuration UUID
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Agent model configuration details
           content:
@@ -4051,6 +4091,8 @@ paths:
             schema:
               $ref: "#/components/schemas/AgentModelConfigDocument"
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Agent model configuration updated successfully
           content:
@@ -4101,6 +4143,8 @@ paths:
             format: uuid
           description: Configuration UUID
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "204":
           description: Agent model configuration deleted successfully
         "400":
@@ -4148,6 +4192,8 @@ paths:
             schema:
               $ref: "#/components/schemas/AgentMcpConfigDocument"
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "201":
           description: Agent MCP configuration created successfully
           content:
@@ -4220,6 +4266,8 @@ paths:
             minimum: 0
           description: Number of results to skip
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: List of agent MCP configurations
           content:
@@ -4260,6 +4308,8 @@ paths:
             format: uuid
           description: Configuration UUID
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Agent MCP configuration details
           content:
@@ -4319,6 +4369,8 @@ paths:
             schema:
               $ref: "#/components/schemas/AgentMcpConfigDocument"
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Agent MCP configuration updated successfully
           content:
@@ -4369,6 +4421,8 @@ paths:
             format: uuid
           description: Configuration UUID
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "204":
           description: Agent MCP configuration deleted successfully
         "400":
@@ -4419,6 +4473,8 @@ paths:
       description: Returns the API key(s) for an external agent's MCP configuration (masked values only).
       operationId: listMCPConfigAPIKeys
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: List of API keys
           content:
@@ -4451,6 +4507,8 @@ paths:
             schema:
               $ref: "#/components/schemas/CreateLLMAPIKeyRequest"
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "201":
           description: API key created
           content:
@@ -4529,6 +4587,8 @@ paths:
             schema:
               $ref: "#/components/schemas/RotateLLMAPIKeyRequest"
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: API key rotated
           content:
@@ -4567,6 +4627,8 @@ paths:
       description: Revokes and removes the API key for an external agent's MCP configuration and broadcasts the revocation to all connected gateways.
       operationId: revokeMCPConfigAPIKey
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "204":
           description: API key revoked successfully
         "403":
@@ -4617,6 +4679,8 @@ paths:
       description: Returns the API key(s) for an external agent's model configuration (masked values only).
       operationId: listLLMConfigAPIKeys
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: List of API keys
           content:
@@ -4649,6 +4713,8 @@ paths:
             schema:
               $ref: "#/components/schemas/CreateLLMAPIKeyRequest"
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "201":
           description: API key created
           content:
@@ -4727,6 +4793,8 @@ paths:
             schema:
               $ref: "#/components/schemas/RotateLLMAPIKeyRequest"
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: API key rotated
           content:
@@ -4765,6 +4833,8 @@ paths:
       description: Revokes and removes the API key for an external agent's model configuration and broadcasts the revocation to all connected gateways.
       operationId: revokeLLMConfigAPIKey
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "204":
           description: API key revoked successfully
         "403":
@@ -4850,6 +4920,8 @@ paths:
             minimum: 0
             default: 0
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Successfully retrieved catalog list
           content:
@@ -4896,6 +4968,8 @@ paths:
             schema:
               $ref: "#/components/schemas/LlmProviderTemplateDocument"
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "201":
           description: Template created successfully
           content:
@@ -4953,6 +5027,8 @@ paths:
             minimum: 0
             default: 0
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Successfully retrieved template list
           content:
@@ -4995,6 +5071,8 @@ paths:
       description: Retrieve detailed information about a specific template
       operationId: getLLMProviderTemplate
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Successfully retrieved template
           content:
@@ -5040,6 +5118,8 @@ paths:
             schema:
               $ref: "#/components/schemas/LlmProviderTemplateDocument"
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Template updated successfully
           content:
@@ -5085,6 +5165,8 @@ paths:
       description: Delete an LLM provider template
       operationId: deleteLLMProviderTemplate
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "204":
           description: Template deleted successfully
         "400":
@@ -5146,6 +5228,8 @@ paths:
             type: string
             format: uuid
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Available LLM guardrail policies
           content:
@@ -5191,6 +5275,8 @@ paths:
         to, and the agent that is using it.
       operationId: listLLMProviderConsumers
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Successfully retrieved consumer list
           content:
@@ -5241,6 +5327,8 @@ paths:
             schema:
               $ref: "#/components/schemas/LlmProxyDocument"
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "201":
           description: Proxy created successfully
           content:
@@ -5310,6 +5398,8 @@ paths:
             minimum: 0
             default: 0
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Successfully retrieved proxy list
           content:
@@ -5364,6 +5454,8 @@ paths:
       description: Retrieve detailed information about a specific proxy
       operationId: getLLMProxy
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Successfully retrieved proxy
           content:
@@ -5409,6 +5501,8 @@ paths:
             schema:
               $ref: "#/components/schemas/LlmProxyDocument"
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Proxy updated successfully
           content:
@@ -5448,6 +5542,8 @@ paths:
       description: Delete an LLM proxy
       operationId: deleteLLMProxy
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "204":
           description: Proxy deleted successfully
         "400":
@@ -5494,6 +5590,8 @@ paths:
             schema:
               $ref: "#/components/schemas/MCPServerInfoFetchRequest"
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: MCP server information fetched successfully
           content:
@@ -5534,6 +5632,8 @@ paths:
       description: Returns MCP policy names and versions reported by active gateways.
       operationId: listAvailableMCPPolicies
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Available MCP policies
           content:
@@ -5573,6 +5673,8 @@ paths:
             schema:
               $ref: "#/components/schemas/McpProxyDocument"
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "201":
           description: MCP proxy created successfully
           content:
@@ -5645,6 +5747,8 @@ paths:
             minimum: 0
             default: 0
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Successfully retrieved MCP proxy list
           content:
@@ -5696,6 +5800,8 @@ paths:
         status) is on the project's own route.
       operationId: getMCPProxy
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Successfully retrieved MCP proxy
           content:
@@ -5750,6 +5856,8 @@ paths:
             schema:
               $ref: "#/components/schemas/McpProxyDocument"
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: MCP proxy updated successfully
           content:
@@ -5803,6 +5911,8 @@ paths:
         the project name stored on the proxy), this route deletes it with the same teardown.
       operationId: deleteMCPProxy
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "204":
           description: MCP proxy deleted successfully
         "400":
@@ -5855,6 +5965,8 @@ paths:
         metadata.name is the action and spec.scope the token scope string "<proxy-handle>:<action>".
       operationId: listMCPProxyScopes
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Scope list
           content:
@@ -5882,6 +5994,8 @@ paths:
             schema:
               $ref: "#/components/schemas/McpProxyScopeDocument"
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "201":
           description: Scope created
           content:
@@ -5939,6 +6053,8 @@ paths:
             schema:
               $ref: "#/components/schemas/McpProxyScopeDocument"
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Scope updated
           content:
@@ -5966,6 +6082,8 @@ paths:
       description: Deletes the scope. Best-effort removal of the corresponding Thunder action and role permissions, then gateway re-emission; tools the scope covered become authenticated-only unless another scope covers them.
       operationId: deleteMCPProxyScope
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "204":
           description: Scope deleted
         "404":
@@ -6016,6 +6134,8 @@ paths:
               - FAILED
               - ARCHIVED
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Successfully retrieved deployments
           content:
@@ -6081,6 +6201,8 @@ paths:
           schema:
             type: string
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Restore started
           content:
@@ -6135,6 +6257,8 @@ paths:
       description: Returns the list of API keys for an LLM provider (masked values only).
       operationId: listLLMProviderAPIKeys
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: List of API keys
           content:
@@ -6174,6 +6298,8 @@ paths:
             schema:
               $ref: "#/components/schemas/CreateLLMAPIKeyRequest"
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "201":
           description: API key created and broadcast to gateways
           content:
@@ -6240,6 +6366,8 @@ paths:
             schema:
               $ref: "#/components/schemas/RotateLLMAPIKeyRequest"
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: API key rotated and broadcast to gateways
           content:
@@ -6285,6 +6413,8 @@ paths:
       description: Revokes an API key for an LLM provider and broadcasts the revocation to all connected gateways.
       operationId: revokeLLMProviderAPIKey
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "204":
           description: API key revoked successfully
         "401":
@@ -6355,6 +6485,8 @@ paths:
               - FAILED
               - ARCHIVED
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Successfully retrieved deployments
           content:
@@ -6426,6 +6558,8 @@ paths:
           schema:
             type: string
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Restore started
           content:
@@ -6486,6 +6620,8 @@ paths:
       description: Returns the list of API keys for an LLM proxy (masked values only).
       operationId: listLLMProxyAPIKeys
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: List of API keys
           content:
@@ -6525,6 +6661,8 @@ paths:
             schema:
               $ref: "#/components/schemas/CreateLLMAPIKeyRequest"
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "201":
           description: API key created and broadcast to gateways
           content:
@@ -6597,6 +6735,8 @@ paths:
             schema:
               $ref: "#/components/schemas/RotateLLMAPIKeyRequest"
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: API key rotated and broadcast to gateways
           content:
@@ -6642,6 +6782,8 @@ paths:
       description: Revokes an API key for an LLM proxy and broadcasts the revocation to all connected gateways.
       operationId: revokeLLMProxyAPIKey
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "204":
           description: API key revoked successfully
         "401":
@@ -6704,6 +6846,8 @@ paths:
             schema:
               $ref: "#/components/schemas/CreateLLMAPIKeyRequest"
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "201":
           description: API key created and broadcast to gateways
           content:
@@ -6749,6 +6893,8 @@ paths:
       description: Returns the list of API keys for an agent (masked values only).
       operationId: listAgentAPIKeys
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: List of API keys
           content:
@@ -6801,6 +6947,8 @@ paths:
         new rows. Test keys are excluded from the regular list endpoint.
       operationId: issueTestAgentAPIKey
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Test API key issued
           content:
@@ -6873,6 +7021,8 @@ paths:
             schema:
               $ref: "#/components/schemas/RotateLLMAPIKeyRequest"
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: API key rotated and broadcast to gateways
           content:
@@ -6923,6 +7073,8 @@ paths:
       description: Revokes an API key for an agent and broadcasts the revocation to all connected gateways.
       operationId: revokeAgentAPIKey
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "204":
           description: API key revoked successfully
         "401":
@@ -6972,6 +7124,8 @@ paths:
       description: Returns the last good public agent card the platform fetched, and the state of the current fetch. Returns 404 when no fetch was ever queued for the environment; refreshing queues one.
       operationId: getAgentCard
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Stored agent card and fetch state
           content:
@@ -7007,6 +7161,8 @@ paths:
       description: Queues a fetch of the agent card. The stored card is kept until the new fetch succeeds.
       operationId: refreshAgentCard
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "202":
           description: Fetch queued
         "400":
@@ -7050,6 +7206,8 @@ paths:
             schema:
               $ref: "#/components/schemas/SetAgentCardSourceRequest"
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "202":
           description: Source saved and fetch queued
         "400":
@@ -7095,6 +7253,8 @@ paths:
       description: Deletes the stored card and its source. Idempotent. External agents only.
       operationId: deleteAgentCardSource
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "204":
           description: Source removed
         "400":
@@ -7140,6 +7300,8 @@ paths:
         returned; a non-empty upstreamAuthHeader means one is stored.
       operationId: getA2AProxy
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Proxy state
           content:
@@ -7181,6 +7343,8 @@ paths:
             schema:
               $ref: "#/components/schemas/SetA2AProxyRequest"
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "202":
           description: Saved; the gateway publication is queued
         "400":
@@ -7231,6 +7395,8 @@ paths:
         agent's own card again. The environment's API keys are kept.
       operationId: deleteA2AProxy
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "204":
           description: The environment is direct again
         "400":
@@ -7273,6 +7439,8 @@ paths:
       summary: Re-derive a proxied agent's routes from its card and republish it
       operationId: refreshA2AProxy
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "202":
           description: Republish queued; the card is fetched again once it lands
         "400":
@@ -7312,6 +7480,8 @@ paths:
         - $ref: "#/components/parameters/AgentIdentityOffset"
         - $ref: "#/components/parameters/AgentIdentityLimit"
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: List of groups
           content:
@@ -7343,6 +7513,8 @@ paths:
             schema:
               $ref: "#/components/schemas/AgentIdentityGroupRequest"
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "201":
           description: Group created
           content:
@@ -7378,6 +7550,8 @@ paths:
       summary: Get an agent identity group
       operationId: getAgentIdentityGroup
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Group details
           content:
@@ -7409,6 +7583,8 @@ paths:
             schema:
               $ref: "#/components/schemas/AgentIdentityGroupRequest"
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Group updated
           content:
@@ -7434,6 +7610,8 @@ paths:
       summary: Delete an agent identity group
       operationId: deleteAgentIdentityGroup
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "204":
           description: Group deleted
         "404":
@@ -7462,6 +7640,8 @@ paths:
         - $ref: "#/components/parameters/AgentIdentityOffset"
         - $ref: "#/components/parameters/AgentIdentityLimit"
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Group members
           content:
@@ -7491,6 +7671,8 @@ paths:
             schema:
               $ref: "#/components/schemas/AgentIdentityMembersRequest"
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Members added
           content:
@@ -7526,6 +7708,8 @@ paths:
             schema:
               $ref: "#/components/schemas/AgentIdentityMembersRequest"
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Members removed
           content:
@@ -7555,6 +7739,8 @@ paths:
       summary: List roles assigned to an agent identity group
       operationId: getAgentIdentityGroupRoles
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Group roles
           content:
@@ -7579,6 +7765,8 @@ paths:
         - $ref: "#/components/parameters/AgentIdentityOffset"
         - $ref: "#/components/parameters/AgentIdentityLimit"
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: List of roles
           content:
@@ -7605,6 +7793,8 @@ paths:
             schema:
               $ref: "#/components/schemas/AgentIdentityRoleRequest"
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "201":
           description: Role created
           content:
@@ -7640,6 +7830,8 @@ paths:
       summary: Get an agent identity role
       operationId: getAgentIdentityRole
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Role details
           content:
@@ -7672,6 +7864,8 @@ paths:
             schema:
               $ref: "#/components/schemas/AgentIdentityRoleRequest"
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Role updated
           content:
@@ -7709,6 +7903,8 @@ paths:
       summary: Delete an agent identity role
       operationId: deleteAgentIdentityRole
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "204":
           description: Role deleted
         "404":
@@ -7735,6 +7931,8 @@ paths:
       description: Lists the role's assignees from the environment's Thunder — agents as raw assignment entries (resolve display data via the agents picker) and groups resolved to full objects.
       operationId: getAgentIdentityRoleAssignments
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Role assignments
           content:
@@ -7764,6 +7962,8 @@ paths:
             schema:
               $ref: "#/components/schemas/AgentIdentityAssignmentsRequest"
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Assignees added
           content:
@@ -7799,6 +7999,8 @@ paths:
             schema:
               $ref: "#/components/schemas/AgentIdentityAssignmentsRequest"
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Assignees removed
           content:
@@ -7827,6 +8029,8 @@ paths:
       description: Lists the agent identities provisioned in this environment's Thunder, used as the assignment picker.
       operationId: listAgentIdentityAgents
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: List of agent identity bindings
           content:
@@ -7848,6 +8052,8 @@ paths:
       operationId: listAgentIdentityScopes
       tags: [AgentIdentities]
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Grantable scopes
           content:
@@ -7872,6 +8078,8 @@ paths:
           schema:
             type: string
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Gateway status
           content:
@@ -7897,6 +8105,8 @@ paths:
       tags:
         - Gateways
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Failure summary
           content:
@@ -7944,6 +8154,8 @@ paths:
             minimum: 0
             type: integer
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           content:
             application/json:
@@ -7987,6 +8199,8 @@ paths:
               $ref: '#/components/schemas/LlmProviderDocument'
         required: true
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "201":
           content:
             application/json:
@@ -8036,6 +8250,8 @@ paths:
         provider — an LLM proxy, or an agent's LLM configuration.
       operationId: deleteLLMProvider
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "204":
           description: Provider deleted successfully
         "400":
@@ -8084,6 +8300,8 @@ paths:
       description: Retrieve detailed information about a specific provider
       operationId: getLLMProvider
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           content:
             application/json:
@@ -8140,6 +8358,8 @@ paths:
               $ref: '#/components/schemas/LlmProviderDocument'
         required: true
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           content:
             application/json:
@@ -8209,6 +8429,8 @@ paths:
             minimum: 0
             default: 0
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: OK
           content:
@@ -8234,6 +8456,8 @@ paths:
             schema:
               $ref: "#/components/schemas/SubscriptionPlanDocument"
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "201":
           description: Created
           content:
@@ -8258,6 +8482,8 @@ paths:
       operationId: getSubscriptionPlan
       summary: Get a subscription plan, with what offers or uses it
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: OK
           content:
@@ -8288,6 +8514,8 @@ paths:
             schema:
               $ref: "#/components/schemas/SubscriptionPlanDocument"
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: OK
           content:
@@ -8308,6 +8536,8 @@ paths:
         gateways still get it, but it can't be changed, offered or subscribed to again. Returns the deprecated plan.
         Deprecating a deprecated plan changes nothing.
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: The deprecated plan
           content:
@@ -8336,6 +8566,8 @@ paths:
             type: string
             maxLength: 50
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: OK
           content:
@@ -8359,6 +8591,8 @@ paths:
             schema:
               $ref: "#/components/schemas/WebhookSecretCreateRequest"
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "201":
           description: Created; the only response that carries the value
           content:
@@ -8380,6 +8614,8 @@ paths:
       operationId: getWebhookSecret
       summary: Get a webhook secret with its versions (values masked)
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: OK
           content:
@@ -8394,6 +8630,8 @@ paths:
       summary: Delete a webhook secret and all its versions
       description: Deliveries signed with any of its versions are refused from then on.
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "204":
           description: Deleted
         default:
@@ -8416,6 +8654,8 @@ paths:
         most `webhook_secret_max_versions` versions (3 by default): 409 WEBHOOK_SECRET_VERSION_LIMIT until an old
         version is deleted.
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Rotated; the only response that carries the new value
           content:
@@ -8446,6 +8686,8 @@ paths:
         Deliveries signed with that version are refused from then on. The last version can't be deleted on its own
         (409 WEBHOOK_SECRET_LAST_VERSION): delete the secret instead.
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "204":
           description: Deleted
         default:
@@ -8462,6 +8704,8 @@ paths:
         signed-in user of the organization may read it.
       operationId: getAgentSetup
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: The trace endpoint and the query URL
           content:
@@ -8493,6 +8737,8 @@ paths:
             schema:
               $ref: "#/components/schemas/ReadTokenRequest"
       responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: The read token
           headers:
@@ -8565,6 +8811,12 @@ components:
         minimum: 1
         maximum: 100
   responses:
+    ModuleDisabled:
+      description: The operation's module is off in this deployment.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ModuleDisabledResponse"
     AIHubError:
       description: Error
       content:
@@ -8584,6 +8836,18 @@ components:
           schema:
             $ref: "#/components/schemas/ObservabilityErrorResponse"
   schemas:
+    ModuleDisabledResponse:
+      type: object
+      required: [code, module, message]
+      properties:
+        code:
+          type: string
+          enum: [module_disabled]
+        module:
+          type: string
+          description: The module the operation belongs to.
+        message:
+          type: string
     AgentDocument:
       type: object
       description: An agent as a document; metadata.name is its handle, spec.displayName its label.

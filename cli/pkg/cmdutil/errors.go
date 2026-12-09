@@ -94,6 +94,15 @@ func ErrorFromServer[E ServerError](httpResp *http.Response, errBody *E) clierr.
 	if httpResp != nil {
 		status = httpResp.StatusCode
 	}
+	if status == http.StatusNotImplemented {
+		// 501 module_disabled: the operation's module is off on this server.
+		return clierr.CLIError{
+			Status:         status,
+			Code:           clierr.FeatureUnavailable,
+			Message:        "the module serving this operation is not on in this deployment",
+			AdditionalData: map[string]any{},
+		}
+	}
 	if body == nil {
 		if status == http.StatusUnauthorized {
 			return clierr.CLIError{
