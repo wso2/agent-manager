@@ -68,6 +68,7 @@ var gatewayControllerConstructors = []any{
 	gwctl.NewAgentGatewayController,
 	gwctl.NewGatewayInternalController,
 	gwctl.NewWebSocketController,
+	gwctl.NewGatewaySpanKeyController,
 }
 
 // stubAppParams builds an AppParams whose controller fields are non-nil.

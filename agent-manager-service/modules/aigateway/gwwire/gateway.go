@@ -24,6 +24,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/eventhub"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwctl"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsecret"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspankey"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/reconcile"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/websocket"
@@ -49,6 +50,7 @@ type Gateway struct {
 	MCPProxyScopeController      gwctl.MCPProxyScopeController
 	AgentIdentityController      gwctl.AgentIdentityController
 	AgentGatewayController       *gwctl.AgentGatewayController
+	GatewaySpanKeyController     gwctl.GatewaySpanKeyController
 
 	A2ACardReconciler        gwsvc.A2ACardReconcilerService
 	DeploymentTimeoutSweeper gwsvc.DeploymentTimeoutSweeper
@@ -68,6 +70,7 @@ type Gateway struct {
 	SubscriptionPlans            *gwsvc.SubscriptionPlans
 	Permissions                  *gwsvc.Permissions
 	Secrets                      *gwsecret.Store
+	SpanKeys                     *gwspankey.Service
 }
 
 // closeTimeout bounds closing the gateway's WebSockets, within the time the

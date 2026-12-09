@@ -64,6 +64,8 @@ type APIClient struct {
 
 	GatewayIdentityProvidersAPI *GatewayIdentityProvidersAPIService
 
+	GatewaySpanKeysAPI *GatewaySpanKeysAPIService
+
 	GatewayTokensAPI *GatewayTokensAPIService
 
 	GatewaysAPI *GatewaysAPIService
@@ -111,6 +113,7 @@ func NewAPIClient(cfg *Configuration) *APIClient {
 	c.CatalogAPI = (*CatalogAPIService)(&c.common)
 	c.DefaultAPI = (*DefaultAPIService)(&c.common)
 	c.GatewayIdentityProvidersAPI = (*GatewayIdentityProvidersAPIService)(&c.common)
+	c.GatewaySpanKeysAPI = (*GatewaySpanKeysAPIService)(&c.common)
 	c.GatewayTokensAPI = (*GatewayTokensAPIService)(&c.common)
 	c.GatewaysAPI = (*GatewaysAPIService)(&c.common)
 	c.HealthAPI = (*HealthAPIService)(&c.common)

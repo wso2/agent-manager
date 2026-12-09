@@ -248,6 +248,7 @@ func run(ctx context.Context, gw *gwwire.Gateway) error {
 		{"A2A card reconciler", gw.A2ACardReconciler.Start, gw.A2ACardReconciler.Stop},
 		{"deployment timeout sweeper", gw.DeploymentTimeoutSweeper.Start, gw.DeploymentTimeoutSweeper.Stop},
 		{"reconcile worker", gw.ReconcileWorker.Start, gw.ReconcileWorker.Stop},
+		{"gateway keys file writer", gw.SpanKeys.Start, gw.SpanKeys.Stop},
 	}
 	for i, w := range workers {
 		if err := w.start(ctx); err != nil {

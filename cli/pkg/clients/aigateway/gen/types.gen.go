@@ -1945,6 +1945,34 @@ type GatewayRegistrationSpec struct {
 	Type *GatewayType `json:"type,omitempty"`
 }
 
+// GatewaySpanKeyInfo defines model for GatewaySpanKeyInfo.
+type GatewaySpanKeyInfo struct {
+	// CreatedAt When the key was made
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Id Gateway key ID
+	Id string `json:"id"`
+}
+
+// GatewaySpanKeyListResponse defines model for GatewaySpanKeyListResponse.
+type GatewaySpanKeyListResponse struct {
+	// Count Number of keys
+	Count int                  `json:"count"`
+	List  []GatewaySpanKeyInfo `json:"list"`
+}
+
+// GatewaySpanKeyResponse defines model for GatewaySpanKeyResponse.
+type GatewaySpanKeyResponse struct {
+	// CreatedAt When the key was made
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Id Gateway key ID
+	Id string `json:"id"`
+
+	// Key The gateway key (only returned once)
+	Key string `json:"key"`
+}
+
 // GatewaySpec defines model for GatewaySpec.
 type GatewaySpec struct {
 	// Description What the gateway is for

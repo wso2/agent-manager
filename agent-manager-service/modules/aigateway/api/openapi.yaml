@@ -622,6 +622,145 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /gateways/{gatewayID}/span-keys:
+    parameters:
+      - name: gatewayID
+        in: path
+        required: true
+        description: Gateway UUID
+        schema:
+          type: string
+
+    get:
+      tags:
+        - Gateway Span Keys
+      summary: List gateway keys
+      description: Lists the gateway's keys, the pass it sends its spans to the observability collector with. The keys themselves are never shown again.
+      operationId: listGatewaySpanKeys
+      responses:
+        "200":
+          description: The gateway's keys
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewaySpanKeyListResponse"
+        "401":
+          description: Unauthorized - invalid or missing authentication
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Forbidden - insufficient permissions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Gateway not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+    post:
+      tags:
+        - Gateway Span Keys
+      summary: Make a gateway key
+      description: |
+        Makes a gateway key: a signed pass the gateway sends with its spans, set as
+        `OTEL_EXPORTER_OTLP_TRACES_HEADERS=Authorization=Bearer <key>`. Only its public key is
+        kept, in the gateway keys file the collector checks spans with; the key never runs out and
+        is returned only in this response. A gateway may have more than one, so it can move to a
+        new key before the old one is cancelled.
+      operationId: makeGatewaySpanKey
+      responses:
+        "201":
+          description: Gateway key made
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewaySpanKeyResponse"
+        "401":
+          description: Unauthorized - invalid or missing authentication
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Forbidden - insufficient permissions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Gateway not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /gateways/{gatewayID}/span-keys/{keyID}:
+    parameters:
+      - name: gatewayID
+        in: path
+        required: true
+        description: Gateway UUID
+        schema:
+          type: string
+      - name: keyID
+        in: path
+        required: true
+        description: Gateway key ID
+        schema:
+          type: string
+
+    delete:
+      tags:
+        - Gateway Span Keys
+      summary: Cancel a gateway key
+      description: Cancels a gateway key. Its public key leaves the gateway keys file, and the collector refuses spans sent with it from then on.
+      operationId: cancelGatewaySpanKey
+      responses:
+        "204":
+          description: Gateway key cancelled
+        "401":
+          description: Unauthorized - invalid or missing authentication
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Forbidden - insufficient permissions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Gateway or gateway key not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /identity-providers:
 
     get:
@@ -6481,6 +6620,57 @@ components:
           description: List of token metadata
           items:
             $ref: "#/components/schemas/GatewayTokenInfo"
+
+    GatewaySpanKeyResponse:
+      type: object
+      required:
+        - id
+        - key
+        - createdAt
+      properties:
+        id:
+          type: string
+          description: Gateway key ID
+          example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+        key:
+          type: string
+          description: The gateway key (only returned once)
+        createdAt:
+          type: string
+          format: date-time
+          description: When the key was made
+          example: "2026-12-09T10:30:00Z"
+
+    GatewaySpanKeyInfo:
+      type: object
+      required:
+        - id
+        - createdAt
+      properties:
+        id:
+          type: string
+          description: Gateway key ID
+          example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+        createdAt:
+          type: string
+          format: date-time
+          description: When the key was made
+          example: "2026-12-09T10:30:00Z"
+
+    GatewaySpanKeyListResponse:
+      type: object
+      required:
+        - count
+        - list
+      properties:
+        count:
+          type: integer
+          description: Number of keys
+          example: 1
+        list:
+          type: array
+          items:
+            $ref: "#/components/schemas/GatewaySpanKeyInfo"
 
     IdentityProvider:
       type: object
