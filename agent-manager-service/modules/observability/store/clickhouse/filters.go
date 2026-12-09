@@ -155,9 +155,11 @@ var (
 	// tokenColumns are input_tokens, output_tokens and tokens: the LLM leaves
 	// that report usage, less a leaf whose parent leaf reports it, else the
 	// root's; a span reports usage when its input plus output is positive.
+	// Gateway spans are never counted.
 	tokenColumns = []string{
 		"groupArrayIf((SpanId, ParentSpanId, " + spanInputTokens + ", " + spanOutputTokens + "), " +
-			isLLMLeaf + " AND " + spanInputTokens + " + " + spanOutputTokens + " > 0) AS token_leaves",
+			isLLMLeaf + " AND " + spanInputTokens + " + " + spanOutputTokens + " > 0 AND " +
+			attr(store.AttrSpanSource) + " != " + lit(store.SourceGateway) + ") AS token_leaves",
 		"arrayMap(x -> x.1, token_leaves) AS token_leaf_ids",
 		"arrayFilter(x -> NOT has(token_leaf_ids, x.2), token_leaves) AS counted_leaves",
 		ofRoot("("+spanInputTokens+", "+spanOutputTokens+")") + " AS root_usage",

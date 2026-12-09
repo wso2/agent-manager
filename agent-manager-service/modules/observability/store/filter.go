@@ -189,11 +189,12 @@ func (ts traceSpans) rootError() bool {
 }
 
 // tokens sums the LLM leaves that report usage, leaving out a leaf whose
-// parent leaf reports it too; with no such leaf, it is the root's usage.
+// parent leaf reports it too and every gateway span; with no such leaf, it is
+// the root's usage.
 func (ts traceSpans) tokens() (in, out int64) {
 	reporting := map[string]bool{}
 	for i, sp := range ts.spans {
-		if IsLLMLeaf(sp.SpanName) && ts.attrs[i].Tokens() > 0 {
+		if IsLLMLeaf(sp.SpanName) && ts.attrs[i].Tokens() > 0 && ts.attrs[i][AttrSpanSource] != SourceGateway {
 			reporting[sp.SpanID] = true
 		}
 	}
