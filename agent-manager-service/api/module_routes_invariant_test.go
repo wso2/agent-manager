@@ -35,7 +35,6 @@ import (
 	"gorm.io/gorm/logger"
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
-	"github.com/wso2/agent-manager/agent-manager-service/events"
 	"github.com/wso2/agent-manager/agent-manager-service/internal/migrate"
 	"github.com/wso2/agent-manager/agent-manager-service/internal/modhost"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
@@ -62,7 +61,6 @@ func mountedModule(t *testing.T, m modkit.Module) (*modhost.Host, []audit.RouteM
 	t.Cleanup(cancel)
 	t.Cleanup(func() {
 		rbac.SetCurrent(rbac.NewRegistry())
-		events.SetModuleTypes(nil)
 		audit.SetModuleActions(nil)
 	})
 	dsn := "file:" + filepath.Join(t.TempDir(), "amp.db") + "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_txlock=immediate&_time_format=sqlite"

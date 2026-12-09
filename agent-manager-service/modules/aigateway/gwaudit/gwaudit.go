@@ -152,25 +152,11 @@ const (
 // bindings, for the module's own handler; it is not a webhook type.
 const AgentBindingsChanged = "ai-gateway.agent.bindings_changed"
 
-// Events are the module's event types: its webhook types and the ones only
-// its own handlers receive.
+// Events are the event types only the module's own handlers receive. Its
+// webhook types are declared in the API spec, on the operations that raise
+// them (x-amp-event) or in x-amp-events.
 var Events = []modkit.EventType{
 	{Name: AgentBindingsChanged, Description: "An agent's LLM or MCP bindings changed."},
-	{Name: MCPServerCreated, Scope: "org", Description: "An MCP server was added."},
-	{Name: MCPServerUpdated, Scope: "org", Description: "An MCP server was updated."},
-	{Name: MCPServerDeleted, Scope: "org", Description: "An MCP server was deleted."},
-	{Name: LLMProviderCreated, Scope: "org", Description: "An LLM provider was added."},
-	{Name: LLMProviderUpdated, Scope: "org", Description: "An LLM provider was updated."},
-	{Name: LLMProviderDeleted, Scope: "org", Description: "An LLM provider was deleted."},
-	{Name: LLMProviderDeployed, Scope: "org", Description: "An LLM provider was deployed to a gateway."},
-	{Name: LLMProviderUndeployed, Scope: "org", Description: "An LLM provider was undeployed from a gateway."},
-	{Name: GatewayCreated, Scope: "org", Description: "A gateway was registered."},
-	{Name: GatewayUpdated, Scope: "org", Description: "A gateway was updated."},
-	{Name: GatewayDeleted, Scope: "org", Description: "A gateway was deleted."},
-	{Name: AgentConfigurationSet, Scope: "agent", Description: "The agent's gateway deploy settings changed."},
-	{Name: AgentAPIKeyCreated, Scope: "agent", Description: "An API key was created for the agent."},
-	{Name: AgentAPIKeyRotated, Scope: "agent", Description: "An API key was rotated."},
-	{Name: AgentAPIKeyRevoked, Scope: "agent", Description: "An API key was revoked."},
 }
 
 // withDetails gives each action the detail keys its records may carry.

@@ -49,7 +49,6 @@ var (
 		"info": audit.SeverityInfo, "notice": audit.SeverityNotice,
 		"warning": audit.SeverityWarning, "critical": audit.SeverityCritical,
 	}
-	eventScopes = []string{"", string(events.ScopeOrg), string(events.ScopeProject), string(events.ScopeAgent)}
 	// Audit actions are named like permissions, <action> or
 	// <resource>:<action> in snake_case, and recorded under the module's
 	// namespace, so a route's action reads the same as its scope.
@@ -85,8 +84,8 @@ func checkManifest(mf modkit.Manifest) error {
 		if !strings.HasPrefix(e.Name, mf.Name+".") || !modkit.ValidEventName(e.Name) {
 			return fmt.Errorf("event type %q must be named %s.<event>", e.Name, mf.Name)
 		}
-		if !slices.Contains(eventScopes, e.Scope) {
-			return fmt.Errorf("event type %s: unknown scope %q", e.Name, e.Scope)
+		if _, ok := events.Lookup(e.Name); ok {
+			return fmt.Errorf("event type %s is declared in the API spec; a manifest lists only the types modules handle", e.Name)
 		}
 	}
 	return nil
@@ -114,7 +113,6 @@ func (h *Host) auditAction(module, name string) (string, error) {
 // classified, and the webhook event types organizations can subscribe to.
 func (h *Host) publishCatalogs() {
 	actions := map[audit.Action]audit.ModuleAction{}
-	var types []events.Type
 	for _, name := range h.names() {
 		mf := h.manifests[name]
 		for _, a := range mf.AuditActions {
@@ -133,18 +131,11 @@ func (h *Host) publishCatalogs() {
 			}
 			actions[audit.Action(full)] = audit.ModuleAction{Class: class, Severity: severity, Details: details}
 		}
-		category := mf.DisplayName
-		if category == "" {
-			category = mf.Name
-		}
-		for _, e := range mf.Events {
-			if e.Scope != "" {
-				types = append(types, events.Type{Name: e.Name, Scope: events.Scope(e.Scope), Category: category, Description: e.Description})
-			}
-		}
 	}
 	audit.SetModuleActions(actions)
-	events.SetModuleTypes(types)
+	// Every module's types are in the catalog; it marks those of the modules
+	// that are off.
+	events.SetAvailable(h.On)
 }
 
 // Routes lists the public routes an active module registered with Handle, in

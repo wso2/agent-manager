@@ -47,8 +47,6 @@ const (
 	ConsumerName = "testcap"
 	// WidgetCreated is the event Name publishes.
 	WidgetCreated = "testmod.widget_created"
-	// WidgetArchived is the webhook event Name's archive route emits.
-	WidgetArchived = "testmod.widget_archived"
 	// Tool is the MCP tool Name adds.
 	Tool = "testmod_count_tags"
 	// LegacyPath is the fixed internal path Name serves with
@@ -114,7 +112,6 @@ func (module) Manifest() modkit.Manifest {
 		Subscribes: []string{modkit.EventAgentCreated, modkit.EventAgentDeleted, modkit.EventEnvironmentCreated, WidgetCreated},
 		Events: []modkit.EventType{
 			{Name: WidgetCreated, Description: "A widget was created."},
-			{Name: WidgetArchived, Scope: "org", Description: "A widget was archived."},
 		},
 		AuditActions: []modkit.AuditAction{
 			{Name: "widget:archive", Description: "Archive a widget"},
@@ -528,7 +525,7 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 
 	rt.Handle(http.MethodPost, "/widgets/{name}/archive", "widget:write", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"name": r.PathValue("name"), "state": "archived"})
-	}, modkit.Audit("widget:archive"), modkit.Emits(WidgetArchived))
+	}, modkit.Audit("widget:archive"))
 	// Routes that need more than one permission, any of several, or the
 	// platform-admin organization.
 	ok := func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusOK, map[string]string{}) }

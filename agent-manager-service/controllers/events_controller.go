@@ -92,9 +92,14 @@ func (c *eventsController) ListEventTypes(w http.ResponseWriter, r *http.Request
 	}
 	resp := apiv1.EventTypeListResponse{EventTypes: make([]apiv1.EventType, 0, len(types))}
 	for _, t := range types {
-		resp.EventTypes = append(resp.EventTypes, apiv1.EventType{
+		et := apiv1.EventType{
 			Type: t.Name, Scope: string(t.Scope), Category: t.Category, Description: t.Description,
-		})
+			Available: t.Available,
+		}
+		if t.Module != "" {
+			et.Module = &t.Module
+		}
+		resp.EventTypes = append(resp.EventTypes, et)
 	}
 	httpx.WriteSuccessResponse(w, http.StatusOK, resp)
 }

@@ -27,7 +27,6 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
-	"github.com/wso2/agent-manager/agent-manager-service/events"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 )
@@ -49,13 +48,12 @@ func (m *withDeleteHooks) DeleteHooks(h modkit.Hooks) {
 func TestOffModuleDeclarationsAreRegistered(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	defer events.SetModuleTypes(nil)
 	defer audit.SetModuleActions(nil)
 	mf := manifest("t-off-decl")
 	mf.Permissions = []modkit.Permission{{Name: "thing:read"}}
 	mf.RoleGrants = map[string][]string{rbac.RoleDeveloper: {"thing:read"}}
 	mf.AuditActions = []modkit.AuditAction{{Name: "thing:rotate", Class: "credential"}}
-	mf.Events = []modkit.EventType{{Name: "t-off-decl.thing_changed", Scope: "org", Description: "A thing changed."}}
+	mf.Events = []modkit.EventType{{Name: "t-off-decl.thing_changed", Description: "A thing changed."}}
 	h := migrated(t, ctx, []modkit.Module{&testModule{manifest: mf}})
 	require.NoError(t, h.Boot(ctx, nil))
 
@@ -64,8 +62,6 @@ func TestOffModuleDeclarationsAreRegistered(t *testing.T) {
 	assert.Equal(t, "t-off-decl", owner)
 	assert.Contains(t, rbac.RoleGrants(rbac.RoleDeveloper), rbac.Permission("t_off_decl:thing:read"), "and its role grants")
 	assert.Equal(t, audit.ClassCredential, audit.Action("t_off_decl:thing:rotate").Class(), "and its audit actions")
-	_, found := events.Lookup("t-off-decl.thing_changed")
-	assert.True(t, found, "and its webhook event types")
 	assert.Empty(t, h.Active())
 }
 

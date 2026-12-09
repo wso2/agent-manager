@@ -25,8 +25,8 @@ import (
 )
 
 // RouteOption declares what a route or MCP tool does besides needing its
-// permission: how the audit trail records it and which webhook event it
-// emits.
+// permission: how the audit trail records it. The webhook event a route
+// emits is declared in the API spec (x-amp-event on its operation).
 type RouteOption func(*RouteOptions)
 
 // RouteOptions is what a route's options declare. The core reads it.
@@ -44,12 +44,6 @@ type RouteOptions struct {
 	// AuditFailClosed writes the route's audit record before the handler
 	// runs and refuses the request when it cannot be written.
 	AuditFailClosed bool
-	// Event is the webhook event the route emits after a 2xx response: one of
-	// the module's Events that has a Scope.
-	Event string
-	// EventWithoutData leaves the response body out of the event, for routes
-	// whose response carries a secret.
-	EventWithoutData bool
 	// AlsoRequires are permissions a caller needs besides the route's own.
 	AlsoRequires []string
 	// AnyPermission lets in a caller holding any of these permissions, on a
@@ -86,21 +80,6 @@ func AuditCoalesce(window time.Duration) RouteOption {
 // credential a gateway receives.
 func AuditFailClosed() RouteOption {
 	return func(o *RouteOptions) { o.AuditFailClosed = true }
-}
-
-// Emits names the webhook event a route emits after a 2xx response, with the
-// response body as its data.
-func Emits(event string) RouteOption {
-	return func(o *RouteOptions) { o.Event = event }
-}
-
-// EmitsWithoutData is Emits for a route whose response must not reach a
-// webhook, such as one that returns a token.
-func EmitsWithoutData(event string) RouteOption {
-	return func(o *RouteOptions) {
-		o.Event = event
-		o.EventWithoutData = true
-	}
 }
 
 // AlsoRequires makes a route need perms besides its own permission, all of
@@ -168,14 +147,11 @@ type AuditAction struct {
 	Details map[string]string `json:"details,omitempty"`
 }
 
-// EventType is an event type a module publishes, named "<module>.<event>".
+// EventType is an event type a module publishes for modules to handle
+// (Publish and Subscribe), named "<module>.<event>". The event types
+// organizations subscribe to are declared in the API spec instead.
 type EventType struct {
-	Name string `json:"name"`
-	// Scope makes the type a webhook event organizations can subscribe to,
-	// raised by the routes that declare it with Emits: "org", "project" or
-	// "agent", the narrowest resource it is about. Without a scope the event
-	// only reaches module subscribers (Publish and Subscribe).
-	Scope       string `json:"scope,omitempty"`
+	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
 }
 

@@ -35,7 +35,6 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
-	"github.com/wso2/agent-manager/agent-manager-service/events"
 	"github.com/wso2/agent-manager/agent-manager-service/internal/migrate"
 	"github.com/wso2/agent-manager/agent-manager-service/internal/modhost"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
@@ -361,16 +360,14 @@ func TestHandleInternalAt(t *testing.T) {
 func TestRouteOptions(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	defer events.SetModuleTypes(nil)
 	defer audit.SetModuleActions(nil)
 	mf := manifest("t-opt")
 	mf.DisplayName = "Options"
 	mf.Permissions = []modkit.Permission{{Name: "key:manage"}}
 	mf.AuditActions = []modkit.AuditAction{{Name: "key:rotate", Class: "credential"}, {Name: "key:list", Class: "credential", Severity: "warning"}}
-	mf.Events = []modkit.EventType{{Name: "t-opt.key_rotated", Scope: "agent", Description: "A key was rotated."}, {Name: "t-opt.internal"}}
 	ok := func(http.ResponseWriter, *http.Request) {}
 	m := &testModule{manifest: mf, start: func(rt modkit.Runtime) error {
-		rt.Handle(http.MethodPost, "/keys/{id}/rotate", "key:manage", ok, modkit.Audit("key:rotate"), modkit.EmitsWithoutData("t-opt.key_rotated"))
+		rt.Handle(http.MethodPost, "/keys/{id}/rotate", "key:manage", ok, modkit.Audit("key:rotate"))
 		rt.Handle(http.MethodGet, "/keys", "key:manage", ok, modkit.Audit("key:list"))
 		rt.Handle(http.MethodGet, "/plain", "", ok)
 		return nil
@@ -388,9 +385,6 @@ func TestRouteOptions(t *testing.T) {
 	}
 	rotate := byPath["/keys/{id}/rotate"]
 	assert.Equal(t, "t_opt:key:rotate", rotate.AuditAction)
-	assert.Equal(t, "t-opt.key_rotated", rotate.Event)
-	assert.Equal(t, "agent", rotate.EventScope)
-	assert.True(t, rotate.EventWithoutData)
 	assert.True(t, byPath["/keys"].AuditRead, "Audit on a read records the read")
 	assert.Equal(t, "t_opt:key:list", byPath["/keys"].AuditAction)
 	assert.Empty(t, byPath["/plain"].AuditAction)
@@ -400,12 +394,6 @@ func TestRouteOptions(t *testing.T) {
 	}
 	assert.Equal(t, []string{"POST /keys/{id}/rotate", "GET /keys", "GET /plain"}, listed)
 
-	typ, found := events.Lookup("t-opt.key_rotated")
-	require.True(t, found, "a scoped event is a webhook type while its module is active")
-	assert.Equal(t, events.ScopeAgent, typ.Scope)
-	assert.Equal(t, "Options", typ.Category)
-	_, found = events.Lookup("t-opt.internal")
-	assert.False(t, found, "an event without a scope is not a webhook type")
 	assert.Equal(t, audit.ClassCredential, audit.Action("t_opt:key:rotate").Class())
 	assert.Equal(t, audit.SeverityCritical, audit.Action("t_opt:key:rotate").Severity())
 	assert.Equal(t, audit.SeverityWarning, audit.Action("t_opt:key:list").Severity())
@@ -416,8 +404,6 @@ func TestRegistrationsThatFailActivationG1(t *testing.T) {
 	tool := func(context.Context, json.RawMessage) (any, error) { return "ok", nil }
 	cases := map[string]func(rt modkit.Runtime){
 		"unknown audit action":      func(rt modkit.Runtime) { rt.Handle(http.MethodGet, "/x", "", ok, modkit.Audit("nope")) },
-		"event not in the manifest": func(rt modkit.Runtime) { rt.Handle(http.MethodPost, "/x", "p", ok, modkit.Emits("t-bad.nope")) },
-		"event without a scope":     func(rt modkit.Runtime) { rt.Handle(http.MethodPost, "/x", "p", ok, modkit.Emits("t-bad.quiet")) },
 		"worker without a name":     func(rt modkit.Runtime) { rt.Go("", func(context.Context) error { return nil }) },
 		"worker twice":              func(rt modkit.Runtime) { w := func(context.Context) error { return nil }; rt.Go("w", w); rt.Go("w", w) },
 		"tool without a permission": func(rt modkit.Runtime) { rt.MCPTool(modkit.MCPTool{Name: "t_x", Description: "x"}, "", tool) },
@@ -494,7 +480,6 @@ func TestRegistrationsThatFailActivationG1(t *testing.T) {
 		"audit action with a bad name": func(mf *modkit.Manifest) { mf.AuditActions = []modkit.AuditAction{{Name: "Bad Name"}} },
 		"audit action of no class":     func(mf *modkit.Manifest) { mf.AuditActions = []modkit.AuditAction{{Name: "a", Class: "fun"}} },
 		"event of another module":      func(mf *modkit.Manifest) { mf.Events = []modkit.EventType{{Name: "core.thing"}} },
-		"event of no scope":            func(mf *modkit.Manifest) { mf.Events = []modkit.EventType{{Name: "t-bad.x", Scope: "galaxy"}} },
 	}
 	for name, change := range bad {
 		t.Run(name, func(t *testing.T) {
@@ -506,6 +491,17 @@ func TestRegistrationsThatFailActivationG1(t *testing.T) {
 			require.Error(t, h.Boot(ctx, []string{"t-bad"}))
 		})
 	}
+}
+
+// A manifest lists only the events modules handle; a webhook type is declared
+// once, in the API spec, so a manifest naming one is refused.
+func TestManifestRefusesASpecEventType(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	mf := manifest("ai-gateway")
+	mf.Events = []modkit.EventType{{Name: "ai-gateway.gateway.created"}}
+	h, _ := booted(t, ctx, databases(t)[0], []modkit.Module{&testModule{manifest: mf}})
+	assert.ErrorContains(t, h.Boot(ctx, nil), "declared in the API spec")
 }
 
 // internalAtUsers are the modules allowed to call Runtime.HandleInternalAt,

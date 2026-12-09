@@ -25,18 +25,23 @@ type EventType struct {
 	Scope       string `json:"scope"`
 	Category    string `json:"category"`
 	Description string `json:"description"`
+	// The module that raises it; absent for the core's.
+	Module *string `json:"module,omitempty"`
+	// Whether the deployment raises it now: false for a module that is off. A subscription can still name it and receives it once the module is on.
+	Available bool `json:"available"`
 }
 
 // NewEventType instantiates a new EventType object
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewEventType(type_ string, scope string, category string, description string) *EventType {
+func NewEventType(type_ string, scope string, category string, description string, available bool) *EventType {
 	this := EventType{}
 	this.Type = type_
 	this.Scope = scope
 	this.Category = category
 	this.Description = description
+	this.Available = available
 	return &this
 }
 
@@ -144,6 +149,62 @@ func (o *EventType) SetDescription(v string) {
 	o.Description = v
 }
 
+// GetModule returns the Module field value if set, zero value otherwise.
+func (o *EventType) GetModule() string {
+	if o == nil || IsNil(o.Module) {
+		var ret string
+		return ret
+	}
+	return *o.Module
+}
+
+// GetModuleOk returns a tuple with the Module field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *EventType) GetModuleOk() (*string, bool) {
+	if o == nil || IsNil(o.Module) {
+		return nil, false
+	}
+	return o.Module, true
+}
+
+// HasModule returns a boolean if a field has been set.
+func (o *EventType) HasModule() bool {
+	if o != nil && !IsNil(o.Module) {
+		return true
+	}
+
+	return false
+}
+
+// SetModule gets a reference to the given string and assigns it to the Module field.
+func (o *EventType) SetModule(v string) {
+	o.Module = &v
+}
+
+// GetAvailable returns the Available field value
+func (o *EventType) GetAvailable() bool {
+	if o == nil {
+		var ret bool
+		return ret
+	}
+
+	return o.Available
+}
+
+// GetAvailableOk returns a tuple with the Available field value
+// and a boolean to check if the value has been set.
+func (o *EventType) GetAvailableOk() (*bool, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return &o.Available, true
+}
+
+// SetAvailable sets field value
+func (o *EventType) SetAvailable(v bool) {
+	o.Available = v
+}
+
 func (o EventType) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -158,6 +219,10 @@ func (o EventType) ToMap() (map[string]interface{}, error) {
 	toSerialize["scope"] = o.Scope
 	toSerialize["category"] = o.Category
 	toSerialize["description"] = o.Description
+	if !IsNil(o.Module) {
+		toSerialize["module"] = o.Module
+	}
+	toSerialize["available"] = o.Available
 	return toSerialize, nil
 }
 

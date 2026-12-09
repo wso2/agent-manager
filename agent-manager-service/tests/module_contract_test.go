@@ -369,13 +369,12 @@ func TestModuleContract(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, code)
 	})
 
-	t.Run("route options name the audit action and the webhook event", func(t *testing.T) {
+	t.Run("route options name the audit action; a manifest event is not a webhook type", func(t *testing.T) {
 		code, body := w.call(t, w.full, http.MethodPost, "/api/v1/widgets/w1/archive", nil)
 		require.Equal(t, http.StatusOK, code, string(body))
 		code, body = w.call(t, w.full, http.MethodGet, "/api/v1/events/event-types", nil)
 		require.Equal(t, http.StatusOK, code, string(body))
-		assert.Contains(t, string(body), testmod.WidgetArchived, "a module's webhook event is in the catalog while it is active")
-		assert.NotContains(t, string(body), testmod.WidgetCreated, "an event without a scope is not")
+		assert.NotContains(t, string(body), testmod.WidgetCreated, "only the API spec declares webhook types")
 	})
 
 	t.Run("workers, MCP tools and fixed internal routes run while the module is active", func(t *testing.T) {
@@ -632,9 +631,6 @@ func TestModuleContract(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, code, "the fixed internal routes of a module that is off are gone")
 		assert.Zero(t, testmod.WorkerRunning.Load(), "and its workers stopped")
 		assert.Empty(t, w.host.MCPTools(), "and its MCP tools")
-		code, body = w.call(t, w.full, http.MethodGet, "/api/v1/events/event-types", nil)
-		require.Equal(t, http.StatusOK, code, string(body))
-		assert.Contains(t, string(body), testmod.WidgetArchived, "its webhook event types stay listed, so subscriptions to them stay valid")
 		code, body = w.call(t, w.internal, http.MethodPost, "/api/internal/v1/workloads/heartbeat",
 			map[string]string{"credential": issued.Secret, "protocol": testmod.PingerProtocol})
 		assert.Equal(t, http.StatusUnauthorized, code, "a credential of a module that is off")

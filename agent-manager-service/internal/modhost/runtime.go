@@ -136,13 +136,6 @@ func (r *runtime) options(rt *Route, opts []modkit.RouteOption) error {
 	}
 	rt.AuditCoalesce = o.AuditCoalesce
 	rt.AuditFailClosed = o.AuditFailClosed
-	if o.Event != "" {
-		e, ok := r.mf.Event(o.Event)
-		if !ok || e.Scope == "" {
-			return fmt.Errorf("emits %s, which the manifest does not list as an event with a scope", o.Event)
-		}
-		rt.Event, rt.EventScope, rt.EventWithoutData = o.Event, e.Scope, o.EventWithoutData
-	}
 	if (len(o.AlsoRequires) > 0 || len(o.AnyPermission) > 0 || o.PlatformAdmin) && (rt.Scope != "" || rt.At != "" || rt.Webhook) {
 		return errors.New("AlsoRequires, AnyPermission and PlatformAdmin apply to public routes only")
 	}
@@ -332,10 +325,6 @@ func (r *runtime) MCPTool(tool modkit.MCPTool, perm string, h modkit.MCPToolHand
 	route := Route{}
 	if err := r.options(&route, opts); err != nil {
 		r.fail(fmt.Errorf("MCPTool %s: %w", tool.Name, err))
-		return
-	}
-	if route.Event != "" {
-		r.fail(fmt.Errorf("MCPTool %s: tools emit no webhook events", tool.Name))
 		return
 	}
 	action := route.AuditAction

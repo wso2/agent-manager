@@ -34,6 +34,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/db"
+	"github.com/wso2/agent-manager/agent-manager-service/events"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
@@ -409,4 +410,38 @@ func TestCoreEventsAPI(t *testing.T) {
 		status, _ := call(t, w.reader, http.MethodDelete, w.path("/events/destinations/%s", shopOnly.Id), nil)
 		assert.Equal(t, http.StatusForbidden, status)
 	})
+}
+
+// A module's event types are listed whether it is on or off, marked when it is
+// off, and a subscription can name them either way: it is kept, edited, and
+// receives them once the module is on.
+func TestOffModuleEventTypesStaySubscribable(t *testing.T) {
+	w := eventsWorld(t)
+	// As a host with every module off marks them.
+	events.SetAvailable(func(string) bool { return false })
+	t.Cleanup(func() { events.SetAvailable(nil) })
+	const gatewayCreated = "ai-gateway.gateway.created"
+
+	types := decodeAs[apiv1.EventTypeListResponse](t, mustCall(t, w.reader, http.StatusOK, http.MethodGet, w.path("/events/event-types"), nil))
+	var found *apiv1.EventType
+	for i, et := range types.EventTypes {
+		if et.Type == gatewayCreated {
+			found = &types.EventTypes[i]
+		}
+	}
+	require.NotNil(t, found, "an off module's type is listed")
+	require.NotNil(t, found.Module)
+	assert.Equal(t, "ai-gateway", *found.Module)
+	assert.False(t, found.Available, "and marked")
+
+	hook := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(hook.Close)
+	dest := decodeAs[apiv1.EventDestinationResponse](t, mustCall(t, w.admin, http.StatusCreated, http.MethodPost,
+		w.path("/events/destinations"), webhookDestination("gateways", hook.URL+"/hook", "all")))
+	sub := decodeAs[apiv1.EventSubscriptionResponse](t, mustCall(t, w.admin, http.StatusCreated, http.MethodPost, w.path("/events/subscriptions"),
+		apiv1.EventSubscriptionRequest{Name: "gateways", DestinationId: dest.Id, EventTypes: []string{gatewayCreated}}))
+	assert.Equal(t, []string{gatewayCreated}, sub.EventTypes)
+	updated := decodeAs[apiv1.EventSubscriptionResponse](t, mustCall(t, w.admin, http.StatusOK, http.MethodPut, w.path("/events/subscriptions/%s", sub.Id),
+		apiv1.EventSubscriptionRequest{Name: "gateways renamed", DestinationId: dest.Id, EventTypes: []string{gatewayCreated}}))
+	assert.Equal(t, "gateways renamed", updated.Name)
 }

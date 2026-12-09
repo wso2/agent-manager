@@ -21,7 +21,6 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/config"
-	"github.com/wso2/agent-manager/agent-manager-service/events"
 	"github.com/wso2/agent-manager/agent-manager-service/internal/modhost"
 	"github.com/wso2/agent-manager/agent-manager-service/mcp"
 	"github.com/wso2/agent-manager/agent-manager-service/mcp/tools"
@@ -113,19 +112,15 @@ func mountModuleRoute(rr *middleware.RouteRegistrar, r modhost.Route, lookup mid
 	rr.HandleModuleRoute(r.Pattern(), r.Permission, policy, r.Handler)
 }
 
-// modulePolicy is what a module route declared for the audit trail and
-// webhooks.
+// modulePolicy is what a module route declared for the audit trail.
 func modulePolicy(r modhost.Route) middleware.ModuleRoutePolicy {
 	return middleware.ModuleRoutePolicy{
 		Audit: audit.RoutePolicy{
 			Action: audit.Action(r.AuditAction), Read: r.AuditRead, Coalesce: r.AuditCoalesce, FailClosed: r.AuditFailClosed,
 		},
-		Event:            r.Event,
-		EventScope:       events.Scope(r.EventScope),
-		EventWithoutData: r.EventWithoutData,
-		AlsoRequires:     r.AlsoRequires,
-		AnyOf:            r.AnyOf,
-		PlatformAdmin:    r.PlatformAdmin,
+		AlsoRequires:  r.AlsoRequires,
+		AnyOf:         r.AnyOf,
+		PlatformAdmin: r.PlatformAdmin,
 	}
 }
 
