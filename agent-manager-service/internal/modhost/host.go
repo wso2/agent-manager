@@ -297,18 +297,7 @@ func (h *Host) activate(ctx context.Context, name string, v *view) error {
 	if err == nil {
 		err = h.commit(rt, v)
 	}
-	if err != nil {
-		// Drop what the module registered before it failed, so no consumer
-		// activates against it.
-		for c, by := range v.capBy {
-			if by == name {
-				delete(v.caps, c)
-				delete(v.capBy, c)
-			}
-		}
-		return err
-	}
-	return nil
+	return err
 }
 
 // commit adds what a module registered during a successful Start to the

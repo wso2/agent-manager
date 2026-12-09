@@ -68,8 +68,8 @@ func Set(x Extensions) {
 	current.Store(&holder{x})
 }
 
-// Capability returns what an active module provides under the id, or false
-// when no active module provides it (or no host is installed).
+// Capability returns what a module that is on provides under the id, or
+// false when none does (or no host is set).
 func Capability(name string) (any, bool) {
 	if h := current.Load(); h != nil {
 		return h.Capability(name)

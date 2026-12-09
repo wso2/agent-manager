@@ -41,7 +41,7 @@ import (
 // overruns the deadline is abandoned, not stopped: it may still be running
 // when the retry starts, here or on another replica, so handlers must
 // tolerate running concurrently and more than once. Deliveries expire after
-// EventRetention, handled or not, and an uninstalled module's are dropped.
+// EventRetention, handled or not.
 //
 // Times are each replica's clock (dbx.Now), as everywhere else in the
 // schema; replicas are expected to keep their clocks in sync.

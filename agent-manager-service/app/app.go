@@ -119,7 +119,7 @@ func Run(secretProvider secretmanagersvc.Provider, opts Options) {
 	}
 
 	// The modules compiled into this binary. Their tables are migrated with the
-	// core's, whether or not they are installed. Built on first use, so a run
+	// core's, whether they are on or off. Built on first use, so a run
 	// that does nothing never opens the database.
 	var modules *modhost.Host
 	moduleHost := func() *modhost.Host {

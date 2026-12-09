@@ -97,7 +97,7 @@ var (
 )
 
 // checkWorkloads checks a manifest's workload declarations; a module that
-// declares them wrongly does not activate.
+// declares them wrongly does not start.
 func checkWorkloads(mf modkit.Manifest) error {
 	seen := map[string]bool{}
 	for _, wl := range mf.Workloads {

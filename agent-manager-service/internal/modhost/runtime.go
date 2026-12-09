@@ -38,7 +38,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 )
 
-// runtime is the modkit.Runtime a module gets for one activation.
+// runtime is the modkit.Runtime a module gets when it starts.
 type runtime struct {
 	h    *Host
 	name string

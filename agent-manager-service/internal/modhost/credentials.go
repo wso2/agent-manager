@@ -176,8 +176,8 @@ func (h *Host) revokeCredential(ctx context.Context, module, id string) error {
 }
 
 // RevokeAllCredentials revokes every credential of a module and forgets its
-// workload instances. Purging a module's data calls it, so a reinstalled
-// module starts with no workload that can still sign in.
+// workload instances, so none of its workloads can sign in until it is given
+// a new credential.
 func (h *Host) RevokeAllCredentials(ctx context.Context, module string) (int, error) {
 	var ids []string
 	err := h.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {

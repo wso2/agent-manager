@@ -58,7 +58,7 @@ var (
 )
 
 // checkManifest refuses audit actions and event types a module cannot
-// declare. It runs when the module activates.
+// declare. It runs at boot for every compiled-in module.
 func checkManifest(mf modkit.Manifest) error {
 	for _, a := range mf.AuditActions {
 		// An audit action is either one of the module's permissions, which
@@ -178,7 +178,7 @@ type MCPTool struct {
 	Handler   modkit.MCPToolHandler
 }
 
-// MCPTools lists the tools of the active modules, in activation order. The
+// MCPTools lists the tools of the active modules, in start order. The
 // MCP server asks on every request, so tools come and go with their modules.
 func (h *Host) MCPTools() []MCPTool {
 	v := h.current()

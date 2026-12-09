@@ -76,8 +76,8 @@ The -init-thunder=DIR, -init-gateway=DIR and -init-fileauth=DIR flags of earlier
 `
 
 // Main runs the command line. distribution names the binary; defaultModules
-// are its modules the server installs at boot when no modules list is
-// declared, unless they were installed before.
+// are the modules that are on when amp.yaml and AMP_MODULES declare no
+// modules list.
 func Main(distribution string, defaultModules ...string) {
 	defaults = defaultModules
 	err := run(distribution, os.Args[1:])

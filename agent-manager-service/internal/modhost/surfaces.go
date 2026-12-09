@@ -222,7 +222,7 @@ func resourceHandles(mf modkit.Manifest) []string {
 // checkResourceClash refuses a module whose resource handles repeat its own
 // namespace, the core's, or those of a module compiled in before it. The
 // identity provider refuses a handle used twice in one resource server, and
-// its bootstrap carries every compiled-in module, installed or not. The set of compiled-in
+// its bootstrap carries every compiled-in module, on or off. The set of compiled-in
 // modules is fixed, so the host checks this once when it is built, and a
 // binary with a clash fails at startup rather than when amp init thunder
 // renders the bootstrap.
@@ -387,7 +387,7 @@ func principalOf(c *jwtassertion.TokenClaims) modkit.Principal {
 }
 
 // mountPublic builds a module's public mux. The core middleware panics on a
-// route it cannot serve; that fails the module's activation.
+// route it cannot serve; that fails the module.s start.
 func mountPublic(mount func(*http.ServeMux, Route), routes []Route) (mux *http.ServeMux, err error) {
 	defer func() {
 		if p := recover(); p != nil {
@@ -527,7 +527,7 @@ type UIEntry struct {
 	Permission rbac.Permission
 }
 
-// UI lists the console UI of the active modules, in activation order. An
+// UI lists the console UI of the active modules, in start order. An
 // entry naming a permission the module cannot use is left out and logged.
 func (h *Host) UI() []ModuleUI {
 	v := h.current()
