@@ -29,8 +29,7 @@ import (
 )
 
 const (
-	// maxImportBodyBytes bounds a pushed import: the archive's decoded entry may reach gwsvc.MaxImportEntryBytes and
-	// the form carries a little more.
+	// maxImportBodyBytes bounds a pushed import: a 32 MiB zip, as API Platform allows, plus the form's other parts.
 	maxImportBodyBytes = 33 << 20
 	// importFormMemoryBytes is how much of the form is held in memory before parts spill to temporary files.
 	importFormMemoryBytes = 1 << 20

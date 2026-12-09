@@ -19,6 +19,7 @@ package gwsvc
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -315,6 +316,35 @@ func TestImportAfterCommitLeavesThePushsAuditRecordAlone(t *testing.T) {
 	assert.Contains(t, logs.String(), "after commit ran")
 	modkit.AuditResource(ctx, gwaudit.ResourceAPIKey, "k1", "minted-key")
 	assert.Equal(t, gwaudit.ResourceAPIKey, record(action).ResourceType)
+}
+
+// ctxTxPool refuses to begin on a cancelled context, as database/sql does.
+type ctxTxPool struct{ noopTxPool }
+
+func (p *ctxTxPool) BeginTx(ctx context.Context, opts *sql.TxOptions) (gorm.ConnPool, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return p.noopTxPool.BeginTx(ctx, opts)
+}
+
+// A gateway that stops waiting can't resume the batch, so a push whose request is cancelled still imports every item.
+func TestImportFinishesAPushWhoseRequestIsCancelled(t *testing.T) {
+	u := newImportUnit(t)
+	database, err := gorm.Open(postgres.New(postgres.Config{Conn: &ctxTxPool{}}), &gorm.Config{DisableAutomaticPing: true})
+	require.NoError(t, err)
+	u.svc.db = database
+	var logs bytes.Buffer
+	ctx, cancel := context.WithCancel(logger.WithLogger(context.Background(), slog.New(slog.NewTextHandler(&logs, nil))))
+	cancel()
+
+	resp := u.svc.Import(ctx, u.gw.OUID, u.gw.UUID.String(), []ImportArtifactRequest{
+		importItem(t, kindLLMProvider, "p1", ImportStatusDeployed),
+		importItem(t, kindLLMProvider, "p2", ImportStatusDeployed),
+	})
+
+	assert.Equal(t, 2, resp.Success, "%+v", resp)
+	assert.NotContains(t, logs.String(), "Failed to import")
 }
 
 // Items that can't be read fail one by one with a text naming why, and a batch of only those never reads the gateway.

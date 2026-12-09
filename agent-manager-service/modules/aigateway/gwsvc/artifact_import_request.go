@@ -35,10 +35,10 @@ const (
 )
 
 const (
-	// MaxImportItems caps the artifacts accepted in one archive.
-	MaxImportItems = 1000
-	// MaxImportEntryBytes caps the uncompressed size of artifacts.json.
-	MaxImportEntryBytes = 32 << 20
+	// MaxImportItems caps the artifacts in one archive.
+	MaxImportItems = 100_000
+	// MaxImportEntryBytes caps the uncompressed size of artifacts.json, as API Platform does.
+	MaxImportEntryBytes = 64 << 20
 
 	importArchiveEntry = "artifacts.json"
 )
