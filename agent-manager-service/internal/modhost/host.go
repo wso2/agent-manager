@@ -13,6 +13,7 @@
 // KIND, either express or implied.  See the License for the
 // specific language governing permissions and limitations
 // under the License.
+
 // Package modhost is the module host. It reads which compiled-in modules are
 // on once, at boot, starts each of them once, runs their migrations, and holds
 // an immutable snapshot of what the started modules registered. Changing which
