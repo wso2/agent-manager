@@ -705,7 +705,7 @@ features:
       dimensions:
         - name: "action"
           type: "enum"
-          values: ["created-mcp-proxy", "updated-mcp-proxy", "deleted-mcp-proxy", "probed-mcp-server"]
+          values: ["created-mcp-proxy", "updated-mcp-proxy", "deleted-mcp-proxy", "probed-mcp-server", "deployed-mcp-proxy", "undeployed-mcp-proxy"]
           required: true
         - name: "probed_first"
           type: "boolean"

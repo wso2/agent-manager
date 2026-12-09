@@ -18,11 +18,13 @@ package gwsvc
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/google/uuid"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
@@ -219,4 +221,40 @@ func (s *MCPProxyService) reportWrittenMCPPlacement(ctx context.Context, orgUUID
 		dto.Endpoints[i].Gateways = append([]string(nil), gatewaysOf[strings.TrimSpace(dto.Endpoints[i].ID)]...)
 		dto.Gateways = append(dto.Gateways, dto.Endpoints[i].Gateways...)
 	}
+}
+
+// keepOmittedEndpointGateways gives each endpoint of an update that omits its gateways (nil, not an empty list) the
+// gateways it is placed on now, so a PUT that leaves spec.endpoints[].gateways out keeps the placement, as a PUT that
+// leaves spec.gateways out does for an LLM provider. A new endpoint that omits them stays undeployed. A missing proxy
+// is left to the update's own existence check.
+func (s *MCPProxyService) keepOmittedEndpointGateways(
+	ctx context.Context, orgUUID, handle string, endpoints []gwmodels.MCPProxyEndpointDTO,
+) error {
+	omitted := false
+	for _, endpoint := range endpoints {
+		omitted = omitted || endpoint.Gateways == nil
+	}
+	if !omitted {
+		return nil
+	}
+	current, err := s.Get(ctx, orgUUID, handle)
+	if errors.Is(err, gwerr.ErrMCPProxyNotFound) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("failed to read the placement to keep: %w", err)
+	}
+	placed := make(map[string][]string, len(current.Endpoints))
+	for _, endpoint := range current.Endpoints {
+		placed[strings.TrimSpace(endpoint.ID)] = endpoint.Gateways
+	}
+	for i := range endpoints {
+		if endpoints[i].Gateways != nil {
+			continue
+		}
+		if gateways, ok := placed[strings.TrimSpace(endpoints[i].ID)]; ok {
+			endpoints[i].Gateways = append([]string{}, gateways...)
+		}
+	}
+	return nil
 }

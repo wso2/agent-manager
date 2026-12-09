@@ -32,6 +32,12 @@ const (
 	// ErrCodeIdentityProviderUnsupported: a custom identity provider was added to a gateway
 	// whose identityProviderMode is UNSUPPORTED.
 	ErrCodeIdentityProviderUnsupported = "IDENTITY_PROVIDER_UNSUPPORTED"
+	// ErrCodeNotPlaced: an undeploy named a gateway the artifact is not placed on.
+	ErrCodeNotPlaced = "NOT_PLACED"
+	// ErrCodeProviderInUse: an undeploy would take an LLM provider off a gateway an LLM proxy that uses it is on.
+	ErrCodeProviderInUse = "PROVIDER_IN_USE"
+	// ErrCodeProviderNotDeployed: a deploy would put an LLM proxy on a gateway its provider is not on.
+	ErrCodeProviderNotDeployed = "PROVIDER_NOT_DEPLOYED"
 )
 
 // The core resources a gateway route addresses by name, when they do not
@@ -139,4 +145,12 @@ var (
 	ErrContextInUse = errors.New("the context is already in use on the gateway")
 	// ErrMCPContextInUse is ErrContextInUse, under the name the MCP proxy routes have used for it.
 	ErrMCPContextInUse = ErrContextInUse
+	// ErrNotPlaced means an undeploy named a gateway the artifact is not placed on (409 NOT_PLACED).
+	ErrNotPlaced = errors.New("not placed on the gateway")
+	// ErrProviderInUse means an LLM proxy that uses the provider is placed on the gateway (409 PROVIDER_IN_USE).
+	ErrProviderInUse = errors.New("the LLM provider is in use on the gateway")
+	// ErrProviderNotDeployed means the LLM proxy's provider is not placed on the gateway (409 PROVIDER_NOT_DEPLOYED).
+	ErrProviderNotDeployed = errors.New("the LLM proxy's provider is not deployed on the gateway")
+	// ErrGatewayDeployFailed means the deploy or undeploy could not be started on the gateway (502).
+	ErrGatewayDeployFailed = errors.New("the gateway deployment could not be started")
 )

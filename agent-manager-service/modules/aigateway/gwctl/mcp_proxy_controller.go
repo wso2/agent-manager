@@ -49,12 +49,15 @@ type MCPProxyController interface {
 	UpdateMCPProxy(w http.ResponseWriter, r *http.Request)
 	DeleteMCPProxy(w http.ResponseWriter, r *http.Request)
 	FetchServerInfo(w http.ResponseWriter, r *http.Request)
+	DeployMCPProxy(w http.ResponseWriter, r *http.Request)
+	UndeployMCPProxy(w http.ResponseWriter, r *http.Request)
 }
 
 type mcpProxyController struct {
 	mcpProxyService    *gwsvc.MCPProxyService
 	agentConfigService gwsvc.AgentConfigurationService
 	ocClient           modkit.CoreAPI
+	permissions        *gwsvc.Permissions
 }
 
 // NewMCPProxyController creates a new MCP proxy controller.
@@ -66,11 +69,13 @@ func NewMCPProxyController(
 	mcpProxyService *gwsvc.MCPProxyService,
 	agentConfigService gwsvc.AgentConfigurationService,
 	ocClient modkit.CoreAPI,
+	permissions *gwsvc.Permissions,
 ) MCPProxyController {
 	return &mcpProxyController{
 		mcpProxyService:    mcpProxyService,
 		agentConfigService: agentConfigService,
 		ocClient:           ocClient,
+		permissions:        permissions,
 	}
 }
 
@@ -100,6 +105,10 @@ func (c *mcpProxyController) CreateMCPProxy(w http.ResponseWriter, r *http.Reque
 	// Capabilities, so an endpoint arriving with Capabilities already set is the
 	// signal that the caller probed the server before registering it.
 	gwtrack.Set(ctx, "probed_first", mcpProxyWasProbedFirst(req.Endpoints))
+
+	if !c.requireMCPDeploy(w, ctx, mcpPlacementChanges(nil, req.Endpoints)) {
+		return
+	}
 
 	resp, err := c.mcpProxyService.Create(ctx, ouID, "system", req)
 	if err != nil {
@@ -271,6 +280,24 @@ func (c *mcpProxyController) UpdateMCPProxy(w http.ResponseWriter, r *http.Reque
 			"proxyID", proxyID, "metadataName", doc.Metadata.Name)
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "metadata.name does not match the MCP proxy in the path")
 		return
+	}
+
+	// Only gateways that differ from the stored placement need the deploy permission; a caller who may deploy needs
+	// no comparison.
+	if !c.canDeployMCP(ctx) {
+		current, err := c.mcpProxyService.Get(ctx, ouID, proxyID)
+		if err != nil && !errors.Is(err, gwerr.ErrMCPProxyNotFound) {
+			log.Error("UpdateMCPProxy: failed to read the placement", "ouID", ouID, "proxyID", proxyID, "error", err)
+			httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to update MCP proxy")
+			return
+		}
+		var placed []gwmodels.MCPProxyEndpointDTO
+		if current != nil {
+			placed = current.Endpoints
+		}
+		if !c.requireMCPDeploy(w, ctx, mcpPlacementChanges(placed, req.Endpoints)) {
+			return
+		}
 	}
 
 	resp, err := c.mcpProxyService.Update(ctx, ouID, proxyID, req)

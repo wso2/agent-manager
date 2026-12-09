@@ -75,6 +75,7 @@ var serviceProviderSet = wire.NewSet(
 	// MCPProxyScopeService only needs the narrow redeploy surface; bind it to
 	// the concrete service so scope mutations can re-emit gateway policies.
 	wire.Bind(new(gwsvc.MCPProxyRedeployer), new(*gwsvc.MCPProxyService)),
+	wire.Bind(new(gwsvc.ProviderDependents), new(*gwsvc.LLMProxyDeploymentService)),
 	// The agent-identity controller needs only the identifier-derivation surface.
 	wire.Bind(new(gwctl.MCPResourceServerIdentifierResolver), new(*gwsvc.MCPProxyService)),
 	gwsvc.NewGatewayInternalAPIService,

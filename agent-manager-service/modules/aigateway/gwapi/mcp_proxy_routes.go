@@ -32,6 +32,10 @@ func RegisterMCPProxyRoutes(rr Router, ctrl gwctl.MCPProxyController) {
 	rr.HandleFuncWithValidationAndAuthz("GET /mcp-proxies/{proxyId}", gwperm.MCPServerRead, ctrl.GetMCPProxy)
 	rr.HandleFuncWithValidationAndAuthz("PUT /mcp-proxies/{proxyId}", gwperm.MCPServerUpdate,
 		rr.Track("amp.connections.create-mcp-proxy", actionDims("updated-mcp-proxy"), ctrl.UpdateMCPProxy))
+	rr.HandleFuncWithValidationAndAuthz("POST /mcp-proxies/{proxyId}/deploy", gwperm.MCPServerDeploy,
+		rr.Track("amp.connections.create-mcp-proxy", actionDims("deployed-mcp-proxy"), ctrl.DeployMCPProxy))
+	rr.HandleFuncWithValidationAndAuthz("POST /mcp-proxies/{proxyId}/undeploy", gwperm.MCPServerDeploy,
+		rr.Track("amp.connections.create-mcp-proxy", actionDims("undeployed-mcp-proxy"), ctrl.UndeployMCPProxy))
 	rr.HandleFuncWithValidationAndAuthz("DELETE /mcp-proxies/{proxyId}", gwperm.MCPServerDelete,
 		rr.Track("amp.connections.create-mcp-proxy", actionDims("deleted-mcp-proxy"), ctrl.DeleteMCPProxy))
 }

@@ -21,8 +21,12 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 )
 
-// RegisterLLMProxyDeploymentRoutes mounts the list and restore; a proxy's placement is spec.gateways.
+// RegisterLLMProxyDeploymentRoutes mounts the list, restore, deploy and undeploy; a proxy's placement is spec.gateways,
+// which deploy and undeploy change one gateway at a time. Deploy and undeploy address the proxy by its handle, unique in
+// the organization, so they take no project.
 func RegisterLLMProxyDeploymentRoutes(rr Router, ctrl gwctl.LLMProxyDeploymentController) {
 	rr.HandleFuncWithValidationAndAuthz("POST /llm-proxies/{proxyId}/deployments/restore", gwperm.LLMProxyDeploy, inProject(ctrl.RestoreLLMProxyDeployment))
+	rr.HandleFuncWithValidationAndAuthz("POST /llm-proxies/{proxyId}/deploy", gwperm.LLMProxyDeploy, ctrl.DeployLLMProxy)
+	rr.HandleFuncWithValidationAndAuthz("POST /llm-proxies/{proxyId}/undeploy", gwperm.LLMProxyDeploy, ctrl.UndeployLLMProxy)
 	rr.HandleFuncWithValidationAndAuthz("GET /llm-proxies/{proxyId}/deployments", gwperm.LLMProxyRead, inProject(ctrl.GetLLMProxyDeployments))
 }

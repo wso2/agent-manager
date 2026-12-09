@@ -36,6 +36,8 @@ import (
 type LLMProxyDeploymentController interface {
 	RestoreLLMProxyDeployment(w http.ResponseWriter, r *http.Request)
 	GetLLMProxyDeployments(w http.ResponseWriter, r *http.Request)
+	DeployLLMProxy(w http.ResponseWriter, r *http.Request)
+	UndeployLLMProxy(w http.ResponseWriter, r *http.Request)
 }
 
 type llmProxyDeploymentController struct {

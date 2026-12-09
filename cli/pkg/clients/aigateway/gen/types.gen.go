@@ -1824,6 +1824,12 @@ type ExtractionIdentifier struct {
 // ExtractionIdentifierLocation Where to find the token information
 type ExtractionIdentifierLocation string
 
+// GatewayDeployRequest The gateway a deploy or undeploy acts on.
+type GatewayDeployRequest struct {
+	// Gateway Handle (metadata.name) of the gateway. A UUID is refused.
+	Gateway string `json:"gateway"`
+}
+
 // GatewayDocument A gateway as a document; metadata.name is its name, spec.displayName its label.
 type GatewayDocument struct {
 	ApiVersion GatewayDocumentApiVersion `json:"apiVersion"`
@@ -2596,7 +2602,7 @@ type MCPProxyCapabilities struct {
 type MCPProxyEndpoint struct {
 	Capabilities *MCPProxyCapabilities `json:"capabilities,omitempty"`
 
-	// Gateways Handles (metadata.name) of the egress gateways this endpoint is deployed to; a read returns handles too, and a UUID is refused. A create needs at least one. A PUT replaces the list: a gateway left out is undeployed, and an empty list keeps the endpoint undeployed. An unknown or ingress-only gateway, a gateway listed twice, one listed under two endpoints, or two gateways of one environment is refused with 400 before anything is written. Placement is fixed once deployed: to move an endpoint to another gateway of the same environment, PUT it with an empty list, then with the new gateway. The deployment state on each gateway is reported in status.gateways.
+	// Gateways Handles (metadata.name) of the egress gateways this endpoint is deployed to; a read returns handles too, and a UUID is refused. Absent on a create, or on a PUT for an endpoint the proxy didn't have, saves the endpoint undeployed. Absent on a PUT for an existing endpoint leaves its placement alone. A list replaces the placement: a gateway left out is undeployed, and an empty list undeploys the endpoint everywhere. Declaring it needs ai_gateway:mcp_server:deploy as well as the permission of the write. POST /mcp-proxies/{proxyId}/deploy and /undeploy change it one gateway at a time. An unknown or ingress-only gateway, a gateway listed twice, one listed under two endpoints, or two gateways of one environment is refused with 400 before anything is written. Placement is fixed once deployed: to move an endpoint to another gateway of the same environment, PUT it with an empty list, then with the new gateway. The deployment state on each gateway is reported in status.gateways.
 	Gateways *[]string `json:"gateways,omitempty"`
 
 	// Id Endpoint handle, unique within the parent proxy
@@ -2656,6 +2662,15 @@ type MCPServerInfoFetchResponse struct {
 	// SupportedVersions MCP specification versions the upstream server supports. For a server that answers server/discover (MCP 2026-07-28 and later), the versions it reported; for an earlier server, the version agreed in the initialize handshake.
 	SupportedVersions *[]string                 `json:"supportedVersions,omitempty"`
 	Tools             *[]map[string]interface{} `json:"tools,omitempty"`
+}
+
+// McpProxyDeployRequest The gateway an MCP proxy deploy acts on, and the endpoint it deploys there.
+type McpProxyDeployRequest struct {
+	// Endpoint Id of the proxy's endpoint, as in spec.endpoints[].id. Required when the proxy has more than one endpoint; when it has one, that endpoint is deployed.
+	Endpoint *string `json:"endpoint,omitempty"`
+
+	// Gateway Handle (metadata.name) of the egress gateway. A UUID is refused.
+	Gateway string `json:"gateway"`
 }
 
 // McpProxyDocument An MCP proxy as a document; metadata.name is its handle, spec.displayName its label. Each endpoint is placed on the gateways in its spec.endpoints[].gateways, and status.gateways reports each placement with the endpoint it carries.
@@ -3660,6 +3675,12 @@ type CreateLLMProviderAPIKeyJSONRequestBody = CreateLLMAPIKeyRequest
 // RotateLLMProviderAPIKeyJSONRequestBody defines body for RotateLLMProviderAPIKey for application/json ContentType.
 type RotateLLMProviderAPIKeyJSONRequestBody = RotateLLMAPIKeyRequest
 
+// DeployLLMProviderJSONRequestBody defines body for DeployLLMProvider for application/json ContentType.
+type DeployLLMProviderJSONRequestBody = GatewayDeployRequest
+
+// UndeployLLMProviderJSONRequestBody defines body for UndeployLLMProvider for application/json ContentType.
+type UndeployLLMProviderJSONRequestBody = GatewayDeployRequest
+
 // CreateLLMProxyJSONRequestBody defines body for CreateLLMProxy for application/json ContentType.
 type CreateLLMProxyJSONRequestBody = LlmProxyDocument
 
@@ -3672,6 +3693,12 @@ type CreateLLMProxyAPIKeyJSONRequestBody = CreateLLMAPIKeyRequest
 // RotateLLMProxyAPIKeyJSONRequestBody defines body for RotateLLMProxyAPIKey for application/json ContentType.
 type RotateLLMProxyAPIKeyJSONRequestBody = RotateLLMAPIKeyRequest
 
+// DeployLLMProxyJSONRequestBody defines body for DeployLLMProxy for application/json ContentType.
+type DeployLLMProxyJSONRequestBody = GatewayDeployRequest
+
+// UndeployLLMProxyJSONRequestBody defines body for UndeployLLMProxy for application/json ContentType.
+type UndeployLLMProxyJSONRequestBody = GatewayDeployRequest
+
 // CreateMCPProxyJSONRequestBody defines body for CreateMCPProxy for application/json ContentType.
 type CreateMCPProxyJSONRequestBody = McpProxyDocument
 
@@ -3681,11 +3708,17 @@ type FetchMCPProxyServerInfoJSONRequestBody = MCPServerInfoFetchRequest
 // UpdateMCPProxyJSONRequestBody defines body for UpdateMCPProxy for application/json ContentType.
 type UpdateMCPProxyJSONRequestBody = McpProxyDocument
 
+// DeployMCPProxyJSONRequestBody defines body for DeployMCPProxy for application/json ContentType.
+type DeployMCPProxyJSONRequestBody = McpProxyDeployRequest
+
 // CreateMCPProxyScopeJSONRequestBody defines body for CreateMCPProxyScope for application/json ContentType.
 type CreateMCPProxyScopeJSONRequestBody = McpProxyScopeDocument
 
 // UpdateMCPProxyScopeJSONRequestBody defines body for UpdateMCPProxyScope for application/json ContentType.
 type UpdateMCPProxyScopeJSONRequestBody = McpProxyScopeDocument
+
+// UndeployMCPProxyJSONRequestBody defines body for UndeployMCPProxy for application/json ContentType.
+type UndeployMCPProxyJSONRequestBody = GatewayDeployRequest
 
 // Getter for additional properties for ResourceStatus. Returns the specified
 // element and whether it was found
