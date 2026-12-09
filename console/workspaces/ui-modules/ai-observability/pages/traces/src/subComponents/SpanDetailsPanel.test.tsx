@@ -19,8 +19,9 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ThemeProvider, createTheme } from "@wso2/oxygen-ui";
-import type { Span } from "@agent-management-platform/types";
+import type { LLMTokenUsage, Span } from "@agent-management-platform/types";
 import { SpanDetailsPanel } from "./SpanDetailsPanel";
+import { formattedMessage } from "./spanDetails/Overview";
 
 vi.mock("@agent-management-platform/views", () => ({
   FadeIn: ({ children }: { children: React.ReactNode }) => <>{children}</>,
@@ -65,10 +66,13 @@ const llmSpan: Span = {
   },
 };
 
-function setup(span: Span | null = llmSpan) {
+const rowTokens: LLMTokenUsage = { inputTokens: 900, outputTokens: 12, totalTokens: 912 };
+
+/** `tokens` null: the span's row reports none. */
+function setup(span: Span | null = llmSpan, tokens: LLMTokenUsage | null = rowTokens) {
   return render(
     <ThemeProvider theme={createTheme()}>
-      <SpanDetailsPanel span={span} />
+      <SpanDetailsPanel span={span} tokens={tokens ?? undefined} />
     </ThemeProvider>,
   );
 }
@@ -91,6 +95,50 @@ describe("SpanDetailsPanel", () => {
     );
     expect(screen.getByLabelText("Model")).toHaveTextContent("openai/gpt-4o");
     expect(screen.getByLabelText("Temperature")).toHaveTextContent("0.2");
+  });
+
+  it("heads the panel with the row's tokens, not the span's own details", () => {
+    // A tool span that reports gen_ai.usage.* has tokens in its row, and no data in its details.
+    setup(
+      { ...llmSpan, name: "execute_tool search", ampAttributes: { kind: "tool" } },
+      { inputTokens: 30, outputTokens: 5, totalTokens: 35 },
+    );
+    expect(screen.getByText(/12\.21s/)).toHaveTextContent("12.21s · 35 tokens");
+  });
+
+  it("leaves tokens out of the header when the row has none", () => {
+    setup(llmSpan, null);
+    expect(screen.getByText(/12\.21s/)).toHaveTextContent(/^12\.21s$/);
+  });
+
+  it("shows a CrewAI agent's usage as the crew's, apart from the span's own tokens", () => {
+    setup(
+      {
+        ...llmSpan,
+        name: "Researcher._execute_core",
+        ampAttributes: {
+          kind: "agent",
+          data: {
+            framework: "crewai",
+            tokenUsage: { inputTokens: 1200, outputTokens: 300, totalTokens: 1500 },
+          },
+        },
+      },
+      null,
+    );
+    expect(screen.getByText(/12\.21s/)).toHaveTextContent(/^12\.21s$/);
+    expect(screen.getByText("Crew: 1,500 tokens")).toBeInTheDocument();
+  });
+
+  it("shows an unknown-role message as written, not parsed as JSON", () => {
+    setup({
+      ...llmSpan,
+      ampAttributes: {
+        kind: "llm",
+        input: [{ role: "unknown", content: '{"account":"9007199254740993"}' }],
+      },
+    });
+    expect(screen.getByText('{"account":"9007199254740993"}')).toBeInTheDocument();
   });
 
   it("shows the conversation by role, with the system prompt folded into the metadata", () => {
@@ -228,5 +276,22 @@ describe("SpanDetailsPanel", () => {
       screen.getByText("This span recorded no input or output."),
     ).toBeInTheDocument();
     expect(screen.getByText("Run metadata")).toBeInTheDocument();
+  });
+});
+
+describe("formattedMessage", () => {
+  it("keeps a numeric string as written, not rounded", () => {
+    expect(formattedMessage('{"account":"9007199254740993"}')).toBe(
+      JSON.stringify({ account: "9007199254740993" }, null, 2),
+    );
+  });
+
+  it("still opens JSON nested in a string, and JSON encoded twice", () => {
+    expect(formattedMessage('{"args":"{\\"q\\":\\"amp\\"}"}')).toBe(
+      JSON.stringify({ args: { q: "amp" } }, null, 2),
+    );
+    expect(formattedMessage(JSON.stringify(JSON.stringify({ a: 1 })))).toBe(
+      JSON.stringify({ a: 1 }, null, 2),
+    );
   });
 });

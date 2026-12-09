@@ -44,7 +44,7 @@ function Loading({ label }: { label: string }) {
   );
 }
 
-/** Adapts a list-summary to the Span shape expected by TraceExplorer.
+/** Adapts a list-summary to the Span shape SpanTreeTable reads.
  *  Field names differ between the two backend endpoints:
  *  spanName → name, durationNs → durationInNanos.
  *  spanKind (name-based detection) is mapped into ampAttributes.kind so the
@@ -93,6 +93,7 @@ export function TraceDetails({
     data: traceDetails,
     isPending: isTracePending,
     isError: isTraceError,
+    isTruncated,
   } = useTrace(
     organization,
     project,
@@ -213,6 +214,7 @@ export function TraceDetails({
             onSelect={handleOpenAttributesClick}
             selectedSpanId={displaySelectedSpan?.spanId ?? null}
             spans={spansForExplorer}
+            totalSpans={isTruncated ? traceDetails?.totalCount : undefined}
           />
         )}
       </Box>
@@ -235,7 +237,7 @@ export function TraceDetails({
               </Typography>
             </Box>
           ) : (
-            <SpanDetailsPanel span={panelSpan} />
+            <SpanDetailsPanel span={panelSpan} tokens={displaySelectedSpan?.tokenUsage} />
           )}
         </Card>
       </Box>

@@ -408,6 +408,7 @@ type spanRow struct {
 	StatusMessage string            `json:"StatusMessage"`
 	InputTokens   int64             `json:"input_tokens"`
 	OutputTokens  int64             `json:"output_tokens"`
+	Failed        uint8             `json:"failed"`
 	SpanAttrs     map[string]string `json:"SpanAttributes"`
 	ResourceAttrs map[string]string `json:"ResourceAttributes"`
 	Total         int               `json:"total"`
@@ -435,8 +436,10 @@ func (r spanRow) details() store.SpanDetails {
 const spanColumns = `SpanId, SpanName, ParentSpanId, toUnixTimestamp64Nano(Timestamp) AS start_ns,
   Duration, SpanKind, StatusCode, StatusMessage`
 
-// spanListColumns are a span list's columns: spanColumns and the span's own token counts.
-var spanListColumns = spanColumns + ", " + spanInputTokens + " AS input_tokens, " + spanOutputTokens + " AS output_tokens"
+// spanListColumns are a span list's columns: spanColumns, the span's own token
+// counts, and whether it failed (store.Attrs.IsError).
+var spanListColumns = spanColumns + ", " + spanInputTokens + " AS input_tokens, " + spanOutputTokens +
+	" AS output_tokens, toUInt8(" + spanError + ") AS failed"
 
 // span is the row as a span list entry, with its tokens when it reports any.
 func (r spanRow) span() store.Span {
@@ -447,6 +450,7 @@ func (r spanRow) span() store.Span {
 		Kind: d.Kind, Status: d.Status, Attributes: d.Attributes, ResourceAttributes: d.ResourceAttributes,
 	}
 	sp.Tokens = store.SpanTokens(r.InputTokens, r.OutputTokens)
+	sp.Failed = r.Failed == 1
 	return sp
 }
 

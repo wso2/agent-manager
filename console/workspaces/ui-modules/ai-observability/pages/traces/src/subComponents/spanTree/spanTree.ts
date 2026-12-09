@@ -56,15 +56,31 @@ export interface SpanRow {
 }
 
 /**
- * Children in start-time order. A span whose parent is missing becomes a root, and so
- * does the earliest span of each loop of parent links (a span its own parent, or two
- * spans each other's), so every span is reachable from a root.
+ * A start time in milliseconds since the epoch, keeping the digits past the
+ * millisecond that Date drops: "…00.000100Z" and "…00.000800Z" stay 0.7ms apart.
+ * Exact to about a quarter of a microsecond, as far as a double holds an epoch time.
+ * NaN when the time cannot be read.
+ */
+export function startMs(iso: string): number {
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return ms;
+  // Date reads three fraction digits and drops the rest, so add back what it dropped.
+  const fraction = /\.(\d+)/.exec(iso)?.[1] ?? "";
+  return fraction.length > 3 ? ms + Number(`0.${fraction.slice(3)}`) : ms;
+}
+
+/**
+ * Children in start-time order. A span listed more than once counts once. A span whose
+ * parent is missing becomes a root, and so does the earliest span of each loop of
+ * parent links (a span its own parent, or two spans each other's), so every span is
+ * reachable from a root.
  */
 export function buildSpanTree(spans: Span[]): SpanTree {
-  const sorted = [...spans].sort(
-    (a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime(),
-  );
-  const byId = new Map(sorted.map((s) => [s.spanId, s]));
+  const byId = new Map<string, Span>();
+  const ordered = [...spans].sort((a, b) => startMs(a.startTime) - startMs(b.startTime));
+  for (const span of ordered) if (!byId.has(span.spanId)) byId.set(span.spanId, span);
+  // In start-time order: a Map keeps the order its keys were first set in.
+  const sorted = [...byId.values()];
   const children = new Map<string, string[]>();
   const roots: string[] = [];
   const orphanRoots = new Set<string>();
@@ -205,7 +221,7 @@ export function traceWindow(spans: Span[]): TraceWindow {
   let start = Infinity;
   let end = -Infinity;
   for (const s of spans) {
-    const t = new Date(s.startTime).getTime();
+    const t = startMs(s.startTime);
     if (Number.isNaN(t)) continue;
     start = Math.min(start, t);
     end = Math.max(end, t + s.durationInNanos / 1e6);
@@ -216,7 +232,7 @@ export function traceWindow(spans: Span[]): TraceWindow {
 
 /** A span's bar in the timeline, as percentages of the trace's length. */
 export function timelineBar(span: Span, win: TraceWindow): { offset: number; width: number } {
-  const t = new Date(span.startTime).getTime();
+  const t = startMs(span.startTime);
   const offset = Number.isNaN(t) ? 0 : ((t - win.startMs) / win.totalMs) * 100;
   const width = (span.durationInNanos / 1e6 / win.totalMs) * 100;
   const clampedOffset = Math.min(Math.max(offset, 0), 99.25);

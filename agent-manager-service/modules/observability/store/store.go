@@ -236,7 +236,10 @@ type Span struct {
 	Kind         string
 	Status       *SpanStatus
 	// Tokens is the span's own token usage, as the trace list counts it; nil when it reports none.
-	Tokens             *TokenUsage
+	Tokens *TokenUsage
+	// Failed is whether the span failed, by its attributes or its status code
+	// (Attrs.IsError), as its details report it.
+	Failed             bool
 	Attributes         map[string]any
 	ResourceAttributes map[string]any
 }

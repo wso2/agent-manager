@@ -193,7 +193,7 @@ func (h handlers) listSpans(w http.ResponseWriter, r *http.Request) {
 	for _, sp := range page.Spans {
 		sum := SpanSummary{
 			SpanID: sp.SpanID, SpanName: sp.SpanName, SpanKind: spanKind(sp.SpanName), ParentSpanID: sp.ParentSpanID,
-			StartTime: sp.StartTime, EndTime: sp.EndTime, DurationNs: sp.DurationNs, Error: isError(sp.Status),
+			StartTime: sp.StartTime, EndTime: sp.EndTime, DurationNs: sp.DurationNs, Error: sp.Failed || isError(sp.Status),
 		}
 		if sp.Status != nil {
 			sum.StatusMessage = sp.Status.Message

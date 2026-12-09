@@ -38,12 +38,21 @@ interface OverviewProps {
 
 type Message = Partial<PromptMessage>;
 
-/** Parses JSON strings, including JSON nested inside them, and pretty-prints the result. */
+/**
+ * Parses JSON strings, including JSON objects and arrays nested inside them, and
+ * pretty-prints the result. A nested string that is not an object or array stays as
+ * it is, so "9007199254740993" is not read as a number and rounded.
+ */
 export function formattedMessage(message: string): string {
   const parse = (value: unknown): unknown => {
     if (typeof value === "string") {
       try {
-        return parse(JSON.parse(value));
+        const inner: unknown = JSON.parse(value);
+        // Objects, arrays and strings that hold JSON in turn; a number or other
+        // scalar keeps the text it was written as.
+        return (inner !== null && typeof inner === "object") || typeof inner === "string"
+          ? parse(inner)
+          : value;
       } catch {
         return value;
       }
@@ -80,7 +89,10 @@ function roleLabel(role: string | undefined, fallback: string): string {
 }
 
 function MessageCard({ message, fallbackLabel }: { message: Message; fallbackLabel: string }) {
+  // "unknown" reads as no role in the label, but its content is still a message's,
+  // shown as written, like any other role's.
   const role = message.role && message.role !== "unknown" ? message.role : undefined;
+  const isChatMessage = !!message.role;
   return (
     <Card variant="outlined" data-testid="message-card">
       <Typography
@@ -92,7 +104,7 @@ function MessageCard({ message, fallbackLabel }: { message: Message; fallbackLab
       <Divider />
       <Stack spacing={1.5} sx={{ px: 2, py: 1.5 }}>
         {message.content &&
-          (role ? (
+          (isChatMessage ? (
             <MarkdownView content={message.content} />
           ) : (
             <JSONView json={formattedMessage(message.content)} />

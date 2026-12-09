@@ -455,6 +455,39 @@ func TestSpanKindTrimsWhiteSpace(t *testing.T) {
 	}
 }
 
+// A span whose status is unset but whose attributes say it failed is listed as
+// an error, as its details report it.
+func TestListSpansMarksAttributeFailures(t *testing.T) {
+	traces := memory.New()
+	at := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	traces.Add(botScope, store.Trace{TraceID: "t", StartTime: at},
+		store.SpanDetails{SpanID: "root", SpanName: "POST /chat", StartTime: at},
+		store.SpanDetails{
+			SpanID: "tool", ParentSpanID: "root", SpanName: "execute_tool search", StartTime: at.Add(time.Millisecond),
+			Attributes: map[string]any{store.AttrToolStatus: "failed"},
+		},
+	)
+	h := handlers{traces: traces, log: slog.New(slog.DiscardHandler)}
+	req := httptest.NewRequest(http.MethodGet, "/?"+testWindow, nil)
+	req.SetPathValue("traceId", "t")
+	w := httptest.NewRecorder()
+	h.listSpans(w, req.WithContext(context.WithValue(req.Context(), scopeKey{}, botScope)))
+	var resp struct {
+		Spans []struct {
+			SpanID string
+			Error  bool
+		}
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); w.Code != http.StatusOK || err != nil || len(resp.Spans) != 2 {
+		t.Fatalf("listSpans = %d %s", w.Code, w.Body.String())
+	}
+	for _, sp := range resp.Spans {
+		if want := sp.SpanID == "tool"; sp.Error != want {
+			t.Errorf("span %s error = %v, want %v", sp.SpanID, sp.Error, want)
+		}
+	}
+}
+
 func TestListSpansSendsEachSpansTokens(t *testing.T) {
 	traces := memory.New()
 	at := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)

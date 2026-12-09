@@ -55,14 +55,17 @@ export interface FilterChipProps {
   onOpen: () => void;
   /** Leaves out the × when unset. */
   onRemove?: () => void;
+  /** Shows the chip but takes no clicks, as while it animates away. */
+  disabled?: boolean;
 }
 
 /** The filter's name and value, which open the drawer, and an × that removes it. */
-export const FilterChip: React.FC<FilterChipProps> = ({ chip, onOpen, onRemove }) => (
+export const FilterChip: React.FC<FilterChipProps> = ({ chip, onOpen, onRemove, disabled }) => (
   <ButtonGroup
     size="small"
     variant="outlined"
     color="inherit"
+    disabled={disabled}
     sx={{ maxWidth: 320 }}
   >
     <Button title={chip.label} onClick={onOpen} sx={{ minWidth: 0 }}>

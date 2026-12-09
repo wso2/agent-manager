@@ -136,19 +136,27 @@ describe("SpanTreeTable", () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 
-  it("shows a collapsed row's tokens as the sum of the spans it hides", async () => {
-    setup();
-    const agentRow = () => screen.getByText("invoke_agent").closest("tr")!;
-    expect(within(agentRow()).getByText("—")).toBeInTheDocument();
-    fireEvent.click(
-      screen.getByRole("button", { name: "Collapse invoke_agent" }),
-    );
-    await waitFor(() => expect(screen.getAllByRole("row")).toHaveLength(2));
-    expect(within(agentRow()).getByText("Σ 1,480")).toBeInTheDocument();
-    fireEvent.click(
-      screen.getByRole("button", { name: "Expand invoke_agent" }),
-    );
-    expect(within(agentRow()).getByText("—")).toBeInTheDocument();
+  it("always shows a root's subtree total, and another parent's only while collapsed", async () => {
+    // invoke_agent ─ chain ─ ChatOpenAI.chat
+    setup({
+      spans: [
+        span("invoke_agent", undefined, { ampAttributes: { kind: "agent" } }),
+        span("chain", "invoke_agent", { ampAttributes: { kind: "chain" } }),
+        span("ChatOpenAI.chat", "chain", {
+          ampAttributes: { kind: "llm" },
+          tokenUsage: { inputTokens: 1200, outputTokens: 280, totalTokens: 1480 },
+        }),
+      ],
+    });
+    const row = (name: string) => screen.getByText(name).closest("tr")!;
+    // Expanded: the root still shows the trace's total; the chain its own (none).
+    expect(within(row("invoke_agent")).getByText("Σ 1,480")).toBeInTheDocument();
+    expect(within(row("chain")).getByText("—")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Collapse chain" }));
+    await waitFor(() => expect(screen.getAllByRole("row")).toHaveLength(3));
+    expect(within(row("chain")).getByText("Σ 1,480")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Expand chain" }));
+    expect(within(row("chain")).getByText("—")).toBeInTheDocument();
   });
 
   it("expands again when clicked while its children are still fading out", async () => {
@@ -309,8 +317,41 @@ describe("SpanTreeTable", () => {
     setup();
     const llmRow = screen.getByText("ChatOpenAI.chat").closest("tr")!;
     expect(within(llmRow).getByText("1,480")).toBeInTheDocument();
-    const agentRow = screen.getByText("invoke_agent").closest("tr")!;
-    expect(within(agentRow).getByText("—")).toBeInTheDocument();
+    const toolRow = screen.getByText("search_tool").closest("tr")!;
+    expect(within(toolRow).getByText("—")).toBeInTheDocument();
+  });
+
+  it("selects a span from the keyboard, with Enter or Space on its row", () => {
+    const { onSelect } = setup();
+    const toolRow = screen.getByText("search_tool").closest("tr")!;
+    expect(toolRow).toHaveAttribute("tabindex", "0");
+    fireEvent.keyDown(toolRow, { key: "Enter" });
+    expect(onSelect).toHaveBeenLastCalledWith(spans[2]);
+    fireEvent.keyDown(screen.getByText("ChatOpenAI.chat").closest("tr")!, { key: " " });
+    expect(onSelect).toHaveBeenLastCalledWith(spans[1]);
+    // Enter on the expand button toggles the row, and leaves the selection alone.
+    onSelect.mockClear();
+    fireEvent.keyDown(screen.getByRole("button", { name: "Collapse invoke_agent" }), {
+      key: "Enter",
+    });
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("says when the trace has more spans than were loaded", () => {
+    setup({ totalSpans: 1500 });
+    expect(
+      screen.getByText("Showing the first 3 of 1,500 spans. Token totals count only these."),
+    ).toBeInTheDocument();
+  });
+
+  it("says nothing about missing spans when every span loaded", () => {
+    setup();
+    expect(screen.queryByText(/Showing the first/)).not.toBeInTheDocument();
+  });
+
+  it("lists a span sent twice once", () => {
+    setup({ spans: [...spans, ...spans] });
+    expect(rowNames()).toEqual(["invoke_agent", "ChatOpenAI.chat", "search_tool"]);
   });
 
   it("draws each span on the trace's timeline", () => {

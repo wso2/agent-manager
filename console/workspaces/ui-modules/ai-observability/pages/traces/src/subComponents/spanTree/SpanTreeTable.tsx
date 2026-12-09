@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { LLMTokenUsage, Span } from "@agent-management-platform/types";
 import {
   Alert,
@@ -57,6 +57,7 @@ import {
   kindCounts,
   NO_SPAN_FILTER,
   type SpanFilter,
+  startMs,
   summarizeDescendants,
   timelineBar,
   type TimelineTick,
@@ -178,7 +179,8 @@ function HiddenSpans({ summary }: { summary: DescendantSummary }) {
 
 /**
  * A span's total tokens, split in a tooltip; a dash when it reports none. On a
- * collapsed row, `summed` marks the tokens of the span and the spans it hides.
+ * root row or a collapsed row, `summed` marks the tokens of the span and the spans
+ * below it.
  */
 function SpanTokens({ usage, summed }: { usage?: LLMTokenUsage; summed: boolean }) {
   if (!usage) {
@@ -190,7 +192,7 @@ function SpanTokens({ usage, summed }: { usage?: LLMTokenUsage; summed: boolean 
   }
   return (
     <Tooltip
-      title={`${summed ? "This span and the spans it hides: " : ""}${usage.inputTokens.toLocaleString()} input, ${usage.outputTokens.toLocaleString()} output`}
+      title={`${summed ? "This span and the spans below it: " : ""}${usage.inputTokens.toLocaleString()} input, ${usage.outputTokens.toLocaleString()} output`}
     >
       <Typography
         variant="body2"
@@ -294,7 +296,7 @@ function TimelineBar({
   ticks: TimelineTick[];
 }) {
   const { offset, width } = timelineBar(span, win);
-  const startNs = (new Date(span.startTime).getTime() - win.startMs) * 1e6;
+  const startNs = (startMs(span.startTime) - win.startMs) * 1e6;
   return (
     <Tooltip
       title={`Starts at +${formatSpanDuration(Math.max(startNs, 0))}, runs ${formatSpanDuration(span.durationInNanos)}`}
@@ -343,6 +345,8 @@ interface SpanTreeTableProps {
   spans: Span[];
   selectedSpanId: string | null;
   onSelect: (span: Span) => void;
+  /** The trace's span count, when the API sent only the first `spans.length` of it. */
+  totalSpans?: number;
 }
 
 const guideLine = {
@@ -427,6 +431,7 @@ export function SpanTreeTable({
   spans,
   selectedSpanId,
   onSelect,
+  totalSpans,
 }: SpanTreeTableProps) {
   const tree = useMemo(() => buildSpanTree(spans), [spans]);
   const hidden = useMemo(() => summarizeDescendants(tree), [tree]);
@@ -458,7 +463,7 @@ export function SpanTreeTable({
     () => [...tree.byId.values()].filter(isErrorSpan),
     [tree],
   );
-  const kinds = useMemo(() => kindCounts(spans), [spans]);
+  const kinds = useMemo(() => kindCounts([...tree.byId.values()]), [tree]);
   const rows = useMemo(
     () => visibleRows(tree, expanded, search, filter),
     [tree, expanded, search, filter],
@@ -564,6 +569,12 @@ export function SpanTreeTable({
         onOpenChange={setFiltersOpen}
       />
 
+      {totalSpans !== undefined && totalSpans > spans.length && (
+        <Alert severity="info">
+          {`Showing the first ${spans.length.toLocaleString()} of ${totalSpans.toLocaleString()} spans. Token totals count only these.`}
+        </Alert>
+      )}
+
       {tree.orphanRoots.size > 0 && (
         <Alert severity="warning">
           Some trace details are missing or incomplete.
@@ -630,7 +641,16 @@ export function SpanTreeTable({
                     clickable
                     selected={span.spanId === selectedSpanId}
                     aria-selected={span.spanId === selectedSpanId}
+                    tabIndex={0}
                     onClick={() => onSelect(span)}
+                    onKeyDown={(e: KeyboardEvent<HTMLTableRowElement>) => {
+                      // Keys on the expand button inside the row are its own.
+                      if (e.target !== e.currentTarget) return;
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        onSelect(span);
+                      }
+                    }}
                   >
                     <ListingTable.Cell
                       sx={{ position: "relative", pl: `${CELL_PAD_PX}px` }}
@@ -733,7 +753,10 @@ export function SpanTreeTable({
                     {show("tokens") && (
                       <ListingTable.Cell align="right">
                         <Box component="span" sx={{ display: "inline-block", ...motion }}>
-                          {hasChildren && !open ? (
+                          {/* A root always shows its subtree's total, the trace list's
+                              total for the trace's root; any other parent only while
+                              collapsed. */}
+                          {hasChildren && (!open || depth === 0) ? (
                             <SpanTokens usage={hidden.get(span.spanId)?.tokens} summed />
                           ) : (
                             <SpanTokens usage={span.tokenUsage} summed={false} />

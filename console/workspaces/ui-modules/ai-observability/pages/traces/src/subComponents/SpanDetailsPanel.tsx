@@ -17,8 +17,8 @@
  */
 
 import { Box, Chip, Stack, Tab, Tabs, Tooltip, Typography } from "@wso2/oxygen-ui";
-import type { Span } from "@agent-management-platform/types";
-import { Brain, Check, Database, Filter, Package, Thermometer, X } from "@wso2/oxygen-ui-icons-react";
+import type { LLMTokenUsage, Span } from "@agent-management-platform/types";
+import { Brain, Check, Coins, Database, Filter, Package, Thermometer, X } from "@wso2/oxygen-ui-icons-react";
 import { useMemo, useState } from "react";
 import { FadeIn } from "@agent-management-platform/views";
 import { AttributesSection } from "./spanDetails/AttributesSection";
@@ -33,7 +33,15 @@ import { formatSpanDuration } from "./spanTree/spanTree";
 
 interface SpanDetailsPanelProps {
   span: Span | null;
+  /**
+   * The span's own tokens, from the span list, so the header always matches the
+   * span's row in the tree; undefined when it reports none.
+   */
+  tokens?: LLMTokenUsage;
 }
+
+/** The framework CrewAI agent spans report, whose token usage is the whole crew's. */
+const CREWAI_FRAMEWORK = "crewai";
 
 type TabId = "overview" | "tools" | "attributes" | "raw" | "status";
 
@@ -58,7 +66,7 @@ function StatusChip({ span }: { span: Span }) {
 }
 
 /** The selected span: a header with its kind, name, status and cost, then tabs. */
-export function SpanDetailsPanel({ span }: SpanDetailsPanelProps) {
+export function SpanDetailsPanel({ span, tokens }: SpanDetailsPanelProps) {
   const [tab, setTab] = useState<TabId>("overview");
   const meta = useMemo(() => (span ? getSpanMeta(span) : {}), [span]);
   const hasTools = !!meta.tools?.length;
@@ -77,7 +85,8 @@ export function SpanDetailsPanel({ span }: SpanDetailsPanelProps) {
 
   if (!span) return null;
 
-  const tokens = meta.tokenUsage?.totalTokens;
+  // A CrewAI agent span carries the crew's usage, not its own: shown apart, as the crew's.
+  const crewTokens = meta.framework === CREWAI_FRAMEWORK ? meta.tokenUsage : undefined;
   const model = meta.model && (meta.vendor ? `${meta.vendor}/${meta.model}` : meta.model);
   const chips = [
     model && { icon: <Brain size={16} />, label: model, title: "Model" },
@@ -88,6 +97,11 @@ export function SpanDetailsPanel({ span }: SpanDetailsPanelProps) {
       icon: <Thermometer size={16} />,
       label: String(meta.temperature),
       title: "Temperature",
+    },
+    crewTokens && {
+      icon: <Coins size={16} />,
+      label: `Crew: ${crewTokens.totalTokens.toLocaleString()} tokens`,
+      title: `The whole crew's tokens: ${crewTokens.inputTokens.toLocaleString()} input, ${crewTokens.outputTokens.toLocaleString()} output. Not counted as this span's own.`,
     },
   ].filter(Boolean) as { icon: React.ReactElement; label: string; title: string }[];
 
@@ -109,11 +123,11 @@ export function SpanDetailsPanel({ span }: SpanDetailsPanelProps) {
             sx={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}
           >
             {formatSpanDuration(span.durationInNanos)}
-            {tokens !== undefined && (
+            {tokens && (
               <Tooltip
-                title={`${meta.tokenUsage?.inputTokens} input tokens, ${meta.tokenUsage?.outputTokens} output tokens`}
+                title={`${tokens.inputTokens.toLocaleString()} input tokens, ${tokens.outputTokens.toLocaleString()} output tokens`}
               >
-                <span>{` · ${tokens} tokens`}</span>
+                <span>{` · ${tokens.totalTokens.toLocaleString()} tokens`}</span>
               </Tooltip>
             )}
           </Typography>

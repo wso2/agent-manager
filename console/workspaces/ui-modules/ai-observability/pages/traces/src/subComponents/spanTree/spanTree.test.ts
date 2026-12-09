@@ -22,6 +22,7 @@ import {
   NO_SPAN_FILTER,
   buildSpanTree,
   kindCounts,
+  startMs,
   summarizeDescendants,
   subtreeTokens,
   treeGuides,
@@ -65,6 +66,48 @@ describe("buildSpanTree", () => {
     expect(tree.children.get("root")).toEqual(["chain", "late"]);
     expect(tree.children.get("chain")).toEqual(["llm", "tool"]);
     expect([...tree.orphanRoots]).toEqual(["orphan"]);
+  });
+});
+
+describe("buildSpanTree with repeated spans", () => {
+  it("counts a span listed twice once, in the tree and its summaries", () => {
+    const tree = buildSpanTree([...spans, ...spans]);
+    expect(tree.roots).toEqual(["root"]);
+    expect(tree.children.get("root")).toEqual(["chain", "late"]);
+    expect(tree.children.get("chain")).toEqual(["llm", "tool"]);
+    expect(summarizeDescendants(tree).get("root")).toMatchObject({ total: 4, errors: 1 });
+    expect(kindCounts([...tree.byId.values()])).toEqual(kindCounts(spans));
+  });
+});
+
+describe("startMs", () => {
+  // To within a microsecond: a double holds an epoch time to about a quarter of one.
+  it("keeps the digits past the millisecond", () => {
+    const base = Date.parse("2026-12-04T12:00:00.000Z");
+    expect(startMs("2026-12-04T12:00:00.000100Z") - base).toBeCloseTo(0.1, 3);
+    expect(startMs("2026-12-04T12:00:00.000800123Z") - base).toBeCloseTo(0.800123, 3);
+    expect(startMs("2026-12-04T12:00:00.25Z") - base).toBe(250);
+    expect(startMs("not a time")).toBeNaN();
+  });
+
+  it("orders and places spans that start within the same millisecond", () => {
+    const at = (spanId: string, parentSpanId: string | undefined, startTime: string): Span => ({
+      spanId,
+      parentSpanId,
+      name: spanId,
+      startTime,
+      durationInNanos: 100_000,
+    });
+    const sub = [
+      at("b", "root", "2026-12-04T12:00:00.000800Z"),
+      at("a", "root", "2026-12-04T12:00:00.000400Z"),
+      at("root", undefined, "2026-12-04T12:00:00.000100Z"),
+    ];
+    expect(buildSpanTree(sub).children.get("root")).toEqual(["a", "b"]);
+    const win = traceWindow(sub);
+    expect(win.totalMs).toBeCloseTo(0.8, 3);
+    // b starts 0.7ms into a 0.8ms trace.
+    expect(timelineBar(sub[0], win).offset).toBeCloseTo(87.5, 1);
   });
 });
 

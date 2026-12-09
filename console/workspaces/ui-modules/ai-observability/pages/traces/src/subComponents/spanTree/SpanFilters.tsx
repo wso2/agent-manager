@@ -205,10 +205,12 @@ export function SpanFilterChips({
     remove: () => void;
   }[];
 
-  // While the row collapses away, keep showing the chips it had.
+  // While the row collapses away, keep showing the chips it had, but disabled: their
+  // callbacks hold the old filter, so removing one would bring a cleared filter back.
   const last = useRef(chips);
   if (chips.length > 0) last.current = chips;
-  const shown = chips.length > 0 ? chips : last.current;
+  const exiting = chips.length === 0;
+  const shown = exiting ? last.current : chips;
 
   return (
     <Collapse
@@ -233,12 +235,14 @@ export function SpanFilterChips({
             }}
             onOpen={() => onOpenChange(true)}
             onRemove={c.remove}
+            disabled={exiting}
           />
         ))}
         {shown.length >= 2 && (
           <Button
             size="small"
             variant="text"
+            disabled={exiting}
             onClick={() => onChange(NO_SPAN_FILTER)}
           >
             Clear all
