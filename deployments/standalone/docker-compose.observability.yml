@@ -41,12 +41,13 @@ services:
   # The policy engine reads its own settings file, with tracing on, and sends
   # the bundled gateway's key with its spans.
   gateway-runtime:
+    # Waits up to a minute for amp-api to write the gateway key, then sends it with every span export.
     entrypoint:
       - /usr/bin/tini
       - --
       - /bin/sh
       - -c
-      - export OTEL_EXPORTER_OTLP_TRACES_HEADERS="$$(cat /amp/gateway-span-key/span-key 2>/dev/null)"; exec /usr/local/bin/docker-entrypoint.sh "$$@"
+      - i=0; while [ ! -s /amp/gateway-span-key/span-key ] && [ $$i -lt 60 ]; do i=$$((i+1)); sleep 1; done; export OTEL_EXPORTER_OTLP_TRACES_HEADERS="$$(cat /amp/gateway-span-key/span-key 2>/dev/null)"; exec /usr/local/bin/docker-entrypoint.sh "$$@"
       - gateway-runtime
     command: ["--pol.config", "/amp/gw/gateway-runtime.toml"]
     volumes:
