@@ -15,7 +15,7 @@ test.describe.serial('Subscription plans', () => {
 
   test.beforeAll(async ({ api }) => {
     const { status } = await api.get(api.plans);
-    test.skip(status !== 200, 'the AI Hub module is not installed');
+    test.skip(status !== 200, 'the AI Hub module is not on');
   });
 
   test.afterAll(async ({ api }) => {

@@ -95,7 +95,7 @@ func TestGatewayTakesPlansFromTheAIHub(t *testing.T) {
 	t.Run("without the AI Hub, an MCP proxy can't offer plans", func(t *testing.T) {
 		code, body := call(http.MethodPost, proxies, proxy("no-hub-"+suffix, []string{plan}))
 		assert.Equal(t, http.StatusBadRequest, code, string(body))
-		assert.Contains(t, string(body), "AI Hub module is not installed")
+		assert.Contains(t, string(body), "AI Hub module is not on")
 	})
 
 	app, _ = apitestutils.MakeAppClientWithModules(t, clients, jwtassertion.NewMockMiddleware(t), aihub.Name)
