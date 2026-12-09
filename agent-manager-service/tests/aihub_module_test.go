@@ -22,6 +22,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -74,13 +75,24 @@ type planGateways struct {
 	subs []subplanv1.SubscriptionChange
 	// offers is how many MCP proxies offer each plan handle, as the stand-in gateway reports it.
 	offers map[string]int
+	// offersFail makes the stand-in gateway's count fail, as on a database error.
+	offersFail bool
 }
 
 // offering is the stand-in gateway's count of the MCP proxies offering a plan (subplanv1.OfferCounter).
 func (g *planGateways) offering(_ context.Context, _, handle string) (int, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if g.offersFail {
+		return 0, errors.New("gateway database unavailable")
+	}
 	return g.offers[handle], nil
+}
+
+func (g *planGateways) failOffers(fail bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.offersFail = fail
 }
 
 func (g *planGateways) setOffers(handle string, n int) {
@@ -1249,6 +1261,20 @@ func TestPlanOfferedByMCPProxies(t *testing.T) {
 			}}},
 		}))
 		assert.Equal(t, http.StatusOK, code, "its name, expiry and conditions can change: "+string(body))
+	})
+
+	// Only subscriptions lock a plan, so editing one doesn't ask the gateway; and the plan is still shown
+	// when the gateway can't count its offers.
+	t.Run("the gateway's count failing neither blocks an edit nor the plan", func(t *testing.T) {
+		w.gateways.failOffers(true)
+		defer w.gateways.failOffers(false)
+		code, body := w.call(t, w.full, http.MethodPut, plansPath+"/"+handle, planDoc(handle, map[string]any{
+			"displayName": "Edited", "expiryTime": "2099-02-28T23:59:59Z",
+		}))
+		assert.Equal(t, http.StatusOK, code, string(body))
+		p := usageOf(t)
+		assert.Zero(t, p.Usage.MCPProxies, "shown as no offers")
+		assert.False(t, p.Usage.InUse)
 	})
 
 	t.Run("an offered plan can be deprecated, and is then read only", func(t *testing.T) {

@@ -474,11 +474,12 @@ func (s *planService) update(ctx context.Context, orgID, handle, actor string, u
 			return err
 		}
 		if !u.FromWebhook && changesLockedValues(existing, u, conditions) {
-			use, err := s.usage(ctx, tx, orgID, existing.Handle)
+			// Only subscriptions lock a plan, so this doesn't ask the gateway for its offers.
+			subs, err := countOnPlan(tx, orgID, existing.Handle)
 			if err != nil {
 				return err
 			}
-			if use.inUse() {
+			if (usage{Subscriptions: subs}).inUse() {
 				return planEditInUse(existing.Name)
 			}
 		}
@@ -679,7 +680,8 @@ func nullable(s string) *string {
 }
 
 // proxyUsage counts what uses a plan: the subscriptions on it, and the MCP proxies that offer it, with the AI
-// Gateway's counter (without the gateway, nothing offers plans).
+// Gateway's counter (without the gateway, nothing offers plans). The offers are only shown, so a count that
+// fails is logged and shown as none.
 func (s *planService) proxyUsage(ctx context.Context, tx *gorm.DB, orgID, handle string) (usage, error) {
 	subs, err := countOnPlan(tx, orgID, handle)
 	if err != nil {
@@ -694,7 +696,9 @@ func (s *planService) proxyUsage(ctx context.Context, tx *gorm.DB, orgID, handle
 	}
 	n, err := count(ctx, orgID, handle)
 	if err != nil {
-		return usage{}, fmt.Errorf("count MCP proxies offering plan %s: %w", handle, err)
+		s.log.Warn("could not count the MCP proxies offering a subscription plan", "orgId", orgID, "plan", handle,
+			"error", err)
+		return usage{Subscriptions: subs}, nil
 	}
 	return usage{MCPProxies: n, Subscriptions: subs}, nil
 }
