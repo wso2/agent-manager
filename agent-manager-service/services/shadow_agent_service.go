@@ -710,15 +710,43 @@ func connectionAuditOpts(ouID string, c *models.ShadowConnection, secretChanged 
 		audit.Detail("provider", c.Provider),
 		audit.Detail("secretChanged", secretChanged),
 	}
-	if spec, ok := sa.Provider(c.Provider); ok && len(spec.Endpoints) > 0 {
+	if ep := auditConnectionEndpoint(c); ep != "" {
 		// Scheme and host only.
-		ep := strings.NewReplacer("{", "", "}", "").Replace(c.Config.Endpoints[spec.Endpoints[0].Key])
 		opts = append(opts, audit.Detail("endpoint", sa.Origin(ep)))
 	}
 	if c.ID != uuid.Nil {
 		opts = append(opts, audit.ResourceNamed(audit.ResourceShadowConnection, c.ID.String(), c.Name))
 	}
 	return opts
+}
+
+// auditConnectionEndpoint returns the first endpoint the connection actually
+// calls, with its placeholders' braces removed. An endpoint gated by an option
+// (Bedrock's STS by a role, its services by their checkboxes) counts only when
+// that option is on: the first endpoint in the catalog is not always used, and
+// recording it named a host the credentials never went to.
+func auditConnectionEndpoint(c *models.ShadowConnection) string {
+	spec, ok := sa.Provider(c.Provider)
+	if !ok {
+		return ""
+	}
+	options := map[string]bool{}
+	for k, v := range shadowSettingsOf(c.Provider, c.Config) {
+		switch val := v.(type) {
+		case bool:
+			options[k] = val
+		case string:
+			options[k] = strings.TrimSpace(val) != ""
+		}
+	}
+	for _, ep := range spec.Endpoints {
+		raw := strings.TrimSpace(c.Config.Endpoints[ep.Key])
+		if raw == "" || !sa.OptionActive(ep.Option, options) {
+			continue
+		}
+		return strings.NewReplacer("{", "", "}", "").Replace(raw)
+	}
+	return ""
 }
 
 func viewOfConnection(c *models.ShadowConnection) ShadowConnectionView {
