@@ -733,30 +733,25 @@ export function validateBudgetForm(form: BudgetFormState): BudgetFormErrors {
 }
 
 /**
- * Another budget already uses this display name (ignoring case and spaces at either end):
- * names should tell budgets apart on every page. The server does not require it, so budgets
- * can share one (after an import, say): editing one of them is not refused over the name it
- * already has, only over a name changed to another's. ownName is the budget being edited.
+ * Another budget already has this display name (ignoring case and spaces at either end): a
+ * notice, never an error. The server does not require display names to differ (an import can
+ * bring duplicates, and every budget has its own handle), so the form warns and saves anyway.
+ * ownName is the budget being edited.
  */
-export function duplicateNameError(
+export function duplicateNameWarning(
   displayName: string,
   budgets: { metadata: { name: string }; spec: { displayName?: string } }[],
   ownName?: string,
 ): string | undefined {
   const name = displayName.trim().toLowerCase();
   if (!name) return undefined;
-  const own = ownName
-    ? budgets.find((b) => b.metadata.name === ownName)
-    : undefined;
-  if (own && (own.spec.displayName ?? own.metadata.name).trim().toLowerCase() === name)
-    return undefined;
   const clash = budgets.find(
     (b) =>
       b.metadata.name !== ownName &&
       (b.spec.displayName ?? b.metadata.name).trim().toLowerCase() === name,
   );
   return clash
-    ? `A budget named ${displayName.trim()} already exists.`
+    ? `Another budget is also named ${displayName.trim()}.`
     : undefined;
 }
 

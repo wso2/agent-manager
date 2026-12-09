@@ -173,7 +173,7 @@ describe("QuickBudgetDialog", () => {
     ).toBeInTheDocument();
   });
 
-  it("rejects a name another budget already uses", () => {
+  it("warns of a name another budget already has, and still creates it", () => {
     hoisted.budgets = [
       {
         metadata: { name: "finance-monthly" },
@@ -182,12 +182,12 @@ describe("QuickBudgetDialog", () => {
     ];
     renderDialog();
     type(/^Name/, "finance Monthly");
+    expect(
+      screen.getByText("Another budget is also named finance Monthly."),
+    ).toBeInTheDocument();
     type(/^Amount/, "500");
     create();
-    expect(
-      screen.getByText("A budget named finance Monthly already exists."),
-    ).toBeInTheDocument();
-    expect(hoisted.create).not.toHaveBeenCalled();
+    expect(hoisted.create).toHaveBeenCalledTimes(1);
   });
 
   it("creates the budget with the entity filter, warnings and channel", () => {

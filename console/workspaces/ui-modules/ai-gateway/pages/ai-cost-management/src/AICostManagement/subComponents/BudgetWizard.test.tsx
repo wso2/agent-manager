@@ -39,6 +39,7 @@ const hoisted = vi.hoisted(() => ({
   create: vi.fn(),
   update: vi.fn(),
   budgetsRefetch: vi.fn(),
+  budgets: [] as unknown[],
   apiKeys: { keys: [], isLoading: false } as unknown,
   dirty: false,
   providers: [] as unknown[],
@@ -51,7 +52,7 @@ vi.mock("@agent-management-platform/api-client", () => ({
   useTrack: () => ({ track: vi.fn() }),
   useGetBudget: () => hoisted.existing,
   useListAllBudgets: () => ({
-    data: { budgets: [] },
+    data: { budgets: hoisted.budgets },
     refetch: hoisted.budgetsRefetch,
   }),
   useListAllLLMProviders: () => ({ data: { providers: hoisted.providers } }),
@@ -713,6 +714,24 @@ describe("BudgetWizard second review round", () => {
     fireEvent.blur(expressions(1));
     fireEvent.click(screen.getByRole("button", { name: "Remove exemption 1" }));
     expect(expressions(1)).toHaveValue("");
+  });
+
+  it("warns of a name another budget has, and still saves it under a free handle", () => {
+    hoisted.budgets = [{ metadata: { name: "payments" }, spec: { displayName: "Payments" } }];
+    try {
+      renderWizard();
+      type("Name", "payments");
+      expect(screen.getByText("Another budget is also named payments.")).toBeInTheDocument();
+      next();
+      type("Amount", "50");
+      fireEvent.click(screen.getByRole("button", { name: "Create budget" }));
+      expect(hoisted.create).toHaveBeenCalledTimes(1);
+      const sent = hoisted.create.mock.calls[0][0].body.metadata.name;
+      expect(sent).toMatch(/^payments/);
+      expect(sent).not.toBe("payments");
+    } finally {
+      hoisted.budgets = [];
+    }
   });
 
   it("asks for the budget list again when the name is taken, so the next try gets a free handle", () => {

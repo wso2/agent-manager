@@ -99,7 +99,7 @@ import {
   newExemption,
   newFilter,
   startFromQuery,
-  duplicateNameError,
+  duplicateNameWarning,
   isBudgetNameTaken,
   MAX_DESCRIPTION,
   isBudgetNotFound,
@@ -1054,15 +1054,14 @@ export function BudgetWizard({
   }, [failedChecks, step]);
   // A failed save's message sits next to the field the server named, until the next change.
   const [serverErrors, setServerErrors] = useState<BudgetFormErrors>({});
-  const duplicateName = duplicateNameError(
+  // Another budget with this name is a notice under the field, not a reason to stop.
+  const duplicateName = duplicateNameWarning(
     form.displayName,
     budgets.data?.budgets ?? [],
     budgetName,
   );
-  const errorsFor = (f: BudgetFormState): BudgetFormErrors => ({
-    ...validateBudgetForm(f),
-    ...(duplicateName ? { displayName: duplicateName } : {}),
-  });
+  const errorsFor = (f: BudgetFormState): BudgetFormErrors =>
+    validateBudgetForm(f);
   const allErrors = errorsFor(form);
   const errors: BudgetFormErrors = {
     ...Object.fromEntries(
@@ -1513,7 +1512,12 @@ export function BudgetWizard({
           onChange={(e) => set("displayName", e.target.value)}
           placeholder="e.g. Payments on OpenAI"
           error={!!errors.displayName}
-          helperText={errors.displayName}
+          helperText={errors.displayName ?? duplicateName}
+          sx={
+            !errors.displayName && duplicateName
+              ? { "& .MuiFormHelperText-root": { color: "warning.main" } }
+              : undefined
+          }
           maxLength={INPUT_LIMITS.NAME}
           hideCharacterCount
         />

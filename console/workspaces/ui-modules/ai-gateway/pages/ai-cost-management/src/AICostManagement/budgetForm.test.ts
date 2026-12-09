@@ -23,7 +23,7 @@ import {
   EMPTY_FORM,
   AMOUNT_PATTERN,
   exemptionKinds,
-  duplicateNameError,
+  duplicateNameWarning,
   isBudgetNameTaken,
   MAX_DESCRIPTION,
   formFieldOf,
@@ -306,41 +306,38 @@ describe("budgetForm", () => {
     }
   });
 
-  it("refuses a name another budget uses, but not the budget's own", () => {
+  it("warns of a name another budget has, but not of the budget's own", () => {
     const budgets = [
       {
         metadata: { name: "shop-weekly" },
         spec: { displayName: "Shop weekly" },
       },
     ];
-    expect(duplicateNameError(" shop WEEKLY ", budgets)).toBe(
-      "A budget named shop WEEKLY already exists.",
+    expect(duplicateNameWarning(" shop WEEKLY ", budgets)).toBe(
+      "Another budget is also named shop WEEKLY.",
     );
     expect(
-      duplicateNameError("Shop weekly", budgets, "shop-weekly"),
+      duplicateNameWarning("Shop weekly", budgets, "shop-weekly"),
     ).toBeUndefined();
-    expect(duplicateNameError("Shop daily", budgets)).toBeUndefined();
+    expect(duplicateNameWarning("Shop daily", budgets)).toBeUndefined();
+    expect(duplicateNameWarning("  ", budgets)).toBeUndefined();
   });
 
-  it("does not block editing a budget over a name it already shares, only a changed one", () => {
-    // Two budgets can share a display name (the server does not require them to differ),
-    // for instance after an import; a budget with no display name counts by its handle.
+  it("warns when creating or editing a budget over a shared name, and is never a form error", () => {
+    // The server does not require display names to differ (an import can bring duplicates);
+    // a budget with no display name counts by its handle.
     const shared = [
       { metadata: { name: "payments" }, spec: {} },
       { metadata: { name: "payments-copy" }, spec: { displayName: "Payments" } },
-      { metadata: { name: "payments-eu" }, spec: { displayName: "Payments EU" } },
     ];
-    expect(
-      duplicateNameError("Payments", shared, "payments-copy"),
-    ).toBeUndefined();
-    expect(duplicateNameError("payments", shared, "payments")).toBeUndefined();
-    // Renaming one to a name another budget uses is still refused, and so is creating one.
-    expect(duplicateNameError(" payments eu ", shared, "payments-copy")).toBe(
-      "A budget named payments eu already exists.",
+    expect(duplicateNameWarning("Payments", shared)).toBe(
+      "Another budget is also named Payments.",
     );
-    expect(duplicateNameError("Payments", shared)).toBe(
-      "A budget named Payments already exists.",
+    expect(duplicateNameWarning("Payments", shared, "payments-copy")).toBe(
+      "Another budget is also named Payments.",
     );
+    // The form's errors, which stop a step, never include it.
+    expect(validateBudgetForm(form({ displayName: "Payments" })).displayName).toBeUndefined();
   });
 
   it("limits the description to the server's characters, not UTF-16 units", () => {

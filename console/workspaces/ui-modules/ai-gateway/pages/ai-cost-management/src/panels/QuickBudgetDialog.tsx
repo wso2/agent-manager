@@ -46,7 +46,7 @@ import { returnToState, TextInput } from "@agent-management-platform/views";
 import { INPUT_LIMITS } from "@agent-management-platform/types";
 import {
   budgetFromForm,
-  duplicateNameError,
+  duplicateNameWarning,
   formFor,
   handleFor,
   serverFieldError,
@@ -107,13 +107,13 @@ export function QuickBudgetDialog({
     setServerErrors({});
     setForm((f) => ({ ...f, [key]: value }));
   };
-  const duplicateName = duplicateNameError(
+  // Another budget with this name is a notice under the field, not a reason to stop.
+  const duplicateName = duplicateNameWarning(
     form.displayName,
     budgets.data?.budgets ?? [],
   );
   const errors: Record<string, string | undefined> = {
     ...(submitted ? validateBudgetForm(form) : {}),
-    ...(submitted && duplicateName ? { displayName: duplicateName } : {}),
     ...serverErrors,
   };
   // Typed input is not thrown away by a stray click outside or Escape; Cancel and the
@@ -141,7 +141,7 @@ export function QuickBudgetDialog({
 
   const save = () => {
     setSubmitted(true);
-    if (Object.keys(validateBudgetForm(form)).length || duplicateName) return;
+    if (Object.keys(validateBudgetForm(form)).length) return;
     const body = budgetFromForm(form, {
       name: handleFor(form.displayName, taken),
     });
@@ -209,7 +209,12 @@ export function QuickBudgetDialog({
             onChange={(e) => set("displayName", e.target.value)}
             placeholder={`e.g. ${label} monthly budget`}
             error={!!errors.displayName}
-            helperText={errors.displayName}
+            helperText={errors.displayName ?? duplicateName}
+            sx={
+              !errors.displayName && duplicateName
+                ? { "& .MuiFormHelperText-root": { color: "warning.main" } }
+                : undefined
+            }
             maxLength={INPUT_LIMITS.NAME}
             hideCharacterCount
           />
