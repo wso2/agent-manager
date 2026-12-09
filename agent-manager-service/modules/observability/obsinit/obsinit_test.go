@@ -38,6 +38,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/initfiles"
 )
 
@@ -355,9 +357,10 @@ func TestCollectorConfig(t *testing.T) {
 		claims[a["key"].(string)] = a["from_context"].(string)
 		set = append(set, map[string]any{"key": a["key"], "action": "delete"})
 	}
-	// Sent at either level, every label the collector sets is deleted first,
-	// so a spoofed one is replaced from the key or, if the key lacks its
-	// claim, removed; no other label is deleted.
+	set = append(set, map[string]any{"key": store.AttrSpanSource, "action": "delete"})
+	// Sent at either level, every label the collector sets, and the gateway
+	// mark, is deleted first, so a spoofed one is replaced from the key or, if
+	// the key lacks its claim, removed; no other label is deleted.
 	assert.Equal(t, set, dig(t, c, "processors", "resource/drop-identity", "attributes"))
 	assert.Equal(t, set, dig(t, c, "processors", "attributes/drop-identity", "actions"))
 	assert.NotContains(t, fmt.Sprint(set), "agent-manager/agent-version")
@@ -380,7 +383,50 @@ func TestCollectorConfig(t *testing.T) {
 		"processors": []any{"resource/drop-identity", "attributes/drop-identity", "resource/agent-key-identity", "filter/no-identity", "batch"},
 		"exporters":  []any{"store"},
 	}, dig(t, c, "service", "pipelines", "traces"))
-	assert.Equal(t, []any{"health_check", "oidc"}, dig(t, c, "service", "extensions"))
+	assert.Equal(t, []any{"health_check", "oidc", "oidc/gateway"}, dig(t, c, "service", "extensions"))
+}
+
+func TestCollectorGatewayIntake(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, Write(testConfig(nil), dir))
+	var c map[string]any
+	require.NoError(t, yaml.Unmarshal([]byte(readFile(t, dir, filepath.Join(CollectorDir, CollectorConfigFile))), &c))
+
+	// Gateway keys come only from the gateways' keys file, with an exact
+	// issuer and audience, so an agent key is refused there.
+	assert.Equal(t, []any{map[string]any{
+		"issuer_url": obsproto.GatewayKeyIssuer, "audience": obsproto.GatewayKeyAudience, "public_keys_file": GatewayKeysFile,
+	}}, dig(t, c, "extensions", "oidc/gateway", "providers"))
+	assert.NotEqual(t, KeysFile, GatewayKeysFile)
+
+	protocols := dig(t, c, "receivers", "otlp/gateway", "protocols").(map[string]any)
+	require.Len(t, protocols, 1, "only OTLP over gRPC")
+	grpc := protocols["grpc"].(map[string]any)
+	assert.Equal(t, "0.0.0.0:4319", grpc["endpoint"])
+	assert.Equal(t, map[string]any{"authenticator": "oidc/gateway"}, grpc["auth"])
+	assert.Equal(t, false, grpc["include_metadata"])
+
+	// The organization comes from the gateway key alone; no agent is set.
+	assert.Equal(t, []any{map[string]any{"key": "agent-manager/org-id", "from_context": "auth.claims.org_id", "action": "upsert"}},
+		dig(t, c, "processors", "resource/gateway-org", "attributes"))
+	assert.Contains(t, fmt.Sprint(dig(t, c, "processors", "filter/gateway-no-org", "traces", "resource")), `attributes["agent-manager/org-id"] == nil`)
+	assert.Equal(t, []any{`name != "external_processing.process"`}, dig(t, c, "processors", "filter/gateway-top-span", "traces", "span"))
+	statements := dig(t, c, "processors", "transform/gateway-allow-list", "trace_statements").([]any)
+	require.Len(t, statements, 2)
+	assert.True(t, strings.HasPrefix(statements[0].(string), "keep_keys(span.attributes, "))
+	assert.NotContains(t, statements[0], "header")
+	assert.Equal(t, `set(span.attributes["amp.span.source"], "gateway")`, statements[1])
+
+	assert.Equal(t, map[string]any{
+		"receivers": []any{"otlp/gateway"},
+		"processors": []any{
+			"resource/drop-identity", "attributes/drop-identity", "resource/gateway-org", "filter/gateway-no-org",
+			"filter/gateway-top-span", "transform/gateway-allow-list", "batch",
+		},
+		"exporters": []any{"store"},
+	}, dig(t, c, "service", "pipelines", "traces/gateway"))
+	// Only the gateway pipeline sets the mark.
+	assert.NotContains(t, fmt.Sprint(dig(t, c, "service", "pipelines", "traces")), "gateway")
 }
 
 func TestNoCollectorConfigWithoutAnExporter(t *testing.T) {
