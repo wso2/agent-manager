@@ -444,7 +444,7 @@ func gatewayFilter(sc store.Scope, params map[string]string) string {
 // keptGatewaySpans reads the organization's gateway spans in the traces that
 // traces selects, within window, and returns per trace those that pass the
 // parent check against the Scope's spans of that trace in the same window.
-func (s *Store) keptGatewaySpans(ctx context.Context, sc store.Scope, traces, window string, params map[string]string) (map[string]map[string]bool, error) {
+func (s *Store) keptGatewaySpans(ctx context.Context, sc store.Scope, traces, window string, params map[string]string) (gatewayJoin, error) {
 	sql := "SELECT TraceId, SpanId, ParentSpanId, (TraceId, ParentSpanId) IN (SELECT TraceId, SpanId FROM " + Table +
 		" WHERE " + scopeFilter(sc, params) + traces + window + ") AS agent_parent FROM " + Table +
 		" WHERE " + gatewayFilter(sc, params) + traces + window
@@ -470,31 +470,52 @@ func (s *Store) keptGatewaySpans(ctx context.Context, sc store.Scope, traces, wi
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return gatewayJoin{}, err
 	}
-	kept := map[string]map[string]bool{}
+	join := gatewayJoin{kept: map[string]map[string]bool{}, chained: map[string]map[string]bool{}}
 	for traceID, gw := range candidates {
-		if k := store.KeptGatewaySpans(parents[traceID], gw); len(k) > 0 {
-			kept[traceID] = k
+		k := store.KeptGatewaySpans(parents[traceID], gw)
+		if len(k) == 0 {
+			continue
+		}
+		join.kept[traceID] = k
+		for _, g := range gw {
+			if k[g.SpanID] && !parents[traceID][g.ParentSpanID] {
+				if join.chained[traceID] == nil {
+					join.chained[traceID] = map[string]bool{}
+				}
+				join.chained[traceID][g.SpanID] = true
+			}
 		}
 	}
-	return kept, nil
+	return join, nil
 }
 
-// withGatewaySpans widens a Scope filter to the kept gateway spans, bound as
-// gw_spans: (trace, span) pairs.
-func withGatewaySpans(sc store.Scope, scope string, kept map[string]map[string]bool, params map[string]string) string {
-	if len(kept) == 0 {
+// gatewayJoin is the kept gateway spans per trace, and among them those whose
+// parent is another gateway span.
+type gatewayJoin struct {
+	kept, chained map[string]map[string]bool
+}
+
+// withGatewaySpans widens a Scope filter to the kept gateway spans in the traces
+// sel selects: those under a Scope span by subquery, chained ones bound as
+// gw_spans (trace, span) pairs.
+func withGatewaySpans(sc store.Scope, scope, sel string, join gatewayJoin, params map[string]string) string {
+	if len(join.kept) == 0 {
 		return scope
 	}
-	var pairs []string
-	for traceID, spans := range kept {
-		for spanID := range spans {
-			pairs = append(pairs, "("+lit(traceID)+","+lit(spanID)+")")
+	parent := "(TraceId, ParentSpanId) IN (SELECT TraceId, SpanId FROM " + Table + " WHERE " + scope + sel + ")"
+	if len(join.chained) > 0 {
+		var pairs []string
+		for traceID, spans := range join.chained {
+			for spanID := range spans {
+				pairs = append(pairs, "("+lit(traceID)+","+lit(spanID)+")")
+			}
 		}
+		params["gw_spans"] = "[" + strings.Join(pairs, ",") + "]"
+		parent = "(" + parent + " OR (TraceId, SpanId) IN {gw_spans:Array(Tuple(String, String))})"
 	}
-	params["gw_spans"] = "[" + strings.Join(pairs, ",") + "]"
-	return "((" + scope + ") OR (" + gatewayFilter(sc, params) + " AND (TraceId, SpanId) IN {gw_spans:Array(Tuple(String, String))}))"
+	return "((" + scope + ") OR (" + gatewayFilter(sc, params) + " AND " + parent + "))"
 }
 
 // QueryTraceSpans lists one of the Scope's traces' spans, within
@@ -508,11 +529,11 @@ func (s *Store) QueryTraceSpans(ctx context.Context, sc store.Scope, traceID str
 	if empty {
 		return &store.SpanPage{Spans: []store.Span{}}, nil
 	}
-	kept, err := s.keptGatewaySpans(ctx, sc, " AND TraceId = {trace:String}", window, params)
+	join, err := s.keptGatewaySpans(ctx, sc, " AND TraceId = {trace:String}", window, params)
 	if err != nil {
 		return nil, err
 	}
-	where := withGatewaySpans(sc, scopeFilter(sc, params), kept, params) + " AND TraceId = {trace:String}" + window
+	where := withGatewaySpans(sc, scopeFilter(sc, params), " AND TraceId = {trace:String}"+window, join, params) + " AND TraceId = {trace:String}" + window
 	cols := spanColumns
 	if q.IncludeAttributes {
 		cols += ", SpanAttributes, ResourceAttributes"
@@ -553,11 +574,11 @@ func (s *Store) QuerySpansByTrace(ctx context.Context, sc store.Scope, traceIDs 
 	if empty {
 		return pages, nil
 	}
-	kept, err := s.keptGatewaySpans(ctx, sc, " AND TraceId IN {traces:Array(String)}", window, params)
+	join, err := s.keptGatewaySpans(ctx, sc, " AND TraceId IN {traces:Array(String)}", window, params)
 	if err != nil {
 		return nil, err
 	}
-	where := withGatewaySpans(sc, scopeFilter(sc, params), kept, params) + " AND TraceId IN {traces:Array(String)}" + window
+	where := withGatewaySpans(sc, scopeFilter(sc, params), " AND TraceId IN {traces:Array(String)}"+window, join, params) + " AND TraceId IN {traces:Array(String)}" + window
 	cols := "TraceId, " + spanColumns
 	if q.IncludeAttributes {
 		cols += ", SpanAttributes, ResourceAttributes"
@@ -601,11 +622,11 @@ func (s *Store) GetSpanDetails(ctx context.Context, sc store.Scope, traceID, spa
 	if err != nil || found != nil {
 		return found, err
 	}
-	kept, err := s.keptGatewaySpans(ctx, sc, " AND TraceId = {trace:String}", "", params)
+	join, err := s.keptGatewaySpans(ctx, sc, " AND TraceId = {trace:String}", "", params)
 	if err != nil {
 		return nil, err
 	}
-	if kept[traceID][spanID] {
+	if join.kept[traceID][spanID] {
 		if found, err = s.spanDetails(ctx, gatewayFilter(sc, params), params); err != nil || found != nil {
 			return found, err
 		}
