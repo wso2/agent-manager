@@ -196,6 +196,19 @@ func newEvent(ctx context.Context, action Action) Event {
 			e.AuthMethod = authMethod
 		}
 	}
+	if surface := scopeFrom(ctx).identifiedSurface(); surface != "" {
+		e.Surface = surface
+	}
+	// The same surface has no org middleware either: the handler that
+	// authenticated the caller is also what knows its organization.
+	if ou := scopeFrom(ctx).org(); ou != "" {
+		if e.OUID == "" {
+			e.OUID = ou
+		}
+		if e.ActorOUID == "" {
+			e.ActorOUID = ou
+		}
+	}
 
 	return e
 }

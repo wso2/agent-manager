@@ -180,6 +180,10 @@ func (c *gatewayInternalController) authenticateGateway(
 	// after the handler returns and coalesces per caller; until this point the
 	// request carries only an address, which cannot tell two gateways apart.
 	audit.IdentifyActor(r.Context(), audit.ActorGateway, gatewayID, "api-key")
+	// And its organization: this surface has no org middleware, so without it the
+	// envelope of every internal call (key sync, artifact reads, the traffic-log
+	// relay) carries no org and the org-scoped audit API never returns it.
+	audit.IdentifyOrg(r.Context(), gateway.OUID)
 
 	return gatewayIdentity{ID: gatewayID, OUID: gateway.OUID, Hosting: gateway.Hosting}, true
 }

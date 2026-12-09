@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
@@ -52,6 +53,9 @@ func NewBuildPublisherController(service services.BuildPublisherService) BuildPu
 
 // PublishBuildWorkload handles POST /build-publisher/builds/{buildName}/workload.
 func (c *buildPublisherController) PublishBuildWorkload(w http.ResponseWriter, r *http.Request) {
+	if jwtassertion.BuildClientOrg(r.Context()) != "" {
+		identifyPublisherCaller(r, "build-token")
+	}
 	log := logger.GetLogger(r.Context())
 	buildName := r.PathValue(utils.PathParamBuildName)
 
@@ -131,4 +135,19 @@ func (c *buildPublisherController) PublishBuildWorkload(w http.ResponseWriter, r
 	if _, err := w.Write([]byte(`{"message":"workload published"}`)); err != nil {
 		log.Error("Failed to write response", "error", err)
 	}
+}
+
+// identifyPublisherCaller names a publisher route's caller for the request's
+// audit envelope as its semantic record names it: the machine client of a build
+// or scan token, on the publisher surface. Its token is a JWT, so without this
+// the envelope of a refused or repeated publish recorded a user calling the API,
+// and a filter on the service actor or the token kind missed exactly those.
+// Call it only once the token is known to be a publisher token.
+func identifyPublisherCaller(r *http.Request, authMethod string) {
+	claims := jwtassertion.GetTokenClaims(r.Context())
+	if claims == nil {
+		return
+	}
+	audit.IdentifyActor(r.Context(), audit.ActorService, strings.TrimSpace(claims.ClientID), authMethod)
+	audit.IdentifySurface(r.Context(), audit.SurfacePublisher)
 }

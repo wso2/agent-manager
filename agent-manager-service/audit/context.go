@@ -90,6 +90,8 @@ type RequestScope struct {
 	semantic bool
 	suppress bool
 	actor    scopeActor
+	ouID     string
+	surface  Surface
 	resource resourceRef
 }
 
@@ -167,6 +169,65 @@ func IdentifyActor(ctx context.Context, actorType ActorType, id, authMethod stri
 	scope.mu.Lock()
 	defer scope.mu.Unlock()
 	scope.actor = scopeActor{typ: actorType, id: id, authMethod: authMethod}
+}
+
+// IdentifyOrg names the organization of the principal a handler authenticated,
+// on a surface that carries no JWT and no org middleware (the internal gateway
+// server). It is the org counterpart of IdentifyActor: without it, every record
+// of an authenticated gateway's call — the key-sync reads, the traffic-log relay
+// — carried no organization, and the org-scoped audit API never returned them.
+//
+// It fills the org only where neither a token nor a resolved org supplied one,
+// and an explicit audit.Org option still wins. Outside a request it is a no-op.
+func IdentifyOrg(ctx context.Context, ouID string) {
+	if ouID == "" {
+		return
+	}
+	scope := scopeFrom(ctx)
+	if scope == nil {
+		return
+	}
+	scope.mu.Lock()
+	defer scope.mu.Unlock()
+	scope.ouID = ouID
+}
+
+// IdentifySurface names the surface a handler recognised the caller on, when
+// the route's own surface is not it: a publisher route (scan or build token) is
+// registered on the API, so without this its envelope said "api" while the
+// semantic record of the same call said "publisher". Outside a request it is a
+// no-op, and an explicit audit.SurfaceOpt option still wins.
+func IdentifySurface(ctx context.Context, surface Surface) {
+	if surface == "" {
+		return
+	}
+	scope := scopeFrom(ctx)
+	if scope == nil {
+		return
+	}
+	scope.mu.Lock()
+	defer scope.mu.Unlock()
+	scope.surface = surface
+}
+
+// identifiedSurface returns the surface named by IdentifySurface, or "".
+func (s *RequestScope) identifiedSurface() Surface {
+	if s == nil {
+		return ""
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.surface
+}
+
+// org returns the organization named by IdentifyOrg, or "".
+func (s *RequestScope) org() string {
+	if s == nil {
+		return ""
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.ouID
 }
 
 // Actor returns the principal named by IdentifyActor. The id is "" when none
