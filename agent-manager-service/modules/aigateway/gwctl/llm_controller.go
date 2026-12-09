@@ -187,7 +187,7 @@ func (c *llmController) resolveProjectUUID(ctx context.Context, ouID, projectNam
 
 // ---- Template Handlers ----
 
-// CreateLLMProviderTemplate handles POST /m/ai-gateway/llm-provider-templates.
+// CreateLLMProviderTemplate handles POST /api/v1/llm-provider-templates.
 func (c *llmController) CreateLLMProviderTemplate(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
@@ -224,7 +224,7 @@ func (c *llmController) CreateLLMProviderTemplate(w http.ResponseWriter, r *http
 	httpx.WriteSuccessResponse(w, http.StatusCreated, gwconv.LLMProviderTemplateDocument(created))
 }
 
-// ListLLMProviderTemplates handles GET /m/ai-gateway/llm-provider-templates.
+// ListLLMProviderTemplates handles GET /api/v1/llm-provider-templates.
 func (c *llmController) ListLLMProviderTemplates(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
@@ -242,7 +242,7 @@ func (c *llmController) ListLLMProviderTemplates(w http.ResponseWriter, r *http.
 	httpx.WriteSuccessResponse(w, http.StatusOK, gwconv.LLMProviderTemplateList(templates, limit, offset, totalCount))
 }
 
-// GetLLMProviderTemplate handles GET /m/ai-gateway/llm-provider-templates/{templateId}.
+// GetLLMProviderTemplate handles GET /api/v1/llm-provider-templates/{templateId}.
 func (c *llmController) GetLLMProviderTemplate(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
@@ -268,7 +268,7 @@ func (c *llmController) GetLLMProviderTemplate(w http.ResponseWriter, r *http.Re
 	httpx.WriteSuccessResponse(w, http.StatusOK, gwconv.LLMProviderTemplateDocument(template))
 }
 
-// UpdateLLMProviderTemplate handles PUT /m/ai-gateway/llm-provider-templates/{templateId}; the spec is replaced.
+// UpdateLLMProviderTemplate handles PUT /api/v1/llm-provider-templates/{templateId}; the spec is replaced.
 func (c *llmController) UpdateLLMProviderTemplate(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
@@ -315,7 +315,7 @@ func (c *llmController) UpdateLLMProviderTemplate(w http.ResponseWriter, r *http
 	httpx.WriteSuccessResponse(w, http.StatusOK, gwconv.LLMProviderTemplateDocument(updated))
 }
 
-// DeleteLLMProviderTemplate handles DELETE /m/ai-gateway/llm-provider-templates/{templateId}.
+// DeleteLLMProviderTemplate handles DELETE /api/v1/llm-provider-templates/{templateId}.
 func (c *llmController) DeleteLLMProviderTemplate(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
@@ -374,7 +374,7 @@ func writeCreateLLMProviderError(w http.ResponseWriter, r *http.Request, ouID, t
 	}
 }
 
-// ListAvailableLLMPolicies handles GET /m/ai-gateway/llm-providers/policies.
+// ListAvailableLLMPolicies handles GET /api/v1/llm-providers/policies.
 func (c *llmController) ListAvailableLLMPolicies(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
@@ -443,7 +443,7 @@ const (
 	maxDocumentBytes = 8 << 20
 )
 
-// ListLLMProviders handles GET /m/ai-gateway/llm-providers.
+// ListLLMProviders handles GET /api/v1/llm-providers.
 func (c *llmController) ListLLMProviders(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
@@ -479,7 +479,7 @@ func (c *llmController) ListLLMProviders(w http.ResponseWriter, r *http.Request)
 	httpx.WriteSuccessResponse(w, http.StatusOK, resp)
 }
 
-// GetLLMProvider handles GET /m/ai-gateway/llm-providers/{providerId}.
+// GetLLMProvider handles GET /api/v1/llm-providers/{providerId}.
 func (c *llmController) GetLLMProvider(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	ouID := modkit.OrgID(ctx)
@@ -500,7 +500,7 @@ func (c *llmController) GetLLMProvider(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteSuccessResponse(w, http.StatusOK, doc)
 }
 
-// CreateLLMProvider handles POST /m/ai-gateway/llm-providers.
+// CreateLLMProvider handles POST /api/v1/llm-providers.
 func (c *llmController) CreateLLMProvider(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
@@ -579,7 +579,7 @@ func (c *llmController) CreateLLMProvider(w http.ResponseWriter, r *http.Request
 	httpx.WriteSuccessResponse(w, http.StatusCreated, out)
 }
 
-// UpdateLLMProvider handles PUT /m/ai-gateway/llm-providers/{providerId}; omitted spec fields keep their stored value.
+// UpdateLLMProvider handles PUT /api/v1/llm-providers/{providerId}; omitted spec fields keep their stored value.
 func (c *llmController) UpdateLLMProvider(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
@@ -853,7 +853,7 @@ func (c *llmController) UpdateLLMProvider(w http.ResponseWriter, r *http.Request
 	httpx.WriteSuccessResponse(w, http.StatusOK, out)
 }
 
-// DeleteLLMProvider handles DELETE /m/ai-gateway/llm-providers/{providerId}.
+// DeleteLLMProvider handles DELETE /api/v1/llm-providers/{providerId}.
 func (c *llmController) DeleteLLMProvider(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
@@ -1009,7 +1009,7 @@ func listBounds(r *http.Request) (limit, offset int) {
 	return limit, offset
 }
 
-// ListLLMProviderConsumers handles GET /m/ai-gateway/llm-providers/{providerId}/consumers.
+// ListLLMProviderConsumers handles GET /api/v1/llm-providers/{providerId}/consumers.
 func (c *llmController) ListLLMProviderConsumers(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)

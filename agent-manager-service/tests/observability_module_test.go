@@ -180,7 +180,7 @@ func resolveIDs(t *testing.T, database *gorm.DB, orgID, project, agent string) (
 // mintReadToken asks h for a read token for body.
 func (w obsWorld) mintReadToken(t *testing.T, h http.Handler, body any) (int, observability.ReadToken, http.Header) {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodPost, "/m/observability/read-token", strings.NewReader(mustJSON(t, body)))
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/observability/read-token", strings.NewReader(mustJSON(t, body)))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -215,12 +215,12 @@ func TestObservabilitySetup(t *testing.T) {
 	t.Setenv("MODULE_OBSERVABILITY_QUERY_URL", "https://traces.example.com")
 	w := newObsWorld(t)
 
-	code, _ := w.call(t, w.a.full, http.MethodGet, "/m/observability/setup", nil)
-	assert.Equal(t, http.StatusNotFound, code, "while the module is off")
+	code, _ := w.call(t, w.a.full, http.MethodGet, "/api/v1/observability/setup", nil)
+	assert.Equal(t, http.StatusNotImplemented, code, "while the module is off")
 
 	w = w.restart(observability.Name)
 	for _, h := range []http.Handler{w.a.full, w.a.limited, w.b.limited} {
-		code, body := w.call(t, h, http.MethodGet, "/m/observability/setup", nil)
+		code, body := w.call(t, h, http.MethodGet, "/api/v1/observability/setup", nil)
 		require.Equal(t, http.StatusOK, code, string(body))
 		var setup map[string]string
 		require.NoError(t, json.Unmarshal(body, &setup))
@@ -228,8 +228,8 @@ func TestObservabilitySetup(t *testing.T) {
 	}
 
 	w = w.restart()
-	code, _ = w.call(t, w.a.full, http.MethodGet, "/m/observability/setup", nil)
-	assert.Equal(t, http.StatusNotFound, code, "after a restart with the module off")
+	code, _ = w.call(t, w.a.full, http.MethodGet, "/api/v1/observability/setup", nil)
+	assert.Equal(t, http.StatusNotImplemented, code, "after a restart with the module off")
 }
 
 // TestObservabilityReadTokens: a read token needs trace:read, names a
@@ -312,10 +312,10 @@ func TestObservabilityReadTokens(t *testing.T) {
 	code, _ = w.call(t, srv, http.MethodGet, "/traces?environment="+url.QueryEscape(envs[0].Name)+"&"+window.Encode(), nil, "Authorization", "Bearer "+tok.Token)
 	assert.Equal(t, http.StatusOK, code)
 
-	// Off, the route is gone and tokens are no longer minted.
+	// Off, the operation answers 501 and tokens are no longer minted.
 	w = w.restart()
 	code, _, _ = w.mintReadToken(t, w.a.full, agent)
-	assert.Equal(t, http.StatusNotFound, code)
+	assert.Equal(t, http.StatusNotImplemented, code)
 }
 
 // heartbeat signs observability-query in and returns its workload token.

@@ -36,7 +36,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aihub"
 )
 
-const webhookSecretsPath = "/m/ai-hub/webhook-secrets"
+const webhookSecretsPath = "/api/v1/webhook-secrets"
 
 type webhookSecretVersionBody struct {
 	Version      int    `json:"version"`

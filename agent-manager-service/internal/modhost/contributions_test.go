@@ -398,7 +398,7 @@ func TestRouteOptions(t *testing.T) {
 	for _, r := range h.Routes("t-opt") {
 		listed = append(listed, r.Pattern())
 	}
-	assert.Equal(t, []string{"POST /m/t-opt/keys/{id}/rotate", "GET /m/t-opt/keys", "GET /m/t-opt/plain"}, listed)
+	assert.Equal(t, []string{"POST /keys/{id}/rotate", "GET /keys", "GET /plain"}, listed)
 
 	typ, found := events.Lookup("t-opt.key_rotated")
 	require.True(t, found, "a scoped event is a webhook type while its module is active")

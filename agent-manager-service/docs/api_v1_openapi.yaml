@@ -8286,7 +8286,7 @@ paths:
           description: Deleted
         default:
           $ref: "#/components/responses/AIHubError"
-  /setup:
+  /observability/setup:
     get:
       x-amp-module: observability
       tags: [setup]
@@ -8309,7 +8309,7 @@ paths:
         "404":
           $ref: "#/components/responses/ObservabilityNotFound"
 
-  /read-token:
+  /observability/read-token:
     post:
       x-amp-module: observability
       tags: [read-tokens]

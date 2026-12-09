@@ -66,7 +66,7 @@ func TestObservabilityModuleSwitchesOffAndOn(t *testing.T) {
 			require.NoError(t, json.Unmarshal(body, &beat))
 			token = beat.Token
 		}
-		code, body = w.call(t, w.a.full, http.MethodGet, "/m/observability/setup", nil)
+		code, body = w.call(t, w.a.full, http.MethodGet, "/api/v1/observability/setup", nil)
 		out["setup"] = []any{code, string(body)}
 		code, _, _ = w.mintReadToken(t, w.a.full, map[string]string{"project": obsProject, "agent": obsAgent})
 		out["read-token"] = code
@@ -92,8 +92,8 @@ func TestObservabilityModuleSwitchesOffAndOn(t *testing.T) {
 	w = w.restart()
 	off := results()
 	assert.Equal(t, http.StatusUnauthorized, off["heartbeat"])
-	assert.Equal(t, http.StatusNotFound, off["setup"].([]any)[0])
-	assert.Equal(t, http.StatusNotFound, off["read-token"])
+	assert.Equal(t, http.StatusNotImplemented, off["setup"].([]any)[0])
+	assert.Equal(t, http.StatusNotImplemented, off["read-token"])
 	assert.Equal(t, []any{http.StatusUnauthorized, 0}, off["lease"])
 
 	w = w.restart(observability.Name)

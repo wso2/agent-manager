@@ -24,7 +24,7 @@ import (
 )
 
 // routeOptions are what the gateway's public routes record and emit besides
-// their permission, keyed by their pattern relative to /m/ai-gateway: the
+// their permission, keyed by their pattern relative to /api/v1: the
 // audit action of every route the trail records, and the webhook event of the
 // routes that raise one. A route not listed records under its permission (a
 // change) or not at all (a read). Routes that mint, rotate or revoke

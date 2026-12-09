@@ -72,7 +72,7 @@ func (a *ReadTokensAPIService) MintReadTokenExecute(r ApiMintReadTokenRequest) (
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/read-token"
+	localVarPath := localBasePath + "/observability/read-token"
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}

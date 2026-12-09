@@ -77,8 +77,9 @@ type Route struct {
 	AllowOrgOverride bool
 }
 
-// Pattern is the route's net/http pattern: /m/<module><path> on the API port,
-// or /m/<module>/internal<path> on the internal server.
+// Pattern is the route's net/http pattern: <path> on the API port, relative to
+// /api/v1 like the core's routes, or /m/<module>/internal<path> on the
+// internal server.
 func (r Route) Pattern() string {
 	if r.At != "" {
 		return r.Method + " " + r.At
@@ -89,7 +90,7 @@ func (r Route) Pattern() string {
 	if r.Scope != "" {
 		return r.Method + " /m/" + r.Module + "/internal" + r.Path
 	}
-	return r.Method + " /m/" + r.Module + r.Path
+	return r.Method + " " + r.Path
 }
 
 type hookEntry struct {
@@ -289,18 +290,20 @@ func moduleOf(path string) string {
 	return name
 }
 
-// ServeAPI serves module routes, mounted at /m/ on the API port, behind
-// sign-in. It resolves the module against the current
-// snapshot on every request, so a disabled module's routes are gone at once.
-func (h *Host) ServeAPI() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mux := h.current().public[moduleOf(r.URL.Path)]
-		if mux == nil {
-			writeNotFound(w)
-			return
+// APIRoutes maps the pattern of each route a started module registered with
+// Handle to that module's mux, for the core to mount on its /api/v1 router
+// beside its own routes.
+func (h *Host) APIRoutes() map[string]http.Handler {
+	v := h.current()
+	out := map[string]http.Handler{}
+	for _, name := range v.active {
+		for _, r := range v.routes[name] {
+			if mux := v.public[name]; mux != nil {
+				out[r.Pattern()] = mux
+			}
 		}
-		mux.ServeHTTP(w, r)
-	})
+	}
+	return out
 }
 
 // ServeInternalAt serves the routes modules mount at fixed paths with

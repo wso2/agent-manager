@@ -64,7 +64,7 @@ func (a *SetupAPIService) GetAgentSetupExecute(r ApiGetAgentSetupRequest) (*Agen
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/setup"
+	localVarPath := localBasePath + "/observability/setup"
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}

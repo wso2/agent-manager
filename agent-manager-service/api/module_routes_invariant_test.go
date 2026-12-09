@@ -120,12 +120,12 @@ func TestModuleRoutesAreAudited(t *testing.T) {
 	for _, meta := range public {
 		byPattern[meta.Pattern] = meta
 	}
-	archive := byPattern["POST /m/testmod/widgets/{name}/archive"]
+	archive := byPattern["POST /widgets/{name}/archive"]
 	assert.Equal(t, audit.Action("testmod:widget:archive"), archive.Action, "Audit names the action instead of the permission")
-	read := byPattern["GET /m/testmod/secrets/{name}"]
+	read := byPattern["GET /secrets/{name}"]
 	assert.True(t, read.Audited, "Audit on a read records it")
 	assert.Equal(t, audit.ClassCredential, read.Action.Class(), "the manifest classifies its actions")
-	assert.False(t, byPattern["GET /m/testmod/tags"].Audited, "other reads are not recorded")
+	assert.False(t, byPattern["GET /tags"].Audited, "other reads are not recorded")
 }
 
 // TestGatewayRoutesAreAudited holds the AI Gateway's routes to the same
@@ -141,7 +141,7 @@ func TestGatewayRoutesAreAudited(t *testing.T) {
 	checkModuleAudited(t, mf, public, internal)
 	require.NotEmpty(t, host.Routes(gwperm.Module))
 	for _, meta := range public {
-		assert.True(t, strings.HasPrefix(meta.Path, "/m/ai-gateway/"), "%s is outside /m/ai-gateway", meta.Pattern)
+		assert.Contains(t, specOperations(gwperm.Module), meta.Pattern, "%s is not an ai-gateway operation of the API spec", meta.Pattern)
 	}
 	for _, meta := range internal {
 		// Below /api/internal/v1, where the released controllers call them.
@@ -149,14 +149,14 @@ func TestGatewayRoutesAreAudited(t *testing.T) {
 	}
 }
 
-// TestAIHubRoutesAreAudited holds the AI Hub's routes to the same invariant: its plans API under /m/ai-hub,
+// TestAIHubRoutesAreAudited holds the AI Hub's routes to the same invariant: its plans API under /api/v1,
 // and the developer portal's plan webhook on the internal server, recorded as ai_hub:portal:sync.
 func TestAIHubRoutesAreAudited(t *testing.T) {
 	m := aihub.Module()
 	_, public, internal := mountedModule(t, m)
 	checkModuleAudited(t, m.Manifest(), public, internal)
 	for _, meta := range public {
-		assert.True(t, strings.HasPrefix(meta.Path, "/m/ai-hub/"), "%s is outside /m/ai-hub", meta.Pattern)
+		assert.Contains(t, specOperations(aihub.Name), meta.Pattern, "%s is not an ai-hub operation of the API spec", meta.Pattern)
 	}
 	require.Len(t, internal, 1)
 	// The webhook is the module's own (HandleWebhook), not one at a fixed core path.
@@ -270,7 +270,7 @@ func TestGatewaySpecMatchesRoutes(t *testing.T) {
 	checkRoutesDocumented(t, gwperm.Module, specOperations(gwperm.Module), host.Routes(gwperm.Module))
 }
 
-// TestObservabilityRoutesAreAuthorized: GET /setup is for any signed-in user,
+// TestObservabilityRoutesAreAuthorized: GET /observability/setup is for any signed-in user,
 // and minting a read token needs trace:read.
 func TestObservabilityRoutesAreAuthorized(t *testing.T) {
 	_, public, _ := mountedModule(t, observability.New())
@@ -278,8 +278,8 @@ func TestObservabilityRoutesAreAuthorized(t *testing.T) {
 	for _, meta := range public {
 		perms[meta.Pattern] = meta.Perms
 	}
-	assert.Empty(t, perms["GET /m/observability/setup"])
-	assert.Equal(t, []rbac.Permission{observability.TracesRead}, perms["POST /m/observability/read-token"])
+	assert.Empty(t, perms["GET /observability/setup"])
+	assert.Equal(t, []rbac.Permission{observability.TracesRead}, perms["POST /observability/read-token"])
 	assert.Len(t, perms, 2)
 }
 
@@ -289,7 +289,7 @@ func TestObservabilityRoutesAreAudited(t *testing.T) {
 	_, public, _ := mountedModule(t, observability.New())
 	var minted bool
 	for _, meta := range public {
-		if meta.Pattern == "POST /m/observability/read-token" {
+		if meta.Pattern == "POST /observability/read-token" {
 			minted = true
 			assert.True(t, meta.Audited)
 			assert.Equal(t, audit.Action("observability:read_token:issue"), meta.Action)
@@ -321,6 +321,22 @@ func TestSpecTagsOnlyKnownModules(t *testing.T) {
 	for _, op := range apiv1.Operations {
 		assert.Contains(t, known, op.Module, "%s %s", op.Method, op.Path)
 		assert.False(t, op.Path == "/m" || strings.HasPrefix(op.Path, "/m/"), "the spec documents %s, a module prefix", op.Path)
+	}
+}
+
+// TestNoCoreRouteIsTagged: an operation the core serves itself is not tagged
+// with a module, or it would answer 501 while the module is off.
+func TestNoCoreRouteIsTagged(t *testing.T) {
+	tagged := map[string]string{}
+	for _, op := range apiv1.Operations {
+		if op.Module != "" {
+			tagged[op.Method+" "+op.Path] = op.Module
+		}
+	}
+	routes := registerAllRoutesForAudit(t).Routes()
+	require.NotEmpty(t, routes)
+	for _, r := range routes {
+		assert.NotContains(t, tagged, r.Pattern, "a core route is tagged x-amp-module: %s", tagged[r.Pattern])
 	}
 }
 

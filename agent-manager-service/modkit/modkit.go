@@ -529,9 +529,10 @@ type Runtime interface {
 	// joined with "." ("limits.max"); "" when unset.
 	Config(key string) string
 
-	// Handle mounts an API route at /m/<module><path> on the API port, beside
-	// the core's /api/v1, behind the same sign-in, permission check and audit
-	// trail as the core's routes. path is a net/http pattern path
+	// Handle mounts an API route at /api/v1<path> on the API port, beside the
+	// core's, behind the same sign-in, permission check and audit trail. The
+	// route must be an operation of the API spec tagged with the module
+	// (x-amp-module); while the module is off the core answers it with 501. path is a net/http pattern path
 	// ("/widgets/{id}"); paths under /internal are the workload routes'. perm
 	// is one of the module's permissions (as named in its manifest) or a core
 	// permission; "" means any signed-in user of the organization, which only

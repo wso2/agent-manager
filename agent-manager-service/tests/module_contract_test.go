@@ -213,7 +213,7 @@ func TestModuleContract(t *testing.T) {
 	}
 
 	t.Run("routes of a module that is off are not found", func(t *testing.T) {
-		code, _ := w.call(t, w.full, http.MethodGet, "/m/testmod/whoami", nil)
+		code, _ := w.call(t, w.full, http.MethodGet, "/api/v1/whoami", nil)
 		assert.Equal(t, http.StatusNotFound, code)
 	})
 
@@ -231,7 +231,7 @@ func TestModuleContract(t *testing.T) {
 	w = w.restart(testmod.Name, testmod.ConsumerName)
 
 	t.Run("routes need sign-in and the module's permission", func(t *testing.T) {
-		code, body := w.call(t, w.full, http.MethodGet, "/m/testmod/whoami", nil)
+		code, body := w.call(t, w.full, http.MethodGet, "/api/v1/whoami", nil)
 		require.Equal(t, http.StatusOK, code, string(body))
 		var who map[string]any
 		require.NoError(t, json.Unmarshal(body, &who))
@@ -242,12 +242,12 @@ func TestModuleContract(t *testing.T) {
 		assert.Equal(t, []any{project}, who["projects"])
 		assert.Equal(t, true, who["foreignNotFound"])
 
-		code, body = w.call(t, w.limited, http.MethodGet, "/m/testmod/whoami", nil)
+		code, body = w.call(t, w.limited, http.MethodGet, "/api/v1/whoami", nil)
 		require.Equal(t, http.StatusOK, code, string(body))
 		require.NoError(t, json.Unmarshal(body, &who))
 		assert.Equal(t, false, who["canWrite"])
 
-		code, _ = w.call(t, w.limited, http.MethodGet, "/m/testmod/tags", nil)
+		code, _ = w.call(t, w.limited, http.MethodGet, "/api/v1/tags", nil)
 		assert.Equal(t, http.StatusForbidden, code)
 		// A route can need several permissions, any of several, or the
 		// platform-admin organization.
@@ -255,23 +255,24 @@ func TestModuleContract(t *testing.T) {
 			method, path  string
 			full, limited int
 		}{
-			{http.MethodPost, "/m/testmod/widgets/w1/stamp", http.StatusOK, http.StatusForbidden},
-			{http.MethodGet, "/m/testmod/either", http.StatusOK, http.StatusForbidden},
-			{http.MethodGet, "/m/testmod/platform/widgets", http.StatusForbidden, http.StatusForbidden},
+			{http.MethodPost, "/api/v1/widgets/w1/stamp", http.StatusOK, http.StatusForbidden},
+			{http.MethodGet, "/api/v1/either", http.StatusOK, http.StatusForbidden},
+			{http.MethodGet, "/api/v1/platform/widgets", http.StatusForbidden, http.StatusForbidden},
 		} {
 			code, body = w.call(t, w.full, c.method, c.path, nil)
 			assert.Equal(t, c.full, code, "%s %s: %s", c.method, c.path, body)
 			code, _ = w.call(t, w.limited, c.method, c.path, nil)
 			assert.Equal(t, c.limited, code, "%s %s without the module's permissions", c.method, c.path)
 		}
-		code, _ = w.call(t, w.full, http.MethodGet, "/m/testmod/nosuch", nil)
+		code, _ = w.call(t, w.full, http.MethodGet, "/api/v1/nosuch", nil)
 		assert.Equal(t, http.StatusNotFound, code)
-		// Module APIs live at the root, with no alias under the core's prefix,
-		// and workload routes only on the internal server.
-		code, _ = w.call(t, w.full, http.MethodGet, "/api/v1/m/testmod/whoami", nil)
-		assert.Equal(t, http.StatusNotFound, code)
-		code, _ = w.call(t, w.full, http.MethodGet, "/m/testmod/internal/ping", nil)
-		assert.Equal(t, http.StatusNotFound, code)
+		// Module APIs live under /api/v1 beside the core's, with no alias at
+		// the old /m/<module> prefix (the console answers there), and workload
+		// routes only on the internal server.
+		for _, path := range []string{"/m/testmod/whoami", "/m/testmod/internal/ping"} {
+			_, body = w.call(t, w.full, http.MethodGet, path, nil)
+			assert.NotContains(t, string(body), "orgId", "%s reaches the module", path)
+		}
 	})
 
 	t.Run("hooks validate, apply and finalize inside the core transaction", func(t *testing.T) {
@@ -288,7 +289,7 @@ func TestModuleContract(t *testing.T) {
 		code, body = w.call(t, w.full, http.MethodPost, agentsPath, agentBody("tagged",
 			map[string]any{"testmod": map[string]any{"tag": "blue", "announce": true}}))
 		require.Equal(t, http.StatusAccepted, code, string(body))
-		code, body = w.call(t, w.full, http.MethodGet, "/m/testmod/tags", nil)
+		code, body = w.call(t, w.full, http.MethodGet, "/api/v1/tags", nil)
 		require.Equal(t, http.StatusOK, code, string(body))
 		assert.JSONEq(t, `[{"agent":"tagged","tag":"blue"}]`, string(body))
 	})
@@ -297,7 +298,7 @@ func TestModuleContract(t *testing.T) {
 		code, body := w.call(t, w.full, http.MethodPost, agentsPath, agentBody("locked",
 			map[string]any{"testmod": map[string]any{"tag": "green", "lock": true}}))
 		require.Equal(t, http.StatusAccepted, code, string(body))
-		code, body = w.call(t, w.full, http.MethodGet, "/m/testmod/lookup?project="+project+"&agent=locked&environment=default", nil)
+		code, body = w.call(t, w.full, http.MethodGet, "/api/v1/lookup?project="+project+"&agent=locked&environment=default", nil)
 		require.Equal(t, http.StatusOK, code, string(body))
 		var ids map[string]string
 		require.NoError(t, json.Unmarshal(body, &ids))
@@ -307,7 +308,7 @@ func TestModuleContract(t *testing.T) {
 		}
 		// (Lite has one environment: a route's environment parameter always
 		// names it, so only the project and agent can miss.)
-		code, body = w.call(t, w.full, http.MethodGet, "/m/testmod/lookup?project=nosuch&agent=locked", nil)
+		code, body = w.call(t, w.full, http.MethodGet, "/api/v1/lookup?project=nosuch&agent=locked", nil)
 		require.Equal(t, http.StatusOK, code, string(body))
 		assert.NotContains(t, string(body), `"project"`)
 		assert.NotContains(t, string(body), `"agent"`)
@@ -317,10 +318,10 @@ func TestModuleContract(t *testing.T) {
 
 	t.Run("a module can create the caller's organization", func(t *testing.T) {
 		h, _ := w.freshOrg()
-		code, body := w.call(t, h, http.MethodPost, "/m/testmod/org", nil)
+		code, body := w.call(t, h, http.MethodPost, "/api/v1/org", nil)
 		// The fresh org's token has no testmod permission.
 		require.Equal(t, http.StatusForbidden, code, string(body))
-		code, body = w.call(t, w.full, http.MethodPost, "/m/testmod/org", nil)
+		code, body = w.call(t, w.full, http.MethodPost, "/api/v1/org", nil)
 		require.Equal(t, http.StatusOK, code, string(body))
 		var org map[string]string
 		require.NoError(t, json.Unmarshal(body, &org))
@@ -329,18 +330,18 @@ func TestModuleContract(t *testing.T) {
 	})
 
 	t.Run("secrets stay within the module and the organization", func(t *testing.T) {
-		code, body := w.call(t, w.full, http.MethodPut, "/m/testmod/secrets/n1", map[string]string{"value": "v1"})
+		code, body := w.call(t, w.full, http.MethodPut, "/api/v1/secrets/n1", map[string]string{"value": "v1"})
 		require.Equal(t, http.StatusNoContent, code, string(body))
-		code, body = w.call(t, w.full, http.MethodGet, "/m/testmod/secrets/n1", nil)
+		code, body = w.call(t, w.full, http.MethodGet, "/api/v1/secrets/n1", nil)
 		require.Equal(t, http.StatusOK, code, string(body))
 		assert.JSONEq(t, `{"value":"v1"}`, string(body))
-		code, _ = w.call(t, w.full, http.MethodPut, "/m/testmod/secrets/n1", map[string]string{"value": "v", "org": uuid.NewString()})
+		code, _ = w.call(t, w.full, http.MethodPut, "/api/v1/secrets/n1", map[string]string{"value": "v", "org": uuid.NewString()})
 		assert.Equal(t, http.StatusNotFound, code, "a module cannot write another organization's secret from a request")
-		code, _ = w.call(t, w.full, http.MethodPut, "/m/testmod/secrets/..", map[string]string{"value": "v"})
+		code, _ = w.call(t, w.full, http.MethodPut, "/api/v1/secrets/..", map[string]string{"value": "v"})
 		assert.NotEqual(t, http.StatusNoContent, code)
-		code, _ = w.call(t, w.full, http.MethodDelete, "/m/testmod/secrets/n1", nil)
+		code, _ = w.call(t, w.full, http.MethodDelete, "/api/v1/secrets/n1", nil)
 		require.Equal(t, http.StatusNoContent, code)
-		code, _ = w.call(t, w.full, http.MethodGet, "/m/testmod/secrets/n1", nil)
+		code, _ = w.call(t, w.full, http.MethodGet, "/api/v1/secrets/n1", nil)
 		assert.Equal(t, http.StatusNotFound, code)
 	})
 
@@ -348,7 +349,7 @@ func TestModuleContract(t *testing.T) {
 		projects := "/api/v1/projects"
 		code, body := w.call(t, w.full, http.MethodPost, projects, projectDocument("pinned", "Pinned", nil))
 		require.Equal(t, http.StatusAccepted, code, string(body))
-		code, body = w.call(t, w.full, http.MethodPost, "/m/testmod/projects/pinned/pin", nil)
+		code, body = w.call(t, w.full, http.MethodPost, "/api/v1/projects/pinned/pin", nil)
 		require.Equal(t, http.StatusNoContent, code, string(body))
 		code, body = w.call(t, w.full, http.MethodDelete, projects+"/pinned", nil)
 		assert.Equal(t, http.StatusConflict, code, string(body))
@@ -360,7 +361,7 @@ func TestModuleContract(t *testing.T) {
 		code, _ = w.call(t, w.full, http.MethodDelete, projects+"/pinned", nil)
 		assert.Equal(t, http.StatusConflict, code)
 
-		code, _ = w.call(t, w.full, http.MethodDelete, "/m/testmod/projects/pinned/pin", nil)
+		code, _ = w.call(t, w.full, http.MethodDelete, "/api/v1/projects/pinned/pin", nil)
 		require.Equal(t, http.StatusNoContent, code)
 		code, body = w.call(t, w.full, http.MethodDelete, projects+"/pinned", nil)
 		assert.Less(t, code, 300, string(body))
@@ -369,7 +370,7 @@ func TestModuleContract(t *testing.T) {
 	})
 
 	t.Run("route options name the audit action and the webhook event", func(t *testing.T) {
-		code, body := w.call(t, w.full, http.MethodPost, "/m/testmod/widgets/w1/archive", nil)
+		code, body := w.call(t, w.full, http.MethodPost, "/api/v1/widgets/w1/archive", nil)
 		require.Equal(t, http.StatusOK, code, string(body))
 		code, body = w.call(t, w.full, http.MethodGet, "/api/v1/events/event-types", nil)
 		require.Equal(t, http.StatusOK, code, string(body))
@@ -403,7 +404,7 @@ func TestModuleContract(t *testing.T) {
 		assert.Equal(t, http.StatusConflict, code, string(body))
 		code, _ = w.call(t, w.full, http.MethodGet, agentPath("tagged", ""), nil)
 		assert.Equal(t, http.StatusOK, code, "a refused delete keeps the agent")
-		code, body = w.call(t, w.full, http.MethodGet, "/m/testmod/tags", nil)
+		code, body = w.call(t, w.full, http.MethodGet, "/api/v1/tags", nil)
 		require.Equal(t, http.StatusOK, code)
 		assert.JSONEq(t, `[{"agent":"tagged","tag":"undeletable"}]`, string(body), "and everything it owns")
 	})
@@ -460,7 +461,7 @@ func TestModuleContract(t *testing.T) {
 
 	t.Run("events reach every subscriber after commit, with retries", func(t *testing.T) {
 		for _, name := range []string{"w1", "flaky"} {
-			code, body := w.call(t, w.full, http.MethodPost, "/m/testmod/widgets", map[string]any{"name": name})
+			code, body := w.call(t, w.full, http.MethodPost, "/api/v1/widgets", map[string]any{"name": name})
 			require.Equal(t, http.StatusCreated, code, string(body))
 		}
 		want := map[string]bool{
@@ -470,7 +471,7 @@ func TestModuleContract(t *testing.T) {
 			testmod.WidgetCreated + "/flaky": false,
 		}
 		eventually(t, "module events", func() bool {
-			code, body := w.call(t, w.full, http.MethodGet, "/m/testmod/received", nil)
+			code, body := w.call(t, w.full, http.MethodGet, "/api/v1/received", nil)
 			if code != http.StatusOK {
 				return false
 			}
@@ -520,13 +521,13 @@ func TestModuleContract(t *testing.T) {
 	}
 
 	t.Run("a capability resolves through the provider", func(t *testing.T) {
-		code, body := w.call(t, w.full, http.MethodGet, "/m/testcap/echo?s=hi", nil)
+		code, body := w.call(t, w.full, http.MethodGet, "/api/v1/echo?s=hi", nil)
 		require.Equal(t, http.StatusOK, code, string(body))
 		assert.JSONEq(t, `{"echo":"echo:hi"}`, string(body))
 	})
 
 	t.Run("workload tokens open the module's internal routes", func(t *testing.T) {
-		code, body := w.call(t, w.full, http.MethodPost, "/m/testmod/workloads", nil)
+		code, body := w.call(t, w.full, http.MethodPost, "/api/v1/workloads", nil)
 		require.Equal(t, http.StatusCreated, code, string(body))
 		var issued struct{ Token, CredentialID, Secret string }
 		require.NoError(t, json.Unmarshal(body, &issued))
@@ -597,7 +598,7 @@ func TestModuleContract(t *testing.T) {
 		assert.Equal(t, modhost.HealthOK, hl.Status, hl.Reasons)
 		assert.Equal(t, map[string]any{"pings": "counted elsewhere"}, hl.Detail)
 
-		code, body = w.call(t, w.full, http.MethodPost, "/m/testmod/workloads/revoke", map[string]string{"credentialId": issued.CredentialID})
+		code, body = w.call(t, w.full, http.MethodPost, "/api/v1/workloads/revoke", map[string]string{"credentialId": issued.CredentialID})
 		require.Equal(t, http.StatusNoContent, code, string(body))
 		code, body = heartbeat(issued.Secret, testmod.PingerProtocol)
 		assert.Equal(t, http.StatusUnauthorized, code, "a revoked credential")
@@ -610,16 +611,16 @@ func TestModuleContract(t *testing.T) {
 	})
 
 	t.Run("turning a module off removes its routes", func(t *testing.T) {
-		code, body := w.call(t, w.full, http.MethodPost, "/m/testmod/workloads", nil)
+		code, body := w.call(t, w.full, http.MethodPost, "/api/v1/workloads", nil)
 		require.Equal(t, http.StatusCreated, code, string(body))
 		var issued struct{ Token, CredentialID, Secret string }
 		require.NoError(t, json.Unmarshal(body, &issued))
 
 		w := w.restart(testmod.Name)
-		code, _ = w.call(t, w.full, http.MethodGet, "/m/testcap/echo?s=hi", nil)
+		code, _ = w.call(t, w.full, http.MethodGet, "/api/v1/echo?s=hi", nil)
 		assert.Equal(t, http.StatusNotFound, code)
 		w = w.restart()
-		code, _ = w.call(t, w.full, http.MethodGet, "/m/testmod/whoami", nil)
+		code, _ = w.call(t, w.full, http.MethodGet, "/api/v1/whoami", nil)
 		assert.Equal(t, http.StatusNotFound, code)
 		code, body = w.call(t, w.full, http.MethodPost, agentsPath, agentBody("late", map[string]any{"testmod": map[string]any{"tag": "x"}}))
 		assert.Equal(t, http.StatusBadRequest, code, string(body))

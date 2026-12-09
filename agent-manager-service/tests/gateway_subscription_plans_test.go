@@ -67,7 +67,7 @@ func TestGatewayTakesPlansFromTheAIHub(t *testing.T) {
 		app.ServeHTTP(rr, req)
 		return rr.Code, rr.Body.Bytes()
 	}
-	proxies := "/m/ai-gateway/mcp-proxies"
+	proxies := "/api/v1/mcp-proxies"
 	// The mocked tokens' organization exists once it has its default environment.
 	_, err := repositories.EnsureOrg(context.Background(), db.GetDB(), jwtassertion.MockOUID)
 	require.NoError(t, err)

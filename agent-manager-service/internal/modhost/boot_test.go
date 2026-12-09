@@ -63,11 +63,12 @@ func TestBootStartsOnlyModulesThatAreOn(t *testing.T) {
 	assert.True(t, h.On("t-on"))
 	assert.False(t, h.On("t-off"))
 	assert.False(t, offStarted.Load(), "a module that is off never starts")
-	for name, want := range map[string]int{"t-on": http.StatusNoContent, "t-off": http.StatusNotFound} {
-		rec := httptest.NewRecorder()
-		h.ServeAPI().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/m/"+name+"/ping", nil))
-		assert.Equal(t, want, rec.Code, name)
-	}
+	routes := h.APIRoutes()
+	require.Contains(t, routes, "GET /ping")
+	assert.Len(t, routes, 1, "only the module that is on serves its routes")
+	rec := httptest.NewRecorder()
+	routes["GET /ping"].ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/ping", nil))
+	assert.Equal(t, http.StatusNoContent, rec.Code)
 }
 
 func TestBootRefusesUnknownModule(t *testing.T) {

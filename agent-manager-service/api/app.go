@@ -27,6 +27,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/mcp/tools"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 	"github.com/wso2/agent-manager/agent-manager-service/webconsole"
 	"github.com/wso2/agent-manager/agent-manager-service/wiring"
@@ -63,8 +64,11 @@ func MakeHTTPHandlerWithMiddleware(params *wiring.AppParams, extraAPIRoutes func
 
 // Modules serves the routes of the active modules.
 type Modules interface {
-	// ServeAPI serves /m/<module>/... on the API port, behind sign-in.
-	ServeAPI() http.Handler
+	// APIRoutes maps each started module's route pattern, relative to
+	// /api/v1, to the handler that serves it.
+	APIRoutes() map[string]http.Handler
+	// On reports whether a module is on.
+	On(name string) bool
 	// ServeInternal serves /m/<module>/internal/... on the internal server,
 	// for module workloads.
 	ServeInternal() http.Handler
@@ -186,15 +190,19 @@ func MakeHTTPHandlerWithModules(params *wiring.AppParams, extraAPIRoutes func(*h
 	if extraAPIRoutes != nil {
 		extraAPIRoutes(apiMux, params)
 	}
+	// Module operations are part of the API: the modules that are on serve
+	// theirs behind the same chain as the core's, and every other module
+	// operation in the spec answers 501.
+	on := func(string) bool { return false }
+	if modules != nil {
+		for pattern, h := range modules.APIRoutes() {
+			apiMux.Handle(pattern, h)
+		}
+		on = modules.On
+	}
+	registerModuleDisabled(apiMux, apiv1.Operations, on)
 
 	mux.Handle("/api/v1/", http.StripPrefix("/api/v1", signedIn(params, apiMux, apiMiddleware)))
-	if modules != nil {
-		// Module APIs live beside the core's, at /m/<module>, behind the same
-		// chain. Only the modules that are on serve them.
-		moduleMux := http.NewServeMux()
-		moduleMux.Handle("/m/", modules.ServeAPI())
-		mux.Handle("/m/", signedIn(params, moduleMux, apiMiddleware))
-	}
 
 	// The console, at the root: its files, its runtime config and, for any
 	// other path, its index page. Every API path above is more specific.

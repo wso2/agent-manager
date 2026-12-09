@@ -119,12 +119,15 @@ var unguardedRouteAllowlist = map[routeKey]string{
 		"so MCP clients can discover how to authenticate.",
 	{"registerConfigRoutes", "Handle", "/api/v1/config"}: "public console/CLI discovery endpoint; exposes only deployment feature switches.",
 	{"MakeHTTPHandlerWithModules", "Handle", "/"}: "the console's static files and config.js (public settings only); paths under " +
-		"/api/, /m/, /auth/ and /mcp are refused there, so it never answers for an API route.",
+		"/api/, /auth/ and /mcp are refused there, so it never answers for an API route.",
 	{"MakeHTTPHandlerWithModules", "Handle", "/api/v1/"}:                  "mount point for the JWT-authenticated API sub-router, not a leaf endpoint.",
 	{"MakeInternalHTTPHandlerWithModules", "HandleFunc", "/health"}:       "internal-listener liveness probe.",
 	{"MakeInternalHTTPHandlerWithModules", "Handle", "/api/internal/v1/"}: "mount point for the separately exposed internal API sub-router.",
-	{"MakeHTTPHandlerWithModules", "Handle", "/m/"}: "mount point for module routes; the module host registers each one through " +
-		"RouteRegistrar.HandleModuleRoute, which applies the permission check.",
+	{"MakeHTTPHandlerWithModules", "Handle", "pattern"}: "a started module's route on the /api/v1 sub-router: the handler is the " +
+		"module's own mux, where the module host registered the route through RouteRegistrar.HandleModuleRoute, which applies the " +
+		"permission check.",
+	{"registerModuleDisabled", "HandleFunc", "op.Method op.Path"}: "the 501 answer for an operation of a module that is off: " +
+		"behind sign-in only, by design, as nothing of the module runs; TestOffModuleOperationAnswers501 checks it.",
 	{"MakeInternalHTTPHandlerWithModules", "Handle", "/m/"}: "mount point for module workload routes and webhooks; the module host " +
 		"requires a workload token issued for that module and carrying the route's scope on its workload routes " +
 		"(/m/<module>/internal/...), while a webhook (/m/<module>/webhooks/..., Runtime.HandleWebhook) authenticates " +
@@ -220,7 +223,7 @@ var declaredButUnenforcedPermissions = map[string]string{
 	// --- ENFORCED BY THE MODULE HOST ---------------------------------------
 	// Routes mounted with modkit.Runtime.Handle name their permission there;
 	// the walk above cannot see it.
-	"observability.TracesRead": "ENFORCED BY THE MODULE HOST: POST /m/observability/read-token passes PermTracesRead to " +
+	"observability.TracesRead": "ENFORCED BY THE MODULE HOST: POST /api/v1/observability/read-token passes PermTracesRead to " +
 		"modkit.Runtime.Handle, and TestObservabilityRoutesAreAuthorized checks the mounted route requires it.",
 
 	// --- NOT SERVED --------------------------------------------------------

@@ -239,7 +239,7 @@ func (c *llmController) redeployProxy(ctx context.Context, ouID string, proxy *g
 	return nil
 }
 
-// CreateLLMProxy handles POST /m/ai-gateway/llm-proxies; the project comes from the metadata project-id annotation.
+// CreateLLMProxy handles POST /api/v1/llm-proxies; the project comes from the metadata project-id annotation.
 func (c *llmController) CreateLLMProxy(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
@@ -330,7 +330,7 @@ func (c *llmController) CreateLLMProxy(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteSuccessResponse(w, http.StatusCreated, out)
 }
 
-// ListLLMProxies handles GET /m/ai-gateway/llm-proxies?project=.
+// ListLLMProxies handles GET /api/v1/llm-proxies?project=.
 func (c *llmController) ListLLMProxies(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
@@ -378,7 +378,7 @@ func (c *llmController) ListLLMProxies(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteSuccessResponse(w, http.StatusOK, resp)
 }
 
-// GetLLMProxy handles GET /m/ai-gateway/llm-proxies/{proxyId}?project=.
+// GetLLMProxy handles GET /api/v1/llm-proxies/{proxyId}?project=.
 func (c *llmController) GetLLMProxy(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	ouID := modkit.OrgID(ctx)
@@ -401,7 +401,7 @@ func (c *llmController) GetLLMProxy(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteSuccessResponse(w, http.StatusOK, out)
 }
 
-// UpdateLLMProxy handles PUT /m/ai-gateway/llm-proxies/{proxyId}?project=; the spec replaces the stored one.
+// UpdateLLMProxy handles PUT /api/v1/llm-proxies/{proxyId}?project=; the spec replaces the stored one.
 func (c *llmController) UpdateLLMProxy(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
@@ -526,7 +526,7 @@ func (c *llmController) UpdateLLMProxy(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteSuccessResponse(w, http.StatusOK, out)
 }
 
-// DeleteLLMProxy handles DELETE /m/ai-gateway/llm-proxies/{proxyId}?project=.
+// DeleteLLMProxy handles DELETE /api/v1/llm-proxies/{proxyId}?project=.
 func (c *llmController) DeleteLLMProxy(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
