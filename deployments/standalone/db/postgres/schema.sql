@@ -370,13 +370,10 @@ CREATE TABLE mod_ai_gateway_agent_gateway_settings (
 CREATE TABLE mod_ai_gateway_agent_teardowns (
     agent_id UUID NOT NULL,
     org_id UUID NOT NULL,
-    project_name VARCHAR(255) NOT NULL,
-    agent_name VARCHAR(255) NOT NULL,
     last_error VARCHAR(2000),
     created_at TIMESTAMPTZ NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
-    CONSTRAINT pk_mod_ai_gateway_agent_teardowns PRIMARY KEY (agent_id),
-    CONSTRAINT uq_mod_ai_gateway_agent_teardowns_org_id_project_name__49fd1520 UNIQUE (org_id, project_name, agent_name)
+    CONSTRAINT pk_mod_ai_gateway_agent_teardowns PRIMARY KEY (agent_id)
 );
 CREATE TABLE mod_ai_gateway_gateways (
     id UUID NOT NULL,
@@ -488,6 +485,7 @@ CREATE TABLE mod_ai_gateway_artifacts (
     name VARCHAR(255) NOT NULL,
     version VARCHAR(30) NOT NULL,
     in_catalog BOOLEAN NOT NULL,
+    agent_id UUID,
     created_at TIMESTAMPTZ NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
     CONSTRAINT pk_mod_ai_gateway_artifacts PRIMARY KEY (id),
@@ -496,6 +494,7 @@ CREATE TABLE mod_ai_gateway_artifacts (
     CONSTRAINT uq_mod_ai_gateway_artifacts_org_id_id UNIQUE (org_id, id),
     CONSTRAINT ck_mod_ai_gateway_artifacts_1 CHECK (kind IN ('RestApi', 'WebSubAPI', 'LlmProvider', 'LlmProxy', 'Agent', 'McpProxy', 'McpProxyMapping'))
 );
+CREATE INDEX idx_mod_ai_gateway_artifacts_agent_id ON mod_ai_gateway_artifacts (agent_id);
 CREATE TABLE mod_ai_gateway_artifact_deployments (
     id UUID NOT NULL,
     org_id UUID NOT NULL,
@@ -923,7 +922,7 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
     PRIMARY KEY (component, version)
 );
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('core', '001_baseline', '3d838c82fd94a66535ddeb6b9aed96f328ab016e51e0c5770bcea80f58faef6c', CURRENT_TIMESTAMP);
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', '5a797d89ed925b0401fbb68511165a64f0d923e14762bc266d3391a8c959991d', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', 'e8c19a3f11174025773bf8d094a25a890bc50f9f0a85a48c644efef155dc86d4', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', 'c8efe4448c8fbacbf0d3104fb39114d768b4a3fb38f5779d956ece8535eef9b1', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', 'fb8e6b30574a217b56f01a675c2eb57408f8614ddefe4c2517a2492fa1deb649', CURRENT_TIMESTAMP);
 

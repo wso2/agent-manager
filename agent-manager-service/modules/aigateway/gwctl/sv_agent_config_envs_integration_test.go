@@ -120,7 +120,7 @@ func TestSVLLMConfigAcrossEnvironments(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, map[string]string{"default": p2, "staging": p1}, svProviders(t, readded))
 
-	require.NoError(t, s.svc.DeleteForAgentDeletion(s.ctx, id, s.a.org, agProject, agAgent, true))
+	require.NoError(t, s.svc.DeleteForAgentDeletion(s.ctx, id, s.a.org, s.a.agent(agProject, agAgent), true))
 	_, err = s.svc.Get(s.ctx, id, s.a.org, agProject, agAgent)
 	require.ErrorIs(t, err, gwerr.ErrAgentConfigNotFound)
 }

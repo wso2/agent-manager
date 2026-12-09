@@ -36,26 +36,26 @@ import (
 
 // AgentTeardown is a row of mod_ai_gateway_agent_teardowns.
 type AgentTeardown struct {
-	AgentID     uuid.UUID `gorm:"column:agent_id;primaryKey"`
-	OrgID       uuid.UUID `gorm:"column:org_id"`
-	ProjectName string    `gorm:"column:project_name"`
-	AgentName   string    `gorm:"column:agent_name"`
-	LastError   *string   `gorm:"column:last_error"`
-	CreatedAt   time.Time `gorm:"column:created_at"`
-	UpdatedAt   time.Time `gorm:"column:updated_at"`
+	AgentID   uuid.UUID `gorm:"column:agent_id;primaryKey"`
+	OrgID     uuid.UUID `gorm:"column:org_id"`
+	LastError *string   `gorm:"column:last_error"`
+	CreatedAt time.Time `gorm:"column:created_at"`
+	UpdatedAt time.Time `gorm:"column:updated_at"`
 }
 
 // TableName is the module's table.
 func (AgentTeardown) TableName() string { return "mod_ai_gateway_agent_teardowns" }
 
 // TeardownTables hold rows of an agent that its teardown revokes before
-// deleting them: the configurations and the exposure, card and proxy rows.
+// deleting them: the configurations, the exposure, card and proxy rows, and
+// the per-environment artifacts they name, which go last.
 var TeardownTables = []string{
 	"mod_ai_gateway_agent_model_configs",
 	"mod_ai_gateway_ai_applications",
 	"mod_ai_gateway_agent_exposures",
 	"mod_ai_gateway_agent_cards",
 	"mod_ai_gateway_a2a_proxies",
+	"mod_ai_gateway_artifacts",
 }
 
 // FinalizeTables hold rows of an agent that go in its delete transaction.
@@ -63,16 +63,11 @@ var FinalizeTables = []string{
 	"mod_ai_gateway_agent_gateway_settings",
 }
 
-// RecordAgentTeardown is the agent finalize hook's work: it keeps the agent's
-// names for its teardown and deletes its settings.
+// RecordAgentTeardown is the agent finalize hook's work: it records the
+// agent's teardown and deletes its settings.
 func RecordAgentTeardown(tx *gorm.DB, req modkit.HookRequest) error {
-	project, _ := req.Object["projectName"].(string)
-	name, _ := req.Object["name"].(string)
 	now := time.Now().UTC()
-	row := AgentTeardown{
-		AgentID: uuid.MustParse(req.ID), OrgID: uuid.MustParse(req.OrgID),
-		ProjectName: project, AgentName: name, CreatedAt: now, UpdatedAt: now,
-	}
+	row := AgentTeardown{AgentID: uuid.MustParse(req.ID), OrgID: uuid.MustParse(req.OrgID), CreatedAt: now, UpdatedAt: now}
 	if err := tx.Create(&row).Error; err != nil {
 		return fmt.Errorf("record teardown of agent %s: %w", req.ID, err)
 	}
@@ -86,8 +81,9 @@ func RecordAgentTeardown(tx *gorm.DB, req modkit.HookRequest) error {
 
 // TeardownAgent is the agent.deleted handler's work: it revokes the deleted
 // agent's configurations and withdraws its exposure from the gateways, then
-// deletes its remaining rows and the teardown row. It returns an error while
-// anything is left, so the event is retried.
+// deletes its remaining rows and the teardown row. Everything is found by the
+// agent's id, so an agent created with the same name since keeps its own. It
+// returns an error while anything is left, so the event is retried.
 func (s *AgentGatewayService) TeardownAgent(ctx context.Context, agentID string) error {
 	db := s.db.WithContext(ctx)
 	var td AgentTeardown
@@ -100,8 +96,8 @@ func (s *AgentGatewayService) TeardownAgent(ctx context.Context, agentID string)
 	}
 	orgID := td.OrgID.String()
 	err = errors.Join(
-		s.revokeAgentConfigurations(ctx, orgID, td.ProjectName, td.AgentName),
-		s.deleteAgentAPIArtifact(ctx, orgID, td.ProjectName, td.AgentName, true),
+		s.revokeAgentConfigurations(ctx, orgID, td.AgentID),
+		s.deleteAgentAPIArtifact(ctx, orgID, td.AgentID),
 	)
 	if err != nil {
 		msg := err.Error()

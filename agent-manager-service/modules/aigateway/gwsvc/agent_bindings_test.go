@@ -41,25 +41,22 @@ import (
 // agent's configurations and forgets the ones revoked.
 type teardownConfigs struct {
 	stubAgentConfigurationService
-	configs map[string]string // name -> uuid
+	configs map[uuid.UUID]uuid.UUID // config -> agent
 }
 
 func newTeardownConfigs() *teardownConfigs {
-	b := &teardownConfigs{configs: map[string]string{}}
-	b.ListFunc = func(context.Context, string, string, string, int, int) (*gwmodels.AgentModelConfigListResponse, error) {
-		resp := &gwmodels.AgentModelConfigListResponse{}
-		for name, id := range b.configs {
-			resp.Configs = append(resp.Configs, gwmodels.AgentModelConfigListItem{UUID: id, Name: name})
-		}
-		resp.Pagination.Count = len(resp.Configs)
-		return resp, nil
-	}
-	b.DeleteForAgentDeletionFunc = func(_ context.Context, id uuid.UUID, _, _, _ string, _ bool) error {
-		for name, cid := range b.configs {
-			if cid == id.String() {
-				delete(b.configs, name)
+	b := &teardownConfigs{configs: map[uuid.UUID]uuid.UUID{}}
+	b.ListIDsForAgentFunc = func(_ context.Context, _ string, agent uuid.UUID) ([]uuid.UUID, error) {
+		var ids []uuid.UUID
+		for id, owner := range b.configs {
+			if owner == agent {
+				ids = append(ids, id)
 			}
 		}
+		return ids, nil
+	}
+	b.DeleteForAgentDeletionFunc = func(_ context.Context, id uuid.UUID, _ string, _ uuid.UUID, _ bool) error {
+		delete(b.configs, id)
 		return nil
 	}
 	return b
@@ -96,7 +93,7 @@ func teardownService(db *gorm.DB, configs *teardownConfigs) *AgentGatewayService
 		agentConfigurationService: configs,
 		aiApplicationService:      newAIAppServiceForCleanup(),
 		artifactRepo: &gwrepomocks.ArtifactRepositoryMock{
-			ListByHandlePrefixFunc: func(context.Context, []string, string, string) ([]*gwmodels.Artifact, error) { return nil, nil },
+			ListByAgentFunc: func(context.Context, []string, uuid.UUID, string) ([]*gwmodels.Artifact, error) { return nil, nil },
 		},
 		logger: discardLogger(),
 	}
@@ -107,13 +104,13 @@ func TestAgentTeardownRetriesUntilRevoked(t *testing.T) {
 	configs := newTeardownConfigs()
 	s := teardownService(db, configs)
 	ctx := context.Background()
-	configs.configs["a-llm-config-x"] = uuid.NewString()
+	configs.configs[uuid.New()] = uuid.MustParse(agent)
 	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
 		return RecordAgentTeardown(tx, modkit.HookRequest{OrgID: org, ID: agent, Object: map[string]any{"projectName": "p", "name": "a"}})
 	}))
 
 	revoke := configs.DeleteForAgentDeletionFunc
-	configs.DeleteForAgentDeletionFunc = func(context.Context, uuid.UUID, string, string, string, bool) error {
+	configs.DeleteForAgentDeletionFunc = func(context.Context, uuid.UUID, string, uuid.UUID, bool) error {
 		return errors.New("gateway unreachable")
 	}
 	require.Error(t, s.TeardownAgent(ctx, agent))
@@ -123,5 +120,27 @@ func TestAgentTeardownRetriesUntilRevoked(t *testing.T) {
 
 	configs.DeleteForAgentDeletionFunc = revoke
 	require.NoError(t, s.TeardownAgent(ctx, agent))
+	assert.Empty(t, configs.configs)
+}
+
+// Two agents deleted under one name, the second created before the first's teardown ran, each get a teardown of
+// their own, which revokes only that agent's configurations.
+func TestAgentTeardownsOfSameNamedAgentsAreKeptApart(t *testing.T) {
+	db, org, first := teardownDB(t)
+	second := uuid.NewString()
+	configs := newTeardownConfigs()
+	s := teardownService(db, configs)
+	firstCfg, secondCfg := uuid.New(), uuid.New()
+	configs.configs[firstCfg] = uuid.MustParse(first)
+	configs.configs[secondCfg] = uuid.MustParse(second)
+	for _, agent := range []string{first, second} {
+		require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+			return RecordAgentTeardown(tx, modkit.HookRequest{OrgID: org, ID: agent, Object: map[string]any{"projectName": "p", "name": "a"}})
+		}), "the second delete of the name records its own teardown")
+	}
+
+	require.NoError(t, s.TeardownAgent(context.Background(), first))
+	assert.Equal(t, map[uuid.UUID]uuid.UUID{secondCfg: uuid.MustParse(second)}, configs.configs)
+	require.NoError(t, s.TeardownAgent(context.Background(), second))
 	assert.Empty(t, configs.configs)
 }

@@ -17,6 +17,7 @@
 package gwmodels
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -54,16 +55,20 @@ func (MCPProxy) TableName() string {
 	return "mod_ai_gateway_mcp_proxies"
 }
 
-// AfterFind reads the project name of a project-scoped proxy.
+// AfterFind reads the project name of a project-scoped proxy through the core.
 func (p *MCPProxy) AfterFind(tx *gorm.DB) error {
 	if p.ProjectUUID == nil || p.ProjectName != nil {
 		return nil
 	}
-	var row struct{ Name string }
-	if err := fresh(tx).Table("projects").Select("name").Where("id = ?", *p.ProjectUUID).Take(&row).Error; err != nil {
+	ctx, core, err := coreOf(tx)
+	if err != nil {
 		return err
 	}
-	p.ProjectName = &row.Name
+	project, err := core.GetProject(ctx, p.OrgID, *p.ProjectUUID)
+	if err != nil {
+		return fmt.Errorf("reading project %s of MCP proxy %s: %w", *p.ProjectUUID, p.UUID, err)
+	}
+	p.ProjectName = &project.Name
 	return nil
 }
 

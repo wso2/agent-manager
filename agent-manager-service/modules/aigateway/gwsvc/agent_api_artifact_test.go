@@ -78,9 +78,9 @@ func TestEnsureAgentEnvAPIArtifactReadsThroughTheCallersTransaction(t *testing.T
 	ouID, envID := dbtest.Org(t, db.GetDB()), uuid.New().String()
 
 	err := db.GetDB().Transaction(func(tx *gorm.DB) error {
-		created, err := ensureAgentEnvAPIArtifact(tx, artifacts, ouID, "checkout", "weather", envID, gwmodels.KindAgent)
+		created, err := ensureAgentEnvAPIArtifact(tx, artifacts, ouID, testArtifactAgent, "checkout", "weather", envID, gwmodels.KindAgent)
 		require.NoError(t, err)
-		again, err := ensureAgentEnvAPIArtifact(tx, artifacts, ouID, "checkout", "weather", envID, gwmodels.KindAgent)
+		again, err := ensureAgentEnvAPIArtifact(tx, artifacts, ouID, testArtifactAgent, "checkout", "weather", envID, gwmodels.KindAgent)
 		require.NoError(t, err)
 		assert.Equal(t, created.UUID, again.UUID)
 		return errRollback
@@ -92,7 +92,7 @@ func TestEnsureAgentEnvAPIArtifactSurvivesLosingTheInsertRaceInsideATransaction(
 	ouID, envID, winner, racing := lostInsertRace(t)
 
 	err := db.GetDB().Transaction(func(tx *gorm.DB) error {
-		got, err := ensureAgentEnvAPIArtifact(tx, racing, ouID, "checkout", "weather", envID, gwmodels.KindAgent)
+		got, err := ensureAgentEnvAPIArtifact(tx, racing, ouID, testArtifactAgent, "checkout", "weather", envID, gwmodels.KindAgent)
 		require.NoError(t, err)
 		assert.Equal(t, winner.UUID, got.UUID)
 		require.NoError(t, tx.Exec("SELECT 1").Error, "the caller's transaction is still usable")
@@ -104,7 +104,7 @@ func TestEnsureAgentEnvAPIArtifactSurvivesLosingTheInsertRaceInsideATransaction(
 func TestEnsureAgentEnvAPIArtifactReturnsTheWinnerOutsideATransaction(t *testing.T) {
 	ouID, envID, winner, racing := lostInsertRace(t)
 
-	got, err := ensureAgentEnvAPIArtifact(db.GetDB(), racing, ouID, "checkout", "weather", envID, gwmodels.KindAgent)
+	got, err := ensureAgentEnvAPIArtifact(db.GetDB(), racing, ouID, testArtifactAgent, "checkout", "weather", envID, gwmodels.KindAgent)
 
 	require.NoError(t, err)
 	assert.Equal(t, winner.UUID, got.UUID)
@@ -115,11 +115,11 @@ func TestEnsureAgentEnvAPIArtifactCreatesKind(t *testing.T) {
 	ouID, envID := dbtest.Org(t, db.GetDB()), uuid.New().String()
 
 	err := db.GetDB().Transaction(func(tx *gorm.DB) error {
-		created, err := ensureAgentEnvAPIArtifact(tx, artifacts, ouID, "checkout", "weather", envID, gwmodels.KindRestAPI)
+		created, err := ensureAgentEnvAPIArtifact(tx, artifacts, ouID, testArtifactAgent, "checkout", "weather", envID, gwmodels.KindRestAPI)
 		require.NoError(t, err)
 		assert.Equal(t, gwmodels.KindRestAPI, created.Kind)
 
-		_, err = ensureAgentEnvAPIArtifact(tx, artifacts, ouID, "checkout", "weather", envID, gwmodels.KindAgent)
+		_, err = ensureAgentEnvAPIArtifact(tx, artifacts, ouID, testArtifactAgent, "checkout", "weather", envID, gwmodels.KindAgent)
 		assert.Error(t, err, "an existing artifact of another kind is not switched")
 		return errRollback
 	})
@@ -129,31 +129,32 @@ func TestEnsureAgentEnvAPIArtifactCreatesKind(t *testing.T) {
 func TestEnsureAgentEnvAPIArtifactRefusesTheWinnerOfAnotherKindInTheInsertRace(t *testing.T) {
 	ouID, envID, _, racing := lostInsertRace(t)
 
-	_, err := ensureAgentEnvAPIArtifact(db.GetDB(), racing, ouID, "checkout", "weather", envID, gwmodels.KindRestAPI)
+	_, err := ensureAgentEnvAPIArtifact(db.GetDB(), racing, ouID, testArtifactAgent, "checkout", "weather", envID, gwmodels.KindRestAPI)
 
 	assert.Error(t, err)
 }
 
-// An agent's prefix must not match a longer agent name, or a name its LIKE wildcards would.
-func TestListByHandlePrefixFindsOnlyThatAgentsArtifacts(t *testing.T) {
+// testArtifactAgent is the agent the artifacts the tests ensure belong to.
+const testArtifactAgent = "0198c0de-0000-7000-8000-0000000000a1"
+
+// A new artifact records its agent, and ListByAgent finds that agent's artifacts of the agent kinds alone.
+func TestListByAgentFindsOnlyThatAgentsArtifacts(t *testing.T) {
 	artifacts := gwrepo.NewArtifactRepo(db.GetDB(), gwtest.NewSecrets())
 	ouID := dbtest.Org(t, db.GetDB())
-	create := func(agentName, kind string) *gwmodels.Artifact {
-		envID := uuid.New().String()
-		a := &gwmodels.Artifact{
-			UUID: uuid.New(), Handle: agentEnvAPIArtifactHandle("checkout", agentName, envID),
-			Name: agentName + "-" + envID[:8], Version: "v1.0", Kind: kind, OUID: ouID,
-		}
-		require.NoError(t, artifacts.Create(db.GetDB(), a))
+	agent, sameName := uuid.New(), uuid.New()
+	create := func(agentID uuid.UUID, kind string) *gwmodels.Artifact {
+		a, err := ensureAgentEnvAPIArtifact(db.GetDB(), artifacts, ouID, agentID.String(), "checkout", "weather-"+agentID.String()[:8],
+			uuid.New().String(), kind)
+		require.NoError(t, err)
+		require.Equal(t, agentID, *a.AgentUUID)
 		t.Cleanup(func() { _ = artifacts.Delete(db.GetDB(), a.UUID.String()) })
 		return a
 	}
-	dev, qa := create("we_ther", gwmodels.KindAgent), create("we_ther", gwmodels.KindRestAPI)
-	create("we_ther", gwmodels.KindWebSubAPI)
-	create("we_ther-2", gwmodels.KindAgent)
-	create("weather", gwmodels.KindAgent)
+	dev, qa := create(agent, gwmodels.KindAgent), create(agent, gwmodels.KindRestAPI)
+	create(agent, gwmodels.KindWebSubAPI)
+	create(sameName, gwmodels.KindAgent)
 
-	got, err := artifacts.ListByHandlePrefix(context.Background(), gwmodels.AgentArtifactKinds, agentAPIArtifactHandlePrefix("checkout", "we_ther"), ouID)
+	got, err := artifacts.ListByAgent(context.Background(), gwmodels.AgentArtifactKinds, agent, ouID)
 
 	require.NoError(t, err)
 	gotUUIDs := make([]uuid.UUID, 0, len(got))

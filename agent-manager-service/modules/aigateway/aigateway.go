@@ -38,6 +38,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconfig"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwinit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmcp"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
@@ -175,6 +176,8 @@ func build(rt modkit.Runtime) (*gwwire.Gateway, error) {
 	// before anything reads them (see gwsvc.SetGatewayManifestCacheBackend).
 	gwsvc.SetGatewayManifestCacheBackend(gwwire.ProvideGatewayManifestCacheBackend(settings))
 	gwsvc.SetAgentCORSDefaults(settings.AgentCORS)
+	// The rows' hooks translate between stored ids and the names services use through the core.
+	gwmodels.UseCore(rt.DB(), rt.Core())
 	gw, err := gwwire.Initialize(rt.DB(), rt.Logger(), rt.Core(), settings)
 	if err != nil {
 		return nil, err

@@ -182,10 +182,10 @@ func (f *a2aFixture) replayedKeyNames(t *testing.T) []string {
 func (f *a2aFixture) platformAgent(t *testing.T) (gwmodels.ArtifactRef, agentExposureKey) {
 	t.Helper()
 	name := "agent-" + uuid.NewString()[:8]
-	artifact, err := ensureAgentEnvAPIArtifact(db.GetDB(), gwrepo.NewArtifactRepo(db.GetDB(), gwtest.NewSecrets()), f.sync.ouID, "proj",
-		name, f.env.String(), gwmodels.KindAgent)
-	require.NoError(t, err)
 	agentUUID := dbtest.EnsureAgent(t, db.GetDB(), f.sync.ouID, "proj", name)
+	artifact, err := ensureAgentEnvAPIArtifact(db.GetDB(), gwrepo.NewArtifactRepo(db.GetDB(), gwtest.NewSecrets()), f.sync.ouID,
+		agentUUID.String(), "proj", name, f.env.String(), gwmodels.KindAgent)
+	require.NoError(t, err)
 	return agentArtifactRef(artifact), agentExposureKey{
 		OUID: f.sync.ouID, ProjectName: "proj", AgentName: name, EnvironmentName: "dev", EnvironmentUUID: f.env,
 		AgentUUID: &agentUUID,
@@ -209,7 +209,7 @@ func TestAgentDeleteReachesTheOrgsGatewaysForAnArtifactWithNoRows(t *testing.T) 
 		a2aCardRepo: gwrepo.NewA2AAgentCardRepository(db.GetDB()), a2aPublisher: f.publisher, logger: testLogger(),
 	}
 
-	require.NoError(t, svc.deleteAgentAPIArtifact(context.Background(), key.OUID, key.ProjectName, key.AgentName, true))
+	require.NoError(t, svc.deleteAgentAPIArtifact(context.Background(), key.OUID, *key.AgentUUID))
 
 	var addressed []string
 	for _, evt := range f.hub.published {
@@ -290,8 +290,8 @@ func TestRemovingAProxiedEnvironmentsCardURLUndeploysAndDeletesTheProxyTogether(
 func TestPlacementPassPlacesAnExternalAgentFromItsProxyAlone(t *testing.T) {
 	f := newA2AFixture(t)
 	f.registerCard(t)
-	created, err := ensureAgentEnvAPIArtifact(db.GetDB(), gwrepo.NewArtifactRepo(db.GetDB(), gwtest.NewSecrets()), f.sync.ouID, "proj",
-		f.external.Name, f.env.String(), gwmodels.KindAgent)
+	created, err := ensureAgentEnvAPIArtifact(db.GetDB(), gwrepo.NewArtifactRepo(db.GetDB(), gwtest.NewSecrets()), f.sync.ouID,
+		f.external.ID, "proj", f.external.Name, f.env.String(), gwmodels.KindAgent)
 	require.NoError(t, err)
 	require.NoError(t, gwrepo.NewA2AProxyRepository(db.GetDB(), repositories.NewCoreReadAPI(db.GetDB()), gwtest.NewSecrets()).Upsert(context.Background(), &gwmodels.A2AProxy{
 		OUID: f.sync.ouID, ProjectName: "proj", AgentName: f.external.Name, EnvironmentName: "dev", EnvironmentUUID: f.env,

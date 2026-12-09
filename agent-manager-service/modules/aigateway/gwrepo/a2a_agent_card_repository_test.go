@@ -61,7 +61,9 @@ func inEnv(t *testing.T, card *gwmodels.A2AAgentCard, name string) *gwmodels.A2A
 func cleanupCard(t *testing.T, repo A2AAgentCardRepository, card *gwmodels.A2AAgentCard) {
 	t.Helper()
 	t.Cleanup(func() {
-		_ = repo.DeleteForAgent(context.Background(), card.OUID, card.ProjectName, card.AgentName)
+		if card.AgentUUID != nil {
+			db.GetDB().Where("org_id = ? AND agent_id = ?", card.OUID, *card.AgentUUID).Delete(&gwmodels.A2AAgentCard{})
+		}
 	})
 }
 
@@ -469,7 +471,7 @@ func TestA2AAgentCardGetAndDelete(t *testing.T) {
 	_, err = repo.Get(ctx, dev.OUID, dev.ProjectName, dev.AgentName, "Production")
 	require.NoError(t, err, "only that environment's row is gone")
 
-	require.NoError(t, repo.DeleteForAgent(ctx, dev.OUID, dev.ProjectName, dev.AgentName))
+	require.NoError(t, repo.DeleteForDeletedAgent(ctx, dev.OUID, *dev.AgentUUID, prod.EnvironmentUUID))
 	_, err = repo.Get(ctx, dev.OUID, dev.ProjectName, dev.AgentName, "Production")
 	assert.ErrorIs(t, err, ErrA2AAgentCardNotFound)
 }

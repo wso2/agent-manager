@@ -127,8 +127,8 @@ func TestFinalizeHooks(t *testing.T) {
 			return gwsvc.RecordAgentTeardown(tx, modkit.HookRequest{Tx: tx, OrgID: org, ID: agent, Object: map[string]any{"projectName": "p", "name": "a"}})
 		}))
 		assert.Zero(t, count(`SELECT COUNT(*) FROM mod_ai_gateway_agent_gateway_settings WHERE agent_id = ?`, agent))
-		assert.EqualValues(t, 1, count(`SELECT COUNT(*) FROM mod_ai_gateway_agent_teardowns WHERE agent_id = ? AND agent_name = 'a'`, agent),
-			"the names stay for the teardown")
+		assert.EqualValues(t, 1, count(`SELECT COUNT(*) FROM mod_ai_gateway_agent_teardowns WHERE agent_id = ? AND org_id = ?`, agent, org),
+			"the agent's teardown is recorded by its id")
 	})
 
 	t.Run("project", func(t *testing.T) {

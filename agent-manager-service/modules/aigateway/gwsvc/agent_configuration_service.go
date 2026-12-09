@@ -64,11 +64,14 @@ type AgentConfigurationService interface {
 		req gwmodels.UpdateAgentModelConfigRequest) (*gwmodels.AgentModelConfigResponse, error)
 	Delete(ctx context.Context, configUUID uuid.UUID, ouID, projectName, agentName string) error
 	DeleteMCP(ctx context.Context, configUUID uuid.UUID, ouID, projectName, agentName string) error
-	// DeleteForAgentDeletion removes all external proxy resources for a single LLM config during
+	// ListIDsForAgent lists the ids of the agent's configurations by the agent's id, so a deleted agent's teardown
+	// finds them.
+	ListIDsForAgent(ctx context.Context, ouID string, agentID uuid.UUID) ([]uuid.UUID, error)
+	// DeleteForAgentDeletion removes all external proxy resources for a single LLM config of the agent during
 	// agent deletion. It skips OC Component/Workload/ReleaseBinding env-var patching because the
 	// component itself is being torn down. isExternalAgent
 	// must be resolved once by the caller to avoid a GetComponent call per config.
-	DeleteForAgentDeletion(ctx context.Context, configUUID uuid.UUID, ouID, projectName, agentName string, isExternalAgent bool) error
+	DeleteForAgentDeletion(ctx context.Context, configUUID uuid.UUID, ouID string, agentID uuid.UUID, isExternalAgent bool) error
 
 	// ReconcileMCPBindingsForProxy binds agents to this MCP proxy in environments that
 	// have become deployable since their connection was configured — an agent promoted
@@ -2969,6 +2972,14 @@ func (s *agentConfigurationService) deleteLLMConfig(ctx context.Context, existin
 	return nil
 }
 
+// ListIDsForAgent lists the ids of the agent's configurations, oldest first.
+func (s *agentConfigurationService) ListIDsForAgent(ctx context.Context, ouID string, agentID uuid.UUID) ([]uuid.UUID, error) {
+	var ids []uuid.UUID
+	err := s.db.WithContext(ctx).Model(&gwmodels.AgentConfiguration{}).
+		Where("org_id = ? AND agent_id = ?", ouID, agentID).Order("created_at, id").Pluck("id", &ids).Error
+	return ids, err
+}
+
 // DeleteForAgentDeletion cleans up all external proxy resources for a single LLM config as part
 // of agent deletion. Compared to Delete, it skips:
 //   - GetComponent (caller resolves isExternalAgent once for all configs)
@@ -2976,7 +2987,7 @@ func (s *agentConfigurationService) deleteLLMConfig(ctx context.Context, existin
 //
 // Steps retained: revoke API keys → undeploy proxy deployments → delete proxy record → delete DB record.
 // Best-effort: individual step failures are logged but do not abort the overall agent deletion.
-func (s *agentConfigurationService) DeleteForAgentDeletion(ctx context.Context, configUUID uuid.UUID, ouID, projectName, agentName string, isExternalAgent bool) error {
+func (s *agentConfigurationService) DeleteForAgentDeletion(ctx context.Context, configUUID uuid.UUID, ouID string, agentID uuid.UUID, isExternalAgent bool) error {
 	existingConfig, err := s.agentConfigRepo.GetByUUID(ctx, configUUID, ouID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -2985,7 +2996,7 @@ func (s *agentConfigurationService) DeleteForAgentDeletion(ctx context.Context, 
 		return fmt.Errorf("failed to get configuration: %w", err)
 	}
 
-	if existingConfig.ProjectName != projectName || existingConfig.AgentID != agentName {
+	if existingConfig.AgentUUID != agentID {
 		return gwerr.ErrAgentConfigNotFound
 	}
 

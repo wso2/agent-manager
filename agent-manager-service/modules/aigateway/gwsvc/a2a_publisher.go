@@ -146,49 +146,23 @@ func (p *A2APublisher) publish(ctx context.Context, tx *gorm.DB, key agentExposu
 	return p.exposure.Publish(ctx, tx, p.kind, key, artifact, gwmodels.AgentExposureProtocolA2A)
 }
 
-// DropAgentArtifact deletes one of a deleted agent's per-environment artifacts with its exposure, proxy and card
-// rows in that environment, and writes its delete events, in tx. A REST or chat agent's artifact, never sent to a
-// gateway as an A2A Agent, gets no events; isA2AAgent is false also when the agent could not be read, and rows the
-// artifact was sent with then stand in for it.
+// DropAgentArtifact deletes one of a deleted agent's per-environment artifacts with the agent's exposure, proxy and
+// card rows in that environment, and writes its delete events, in tx.
 func (p *A2APublisher) DropAgentArtifact(
-	ctx context.Context, tx *gorm.DB, key agentExposureKey, artifact gwmodels.ArtifactRef, isA2AAgent bool,
+	ctx context.Context, tx *gorm.DB, ouID string, agentID, envUUID uuid.UUID, artifact gwmodels.ArtifactRef,
 ) error {
-	err := p.exposure.exposures(tx).DeleteForAgentEnv(ctx, key.OUID, key.ProjectName, key.AgentName, key.EnvironmentUUID)
-	if err != nil {
+	if err := p.exposure.exposures(tx).DeleteForDeletedAgent(ctx, ouID, agentID, envUUID); err != nil {
 		return fmt.Errorf("failed to delete the A2A agent's exposure: %w", err)
 	}
-	err = p.proxies(tx).Delete(ctx, key.OUID, key.ProjectName, key.AgentName, key.EnvironmentUUID)
-	if err != nil && !errors.Is(err, gwrepo.ErrA2AProxyNotFound) {
+	if err := p.proxies(tx).DeleteForDeletedAgent(ctx, ouID, agentID, envUUID); err != nil {
 		return fmt.Errorf("failed to delete the A2A proxy: %w", err)
 	}
 	if p.cardRepo != nil {
-		err := p.cardRepo.WithTx(tx).DeleteForAgentEnvUUID(ctx, key.OUID, key.ProjectName, key.AgentName, key.EnvironmentUUID)
-		if err != nil {
+		if err := p.cardRepo.WithTx(tx).DeleteForDeletedAgent(ctx, ouID, agentID, envUUID); err != nil {
 			return fmt.Errorf("failed to delete the A2A agent card: %w", err)
 		}
 	}
-	if !isA2AAgent {
-		sent, err := p.deploymentRepo.WithTx(tx).SentGateways(ctx, artifact.OUID, artifact.ArtifactUUID)
-		if err != nil {
-			return fmt.Errorf("failed to list the agent's gateways: %w", err)
-		}
-		if len(sent) == 0 {
-			return p.exposure.deleteArtifact(tx, artifact)
-		}
-	}
 	return p.exposure.DropArtifact(ctx, tx, artifact)
-}
-
-// DeleteForAgent drops the agent's exposure and proxy rows; deleteAgentAPIArtifact tells the gateways.
-func (p *A2APublisher) DeleteForAgent(ctx context.Context, ouID, projectName, agentName string) error {
-	var errs []error
-	if err := p.exposureRepo.DeleteForAgent(ctx, ouID, projectName, agentName); err != nil {
-		errs = append(errs, fmt.Errorf("failed to delete A2A agent exposures: %w", err))
-	}
-	if err := p.proxyRepo.DeleteForAgent(ctx, ouID, projectName, agentName); err != nil {
-		errs = append(errs, fmt.Errorf("failed to delete A2A proxies: %w", err))
-	}
-	return errors.Join(errs...)
 }
 
 // TeardownEnvironment removes a deleted environment's A2A rows and A2A agent artifacts, each artifact in one

@@ -123,49 +123,29 @@ func resolveResilienceTimeoutSeconds(existingConfig *gwmodels.AgentConfig, reque
 	return resolved, nil
 }
 
-// deleteAgentAPIArtifact removes the agent's per-environment API artifacts and
-// tells gateways holding an A2A Agent for them to drop it. It returns what it
-// could not remove; the component is already gone by then, so deleting the
-// agent again retries the rest. isA2AAgent is false for a REST or chat agent, and when the agent could not be
-// read; deployment rows then stand in for it.
-func (s *AgentGatewayService) deleteAgentAPIArtifact(ctx context.Context, ouID, projectName, agentName string, isA2AAgent bool) error {
-	err := s.cleanUpAgentAPIArtifacts(ctx, ouID, projectName, agentName, isA2AAgent)
+// deleteAgentAPIArtifact removes a deleted agent's per-environment API artifacts and tells the gateways holding
+// them to drop them. It returns what it could not remove, for the teardown's retry.
+func (s *AgentGatewayService) deleteAgentAPIArtifact(ctx context.Context, ouID string, agentID uuid.UUID) error {
+	err := s.cleanUpAgentAPIArtifacts(ctx, ouID, agentID)
 	if err != nil {
-		return fmt.Errorf("the agent was deleted but its A2A state was not fully removed; delete the agent again to retry: %w", err)
+		return fmt.Errorf("the agent was deleted but its A2A state was not fully removed: %w", err)
 	}
 	return nil
 }
 
 // cleanUpAgentAPIArtifacts is deleteAgentAPIArtifact's work. Each environment's artifact goes in one transaction
-// with its exposure, proxy and card rows and its delete events, so a failure leaves that environment whole for
-// the retry. The agent's rows in environments without an artifact go once every artifact is gone.
-func (s *AgentGatewayService) cleanUpAgentAPIArtifacts(ctx context.Context, ouID, projectName, agentName string, isA2AAgent bool) error {
-	// Listed by handle, not by pipeline: routing can put an artifact in any org environment.
-	prefix := agentAPIArtifactHandlePrefix(projectName, agentName)
-	artifacts, err := s.artifactRepo.ListByHandlePrefix(ctx, gwmodels.AgentArtifactKinds, prefix, ouID)
+// with the agent's exposure, proxy and card rows there and its delete events, so a failure leaves that environment
+// whole for the retry. The teardown deletes the agent's rows in environments without an artifact.
+func (s *AgentGatewayService) cleanUpAgentAPIArtifacts(ctx context.Context, ouID string, agentID uuid.UUID) error {
+	// Listed by agent, not by pipeline: routing can put an artifact in any org environment.
+	artifacts, err := s.artifactRepo.ListByAgent(ctx, gwmodels.AgentArtifactKinds, agentID, ouID)
 	if err != nil {
 		return fmt.Errorf("failed to list agent API artifacts for cleanup: %w", err)
 	}
-
 	var errs []error
 	for _, artifact := range artifacts {
-		key := agentExposureKey{OUID: ouID, ProjectName: projectName, AgentName: agentName}
-		if err := s.dropAgentArtifact(ctx, key, strings.TrimPrefix(artifact.Handle, prefix), artifact, isA2AAgent); err != nil {
+		if err := s.dropAgentArtifact(ctx, ouID, agentID, artifact); err != nil {
 			errs = append(errs, fmt.Errorf("failed to delete agent API artifact %s: %w", artifact.Handle, err))
-		}
-	}
-	if len(errs) > 0 {
-		return errors.Join(errs...)
-	}
-
-	if s.a2aPublisher != nil {
-		if err := s.a2aPublisher.DeleteForAgent(ctx, ouID, projectName, agentName); err != nil {
-			errs = append(errs, err)
-		}
-	}
-	if s.a2aCardRepo != nil {
-		if err := s.a2aCardRepo.DeleteForAgent(ctx, ouID, projectName, agentName); err != nil {
-			errs = append(errs, fmt.Errorf("failed to delete A2A agent card rows: %w", err))
 		}
 	}
 	return errors.Join(errs...)
@@ -173,46 +153,35 @@ func (s *AgentGatewayService) cleanUpAgentAPIArtifacts(ctx context.Context, ouID
 
 // dropAgentArtifact deletes one per-environment agent artifact, with the agent's A2A rows in its environment, writing
 // its delete events in the same transaction. An artifact whose handle names no environment UUID goes alone.
-func (s *AgentGatewayService) dropAgentArtifact(
-	ctx context.Context, key agentExposureKey, envID string, artifact *gwmodels.Artifact, isA2AAgent bool,
-) error {
-	if s.a2aPublisher == nil {
-		return s.artifactRepo.Delete(s.db, artifact.UUID.String())
-	}
-	envUUID, envErr := uuid.Parse(envID)
-	key.EnvironmentUUID = envUUID
+func (s *AgentGatewayService) dropAgentArtifact(ctx context.Context, ouID string, agentID uuid.UUID, artifact *gwmodels.Artifact) error {
+	envUUID, envErr := uuid.Parse(artifact.Handle[strings.LastIndex(artifact.Handle, "/")+1:])
 	return s.a2aPublisher.tx(ctx, func(tx *gorm.DB) error {
 		if envErr != nil {
 			return s.a2aPublisher.exposure.DropArtifact(ctx, tx, agentArtifactRef(artifact))
 		}
-		return s.a2aPublisher.DropAgentArtifact(ctx, tx, key, agentArtifactRef(artifact), isA2AAgent)
+		return s.a2aPublisher.DropAgentArtifact(ctx, tx, ouID, agentID, envUUID, agentArtifactRef(artifact))
 	})
 }
 
-// revokeAgentConfigurations deletes an agent's LLM and MCP configurations, revoking their proxy credentials,
+// revokeAgentConfigurations deletes a deleted agent's LLM and MCP configurations, revoking their proxy credentials,
 // and then its AI application records. Each configuration is tried once; what fails keeps its row, so a
-// retry finds it again. The agent may already be deleted: its names come from its teardown row.
-func (s *AgentGatewayService) revokeAgentConfigurations(ctx context.Context, ouID, projectName, agentName string) error {
-	listResp, err := s.agentConfigurationService.List(ctx, ouID, projectName, agentName, 1000, 0)
+// retry finds it again.
+func (s *AgentGatewayService) revokeAgentConfigurations(ctx context.Context, ouID string, agentID uuid.UUID) error {
+	configs, err := s.agentConfigurationService.ListIDsForAgent(ctx, ouID, agentID)
 	if err != nil {
 		return fmt.Errorf("list agent configurations: %w", err)
 	}
 	var errs []error
-	for _, cfg := range listResp.Configs {
-		configUUID, err := uuid.Parse(cfg.UUID)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("configuration %s: %w", cfg.UUID, err))
-			continue
-		}
+	for _, configUUID := range configs {
 		// Lite registers external agents only.
-		if err := s.agentConfigurationService.DeleteForAgentDeletion(ctx, configUUID, ouID, projectName, agentName, true); err != nil && !errors.Is(err, gwerr.ErrAgentConfigNotFound) {
-			errs = append(errs, fmt.Errorf("revoke configuration %s: %w", cfg.Name, err))
+		if err := s.agentConfigurationService.DeleteForAgentDeletion(ctx, configUUID, ouID, agentID, true); err != nil && !errors.Is(err, gwerr.ErrAgentConfigNotFound) {
+			errs = append(errs, fmt.Errorf("revoke configuration %s: %w", configUUID, err))
 		}
 	}
 	if len(errs) > 0 {
 		return errors.Join(errs...)
 	}
-	if err := s.aiApplicationService.DeleteAllByAgent(ctx, ouID, projectName, agentName); err != nil {
+	if err := s.aiApplicationService.DeleteAllByAgent(ctx, ouID, agentID); err != nil {
 		return fmt.Errorf("delete AI applications: %w", err)
 	}
 	return nil
@@ -636,7 +605,7 @@ func (s *AgentGatewayService) agentEnvArtifactFunc(
 		return nil
 	}
 	return func(tx *gorm.DB) (*gwmodels.Artifact, error) {
-		artifact, err := ensureExposedAgentEnvAPIArtifact(tx, s.artifactRepo, ouID, projectName, agentName, envUUID, shape)
+		artifact, err := ensureExposedAgentEnvAPIArtifact(tx, s.artifactRepo, ouID, agent.ID, projectName, agentName, envUUID, shape)
 		if err != nil {
 			return nil, fmt.Errorf("failed to ensure the agent's API artifact for environment %s: %w", envUUID, err)
 		}

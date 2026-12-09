@@ -43,13 +43,10 @@ CREATE TABLE mod_ai_gateway_agent_gateway_settings (
 CREATE TABLE mod_ai_gateway_agent_teardowns (
     agent_id TEXT NOT NULL,
     org_id TEXT NOT NULL,
-    project_name TEXT NOT NULL,
-    agent_name TEXT NOT NULL,
     last_error TEXT,
     created_at TIMESTAMP NOT NULL,
     updated_at TIMESTAMP NOT NULL,
-    CONSTRAINT pk_mod_ai_gateway_agent_teardowns PRIMARY KEY (agent_id),
-    CONSTRAINT uq_mod_ai_gateway_agent_teardowns_org_id_project_name__49fd1520 UNIQUE (org_id, project_name, agent_name)
+    CONSTRAINT pk_mod_ai_gateway_agent_teardowns PRIMARY KEY (agent_id)
 );
 
 CREATE TABLE mod_ai_gateway_gateways (
@@ -175,6 +172,7 @@ CREATE TABLE mod_ai_gateway_artifacts (
     name TEXT NOT NULL,
     version TEXT NOT NULL,
     in_catalog INTEGER NOT NULL,
+    agent_id TEXT,
     created_at TIMESTAMP NOT NULL,
     updated_at TIMESTAMP NOT NULL,
     CONSTRAINT pk_mod_ai_gateway_artifacts PRIMARY KEY (id),
@@ -184,6 +182,7 @@ CREATE TABLE mod_ai_gateway_artifacts (
     CONSTRAINT ck_mod_ai_gateway_artifacts_1 CHECK (in_catalog IN (0, 1)),
     CONSTRAINT ck_mod_ai_gateway_artifacts_2 CHECK (kind IN ('RestApi', 'WebSubAPI', 'LlmProvider', 'LlmProxy', 'Agent', 'McpProxy', 'McpProxyMapping'))
 );
+CREATE INDEX idx_mod_ai_gateway_artifacts_agent_id ON mod_ai_gateway_artifacts (agent_id);
 
 CREATE TABLE mod_ai_gateway_artifact_deployments (
     id TEXT NOT NULL,

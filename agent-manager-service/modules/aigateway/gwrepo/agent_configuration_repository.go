@@ -18,6 +18,7 @@ package gwrepo
 
 import (
 	"context"
+	"errors"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 
@@ -38,14 +39,6 @@ type AgentConfigurationRepository interface {
 	// GetByUUID retrieves configuration by UUID
 	GetByUUID(ctx context.Context, configUUID uuid.UUID, ouID string) (*gwmodels.AgentConfiguration, error)
 
-	// GetByAgentID retrieves configuration by agent ID. An agent can have
-	// several configuration rows of the same type (e.g. one per bound MCP
-	// proxy — see ListMCPConfigsByAgent's doc comment), so this returns an
-	// ARBITRARY single row when more than one exists; callers that need
-	// every row of a given type must use ListMCPConfigsByAgent (MCP) or
-	// ListByAgentAndType instead.
-	GetByAgentID(ctx context.Context, agentID, ouID string) (*gwmodels.AgentConfiguration, error)
-
 	// ListMCPConfigsByAgent returns every MCP-type AgentConfiguration row for
 	// one agent, each fully preloaded with its EnvMCPMappings (and their
 	// MCPProxy/Artifact) — one row per MCP proxy the agent is configured
@@ -53,7 +46,7 @@ type AgentConfigurationRepository interface {
 	// AgentConfiguration row, all sharing TypeID=AgentConfigTypeIDMCP).
 	// Callers that need the full set of MCP proxies an agent is bound to
 	// (e.g. resolving the union of every proxy's scopes) must use this
-	// instead of GetByAgentID, which only ever returns one arbitrary row.
+	// instead of reading a single row.
 	ListMCPConfigsByAgent(ctx context.Context, ouID, projectName, agentID string) ([]gwmodels.AgentConfiguration, error)
 
 	// ListMCPConfigsByProxy returns every MCP-type AgentConfiguration row in the
@@ -170,24 +163,14 @@ func (r *agentConfigurationRepository) GetByUUID(ctx context.Context, configUUID
 	return &config, err
 }
 
-// GetByAgentID loads an agent's configuration with the same relations as GetByUUID. agentID is the agent's name,
-// which is unique in its organization.
-func (r *agentConfigurationRepository) GetByAgentID(ctx context.Context, agentID, ouID string) (*gwmodels.AgentConfiguration, error) {
-	var config gwmodels.AgentConfiguration
-	err := withRelations(r.db.WithContext(ctx), true).
-		Where("org_id = ? AND agent_id IN (?)", ouID,
-			r.db.Session(&gorm.Session{NewDB: true}).Table("agents").Select("id").Where("org_id = ? AND name = ?", ouID, agentID)).
-		First(&config).Error
-	if err == nil {
-		backfillLLMProxyHandles(&config)
-	}
-	return &config, err
-}
-
 // byAgent narrows q to one agent's configurations.
 func (r *agentConfigurationRepository) byAgent(q *gorm.DB, ouID, projectName, agentName string) *gorm.DB {
-	return q.Where("mod_ai_gateway_agent_model_configs.org_id = ? AND mod_ai_gateway_agent_model_configs.agent_id IN (?)", ouID,
-		gwmodels.AgentIDQuery(r.db, ouID, projectName, agentName))
+	id, err := gwmodels.AgentIDByNames(q, ouID, projectName, agentName)
+	if err != nil && !errors.Is(err, gwmodels.ErrAgentRefNotFound) {
+		_ = q.AddError(err)
+		return q
+	}
+	return q.Where("mod_ai_gateway_agent_model_configs.org_id = ? AND mod_ai_gateway_agent_model_configs.agent_id = ?", ouID, id)
 }
 
 // ListMCPConfigsByAgent lists an agent's MCP configurations with their mappings, proxies and

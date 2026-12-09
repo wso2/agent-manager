@@ -65,7 +65,9 @@ func newTestProxyIn(t *testing.T, env, agentName string) *gwmodels.A2AProxy {
 func cleanupProxy(t *testing.T, repo A2AProxyRepository, proxy *gwmodels.A2AProxy) {
 	t.Helper()
 	t.Cleanup(func() {
-		_ = repo.DeleteForAgent(context.Background(), proxy.OUID, proxy.ProjectName, proxy.AgentName)
+		if agentID, err := gwmodels.AgentIDByNames(db.GetDB(), proxy.OUID, proxy.ProjectName, proxy.AgentName); err == nil {
+			_, _ = repo.(*a2aProxyRepository).deleteProxies(context.Background(), "org_id = ? AND agent_id = ?", proxy.OUID, agentID)
+		}
 	})
 }
 
@@ -147,7 +149,9 @@ func TestA2AProxyDeletesForAgentAndEnvironment(t *testing.T) {
 	_, err = repo.GetByEnvUUID(ctx, dev.OUID, dev.ProjectName, dev.AgentName, dev.EnvironmentUUID)
 	require.NoError(t, err, "another environment's row stays")
 
-	require.NoError(t, repo.DeleteForAgent(ctx, dev.OUID, dev.ProjectName, dev.AgentName))
+	agentID, err := gwmodels.AgentIDByNames(db.GetDB(), dev.OUID, dev.ProjectName, dev.AgentName)
+	require.NoError(t, err)
+	require.NoError(t, repo.DeleteForDeletedAgent(ctx, dev.OUID, agentID, dev.EnvironmentUUID))
 	_, err = repo.GetByEnvUUID(ctx, dev.OUID, dev.ProjectName, dev.AgentName, dev.EnvironmentUUID)
 	assert.ErrorIs(t, err, ErrA2AProxyNotFound)
 }

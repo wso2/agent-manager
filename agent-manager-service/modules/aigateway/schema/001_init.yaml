@@ -31,19 +31,17 @@ tables:
       - {name: updated_at, type: time}
     primary_key: [agent_id, environment_id]
 
-  # Deleted agents whose gateway state is still being revoked. The rows keep
-  # the agent's names so the revocation finds them after the agent is gone.
+  # Deleted agents whose gateway state is still being revoked. The revocation
+  # finds the agent's rows by its id, so an agent created with the same name
+  # meanwhile keeps its own.
   - name: mod_ai_gateway_agent_teardowns
     columns:
       - {name: agent_id, type: id}
       - {name: org_id, type: id}
-      - {name: project_name, type: text, size: 255}
-      - {name: agent_name, type: text, size: 255}
       - {name: last_error, type: text, size: 2000, nullable: true}
       - {name: created_at, type: time}
       - {name: updated_at, type: time}
     primary_key: [agent_id]
-    unique: [[org_id, project_name, agent_name]]
 
   # --- Gateways -----------------------------------------------------------------------------
 
@@ -174,10 +172,13 @@ tables:
       - {name: name, type: text, size: 255}
       - {name: version, type: text, size: 30}
       - {name: in_catalog, type: bool}
+      # The agent of a per-environment agent artifact, which its teardown deletes.
+      - {name: agent_id, type: id, nullable: true}
       - {name: created_at, type: time}
       - {name: updated_at, type: time}
     primary_key: [id]
     unique: [[org_id, handle], [org_id, name, version], [org_id, id]]
+    indexes: [[agent_id]]
     checks:
       - "kind IN ('RestApi', 'WebSubAPI', 'LlmProvider', 'LlmProxy', 'Agent', 'McpProxy', 'McpProxyMapping')"
 

@@ -82,10 +82,6 @@ func TestCovAgentConfigurationRepoLifecycle(t *testing.T) {
 	assert.Equal(t, proxyHandle, got.EnvMappings[0].LLMProxy.Handle)
 	_, err = repo.GetByUUID(context.Background(), llm1.UUID, newOrg(t))
 	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
-	byAgentName, err := repo.GetByAgentID(context.Background(), "billing", ou)
-	require.NoError(t, err)
-	assert.Equal(t, "llm-billing", byAgentName.Name)
-
 	all, err := repo.List(context.Background(), ou, 10, 0)
 	require.NoError(t, err)
 	assert.Len(t, all, 4)
