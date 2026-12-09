@@ -157,68 +157,70 @@ export function CostOverview({
     );
   }
 
+  // One placeholder for the tiles and the chart under the filters, not one for each.
+  if (isLoading) {
+    return (
+      <Stack spacing={2.5}>
+        <CostFilterBar selection={selection} />
+        <LoadingBox label="Loading cost" height={[104, 440]} />
+      </Stack>
+    );
+  }
+
   return (
     <Stack spacing={2.5}>
       <CostFilterBar selection={selection} />
 
       <Grid container spacing={2}>
-        {isLoading ? (
-          <Grid size={{ xs: 12 }}>
-            <LoadingBox label="Loading cost" height={104} />
-          </Grid>
-        ) : (
-          <>
-            <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
-              <Tile
-                label={`This month (${thisMonth}) so far`}
-                value={formatUsdCents(current)}
-                // This month so far against the whole of last month, even when that was $0.
-                caption={formatCostChange(last, current, lastMonth)}
-                highlight
-              />
-            </Grid>
-            <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
-              <Tile
-                label={`Last month (${lastMonth})`}
-                value={formatUsdCents(last)}
-                caption={
-                  months.length > 2
-                    ? formatCostChange(
-                        beforeLast,
-                        last,
-                        monthLabel(months[months.length - 3]),
-                      )
-                    : undefined
-                }
-              />
-            </Grid>
-            <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
-              <Tile
-                label={`Last 3 months (${firstMonth}–${thisMonth})`}
-                value={formatUsdCents(threeMonths)}
-                caption={`Includes ${thisMonth} so far`}
-              />
-            </Grid>
-            <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
-              <Tile
-                label={`Requests charged $0 (${firstMonth}–${thisMonth})`}
-                value={String(missing + unavailable)}
-                caption={`${missing} no price · ${unavailable} no usage`}
-                action={
-                  unpricedHref && (
-                    <Link
-                      component={RouterLink}
-                      to={`${unpricedHref}?${searchParams.toString()}`}
-                      underline="hover"
-                    >
-                      Details
-                    </Link>
+        <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
+          <Tile
+            label={`This month (${thisMonth}) so far`}
+            value={formatUsdCents(current)}
+            // This month so far against the whole of last month, even when that was $0.
+            caption={formatCostChange(last, current, lastMonth)}
+            highlight
+          />
+        </Grid>
+        <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
+          <Tile
+            label={`Last month (${lastMonth})`}
+            value={formatUsdCents(last)}
+            caption={
+              months.length > 2
+                ? formatCostChange(
+                    beforeLast,
+                    last,
+                    monthLabel(months[months.length - 3]),
                   )
-                }
-              />
-            </Grid>
-          </>
-        )}
+                : undefined
+            }
+          />
+        </Grid>
+        <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
+          <Tile
+            label={`Last 3 months (${firstMonth}–${thisMonth})`}
+            value={formatUsdCents(threeMonths)}
+            caption={`Includes ${thisMonth} so far`}
+          />
+        </Grid>
+        <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
+          <Tile
+            label={`Requests charged $0 (${firstMonth}–${thisMonth})`}
+            value={String(missing + unavailable)}
+            caption={`${missing} no price · ${unavailable} no usage`}
+            action={
+              unpricedHref && (
+                <Link
+                  component={RouterLink}
+                  to={`${unpricedHref}?${searchParams.toString()}`}
+                  underline="hover"
+                >
+                  Details
+                </Link>
+              )
+            }
+          />
+        </Grid>
       </Grid>
 
       <Card variant="outlined">
@@ -226,9 +228,7 @@ export function CostOverview({
           <Typography variant="subtitle1" sx={{ mb: 1 }}>
             Monthly cost (USD)
           </Typography>
-          {isLoading ? (
-            <LoadingBox label="Loading cost" height={396} />
-          ) : groups.length === 0 ? (
+          {groups.length === 0 ? (
             <StateNotice
               compact
               icon={ChartColumnStacked}
