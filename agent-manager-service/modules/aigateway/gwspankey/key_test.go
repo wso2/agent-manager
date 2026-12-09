@@ -29,6 +29,8 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 )
 
 // rsaPublic is jwk's RSA public key.
@@ -79,6 +81,11 @@ func TestMintSignsAGatewayKeyThatOnlyItsPublicKeyChecks(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(other.PublicKey), &jwk))
 	_, err = jwt.Parse(token, func(*jwt.Token) (any, error) { return rsaPublic(t, jwk), nil })
 	require.Error(t, err, "another key's public key must not check this gateway key")
+}
+
+func TestKeysNameTheIssuerAndAudienceTheCollectorChecks(t *testing.T) {
+	assert.Equal(t, obsproto.GatewayKeyIssuer, Issuer)
+	assert.Equal(t, obsproto.GatewayKeyAudience, Audience)
 }
 
 func TestKeyIDReadsTheHeaderKid(t *testing.T) {
