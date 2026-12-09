@@ -691,8 +691,7 @@ def render_svg(viewbox=None, width=None):
              "destinations. Modules keep theirs by path",
              "(the AI Gateway's LLM providers, LLM proxies,",
              "MCP endpoints and A2A proxies, owner kind",
-             "mod:ai-gateway), deleted with the owning row",
-             "or when the module is purged.",
+             "mod:ai-gateway), deleted with the owning row.",
              "",
              "Production can keep values in an external",
              "vault instead (provider + external_ref)."]

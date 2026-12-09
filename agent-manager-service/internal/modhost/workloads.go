@@ -496,6 +496,5 @@ func (h *Host) reported(ctx context.Context, module string, hr modkit.HealthRepo
 		}
 	}()
 	rt := h.runtime(module, h.current())
-	rt.pinned = true
 	return hr.Health(ctx, rt)
 }

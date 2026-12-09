@@ -194,3 +194,9 @@ func TestSecretShowUnknown(t *testing.T) {
 	assert.ErrorContains(t, err, "admin-password")
 	assert.Empty(t, b.String())
 }
+
+// The modules list is read at boot: the help must not promise live changes.
+func TestUsageSaysModuleChangesNeedARestart(t *testing.T) {
+	assert.NotContains(t, usage, "without a restart")
+	assert.Contains(t, usage, "a change takes a restart")
+}

@@ -68,10 +68,10 @@ const usage = `Usage: %[1]s [--config amp.yaml] <command>
   %[1]s health [--url URL] [--timeout 5s]          exit 0 when the running server's /healthz answers 200
   %[1]s version
 
-Module changes take effect on running servers within seconds, without a restart.
 Settings come from the environment and, for anything it leaves unset, from the
 configuration file: --config, else $AMP_CONFIG, else ./amp.yaml if present.
-A modules: list there (or $AMP_MODULES) is applied by the server at boot.
+The modules that are on are its modules: list (or $AMP_MODULES); the server
+reads it at boot, so a change takes a restart.
 The -init-thunder=DIR, -init-gateway=DIR and -init-fileauth=DIR flags of earlier releases still work.
 `
 

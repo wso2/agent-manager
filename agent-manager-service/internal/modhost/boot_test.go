@@ -180,3 +180,26 @@ func TestBootRefusesAnUnmigratedDatabase(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "t-later-schema: 1")
 }
+
+// A module looks another module's capability up when it needs it, not in
+// Start: there it finds nothing, whichever module starts first, so the
+// mistake shows on every boot instead of depending on module names.
+func TestLookupDuringStartFindsNoModuleCapability(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	provider := &testModule{manifest: manifest("t-a-provider"), start: func(rt modkit.Runtime) error {
+		rt.Provide("x/v1", struct{}{})
+		return nil
+	}}
+	var found atomic.Bool
+	consumer := &testModule{manifest: manifest("t-b-consumer"), start: func(rt modkit.Runtime) error {
+		_, ok := rt.Capability("x/v1")
+		found.Store(ok)
+		return nil
+	}}
+	h := migrated(t, ctx, []modkit.Module{provider, consumer})
+	require.NoError(t, h.Boot(ctx, []string{"t-a-provider", "t-b-consumer"}))
+	assert.False(t, found.Load(), "not found during Start, though its provider started first")
+	_, ok := h.Capability("x/v1")
+	assert.True(t, ok, "found once every module has started")
+}

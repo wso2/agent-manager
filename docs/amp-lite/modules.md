@@ -349,7 +349,7 @@ type Source interface {
 ```
 
 - The provider registers it in `Start` with `modkit.Provide(rt, subplanv1.ID, impl)`. A wrong type does not compile. Two modules that are on providing one id stop the server at boot.
-- A consumer resolves it with `modkit.Lookup(rt, subplanv1.ID)` **when it needs it**, not once in `Start`: modules start in name order, so a provider may start after its consumer. The core does the same with `coreext.Lookup[T](id)`.
+- A consumer resolves it with `modkit.Lookup(rt, subplanv1.ID)` **when it needs it**, not once in `Start`: during `Start` a lookup finds only the core's capabilities, whatever order modules start in. The core does the same with `coreext.Lookup[T](id)`.
 - `ok` is false when no module that is on provides it, so handle that: carry on without it, or answer with a 400 naming the capability. Nothing is declared in the manifest, and there is no start order between modules.
 - Two modules that call each other both ways use one capability each (the plans module provides `subscription.plans/v1`, the gateway `subscription.plan-offers/v1`).
 - An event a contract carries is declared in the contract with `modkit.ContractEvent("ai-hub.subscription_changed")`, so a module can subscribe to it whether or not the module that raises it is compiled in.
@@ -392,7 +392,7 @@ amp module credential <module> <workload> [--subject S] [--out FILE]
 - It prints the credential once on stdout (the id and subject go to stderr). With `--out`, it writes the credential to FILE, readable by its owner only; if FILE already holds one it is kept and nothing is minted, so a bootstrap step can run on every start.
 - `--subject` names who uses it (default: the workload's name). Tokens carry it as their subject.
 - The module must be active. Only a hash of the secret is stored, in `workload_credentials`.
-- A module mints its own with `rt.IssueCredential(ctx, modkit.CredentialRequest{Workload, Subject, OrgID})`, for example one per registered runtime, and revokes one with `rt.RevokeCredential`. Revoking refuses the credential's next heartbeat and drops its instances from health; tokens already issued stay valid until they expire. Purging a module (`amp module uninstall --purge`) revokes all its credentials.
+- A module mints its own with `rt.IssueCredential(ctx, modkit.CredentialRequest{Workload, Subject, OrgID})`, for example one per registered runtime, and revokes one with `rt.RevokeCredential`. Revoking refuses the credential's next heartbeat and drops its instances from health; tokens already issued stay valid until they expire.
 
 ### Heartbeat
 
@@ -584,7 +584,7 @@ The console's pages live in UI modules under `console/workspaces/ui-modules/<mod
 1. Create the page package and its `plugin.ts`, list it in the UI module's `src/index.ts`, and, for a new UI module, add it to `builtinModules` in `console/workspaces/core-ui/src/plugins/builtinModules.ts`. [console/AGENTS.md](../../console/AGENTS.md) has the recipe.
 2. List each page in the backend module's `UI.Pages` as `<UI module>/<plugin id>`.
 
-After sign-in the console reads `GET /api/v1/ui-manifest`. A UI module with no listed page is hidden, and so is every unlisted page; `acp-core` is always on. The manifest is read once per sign-in, so a module enabled later shows after the user signs in again.
+After sign-in the console reads `GET /api/v1/ui-manifest`. A UI module with no listed page is hidden, and so is every unlisted page; `acp-core` is always on. The manifest is read once per sign-in, so a module a restart turned on shows after the user signs in again.
 
 ## Operating modules
 

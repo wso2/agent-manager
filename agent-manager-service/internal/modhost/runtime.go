@@ -48,9 +48,6 @@ type runtime struct {
 
 	// building is true while Start runs, when v is not yet the current snapshot.
 	building atomic.Bool
-	// pinned runtimes resolve capabilities from v, the snapshot they were
-	// made for, rather than the current one.
-	pinned bool
 
 	mu   sync.Mutex
 	errs []error
@@ -476,14 +473,19 @@ func (r *runtime) Provide(capability string, impl any) {
 	r.v.capBy[capability] = r.name
 }
 
-// Capability resolves when it is called: after boot against the started
-// modules, during Start against those started so far.
+// Capability resolves when it is called, against the started modules. During
+// Start it finds only the core's capabilities: modules start in name order, so
+// a module's capability found there would depend on names. Look it up when it
+// is needed instead.
 func (r *runtime) Capability(name string) (any, bool) {
-	v := r.h.current()
-	if r.pinned || r.building.Load() {
-		v = r.v
+	if r.building.Load() {
+		if r.v.capBy[name] != coreProvider {
+			return nil, false
+		}
+		impl, ok := r.v.caps[name]
+		return impl, ok
 	}
-	impl, ok := v.caps[name]
+	impl, ok := r.h.current().caps[name]
 	return impl, ok
 }
 
