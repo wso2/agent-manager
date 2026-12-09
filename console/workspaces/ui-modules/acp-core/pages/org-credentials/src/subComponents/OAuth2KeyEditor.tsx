@@ -1,0 +1,431 @@
+/**
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+ *
+ * Choreo Labs LLC licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+import { type FormEvent, useMemo, useState } from "react";
+import { Alert, Box, Button, Grid, MenuItem, Skeleton, Stack, Typography } from "@wso2/oxygen-ui";
+import { AlertTriangle, Check, KeyRound } from "@wso2/oxygen-ui-icons-react";
+import { generatePath, useLocation, useNavigate, useParams } from "react-router-dom";
+import {
+  extractServerErrorMessage,
+  useCreateOAuth2Key,
+  useGetOAuth2Key,
+  useListIdps,
+  useUpdateOAuth2Key,
+} from "@agent-management-platform/api-client";
+import { useUnsavedChangesGuard } from "@agent-management-platform/shared-component";
+import {
+  FormGridSpacer,
+  LoadErrorNotice,
+  PageLayout,
+  StateNotice,
+  TextInput,
+  returnToState,
+  useReturnTo,
+} from "@agent-management-platform/views";
+import {
+  absoluteRouteMap,
+  IDP_TYPE_PROVISION,
+  type Idp,
+  type OAuth2Key,
+} from "@agent-management-platform/types";
+import {
+  initialKeyPropertyValues,
+  isKeyPropertyRequired,
+  keyPropertyErrors,
+  keyPropertyValuesFrom,
+  oauth2KeyHandle,
+  toKeyProperties,
+  type KeyPropertyValues,
+} from "../form/keyProperties";
+import { CopyField } from "./CopyField";
+import { KeyPropertyField } from "./KeyPropertyField";
+
+const SHORT = { xs: 12, md: 6, xl: 4 } as const;
+const LONG = { xs: 12, xl: 8 } as const;
+
+/**
+ * `generate`: register a client on an identity provider the platform registers on (the API
+ * Portal's Register). `import`: record a client made in a provision one. `edit`: change an
+ * existing key's client.
+ */
+export type OAuth2KeyEditorMode = "generate" | "import" | "edit";
+
+const PAGE_TITLE: Record<OAuth2KeyEditorMode, string> = {
+  generate: "Register OAuth2 Client",
+  import: "Import an Existing Client",
+  edit: "Update OAuth2 Key",
+};
+
+/**
+ * The key's credentials, as the API Portal shows them: for a key just created, and for an update
+ * the identity provider answered with a replacement secret. The secret is in this response only.
+ */
+function IssuedKey({
+  issued,
+  rotated,
+  imported,
+  onDone,
+}: {
+  issued: OAuth2Key;
+  rotated: boolean;
+  /** Recorded for a client made in the identity server: the platform never sees its secret. */
+  imported: boolean;
+  onDone: () => void;
+}) {
+  return (
+    <Stack spacing={3} sx={{ maxWidth: { xl: "66%" } }}>
+      <Stack direction="row" spacing={1.5} alignItems="center">
+        <Check size={24} />
+        <Box>
+          <Typography variant="h6">
+            {rotated
+              ? "New Consumer Secret Issued"
+              : imported
+                ? "OAuth2 Client Imported"
+                : "OAuth2 Key Created"}
+          </Typography>
+          <Typography variant="body2" color="text.secondary">
+            {rotated ? (
+              "The update replaced this key's secret. The previous one no longer works."
+            ) : (
+              <>
+                {imported ? "Recorded for " : "Registered on "}
+                <strong>{issued.idpName}</strong>.
+              </>
+            )}
+          </Typography>
+        </Box>
+      </Stack>
+      <Grid container spacing={2.5}>
+        <Grid size={LONG}>
+          <CopyField label="Consumer Key" value={issued.consumerKey} />
+        </Grid>
+        <FormGridSpacer />
+        {issued.consumerSecret ? (
+          <>
+            <Grid size={LONG}>
+              <CopyField label="Consumer Secret" value={issued.consumerSecret} />
+            </Grid>
+            <FormGridSpacer />
+            <Grid size={LONG}>
+              <Alert severity="warning">
+                Copy the secret now. The identity provider returns it only in this response and
+                cannot be asked for it again.
+              </Alert>
+            </Grid>
+            <FormGridSpacer />
+          </>
+        ) : (
+          <>
+            <Grid size={LONG}>
+              <Alert severity="info">
+                {imported
+                  ? `The platform never receives this client's secret. Use the one ${issued.idpName} issued when the application was created.`
+                  : "No secret was issued — this is a public client."}
+              </Alert>
+            </Grid>
+            <FormGridSpacer />
+          </>
+        )}
+      </Grid>
+      <Box>
+        <Button variant="contained" onClick={onDone}>
+          Done
+        </Button>
+      </Box>
+    </Stack>
+  );
+}
+
+function OAuth2KeyForm({
+  orgName,
+  idps,
+  mode,
+  stored,
+  returnTo,
+}: {
+  orgName: string;
+  idps: Idp[];
+  mode: OAuth2KeyEditorMode;
+  /** The key being edited, with its properties read from its identity provider. */
+  stored?: OAuth2Key;
+  returnTo: string;
+}) {
+  const navigate = useNavigate();
+  const create = useCreateOAuth2Key();
+  const update = useUpdateOAuth2Key();
+  const save = stored ? update : create;
+  const startFor = (idp: Idp | undefined) =>
+    stored
+      ? keyPropertyValuesFrom(idp?.keyProperties ?? [], stored.properties)
+      : initialKeyPropertyValues(idp?.keyProperties ?? []);
+  const [idpId, setIdpId] = useState(stored?.idpId ?? idps[0].id);
+  const [values, setValues] = useState<KeyPropertyValues>(() =>
+    startFor(idps.find((i) => i.id === (stored?.idpId ?? idps[0].id))),
+  );
+  const [initialSnapshot, setInitialSnapshot] = useState(() => JSON.stringify(values));
+  const [issued, setIssued] = useState<OAuth2Key | null>(null);
+
+  const idp = idps.find((i) => i.id === idpId) ?? idps[0];
+  const properties = idp.keyProperties;
+  const externallyManaged = idp.type === IDP_TYPE_PROVISION;
+  const errors = useMemo(() => keyPropertyErrors(properties, values), [properties, values]);
+  const isDirty = !issued && JSON.stringify(values) !== initialSnapshot;
+  const { allowNavigation } = useUnsavedChangesGuard(isDirty);
+
+  const chooseIdp = (id: string) => {
+    const next = startFor(idps.find((i) => i.id === id));
+    setIdpId(id);
+    setValues(next);
+    setInitialSnapshot(JSON.stringify(next));
+  };
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (Object.keys(errors).length > 0) return;
+    const keyProperties = toKeyProperties(properties, values);
+    try {
+      if (stored) {
+        const saved = await update.mutateAsync({
+          params: { orgName, keyId: stored.id },
+          body: { idpId: stored.idpId, properties: keyProperties },
+        });
+        if (saved.consumerSecret) setIssued(saved);
+        else allowNavigation(() => navigate(returnTo));
+        return;
+      }
+      setIssued(
+        await create.mutateAsync({
+          params: { orgName },
+          body: { id: oauth2KeyHandle(keyProperties), idpId, properties: keyProperties },
+        }),
+      );
+    } catch {
+      // Shown above the form.
+    }
+  };
+
+  if (issued) {
+    return (
+      <IssuedKey
+        issued={issued}
+        rotated={Boolean(stored)}
+        imported={externallyManaged}
+        onDone={() => navigate(returnTo)}
+      />
+    );
+  }
+
+  const saveError = save.error
+    ? (extractServerErrorMessage(save.error) ??
+      (stored ? "Could not update the key." : "Could not create the OAuth2 key."))
+    : null;
+  // How keys come about on the chosen identity provider, as the API Portal words it; an update
+  // says what it changes instead.
+  const hint = externallyManaged
+    ? stored
+      ? `Only the name changes here. The application itself is managed in ${idp.displayName}.`
+      : `Create the application in ${idp.displayName} first, then paste its client id below. ` +
+        "No secret is issued here."
+    : stored
+      ? `The changes are made to the application at ${idp.displayName}. Its consumer key stays ` +
+        "the same."
+      : `${idp.displayName} will create the application and show you its client secret once. ` +
+        "The secret is not stored.";
+
+  return (
+    <Box component="form" onSubmit={handleSubmit} noValidate>
+      <Stack spacing={3}>
+        {saveError && <Alert severity="error">{saveError}</Alert>}
+        <Grid container spacing={2.5}>
+          <Grid size={SHORT}>
+            <TextInput
+              select
+              id="oauth2-key-identity-provider"
+              label="Identity Provider"
+              size="small"
+              value={idpId}
+              onChange={(e) => chooseIdp(e.target.value)}
+              disabled={Boolean(stored) || save.isPending}
+              helperText={idp.description}
+            >
+              {idps.map((i) => (
+                <MenuItem key={i.id} value={i.id}>
+                  {i.displayName}
+                </MenuItem>
+              ))}
+            </TextInput>
+          </Grid>
+          <FormGridSpacer columns={8} />
+          <Grid size={LONG}>
+            <Alert severity="info">{hint}</Alert>
+          </Grid>
+          <FormGridSpacer />
+          {properties.map((p) => (
+            <Grid
+              key={`${idp.id}-${p.name}`}
+              size={p.type === "string" || p.type === "select" || p.type === "number" ? SHORT : LONG}
+            >
+              <KeyPropertyField
+                property={p}
+                value={values[p.name]}
+                required={isKeyPropertyRequired(p, values)}
+                error={isDirty ? errors[p.name] : undefined}
+                disabled={save.isPending || (Boolean(stored) && p.name === "consumerKey")}
+                onChange={(v) => setValues((prev) => ({ ...prev, [p.name]: v }))}
+              />
+            </Grid>
+          ))}
+        </Grid>
+        <Stack direction="row" spacing={1} justifyContent="flex-start">
+          <Button
+            variant="outlined"
+            onClick={() => allowNavigation(() => navigate(returnTo))}
+            disabled={save.isPending}
+          >
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            variant="contained"
+            disabled={
+              Object.keys(errors).length > 0 || save.isPending || (Boolean(stored) && !isDirty)
+            }
+          >
+            {save.isPending
+              ? "Saving…"
+              : stored
+                ? "Save changes"
+                : mode === "import"
+                  ? "Import client"
+                  : "Register client"}
+          </Button>
+        </Stack>
+      </Stack>
+    </Box>
+  );
+}
+
+function FormSkeleton() {
+  return (
+    <Stack spacing={2.5} sx={{ maxWidth: { xl: "66%" } }}>
+      <Skeleton variant="rounded" height={40} sx={{ maxWidth: { md: "50%" } }} />
+      <Skeleton variant="rounded" height={56} />
+      <Skeleton variant="rounded" height={40} sx={{ maxWidth: { md: "50%" } }} />
+    </Stack>
+  );
+}
+
+/**
+ * The pages that register (`credentials/oauth2-keys/add`), import
+ * (`credentials/oauth2-keys/import`) and edit (`credentials/oauth2-keys/edit/:keyId`) an
+ * OAuth2 key. Each returns to the page that opened it, else to the credentials page.
+ */
+export function OAuth2KeyEditor({ mode }: { mode: OAuth2KeyEditorMode }) {
+  const { orgId = "", keyId } = useParams<{ orgId: string; keyId: string }>();
+  const navigate = useNavigate();
+  const listPath = generatePath(absoluteRouteMap.children.org.children.credentials.path, { orgId });
+  const returnTo = useReturnTo(listPath);
+  const location = useLocation();
+  const idpQuery = useListIdps({ orgName: orgId });
+  const key = useGetOAuth2Key({ orgName: orgId, keyId: mode === "edit" ? keyId : undefined });
+  // Import records a client on a provision identity provider; register needs one the platform
+  // registers on.
+  const idps = (idpQuery.data?.list ?? []).filter((i) =>
+    mode === "edit"
+      ? i.id === key.data?.idpId
+      : (i.type === IDP_TYPE_PROVISION) === (mode === "import"),
+  );
+
+  const body = () => {
+    if (idpQuery.isLoading || key.isLoading) return <FormSkeleton />;
+    if (mode === "edit" && !key.data) {
+      return (
+        <LoadErrorNotice
+          entityLabel="OAuth2 key"
+          error={key.error}
+          onRetry={() => void key.refetch()}
+          backHref={listPath}
+          backLabel="Back to credentials"
+        />
+      );
+    }
+    if (!idpQuery.data) {
+      return (
+        <StateNotice
+          icon={AlertTriangle}
+          tone="error"
+          title="Couldn't load the identity providers"
+          description={extractServerErrorMessage(idpQuery.error) ?? "Please try again."}
+          actions={
+            <Button variant="contained" onClick={() => void idpQuery.refetch()}>
+              Try again
+            </Button>
+          }
+        />
+      );
+    }
+    if (idps.length === 0) {
+      return (
+        <StateNotice
+          icon={KeyRound}
+          title={
+            mode === "import"
+              ? "No identity provider accepts an application you created yourself."
+              : "No identity provider is configured for OAuth2 key generation."
+          }
+          description="Add one first."
+          actions={
+            <Button
+              variant="contained"
+              onClick={() =>
+                navigate(
+                  generatePath(absoluteRouteMap.children.org.children.idps.path, { orgId }),
+                  { state: returnToState(location) },
+                )
+              }
+            >
+              Go to identity providers
+            </Button>
+          }
+        />
+      );
+    }
+    return (
+      <OAuth2KeyForm
+        key={key.data?.id ?? mode}
+        orgName={orgId}
+        idps={idps}
+        mode={mode}
+        stored={mode === "edit" ? key.data : undefined}
+        returnTo={returnTo}
+      />
+    );
+  };
+
+  return (
+    <PageLayout
+      title={PAGE_TITLE[mode]}
+      disableIcon
+      backHref={returnTo}
+      backLabel="Back to credentials"
+    >
+      {body()}
+    </PageLayout>
+  );
+}

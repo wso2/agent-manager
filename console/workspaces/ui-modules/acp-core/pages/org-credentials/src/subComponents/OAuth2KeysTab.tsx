@@ -1,0 +1,324 @@
+/**
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+ *
+ * Choreo Labs LLC licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+import { useMemo, useState } from "react";
+import { Box, Button, IconButton, SearchBar, Stack, Tooltip } from "@wso2/oxygen-ui";
+import {
+  Copy,
+  Edit,
+  KeyRound,
+  Link,
+  Plus,
+  Search,
+  ShieldCheck,
+  Trash,
+} from "@wso2/oxygen-ui-icons-react";
+import { generatePath, useLocation, useNavigate, useParams } from "react-router-dom";
+import {
+  useDeleteOAuth2Key,
+  useListIdps,
+  useListOAuth2Keys,
+} from "@agent-management-platform/api-client";
+import {
+  copyToClipboard,
+  formatRelativeTime,
+  isListEmpty,
+  ResourceListShell,
+  useConfirmationDialog,
+} from "@agent-management-platform/shared-component";
+import { useCredentialsFeatures } from "@agent-management-platform/feature-management";
+import {
+  RESOURCE_ROW_ACTIONS,
+  RESOURCE_ROW_ACTIONS_SX,
+  RESOURCE_ROW_TIME,
+  ResourceTable,
+  returnToState,
+  TabActions,
+  useSnackBar,
+} from "@agent-management-platform/views";
+import {
+  absoluteRouteMap,
+  IDP_TYPE_PROVISION,
+  type OAuth2Key,
+} from "@agent-management-platform/types";
+import { OAuth2KeyDrawer } from "./OAuth2KeyDrawer";
+import { OAuth2KeyTokenDialog } from "./OAuth2KeyTokenDialog";
+
+export function OAuth2KeysTab() {
+  const { orgId = "" } = useParams<{ orgId: string }>();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { canCreateOAuth2Keys, canUpdateOAuth2Keys, canDeleteOAuth2Keys } =
+    useCredentialsFeatures();
+  const { addConfirmation } = useConfirmationDialog();
+  const [search, setSearch] = useState("");
+  const [open, setOpen] = useState<OAuth2Key | null>(null);
+  const [tokenFor, setTokenFor] = useState<OAuth2Key | null>(null);
+  const { pushSnackBar } = useSnackBar();
+  const { data, isLoading, error } = useListOAuth2Keys({ orgName: orgId });
+  // Only for the create buttons; the list names each key's identity provider itself.
+  const { data: idps } = useListIdps({ orgName: orgId });
+  // mutate, not mutateAsync: a refusal is shown by the mutation's own error notification.
+  const { mutate: deleteKey } = useDeleteOAuth2Key();
+
+  const keys = useMemo(() => data?.list ?? [], [data]);
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return keys;
+    return keys.filter((k) =>
+      [k.displayName, k.consumerKey, k.idpName].join(" ").toLowerCase().includes(q),
+    );
+  }, [keys, search]);
+
+  const keyRoutes = absoluteRouteMap.children.org.children.credentials.children.oauth2Keys.children;
+  const go = (path: string) =>
+    navigate(generatePath(path, { orgId }), { state: returnToState(location) });
+  // As on the API Portal: Import only when an identity provider takes existing applications, and
+  // Register disabled while there is no identity provider at all.
+  const hasExternal = (idps?.list ?? []).some((i) => i.type === IDP_TYPE_PROVISION);
+  const noIdp = idps !== undefined && idps.list.length === 0;
+  const addButton = canCreateOAuth2Keys ? (
+    <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>
+      {hasExternal && (
+        <Button
+          variant="outlined"
+          startIcon={<Link size={16} />}
+          sx={{ whiteSpace: "nowrap" }}
+          onClick={() => go(keyRoutes.import.path)}
+        >
+          Import OAuth2 client
+        </Button>
+      )}
+      <Tooltip title={noIdp ? "No identity provider is available for OAuth2 keys" : ""}>
+        <span>
+          <Button
+            variant="contained"
+            startIcon={<Plus size={16} />}
+            sx={{ whiteSpace: "nowrap" }}
+            disabled={noIdp}
+            onClick={() => go(keyRoutes.add.path)}
+          >
+            Register OAuth2 client
+          </Button>
+        </span>
+      </Tooltip>
+    </Stack>
+  ) : undefined;
+
+  const copyConsumerKey = (key: OAuth2Key) =>
+    void copyToClipboard(key.consumerKey).then((copied) =>
+      pushSnackBar(
+        copied
+          ? { message: "Consumer key copied to clipboard", type: "success" }
+          : { message: "Could not copy to the clipboard.", type: "error" },
+      ),
+    );
+
+  const updateKey = (key: OAuth2Key) =>
+    navigate(generatePath(keyRoutes.edit.path, { orgId, keyId: key.id }), {
+      state: returnToState(location),
+    });
+
+  // A registered client is deleted at the identity provider too; an imported one is only forgotten.
+  const isImported = (key: OAuth2Key) =>
+    idps?.list.find((i) => i.id === key.idpId)?.type === IDP_TYPE_PROVISION;
+  const confirmDelete = (key: OAuth2Key) =>
+    addConfirmation({
+      analytics: { entity: "oauth2-key", action: "delete" },
+      title: "Delete OAuth2 Key",
+      description: isImported(key)
+        ? `This removes the platform's record of "${key.displayName}". The application stays in ` +
+          `${key.idpName}, and anything using its credentials keeps working. This cannot be undone.`
+        : `This deletes the OAuth2 application "${key.displayName}" at the identity provider, not ` +
+          "just the platform's record of it. Anything using these credentials will stop working " +
+          "immediately. This cannot be undone.",
+      confirmButtonText: "Delete",
+      confirmButtonColor: "error",
+      confirmButtonIcon: <Trash size={16} />,
+      onConfirm: () => deleteKey({ orgName: orgId, keyId: key.id }),
+    });
+
+  // The list sits in a tabbed card, so its create buttons go next to the tabs.
+  const toolbar = (
+    <>
+      <SearchBar
+        placeholder="Search OAuth2 keys"
+        size="small"
+        width="standard"
+        value={search}
+        onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSearch(e.target.value)}
+      />
+      <TabActions>{addButton}</TabActions>
+    </>
+  );
+
+  return (
+    <>
+      <ResourceListShell
+        resourceName="oauth2-keys"
+        disablePaper
+        contentSpacing={1}
+        searchValue={search}
+        onSearchChange={setSearch}
+        toolbar={toolbar}
+        error={
+          error
+            ? new Error("Unable to load OAuth2 keys. Refresh the page or try again later.")
+            : undefined
+        }
+        isLoading={isLoading}
+        isEmpty={isListEmpty({ isLoading, count: keys.length, isFiltered: !!search.trim() })}
+        isSearchEmpty={filtered.length === 0}
+        emptyState={{
+          illustration: <KeyRound size={64} />,
+          title: "No OAuth2 keys yet",
+          description: noIdp
+            ? "No identity provider is available for OAuth2 keys. Ask an administrator to add one."
+            : "Register an OAuth2 application on one of your identity providers to get a client " +
+              "ID and secret for requesting access tokens.",
+          action: noIdp ? undefined : addButton,
+        }}
+        searchEmptyState={{
+          illustration: <Search size={64} />,
+          title: "No OAuth2 keys found",
+          description: "Try a different keyword or clear the search filter.",
+        }}
+      >
+        <ResourceTable>
+          <ResourceTable.Head>
+            <ResourceTable.Row variant="table">
+              <ResourceTable.Cell>Name</ResourceTable.Cell>
+              <ResourceTable.Cell width="20%">Identity Provider</ResourceTable.Cell>
+              <ResourceTable.Cell width="25%">Consumer Key</ResourceTable.Cell>
+              <ResourceTable.Cell width="250px" align="right">
+                Created
+              </ResourceTable.Cell>
+            </ResourceTable.Row>
+          </ResourceTable.Head>
+          <ResourceTable.Body>
+            {filtered.map((key) => (
+              <ResourceTable.Row
+                key={key.id}
+                hover
+                clickable
+                sx={RESOURCE_ROW_ACTIONS_SX}
+                onClick={() => setOpen(key)}
+              >
+                <ResourceTable.Cell>
+                  <ResourceTable.Name name={key.displayName} />
+                </ResourceTable.Cell>
+                <ResourceTable.Cell>
+                  <ResourceTable.Text>{key.idpName}</ResourceTable.Text>
+                </ResourceTable.Cell>
+                <ResourceTable.Cell>
+                  <Stack direction="row" alignItems="center" spacing={0.5} sx={{ minWidth: 0 }}>
+                    <ResourceTable.Text>
+                      <Box component="span" sx={{ fontFamily: "monospace" }}>
+                        {key.consumerKey}
+                      </Box>
+                    </ResourceTable.Text>
+                    <Tooltip title="Copy consumer key">
+                      <IconButton
+                        size="small"
+                        aria-label="Copy consumer key"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          copyConsumerKey(key);
+                        }}
+                      >
+                        <Copy size={14} />
+                      </IconButton>
+                    </Tooltip>
+                  </Stack>
+                </ResourceTable.Cell>
+                <ResourceTable.Cell align="right">
+                  <Stack direction="row" alignItems="center" justifyContent="flex-end" spacing={1}>
+                    {key.createdAt && (
+                      <ResourceTable.Time className={RESOURCE_ROW_TIME}>
+                        {formatRelativeTime(key.createdAt)}
+                      </ResourceTable.Time>
+                    )}
+                    {/* In the tab order even while hidden: tabbing to it reveals it. Anyone who
+                        can see a key can get a token with it, so Get token is always offered. */}
+                    <Stack
+                      direction="row"
+                      spacing={0.5}
+                      alignItems="center"
+                      className={RESOURCE_ROW_ACTIONS}
+                    >
+                      {/* The API Portal's Get token icon (bi-shield-check). */}
+                      <Tooltip title="Get token">
+                        <IconButton
+                          size="small"
+                          color="success"
+                          aria-label={`Get a token with ${key.displayName}`}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setTokenFor(key);
+                          }}
+                        >
+                          <ShieldCheck size={16} />
+                        </IconButton>
+                      </Tooltip>
+                      {canUpdateOAuth2Keys && (
+                        <Tooltip title="Update">
+                          <IconButton
+                            size="small"
+                            aria-label={`Update ${key.displayName}`}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              updateKey(key);
+                            }}
+                          >
+                            <Edit size={16} />
+                          </IconButton>
+                        </Tooltip>
+                      )}
+                      {/* Delete as every listing has it: an outlined button with its label. */}
+                      {canDeleteOAuth2Keys && (
+                        <Button
+                          variant="outlined"
+                          color="error"
+                          size="small"
+                          startIcon={<Trash size={14} />}
+                          aria-label={`Delete ${key.displayName}`}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            confirmDelete(key);
+                          }}
+                        >
+                          Delete
+                        </Button>
+                      )}
+                    </Stack>
+                  </Stack>
+                </ResourceTable.Cell>
+              </ResourceTable.Row>
+            ))}
+          </ResourceTable.Body>
+        </ResourceTable>
+      </ResourceListShell>
+      <OAuth2KeyDrawer orgName={orgId} oauth2Key={open} onClose={() => setOpen(null)} />
+      <OAuth2KeyTokenDialog
+        orgName={orgId}
+        oauth2Key={tokenFor}
+        onClose={() => setTokenFor(null)}
+      />
+    </>
+  );
+}
