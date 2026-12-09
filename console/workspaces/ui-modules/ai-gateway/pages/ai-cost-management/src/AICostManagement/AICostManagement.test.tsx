@@ -201,6 +201,12 @@ const Where = () => {
   );
 };
 
+// What the page was opened with: the return destination a link or navigate call passes.
+const OpenedWith = () => {
+  const l = useLocation();
+  return <span data-testid="opened-with">{JSON.stringify(l.state)}</span>;
+};
+
 // The switch to another organization's page, as the organization picker does it.
 const GoToOtherOrg = () => {
   const navigate = useNavigate();
@@ -239,6 +245,7 @@ const renderAt = (url: string) =>
           />
         </Routes>
         <Where />
+        <OpenedWith />
         <GoToOtherOrg />
         <GoToOtherEdit />
       </MemoryRouter>
@@ -440,6 +447,21 @@ describe("AICostManagement", () => {
     expect(screen.queryByTestId("wizard")).toBeNull();
   });
 
+  // Back and Cancel of the organization form go to the page it was opened from, as every
+  // other way into that form does, so the user stays in the project.
+  it("opens the organization create form with the page it came from as its return destination", () => {
+    renderAt(`${PROJECT}/budgets/create`);
+    expect(screen.getByTestId("opened-with")).toHaveTextContent("null");
+
+    fireEvent.click(screen.getByRole("link", { name: "Go to Organization level" }));
+
+    expect(where()).toBe(`${ORG}/budgets/create?project=payments`);
+    expect(screen.getByTestId("opened-with")).toHaveTextContent(
+      JSON.stringify({ returnTo: "/came-from" }),
+    );
+    expect(hoisted.returnTo).toHaveBeenLastCalledWith(`${ORG}/budgets`);
+  });
+
   it("sends a project's user without cost_write from the create form to the list, with no notice", () => {
     hoisted.access = new Set();
     renderAt(`${PROJECT}/budgets/create`);
@@ -460,6 +482,16 @@ describe("AICostManagement", () => {
       screen.getByRole("link", { name: "Go to Organization level" }),
     ).toHaveAttribute("href", `${ORG}/budgets/view/azure-eu-monthly/edit`);
     expect(screen.queryByTestId("wizard")).toBeNull();
+  });
+
+  it("opens the organization edit form without a return destination: it returns to the budget's page", () => {
+    renderAt(`${PROJECT}/budgets/view/azure-eu-monthly/edit`);
+
+    fireEvent.click(screen.getByRole("link", { name: "Go to Organization level" }));
+
+    expect(where()).toBe(`${ORG}/budgets/view/azure-eu-monthly/edit`);
+    expect(screen.getByTestId("opened-with")).toHaveTextContent("null");
+    expect(hoisted.returnTo).toHaveBeenLastCalledWith(`${ORG}/budgets/view/azure-eu-monthly`);
   });
 
   it("sends a project's user without cost_write from edit to the budget's page, with no notice", () => {

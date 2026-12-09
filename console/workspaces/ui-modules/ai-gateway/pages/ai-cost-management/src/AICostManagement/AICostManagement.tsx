@@ -217,17 +217,20 @@ function Guard({
 }
 
 /** In place of an organization-only page opened from a project: says so, and has a button to
- * the page at organization level. The user moves there on their own; nothing redirects. */
+ * the page at organization level. The user moves there on their own; nothing redirects.
+ * `state` is what the page at organization level is opened with, such as where Back goes. */
 function OrgLevelOnly({
   title,
   message,
   subtitle,
   href,
+  state,
 }: {
   title: string;
   message: string;
   subtitle: string;
   href: string;
+  state?: unknown;
 }) {
   return (
     <PageLayout title={title} disableIcon>
@@ -236,7 +239,7 @@ function OrgLevelOnly({
         message={message}
         subtitle={subtitle}
         action={
-          <Button variant="contained" component={RouterLink} to={href}>
+          <Button variant="contained" component={RouterLink} to={href} state={state}>
             Go to Organization level
           </Button>
         }
@@ -313,6 +316,7 @@ function BudgetFormRoute({ editing }: { editing?: boolean }) {
  * navigation's Cost Management section opens each view. */
 export const AICostManagement: React.FC = () => {
   const { overview, budgets, projectId, orgPricing, budgetCreate } = useScope();
+  const location = useLocation();
   const { hasAccess } = useFeatureManagement();
   // The module is active only with costs.read (plugin.ts), which reads every page;
   // creating and editing check their own access.
@@ -346,6 +350,7 @@ export const AICostManagement: React.FC = () => {
                 message="Budgets are created at the organization level."
                 subtitle="Switch to organization level to create a budget."
                 href={budgetCreate}
+                state={returnToState(location)}
               />
             ) : (
               <BudgetFormRoute />
