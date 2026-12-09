@@ -111,7 +111,7 @@ func NewLLMController(
 
 // canDeploy reports whether the caller holds the deploy permission.
 func (c *llmController) canDeploy(ctx context.Context, perm string) bool {
-	return c.permissions.Can(ctx, strings.TrimPrefix(perm, gwperm.Module+":"))
+	return c.permissions.Can(ctx, strings.TrimPrefix(perm, gwperm.Namespace+":"))
 }
 
 // requireDeployForPlacement refuses a request that changes placement without the deploy permission; the

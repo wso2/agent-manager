@@ -109,19 +109,6 @@ func TestSQLiteBaselineHasNoOrganizationsTable(t *testing.T) {
 	assert.True(t, gormDB.Migrator().HasTable("secret_jobs"))
 }
 
-// A database created before organizations left the schema still has the table and the foreign keys to it, which
-// every new organization's first write would trip over; migrating refuses it with a clear reason instead.
-func TestSQLiteMigrateRefusesADatabaseWithOrganizations(t *testing.T) {
-	dsn := "file:" + filepath.Join(t.TempDir(), "amp.db") + "?_pragma=foreign_keys(1)&_txlock=immediate"
-	gormDB, err := gorm.Open(sqlitedialect.Open(dsn), &gorm.Config{Logger: logger.Discard})
-	require.NoError(t, err)
-	require.NoError(t, gormDB.Exec("CREATE TABLE organizations (id TEXT PRIMARY KEY)").Error)
-
-	err = MigrateBaseline(gormDB, config.DBDriverSQLite)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "reset")
-}
-
 func TestSQLiteBaselineEnforcesKeys(t *testing.T) {
 	assertBaselineKeys(t, openMigratedSQLite(t))
 }

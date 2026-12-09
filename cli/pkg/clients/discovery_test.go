@@ -28,7 +28,7 @@ import (
 func TestDiscoverUsesAPIProtectedResourceScopes(t *testing.T) {
 	wantScopes := []string{
 		"amp:agent:create",
-		"amp:agent:token-manage",
+		"amp:agent:token_manage",
 		"amp:deployment-pipeline:read",
 	}
 

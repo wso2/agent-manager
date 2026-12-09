@@ -666,7 +666,7 @@ func (r ApiListModelAPIKeysRequest) Execute() (*ListAPIKeysResponse, *http.Respo
 /*
 ListModelAPIKeys List a Model's API keys
 
-Masked values only. Needs the ai-gateway models.api-key-manage permission, as listing an LLM provider's keys
+Masked values only. Needs the amp:ai_gateway:model:api_key_manage permission, as listing an LLM provider's keys
 needs api-key-manage. Keys AMP issued to agents' model configurations are included, with `managedBy` naming
 the agent and configuration; they are managed from that configuration
 (/agents/{agentName}/model-configs/{configId}/api-keys), not here.

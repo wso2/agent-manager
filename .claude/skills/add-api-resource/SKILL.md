@@ -12,8 +12,15 @@ Spec-first, layered, per-route-authz workflow for the Go control plane. The requ
 ## Steps (do in order)
 
 1. **Edit the OpenAPI spec** — `agent-manager-service/docs/api_v1_openapi.yaml`. Add/modify the path, operation, and schemas. This is the source of truth for request/response shapes.
+   Path rules (the same in a module's spec):
+   - URL segments are kebab-case: `/destination-kinds`, `/event-types`.
+   - Collections are plural nouns: `/agents`, `/environments`. An item is `/agents/{agentName}`, with a camelCase path parameter named after what it identifies (`{agentName}`, `{envID}`, `{destinationId}`).
+   - An operation that isn't CRUD is a `POST` on the item, followed by a kebab-case verb: `POST /events/destinations/{destinationId}/rotate-secret`, `/test`, `/identities/retry`. Don't create a new resource just for the operation.
+   - Filter and page a list with query parameters (`?project=`, `?environment=`, `?limit=`, `?offset=`), not with extra path segments or property paths.
+   - Nest under a parent only when the child can't exist without it: `/projects/{projName}/agents/{agentName}/...`.
+   - Existing exceptions are `/agents/{agentName}/token` (a singleton) and `/organizations/current`. Don't add more without a reason.
 2. **`make spec`** (needs Docker) — regenerates `spec/` from the YAML. The whole `spec/` dir is deleted and rebuilt, so **never** hand-edit a struct there; your edits would be lost.
-3. **Add permission(s)** in `rbac/permissions.go` — name them `resource:verb` (`:create`/`:read`/`:update`/`:delete`, or `:manage` only where peers already do). Its scope also goes in the ThunderID bootstrap (`ampinit/templates/thunder/bootstrap/50-amp-api-client.yaml`, `60-amp-resource-server.yaml`) and in `ampScopes` in `test/e2e/framework/auth.go`; `make test-unit` fails until all of them agree.
+3. **Add permission(s)** in `rbac/permissions.go` — name them `resource:action` in snake_case (`:create`/`:read`/`:update`/`:delete`, or `:manage` only where peers already do); the `name-permissions-and-scopes` skill has the full naming rules and the ThunderID handle constraints. Its scope also goes in the ThunderID bootstrap (`ampinit/templates/thunder/bootstrap/60-amp-resource-server.yaml`; the client and role files are rendered from `rbac`) and in `ampScopes` in `test/e2e/framework/auth.go`; `make test-unit` fails until all of them agree.
 4. **Implement controller → service → repository** (`controllers/` → `services/` → `repositories/`):
    - Controller: HTTP only — parse/validate, map result→status, translate sentinel errors→HTTP.
    - Service: business logic; depend on repo/client **interfaces**, never concrete types.

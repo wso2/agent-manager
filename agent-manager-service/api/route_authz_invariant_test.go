@@ -23,6 +23,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -222,7 +223,7 @@ var declaredButUnenforcedPermissions = map[string]string{
 	// --- ENFORCED IN THE CONTROLLER ----------------------------------------
 	"gwperm.ModelDeploy": "ENFORCED IN THE CONTROLLER: a Model or model endpoint is placed by spec.gateways on " +
 		"POST/PUT /models and /model-endpoints, so the route declares create/update and modelController.canDeploy " +
-		"requires models.deploy when the document sets spec.gateways.",
+		"requires model:deploy when the document sets spec.gateways.",
 
 	// --- ENFORCED BY THE MODULE HOST ---------------------------------------
 	// Routes mounted with modkit.Runtime.Handle name their permission there;
@@ -707,7 +708,10 @@ func isPermissionType(e ast.Expr) bool {
 }
 
 // isPermissionValue is true when every value of spec is a string literal
-// naming a permission.
+// naming a permission by its full name: a module's
+// "<namespace>:<resource>:<action>", or a core "<resource>:<action>". A
+// module's short name ("trace:read") is not one; it differs from a core name
+// in naming a resource the core does not.
 func isPermissionValue(spec *ast.ValueSpec) bool {
 	if len(spec.Values) == 0 {
 		return false
@@ -719,6 +723,9 @@ func isPermissionValue(spec *ast.ValueSpec) bool {
 		}
 		value, err := strconv.Unquote(lit.Value)
 		if err != nil || !strings.Contains(value, ":") || strings.Contains(value, " ") {
+			return false
+		}
+		if resource, _, _ := strings.Cut(value, ":"); strings.Count(value, ":") == 1 && !slices.Contains(rbac.ReservedResources(), resource) {
 			return false
 		}
 	}

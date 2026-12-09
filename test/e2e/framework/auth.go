@@ -42,34 +42,34 @@ type tokenResponse struct {
 // (modules/aigateway/gwperm, modules/observability, modules/aihub); the IDP grants only the ones the
 // client app is actually allowed, so requesting the superset is safe.
 const ampScopes = "amp:agent:build amp:agent:create amp:agent:delete amp:agent:read amp:agent:suspend " +
-	"amp:agent:token-manage amp:agent:update " +
+	"amp:agent:token_manage amp:agent:update " +
 	"amp:environment:create amp:environment:delete amp:environment:read amp:environment:update " +
 	"amp:group:create amp:group:delete amp:group:read amp:group:update " +
 	"amp:events:read amp:events:manage " +
-	"amp:org:assign-role amp:org:invite-member amp:org:manage-idp amp:org:manage-service-account amp:org:modify-settings amp:org:remove-member amp:org:view " +
+	"amp:org:assign_role amp:org:invite_member amp:org:manage_idp amp:org:manage_service_account amp:org:modify_settings amp:org:remove_member amp:org:read " +
 	"amp:project:create amp:project:delete amp:project:read amp:project:update " +
 	"amp:role:create amp:role:delete amp:role:read amp:role:update " +
-	"amp:profile:read amp:profile:update-attributes " +
+	"amp:profile:read amp:profile:update_attributes " +
 	// The AI Gateway module's permissions.
-	"amp:ai-gateway:gateways.create amp:ai-gateway:gateways.read amp:ai-gateway:gateways.update amp:ai-gateway:gateways.delete amp:ai-gateway:gateways.token-manage " +
-	"amp:ai-gateway:llm-providers.create amp:ai-gateway:llm-providers.read amp:ai-gateway:llm-providers.update amp:ai-gateway:llm-providers.delete " +
-	"amp:ai-gateway:llm-providers.configure-guardrail amp:ai-gateway:llm-providers.connect amp:ai-gateway:llm-providers.deploy amp:ai-gateway:llm-providers.api-key-manage " +
-	"amp:ai-gateway:llm-provider-templates.create amp:ai-gateway:llm-provider-templates.read amp:ai-gateway:llm-provider-templates.update amp:ai-gateway:llm-provider-templates.delete " +
-	"amp:ai-gateway:llm-proxies.create amp:ai-gateway:llm-proxies.read amp:ai-gateway:llm-proxies.update amp:ai-gateway:llm-proxies.delete " +
-	"amp:ai-gateway:llm-proxies.deploy amp:ai-gateway:llm-proxies.api-key-manage " +
-	"amp:ai-gateway:mcp-servers.create amp:ai-gateway:mcp-servers.read amp:ai-gateway:mcp-servers.update amp:ai-gateway:mcp-servers.delete " +
-	"amp:ai-gateway:mcp-servers.configure-guardrail amp:ai-gateway:mcp-servers.connect amp:ai-gateway:mcp-servers.api-key-manage " +
-	"amp:ai-gateway:models.create amp:ai-gateway:models.read amp:ai-gateway:models.update amp:ai-gateway:models.delete " +
-	"amp:ai-gateway:models.deploy amp:ai-gateway:models.api-key-manage " +
-	"amp:ai-gateway:scopes.create amp:ai-gateway:scopes.read amp:ai-gateway:scopes.update amp:ai-gateway:scopes.delete " +
-	"amp:ai-gateway:catalog.read " +
-	"amp:ai-gateway:agent-identities.create amp:ai-gateway:agent-identities.read amp:ai-gateway:agent-identities.update amp:ai-gateway:agent-identities.delete " +
-	"amp:ai-gateway:agent-api-keys.manage amp:ai-gateway:deploy.non-production amp:ai-gateway:deploy.production " +
+	"amp:ai_gateway:gateway:create amp:ai_gateway:gateway:read amp:ai_gateway:gateway:update amp:ai_gateway:gateway:delete amp:ai_gateway:gateway:token_manage " +
+	"amp:ai_gateway:llm_provider:create amp:ai_gateway:llm_provider:read amp:ai_gateway:llm_provider:update amp:ai_gateway:llm_provider:delete " +
+	"amp:ai_gateway:llm_provider:configure_guardrail amp:ai_gateway:llm_provider:connect amp:ai_gateway:llm_provider:deploy amp:ai_gateway:llm_provider:api_key_manage " +
+	"amp:ai_gateway:llm_provider_template:create amp:ai_gateway:llm_provider_template:read amp:ai_gateway:llm_provider_template:update amp:ai_gateway:llm_provider_template:delete " +
+	"amp:ai_gateway:llm_proxy:create amp:ai_gateway:llm_proxy:read amp:ai_gateway:llm_proxy:update amp:ai_gateway:llm_proxy:delete " +
+	"amp:ai_gateway:llm_proxy:deploy amp:ai_gateway:llm_proxy:api_key_manage " +
+	"amp:ai_gateway:mcp_server:create amp:ai_gateway:mcp_server:read amp:ai_gateway:mcp_server:update amp:ai_gateway:mcp_server:delete " +
+	"amp:ai_gateway:mcp_server:configure_guardrail amp:ai_gateway:mcp_server:connect amp:ai_gateway:mcp_server:api_key_manage " +
+	"amp:ai_gateway:model:create amp:ai_gateway:model:read amp:ai_gateway:model:update amp:ai_gateway:model:delete " +
+	"amp:ai_gateway:model:deploy amp:ai_gateway:model:api_key_manage " +
+	"amp:ai_gateway:scope:create amp:ai_gateway:scope:read amp:ai_gateway:scope:update amp:ai_gateway:scope:delete " +
+	"amp:ai_gateway:catalog:read " +
+	"amp:ai_gateway:agent_identity:create amp:ai_gateway:agent_identity:read amp:ai_gateway:agent_identity:update amp:ai_gateway:agent_identity:delete " +
+	"amp:ai_gateway:agent_api_key:manage amp:ai_gateway:deploy:non_production amp:ai_gateway:deploy:production " +
 	// The observability module's permissions.
-	"amp:observability:traces-read " +
+	"amp:observability:trace:read " +
 	// The AI Hub module's permissions.
-	"amp:ai-hub:plan-read amp:ai-hub:plan-create amp:ai-hub:plan-update amp:ai-hub:plan-delete " +
-	"amp:ai-hub:webhook-secret-read amp:ai-hub:webhook-secret-create amp:ai-hub:webhook-secret-rotate amp:ai-hub:webhook-secret-delete"
+	"amp:ai_hub:plan:read amp:ai_hub:plan:create amp:ai_hub:plan:update amp:ai_hub:plan:delete " +
+	"amp:ai_hub:webhook_secret:read amp:ai_hub:webhook_secret:create amp:ai_hub:webhook_secret:rotate amp:ai_hub:webhook_secret:delete"
 
 // FetchToken obtains an OAuth2 access token from the Thunder IDP using the
 // client_credentials grant type, carrying the full ampScopes superset. It

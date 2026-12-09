@@ -73,7 +73,7 @@ func NewModelController(
 	return &modelController{models: models, deployments: deployments, keys: keys, perms: perms}
 }
 
-// canDeploy refuses a create or update that places the artifact on gateways when the caller lacks models.deploy.
+// canDeploy refuses a create or update that places the artifact on gateways when the caller lacks model:deploy.
 // Placement rides on the document (spec.gateways), so no route can declare the permission.
 func (c *modelController) canDeploy(w http.ResponseWriter, r *http.Request) bool {
 	if c.perms == nil || c.perms.Can(r.Context(), strings.TrimPrefix(gwperm.ModelDeploy, gwperm.Module+":")) {

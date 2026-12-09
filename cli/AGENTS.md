@@ -61,11 +61,11 @@ All exported functions and types must have doc comments. Internal (unexported) f
 
 Doc comments explain **why** something exists and when to use it — the code already explains the what. Don't restate the signature in prose.
 
-## WSO2 Cloud
+## Choreo Cloud
 
 Cloud-only knowledge lives in `pkg/cloud` — keep it out of the instance-agnostic `login` / `auth` code.
 
-- `amctl login --cloud` builds the instance URL from `cloud.APIURL` (gateway in `AMCTL_CLOUD_URL`, production by default, plus the API path) and sends the RFC 8707 resource indicator `cloud.Resource` (`urn:wso2:amp`). The cloud IdP is shared across WSO2 Cloud products and does not default to the Agent Manager resource server, so without it the token has no `amp:*` scopes
+- `amctl login --cloud` builds the instance URL from `cloud.APIURL` (gateway in `AMCTL_CLOUD_URL`, production by default, plus the API path) and sends the RFC 8707 resource indicator `cloud.Resource` (`urn:wso2:amp`). The cloud IdP is shared across Choreo Cloud products and does not default to the Agent Manager resource server, so without it the token has no `amp:*` scopes
 - The resource indicator is cloud-only and deliberately not a flag; re-login restores it from the stored instance (`auth.resource` in `~/.amctl/config`)
 - Scopes always come from discovery (`/.well-known/oauth-protected-resource` → `scopes_supported`); don't add a client-side scope list
 

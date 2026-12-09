@@ -35,8 +35,8 @@ import (
 
 // taxonomy.yaml is the contract for every event this service sends to Moesif.
 // The tests below keep it honest in two directions: the file must conform to
-// the WSO2 cloud common feature-taxonomy skeleton
-// (https://wso2.com/schemas/feature-taxonomy/v1), and every event the code
+// the Choreo Cloud common feature-taxonomy skeleton
+// (https://choreolabs.com/schemas/feature-taxonomy/v1), and every event the code
 // emits — Track wrappers in api/ and the console allowlist in console.go —
 // must be declared in it with the exact dimension keys and static values sent.
 // Controller SetDimension calls contribute keys and literal values too;

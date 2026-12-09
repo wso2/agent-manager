@@ -4963,7 +4963,7 @@ paths:
               schema:
                 "$ref": "#/components/schemas/ErrorResponse"
         '403':
-          description: "FORBIDDEN: spec.gateways is set and the caller lacks the ai-gateway models.deploy permission"
+          description: "FORBIDDEN: spec.gateways is set and the caller lacks the amp:ai_gateway:model:deploy permission"
           content:
             application/json:
               schema:
@@ -5094,7 +5094,7 @@ paths:
               schema:
                 "$ref": "#/components/schemas/ErrorResponse"
         '403':
-          description: "FORBIDDEN: spec.gateways is set and the caller lacks the ai-gateway models.deploy permission"
+          description: "FORBIDDEN: spec.gateways is set and the caller lacks the amp:ai_gateway:model:deploy permission"
           content:
             application/json:
               schema:
@@ -5203,7 +5203,7 @@ paths:
       - Models
       summary: List a Model's API keys
       description: |
-        Masked values only. Needs the ai-gateway models.api-key-manage permission, as listing an LLM provider's keys
+        Masked values only. Needs the amp:ai_gateway:model:api_key_manage permission, as listing an LLM provider's keys
         needs api-key-manage. Keys AMP issued to agents' model configurations are included, with `managedBy` naming
         the agent and configuration; they are managed from that configuration
         (/agents/{agentName}/model-configs/{configId}/api-keys), not here.
@@ -5468,7 +5468,7 @@ paths:
               schema:
                 "$ref": "#/components/schemas/ErrorResponse"
         '403':
-          description: "FORBIDDEN: spec.gateways is set and the caller lacks the ai-gateway models.deploy permission"
+          description: "FORBIDDEN: spec.gateways is set and the caller lacks the amp:ai_gateway:model:deploy permission"
           content:
             application/json:
               schema:
@@ -5581,7 +5581,7 @@ paths:
         '403':
           description: >-
             RESERVED_ENDPOINT: the reserved endpoint is read-only; or FORBIDDEN: spec.gateways is set and the caller
-            lacks the ai-gateway models.deploy permission
+            lacks the amp:ai_gateway:model:deploy permission
           content:
             application/json:
               schema:
@@ -8409,7 +8409,7 @@ components:
           description: >-
             Handles (metadata.name) of the gateways the proxy is placed on; a read returns handles too, and
             a UUID is refused. Absent on a PUT leaves the placement alone; an
-            empty list undeploys it everywhere. Declaring it needs ai-gateway:llm-proxies.deploy as well as
+            empty list undeploys it everywhere. Declaring it needs ai_gateway:llm_proxy:deploy as well as
             the permission of the write. An unknown gateway, one listed twice, or two gateways of one environment, is refused
             with 400 before anything is written. A gateway that then fails to deploy or undeploy is reported in
             status.warnings, the resource is still saved, and the old placement is kept if any deploy failed. If every new gateway fails, the call returns 502: a POST then deletes the proxy again so the request can be repeated, and a PUT keeps its saved changes. A PUT also re-renders the proxy on the gateways that keep it.
@@ -9835,7 +9835,7 @@ components:
           example: OpenAI Provider
           type: string
         gateways:
-          description: Handles (metadata.name) of the gateways the provider is placed on; a read returns handles too. A UUID is refused. Absent on a PUT leaves the placement alone; an empty list undeploys it everywhere. Declaring it needs ai-gateway:llm-providers.deploy as well as the permission of the write. An unknown gateway, or one listed twice, is refused with 400 before anything is written. A gateway that fails to deploy or undeploy is reported in status.warnings, and the resource is still saved. A handle names whichever gateway holds it when the document is written, so a gateway deleted and registered again under the same name takes over the placement on the next write.
+          description: Handles (metadata.name) of the gateways the provider is placed on; a read returns handles too. A UUID is refused. Absent on a PUT leaves the placement alone; an empty list undeploys it everywhere. Declaring it needs ai_gateway:llm_provider:deploy as well as the permission of the write. An unknown gateway, or one listed twice, is refused with 400 before anything is written. A gateway that fails to deploy or undeploy is reported in status.warnings, and the resource is still saved. A handle names whichever gateway holds it when the document is written, so a gateway deleted and registered again under the same name takes over the placement on the next write.
           items:
             example: prod-egress
             maxLength: 64
