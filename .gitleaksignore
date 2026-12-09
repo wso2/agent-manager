@@ -21,3 +21,5 @@ f789e53ae813057ab0c8fa8bfa1b488ccafd9158:agent-manager-service/internal/cli/firs
 45de7d1f0a10951f7168b697473fb91750a5c4f2:console/workspaces/ui-modules/ai-gateway/pages/configure-agent/src/ViewMCPServer.Guide.test.tsx:curl-auth-header:323
 # Base64-encoded Choreo Labs SVG logo for the AMP Lite architecture diagram; the key name amapi_logo0 trips the rule, not a credential.
 56ea571b09bec8506a85775d1f1a5ed87a32cd4e:docs/amp-lite/src/logos.json:generic-api-key:2
+# SHA-256 checksum of the ai-gateway module's 002_gateway_span_keys migration in schema.sql, not a credential.
+b9046dabfef7182b74d613d0719f4ac20be39add:deployments/standalone/db/postgres/schema.sql:generic-api-key:977
