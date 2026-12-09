@@ -411,11 +411,14 @@ func TestCollectorGatewayIntake(t *testing.T) {
 		dig(t, c, "processors", "resource/gateway-org", "attributes"))
 	assert.Contains(t, fmt.Sprint(dig(t, c, "processors", "filter/gateway-no-org", "traces", "resource")), `attributes["agent-manager/org-id"] == nil`)
 	assert.Equal(t, []any{`name != "external_processing.process"`}, dig(t, c, "processors", "filter/gateway-top-span", "traces", "span"))
+	assert.Equal(t, []any{"true"}, dig(t, c, "processors", "filter/gateway-top-span", "traces", "spanevent"), "span events are dropped")
 	statements := dig(t, c, "processors", "transform/gateway-allow-list", "trace_statements").([]any)
-	require.Len(t, statements, 2)
+	require.Len(t, statements, 4)
 	assert.True(t, strings.HasPrefix(statements[0].(string), "keep_keys(span.attributes, "))
 	assert.NotContains(t, statements[0], "header")
-	assert.Equal(t, `set(span.attributes["amp.span.source"], "gateway")`, statements[1])
+	assert.Equal(t, `set(span.status.message, "")`, statements[1])
+	assert.Equal(t, `keep_keys(resource.attributes, ["service.name", "service.version", "agent-manager/org-id"])`, statements[2])
+	assert.Equal(t, `set(span.attributes["amp.span.source"], "gateway")`, statements[3])
 
 	assert.Equal(t, map[string]any{
 		"receivers": []any{"otlp/gateway"},

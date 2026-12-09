@@ -112,20 +112,24 @@ processors:
     traces:
       resource:
         - attributes["agent-manager/org-id"] == nil or attributes["agent-manager/org-id"] == ""
-  # Keeps only the gateway's top span of each call. The released gateway also
-  # writes one span per streamed chunk.
+  # Keeps only the gateway's top span of each call, without its events. The
+  # released gateway also writes one span per streamed chunk.
   filter/gateway-top-span:
     error_mode: propagate
     traces:
       span:
         - name != "external_processing.process"
+      spanevent:
+        - "true"
   # Keeps only the route and API names, the operation path (which has no
-  # query) and the status, so no header or body is stored, and marks the span
-  # as the gateway's.
+  # query), the status code and the sender's service name, so no header or
+  # body is stored, and marks the span as the gateway's.
   transform/gateway-allow-list:
     error_mode: propagate
     trace_statements:
       - keep_keys(span.attributes, ["route_name", "api_name", "api_version", "api_context", "operation_path", "http.response.status_code", "terminal.reason", "terminal.error_id"])
+      - set(span.status.message, "")
+      - keep_keys(resource.attributes, ["service.name", "service.version", "agent-manager/org-id"])
       - set(span.attributes[{{ q (gateway).Mark }}], "gateway")
   # Last: a batch no longer carries the request's key.
   batch: {}
