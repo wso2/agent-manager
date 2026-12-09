@@ -137,8 +137,12 @@ function Usage({ budget }: { budget: Budget }) {
   const limit = amount(budget.spec.limit.amount);
   // Counted separately, each usage has the whole limit: the total is not a share of it.
   const each = separateKind(budget);
-  const share =
+  const rounded =
     limit > 0 && !each ? Math.round((spent / limit) * 100) : undefined;
+  const reached = rounded !== undefined && spent >= limit;
+  // Rounding up must not say the limit is reached while some of it is left.
+  const share =
+    rounded !== undefined && !reached ? Math.min(rounded, 99) : rounded;
   const inactive = budget.spec.status === "inactive";
   return (
     <Stack spacing={0}>
@@ -146,7 +150,7 @@ function Usage({ budget }: { budget: Budget }) {
       <Typography
         variant="caption"
         color={
-          !inactive && share !== undefined && share >= 100
+          !inactive && reached
             ? "error.main"
             : "text.secondary"
         }

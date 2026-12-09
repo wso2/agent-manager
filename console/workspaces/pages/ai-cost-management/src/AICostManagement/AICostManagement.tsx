@@ -155,6 +155,8 @@ function CostManagementPage({ view }: { view: View }) {
   const [importOpen, setImportOpen] = useState(false);
   // Its file and preview belong to one organization.
   useEffect(() => setImportOpen(false), [orgId]);
+  // The quick form's draft belongs to the organization and the project or agent it opened for.
+  useEffect(() => setQuickOpen(false), [orgId, projectId, agentId]);
   // The header has the create action only while the list has budgets; an empty list
   // shows it in its empty state.
   const [budgetsEmpty, setBudgetsEmpty] = useState(false);

@@ -972,7 +972,9 @@ function Usages({ budget, orgName }: { budget: Budget; orgName?: string }) {
                       : reached
                         ? blockAt !== undefined
                           ? "Requests are blocked"
-                          : `Over the limit by ${usd(r.spent - limit)}`
+                          : r.spent > limit
+                            ? `Over the limit by ${usd(r.spent - limit)}`
+                            : "Limit reached"
                         : blockAt !== undefined
                           ? `${usd(point - r.spent)} until blocking`
                           : `${usd(limit - r.spent)} remaining`}
