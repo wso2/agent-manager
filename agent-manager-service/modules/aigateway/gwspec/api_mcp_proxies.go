@@ -341,7 +341,7 @@ func (r ApiDeployMCPProxyRequest) Execute() (*DeploymentSummary, *http.Response,
 /*
 DeployMCPProxy Deploy an MCP proxy endpoint to a gateway
 
-Adds the gateway to the endpoint's spec.endpoints[].gateways and deploys the endpoint there, as a PUT that lists it would. On the gateway the endpoint is already placed on, it renders the current configuration again. Needs ai_gateway:mcp_server:deploy.
+Adds the gateway to the endpoint's spec.endpoints[].gateways and deploys the endpoint there, as a PUT that lists it would. The body names the endpoint when the proxy has more than one; a proxy with one endpoint deploys that endpoint. On the gateway the endpoint is already placed on, it renders the current configuration again. Needs ai_gateway:mcp_server:deploy.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param proxyId MCP proxy UUID or handle
@@ -1100,14 +1100,14 @@ func (a *MCPProxiesAPIService) ListMCPProxiesExecute(r ApiListMCPProxiesRequest)
 }
 
 type ApiUndeployMCPProxyRequest struct {
-	ctx                   context.Context
-	ApiService            *MCPProxiesAPIService
-	proxyId               string
-	mcpProxyDeployRequest *McpProxyDeployRequest
+	ctx                  context.Context
+	ApiService           *MCPProxiesAPIService
+	proxyId              string
+	gatewayDeployRequest *GatewayDeployRequest
 }
 
-func (r ApiUndeployMCPProxyRequest) McpProxyDeployRequest(mcpProxyDeployRequest McpProxyDeployRequest) ApiUndeployMCPProxyRequest {
-	r.mcpProxyDeployRequest = &mcpProxyDeployRequest
+func (r ApiUndeployMCPProxyRequest) GatewayDeployRequest(gatewayDeployRequest GatewayDeployRequest) ApiUndeployMCPProxyRequest {
+	r.gatewayDeployRequest = &gatewayDeployRequest
 	return r
 }
 
@@ -1118,7 +1118,7 @@ func (r ApiUndeployMCPProxyRequest) Execute() (*DeploymentSummary, *http.Respons
 /*
 UndeployMCPProxy Undeploy an MCP proxy endpoint from a gateway
 
-Removes the gateway from the endpoint's spec.endpoints[].gateways and undeploys the endpoint there, as a PUT that leaves it out would. Needs ai_gateway:mcp_server:deploy.
+Undeploys the proxy from the gateway: removes the gateway from the spec.endpoints[].gateways of the endpoint placed there and undeploys it, as a PUT that leaves the gateway out would. A gateway carries at most one endpoint of a proxy, so the gateway names the endpoint. Needs ai_gateway:mcp_server:deploy.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param proxyId MCP proxy UUID or handle
@@ -1154,8 +1154,8 @@ func (a *MCPProxiesAPIService) UndeployMCPProxyExecute(r ApiUndeployMCPProxyRequ
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
 	localVarFormParams := url.Values{}
-	if r.mcpProxyDeployRequest == nil {
-		return localVarReturnValue, nil, reportError("mcpProxyDeployRequest is required and must be specified")
+	if r.gatewayDeployRequest == nil {
+		return localVarReturnValue, nil, reportError("gatewayDeployRequest is required and must be specified")
 	}
 
 	// to determine the Content-Type header
@@ -1176,7 +1176,7 @@ func (a *MCPProxiesAPIService) UndeployMCPProxyExecute(r ApiUndeployMCPProxyRequ
 		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
 	}
 	// body params
-	localVarPostBody = r.mcpProxyDeployRequest
+	localVarPostBody = r.gatewayDeployRequest
 	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
 	if err != nil {
 		return localVarReturnValue, nil, err

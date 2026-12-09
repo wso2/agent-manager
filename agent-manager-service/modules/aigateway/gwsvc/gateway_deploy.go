@@ -268,92 +268,119 @@ func (s *LLMProxyDeploymentService) userManagedProxyAndGateway(
 }
 
 // DeployEndpointToGateway places one endpoint of an org-level MCP proxy on the gateway named by handle, as a PUT adding
-// the gateway to that endpoint's gateways would; the other endpoints keep their placement. On a gateway the endpoint is
-// already placed on, the proxy is rendered again, as an unchanged PUT renders it. placed reports whether the gateway is
-// a new placement.
+// the gateway to that endpoint's gateways would; the other endpoints keep their placement. endpointID may be empty
+// when the proxy has one endpoint. On a gateway the endpoint is already placed on, the proxy is rendered again, as an
+// unchanged PUT renders it. It returns the id of the endpoint deployed, and placed reports whether the gateway is a new
+// placement.
 func (s *MCPProxyService) DeployEndpointToGateway(
 	ctx context.Context, orgUUID, proxyID, endpointID, gatewayHandle string,
-) (summary *gwmodels.DeploymentSummary, proxy *gwmodels.MCPProxyDTO, placed bool, err error) {
-	proxy, gateway, endpoint, err := s.endpointAndGateway(ctx, orgUUID, proxyID, endpointID, gatewayHandle)
+) (summary *gwmodels.DeploymentSummary, proxy *gwmodels.MCPProxyDTO, endpoint string, placed bool, err error) {
+	proxy, gateway, err := s.orgProxyAndGateway(ctx, orgUUID, proxyID, gatewayHandle)
 	if err != nil {
-		return nil, proxy, false, err
+		return nil, proxy, "", false, err
 	}
-	placed = !containsGatewayName(endpoint.Gateways, gateway.Name)
+	target, err := endpointToDeploy(proxy, endpointID)
+	if err != nil {
+		return nil, proxy, "", false, err
+	}
+	placed = !containsGatewayName(target.Gateways, gateway.Name)
 	if placed {
-		endpoint.Gateways = append(endpoint.Gateways, gateway.Name)
+		target.Gateways = append(target.Gateways, gateway.Name)
 	}
 	updated, err := s.Update(ctx, orgUUID, proxy.ID, placementRequest(proxy))
 	if err != nil {
-		return nil, proxy, false, err
+		return nil, proxy, target.ID, false, err
 	}
 	for _, p := range updated.Placement {
-		if p.Endpoint == endpoint.ID && p.GatewayID == gateway.UUID {
+		if p.Endpoint == target.ID && p.GatewayID == gateway.UUID {
 			found := p.DeploymentSummary
-			return &found, updated, placed, nil
+			return &found, updated, target.ID, placed, nil
 		}
 	}
 	// The write is committed; a placement that could not be read back is reported as just requested.
 	return &gwmodels.DeploymentSummary{
 		GatewayID: gateway.UUID, GatewayName: gateway.Name, Status: gwmodels.DeploymentStatusPending, VHost: gateway.Vhost,
-	}, updated, placed, nil
+	}, updated, target.ID, placed, nil
 }
 
-// UndeployEndpointFromGateway takes one endpoint of an org-level MCP proxy off the gateway named by handle, as a PUT
-// leaving the gateway out of that endpoint's gateways would; the other endpoints keep their placement. The endpoint's
-// artifact is removed from the gateway after the change is saved, so the gateway reads UNDEPLOYING.
-func (s *MCPProxyService) UndeployEndpointFromGateway(
-	ctx context.Context, orgUUID, proxyID, endpointID, gatewayHandle string,
-) (*gwmodels.DeploymentSummary, *gwmodels.MCPProxyDTO, error) {
-	proxy, gateway, endpoint, err := s.endpointAndGateway(ctx, orgUUID, proxyID, endpointID, gatewayHandle)
+// UndeployFromGateway takes an org-level MCP proxy off the gateway named by handle, as a PUT leaving the gateway out of
+// the gateways of the endpoint placed there would; the other endpoints keep their placement. A gateway carries at most
+// one endpoint of a proxy, so the gateway names the endpoint, whose id is returned. The endpoint's artifact is removed
+// from the gateway after the change is saved, so the gateway reads UNDEPLOYING.
+func (s *MCPProxyService) UndeployFromGateway(
+	ctx context.Context, orgUUID, proxyID, gatewayHandle string,
+) (*gwmodels.DeploymentSummary, *gwmodels.MCPProxyDTO, string, error) {
+	proxy, gateway, err := s.orgProxyAndGateway(ctx, orgUUID, proxyID, gatewayHandle)
 	if err != nil {
-		return nil, proxy, err
+		return nil, proxy, "", err
 	}
-	if !containsGatewayName(endpoint.Gateways, gateway.Name) {
-		return nil, proxy, fmt.Errorf("%w: endpoint %q is not placed on gateway %q",
-			gwerr.ErrNotPlaced, endpoint.ID, gateway.Name)
+	var target *gwmodels.MCPProxyEndpointDTO
+	for i := range proxy.Endpoints {
+		if containsGatewayName(proxy.Endpoints[i].Gateways, gateway.Name) {
+			target = &proxy.Endpoints[i]
+			break
+		}
 	}
-	remaining := make([]string, 0, len(endpoint.Gateways))
-	for _, name := range endpoint.Gateways {
+	if target == nil {
+		return nil, proxy, "", fmt.Errorf("%w: MCP proxy %q is not placed on gateway %q",
+			gwerr.ErrNotPlaced, proxy.ID, gateway.Name)
+	}
+	remaining := make([]string, 0, len(target.Gateways))
+	for _, name := range target.Gateways {
 		if name != gateway.Name {
 			remaining = append(remaining, name)
 		}
 	}
-	endpoint.Gateways = remaining
+	target.Gateways = remaining
 	updated, err := s.Update(ctx, orgUUID, proxy.ID, placementRequest(proxy))
 	if err != nil {
-		return nil, proxy, err
+		return nil, proxy, target.ID, err
 	}
 	return &gwmodels.DeploymentSummary{
 		GatewayID: gateway.UUID, GatewayName: gateway.Name, Status: gwmodels.DeploymentStatusUndeploying, VHost: gateway.Vhost,
-	}, updated, nil
+	}, updated, target.ID, nil
 }
 
-// endpointAndGateway loads an org-level MCP proxy as a PUT body would carry it, the endpoint a deploy or undeploy
-// names in it, and the gateway it names. A project proxy is refused.
-func (s *MCPProxyService) endpointAndGateway(
-	ctx context.Context, orgUUID, proxyID, endpointID, gatewayHandle string,
-) (*gwmodels.MCPProxyDTO, *gwmodels.Gateway, *gwmodels.MCPProxyEndpointDTO, error) {
+// orgProxyAndGateway loads an org-level MCP proxy as a PUT body would carry it, and the gateway a deploy or undeploy
+// names. A project proxy is refused.
+func (s *MCPProxyService) orgProxyAndGateway(
+	ctx context.Context, orgUUID, proxyID, gatewayHandle string,
+) (*gwmodels.MCPProxyDTO, *gwmodels.Gateway, error) {
 	proxy, err := s.Get(ctx, orgUUID, proxyID)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, err
 	}
 	if proxy.ProjectName != nil {
-		return proxy, nil, nil, gwerr.ErrMCPProxyProjectOwned
-	}
-	id := strings.TrimSpace(endpointID)
-	if id == "" {
-		return proxy, nil, nil, fmt.Errorf("%w: endpoint is required", httpx.ErrInvalidInput)
+		return proxy, nil, gwerr.ErrMCPProxyProjectOwned
 	}
 	gateway, err := lookupGatewayHandle(s.gatewayRepo, orgUUID, gatewayHandle, "")
 	if err != nil {
-		return proxy, nil, nil, err
+		return proxy, nil, err
+	}
+	return proxy, gateway, nil
+}
+
+// endpointToDeploy is the endpoint a deploy names, or the proxy's only endpoint when it names none. A proxy with more
+// than one endpoint needs the endpoint named.
+func endpointToDeploy(proxy *gwmodels.MCPProxyDTO, endpointID string) (*gwmodels.MCPProxyEndpointDTO, error) {
+	id := strings.TrimSpace(endpointID)
+	if id == "" {
+		if len(proxy.Endpoints) == 1 {
+			return &proxy.Endpoints[0], nil
+		}
+		ids := make([]string, 0, len(proxy.Endpoints))
+		for _, endpoint := range proxy.Endpoints {
+			ids = append(ids, endpoint.ID)
+		}
+		return nil, fmt.Errorf("%w: MCP proxy %q has %d endpoints; name the endpoint to deploy (one of %s)",
+			httpx.ErrInvalidInput, proxy.ID, len(proxy.Endpoints), strings.Join(ids, ", "))
 	}
 	for i := range proxy.Endpoints {
 		if strings.TrimSpace(proxy.Endpoints[i].ID) == id {
-			return proxy, gateway, &proxy.Endpoints[i], nil
+			return &proxy.Endpoints[i], nil
 		}
 	}
-	return proxy, nil, nil, fmt.Errorf("%w: MCP proxy %q has no endpoint %q", httpx.ErrInvalidInput, proxy.ID, id)
+	return nil, fmt.Errorf("%w: MCP proxy %q has no endpoint %q", httpx.ErrInvalidInput, proxy.ID, id)
 }
 
 // placementRequest turns a proxy read back by Get into the body of an update: each endpoint names its gateways

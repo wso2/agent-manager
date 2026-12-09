@@ -291,16 +291,17 @@ func sameHandles(a, b []string) bool {
 	return true
 }
 
-// mcpDeployRequestOf is the endpoint and gateway handle of an McpProxyDeployRequest body; both are required.
+// mcpDeployRequestOf is the endpoint and gateway handle of an McpProxyDeployRequest body. The gateway is required; the
+// endpoint may be left out for a proxy with one endpoint.
 func mcpDeployRequestOf(r *http.Request) (endpoint, gateway string, err error) {
 	var req gwspec.McpProxyDeployRequest
 	if err := decodeDeployRequest(r, &req); err != nil {
 		return "", "", err
 	}
-	if strings.TrimSpace(req.Endpoint) == "" || strings.TrimSpace(req.Gateway) == "" {
-		return "", "", fmt.Errorf("%w: endpoint and gateway are required", httpx.ErrInvalidInput)
+	if strings.TrimSpace(req.Gateway) == "" {
+		return "", "", fmt.Errorf("%w: gateway is required", httpx.ErrInvalidInput)
 	}
-	return req.Endpoint, req.Gateway, nil
+	return req.GetEndpoint(), req.Gateway, nil
 }
 
 // DeployMCPProxy handles POST /mcp-proxies/{proxyId}/deploy.
@@ -316,7 +317,7 @@ func (c *mcpProxyController) DeployMCPProxy(w http.ResponseWriter, r *http.Reque
 		writeGatewayDeployError(w, log, op, "MCP proxy not found", err)
 		return
 	}
-	summary, proxy, placed, err := c.mcpProxyService.DeployEndpointToGateway(ctx, ouID, proxyID, endpoint, gateway)
+	summary, proxy, deployed, placed, err := c.mcpProxyService.DeployEndpointToGateway(ctx, ouID, proxyID, endpoint, gateway)
 	if proxy != nil {
 		modkit.AuditResource(ctx, mcpAuditResource, proxy.ID, proxy.Name)
 	}
@@ -333,7 +334,7 @@ func (c *mcpProxyController) DeployMCPProxy(w http.ResponseWriter, r *http.Reque
 			},
 			"ouID", ouID, "proxyID", proxy.ID)
 	}
-	writeDeploySummary(w, summary, endpoint, placed)
+	writeDeploySummary(w, summary, deployed, placed)
 }
 
 // UndeployMCPProxy handles POST /mcp-proxies/{proxyId}/undeploy.
@@ -344,12 +345,12 @@ func (c *mcpProxyController) UndeployMCPProxy(w http.ResponseWriter, r *http.Req
 	log := logger.GetLogger(ctx).With("ouID", ouID, "proxyID", proxyID)
 	const op = "UndeployMCPProxy"
 
-	endpoint, gateway, err := mcpDeployRequestOf(r)
+	gateway, err := gatewayOf(r)
 	if err != nil {
 		writeGatewayDeployError(w, log, op, "MCP proxy not found", err)
 		return
 	}
-	summary, proxy, err := c.mcpProxyService.UndeployEndpointFromGateway(ctx, ouID, proxyID, endpoint, gateway)
+	summary, proxy, endpoint, err := c.mcpProxyService.UndeployFromGateway(ctx, ouID, proxyID, gateway)
 	if proxy != nil {
 		modkit.AuditResource(ctx, mcpAuditResource, proxy.ID, proxy.Name)
 	}

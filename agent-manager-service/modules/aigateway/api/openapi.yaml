@@ -2824,7 +2824,8 @@ paths:
       summary: Deploy an MCP proxy endpoint to a gateway
       description: >-
         Adds the gateway to the endpoint's spec.endpoints[].gateways and deploys the endpoint there, as a PUT that
-        lists it would. On the gateway the endpoint is already placed on, it renders the current configuration
+        lists it would. The body names the endpoint when the proxy has more than one; a proxy with one endpoint
+        deploys that endpoint. On the gateway the endpoint is already placed on, it renders the current configuration
         again. Needs ai_gateway:mcp_server:deploy.
       operationId: deployMCPProxy
       requestBody:
@@ -2848,9 +2849,9 @@ paths:
                 $ref: "#/components/schemas/DeploymentSummary"
         "400":
           description: >-
-            Invalid request, an unknown endpoint, an unknown or ingress-only gateway, a UUID instead of a handle, a
-            gateway that already carries another endpoint of the proxy, or a gateway in an environment the endpoint
-            is already placed in through another gateway
+            Invalid request, a missing endpoint on a proxy with more than one, an unknown endpoint, an unknown or
+            ingress-only gateway, a UUID instead of a handle, a gateway that already carries another endpoint of the
+            proxy, or a gateway in an environment the endpoint is already placed in through another gateway
           content:
             application/json:
               schema:
@@ -2900,24 +2901,25 @@ paths:
         - MCP Proxies
       summary: Undeploy an MCP proxy endpoint from a gateway
       description: >-
-        Removes the gateway from the endpoint's spec.endpoints[].gateways and undeploys the endpoint there, as a PUT
-        that leaves it out would. Needs ai_gateway:mcp_server:deploy.
+        Undeploys the proxy from the gateway: removes the gateway from the spec.endpoints[].gateways of the endpoint
+        placed there and undeploys it, as a PUT that leaves the gateway out would. A gateway carries at most one
+        endpoint of a proxy, so the gateway names the endpoint. Needs ai_gateway:mcp_server:deploy.
       operationId: undeployMCPProxy
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/McpProxyDeployRequest"
+              $ref: "#/components/schemas/GatewayDeployRequest"
       responses:
         "200":
-          description: The gateway was removed from the endpoint's gateways, and the undeploy was started
+          description: The gateway was removed from its endpoint's gateways, and the undeploy was started
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/DeploymentSummary"
         "400":
-          description: Invalid request, an unknown endpoint, an unknown gateway, or a UUID instead of a handle
+          description: Invalid request, an unknown gateway, or a UUID instead of a handle
           content:
             application/json:
               schema:
@@ -2935,7 +2937,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: "PROJECT_OWNED: the proxy belongs to a project and is managed only through the project routes; or NOT_PLACED: the endpoint is not placed on the gateway"
+          description: "PROJECT_OWNED: the proxy belongs to a project and is managed only through the project routes; or NOT_PLACED: no endpoint of the proxy is placed on the gateway"
           content:
             application/json:
               schema:
@@ -9116,14 +9118,15 @@ components:
       additionalProperties: false
     McpProxyDeployRequest:
       type: object
-      description: The MCP proxy endpoint and the gateway a deploy or undeploy acts on.
+      description: The gateway an MCP proxy deploy acts on, and the endpoint it deploys there.
       required:
-        - endpoint
         - gateway
       properties:
         endpoint:
           type: string
-          description: Id of the proxy's endpoint, as in spec.endpoints[].id.
+          description: >-
+            Id of the proxy's endpoint, as in spec.endpoints[].id. Required when the proxy has more than one endpoint;
+            when it has one, that endpoint is deployed.
           example: primary
         gateway:
           type: string

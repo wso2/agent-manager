@@ -136,9 +136,13 @@ func TestDeployRoutesRefuseBadRequests(t *testing.T) {
 		{"unknown gateway", "/llm-providers/" + handle + "/deploy", gatewayBody("no-such-gateway"), http.StatusBadRequest},
 		{"unknown provider", "/llm-providers/" + unique("missing") + "/deploy", gatewayBody(gw.Name), http.StatusNotFound},
 		{"unknown proxy", "/llm-proxies/" + unique("missing") + "/undeploy", gatewayBody(gw.Name), http.StatusNotFound},
-		{"unknown MCP proxy", "/mcp-proxies/" + unique("missing") + "/deploy",
-			map[string]any{"endpoint": "primary", "gateway": gw.Name}, http.StatusNotFound},
-		{"MCP deploy without an endpoint", "/mcp-proxies/x/deploy", gatewayBody(gw.Name), http.StatusBadRequest},
+		{
+			"unknown MCP proxy", "/mcp-proxies/" + unique("missing") + "/deploy",
+			map[string]any{"endpoint": "primary", "gateway": gw.Name},
+			http.StatusNotFound,
+		},
+		{"unknown MCP proxy on undeploy", "/mcp-proxies/" + unique("missing") + "/undeploy", gatewayBody(gw.Name), http.StatusNotFound},
+		{"MCP undeploy naming an endpoint", "/mcp-proxies/x/undeploy", map[string]any{"endpoint": "primary", "gateway": gw.Name}, http.StatusBadRequest},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := a.do(http.MethodPost, tc.path, tc.body)
@@ -181,7 +185,8 @@ func TestDeployRoutesMCPProxyLifecycle(t *testing.T) {
 	expect(t, a.do(http.MethodPost, "/mcp-proxies", agMCPProxyBody(handle)), http.StatusCreated)
 	assert.Empty(t, mcpGateways(t, a, handle), "an endpoint that lists no gateway is saved undeployed")
 
-	body := map[string]any{"endpoint": "primary", "gateway": gateway}
+	// A proxy with one endpoint deploys it without naming it.
+	body := gatewayBody(gateway)
 	added := expectInto[gwspec.DeploymentSummary](t, a.do(http.MethodPost, "/mcp-proxies/"+handle+"/deploy", body), http.StatusCreated)
 	assert.Equal(t, gateway, added.GatewayName)
 	require.NotNil(t, added.Endpoint)
@@ -194,7 +199,7 @@ func TestDeployRoutesMCPProxyLifecycle(t *testing.T) {
 	expect(t, a.do(http.MethodPut, "/mcp-proxies/"+handle, update), http.StatusOK)
 	assert.Equal(t, []string{gateway}, mcpGateways(t, a, handle), "an omitted gateways list keeps the placement")
 
-	rec := a.do(http.MethodPost, "/mcp-proxies/"+handle+"/deploy", body)
+	rec := a.do(http.MethodPost, "/mcp-proxies/"+handle+"/deploy", map[string]any{"endpoint": "primary", "gateway": gateway})
 	require.Equal(t, http.StatusOK, rec.Code, "a deploy to a current gateway renders it again: %s", rec.Body.String())
 
 	rec = a.do(http.MethodPost, "/mcp-proxies/"+handle+"/deploy", map[string]any{"endpoint": "nope", "gateway": gateway})
@@ -234,4 +239,38 @@ func TestDeployRoutesMCPPlacementNeedsDeployScope(t *testing.T) {
 	rec = a.do(http.MethodPut, "/mcp-proxies/"+handle, cleared, writer)
 	require.Equal(t, http.StatusForbidden, rec.Code, "undeploying needs the deploy scope: %s", rec.Body.String())
 	assert.Equal(t, []string{gateway}, mcpGateways(t, a, handle))
+}
+
+// A proxy with more than one endpoint names the endpoint to deploy; an undeploy finds the endpoint from the gateway.
+func TestDeployRoutesMCPProxyWithTwoEndpoints(t *testing.T) {
+	a, _ := agSetup(t)
+	gateway := agGatewayIn(t, a, a.defaultEnv().String())
+	handle := unique("mcp")
+	doc := agMCPProxyBody(handle)
+	spec := doc["spec"].(map[string]any)
+	spec["endpoints"] = append(spec["endpoints"].([]any), map[string]any{
+		"id":       "secondary",
+		"upstream": map[string]any{"main": map[string]any{"url": agPublicURL}},
+	})
+	expect(t, a.do(http.MethodPost, "/mcp-proxies", doc), http.StatusCreated)
+
+	rec := a.do(http.MethodPost, "/mcp-proxies/"+handle+"/deploy", gatewayBody(gateway))
+	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	assert.Contains(t, errorMessage(t, rec), "primary, secondary", "the refusal lists the endpoints to choose from")
+
+	added := expectInto[gwspec.DeploymentSummary](t, a.do(http.MethodPost, "/mcp-proxies/"+handle+"/deploy",
+		map[string]any{"endpoint": "secondary", "gateway": gateway}), http.StatusCreated)
+	require.NotNil(t, added.Endpoint)
+	assert.Equal(t, "secondary", *added.Endpoint)
+
+	removed := expectInto[gwspec.DeploymentSummary](t,
+		a.do(http.MethodPost, "/mcp-proxies/"+handle+"/undeploy", gatewayBody(gateway)), http.StatusOK)
+	require.NotNil(t, removed.Endpoint)
+	assert.Equal(t, "secondary", *removed.Endpoint, "the gateway names the endpoint it carries")
+
+	got := expectInto[gwspec.McpProxyDocument](t, a.do(http.MethodGet, "/mcp-proxies/"+handle, nil), http.StatusOK)
+	require.Len(t, got.Spec.Endpoints, 2)
+	for _, endpoint := range got.Spec.Endpoints {
+		assert.Empty(t, endpoint.Gateways, "endpoint %s", endpoint.Id)
+	}
 }

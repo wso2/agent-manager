@@ -407,11 +407,21 @@ type ClientInterface interface {
 	// ListLLMProviderConsumers request
 	ListLLMProviderConsumers(ctx context.Context, providerId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// DeployLLMProviderWithBody request with any body
+	DeployLLMProviderWithBody(ctx context.Context, providerId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	DeployLLMProvider(ctx context.Context, providerId string, body DeployLLMProviderJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetLLMProviderDeployments request
 	GetLLMProviderDeployments(ctx context.Context, providerId string, params *GetLLMProviderDeploymentsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// RestoreLLMProviderDeployment request
 	RestoreLLMProviderDeployment(ctx context.Context, providerId string, params *RestoreLLMProviderDeploymentParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UndeployLLMProviderWithBody request with any body
+	UndeployLLMProviderWithBody(ctx context.Context, providerId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	UndeployLLMProvider(ctx context.Context, providerId string, body UndeployLLMProviderJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListLLMProxies request
 	ListLLMProxies(ctx context.Context, params *ListLLMProxiesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -448,11 +458,21 @@ type ClientInterface interface {
 
 	RotateLLMProxyAPIKey(ctx context.Context, proxyId string, keyName string, params *RotateLLMProxyAPIKeyParams, body RotateLLMProxyAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// DeployLLMProxyWithBody request with any body
+	DeployLLMProxyWithBody(ctx context.Context, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	DeployLLMProxy(ctx context.Context, proxyId string, body DeployLLMProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetLLMProxyDeployments request
 	GetLLMProxyDeployments(ctx context.Context, proxyId string, params *GetLLMProxyDeploymentsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// RestoreLLMProxyDeployment request
 	RestoreLLMProxyDeployment(ctx context.Context, proxyId string, params *RestoreLLMProxyDeploymentParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UndeployLLMProxyWithBody request with any body
+	UndeployLLMProxyWithBody(ctx context.Context, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	UndeployLLMProxy(ctx context.Context, proxyId string, body UndeployLLMProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListMCPProxies request
 	ListMCPProxies(ctx context.Context, params *ListMCPProxiesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -481,6 +501,11 @@ type ClientInterface interface {
 
 	UpdateMCPProxy(ctx context.Context, proxyId string, body UpdateMCPProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// DeployMCPProxyWithBody request with any body
+	DeployMCPProxyWithBody(ctx context.Context, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	DeployMCPProxy(ctx context.Context, proxyId string, body DeployMCPProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListMCPProxyScopes request
 	ListMCPProxyScopes(ctx context.Context, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -496,6 +521,11 @@ type ClientInterface interface {
 	UpdateMCPProxyScopeWithBody(ctx context.Context, proxyId string, scopeAction string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	UpdateMCPProxyScope(ctx context.Context, proxyId string, scopeAction string, body UpdateMCPProxyScopeJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UndeployMCPProxyWithBody request with any body
+	UndeployMCPProxyWithBody(ctx context.Context, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	UndeployMCPProxy(ctx context.Context, proxyId string, body UndeployMCPProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetPlatformGatewayFailureSummary request
 	GetPlatformGatewayFailureSummary(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -1893,6 +1923,30 @@ func (c *Client) ListLLMProviderConsumers(ctx context.Context, providerId string
 	return c.Client.Do(req)
 }
 
+func (c *Client) DeployLLMProviderWithBody(ctx context.Context, providerId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeployLLMProviderRequestWithBody(c.Server, providerId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DeployLLMProvider(ctx context.Context, providerId string, body DeployLLMProviderJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeployLLMProviderRequest(c.Server, providerId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 func (c *Client) GetLLMProviderDeployments(ctx context.Context, providerId string, params *GetLLMProviderDeploymentsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetLLMProviderDeploymentsRequest(c.Server, providerId, params)
 	if err != nil {
@@ -1907,6 +1961,30 @@ func (c *Client) GetLLMProviderDeployments(ctx context.Context, providerId strin
 
 func (c *Client) RestoreLLMProviderDeployment(ctx context.Context, providerId string, params *RestoreLLMProviderDeploymentParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewRestoreLLMProviderDeploymentRequest(c.Server, providerId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UndeployLLMProviderWithBody(ctx context.Context, providerId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUndeployLLMProviderRequestWithBody(c.Server, providerId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UndeployLLMProvider(ctx context.Context, providerId string, body UndeployLLMProviderJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUndeployLLMProviderRequest(c.Server, providerId, body)
 	if err != nil {
 		return nil, err
 	}
@@ -2073,6 +2151,30 @@ func (c *Client) RotateLLMProxyAPIKey(ctx context.Context, proxyId string, keyNa
 	return c.Client.Do(req)
 }
 
+func (c *Client) DeployLLMProxyWithBody(ctx context.Context, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeployLLMProxyRequestWithBody(c.Server, proxyId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DeployLLMProxy(ctx context.Context, proxyId string, body DeployLLMProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeployLLMProxyRequest(c.Server, proxyId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 func (c *Client) GetLLMProxyDeployments(ctx context.Context, proxyId string, params *GetLLMProxyDeploymentsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetLLMProxyDeploymentsRequest(c.Server, proxyId, params)
 	if err != nil {
@@ -2087,6 +2189,30 @@ func (c *Client) GetLLMProxyDeployments(ctx context.Context, proxyId string, par
 
 func (c *Client) RestoreLLMProxyDeployment(ctx context.Context, proxyId string, params *RestoreLLMProxyDeploymentParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewRestoreLLMProxyDeploymentRequest(c.Server, proxyId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UndeployLLMProxyWithBody(ctx context.Context, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUndeployLLMProxyRequestWithBody(c.Server, proxyId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UndeployLLMProxy(ctx context.Context, proxyId string, body UndeployLLMProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUndeployLLMProxyRequest(c.Server, proxyId, body)
 	if err != nil {
 		return nil, err
 	}
@@ -2217,6 +2343,30 @@ func (c *Client) UpdateMCPProxy(ctx context.Context, proxyId string, body Update
 	return c.Client.Do(req)
 }
 
+func (c *Client) DeployMCPProxyWithBody(ctx context.Context, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeployMCPProxyRequestWithBody(c.Server, proxyId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DeployMCPProxy(ctx context.Context, proxyId string, body DeployMCPProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeployMCPProxyRequest(c.Server, proxyId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 func (c *Client) ListMCPProxyScopes(ctx context.Context, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListMCPProxyScopesRequest(c.Server, proxyId)
 	if err != nil {
@@ -2279,6 +2429,30 @@ func (c *Client) UpdateMCPProxyScopeWithBody(ctx context.Context, proxyId string
 
 func (c *Client) UpdateMCPProxyScope(ctx context.Context, proxyId string, scopeAction string, body UpdateMCPProxyScopeJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewUpdateMCPProxyScopeRequest(c.Server, proxyId, scopeAction, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UndeployMCPProxyWithBody(ctx context.Context, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUndeployMCPProxyRequestWithBody(c.Server, proxyId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UndeployMCPProxy(ctx context.Context, proxyId string, body UndeployMCPProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUndeployMCPProxyRequest(c.Server, proxyId, body)
 	if err != nil {
 		return nil, err
 	}
@@ -6750,6 +6924,53 @@ func NewListLLMProviderConsumersRequest(server string, providerId string) (*http
 	return req, nil
 }
 
+// NewDeployLLMProviderRequest calls the generic DeployLLMProvider builder with application/json body
+func NewDeployLLMProviderRequest(server string, providerId string, body DeployLLMProviderJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewDeployLLMProviderRequestWithBody(server, providerId, "application/json", bodyReader)
+}
+
+// NewDeployLLMProviderRequestWithBody generates requests for DeployLLMProvider with any type of body
+func NewDeployLLMProviderRequestWithBody(server string, providerId string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "providerId", providerId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/llm-providers/%s/deploy", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewGetLLMProviderDeploymentsRequest generates requests for GetLLMProviderDeployments
 func NewGetLLMProviderDeploymentsRequest(server string, providerId string, params *GetLLMProviderDeploymentsParams) (*http.Request, error) {
 	var err error
@@ -6882,6 +7103,53 @@ func NewRestoreLLMProviderDeploymentRequest(server string, providerId string, pa
 	if err != nil {
 		return nil, err
 	}
+
+	return req, nil
+}
+
+// NewUndeployLLMProviderRequest calls the generic UndeployLLMProvider builder with application/json body
+func NewUndeployLLMProviderRequest(server string, providerId string, body UndeployLLMProviderJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUndeployLLMProviderRequestWithBody(server, providerId, "application/json", bodyReader)
+}
+
+// NewUndeployLLMProviderRequestWithBody generates requests for UndeployLLMProvider with any type of body
+func NewUndeployLLMProviderRequestWithBody(server string, providerId string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "providerId", providerId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/llm-providers/%s/undeploy", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -7420,6 +7688,53 @@ func NewRotateLLMProxyAPIKeyRequestWithBody(server string, proxyId string, keyNa
 	return req, nil
 }
 
+// NewDeployLLMProxyRequest calls the generic DeployLLMProxy builder with application/json body
+func NewDeployLLMProxyRequest(server string, proxyId string, body DeployLLMProxyJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewDeployLLMProxyRequestWithBody(server, proxyId, "application/json", bodyReader)
+}
+
+// NewDeployLLMProxyRequestWithBody generates requests for DeployLLMProxy with any type of body
+func NewDeployLLMProxyRequestWithBody(server string, proxyId string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/llm-proxies/%s/deploy", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewGetLLMProxyDeploymentsRequest generates requests for GetLLMProxyDeployments
 func NewGetLLMProxyDeploymentsRequest(server string, proxyId string, params *GetLLMProxyDeploymentsParams) (*http.Request, error) {
 	var err error
@@ -7576,6 +7891,53 @@ func NewRestoreLLMProxyDeploymentRequest(server string, proxyId string, params *
 	if err != nil {
 		return nil, err
 	}
+
+	return req, nil
+}
+
+// NewUndeployLLMProxyRequest calls the generic UndeployLLMProxy builder with application/json body
+func NewUndeployLLMProxyRequest(server string, proxyId string, body UndeployLLMProxyJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUndeployLLMProxyRequestWithBody(server, proxyId, "application/json", bodyReader)
+}
+
+// NewUndeployLLMProxyRequestWithBody generates requests for UndeployLLMProxy with any type of body
+func NewUndeployLLMProxyRequestWithBody(server string, proxyId string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/llm-proxies/%s/undeploy", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -7883,6 +8245,53 @@ func NewUpdateMCPProxyRequestWithBody(server string, proxyId string, contentType
 	return req, nil
 }
 
+// NewDeployMCPProxyRequest calls the generic DeployMCPProxy builder with application/json body
+func NewDeployMCPProxyRequest(server string, proxyId string, body DeployMCPProxyJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewDeployMCPProxyRequestWithBody(server, proxyId, "application/json", bodyReader)
+}
+
+// NewDeployMCPProxyRequestWithBody generates requests for DeployMCPProxy with any type of body
+func NewDeployMCPProxyRequestWithBody(server string, proxyId string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/mcp-proxies/%s/deploy", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewListMCPProxyScopesRequest generates requests for ListMCPProxyScopes
 func NewListMCPProxyScopesRequest(server string, proxyId string) (*http.Request, error) {
 	var err error
@@ -8050,6 +8459,53 @@ func NewUpdateMCPProxyScopeRequestWithBody(server string, proxyId string, scopeA
 	}
 
 	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewUndeployMCPProxyRequest calls the generic UndeployMCPProxy builder with application/json body
+func NewUndeployMCPProxyRequest(server string, proxyId string, body UndeployMCPProxyJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUndeployMCPProxyRequestWithBody(server, proxyId, "application/json", bodyReader)
+}
+
+// NewUndeployMCPProxyRequestWithBody generates requests for UndeployMCPProxy with any type of body
+func NewUndeployMCPProxyRequestWithBody(server string, proxyId string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/mcp-proxies/%s/undeploy", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
 	if err != nil {
 		return nil, err
 	}
@@ -8446,11 +8902,21 @@ type ClientWithResponsesInterface interface {
 	// ListLLMProviderConsumersWithResponse request
 	ListLLMProviderConsumersWithResponse(ctx context.Context, providerId string, reqEditors ...RequestEditorFn) (*ListLLMProviderConsumersResp, error)
 
+	// DeployLLMProviderWithBodyWithResponse request with any body
+	DeployLLMProviderWithBodyWithResponse(ctx context.Context, providerId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*DeployLLMProviderResp, error)
+
+	DeployLLMProviderWithResponse(ctx context.Context, providerId string, body DeployLLMProviderJSONRequestBody, reqEditors ...RequestEditorFn) (*DeployLLMProviderResp, error)
+
 	// GetLLMProviderDeploymentsWithResponse request
 	GetLLMProviderDeploymentsWithResponse(ctx context.Context, providerId string, params *GetLLMProviderDeploymentsParams, reqEditors ...RequestEditorFn) (*GetLLMProviderDeploymentsResp, error)
 
 	// RestoreLLMProviderDeploymentWithResponse request
 	RestoreLLMProviderDeploymentWithResponse(ctx context.Context, providerId string, params *RestoreLLMProviderDeploymentParams, reqEditors ...RequestEditorFn) (*RestoreLLMProviderDeploymentResp, error)
+
+	// UndeployLLMProviderWithBodyWithResponse request with any body
+	UndeployLLMProviderWithBodyWithResponse(ctx context.Context, providerId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UndeployLLMProviderResp, error)
+
+	UndeployLLMProviderWithResponse(ctx context.Context, providerId string, body UndeployLLMProviderJSONRequestBody, reqEditors ...RequestEditorFn) (*UndeployLLMProviderResp, error)
 
 	// ListLLMProxiesWithResponse request
 	ListLLMProxiesWithResponse(ctx context.Context, params *ListLLMProxiesParams, reqEditors ...RequestEditorFn) (*ListLLMProxiesResp, error)
@@ -8487,11 +8953,21 @@ type ClientWithResponsesInterface interface {
 
 	RotateLLMProxyAPIKeyWithResponse(ctx context.Context, proxyId string, keyName string, params *RotateLLMProxyAPIKeyParams, body RotateLLMProxyAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*RotateLLMProxyAPIKeyResp, error)
 
+	// DeployLLMProxyWithBodyWithResponse request with any body
+	DeployLLMProxyWithBodyWithResponse(ctx context.Context, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*DeployLLMProxyResp, error)
+
+	DeployLLMProxyWithResponse(ctx context.Context, proxyId string, body DeployLLMProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*DeployLLMProxyResp, error)
+
 	// GetLLMProxyDeploymentsWithResponse request
 	GetLLMProxyDeploymentsWithResponse(ctx context.Context, proxyId string, params *GetLLMProxyDeploymentsParams, reqEditors ...RequestEditorFn) (*GetLLMProxyDeploymentsResp, error)
 
 	// RestoreLLMProxyDeploymentWithResponse request
 	RestoreLLMProxyDeploymentWithResponse(ctx context.Context, proxyId string, params *RestoreLLMProxyDeploymentParams, reqEditors ...RequestEditorFn) (*RestoreLLMProxyDeploymentResp, error)
+
+	// UndeployLLMProxyWithBodyWithResponse request with any body
+	UndeployLLMProxyWithBodyWithResponse(ctx context.Context, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UndeployLLMProxyResp, error)
+
+	UndeployLLMProxyWithResponse(ctx context.Context, proxyId string, body UndeployLLMProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*UndeployLLMProxyResp, error)
 
 	// ListMCPProxiesWithResponse request
 	ListMCPProxiesWithResponse(ctx context.Context, params *ListMCPProxiesParams, reqEditors ...RequestEditorFn) (*ListMCPProxiesResp, error)
@@ -8520,6 +8996,11 @@ type ClientWithResponsesInterface interface {
 
 	UpdateMCPProxyWithResponse(ctx context.Context, proxyId string, body UpdateMCPProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateMCPProxyResp, error)
 
+	// DeployMCPProxyWithBodyWithResponse request with any body
+	DeployMCPProxyWithBodyWithResponse(ctx context.Context, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*DeployMCPProxyResp, error)
+
+	DeployMCPProxyWithResponse(ctx context.Context, proxyId string, body DeployMCPProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*DeployMCPProxyResp, error)
+
 	// ListMCPProxyScopesWithResponse request
 	ListMCPProxyScopesWithResponse(ctx context.Context, proxyId string, reqEditors ...RequestEditorFn) (*ListMCPProxyScopesResp, error)
 
@@ -8535,6 +9016,11 @@ type ClientWithResponsesInterface interface {
 	UpdateMCPProxyScopeWithBodyWithResponse(ctx context.Context, proxyId string, scopeAction string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateMCPProxyScopeResp, error)
 
 	UpdateMCPProxyScopeWithResponse(ctx context.Context, proxyId string, scopeAction string, body UpdateMCPProxyScopeJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateMCPProxyScopeResp, error)
+
+	// UndeployMCPProxyWithBodyWithResponse request with any body
+	UndeployMCPProxyWithBodyWithResponse(ctx context.Context, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UndeployMCPProxyResp, error)
+
+	UndeployMCPProxyWithResponse(ctx context.Context, proxyId string, body UndeployMCPProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*UndeployMCPProxyResp, error)
 
 	// GetPlatformGatewayFailureSummaryWithResponse request
 	GetPlatformGatewayFailureSummaryWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetPlatformGatewayFailureSummaryResp, error)
@@ -10674,6 +11160,35 @@ func (r ListLLMProviderConsumersResp) StatusCode() int {
 	return 0
 }
 
+type DeployLLMProviderResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *DeploymentSummary
+	JSON201      *DeploymentSummary
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON500      *ErrorResponse
+	JSON502      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r DeployLLMProviderResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeployLLMProviderResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
 type GetLLMProviderDeploymentsResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -10721,6 +11236,34 @@ func (r RestoreLLMProviderDeploymentResp) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r RestoreLLMProviderDeploymentResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type UndeployLLMProviderResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *DeploymentSummary
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON500      *ErrorResponse
+	JSON502      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r UndeployLLMProviderResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UndeployLLMProviderResp) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -10961,6 +11504,35 @@ func (r RotateLLMProxyAPIKeyResp) StatusCode() int {
 	return 0
 }
 
+type DeployLLMProxyResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *DeploymentSummary
+	JSON201      *DeploymentSummary
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON500      *ErrorResponse
+	JSON502      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r DeployLLMProxyResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeployLLMProxyResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
 type GetLLMProxyDeploymentsResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -11008,6 +11580,34 @@ func (r RestoreLLMProxyDeploymentResp) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r RestoreLLMProxyDeploymentResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type UndeployLLMProxyResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *DeploymentSummary
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON500      *ErrorResponse
+	JSON502      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r UndeployLLMProxyResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UndeployLLMProxyResp) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -11195,6 +11795,35 @@ func (r UpdateMCPProxyResp) StatusCode() int {
 	return 0
 }
 
+type DeployMCPProxyResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *DeploymentSummary
+	JSON201      *DeploymentSummary
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON500      *ErrorResponse
+	JSON502      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r DeployMCPProxyResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeployMCPProxyResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
 type ListMCPProxyScopesResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -11283,6 +11912,34 @@ func (r UpdateMCPProxyScopeResp) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r UpdateMCPProxyScopeResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type UndeployMCPProxyResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *DeploymentSummary
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON500      *ErrorResponse
+	JSON502      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r UndeployMCPProxyResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UndeployMCPProxyResp) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -12326,6 +12983,23 @@ func (c *ClientWithResponses) ListLLMProviderConsumersWithResponse(ctx context.C
 	return ParseListLLMProviderConsumersResp(rsp)
 }
 
+// DeployLLMProviderWithBodyWithResponse request with arbitrary body returning *DeployLLMProviderResp
+func (c *ClientWithResponses) DeployLLMProviderWithBodyWithResponse(ctx context.Context, providerId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*DeployLLMProviderResp, error) {
+	rsp, err := c.DeployLLMProviderWithBody(ctx, providerId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeployLLMProviderResp(rsp)
+}
+
+func (c *ClientWithResponses) DeployLLMProviderWithResponse(ctx context.Context, providerId string, body DeployLLMProviderJSONRequestBody, reqEditors ...RequestEditorFn) (*DeployLLMProviderResp, error) {
+	rsp, err := c.DeployLLMProvider(ctx, providerId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeployLLMProviderResp(rsp)
+}
+
 // GetLLMProviderDeploymentsWithResponse request returning *GetLLMProviderDeploymentsResp
 func (c *ClientWithResponses) GetLLMProviderDeploymentsWithResponse(ctx context.Context, providerId string, params *GetLLMProviderDeploymentsParams, reqEditors ...RequestEditorFn) (*GetLLMProviderDeploymentsResp, error) {
 	rsp, err := c.GetLLMProviderDeployments(ctx, providerId, params, reqEditors...)
@@ -12342,6 +13016,23 @@ func (c *ClientWithResponses) RestoreLLMProviderDeploymentWithResponse(ctx conte
 		return nil, err
 	}
 	return ParseRestoreLLMProviderDeploymentResp(rsp)
+}
+
+// UndeployLLMProviderWithBodyWithResponse request with arbitrary body returning *UndeployLLMProviderResp
+func (c *ClientWithResponses) UndeployLLMProviderWithBodyWithResponse(ctx context.Context, providerId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UndeployLLMProviderResp, error) {
+	rsp, err := c.UndeployLLMProviderWithBody(ctx, providerId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUndeployLLMProviderResp(rsp)
+}
+
+func (c *ClientWithResponses) UndeployLLMProviderWithResponse(ctx context.Context, providerId string, body UndeployLLMProviderJSONRequestBody, reqEditors ...RequestEditorFn) (*UndeployLLMProviderResp, error) {
+	rsp, err := c.UndeployLLMProvider(ctx, providerId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUndeployLLMProviderResp(rsp)
 }
 
 // ListLLMProxiesWithResponse request returning *ListLLMProxiesResp
@@ -12457,6 +13148,23 @@ func (c *ClientWithResponses) RotateLLMProxyAPIKeyWithResponse(ctx context.Conte
 	return ParseRotateLLMProxyAPIKeyResp(rsp)
 }
 
+// DeployLLMProxyWithBodyWithResponse request with arbitrary body returning *DeployLLMProxyResp
+func (c *ClientWithResponses) DeployLLMProxyWithBodyWithResponse(ctx context.Context, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*DeployLLMProxyResp, error) {
+	rsp, err := c.DeployLLMProxyWithBody(ctx, proxyId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeployLLMProxyResp(rsp)
+}
+
+func (c *ClientWithResponses) DeployLLMProxyWithResponse(ctx context.Context, proxyId string, body DeployLLMProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*DeployLLMProxyResp, error) {
+	rsp, err := c.DeployLLMProxy(ctx, proxyId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeployLLMProxyResp(rsp)
+}
+
 // GetLLMProxyDeploymentsWithResponse request returning *GetLLMProxyDeploymentsResp
 func (c *ClientWithResponses) GetLLMProxyDeploymentsWithResponse(ctx context.Context, proxyId string, params *GetLLMProxyDeploymentsParams, reqEditors ...RequestEditorFn) (*GetLLMProxyDeploymentsResp, error) {
 	rsp, err := c.GetLLMProxyDeployments(ctx, proxyId, params, reqEditors...)
@@ -12473,6 +13181,23 @@ func (c *ClientWithResponses) RestoreLLMProxyDeploymentWithResponse(ctx context.
 		return nil, err
 	}
 	return ParseRestoreLLMProxyDeploymentResp(rsp)
+}
+
+// UndeployLLMProxyWithBodyWithResponse request with arbitrary body returning *UndeployLLMProxyResp
+func (c *ClientWithResponses) UndeployLLMProxyWithBodyWithResponse(ctx context.Context, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UndeployLLMProxyResp, error) {
+	rsp, err := c.UndeployLLMProxyWithBody(ctx, proxyId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUndeployLLMProxyResp(rsp)
+}
+
+func (c *ClientWithResponses) UndeployLLMProxyWithResponse(ctx context.Context, proxyId string, body UndeployLLMProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*UndeployLLMProxyResp, error) {
+	rsp, err := c.UndeployLLMProxy(ctx, proxyId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUndeployLLMProxyResp(rsp)
 }
 
 // ListMCPProxiesWithResponse request returning *ListMCPProxiesResp
@@ -12562,6 +13287,23 @@ func (c *ClientWithResponses) UpdateMCPProxyWithResponse(ctx context.Context, pr
 	return ParseUpdateMCPProxyResp(rsp)
 }
 
+// DeployMCPProxyWithBodyWithResponse request with arbitrary body returning *DeployMCPProxyResp
+func (c *ClientWithResponses) DeployMCPProxyWithBodyWithResponse(ctx context.Context, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*DeployMCPProxyResp, error) {
+	rsp, err := c.DeployMCPProxyWithBody(ctx, proxyId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeployMCPProxyResp(rsp)
+}
+
+func (c *ClientWithResponses) DeployMCPProxyWithResponse(ctx context.Context, proxyId string, body DeployMCPProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*DeployMCPProxyResp, error) {
+	rsp, err := c.DeployMCPProxy(ctx, proxyId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeployMCPProxyResp(rsp)
+}
+
 // ListMCPProxyScopesWithResponse request returning *ListMCPProxyScopesResp
 func (c *ClientWithResponses) ListMCPProxyScopesWithResponse(ctx context.Context, proxyId string, reqEditors ...RequestEditorFn) (*ListMCPProxyScopesResp, error) {
 	rsp, err := c.ListMCPProxyScopes(ctx, proxyId, reqEditors...)
@@ -12612,6 +13354,23 @@ func (c *ClientWithResponses) UpdateMCPProxyScopeWithResponse(ctx context.Contex
 		return nil, err
 	}
 	return ParseUpdateMCPProxyScopeResp(rsp)
+}
+
+// UndeployMCPProxyWithBodyWithResponse request with arbitrary body returning *UndeployMCPProxyResp
+func (c *ClientWithResponses) UndeployMCPProxyWithBodyWithResponse(ctx context.Context, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UndeployMCPProxyResp, error) {
+	rsp, err := c.UndeployMCPProxyWithBody(ctx, proxyId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUndeployMCPProxyResp(rsp)
+}
+
+func (c *ClientWithResponses) UndeployMCPProxyWithResponse(ctx context.Context, proxyId string, body UndeployMCPProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*UndeployMCPProxyResp, error) {
+	rsp, err := c.UndeployMCPProxy(ctx, proxyId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUndeployMCPProxyResp(rsp)
 }
 
 // GetPlatformGatewayFailureSummaryWithResponse request returning *GetPlatformGatewayFailureSummaryResp
@@ -16681,6 +17440,81 @@ func ParseListLLMProviderConsumersResp(rsp *http.Response) (*ListLLMProviderCons
 	return response, nil
 }
 
+// ParseDeployLLMProviderResp parses an HTTP response from a DeployLLMProviderWithResponse call
+func ParseDeployLLMProviderResp(rsp *http.Response) (*DeployLLMProviderResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeployLLMProviderResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest DeploymentSummary
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest DeploymentSummary
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 502:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON502 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseGetLLMProviderDeploymentsResp parses an HTTP response from a GetLLMProviderDeploymentsWithResponse call
 func ParseGetLLMProviderDeploymentsResp(rsp *http.Response) (*GetLLMProviderDeploymentsResp, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -16790,6 +17624,74 @@ func ParseRestoreLLMProviderDeploymentResp(rsp *http.Response) (*RestoreLLMProvi
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUndeployLLMProviderResp parses an HTTP response from a UndeployLLMProviderWithResponse call
+func ParseUndeployLLMProviderResp(rsp *http.Response) (*UndeployLLMProviderResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UndeployLLMProviderResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest DeploymentSummary
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 502:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON502 = &dest
 
 	}
 
@@ -17282,6 +18184,81 @@ func ParseRotateLLMProxyAPIKeyResp(rsp *http.Response) (*RotateLLMProxyAPIKeyRes
 	return response, nil
 }
 
+// ParseDeployLLMProxyResp parses an HTTP response from a DeployLLMProxyWithResponse call
+func ParseDeployLLMProxyResp(rsp *http.Response) (*DeployLLMProxyResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeployLLMProxyResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest DeploymentSummary
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest DeploymentSummary
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 502:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON502 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseGetLLMProxyDeploymentsResp parses an HTTP response from a GetLLMProxyDeploymentsWithResponse call
 func ParseGetLLMProxyDeploymentsResp(rsp *http.Response) (*GetLLMProxyDeploymentsResp, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -17391,6 +18368,74 @@ func ParseRestoreLLMProxyDeploymentResp(rsp *http.Response) (*RestoreLLMProxyDep
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUndeployLLMProxyResp parses an HTTP response from a UndeployLLMProxyWithResponse call
+func ParseUndeployLLMProxyResp(rsp *http.Response) (*UndeployLLMProxyResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UndeployLLMProxyResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest DeploymentSummary
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 502:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON502 = &dest
 
 	}
 
@@ -17768,6 +18813,81 @@ func ParseUpdateMCPProxyResp(rsp *http.Response) (*UpdateMCPProxyResp, error) {
 	return response, nil
 }
 
+// ParseDeployMCPProxyResp parses an HTTP response from a DeployMCPProxyWithResponse call
+func ParseDeployMCPProxyResp(rsp *http.Response) (*DeployMCPProxyResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeployMCPProxyResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest DeploymentSummary
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest DeploymentSummary
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 502:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON502 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseListMCPProxyScopesResp parses an HTTP response from a ListMCPProxyScopesWithResponse call
 func ParseListMCPProxyScopesResp(rsp *http.Response) (*ListMCPProxyScopesResp, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -17908,6 +19028,74 @@ func ParseUpdateMCPProxyScopeResp(rsp *http.Response) (*UpdateMCPProxyScopeResp,
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUndeployMCPProxyResp parses an HTTP response from a UndeployMCPProxyWithResponse call
+func ParseUndeployMCPProxyResp(rsp *http.Response) (*UndeployMCPProxyResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UndeployMCPProxyResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest DeploymentSummary
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 502:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON502 = &dest
 
 	}
 

@@ -17,10 +17,10 @@ import (
 // checks if the McpProxyDeployRequest type satisfies the MappedNullable interface at compile time
 var _ MappedNullable = &McpProxyDeployRequest{}
 
-// McpProxyDeployRequest The MCP proxy endpoint and the gateway a deploy or undeploy acts on.
+// McpProxyDeployRequest The gateway an MCP proxy deploy acts on, and the endpoint it deploys there.
 type McpProxyDeployRequest struct {
-	// Id of the proxy's endpoint, as in spec.endpoints[].id.
-	Endpoint string `json:"endpoint"`
+	// Id of the proxy's endpoint, as in spec.endpoints[].id. Required when the proxy has more than one endpoint; when it has one, that endpoint is deployed.
+	Endpoint *string `json:"endpoint,omitempty"`
 	// Handle (metadata.name) of the egress gateway. A UUID is refused.
 	Gateway string `json:"gateway"`
 }
@@ -29,9 +29,8 @@ type McpProxyDeployRequest struct {
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewMcpProxyDeployRequest(endpoint string, gateway string) *McpProxyDeployRequest {
+func NewMcpProxyDeployRequest(gateway string) *McpProxyDeployRequest {
 	this := McpProxyDeployRequest{}
-	this.Endpoint = endpoint
 	this.Gateway = gateway
 	return &this
 }
@@ -44,28 +43,36 @@ func NewMcpProxyDeployRequestWithDefaults() *McpProxyDeployRequest {
 	return &this
 }
 
-// GetEndpoint returns the Endpoint field value
+// GetEndpoint returns the Endpoint field value if set, zero value otherwise.
 func (o *McpProxyDeployRequest) GetEndpoint() string {
-	if o == nil {
+	if o == nil || IsNil(o.Endpoint) {
 		var ret string
 		return ret
 	}
-
-	return o.Endpoint
+	return *o.Endpoint
 }
 
-// GetEndpointOk returns a tuple with the Endpoint field value
+// GetEndpointOk returns a tuple with the Endpoint field value if set, nil otherwise
 // and a boolean to check if the value has been set.
 func (o *McpProxyDeployRequest) GetEndpointOk() (*string, bool) {
-	if o == nil {
+	if o == nil || IsNil(o.Endpoint) {
 		return nil, false
 	}
-	return &o.Endpoint, true
+	return o.Endpoint, true
 }
 
-// SetEndpoint sets field value
+// HasEndpoint returns a boolean if a field has been set.
+func (o *McpProxyDeployRequest) HasEndpoint() bool {
+	if o != nil && !IsNil(o.Endpoint) {
+		return true
+	}
+
+	return false
+}
+
+// SetEndpoint gets a reference to the given string and assigns it to the Endpoint field.
 func (o *McpProxyDeployRequest) SetEndpoint(v string) {
-	o.Endpoint = v
+	o.Endpoint = &v
 }
 
 // GetGateway returns the Gateway field value
@@ -102,7 +109,9 @@ func (o McpProxyDeployRequest) MarshalJSON() ([]byte, error) {
 
 func (o McpProxyDeployRequest) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	toSerialize["endpoint"] = o.Endpoint
+	if !IsNil(o.Endpoint) {
+		toSerialize["endpoint"] = o.Endpoint
+	}
 	toSerialize["gateway"] = o.Gateway
 	return toSerialize, nil
 }
