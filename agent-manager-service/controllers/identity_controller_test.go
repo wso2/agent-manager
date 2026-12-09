@@ -85,7 +85,7 @@ func TestAddRolePermissions_PredefinedRoleRejected(t *testing.T) {
 	ctrl := NewIdentityController(client)
 
 	req := roleRequest(http.MethodPost, "/orgs/acme/identities/roles/role-under-test/permissions/add",
-		`{"resourceServerId":"amp-resource-server","permissions":["amp:org:view"]}`)
+		`{"resourceServerId":"amp-resource-server","permissions":["amp:org:read"]}`)
 	w := httptest.NewRecorder()
 
 	ctrl.AddRolePermissions(w, req)
@@ -104,7 +104,7 @@ func TestAddRolePermissions_CustomRoleAllowed(t *testing.T) {
 	ctrl := NewIdentityController(client)
 
 	req := roleRequest(http.MethodPost, "/orgs/acme/identities/roles/role-under-test/permissions/add",
-		`{"resourceServerId":"amp-resource-server","permissions":["amp:org:view"]}`)
+		`{"resourceServerId":"amp-resource-server","permissions":["amp:org:read"]}`)
 	w := httptest.NewRecorder()
 
 	ctrl.AddRolePermissions(w, req)
@@ -118,7 +118,7 @@ func TestRemoveRolePermissions_PredefinedRoleRejected(t *testing.T) {
 	ctrl := NewIdentityController(client)
 
 	req := roleRequest(http.MethodPost, "/orgs/acme/identities/roles/role-under-test/permissions/remove",
-		`{"resourceServerId":"amp-resource-server","permissions":["amp:org:view"]}`)
+		`{"resourceServerId":"amp-resource-server","permissions":["amp:org:read"]}`)
 	w := httptest.NewRecorder()
 
 	ctrl.RemoveRolePermissions(w, req)
@@ -136,7 +136,7 @@ func TestRemoveRolePermissions_CustomRoleAllowed(t *testing.T) {
 	ctrl := NewIdentityController(client)
 
 	req := roleRequest(http.MethodPost, "/orgs/acme/identities/roles/role-under-test/permissions/remove",
-		`{"resourceServerId":"amp-resource-server","permissions":["amp:org:view"]}`)
+		`{"resourceServerId":"amp-resource-server","permissions":["amp:org:read"]}`)
 	w := httptest.NewRecorder()
 
 	ctrl.RemoveRolePermissions(w, req)

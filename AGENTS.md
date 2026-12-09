@@ -1,6 +1,6 @@
 # agent-manager — agent guide
 
-WSO2 Agent Manager: an enterprise control plane to register, govern and observe AI agents. This branch is AMP Lite: no OpenChoreo, external agents only, run with Docker Compose. The API is one binary with a module host, built as `amp` (core and modules, including the AI Gateway) or `amp-core` (core only).
+Choreo Agent Manager: an enterprise control plane to register, govern and observe AI agents. This branch is AMP Lite: no OpenChoreo, external agents only, run with Docker Compose. The API is one binary with a module host, built as `amp` (core and modules, including the AI Gateway) or `amp-core` (core only).
 
 This repo is a **multi-aspect monorepo**. Each aspect has its own `AGENTS.md` with the concrete patterns, commands, and gotchas for that stack — **read the aspect guide before working in it**. This root guide is the map and the cross-cutting rules.
 
@@ -10,7 +10,7 @@ This repo is a **multi-aspect monorepo**. Each aspect has its own `AGENTS.md` wi
 |---|---|---|---|
 | **Control-plane API** | `agent-manager-service/` | Go 1.26, net/http (stdlib), GORM (SQLite or PostgreSQL), wire, oapi-codegen; modules on `modkit` | [`agent-manager-service/AGENTS.md`](agent-manager-service/AGENTS.md) |
 | **Web console** | `console/` | React 19, TS, Vite, pnpm workspaces, Oxygen UI (MUI 7), TanStack Query | [`console/AGENTS.md`](console/AGENTS.md) |
-| **Oxygen UI library** | `console/.ai/oxygen-ui/` | WSO2 React component lib | [`console/.ai/oxygen-ui/AGENTS.md`](console/.ai/oxygen-ui/AGENTS.md) |
+| **Oxygen UI library** | `console/.ai/oxygen-ui/` | Choreo Labs React component lib | [`console/.ai/oxygen-ui/AGENTS.md`](console/.ai/oxygen-ui/AGENTS.md) |
 | **CLI (`amctl`)** | `cli/` | Go, cobra-style, factory-injected deps | [`cli/AGENTS.md`](cli/AGENTS.md) |
 | **Trace/observability API** (not in the Lite stack) | `agent-manager-observer/` | Go, stdlib `net/http`, `slog` | [`agent-manager-observer/AGENTS.md`](agent-manager-observer/AGENTS.md) |
 | **Instrumentation lib** | `libs/amp-instrumentation/` | Python, OpenTelemetry / Traceloop | [`libs/amp-instrumentation/AGENTS.md`](libs/amp-instrumentation/AGENTS.md) |
@@ -86,4 +86,4 @@ These apply everywhere; each aspect guide restates the specifics for its stack.
 
 ## Contributing
 
-Design proposals and issue/PR workflow (feature lifecycle, proposal labels) are in [`CONTRIBUTING.md`](CONTRIBUTING.md). Security vulnerabilities → security@wso2.com (do not file a public issue).
+Design proposals and issue/PR workflow (feature lifecycle, proposal labels) are in [`CONTRIBUTING.md`](CONTRIBUTING.md). Security vulnerabilities → security@choreolabs.com (do not file a public issue).

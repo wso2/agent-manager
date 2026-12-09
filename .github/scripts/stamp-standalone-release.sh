@@ -20,7 +20,7 @@ bash "$SCRIPT_DIR/assert-docs-version-published.sh" "$DOCS_VERSION" "$TARGET_VER
 
 bash "$SCRIPT_DIR/pin-standalone-images.sh" "v${TARGET_VERSION}" "$PREFIX"
 
-DOCS_URL="https://wso2.com/agent-platform/docs/${DOCS_VERSION:-latest}"
+DOCS_URL="https://choreolabs.com/agent-platform/docs/${DOCS_VERSION:-latest}"
 tmp="$(mktemp)"
 sed "s#^\(  docs_url: \).*#\1${DOCS_URL}#" "$AMP_YAML" > "$tmp"
 mv "$tmp" "$AMP_YAML"

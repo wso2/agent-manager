@@ -54,7 +54,7 @@ type coreWorld struct {
 
 // readerScopes are the read permissions of the core routes.
 var readerScopes = []rbac.Permission{
-	rbac.OrgView, rbac.ProjectRead, rbac.AgentRead, rbac.EventsRead, rbac.EnvironmentRead,
+	rbac.OrgRead, rbac.ProjectRead, rbac.AgentRead, rbac.EventsRead, rbac.EnvironmentRead,
 }
 
 func adminScopes() []rbac.Permission {

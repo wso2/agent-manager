@@ -33,9 +33,9 @@ const (
 	// Name is the module's name.
 	Name = "observability"
 	// PermTracesRead lets a caller read the organization's traces.
-	PermTracesRead = "traces-read"
+	PermTracesRead = "trace:read"
 	// TracesRead is PermTracesRead's full name, as the host names it.
-	TracesRead = "observability:traces-read"
+	TracesRead = "observability:trace:read"
 )
 
 func init() {

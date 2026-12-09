@@ -28,10 +28,10 @@ import (
 // run unrecorded.
 func TestCredentialRoutesAreFailClosed(t *testing.T) {
 	failClosed := map[string]bool{
-		"api-keys.create": true, "api-keys.rotate": true, "api-keys.revoke": true,
-		"gateway-tokens.rotate": true, "gateway-tokens.revoke": true, "gateways.delete": true,
-		"gateways.set-identity-provider": true, "gateways.remove-identity-provider": true,
-		"agents.set-a2a-proxy": true, "agents.remove-a2a-proxy": true, "agents.remove-card-source": true,
+		"api_key:create": true, "api_key:rotate": true, "api_key:revoke": true,
+		"gateway_token:rotate": true, "gateway_token:revoke": true, "gateway:delete": true,
+		"gateway:set_identity_provider": true, "gateway:remove_identity_provider": true,
+		"agent:set_a2a_proxy": true, "agent:remove_a2a_proxy": true, "agent:remove_card_source": true,
 	}
 	for pattern, opts := range routeOptions {
 		o := modkit.Options(opts)

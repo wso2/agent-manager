@@ -62,7 +62,7 @@ func TestRequirePermission(t *testing.T) {
 		wantStatus int
 		wantCalled bool
 	}{
-		{"scope present passes", rbac.TraceRead, userClaims("amp:observability:trace-read amp:org:view"), http.StatusOK, true},
+		{"scope present passes", rbac.TraceRead, userClaims("amp:observability:trace-read amp:org:read"), http.StatusOK, true},
 		{"scope missing 403", rbac.LogRead, userClaims("amp:observability:trace-read"), http.StatusForbidden, false},
 		{"empty scope 403", rbac.TraceRead, userClaims(""), http.StatusForbidden, false},
 		{"nil claims 403", rbac.TraceRead, nil, http.StatusForbidden, false},

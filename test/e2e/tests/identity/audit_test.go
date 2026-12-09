@@ -115,7 +115,7 @@ var _ = Describe("Audit trail", Label("identity", "audit"), func() {
 		Expect(framework.Field(framework.Items(keys, "keys"), "name")).NotTo(ContainElement(keyName))
 
 		rec := awaitAudit(start, func(r framework.AuditRecord) bool {
-			return r.Action == "ai-gateway:api-keys.revoke" && r.Outcome == "success" && r.Details != nil
+			return r.Action == "ai_gateway:api_key:revoke" && r.Outcome == "success" && r.Details != nil
 		})
 		Expect(rec.ActorID).To(Equal(Cfg.IDPClientID))
 		Expect(rec.Raw).To(ContainSubstring(keyName))

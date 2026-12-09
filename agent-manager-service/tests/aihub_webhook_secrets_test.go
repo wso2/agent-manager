@@ -33,6 +33,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aihub"
 )
 
@@ -127,7 +128,7 @@ func TestWebhookSecrets(t *testing.T) {
 				got[r.Method+" "+r.Path] = r.AuditFailClosed
 			}
 			if r.Path == "/webhook-secrets/{webhookSecretId}/versions/{version}" {
-				assert.Equal(t, aihub.Name+":"+aihub.ActionWebhookSecretVersionDelete, r.AuditAction,
+				assert.Equal(t, modkit.PermissionNamespace(aihub.Name)+":"+aihub.ActionWebhookSecretVersionDelete, r.AuditAction,
 					"deleting a version is its own action, though the delete permission gates it")
 			}
 		}

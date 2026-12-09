@@ -53,8 +53,8 @@ Start Agent Manager with `make up` from the repository root
 (see [`deployments/standalone`](../../deployments/standalone/README.md)), then:
 
 1. Sign in to the console at <http://localhost:9000> (the port is
-   `AMP_API_PORT` in `deployments/standalone/.env`) as `admin`; the password
-   is `AMP_ADMIN_PASSWORD` in the same file.
+   `AMP_API_PORT` in `deployments/standalone/.env`) as `admin` with the password
+   `admin`.
 2. A new install has no projects, so create one first: click **Add project**
    (**Create project** on the organization overview), enter a **Name** and
    click **Create**.
