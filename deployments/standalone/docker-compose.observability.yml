@@ -20,12 +20,39 @@
 # observability-query's workload credential; then the collector and
 # observability-query start. observability-query reaches amp-api's internal
 # port over TLS.
+#
+# Gateway spans: amp-api's AI Gateway module makes the bundled gateway's key
+# and writes the gateways' public keys file. gateway-runtime reads its own
+# settings file, with the policy engine's tracing on, and sends the key with
+# its spans to the collector's port 4319. The shared config.toml keeps
+# tracing off, so the router sends none.
 
 x-observability-image: &observability-image
   image: ${AMP_OBSERVABILITY_IMAGE:-amp-observability:lite}
   profiles: [observability]
 
 services:
+  # Creates the gateway key folders and gives them to amp-api.
+  amp-init:
+    volumes:
+      - gateway-keys:/out/gateway/gateway-keys
+      - gateway-span-key:/out/gateway/gateway-span-key
+
+  # The policy engine reads its own settings file, with tracing on, and sends
+  # the bundled gateway's key with its spans.
+  gateway-runtime:
+    entrypoint:
+      - /usr/bin/tini
+      - --
+      - /bin/sh
+      - -c
+      - export OTEL_EXPORTER_OTLP_TRACES_HEADERS="$$(cat /amp/gateway-span-key/span-key 2>/dev/null)"; exec /usr/local/bin/docker-entrypoint.sh "$$@"
+      - gateway-runtime
+    command: ["--pol.config", "/amp/gw/gateway-runtime.toml"]
+    volumes:
+      - gateway-span-key:/amp/gateway-span-key:ro
+    networks: [observability-gateway]
+
   # Writes the data plane's files from the settings below. Runs as root, to
   # give each folder to its reader's user; it reaches nothing.
   observability-init:
@@ -75,11 +102,16 @@ services:
     networks: [observability-migrate]
 
   # Tells agents where to send spans and the console where observability-query
-  # is.
+  # is. Writes the gateways' public keys file, and the bundled gateway's key.
   amp-api:
     environment:
       MODULE_OBSERVABILITY_OTLP_ENDPOINT: http://localhost:${AMP_OTLP_PORT:-4318}
       MODULE_OBSERVABILITY_QUERY_URL: http://localhost:${AMP_QUERY_PORT:-9098}
+      MODULE_AI_GATEWAY_SPAN_KEYS_FILE: /amp/gateway-keys/jwks.json
+      MODULE_AI_GATEWAY_DEFAULT_GATEWAY_SPAN_KEY_FILE: /amp/gateway-span-key/span-key
+    volumes:
+      - gateway-keys:/amp/gateway-keys
+      - gateway-span-key:/amp/gateway-span-key
     networks: [observability-core, observability-refresher]
 
   # Mints observability-query's workload credential into a volume only
@@ -179,7 +211,8 @@ services:
   # Checks each agent key against the keys file and writes spans as the
   # writer login; its config and password are in its own folder. Agents send
   # spans to its OTLP/HTTP port, on 127.0.0.1 only (AMP_OTLP_PORT, 4318 by
-  # default).
+  # default). AI gateways send theirs with their gateway key to its OTLP/gRPC
+  # port 4319 on the observability-gateway network, which is never published.
   otel-collector:
     image: otel/opentelemetry-collector-contrib:0.166.0
     profiles: [observability]
@@ -188,12 +221,13 @@ services:
     volumes:
       - observability-collector-files:/etc/otelcol-contrib:ro
       - observability-keys:/amp/keys:ro
+      - gateway-keys:/amp/gateway-keys:ro
     depends_on:
       key-refresher:
         condition: service_healthy
       observability-migrate:
         condition: service_completed_successfully
-    networks: [observability-otlp]
+    networks: [observability-otlp, observability-gateway]
     restart: unless-stopped
 
 volumes:
@@ -204,6 +238,8 @@ volumes:
   observability-collector-files:
   observability-refresher-files:
   observability-keys:
+  gateway-keys:
+  gateway-span-key:
 
 networks:
   # amp-api and observability-query, for its heartbeats and work on amp-api's
@@ -222,3 +258,6 @@ networks:
   # The collector alone, for its published port and its route out to your own
   # ClickHouse.
   observability-otlp: {}
+  # The collector's port 4319 and the gateways that send to it. Internal.
+  observability-gateway:
+    internal: true
