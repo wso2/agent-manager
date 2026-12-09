@@ -9,6 +9,7 @@ Key routing rules:
 - REST endpoint/resource/operation changes in agent-manager-service → invoke /add-api-resource
 - Naming or renaming a permission, scope, module resource or module audit action → invoke /name-permissions-and-scopes
 - Choosing or writing tests for a change → invoke /add-tests
+- Adding or changing an AI gateway artifact kind, or importing what a gateway creates → invoke /add-dp-to-cp-sync
 - Design system/plan review → invoke /design-consultation or /plan-design-review
 - Full review pipeline → invoke /autoplan
 - Bugs/errors → invoke /investigate
