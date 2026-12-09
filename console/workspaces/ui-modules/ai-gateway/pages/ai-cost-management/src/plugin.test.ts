@@ -106,13 +106,19 @@ describe("aiCostManagementPlugin", () => {
     expect(overview.route.path).toBe(overview.route.wildPath);
   });
 
-  it("offers the Pricing catalog on the organization level only", () => {
+  it("offers the Pricing catalog in both menus, so a project's item opens its own page", () => {
     const pricing = navItems.filter((n) => n.label === "Pricing catalog");
-    expect(pricing).toHaveLength(1);
-    expect(pricing[0].id).toBe("org-pricing-nav");
-    expect(pricing[0].level).toBe("org");
-    expect(pricing[0].order).toBe(30);
-    expect(navItems).toHaveLength(5);
+    // A project's menu shows the organization's items, except one that has an item of the
+    // same label for the project: without it, the click would jump to organization level.
+    expect(pricing.map((n) => [n.id, n.level, n.order])).toEqual([
+      ["org-pricing-nav", "org", 30],
+      ["project-pricing-nav", "project", 30],
+    ]);
+    expect(pricing[0].route.path).toBe("/org/:orgId/cost-management/pricing");
+    expect(pricing[1].route.path).toBe(
+      "/org/:orgId/project/:projectId/cost-management/pricing",
+    );
+    expect(navItems).toHaveLength(6);
   });
 
   it("gives nav items the same activation rule as the plugin", () => {

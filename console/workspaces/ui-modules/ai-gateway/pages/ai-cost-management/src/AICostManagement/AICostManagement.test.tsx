@@ -59,6 +59,21 @@ vi.mock("@agent-management-platform/views", () => ({
       {children}
     </section>
   ),
+  NoDataFound: ({
+    message,
+    subtitle,
+    action,
+  }: {
+    message: string;
+    subtitle?: string;
+    action?: React.ReactNode;
+  }) => (
+    <div data-testid="no-data">
+      <h2>{message}</h2>
+      <p>{subtitle}</p>
+      {action}
+    </div>
+  ),
   returnToState: () => ({ returnTo: "/came-from" }),
   useReturnTo: (fallback: string) => {
     hoisted.returnTo(fallback);
@@ -386,10 +401,21 @@ describe("AICostManagement", () => {
     expect(screen.getByTestId("pricing")).toHaveTextContent("acme");
   });
 
-  it("redirects a project's pricing page to its Dashboard", () => {
+  it("tells a project's user the pricing catalog is organization level only, with a link", () => {
     renderAt(`${PROJECT}/pricing`);
-    expect(where()).toBe(PROJECT);
-    expect(screen.getByTestId("overview")).toBeInTheDocument();
+    expect(where()).toBe(`${PROJECT}/pricing`);
+    expect(
+      screen.getByText("Pricing catalog is available at the organization level."),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        "Switch to organization level to view and manage the pricing catalog.",
+      ),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "Go to Organization level" }),
+    ).toHaveAttribute("href", `${ORG}/pricing`);
+    expect(screen.queryByTestId("pricing")).toBeNull();
   });
 
   it("sends users without cost_write from the create form to the list", () => {
@@ -399,9 +425,48 @@ describe("AICostManagement", () => {
     expect(screen.getByTestId("budgets")).toBeInTheDocument();
   });
 
-  it("sends a project's create form to its list even with cost_write", () => {
+  it("tells a project's user budgets are created at organization level, with a link that fills in the project", () => {
+    renderAt(`${PROJECT}/budgets/create`);
+    expect(where()).toBe(`${PROJECT}/budgets/create`);
+    expect(
+      screen.getByText("Budgets are created at the organization level."),
+    ).toBeVisible();
+    expect(
+      screen.getByText("Switch to organization level to create a budget."),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "Go to Organization level" }),
+    ).toHaveAttribute("href", `${ORG}/budgets/create?project=payments`);
+    expect(screen.queryByTestId("wizard")).toBeNull();
+  });
+
+  it("sends a project's user without cost_write from the create form to the list, with no notice", () => {
+    hoisted.access = new Set();
     renderAt(`${PROJECT}/budgets/create`);
     expect(where()).toBe(`${PROJECT}/budgets`);
+    expect(screen.queryByRole("link", { name: /organization level/i })).toBeNull();
+  });
+
+  it("tells a project's user budgets are edited at organization level, with a link", () => {
+    renderAt(`${PROJECT}/budgets/view/azure-eu-monthly/edit`);
+    expect(where()).toBe(`${PROJECT}/budgets/view/azure-eu-monthly/edit`);
+    expect(
+      screen.getByText("Budgets are edited at the organization level."),
+    ).toBeVisible();
+    expect(
+      screen.getByText("Switch to organization level to edit this budget."),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "Go to Organization level" }),
+    ).toHaveAttribute("href", `${ORG}/budgets/view/azure-eu-monthly/edit`);
+    expect(screen.queryByTestId("wizard")).toBeNull();
+  });
+
+  it("sends a project's user without cost_write from edit to the budget's page, with no notice", () => {
+    hoisted.access = new Set();
+    renderAt(`${PROJECT}/budgets/view/azure-eu-monthly/edit`);
+    expect(where()).toBe(`${PROJECT}/budgets/view/azure-eu-monthly`);
+    expect(screen.queryByRole("link", { name: /organization level/i })).toBeNull();
   });
 
   it("edits a budget with cost_write and returns to the budget on save", () => {

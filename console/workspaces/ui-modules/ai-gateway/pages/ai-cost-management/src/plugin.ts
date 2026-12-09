@@ -111,22 +111,20 @@ export const aiCostManagementPlugin: PluginManifest = {
           icon: Wallet,
           route: page.children.budgets,
         },
-        // The price catalog is the organization's, so only its page has Pricing.
-        ...(level === "org"
-          ? [
-              {
-                type: "nav-item" as const,
-                id: "org-pricing-nav",
-                useActivation: useCostRead,
-                level,
-                section: "cost",
-                order: 30,
-                label: "Pricing catalog",
-                icon: Coins,
-                route: orgNav.costManagement.children.pricing,
-              },
-            ]
-          : []),
+        // The price catalog is the organization's. A project's menu shows the organization's
+        // items, so it has an item of its own for this: it opens a page that says so and
+        // links to the catalog, instead of jumping to organization level.
+        {
+          type: "nav-item" as const,
+          id: `${level}-pricing-nav`,
+          useActivation: useCostRead,
+          level,
+          section: "cost",
+          order: 30,
+          label: "Pricing catalog",
+          icon: Coins,
+          route: page.children.pricing,
+        },
       ];
     }),
   ],

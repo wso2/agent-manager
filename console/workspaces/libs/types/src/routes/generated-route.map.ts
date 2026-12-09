@@ -353,6 +353,11 @@ export const generatedRouteMap =  {
                   "wildPath": "/org/:orgId/project/:projectId/cost-management/unpriced-requests/*",
                   "children": {}
                 },
+                "pricing": {
+                  "path": "/org/:orgId/project/:projectId/cost-management/pricing",
+                  "wildPath": "/org/:orgId/project/:projectId/cost-management/pricing/*",
+                  "children": {}
+                },
                 "budgets": {
                   "path": "/org/:orgId/project/:projectId/cost-management/budgets",
                   "wildPath": "/org/:orgId/project/:projectId/cost-management/budgets/*",
