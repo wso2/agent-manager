@@ -24,7 +24,7 @@ import (
 
 // Keys of CostUsage.Dimensions: the REST groupBy and filter names. A future dimension
 // is added by extending this set (ingest, the groupBy and filter whitelist, the REST
-// enum and the console list); the column is JSON, so there is no migration.
+// enum and the console list); the column is JSON, so a new key needs no schema change.
 const (
 	CostDimProject     = "project"
 	CostDimAgent       = "agent"
