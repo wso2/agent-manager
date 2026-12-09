@@ -53,6 +53,9 @@ const (
 	ErrCodeEntitlementDenied = "ENTITLEMENT_DENIED"
 	// ErrCodeDeployEnvironmentMismatch: a deploy expected another environment than the deployment pipeline's first.
 	ErrCodeDeployEnvironmentMismatch = "DEPLOY_ENVIRONMENT_MISMATCH"
+	// ErrCodeGitHubAuthRequired: the caller's GitHub authorization is missing or expired, so a private repository
+	// could not be linked; the caller must reconnect GitHub and retry.
+	ErrCodeGitHubAuthRequired = "GITHUB_AUTH_REQUIRED"
 
 	// Server error codes (5xx)
 	ErrCodeInternalError      = "INTERNAL_ERROR"
