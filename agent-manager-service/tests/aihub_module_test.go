@@ -183,8 +183,9 @@ func (m planGatewayModule) Manifest() modkit.Manifest {
 		Name: planGatewayModuleName, Version: "0.1.0", CoreAPI: modkit.CoreAPIVersion,
 	}
 }
-func (planGatewayModule) Migrations() fs.FS { return nil }
-func (planGatewayModule) UI() fs.FS         { return nil }
+func (planGatewayModule) Migrations() fs.FS        { return nil }
+func (planGatewayModule) UI() fs.FS                { return nil }
+func (planGatewayModule) DeleteHooks(modkit.Hooks) {}
 func (m planGatewayModule) Start(_ context.Context, rt modkit.Runtime) error {
 	rt.Provide(planGatewayReady, true)
 	plans := func() (subplanv1.Source, bool) { return modkit.Lookup(rt, subplanv1.ID) }

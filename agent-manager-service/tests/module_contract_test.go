@@ -632,7 +632,7 @@ func TestModuleContract(t *testing.T) {
 		assert.Empty(t, w.host.MCPTools(), "and its MCP tools")
 		code, body = w.call(t, w.full, http.MethodGet, "/api/v1/events/event-types", nil)
 		require.Equal(t, http.StatusOK, code, string(body))
-		assert.NotContains(t, string(body), testmod.WidgetArchived, "and its webhook events")
+		assert.Contains(t, string(body), testmod.WidgetArchived, "its webhook event types stay listed, so subscriptions to them stay valid")
 		code, body = w.call(t, w.internal, http.MethodPost, "/api/internal/v1/workloads/heartbeat",
 			map[string]string{"credential": issued.Secret, "protocol": testmod.PingerProtocol})
 		assert.Equal(t, http.StatusUnauthorized, code, "a credential of a module that is off")

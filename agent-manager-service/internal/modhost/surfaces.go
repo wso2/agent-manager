@@ -97,6 +97,9 @@ type hookEntry struct {
 	resource string
 	phase    modkit.Phase
 	fn       modkit.HookFunc
+	// deleteOnly hooks come from Module.DeleteHooks: they run for deletes,
+	// whether the module is on or off.
+	deleteOnly bool
 }
 
 type subEntry struct {

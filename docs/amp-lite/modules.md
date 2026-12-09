@@ -281,7 +281,19 @@ rt.MCPTool(modkit.MCPTool{
 
 ### Hooks
 
-Hooks run synchronously inside the core's create, update or delete of an agent or environment, and the delete of a project:
+Hooks run synchronously inside the core's create, update or delete of an agent or environment, and the delete of a project.
+
+**Delete hooks** are registered in `DeleteHooks(h modkit.Hooks)`, which the core calls at boot for every compiled-in module, on or off. They run whether the module is on or off: they use only the database (`req.Tx`) and `h.Secrets()`, so turning a module off never skips its "in use" check or leaves its rows behind. Work they can't finish without the module running (revoking keys on a gateway, undeploying) is recorded in the module's tables or raised as an event, and done once the module is on.
+
+```go
+func (module) DeleteHooks(h modkit.Hooks) {
+	h.OnDelete(modkit.ResourceProject, modkit.Finalize, func(_ context.Context, req modkit.HookRequest) error {
+		... // refuse with &modkit.Error{Status: http.StatusConflict, ...} while the project still has the module's rows
+	})
+}
+```
+
+`OnDelete` takes `Validate` (not for projects) or `Finalize`. **Create and update hooks** are registered from `Start` with `rt.Hook`, and run only while the module is on:
 
 ```go
 rt.Hook(modkit.ResourceAgent, modkit.Apply, func(ctx context.Context, req modkit.HookRequest) error {
@@ -295,7 +307,7 @@ rt.Hook(modkit.ResourceAgent, modkit.Apply, func(ctx context.Context, req modkit
 |---|---|---|
 | `Validate` | Create and update: inside the transaction, before the write. Delete: before the core tears anything down, outside any transaction (`req.Tx` is nil), read only | Yes. `modkit.Reject(...)` is a 400; `&modkit.Error{Status, Message}` sets the status (409 vetoes a delete); any other error is a 500 |
 | `Apply` | Inside the transaction, after a create or update is written | An error rolls the change back |
-| `Finalize` | Inside the transaction that deletes the resource, in reverse activation order | Agents and environments: no, errors are logged and the delete goes ahead. Projects: yes, an error rolls the delete back |
+| `Finalize` | Inside the transaction that deletes the resource, in reverse start order | Agents and environments: no, errors are logged and the delete goes ahead. Projects: yes, an error rolls the delete back |
 
 - A request addresses a module in an `extensions` object: `{"extensions": {"testmod": {"tag": "x"}}}` on agent create and update. The hook gets its own block in `req.Extension`. A block for a module that isn't active, or has no hook on that resource, is a 400.
 - Write through `req.Tx`, never `rt.DB()`: each hook runs in its own savepoint, so its writes commit or roll back with the resource, and a failing or timed-out hook's writes are undone without breaking the core's transaction. `req.Tx` stops working when the hook returns.
@@ -601,10 +613,12 @@ In the Compose stack, run them in the API container (for example `docker compose
 
 When a module is off:
 
-- its routes answer 404 (its fixed internal paths too; its internal routes and its workloads' heartbeats answer `401 module_inactive`, so workloads stand by), and its hooks, event handlers and capabilities don't run;
-- it runs no workers, its MCP tools are not on `/mcp`, and its webhook events are not in the event catalog;
+- its routes answer 404 (its fixed internal paths too; its internal routes and its workloads' heartbeats answer `401 module_inactive`, so workloads stand by), and its create and update hooks, event handlers and capabilities don't run;
+- it runs no workers and its MCP tools are not on `/mcp`;
 - a request with an `extensions` block for it is a 400, and capability lookups fail (a core feature that needs it answers 400 naming the capability);
-- its pages are not in the UI manifest, and its permissions are not in file sign-in roles or the console's sign-in scopes;
+- its pages are not in the UI manifest;
+- what it declares is still registered: its permissions (in file sign-in roles and the console's sign-in scopes), its audit actions and its webhook event types, so roles, scopes and subscriptions don't change with `amp.yaml`;
+- its delete hooks still run;
 - its tables and data stay; turning it on again is a restart and picks up where it left off.
 
 ## Beyond the proof of concept

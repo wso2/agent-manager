@@ -113,6 +113,9 @@ func (module) Migrations() fs.FS {
 
 func (module) UI() fs.FS { return nil }
 
+// DeleteHooks registers none: an agent's queued span delete is raised on agent.deleted.
+func (module) DeleteHooks(modkit.Hooks) {}
+
 // OpenAPI describes the routes the module mounts.
 func (module) OpenAPI() []byte { return openAPI }
 

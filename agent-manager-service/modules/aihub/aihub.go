@@ -164,6 +164,10 @@ func (module) Migrations() fs.FS {
 
 func (module) UI() fs.FS { return nil }
 
+// DeleteHooks registers none: plans and subscriptions belong to the organization, not to a project, agent or
+// environment.
+func (module) DeleteHooks(modkit.Hooks) {}
+
 //go:embed api/openapi.yaml
 var openAPI []byte
 

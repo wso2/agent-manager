@@ -51,6 +51,7 @@ func (credModule) Manifest() modkit.Manifest {
 }
 func (credModule) Migrations() fs.FS                           { return nil }
 func (credModule) UI() fs.FS                                   { return nil }
+func (credModule) DeleteHooks(modkit.Hooks)                    {}
 func (credModule) Start(context.Context, modkit.Runtime) error { return nil }
 
 // credHost is a host on a fresh SQLite database with credModule on, or with

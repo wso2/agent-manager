@@ -242,6 +242,11 @@ type Module interface {
 	Migrations() fs.FS
 	// UI returns the module's prebuilt console bundle, or nil.
 	UI() fs.FS
+	// DeleteHooks registers the module's delete hooks. The core calls it once,
+	// at boot, for every compiled-in module, on or off: delete hooks need only
+	// the database, so turning a module off never skips its "in use" check or
+	// leaves its rows behind.
+	DeleteHooks(h Hooks)
 	// Start registers routes, hooks, event handlers, workers and
 	// capabilities. The core calls it once, at boot, on every replica, for a
 	// module that is on. It may seed small idempotent rows; work that must

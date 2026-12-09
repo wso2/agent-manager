@@ -240,16 +240,29 @@ func (h *Host) Boot(ctx context.Context, on []string) error {
 	h.mu.Unlock()
 	rbac.SetCurrent(v.perms)
 	h.log.Info("modhost:modules started", "on", v.active)
-	h.publishCatalogs(v)
+	h.publishCatalogs()
 	h.syncWorkers(v)
 	go h.drain(ctx)
 	return nil
 }
 
-// buildView starts the modules in on, in name order, into a new snapshot. The
-// first module that fails to start stops it.
+// buildView registers what every compiled-in module declares (permissions,
+// role grants and delete hooks), on or off, then starts the modules in on, in
+// name order, into a new snapshot. The first error stops it.
 func (h *Host) buildView(ctx context.Context, on []string) (*view, error) {
 	v := h.seedCore(newView())
+	for _, name := range h.names() {
+		mf := h.manifests[name]
+		if err := checkManifest(mf); err != nil {
+			return nil, fmt.Errorf("module %q: %w", name, err)
+		}
+		if err := declare(v.perms, mf); err != nil {
+			return nil, fmt.Errorf("module %q: %w", name, err)
+		}
+		if err := h.registerDeleteHooks(name, v); err != nil {
+			return nil, fmt.Errorf("module %q: delete hooks: %w", name, err)
+		}
+	}
 	for _, name := range on {
 		if err := h.activate(ctx, name, v); err != nil {
 			return nil, fmt.Errorf("module %q: start: %w", name, err)
@@ -298,12 +311,6 @@ func (h *Host) activate(ctx context.Context, name string, v *view) error {
 // added unless all of it is accepted.
 func (h *Host) commit(rt *runtime, v *view) error {
 	name := rt.name
-	if err := checkManifest(rt.mf); err != nil {
-		return err
-	}
-	if err := declare(v.perms.Clone(), rt.mf); err != nil {
-		return err
-	}
 	if err := checkEndpoints(rt.mf, rt.internal); err != nil {
 		return err
 	}
@@ -334,9 +341,6 @@ func (h *Host) commit(rt *runtime, v *view) error {
 				return fmt.Errorf("MCP tool %s is already added by %s", t.tool.Name, other.module)
 			}
 		}
-	}
-	if err := declare(v.perms, rt.mf); err != nil {
-		return err
 	}
 	if at != nil {
 		v.at, v.internalAt = append(v.at, rt.at...), at

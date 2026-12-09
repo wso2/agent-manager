@@ -50,6 +50,7 @@ type testModule struct {
 func (m *testModule) Manifest() modkit.Manifest { return m.manifest }
 func (m *testModule) Migrations() fs.FS         { return m.migrations }
 func (m *testModule) UI() fs.FS                 { return nil }
+func (m *testModule) DeleteHooks(modkit.Hooks)  {}
 
 func (m *testModule) Start(_ context.Context, rt modkit.Runtime) error {
 	if m.start != nil {

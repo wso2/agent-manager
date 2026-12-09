@@ -86,6 +86,9 @@ func (op *operation) Run(ctx context.Context, tx *gorm.DB, phase modkit.Phase, r
 	}
 	req.Resource = op.resource
 	for _, e := range entries {
+		if e.deleteOnly && req.Action != modkit.ActionDelete {
+			continue
+		}
 		r := req
 		r.Extension = ext[e.module]
 		r.Object = deepCopy(req.Object)

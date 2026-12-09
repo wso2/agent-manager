@@ -146,6 +146,47 @@ func (module) Migrations() fs.FS {
 
 func (module) UI() fs.FS { return nil }
 
+// DeleteHooks clears an agent's tags and a project's pins, whether the module
+// is on or off.
+func (module) DeleteHooks(h modkit.Hooks) {
+	h.OnDelete(modkit.ResourceAgent, modkit.Finalize, func(_ context.Context, req modkit.HookRequest) error {
+		var tags []string
+		if err := req.Tx.Raw(`SELECT tag FROM mod_testmod_agent_tags WHERE agent_id = ?`, req.ID).Scan(&tags).Error; err != nil {
+			return err
+		}
+		if err := req.Tx.Exec(`DELETE FROM mod_testmod_agent_tags WHERE agent_id = ?`, req.ID).Error; err != nil {
+			return err
+		}
+		switch {
+		case len(tags) == 1 && tags[0] == "finalize-fails":
+			// A failing statement after a partial write: both are undone,
+			// and on PostgreSQL the core transaction must survive it.
+			// Finalize cannot refuse, so the delete goes ahead.
+			_ = req.Tx.Exec(`SELECT no_such_column FROM mod_testmod_agent_tags`).Error
+			return errors.New("finalize failed on request")
+		case len(tags) == 1 && tags[0] == "finalize-hangs":
+			return slowStatement(req.Tx)
+		}
+		return nil
+	})
+
+	// A pinned project cannot be deleted; an unpinned one takes its pins'
+	// leftovers with it. The cleanup is undone when the delete is refused.
+	h.OnDelete(modkit.ResourceProject, modkit.Finalize, func(_ context.Context, req modkit.HookRequest) error {
+		var pins int64
+		if err := req.Tx.Raw(`SELECT count(*) FROM mod_testmod_project_pins WHERE project_id = ?`, req.ID).Scan(&pins).Error; err != nil {
+			return err
+		}
+		if err := req.Tx.Exec(`DELETE FROM mod_testmod_project_pins WHERE project_id = ?`, req.ID).Error; err != nil {
+			return err
+		}
+		if pins > 0 {
+			return &modkit.Error{Status: http.StatusConflict, Message: "the project is pinned by testmod"}
+		}
+		return nil
+	})
+}
+
 // OpenAPI describes the routes Name mounts with Handle.
 func (module) OpenAPI() []byte { return openAPI }
 
@@ -295,26 +336,6 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 		return req.Tx.Exec(`INSERT INTO mod_testmod_agent_tags (agent_id, org_id, tag) VALUES (?, ?, ?)`,
 			req.ID, req.OrgID, ext.Tag).Error
 	})
-	rt.Hook(modkit.ResourceAgent, modkit.Finalize, func(_ context.Context, req modkit.HookRequest) error {
-		var tags []string
-		if err := req.Tx.Raw(`SELECT tag FROM mod_testmod_agent_tags WHERE agent_id = ?`, req.ID).Scan(&tags).Error; err != nil {
-			return err
-		}
-		if err := req.Tx.Exec(`DELETE FROM mod_testmod_agent_tags WHERE agent_id = ?`, req.ID).Error; err != nil {
-			return err
-		}
-		switch {
-		case len(tags) == 1 && tags[0] == "finalize-fails":
-			// A failing statement after a partial write: both are undone,
-			// and on PostgreSQL the core transaction must survive it.
-			// Finalize cannot refuse, so the delete goes ahead.
-			_ = req.Tx.Exec(`SELECT no_such_column FROM mod_testmod_agent_tags`).Error
-			return errors.New("finalize failed on request")
-		case len(tags) == 1 && tags[0] == "finalize-hangs":
-			return slowStatement(req.Tx)
-		}
-		return nil
-	})
 	rt.Hook(modkit.ResourceEnvironment, modkit.Apply, func(_ context.Context, req modkit.HookRequest) error {
 		mode := EnvironmentMode.Load()
 		if mode == EnvironmentOK {
@@ -329,22 +350,6 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 			return slowStatement(req.Tx)
 		}
 		return errors.New("environment hook failed on request")
-	})
-
-	// A pinned project cannot be deleted; an unpinned one takes its pins'
-	// leftovers with it. The cleanup is undone when the delete is refused.
-	rt.Hook(modkit.ResourceProject, modkit.Finalize, func(_ context.Context, req modkit.HookRequest) error {
-		var pins int64
-		if err := req.Tx.Raw(`SELECT count(*) FROM mod_testmod_project_pins WHERE project_id = ?`, req.ID).Scan(&pins).Error; err != nil {
-			return err
-		}
-		if err := req.Tx.Exec(`DELETE FROM mod_testmod_project_pins WHERE project_id = ?`, req.ID).Error; err != nil {
-			return err
-		}
-		if pins > 0 {
-			return &modkit.Error{Status: http.StatusConflict, Message: "the project is pinned by testmod"}
-		}
-		return nil
 	})
 
 	rt.Go("ticker", func(ctx context.Context) error {
@@ -668,6 +673,8 @@ func (consumer) Manifest() modkit.Manifest {
 
 func (consumer) Migrations() fs.FS { return nil }
 func (consumer) UI() fs.FS         { return nil }
+
+func (consumer) DeleteHooks(modkit.Hooks) {}
 
 func (consumer) Start(_ context.Context, rt modkit.Runtime) error {
 	rt.Handle(http.MethodGet, "/echo", "", func(w http.ResponseWriter, r *http.Request) {

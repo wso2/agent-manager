@@ -110,13 +110,13 @@ func (h *Host) auditAction(module, name string) (string, error) {
 	return "", fmt.Errorf("audit action %q is neither declared in the manifest's auditActions nor one of its permissions", name)
 }
 
-// publishCatalogs makes the audit trail and the webhook catalog know what the
-// modules active in v declare: how their audit actions are classified, and
-// the webhook event types organizations can subscribe to.
-func (h *Host) publishCatalogs(v *view) {
+// publishCatalogs makes the audit trail and the webhook catalog know what
+// every compiled-in module declares, on or off: how its audit actions are
+// classified, and the webhook event types organizations can subscribe to.
+func (h *Host) publishCatalogs() {
 	actions := map[audit.Action]audit.ModuleAction{}
 	var types []events.Type
-	for _, name := range v.active {
+	for _, name := range h.names() {
 		mf := h.manifests[name]
 		for _, a := range mf.AuditActions {
 			class := auditClasses[a.Class]
