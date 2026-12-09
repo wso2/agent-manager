@@ -60,6 +60,10 @@ type buildPublishStub struct {
 	createdBinding    *gen.ReleaseBinding
 	updatedBinding    *gen.ReleaseBinding
 	bindingWriteCount int
+	// projectBindings are the ProjectReleaseBindings the publish created.
+	projectBindings []gen.ProjectReleaseBinding
+	// projectBindingFails makes the ProjectReleaseBinding create answer 500.
+	projectBindingFails bool
 }
 
 func (s *buildPublishStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -138,6 +142,17 @@ func (s *buildPublishStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		w.WriteHeader(http.StatusOK)
 		require.NoError(s.t, json.NewEncoder(w).Encode(s.binding))
+	case r.Method == http.MethodPost && r.URL.Path == ns+"/projectreleasebindings":
+		var prb gen.ProjectReleaseBinding
+		require.NoError(s.t, json.Unmarshal(body, &prb))
+		s.projectBindings = append(s.projectBindings, prb)
+		if s.projectBindingFails {
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(`{"error":"boom","code":"INTERNAL"}`))
+			return
+		}
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write(body)
 	case r.Method == http.MethodPost && r.URL.Path == ns+"/releasebindings":
 		s.bindingWriteCount++
 		if s.bindingWriteFailures > 0 {
@@ -993,4 +1008,43 @@ func TestBuildPublisherCallsCarryTheResolvedOrg(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "Bearer service-token", gotAuth)
 	assert.Equal(t, "org-1", gotOrg)
+}
+
+// A project created outside Agent Manager has no ProjectReleaseBinding, so its
+// cell namespace does not exist until one is made. The publish makes sure the
+// project is bound to the root environment before it binds the release there.
+func TestPublishBuildWorkload_BindsTheProjectToTheRootEnvironmentFirst(t *testing.T) {
+	withFastBindingRetry(t)
+	stub := &buildPublishStub{t: t}
+
+	require.NoError(t, newTestClient(t, stub).PublishBuildWorkload(context.Background(), "org-1", samplePublishRequest()))
+
+	require.Len(t, stub.projectBindings, 1)
+	require.NotNil(t, stub.projectBindings[0].Spec)
+	assert.Equal(t, "proj1", stub.projectBindings[0].Spec.Owner.ProjectName)
+	assert.Equal(t, "development", stub.projectBindings[0].Spec.Environment)
+
+	projectBindingAt, releaseBindingAt := -1, -1
+	for i, call := range stub.calls {
+		switch call {
+		case "POST /api/v1/namespaces/default/projectreleasebindings":
+			projectBindingAt = i
+		case "POST /api/v1/namespaces/default/releasebindings":
+			releaseBindingAt = i
+		}
+	}
+	require.NotEqual(t, -1, projectBindingAt)
+	require.NotEqual(t, -1, releaseBindingAt)
+	assert.Less(t, projectBindingAt, releaseBindingAt)
+}
+
+func TestPublishBuildWorkload_StopsWhenTheProjectCannotBeBound(t *testing.T) {
+	withFastBindingRetry(t)
+	stub := &buildPublishStub{t: t, projectBindingFails: true}
+
+	err := newTestClient(t, stub).PublishBuildWorkload(context.Background(), "org-1", samplePublishRequest())
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `failed to prepare environment "development" of project "proj1"`)
+	assert.Zero(t, stub.bindingWriteCount)
 }
