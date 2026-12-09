@@ -3623,7 +3623,7 @@ paths:
       - name: gatewayID
         in: path
         required: true
-        description: Gateway UUID
+        description: Gateway UUID or name
         schema:
           type: string
 
@@ -3719,7 +3719,7 @@ paths:
       - name: gatewayID
         in: path
         required: true
-        description: Gateway UUID
+        description: Gateway UUID or name
         schema:
           type: string
       - name: keyID
