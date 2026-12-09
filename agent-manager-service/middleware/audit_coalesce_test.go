@@ -139,7 +139,7 @@ func TestCoalescedEnvelopeKeepsFailuresApartFromSuccesses(t *testing.T) {
 		audit.IdentifyActor(ctx, audit.ActorGateway, caller, "api-key")
 		w := newResponseRecorder(httptest.NewRecorder())
 		w.WriteHeader(status)
-		emitEnvelope(ctx, rec, meta, w, scope, time.Now())
+		emitEnvelope(ctx, rec, meta, w, scope, time.Now(), nil)
 	}
 	for _, s := range []int{202, 202, 413, 413, 503, 202} {
 		emit(s)
