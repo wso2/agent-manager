@@ -102,7 +102,7 @@ Every record carries these fields where they apply; empty fields are omitted.
 | `requiredPermission` | The scope that gated the call, recorded on allow and deny alike. |
 | `details` | Per-action fields. Only keys the action declares survive; the rest are dropped and listed under `_droppedKeys`. |
 
-Every action may also carry the shared detail keys from `audit/schema.go`: `envelope` (a coverage-tier record), `attemptEventId` (a `Begin` outcome record), `tool` (MCP surface), `suppressedCount` (rate-limited `authn:failure`) and `_droppedKeys`. `pathParams` and `repeatCount` are declared but not set by any emit site today.
+Every action may also carry the shared detail keys from `audit/schema.go`: `envelope` (a coverage-tier record), `attemptEventId` (a `Begin` outcome record), `tool` (MCP surface), `suppressedCount` (rate-limited `authn:failure`) and `_droppedKeys`. A coverage-tier record also carries `pathParams`, the request's path parameters other than the org (`projName=payments`, `agentName=refund-agent`), and names what it acted on when no handler did: the object in the last path parameter (an update, delete or action on one object), or the object a successful write returned (its `uuid` or `id`, and its `name`). It never reads anything else from a response, and never a read's response. A failed create names no resource; `pathParams` gives its parent. `repeatCount` is declared but not set by any emit site today.
 
 ### Action taxonomy
 
@@ -204,7 +204,7 @@ On installs that use the bundled OpenChoreo log module, the AMP observability ex
 
 `GET /api/v1/orgs/{orgName}/audit/events` (permission `audit:read`, held by the Agent Manager Admin role only) queries those indices and returns control-plane records and gateway traffic records in one normalised shape, scoped to the caller's organization: control-plane records by `ouId`, gateway records by the organization the gateway was configured with. Records written without an organization — `system:startup`, and the gateway key-sync reads on the internal surface — are platform-level and are not returned to any organization. Records of platform-admin routes (those without `{orgName}`, such as the cross-org gateway failure summary) are stamped with the acting admin's own organization from the token, so they appear in the platform-admin organization's trail, to its `audit:read` holders, and not in the trail of the tenant whose data was read. Reading the trail is itself recorded (the route is in `sensitiveReadPaths`) as `audit:read`, with the search in `details`: the effective time range, the category, agent, project, environment, outcome and actor filters, the search text (at most 256 characters), the limit and sort, whether a cursor was sent (never its value), and the number of records returned and matched. That answers "who searched for agent X's records". Each read produces exactly one record: it carries the HTTP status the caller received (`statusCode`) as well as the search, and it replaces the route's envelope record. A rejected search is recorded as sent; when the controller could not parse a parameter (`limit`, `sort`, `startTime`, `endTime`), `details.rejectedParameter` names it. A request refused before the handler runs (for example a missing permission) is recorded by the envelope alone.
 
-The API reports each record's outcome as `SUCCESS`, `DENIED`, `FAILED` or `STARTED`. `STARTED` is an `audit.Begin` intent record (`outcome: "unknown"`); its result is the record whose `details.attemptEventId` names it, so `outcome=SUCCESS` does not count an attempt that went on to fail. A `STARTED` record with no linked result is an orphan (see [Reliability](#reliability)). The API is off unless `AUDIT_QUERY_ENABLED` is set; see Configuration.
+The API reports each record's outcome as `SUCCESS`, `DENIED`, `FAILED` or `STARTED`. `STARTED` is an `audit.Begin` intent record (`outcome: "unknown"`); its result is the record whose `details.attemptEventId` names it, so `outcome=SUCCESS` does not count an attempt that went on to fail. A gateway record is `FAILED` for a status of 400 or more, an MCP JSON-RPC error, an A2A JSON-RPC error, and an A2A task that ended `TASK_STATE_FAILED` or `TASK_STATE_REJECTED` although the call answered 200; a canceled task is not a failure. A `STARTED` record with no linked result is an orphan (see [Reliability](#reliability)). The API is off unless `AUDIT_QUERY_ENABLED` is set; see Configuration.
 
 ### Tamper evidence
 
@@ -350,7 +350,7 @@ The operations below emit a record describing what actually changed, not just th
 | Shadow Agent Discovery | `shadow-inventory:upload` (a signed-in user uploading a Bring your own inventory file, `POST .../shadow-agents/connections/{connectionId}/inventory`: a finished scan of the connection whose agents replace the ones it listed; the file's name and contents are never recorded, its format and agent counts are) | Fail-closed |
 | Shadow Agent Discovery | `shadow-connection:test`, `shadow-scan:create` / `:cancel` / `:delete` / `:clear`, `shadow-finding:onboard` / `:hide` / `:delete` / `:clear` (by connection, scan or finding id, provider and counts; discovered agents are counted or referenced by finding id, never named, and provider messages are never recorded) | Fail-open |
 | Shadow Agent Discovery | `system:shadow-scan-finished` (a cloud scan the background scanner ran to an end with the connections' stored credentials; system actor, on behalf of the user who queued it; failure when every connection failed or it gave up) | Fail-open |
-| Events | `event-destination:test` (a test send; its reply is not recorded), `system:event-delivery` (the end of each delivery to a destination: delivered, or every attempt failed; never the body, the destination URL or its error text) | Fail-open |
+| Events | `event-destination:test` (a test send; its reply is not recorded), `system:event-delivery` (the end of each delivery to a destination: delivered, every attempt failed, or skipped because nothing wants the event any more or its destination was deleted, with `reason`; never the body, the destination URL or its error text) | Fail-open |
 | Monitor alerting | `system:monitor-alert-fired` (an alert a run triggered, once its new deliveries are queued; a redelivered run event records nothing) | Fail-open |
 | Platform ThunderID | `system:thunder-sync` (the Thunder sync Job of an install or upgrade: the scopes, Admin role permissions, application scopes and clients it added, or that it failed) | Fail-open |
 | Self-hosted gateways | `gateway:relay-traffic-logs` (a self-hosted gateway relaying its traffic-log lines; once per 5 minutes per gateway and status class) | Fail-open |
@@ -464,7 +464,7 @@ The registry is the source of truth (`audit/actions.go`, `audit/actions_domain.g
 | `system:agent-identity-exhausted` | credential | 3 warning | `agentName`, `environment`, `reason` |
 | `system:agent-identity-provisioned` | credential | 2 notice | `agentName`, `clientId`, `environment` |
 | `system:audit-dropped` | system | 4 critical | `droppedTotal`, `sink` |
-| `system:event-delivery` | config | 2 notice | `agentName`, `attempts`, `destinationKind`, `eventId`, `eventScope`, `eventType`, `monitorAlert`, `statusCode`, `status`, `subscriptions` |
+| `system:event-delivery` | config | 2 notice | `agentName`, `attempts`, `destinationKind`, `eventId`, `eventScope`, `eventType`, `monitorAlert`, `reason`, `statusCode`, `status`, `subscriptions` |
 | `system:monitor-alert-fired` | config | 2 notice | `agentName`, `alertId`, `breachedThresholds`, `deliveries`, `eventId`, `monitorId`, `monitorName`, `notifications`, `runFailed` |
 | `system:shadow-scan-finished` | config | 2 notice | `agents`, `attempts`, `connections`, `failedConnections`, `gaveUp`, `providers`, `scanId`, `status` |
 | `system:startup` | system | 2 notice | `instance`, `sinks`, `version` |
@@ -1336,7 +1336,7 @@ No semantic emit: the coverage envelope for the gateway bulk-sync routes, coales
 <details>
 <summary><code>authn:failure</code> — Record · `audit/authn.go:110`</summary>
 
-REST edge. The internal gateway server records its own (`controllers/gateway_internal_audit.go`) with surface `internal`, actor `gateway` and auth method `api-key`.
+REST edge. The internal gateway server records its own (`controllers/gateway_internal_audit.go`) with surface `internal`, actor `gateway`, auth method `api-key` and the gateway's organization, so the org-scoped audit API returns them. The publisher routes (build and scan tokens) record their caller as actor `service` with auth method `build-token` or `shadow-scan-token` on surface `publisher`, on refused and repeated calls as on accepted ones.
 
 ```json
 {
