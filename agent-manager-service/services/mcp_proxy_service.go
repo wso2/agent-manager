@@ -506,8 +506,9 @@ func (s *MCPProxyService) Update(ctx context.Context, orgUUID, proxyID string, r
 	}
 
 	// Validate the endpoints outside the transaction so the placement check's DB reads and
-	// network lookups don't hold the row lock. Auth is encrypted inside the transaction because
-	// it may need to preserve the previously stored secret when the client omits it.
+	// network lookups don't hold the row lock. Auth is prepared inside the transaction because
+	// same-origin updates that keep auth.header while omitting auth.value preserve the stored
+	// secret (whereas omitting auth altogether resets it).
 	if err := validateMCPEndpoints(req.Endpoints); err != nil {
 		return nil, err
 	}
@@ -572,7 +573,9 @@ func (s *MCPProxyService) Update(ctx context.Context, orgUUID, proxyID string, r
 
 		// Index the existing graph so buildMCPEndpointsForStorage can preserve per-env
 		// artifact UUIDs (agent bindings resolve (proxy, env) -> artifact_uuid) and per-
-		// endpoint upstream secrets when the client omits credentials.
+		// endpoint upstream secrets on same-origin updates when auth.header is kept and
+		// auth.value is omitted. Omitting upstream.main.auth (or setting type="none")
+		// resets the stored credential.
 		existing := indexExistingMCPEndpoints(proxy.Endpoints)
 		for env, artifactUUID := range existing.artifactByEnv {
 			previousEnvArtifacts[env] = artifactUUID
@@ -1088,48 +1091,70 @@ func firstMapValue(values map[string]interface{}, keys ...string) interface{} {
 	return nil
 }
 
-func (s *MCPProxyService) prepareMCPUpstreamAuthForStorage(existing, updated *models.UpstreamAuth) (*models.UpstreamAuth, error) {
-	auth := preserveUpstreamAuthCredential(existing, updated)
-	if auth == nil {
-		return nil, nil //nolint:nilnil // A nil auth value is valid when upstream auth is omitted.
+func (s *MCPProxyService) prepareMCPUpstreamAuthForStorage(existing, updated *models.UpstreamAuth, originChanged bool) (*models.UpstreamAuth, error) {
+	if updated == nil {
+		return nil, nil //nolint:nilnil // Omitted auth clears upstream authentication on create and full-replacement PUT.
+	}
+	if updated.SecretRef != nil {
+		return nil, fmt.Errorf("%w: secretRef cannot be provided by caller", utils.ErrInvalidInput)
 	}
 
-	if auth.Header != nil {
-		header := strings.TrimSpace(*auth.Header)
-		auth.Header = &header
-	}
-	if auth.Value != nil && *auth.Value == "" {
-		auth.Value = nil
-	}
-	// A newly supplied plaintext value supersedes any preserved encrypted secret,
-	// keeping Value and SecretRef mutually exclusive for Validate.
-	if auth.Value != nil {
-		auth.SecretRef = nil
-	}
+	typ := strings.ToLower(strings.TrimSpace(valueOrEmpty(updated.Type)))
+	header := strings.TrimSpace(valueOrEmpty(updated.Header))
+	hasValue := updated.Value != nil && *updated.Value != ""
 
-	if err := auth.Validate(); err != nil {
-		return nil, fmt.Errorf("%w: %w", utils.ErrInvalidInput, err)
+	if typ == "none" {
+		if header != "" || hasValue {
+			return nil, fmt.Errorf("%w: authentication header and value cannot be set when type is none", utils.ErrInvalidInput)
+		}
+		return nil, nil //nolint:nilnil // type=none explicitly clears upstream auth.
 	}
-
-	hasHeader := auth.Header != nil && *auth.Header != ""
-	hasCredential := auth.Value != nil || auth.SecretRef != nil
-	if !hasHeader && !hasCredential {
+	if typ != "" && typ != "api-key" {
+		return nil, fmt.Errorf("%w: upstream auth type must be api-key or none", utils.ErrInvalidInput)
+	}
+	if header == "" && !hasValue {
 		return nil, nil //nolint:nilnil // Empty auth fields mean the endpoint should not store auth.
 	}
-	if hasHeader != hasCredential {
+	if hasValue && header == "" {
 		return nil, fmt.Errorf("%w: authentication header and value must be provided together", utils.ErrInvalidInput)
 	}
 
-	if auth.Value != nil {
-		encoded, err := utils.EncryptSecretRef(*auth.Value, s.encryptionKey)
+	outType := typ
+	if outType == "" {
+		if !originChanged && existing != nil && strings.TrimSpace(valueOrEmpty(existing.Type)) != "" {
+			outType = strings.ToLower(strings.TrimSpace(*existing.Type))
+		} else {
+			outType = "api-key"
+		}
+	}
+
+	if hasValue {
+		encoded, err := utils.EncryptSecretRef(*updated.Value, s.encryptionKey)
 		if err != nil {
 			return nil, fmt.Errorf("failed to encrypt upstream auth: %w", err)
 		}
-		auth.SecretRef = &encoded
-		auth.Value = nil
+		return &models.UpstreamAuth{
+			Type:      &outType,
+			Header:    &header,
+			Value:     nil,
+			SecretRef: &encoded,
+		}, nil
 	}
 
-	return auth, nil
+	if originChanged {
+		return nil, fmt.Errorf("%w: upstream URL origin changed; re-enter authentication value or remove authentication", utils.ErrInvalidInput)
+	}
+	if existing != nil && existing.SecretRef != nil && *existing.SecretRef != "" {
+		secretRef := *existing.SecretRef
+		return &models.UpstreamAuth{
+			Type:      &outType,
+			Header:    &header,
+			Value:     nil,
+			SecretRef: &secretRef,
+		}, nil
+	}
+
+	return nil, fmt.Errorf("%w: authentication header and value must be provided together", utils.ErrInvalidInput)
 }
 
 // FetchServerInfo fetches server information from an MCP backend. Probes are
@@ -1140,6 +1165,9 @@ func (s *MCPProxyService) FetchServerInfo(ctx context.Context, orgUUID, userID s
 	}
 	if req.ProxyID != nil && strings.TrimSpace(*req.ProxyID) != "" {
 		return nil, fmt.Errorf("proxyId refresh is not supported yet: %w", utils.ErrInvalidInput)
+	}
+	if req.Auth != nil && req.Auth.SecretRef != nil {
+		return nil, fmt.Errorf("%w: secretRef cannot be provided by caller", utils.ErrInvalidInput)
 	}
 
 	release, ok := mcpServerInfoLimiter.tryAcquire(mcpServerInfoLimiterKey(orgUUID, userID))
@@ -1934,10 +1962,14 @@ type storableMCPEndpoint struct {
 
 // existingMCPEndpointIndex indexes a proxy's currently-stored endpoints so an update can
 // preserve stable per-environment artifact UUIDs (agent bindings resolve (proxy, env) ->
-// artifact_uuid) and per-endpoint upstream secrets when the client omits credentials.
+// artifact_uuid) and per-endpoint upstream secrets on same-origin updates when auth.header
+// is kept and auth.value is omitted (omitting auth altogether resets the stored secret).
 type existingMCPEndpointIndex struct {
 	// authByEndpointHandle carries the stored upstream auth for credential preservation.
 	authByEndpointHandle map[string]*models.UpstreamAuth
+	// urlByEndpointHandle carries the stored upstream URL so credential preservation only
+	// applies when the incoming URL keeps the same origin.
+	urlByEndpointHandle map[string]string
 	// artifactByEnv is keyed by environment UUID: uq_proxy_env_single guarantees one
 	// artifact per environment per proxy, so the identity survives an endpoint remap.
 	artifactByEnv map[string]uuid.UUID
@@ -1946,11 +1978,14 @@ type existingMCPEndpointIndex struct {
 func indexExistingMCPEndpoints(endpoints []models.MCPProxyEndpoint) existingMCPEndpointIndex {
 	idx := existingMCPEndpointIndex{
 		authByEndpointHandle: map[string]*models.UpstreamAuth{},
+		urlByEndpointHandle:  map[string]string{},
 		artifactByEnv:        map[string]uuid.UUID{},
 	}
 	for _, endpoint := range endpoints {
 		if endpoint.Configuration.Upstream != nil {
-			idx.authByEndpointHandle[strings.TrimSpace(endpoint.Handle)] = endpoint.Configuration.Upstream.Auth
+			handle := strings.TrimSpace(endpoint.Handle)
+			idx.authByEndpointHandle[handle] = endpoint.Configuration.Upstream.Auth
+			idx.urlByEndpointHandle[handle] = strings.TrimSpace(endpoint.Configuration.Upstream.URL)
 		}
 		for _, ee := range endpoint.Environments {
 			if ee.ArtifactUUID != uuid.Nil {
@@ -1962,16 +1997,19 @@ func indexExistingMCPEndpoints(endpoints []models.MCPProxyEndpoint) existingMCPE
 }
 
 // buildMCPEndpointsForStorage normalizes incoming endpoint DTOs for persistence: it encrypts
-// each endpoint's upstream auth (preserving a previously stored secret when the client omits
-// the credential, matched by endpoint handle), applies default security, and allocates a
-// stable artifact UUID per (endpoint, environment) binding — preserving the previous one when
-// the environment stays bound. Call validateMCPEndpoints first. existing may be nil on create.
-// This performs no network I/O, so it is safe to call inside a transaction.
+// each endpoint's upstream auth (preserving a previously stored secret only on same-origin
+// updates matched by endpoint handle when auth.header is kept and auth.value is omitted;
+// omitting auth or setting type="none" resets it), applies default security, and allocates
+// a stable artifact UUID per (endpoint, environment) binding — preserving the previous one
+// when the environment stays bound. Call validateMCPEndpoints first. existing may be nil on
+// create. This performs no network I/O, so it is safe to call inside a transaction.
 func (s *MCPProxyService) buildMCPEndpointsForStorage(incoming []models.MCPProxyEndpointDTO, existing *existingMCPEndpointIndex) ([]storableMCPEndpoint, error) {
 	authByHandle := map[string]*models.UpstreamAuth{}
+	urlByHandle := map[string]string{}
 	artifactByEnv := map[string]uuid.UUID{}
 	if existing != nil {
 		authByHandle = existing.authByEndpointHandle
+		urlByHandle = existing.urlByEndpointHandle
 		artifactByEnv = existing.artifactByEnv
 	}
 
@@ -1988,7 +2026,10 @@ func (s *MCPProxyService) buildMCPEndpointsForStorage(incoming []models.MCPProxy
 		if incomingEndpoint.Upstream.Main != nil {
 			endpoint := *incomingEndpoint.Upstream.Main
 			endpoint.URL = strings.TrimSpace(endpoint.URL)
-			auth, err := s.prepareMCPUpstreamAuthForStorage(authByHandle[handle], incomingEndpoint.Upstream.Main.Auth)
+			existingAuth := authByHandle[handle]
+			existingURL := urlByHandle[handle]
+			originChanged := existingAuth != nil && !sameURLOrigin(existingURL, endpoint.URL)
+			auth, err := s.prepareMCPUpstreamAuthForStorage(existingAuth, incomingEndpoint.Upstream.Main.Auth, originChanged)
 			if err != nil {
 				return nil, err
 			}

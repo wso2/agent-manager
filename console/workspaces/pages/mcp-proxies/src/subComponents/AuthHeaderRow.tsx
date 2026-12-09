@@ -28,6 +28,7 @@ import { Eye, EyeOff } from "@wso2/oxygen-ui-icons-react";
 import { INPUT_LIMITS } from "@agent-management-platform/types";
 
 export interface AuthHeaderRowProps {
+  disabled?: boolean;
   enabled: boolean;
   onEnabledChange: (enabled: boolean) => void;
   headerValue: string;
@@ -47,6 +48,7 @@ export interface AuthHeaderRowProps {
 // Postman-style auth header row: a checkbox that excludes the header from the
 // fetch/save without losing the typed key/value, plus Key/Value fields.
 export function AuthHeaderRow({
+  disabled = false,
   enabled,
   onEnabledChange,
   headerValue,
@@ -72,6 +74,7 @@ export function AuthHeaderRow({
           size="small"
           checked={enabled}
           onChange={(event) => onEnabledChange(event.target.checked)}
+          disabled={disabled}
           aria-label="Enable header"
         />
         <FormControl sx={{ flex: 1 }} error={error}>
@@ -82,7 +85,7 @@ export function AuthHeaderRow({
             placeholder="Key"
             value={headerValue}
             onChange={(event) => onHeaderChange(event.target.value)}
-            disabled={!enabled}
+            disabled={disabled || !enabled}
             error={error}
           />
         </FormControl>
@@ -94,7 +97,7 @@ export function AuthHeaderRow({
             value={valueValue}
             onFocus={onValueFocus}
             onChange={(event) => onValueChange(event.target.value)}
-            disabled={!enabled}
+            disabled={disabled || !enabled}
             error={error}
             type={showValue ? "text" : "password"}
             slotProps={{
@@ -109,7 +112,7 @@ export function AuthHeaderRow({
                       }
                       onClick={onToggleShowValue}
                       edge="end"
-                      disabled={!enabled}
+                      disabled={disabled || !enabled}
                     >
                       {showValue ? <EyeOff size={18} /> : <Eye size={18} />}
                     </IconButton>
