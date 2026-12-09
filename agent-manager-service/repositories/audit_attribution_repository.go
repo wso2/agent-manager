@@ -25,7 +25,8 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 )
 
-// AuditLLMProxyAgent links an agent-owned LLM proxy artifact to its agent.
+// AuditLLMProxyAgent links an LLM proxy artifact to its agent: an agent's own
+// proxy, or the LLM-judge proxy of a monitor of that agent.
 // Gateway traffic records name the proxy as api.name / api.id (its handle).
 type AuditLLMProxyAgent struct {
 	ArtifactUUID string
@@ -117,7 +118,20 @@ func (r *auditAttributionRepository) ListLLMProxyAgents(ctx context.Context, ouI
 	if err != nil {
 		return nil, fmt.Errorf("list agent LLM proxies: %w", err)
 	}
-	return rows, nil
+	// A monitor's LLM-judge proxy evaluates one agent's traces, so its calls
+	// are attributed to that agent; without this they had no agent at all.
+	var monitorRows []AuditLLMProxyAgent
+	err = r.db.WithContext(ctx).
+		Table("monitor_llm_mapping mlm").
+		Select("DISTINCT a.uuid::text AS artifact_uuid, a.handle AS handle, m.project_name AS project_name, m.agent_name AS agent_name").
+		Joins("JOIN artifacts a ON a.uuid = mlm.llm_proxy_uuid").
+		Joins("JOIN monitors m ON m.id = mlm.monitor_id").
+		Where("m.ou_id = ? AND a.ou_id = ?", ouID, ouID).
+		Scan(&monitorRows).Error
+	if err != nil {
+		return nil, fmt.Errorf("list monitor LLM proxies: %w", err)
+	}
+	return append(rows, monitorRows...), nil
 }
 
 func (r *auditAttributionRepository) ListAgentIdentities(ctx context.Context, ouID string) ([]AuditAgentIdentity, error) {

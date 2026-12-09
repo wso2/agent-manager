@@ -246,3 +246,48 @@ func TestAuditAttributionRepo_ListMCPMappingAgentsIsOrgScoped(t *testing.T) {
 	require.Len(t, rows, 1)
 	assert.Equal(t, b.mcpMapping.String(), rows[0].ArtifactUUID)
 }
+
+// A monitor's LLM-judge proxy is attributed to the agent the monitor
+// evaluates, and only in the org both the monitor and the proxy belong to.
+func TestAuditAttributionRepo_ListLLMProxyAgentsIncludesMonitorProxies(t *testing.T) {
+	gdb := db.GetDB()
+	a := seedAuditOrg(t, gdb)
+	repo := NewAuditAttributionRepository(gdb)
+
+	seedMonitorProxy := func(monitorOU, proxyOU, handle string) uuid.UUID {
+		proxy := uuid.New()
+		require.NoError(t, NewArtifactRepo(gdb).Create(gdb, &models.Artifact{
+			UUID: proxy, Handle: handle, Name: handle + "-" + proxyOU, Version: "v1", Kind: models.KindLLMProxy, OUID: proxyOU,
+		}))
+		monitor := &models.Monitor{
+			Name: "judge-" + uuid.New().String()[:8], Type: "past", OUID: monitorOU, ProjectName: "shop", AgentName: "bot",
+			AgentID: "bot", EnvironmentName: "dev", EnvironmentID: uuid.NewString(),
+		}
+		require.NoError(t, gdb.Create(monitor).Error)
+		// The mapping's llm_proxies row is not under test; FK checks are off for
+		// this one insert, as in seedAuditOrg.
+		require.NoError(t, gdb.Connection(func(tx *gorm.DB) error {
+			if err := tx.Exec("SET session_replication_role = 'replica'").Error; err != nil {
+				return err
+			}
+			defer func() { _ = tx.Exec("SET session_replication_role = 'origin'").Error }()
+			return tx.Exec(`INSERT INTO monitor_llm_mapping (monitor_id, llm_proxy_uuid) VALUES (?, ?)`, monitor.ID, proxy).Error
+		}))
+		t.Cleanup(func() {
+			gdb.Exec(`DELETE FROM monitor_llm_mapping WHERE monitor_id = ?`, monitor.ID)
+			gdb.Exec(`DELETE FROM monitors WHERE id = ?`, monitor.ID)
+			gdb.Exec(`DELETE FROM artifacts WHERE uuid = ?`, proxy)
+		})
+		return proxy
+	}
+	judge := seedMonitorProxy(a.ouID, a.ouID, "judge-proxy")
+	// A monitor in this org mapped to another org's proxy: returned for neither.
+	seedMonitorProxy(a.ouID, "ou-other-"+uuid.New().String()[:8], "foreign-proxy")
+
+	rows, err := repo.ListLLMProxyAgents(context.Background(), a.ouID)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []AuditLLMProxyAgent{
+		{ArtifactUUID: a.proxyArtifact.String(), Handle: "bot-llm-proxy", ProjectName: "shop", AgentName: "bot"},
+		{ArtifactUUID: judge.String(), Handle: "judge-proxy", ProjectName: "shop", AgentName: "bot"},
+	}, rows)
+}
