@@ -55,7 +55,7 @@ var _ = BeforeSuite(func() {
 })
 
 // skipWithoutAIHub skips the calling container's specs on a stack without the AI Hub, an optional module an
-// operator installs with `amp module install ai-hub`.
+// operator turns on in amp.yaml's modules list.
 func skipWithoutAIHub() {
 	resp, err := Client.Get("/api/v1/ui-manifest")
 	Expect(err).NotTo(HaveOccurred())
@@ -66,12 +66,12 @@ func skipWithoutAIHub() {
 		} `json:"modules"`
 		Pages []string `json:"pages"`
 	}](Default, resp, http.StatusOK)
-	installed := false
+	on := false
 	for _, m := range manifest.Modules {
-		installed = installed || m.Name == "ai-hub"
+		on = on || m.Name == "ai-hub"
 	}
-	if !installed {
-		Skip("the AI Hub module is not installed (amp module install ai-hub)")
+	if !on {
+		Skip("the AI Hub module is off (list ai-hub in amp.yaml's modules, or AMP_MODULES)")
 	}
 	Expect(manifest.Pages).To(ContainElement("ai-hub/subscription-plans"))
 }

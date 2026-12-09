@@ -27,9 +27,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	dbmigrations "github.com/wso2/agent-manager/agent-manager-service/db_migrations"
 	"github.com/wso2/agent-manager/agent-manager-service/db_migrations/schema"
-	"github.com/wso2/agent-manager/agent-manager-service/internal/modhost"
+	"github.com/wso2/agent-manager/agent-manager-service/internal/migrate"
 	"github.com/wso2/agent-manager/agent-manager-service/internal/pgschema"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	_ "github.com/wso2/agent-manager/agent-manager-service/modules/all"
@@ -37,9 +36,9 @@ import (
 
 func render(t *testing.T, mods []modkit.Module) string {
 	t.Helper()
-	core, err := dbmigrations.Files(pgschema.Driver)
+	cs, err := migrate.Components(pgschema.Driver, mods)
 	require.NoError(t, err)
-	out, err := pgschema.Render(core, mods)
+	out, err := pgschema.Render(cs)
 	require.NoError(t, err)
 	return out
 }
@@ -72,23 +71,20 @@ func TestRenderWrapsInOneTransaction(t *testing.T) {
 
 func TestRenderRecordsEveryMigration(t *testing.T) {
 	out := render(t, modkit.Registered())
-	core, err := dbmigrations.Files(pgschema.Driver)
+	cs, err := migrate.Components(pgschema.Driver, modkit.Registered())
 	require.NoError(t, err)
-	for _, f := range core {
-		assert.Contains(t, out, "INSERT INTO migration_history (id) VALUES ('"+f.ID+"');\n")
-	}
-	assert.Equal(t, len(core), strings.Count(out, "INSERT INTO migration_history"))
 	n := 0
-	for _, m := range modkit.Registered() {
-		ms, err := modhost.ModuleMigrations(m, pgschema.Driver)
-		require.NoError(t, err)
-		for _, mig := range ms {
+	for _, c := range cs {
+		for _, f := range c.Files {
 			n++
-			assert.Contains(t, out, "VALUES ('"+m.Manifest().Name+"', '"+mig.Version+"', '"+mig.Checksum+"', CURRENT_TIMESTAMP);\n")
+			assert.Len(t, f.Checksum, 64)
+			assert.Contains(t, out, "VALUES ('"+c.Name+"', '"+f.Version+"', '"+f.Checksum+"', CURRENT_TIMESTAMP);\n")
 		}
 	}
-	require.NotZero(t, n, "the full distribution has module migrations")
-	assert.Equal(t, n, strings.Count(out, "INSERT INTO module_migrations"))
+	require.Greater(t, n, 1, "the core and the full distribution's modules")
+	assert.Equal(t, n, strings.Count(out, "INSERT INTO schema_migrations"))
+	assert.NotContains(t, out, "migration_history")
+	assert.NotContains(t, out, "module_migrations")
 }
 
 func TestRenderOrdersModulesByName(t *testing.T) {

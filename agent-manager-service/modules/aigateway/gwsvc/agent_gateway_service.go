@@ -29,8 +29,6 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
-	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/llmv1"
-	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/mcpv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
@@ -65,11 +63,6 @@ type AgentGatewayService struct {
 	exposure                  *AgentExposurePublisher
 	logger                    *slog.Logger
 }
-
-var (
-	_ llmv1.Proxy = (*AgentGatewayService)(nil)
-	_ mcpv1.Proxy = (*AgentGatewayService)(nil)
-)
 
 // NewAgentGatewayService creates the gateway's side of agents.
 func NewAgentGatewayService(
@@ -113,12 +106,6 @@ func (s *AgentGatewayService) ValidateProviders(ctx context.Context, orgID strin
 func (s *AgentGatewayService) ValidateProxies(ctx context.Context, orgID, project string, proxies []string) error {
 	return s.agentConfigurationService.ValidateMCPProxiesInCatalog(ctx, orgID, project, proxies)
 }
-
-// LLM is the service as llm.proxy/v1.
-func (s *AgentGatewayService) LLM() llmv1.Proxy { return s }
-
-// MCP is the service as mcp.proxy/v1.
-func (s *AgentGatewayService) MCP() mcpv1.Proxy { return s }
 
 func (s *AgentGatewayService) requireEnvTier(ctx context.Context, ouID, envName string) (*modkit.Environment, error) {
 	return RequireEnvironmentTier(ctx, s.perms, s.platform, s.logger, ouID, envName)

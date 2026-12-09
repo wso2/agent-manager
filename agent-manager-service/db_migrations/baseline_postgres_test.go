@@ -37,8 +37,7 @@ func scratchDatabase(t *testing.T) *gorm.DB {
 
 func TestPostgresBaselineAppliesAndEnforcesKeys(t *testing.T) {
 	scratch := scratchDatabase(t)
-	require.NoError(t, MigrateBaseline(scratch, config.DBDriverPostgres))
-	require.NoError(t, MigrateBaseline(scratch, config.DBDriverPostgres), "a second run must be a no-op")
+	applyBaseline(t, scratch, config.DBDriverPostgres)
 
 	var locks []string
 	require.NoError(t, scratch.Raw("SELECT name FROM locks ORDER BY name").Scan(&locks).Error)
@@ -56,7 +55,7 @@ func TestPostgresHasDataFollowsSearchPath(t *testing.T) {
 	require.NoError(t, scratch.Exec(`CREATE SCHEMA first_schema`).Error)
 	require.NoError(t, scratch.Exec(`CREATE SCHEMA amp`).Error)
 	require.NoError(t, scratch.Exec(`SET search_path = amp`).Error)
-	require.NoError(t, MigrateBaseline(scratch, config.DBDriverPostgres))
+	applyBaseline(t, scratch, config.DBDriverPostgres)
 	require.NoError(t, scratch.Exec(`SET search_path = first_schema, amp`).Error)
 
 	has, err := HasData(context.Background(), scratch)
@@ -67,21 +66,4 @@ func TestPostgresHasDataFollowsSearchPath(t *testing.T) {
 	has, err = HasData(context.Background(), scratch)
 	require.NoError(t, err)
 	require.True(t, has)
-}
-
-// Tables applied into one schema are invisible to a login whose search_path
-// names another; the error says so rather than calling the database empty.
-func TestPostgresCheckCoreNamesSearchPath(t *testing.T) {
-	scratch := scratchDatabase(t)
-	dbtest.OneSession(t, scratch)
-	require.NoError(t, scratch.Exec(`CREATE SCHEMA amp`).Error)
-	require.NoError(t, scratch.Exec(`SET search_path = amp`).Error)
-	require.NoError(t, MigrateBaseline(scratch, config.DBDriverPostgres))
-	require.NoError(t, CheckCore(context.Background(), scratch, config.DBDriverPostgres))
-
-	require.NoError(t, scratch.Exec(`SET search_path = public`).Error)
-	err := CheckCore(context.Background(), scratch, config.DBDriverPostgres)
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "search_path")
-	require.Contains(t, err.Error(), "schema.sql")
 }

@@ -49,8 +49,7 @@ var (
 		"info": audit.SeverityInfo, "notice": audit.SeverityNotice,
 		"warning": audit.SeverityWarning, "critical": audit.SeverityCritical,
 	}
-	eventScopes      = []string{"", string(events.ScopeOrg), string(events.ScopeProject), string(events.ScopeAgent)}
-	eventNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$`)
+	eventScopes = []string{"", string(events.ScopeOrg), string(events.ScopeProject), string(events.ScopeAgent)}
 	// Audit actions are named like permissions, <action> or
 	// <resource>:<action> in snake_case, and recorded under the module's
 	// namespace, so a route's action reads the same as its scope.
@@ -58,7 +57,7 @@ var (
 )
 
 // checkManifest refuses audit actions and event types a module cannot
-// declare. It runs when the module activates.
+// declare. It runs at boot for every compiled-in module.
 func checkManifest(mf modkit.Manifest) error {
 	for _, a := range mf.AuditActions {
 		// An audit action is either one of the module's permissions, which
@@ -83,7 +82,7 @@ func checkManifest(mf modkit.Manifest) error {
 		}
 	}
 	for _, e := range mf.Events {
-		if !strings.HasPrefix(e.Name, mf.Name+".") || !eventNamePattern.MatchString(strings.ReplaceAll(e.Name, "-", "_")) {
+		if !strings.HasPrefix(e.Name, mf.Name+".") || !modkit.ValidEventName(e.Name) {
 			return fmt.Errorf("event type %q must be named %s.<event>", e.Name, mf.Name)
 		}
 		if !slices.Contains(eventScopes, e.Scope) {
@@ -110,13 +109,13 @@ func (h *Host) auditAction(module, name string) (string, error) {
 	return "", fmt.Errorf("audit action %q is neither declared in the manifest's auditActions nor one of its permissions", name)
 }
 
-// publishCatalogs makes the audit trail and the webhook catalog know what the
-// modules active in v declare: how their audit actions are classified, and
-// the webhook event types organizations can subscribe to.
-func (h *Host) publishCatalogs(v *view) {
+// publishCatalogs makes the audit trail and the webhook catalog know what
+// every compiled-in module declares, on or off: how its audit actions are
+// classified, and the webhook event types organizations can subscribe to.
+func (h *Host) publishCatalogs() {
 	actions := map[audit.Action]audit.ModuleAction{}
 	var types []events.Type
-	for _, name := range v.active {
+	for _, name := range h.names() {
 		mf := h.manifests[name]
 		for _, a := range mf.AuditActions {
 			class := auditClasses[a.Class]
@@ -178,7 +177,7 @@ type MCPTool struct {
 	Handler   modkit.MCPToolHandler
 }
 
-// MCPTools lists the tools of the active modules, in activation order. The
+// MCPTools lists the tools of the active modules, in start order. The
 // MCP server asks on every request, so tools come and go with their modules.
 func (h *Host) MCPTools() []MCPTool {
 	v := h.current()

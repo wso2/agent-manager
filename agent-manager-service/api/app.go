@@ -190,8 +190,7 @@ func MakeHTTPHandlerWithModules(params *wiring.AppParams, extraAPIRoutes func(*h
 	mux.Handle("/api/v1/", http.StripPrefix("/api/v1", signedIn(params, apiMux, apiMiddleware)))
 	if modules != nil {
 		// Module APIs live beside the core's, at /m/<module>, behind the same
-		// chain. The module is looked up on every request, so enabling or
-		// disabling one changes these routes without a restart.
+		// chain. Only the modules that are on serve them.
 		moduleMux := http.NewServeMux()
 		moduleMux.Handle("/m/", modules.ServeAPI())
 		mux.Handle("/m/", signedIn(params, moduleMux, apiMiddleware))

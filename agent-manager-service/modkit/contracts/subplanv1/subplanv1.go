@@ -14,22 +14,36 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Package subplanv1 is the subscription plan capability between the module that owns plans and the gateway:
-// "subscription.plans/v1" lists an organization's plans and the subscriptions to them, and names the event its
-// provider publishes, with a SubscriptionChange, when a subscription changes. The gateway module pushes each
-// subscription change, after its plan, to the organization's gateways, and gateways pull the subscriptions and
-// the plans they are on when they connect; a plan change alone isn't pushed. Only the gateway depends on the
-// provider (optionally), and neither imports the other.
+// Package subplanv1 holds the subscription plan capabilities between the module that owns plans (ai-hub) and the
+// gateway, which call each other through them and import neither the other:
+//   - "subscription.plans/v1" (ID), provided by the plans module: an organization's plans and the subscriptions to
+//     them. The provider publishes SubscriptionChanged, with a SubscriptionChange, when a subscription
+//     changes; the gateway module pushes each change, after its plan, to the organization's gateways, and
+//     gateways pull the subscriptions and the plans they are on when they connect. A plan change alone isn't
+//     pushed.
+//   - "subscription.plan-offers/v1" (Offers), provided by the gateway: how many MCP proxies offer a plan, which the
+//     plans module reports as the plan's usage.
+//
+// Each side looks the other up when it needs it, and carries on without it when that module is off.
 package subplanv1
 
 import (
 	"context"
 	"encoding/json"
 	"time"
+
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 )
 
-// ID is the capability of the module that owns subscription plans: Source.
-const ID = "subscription.plans/v1"
+// ID is the capability of the module that owns subscription plans.
+var ID = modkit.Cap[Source]("subscription.plans/v1")
+
+// Offers is the gateway's capability that counts what offers a plan.
+var Offers = modkit.Cap[OfferCounter]("subscription.plan-offers/v1")
+
+// SubscriptionChanged is the event the plans module declares and publishes, with a SubscriptionChange,
+// whenever a subscription is created, changed or deleted.
+var SubscriptionChanged = modkit.ContractTopic[SubscriptionChange]("ai-hub.subscription_changed")
 
 // Action is what happened to a subscription.
 type Action string
@@ -74,9 +88,6 @@ type Source interface {
 	ListPlans(ctx context.Context, orgID string) ([]Plan, error)
 	// GetPlan reads one plan by its ID. found is false when the organization has no such plan.
 	GetPlan(ctx context.Context, orgID, planID string) (plan Plan, found bool, err error)
-	// CountOffersWith hands the provider a count of what offers a plan (the MCP proxies of a gateway), which
-	// the provider reports as the plan's usage. The consumer calls it on every activation; nil stops counting.
-	CountOffersWith(count OfferCounter)
 
 	// ListSubscriptions lists the subscriptions to one artifact (an MCP proxy: kind ArtifactKindMCP and its
 	// handle), with their tokens, for gateways to pull.
@@ -86,9 +97,6 @@ type Source interface {
 	SubscribedPlanIDs(ctx context.Context, orgID, artifactKind string, artifactHandles []string) ([]string, error)
 	// GetSubscription reads one subscription by its ID. found is false when it is gone.
 	GetSubscription(ctx context.Context, orgID, subscriptionID string) (sub Subscription, found bool, err error)
-	// SubscriptionChangeEvent is the event the provider publishes, with a SubscriptionChange, whenever a
-	// subscription is created, changed or deleted.
-	SubscriptionChangeEvent() string
 }
 
 // ArtifactKindMCP is the kind of an MCP proxy in a subscription, as developer portals and gateways name it.

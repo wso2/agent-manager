@@ -53,11 +53,10 @@ Run the release bundle against your own ClickHouse. The bundle ships `docker-com
 
    `MODULE_OBSERVABILITY_CLICKHOUSE_DATABASE` (`otel` unless set) and `MODULE_OBSERVABILITY_CLICKHOUSE_TTL_DAYS` (30 unless set) can go there too. No password goes in `.env`: `observability-init` generates the store's.
 
-2. Start `amp-api` and install the module, once:
+2. Turn the module on: list it under `modules:` in `amp.yaml` beside `ai-gateway` (or set `AMP_MODULES=ai-gateway,observability`), and start `amp-api`:
 
    ```bash
    docker compose up -d --wait amp-api
-   docker compose exec amp-api amp module install observability
    ```
 
 3. Print the setup SQL and apply it once as your ClickHouse's admin. It creates the reader's settings profile, the four logins with their password hashes (no password is in it), their hosts and their grants on the database. It is safe to rerun, but it re-creates the logins, so a running stack may have a few reads or writes refused while it runs. A ClickHouse cluster needs replicated access storage, or the SQL applied on every node:
@@ -249,13 +248,6 @@ To stop the data plane, run `make down`, then `make up` (or `make dev-up`). The 
 
 In a real install, remove `docker-compose.observability.yml` from `COMPOSE_FILE` and `observability` from `COMPOSE_PROFILES`, then run `docker compose up -d --wait --remove-orphans`.
 
-To disable the module, which removes its routes, the console's traces page and the Setup Agent panel's tracing steps, run from `deployments/standalone`:
+To turn the module off, which removes its routes, the console's traces page and the Setup Agent panel's tracing steps, leave it out of `amp.yaml`'s `modules:` list (or `AMP_MODULES`) and restart `amp-api` (`make up` does, from `deployments/standalone`).
 
-```bash
-# make up / make up-observability
-docker compose exec amp-api amp module disable observability
-# make dev-up / make dev-up-observability
-docker compose exec amp-api su-exec 1000:1000 ./tmp/agent-manager-service module disable observability
-```
-
-observability-query then stands by: `amp-api` refuses its heartbeats until the module is enabled again (`module enable observability`). The collector keeps storing spans sent with valid agent keys until you stop the data plane, as above. `amp module uninstall observability --purge` forgets the module, its queued deletes and observability-query's credential, but leaves the spans in ClickHouse until the span TTL (`clickhouse.ttl-days`, 30 days) removes them; `make reset` deletes them with the rest of the stack's data (the bundled ClickHouse's only).
+observability-query then stands by: `amp-api` refuses its heartbeats until the module is on again. The collector keeps storing spans sent with valid agent keys until you stop the data plane, as above. The module's queued deletes and observability-query's credential stay while it is off. Spans stay in ClickHouse until the span TTL (`clickhouse.ttl-days`, 30 days) removes them; `make reset` deletes them with the rest of the stack's data (the bundled ClickHouse's only).

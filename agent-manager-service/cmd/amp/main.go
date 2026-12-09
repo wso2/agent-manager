@@ -15,9 +15,8 @@
 // under the License.
 
 // Command amp is the full distribution: the core plus every first-party
-// module. Linking a module does not install it; `amp module install` does,
-// and the server installs the AI Gateway at boot unless it was installed
-// before or a modules list is declared.
+// module. Linking a module does not turn it on: the modules list in amp.yaml
+// (or AMP_MODULES) does, and with no list the AI Gateway is on.
 package main
 
 import (

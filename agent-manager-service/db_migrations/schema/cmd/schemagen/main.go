@@ -14,7 +14,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Command schemagen renders db_migrations/schema/lite.yaml into the per-database migrations (the baseline and each
+// Command schemagen renders db_migrations/schema/001_baseline.yaml into the per-database migrations (the baseline and each
 // numbered migration after it), and each module's schema files (modules/<dir>/schema/*.yaml) into that module's
 // per-database migrations. Run it from the
 // module root (`make schema`).
@@ -36,7 +36,7 @@ func main() {
 }
 
 func run() error {
-	s, err := schema.Lite()
+	s, err := schema.Core()
 	if err != nil {
 		return err
 	}

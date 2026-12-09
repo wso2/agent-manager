@@ -30,13 +30,13 @@ import (
 	"gorm.io/gorm/logger"
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
-	dbmigrations "github.com/wso2/agent-manager/agent-manager-service/db_migrations"
+	"github.com/wso2/agent-manager/agent-manager-service/internal/migrate"
 	"github.com/wso2/agent-manager/agent-manager-service/internal/modhost"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/sqlitedialect"
 )
 
-// credModule exists only in this test: an installable module with two
+// credModule exists only in this test: a module with two
 // service workloads.
 type credModule struct{}
 
@@ -49,15 +49,17 @@ func (credModule) Manifest() modkit.Manifest {
 		},
 	}
 }
-func (credModule) Migrations() fs.FS                              { return nil }
-func (credModule) UI() fs.FS                                      { return nil }
-func (credModule) Activate(context.Context, modkit.Runtime) error { return nil }
+func (credModule) Migrations() fs.FS                           { return nil }
+func (credModule) UI() fs.FS                                   { return nil }
+func (credModule) DeleteHooks(modkit.Hooks)                    {}
+func (credModule) Start(context.Context, modkit.Runtime) error { return nil }
 
-// credHost is a host on a fresh SQLite database with credModule installed.
-func credHost(t *testing.T) *modhost.Host {
+// credHost is a host on a fresh SQLite database with credModule on, or with
+// every module off.
+func credHost(t *testing.T, on ...string) *modhost.Host {
 	t.Helper()
-	// Not t.TempDir: the host's pollers may still touch the database as the
-	// test ends, which would fail its removal.
+	// Not t.TempDir: the host may still touch the database as the test ends,
+	// which would fail its removal.
 	dir, err := os.MkdirTemp("", "cli-credential-")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
@@ -67,23 +69,28 @@ func credHost(t *testing.T) *modhost.Host {
 	sqlDB, err := g.DB()
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = sqlDB.Close() })
-	require.NoError(t, dbmigrations.MigrateBaseline(g, "sqlite"))
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
+	require.NoError(t, migrate.ApplyAll(ctx, g, "sqlite", []modkit.Module{credModule{}}))
 	h := modhost.NewWith(g, "sqlite", slog.New(slog.DiscardHandler), []modkit.Module{credModule{}})
-	_, err = h.Migrate(ctx)
-	require.NoError(t, err)
-	require.NoError(t, h.Boot(ctx))
-	_, err = h.Install(ctx, "t-cred", false)
-	require.NoError(t, err)
+	h.Passive = true
+	require.NoError(t, h.Boot(ctx, on))
 	return h
+}
+
+func TestCredentialRefusedForOffModule(t *testing.T) {
+	h := credHost(t)
+	ctx := audit.WithRecorder(context.Background(), audit.NewNoopRecorder())
+	_, err := h.IssueCredential(ctx, "t-cred", "svc", "svc")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `module "t-cred" is off in amp.yaml`)
 }
 
 // TestKeptCredentialIsOnlyOneTheDatabaseHolds: an --out file is kept only
 // while the database holds its credential for that workload, so one left
 // from a reset database or a revoked credential is replaced.
 func TestKeptCredentialIsOnlyOneTheDatabaseHolds(t *testing.T) {
-	h := credHost(t)
+	h := credHost(t, "t-cred")
 	ctx := audit.WithRecorder(context.Background(), audit.NewNoopRecorder())
 	cred, err := h.IssueCredential(ctx, "t-cred", "svc", "svc")
 	require.NoError(t, err)

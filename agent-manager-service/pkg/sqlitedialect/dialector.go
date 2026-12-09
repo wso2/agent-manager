@@ -16,7 +16,7 @@
 
 // Package sqlitedialect is a GORM dialector for SQLite over modernc.org/sqlite, the pure-Go SQLite driver, so the
 // service builds without cgo. The schema is created by SQL migrations, so the migrator only answers the questions
-// gormigrate and the tests ask; it does not alter tables.
+// the migration runner and the tests ask; it does not alter tables.
 package sqlitedialect
 
 import (

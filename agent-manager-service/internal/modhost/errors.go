@@ -14,17 +14,26 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Package mcpv1 is the "mcp.proxy/v1" capability: giving agents access to MCP
-// servers through a gateway's MCP proxies.
-package mcpv1
+package modhost
 
-import "context"
+import "errors"
 
-// ID is the capability id.
-const ID = "mcp.proxy/v1"
+// ResolveError is a user-facing error about the module set: a module that is
+// not compiled in, or off.
+type ResolveError struct {
+	Msg  string `json:"error"`
+	Hint string `json:"hint,omitempty"`
+}
 
-// Proxy answers for the MCP proxies a project can use.
-type Proxy interface {
-	// ValidateProxies refuses MCP proxies the project cannot use.
-	ValidateProxies(ctx context.Context, orgID, project string, proxies []string) error
+func (e *ResolveError) Error() string {
+	if e.Hint != "" {
+		return e.Msg + " (" + e.Hint + ")"
+	}
+	return e.Msg
+}
+
+// IsResolveError reports whether err is a user-facing module-set error.
+func IsResolveError(err error) bool {
+	var re *ResolveError
+	return errors.As(err, &re)
 }

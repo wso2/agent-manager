@@ -57,12 +57,8 @@ const usage = `Usage: %[1]s [--config amp.yaml] <command>
                                                      write a component's configuration into dir and exit;
                                                      components: secrets, thunder, fileauth, and those
                                                      of the compiled-in modules (ai-gateway)
-  %[1]s module list                                  list the modules compiled into this binary
-  %[1]s module install <name> [--with-deps]          install a module (and the providers it needs)
-  %[1]s module enable <name>
-  %[1]s module disable <name>
-  %[1]s module uninstall <name> [--purge]            deactivate a module; its data is kept, or with
-                                                     --purge emptied (tables, secrets, workload credentials)
+  %[1]s module list                                  list the compiled-in modules and whether amp.yaml
+                                                     (or AMP_MODULES) turns each on
   %[1]s module credential <name> <workload> [--subject S] [--out FILE]
                                                      mint a credential for a module's service workload; it is
                                                      printed once, or written to FILE (kept if FILE exists)
@@ -72,16 +68,16 @@ const usage = `Usage: %[1]s [--config amp.yaml] <command>
   %[1]s health [--url URL] [--timeout 5s]          exit 0 when the running server's /healthz answers 200
   %[1]s version
 
-Module changes take effect on running servers within seconds, without a restart.
 Settings come from the environment and, for anything it leaves unset, from the
 configuration file: --config, else $AMP_CONFIG, else ./amp.yaml if present.
-A modules: list there (or $AMP_MODULES) is applied by the server at boot.
+The modules that are on are its modules: list (or $AMP_MODULES); the server
+reads it at boot, so a change takes a restart.
 The -init-thunder=DIR, -init-gateway=DIR and -init-fileauth=DIR flags of earlier releases still work.
 `
 
 // Main runs the command line. distribution names the binary; defaultModules
-// are its modules the server installs at boot when no modules list is
-// declared, unless they were installed before.
+// are the modules that are on when amp.yaml and AMP_MODULES declare no
+// modules list.
 func Main(distribution string, defaultModules ...string) {
 	defaults = defaultModules
 	err := run(distribution, os.Args[1:])
@@ -279,11 +275,9 @@ func writeConfig(secretsDir, thunderDir, fileAuthDir string, others map[string]s
 // moduleArgs are the arguments of a module command: positional ones, and
 // the flags each command takes.
 type moduleArgs struct {
-	pos      []string
-	withDeps bool
-	purge    bool
-	subject  string
-	out      string
+	pos     []string
+	subject string
+	out     string
 }
 
 func parseModuleArgs(cmd string, args []string) (moduleArgs, error) {
@@ -303,10 +297,6 @@ func parseModuleArgs(cmd string, args []string) (moduleArgs, error) {
 		}
 		var err error
 		switch {
-		case (name == "--with-deps" || name == "-with-deps") && !hasValue && cmd == "install":
-			a.withDeps = true
-		case (name == "--purge" || name == "-purge") && !hasValue && cmd == "uninstall":
-			a.purge = true
 		case name == "--subject" && cmd == "credential":
 			a.subject, err = takeValue()
 		case name == "--out" && cmd == "credential":
@@ -323,7 +313,7 @@ func parseModuleArgs(cmd string, args []string) (moduleArgs, error) {
 	want := map[string][2]int{"list": {0, 0}, "health": {0, 1}, "credential": {2, 2}}
 	n, ok := want[cmd]
 	if !ok {
-		n = [2]int{1, 1}
+		return a, errUsage
 	}
 	if len(a.pos) < n[0] || len(a.pos) > n[1] {
 		return a, errUsage
@@ -341,37 +331,22 @@ func moduleCmd(args []string) error {
 	}
 	pos := a.pos
 
-	// Lifecycle progress is printed below; keep the host's own logs to warnings.
+	// Keep the host's own logs to warnings.
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn})))
 	ctx := context.Background()
 	h := modhost.New(db.GetDB(), config.GetConfig().Database.Driver, slog.Default())
-	// The servers run the modules; this process only changes their state.
+	// The servers run the modules; this process only reads which are on.
 	h.Passive = true
-	if err := h.CheckSchema(ctx); err != nil {
+	on, err := config.ModulesOn(defaults, h.Modules())
+	if err != nil {
 		return err
 	}
-	if err := h.Reload(ctx); err != nil {
+	if err := h.Boot(ctx, on); err != nil {
 		return err
 	}
 	switch args[0] {
 	case "list":
 		return list(os.Stdout, h.List())
-	case "install":
-		steps, err := h.Install(ctx, pos[0], a.withDeps)
-		// A failed catch-up still installs: report the steps, then the error.
-		for _, s := range steps {
-			fmt.Printf("%sed %s\n", strings.TrimSuffix(s.Action, "e"), s.Module)
-		}
-		return err
-	case "enable":
-		return report(h.Enable(ctx, pos[0]), "enabled", pos[0])
-	case "disable":
-		return report(h.Disable(ctx, pos[0]), "disabled", pos[0])
-	case "uninstall":
-		if a.purge {
-			return report(h.Uninstall(ctx, pos[0], true), "uninstalled and purged", pos[0])
-		}
-		return report(h.Uninstall(ctx, pos[0], false), "uninstalled", pos[0])
 	case "credential":
 		return credential(ctx, h, pos[0], pos[1], a)
 	case "health":
@@ -470,11 +445,11 @@ func writeSecret(path, data string) error {
 	return os.Rename(tmp.Name(), path)
 }
 
-// health prints the health of one module, or of every installed one.
+// health prints the health of one module, or of every module that is on.
 func health(ctx context.Context, w io.Writer, h *modhost.Host, names []string) error {
 	if len(names) == 0 {
 		for _, m := range h.List() {
-			if m.State != modhost.StateAvailable {
+			if m.On {
 				names = append(names, m.Name)
 			}
 		}
@@ -522,23 +497,22 @@ func health(ctx context.Context, w io.Writer, h *modhost.Host, names []string) e
 	return nil
 }
 
-func report(err error, done, name string) error {
-	if err != nil {
-		return err
-	}
-	fmt.Println(done, name)
-	return nil
-}
-
 func list(w io.Writer, mods []modhost.ModuleInfo) error {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	// Errors surface from Flush: the tabwriter buffers every line until then.
-	_, _ = fmt.Fprintln(tw, "NAME\tVERSION\tSTATE\tPROVIDES\tREQUIRES")
+	_, _ = fmt.Fprintln(tw, "NAME\tON\tDESCRIPTION")
 	for _, m := range mods {
-		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", m.Name, m.Version, m.State,
-			dash(strings.Join(m.Provides, ",")), dash(strings.Join(m.Requires, ",")))
+		state := "off"
+		if m.On {
+			state = "on"
+		}
+		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\n", m.Name, state, dash(m.Description))
 	}
-	return tw.Flush()
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+	_, err := fmt.Fprintln(w, "\nRead from amp.yaml (or AMP_MODULES) by this process; a running server may differ until it restarts.")
+	return err
 }
 
 func dash(s string) string {

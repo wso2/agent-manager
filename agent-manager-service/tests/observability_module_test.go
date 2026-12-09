@@ -44,6 +44,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/coreext"
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/db/dbtest"
+	"github.com/wso2/agent-manager/agent-manager-service/internal/migrate"
 	"github.com/wso2/agent-manager/agent-manager-service/internal/modhost"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
@@ -68,25 +69,24 @@ type obsOrg struct {
 	full, limited      http.Handler
 }
 
-// obsWorld is the observability module on the integration database, not yet
-// installed, with two organizations.
+// obsWorld is the observability module on the integration database, off until
+// a test restarts it on, with two organizations.
 type obsWorld struct {
 	host     *modhost.Host
 	db       *gorm.DB
 	a, b     obsOrg
 	internal http.Handler
 	signer   services.WorkloadTokenSigner
+	// restart stops this world's host and boots a new one with the modules in
+	// on, on the same database and organizations.
+	restart func(on ...string) obsWorld
 }
 
 func newObsWorld(t *testing.T) obsWorld {
 	t.Helper()
-	ctx, cancel := context.WithCancel(context.Background())
-	database := db.DB(context.Background())
+	database := db.GetDB() // not db.DB: its operation timeout would run out before a later restart
 	mods := []modkit.Module{observability.New()}
-	host := modhost.NewWith(database, config.GetConfig().Database.Driver, slog.New(slog.DiscardHandler), mods)
-	host.PollInterval = 50 * time.Millisecond
-	host.EventRetryBase = 200 * time.Millisecond
-	_, err := modhost.NewWith(dbtest.AdminDB(t), config.GetConfig().Database.Driver, slog.New(slog.DiscardHandler), mods).Migrate(ctx)
+	err := migrate.ApplyAll(context.Background(), dbtest.AdminDB(t), config.GetConfig().Database.Driver, mods)
 	require.NoError(t, err)
 
 	params := func(auth jwtassertion.Middleware) *wiring.AppParams {
@@ -97,25 +97,46 @@ func newObsWorld(t *testing.T) obsWorld {
 	}
 	newOrg := func() obsOrg {
 		id := uuid.Must(uuid.NewV7()).String()
-		o := obsOrg{id: id, handle: "obs-" + id[len(id)-8:]}
-		o.full = api.MakeHTTPHandlerWithModules(params(moduleAuth(o.id, o.handle, tracesReadScope)), nil, nil, host)
-		o.limited = api.MakeHTTPHandlerWithModules(params(moduleAuth(o.id, o.handle)), nil, nil, host)
-		return o
+		return obsOrg{id: id, handle: "obs-" + id[len(id)-8:]}
 	}
-	w := obsWorld{host: host, db: database, a: newOrg(), b: newOrg()}
-	full := params(moduleAuth(w.a.id, w.a.handle, tracesReadScope))
-	w.internal = api.MakeInternalHTTPHandlerWithModules(full, host)
-	w.signer = full.AgentTokenManagerService.(services.WorkloadTokenSigner)
-	stop, err := app.StartModules(ctx, host, database, full)
-	require.NoError(t, err)
+	a, b := newOrg(), newOrg()
+	full := params(moduleAuth(a.id, a.handle, tracesReadScope))
+
+	var stopCurrent func()
+	var start func(on ...string) obsWorld
+	start = func(on ...string) obsWorld {
+		if stopCurrent != nil {
+			stopCurrent()
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		host := modhost.NewWith(database, config.GetConfig().Database.Driver, slog.New(slog.DiscardHandler), mods)
+		host.EventRetryBase = 200 * time.Millisecond
+		stop, err := app.StartModules(ctx, host, on, database, full)
+		require.NoError(t, err)
+		stopCurrent = func() {
+			stop()
+			cancel()
+			coreext.Set(nil)
+			rbac.SetCurrent(rbac.NewRegistry())
+		}
+		w := obsWorld{host: host, db: database, a: a, b: b, restart: start}
+		for _, o := range []*obsOrg{&w.a, &w.b} {
+			o.full = api.MakeHTTPHandlerWithModules(params(moduleAuth(o.id, o.handle, tracesReadScope)), nil, nil, host)
+			o.limited = api.MakeHTTPHandlerWithModules(params(moduleAuth(o.id, o.handle)), nil, nil, host)
+		}
+		w.internal = api.MakeInternalHTTPHandlerWithModules(full, host)
+		w.signer = full.AgentTokenManagerService.(services.WorkloadTokenSigner)
+		return w
+	}
+	w := start()
 	t.Cleanup(func() {
-		stop()
-		cancel()
-		coreext.Set(nil)
-		rbac.SetCurrent(rbac.NewRegistry())
-		// Purged, so the next test finds no queued deletes, reports or
-		// live credentials of this one.
-		_ = host.Uninstall(audit.WithRecorder(context.Background(), audit.NewNoopRecorder()), observability.Name, true)
+		stopCurrent()
+		// Emptied, so the next test finds no queued deletes, reports or live
+		// credentials of this one.
+		_, _ = w.host.RevokeAllCredentials(audit.WithRecorder(context.Background(), audit.NewNoopRecorder()), observability.Name)
+		for _, table := range []string{"mod_observability_span_deletes", "mod_observability_reports"} {
+			_ = database.Exec("DELETE FROM " + table).Error
+		}
 	})
 	return w
 }
@@ -193,13 +214,11 @@ func TestObservabilitySetup(t *testing.T) {
 	t.Setenv("MODULE_OBSERVABILITY_OTLP_ENDPOINT", "https://otel.example.com/")
 	t.Setenv("MODULE_OBSERVABILITY_QUERY_URL", "https://traces.example.com")
 	w := newObsWorld(t)
-	ctx := context.Background()
 
 	code, _ := w.call(t, w.a.full, http.MethodGet, "/m/observability/setup", nil)
-	assert.Equal(t, http.StatusNotFound, code, "before install")
+	assert.Equal(t, http.StatusNotFound, code, "while the module is off")
 
-	_, err := w.host.Install(ctx, observability.Name, false)
-	require.NoError(t, err)
+	w = w.restart(observability.Name)
 	for _, h := range []http.Handler{w.a.full, w.a.limited, w.b.limited} {
 		code, body := w.call(t, h, http.MethodGet, "/m/observability/setup", nil)
 		require.Equal(t, http.StatusOK, code, string(body))
@@ -208,9 +227,9 @@ func TestObservabilitySetup(t *testing.T) {
 		assert.Equal(t, map[string]string{"otlpEndpoint": "https://otel.example.com", "queryUrl": "https://traces.example.com"}, setup)
 	}
 
-	require.NoError(t, w.host.Disable(ctx, observability.Name))
+	w = w.restart()
 	code, _ = w.call(t, w.a.full, http.MethodGet, "/m/observability/setup", nil)
-	assert.Equal(t, http.StatusNotFound, code, "after disable")
+	assert.Equal(t, http.StatusNotFound, code, "after a restart with the module off")
 }
 
 // TestObservabilityReadTokens: a read token needs trace:read, names a
@@ -220,8 +239,7 @@ func TestObservabilitySetup(t *testing.T) {
 func TestObservabilityReadTokens(t *testing.T) {
 	w := newObsWorld(t)
 	ctx := context.Background()
-	_, err := w.host.Install(ctx, observability.Name, false)
-	require.NoError(t, err)
+	w = w.restart(observability.Name)
 	w.withAgents(t)
 	agent := map[string]string{"project": obsProject, "agent": obsAgent}
 
@@ -294,8 +312,8 @@ func TestObservabilityReadTokens(t *testing.T) {
 	code, _ = w.call(t, srv, http.MethodGet, "/traces?environment="+url.QueryEscape(envs[0].Name)+"&"+window.Encode(), nil, "Authorization", "Bearer "+tok.Token)
 	assert.Equal(t, http.StatusOK, code)
 
-	// Disabled, the route is gone and tokens are no longer minted.
-	require.NoError(t, w.host.Disable(ctx, observability.Name))
+	// Off, the route is gone and tokens are no longer minted.
+	w = w.restart()
 	code, _, _ = w.mintReadToken(t, w.a.full, agent)
 	assert.Equal(t, http.StatusNotFound, code)
 }
@@ -322,8 +340,7 @@ func (w obsWorld) heartbeat(t *testing.T) string {
 func TestObservabilityQueryWorkload(t *testing.T) {
 	w := newObsWorld(t)
 	ctx := context.Background()
-	_, err := w.host.Install(ctx, observability.Name, false)
-	require.NoError(t, err)
+	w = w.restart(observability.Name)
 
 	h, err := w.host.Health(ctx, observability.Name)
 	require.NoError(t, err)
@@ -377,9 +394,7 @@ func TestObservabilityQueryWorkload(t *testing.T) {
 // read token, or another token for the module, is refused there.
 func TestObservabilitySpanDeletes(t *testing.T) {
 	w := newObsWorld(t)
-	ctx := context.Background()
-	_, err := w.host.Install(ctx, observability.Name, false)
-	require.NoError(t, err)
+	w = w.restart(observability.Name)
 	w.withAgents(t)
 	_, readToken, _ := w.mintReadToken(t, w.a.full, map[string]string{"project": obsProject, "agent": obsAgent})
 	for _, o := range []obsOrg{w.a, w.b} {
@@ -429,7 +444,7 @@ func TestObservabilitySpanDeletes(t *testing.T) {
 	}
 	assert.Empty(t, queued())
 
-	require.NoError(t, w.host.Disable(ctx, observability.Name))
+	w = w.restart()
 	code, _ = lease(token)
-	assert.Equal(t, http.StatusUnauthorized, code, "the module disabled")
+	assert.Equal(t, http.StatusUnauthorized, code, "the module off")
 }

@@ -30,8 +30,7 @@ import (
 func TestUIListsActiveModulesWithResolvedPermissions(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	w := newWorld(t)
-	mf := manifest("t-ui", nil, nil)
+	mf := manifest("t-ui")
 	mf.Permissions = []modkit.Permission{{Name: "view", Description: "View"}}
 	mf.UI = &modkit.UI{
 		Pages: []modkit.Page{
@@ -43,11 +42,9 @@ func TestUIListsActiveModulesWithResolvedPermissions(t *testing.T) {
 		Nav: []modkit.NavItem{{Label: "Widgets", Page: "list", Permission: "view"}},
 	}
 	withUI := &testModule{manifest: mf}
-	h, _ := replica(t, ctx, databases(t)[0], append(w.modules(), withUI))
-
-	assert.Empty(t, h.UI(), "nothing with UI is active yet")
-	_, err := h.Install(ctx, "t-ui", false)
-	require.NoError(t, err)
+	other := &testModule{manifest: manifest("t-plain")}
+	h, _ := replica(t, ctx, databases(t)[0], []modkit.Module{withUI, other})
+	installAll(t, h, "t-ui", "t-plain")
 
 	got := h.UI()
 	require.Len(t, got, 1)
@@ -58,7 +55,4 @@ func TestUIListsActiveModulesWithResolvedPermissions(t *testing.T) {
 		{ID: "widgets/open"},
 	}, got[0].Pages)
 	assert.Equal(t, []modhost.UIEntry{{ID: "list", Label: "Widgets", Permission: "t_ui:view"}}, got[0].Nav)
-
-	require.NoError(t, h.Disable(ctx, "t-ui"))
-	assert.Empty(t, h.UI())
 }

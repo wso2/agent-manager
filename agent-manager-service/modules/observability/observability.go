@@ -62,6 +62,7 @@ func (module) Manifest() modkit.Manifest {
 		Permissions: []modkit.Permission{
 			{Name: PermTracesRead, DisplayName: "Read Traces", Description: "Read the organization's traces"},
 		},
+		Subscribes: []string{modkit.EventAgentDeleted},
 		RoleGrants: map[string][]string{
 			"Agent Manager Admin": {PermTracesRead},
 			"Developer":           {PermTracesRead},
@@ -113,10 +114,13 @@ func (module) Migrations() fs.FS {
 
 func (module) UI() fs.FS { return nil }
 
+// DeleteHooks registers none: an agent's queued span delete is raised on agent.deleted.
+func (module) DeleteHooks(modkit.Hooks) {}
+
 // OpenAPI describes the routes the module mounts.
 func (module) OpenAPI() []byte { return openAPI }
 
-func (module) Activate(_ context.Context, rt modkit.Runtime) error {
+func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	warnStoreSettings(rt.Config, rt.Logger())
 	setup, err := agentSetup(rt.Config)
 	if err != nil {

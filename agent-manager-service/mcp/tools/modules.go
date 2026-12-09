@@ -53,8 +53,7 @@ type ModuleTool struct {
 	Handler   modkit.MCPToolHandler
 }
 
-// ModuleToolSource lists the tools of the active modules. It is asked on every
-// request, so tools come and go with their modules without a restart.
+// ModuleToolSource lists the tools of the modules that are on.
 type ModuleToolSource interface {
 	ModuleTools() []ModuleTool
 }

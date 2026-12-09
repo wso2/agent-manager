@@ -17,12 +17,12 @@
 // Package modkit is the contract between the Agent Manager core and a module.
 //
 // A module is a Go package compiled into the amp binary. It registers itself
-// from init(), like a database/sql driver, and stays dormant until it is
-// installed. Installing, enabling, disabling and uninstalling a module are
-// changes to rows in the database: replicas notice them without a restart.
-// Module tables are created with the core's schema, for every compiled-in
-// module, whether it is installed or not: by `amp serve` on SQLite, and from
-// the shipped schema file on PostgreSQL.
+// from init(), like a database/sql driver. The modules that are on are listed
+// in amp.yaml (or AMP_MODULES); the server reads that list once at boot and
+// starts each of them once. Changing the list takes a restart. Module tables
+// are created with the core's schema, for every compiled-in module, whether
+// it is on or off: by `amp serve` on SQLite, and from the shipped schema file
+// on PostgreSQL.
 //
 // Modules talk to the core only through this package. They never import core
 // packages, never query core tables (they use Runtime.Core), and never query
@@ -65,13 +65,6 @@ type Manifest struct {
 	Description string `json:"description,omitempty"`
 	CoreAPI     int    `json:"coreApi"`
 
-	// Capabilities are versioned contracts such as "llm.proxy/v1".
-	// Dependencies name capabilities, not modules, so a provider can be
-	// replaced without touching its consumers.
-	Requires []string `json:"requires,omitempty"`
-	Optional []string `json:"optional,omitempty"`
-	Provides []string `json:"provides,omitempty"`
-
 	// Permissions are namespaced by the core as "<namespace>:<name>" and
 	// carried in tokens as the scope "amp:<namespace>:<name>", where the
 	// namespace is the module name in snake_case (PermissionNamespace). A name
@@ -81,11 +74,16 @@ type Manifest struct {
 	// rejects one handle under two parents.
 	Permissions []Permission `json:"permissions,omitempty"`
 	// RoleGrants gives the module's permissions (by the names in Permissions)
-	// to the predefined roles while the module is active.
+	// to the predefined roles.
 	RoleGrants map[string][]string `json:"roleGrants,omitempty"`
 
 	// Events lists the event types this module publishes.
 	Events []EventType `json:"events,omitempty"`
+	// Subscribes lists the event types this module handles (Runtime.Subscribe
+	// may name only these). Deliveries are queued for every compiled-in
+	// module that lists a type, on or off, so an event raised while a module
+	// is off is handled once it is on again (within the delivery retention).
+	Subscribes []string `json:"subscribes,omitempty"`
 	// AuditActions lists the audit actions the module's routes and tools
 	// name with Audit, and classifies any of its permissions that name one.
 	AuditActions []AuditAction `json:"auditActions,omitempty"`
@@ -249,17 +247,17 @@ type Module interface {
 	Migrations() fs.FS
 	// UI returns the module's prebuilt console bundle, or nil.
 	UI() fs.FS
-	// Activate registers routes, hooks, event handlers and capabilities. The
-	// core calls it on every replica each time the set of active modules
-	// changes, with a fresh Runtime, so it must be cheap and free of side
-	// effects.
-	Activate(ctx context.Context, rt Runtime) error
-}
-
-// Installer is implemented by modules that must catch up with existing core
-// state when they are installed, which may be long after the core started.
-type Installer interface {
-	OnInstall(ctx context.Context, rt Runtime) error
+	// DeleteHooks registers the module's delete hooks. The core calls it once,
+	// at boot, for every compiled-in module, on or off: delete hooks need only
+	// the database, so turning a module off never skips its "in use" check or
+	// leaves its rows behind.
+	DeleteHooks(h Hooks)
+	// Start registers routes, hooks, event handlers, workers and
+	// capabilities. The core calls it once, at boot, on every replica, for a
+	// module that is on. It may seed small idempotent rows; work that must
+	// run once across replicas belongs in a worker (Runtime.Go) under a lease.
+	// An error stops the server.
+	Start(ctx context.Context, rt Runtime) error
 }
 
 // InitComponent is a Module that writes files of its own when an installation
@@ -298,7 +296,7 @@ type Phase string
 // goroutine runs until it returns, but the transaction handle it was given
 // stops working.
 const (
-	// Validate runs in activation order and may refuse the change: an error
+	// Validate runs in start order and may refuse the change: an error
 	// rolls it back and fails the request (a modkit.Error carries its status
 	// and message to the caller; any other error is a 500). On create and
 	// update it runs inside the core transaction, before the write. On
@@ -307,10 +305,10 @@ const (
 	// IssueCredential called with its ctx are refused.
 	Validate Phase = "validate"
 	// Apply runs inside the core transaction after a create or update is
-	// written, in activation order. An error rolls the change back.
+	// written, in start order. An error rolls the change back.
 	Apply Phase = "apply"
 	// Finalize runs inside the core transaction that deletes a resource, in
-	// reverse activation order, to clean up the module's own rows. On agents
+	// reverse start order, to clean up the module's own rows. On agents
 	// and environments it cannot refuse the delete: an error is logged, and
 	// a delete is refused in Validate. On projects, which take no other hook,
 	// it is how a module refuses: an error rolls the delete back, as a
@@ -517,7 +515,7 @@ func PrincipalFrom(ctx context.Context) Principal {
 	return p
 }
 
-// Runtime is what the core gives a module when it activates it.
+// Runtime is what the core gives a module when it starts it.
 type Runtime interface {
 	Name() string
 	// DB is the database handle. A module reads and writes only its own
@@ -547,7 +545,7 @@ type Runtime interface {
 	HandleInternal(method, path, scope string, h http.HandlerFunc, opts ...RouteOption)
 	// HandleInternalAt mounts a route at a fixed path under /api/internal/v1
 	// on the internal server ("/api/internal/v1/things"), served only while
-	// the module is active. The core does not authenticate its callers: the
+	// the module is on. The core does not authenticate its callers: the
 	// handler does. A route that changes state names its audit action with
 	// Audit. It exists only so the AI Gateway can keep the paths its released
 	// controllers call until they can register as workloads
@@ -564,7 +562,7 @@ type Runtime interface {
 	// does.
 	HandleWebhook(method, path string, h http.HandlerFunc, opts ...RouteOption)
 	// MCPTool adds a tool to the core's MCP server at /mcp while the module
-	// is active. perm is the permission a caller needs, as for Handle; the
+	// is on. perm is the permission a caller needs, as for Handle; the
 	// call is audited under its name unless an Audit option names the action.
 	MCPTool(tool MCPTool, perm string, h MCPToolHandler, opts ...RouteOption)
 	// Hook registers a synchronous hook on a core resource (ResourceAgent,
@@ -599,13 +597,12 @@ type Runtime interface {
 	// RevokeCredential revokes one of the module's credentials.
 	RevokeCredential(ctx context.Context, id string) error
 
-	// Go runs fn in the background while the module is active on this
-	// replica: from when the activation that registered it is in effect until
-	// the module is disabled or uninstalled, or the server stops. Then fn's
-	// ctx is cancelled and fn must return; a worker that does not return in
-	// time is abandoned. A module that stays active keeps its running
-	// workers when the module set changes. Workers run on every replica where
-	// the module is active, so work that must happen once needs its own claim
+	// Go runs fn in the background on this replica, from when every module
+	// has started until the server stops. Then fn's ctx is cancelled and fn
+	// must return; a worker that does not return in time is abandoned.
+	// Workers start after every module's Start has returned, so a worker
+	// finds the capabilities of modules that start after its own. Workers
+	// run on every replica, so work that must happen once needs its own claim
 	// (a row lock or a lease). A worker that returns an error or panics is
 	// restarted with backoff; one that returns nil is done. name identifies
 	// it in logs and is unique within the module.
@@ -613,10 +610,11 @@ type Runtime interface {
 	// Secrets is the core's secret store, limited to the module's own paths.
 	Secrets() Secrets
 
-	// Provide registers the implementation of a capability listed in Provides.
+	// Provide registers the implementation of a capability, from Start. Use
+	// the typed modkit.Provide.
 	Provide(capability string, impl any)
-	// Capability resolves a capability listed in Requires or Optional at call
-	// time. ok is false when no active module provides it.
+	// Capability resolves a capability when it is called. ok is false when no
+	// module that is on provides it. Use the typed modkit.Lookup.
 	Capability(name string) (impl any, ok bool)
 }
 
@@ -671,17 +669,6 @@ func WithWorkload(ctx context.Context, w Workload) context.Context {
 func WorkloadFrom(ctx context.Context) (Workload, bool) {
 	w, ok := ctx.Value(workloadKey{}).(Workload)
 	return w, ok
-}
-
-// Lookup resolves a capability and asserts its contract type.
-func Lookup[T any](rt Runtime, capability string) (T, bool) {
-	var zero T
-	impl, ok := rt.Capability(capability)
-	if !ok {
-		return zero, false
-	}
-	t, ok := impl.(T)
-	return t, ok
 }
 
 var (
