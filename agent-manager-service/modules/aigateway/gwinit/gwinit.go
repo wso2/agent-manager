@@ -46,6 +46,12 @@ var configTemplate string
 // certificate by their path inside the gateway containers, which mount the directory at /amp/gw.
 const (
 	GatewayConfigFile = "config.toml"
+	// RuntimeConfigFile is gateway-runtime's copy of config.toml with tracing on, for gateway spans.
+	RuntimeConfigFile = "gateway-runtime.toml"
+	// KeysDir is where the observability overlay mounts the folder amp-api writes the gateways'
+	// public keys file in; SpanKeyDir is where it mounts the one for the bundled gateway's key.
+	KeysDir    = "gateway-keys"
+	SpanKeyDir = "gateway-span-key"
 	// RegistrationTokenFile holds the token the gateway connects with; Agent Manager reads it to
 	// register the default gateway.
 	RegistrationTokenFile = "registration-token"
@@ -54,9 +60,10 @@ const (
 	gatewayKeyFile        = "listener-certs/default-listener.key"
 )
 
-// WriteGateway writes the AI Gateway's config.toml into dir, creating its encryption key, listener
-// certificate and, unless cfg names one, its registration token on the first run and reusing them
-// afterwards. A configured token replaces a kept one.
+// WriteGateway writes the AI Gateway's config.toml and gateway-runtime.toml into dir, creating its
+// encryption key, listener certificate and, unless cfg names one, its registration token on the first
+// run and reusing them afterwards. A configured token replaces a kept one. It gives the gateway key
+// folders to amp-api.
 func WriteGateway(cfg *GatewayConfig, dir string) error {
 	gwOwner, err := initfiles.ParseOwner(cfg.FileOwner)
 	if err != nil {
@@ -68,6 +75,11 @@ func WriteGateway(cfg *GatewayConfig, dir string) error {
 	}
 	for _, sub := range []string{".", "aesgcm-keys", "listener-certs"} {
 		if err := initfiles.ChownDir(filepath.Join(dir, sub), gwOwner); err != nil {
+			return err
+		}
+	}
+	for _, sub := range []string{KeysDir, SpanKeyDir} {
+		if err := initfiles.ChownDir(filepath.Join(dir, sub), ampOwner); err != nil {
 			return err
 		}
 	}
@@ -100,22 +112,35 @@ func WriteGateway(cfg *GatewayConfig, dir string) error {
 		return fmt.Errorf("%s: %w", tokenPath, err)
 	}
 
-	content, err := RenderGatewayConfig(cfg)
-	if err != nil {
-		return err
+	// Tracing is off in the shared file, so the router sends no spans; on in gateway-runtime's.
+	for _, f := range []struct {
+		name    string
+		tracing bool
+	}{{GatewayConfigFile, false}, {RuntimeConfigFile, true}} {
+		content, err := RenderGatewayConfig(cfg, f.tracing)
+		if err != nil {
+			return err
+		}
+		if err := initfiles.WriteFile(filepath.Join(dir, f.name), content, 0o600, gwOwner); err != nil {
+			return err
+		}
 	}
-	return initfiles.WriteFile(filepath.Join(dir, GatewayConfigFile), content, 0o600, gwOwner)
+	return nil
 }
 
-// RenderGatewayConfig renders config.toml.
-func RenderGatewayConfig(cfg *GatewayConfig) ([]byte, error) {
+// RenderGatewayConfig renders config.toml, with its policy engine tracing on or off.
+func RenderGatewayConfig(cfg *GatewayConfig, tracing bool) ([]byte, error) {
 	tmpl, err := template.New("config.toml").Option("missingkey=error").
 		Funcs(template.FuncMap{"q": initfiles.Quote}).Parse(configTemplate)
 	if err != nil {
 		return nil, err
 	}
 	var buf bytes.Buffer
-	if err := tmpl.Execute(&buf, cfg); err != nil {
+	data := struct {
+		*GatewayConfig
+		Tracing bool
+	}{cfg, tracing}
+	if err := tmpl.Execute(&buf, data); err != nil {
 		return nil, fmt.Errorf("render config.toml: %w", err)
 	}
 	return buf.Bytes(), nil

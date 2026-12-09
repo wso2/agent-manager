@@ -63,6 +63,19 @@ func TestWriteGatewayKeepsGeneratedMaterial(t *testing.T) {
 		t.Error("a rerun replaced generated material")
 	}
 
+	runtime := readFile(t, filepath.Join(dir, RuntimeConfigFile))
+	if !strings.Contains(conf, "[tracing]\nenabled = false\n") || !strings.Contains(runtime, "[tracing]\nenabled = true\n") {
+		t.Error("tracing must be off in config.toml and on in gateway-runtime.toml")
+	}
+	if strings.Replace(runtime, "[tracing]\nenabled = true", "[tracing]\nenabled = false", 1) != conf {
+		t.Error("gateway-runtime.toml must differ from config.toml only in tracing")
+	}
+	for _, sub := range []string{KeysDir, SpanKeyDir} {
+		if fi, err := os.Stat(filepath.Join(dir, sub)); err != nil || !fi.IsDir() {
+			t.Errorf("key folder %s: %v", sub, err)
+		}
+	}
+
 	configured, _ := gatewaytoken.New()
 	cfg := gatewayConfig()
 	cfg.RegistrationToken = configured
