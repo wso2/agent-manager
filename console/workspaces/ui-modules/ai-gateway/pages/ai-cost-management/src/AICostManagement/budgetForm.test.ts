@@ -26,6 +26,7 @@ import {
   duplicateNameWarning,
   isBudgetNameTaken,
   MAX_DESCRIPTION,
+  limitCharacters,
   formFieldOf,
   formFor,
   groupFilterEntries,
@@ -338,6 +339,16 @@ describe("budgetForm", () => {
     );
     // The form's errors, which stop a step, never include it.
     expect(validateBudgetForm(form({ displayName: "Payments" })).displayName).toBeUndefined();
+  });
+
+  it("cuts a value to a number of characters, not UTF-16 units", () => {
+    // A native maxlength counts "😀" as 2, so 600 would not fit in 1023; the server counts 1.
+    const emoji = "😀".repeat(600);
+    expect(limitCharacters(emoji, MAX_DESCRIPTION)).toBe(emoji);
+    const cut = limitCharacters("😀".repeat(1100), MAX_DESCRIPTION);
+    expect([...cut]).toHaveLength(MAX_DESCRIPTION);
+    expect(limitCharacters("a".repeat(1100), 1023)).toBe("a".repeat(1023));
+    expect(limitCharacters("short", 1023)).toBe("short");
   });
 
   it("limits the description to the server's characters, not UTF-16 units", () => {

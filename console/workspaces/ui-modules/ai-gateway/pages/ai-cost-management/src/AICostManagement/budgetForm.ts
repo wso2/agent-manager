@@ -635,6 +635,15 @@ export const MAX_LABELS = 10;
 /** The longest description the server accepts, in characters (not UTF-16 units). */
 export const MAX_DESCRIPTION = 1023;
 
+/**
+ * The value cut to at most max characters, counted as the server does (a native maxlength
+ * counts UTF-16 units, so it would stop emoji at half the length).
+ */
+export function limitCharacters(value: string, max: number): string {
+  const chars = [...value];
+  return chars.length > max ? chars.slice(0, max).join("") : value;
+}
+
 /** What is wrong with a row's values: none picked, a repeat, or a too long expression. */
 function rowError(
   type: ScopeKind,

@@ -716,6 +716,17 @@ describe("BudgetWizard second review round", () => {
     expect(expressions(1)).toHaveValue("");
   });
 
+  it("limits the description by characters, so emoji are not cut at half the length", () => {
+    renderWizard();
+    const field = screen.getByLabelText("Description (optional)");
+    // The browser's own maxlength counts UTF-16 units; the field must not carry one.
+    expect(field).not.toHaveAttribute("maxlength");
+    type("Description (optional)", "😀".repeat(600));
+    expect([...(field as HTMLTextAreaElement).value]).toHaveLength(600);
+    type("Description (optional)", "a".repeat(1100));
+    expect((field as HTMLTextAreaElement).value).toHaveLength(1023);
+  });
+
   it("warns of a name another budget has, and still saves it under a free handle", () => {
     hoisted.budgets = [{ metadata: { name: "payments" }, spec: { displayName: "Payments" } }];
     try {

@@ -102,6 +102,7 @@ import {
   duplicateNameWarning,
   isBudgetNameTaken,
   MAX_DESCRIPTION,
+  limitCharacters,
   isBudgetNotFound,
   sentExemptionRows,
   sentFilterRows,
@@ -1527,12 +1528,12 @@ export function BudgetWizard({
           multiline
           minRows={3}
           value={form.description}
-          onChange={(e) => set("description", e.target.value)}
+          onChange={(e) =>
+            set("description", limitCharacters(e.target.value, MAX_DESCRIPTION))
+          }
           placeholder="e.g. Payments team's OpenAI spend"
           error={!!errors.description}
           helperText={errors.description}
-          maxLength={MAX_DESCRIPTION}
-          hideCharacterCount
         />
         <Labels
           value={form.labels}
