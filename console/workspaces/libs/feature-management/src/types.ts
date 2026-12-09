@@ -58,6 +58,16 @@ export interface FeatureAccessConfig {
   gateway_write: boolean;
   /** Create and revoke self-hosted gateway registration tokens. */
   gateway_token_write: boolean;
+  /** Identity providers have separate create, update and delete permissions, so no `_write`. */
+  identity_provider_read: boolean;
+  identity_provider_create: boolean;
+  identity_provider_update: boolean;
+  identity_provider_delete: boolean;
+  /** OAuth2 keys: read also covers generating a token with a key. */
+  oauth2_key_read: boolean;
+  oauth2_key_create: boolean;
+  oauth2_key_update: boolean;
+  oauth2_key_delete: boolean;
   llm_provider_read: boolean;
   llm_provider_write: boolean;
   /** Create, rotate and revoke an LLM provider's API keys. */
