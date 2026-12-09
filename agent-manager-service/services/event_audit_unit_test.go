@@ -301,3 +301,22 @@ func TestEventDispatcher_DeletedDestinationRecordsTheSkippedDelivery(t *testing.
 	assert.Equal(t, "refund-agent", e.Details["agentName"])
 	assertShadowRecordSafe(t, e)
 }
+
+// A missing delivery row whose destination still exists (a pruned row, or a
+// redelivered job already delivered) is not recorded as a skipped delivery.
+func TestEventDispatcher_MissingDeliveryRowAloneIsNotASkip(t *testing.T) {
+	f := newDispatcherFixture(t)
+	dest := f.destination(models.DestinationAvailableAll)
+	f.subscription("agent", "payments", "refund-agent", dest.ID, "agent.deployed")
+	rec := &shadowAuditRecorder{}
+	ctx := audit.WithRecorder(context.Background(), rec)
+	evt := matcherEvent("agent.deployed", events.ScopeAgent, "payments", "refund-agent", "")
+	f.dispatcher.handleEvent(ctx, publish(t, evt))
+	body := f.bus.enqueued[evt.ID+":"+dest.ID.String()]
+	require.NotNil(t, body)
+
+	delete(f.deliveries, deliveryKey(dest.ID, evt.ID))
+	f.dispatcher.handleDelivery(ctx, &answeredMessage{data: body, attempt: 1})
+
+	assert.Empty(t, rec.events, "the destination is still there; nothing says the event was never delivered")
+}

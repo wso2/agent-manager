@@ -278,11 +278,8 @@ func (r *auditAgentResolver) Index(ctx context.Context, ouID string) (*AuditAgen
 	if ouID == "" {
 		return nil, fmt.Errorf("audit agent index: missing organization")
 	}
-	r.mu.Lock()
-	cached, ok := r.cache[ouID]
-	r.mu.Unlock()
-	if ok && r.now().Sub(cached.builtAt) < r.ttl {
-		return cached.index, nil
+	if idx, fresh := r.cached(ouID); fresh {
+		return idx, nil
 	}
 
 	// One build per org at a time; the lock is not held across the queries.
@@ -293,6 +290,12 @@ func (r *auditAgentResolver) Index(ctx context.Context, ouID string) (*AuditAgen
 	// cancellation (keeping the context's values) under its own deadline, and
 	// each caller waits only as long as its own context allows.
 	ch := r.group.DoChan(ouID, func() (any, error) {
+		// A caller that missed the cache just before a build stored its index
+		// can arrive here just after that build finished: use what it stored
+		// rather than building again.
+		if idx, fresh := r.cached(ouID); fresh {
+			return idx, nil
+		}
 		buildCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), auditAgentIndexBuildTimeout)
 		defer cancel()
 		idx, err := r.build(buildCtx, ouID)
@@ -311,6 +314,17 @@ func (r *auditAgentResolver) Index(ctx context.Context, ouID string) (*AuditAgen
 		}
 		return res.Val.(*AuditAgentIndex), nil
 	}
+}
+
+// cached returns the org's index when one was built within the TTL.
+func (r *auditAgentResolver) cached(ouID string) (*AuditAgentIndex, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	c, ok := r.cache[ouID]
+	if !ok || r.now().Sub(c.builtAt) >= r.ttl {
+		return nil, false
+	}
+	return c.index, true
 }
 
 // auditAgentIndexBuildTimeout bounds one index build, which no caller's

@@ -178,19 +178,30 @@ func auditGatewayOutcome(doc map[string]any) string {
 		return AuditOutcomeFailed
 	}
 	// An A2A call can answer 200 for work that failed: a JSON-RPC error, or a
-	// task that ended failed or rejected. Recorded as a failure, as an MCP
-	// JSON-RPC error is; a canceled task is an outcome someone chose.
-	if isErr, _ := docBool(doc, "a2a", "isError"); isErr || auditA2AFailedTaskStates[docString(doc, "a2a", "taskState")] {
+	// message whose task ended failed or rejected. Recorded as a failure, as an
+	// MCP JSON-RPC error is; a canceled task is an outcome someone chose. Only
+	// for the message operations: reading a task that failed earlier (GetTask,
+	// SubscribeToTask) is a successful read.
+	isErr, _ := docBool(doc, "a2a", "isError")
+	if isErr || (auditA2AMessageOperations[docString(doc, "a2a", "operation")] &&
+		auditA2AFailedTaskStates[docString(doc, "a2a", "taskState")]) {
 		return AuditOutcomeFailed
 	}
 	return AuditOutcomeSuccess
 }
 
-// auditA2AFailedTaskStates are the terminal A2A task states recorded as a
-// failed call (auditGatewayFailed matches the same list).
+// auditA2AFailedTaskStates are the terminal task states that make an A2A
+// message operation a failed call; auditGatewayFailed matches the same lists.
 var auditA2AFailedTaskStates = map[string]bool{
 	"TASK_STATE_FAILED":   true,
 	"TASK_STATE_REJECTED": true,
+}
+
+// auditA2AMessageOperations are the A2A operations that run a task, as the
+// gateway names them for every protocol version.
+var auditA2AMessageOperations = map[string]bool{
+	"SendMessage":          true,
+	"SendStreamingMessage": true,
 }
 
 // auditControlPlaneOutcome maps the AMS record outcome. "unknown" marks an

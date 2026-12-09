@@ -392,16 +392,22 @@ func auditGatewayDenied() osQuery {
 }
 
 func auditGatewayFailed() osQuery {
-	states := make([]string, 0, len(auditA2AFailedTaskStates))
-	for st := range auditA2AFailedTaskStates {
-		states = append(states, st)
+	sortedKeys := func(m map[string]bool) []string {
+		out := make([]string, 0, len(m))
+		for k := range m {
+			out = append(out, k)
+		}
+		sort.Strings(out)
+		return out
 	}
-	sort.Strings(states)
 	return osOr(
 		osQuery{"range": osQuery{"status": osQuery{"gte": 400}}},
 		osTerm("mcp.isError", true),
 		osTerm("a2a.isError", true),
-		osQuery{"terms": osQuery{"a2a.taskState": states}},
+		osAnd(
+			osQuery{"terms": osQuery{"a2a.operation": sortedKeys(auditA2AMessageOperations)}},
+			osQuery{"terms": osQuery{"a2a.taskState": sortedKeys(auditA2AFailedTaskStates)}},
+		),
 	)
 }
 

@@ -303,8 +303,11 @@ AUDIT_FLUENT_BIT_CONFIGMAP="amp-fluent-bit"
 # side's chart would otherwise generate a key of its own (or none), and no
 # API-key call could be attributed.
 AUDIT_FINGERPRINT_SECRET="${AUDIT_FINGERPRINT_SECRET:-amp-audit-token-fingerprint}"
-# The default environment's gateway namespace (install_gateway_extension).
+# The default environment's gateway namespace (install_gateway_extension), and
+# the fingerprint Secret its chart generates when given none (release
+# "api-platform-default-default").
 AUDIT_DEFAULT_GATEWAY_NS="default-default"
+AUDIT_DEFAULT_GATEWAY_CHART_SECRET="api-platform-default-default-traffic-log-fingerprint"
 AUDIT_LOGS_PREPARED=false
 
 # prepare_audit_logs creates the read-only OpenSearch identity's Secret in both
@@ -331,6 +334,9 @@ prepare_audit_logs() {
             --from-file=password=/dev/stdin \
             --dry-run=client -o yaml | kubectl apply -f - >/dev/null || return 1
     done
+    # Before any chart argument turns audit on: a failure here must leave
+    # every chart as it was, not the API and console on without collection.
+    prepare_audit_fingerprint_key || return 1
     AMP_HELM_ARGS+=(
         --set agentManagerService.config.auditQuery.enabled=true
         --set agentManagerService.config.auditQuery.existingSecret="${AUDIT_READER_SECRET}"
@@ -352,7 +358,6 @@ prepare_audit_logs() {
     GATEWAY_HELM_ARGS+=(
         --set audit.trafficLogging.enabled=true
     )
-    prepare_audit_fingerprint_key || return 1
     AUDIT_LOGS_PREPARED=true
 }
 
@@ -368,6 +373,13 @@ prepare_audit_fingerprint_key() {
             -o jsonpath='{.data.fingerprint-key}' 2>/dev/null | base64 -d 2>/dev/null || true)"
         [[ -n "${key}" ]] && break
     done
+    if [[ -z "${key}" ]]; then
+        # An install from before this shared key: keep the key the gateway
+        # chart generated for itself, so fingerprints recorded before the
+        # upgrade still match the ones recorded after it.
+        key="$(kubectl get secret "${AUDIT_DEFAULT_GATEWAY_CHART_SECRET}" -n "${AUDIT_DEFAULT_GATEWAY_NS}" \
+            -o jsonpath='{.data.fingerprint-key}' 2>/dev/null | base64 -d 2>/dev/null || true)"
+    fi
     if [[ -z "${key}" ]]; then
         key="$(openssl rand -hex 32)" || return 1
     fi

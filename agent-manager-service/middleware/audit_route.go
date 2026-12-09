@@ -50,7 +50,7 @@ func WithAudit(recorder audit.Recorder, meta audit.RouteMeta) func(http.HandlerF
 		return func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
 			rec := newResponseRecorder(w)
-			if captureWriteResponse(meta.Method) {
+			if captureWriteResponse(meta) {
 				rec.captureLimit = envelopeCaptureLimit
 			}
 			params := pathParamValues(r, meta.Params)
@@ -170,14 +170,12 @@ func emitEnvelope(
 const envelopeCaptureLimit = 64 << 10
 
 // captureWriteResponse reports whether a route's response body is kept for the
-// envelope. Only writes: the audited reads are the ones that return credential
-// material, and their target is already in the path.
-func captureWriteResponse(method string) bool {
-	switch method {
-	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
-		return true
-	}
-	return false
+// envelope: only a create's, which is the only response envelopeResource reads,
+// and never a credential action's (a minted key or secret carries no id worth
+// the copy). The audited reads, which return credential material, never are.
+func captureWriteResponse(meta audit.RouteMeta) bool {
+	_, verb, _ := strings.Cut(string(meta.Action), ":")
+	return meta.Method == http.MethodPost && verb == "create" && meta.Action.Class() != audit.ClassCredential
 }
 
 // pathParam is one path parameter of the request, by its pattern name.
@@ -209,37 +207,68 @@ func formatPathParams(params []pathParam) []string {
 }
 
 // envelopeResource names what a request acted on, for an envelope record that
-// no handler annotated:
-//   - a route whose path ends in a parameter acted on that parameter's entity
-//     (an update, delete or read of one object), named by the response if the
-//     write succeeded and returned it;
-//   - any other write that succeeded acted on the object it returned (a create,
-//     or an action on an object that answers with the object);
-//   - otherwise the record names no resource and pathParams gives the context,
-//     since a parent in the path (the project of a new agent) is not what was
-//     acted on.
+// no handler annotated. The type is the action's resource ("llm-provider" of
+// "llm-provider:create"), the vocabulary the semantic records use, and the id
+// must name an object of that type, or the record names none:
+//   - the last path parameter that identifies the action's resource
+//     (pathParamNamesResource), which for a route on a child of it, such as
+//     gateway:assign-environment on .../gateways/{gatewayID}/environments/{envID},
+//     is the gateway and not the environment;
+//   - for a create that succeeded, the object the response returned, when no
+//     path parameter identified it (the created object is the action's own).
 //
-// The type is the action's resource segment ("llm-provider" of
-// "llm-provider:create"), the same vocabulary the semantic records use. Only
-// identifier fields are read from the response, never anything else in it.
+// Anything else names no resource; pathParams gives the context. Only the
+// identifier fields are read from a response, and only a create's.
 func envelopeResource(meta audit.RouteMeta, params []pathParam, rec *responseRecorder) (kind, id, name string) {
-	kind, _, _ = strings.Cut(string(meta.Action), ":")
-	if len(params) > 0 && strings.HasSuffix(meta.Path, "}") {
-		id = params[len(params)-1].value
+	kind, verb, _ := strings.Cut(string(meta.Action), ":")
+	for i := len(params) - 1; i >= 0; i-- {
+		if pathParamNamesResource(params[i].name, kind) {
+			id = audit.MaskSecretShaped(params[i].value)
+			break
+		}
 	}
-	if rec.Status() >= http.StatusOK && rec.Status() < http.StatusMultipleChoices {
+	if verb == "create" && rec.Status() >= http.StatusOK && rec.Status() < http.StatusMultipleChoices {
 		rid, rname := responseIdentity(rec.body())
 		if id == "" {
 			id = rid
 		}
-		if rname != "" && rname != id {
+		if id == rid && rname != "" && rname != id {
 			name = rname
 		}
 	}
-	if id == "" && name == "" {
+	if id == "" {
 		return "", "", ""
 	}
 	return kind, id, name
+}
+
+// pathParamAliases maps a parameter's base name to the resource segment it
+// stands for where the two are spelled differently in this API.
+var pathParamAliases = map[string]string{
+	"proj":  "project",
+	"env":   "environment",
+	"proxy": "server", // MCP proxies are the mcp-server resource; LLM proxies match "proxy" itself
+}
+
+// pathParamNamesResource reports whether a path parameter identifies an object
+// of the resource type: its name without the identifier suffix ("agentName",
+// "gatewayID", "providerId" give "agent", "gateway", "provider") is one of the
+// type's segments ("llm-provider" has "llm" and "provider").
+func pathParamNamesResource(param, resourceType string) bool {
+	base := param
+	for _, suffix := range []string{"Name", "Id", "ID", "Handle", "Tag", "Action", "UUID", "Uuid"} {
+		if b, ok := strings.CutSuffix(base, suffix); ok && b != "" {
+			base = b
+			break
+		}
+	}
+	alias := pathParamAliases[base]
+	for _, segment := range strings.Split(resourceType, "-") {
+		if segment == base || (alias != "" && segment == alias) {
+			return true
+		}
+	}
+	return false
 }
 
 // responseIdentity reads the identifier and name of a JSON object response:

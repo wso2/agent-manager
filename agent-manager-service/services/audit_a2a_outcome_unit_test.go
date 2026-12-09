@@ -33,13 +33,15 @@ func TestAuditGatewayOutcome_A2ATaskStates(t *testing.T) {
 		a2a  map[string]any
 		want string
 	}{
-		{"completed", map[string]any{"taskState": "TASK_STATE_COMPLETED", "isError": false}, AuditOutcomeSuccess},
-		{"still working", map[string]any{"taskState": "TASK_STATE_WORKING"}, AuditOutcomeSuccess},
-		{"canceled on purpose", map[string]any{"taskState": "TASK_STATE_CANCELED"}, AuditOutcomeSuccess},
+		{"completed", map[string]any{"operation": "SendMessage", "taskState": "TASK_STATE_COMPLETED", "isError": false}, AuditOutcomeSuccess},
+		{"still working", map[string]any{"operation": "SendStreamingMessage", "taskState": "TASK_STATE_WORKING"}, AuditOutcomeSuccess},
+		{"canceled on purpose", map[string]any{"operation": "SendMessage", "taskState": "TASK_STATE_CANCELED"}, AuditOutcomeSuccess},
 		{"agent card", map[string]any{"requestType": "agentCard"}, AuditOutcomeSuccess},
-		{"task failed", map[string]any{"taskState": "TASK_STATE_FAILED", "isError": false}, AuditOutcomeFailed},
-		{"task rejected", map[string]any{"taskState": "TASK_STATE_REJECTED"}, AuditOutcomeFailed},
-		{"json-rpc error", map[string]any{"isError": true}, AuditOutcomeFailed},
+		{"task failed", map[string]any{"operation": "SendMessage", "taskState": "TASK_STATE_FAILED", "isError": false}, AuditOutcomeFailed},
+		{"streamed task rejected", map[string]any{"operation": "SendStreamingMessage", "taskState": "TASK_STATE_REJECTED"}, AuditOutcomeFailed},
+		{"reading a failed task is a successful read", map[string]any{"operation": "GetTask", "taskState": "TASK_STATE_FAILED"}, AuditOutcomeSuccess},
+		{"subscribing to a failed task too", map[string]any{"operation": "SubscribeToTask", "taskState": "TASK_STATE_FAILED"}, AuditOutcomeSuccess},
+		{"json-rpc error", map[string]any{"operation": "GetTask", "isError": true}, AuditOutcomeFailed},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

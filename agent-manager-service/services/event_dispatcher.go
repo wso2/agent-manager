@@ -295,8 +295,11 @@ func (d *eventDispatcher) handleDelivery(ctx context.Context, msg events.Message
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			// The destination was deleted, and its delivery log with it: the
 			// event is never sent, and only the trail can still say so. The
-			// delivery is rebuilt from the event as fan-out recorded it.
-			if e.OrgID != "" {
+			// delivery is rebuilt from the event as fan-out recorded it. A
+			// missing row alone is not enough: a pruned row, or a redelivered
+			// job that was already delivered, has none either, so the record is
+			// written only when the destination itself is gone.
+			if e.OrgID != "" && d.destinationGone(ctx, e.OrgID, destinationID) {
 				recordEventDeliveryEnd(ctx, &models.EventDelivery{
 					OUID:          e.OrgID,
 					DestinationID: destinationID,
@@ -484,6 +487,13 @@ func eventBackoff(attempt int) time.Duration {
 
 // systemActorEventDispatcher is the audit actor of event deliveries.
 const systemActorEventDispatcher = "system:event-dispatcher"
+
+// destinationGone reports whether the destination no longer exists. A lookup
+// error is not proof it is gone, so it reports false.
+func (d *eventDispatcher) destinationGone(ctx context.Context, ouID string, id uuid.UUID) bool {
+	_, err := d.repo.GetDestination(ctx, ouID, id)
+	return errors.Is(err, gorm.ErrRecordNotFound)
+}
 
 // Why a delivery was skipped (the "reason" detail of a skipped delivery).
 const (

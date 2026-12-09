@@ -249,6 +249,11 @@ func scrubValue(v any) any {
 	}
 }
 
+// MaskSecretShaped masks credential-looking substrings in a value an emit site
+// takes from the request rather than from its own data: a path parameter is an
+// identifier by design, but a caller can paste anything into a path.
+func MaskSecretShaped(s string) string { return maskSecretShaped(s) }
+
 // maskSecretShaped replaces credential-looking substrings. This is a backstop:
 // if it ever fires on a real record, the emit site is passing something it
 // should not, and the replacement makes that visible rather than silent.
