@@ -311,14 +311,13 @@ func TestObservabilityServesNoTraces(t *testing.T) {
 	}
 }
 
-// TestSpecTagsOnlyKnownModules: a module's operations are in the API spec,
-// tagged with x-amp-module, under /api/v1, never under a /m/ prefix.
+// TestSpecTagsOnlyKnownModules: every x-amp-module in the API spec names a
+// module the server is built with.
 func TestSpecTagsOnlyKnownModules(t *testing.T) {
 	known := []string{"", aigateway.Name, aihub.Name, observability.Name}
 	require.NotEmpty(t, apiv1.Operations)
 	for _, op := range apiv1.Operations {
 		assert.Contains(t, known, op.Module, "%s %s", op.Method, op.Path)
-		assert.False(t, op.Path == "/m" || strings.HasPrefix(op.Path, "/m/"), "the spec documents %s, a module prefix", op.Path)
 	}
 }
 

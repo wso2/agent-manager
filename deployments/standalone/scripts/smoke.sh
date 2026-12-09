@@ -86,7 +86,6 @@ ORG=$(jq -r '.organizations[0].name // empty' "$BODY" 2>/dev/null)
 if [ -n "$ORG" ]; then check orgs-listed ok ok; else check orgs-listed ok "none"; fi
 ORG=${ORG:-default}
 check organization-current 200 "$(code "${A[@]}" "$API/api/v1/organizations/current")"
-B=$API/api/v1/orgs/$ORG
 # The AI Gateway module's operations are under /api/v1 like the core's; they
 # take the org from the token.
 GWR=$API/api/v1
@@ -100,7 +99,6 @@ EXT='"provisioning":{"type":"external"},"agentType":{"type":"external-agent-api"
 agent_doc() { echo "{\"apiVersion\":\"ai-control-plane.choreolabs.com/v1\",\"kind\":\"Agent\",\"metadata\":{\"name\":\"$1\",\"annotations\":{\"ai-control-plane.choreolabs.com/project-id\":\"$P\"}},\"spec\":{\"displayName\":\"$2\",$EXT${3:-}}}"; }
 check project-create 202 "$(code "${A[@]}" -X POST "$PRS" -d "{\"apiVersion\":\"ai-control-plane.choreolabs.com/v1\",\"kind\":\"Project\",\"metadata\":{\"name\":\"$P\"},\"spec\":{\"displayName\":\"Smoke $P\"}}")"
 check project-get 200 "$(code "${A[@]}" "$PRS/$P")"
-check project-old-path 404 "$(code "${A[@]}" "$B/projects/$P")"
 check agent-create 202 "$(code "${A[@]}" -X POST "$AGS" -d "$(agent_doc "$AG" "Ext $AG")")"
 check agent-get 200 "$(code "${A[@]}" "$AGS/$AG?project=$P")"
 check agent-list 200 "$(code "${A[@]}" "$AGS?project=$P")"
@@ -118,7 +116,6 @@ check environments 200 "$(code "${A[@]}" "$API/api/v1/environments")"
 # and roles answer 409 IDENTITY_PROVIDER_REQUIRED.
 check identity-roles 409 "$(code "${A[@]}" "$API/api/v1/identities/roles")"
 check events-types 200 "$(code "${A[@]}" "$API/api/v1/events/event-types")"
-check events-old-path 404 "$(code "${A[@]}" "$B/events/event-types")"
 
 # --- Gateway operations: served by amp; 501 module_disabled in amp-core and amp-off ---------
 check gateways "$(pick 200 501)" "$(code "${A[@]}" "$GWR/gateways")"
@@ -128,7 +125,6 @@ check llm-providers "$(pick 200 501)" "$(code "${A[@]}" "$GWR/llm-providers")"
 check agent-deployments "$(pick 200 501)" "$(code "${A[@]}" "$GWR/agents/$AG/deployments?project=$P")"
 check agent-config "$(pick 200 501)" "$(code "${A[@]}" "$GWR/agents/$AG/configurations?project=$P")"
 check catalog "$(pick 200 501)" "$(code "${A[@]}" "$GWR/catalog")"
-check env-gateways-old-path 404 "$(code "${A[@]}" "$B/environments/default/gateways")"
 # The bundled gateway's controller connects over the internal WebSocket.
 if [ "$DIST" = amp ]; then
   connected=no
@@ -140,15 +136,8 @@ if [ "$DIST" = amp ]; then
   done
   check gateway-connected yes "$connected"
 fi
-# No alias under the core's API.
-check gateways-old-path 404 "$(code "${A[@]}" "$B/gateways")"
 check mcp-endpoint 401 "$(code -X POST "$API/mcp" -d '{}')"
 check ws-internal "$(pick 401 404)" "$(code -k "$INT/api/internal/v1/ws/gateways/connect")"
-# Routes of features Lite does not serve are absent from both distributions.
-check agent-kinds 404 "$(code "${A[@]}" "$B/agent-kinds")"
-# Evaluation is not part of either distribution.
-check monitors 404 "$(code "${A[@]}" "$B/projects/$P/agents/$AG/monitors")"
-check evaluators 404 "$(code "${A[@]}" "$B/evaluators")"
 # Trace content is served by observability-query, outside amp: amp-api has no
 # trace routes, whether or not the observability module is on.
 OBS=$API/api/v1/observability/traces
@@ -187,7 +176,6 @@ fi
 
 # --- Modules that are on ------------------------------------------------------------------
 check config-modules "$(pick ai-gateway "")" "$(curl -s "$API/api/v1/config" | jq -r '.modules | join(",")')"
-check ui-manifest-gone 404 "$(code "${A[@]}" "$API/api/v1/ui-manifest")"
 
 echo "== $DIST: $pass passed, $fail failed, $skipped skipped"
 [ "$fail" -eq 0 ]

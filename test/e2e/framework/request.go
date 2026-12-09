@@ -46,11 +46,6 @@ func AIGW(format string, args ...any) string {
 	return "/api/v1" + fmt.Sprintf(format, args...)
 }
 
-// GW returns an org-scoped path the AI Gateway used to serve, for checks that it is gone.
-func GW(cfg *Config, format string, args ...any) string {
-	return "/api/v1/orgs/" + cfg.DefaultOrg + fmt.Sprintf(format, args...)
-}
-
 // Send issues the request and returns its status and body. It fails only when
 // the request cannot be sent, so callers can poll on the status.
 func Send(g Gomega, c *AMPClient, method, path string, body any) (int, []byte) {

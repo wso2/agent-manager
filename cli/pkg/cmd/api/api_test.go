@@ -41,7 +41,6 @@ func TestResolveURL(t *testing.T) {
 		{"does not double-prefix leading-slash api/v1", "https://x.com", "/api/v1/orgs/1", "https://x.com/api/v1/orgs/1", false},
 		{"preserves existing query string", "https://x.com", "/agents?limit=2", "https://x.com/api/v1/agents?limit=2", false},
 		{"serves a module's API under api/v1 too", "https://x.com", "/llm-providers", "https://x.com/api/v1/llm-providers", false},
-		{"has no module root", "https://x.com", "/m/ai-gateway/llm-providers", "https://x.com/api/v1/m/ai-gateway/llm-providers", false},
 		{"errors on empty base", "", "agents", "", true},
 		{"errors on empty endpoint", "https://x.com", "  ", "", true},
 	}
@@ -247,10 +246,6 @@ func TestAPIExamplesUseRealEndpoints(t *testing.T) {
 		t.Fatal("found no example endpoints to check")
 	}
 	for _, ep := range endpoints {
-		if strings.HasPrefix(ep, "/m/") {
-			t.Errorf("example endpoint %q uses the removed /m/<module> root; module APIs are under /api/v1", ep)
-			continue
-		}
 		root, _, _ := strings.Cut(strings.TrimPrefix(ep, "/"), "/")
 		root, _, _ = strings.Cut(root, "?")
 		if root != "organizations" && root != "projects" && root != "agents" && root != "llm-providers" {

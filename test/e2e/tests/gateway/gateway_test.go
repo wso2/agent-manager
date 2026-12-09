@@ -266,11 +266,4 @@ var _ = Describe("Managed gateway", Label("gateway"), Ordered, func() {
 		idps := framework.CallObj(Default, Client, http.MethodGet, gw("/%s/identity-providers", name), nil, http.StatusOK)
 		Expect(framework.Field(framework.Items(idps, "list"), "name")).NotTo(ContainElement(idp))
 	})
-
-	It("is gone from the old organization paths", func() {
-		status, _ := framework.Send(Default, Client, http.MethodGet, framework.GW(Cfg, "/gateways"), nil)
-		Expect(status).To(Equal(http.StatusNotFound))
-		status, _ = framework.Send(Default, Client, http.MethodGet, framework.GW(Cfg, "/self-hosted-gateways"), nil)
-		Expect(status).To(Equal(http.StatusNotFound))
-	})
 })

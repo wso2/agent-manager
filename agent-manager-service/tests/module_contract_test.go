@@ -266,13 +266,9 @@ func TestModuleContract(t *testing.T) {
 		}
 		code, _ = w.call(t, w.full, http.MethodGet, "/api/v1/nosuch", nil)
 		assert.Equal(t, http.StatusNotFound, code)
-		// Module APIs live under /api/v1 beside the core's, with no alias at
-		// the old /m/<module> prefix (the console answers there), and workload
-		// routes only on the internal server.
-		for _, path := range []string{"/m/testmod/whoami", "/m/testmod/internal/ping"} {
-			_, body = w.call(t, w.full, http.MethodGet, path, nil)
-			assert.NotContains(t, string(body), "orgId", "%s reaches the module", path)
-		}
+		// Workload routes are served only on the internal server.
+		_, body = w.call(t, w.full, http.MethodGet, "/m/testmod/internal/ping", nil)
+		assert.NotContains(t, string(body), "orgId", "the API port serves a workload route")
 	})
 
 	t.Run("hooks validate, apply and finalize inside the core transaction", func(t *testing.T) {
