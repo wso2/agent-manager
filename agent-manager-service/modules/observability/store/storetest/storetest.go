@@ -203,14 +203,22 @@ func testSpanFailed(t *testing.T, newStore NewStore) {
 	seed := traceSeed(sc, "fail", start,
 		spanSpec{id: "root", name: "POST /chat", dur: time.Second},
 		spanSpec{id: "code", parent: "root", name: "a", at: 1 * time.Millisecond, dur: time.Millisecond, status: "Error"},
-		spanSpec{id: "type", parent: "root", name: "b", at: 2 * time.Millisecond, dur: time.Millisecond,
-			attrs: map[string]any{store.AttrErrorType: "TimeoutError"}},
-		spanSpec{id: "tool", parent: "root", name: "execute_tool search", at: 3 * time.Millisecond, dur: time.Millisecond,
-			attrs: map[string]any{store.AttrToolStatus: "failed"}},
-		spanSpec{id: "http", parent: "root", name: "c", at: 4 * time.Millisecond, dur: time.Millisecond,
-			attrs: map[string]any{store.AttrHTTPStatus: "503"}},
-		spanSpec{id: "ok", parent: "root", name: "d", at: 5 * time.Millisecond, dur: time.Millisecond,
-			attrs: map[string]any{store.AttrHTTPStatus: "200"}},
+		spanSpec{
+			id: "type", parent: "root", name: "b", at: 2 * time.Millisecond, dur: time.Millisecond,
+			attrs: map[string]any{store.AttrErrorType: "TimeoutError"},
+		},
+		spanSpec{
+			id: "tool", parent: "root", name: "execute_tool search", at: 3 * time.Millisecond, dur: time.Millisecond,
+			attrs: map[string]any{store.AttrToolStatus: "failed"},
+		},
+		spanSpec{
+			id: "http", parent: "root", name: "c", at: 4 * time.Millisecond, dur: time.Millisecond,
+			attrs: map[string]any{store.AttrHTTPStatus: "503"},
+		},
+		spanSpec{
+			id: "ok", parent: "root", name: "d", at: 5 * time.Millisecond, dur: time.Millisecond,
+			attrs: map[string]any{store.AttrHTTPStatus: "200"},
+		},
 	)
 	s := newStore(t, []Seed{seed})
 	q := store.SpanQuery{StartTime: windowStart, EndTime: windowEnd, Limit: 10, SortOrder: "asc"}

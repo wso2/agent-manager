@@ -42,6 +42,8 @@ export interface SpanTree {
   byId: Map<string, Span>;
   children: Map<string, string[]>;
   roots: string[];
+  /** Each non-root span's parent in the tree. A root has none, even one cut from a loop. */
+  parents: Map<string, string>;
   /** Roots whose parent span is missing from the trace, or whose parent links loop. */
   orphanRoots: Set<string>;
 }
@@ -83,11 +85,13 @@ export function buildSpanTree(spans: Span[]): SpanTree {
   const sorted = [...byId.values()];
   const children = new Map<string, string[]>();
   const roots: string[] = [];
+  const parents = new Map<string, string>();
   const orphanRoots = new Set<string>();
   for (const span of sorted) {
     const parent = span.parentSpanId;
     if (parent && byId.has(parent)) {
       children.set(parent, [...(children.get(parent) ?? []), span.spanId]);
+      parents.set(span.spanId, parent);
     } else {
       roots.push(span.spanId);
       if (parent) orphanRoots.add(span.spanId);
@@ -110,11 +114,12 @@ export function buildSpanTree(spans: Span[]): SpanTree {
     if (reached.has(span.spanId)) continue;
     const parent = span.parentSpanId!;
     children.set(parent, (children.get(parent) ?? []).filter((id) => id !== span.spanId));
+    parents.delete(span.spanId);
     roots.push(span.spanId);
     orphanRoots.add(span.spanId);
     reach(span.spanId);
   }
-  return { byId, children, roots, orphanRoots };
+  return { byId, children, roots, parents, orphanRoots };
 }
 
 export const isErrorSpan = (span: Span) => !!span.ampAttributes?.status?.error;
@@ -176,8 +181,7 @@ export function visibleRows(
       let id: string | undefined = span.spanId;
       while (id && !keep.has(id)) {
         keep.add(id);
-        const parent: string | undefined = tree.byId.get(id)?.parentSpanId;
-        id = parent && tree.byId.has(parent) ? parent : undefined;
+        id = tree.parents.get(id);
       }
     }
   }
@@ -283,13 +287,16 @@ export function subtreeTokens(tree: SpanTree): Map<string, LLMTokenUsage | undef
   const out = new Map<string, LLMTokenUsage | undefined>();
   const counted = (span: Span) =>
     reportsLeafTokens(span) &&
-    !reportsLeafTokens(span.parentSpanId ? tree.byId.get(span.parentSpanId) : undefined);
-  // Sums the counted calls in a subtree; the map gets the total or the fallback.
+    !reportsLeafTokens(tree.byId.get(tree.parents.get(span.spanId) ?? ""));
+  // Sums the counted calls in a subtree; the map gets the total or the fallback. A call
+  // left out for nesting in its parent's is still the top call of its own subtree, so its
+  // entry adds its tokens back; the sum it returns upward leaves them out.
   const visit = (id: string): LLMTokenUsage | undefined => {
     const span = tree.byId.get(id);
     let sum = span && counted(span) ? span.tokenUsage : undefined;
     for (const child of tree.children.get(id) ?? []) sum = addTokens(sum, visit(child));
-    out.set(id, sum ?? span?.tokenUsage);
+    const own = span && reportsLeafTokens(span) && !counted(span) ? span.tokenUsage : undefined;
+    out.set(id, addTokens(sum, own) ?? span?.tokenUsage);
     return sum;
   };
   tree.roots.forEach(visit);

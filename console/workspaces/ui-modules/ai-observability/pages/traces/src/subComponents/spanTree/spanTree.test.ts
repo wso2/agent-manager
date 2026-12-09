@@ -125,6 +125,16 @@ describe("buildSpanTree with looping parents", () => {
     expect(tree.roots).toEqual(["early"]);
     expect(tree.children.get("early")).toEqual(["late"]);
     expect(tree.children.get("late")).toEqual([]);
+    expect(tree.parents.get("early")).toBeUndefined();
+  });
+
+  it("keeps a matching root of a cut loop without its old parent as context", () => {
+    const tree = buildSpanTree([
+      span("late", "early", 1),
+      span("early", "late", 0, { ampAttributes: { kind: "tool", status: { error: true } } }),
+    ]);
+    const rows = visibleRows(tree, new Set(), "", { status: "error", kinds: [] });
+    expect(ids(rows)).toEqual(["early"]);
   });
 });
 
@@ -274,6 +284,20 @@ describe("subtreeTokens", () => {
     expect(tokens.get("wrap")).toEqual(usage(30, 5));
     expect(tokens.get("tool")).toBeUndefined();
     expect(summarizeDescendants(tree).get("agent")?.tokens).toEqual(usage(130, 25));
+  });
+
+  it("counts a nested call's own tokens in its subtree but not again in its parent's", () => {
+    // a (chat) ── b (chat, nested) ── tool ── c (chat)
+    const tree = buildSpanTree([
+      named("a", undefined, 0, "openai.chat", [30, 0]),
+      named("b", "a", 1, "chat gpt-4o", [30, 0]),
+      named("tool", "b", 2, "execute_tool lookup"),
+      named("c", "tool", 3, "openai.chat", [100, 0]),
+    ]);
+    const tokens = subtreeTokens(tree);
+    expect(tokens.get("b")).toEqual(usage(130, 0));
+    expect(tokens.get("a")).toEqual(usage(130, 0));
+    expect(tokens.get("c")).toEqual(usage(100, 0));
   });
 
   it("falls back to a span's own tokens when no leaf call below reports any", () => {
