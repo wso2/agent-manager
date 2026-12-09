@@ -29,7 +29,7 @@ func RegisterGatewayRoutes(rr Router, ctrl gwctl.GatewayController, spanKeys gwc
 	rr.HandleFuncWithValidationAndAuthz("PUT /gateways/{gatewayID}", gwperm.Update,
 		rr.Track("amp.deployment-ops.register-gateway", actionDims("updated-gateway"), ctrl.UpdateGateway))
 	rr.HandleFuncWithValidationAndAuthz("DELETE /gateways/{gatewayID}", gwperm.Delete,
-		rr.Track("amp.deployment-ops.register-gateway", actionDims("deleted-gateway"), spanKeys.SyncAfter(ctrl.DeleteGateway)))
+		spanKeys.SyncAfter(rr.Track("amp.deployment-ops.register-gateway", actionDims("deleted-gateway"), ctrl.DeleteGateway)))
 	rr.HandleFuncWithValidationAndAuthz("GET /gateways/{gatewayID}/health", gwperm.Read, ctrl.CheckGatewayHealth)
 	rr.HandleFuncWithValidationAndAuthz("GET /gateways/{gatewayID}/tokens", gwperm.TokenManage, ctrl.ListGatewayTokens)
 	rr.HandleFuncWithValidationAndAuthz("POST /gateways/{gatewayID}/tokens", gwperm.TokenManage,
