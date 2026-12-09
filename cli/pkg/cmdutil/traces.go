@@ -72,7 +72,7 @@ func isQueryURL(raw string) bool {
 // mintReadToken asks the observability module for a read token for project's
 // agent, signed in to the current instance.
 func (f *Factory) mintReadToken(ctx context.Context, project, agent string) (readToken, error) {
-	base, edit, err := f.apiBase(ctx, ModuleBase("observability"))
+	base, edit, err := f.apiBase(ctx, "/api/v1")
 	if err != nil {
 		return readToken{}, err
 	}
@@ -80,7 +80,7 @@ func (f *Factory) mintReadToken(ctx context.Context, project, agent string) (rea
 	if err != nil {
 		return readToken{}, clierr.Newf(clierr.Internal, "encode the read-token request: %v", err)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/read-token", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/observability/read-token", bytes.NewReader(body))
 	if err != nil {
 		return readToken{}, clierr.Newf(clierr.Internal, "build the read-token request: %v", err)
 	}

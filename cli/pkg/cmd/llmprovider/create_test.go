@@ -23,16 +23,16 @@ import (
 	"strings"
 	"testing"
 
-	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
+	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 	"github.com/wso2/agent-manager/cli/pkg/clierr"
 )
 
-func sampleProviderResponse() aigateway.LlmProviderDocument {
-	return aigateway.LlmProviderDocument{
-		ApiVersion: aigateway.LlmProviderDocumentApiVersion("ai-control-plane.choreolabs.com/v1"),
-		Kind:       aigateway.LlmProviderDocumentKindLlmProvider,
-		Metadata:   aigateway.DocumentMetadata{Name: "openai"},
-		Spec: aigateway.LlmProviderSpec{
+func sampleProviderResponse() amsvc.LlmProviderDocument {
+	return amsvc.LlmProviderDocument{
+		ApiVersion: amsvc.LlmProviderDocumentApiVersion("ai-control-plane.choreolabs.com/v1"),
+		Kind:       amsvc.LlmProviderDocumentKindLlmProvider,
+		Metadata:   amsvc.GatewayDocumentMetadata{Name: "openai"},
+		Spec: amsvc.LlmProviderSpec{
 			DisplayName: "OpenAI", Version: "v1.0", Context: "/", Template: "openai",
 		},
 	}
@@ -157,7 +157,7 @@ func TestCreate_EmptyStdinKey(t *testing.T) {
 
 func TestCreate_Conflict(t *testing.T) {
 	io, out, _ := newTestIO(true)
-	clientFn, _, closeFn := newTestClient(t, http.StatusConflict, aigateway.ErrorResponse{
+	clientFn, _, closeFn := newTestClient(t, http.StatusConflict, amsvc.ErrorResponse{
 		Code:    "LLM_PROVIDER_ALREADY_EXISTS",
 		Message: "provider 'openai' already exists",
 	})

@@ -23,7 +23,6 @@ import (
 	"net/url"
 	"strings"
 
-	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
 	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 	"github.com/wso2/agent-manager/cli/pkg/clients/observersvc"
 	"github.com/wso2/agent-manager/cli/pkg/clierr"
@@ -76,10 +75,10 @@ func FlagErrorsHeader(header string, violations []string) error {
 	return &FlagError{inner: inner}
 }
 
-// ServerError is the error body of the core's API or of a module's: the
-// same schema, generated into each client.
+// ServerError is the error body of the API, the core's operations and every
+// module's alike.
 type ServerError interface {
-	amsvc.ErrorResponse | aigateway.ErrorResponse
+	amsvc.ErrorResponse
 }
 
 // ErrorFromServer converts an oapi-codegen response and decoded ErrorResponse

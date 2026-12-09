@@ -22,7 +22,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
+	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 	"github.com/wso2/agent-manager/cli/pkg/clierr"
 	"github.com/wso2/agent-manager/cli/pkg/cmd/agent/modelconfig"
 	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
@@ -32,7 +32,7 @@ import (
 
 type SetOptions struct {
 	IO           *iostreams.IOStreams
-	Client       func(context.Context) (*aigateway.ClientWithResponses, error)
+	Client       func(context.Context) (*amsvc.ClientWithResponses, error)
 	ResolveScope func(*cobra.Command, bool, bool) (string, string, error)
 	MakeScope    func(org, proj, agent string) render.Scope
 	ResolveAgent func([]string) (string, []string, error)
@@ -113,20 +113,20 @@ func runSet(ctx context.Context, o *SetOptions) error {
 
 	envVars := modelconfig.BuildEnvVars(o.URLEnv, o.APIKeyEnv)
 
-	var result *aigateway.AgentMcpConfigDocument
+	var result *amsvc.AgentMcpConfigDocument
 	var verb string
 	if !found {
-		body := aigateway.AgentMcpConfigDocument{
-			ApiVersion: aigateway.AgentMcpConfigDocumentApiVersionAiControlPlaneChoreolabsComv1,
-			Kind:       aigateway.AgentMcpConfig,
-			Metadata:   aigateway.DocumentMetadata{Name: o.Name, Annotations: cmdutil.AgentAnnotations(o.Proj, o.AgentName)},
-			Spec: aigateway.AgentMcpConfigSpec{
+		body := amsvc.AgentMcpConfigDocument{
+			ApiVersion: amsvc.AgentMcpConfigDocumentApiVersionAiControlPlaneChoreolabsComv1,
+			Kind:       amsvc.AgentMcpConfig,
+			Metadata:   amsvc.GatewayDocumentMetadata{Name: o.Name, Annotations: cmdutil.AgentAnnotations(o.Proj, o.AgentName)},
+			Spec: amsvc.AgentMcpConfigSpec{
 				ProxyName:            o.Proxy,
 				EnvironmentVariables: envVars,
 				Description:          modelconfig.OptionalString(o.Description),
 			},
 		}
-		resp, err := client.CreateAgentMCPConfigWithResponse(ctx, o.AgentName, &aigateway.CreateAgentMCPConfigParams{Project: o.Proj}, body)
+		resp, err := client.CreateAgentMCPConfigWithResponse(ctx, o.AgentName, &amsvc.CreateAgentMCPConfigParams{Project: o.Proj}, body)
 		if err != nil {
 			return render.Error(o.IO, o.Scope, clierr.Newf(clierr.Transport, "%v", err))
 		}
@@ -137,7 +137,7 @@ func runSet(ctx context.Context, o *SetOptions) error {
 		result, verb = resp.JSON201, "created"
 	} else {
 		// Read-modify-write: the PUT carries the whole document, so start from the stored one.
-		current, err := client.GetAgentMCPConfigWithResponse(ctx, o.AgentName, id, &aigateway.GetAgentMCPConfigParams{Project: o.Proj})
+		current, err := client.GetAgentMCPConfigWithResponse(ctx, o.AgentName, id, &amsvc.GetAgentMCPConfigParams{Project: o.Proj})
 		if err != nil {
 			return render.Error(o.IO, o.Scope, clierr.Newf(clierr.Transport, "%v", err))
 		}
@@ -155,7 +155,7 @@ func runSet(ctx context.Context, o *SetOptions) error {
 		if d := modelconfig.OptionalString(o.Description); d != nil {
 			body.Spec.Description = d
 		}
-		resp, err := client.UpdateAgentMCPConfigWithResponse(ctx, o.AgentName, id, &aigateway.UpdateAgentMCPConfigParams{Project: o.Proj}, body)
+		resp, err := client.UpdateAgentMCPConfigWithResponse(ctx, o.AgentName, id, &amsvc.UpdateAgentMCPConfigParams{Project: o.Proj}, body)
 		if err != nil {
 			return render.Error(o.IO, o.Scope, clierr.Newf(clierr.Transport, "%v", err))
 		}

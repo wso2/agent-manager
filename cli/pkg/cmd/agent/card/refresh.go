@@ -23,7 +23,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
+	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 	"github.com/wso2/agent-manager/cli/pkg/clierr"
 	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
 	"github.com/wso2/agent-manager/cli/pkg/iostreams"
@@ -33,7 +33,7 @@ import (
 // RefreshOptions holds the dependencies and resolved inputs for card refresh.
 type RefreshOptions struct {
 	IO           *iostreams.IOStreams
-	Client       func(context.Context) (*aigateway.ClientWithResponses, error)
+	Client       func(context.Context) (*amsvc.ClientWithResponses, error)
 	ResolveScope func(*cobra.Command, bool, bool) (string, string, error)
 	ResolveAgent func([]string) (string, []string, error)
 	MakeScope    func(org, proj, agent string) render.Scope
@@ -86,7 +86,7 @@ func runRefresh(ctx context.Context, o *RefreshOptions) error {
 	if err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}
-	resp, err := client.RefreshAgentCardWithResponse(ctx, o.AgentName, &aigateway.RefreshAgentCardParams{Project: o.Proj})
+	resp, err := client.RefreshAgentCardWithResponse(ctx, o.AgentName, &amsvc.RefreshAgentCardParams{Project: o.Proj})
 	if err != nil {
 		return render.Error(o.IO, o.Scope, clierr.Newf(clierr.Transport, "%v", err))
 	}

@@ -62,7 +62,7 @@ func newTraceServers(t *testing.T) *traceServers {
 	}))
 	t.Cleanup(s.query.Close)
 	s.amp = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/m/observability/read-token" {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/observability/read-token" {
 			http.NotFound(w, r)
 			return
 		}
