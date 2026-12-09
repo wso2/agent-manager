@@ -46,7 +46,11 @@ func TestValidatePlacementRefusesTwoPlacedGatewaysOfOneEnvironment(t *testing.T)
 			return []string{a.String(), b.String()}, nil
 		},
 	}
+	names := map[string]string{a.String(): "gw-a", b.String(): "gw-b"}
 	gateways := &gwrepomocks.GatewayRepositoryMock{
+		GetByUUIDFunc: func(id string) (*gwmodels.Gateway, error) {
+			return &gwmodels.Gateway{UUID: uuid.MustParse(id), OUID: ouID, Name: names[id]}, nil
+		},
 		GetEnvironmentMappingsByGatewayIDFunc: func(string) ([]gwmodels.GatewayEnvironmentMapping, error) {
 			return []gwmodels.GatewayEnvironmentMapping{{EnvironmentUUID: environment}}, nil
 		},
@@ -56,6 +60,8 @@ func TestValidatePlacementRefusesTwoPlacedGatewaysOfOneEnvironment(t *testing.T)
 	_, err := service.ValidatePlacement(context.Background(), "px", ouID, []string{a.String(), b.String()})
 	require.ErrorIs(t, err, httpx.ErrInvalidInput)
 	require.ErrorIs(t, err, errPlacementFixed)
+	require.ErrorContains(t, err, `gateways "gw-a" and "gw-b" belong to the same environment`,
+		"the refusal names the gateways by the handles the caller wrote")
 
 	order, err := service.ValidatePlacement(context.Background(), "px", ouID, []string{a.String()})
 	require.NoError(t, err)

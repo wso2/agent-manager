@@ -93,7 +93,8 @@ export interface MCPProxyEndpoint extends MCPEndpointConfig {
   id: string;
   name?: string;
   /**
-   * UUIDs of the egress gateways the endpoint is deployed to. A PUT replaces the list: a
+   * Handles (metadata.name) of the egress gateways the endpoint is deployed to; the API
+   * refuses a UUID. A PUT replaces the list: a
    * gateway left out is undeployed. At most one gateway per environment, and a gateway carries
    * one endpoint of a proxy.
    */

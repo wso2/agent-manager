@@ -14,8 +14,8 @@ info:
     (validated via JWKS / local-dev mode).
   version: 1.0.0
   contact:
-    name: WSO2 LLC
-    url: https://www.wso2.com
+    name: Choreo Labs LLC
+    url: https://choreolabs.com
   license:
     name: Apache 2.0
     url: http://www.apache.org/licenses/LICENSE-2.0.html

@@ -127,8 +127,8 @@ func TestLLMRoutesProviderGatewaysPlacement(t *testing.T) {
 	gw := gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleEgress)
 	handle := unique("placed")
 
-	created := llmCreateProvider(t, a, handle, gw.UUID.String())
-	require.Equal(t, []string{gw.UUID.String()}, created.Spec.Gateways)
+	created := llmCreateProvider(t, a, handle, gw.Name)
+	require.Equal(t, []string{gw.Name}, created.Spec.Gateways, "spec.gateways reads back as handles")
 	require.Len(t, created.Status.Gateways, 1)
 	require.Equal(t, gw.UUID.String(), created.Status.Gateways[0].GatewayId)
 	uid := *created.Metadata.Uid
@@ -139,7 +139,7 @@ func TestLLMRoutesProviderGatewaysPlacement(t *testing.T) {
 	require.Equal(t, gw.UUID.String(), deployments[0].GatewayId)
 
 	list := expectInto[gwspec.LLMProviderListResponse](t, a.do(http.MethodGet, "/llm-providers", nil), http.StatusOK)
-	require.Equal(t, []string{gw.UUID.String()}, list.List[0].Spec.Gateways)
+	require.Equal(t, []string{gw.Name}, list.List[0].Spec.Gateways)
 
 	updated := expectInto[gwspec.LlmProviderDocument](t, a.do(http.MethodPut, "/llm-providers/"+uid,
 		llmProviderUpdate(handle, map[string]any{"gateways": []string{}})), http.StatusOK)
@@ -150,13 +150,38 @@ func TestLLMRoutesProviderGatewaysPlacement(t *testing.T) {
 	require.Len(t, undeploying, 1, "the empty gateway list undeploys the provider")
 }
 
+// spec.gateways names gateways by handle: a UUID or an unknown handle is refused with 400 before anything is stored.
+func TestLLMRoutesProviderGatewayHandleRefusals(t *testing.T) {
+	a := newRouteAPI(t)
+	gw := gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleEgress)
+
+	for _, tc := range []struct {
+		name     string
+		gateways []string
+		contains string
+	}{
+		{"a UUID", []string{gw.UUID.String()}, "not its UUID"},
+		{"an unknown handle", []string{"no-such-gateway"}, `gateway "no-such-gateway" not found`},
+		{"a handle listed twice", []string{gw.Name, gw.Name}, "listed more than once"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			handle := unique("refused")
+			rec := a.do(http.MethodPost, "/llm-providers", llmProviderDoc(handle, tc.gateways...))
+			require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+			require.Contains(t, errorMessage(t, rec), tc.contains)
+			rec = a.do(http.MethodGet, "/llm-providers/"+handle, nil)
+			require.Equal(t, http.StatusNotFound, rec.Code, "a refused create stores nothing: %s", rec.Body.String())
+		})
+	}
+}
+
 // A create that names an ingress-only gateway is refused and stores nothing.
 func TestLLMRoutesProviderCreateOnIngressGatewayFails(t *testing.T) {
 	a := newRouteAPI(t)
 	gw := gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleIngress)
 	handle := unique("ingress")
 
-	rec := a.do(http.MethodPost, "/llm-providers", llmProviderDoc(handle, gw.UUID.String()))
+	rec := a.do(http.MethodPost, "/llm-providers", llmProviderDoc(handle, gw.Name))
 	require.GreaterOrEqual(t, rec.Code, http.StatusBadRequest, rec.Body.String())
 
 	rec = a.do(http.MethodGet, "/llm-providers/"+handle, nil)
@@ -368,13 +393,13 @@ func TestLLMRoutesProviderUpdateDeploysAndDeleteUndeploys(t *testing.T) {
 	uid := *llmCreateProvider(t, a, handle).Metadata.Uid
 
 	updated := expectInto[gwspec.LlmProviderDocument](t, a.do(http.MethodPut, "/llm-providers/"+uid,
-		llmProviderUpdate(handle, map[string]any{"gateways": []string{gw.UUID.String()}, "description": "placed"})), http.StatusOK)
-	require.Equal(t, []string{gw.UUID.String()}, updated.Spec.Gateways)
+		llmProviderUpdate(handle, map[string]any{"gateways": []string{gw.Name}, "description": "placed"})), http.StatusOK)
+	require.Equal(t, []string{gw.Name}, updated.Spec.Gateways)
 	require.Len(t, updated.Status.Gateways, 1)
 	require.Equal(t, "placed", *updated.Spec.Description)
 
 	got := expectInto[gwspec.LlmProviderDocument](t, a.do(http.MethodGet, "/llm-providers/"+handle, nil), http.StatusOK)
-	require.Equal(t, []string{gw.UUID.String()}, got.Spec.Gateways, "the placement is stored")
+	require.Equal(t, []string{gw.Name}, got.Spec.Gateways, "the placement is stored")
 
 	rec := a.do(http.MethodDelete, "/llm-providers/"+uid, nil)
 	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
@@ -385,7 +410,7 @@ func TestLLMRoutesProviderUpdateDeploysAndDeleteUndeploys(t *testing.T) {
 // A request that changes spec.gateways needs the deploy permission on top of create or update.
 func TestLLMRoutesProviderPlacementNeedsDeployScope(t *testing.T) {
 	a := newRouteAPI(t)
-	gw := gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleEgress).UUID.String()
+	gw := gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleEgress).Name
 	handle := unique("prov")
 	llmCreateProvider(t, a, handle, gw)
 
@@ -394,7 +419,7 @@ func TestLLMRoutesProviderPlacementNeedsDeployScope(t *testing.T) {
 
 	rec := a.do(http.MethodPut, url, llmProviderDoc(handle, []string{}...), writeOnly)
 	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
-	require.Contains(t, errorMessage(t, rec), "llm-providers.deploy")
+	require.Contains(t, errorMessage(t, rec), "llm_provider:deploy")
 	rec = a.do(http.MethodPost, "/llm-providers", llmProviderDoc(unique("prov"), gw), writeOnly)
 	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
 

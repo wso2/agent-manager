@@ -634,7 +634,7 @@ def render_svg(viewbox=None, width=None):
 </defs>""")
     out.append(f'<rect x="0" y="0" width="{W}" height="{H}" fill="#ffffff"/>')
     out.append('<text x="30" y="52" class="title">AMP Lite data model</text>')
-    out.append('<text x="32" y="80" class="subtitle">WSO2 Agent Manager without OpenChoreo. One database holds '
+    out.append('<text x="32" y="80" class="subtitle">Choreo Agent Manager without OpenChoreo. One database holds '
                'everything the control plane manages; environments exist but stay hidden.</text>')
     # legend
     lx, ly0 = 1560, 14

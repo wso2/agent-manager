@@ -20,12 +20,15 @@ var _ MappedNullable = &WebhookSecret{}
 
 // WebhookSecret struct for WebhookSecret
 type WebhookSecret struct {
-	Id        string    `json:"id"`
-	Name      string    `json:"name"`
-	OrgRef    *string   `json:"orgRef,omitempty"`
-	CreatedBy *string   `json:"createdBy,omitempty"`
-	CreatedAt time.Time `json:"createdAt"`
-	UpdatedAt time.Time `json:"updatedAt"`
+	Id   string `json:"id"`
+	Name string `json:"name"`
+	// Who signs with the secret, as given when it was created; `PORTAL` by default.
+	Type string `json:"type"`
+	// The reference given when the secret was created; left out when none was.
+	ReferenceId *string   `json:"referenceId,omitempty"`
+	CreatedBy   *string   `json:"createdBy,omitempty"`
+	CreatedAt   time.Time `json:"createdAt"`
+	UpdatedAt   time.Time `json:"updatedAt"`
 	// Newest first.
 	Versions []WebhookSecretVersion `json:"versions"`
 	// The value of the version just made, only in the response to a create or a rotation.
@@ -36,10 +39,11 @@ type WebhookSecret struct {
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewWebhookSecret(id string, name string, createdAt time.Time, updatedAt time.Time, versions []WebhookSecretVersion) *WebhookSecret {
+func NewWebhookSecret(id string, name string, type_ string, createdAt time.Time, updatedAt time.Time, versions []WebhookSecretVersion) *WebhookSecret {
 	this := WebhookSecret{}
 	this.Id = id
 	this.Name = name
+	this.Type = type_
 	this.CreatedAt = createdAt
 	this.UpdatedAt = updatedAt
 	this.Versions = versions
@@ -102,36 +106,60 @@ func (o *WebhookSecret) SetName(v string) {
 	o.Name = v
 }
 
-// GetOrgRef returns the OrgRef field value if set, zero value otherwise.
-func (o *WebhookSecret) GetOrgRef() string {
-	if o == nil || IsNil(o.OrgRef) {
+// GetType returns the Type field value
+func (o *WebhookSecret) GetType() string {
+	if o == nil {
 		var ret string
 		return ret
 	}
-	return *o.OrgRef
+
+	return o.Type
 }
 
-// GetOrgRefOk returns a tuple with the OrgRef field value if set, nil otherwise
+// GetTypeOk returns a tuple with the Type field value
 // and a boolean to check if the value has been set.
-func (o *WebhookSecret) GetOrgRefOk() (*string, bool) {
-	if o == nil || IsNil(o.OrgRef) {
+func (o *WebhookSecret) GetTypeOk() (*string, bool) {
+	if o == nil {
 		return nil, false
 	}
-	return o.OrgRef, true
+	return &o.Type, true
 }
 
-// HasOrgRef returns a boolean if a field has been set.
-func (o *WebhookSecret) HasOrgRef() bool {
-	if o != nil && !IsNil(o.OrgRef) {
+// SetType sets field value
+func (o *WebhookSecret) SetType(v string) {
+	o.Type = v
+}
+
+// GetReferenceId returns the ReferenceId field value if set, zero value otherwise.
+func (o *WebhookSecret) GetReferenceId() string {
+	if o == nil || IsNil(o.ReferenceId) {
+		var ret string
+		return ret
+	}
+	return *o.ReferenceId
+}
+
+// GetReferenceIdOk returns a tuple with the ReferenceId field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *WebhookSecret) GetReferenceIdOk() (*string, bool) {
+	if o == nil || IsNil(o.ReferenceId) {
+		return nil, false
+	}
+	return o.ReferenceId, true
+}
+
+// HasReferenceId returns a boolean if a field has been set.
+func (o *WebhookSecret) HasReferenceId() bool {
+	if o != nil && !IsNil(o.ReferenceId) {
 		return true
 	}
 
 	return false
 }
 
-// SetOrgRef gets a reference to the given string and assigns it to the OrgRef field.
-func (o *WebhookSecret) SetOrgRef(v string) {
-	o.OrgRef = &v
+// SetReferenceId gets a reference to the given string and assigns it to the ReferenceId field.
+func (o *WebhookSecret) SetReferenceId(v string) {
+	o.ReferenceId = &v
 }
 
 // GetCreatedBy returns the CreatedBy field value if set, zero value otherwise.
@@ -282,8 +310,9 @@ func (o WebhookSecret) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	toSerialize["id"] = o.Id
 	toSerialize["name"] = o.Name
-	if !IsNil(o.OrgRef) {
-		toSerialize["orgRef"] = o.OrgRef
+	toSerialize["type"] = o.Type
+	if !IsNil(o.ReferenceId) {
+		toSerialize["referenceId"] = o.ReferenceId
 	}
 	if !IsNil(o.CreatedBy) {
 		toSerialize["createdBy"] = o.CreatedBy

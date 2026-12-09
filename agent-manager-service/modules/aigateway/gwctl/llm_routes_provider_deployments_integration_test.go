@@ -51,7 +51,7 @@ func TestLLMRoutesProviderDeploymentLifecycle(t *testing.T) {
 	gw := gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleEgress)
 	gwID := gw.UUID.String()
 	handle := unique("dep")
-	uid := *llmCreateProvider(t, a, handle, gwID).Metadata.Uid
+	uid := *llmCreateProvider(t, a, handle, gw.Name).Metadata.Uid
 	base := llmDeploymentsPath(handle)
 
 	list := expectInto[[]gwspec.LLMDeploymentResponse](t, a.do(http.MethodGet, base+"?gatewayId="+gwID, nil), http.StatusOK)
@@ -78,7 +78,7 @@ func TestLLMRoutesProviderDeploymentErrors(t *testing.T) {
 	a := newRouteAPI(t)
 	egress := gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleEgress)
 	handle := unique("deperr")
-	llmCreateProvider(t, a, handle, egress.UUID.String())
+	llmCreateProvider(t, a, handle, egress.Name)
 	base := llmDeploymentsPath(handle)
 	deps := expectInto[[]gwspec.LLMDeploymentResponse](t, a.do(http.MethodGet, base, nil), http.StatusOK)
 	require.Len(t, deps, 1)

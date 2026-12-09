@@ -44,13 +44,19 @@ type Secret struct {
 	Gen       func() ([]byte, error)
 }
 
+// DefaultAdminPassword is the admin's password when AMP_ADMIN_PASSWORD is
+// not set.
+const DefaultAdminPassword = "admin"
+
 // Secrets are the secrets amp generates.
 var Secrets = []Secret{
 	{Setting: "ENCRYPTION_KEY", ServeOnly: true, Gen: randomHex(32)},
 	{Setting: "IDP_CLIENT_SECRET", Gen: randomToken(32)},
 	{Setting: "AMP_CONSOLE_CLIENT_SECRET", Gen: randomToken(32)},
 	{Setting: "THUNDER_CLIENT_SECRET", Gen: randomToken(32)},
-	{Setting: "AMP_ADMIN_PASSWORD", Shared: true, Gen: randomPassword(24)},
+	// A known default keeps the first sign-in simple; set AMP_ADMIN_PASSWORD
+	// (amp.admin_password) before the first start to choose another.
+	{Setting: "AMP_ADMIN_PASSWORD", Shared: true, Gen: fixed(DefaultAdminPassword)},
 	{Setting: "MODULE_AI_GATEWAY_ADMIN_PASSWORD", Gen: randomPassword(24)},
 }
 
@@ -120,6 +126,10 @@ func randomToken(n int) func() ([]byte, error) {
 		b, err := randomBytes(n)
 		return []byte(base64.RawURLEncoding.EncodeToString(b)), err
 	}
+}
+
+func fixed(v string) func() ([]byte, error) {
+	return func() ([]byte, error) { return []byte(v), nil }
 }
 
 const passwordAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"

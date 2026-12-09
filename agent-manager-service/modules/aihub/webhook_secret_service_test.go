@@ -106,8 +106,8 @@ func TestWebhookSecretDeletedMeanwhileIsNotFound(t *testing.T) {
 
 	id := uuid.NewString()
 	now := time.Now().UTC()
-	require.NoError(t, db.Exec(`INSERT INTO mod_ai_hub_webhook_secrets (`+webhookSecretColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, org, "acme-portal", "Acme portal", nil, 1, nil, now, now).Error)
+	require.NoError(t, db.Exec(`INSERT INTO mod_ai_hub_webhook_secrets (`+webhookSecretColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, org, "acme-portal", "Acme portal", webhookSecretTypePortal, nil, 1, nil, now, now).Error)
 	next, err := s.nextVersion(db, org, id, "acme-portal")
 	require.NoError(t, err)
 	assert.Equal(t, 2, next)

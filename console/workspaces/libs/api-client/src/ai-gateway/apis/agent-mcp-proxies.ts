@@ -50,7 +50,7 @@ export async function addAgentMCPProxy(
   body: AddAgentMCPProxyRequest,
   getToken?: () => Promise<string>,
 ): Promise<AgentMCPConfigResponse> {
-  const doc = agentConfigDocumentFromCreateRequest("AgentMcpConfig", params.projName ?? "", {
+  const doc = agentConfigDocumentFromCreateRequest("AgentMcpConfig", params.projName ?? "", params.agentName ?? "", {
     name: body.proxyId,
     type: "mcp",
     envMappings: { [DEFAULT_ENVIRONMENT]: { proxyId: body.proxyId, configuration: {} } },

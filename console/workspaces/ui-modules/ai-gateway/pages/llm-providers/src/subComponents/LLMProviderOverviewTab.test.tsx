@@ -50,10 +50,14 @@ import { LLMProviderOverviewTab, type LLMProviderOverviewTabProps } from "./LLMP
 const onUpdate = vi.fn();
 const onGoToDeploymentTab = vi.fn();
 
-const gateway = (uuid: string, envName: string | null, vhost = `${uuid}.example.com`) => ({
-  uuid,
-  name: uuid,
-  displayName: `Gateway ${uuid}`,
+// Placement (providerData.gateways) names gateways by handle; deployment rows
+// carry the UUID. They differ here so a join on the wrong key fails.
+const gwUuid = (handle: string) => `uuid-of-${handle}`;
+
+const gateway = (name: string, envName: string | null, vhost = `${name}.example.com`) => ({
+  uuid: gwUuid(name),
+  name,
+  displayName: `Gateway ${name}`,
   vhost,
   environments: envName ? [{ id: `env-${envName}`, name: envName, displayName: envName }] : [],
 });
@@ -123,8 +127,8 @@ describe("LLMProviderOverviewTab", () => {
     };
     hoisted.deployments = {
       data: [
-        { gatewayId: "gw-1", status: "DEPLOYED" },
-        { gatewayId: "gw-2", status: "FAILED", statusReason: "bad config" },
+        { gatewayId: gwUuid("gw-1"), status: "DEPLOYED" },
+        { gatewayId: gwUuid("gw-2"), status: "FAILED", statusReason: "bad config" },
       ],
       isLoading: false,
     };
@@ -148,7 +152,7 @@ describe("LLMProviderOverviewTab", () => {
   describe("API key generation", () => {
     beforeEach(() => {
       hoisted.gateways = { data: { gateways: [gateway("gw-1", "Production")] }, isLoading: false };
-      hoisted.deployments = { data: [{ gatewayId: "gw-1", status: "DEPLOYED" }], isLoading: false };
+      hoisted.deployments = { data: [{ gatewayId: gwUuid("gw-1"), status: "DEPLOYED" }], isLoading: false };
     });
 
     it("creates a key named after the provider and shows it once", async () => {

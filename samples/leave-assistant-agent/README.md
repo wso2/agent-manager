@@ -34,7 +34,7 @@ Two employees are seeded in memory so you can exercise both the happy path and t
 
 You run the agent yourself; Agent Manager registers it and issues its API key.
 
-1. Sign in to the console at <http://localhost:9000> (the port is `AMP_API_PORT` in `deployments/standalone/.env`) as `admin`; the password is `AMP_ADMIN_PASSWORD` in the same file.
+1. Sign in to the console at <http://localhost:9000> (the port is `AMP_API_PORT` in `deployments/standalone/.env`) as `admin` with the password `admin`.
 2. A new install has no projects, so create one first: click **Add project** (**Create project** on the organization overview), enter a **Name** and click **Create**.
 3. Open the project, click **New agent**, enter the name `Leave Assistant` and click **Register**.
 4. The **Setup Agent** panel opens with an API key already generated. Copy it as `BAL_CONFIG_VAR_BALLERINAX_AMP_APIKEY`; it is shown only once. To change how long it is valid, pick another **Token Duration** and click **Regenerate**.
