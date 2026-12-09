@@ -127,7 +127,7 @@ data:
               "isError": {"type": "boolean"}, "errorCode": {"type": "keyword"}, "resultType": {"type": "keyword"},
               "clientInfo": {"type": "flat_object"}, "serverInfo": {"type": "flat_object"}
             }},
-            "a2a": {"properties": {"operation": {"type": "keyword"}, "requestType": {"type": "keyword"}}},
+            "a2a": {"properties": {"operation": {"type": "keyword"}, "requestType": {"type": "keyword"}, "taskState": {"type": "keyword"}, "isError": {"type": "boolean"}}},
             "guardrail": {"properties": {"hit": {"type": "boolean"}, "name": {"type": "keyword"}}},
             "decision": {"properties": {
               "terminalReason": {"type": "keyword"},

@@ -73,7 +73,8 @@ var gatewayFixtureExpectations = []wantGatewayEvent{
 	{"I04-internal-mcp-agentid-echo-ok", "MCP", "mcp:tools/call", "SUCCESS", in, "AGENT", auditTestIntAgentID, false},
 	{"I05-internal-otel-ok", "OTHER", "telemetry:export", "SUCCESS", in, "AGENT", "int-audit-agent", false},
 	{"A01-a2a-agent-card", "A2A", "a2a:agentCard", "SUCCESS", a2a, "ANONYMOUS", "", false},
-	{"A02-a2a-sendmessage-ok", "A2A", "a2a:SendMessage", "SUCCESS", a2a, "ANONYMOUS", "hmac-sha256:a16ffa5d2298826af22e9e77d220201aa5be31e9010295913fe836c377d03094", false},
+	// HTTP 200, but the captured task ended TASK_STATE_FAILED: a failed call.
+	{"A02-a2a-sendmessage-ok", "A2A", "a2a:SendMessage", "FAILED", a2a, "ANONYMOUS", "hmac-sha256:a16ffa5d2298826af22e9e77d220201aa5be31e9010295913fe836c377d03094", false},
 	{"A03-a2a-no-key", "A2A", "a2a:SendMessage", "DENIED", a2a, "ANONYMOUS", "", false},
 }
 

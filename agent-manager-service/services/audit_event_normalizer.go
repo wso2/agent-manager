@@ -177,7 +177,20 @@ func auditGatewayOutcome(doc map[string]any) string {
 	if isErr, _ := docBool(doc, "mcp", "isError"); status >= 400 || isErr {
 		return AuditOutcomeFailed
 	}
+	// An A2A call can answer 200 for work that failed: a JSON-RPC error, or a
+	// task that ended failed or rejected. Recorded as a failure, as an MCP
+	// JSON-RPC error is; a canceled task is an outcome someone chose.
+	if isErr, _ := docBool(doc, "a2a", "isError"); isErr || auditA2AFailedTaskStates[docString(doc, "a2a", "taskState")] {
+		return AuditOutcomeFailed
+	}
 	return AuditOutcomeSuccess
+}
+
+// auditA2AFailedTaskStates are the terminal A2A task states recorded as a
+// failed call (auditGatewayFailed matches the same list).
+var auditA2AFailedTaskStates = map[string]bool{
+	"TASK_STATE_FAILED":   true,
+	"TASK_STATE_REJECTED": true,
 }
 
 // auditControlPlaneOutcome maps the AMS record outcome. "unknown" marks an
