@@ -183,11 +183,6 @@ func TestShadowUploadInventory_Errors(t *testing.T) {
 			http.StatusBadRequest, "The file has no id column.",
 		},
 		{utils.ErrShadowConnectionNotFound, http.StatusNotFound, "Connection not found"},
-		{
-			utils.ErrShadowScanSuperseded, http.StatusConflict,
-			"A newer file was uploaded to this source while this one was being saved. " +
-				"Upload it again if it is the one you want.",
-		},
 	} {
 		body, ct := multipartBody(t, map[string][]byte{"file": []byte("x")}, "a.csv")
 		w := postInventory(&inventoryService{err: tc.err}, body, ct)

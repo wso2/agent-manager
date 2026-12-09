@@ -121,7 +121,7 @@ type InventoryField struct {
 var inventoryFields = []InventoryField{
 	{
 		Name: InventoryFieldID, Required: true, Example: "support-bot-prod",
-		Description: "A unique ID for the agent in your inventory. The next upload matches agents by this ID.",
+		Description: "A unique ID for the agent in your inventory. An upload with the same ID updates that agent.",
 	},
 	{Name: InventoryFieldName, Required: true, Example: "Customer support bot", Description: "The agent's name."},
 	{
@@ -435,10 +435,10 @@ func (p *inventoryParser) add(row int, r inventoryRow, dates excelDates) {
 		p.leaveOut(row, "No id; the agent was left out.")
 		return
 	case name == "":
-		// The file is the whole inventory, so an agent an earlier file listed
-		// is marked as gone; the message says which one.
+		// An agent an earlier file listed with this id is kept as it was; the
+		// message says which one.
 		p.leaveOut(row, "The agent %s has no name, so it was left out. If an earlier file listed it, "+
-			"it is now marked as gone; add its name and upload the file again.", quote(id))
+			"it is kept as it was; add its name and upload the file again to update it.", quote(id))
 		return
 	case utf8.RuneCountInString(id) > maxInventoryID:
 		p.leaveOut(row, "The id is longer than %d characters; the agent was left out.", maxInventoryID)
@@ -818,8 +818,8 @@ func (p *inventoryParser) parseCSV(data []byte) error {
 	r.Comma = csvDelimiter(data)
 	r.FieldsPerRecord = -1
 	// Quotes are strict: with lazy quotes a quote that is never closed takes
-	// in every row after it, and since the file is the whole inventory, the
-	// agents on those rows would be marked as gone without a word.
+	// in every row after it, and the agents on those rows would be left out
+	// without a word.
 	header, err := r.Read()
 	if errors.Is(err, io.EOF) {
 		return inventoryFileErr("The file is empty. Download a template, fill in your agents and upload it.")

@@ -239,11 +239,11 @@ type ShadowAgentRepository interface {
 	// agents came from an uploaded inventory file, and applies in (its
 	// agents) in one transaction. It returns how many agents it wrote, and
 	// sets scan's findings counts to it, and the connection's last upload
-	// time to scan's finish. It locks the connection, so uploads of one
-	// connection run one at a time. It fails with gorm.ErrRecordNotFound
-	// when the org has no such connection, and utils.ErrShadowScanSuperseded
-	// when a scan of the connection created after this one has finished
-	// meanwhile (one that expired or was cancelled does not count).
+	// time to scan's finish. The agents it lists lose their older evidence
+	// (other than correlation), so an agent keeps only its latest file's. It
+	// locks the connection, so uploads of one connection run one at a time.
+	// It fails with gorm.ErrRecordNotFound when the org has no such
+	// connection.
 	SaveUploadedScan(ctx context.Context, scan *models.ShadowScan, in ShadowConnectionApply) (int, error)
 	// ListOrgFindings returns the org's present agents (for correlation).
 	ListOrgFindings(ctx context.Context, ouID string) ([]models.ShadowFinding, error)
@@ -1178,8 +1178,8 @@ func (r *shadowAgentRepository) PublishScanResults(ctx context.Context, in Shado
 	return written, err
 }
 
-// shadowScanFilters are the JSON arguments of the newer-scan checks of a
-// publish and an upload of one connection.
+// shadowScanFilters are the JSON arguments of the newer-scan check of a
+// publish to one connection.
 type shadowScanFilters struct {
 	// connIDs matches the scans of the connection.
 	connIDs string
@@ -1205,9 +1205,9 @@ func shadowNewerScanFilters(connectionID uuid.UUID) (shadowScanFilters, error) {
 }
 
 // afterLatestSighting moves an upload's times just after the latest time
-// an agent of its connection was seen. An upload marks as gone the agents
-// last seen before it started, so an upload saved in the same microsecond as
-// the one before it would leave that upload's agents present.
+// an agent of its connection was seen, so the agents an upload lists are
+// always seen after those of the uploads before it, even one saved in the
+// same microsecond.
 func afterLatestSighting(tx *gorm.DB, scan *models.ShadowScan, in *ShadowConnectionApply) error {
 	var latest sql.NullTime
 	if err := tx.Raw(`SELECT MAX(last_seen_at) FROM shadow_findings WHERE ou_id = ? AND connection_id = ?`,
@@ -1226,8 +1226,7 @@ func afterLatestSighting(tx *gorm.DB, scan *models.ShadowScan, in *ShadowConnect
 		return &m
 	}
 	in.ScanStartedAt = in.ScanStartedAt.Add(shift)
-	// Its evidence too, or the removal of evidence detected before the
-	// upload started would take it.
+	// Its evidence too, so it is detected when the upload started.
 	for i := range in.Findings {
 		for j := range in.Findings[i].Signals {
 			in.Findings[i].Signals[j].DetectedAt = in.Findings[i].Signals[j].DetectedAt.Add(shift)
@@ -1249,14 +1248,10 @@ func (r *shadowAgentRepository) SaveUploadedScan(
 	// Everything that needs no database is done before the locks are taken.
 	// afterLatestSighting shifts times only, which rows reads when written.
 	rows, prepErr := prepareShadowApply(&in)
-	filters, err := shadowNewerScanFilters(in.ConnectionID)
-	if err != nil {
-		return 0, err
-	}
 	written := 0
-	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// The connection first: uploads of one connection queue here, so the
-		// newer-scan check below sees every upload committed before.
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// The connection first: uploads of one connection queue here, so
+		// afterLatestSighting sees every upload committed before.
 		var conn models.ShadowConnection
 		if err := tx.Raw(`SELECT * FROM shadow_connections WHERE ou_id = ? AND id = ? FOR UPDATE`,
 			in.OUID, in.ConnectionID).Scan(&conn).Error; err != nil {
@@ -1264,19 +1259,6 @@ func (r *shadowAgentRepository) SaveUploadedScan(
 		}
 		if conn.ID == uuid.Nil {
 			return gorm.ErrRecordNotFound
-		}
-		// As for a publish, a newer scan that expired, was cancelled or was
-		// superseded saved nothing, so it does not stop this one.
-		var newer bool
-		if err := tx.Raw(`SELECT EXISTS (SELECT 1 FROM shadow_scans
-			WHERE ou_id = ? AND connection_ids @> ?::jsonb AND created_at > ? AND finished_at IS NOT NULL
-				AND NOT (results @> ?::jsonb) AND NOT (results @> ?::jsonb) AND NOT (results @> ?::jsonb))`,
-			in.OUID, filters.connIDs, scan.CreatedAt, filters.expired, filters.cancelled, filters.superseded,
-		).Scan(&newer).Error; err != nil {
-			return fmt.Errorf("checking for a newer scan: %w", err)
-		}
-		if newer {
-			return utils.ErrShadowScanSuperseded
 		}
 		if err := afterLatestSighting(tx, scan, &in); err != nil {
 			return err
@@ -1296,6 +1278,15 @@ func (r *shadowAgentRepository) SaveUploadedScan(
 		n, err := applyConnectionResult(tx, in, rows)
 		if err != nil {
 			return err
+		}
+		// The agents this file lists keep only its evidence (and correlation):
+		// an agent an earlier file listed in another format loses that file's.
+		// Their evidence from this upload was detected at in.ScanStartedAt.
+		if err := tx.Exec(`DELETE FROM shadow_finding_signals s USING shadow_scan_findings sf
+			WHERE sf.ou_id = ? AND sf.scan_id = ? AND s.ou_id = sf.ou_id AND s.finding_id = sf.finding_id
+				AND s.source <> ? AND s.detected_at < ?`,
+			in.OUID, in.ScanID, ShadowCorrelationSource, in.ScanStartedAt).Error; err != nil {
+			return fmt.Errorf("removing the listed agents' older evidence: %w", err)
 		}
 		written = n
 		for i := range scan.Results {

@@ -391,8 +391,8 @@ export async function downloadShadowInventoryTemplate(
 
 /**
  * Uploads an inventory file (JSON, CSV or Excel) to a Bring your own inventory
- * connection. Its agents replace the connection's; agents not in the file are
- * marked gone.
+ * connection. Agents with a new id are added and agents with a stored id are
+ * updated; agents not in the file are kept.
  */
 export async function uploadShadowInventory(
   orgName: string | undefined,

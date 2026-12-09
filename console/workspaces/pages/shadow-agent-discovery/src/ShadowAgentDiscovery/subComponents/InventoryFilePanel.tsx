@@ -129,10 +129,6 @@ export function inventoryUploadErrorMessage(e: unknown): string {
       return message && !message.startsWith("HTTP error")
         ? message
         : "Agent Manager could not read the file. Check it against the template.";
-    case 409:
-      return message && !message.startsWith("HTTP error")
-        ? message
-        : "Another file was uploaded to this source at the same time. Try again.";
     case 413:
       return "The file is larger than 5 MB, the most Agent Manager accepts.";
     case 503:
@@ -488,9 +484,9 @@ export function InventoryFilePanel({
       <Box sx={{ px: 2, pt: 2 }}>
         <Typography variant="subtitle2">Inventory file</Typography>
         <Typography variant="body2" color="text.secondary">
-          Each upload replaces the agents of the previous upload to the same source: agents not
-          in the newest file are marked as gone (no longer listed), the same as after a scan.
-          Columns not in the format are ignored and never stored.
+          Each upload adds the agents with a new id and updates the agents with the same id.
+          Agents not in the file are kept; to remove one, delete it from the Unmanaged agents
+          list. Columns not in the format are ignored and never stored.
         </Typography>
       </Box>
       <Tabs
