@@ -257,6 +257,19 @@ func TestUndeclaredSubscribeFailsStart(t *testing.T) {
 	assert.Contains(t, err.Error(), `subscribes to "agent.deleted" without listing it in Subscribes`)
 }
 
+// A type listed in Subscribes must get a handler in Start: otherwise its
+// deliveries are queued and never claimed.
+func TestListedButUnsubscribedFailsStart(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	mf := manifest("t-listed")
+	mf.Subscribes = []string{modkit.EventAgentDeleted}
+	h := migrated(t, ctx, []modkit.Module{&testModule{manifest: mf}})
+	err := h.Boot(ctx, []string{"t-listed"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `lists "agent.deleted" in Subscribes but did not subscribe to it in Start`)
+}
+
 // A module's Subscribes must name event types the core, a module or a
 // capability contract declares.
 func TestSubscribesToAnUnknownEventFailsBoot(t *testing.T) {

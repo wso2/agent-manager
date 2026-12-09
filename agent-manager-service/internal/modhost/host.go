@@ -309,6 +309,11 @@ func (h *Host) commit(rt *runtime, v *view) error {
 	if err := checkEndpoints(rt.mf, rt.internal); err != nil {
 		return err
 	}
+	for _, t := range rt.mf.Subscribes {
+		if !slices.ContainsFunc(rt.subs, func(s subEntry) bool { return s.event == t }) {
+			return fmt.Errorf("module %q lists %q in Subscribes but did not subscribe to it in Start", name, t)
+		}
+	}
 	d := h.deps()
 	var pub, internal *http.ServeMux
 	if d.Mount != nil && len(rt.routes) > 0 {
