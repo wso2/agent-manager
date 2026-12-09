@@ -114,10 +114,28 @@ func TestDecodeImportArchiveAtTheItemLimit(t *testing.T) {
 	assert.Len(t, got, MaxImportItems)
 }
 
+// A gateway pushes all its artifacts in one batch, so a large batch must import.
+func TestDecodeImportArchiveAcceptsFiveThousandItems(t *testing.T) {
+	items := make([]string, 5000)
+	for i := range items {
+		items[i] = fmt.Sprintf(`{"dpid":"d%d"}`, i)
+	}
+	got, err := DecodeImportArchive(buildImportZip(t, map[string]string{"artifacts.json": "[" + strings.Join(items, ",") + "]"}))
+	require.NoError(t, err)
+	assert.Len(t, got, 5000)
+}
+
+func TestDecodeImportArchiveAcceptsAFortyMiBEntry(t *testing.T) {
+	body := "[" + strings.Repeat(" ", 40<<20) + `{"dpid":"d1"}]`
+	got, err := DecodeImportArchive(buildImportZip(t, map[string]string{"artifacts.json": body}))
+	require.NoError(t, err)
+	assert.Len(t, got, 1)
+}
+
 // A compact array far over the limit is rejected at the limit: what follows is never decoded, so even the invalid
 // JSON at its end reports the limit.
 func TestDecodeImportArchiveStopsAtTheItemLimit(t *testing.T) {
-	body := "[" + strings.Repeat("{},", 1000*MaxImportItems) + "not json"
+	body := "[" + strings.Repeat("{},", 10*MaxImportItems) + "not json"
 	_, err := DecodeImportArchive(buildImportZip(t, map[string]string{"artifacts.json": body}))
 	require.ErrorIs(t, err, ErrImportArchive)
 	assert.Contains(t, err.Error(), "exceeds the limit")
