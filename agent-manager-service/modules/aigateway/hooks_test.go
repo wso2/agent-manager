@@ -62,7 +62,7 @@ func TestFinalizeHooksCoverEveryReference(t *testing.T) {
 	g := migrated(t)
 	var tables []string
 	require.NoError(t, g.Raw(`SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'mod_ai_gateway_%'`).Scan(&tables).Error)
-	require.Len(t, tables, 32)
+	require.Len(t, tables, 33)
 	cascadesFrom := func(table string) []string {
 		var fks []struct {
 			Table    string `gorm:"column:table"`
@@ -94,6 +94,10 @@ func TestFinalizeHooksCoverEveryReference(t *testing.T) {
 		}
 		if slices.Contains(columns, "environment_id") {
 			assert.True(t, covered(table, environmentTables), "%s names an environment but the environment finalize hook leaves its rows", table)
+		}
+		if slices.Contains(columns, "provider_id") {
+			assert.Contains(t, []string{"mod_ai_gateway_llm_providers", "mod_ai_gateway_llm_provider_teardowns", "mod_ai_gateway_llm_proxies"},
+				table, "%s names an LLM provider but the provider's delete hooks neither remove nor guard its rows", table)
 		}
 		if slices.Contains(columns, "project_id") {
 			assert.True(t, slices.ContainsFunc(projectTables, func(p struct{ table, what string }) bool { return p.table == table }),
@@ -144,6 +148,38 @@ func TestFinalizeHooks(t *testing.T) {
 		require.True(t, errors.As(err, &refused), "%v", err)
 		assert.Equal(t, http.StatusConflict, refused.Status)
 		assert.Contains(t, refused.Message, "1 LLM proxy(ies)")
+	})
+
+	t.Run("LLM provider", func(t *testing.T) {
+		provider, gateway, proxy := id(), id(), id()
+		exec(`INSERT INTO mod_ai_gateway_gateways (id, org_id, name, display_name, functionality_type, hosting, vhost, is_critical, is_active,
+			properties, created_at, updated_at) VALUES (?, ?, 'gw-p', 'GW', 'both', 'managed', 'h', ?, ?, '{}', ?, ?)`, gateway, org, false, true, now, now)
+		exec(`INSERT INTO mod_ai_gateway_artifacts (id, org_id, kind, handle, name, version, in_catalog, created_at, updated_at)
+			VALUES (?, ?, 'LlmProvider', 'shared', 'shared', 'v1.0', ?, ?, ?)`, provider, org, true, now, now)
+		exec(`INSERT INTO mod_ai_gateway_llm_providers (provider_id, org_id, created_at, updated_at) VALUES (?, ?, ?, ?)`, provider, org, now, now)
+		// A proxy may share the provider's handle: handles are unique per kind.
+		exec(`INSERT INTO mod_ai_gateway_artifacts (id, org_id, kind, handle, name, version, in_catalog, created_at, updated_at)
+			VALUES (?, ?, 'LlmProxy', 'shared', 'shared', 'v1.0', ?, ?, ?)`, proxy, org, false, now, now)
+		exec(`INSERT INTO mod_ai_gateway_llm_proxies (id, org_id, project_id, provider_id, status, configuration) VALUES (?, ?, ?, ?, 'CREATED', '{}')`,
+			proxy, org, project, provider)
+		req := modkit.HookRequest{OrgID: org, ID: provider, Object: map[string]any{"handle": "shared"}}
+
+		err := refuseProviderInUse(g, req)
+		var refused *modkit.Error
+		require.True(t, errors.As(err, &refused), "%v", err)
+		assert.Equal(t, http.StatusConflict, refused.Status)
+		assert.Contains(t, refused.Message, `LLM provider "shared" is used by 1 LLM proxy(ies): shared`)
+
+		exec(`DELETE FROM mod_ai_gateway_artifacts WHERE id = ?`, proxy)
+		require.NoError(t, refuseProviderInUse(g, req))
+		require.NoError(t, g.Transaction(func(tx *gorm.DB) error {
+			return gwsvc.RecordLLMProviderTeardown(ctx, tx, org, provider)
+		}))
+		assert.Zero(t, count(`SELECT COUNT(*) FROM mod_ai_gateway_artifacts WHERE id = ?`, provider), "the artifact goes")
+		assert.Zero(t, count(`SELECT COUNT(*) FROM mod_ai_gateway_llm_providers WHERE provider_id = ?`, provider), "the gateway config goes with it")
+		var gateways string
+		require.NoError(t, g.Raw(`SELECT gateways FROM mod_ai_gateway_llm_provider_teardowns WHERE provider_id = ?`, provider).Scan(&gateways).Error)
+		assert.Contains(t, gateways, gateway, "the teardown names the gateways to drop it from")
 	})
 
 	t.Run("environment", func(t *testing.T) {

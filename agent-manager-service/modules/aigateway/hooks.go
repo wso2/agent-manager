@@ -23,6 +23,8 @@ import (
 	"net/http"
 	"strings"
 
+	"gorm.io/gorm"
+
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
@@ -31,8 +33,10 @@ import (
 // The module's tables reference core rows by id, without foreign keys. Its
 // delete hooks run whether the module is on or off: the agent's records the
 // teardown that revokes and undeploys it, the project's refuses to delete what
-// the module still uses, and the environment's and the LLM provider
-// template's remove the module's rows of them.
+// the module still uses, the environment's and the LLM provider template's
+// remove the module's rows of them, and the LLM provider's refuse while LLM
+// proxies use it and otherwise record the teardown that drops it from its
+// gateways.
 func (module) DeleteHooks(h modkit.Hooks) {
 	h.OnDelete(modkit.ResourceAgent, modkit.Finalize, func(_ context.Context, req modkit.HookRequest) error {
 		return gwsvc.RecordAgentTeardown(req.Tx, req)
@@ -42,6 +46,70 @@ func (module) DeleteHooks(h modkit.Hooks) {
 	h.OnDelete(modkit.ResourceLLMProviderTemplate, modkit.Finalize, func(_ context.Context, req modkit.HookRequest) error {
 		handle, _ := req.Object["handle"].(string)
 		return gwrepo.DeleteLLMProviderTemplateConfig(req.Tx, req.OrgID, handle)
+	})
+	h.OnDelete(modkit.ResourceLLMProvider, modkit.Validate, func(ctx context.Context, req modkit.HookRequest) error {
+		return refuseProviderInUse(h.DB().WithContext(ctx), req)
+	})
+	h.OnDelete(modkit.ResourceLLMProvider, modkit.Finalize, func(ctx context.Context, req modkit.HookRequest) error {
+		// Checked again in the delete's transaction: a proxy may have been created since Validate.
+		if err := refuseProviderInUse(req.Tx, req); err != nil {
+			return err
+		}
+		return gwsvc.RecordLLMProviderTeardown(ctx, req.Tx, req.OrgID, req.ID)
+	})
+}
+
+// providerProxiesNamed bounds the LLM proxies a refused provider delete names.
+const providerProxiesNamed = 10
+
+// refuseProviderInUse refuses, with 409, to delete an LLM provider that LLM
+// proxies front, naming them.
+func refuseProviderInUse(db *gorm.DB, req modkit.HookRequest) error {
+	proxies, total, err := gwrepo.LLMProxiesUsing(db, req.OrgID, req.ID, providerProxiesNamed)
+	if err != nil {
+		return fmt.Errorf("list the LLM proxies of LLM provider %s: %w", req.ID, err)
+	}
+	if total == 0 {
+		return nil
+	}
+	named := strings.Join(proxies, ", ")
+	if more := total - int64(len(proxies)); more > 0 {
+		named += fmt.Sprintf(" and %d more", more)
+	}
+	handle, _ := req.Object["handle"].(string)
+	return &modkit.Error{
+		Status:  http.StatusConflict,
+		Message: fmt.Sprintf("LLM provider %q is used by %d LLM proxy(ies): %s; delete them first", handle, total, named),
+	}
+}
+
+// subscribeLLMProviders has the llm_provider.updated handler redeploy a
+// provider wherever it is placed, so the gateways pull its new upstream, and
+// the llm_provider.deleted handler drop a deleted provider from the gateways
+// its finalize hook recorded.
+func subscribeLLMProviders(rt modkit.Runtime, deployments *gwsvc.LLMProviderDeploymentService) {
+	providerID := func(e modkit.Event) (string, error) {
+		var d struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(e.Data, &d); err != nil {
+			return "", err
+		}
+		return d.ID, nil
+	}
+	rt.Subscribe(modkit.EventLLMProviderUpdated, func(ctx context.Context, e modkit.Event) error {
+		id, err := providerID(e)
+		if err != nil {
+			return err
+		}
+		return deployments.RedeployLLMProvider(ctx, e.OrgID, id)
+	})
+	rt.Subscribe(modkit.EventLLMProviderDeleted, func(ctx context.Context, e modkit.Event) error {
+		id, err := providerID(e)
+		if err != nil {
+			return err
+		}
+		return deployments.TeardownLLMProvider(ctx, id)
 	})
 }
 

@@ -163,6 +163,8 @@ var Operations = []Operation{
 	{Method: "GET", Path: "/llm-providers/{providerId}/consumers", OperationID: "listLLMProviderConsumers", Module: "ai-gateway"},
 	{Method: "GET", Path: "/llm-providers/{providerId}/deployments", OperationID: "getLLMProviderDeployments", Module: "ai-gateway"},
 	{Method: "POST", Path: "/llm-providers/{providerId}/deployments/restore", OperationID: "restoreLLMProviderDeployment", Module: "ai-gateway"},
+	{Method: "GET", Path: "/llm-providers/{providerId}/gateway-config", OperationID: "getLLMProviderGatewayConfig", Module: "ai-gateway"},
+	{Method: "PUT", Path: "/llm-providers/{providerId}/gateway-config", OperationID: "updateLLMProviderGatewayConfig", Module: "ai-gateway"},
 	{Method: "GET", Path: "/llm-proxies", OperationID: "listLLMProxies", Module: "ai-gateway"},
 	{Method: "POST", Path: "/llm-proxies", OperationID: "createLLMProxy", Module: "ai-gateway"},
 	{Method: "DELETE", Path: "/llm-proxies/{proxyId}", OperationID: "deleteLLMProxy", Module: "ai-gateway"},

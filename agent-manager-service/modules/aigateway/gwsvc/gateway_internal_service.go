@@ -122,7 +122,7 @@ func (s *GatewayInternalAPIService) getActiveArtifactDeploymentByGateway(
 		return nil, notFound
 	}
 
-	resolvedYaml, err := s.resolveSecretsFor(ctx, ouID, gatewayKind, string(deployment.Content))
+	resolvedYaml, err := s.resolveSecretsFor(ctx, ouID, gatewayKind, artifactUUID, string(deployment.Content))
 	if err != nil {
 		slog.Error("GatewayInternalAPIService: failed to resolve secrets in "+gatewayKind+" YAML",
 			"artifactID", artifactID, "error", err)
@@ -164,7 +164,7 @@ func (s *GatewayInternalAPIService) GetActiveLLMProviderDeploymentByGateway(ctx 
 	providerYaml := string(deployment.Content)
 
 	// Resolve secret references in the YAML
-	resolvedYaml, err := s.resolveSecretsFor(ctx, ouID, gwmodels.KindLLMProvider, providerYaml)
+	resolvedYaml, err := s.resolveSecretsFor(ctx, ouID, gwmodels.KindLLMProvider, provider.UUID, providerYaml)
 	if err != nil {
 		slog.Error("GatewayInternalAPIService: failed to resolve secrets in provider YAML",
 			"providerID", providerID, "error", err)
@@ -201,7 +201,7 @@ func (s *GatewayInternalAPIService) GetActiveLLMProxyDeploymentByGateway(ctx con
 	proxyYaml := string(deployment.Content)
 
 	// Resolve secret references in the YAML
-	resolvedYaml, err := s.resolveSecretsFor(ctx, ouID, gwmodels.KindLLMProxy, proxyYaml)
+	resolvedYaml, err := s.resolveSecretsFor(ctx, ouID, gwmodels.KindLLMProxy, proxy.UUID, proxyYaml)
 	if err != nil {
 		slog.Error("GatewayInternalAPIService: failed to resolve secrets in proxy YAML",
 			"proxyID", proxyID, "error", err)

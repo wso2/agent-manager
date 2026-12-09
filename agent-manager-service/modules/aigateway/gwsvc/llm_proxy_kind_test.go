@@ -57,13 +57,14 @@ func newProxyFixture(t *testing.T) *proxyFixture {
 	f := &proxyFixture{providerFixture: newProviderFixture(t)}
 	gormDB := db.GetDB()
 	gateways := gwrepo.NewGatewayRepo(gormDB)
-	f.kind = NewLLMProxyKind(gormDB, gateways, f.sync.repo)
-	core := reconcile.NewCore(gormDB, f.sync.repo, f.hub, reconcile.Kinds{NewLLMProviderKind(gormDB), f.kind},
+	f.kind = NewLLMProxyKind(gormDB, f.core, gateways, f.sync.repo)
+	core := reconcile.NewCore(gormDB, f.sync.repo, f.hub, reconcile.Kinds{NewLLMProviderKind(gormDB, f.core), f.kind},
 		reconcile.Config{Lease: time.Minute, AttemptBudget: 3}, slog.New(slog.DiscardHandler))
 	f.worker = reconcile.NewWorker(core, slog.New(slog.DiscardHandler))
 	f.proxies = NewLLMProxyDeploymentService(NewTxRunner(gormDB), f.sync.repo, gwrepo.NewLLMProxyRepo(gormDB, gwtest.NewSecrets()),
-		gwrepo.NewLLMProviderRepo(gormDB, gwtest.NewSecrets()), gateways, nil, core, f.kind)
-	created, err := f.providers.Create(context.Background(), f.sync.ouID, "me", f.newProvider(t))
+		gwrepo.NewLLMProviderRepo(gormDB, f.core), gateways, nil, core, f.kind)
+	provider := f.newProvider(t)
+	created, err := f.providers.SaveGatewayConfig(context.Background(), provider.UUID.String(), f.sync.ouID, provider)
 	require.NoError(t, err)
 	f.provider = created
 	return f
@@ -281,9 +282,9 @@ func TestAgentConfigProxyUpdateAfterAPublicUndeploySaves(t *testing.T) {
 	svc := &agentConfigurationService{
 		db:                        gormDB,
 		envMappingRepo:            mappings,
-		llmProviderRepo:           gwrepo.NewLLMProviderRepo(gormDB, gwtest.NewSecrets()),
+		llmProviderRepo:           gwrepo.NewLLMProviderRepo(gormDB, f.core),
 		gatewayRepo:               gwrepo.NewGatewayRepo(gormDB),
-		llmProxyService:           NewLLMProxyService(gwrepo.NewLLMProxyRepo(gormDB, gwtest.NewSecrets()), gwrepo.NewLLMProviderRepo(gormDB, gwtest.NewSecrets())),
+		llmProxyService:           NewLLMProxyService(gwrepo.NewLLMProxyRepo(gormDB, gwtest.NewSecrets()), gwrepo.NewLLMProviderRepo(gormDB, f.core)),
 		llmProxyDeploymentService: f.proxies,
 		logger:                    slog.New(slog.DiscardHandler),
 	}
@@ -371,7 +372,7 @@ func scenarioBRollback(t *testing.T, f *proxyFixture) (
 
 	svc = &agentConfigurationService{
 		db:                        gormDB,
-		llmProxyService:           NewLLMProxyService(proxies, gwrepo.NewLLMProviderRepo(gormDB, gwtest.NewSecrets())),
+		llmProxyService:           NewLLMProxyService(proxies, gwrepo.NewLLMProviderRepo(gormDB, f.core)),
 		llmProxyDeploymentService: f.proxies,
 		logger:                    slog.New(slog.DiscardHandler),
 	}
@@ -446,7 +447,7 @@ func TestScenarioBRollbackOfAnUnchangedDeploymentLeavesItLive(t *testing.T) {
 	require.NoError(t, err)
 	prior.Handle = proxy.Handle
 	svc := &agentConfigurationService{
-		llmProxyService:           NewLLMProxyService(proxies, gwrepo.NewLLMProviderRepo(db.GetDB(), gwtest.NewSecrets())),
+		llmProxyService:           NewLLMProxyService(proxies, gwrepo.NewLLMProviderRepo(db.GetDB(), f.core)),
 		llmProxyDeploymentService: f.proxies,
 		logger:                    slog.New(slog.DiscardHandler),
 	}
@@ -522,9 +523,9 @@ func TestScenarioBPolicyWriteFailureRollsBackWithoutUndeploying(t *testing.T) {
 	svc := &agentConfigurationService{
 		db:                        gormDB,
 		envMappingRepo:            mappings,
-		llmProviderRepo:           gwrepo.NewLLMProviderRepo(gormDB, gwtest.NewSecrets()),
+		llmProviderRepo:           gwrepo.NewLLMProviderRepo(gormDB, f.core),
 		gatewayRepo:               gwrepo.NewGatewayRepo(gormDB),
-		llmProxyService:           NewLLMProxyService(gwrepo.NewLLMProxyRepo(gormDB, gwtest.NewSecrets()), gwrepo.NewLLMProviderRepo(gormDB, gwtest.NewSecrets())),
+		llmProxyService:           NewLLMProxyService(gwrepo.NewLLMProxyRepo(gormDB, gwtest.NewSecrets()), gwrepo.NewLLMProviderRepo(gormDB, f.core)),
 		llmProxyDeploymentService: f.proxies,
 		logger:                    slog.New(slog.DiscardHandler),
 	}

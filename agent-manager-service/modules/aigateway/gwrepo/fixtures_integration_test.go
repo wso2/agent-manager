@@ -154,10 +154,7 @@ func envWithID(t *testing.T, ou string, id uuid.UUID, name string) {
 func seedLLMProxy(t *testing.T, ou string) (string, uuid.UUID) {
 	t.Helper()
 	gdb := db.GetDB()
-	providerID := newArtifact(t, ou, gwmodels.KindLLMProvider, "provider-"+uuid.NewString()[:8])
-	require.NoError(t, gdb.Create(&gwmodels.LLMProvider{
-		UUID: providerID, OrgID: ou, TemplateHandle: "openai", Status: "CREATED",
-	}).Error)
+	providerID := gwtest.LLMProvider(t, gdb, ou, "provider-"+uuid.NewString()[:8])
 	ensureAgent(t, ou, "checkout", "proxy-owner")
 	var project models.Project
 	require.NoError(t, gdb.Where("org_id = ? AND name = ?", ou, "checkout").Take(&project).Error)

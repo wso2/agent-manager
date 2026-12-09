@@ -519,8 +519,8 @@ CREATE TABLE mod_ai_gateway_artifacts (
     created_at TIMESTAMPTZ NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
     CONSTRAINT pk_mod_ai_gateway_artifacts PRIMARY KEY (id),
-    CONSTRAINT uq_mod_ai_gateway_artifacts_org_id_handle UNIQUE (org_id, handle),
-    CONSTRAINT uq_mod_ai_gateway_artifacts_org_id_name_version UNIQUE (org_id, name, version),
+    CONSTRAINT uq_mod_ai_gateway_artifacts_org_id_kind_handle UNIQUE (org_id, kind, handle),
+    CONSTRAINT uq_mod_ai_gateway_artifacts_org_id_kind_name_version UNIQUE (org_id, kind, name, version),
     CONSTRAINT uq_mod_ai_gateway_artifacts_org_id_id UNIQUE (org_id, id),
     CONSTRAINT ck_mod_ai_gateway_artifacts_1 CHECK (kind IN ('RestApi', 'WebSubAPI', 'LlmProvider', 'LlmProxy', 'Agent', 'McpProxy', 'McpProxyMapping'))
 );
@@ -579,20 +579,31 @@ CREATE TABLE mod_ai_gateway_llm_provider_templates (
     CONSTRAINT pk_mod_ai_gateway_llm_provider_templates PRIMARY KEY (org_id, template_handle)
 );
 CREATE TABLE mod_ai_gateway_llm_providers (
-    id UUID NOT NULL,
+    provider_id UUID NOT NULL,
     org_id UUID NOT NULL,
-    description TEXT,
-    template_handle VARCHAR(255) NOT NULL,
-    openapi_spec TEXT,
-    model_list TEXT,
-    status VARCHAR(20) NOT NULL,
-    configuration JSONB NOT NULL,
+    context VARCHAR(255),
+    vhost VARCHAR(255),
+    resilience JSONB,
+    access_control JSONB,
+    rate_limiting JSONB,
+    policies JSONB,
+    security JSONB,
     created_by VARCHAR(255),
-    CONSTRAINT pk_mod_ai_gateway_llm_providers PRIMARY KEY (id),
-    CONSTRAINT uq_mod_ai_gateway_llm_providers_org_id_id UNIQUE (org_id, id),
-    CONSTRAINT fk_mod_ai_gateway_llm_providers_org_id_id FOREIGN KEY (org_id, id) REFERENCES mod_ai_gateway_artifacts (org_id, id) ON DELETE CASCADE
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_llm_providers PRIMARY KEY (provider_id),
+    CONSTRAINT uq_mod_ai_gateway_llm_providers_org_id_provider_id UNIQUE (org_id, provider_id),
+    CONSTRAINT fk_mod_ai_gateway_llm_providers_org_id_provider_id FOREIGN KEY (org_id, provider_id) REFERENCES mod_ai_gateway_artifacts (org_id, id) ON DELETE CASCADE
 );
-CREATE INDEX idx_mod_ai_gateway_llm_providers_template_handle ON mod_ai_gateway_llm_providers (template_handle);
+CREATE TABLE mod_ai_gateway_llm_provider_teardowns (
+    provider_id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    gateways JSONB NOT NULL,
+    last_error VARCHAR(2000),
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_llm_provider_teardowns PRIMARY KEY (provider_id)
+);
 CREATE TABLE mod_ai_gateway_llm_proxies (
     id UUID NOT NULL,
     org_id UUID NOT NULL,
@@ -605,8 +616,7 @@ CREATE TABLE mod_ai_gateway_llm_proxies (
     created_by VARCHAR(255),
     CONSTRAINT pk_mod_ai_gateway_llm_proxies PRIMARY KEY (id),
     CONSTRAINT uq_mod_ai_gateway_llm_proxies_org_id_id UNIQUE (org_id, id),
-    CONSTRAINT fk_mod_ai_gateway_llm_proxies_org_id_id FOREIGN KEY (org_id, id) REFERENCES mod_ai_gateway_artifacts (org_id, id) ON DELETE CASCADE,
-    CONSTRAINT fk_mod_ai_gateway_llm_proxies_org_id_provider_id FOREIGN KEY (org_id, provider_id) REFERENCES mod_ai_gateway_llm_providers (org_id, id)
+    CONSTRAINT fk_mod_ai_gateway_llm_proxies_org_id_id FOREIGN KEY (org_id, id) REFERENCES mod_ai_gateway_artifacts (org_id, id) ON DELETE CASCADE
 );
 CREATE INDEX idx_mod_ai_gateway_llm_proxies_org_id_project_id ON mod_ai_gateway_llm_proxies (org_id, project_id);
 CREATE INDEX idx_mod_ai_gateway_llm_proxies_provider_id ON mod_ai_gateway_llm_proxies (provider_id);
@@ -947,7 +957,7 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
     PRIMARY KEY (component, version)
 );
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('core', '001_baseline', '81ca7b7e524cb70612722db7ade8b352254eb758a92264604c5795442fcf5071', CURRENT_TIMESTAMP);
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', '59606459c6dfa74ef7c53c7e3ce2c293dcf7aa9a1441b87f3de037e6d048ef49', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', 'fd75a6c0812bde6273436b8a44a917bff47b53376ca812a4216fe48d4017e903', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', 'c8efe4448c8fbacbf0d3104fb39114d768b4a3fb38f5779d956ece8535eef9b1', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', 'fb8e6b30574a217b56f01a675c2eb57408f8614ddefe4c2517a2492fa1deb649', CURRENT_TIMESTAMP);
 

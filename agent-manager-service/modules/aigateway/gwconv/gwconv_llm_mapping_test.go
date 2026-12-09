@@ -61,104 +61,51 @@ func mapSecurity() *apiv1.SecurityConfig {
 	}
 }
 
-// Every field of a create-provider request survives into the response the API returns for it,
-// except the upstream credential, which comes back masked.
-func TestLLMProviderRequestRoundTripsToResponse(t *testing.T) {
-	req := &apiv1.CreateLLMProviderRequest{
-		Id: "openai", Name: "OpenAI", Description: mapPtr("desc"), Version: "v1", Context: "/openai",
-		Template: "openai-tpl", Openapi: mapPtr("openapi: 3.0.0"),
-		Upstream: apiv1.UpstreamConfig{
-			Main: &apiv1.UpstreamEndpoint{
-				Url: mapPtr("https://api.openai.com"), Ref: mapPtr("main-ref"),
-				Auth: &apiv1.UpstreamAuth{Type: "api-key", Header: mapPtr("Authorization"), Value: mapPtr("sk-secret")},
-			},
-			Sandbox: &apiv1.UpstreamEndpoint{Url: mapPtr("https://sandbox.openai.com")},
-		},
-		Resilience:     &apiv1.Resilience{Timeout: mapPtr("30s"), IdleTimeout: mapPtr("60s")},
-		AccessControl:  &apiv1.LLMAccessControl{Mode: "deny_all", Exceptions: []apiv1.RouteException{{Path: "/chat", Methods: []string{"POST"}}}},
-		Policies:       mapPolicies(),
-		RateLimiting:   mapRateLimiting(),
-		Security:       mapSecurity(),
-		ModelProviders: []apiv1.LLMModelProvider{{Id: "openai", Name: mapPtr("OpenAI"), Models: []apiv1.LLMModel{{Id: "gpt-4o", Name: mapPtr("GPT-4o"), Description: mapPtr("omni")}}}},
+// Every setting a gateway-config PUT names is applied to the provider and read back unchanged.
+func TestLLMProviderGatewayConfigRoundTrips(t *testing.T) {
+	req := apiv1.LlmProviderGatewayConfig{
+		Context:       mapPtr("/openai"),
+		Vhost:         mapPtr("llm.example.com"),
+		Resilience:    &apiv1.Resilience{Timeout: mapPtr("30s"), IdleTimeout: mapPtr("60s")},
+		AccessControl: &apiv1.LLMAccessControl{Mode: "deny_all", Exceptions: []apiv1.RouteException{{Path: "/chat", Methods: []string{"POST"}}}},
+		Policies:      mapPolicies(),
+		RateLimiting:  mapRateLimiting(),
+		Security:      mapSecurity(),
 	}
+	model := &gwmodels.LLMProvider{InCatalog: true}
+	ApplyLLMProviderGatewayConfig(model, req)
 
-	model := ConvertSpecToModelLLMProvider(req, "org")
-
-	assert.NotEqual(t, uuid.Nil, model.UUID)
-	assert.Equal(t, "openai-tpl", model.TemplateHandle)
-	assert.Equal(t, "desc", model.Description)
-	assert.Equal(t, "openapi: 3.0.0", model.OpenAPISpec)
 	cfg := model.Configuration
-	assert.Equal(t, "OpenAI", cfg.Name)
-	assert.Equal(t, "openai", cfg.Handle)
-	assert.Equal(t, "v1", cfg.Version)
 	assert.Equal(t, "/openai", *cfg.Context)
-	assert.Nil(t, cfg.VHost)
-	require.NotNil(t, cfg.Upstream.Main.Auth)
-	assert.Equal(t, "sk-secret", *cfg.Upstream.Main.Auth.Value, "a real credential is stored")
-	assert.Equal(t, "https://sandbox.openai.com", cfg.Upstream.Sandbox.URL)
-	assert.Nil(t, cfg.Upstream.Sandbox.Auth)
+	assert.Equal(t, "llm.example.com", *cfg.VHost)
 	assert.Equal(t, 50, cfg.RateLimiting.ProviderLevel.Global.Token.Count)
 	assert.Equal(t, "/chat", cfg.RateLimiting.ConsumerLevel.ResourceWise.Resources[0].Resource)
 
-	model.Artifact = &gwmodels.Artifact{Handle: "openai", Name: "OpenAI", Version: "v1"}
-	model.Status = "CREATED"
-	model.CreatedBy = "alice"
-	model.InCatalog = true
-	resp := ConvertModelToSpecLLMProviderResponse(model)
-
-	assert.Equal(t, model.UUID.String(), resp.Uuid)
-	assert.Equal(t, "openai", resp.Id)
-	assert.Equal(t, "OpenAI", resp.Name)
-	assert.Equal(t, "v1", resp.Version)
-	assert.Equal(t, "/openai", resp.Context)
-	assert.Equal(t, "openai-tpl", resp.Template)
-	assert.Equal(t, "CREATED", resp.Status)
-	assert.Equal(t, "alice", *resp.CreatedBy)
-	assert.True(t, *resp.InCatalog)
-	assert.Equal(t, req.Description, resp.Description)
-	assert.Equal(t, req.Openapi, resp.Openapi)
+	resp := LLMProviderGatewayConfig(model, []string{"gw-a"})
+	assert.Equal(t, req.Context, resp.Context)
+	assert.Equal(t, req.Vhost, resp.Vhost)
 	assert.Equal(t, req.Resilience, resp.Resilience)
 	assert.Equal(t, req.AccessControl, resp.AccessControl)
 	assert.Equal(t, req.Policies, resp.Policies)
 	assert.Equal(t, req.RateLimiting, resp.RateLimiting)
 	assert.Equal(t, req.Security, resp.Security)
-	assert.Equal(t, req.ModelProviders, resp.ModelProviders)
-	assert.Equal(t, req.Upstream.Sandbox, resp.Upstream.Sandbox)
-	assert.Equal(t, "https://api.openai.com", *resp.Upstream.Main.Url)
-	assert.Equal(t, "main-ref", *resp.Upstream.Main.Ref)
-	assert.Equal(t, redactedMarker, *resp.Upstream.Main.Auth.Value, "the credential must never be returned")
+	assert.True(t, *resp.InCatalog)
+	assert.Equal(t, []string{"gw-a"}, resp.Gateways)
 }
 
-// A minimal provider leaves every optional block unset in both directions.
-func TestLLMProviderMinimalRequestLeavesOptionalBlocksUnset(t *testing.T) {
-	model := ConvertSpecToModelLLMProvider(&apiv1.CreateLLMProviderRequest{Id: "p", Name: "P", Template: "t"}, "org")
-
-	cfg := model.Configuration
-	assert.Empty(t, model.Description)
-	assert.Nil(t, model.ModelProviders)
-	assert.Nil(t, cfg.Resilience)
-	assert.Nil(t, cfg.AccessControl)
-	assert.Nil(t, cfg.RateLimiting)
-	assert.Nil(t, cfg.Policies)
-	assert.Nil(t, cfg.Security)
-	assert.Nil(t, cfg.Upstream.Main)
-	assert.Nil(t, cfg.Upstream.Sandbox)
-
-	model.Artifact = &gwmodels.Artifact{}
-	model.Configuration.Upstream = nil
-	resp := ConvertModelToSpecLLMProviderResponse(model)
-
-	assert.Nil(t, resp.Description)
-	assert.Nil(t, resp.Openapi)
-	assert.Nil(t, resp.Resilience)
-	assert.Nil(t, resp.AccessControl)
-	assert.Nil(t, resp.RateLimiting)
-	assert.Nil(t, resp.Policies)
+// A PUT that omits a setting keeps the stored one; an empty provider reads as the root context, placed nowhere.
+func TestLLMProviderGatewayConfigKeepsOmittedSettings(t *testing.T) {
+	model := &gwmodels.LLMProvider{}
+	resp := LLMProviderGatewayConfig(model, nil)
+	assert.Equal(t, "/", *resp.Context)
+	assert.Empty(t, resp.Gateways)
 	assert.Nil(t, resp.Security)
-	assert.Nil(t, resp.ModelProviders)
-	assert.Equal(t, apiv1.UpstreamConfig{}, resp.Upstream)
-	assert.False(t, *resp.InCatalog)
+
+	ApplyLLMProviderGatewayConfig(model, apiv1.LlmProviderGatewayConfig{Security: mapSecurity()})
+	ApplyLLMProviderGatewayConfig(model, apiv1.LlmProviderGatewayConfig{Context: mapPtr("/x")})
+	require.NotNil(t, model.Configuration.Security, "an omitted setting keeps its value")
+	assert.Equal(t, "/x", *model.Configuration.Context)
+	assert.Nil(t, model.Configuration.Resilience)
 }
 
 // An update that echoes the masked credential keeps the stored one rather than saving the mask.

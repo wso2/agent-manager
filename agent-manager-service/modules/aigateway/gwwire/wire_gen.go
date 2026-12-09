@@ -35,8 +35,8 @@ func Initialize(db *gorm.DB, logger *slog.Logger, coreAPI modkit.CoreAPI, settin
 	if err != nil {
 		return nil, err
 	}
-	llmProviderKind := gwsvc.NewLLMProviderKind(db)
-	llmProxyKind := gwsvc.NewLLMProxyKind(db, gatewayRepository, deploymentRepository)
+	llmProviderKind := gwsvc.NewLLMProviderKind(db, coreAPI)
+	llmProxyKind := gwsvc.NewLLMProxyKind(db, coreAPI, gatewayRepository, deploymentRepository)
 	subscriptionPlans := gwsvc.NewSubscriptionPlans()
 	gatewayEventsService := gwsvc.NewGatewayEventsService(eventHub)
 	mcpProxyKind := gwsvc.NewMCPProxyKind(db, gatewayRepository, deploymentRepository, subscriptionPlans, gatewayEventsService)
@@ -58,7 +58,7 @@ func Initialize(db *gorm.DB, logger *slog.Logger, coreAPI modkit.CoreAPI, settin
 	envAgentModelMappingRepository := gwrepo.NewEnvAgentModelMappingRepository(db, coreAPI)
 	envAgentMCPMappingRepository := gwrepo.NewEnvAgentMCPMappingRepository(db)
 	agentEnvConfigVariableRepository := gwrepo.NewAgentEnvConfigVariableRepository(db, coreAPI)
-	llmProviderRepository := ProvideLLMProviderRepository(db, store)
+	llmProviderRepository := ProvideLLMProviderRepository(db, coreAPI)
 	mcpProxyRepository := ProvideMCPProxyRepository(db, coreAPI, store)
 	llmProxyRepository := ProvideLLMProxyRepository(db, store)
 	llmProxyService := gwsvc.NewLLMProxyService(llmProxyRepository, llmProviderRepository)
@@ -76,7 +76,7 @@ func Initialize(db *gorm.DB, logger *slog.Logger, coreAPI modkit.CoreAPI, settin
 	llmProviderTemplateConfigRepository := gwrepo.NewLLMProviderTemplateConfigRepo(db)
 	llmProviderTemplateConfigService := gwsvc.NewLLMProviderTemplateConfigService(llmProviderTemplateConfigRepository, coreAPI)
 	artifactRepository := ProvideArtifactRepository(db, store)
-	llmProviderService := gwsvc.NewLLMProviderService(db, llmProviderRepository, coreAPI, llmProxyRepository, artifactRepository, gatewayRepository, deploymentRepository, envAgentModelMappingRepository, llmProviderAPIKeyService)
+	llmProviderService := gwsvc.NewLLMProviderService(db, llmProviderRepository, llmProxyRepository, artifactRepository, gatewayRepository, deploymentRepository, envAgentModelMappingRepository, llmProviderAPIKeyService)
 	llmProviderDeploymentService := gwsvc.NewLLMProviderDeploymentService(txRunner, deploymentRepository, llmProviderRepository, gatewayRepository, gatewayEventsService, core)
 	permissions := gwsvc.NewPermissions()
 	llmController := gwctl.NewLLMController(llmProviderTemplateConfigService, llmProviderService, llmProxyService, llmProviderDeploymentService, llmProxyDeploymentService, artifactRepository, coreAPI, permissions)
@@ -281,8 +281,8 @@ func ProvideGatewayRepository(db *gorm.DB) gwrepo.GatewayRepository {
 	return gwrepo.NewGatewayRepo(db)
 }
 
-func ProvideLLMProviderRepository(db *gorm.DB, secrets modkit.Secrets) gwrepo.LLMProviderRepository {
-	return gwrepo.NewLLMProviderRepo(db, secrets)
+func ProvideLLMProviderRepository(db *gorm.DB, core modkit.CoreAPI) gwrepo.LLMProviderRepository {
+	return gwrepo.NewLLMProviderRepo(db, core)
 }
 
 func ProvideLLMProxyRepository(db *gorm.DB, secrets modkit.Secrets) gwrepo.LLMProxyRepository {

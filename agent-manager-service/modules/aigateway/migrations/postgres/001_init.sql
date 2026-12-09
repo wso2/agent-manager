@@ -156,8 +156,8 @@ CREATE TABLE mod_ai_gateway_artifacts (
     created_at TIMESTAMPTZ NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
     CONSTRAINT pk_mod_ai_gateway_artifacts PRIMARY KEY (id),
-    CONSTRAINT uq_mod_ai_gateway_artifacts_org_id_handle UNIQUE (org_id, handle),
-    CONSTRAINT uq_mod_ai_gateway_artifacts_org_id_name_version UNIQUE (org_id, name, version),
+    CONSTRAINT uq_mod_ai_gateway_artifacts_org_id_kind_handle UNIQUE (org_id, kind, handle),
+    CONSTRAINT uq_mod_ai_gateway_artifacts_org_id_kind_name_version UNIQUE (org_id, kind, name, version),
     CONSTRAINT uq_mod_ai_gateway_artifacts_org_id_id UNIQUE (org_id, id),
     CONSTRAINT ck_mod_ai_gateway_artifacts_1 CHECK (kind IN ('RestApi', 'WebSubAPI', 'LlmProvider', 'LlmProxy', 'Agent', 'McpProxy', 'McpProxyMapping'))
 );
@@ -220,20 +220,32 @@ CREATE TABLE mod_ai_gateway_llm_provider_templates (
 );
 
 CREATE TABLE mod_ai_gateway_llm_providers (
-    id UUID NOT NULL,
+    provider_id UUID NOT NULL,
     org_id UUID NOT NULL,
-    description TEXT,
-    template_handle VARCHAR(255) NOT NULL,
-    openapi_spec TEXT,
-    model_list TEXT,
-    status VARCHAR(20) NOT NULL,
-    configuration JSONB NOT NULL,
+    context VARCHAR(255),
+    vhost VARCHAR(255),
+    resilience JSONB,
+    access_control JSONB,
+    rate_limiting JSONB,
+    policies JSONB,
+    security JSONB,
     created_by VARCHAR(255),
-    CONSTRAINT pk_mod_ai_gateway_llm_providers PRIMARY KEY (id),
-    CONSTRAINT uq_mod_ai_gateway_llm_providers_org_id_id UNIQUE (org_id, id),
-    CONSTRAINT fk_mod_ai_gateway_llm_providers_org_id_id FOREIGN KEY (org_id, id) REFERENCES mod_ai_gateway_artifacts (org_id, id) ON DELETE CASCADE
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_llm_providers PRIMARY KEY (provider_id),
+    CONSTRAINT uq_mod_ai_gateway_llm_providers_org_id_provider_id UNIQUE (org_id, provider_id),
+    CONSTRAINT fk_mod_ai_gateway_llm_providers_org_id_provider_id FOREIGN KEY (org_id, provider_id) REFERENCES mod_ai_gateway_artifacts (org_id, id) ON DELETE CASCADE
 );
-CREATE INDEX idx_mod_ai_gateway_llm_providers_template_handle ON mod_ai_gateway_llm_providers (template_handle);
+
+CREATE TABLE mod_ai_gateway_llm_provider_teardowns (
+    provider_id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    gateways JSONB NOT NULL,
+    last_error VARCHAR(2000),
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_llm_provider_teardowns PRIMARY KEY (provider_id)
+);
 
 CREATE TABLE mod_ai_gateway_llm_proxies (
     id UUID NOT NULL,
@@ -247,8 +259,7 @@ CREATE TABLE mod_ai_gateway_llm_proxies (
     created_by VARCHAR(255),
     CONSTRAINT pk_mod_ai_gateway_llm_proxies PRIMARY KEY (id),
     CONSTRAINT uq_mod_ai_gateway_llm_proxies_org_id_id UNIQUE (org_id, id),
-    CONSTRAINT fk_mod_ai_gateway_llm_proxies_org_id_id FOREIGN KEY (org_id, id) REFERENCES mod_ai_gateway_artifacts (org_id, id) ON DELETE CASCADE,
-    CONSTRAINT fk_mod_ai_gateway_llm_proxies_org_id_provider_id FOREIGN KEY (org_id, provider_id) REFERENCES mod_ai_gateway_llm_providers (org_id, id)
+    CONSTRAINT fk_mod_ai_gateway_llm_proxies_org_id_id FOREIGN KEY (org_id, id) REFERENCES mod_ai_gateway_artifacts (org_id, id) ON DELETE CASCADE
 );
 CREATE INDEX idx_mod_ai_gateway_llm_proxies_org_id_project_id ON mod_ai_gateway_llm_proxies (org_id, project_id);
 CREATE INDEX idx_mod_ai_gateway_llm_proxies_provider_id ON mod_ai_gateway_llm_proxies (provider_id);

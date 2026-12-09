@@ -65,7 +65,8 @@ func (module) Manifest() modkit.Manifest {
 		Permissions: perms,
 		RoleGrants:  gwperm.RoleGrants,
 		Subscribes: []string{
-			modkit.EventAgentDeleted, subplanv1.SubscriptionChanged.Name(),
+			modkit.EventAgentDeleted, modkit.EventLLMProviderUpdated, modkit.EventLLMProviderDeleted,
+			subplanv1.SubscriptionChanged.Name(),
 		},
 		AuditActions: gwaudit.Actions,
 		Workloads:    workloads,
@@ -143,6 +144,7 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	modkit.On(rt, subplanv1.SubscriptionChanged, gwsvc.SubscriptionChangeHandler(gw.SubscriptionPlans.Source,
 		gwsvc.NewSubscriptionArtifacts(rt.DB()), broadcaster, broadcaster))
 	subscribeAgentTeardown(rt, gw.AgentGateway)
+	subscribeLLMProviders(rt, gw.LLMProviderDeploymentService)
 	gwapi.RegisterRoutes(gwapi.NewModuleRouter(rt), gw)
 	gwapi.RegisterInternalRoutes(gwapi.NewModuleInternalRouter(rt), gw)
 	(&gwmcp.Tools{

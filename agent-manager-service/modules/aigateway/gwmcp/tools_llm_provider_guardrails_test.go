@@ -255,8 +255,8 @@ type catalogMock struct{ *MockToolsetHandler }
 
 func (catalogMock) ListLLMProviders(context.Context, string, int, int) ([]*gwmodels.LLMProvider, int, error) {
 	return []*gwmodels.LLMProvider{
-		{InCatalog: true, Artifact: &gwmodels.Artifact{Handle: "in-catalog"}},
-		{InCatalog: false, Artifact: &gwmodels.Artifact{Handle: "out-of-catalog"}},
+		{InCatalog: true, Configuration: gwmodels.LLMProviderConfig{Handle: "in-catalog"}},
+		{InCatalog: false, Configuration: gwmodels.LLMProviderConfig{Handle: "out-of-catalog"}},
 	}, 2, nil
 }
 
@@ -280,7 +280,7 @@ func TestLLMProviderOutputOffersOnlyAttachableIdentifiers(t *testing.T) {
 		if !strings.Contains(text, `"in_catalog":true`) {
 			t.Errorf("%s does not say the provider is in the catalog: %s", tool, text)
 		}
-		if tool == "list_llm_providers" && !strings.Contains(text, `"id":"out-of-catalog","name":"","template":"","status":"","in_catalog":false`) {
+		if tool == "list_llm_providers" && !strings.Contains(text, `"id":"out-of-catalog","name":"","template":"","in_catalog":false`) {
 			t.Errorf("list does not flag the provider out of the catalog: %s", text)
 		}
 	}

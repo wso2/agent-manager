@@ -19,17 +19,14 @@
 package gwctl_test
 
 import (
-	"context"
-	"encoding/json"
+	"fmt"
 	"net/http"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
-	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconv"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 )
@@ -59,42 +56,45 @@ func llmProviderDoc(handle string, gateways ...string) map[string]any {
 	}
 }
 
-// seedProviderErr stores a provider document's gateway half through the gateway's own provider service, as the
-// gateway's provider routes did before the core took the provider documents over. The gateway keeps its
-// providers until it reads them from the core; until then its tests seed them this way.
+// providerGatewayFields are the fields of a provider document's spec that are the gateway's: seedProviderErr puts
+// them through the gateway-config route, and the rest through the core's provider route.
+var providerGatewayFields = map[string]bool{
+	"context": true, "vhost": true, "resilience": true, "accessControl": true, "rateLimiting": true,
+	"policies": true, "security": true, "inCatalog": true, "gateways": true,
+}
+
+// seedProviderErr stores a provider document as a client does: the provider through the core's route, then its
+// gateway settings and placement through the gateway's gateway-config route. It returns the provider as the gateway
+// reads it.
 func seedProviderErr(t *testing.T, a *routeAPI, doc map[string]any) (*gwmodels.LLMProvider, error) {
 	t.Helper()
 	spec, _ := doc["spec"].(map[string]any)
-	raw, err := json.Marshal(spec)
-	require.NoError(t, err)
-	var req apiv1.CreateLLMProviderRequest
-	require.NoError(t, json.Unmarshal(raw, &req))
-	req.Id, _ = doc["metadata"].(map[string]any)["name"].(string)
-	req.Name, _ = spec["displayName"].(string)
+	handle, _ := doc["metadata"].(map[string]any)["name"].(string)
+	coreSpec := map[string]any{}
+	gatewayConfig := map[string]any{}
+	for k, v := range spec {
+		switch {
+		case providerGatewayFields[k]:
+			gatewayConfig[k] = v
+		case k != "version":
+			coreSpec[k] = v
+		}
+	}
+	coreDoc := map[string]any{
+		"apiVersion": doc["apiVersion"], "kind": doc["kind"], "metadata": map[string]any{"name": handle}, "spec": coreSpec,
+	}
+	if rec := a.do(http.MethodPost, "/llm-providers", coreDoc); rec.Code != http.StatusCreated {
+		return nil, fmt.Errorf("create the provider: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := a.do(http.MethodPut, llmProviderGatewayConfigPath(handle), gatewayConfig); rec.Code != http.StatusOK {
+		return nil, fmt.Errorf("set the provider's gateway config: %d %s", rec.Code, rec.Body.String())
+	}
+	return aigateway.Current().LLMProviderService.Get(handle, a.org)
+}
 
-	gw := aigateway.Current()
-	ctx := modkit.WithOrgID(context.Background(), a.org)
-	gateways, err := gw.LLMProviderService.ResolveGatewayHandles(a.org, req.Gateways)
-	if err != nil {
-		return nil, err
-	}
-	provider := gwconv.ConvertSpecToModelLLMProvider(&req, a.org)
-	var created *gwmodels.LLMProvider
-	if len(gateways) > 0 {
-		resp, err := gw.LLMProviderService.CreateAndDeploy(ctx, a.org, "system", provider, gateways, gw.LLMProviderDeploymentService)
-		if err != nil {
-			return nil, err
-		}
-		created = resp.Provider
-	} else if created, err = gw.LLMProviderService.Create(ctx, a.org, "system", provider); err != nil {
-		return nil, err
-	}
-	if inCatalog, _ := spec["inCatalog"].(bool); inCatalog {
-		if _, err := gw.LLMProviderService.UpdateCatalogStatus(created.UUID.String(), a.org, true); err != nil {
-			return nil, err
-		}
-	}
-	return created, nil
+// llmProviderGatewayConfigPath is the gateway-config route of the provider with the handle.
+func llmProviderGatewayConfigPath(handle string) string {
+	return "/llm-providers/" + handle + "/gateway-config"
 }
 
 // seedProvider is seedProviderErr for a provider that must be stored; it returns its document's metadata.
@@ -103,18 +103,13 @@ func seedProvider(t *testing.T, a *routeAPI, doc map[string]any) apiv1.LlmProvid
 	created, err := seedProviderErr(t, a, doc)
 	require.NoError(t, err)
 	uid := created.UUID.String()
-	return apiv1.LlmProviderDocument{Metadata: apiv1.DocumentMetadata{Name: created.Artifact.Handle, Uid: &uid}}
+	return apiv1.LlmProviderDocument{Metadata: apiv1.DocumentMetadata{Name: created.Configuration.Handle, Uid: &uid}}
 }
 
 // undeployProvider takes the provider off every gateway it is placed on.
 func undeployProvider(t *testing.T, a *routeAPI, uid string) {
 	t.Helper()
-	gw := aigateway.Current()
-	existing, err := gw.LLMProviderService.Get(uid, a.org)
-	require.NoError(t, err)
-	_, err = gw.LLMProviderService.UpdateAndSync(modkit.WithOrgID(context.Background(), a.org), uid, a.org, existing,
-		[]string{}, gw.LLMProviderDeploymentService)
-	require.NoError(t, err)
+	expect(t, a.do(http.MethodPut, llmProviderGatewayConfigPath(uid), map[string]any{"gateways": []string{}}), http.StatusOK)
 }
 
 // llmCreateProvider stores a provider on the built-in openai template, placed on gateways (handles).

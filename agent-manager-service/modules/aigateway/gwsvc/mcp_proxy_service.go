@@ -1519,8 +1519,8 @@ var errMCPIdentityOnSelfHostedGateway = fmt.Errorf("%w: Agent Identity isn't ava
 // validateMCPEndpointPlacement resolves the egress gateway for every (endpoint, environment)
 // binding before the save's transaction opens, so a caller-supplied gatewayId that cannot host
 // the binding fails the request before any row is locked. The deploy step in the transaction
-// raises the same 400 and rolls the save back. Mirrors CreateAndDeploy's pre-Create placement
-// check for LLM providers. It performs DB reads, so call it outside a transaction.
+// raises the same 400 and rolls the save back. Mirrors the placement check an LLM provider's
+// gateway config save makes first. It performs DB reads, so call it outside a transaction.
 //
 // Only the fatal placement errors are enforced here; every other outcome (no gateway mapped
 // yet, transient lookup failures) is left to the deploy step. Those outcomes still count as

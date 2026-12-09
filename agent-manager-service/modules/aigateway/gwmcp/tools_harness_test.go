@@ -90,8 +90,9 @@ func (m *MockToolsetHandler) ListLLMProviders(
 ) ([]*gwmodels.LLMProvider, int, error) {
 	m.recordCall("ListLLMProviders", ouID, limit, offset)
 	p := &gwmodels.LLMProvider{
-		TemplateHandle: testTemplateID, Status: "deployed", InCatalog: true,
-		Artifact: &gwmodels.Artifact{Handle: testProviderID, Name: "Test Provider"},
+		TemplateHandle: testTemplateID, InCatalog: true,
+		Configuration: gwmodels.LLMProviderConfig{Handle: testProviderID, Name: "Test Provider"},
+		Artifact:      &gwmodels.Artifact{Handle: testProviderID, Name: testProviderID},
 	}
 	return []*gwmodels.LLMProvider{p}, 1, nil
 }
@@ -139,9 +140,10 @@ func (m *MockToolsetHandler) GetLLMProvider(
 func testLLMProvider(providerID string) *gwmodels.LLMProvider {
 	authType, header, value := "api-key", "Authorization", testSecret
 	return &gwmodels.LLMProvider{
-		TemplateHandle: testTemplateID, Status: "deployed", InCatalog: true,
-		Artifact: &gwmodels.Artifact{Handle: providerID, Name: "Test Provider"},
+		TemplateHandle: testTemplateID, InCatalog: true,
+		Artifact: &gwmodels.Artifact{Handle: providerID, Name: providerID},
 		Configuration: gwmodels.LLMProviderConfig{
+			Handle: providerID, Name: "Test Provider",
 			Version: "v1.0",
 			Upstream: &gwmodels.UpstreamConfig{Main: &gwmodels.UpstreamEndpoint{
 				URL:  "https://api.openai.com/v1",

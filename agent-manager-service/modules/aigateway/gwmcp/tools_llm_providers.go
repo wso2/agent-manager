@@ -79,7 +79,6 @@ type llmProviderItem struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
 	Template string `json:"template"`
-	Status   string `json:"status"`
 	// InCatalog is false for a provider taken out of the catalog, which agents
 	// cannot be attached to.
 	InCatalog bool `json:"in_catalog"`
@@ -627,15 +626,12 @@ var nonGuardrailPolicies = map[string]bool{
 }
 
 func toLLMProviderItem(p *gwmodels.LLMProvider) llmProviderItem {
-	item := llmProviderItem{
+	return llmProviderItem{
+		ID:        p.Configuration.Handle,
+		Name:      p.Configuration.Name,
 		Template:  p.TemplateHandle,
-		Status:    p.Status,
 		InCatalog: p.InCatalog,
 	}
-	if p.Artifact != nil {
-		item.ID, item.Name = p.Artifact.Handle, p.Artifact.Name
-	}
-	return item
 }
 
 func validateGuardrails(guardrails []guardrailInput) error {

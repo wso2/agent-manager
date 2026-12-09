@@ -24,7 +24,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
@@ -100,36 +99,6 @@ func TestLLMRoutesTemplateGatewayConfigOfAMissingTemplate(t *testing.T) {
 		require.Equal(t, http.StatusNotFound, rec.Code, "%s: %s", method, rec.Body.String())
 		require.Equal(t, "LLM provider template not found", errorMessage(t, rec))
 	}
-}
-
-// A provider on an org template inherits the template's upstream, read from the core.
-func TestLLMRoutesProviderInheritsTheCoreTemplate(t *testing.T) {
-	a := newRouteAPI(t)
-	handle := unique("inherit-tpl")
-	expect(t, a.do(http.MethodPost, llmTemplatesPath, llmTemplateDoc(handle, map[string]any{
-		"displayName": "Inherited",
-		"metadata": map[string]any{
-			"endpointUrl": "https://llm.example.com/v1",
-			"auth":        map[string]any{"type": "api-key", "header": "x-llm-key"},
-		},
-	})), http.StatusCreated)
-
-	provider := unique("on-tpl")
-	doc := llmProviderDoc(provider)
-	spec := doc["spec"].(map[string]any)
-	spec["template"] = handle
-	spec["upstream"] = map[string]any{"main": map[string]any{"auth": map[string]any{"value": "sk-test"}}}
-	created, err := seedProviderErr(t, a, doc)
-	require.NoError(t, err)
-	main := created.Configuration.Upstream.Main
-	require.NotNil(t, main)
-	require.Equal(t, "https://llm.example.com/v1", main.URL)
-	require.Equal(t, "x-llm-key", *main.Auth.Header)
-
-	doc = llmProviderDoc(unique("on-missing"))
-	doc["spec"].(map[string]any)["template"] = unique("no-such-tpl")
-	_, err = seedProviderErr(t, a, doc)
-	require.ErrorIs(t, err, gwerr.ErrLLMProviderTemplateNotFound)
 }
 
 // The gateway settings need the gateway's own permissions, not the core template's.

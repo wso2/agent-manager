@@ -37,9 +37,8 @@ import (
 )
 
 // Paths of the upstream credential of each kind of row.
-func LLMProvider(id uuid.UUID) string { return "llm-providers/" + id.String() + "/upstream-auth" }
-func LLMProxy(id uuid.UUID) string    { return "llm-proxies/" + id.String() + "/upstream-auth" }
-func A2AProxy(id uuid.UUID) string    { return "a2a-proxies/" + id.String() + "/upstream-auth" }
+func LLMProxy(id uuid.UUID) string { return "llm-proxies/" + id.String() + "/upstream-auth" }
+func A2AProxy(id uuid.UUID) string { return "a2a-proxies/" + id.String() + "/upstream-auth" }
 
 // MCPEndpoint is the path of an MCP proxy endpoint's upstream credential. An
 // update re-creates the proxy's endpoints, so the path names the endpoint by

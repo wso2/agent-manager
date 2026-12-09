@@ -677,7 +677,7 @@ func renderLLMProxy(proxy *gwmodels.LLMProxy, provider *gwmodels.LLMProvider) (s
 
 	// Build provider reference
 	providerRef := LLMProxyDeploymentProvider{
-		ID: provider.Artifact.Handle,
+		ID: provider.Configuration.Handle,
 	}
 
 	// Add upstream auth if configured

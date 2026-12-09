@@ -5331,6 +5331,119 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /llm-providers/{providerId}/gateway-config:
+    parameters:
+      - name: providerId
+        in: path
+        required: true
+        description: Provider handle or UUID
+        schema:
+          type: string
+
+    get:
+      x-amp-module: ai-gateway
+      tags:
+        - LLM Providers
+      summary: Get an LLM provider's gateway settings
+      description: >-
+        The AI Gateway's settings of the provider and the gateways it is placed on. A provider the gateway has no
+        settings of yet answers the defaults, placed nowhere.
+      operationId: getLLMProviderGatewayConfig
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: The provider's gateway settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LlmProviderGatewayConfig"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Provider not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+    put:
+      x-amp-module: ai-gateway
+      tags:
+        - LLM Providers
+      summary: Set an LLM provider's gateway settings
+      description: >-
+        Save the AI Gateway's settings of the provider and, with gateways, its placement. An omitted setting keeps
+        its value. The gateways the provider stays on are redeployed with the new settings.
+      operationId: updateLLMProviderGatewayConfig
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LlmProviderGatewayConfig"
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: The provider's gateway settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LlmProviderGatewayConfig"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Provider not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: The settings clash with another artifact on a gateway
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /llm-providers/{providerId}/consumers:
     parameters:
       - name: providerId
@@ -12051,206 +12164,60 @@ components:
     # ============================================
     # LLM PROVIDER SCHEMAS
     # ============================================
-    CreateLLMProviderRequest:
+    LlmProviderGatewayConfig:
       type: object
-      required:
-        - id
-        - name
-        - version
-        - context
-        - template
-        - upstream
+      description: >-
+        The AI Gateway's settings of a core LLM provider: how gateways expose it and which gateways it is placed on.
+        The provider's upstream, template and models are the core's (PUT /llm-providers/{providerId}); a deployment
+        combines these settings with the upstream the provider has when a gateway pulls it, so an upstream change
+        redeploys the provider everywhere it is placed, and a restored deployment keeps its settings with the current
+        upstream.
       properties:
-        id:
-          type: string
-          description: Unique identifier for the LLM provider
-          example: openai-provider
-        name:
-          type: string
-          description: Human-readable name of the LLM provider
-          example: OpenAI Provider
-        description:
-          type: string
-          description: Description of the LLM provider
-          example: OpenAI GPT-4 provider for production
-        version:
-          type: string
-          description: Version of the LLM provider
-          pattern: '^v\d+\.\d+$'
-          example: v1.0
         context:
           type: string
-          description: API context path (must start with /, no trailing slash)
+          description: API context path (must start with /, no trailing slash). An absent one is /.
           pattern: '^\/([a-zA-Z0-9_\-\/]*[^\/])?$'
           default: /
           example: /openai
-        template:
+        vhost:
           type: string
-          description: Template identifier being used
-          example: openai
-        upstream:
-          $ref: "#/components/schemas/UpstreamConfig"
+          description: Virtual host the provider is served on; the gateway's own when absent.
         resilience:
           $ref: "#/components/schemas/Resilience"
         accessControl:
           $ref: "#/components/schemas/LLMAccessControl"
-        policies:
-          type: array
-          description: List of policies applied to this provider
-          items:
-            $ref: "#/components/schemas/LLMPolicy"
-        openapi:
-          type: string
-          description: Custom OpenAPI specification (YAML or JSON)
-        modelProviders:
-          type: array
-          description: List of model providers and their models
-          items:
-            $ref: "#/components/schemas/LLMModelProvider"
         rateLimiting:
           $ref: "#/components/schemas/LLMRateLimitingConfig"
-        security:
-          $ref: "#/components/schemas/SecurityConfig"
-        gateways:
-          type: array
-          items:
-            type: string
-            format: uuid
-    UpdateLLMProviderRequest:
-      type: object
-      minProperties: 1
-      properties:
-        name:
-          type: string
-          description: Updated human-readable name
-        description:
-          type: string
-          description: Updated description
-        version:
-          type: string
-          description: Updated version
-          pattern: '^v\d+\.\d+$'
-        context:
-          type: string
-          description: Updated API context path
-          pattern: '^\/([a-zA-Z0-9_\-\/]*[^\/])?$'
-        template:
-          type: string
-          description: Updated template identifier
-        upstream:
-          $ref: "#/components/schemas/UpstreamConfig"
-        resilience:
-          $ref: "#/components/schemas/Resilience"
-        accessControl:
-          $ref: "#/components/schemas/LLMAccessControl"
         policies:
           type: array
-          description: Updated list of policies
+          description: Policies applied to the provider
           items:
             $ref: "#/components/schemas/LLMPolicy"
-        openapi:
-          type: string
-          description: Updated OpenAPI specification
-        modelProviders:
-          type: array
-          description: Updated model providers list
-          items:
-            $ref: "#/components/schemas/LLMModelProvider"
-        rateLimiting:
-          $ref: "#/components/schemas/LLMRateLimitingConfig"
         security:
           $ref: "#/components/schemas/SecurityConfig"
-        gateways:
-          type: array
-          items:
-            type: string
-            format: uuid
-    LLMProviderResponse:
-      type: object
-      required:
-        - uuid
-        - id
-        - name
-        - version
-        - context
-        - template
-        - upstream
-        - status
-      properties:
-        uuid:
-          type: string
-          description: UUID of the llm provider
-        id:
-          type: string
-          description: Unique identifier for the LLM provider
-        name:
-          type: string
-          description: Human-readable name of the LLM provider
-        description:
-          type: string
-          description: Provider description
-        createdBy:
-          type: string
-          description: User who created the provider
-          readOnly: true
-        version:
-          type: string
-          description: Version of the LLM provider
-        context:
-          type: string
-          description: API context path
-        template:
-          type: string
-          description: Template identifier
-        upstream:
-          $ref: "#/components/schemas/UpstreamConfig"
-        resilience:
-          $ref: "#/components/schemas/Resilience"
-        accessControl:
-          $ref: "#/components/schemas/LLMAccessControl"
-        policies:
-          type: array
-          description: List of policies applied to this provider
-          items:
-            $ref: "#/components/schemas/LLMPolicy"
-        openapi:
-          type: string
-          description: OpenAPI specification
-        modelProviders:
-          type: array
-          description: List of model providers
-          items:
-            $ref: "#/components/schemas/LLMModelProvider"
-        rateLimiting:
-          $ref: "#/components/schemas/LLMRateLimitingConfig"
-        security:
-          $ref: "#/components/schemas/SecurityConfig"
-        status:
-          type: string
-          description: Provider status
-          enum:
-            - pending
-            - deployed
-            - failed
-        gateways:
-          type: array
-          items:
-            type: string
-            format: uuid
         inCatalog:
           type: boolean
-          description: Whether the provider is available in the catalog
-          example: true
-        createdAt:
-          type: string
-          format: date-time
-          description: Timestamp when the resource was created
+          description: Whether the provider is published to the catalog. Absent on a PUT leaves it as it is.
+        gateways:
+          type: array
+          description: >-
+            Handles (metadata.name) of the gateways the provider is placed on; a read returns handles too. A UUID is
+            refused. Absent on a PUT leaves the placement alone; an empty list undeploys it everywhere. Declaring a
+            list that differs from the placement needs ai_gateway:llm_provider_gateway:deploy as well. An unknown
+            gateway, or one listed twice, is refused with 400 before anything is written. A gateway that fails to
+            deploy or undeploy is reported in warnings, and the settings are still saved.
+          items:
+            type: string
+            minLength: 3
+            maxLength: 64
+            pattern: ^[a-z0-9-]+$
+            example: prod-egress
+        warnings:
+          type: array
           readOnly: true
-        updatedAt:
-          type: string
-          format: date-time
-          description: Timestamp when the resource was last updated
-          readOnly: true
+          description: The gateways a PUT failed to deploy the provider to or remove it from.
+          items:
+            type: string
 
     # ============================================
     # LLM PROXY SCHEMAS

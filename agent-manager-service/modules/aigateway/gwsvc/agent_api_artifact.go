@@ -87,7 +87,20 @@ func ensureAgentEnvAPIArtifact(
 	}
 	// A savepoint inside a caller's transaction, so losing the insert race does not abort it.
 	err = db.Transaction(func(tx *gorm.DB) error {
-		return artifactRepo.Create(tx, artifact)
+		if err := artifactRepo.Create(tx, artifact); err != nil {
+			return err
+		}
+		// Handles are unique per kind only, so an artifact of the agent's other kind under the handle, created
+		// meanwhile, is refused here: the savepoint rolls this one back and the winner is read below.
+		var others int64
+		if err := tx.Model(&gwmodels.Artifact{}).Where("org_id = ? AND handle = ? AND kind IN ? AND id <> ?",
+			ouID, handle, gwmodels.AgentArtifactKinds, artifactUUID).Count(&others).Error; err != nil {
+			return err
+		}
+		if others > 0 {
+			return fmt.Errorf("agent API artifact handle %q exists with another kind", handle)
+		}
+		return nil
 	})
 	if err != nil {
 		existing, getErr := artifactRepo.GetByHandle(handle, ouID)

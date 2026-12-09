@@ -34,6 +34,10 @@ func registerLLMProviderGatewayRoutes(rr Router, ctrl gwctl.LLMController) {
 	rr.HandleFuncWithValidationAndAuthz("PUT /llm-provider-templates/{templateId}/gateway-config", gwperm.LLMProviderGatewayUpdate,
 		ctrl.UpdateLLMProviderTemplateGatewayConfig)
 
+	rr.HandleFuncWithValidationAndAuthz("GET /llm-providers/{providerId}/gateway-config", gwperm.LLMProviderGatewayRead,
+		ctrl.GetLLMProviderGatewayConfig)
+	rr.HandleFuncWithValidationAndAuthz("PUT /llm-providers/{providerId}/gateway-config", gwperm.LLMProviderGatewayUpdate,
+		rr.Track("amp.connections.create-llm-provider", actionDims("updated-llm-provider"), ctrl.UpdateLLMProviderGatewayConfig))
 	rr.HandleFuncWithValidationAndAuthz("GET /llm-providers/policies", gwperm.LLMProviderGatewayRead, ctrl.ListAvailableLLMPolicies)
 	rr.HandleFuncWithValidationAndAuthz("GET /llm-providers/{providerId}/consumers", gwperm.LLMProviderGatewayRead, ctrl.ListLLMProviderConsumers)
 }

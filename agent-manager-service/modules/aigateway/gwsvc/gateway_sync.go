@@ -98,7 +98,7 @@ func (s *GatewayInternalAPIService) FetchDeploymentBatch(
 		if !ok {
 			continue
 		}
-		resolved, err := s.resolveSecretsFor(ctx, ouID, kind, string(c.Content))
+		resolved, err := s.resolveSecretsFor(ctx, ouID, kind, c.ArtifactUUID, string(c.Content))
 		if err != nil {
 			slog.Error("GatewayInternalAPIService: leaving a deployment out of the gateway's batch: its secrets can't be resolved",
 				"deploymentID", c.DeploymentID, "artifactUUID", c.ArtifactUUID, "gatewayID", gatewayID, "error", err)
@@ -112,16 +112,35 @@ func (s *GatewayInternalAPIService) FetchDeploymentBatch(
 }
 
 // resolveSecretsFor reads the organization's secrets a deployment's YAML refers to, by the kind the gateway knows
-// the artifact as.
-func (s *GatewayInternalAPIService) resolveSecretsFor(ctx context.Context, ouID, gatewayKind, content string) (string, error) {
+// the artifact as. An LLM provider's deployment holds its gateway config only: it gets the provider's current
+// upstream, with its credential, from the core.
+func (s *GatewayInternalAPIService) resolveSecretsFor(
+	ctx context.Context, ouID, gatewayKind string, artifactUUID uuid.UUID, content string,
+) (string, error) {
 	switch gatewayKind {
 	case gwmodels.KindLLMProvider:
-		return s.resolveSecretsInYAML(ctx, ouID, content, "upstream.auth")
+		return s.completeLLMProvider(ctx, ouID, artifactUUID, content)
 	case gwmodels.KindLLMProxy:
 		return s.resolveSecretsInYAML(ctx, ouID, content, "provider.auth")
 	default:
 		return s.resolveAllSecretsInYAML(ctx, ouID, content)
 	}
+}
+
+// completeLLMProvider fills an LLM provider's deployment with the provider's current upstream and credential, read
+// from the core; the core records the credential read.
+func (s *GatewayInternalAPIService) completeLLMProvider(ctx context.Context, ouID string, providerID uuid.UUID, content string) (string, error) {
+	cp, err := s.infraResourceMgr.GetLLMProviderByID(ctx, ouID, providerID.String())
+	if err != nil {
+		return "", fmt.Errorf("failed to read LLM provider %s: %w", providerID, err)
+	}
+	credential := ""
+	if cp.Main != nil && !cp.Main.Credential.IsZero() {
+		if credential, err = s.infraResourceMgr.ReadCredential(ctx, cp.Main.Credential); err != nil {
+			return "", fmt.Errorf("failed to read the credential of LLM provider %s: %w", providerID, err)
+		}
+	}
+	return completeLLMProviderDeployment(content, cp, credential)
 }
 
 // CheckArtifactsExist answers, for each id the gateway asks about, whether the artifact still exists in the org,

@@ -23,11 +23,14 @@ import (
 	"encoding/json"
 	"net/http"
 	"testing"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/db"
+	"github.com/wso2/agent-manager/agent-manager-service/db/dbtest"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
@@ -181,7 +184,11 @@ func TestCoreProvidersWithGatewayOff(t *testing.T) {
 	assert.ElementsMatch(t, []string{"openai-main", "second"}, names)
 
 	// The gateway's parts of a provider are the gateway's.
-	status, body = call(t, app, http.MethodGet, providersPath("/openai-main/deployments"), nil)
+	for _, path := range []string{"/openai-main/gateway-config", "/openai-main/deployments"} {
+		status, body = call(t, app, http.MethodGet, providersPath(path), nil)
+		assert.Equal(t, http.StatusNotImplemented, status, "%s: %s", path, body)
+	}
+	status, body = call(t, app, http.MethodPut, providersPath("/openai-main/gateway-config"), map[string]any{"context": "/x"})
 	assert.Equal(t, http.StatusNotImplemented, status, string(body))
 
 	status, body = call(t, app, http.MethodPost, providersPath(""),
@@ -254,4 +261,61 @@ func TestProviderUpdateWithoutAuthRemovesTheCredential(t *testing.T) {
 	assert.True(t, after.Main.Credential.IsZero(), "no credential to read")
 	_, err = core.ReadCredential(context.Background(), before.Main.Credential)
 	assert.ErrorIs(t, err, modkit.ErrNotFound)
+}
+
+// seedLLMProxy writes the gateway's rows of an LLM proxy with the handle that fronts the provider, as the gateway
+// would: its tables exist, and its delete hooks run, whether it is on or off.
+func seedLLMProxy(t *testing.T, org, providerID, handle string) {
+	t.Helper()
+	gdb := db.GetDB()
+	project := dbtest.Project(t, gdb, org, "proj-"+uuid.NewString()[:8])
+	id := uuid.Must(uuid.NewV7())
+	now := time.Now().UTC()
+	require.NoError(t, gdb.Exec(`INSERT INTO mod_ai_gateway_artifacts (id, org_id, kind, handle, name, version, in_catalog,
+		created_at, updated_at) VALUES (?, ?, 'LlmProxy', ?, ?, 'v1.0', ?, ?, ?)`, id, org, handle, handle, false, now, now).Error)
+	require.NoError(t, gdb.Exec(`INSERT INTO mod_ai_gateway_llm_proxies (id, org_id, project_id, provider_id, status, configuration)
+		VALUES (?, ?, ?, ?, 'CREATED', '{}')`, id, org, project, providerID).Error)
+}
+
+// With the gateway off, a provider an LLM proxy fronts cannot be deleted: the
+// gateway's delete hooks run whether it is on or off, and the refusal names
+// the proxy.
+func TestProviderInUseRefusesDeleteWhenGatewayOff(t *testing.T) {
+	app, org := providersApp(t)
+	created := decodeAs[providerDoc](t, mustCall(t, app, http.StatusCreated, http.MethodPost, providersPath(""),
+		providerDocument("in-use", "In use", "openai", apiKeyEndpoint("https://api.openai.com/v1", "Bearer sk-x"), nil)))
+	seedLLMProxy(t, org, created.Metadata.UID, "fronting-proxy")
+
+	status, body := call(t, app, http.MethodDelete, providersPath("/in-use"), nil)
+	require.Equal(t, http.StatusConflict, status, string(body))
+	assert.Contains(t, string(body), "fronting-proxy")
+	mustCall(t, app, http.StatusOK, http.MethodGet, providersPath("/in-use"), nil)
+}
+
+// A gateway finalize hook that fails rolls the provider delete back: the
+// provider and the gateway's rows of it stay.
+func TestProviderDeleteRollsBackWhenTheGatewayCannotCleanUp(t *testing.T) {
+	app, org := providersApp(t)
+	created := decodeAs[providerDoc](t, mustCall(t, app, http.StatusCreated, http.MethodPost, providersPath(""),
+		providerDocument("kept", "Kept", "openai", apiKeyEndpoint("https://api.openai.com/v1", "Bearer sk-x"), nil)))
+	gdb := db.GetDB()
+	now := time.Now().UTC()
+	require.NoError(t, gdb.Exec(`INSERT INTO mod_ai_gateway_artifacts (id, org_id, kind, handle, name, version, in_catalog,
+		created_at, updated_at) VALUES (?, ?, 'LlmProvider', 'kept', 'kept', 'v1.0', ?, ?, ?)`, created.Metadata.UID, org, true, now, now).Error)
+	require.NoError(t, gdb.Exec(`INSERT INTO mod_ai_gateway_llm_providers (provider_id, org_id, created_at, updated_at)
+		VALUES (?, ?, ?, ?)`, created.Metadata.UID, org, now, now).Error)
+	// A teardown already recorded under the provider's id makes the finalize hook's insert fail.
+	require.NoError(t, gdb.Exec(`INSERT INTO mod_ai_gateway_llm_provider_teardowns (provider_id, org_id, gateways, created_at, updated_at)
+		VALUES (?, ?, '[]', ?, ?)`, created.Metadata.UID, org, now, now).Error)
+	t.Cleanup(func() {
+		gdb.Exec(`DELETE FROM mod_ai_gateway_llm_provider_teardowns WHERE provider_id = ?`, created.Metadata.UID)
+	})
+
+	status, body := call(t, app, http.MethodDelete, providersPath("/kept"), nil)
+	require.GreaterOrEqual(t, status, http.StatusBadRequest, string(body))
+	mustCall(t, app, http.StatusOK, http.MethodGet, providersPath("/kept"), nil)
+	var left int64
+	require.NoError(t, gdb.Raw(`SELECT COUNT(*) FROM mod_ai_gateway_llm_providers WHERE provider_id = ?`, created.Metadata.UID).
+		Scan(&left).Error)
+	assert.EqualValues(t, 1, left, "the gateway's config of the provider stays")
 }

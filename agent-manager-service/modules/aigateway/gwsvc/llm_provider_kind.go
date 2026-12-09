@@ -20,12 +20,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 
 	"gorm.io/gorm"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/eventhub"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
@@ -47,10 +47,11 @@ type LLMProviderKind struct {
 	load func(ctx context.Context, artifact gwmodels.ArtifactRef) (*gwmodels.LLMProvider, error)
 }
 
-// NewLLMProviderKind reads providers through the request's transaction when there is one.
-func NewLLMProviderKind(db *gorm.DB) *LLMProviderKind {
+// NewLLMProviderKind reads providers from the core and their gateway configs through the request's transaction
+// when there is one.
+func NewLLMProviderKind(db *gorm.DB, core modkit.CoreAPI) *LLMProviderKind {
 	return &LLMProviderKind{db: db, load: func(ctx context.Context, artifact gwmodels.ArtifactRef) (*gwmodels.LLMProvider, error) {
-		return gwrepo.NewLLMProviderRepo(gwtx.Or(ctx, db), nil).GetByUUID(artifact.ArtifactUUID.String(), artifact.OUID)
+		return gwrepo.NewLLMProviderRepo(gwtx.Or(ctx, db), core).GetByUUID(artifact.ArtifactUUID.String(), artifact.OUID)
 	}}
 }
 
@@ -69,10 +70,8 @@ func (k *LLMProviderKind) Render(ctx context.Context, artifact gwmodels.Artifact
 	if err != nil {
 		return reconcile.Rendered{}, fmt.Errorf("failed to get provider: %w", err)
 	}
-	if provider.ModelList != "" {
-		if err := json.Unmarshal([]byte(provider.ModelList), &provider.ModelProviders); err != nil {
-			return reconcile.Rendered{}, fmt.Errorf("failed to parse model providers: %w", err)
-		}
+	if !provider.HasGatewayConfig() {
+		return reconcile.Rendered{}, reconcile.Permanent(fmt.Errorf("LLM provider %s has no gateway config", artifact.ArtifactUUID))
 	}
 	content, err := renderLLMProvider(provider)
 	if err != nil {

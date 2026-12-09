@@ -292,8 +292,6 @@ func (c *llmController) CreateLLMProxy(w http.ResponseWriter, r *http.Request) {
 			httpx.WriteErrorResponse(w, http.StatusConflict, "LLM proxy already exists")
 		case errors.Is(err, gwerr.ErrLLMProviderNotFound):
 			httpx.WriteErrorResponse(w, http.StatusBadRequest, "Referenced provider not found")
-		case errors.Is(err, gwerr.ErrLLMProviderBeingDeleted):
-			httpx.WriteErrorResponse(w, http.StatusConflict, gwerr.ErrLLMProviderBeingDeleted.Error())
 		case errors.Is(err, gwerr.ErrProjectNotFound):
 			httpx.WriteErrorResponse(w, http.StatusNotFound, "Project not found")
 		case errors.Is(err, httpx.ErrInvalidInput):

@@ -45,6 +45,7 @@ var routeOptions = map[string][]modkit.RouteOption{
 
 	// A template's gateway settings are a part of a core resource the gateway keeps.
 	"PUT /llm-provider-templates/{templateId}/gateway-config": {modkit.Audit("llm_provider_gateway:update_template")},
+	"PUT /llm-providers/{providerId}/gateway-config":          {modkit.Audit("llm_provider_gateway:update")},
 
 	"POST /mcp-proxies":                                  {modkit.Audit("mcp_proxy:create")},
 	"PUT /mcp-proxies/{proxyId}":                         {modkit.Audit("mcp_proxy:update")},

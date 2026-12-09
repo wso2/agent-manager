@@ -25,9 +25,13 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/google/uuid"
+
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwaudit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwutil"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconv"
@@ -44,6 +48,10 @@ type LLMController interface {
 	// The gateway settings of the core's templates
 	GetLLMProviderTemplateGatewayConfig(w http.ResponseWriter, r *http.Request)
 	UpdateLLMProviderTemplateGatewayConfig(w http.ResponseWriter, r *http.Request)
+
+	// The gateway settings and placement of the core's providers
+	GetLLMProviderGatewayConfig(w http.ResponseWriter, r *http.Request)
+	UpdateLLMProviderGatewayConfig(w http.ResponseWriter, r *http.Request)
 
 	// The gateway policies a provider can use
 	ListAvailableLLMPolicies(w http.ResponseWriter, r *http.Request)
@@ -215,6 +223,162 @@ func (c *llmController) UpdateLLMProviderTemplateGatewayConfig(w http.ResponseWr
 }
 
 // ---- Provider Handlers ----
+
+// writeGatewayConfigError answers a failed read or save of a provider's gateway settings.
+func writeGatewayConfigError(w http.ResponseWriter, ctx context.Context, op, ouID, providerID string, err error) {
+	log := logger.GetLogger(ctx)
+	switch {
+	case errors.Is(err, gwerr.ErrLLMProviderNotFound):
+		httpx.WriteErrorResponse(w, http.StatusNotFound, "LLM provider not found")
+	case errors.Is(err, httpx.ErrInvalidInput):
+		log.Warn(op+": invalid input", "ouID", ouID, "providerID", providerID, "error", err)
+		httpx.WriteErrorResponse(w, http.StatusBadRequest, err.Error())
+	case errors.Is(err, gwerr.ErrContextInUse):
+		httpx.WriteErrorResponse(w, http.StatusConflict, err.Error())
+	case errors.Is(err, gwerr.ErrLLMProviderExists):
+		httpx.WriteErrorResponse(w, http.StatusConflict, "Another gateway artifact of an LLM provider already uses this handle")
+	default:
+		log.Error(op+": failed", "ouID", ouID, "providerID", providerID, "error", err)
+		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to read or save the LLM provider's gateway settings")
+	}
+}
+
+// placedGatewayHandles is the handles of the gateways the provider is placed on.
+func (c *llmController) placedGatewayHandles(ctx context.Context, ouID string, provider *gwmodels.LLMProvider) ([]string, error) {
+	placement, err := c.providerService.ProviderPlacement(ctx, ouID, []uuid.UUID{provider.UUID})
+	if err != nil {
+		return nil, err
+	}
+	handles := make([]string, 0, len(placement[provider.UUID]))
+	for _, p := range placement[provider.UUID] {
+		handles = append(handles, p.GatewayName)
+	}
+	return handles, nil
+}
+
+// GetLLMProviderGatewayConfig handles GET /api/v1/llm-providers/{providerId}/gateway-config.
+func (c *llmController) GetLLMProviderGatewayConfig(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	ouID := modkit.OrgID(ctx)
+	providerID := r.PathValue(gwutil.PathParamProviderId)
+	provider, err := c.providerService.Get(providerID, ouID)
+	if err != nil {
+		writeGatewayConfigError(w, ctx, "GetLLMProviderGatewayConfig", ouID, providerID, err)
+		return
+	}
+	gateways, err := c.placedGatewayHandles(ctx, ouID, provider)
+	if err != nil {
+		writeGatewayConfigError(w, ctx, "GetLLMProviderGatewayConfig", ouID, providerID, err)
+		return
+	}
+	httpx.WriteSuccessResponse(w, http.StatusOK, gwconv.LLMProviderGatewayConfig(provider, gateways))
+}
+
+// UpdateLLMProviderGatewayConfig handles PUT /api/v1/llm-providers/{providerId}/gateway-config. Omitted settings
+// keep their value; gateways, when given, is the placement, and otherwise the gateways the provider is placed on
+// are redeployed with the new settings.
+func (c *llmController) UpdateLLMProviderGatewayConfig(w http.ResponseWriter, r *http.Request) {
+	const op = "UpdateLLMProviderGatewayConfig"
+	ctx := r.Context()
+	log := logger.GetLogger(ctx)
+	ouID := modkit.OrgID(ctx)
+	providerID := r.PathValue(gwutil.PathParamProviderId)
+
+	var body apiv1.LlmProviderGatewayConfig
+	if err := json.NewDecoder(io.LimitReader(r.Body, maxDocumentBytes)).Decode(&body); err != nil {
+		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+	existing, err := c.providerService.Get(providerID, ouID)
+	if err != nil {
+		writeGatewayConfigError(w, ctx, op, ouID, providerID, err)
+		return
+	}
+	modkit.AuditResource(ctx, "llm-provider", existing.UUID.String(), existing.Configuration.Handle)
+
+	requested, ok := c.resolveGatewayHandles(w, ctx, op, ouID, body.Gateways)
+	if !ok {
+		return
+	}
+	placed, err := c.providerService.GetProviderGatewayMapping(ctx, existing.UUID, ouID, c.deploymentService)
+	if err != nil {
+		writeGatewayConfigError(w, ctx, op, ouID, providerID, err)
+		return
+	}
+	// Only a list that differs from the placement needs the deploy permission, so a save that echoes the current
+	// gateways back does not.
+	if body.Gateways != nil && !c.requireDeployForPlacement(w, ctx, gwperm.LLMProviderGatewayDeploy, !sameGateways(requested, placed)) {
+		return
+	}
+	gateways := placed
+	if body.Gateways != nil {
+		gateways = requested
+	}
+
+	updates := *existing
+	updates.CreatedBy = modkit.PrincipalFrom(ctx).User
+	gwconv.ApplyLLMProviderGatewayConfig(&updates, body)
+	resp, err := c.providerService.UpdateAndSync(ctx, existing.UUID.String(), ouID, &updates, gateways, c.deploymentService)
+	if err != nil {
+		writeGatewayConfigError(w, ctx, op, ouID, providerID, err)
+		return
+	}
+	updated := resp.Provider
+	emitPlacementEvents(ctx, updated, resp.Deployments, resp.Undeployments)
+	warnings := gwconv.PlacementWarnings(resp.Deployments, resp.Undeployments)
+
+	// Each dependent proxy holds its own copy of the provider's api-key header, so a security change has to reach
+	// them or agents keep authenticating with the old name. Detached and best-effort: the save has succeeded.
+	if gwsvc.ProviderAuthHeadersChanged(existing, updated) {
+		syncCtx := context.WithoutCancel(ctx)
+		syncProvider := *updated
+		go func() {
+			if err := c.providerService.SyncDependentProxyAuthHeaders(
+				syncCtx, &syncProvider, ouID, c.proxyService, c.proxyDeploymentService,
+			); err != nil {
+				log.Error(op+": failed to sync dependent proxy auth headers", "ouID", ouID, "providerID", providerID, "error", err)
+			}
+		}()
+	}
+
+	if body.InCatalog != nil && updated.InCatalog != *body.InCatalog {
+		if _, err := c.providerService.UpdateCatalogStatus(updated.UUID.String(), ouID, *body.InCatalog); err != nil {
+			log.Error(op+": failed to set the catalog status", "ouID", ouID, "providerID", providerID, "error", err)
+			httpx.WriteErrorResponse(w, http.StatusInternalServerError,
+				"The LLM provider's gateway settings were saved, but setting its catalog status failed; retry the update")
+			return
+		}
+		modkit.AuditDetail(ctx, "inCatalog", *body.InCatalog)
+		updated.InCatalog = *body.InCatalog
+	}
+
+	handles, err := c.placedGatewayHandles(ctx, ouID, updated)
+	if err != nil {
+		writeGatewayConfigError(w, ctx, op, ouID, providerID, err)
+		return
+	}
+	out := gwconv.LLMProviderGatewayConfig(updated, handles)
+	out.Warnings = warnings
+	httpx.WriteSuccessResponse(w, http.StatusOK, out)
+}
+
+// emitPlacementEvents raises a deployed event for each gateway the provider was newly placed on, and an undeployed
+// event for each gateway it was taken off, next to the route's own record.
+func emitPlacementEvents(ctx context.Context, provider *gwmodels.LLMProvider, deployed, undeployed []gwsvc.DeploymentResult) {
+	data := func(gatewayID string) map[string]any {
+		return map[string]any{"providerId": provider.UUID.String(), "gatewayId": gatewayID, "provider": provider.Configuration.Handle}
+	}
+	for _, r := range deployed {
+		if r.Success && r.Placed {
+			modkit.EmitAlso(ctx, gwaudit.LLMProviderDeployed, data(r.GatewayID))
+		}
+	}
+	for _, r := range undeployed {
+		if r.Success {
+			modkit.EmitAlso(ctx, gwaudit.LLMProviderUndeployed, data(r.GatewayID))
+		}
+	}
+}
 
 // ListAvailableLLMPolicies handles GET /api/v1/llm-providers/policies.
 func (c *llmController) ListAvailableLLMPolicies(w http.ResponseWriter, r *http.Request) {

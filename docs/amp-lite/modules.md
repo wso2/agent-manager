@@ -422,7 +422,7 @@ reports each module that is on (or one) as `ok`, `degraded` or `inactive` (off),
 
 | You need to | Use |
 |---|---|
-| Refuse or clean up after a delete of an agent, environment, project or LLM provider template, atomically | A delete hook |
+| Refuse or clean up after a delete of an agent, environment, project, LLM provider template or LLM provider, atomically | A delete hook |
 | React after something happened, where a delay and a retry are fine | An event subscription |
 | Offer a service other modules or the core call directly | A capability |
 | Read orgs, projects, agents or environments | `rt.Core()` |

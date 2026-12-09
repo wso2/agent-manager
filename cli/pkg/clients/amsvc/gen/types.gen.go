@@ -1001,27 +1001,6 @@ func (e LLMProviderConsumerItemConsumerType) Valid() bool {
 	}
 }
 
-// Defines values for LLMProviderResponseStatus.
-const (
-	LLMProviderResponseStatusDeployed LLMProviderResponseStatus = "deployed"
-	LLMProviderResponseStatusFailed   LLMProviderResponseStatus = "failed"
-	LLMProviderResponseStatusPending  LLMProviderResponseStatus = "pending"
-)
-
-// Valid indicates whether the value is a known member of the LLMProviderResponseStatus enum.
-func (e LLMProviderResponseStatus) Valid() bool {
-	switch e {
-	case LLMProviderResponseStatusDeployed:
-		return true
-	case LLMProviderResponseStatusFailed:
-		return true
-	case LLMProviderResponseStatusPending:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for LlmProviderDocumentApiVersion.
 const (
 	LlmProviderDocumentApiVersionAiControlPlaneChoreolabsComv1 LlmProviderDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
@@ -1543,22 +1522,22 @@ func (e ListAgentEventDeliveriesParamsStatus) Valid() bool {
 
 // Defines values for ListProjectEventDeliveriesParamsStatus.
 const (
-	Delivered ListProjectEventDeliveriesParamsStatus = "delivered"
-	Failed    ListProjectEventDeliveriesParamsStatus = "failed"
-	Pending   ListProjectEventDeliveriesParamsStatus = "pending"
-	Skipped   ListProjectEventDeliveriesParamsStatus = "skipped"
+	ListProjectEventDeliveriesParamsStatusDelivered ListProjectEventDeliveriesParamsStatus = "delivered"
+	ListProjectEventDeliveriesParamsStatusFailed    ListProjectEventDeliveriesParamsStatus = "failed"
+	ListProjectEventDeliveriesParamsStatusPending   ListProjectEventDeliveriesParamsStatus = "pending"
+	ListProjectEventDeliveriesParamsStatusSkipped   ListProjectEventDeliveriesParamsStatus = "skipped"
 )
 
 // Valid indicates whether the value is a known member of the ListProjectEventDeliveriesParamsStatus enum.
 func (e ListProjectEventDeliveriesParamsStatus) Valid() bool {
 	switch e {
-	case Delivered:
+	case ListProjectEventDeliveriesParamsStatusDelivered:
 		return true
-	case Failed:
+	case ListProjectEventDeliveriesParamsStatusFailed:
 		return true
-	case Pending:
+	case ListProjectEventDeliveriesParamsStatusPending:
 		return true
-	case Skipped:
+	case ListProjectEventDeliveriesParamsStatusSkipped:
 		return true
 	default:
 		return false
@@ -2524,47 +2503,6 @@ type CreateLLMAPIKeyResponse struct {
 
 	// Status Result of the operation ("success" or "error").
 	Status string `json:"status"`
-}
-
-// CreateLLMProviderRequest defines model for CreateLLMProviderRequest.
-type CreateLLMProviderRequest struct {
-	AccessControl *LLMAccessControl `json:"accessControl,omitempty"`
-
-	// Context API context path (must start with /, no trailing slash)
-	Context string `json:"context"`
-
-	// Description Description of the LLM provider
-	Description *string               `json:"description,omitempty"`
-	Gateways    *[]openapi_types.UUID `json:"gateways,omitempty"`
-
-	// Id Unique identifier for the LLM provider
-	Id string `json:"id"`
-
-	// ModelProviders List of model providers and their models
-	ModelProviders *[]LLMModelProvider `json:"modelProviders,omitempty"`
-
-	// Name Human-readable name of the LLM provider
-	Name string `json:"name"`
-
-	// Openapi Custom OpenAPI specification (YAML or JSON)
-	Openapi *string `json:"openapi,omitempty"`
-
-	// Policies List of policies applied to this provider
-	Policies     *[]LLMPolicy           `json:"policies,omitempty"`
-	RateLimiting *LLMRateLimitingConfig `json:"rateLimiting,omitempty"`
-
-	// Resilience Route-level request/idle timeouts applied at the API level (no per-operation override for LLM providers, LLM proxies, or MCP proxies).
-	Resilience *Resilience `json:"resilience,omitempty"`
-
-	// Security Security configuration. Exactly one variant is active: apiKey or identity (both omitted / enabled=false means no security).
-	Security *SecurityConfig `json:"security,omitempty"`
-
-	// Template Template identifier being used
-	Template string         `json:"template"`
-	Upstream UpstreamConfig `json:"upstream"`
-
-	// Version Version of the LLM provider
-	Version string `json:"version"`
 }
 
 // CreateLLMProxyRequest defines model for CreateLLMProxyRequest.
@@ -3764,68 +3702,6 @@ type LLMProviderListResponse struct {
 	Pagination *Pagination `json:"pagination,omitempty"`
 }
 
-// LLMProviderResponse defines model for LLMProviderResponse.
-type LLMProviderResponse struct {
-	AccessControl *LLMAccessControl `json:"accessControl,omitempty"`
-
-	// Context API context path
-	Context string `json:"context"`
-
-	// CreatedAt Timestamp when the resource was created
-	CreatedAt *time.Time `json:"createdAt,omitempty"`
-
-	// CreatedBy User who created the provider
-	CreatedBy *string `json:"createdBy,omitempty"`
-
-	// Description Provider description
-	Description *string               `json:"description,omitempty"`
-	Gateways    *[]openapi_types.UUID `json:"gateways,omitempty"`
-
-	// Id Unique identifier for the LLM provider
-	Id string `json:"id"`
-
-	// InCatalog Whether the provider is available in the catalog
-	InCatalog *bool `json:"inCatalog,omitempty"`
-
-	// ModelProviders List of model providers
-	ModelProviders *[]LLMModelProvider `json:"modelProviders,omitempty"`
-
-	// Name Human-readable name of the LLM provider
-	Name string `json:"name"`
-
-	// Openapi OpenAPI specification
-	Openapi *string `json:"openapi,omitempty"`
-
-	// Policies List of policies applied to this provider
-	Policies     *[]LLMPolicy           `json:"policies,omitempty"`
-	RateLimiting *LLMRateLimitingConfig `json:"rateLimiting,omitempty"`
-
-	// Resilience Route-level request/idle timeouts applied at the API level (no per-operation override for LLM providers, LLM proxies, or MCP proxies).
-	Resilience *Resilience `json:"resilience,omitempty"`
-
-	// Security Security configuration. Exactly one variant is active: apiKey or identity (both omitted / enabled=false means no security).
-	Security *SecurityConfig `json:"security,omitempty"`
-
-	// Status Provider status
-	Status LLMProviderResponseStatus `json:"status"`
-
-	// Template Template identifier
-	Template string `json:"template"`
-
-	// UpdatedAt Timestamp when the resource was last updated
-	UpdatedAt *time.Time     `json:"updatedAt,omitempty"`
-	Upstream  UpstreamConfig `json:"upstream"`
-
-	// Uuid UUID of the llm provider
-	Uuid string `json:"uuid"`
-
-	// Version Version of the LLM provider
-	Version string `json:"version"`
-}
-
-// LLMProviderResponseStatus Provider status
-type LLMProviderResponseStatus string
-
 // LLMProviderTemplateAuth defines model for LLMProviderTemplateAuth.
 type LLMProviderTemplateAuth struct {
 	// Header Header name for authentication
@@ -3958,6 +3834,36 @@ type LlmProviderDocumentApiVersion string
 
 // LlmProviderDocumentKind Must match the route; never ignored.
 type LlmProviderDocumentKind string
+
+// LlmProviderGatewayConfig The AI Gateway's settings of a core LLM provider: how gateways expose it and which gateways it is placed on. The provider's upstream, template and models are the core's (PUT /llm-providers/{providerId}); a deployment combines these settings with the upstream the provider has when a gateway pulls it, so an upstream change redeploys the provider everywhere it is placed, and a restored deployment keeps its settings with the current upstream.
+type LlmProviderGatewayConfig struct {
+	AccessControl *LLMAccessControl `json:"accessControl,omitempty"`
+
+	// Context API context path (must start with /, no trailing slash). An absent one is /.
+	Context *string `json:"context,omitempty"`
+
+	// Gateways Handles (metadata.name) of the gateways the provider is placed on; a read returns handles too. A UUID is refused. Absent on a PUT leaves the placement alone; an empty list undeploys it everywhere. Declaring a list that differs from the placement needs ai_gateway:llm_provider_gateway:deploy as well. An unknown gateway, or one listed twice, is refused with 400 before anything is written. A gateway that fails to deploy or undeploy is reported in warnings, and the settings are still saved.
+	Gateways *[]string `json:"gateways,omitempty"`
+
+	// InCatalog Whether the provider is published to the catalog. Absent on a PUT leaves it as it is.
+	InCatalog *bool `json:"inCatalog,omitempty"`
+
+	// Policies Policies applied to the provider
+	Policies     *[]LLMPolicy           `json:"policies,omitempty"`
+	RateLimiting *LLMRateLimitingConfig `json:"rateLimiting,omitempty"`
+
+	// Resilience Route-level request/idle timeouts applied at the API level (no per-operation override for LLM providers, LLM proxies, or MCP proxies).
+	Resilience *Resilience `json:"resilience,omitempty"`
+
+	// Security Security configuration. Exactly one variant is active: apiKey or identity (both omitted / enabled=false means no security).
+	Security *SecurityConfig `json:"security,omitempty"`
+
+	// Vhost Virtual host the provider is served on; the gateway's own when absent.
+	Vhost *string `json:"vhost,omitempty"`
+
+	// Warnings The gateways a PUT failed to deploy the provider to or remove it from.
+	Warnings *[]string `json:"warnings,omitempty"`
+}
 
 // LlmProviderSpec defines model for LlmProviderSpec.
 type LlmProviderSpec struct {
@@ -4950,44 +4856,6 @@ type UpdateGroupRequest struct {
 
 	// Name Group name
 	Name *string `json:"name,omitempty"`
-}
-
-// UpdateLLMProviderRequest defines model for UpdateLLMProviderRequest.
-type UpdateLLMProviderRequest struct {
-	AccessControl *LLMAccessControl `json:"accessControl,omitempty"`
-
-	// Context Updated API context path
-	Context *string `json:"context,omitempty"`
-
-	// Description Updated description
-	Description *string               `json:"description,omitempty"`
-	Gateways    *[]openapi_types.UUID `json:"gateways,omitempty"`
-
-	// ModelProviders Updated model providers list
-	ModelProviders *[]LLMModelProvider `json:"modelProviders,omitempty"`
-
-	// Name Updated human-readable name
-	Name *string `json:"name,omitempty"`
-
-	// Openapi Updated OpenAPI specification
-	Openapi *string `json:"openapi,omitempty"`
-
-	// Policies Updated list of policies
-	Policies     *[]LLMPolicy           `json:"policies,omitempty"`
-	RateLimiting *LLMRateLimitingConfig `json:"rateLimiting,omitempty"`
-
-	// Resilience Route-level request/idle timeouts applied at the API level (no per-operation override for LLM providers, LLM proxies, or MCP proxies).
-	Resilience *Resilience `json:"resilience,omitempty"`
-
-	// Security Security configuration. Exactly one variant is active: apiKey or identity (both omitted / enabled=false means no security).
-	Security *SecurityConfig `json:"security,omitempty"`
-
-	// Template Updated template identifier
-	Template *string         `json:"template,omitempty"`
-	Upstream *UpstreamConfig `json:"upstream,omitempty"`
-
-	// Version Updated version
-	Version *string `json:"version,omitempty"`
 }
 
 // UpdateLLMProxyRequest defines model for UpdateLLMProxyRequest.
@@ -6018,6 +5886,9 @@ type CreateLLMProviderAPIKeyJSONRequestBody = CreateLLMAPIKeyRequest
 
 // RotateLLMProviderAPIKeyJSONRequestBody defines body for RotateLLMProviderAPIKey for application/json ContentType.
 type RotateLLMProviderAPIKeyJSONRequestBody = RotateLLMAPIKeyRequest
+
+// UpdateLLMProviderGatewayConfigJSONRequestBody defines body for UpdateLLMProviderGatewayConfig for application/json ContentType.
+type UpdateLLMProviderGatewayConfigJSONRequestBody = LlmProviderGatewayConfig
 
 // CreateLLMProxyJSONRequestBody defines body for CreateLLMProxy for application/json ContentType.
 type CreateLLMProxyJSONRequestBody = LlmProxyDocument

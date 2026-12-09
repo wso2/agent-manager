@@ -18,413 +18,287 @@ package gwrepo
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
-
-	"github.com/wso2/agent-manager/agent-manager-service/modkit"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsecret"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/dberr"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
 )
 
-// LLMProviderRepository defines the interface for LLM provider persistence
+// LLMProviderRepository reads the core's LLM providers with the gateway config the gateway keeps of them, and
+// writes that config. A provider the core does not have is gorm.ErrRecordNotFound.
 //
 //go:generate moq -rm -fmt goimports -skip-ensure -pkg gwrepomocks -out gwrepomocks/llm_provider_repository_mock.go . LLMProviderRepository:LLMProviderRepositoryMock
 type LLMProviderRepository interface {
-	Create(tx *gorm.DB, p *gwmodels.LLMProvider, handle, name, version string, orgUUID string) error
 	GetByUUID(providerID, orgUUID string) (*gwmodels.LLMProvider, error)
 	GetByHandle(handle, orgUUID string) (*gwmodels.LLMProvider, error)
 	List(orgUUID string, limit, offset int) ([]*gwmodels.LLMProvider, error)
 	Count(orgUUID string) (int, error)
-	Update(ctx context.Context, p *gwmodels.LLMProvider, providerID string, orgUUID string) error
-	Delete(providerID, orgUUID string) error
-	DeleteCtx(ctx context.Context, providerID, orgUUID string) error
-	DeleteTx(ctx context.Context, tx *gorm.DB, providerID, orgUUID string) error
-	Exists(providerID, orgUUID string) (bool, error)
+	// SaveGatewayConfig writes the provider's gateway config, creating its artifact, under the provider's id and
+	// handle, the first time.
+	SaveGatewayConfig(ctx context.Context, p *gwmodels.LLMProvider) error
 	HasAssociatedProxies(ctx context.Context, providerUUID uuid.UUID) (bool, error)
-	MarkDeleting(providerUUID uuid.UUID) (bool, error)
-	ClearDeleting(providerUUID uuid.UUID) error
-	// IsDeletingForUpdate reports whether the provider is mid-delete, locking its row
-	// for the lifetime of tx. Must be called inside the same transaction that then
-	// inserts the dependent row (e.g. a proxy), so the check and the insert are
-	// atomic with MarkDeleting's row-locking UPDATE — see LLMProxyRepo.Create.
-	IsDeletingForUpdate(ctx context.Context, tx *gorm.DB, providerUUID uuid.UUID) (bool, error)
 }
 
-// LLMProviderRepo implements LLMProviderRepository using GORM
+// LLMProviderRepo implements LLMProviderRepository on the module's tables and the core's read API.
 type LLMProviderRepo struct {
-	db           *gorm.DB
-	artifactRepo ArtifactRepository
-	secrets      modkit.Secrets
+	db   *gorm.DB
+	core modkit.CoreAPI
 }
 
-// NewLLMProviderRepo creates a new LLM provider repository. secrets keeps the
-// providers' upstream credentials; a repository that only reads may pass nil.
-func NewLLMProviderRepo(db *gorm.DB, secrets modkit.Secrets) LLMProviderRepository {
-	return &LLMProviderRepo{
-		db:           db,
-		artifactRepo: NewArtifactRepo(db, nil),
-		secrets:      secrets,
-	}
+// NewLLMProviderRepo creates the repository; db may be a transaction, whose writes the reads see.
+func NewLLMProviderRepo(db *gorm.DB, core modkit.CoreAPI) LLMProviderRepository {
+	return &LLMProviderRepo{db: db, core: core}
 }
 
-// providerAuth is the provider's main upstream auth, the one credential it stores.
-func providerAuth(p *gwmodels.LLMProvider) *gwmodels.UpstreamAuth {
-	if p.Configuration.Upstream == nil || p.Configuration.Upstream.Main == nil {
-		return nil
-	}
-	return p.Configuration.Upstream.Main.Auth
-}
-
-// Create inserts a new LLM provider
-func (r *LLMProviderRepo) Create(tx *gorm.DB, p *gwmodels.LLMProvider, handle, name, version string, orgUUID string) error {
-	slog.Info("LLMProviderRepo.Create: starting", "handle", handle, "name", name, "version", version, "orgUUID", orgUUID)
-
-	// Generate UUID if not set
-	if p.UUID == uuid.Nil {
-		p.UUID = uuid.Must(uuid.NewV7())
-		slog.Info("LLMProviderRepo.Create: generated new UUID", "handle", handle, "uuid", p.UUID)
-	}
-	p.OrgID = orgUUID
-	if p.Status == "" {
-		p.Status = gwmodels.StatusCreated
-	}
-	now := dbx.Now()
-
-	// Insert into artifacts table first
-	slog.Info("LLMProviderRepo.Create: creating artifact", "handle", handle, "uuid", p.UUID, "kind", gwmodels.KindLLMProvider)
-	if err := r.artifactRepo.Create(tx, &gwmodels.Artifact{
-		UUID:      p.UUID,
-		Handle:    handle,
-		Name:      name,
-		Version:   version,
-		Kind:      gwmodels.KindLLMProvider,
-		OUID:      orgUUID,
-		CreatedAt: now,
-		UpdatedAt: now,
-		InCatalog: true,
-	}); err != nil {
-		slog.Error("LLMProviderRepo.Create: failed to create artifact", "handle", handle, "uuid", p.UUID, "error", err)
-		return fmt.Errorf("failed to create artifact: %w", err)
-	}
-
-	if err := gwsecret.Seal(tx.Statement.Context, r.secrets.In(tx), orgUUID, gwsecret.LLMProvider(p.UUID), providerAuth(p)); err != nil {
-		return err
-	}
-
-	// Insert into llm_providers table
-	slog.Info("LLMProviderRepo.Create: inserting into mod_ai_gateway_llm_providers table", "handle", handle, "uuid", p.UUID)
-	if err := tx.Omit("Artifact").Create(p).Error; err != nil {
-		slog.Error("LLMProviderRepo.Create: failed to insert provider", "handle", handle, "uuid", p.UUID, "error", err)
-		return err
-	}
-
-	slog.Info("LLMProviderRepo.Create: completed successfully", "handle", handle, "uuid", p.UUID)
-	return nil
-}
-
-// GetByID retrieves an LLM provider by ID (handle)
+// GetByUUID reads the provider with the id.
 func (r *LLMProviderRepo) GetByUUID(providerID, orgUUID string) (*gwmodels.LLMProvider, error) {
-	slog.Info("LLMProviderRepo.GetByID: starting", "providerID", providerID, "orgUUID", orgUUID)
-
-	var provider gwmodels.LLMProvider
-	err := r.db.
-		Preload("Artifact").
-		Joins("JOIN mod_ai_gateway_artifacts a ON mod_ai_gateway_llm_providers.id = a.id").
-		Where("a.id = ? AND a.org_id = ? AND a.kind = ?", providerID, orgUUID, gwmodels.KindLLMProvider).
-		First(&provider).Error
-	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			slog.Warn("LLMProviderRepo.GetByID: provider not found", "providerID", providerID, "orgUUID", orgUUID)
-			return nil, err
-		}
-		slog.Error("LLMProviderRepo.GetByID: query failed", "providerID", providerID, "orgUUID", orgUUID, "error", err)
-		return nil, err
+	if _, err := uuid.Parse(providerID); err != nil {
+		return nil, gorm.ErrRecordNotFound
 	}
-
-	// Populate InCatalog from preloaded Artifact
-	if provider.Artifact != nil {
-		provider.InCatalog = provider.Artifact.InCatalog
-	}
-
-	slog.Info("LLMProviderRepo.GetByID: completed successfully", "providerID", providerID, "orgUUID", orgUUID, "uuid", provider.UUID)
-	return &provider, nil
+	cp, err := r.core.GetLLMProviderByID(context.Background(), orgUUID, providerID)
+	return r.withGatewayConfig(cp, orgUUID, err)
 }
 
-// GetByHandle retrieves an LLM provider by artifact handle
+// GetByHandle reads the provider with the handle.
 func (r *LLMProviderRepo) GetByHandle(handle, orgUUID string) (*gwmodels.LLMProvider, error) {
-	slog.Info("LLMProviderRepo.GetByHandle: starting", "handle", handle, "orgUUID", orgUUID)
+	cp, err := r.core.GetLLMProvider(context.Background(), orgUUID, handle)
+	return r.withGatewayConfig(cp, orgUUID, err)
+}
 
-	var provider gwmodels.LLMProvider
-	err := r.db.
-		Preload("Artifact").
-		Joins("JOIN mod_ai_gateway_artifacts a ON mod_ai_gateway_llm_providers.id = a.id").
-		Where("a.handle = ? AND a.org_id = ? AND a.kind = ?", handle, orgUUID, gwmodels.KindLLMProvider).
-		First(&provider).Error
+func (r *LLMProviderRepo) withGatewayConfig(cp modkit.LLMProvider, orgUUID string, err error) (*gwmodels.LLMProvider, error) {
+	if errors.Is(err, modkit.ErrNotFound) {
+		return nil, gorm.ErrRecordNotFound
+	}
 	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			slog.Warn("LLMProviderRepo.GetByHandle: provider not found", "handle", handle, "orgUUID", orgUUID)
-			return nil, err
-		}
-		slog.Error("LLMProviderRepo.GetByHandle: query failed", "handle", handle, "orgUUID", orgUUID, "error", err)
+		return nil, fmt.Errorf("failed to read the LLM provider: %w", err)
+	}
+	providers, err := r.assemble(orgUUID, []modkit.LLMProvider{cp})
+	if err != nil {
 		return nil, err
 	}
-
-	if provider.Artifact != nil {
-		provider.InCatalog = provider.Artifact.InCatalog
-	}
-
-	slog.Info("LLMProviderRepo.GetByHandle: completed successfully", "handle", handle, "orgUUID", orgUUID, "uuid", provider.UUID)
-	return &provider, nil
+	return providers[0], nil
 }
 
-// List retrieves LLM providers with pagination
+// List lists the organization's providers, oldest first.
 func (r *LLMProviderRepo) List(orgUUID string, limit, offset int) ([]*gwmodels.LLMProvider, error) {
-	slog.Info("LLMProviderRepo.List: starting", "orgUUID", orgUUID, "limit", limit, "offset", offset)
-
-	var providers []*gwmodels.LLMProvider
-	err := r.db.
-		Preload("Artifact").
-		Joins("JOIN mod_ai_gateway_artifacts a ON mod_ai_gateway_llm_providers.id = a.id").
-		Where("a.org_id = ? AND a.kind = ?", orgUUID, gwmodels.KindLLMProvider).
-		Order("a.created_at DESC").
-		Limit(limit).
-		Offset(offset).
-		Find(&providers).Error
+	all, err := r.core.ListLLMProviders(context.Background(), orgUUID)
 	if err != nil {
-		slog.Error("LLMProviderRepo.List: query failed", "orgUUID", orgUUID, "error", err)
-		return providers, err
+		return nil, fmt.Errorf("failed to list the LLM providers: %w", err)
 	}
-
-	// Populate InCatalog from preloaded Artifact for each provider
-	for _, provider := range providers {
-		if provider.Artifact != nil {
-			provider.InCatalog = provider.Artifact.InCatalog
-		}
+	if offset >= len(all) {
+		return []*gwmodels.LLMProvider{}, nil
 	}
-
-	slog.Info("LLMProviderRepo.List: completed successfully", "orgUUID", orgUUID, "count", len(providers))
-	return providers, nil
+	all = all[offset:]
+	if limit > 0 && limit < len(all) {
+		all = all[:limit]
+	}
+	return r.assemble(orgUUID, all)
 }
 
-// Count counts LLM providers for an organization
+// Count counts the organization's providers.
 func (r *LLMProviderRepo) Count(orgUUID string) (int, error) {
-	return r.artifactRepo.CountByKindAndOrg(gwmodels.KindLLMProvider, orgUUID)
+	all, err := r.core.ListLLMProviders(context.Background(), orgUUID)
+	if err != nil {
+		return 0, fmt.Errorf("failed to list the LLM providers: %w", err)
+	}
+	return len(all), nil
 }
 
-// Update modifies an existing LLM provider
-func (r *LLMProviderRepo) Update(ctx context.Context, p *gwmodels.LLMProvider, providerID string, orgUUID string) error {
-	slog.Info("LLMProviderRepo.Update: starting", "providerID", providerID, "orgUUID", orgUUID)
-
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		slog.Info("LLMProviderRepo.Update: resolved UUID", "providerID", providerID)
-
-		parsedUUID, err := uuid.Parse(providerID)
+// assemble joins the core's providers with their gateway configs and artifacts.
+func (r *LLMProviderRepo) assemble(orgUUID string, core []modkit.LLMProvider) ([]*gwmodels.LLMProvider, error) {
+	ids := make([]uuid.UUID, 0, len(core))
+	for _, cp := range core {
+		id, err := uuid.Parse(cp.ID)
 		if err != nil {
-			return fmt.Errorf("error parsing provider id: %s, error: %w", providerID, err)
+			return nil, fmt.Errorf("the core's LLM provider %q has an invalid id %q: %w", cp.Handle, cp.ID, err)
 		}
-
-		if err := gwsecret.Seal(ctx, r.secrets.In(tx), orgUUID, gwsecret.LLMProvider(parsedUUID), providerAuth(p)); err != nil {
-			return err
+		ids = append(ids, id)
+	}
+	var configs []gwmodels.LLMProviderGateway
+	var artifacts []gwmodels.Artifact
+	if len(ids) > 0 {
+		if err := r.db.Where("org_id = ? AND provider_id IN ?", orgUUID, ids).Find(&configs).Error; err != nil {
+			return nil, fmt.Errorf("failed to read the LLM providers' gateway configs: %w", err)
 		}
-
-		// Update llm_providers table
-		slog.Info("LLMProviderRepo.Update: updating provider fields", "handle", providerID)
-		result := tx.Model(&gwmodels.LLMProvider{}).
-			Where("id = ?", providerID).
-			Updates(map[string]any{
-				"description":     p.Description,
-				"template_handle": p.TemplateHandle,
-				"openapi_spec":    p.OpenAPISpec,
-				"model_list":      p.ModelList,
-				"configuration":   dbx.JSON(p.Configuration),
-			})
-
-		if result.Error != nil {
-			slog.Error("LLMProviderRepo.Update: failed to update provider", "handle", providerID, "error", result.Error)
-			return fmt.Errorf("failed to update provider: %w", result.Error)
+		if err := r.db.Where("org_id = ? AND kind = ? AND id IN ?", orgUUID, gwmodels.KindLLMProvider, ids).
+			Find(&artifacts).Error; err != nil {
+			return nil, fmt.Errorf("failed to read the LLM providers' artifacts: %w", err)
 		}
-		if result.RowsAffected == 0 {
-			slog.Warn("LLMProviderRepo.Update: no rows affected", "handle", providerID)
-			return gorm.ErrRecordNotFound
+	}
+	configByID := make(map[uuid.UUID]*gwmodels.LLMProviderGateway, len(configs))
+	for i := range configs {
+		configByID[configs[i].ProviderID] = &configs[i]
+	}
+	artifactByID := make(map[uuid.UUID]*gwmodels.Artifact, len(artifacts))
+	for i := range artifacts {
+		artifactByID[artifacts[i].UUID] = &artifacts[i]
+	}
+	out := make([]*gwmodels.LLMProvider, 0, len(core))
+	for i, cp := range core {
+		p, err := ProviderView(cp, orgUUID, configByID[ids[i]], artifactByID[ids[i]])
+		if err != nil {
+			return nil, err
 		}
+		out = append(out, p)
+	}
+	return out, nil
+}
 
-		// Reads and the uniqueness constraint use the artifact's name and version.
-		// Update both together so the constraint checks the requested pair.
-		if p.Configuration.Name != "" || p.Configuration.Version != "" {
-			slog.Info("LLMProviderRepo.Update: updating artifact name and version", "handle", providerID)
-			if err := r.artifactRepo.Update(tx.WithContext(ctx), &gwmodels.Artifact{
-				UUID:    parsedUUID,
-				OUID:    orgUUID,
-				Name:    p.Configuration.Name,
-				Version: p.Configuration.Version,
-			}); err != nil {
-				slog.Error("LLMProviderRepo.Update: failed to update artifact name and version", "handle", providerID, "error", err)
-				return fmt.Errorf("failed to update artifact name and version: %w", err)
-			}
+// ProviderView is the core's provider with the gateway config and artifact the gateway keeps of it (nil when it
+// keeps none). The upstream names no credential value.
+func ProviderView(
+	cp modkit.LLMProvider, orgUUID string, cfg *gwmodels.LLMProviderGateway, artifact *gwmodels.Artifact,
+) (*gwmodels.LLMProvider, error) {
+	id, err := uuid.Parse(cp.ID)
+	if err != nil {
+		return nil, fmt.Errorf("the core's LLM provider %q has an invalid id %q: %w", cp.Handle, cp.ID, err)
+	}
+	p := &gwmodels.LLMProvider{
+		UUID:           id,
+		OrgID:          orgUUID,
+		Description:    cp.Description,
+		TemplateHandle: cp.Template,
+		OpenAPISpec:    cp.OpenAPI,
+		Configuration: gwmodels.LLMProviderConfig{
+			Name:     cp.DisplayName,
+			Handle:   cp.Handle,
+			Version:  gwmodels.LLMProviderArtifactVersion,
+			Template: cp.Template,
+			Upstream: &gwmodels.UpstreamConfig{Main: upstreamEndpoint(cp.Main), Sandbox: upstreamEndpoint(cp.Sandbox)},
+		},
+		Artifact: artifact,
+	}
+	if len(cp.ModelProviders) > 0 {
+		if err := json.Unmarshal(cp.ModelProviders, &p.ModelProviders); err != nil {
+			return nil, fmt.Errorf("failed to parse the model providers of LLM provider %q: %w", cp.Handle, err)
 		}
+	}
+	if artifact != nil {
+		p.InCatalog = artifact.InCatalog
+	}
+	if cfg != nil {
+		p.CreatedBy = cfg.CreatedBy
+		p.Configuration.Context = cfg.Context
+		p.Configuration.VHost = cfg.VHost
+		p.Configuration.Resilience = cfg.Resilience
+		p.Configuration.AccessControl = cfg.AccessControl
+		p.Configuration.RateLimiting = cfg.RateLimiting
+		p.Configuration.Policies = cfg.Policies
+		p.Configuration.Security = cfg.Security
+	}
+	return p, nil
+}
 
-		slog.Info("LLMProviderRepo.Update: completed successfully", "handle", providerID, "rowsAffected", result.RowsAffected)
+// upstreamEndpoint is a core endpoint without its credential.
+func upstreamEndpoint(u *modkit.Upstream) *gwmodels.UpstreamEndpoint {
+	if u == nil {
 		return nil
+	}
+	e := &gwmodels.UpstreamEndpoint{URL: u.URL, Ref: u.Ref}
+	if u.AuthType != "" || u.AuthHeader != "" {
+		e.Auth = &gwmodels.UpstreamAuth{}
+		if u.AuthType != "" {
+			t := u.AuthType
+			e.Auth.Type = &t
+		}
+		if u.AuthHeader != "" {
+			h := u.AuthHeader
+			e.Auth.Header = &h
+		}
+	}
+	return e
+}
+
+// SaveGatewayConfig writes the provider's gateway config, creating its artifact the first time; a new artifact is in
+// the catalog.
+func (r *LLMProviderRepo) SaveGatewayConfig(ctx context.Context, p *gwmodels.LLMProvider) error {
+	return r.db.WithContext(ctx).Transaction(func(db *gorm.DB) error { return saveGatewayConfig(db, p) })
+}
+
+func saveGatewayConfig(db *gorm.DB, p *gwmodels.LLMProvider) error {
+	now := dbx.Now()
+	var artifact gwmodels.Artifact
+	err := db.Where("id = ? AND org_id = ?", p.UUID, p.OrgID).Take(&artifact).Error
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		artifact = gwmodels.Artifact{
+			UUID: p.UUID, Handle: p.Configuration.Handle, Name: p.Configuration.Handle,
+			Version: gwmodels.LLMProviderArtifactVersion, Kind: gwmodels.KindLLMProvider, OUID: p.OrgID,
+			InCatalog: true, CreatedAt: now, UpdatedAt: now,
+		}
+		if err := db.Create(&artifact).Error; err != nil {
+			return fmt.Errorf("failed to create the LLM provider's artifact: %w", err)
+		}
+	case err != nil:
+		return fmt.Errorf("failed to read the LLM provider's artifact: %w", err)
+	case artifact.Kind != gwmodels.KindLLMProvider:
+		return fmt.Errorf("artifact %s is a %s, not an LLM provider", p.UUID, artifact.Kind)
+	}
+
+	row := gwmodels.LLMProviderGateway{
+		ProviderID:    p.UUID,
+		OrgID:         p.OrgID,
+		Context:       p.Configuration.Context,
+		VHost:         p.Configuration.VHost,
+		Resilience:    p.Configuration.Resilience,
+		AccessControl: p.Configuration.AccessControl,
+		RateLimiting:  p.Configuration.RateLimiting,
+		Policies:      p.Configuration.Policies,
+		Security:      p.Configuration.Security,
+		CreatedBy:     p.CreatedBy,
+		CreatedAt:     now,
+		UpdatedAt:     now,
+	}
+	_, err = dbx.Upsert(db, &row, func(db *gorm.DB) error {
+		return db.Model(&gwmodels.LLMProviderGateway{}).Where("provider_id = ? AND org_id = ?", p.UUID, p.OrgID).
+			Updates(map[string]any{
+				"context":        p.Configuration.Context,
+				"vhost":          p.Configuration.VHost,
+				"resilience":     dbx.JSON(p.Configuration.Resilience),
+				"access_control": dbx.JSON(p.Configuration.AccessControl),
+				"rate_limiting":  dbx.JSON(p.Configuration.RateLimiting),
+				"policies":       dbx.JSON(p.Configuration.Policies),
+				"security":       dbx.JSON(p.Configuration.Security),
+				"updated_at":     now,
+			}).Error
 	})
+	if err != nil {
+		return fmt.Errorf("failed to save the LLM provider's gateway config: %w", err)
+	}
+	return nil
 }
 
 // HasAssociatedProxies reports whether any LLM proxy still references the given provider.
 func (r *LLMProviderRepo) HasAssociatedProxies(ctx context.Context, providerUUID uuid.UUID) (bool, error) {
 	var count int64
-	if err := r.db.WithContext(ctx).Table("mod_ai_gateway_llm_proxies").Where("provider_id = ?", providerUUID).Count(&count).Error; err != nil {
-		slog.Error("LLMProviderRepo.HasAssociatedProxies: failed to count associated proxies", "providerUUID", providerUUID, "error", err)
+	if err := r.db.WithContext(ctx).Table("mod_ai_gateway_llm_proxies").Where("provider_id = ?", providerUUID).
+		Count(&count).Error; err != nil {
 		return false, err
 	}
 	return count > 0, nil
 }
 
-// IsDeletingForUpdate reports whether the provider is mid-delete, taking a row lock
-// on it for the lifetime of tx — see the interface doc comment for why this must run
-// inside the same transaction as the dependent insert it guards.
-func (r *LLMProviderRepo) IsDeletingForUpdate(ctx context.Context, tx *gorm.DB, providerUUID uuid.UUID) (bool, error) {
-	if err := dbx.LockRow(tx.WithContext(ctx), "mod_ai_gateway_llm_providers", "status", "id = ?", providerUUID); err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return false, gwerr.ErrLLMProviderNotFound
+// LLMProxiesUsing lists the handles of the organization's LLM proxies that front the provider, in handle order, at
+// most limit of them, and how many there are.
+func LLMProxiesUsing(db *gorm.DB, orgUUID, providerID string, limit int) ([]string, int64, error) {
+	base := db.Table("mod_ai_gateway_llm_proxies p").
+		Joins("JOIN mod_ai_gateway_artifacts a ON a.id = p.id AND a.org_id = p.org_id").
+		Where("p.org_id = ? AND p.provider_id = ?", orgUUID, providerID)
+	var total int64
+	if err := base.Session(&gorm.Session{}).Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	var handles []string
+	if total > 0 {
+		if err := base.Session(&gorm.Session{}).Order("a.handle").Limit(limit).Pluck("a.handle", &handles).Error; err != nil {
+			return nil, 0, err
 		}
-		return false, err
 	}
-	var provider gwmodels.LLMProvider
-	err := tx.WithContext(ctx).
-		Select("status").
-		Where("id = ?", providerUUID).
-		Take(&provider).Error
-	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return false, gwerr.ErrLLMProviderNotFound
-		}
-		slog.Error("LLMProviderRepo.IsDeletingForUpdate: failed to lock provider row", "providerUUID", providerUUID, "error", err)
-		return false, err
-	}
-	return provider.Status == gwmodels.LLMProviderStatusDeleting, nil
-}
-
-// MarkDeleting atomically flags the provider as having a delete in progress, so a
-// concurrent proxy creation can observe it and be rejected before it races the
-// undeploy/delete sequence. Returns false (no error) if the provider was already
-// marked deleting, letting the caller reject the second concurrent Delete as a conflict
-// instead of undeploying twice.
-func (r *LLMProviderRepo) MarkDeleting(providerUUID uuid.UUID) (bool, error) {
-	result := r.db.Model(&gwmodels.LLMProvider{}).
-		Where("id = ? AND status != ?", providerUUID, gwmodels.LLMProviderStatusDeleting).
-		Update("status", gwmodels.LLMProviderStatusDeleting)
-	if result.Error != nil {
-		slog.Error("LLMProviderRepo.MarkDeleting: failed to mark provider deleting", "providerUUID", providerUUID, "error", result.Error)
-		return false, result.Error
-	}
-	return result.RowsAffected > 0, nil
-}
-
-// ClearDeleting reverts the deleting flag set by MarkDeleting. Called when a Delete
-// attempt bails out before removing the provider row, so the provider becomes
-// available again for new proxies.
-func (r *LLMProviderRepo) ClearDeleting(providerUUID uuid.UUID) error {
-	if err := r.db.Model(&gwmodels.LLMProvider{}).
-		Where("id = ? AND status = ?", providerUUID, gwmodels.LLMProviderStatusDeleting).
-		Update("status", gwmodels.StatusCreated).Error; err != nil {
-		slog.Error("LLMProviderRepo.ClearDeleting: failed to clear deleting flag", "providerUUID", providerUUID, "error", err)
-		return err
-	}
-	return nil
-}
-
-// Delete removes an LLM provider
-func (r *LLMProviderRepo) Delete(providerID, orgUUID string) error {
-	return r.DeleteCtx(context.Background(), providerID, orgUUID)
-}
-
-func (r *LLMProviderRepo) DeleteCtx(ctx context.Context, providerID, orgUUID string) error {
-	slog.Info("LLMProviderRepo.Delete: starting", "providerID", providerID, "orgUUID", orgUUID)
-
-	// Parse providerID as UUID
-	providerUUID, err := uuid.Parse(providerID)
-	if err != nil {
-		slog.Error("LLMProviderRepo.Delete: invalid provider UUID", "providerID", providerID, "error", err)
-		return fmt.Errorf("invalid provider UUID: %w", err)
-	}
-
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return r.deleteIn(tx, providerUUID, providerID, orgUUID)
-	})
-}
-
-// DeleteTx deletes the provider in the caller's transaction.
-func (r *LLMProviderRepo) DeleteTx(ctx context.Context, tx *gorm.DB, providerID, orgUUID string) error {
-	providerUUID, err := uuid.Parse(providerID)
-	if err != nil {
-		return fmt.Errorf("invalid provider UUID: %w", err)
-	}
-	return r.deleteIn(tx.WithContext(ctx), providerUUID, providerID, orgUUID)
-}
-
-func (r *LLMProviderRepo) deleteIn(tx *gorm.DB, providerUUID uuid.UUID, providerID, orgUUID string) error {
-	// Verify the provider exists and belongs to the organization
-	slog.Info("LLMProviderRepo.Delete: verifying provider exists", "providerID", providerID, "uuid", providerUUID, "orgUUID", orgUUID)
-	var artifact struct {
-		UUID uuid.UUID `gorm:"column:id"`
-	}
-	result := tx.Table("mod_ai_gateway_artifacts").
-		Select("id").
-		Where("id = ? AND org_id = ? AND kind = ?", providerUUID, orgUUID, gwmodels.KindLLMProvider).
-		Take(&artifact)
-	if result.Error != nil {
-		if errors.Is(result.Error, gorm.ErrRecordNotFound) {
-			slog.Warn("LLMProviderRepo.Delete: provider not found", "providerID", providerID, "uuid", providerUUID, "orgUUID", orgUUID)
-			return gorm.ErrRecordNotFound
-		}
-		slog.Error("LLMProviderRepo.Delete: failed to verify provider", "providerID", providerID, "uuid", providerUUID, "orgUUID", orgUUID, "error", result.Error)
-		return result.Error
-	}
-
-	slog.Info("LLMProviderRepo.Delete: provider verified", "providerID", providerID, "uuid", providerUUID)
-
-	slog.Info("LLMProviderRepo.Delete: deleting from mod_ai_gateway_llm_providers table", "providerID", providerID, "uuid", providerUUID)
-	if err := tx.Where("id = ?", providerUUID).Delete(&gwmodels.LLMProvider{}).Error; err != nil {
-		if dberr.IsForeignKeyViolation(err) {
-			slog.Warn("LLMProviderRepo.Delete: provider has associated proxies", "providerID", providerID, "uuid", providerUUID, "error", err)
-			return gwerr.ErrLLMProviderHasProxies
-		}
-		slog.Error("LLMProviderRepo.Delete: failed to delete provider", "providerID", providerID, "uuid", providerUUID, "error", err)
-		return err
-	}
-
-	if err := r.secrets.In(tx).Delete(tx.Statement.Context, orgUUID, gwsecret.LLMProvider(providerUUID)); err != nil {
-		return err
-	}
-
-	// Delete from artifacts
-	slog.Info("LLMProviderRepo.Delete: deleting from mod_ai_gateway_artifacts table", "providerID", providerID, "uuid", providerUUID)
-	if err := r.artifactRepo.Delete(tx, providerUUID.String()); err != nil {
-		slog.Error("LLMProviderRepo.Delete: failed to delete artifact", "providerID", providerID, "uuid", providerUUID, "error", err)
-		return err
-	}
-
-	slog.Info("LLMProviderRepo.Delete: completed successfully", "providerID", providerID, "uuid", providerUUID)
-	return nil
-}
-
-// Exists checks if an LLM provider exists
-func (r *LLMProviderRepo) Exists(providerID, orgUUID string) (bool, error) {
-	slog.Info("LLMProviderRepo.Exists: checking", "providerID", providerID, "orgUUID", orgUUID)
-
-	exists, err := r.artifactRepo.Exists(gwmodels.KindLLMProvider, providerID, orgUUID)
-	if err != nil {
-		slog.Error("LLMProviderRepo.Exists: check failed", "providerID", providerID, "orgUUID", orgUUID, "error", err)
-		return false, err
-	}
-
-	slog.Info("LLMProviderRepo.Exists: completed", "providerID", providerID, "orgUUID", orgUUID, "exists", exists)
-	return exists, nil
+	return handles, total, nil
 }

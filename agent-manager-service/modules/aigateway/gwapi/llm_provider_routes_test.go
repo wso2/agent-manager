@@ -45,6 +45,20 @@ type providerProbe struct {
 	policies    bool
 	templateGet bool
 	templatePut bool
+	configGet   bool
+	configPut   bool
+}
+
+func (c *providerProbe) GetLLMProviderGatewayConfig(w http.ResponseWriter, r *http.Request) {
+	c.configGet = true
+	c.gotPath = r.PathValue("providerId")
+	w.WriteHeader(http.StatusOK)
+}
+
+func (c *providerProbe) UpdateLLMProviderGatewayConfig(w http.ResponseWriter, r *http.Request) {
+	c.configPut = true
+	c.gotPath = r.PathValue("providerId")
+	w.WriteHeader(http.StatusOK)
 }
 
 func (c *providerProbe) ListLLMProviderConsumers(w http.ResponseWriter, r *http.Request) {
@@ -160,4 +174,26 @@ func TestProviderRouteRefusesATokenWithNoOrg(t *testing.T) {
 
 	assert.Equal(t, http.StatusForbidden, rec.Code)
 	assert.Empty(t, ctrl.gotOrg, "the handler must not run without a resolved organization")
+}
+
+// A provider's gateway settings are read with the gateway's read permission and written with its update
+// permission; the core's provider permissions don't reach them.
+func TestProviderGatewayConfigRoutesNeedTheGatewayPermissions(t *testing.T) {
+	ctrl := &providerProbe{}
+	mux := mountProviders(t, ctrl)
+	rec := callGet(t, mux, "/llm-providers/openai/gateway-config", gwperm.Scope(gwperm.LLMProviderGatewayRead))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.True(t, ctrl.configGet)
+	assert.Equal(t, "openai", ctrl.gotPath)
+	rec = callMethod(t, mux, http.MethodPut, "/llm-providers/openai/gateway-config", gwperm.Scope(gwperm.LLMProviderGatewayUpdate))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.True(t, ctrl.configPut)
+
+	refused := &providerProbe{}
+	mux = mountProviders(t, refused)
+	rec = callMethod(t, mux, http.MethodPut, "/llm-providers/openai/gateway-config", gwperm.Scope(gwperm.LLMProviderGatewayRead))
+	assert.Equal(t, http.StatusForbidden, rec.Code)
+	rec = callGet(t, mux, "/llm-providers/openai/gateway-config", "amp:llm_provider:read amp:llm_provider:update")
+	assert.Equal(t, http.StatusForbidden, rec.Code)
+	assert.False(t, refused.configGet || refused.configPut)
 }

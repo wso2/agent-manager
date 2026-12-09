@@ -48,6 +48,7 @@ func TestGenerateLLMProxyDeploymentYAML_Basic(t *testing.T) {
 		Artifact: &gwmodels.Artifact{
 			Handle: providerHandle,
 		},
+		Configuration: gwmodels.LLMProviderConfig{Handle: providerHandle},
 	}
 
 	service := &LLMProxyDeploymentService{
@@ -106,6 +107,7 @@ func TestGenerateLLMProxyDeploymentYAML_WithResilience(t *testing.T) {
 		Artifact: &gwmodels.Artifact{
 			Handle: "openai-provider",
 		},
+		Configuration: gwmodels.LLMProviderConfig{Handle: "openai-provider"},
 	}
 
 	service := &LLMProxyDeploymentService{
@@ -158,6 +160,7 @@ func TestGenerateLLMProxyDeploymentYAML_NoResilienceOmitsField(t *testing.T) {
 		Artifact: &gwmodels.Artifact{
 			Handle: "openai-provider",
 		},
+		Configuration: gwmodels.LLMProviderConfig{Handle: "openai-provider"},
 	}
 
 	service := &LLMProxyDeploymentService{
@@ -199,6 +202,7 @@ func TestGenerateLLMProxyDeploymentYAML_WithContext(t *testing.T) {
 		Artifact: &gwmodels.Artifact{
 			Handle: "provider-handle",
 		},
+		Configuration: gwmodels.LLMProviderConfig{Handle: "provider-handle"},
 	}
 
 	service := &LLMProxyDeploymentService{
@@ -243,6 +247,7 @@ func TestGenerateLLMProxyDeploymentYAML_WithSecurityAPIKey(t *testing.T) {
 		Artifact: &gwmodels.Artifact{
 			Handle: "provider-handle",
 		},
+		Configuration: gwmodels.LLMProviderConfig{Handle: "provider-handle"},
 	}
 
 	service := &LLMProxyDeploymentService{
@@ -317,6 +322,7 @@ func TestGenerateLLMProxyDeploymentYAML_SecurityValidation(t *testing.T) {
 		Artifact: &gwmodels.Artifact{
 			Handle: "provider-handle",
 		},
+		Configuration: gwmodels.LLMProviderConfig{Handle: "provider-handle"},
 	}
 
 	service := &LLMProxyDeploymentService{
@@ -419,6 +425,7 @@ func TestGenerateLLMProxyDeploymentYAML_WithPolicies(t *testing.T) {
 		Artifact: &gwmodels.Artifact{
 			Handle: "provider-handle",
 		},
+		Configuration: gwmodels.LLMProviderConfig{Handle: "provider-handle"},
 	}
 
 	service := &LLMProxyDeploymentService{
@@ -504,6 +511,7 @@ func TestGenerateLLMProxyDeploymentYAML_WithUpstreamAuth(t *testing.T) {
 		Artifact: &gwmodels.Artifact{
 			Handle: "provider-handle",
 		},
+		Configuration: gwmodels.LLMProviderConfig{Handle: "provider-handle"},
 	}
 
 	service := &LLMProxyDeploymentService{
@@ -561,6 +569,7 @@ func TestGenerateLLMProxyDeploymentYAML_ValidationErrors(t *testing.T) {
 		Artifact: &gwmodels.Artifact{
 			Handle: "provider-handle",
 		},
+		Configuration: gwmodels.LLMProviderConfig{Handle: "provider-handle"},
 	}
 
 	tests := []struct {

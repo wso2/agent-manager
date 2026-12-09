@@ -109,120 +109,77 @@ func TokenExtractionFromSpec(cfg apiv1.LlmProviderTemplateGatewayConfig) gwmodel
 	}
 }
 
-// ---- LLM Provider Conversions ----
+// ---- LLM Provider Gateway Config Conversions ----
 
-// ConvertSpecToModelLLMProvider converts apiv1.CreateLLMProviderRequest to gwmodels.LLMProvider
-func ConvertSpecToModelLLMProvider(req *apiv1.CreateLLMProviderRequest, orgName string) *gwmodels.LLMProvider {
-	provider := &gwmodels.LLMProvider{
-		UUID:           uuid.New(),
-		TemplateHandle: req.Template,
-		Description:    ptrToString(req.Description),
-		OpenAPISpec:    ptrToString(req.Openapi),
-		Configuration:  ConvertSpecToModelLLMProviderConfigFromRequest(req),
+// LLMProviderGatewayConfig renders a provider's gateway settings and the handles of the gateways it is placed on.
+func LLMProviderGatewayConfig(p *gwmodels.LLMProvider, gateways []string) apiv1.LlmProviderGatewayConfig {
+	cfg := p.Configuration
+	out := apiv1.LlmProviderGatewayConfig{
+		Context:    cfg.Context,
+		Vhost:      cfg.VHost,
+		Resilience: ConvertModelToSpecResilience(cfg.Resilience),
+		InCatalog:  &p.InCatalog,
+		Gateways:   gateways,
 	}
-
-	// Convert model providers if present
-	if len(req.ModelProviders) > 0 {
-		provider.ModelProviders = make([]gwmodels.LLMModelProvider, len(req.ModelProviders))
-		for i, mp := range req.ModelProviders {
-			provider.ModelProviders[i] = ConvertSpecToModelLLMModelProvider(mp)
+	if out.Context == nil {
+		root := "/"
+		out.Context = &root
+	}
+	if out.Gateways == nil {
+		out.Gateways = []string{}
+	}
+	if cfg.AccessControl != nil {
+		ac := ConvertModelToSpecLLMAccessControl(*cfg.AccessControl)
+		out.AccessControl = &ac
+	}
+	if cfg.RateLimiting != nil {
+		rl := ConvertModelToSpecLLMRateLimitingConfig(*cfg.RateLimiting)
+		out.RateLimiting = &rl
+	}
+	if len(cfg.Policies) > 0 {
+		out.Policies = make([]apiv1.LLMPolicy, len(cfg.Policies))
+		for i, pol := range cfg.Policies {
+			out.Policies[i] = ConvertModelToSpecLLMPolicy(pol)
 		}
 	}
-
-	return provider
+	if cfg.Security != nil {
+		sec := ConvertModelToSpecSecurityConfig(*cfg.Security)
+		out.Security = &sec
+	}
+	return out
 }
 
-// ConvertModelToSpecLLMProviderResponse converts gwmodels.LLMProvider to apiv1.LLMProviderResponse
-func ConvertModelToSpecLLMProviderResponse(model *gwmodels.LLMProvider) apiv1.LLMProviderResponse {
-	var upstream apiv1.UpstreamConfig
-	if model.Configuration.Upstream != nil {
-		upstream = ConvertModelToSpecUpstreamConfig(*model.Configuration.Upstream)
+// ApplyLLMProviderGatewayConfig puts the settings a PUT names on the provider's stored ones; an omitted setting
+// keeps its value.
+func ApplyLLMProviderGatewayConfig(p *gwmodels.LLMProvider, req apiv1.LlmProviderGatewayConfig) {
+	cfg := &p.Configuration
+	if req.Context != nil {
+		cfg.Context = req.Context
 	}
-
-	resp := &apiv1.LLMProviderResponse{
-		Uuid:        model.UUID.String(),
-		Id:          model.Artifact.Handle,
-		Name:        model.Artifact.Name,
-		Description: stringToPtr(model.Description),
-		CreatedBy:   stringToPtr(model.CreatedBy),
-		Version:     model.Artifact.Version,
-		Context:     ptrToString(model.Configuration.Context),
-		Template:    model.TemplateHandle,
-		Upstream:    upstream,
-		Resilience:  ConvertModelToSpecResilience(model.Configuration.Resilience),
-		Openapi:     stringToPtr(model.OpenAPISpec),
-		Status:      model.Status,
+	if req.Vhost != nil {
+		cfg.VHost = req.Vhost
 	}
-
-	// Convert optional fields from configuration
-	if model.Configuration.AccessControl != nil {
-		ac := ConvertModelToSpecLLMAccessControl(*model.Configuration.AccessControl)
-		resp.AccessControl = &ac
+	if req.Resilience != nil {
+		cfg.Resilience = ConvertSpecToModelResilience(req.Resilience)
 	}
-	if len(model.Configuration.Policies) > 0 {
-		resp.Policies = make([]apiv1.LLMPolicy, len(model.Configuration.Policies))
-		for i, p := range model.Configuration.Policies {
-			resp.Policies[i] = ConvertModelToSpecLLMPolicy(p)
-		}
-	}
-	if model.Configuration.RateLimiting != nil {
-		rl := ConvertModelToSpecLLMRateLimitingConfig(*model.Configuration.RateLimiting)
-		resp.RateLimiting = &rl
-	}
-	if model.Configuration.Security != nil {
-		sec := ConvertModelToSpecSecurityConfig(*model.Configuration.Security)
-		resp.Security = &sec
-	}
-
-	// Set catalog status
-	resp.InCatalog = &model.InCatalog
-
-	// Convert model providers
-	if len(model.ModelProviders) > 0 {
-		resp.ModelProviders = make([]apiv1.LLMModelProvider, len(model.ModelProviders))
-		for i, mp := range model.ModelProviders {
-			resp.ModelProviders[i] = ConvertModelToSpecLLMModelProvider(mp)
-		}
-	}
-	return *resp
-}
-
-// ConvertSpecToModelLLMProviderConfigFromRequest converts spec request to model configuration
-// This is used for the new flat structure where all fields are at the top level
-func ConvertSpecToModelLLMProviderConfigFromRequest(req *apiv1.CreateLLMProviderRequest) gwmodels.LLMProviderConfig {
-	upstream := ConvertSpecToModelUpstreamConfig(req.Upstream)
-
-	modelConfig := gwmodels.LLMProviderConfig{
-		Name:       req.Name,
-		Handle:     req.Id,
-		Version:    req.Version,
-		Context:    &req.Context,
-		VHost:      nil,
-		Template:   req.Template,
-		Upstream:   &upstream,
-		Resilience: ConvertSpecToModelResilience(req.Resilience),
-	}
-
 	if req.AccessControl != nil {
 		ac := ConvertSpecToModelLLMAccessControl(*req.AccessControl)
-		modelConfig.AccessControl = &ac
+		cfg.AccessControl = &ac
 	}
 	if req.RateLimiting != nil {
 		rl := ConvertSpecToModelLLMRateLimitingConfig(*req.RateLimiting)
-		modelConfig.RateLimiting = &rl
+		cfg.RateLimiting = &rl
 	}
-	if len(req.Policies) > 0 {
-		modelConfig.Policies = make([]gwmodels.LLMPolicy, len(req.Policies))
-		for i, p := range req.Policies {
-			modelConfig.Policies[i] = ConvertSpecToModelLLMPolicy(p)
+	if req.Policies != nil {
+		cfg.Policies = make([]gwmodels.LLMPolicy, len(req.Policies))
+		for i, pol := range req.Policies {
+			cfg.Policies[i] = ConvertSpecToModelLLMPolicy(pol)
 		}
 	}
 	if req.Security != nil {
 		sec := ConvertSpecToModelSecurityConfig(*req.Security)
-		modelConfig.Security = &sec
+		cfg.Security = &sec
 	}
-
-	return modelConfig
 }
 
 // ---- LLM Proxy Conversions ----
