@@ -31,7 +31,7 @@ func sampleListResponse() amsvc.LLMProviderListResponse {
 	gateways := []amsvc.DeploymentSummary{{GatewayName: "edge", Status: "DEPLOYED"}}
 	doc := amsvc.LlmProviderDocument{
 		ApiVersion: amsvc.LlmProviderDocumentApiVersion("ai-control-plane.choreolabs.com/v1"),
-		Kind:       amsvc.LlmProviderDocumentKindLlmProvider,
+		Kind:       amsvc.LlmProvider,
 		Metadata:   amsvc.GatewayDocumentMetadata{Name: "openai", CreationTimestamp: &created},
 		Spec:       amsvc.LlmProviderSpec{DisplayName: "OpenAI", Template: "openai"},
 		Status:     &amsvc.ResourceStatus{Gateways: &gateways},

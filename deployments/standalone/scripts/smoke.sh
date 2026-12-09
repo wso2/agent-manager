@@ -106,11 +106,6 @@ check agent-update 200 "$(code "${A[@]}" -X PUT "$AGS/$AG?project=$P" -d "$(agen
 check agent-token 200 "$(code "${A[@]}" -X POST "$AGS/$AG/token?project=$P" -d '{}')"
 if jq -e '.token | type == "string" and length > 0' "$BODY" >/dev/null 2>&1; then check agent-token-issued yes yes
 else check agent-token-issued yes no; fi
-check unknown-extension 400 "$(code "${A[@]}" -X POST "$AGS" -d "$(agent_doc "x$AG" "X" ',"extensions":{"nosuch":{}}')")"
-# An LLM binding goes in the AI Gateway's extension block: amp has no provider by
-# that name, and amp-core no ai-gateway module.
-check agent-with-llm-config-refused 400 "$(code "${A[@]}" -X POST "$AGS" -d "$(agent_doc "llm$AG" "L" ',"extensions":{"ai-gateway":{"modelConfig":[{"providerName":"nosuch-provider"}]}}')")"
-check agent-llm-not-created 404 "$(code "${A[@]}" "$AGS/llm$AG?project=$P")"
 check environments 200 "$(code "${A[@]}" "$API/api/v1/environments")"
 # Smoke signs in from a file, which has no identity provider: users, groups
 # and roles answer 409 IDENTITY_PROVIDER_REQUIRED.

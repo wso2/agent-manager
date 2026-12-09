@@ -267,9 +267,9 @@ rt.MCPTool(modkit.MCPTool{
 
 ### Hooks
 
-Hooks run synchronously inside the core's create, update or delete of an agent or environment, and the delete of a project.
+Hooks run synchronously inside the core's delete of an agent, an environment or a project. A module never hooks a create or an update: a module feature is a whole operation of its own, never a field inside a core document.
 
-**Delete hooks** are registered in `DeleteHooks(h modkit.Hooks)`, which the core calls at boot for every compiled-in module, on or off. They run whether the module is on or off: they use only the database (`req.Tx`) and `h.Secrets()`, so turning a module off never skips its "in use" check or leaves its rows behind. Work they can't finish without the module running (revoking keys on a gateway, undeploying) is recorded in the module's tables or raised as an event, and done once the module is on.
+Hooks are registered in `DeleteHooks(h modkit.Hooks)`, which the core calls at boot for every compiled-in module, on or off. They run whether the module is on or off: they use only the database (`req.Tx`) and `h.Secrets()`, so turning a module off never skips its "in use" check or leaves its rows behind. Work they can't finish without the module running (revoking keys on a gateway, undeploying) is recorded in the module's tables or raised as an event, and done once the module is on.
 
 ```go
 func (module) DeleteHooks(h modkit.Hooks) {
@@ -279,27 +279,16 @@ func (module) DeleteHooks(h modkit.Hooks) {
 }
 ```
 
-`OnDelete` takes `Validate` (not for projects) or `Finalize`. **Create and update hooks** are registered from `Start` with `rt.Hook`, and run only while the module is on:
-
-```go
-rt.Hook(modkit.ResourceAgent, modkit.Apply, func(ctx context.Context, req modkit.HookRequest) error {
-	...
-	return req.Tx.Exec(`INSERT INTO mod_testmod_agent_tags (agent_id, org_id, tag) VALUES (?, ?, ?)`,
-		req.ID, req.OrgID, ext.Tag).Error
-})
-```
+`OnDelete` takes `Validate` (not for projects) or `Finalize`:
 
 | Phase | When | Can refuse? |
 |---|---|---|
-| `Validate` | Create and update: inside the transaction, before the write. Delete: before the core tears anything down, outside any transaction (`req.Tx` is nil), read only | Yes. `modkit.Reject(...)` is a 400; `&modkit.Error{Status, Message}` sets the status (409 vetoes a delete); any other error is a 500 |
-| `Apply` | Inside the transaction, after a create or update is written | An error rolls the change back |
-| `Finalize` | Inside the transaction that deletes the resource, in reverse start order | Agents and environments: no, errors are logged and the delete goes ahead. Projects: yes, an error rolls the delete back |
+| `Validate` | Before the core tears anything down, outside any transaction (`req.Tx` is nil), read only, in module name order | Yes. `modkit.Reject(...)` is a 400; `&modkit.Error{Status, Message}` sets the status (409 vetoes the delete); any other error is a 500 |
+| `Finalize` | Inside the transaction that deletes the resource, in reverse module name order | Agents and environments: no, errors are logged and the delete goes ahead. Projects: yes, an error rolls the delete back |
 
-- A request addresses a module in an `extensions` object: `{"extensions": {"testmod": {"tag": "x"}}}` on agent create and update. The hook gets its own block in `req.Extension`. A block for a module that isn't active, or has no hook on that resource, is a 400.
 - Write through `req.Tx`, never `rt.DB()`: each hook runs in its own savepoint, so its writes commit or roll back with the resource, and a failing or timed-out hook's writes are undone without breaking the core's transaction. `req.Tx` stops working when the hook returns.
 - Each hook gets its own deep copy of `req.Object`; changing it affects nobody else.
 - Each hook has 5 seconds (`modkit.HookTimeout`) and all hooks of one operation share 10 (`modkit.OperationTimeout`).
-- Environments are only created with an organization, so today they get `Apply` hooks once, when an org is created; a failure there is logged and the org is still created.
 - Projects take only `Finalize`, when a project is deleted, after the core has checked that no agent is left. It is how a module keeps a project its rows still belong to, as a foreign key would: return `&modkit.Error{Status: http.StatusConflict, ...}` while they exist, and delete what the project takes with it otherwise.
 
 ### Events
@@ -432,7 +421,7 @@ reports each module that is on (or one) as `ok`, `degraded` or `inactive` (off),
 
 | You need to | Use |
 |---|---|
-| Refuse or extend a create, update or delete of an agent or environment, atomically | A hook |
+| Refuse or clean up after a delete of an agent, environment or project, atomically | A delete hook |
 | React after something happened, where a delay and a retry are fine | An event subscription |
 | Offer a service other modules or the core call directly | A capability |
 | Read orgs, projects, agents or environments | `rt.Core()` |
@@ -593,9 +582,9 @@ In the Compose stack, run them in the API container (for example `docker compose
 
 When a module is off:
 
-- its operations answer 501 `module_disabled` (its fixed internal paths answer 404; its internal routes and its workloads' heartbeats answer `401 module_inactive`, so workloads stand by), and its create and update hooks, event handlers and capabilities don't run;
+- its operations answer 501 `module_disabled` (its fixed internal paths answer 404; its internal routes and its workloads' heartbeats answer `401 module_inactive`, so workloads stand by), and its event handlers and capabilities don't run;
 - it runs no workers and its MCP tools are not on `/mcp`;
-- a request with an `extensions` block for it is a 400, and capability lookups fail (a core feature that needs it answers 400 naming the capability);
+- capability lookups fail (a core feature that needs it answers 400 naming the capability);
 - its console pages show locked;
 - what it declares is still registered: its permissions (in file sign-in roles and the console's sign-in scopes), its audit actions and its webhook event types, so roles, scopes and subscriptions don't change with `amp.yaml`;
 - its delete hooks still run;
@@ -631,11 +620,11 @@ The contract follows the public proof of concept, [a5anka/amp-modular-poc](https
 | [`Runtime.IssueCredential`, `RevokeCredential`](#credentials) | A module mints workload credentials for the runtimes it registers itself, not only through `amp module credential`. |
 | [`Runtime.HandleWebhook`](#webhooks) | A module receives signed deliveries from a sender outside the installation (the AI Hub's developer portal webhook), which can't present a workload token. |
 | [`Runtime.HandleInternalAt`](#fixed-internal-paths-temporary) | Time-boxed: keeps the AI Gateway's released controllers working on their fixed `/api/internal/v1` paths until they can register as workloads (#2493). A test lists the modules allowed to call it. |
-| [Wider `CoreAPI`](#data): organizations, projects and environments, lookups by name, `LockAgent`, `EnsureOrg` | The proof of concept reads agents only; the gateway addresses projects, agents and environments by name and must lock an agent or create an organization inside a hook. |
+| [Wider `CoreAPI`](#data): organizations, projects and environments, lookups by name, `LockAgent`, `EnsureOrg` | The proof of concept reads agents only; the gateway addresses projects, agents and environments by name and must lock an agent or create an organization. |
 | [`modkit.OrgID(ctx)`](#routes); `OrgID` on `HookRequest`, `Event` and `TokenRequest` | Lite is multi-organization, so every call and event is org-scoped. |
 | `Event` gains `ID` and `Subject`; the PoC's `AgentCreated` payload type is gone | Handlers dedupe on `ID`, since delivery is at least once; `Subject` names what the event is about. |
 | [`modkit.CheckName`](#the-manifest) | Names are at most 24 characters and may not give overlapping `mod_` table prefixes; the PoC only rejects duplicates. |
-| [`Apply` hook phase, `HookRequest.Tx`, project hooks](#hooks) | A module stores its part of a core resource (such as an agent's gateway bindings) in the core's transaction, and can refuse or clean up a project delete. |
+| [`HookRequest.Tx`, project hooks](#hooks) | A module cleans up its rows of a deleted resource in the core's transaction, and can refuse or clean up a project delete. |
 | [`modkit.Reject`, `modkit.Error`](#hooks) | A hook refusal reaches the caller as a 400 or a chosen status with a message, not a 500. |
 | [`WorkloadSpec.Endpoints`](#workloads) and endpoints in the heartbeat response | A workload learns every URL from its heartbeat, so it holds no module paths and follows a module's internal API when it moves. |
 | [`modkit.InitComponent`](#optional-interfaces) | A module writes its own `amp init` files (the gateway's controller configuration). |

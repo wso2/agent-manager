@@ -256,7 +256,7 @@ card("a2a", "agents", 640, 0, 250, "A2A proxy", "a2a_proxies",
 card("mconf", "agents", 60, 0, 250, "Agent model config", "agent_model_configs",
      "A named LLM or MCP connection the agent uses.",
      [("name", "unique per agent"), ("type", "llm | mcp | agent")],
-     rel="agent_bindings tracks each binding's provisioning; agent_teardowns holds a deleted agent until cleanup.",
+     rel="agent_teardowns holds a deleted agent until cleanup.",
      chips=["gwmod"])
 card("mlinks", "agents", 60, 0, 250, "Config bindings",
      "agent_model_config_llm, _mcp, _mcp_envs, _vars",

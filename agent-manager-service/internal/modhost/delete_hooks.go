@@ -44,7 +44,7 @@ func (d *deleteHooks) OnDelete(resource string, phase modkit.Phase, fn modkit.Ho
 	case fn == nil:
 		d.errs = append(d.errs, fmt.Errorf("OnDelete %s/%s: nil hook", resource, phase))
 	default:
-		d.entries = append(d.entries, hookEntry{module: d.module, resource: resource, phase: phase, fn: fn, deleteOnly: true})
+		d.entries = append(d.entries, hookEntry{module: d.module, resource: resource, phase: phase, fn: fn})
 	}
 }
 

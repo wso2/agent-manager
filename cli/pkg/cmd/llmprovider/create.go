@@ -334,7 +334,7 @@ func runCreate(ctx context.Context, o *CreateOptions) error {
 func buildCreateRequest(o *CreateOptions, key string) amsvc.LlmProviderDocument {
 	doc := amsvc.LlmProviderDocument{
 		ApiVersion: amsvc.LlmProviderDocumentApiVersion("ai-control-plane.choreolabs.com/v1"),
-		Kind:       amsvc.LlmProviderDocumentKindLlmProvider,
+		Kind:       amsvc.LlmProvider,
 		Metadata:   amsvc.GatewayDocumentMetadata{Name: o.ID},
 	}
 	req := &doc.Spec

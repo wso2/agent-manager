@@ -448,10 +448,10 @@ paths:
         description: The agent's details were updated. Sent to every environment.
       summary: Update an agent
       description: >-
-        Changes spec.displayName, spec.description, spec.labels and spec.extensions.
+        Changes spec.displayName, spec.description and spec.labels.
         metadata.name and the project annotation must name the agent addressed; a changed
-        agentType or provisioning is rejected with 400. An absent labels or
-        extensions keeps its stored value.
+        agentType or provisioning is rejected with 400. An absent labels keeps
+        its stored value.
       operationId: updateAgent
       requestBody:
         required: true
@@ -2998,7 +2998,7 @@ paths:
     get:
       x-amp-module: ai-gateway
       summary: Get agent configurations
-      description: The agent's gateway settings in the default environment, and the provisioning state of the LLM providers and MCP proxies it asked for in its extensions.ai-gateway block (see AgentGatewayExtension)
+      description: The agent's gateway settings in the default environment
       operationId: getAgentConfigurations
       parameters:
         - name: agentName
@@ -8891,8 +8891,6 @@ components:
           $ref: "#/components/schemas/AgentType"
         labels:
           $ref: "#/components/schemas/Labels"
-        extensions:
-          $ref: "#/components/schemas/Extensions"
     AgentProvisioning:
       type: object
       description: How the agent runs. Fixed at creation.
@@ -9160,20 +9158,6 @@ components:
           buildpack: "#/components/schemas/BuildpackBuild"
           docker: "#/components/schemas/DockerBuild"
 
-    Extensions:
-      type: object
-      description: >-
-        Settings for the modules that extend this resource, keyed by module
-        name. Each module sees only its own block. A block for a module that
-        is not active, or that does not extend this resource, is rejected with
-        400.
-      additionalProperties:
-        type: object
-        additionalProperties: true
-      example:
-        example-module:
-          enabled: true
-
     Labels:
       type: object
       description: >-
@@ -9219,8 +9203,6 @@ components:
           $ref: "#/components/schemas/HealthChecks"
         labels:
           $ref: "#/components/schemas/Labels"
-        extensions:
-          $ref: "#/components/schemas/Extensions"
 
     GitHubAppSource:
       type: object
@@ -9272,8 +9254,6 @@ components:
           description: Description of the agent
         labels:
           $ref: "#/components/schemas/Labels"
-        extensions:
-          $ref: "#/components/schemas/Extensions"
 
     UpdateProjectRequest:
       type: object
@@ -10801,107 +10781,9 @@ components:
             $ref: "#/components/schemas/AgentMcpConfigDocument"
         pagination:
           $ref: "#/components/schemas/PaginationInfo"
-    AgentGatewayExtension:
-      type: object
-      description: >-
-        The extensions.ai-gateway block of an agent create or update request
-        to the core (POST and PUT /api/v1/orgs/{orgName}/projects/{projName}/agents).
-        The module stores the bindings with the agent and provisions them in
-        the background; read their state with getAgentConfigurations. On
-        update, a list that is present replaces the agent's bindings of that
-        kind and an absent one leaves them alone.
-      properties:
-        modelConfig:
-          type: array
-          description: LLM providers the agent uses, configured in the organization's default environment.
-          items:
-            $ref: "#/components/schemas/ModelConfigRequest"
-        mcpConfig:
-          type: array
-          description: MCP proxies the agent uses, configured in every environment.
-          items:
-            $ref: "#/components/schemas/MCPConfigRequest"
-        settings:
-          $ref: "#/components/schemas/AgentGatewaySettings"
-    AgentGatewaySettings:
-      type: object
-      description: >-
-        The agent's endpoint settings in the default environment, on create
-        only; change them later with updateAgentDeploySettings.
-      properties:
-        enableApiKeySecurity:
-          type: boolean
-        enableOAuthSecurity:
-          type: boolean
-        corsConfig:
-          $ref: "#/components/schemas/CORSConfig"
-        oauthConfig:
-          $ref: "#/components/schemas/OAuthConfig"
-        resilienceTimeoutSeconds:
-          type: integer
-          minimum: 1
-          maximum: 3600
-    ModelConfigRequest:
-      type: object
-      required:
-        - providerName
-      properties:
-        providerName:
-          type: string
-          description: Handle of an LLM provider in the organization's catalog.
-        configuration:
-          $ref: "#/components/schemas/EnvProviderConfiguration"
-        environmentVariables:
-          type: array
-          description: Optional custom environment variable names exposed to the agent
-          uniqueItems: true
-          items:
-            $ref: "#/components/schemas/EnvironmentVariableConfig"
-    MCPConfigRequest:
-      type: object
-      required:
-        - proxyName
-      properties:
-        proxyName:
-          type: string
-          description: >-
-            Handle of an MCP proxy the project can use. An environment the
-            proxy has no endpoint in yet is still recorded, and is bound once
-            the proxy becomes available there.
-        environmentVariables:
-          type: array
-          description: Optional custom environment variable names exposed to the agent
-          uniqueItems: true
-          items:
-            $ref: "#/components/schemas/EnvironmentVariableConfig"
-    AgentBinding:
-      type: object
-      required: [kind, position, target, state]
-      properties:
-        kind:
-          type: string
-          enum: [llm, mcp]
-        position:
-          type: integer
-          description: Index of the binding in the request's modelConfig or mcpConfig list.
-        target:
-          type: string
-          description: The LLM provider or MCP proxy handle.
-        state:
-          type: string
-          enum: [pending, ready, failed, removing]
-          description: >-
-            pending until the module has provisioned the binding, ready once
-            it has, failed when the last attempt failed (it is retried), and
-            removing while a binding an update dropped is revoked.
-        lastError:
-          type: string
-        configId:
-          type: string
-          description: The agent configuration the binding provisioned.
     AgentConfigurationResponse:
       type: object
-      required: [projectName, agentName, environment, bindings]
+      required: [projectName, agentName, environment]
       properties:
         projectName:
           type: string
@@ -10925,10 +10807,6 @@ components:
           $ref: "#/components/schemas/OAuthConfig"
         resilienceTimeoutSeconds:
           type: integer
-        bindings:
-          type: array
-          items:
-            $ref: "#/components/schemas/AgentBinding"
     McpProxyScopeSpec:
       type: object
       description: >-

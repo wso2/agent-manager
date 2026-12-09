@@ -24,7 +24,6 @@ import (
 	"strings"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwaudit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 )
@@ -41,49 +40,9 @@ func (module) DeleteHooks(h modkit.Hooks) {
 	h.OnDelete(modkit.ResourceEnvironment, modkit.Finalize, finalizeEnvironment(h.Secrets()))
 }
 
-// registerHooks registers, while the module is on, the agent hooks that
-// validate and store the extensions.ai-gateway block, and the event handlers
-// that provision and revoke what that needs on the gateways (see
-// gwsvc/agent_bindings.go).
-func registerHooks(rt modkit.Runtime, agents *gwsvc.AgentGatewayService) {
-	rt.Hook(modkit.ResourceAgent, modkit.Validate, func(ctx context.Context, req modkit.HookRequest) error {
-		if req.Action == modkit.ActionDelete {
-			return nil
-		}
-		ext, err := gwsvc.DecodeAgentExtension(req.Extension)
-		if err != nil {
-			return err
-		}
-		return agents.ValidateAgentExtension(ctx, req.Tx, req, ext)
-	})
-	rt.Hook(modkit.ResourceAgent, modkit.Apply, func(ctx context.Context, req modkit.HookRequest) error {
-		ext, err := gwsvc.DecodeAgentExtension(req.Extension)
-		if err != nil {
-			return err
-		}
-		changed, err := agents.StoreAgentExtension(ctx, req.Tx, req, ext)
-		if err != nil || !changed || req.Action != modkit.ActionUpdate {
-			return err
-		}
-		// A create is reconciled on agent.created.
-		return rt.PublishTx(ctx, req.Tx, gwaudit.AgentBindingsChanged, map[string]string{"agentId": req.ID, "orgId": req.OrgID})
-	})
-
-	reconcile := func(ctx context.Context, e modkit.Event) error {
-		var d struct {
-			ID      string `json:"id"`
-			AgentID string `json:"agentId"`
-		}
-		if err := json.Unmarshal(e.Data, &d); err != nil {
-			return err
-		}
-		if d.AgentID == "" {
-			d.AgentID = d.ID
-		}
-		return agents.ReconcileAgentBindings(ctx, e.OrgID, d.AgentID)
-	}
-	rt.Subscribe(modkit.EventAgentCreated, reconcile)
-	rt.Subscribe(gwaudit.AgentBindingsChanged, reconcile)
+// subscribeAgentTeardown has the agent.deleted handler revoke and undeploy
+// what a deleted agent held (see gwsvc/agent_bindings.go).
+func subscribeAgentTeardown(rt modkit.Runtime, agents *gwsvc.AgentGatewayService) {
 	rt.Subscribe(modkit.EventAgentDeleted, func(ctx context.Context, e modkit.Event) error {
 		var d struct {
 			ID string `json:"id"`

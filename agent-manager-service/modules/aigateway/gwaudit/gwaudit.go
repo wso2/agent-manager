@@ -148,17 +148,6 @@ const (
 	AgentAPIKeyRevoked    = "ai-gateway.agent.api_key_revoked"
 )
 
-// AgentBindingsChanged is published when an agent update changes its
-// bindings, for the module's own handler; it is not a webhook type.
-const AgentBindingsChanged = "ai-gateway.agent.bindings_changed"
-
-// Events are the event types only the module's own handlers receive. Its
-// webhook types are declared in the API spec, on the operations that raise
-// them (x-amp-event) or in x-amp-events.
-var Events = []modkit.EventType{
-	{Name: AgentBindingsChanged, Description: "An agent's LLM or MCP bindings changed."},
-}
-
 // withDetails gives each action the detail keys its records may carry.
 func withDetails(actions []modkit.AuditAction) []modkit.AuditAction {
 	keyFields := map[string]string{

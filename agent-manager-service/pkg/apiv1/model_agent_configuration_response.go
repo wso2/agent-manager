@@ -30,19 +30,17 @@ type AgentConfigurationResponse struct {
 	AgentCardCorsConfig       *AgentCardCORSConfig `json:"agentCardCorsConfig,omitempty"`
 	OauthConfig               *OAuthConfig         `json:"oauthConfig,omitempty"`
 	ResilienceTimeoutSeconds  *int32               `json:"resilienceTimeoutSeconds,omitempty"`
-	Bindings                  []AgentBinding       `json:"bindings"`
 }
 
 // NewAgentConfigurationResponse instantiates a new AgentConfigurationResponse object
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewAgentConfigurationResponse(projectName string, agentName string, environment string, bindings []AgentBinding) *AgentConfigurationResponse {
+func NewAgentConfigurationResponse(projectName string, agentName string, environment string) *AgentConfigurationResponse {
 	this := AgentConfigurationResponse{}
 	this.ProjectName = projectName
 	this.AgentName = agentName
 	this.Environment = environment
-	this.Bindings = bindings
 	return &this
 }
 
@@ -382,30 +380,6 @@ func (o *AgentConfigurationResponse) SetResilienceTimeoutSeconds(v int32) {
 	o.ResilienceTimeoutSeconds = &v
 }
 
-// GetBindings returns the Bindings field value
-func (o *AgentConfigurationResponse) GetBindings() []AgentBinding {
-	if o == nil {
-		var ret []AgentBinding
-		return ret
-	}
-
-	return o.Bindings
-}
-
-// GetBindingsOk returns a tuple with the Bindings field value
-// and a boolean to check if the value has been set.
-func (o *AgentConfigurationResponse) GetBindingsOk() ([]AgentBinding, bool) {
-	if o == nil {
-		return nil, false
-	}
-	return o.Bindings, true
-}
-
-// SetBindings sets field value
-func (o *AgentConfigurationResponse) SetBindings(v []AgentBinding) {
-	o.Bindings = v
-}
-
 func (o AgentConfigurationResponse) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -443,7 +417,6 @@ func (o AgentConfigurationResponse) ToMap() (map[string]interface{}, error) {
 	if !IsNil(o.ResilienceTimeoutSeconds) {
 		toSerialize["resilienceTimeoutSeconds"] = o.ResilienceTimeoutSeconds
 	}
-	toSerialize["bindings"] = o.Bindings
 	return toSerialize, nil
 }
 

@@ -62,48 +62,6 @@ func (e APIKeySecurityIn) Valid() bool {
 	}
 }
 
-// Defines values for AgentBindingKind.
-const (
-	AgentBindingKindLlm AgentBindingKind = "llm"
-	AgentBindingKindMcp AgentBindingKind = "mcp"
-)
-
-// Valid indicates whether the value is a known member of the AgentBindingKind enum.
-func (e AgentBindingKind) Valid() bool {
-	switch e {
-	case AgentBindingKindLlm:
-		return true
-	case AgentBindingKindMcp:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for AgentBindingState.
-const (
-	AgentBindingStateFailed   AgentBindingState = "failed"
-	AgentBindingStatePending  AgentBindingState = "pending"
-	AgentBindingStateReady    AgentBindingState = "ready"
-	AgentBindingStateRemoving AgentBindingState = "removing"
-)
-
-// Valid indicates whether the value is a known member of the AgentBindingState enum.
-func (e AgentBindingState) Valid() bool {
-	switch e {
-	case AgentBindingStateFailed:
-		return true
-	case AgentBindingStatePending:
-		return true
-	case AgentBindingStateReady:
-		return true
-	case AgentBindingStateRemoving:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for AgentCardResponseSource.
 const (
 	AgentCardResponseSourceExternal AgentCardResponseSource = "external"
@@ -1081,13 +1039,13 @@ func (e LlmProviderDocumentApiVersion) Valid() bool {
 
 // Defines values for LlmProviderDocumentKind.
 const (
-	LlmProviderDocumentKindLlmProvider LlmProviderDocumentKind = "LlmProvider"
+	LlmProvider LlmProviderDocumentKind = "LlmProvider"
 )
 
 // Valid indicates whether the value is a known member of the LlmProviderDocumentKind enum.
 func (e LlmProviderDocumentKind) Valid() bool {
 	switch e {
-	case LlmProviderDocumentKindLlmProvider:
+	case LlmProvider:
 		return true
 	default:
 		return false
@@ -1585,22 +1543,22 @@ func (e ListAgentEventDeliveriesParamsStatus) Valid() bool {
 
 // Defines values for ListProjectEventDeliveriesParamsStatus.
 const (
-	ListProjectEventDeliveriesParamsStatusDelivered ListProjectEventDeliveriesParamsStatus = "delivered"
-	ListProjectEventDeliveriesParamsStatusFailed    ListProjectEventDeliveriesParamsStatus = "failed"
-	ListProjectEventDeliveriesParamsStatusPending   ListProjectEventDeliveriesParamsStatus = "pending"
-	ListProjectEventDeliveriesParamsStatusSkipped   ListProjectEventDeliveriesParamsStatus = "skipped"
+	Delivered ListProjectEventDeliveriesParamsStatus = "delivered"
+	Failed    ListProjectEventDeliveriesParamsStatus = "failed"
+	Pending   ListProjectEventDeliveriesParamsStatus = "pending"
+	Skipped   ListProjectEventDeliveriesParamsStatus = "skipped"
 )
 
 // Valid indicates whether the value is a known member of the ListProjectEventDeliveriesParamsStatus enum.
 func (e ListProjectEventDeliveriesParamsStatus) Valid() bool {
 	switch e {
-	case ListProjectEventDeliveriesParamsStatusDelivered:
+	case Delivered:
 		return true
-	case ListProjectEventDeliveriesParamsStatusFailed:
+	case Failed:
 		return true
-	case ListProjectEventDeliveriesParamsStatusPending:
+	case Pending:
 		return true
-	case ListProjectEventDeliveriesParamsStatusSkipped:
+	case Skipped:
 		return true
 	default:
 		return false
@@ -1689,29 +1647,6 @@ type APIKeySecurity struct {
 // APIKeySecurityIn Where the API key is located
 type APIKeySecurityIn string
 
-// AgentBinding defines model for AgentBinding.
-type AgentBinding struct {
-	// ConfigId The agent configuration the binding provisioned.
-	ConfigId  *string          `json:"configId,omitempty"`
-	Kind      AgentBindingKind `json:"kind"`
-	LastError *string          `json:"lastError,omitempty"`
-
-	// Position Index of the binding in the request's modelConfig or mcpConfig list.
-	Position int `json:"position"`
-
-	// State pending until the module has provisioned the binding, ready once it has, failed when the last attempt failed (it is retried), and removing while a binding an update dropped is revoked.
-	State AgentBindingState `json:"state"`
-
-	// Target The LLM provider or MCP proxy handle.
-	Target string `json:"target"`
-}
-
-// AgentBindingKind defines model for AgentBinding.Kind.
-type AgentBindingKind string
-
-// AgentBindingState pending until the module has provisioned the binding, ready once it has, failed when the last attempt failed (it is retried), and removing while a binding an update dropped is revoked.
-type AgentBindingState string
-
 // AgentCardCORSConfig CORS for the public Agent Card route (/.well-known/agent-card.json) of an A2A agent. The card route sits outside the agent-wide policy chain, so it has its own CORS. Methods are always GET and OPTIONS. Applies only to A2A agents.
 type AgentCardCORSConfig struct {
 	// AllowCredentials Whether credentials are allowed. Cannot be true when allowOrigin contains "*".
@@ -1791,7 +1726,6 @@ type AgentConfigurationResponse struct {
 	// AgentCardCorsConfig CORS for the public Agent Card route (/.well-known/agent-card.json) of an A2A agent. The card route sits outside the agent-wide policy chain, so it has its own CORS. Methods are always GET and OPTIONS. Applies only to A2A agents.
 	AgentCardCorsConfig       *AgentCardCORSConfig `json:"agentCardCorsConfig,omitempty"`
 	AgentName                 string               `json:"agentName"`
-	Bindings                  []AgentBinding       `json:"bindings"`
 	CorsConfig                *CORSConfig          `json:"corsConfig,omitempty"`
 	EnableApiKeySecurity      *bool                `json:"enableApiKeySecurity,omitempty"`
 	EnableAutoInstrumentation *bool                `json:"enableAutoInstrumentation,omitempty"`
@@ -1836,29 +1770,6 @@ type AgentDocumentApiVersion string
 
 // AgentDocumentKind Must match the route; never ignored.
 type AgentDocumentKind string
-
-// AgentGatewayExtension The extensions.ai-gateway block of an agent create or update request to the core (POST and PUT /api/v1/orgs/{orgName}/projects/{projName}/agents). The module stores the bindings with the agent and provisions them in the background; read their state with getAgentConfigurations. On update, a list that is present replaces the agent's bindings of that kind and an absent one leaves them alone.
-type AgentGatewayExtension struct {
-	// McpConfig MCP proxies the agent uses, configured in every environment.
-	McpConfig *[]MCPConfigRequest `json:"mcpConfig,omitempty"`
-
-	// ModelConfig LLM providers the agent uses, configured in the organization's default environment.
-	ModelConfig *[]ModelConfigRequest `json:"modelConfig,omitempty"`
-
-	// Settings The agent's endpoint settings in the default environment, on create only; change them later with updateAgentDeploySettings.
-	Settings *AgentGatewaySettings `json:"settings,omitempty"`
-}
-
-// AgentGatewaySettings The agent's endpoint settings in the default environment, on create only; change them later with updateAgentDeploySettings.
-type AgentGatewaySettings struct {
-	CorsConfig           *CORSConfig `json:"corsConfig,omitempty"`
-	EnableApiKeySecurity *bool       `json:"enableApiKeySecurity,omitempty"`
-	EnableOAuthSecurity  *bool       `json:"enableOAuthSecurity,omitempty"`
-
-	// OauthConfig OAuth security configuration for the agent endpoint. Callers authenticate with a standard Authorization Bearer token validated by the gateway.
-	OauthConfig              *OAuthConfig `json:"oauthConfig,omitempty"`
-	ResilienceTimeoutSeconds *int         `json:"resilienceTimeoutSeconds,omitempty"`
-}
 
 // AgentIdentityActionRequest Request body for regenerating an AgentID secret
 type AgentIdentityActionRequest struct {
@@ -2244,9 +2155,6 @@ type AgentSpec struct {
 	// DisplayName Display name of the agent
 	DisplayName string `json:"displayName"`
 
-	// Extensions Settings for the modules that extend this resource, keyed by module name. Each module sees only its own block. A block for a module that is not active, or that does not extend this resource, is rejected with 400.
-	Extensions *Extensions `json:"extensions,omitempty"`
-
 	// Labels User-defined key/value labels. Keys are 1-63 characters of [a-zA-Z0-9._-] starting and ending alphanumeric (not enforceable here as an OpenAPI 3.0 property-name pattern — validated server-side); values follow the same rules but may be empty. At most 10 labels per resource.
 	Labels *Labels `json:"labels,omitempty"`
 
@@ -2558,9 +2466,6 @@ type CreateAgentRequest struct {
 
 	// DisplayName Display name of the agent
 	DisplayName string `json:"displayName"`
-
-	// Extensions Settings for the modules that extend this resource, keyed by module name. Each module sees only its own block. A block for a module that is not active, or that does not extend this resource, is rejected with 400.
-	Extensions *Extensions `json:"extensions,omitempty"`
 
 	// GithubApp Optional GitHub App source binding for cloud deployments. The control plane consumes this metadata, persists it through the deployment-provided repository source provider, and never forwards it. When omitted, public-repository and PAT-backed behavior is unchanged.
 	GithubApp *GitHubAppSource `json:"githubApp,omitempty"`
@@ -3169,9 +3074,6 @@ type EventTypeScope string
 type EventTypeListResponse struct {
 	EventTypes []EventType `json:"eventTypes"`
 }
-
-// Extensions Settings for the modules that extend this resource, keyed by module name. Each module sees only its own block. A block for a module that is not active, or that does not extend this resource, is rejected with 400.
-type Extensions map[string]map[string]interface{}
 
 // ExtractionIdentifier defines model for ExtractionIdentifier.
 type ExtractionIdentifier struct {
@@ -4188,15 +4090,6 @@ type LlmProxySpec struct {
 	Vhost *string `json:"vhost,omitempty"`
 }
 
-// MCPConfigRequest defines model for MCPConfigRequest.
-type MCPConfigRequest struct {
-	// EnvironmentVariables Optional custom environment variable names exposed to the agent
-	EnvironmentVariables *[]EnvironmentVariableConfig `json:"environmentVariables,omitempty"`
-
-	// ProxyName Handle of an MCP proxy the project can use. An environment the proxy has no endpoint in yet is still recorded, and is bound once the proxy becomes available there.
-	ProxyName string `json:"proxyName"`
-}
-
 // MCPPolicy defines model for MCPPolicy.
 type MCPPolicy struct {
 	// DisplayName Human-readable policy name
@@ -4396,17 +4289,6 @@ type McpProxySpec struct {
 
 	// Vhost Virtual host assigned to the MCP proxy
 	Vhost *string `json:"vhost,omitempty"`
-}
-
-// ModelConfigRequest defines model for ModelConfigRequest.
-type ModelConfigRequest struct {
-	Configuration *EnvProviderConfiguration `json:"configuration,omitempty"`
-
-	// EnvironmentVariables Optional custom environment variable names exposed to the agent
-	EnvironmentVariables *[]EnvironmentVariableConfig `json:"environmentVariables,omitempty"`
-
-	// ProviderName Handle of an LLM provider in the organization's catalog.
-	ProviderName string `json:"providerName"`
 }
 
 // ModuleDisabledResponse defines model for ModuleDisabledResponse.
@@ -5044,9 +4926,6 @@ type UpdateAgentBasicInfoRequest struct {
 
 	// DisplayName Display name of the agent
 	DisplayName string `json:"displayName"`
-
-	// Extensions Settings for the modules that extend this resource, keyed by module name. Each module sees only its own block. A block for a module that is not active, or that does not extend this resource, is rejected with 400.
-	Extensions *Extensions `json:"extensions,omitempty"`
 
 	// Labels User-defined key/value labels. Keys are 1-63 characters of [a-zA-Z0-9._-] starting and ending alphanumeric (not enforceable here as an OpenAPI 3.0 property-name pattern — validated server-side); values follow the same rules but may be empty. At most 10 labels per resource.
 	Labels *Labels `json:"labels,omitempty"`

@@ -35,7 +35,6 @@ var contentFlags = []string{
 	"repo-url", "repo-branch", "repo-path", "repo-secret",
 	"build-type", "language", "language-version", "run-command", "dockerfile",
 	"port", "base-path", "openapi-spec",
-	"llm-provider", "llm-url-env", "llm-api-key-env",
 	"card-url", "proxy",
 }
 

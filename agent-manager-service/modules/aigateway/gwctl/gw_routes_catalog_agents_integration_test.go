@@ -276,7 +276,6 @@ func TestGWRoutesAgentDeploymentsAndConfigurations(t *testing.T) {
 	require.Equal(t, gwProject, cfg.ProjectName)
 	require.Equal(t, gwAgent, cfg.AgentName)
 	require.Equal(t, gwmodels.DefaultEnvironmentName, cfg.Environment)
-	require.Empty(t, cfg.Bindings)
 	require.Nil(t, cfg.EnableApiKeySecurity, "nothing is saved yet")
 
 	rec := a.do(http.MethodGet, agentPathIn("no-such-project", gwAgent, "/deployments"), nil)
@@ -289,6 +288,16 @@ func TestGWRoutesAgentDeploymentsAndConfigurations(t *testing.T) {
 		rec = a.do(http.MethodGet, gwAgentPath(p), nil, withScopes(scope(gwperm.Read)))
 		require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
 	}
+}
+
+// TestConfigurationsHaveNoBindings reads an agent's configurations: the response carries its gateway settings only.
+func TestConfigurationsHaveNoBindings(t *testing.T) {
+	a := newRouteAPI(t)
+	a.agent(gwProject, gwAgent)
+
+	cfg := expect(t, a.do(http.MethodGet, gwAgentPath("/configurations"), nil), http.StatusOK)
+	require.Equal(t, gwAgent, cfg["agentName"])
+	require.NotContains(t, cfg, "bindings")
 }
 
 // TestGWRoutesAgentDeploySettings saves an external agent's deploy settings and reads them back.

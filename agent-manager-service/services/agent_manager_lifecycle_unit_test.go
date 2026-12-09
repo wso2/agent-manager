@@ -108,15 +108,12 @@ func TestCreateAgent_StoresAndStartsIdentityProvisioning(t *testing.T) {
 	req := externalAgentRequest("bot")
 	req.Labels = &map[string]string{"team": "core"}
 	req.Description = strPtr("does things")
-	ext := map[string]map[string]any{"guardrails": {"enabled": true}}
-	req.Extensions = &ext
 	require.NoError(t, svc.CreateAgent(withCaller(context.Background(), "user-7"), "ou-1", "p", req))
 
 	assert.Equal(t, "bot", stored.Name)
 	assert.Equal(t, "does things", stored.Description)
 	assert.Equal(t, map[string]string{"team": "core"}, stored.Labels)
 	assert.Equal(t, "user-7", stored.CreatedBy)
-	assert.JSONEq(t, `{"enabled":true}`, string(stored.Extensions["guardrails"]))
 	assert.Equal(t, []string{models.DefaultEnvironmentName}, provisioned)
 	assert.Equal(t, "user-7", requestedBy)
 }
@@ -156,19 +153,6 @@ func TestCreateAgent_EnvironmentListFailureStillCreates(t *testing.T) {
 	// Without a provisioning implementation nothing is listed at all.
 	bare := &agentManagerService{platform: &repomocks.PlatformRepositoryMock{CreateAgentFunc: platform.CreateAgentFunc}, logger: discardLogger()}
 	require.NoError(t, bare.CreateAgent(context.Background(), "ou-1", "p", externalAgentRequest("c")))
-}
-
-func TestCreateAgent_UnencodableExtensionIsRejected(t *testing.T) {
-	svc := &agentManagerService{platform: &repomocks.PlatformRepositoryMock{}, logger: discardLogger()}
-	req := externalAgentRequest("a")
-	ext := map[string]map[string]any{"bad": {"f": func() {}}}
-	req.Extensions = &ext
-	err := svc.CreateAgent(context.Background(), "ou-1", "p", req)
-	var mErr *modkit.Error
-	require.ErrorAs(t, err, &mErr)
-
-	_, err = svc.UpdateAgentBasicInfo(context.Background(), "ou-1", "p", "a", &apiv1.UpdateAgentBasicInfoRequest{Extensions: &ext})
-	require.ErrorAs(t, err, &mErr)
 }
 
 func deletePlatform(deleteErr error) *repomocks.PlatformRepositoryMock {

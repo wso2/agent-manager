@@ -54,7 +54,6 @@ type runtime struct {
 	// What Start registered, added to the snapshot only if it succeeds.
 	routes   []Route
 	internal []Route
-	hooks    []hookEntry
 	subs     []subEntry
 	workers  []workerEntry
 	at       []Route
@@ -343,32 +342,6 @@ func (r *runtime) MCPTool(tool modkit.MCPTool, perm string, h modkit.MCPToolHand
 }
 
 func (r *runtime) Secrets() modkit.Secrets { return moduleSecrets{h: r.h, module: r.name} }
-
-func (r *runtime) Hook(resource string, phase modkit.Phase, h modkit.HookFunc) {
-	if !r.registering("Hook") {
-		return
-	}
-	if resource != modkit.ResourceAgent && resource != modkit.ResourceEnvironment && resource != modkit.ResourceProject {
-		r.fail(fmt.Errorf("Hook: resource %q takes no hooks (want %s, %s or %s)", resource,
-			modkit.ResourceAgent, modkit.ResourceEnvironment, modkit.ResourceProject))
-		return
-	}
-	if phase != modkit.Validate && phase != modkit.Apply && phase != modkit.Finalize {
-		r.fail(fmt.Errorf("Hook: unknown phase %q", phase))
-		return
-	}
-	if resource == modkit.ResourceProject && phase != modkit.Finalize {
-		r.fail(fmt.Errorf("Hook: projects take only %s hooks", modkit.Finalize))
-		return
-	}
-	if h == nil {
-		r.fail(fmt.Errorf("Hook %s/%s: nil hook", resource, phase))
-		return
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.hooks = append(r.hooks, hookEntry{module: r.name, resource: resource, phase: phase, fn: h})
-}
 
 func (r *runtime) Subscribe(eventType string, h modkit.EventHandler) {
 	if !r.registering("Subscribe") {

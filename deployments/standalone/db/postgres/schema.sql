@@ -367,24 +367,6 @@ CREATE TABLE mod_ai_gateway_agent_gateway_settings (
     updated_at TIMESTAMPTZ NOT NULL,
     CONSTRAINT pk_mod_ai_gateway_agent_gateway_settings PRIMARY KEY (agent_id, environment_id)
 );
-CREATE TABLE mod_ai_gateway_agent_bindings (
-    id UUID NOT NULL,
-    org_id UUID NOT NULL,
-    agent_id UUID NOT NULL,
-    kind VARCHAR(8) NOT NULL,
-    position INTEGER NOT NULL,
-    target VARCHAR(255) NOT NULL,
-    request JSONB NOT NULL,
-    state VARCHAR(16) NOT NULL,
-    last_error VARCHAR(2000),
-    config_id UUID,
-    created_at TIMESTAMPTZ NOT NULL,
-    updated_at TIMESTAMPTZ NOT NULL,
-    CONSTRAINT pk_mod_ai_gateway_agent_bindings PRIMARY KEY (id),
-    CONSTRAINT ck_mod_ai_gateway_agent_bindings_1 CHECK (kind IN ('llm', 'mcp')),
-    CONSTRAINT ck_mod_ai_gateway_agent_bindings_2 CHECK (state IN ('pending', 'ready', 'failed', 'removing'))
-);
-CREATE INDEX idx_mod_ai_gateway_agent_bindings_org_id_agent_id ON mod_ai_gateway_agent_bindings (org_id, agent_id);
 CREATE TABLE mod_ai_gateway_agent_teardowns (
     agent_id UUID NOT NULL,
     org_id UUID NOT NULL,
@@ -941,7 +923,7 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
     PRIMARY KEY (component, version)
 );
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('core', '001_baseline', '3d838c82fd94a66535ddeb6b9aed96f328ab016e51e0c5770bcea80f58faef6c', CURRENT_TIMESTAMP);
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', 'dccdda6700ad9568e2574c86ca85ac13d1d449f47f61e312e3abe304229c97ac', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', '5a797d89ed925b0401fbb68511165a64f0d923e14762bc266d3391a8c959991d', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', 'c8efe4448c8fbacbf0d3104fb39114d768b4a3fb38f5779d956ece8535eef9b1', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', 'fb8e6b30574a217b56f01a675c2eb57408f8614ddefe4c2517a2492fa1deb649', CURRENT_TIMESTAMP);
 

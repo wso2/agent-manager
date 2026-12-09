@@ -64,10 +64,8 @@ func (module) Manifest() modkit.Manifest {
 		CoreAPI:     modkit.CoreAPIVersion,
 		Permissions: perms,
 		RoleGrants:  gwperm.RoleGrants,
-		Events:      gwaudit.Events,
 		Subscribes: []string{
-			modkit.EventAgentCreated, modkit.EventAgentDeleted, gwaudit.AgentBindingsChanged,
-			subplanv1.SubscriptionChanged.Name(),
+			modkit.EventAgentDeleted, subplanv1.SubscriptionChanged.Name(),
 		},
 		AuditActions: gwaudit.Actions,
 		Workloads:    workloads,
@@ -144,7 +142,7 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 		gwsvc.NewGatewayEventsService(gw.EventHub))
 	modkit.On(rt, subplanv1.SubscriptionChanged, gwsvc.SubscriptionChangeHandler(gw.SubscriptionPlans.Source,
 		gwsvc.NewSubscriptionArtifacts(rt.DB()), broadcaster, broadcaster))
-	registerHooks(rt, gw.AgentGateway)
+	subscribeAgentTeardown(rt, gw.AgentGateway)
 	gwapi.RegisterRoutes(gwapi.NewModuleRouter(rt), gw)
 	gwapi.RegisterInternalRoutes(gwapi.NewModuleInternalRouter(rt), gw)
 	(&gwmcp.Tools{

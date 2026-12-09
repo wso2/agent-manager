@@ -42,9 +42,8 @@ const (
 	MaxResilienceTimeoutSeconds     int32 = 3600
 )
 
-// AgentGatewayService is the gateway's side of an agent: the LLM and MCP
-// bindings it asks for in its extensions.ai-gateway block, its exposure
-// through the gateway, and what the gateway holds for it when it goes (see
+// AgentGatewayService is the gateway's side of an agent: its exposure through
+// the gateway, and what the gateway holds for it when it goes (see
 // agent_bindings.go). It provides llm.proxy/v1 and mcp.proxy/v1, and serves
 // the agent routes that only exist with a gateway (deploy settings,
 // deployments, configurations).
@@ -97,16 +96,6 @@ func NewAgentGatewayService(
 	}
 }
 
-// ValidateProviders refuses LLM providers the organization's catalog does not have.
-func (s *AgentGatewayService) ValidateProviders(ctx context.Context, orgID string, providers []string) error {
-	return s.agentConfigurationService.ValidateProvidersInCatalog(ctx, orgID, providers)
-}
-
-// ValidateProxies refuses MCP proxies the project cannot use.
-func (s *AgentGatewayService) ValidateProxies(ctx context.Context, orgID, project string, proxies []string) error {
-	return s.agentConfigurationService.ValidateMCPProxiesInCatalog(ctx, orgID, project, proxies)
-}
-
 func (s *AgentGatewayService) requireEnvTier(ctx context.Context, ouID, envName string) (*modkit.Environment, error) {
 	return RequireEnvironmentTier(ctx, s.perms, s.platform, s.logger, ouID, envName)
 }
@@ -132,104 +121,6 @@ func resolveResilienceTimeoutSeconds(existingConfig *gwmodels.AgentConfig, reque
 		resolved = *requested
 	}
 	return resolved, nil
-}
-
-// createAgentLLMConfigs configures the agent's LLM providers in the pipeline's entry
-// environment only.
-//
-// Unlike an MCP connection, this deliberately does NOT span the pipeline. createLLMConfig
-// resolves the gateway the provider is deployed to per environment and rolls the whole
-// configuration back when it cannot — there is no "configure it now, bind it when the
-// environment is ready" path for an LLM proxy the way provisionUnconfiguredMCPEnv gives
-// one for MCP. Mapping every environment here would therefore make agent creation fail
-// outright whenever a higher environment has no gateway hosting the provider yet, turning
-// a promotion-time prompt to configure the target into a creation-time blocker.
-//
-// The consequence is that promoting an agent with an LLM provider still requires the
-// target environment to be configured first, and the promotion guard says so.
-func (s *AgentGatewayService) createLLMConfig(
-	ctx context.Context, ouID, projectName, agentName, firstEnv, configName string, mc apiv1.ModelConfigRequest,
-) (string, error) {
-	cfg := gwmodels.EnvProviderConfiguration{}
-	if mc.Configuration != nil {
-		cfg = convertConfiguration(*mc.Configuration)
-	}
-	resp, err := s.agentConfigurationService.Create(ctx, ouID, projectName, agentName, gwmodels.CreateAgentModelConfigRequest{
-		Name: configName,
-		Type: "llm",
-		EnvMappings: map[string]gwmodels.EnvModelConfigRequest{
-			firstEnv: {ProviderName: mc.ProviderName, Configuration: cfg},
-		},
-		EnvironmentVariables: convertEnvVars(mc.EnvironmentVariables),
-	}, "system")
-	if err != nil {
-		return "", err
-	}
-	return resp.UUID, nil
-}
-
-// createAgentMCPConfigs binds the agent's MCP connections across EVERY environment in the
-// project's deployment pipeline. An MCP connection is environment-agnostic — the same
-// proxy backs every environment — so there is no reason for creation to bind only the
-// entry point, and doing so left higher environments with no binding to promote into.
-//
-// Environments where the proxy has no endpoint yet are not skipped: createMCPConfig
-// records the connection there with its variables injected empty, which is the state
-// ReconcileMCPBindingsForProxy later completes once the proxy becomes deployable.
-func (s *AgentGatewayService) createMCPConfig(
-	ctx context.Context, ouID, projectName, agentName string, pipelineEnvs []string, configName string, mc apiv1.MCPConfigRequest,
-) (string, error) {
-	envMappings := make(map[string]gwmodels.EnvModelConfigRequest, len(pipelineEnvs))
-	for _, envName := range pipelineEnvs {
-		// createMCPConfig reads the MCP proxy handle from ProviderName.
-		envMappings[envName] = gwmodels.EnvModelConfigRequest{ProviderName: mc.ProxyName}
-	}
-	resp, err := s.agentConfigurationService.Create(ctx, ouID, projectName, agentName, gwmodels.CreateAgentModelConfigRequest{
-		Name:                 configName,
-		Type:                 gwmodels.AgentConfigTypeMCP,
-		EnvMappings:          envMappings,
-		EnvironmentVariables: convertEnvVars(mc.EnvironmentVariables),
-		// Every pipeline environment is configured at once, so one misconfigured higher
-		// environment must not fail the whole binding; see createMCPConfig.
-		DeferUnbindableMCPEnvs: true,
-	}, "system")
-	if err != nil {
-		return "", err
-	}
-	return resp.UUID, nil
-}
-
-// convertConfiguration maps a generated provider configuration to the model type,
-// preserving guardrail policies. Replaces the per-env conversion that convertEnvMappings did.
-func convertConfiguration(cfg apiv1.EnvProviderConfiguration) gwmodels.EnvProviderConfiguration {
-	policies := make([]gwmodels.LLMPolicy, 0, len(cfg.Policies))
-	for _, p := range cfg.Policies {
-		paths := make([]gwmodels.LLMPolicyPath, 0, len(p.Paths))
-		for _, pp := range p.Paths {
-			paths = append(paths, gwmodels.LLMPolicyPath{
-				Path:    pp.Path,
-				Methods: pp.Methods,
-				Params:  pp.Params,
-			})
-		}
-		policies = append(policies, gwmodels.LLMPolicy{
-			Name:    p.Name,
-			Version: p.Version,
-			Paths:   paths,
-		})
-	}
-	return gwmodels.EnvProviderConfiguration{
-		Policies:   policies,
-		Resilience: resilienceOf(cfg.Resilience),
-	}
-}
-
-func convertEnvVars(specVars []apiv1.EnvironmentVariableConfig) []gwmodels.EnvironmentVariableConfig {
-	result := make([]gwmodels.EnvironmentVariableConfig, 0, len(specVars))
-	for _, v := range specVars {
-		result = append(result, gwmodels.EnvironmentVariableConfig{Name: v.Name, Key: v.Key})
-	}
-	return result
 }
 
 // deleteAgentAPIArtifact removes the agent's per-environment API artifacts and
@@ -800,12 +691,4 @@ func (s *AgentGatewayService) agentExposureKeyFor(
 		return agentExposureKey{}, false, err
 	}
 	return key, true, nil
-}
-
-// resilienceOf converts the resilience of an agent-create model config.
-func resilienceOf(r *apiv1.Resilience) *gwmodels.Resilience {
-	if r == nil {
-		return nil
-	}
-	return &gwmodels.Resilience{Timeout: r.Timeout, IdleTimeout: r.IdleTimeout}
 }

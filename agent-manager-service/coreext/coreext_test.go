@@ -18,10 +18,6 @@ package coreext
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
-	"net/http"
-	"strings"
 	"testing"
 
 	"gorm.io/gorm"
@@ -40,11 +36,8 @@ func (h *countingHost) Begin(context.Context, string) Operation {
 	return &op{id: h.begun}
 }
 
-func (*op) Check(map[string]json.RawMessage) error { return nil }
-func (*op) Run(context.Context, *gorm.DB, modkit.Phase, modkit.HookRequest, map[string]json.RawMessage) error {
-	return nil
-}
-func (*op) Emit(context.Context, *gorm.DB, modkit.Event) error { return nil }
+func (*op) Run(context.Context, *gorm.DB, modkit.Phase, modkit.HookRequest) error { return nil }
+func (*op) Emit(context.Context, *gorm.DB, modkit.Event) error                    { return nil }
 
 // A change made in steps sees one operation, and so one module set, in every
 // step; another resource still gets its own.
@@ -68,29 +61,18 @@ type proxyImpl struct{}
 
 func (proxyImpl) Proxy() string { return "p" }
 
-// Without a host every call is a no-op, but an extension block still has nowhere to go and is rejected.
+// Without a host every call is a no-op.
 func TestNoHostIsANoOp(t *testing.T) {
 	Set(nil)
 	if _, ok := Capability("llm.proxy/v1"); ok {
 		t.Fatal("a capability was found with no host installed")
 	}
 	op := Begin(context.Background(), modkit.ResourceAgent)
-	if err := op.Check(nil); err != nil {
-		t.Fatalf("Check with no blocks: %v", err)
-	}
-	if err := op.Run(context.Background(), nil, modkit.Validate, modkit.HookRequest{}, nil); err != nil {
+	if err := op.Run(context.Background(), nil, modkit.Validate, modkit.HookRequest{}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if err := op.Emit(context.Background(), nil, modkit.Event{}); err != nil {
 		t.Fatalf("Emit: %v", err)
-	}
-	err := op.Check(map[string]json.RawMessage{"guardrails": json.RawMessage(`{}`)})
-	var mErr *modkit.Error
-	if !errors.As(err, &mErr) || mErr.Status != http.StatusBadRequest {
-		t.Fatalf("Check with a block: err = %v, want a 400 modkit.Error", err)
-	}
-	if !strings.Contains(mErr.Message, `extensions.guardrails: no module named "guardrails" is active`) {
-		t.Fatalf("message = %q", mErr.Message)
 	}
 }
 
@@ -107,29 +89,5 @@ func TestStaticCapabilitiesAndLookup(t *testing.T) {
 	}
 	if _, ok := Lookup[llmProxy]("missing/v1"); ok {
 		t.Fatal("a missing capability was found")
-	}
-	if err := Begin(context.Background(), modkit.ResourceAgent).Check(nil); err != nil {
-		t.Fatalf("static host Check: %v", err)
-	}
-}
-
-func TestBlocks(t *testing.T) {
-	got, err := Blocks(nil)
-	if err != nil || len(got) != 0 {
-		t.Fatalf("Blocks(nil) = %v, %v", got, err)
-	}
-	ext := map[string]map[string]any{"guardrails": {"enabled": true}}
-	got, err = Blocks(&ext)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(got["guardrails"]) != `{"enabled":true}` {
-		t.Fatalf("block = %s", got["guardrails"])
-	}
-	bad := map[string]map[string]any{"bad": {"f": func() {}}}
-	_, err = Blocks(&bad)
-	var mErr *modkit.Error
-	if !errors.As(err, &mErr) || !strings.HasPrefix(mErr.Message, "extensions.bad:") {
-		t.Fatalf("unencodable block: err = %v, want a rejection naming the block", err)
 	}
 }

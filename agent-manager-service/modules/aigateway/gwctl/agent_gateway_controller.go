@@ -87,15 +87,15 @@ func (c *AgentGatewayController) GetAgentDeployments(w http.ResponseWriter, r *h
 	httpx.WriteSuccessResponse(w, http.StatusOK, deploymentResponses)
 }
 
-// GetAgentConfigurations returns the agent's gateway settings in an environment
-// and the provisioning state of the bindings it asked for.
+// GetAgentConfigurations returns the agent's gateway settings in the default
+// environment.
 func (c *AgentGatewayController) GetAgentConfigurations(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	ouID := modkit.OrgID(r.Context())
 	projName := gwutil.Project(r)
 	agentName := r.PathValue(gwutil.PathParamAgentName)
 	environment := gwmodels.DefaultEnvironmentName
-	cfg, bindings, err := c.agentService.AgentConfigurations(ctx, ouID, projName, agentName, environment)
+	cfg, err := c.agentService.AgentConfigurations(ctx, ouID, projName, agentName, environment)
 	if err != nil {
 		logger.GetLogger(ctx).Error("GetAgentConfigurations: failed to read configurations", "error", err)
 		handleCommonErrors(w, err, "Failed to get configurations")
@@ -105,15 +105,7 @@ func (c *AgentGatewayController) GetAgentConfigurations(w http.ResponseWriter, r
 		ProjectName: projName,
 		AgentName:   agentName,
 		Environment: environment,
-		Bindings:    make([]apiv1.AgentBinding, 0, len(bindings)),
 	}
 	gwconv.PopulateAgentConfiguration(&resp, cfg)
-	for _, b := range bindings {
-		item := apiv1.AgentBinding{Kind: b.Kind, Position: int32(b.Position), Target: b.Target, State: b.State, LastError: b.LastError}
-		if b.ConfigID != nil {
-			item.ConfigId = gwutil.StrAsStrPointer(b.ConfigID.String())
-		}
-		resp.Bindings = append(resp.Bindings, item)
-	}
 	httpx.WriteSuccessResponse(w, http.StatusOK, resp)
 }

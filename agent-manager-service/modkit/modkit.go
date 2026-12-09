@@ -207,8 +207,7 @@ type Module interface {
 	// the database, so turning a module off never skips its "in use" check or
 	// leaves its rows behind.
 	DeleteHooks(h Hooks)
-	// Start registers routes, hooks, event handlers, workers and
-	// capabilities. The core calls it once, at boot, on every replica, for a
+	// Start registers routes, event handlers, workers and capabilities. The core calls it once, at boot, on every replica, for a
 	// module that is on. It may seed small idempotent rows; work that must
 	// run once across replicas belongs in a worker (Runtime.Go) under a lease.
 	// An error stops the server.
@@ -240,30 +239,24 @@ type HealthReporter interface {
 	Health(ctx context.Context, rt Runtime) map[string]any
 }
 
-// Phase of a synchronous resource hook.
+// Phase of a delete hook.
 type Phase string
 
-// The hooks of one create, update or delete see the same set of active
-// modules and share one deadline, OperationTimeout; each hook also has at most
-// HookTimeout. Inside a transaction each hook runs in its own savepoint: if it
-// fails or runs out of time its writes are undone and the core's transaction
-// carries on. A hook that runs out of time is abandoned, not stopped: its
-// goroutine runs until it returns, but the transaction handle it was given
-// stops working.
+// The hooks of one delete see the same set of modules and share one deadline,
+// OperationTimeout; each hook also has at most HookTimeout. Inside a
+// transaction each hook runs in its own savepoint: if it fails or runs out of
+// time its writes are undone and the core's transaction carries on. A hook
+// that runs out of time is abandoned, not stopped: its goroutine runs until it
+// returns, but the transaction handle it was given stops working.
 const (
-	// Validate runs in start order and may refuse the change: an error
-	// rolls it back and fails the request (a modkit.Error carries its status
-	// and message to the caller; any other error is a 500). On create and
-	// update it runs inside the core transaction, before the write. On
-	// delete it runs before the core tears anything down, outside any
-	// transaction (Tx is nil), so it must only read: Publish and
-	// IssueCredential called with its ctx are refused.
+	// Validate runs in module name order and may refuse the delete: an error fails
+	// the request (a modkit.Error carries its status and message to the
+	// caller; any other error is a 500). It runs before the core tears
+	// anything down, outside any transaction (Tx is nil), so it must only
+	// read: Publish and IssueCredential called with its ctx are refused.
 	Validate Phase = "validate"
-	// Apply runs inside the core transaction after a create or update is
-	// written, in start order. An error rolls the change back.
-	Apply Phase = "apply"
 	// Finalize runs inside the core transaction that deletes a resource, in
-	// reverse start order, to clean up the module's own rows. On agents
+	// reverse module name order, to clean up the module's own rows. On agents
 	// and environments it cannot refuse the delete: an error is logged, and
 	// a delete is refused in Validate. On projects, which take no other hook,
 	// it is how a module refuses: an error rolls the delete back, as a
@@ -271,15 +264,13 @@ const (
 	Finalize Phase = "finalize"
 )
 
-// Resources that take hooks, and the actions they report. Projects take only
-// Finalize, on delete.
+// Resources that take delete hooks, and the action they report. Projects take
+// only Finalize.
 const (
 	ResourceAgent       = "agent"
 	ResourceEnvironment = "environment"
 	ResourceProject     = "project"
 
-	ActionCreate = "create"
-	ActionUpdate = "update"
 	ActionDelete = "delete"
 )
 
@@ -292,16 +283,13 @@ const OperationTimeout = 10 * time.Second
 // HookRequest is passed to a hook.
 type HookRequest struct {
 	Resource string `json:"resource"` // ResourceAgent, ResourceEnvironment or ResourceProject
-	Action   string `json:"action"`   // ActionCreate, ActionUpdate or ActionDelete
+	Action   string `json:"action"`   // ActionDelete
 	OrgID    string `json:"orgId,omitempty"`
-	// ID is the resource id. It is empty in the validate phase of a create.
+	// ID is the resource id.
 	ID string `json:"id,omitempty"`
-	// Object is the resource as submitted (validate) or stored (apply, finalize).
+	// Object is the resource as stored.
 	Object map[string]any `json:"object,omitempty"`
-	// Extension is the part of the request body addressed to this module
-	// (body.extensions["<module>"]), or nil.
-	Extension json.RawMessage `json:"extension,omitempty"`
-	// Tx is the core transaction (nil in the validate phase of a delete). A
+	// Tx is the core transaction (nil in the validate phase). A
 	// hook writes its own tables through it, so its rows commit or roll back
 	// with the resource; Publish and IssueCredential called with the hook's
 	// ctx write through it too. Never use DB() inside a hook: on SQLite it
@@ -521,9 +509,6 @@ type Runtime interface {
 	// is on. perm is the permission a caller needs, as for Handle; the
 	// call is audited under its name unless an Audit option names the action.
 	MCPTool(tool MCPTool, perm string, h MCPToolHandler, opts ...RouteOption)
-	// Hook registers a synchronous hook on a core resource (ResourceAgent,
-	// ResourceEnvironment or ResourceProject).
-	Hook(resource string, phase Phase, h HookFunc)
 	// Subscribe registers an asynchronous event handler for an event type:
 	// a core event, or one a module declares in its manifest.
 	Subscribe(eventType string, h EventHandler)

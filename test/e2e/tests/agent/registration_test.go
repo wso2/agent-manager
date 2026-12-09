@@ -81,7 +81,7 @@ var _ = Describe("External agent registration:", Label("agent", "external-agent"
 			"/api/v1/agents/"+framework.E2EAgentPrefix+"absent00/token?project="+proj, framework.TokenRequest{ExpiresIn: "1h"}, http.StatusNotFound)
 	})
 
-	It("shows where the agent runs and what the gateway provisions for it", func() {
+	It("shows where the agent runs and its gateway configuration", func() {
 		deps := framework.CallObj(Default, Client, http.MethodGet, gw("/deployments"), nil, http.StatusOK)
 		Expect(deps).To(HaveKey(Cfg.DefaultEnv))
 		conf := framework.CallObj(Default, Client, http.MethodGet, gw("/configurations"), nil, http.StatusOK)
@@ -122,7 +122,7 @@ var _ = Describe("External agent registration:", Label("agent", "external-agent"
 
 		// Nothing was set up by the refused calls.
 		conf := framework.CallObj(Default, Client, http.MethodGet, gw("/configurations"), nil, http.StatusOK)
-		Expect(conf["bindings"]).To(BeEmpty())
+		Expect(conf).NotTo(HaveKey("enableApiKeySecurity"))
 	})
 
 	It("deletes the agent with amctl, after which the API can't find it", func() {

@@ -145,9 +145,6 @@ type CreateAgentRequest struct {
 	Build          *BuildConfig    `json:"build,omitempty"`
 	RuntimeConfigs *RuntimeConfigs `json:"runtimeConfigs,omitempty"`
 	InputInterface *InputInterface `json:"inputInterface,omitempty"`
-	// Extensions holds module blocks keyed by module name, such as
-	// "ai-gateway": {"modelConfig": [...], "mcpConfig": [...]}.
-	Extensions map[string]map[string]any `json:"extensions,omitempty"`
 }
 
 type UpdateAgentRequest struct {
@@ -195,12 +192,11 @@ type AgentMetadata struct {
 }
 
 type AgentSpec struct {
-	DisplayName  string                    `json:"displayName"`
-	Description  string                    `json:"description,omitempty"`
-	Provisioning Provisioning              `json:"provisioning"`
-	AgentType    AgentType                 `json:"agentType"`
-	Labels       map[string]string         `json:"labels,omitempty"`
-	Extensions   map[string]map[string]any `json:"extensions,omitempty"`
+	DisplayName  string            `json:"displayName"`
+	Description  string            `json:"description,omitempty"`
+	Provisioning Provisioning      `json:"provisioning"`
+	AgentType    AgentType         `json:"agentType"`
+	Labels       map[string]string `json:"labels,omitempty"`
 }
 
 type AgentStatus struct {
@@ -228,7 +224,6 @@ func (r CreateAgentRequest) Document(project string) AgentDocument {
 			Description:  r.Description,
 			Provisioning: r.Provisioning,
 			AgentType:    r.AgentType,
-			Extensions:   r.Extensions,
 		},
 	}
 }
@@ -843,24 +838,12 @@ type CreateAgentAPIKeyResponse struct {
 // Agent Configuration (env vars, resource configs)
 // ---------------------------------------------------------------------------
 
-// AgentBinding is one LLM or MCP binding the AI Gateway provisions for an
-// agent, with its provisioning state.
-type AgentBinding struct {
-	Kind      string `json:"kind"`
-	Position  int    `json:"position"`
-	Target    string `json:"target"`
-	State     string `json:"state"`
-	LastError string `json:"lastError,omitempty"`
-	ConfigID  string `json:"configId,omitempty"`
-}
-
 // AgentGatewayConfiguration mirrors the AI Gateway's agent configuration read.
 type AgentGatewayConfiguration struct {
-	ProjectName          string         `json:"projectName"`
-	AgentName            string         `json:"agentName"`
-	Environment          string         `json:"environment"`
-	EnableApiKeySecurity bool           `json:"enableApiKeySecurity"`
-	Bindings             []AgentBinding `json:"bindings"`
+	ProjectName          string `json:"projectName"`
+	AgentName            string `json:"agentName"`
+	Environment          string `json:"environment"`
+	EnableApiKeySecurity bool   `json:"enableApiKeySecurity"`
 }
 
 type ResourceRequests struct {
