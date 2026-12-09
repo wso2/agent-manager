@@ -34,6 +34,8 @@ var CorePermissions = []Permission{
 	OrgAssignRole, OrgManageIDP, OrgManageServiceAccount,
 	ProjectCreate, ProjectRead, ProjectUpdate, ProjectDelete,
 	EnvironmentCreate, EnvironmentRead, EnvironmentUpdate, EnvironmentDelete,
+	IdentityProviderCreate, IdentityProviderRead, IdentityProviderUpdate, IdentityProviderDelete,
+	OAuth2KeyCreate, OAuth2KeyRead, OAuth2KeyUpdate, OAuth2KeyDelete,
 	AgentCreate, AgentRead, AgentUpdate, AgentDelete, AgentBuild,
 	AgentSuspend, AgentTokenManage,
 	EventsRead, EventsManage,

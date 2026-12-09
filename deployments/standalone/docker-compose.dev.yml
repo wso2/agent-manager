@@ -26,6 +26,9 @@ services:
       # Keep container build output off the host mount.
       - /app/tmp
       - /app/.bin
+    environment:
+      # Lets the bundled ThunderID (plain http on the Docker network) be registered as an identity provider.
+      IDENTITY_PROVIDER_ALLOW_PRIVATE_ENDPOINTS: "true"
     healthcheck:
       # air's build is not on the PATH as amp; the Go image has wget.
       test: ["CMD-SHELL", "wget -qO- http://localhost:8080/healthz >/dev/null"]

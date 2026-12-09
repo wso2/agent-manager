@@ -120,6 +120,10 @@ type Config struct {
 	// IdentityProvider is the identity provider operators sign in through.
 	IdentityProvider IdentityProviderConfig
 
+	// IdentityProviderAllowPrivateEndpoints lets identity provider endpoints resolve to private
+	// or loopback addresses, and allows plain http. Local development only.
+	IdentityProviderAllowPrivateEndpoints bool
+
 	// PlatformAdminOUID is the Thunder OU ID (claims.ouId) of the single
 	// organization allowed to call the cross-organization platform routes —
 	// today only the gateway failure summary. Empty denies every request to
