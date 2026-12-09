@@ -43,6 +43,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/coreext"
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/db/dbtest"
+	"github.com/wso2/agent-manager/agent-manager-service/internal/migrate"
 	"github.com/wso2/agent-manager/agent-manager-service/internal/modhost"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
@@ -118,7 +119,7 @@ func newModuleWorld(t *testing.T) moduleWorld {
 	mods := []modkit.Module{testmod.Module(), testmod.Consumer()}
 	// The server's login cannot create tables; the test module's are created
 	// as the database's owner would.
-	_, err := modhost.NewWith(dbtest.AdminDB(t), config.GetConfig().Database.Driver, log, mods).Migrate(context.Background())
+	err := migrate.ApplyAll(context.Background(), dbtest.AdminDB(t), config.GetConfig().Database.Driver, mods)
 	require.NoError(t, err)
 
 	org := uuid.Must(uuid.NewV7()).String()

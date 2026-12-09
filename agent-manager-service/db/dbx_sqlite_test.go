@@ -17,6 +17,7 @@
 package db_test
 
 import (
+	"context"
 	"path/filepath"
 	"testing"
 
@@ -25,7 +26,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/db"
-	dbmigrations "github.com/wso2/agent-manager/agent-manager-service/db_migrations"
+	"github.com/wso2/agent-manager/agent-manager-service/internal/migrate"
 )
 
 func sqliteBaseline(t *testing.T) *gorm.DB {
@@ -37,7 +38,7 @@ func sqliteBaseline(t *testing.T) *gorm.DB {
 			_ = sqlDB.Close()
 		}
 	})
-	require.NoError(t, dbmigrations.MigrateBaseline(gormDB, config.DBDriverSQLite))
+	require.NoError(t, migrate.ApplyAll(context.Background(), gormDB, config.DBDriverSQLite, nil))
 	return gormDB
 }
 

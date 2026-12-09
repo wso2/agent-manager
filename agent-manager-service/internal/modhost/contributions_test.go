@@ -35,8 +35,8 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
-	dbmigrations "github.com/wso2/agent-manager/agent-manager-service/db_migrations"
 	"github.com/wso2/agent-manager/agent-manager-service/events"
+	"github.com/wso2/agent-manager/agent-manager-service/internal/migrate"
 	"github.com/wso2/agent-manager/agent-manager-service/internal/modhost"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
@@ -48,11 +48,9 @@ func configured(t *testing.T, ctx context.Context, d database, mods []modkit.Mod
 	t.Helper()
 	g := d.open(t)
 	closeAtCleanup(t, g)
-	require.NoError(t, dbmigrations.MigrateBaseline(g, d.driver))
+	require.NoError(t, migrate.ApplyAll(ctx, g, d.driver, mods))
 	h := modhost.NewWith(g, d.driver, quiet, mods)
 	set(h)
-	_, err := h.Migrate(ctx)
-	require.NoError(t, err)
 	return h
 }
 
@@ -220,7 +218,7 @@ func projectFinalizeCanRefuse(t *testing.T, d database) {
 	m := &testModule{manifest: manifest("t-proj"), start: func(rt modkit.Runtime) error {
 		rt.Hook(modkit.ResourceProject, modkit.Finalize, func(_ context.Context, req modkit.HookRequest) error {
 			// A write the refusal must undo.
-			if err := req.Tx.Exec(`UPDATE module_generation SET value = value WHERE id = 1`).Error; err != nil {
+			if err := req.Tx.Exec(`UPDATE schema_migrations SET checksum = checksum WHERE component = 'core'`).Error; err != nil {
 				return err
 			}
 			if refuse.Load() {

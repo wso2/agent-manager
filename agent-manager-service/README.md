@@ -157,7 +157,7 @@ Its subcommands:
 
 The `-init-*` flags of earlier releases (`-init-thunder=<dir>`, ...) still work.
 
-Each module keeps its tables in `modules/<dir>/schema/NNN_description.yaml`, in the same format as `db_migrations/schema/lite.yaml`, with tables named `mod_<module>_<table>`. `make schema` renders them into `modules/<dir>/migrations/<database>/`, which the module embeds and returns from `Migrations()`.
+Each module keeps its tables in `modules/<dir>/schema/NNN_description.yaml`, in the same format as `db_migrations/schema/001_baseline.yaml`, with tables named `mod_<module>_<table>`. `make schema` renders them into `modules/<dir>/migrations/<database>/`, which the module embeds and returns from `Migrations()`.
 
 ### 7. Start Development Server
 

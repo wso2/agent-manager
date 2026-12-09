@@ -132,7 +132,7 @@ return modkit.Manifest{
 
 ## Migrations
 
-Tables are declared in `modules/<dir>/schema/NNN_<description>.yaml`, in the same logical types as the core's [`lite.yaml`](../../agent-manager-service/db_migrations/schema/lite.yaml), with the module named at the top:
+Tables are declared in `modules/<dir>/schema/NNN_<description>.yaml`, in the same logical types as the core's [`001_baseline.yaml`](../../agent-manager-service/db_migrations/schema/001_baseline.yaml), with the module named at the top:
 
 ```yaml
 module: testmod
@@ -158,7 +158,7 @@ tables:
   }
   ```
 
-- On SQLite, `amp serve` applies the core's migrations on start, then every compiled-in module's in name order, whether the module is installed or not. Each applied file is recorded in `module_migrations` with a sha256 checksum. The runner refuses an applied file that was edited, a recorded file the binary doesn't have (a database newer than the binary), a new file that sorts before an applied one, and any statement that touches a table outside the module's prefix. Add a new file; never edit one. On PostgreSQL the server applies nothing: `make schema` renders the core's and every first-party module's migrations, with their `module_migrations` rows, into `deployments/standalone/db/postgres/schema.sql`, which the operator applies. Either way, a server won't start while a migration it carries is unrecorded.
+- On SQLite, `amp serve` applies the core's migrations on start, then every compiled-in module's in name order, whether the module is on or off, with one runner (`internal/migrate`). Each applied file is recorded in `schema_migrations` (component, version, checksum) with a sha256 checksum. The runner refuses an applied file that was edited, a recorded file the binary doesn't have (a database newer than the binary), a new file that sorts before an applied one, and any statement that touches a table outside the module's prefix. Add a new file; never edit one. On PostgreSQL the server applies nothing: `make schema` renders the core's and every first-party module's migrations, with their `schema_migrations` rows, into `deployments/standalone/db/postgres/schema.sql`, which the operator applies. Either way, a server won't start while a migration it carries is unrecorded.
 - Queries you write in Go follow the [database rules](database-schema.md#rules): one SQL text for SQLite and PostgreSQL, no `ON CONFLICT`, no row-lock clauses, no database-specific functions. `db/portability_test.go` checks the repository for them; `pkg/dbx` has the portable helpers (claims, upserts, row locks).
 
 ### Stores outside the core database

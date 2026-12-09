@@ -38,7 +38,7 @@ func migrated(t *testing.T, ctx context.Context, mods []modkit.Module) *modhost.
 	t.Helper()
 	d := databases(t)[0]
 	g := d.open(t)
-	migrate(t, ctx, g, d.driver, mods)
+	migrateDB(t, ctx, g, d.driver, mods)
 	return modhost.NewWith(g, d.driver, quiet, mods)
 }
 
@@ -165,4 +165,18 @@ func TestSubscribeToContractEvent(t *testing.T) {
 	}}
 	h := migrated(t, ctx, []modkit.Module{m})
 	require.NoError(t, h.Boot(ctx, []string{"t-listener"}))
+}
+
+// A database missing a migration of a compiled-in module refuses to serve,
+// whether the module is on or off.
+func TestBootRefusesAnUnmigratedDatabase(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	_, g := replica(t, ctx, databases(t)[0], nil)
+	later := &testModule{manifest: manifest("t-later-schema"), migrations: rawSQL(map[string]string{
+		"001_x.sql": "CREATE TABLE mod_t_later_schema_x (id INTEGER);\n",
+	})}
+	err := modhost.NewWith(g, "sqlite", quiet, []modkit.Module{later}).Boot(ctx, nil)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "t-later-schema: 1")
 }

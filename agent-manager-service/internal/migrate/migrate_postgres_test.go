@@ -38,3 +38,23 @@ func TestApplyOnPostgres(t *testing.T) {
 	require.NoError(t, migrate.ApplyAll(context.Background(), g, config.DBDriverPostgres, mods), "a second run applies nothing")
 	require.Len(t, recorded(t, g), 3)
 }
+
+// Check finds schema_migrations through search_path, as every query does, and
+// names both cases when it can't.
+func TestPostgresCheckFollowsSearchPath(t *testing.T) {
+	ctx := context.Background()
+	scratch := dbtest.PostgresAdmin(t, dbtest.ScratchPostgres(t, "migratepath"))
+	dbtest.OneSession(t, scratch)
+	cs, err := migrate.Components(config.DBDriverPostgres, nil)
+	require.NoError(t, err)
+	require.NoError(t, scratch.Exec(`CREATE SCHEMA amp`).Error)
+	require.NoError(t, scratch.Exec(`SET search_path = amp`).Error)
+	_, err = migrate.Apply(ctx, scratch, config.DBDriverPostgres, cs)
+	require.NoError(t, err)
+	require.NoError(t, migrate.Check(ctx, scratch, config.DBDriverPostgres, cs))
+
+	require.NoError(t, scratch.Exec(`SET search_path = public`).Error)
+	err = migrate.Check(ctx, scratch, config.DBDriverPostgres, cs)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "search_path")
+}

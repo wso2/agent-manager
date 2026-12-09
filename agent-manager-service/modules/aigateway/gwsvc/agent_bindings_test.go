@@ -30,7 +30,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
-	dbmigrations "github.com/wso2/agent-manager/agent-manager-service/db_migrations"
+	"github.com/wso2/agent-manager/agent-manager-service/internal/migrate"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo/gwrepomocks"
@@ -101,7 +101,7 @@ func bindingsDB(t *testing.T) (db *gorm.DB, orgID, agentID string) {
 			_ = sqlDB.Close()
 		}
 	})
-	require.NoError(t, dbmigrations.MigrateBaseline(db, "sqlite"))
+	require.NoError(t, migrate.ApplyAll(context.Background(), db, "sqlite", nil))
 	module, err := os.ReadFile(filepath.Join("..", "migrations", "sqlite", "001_init.sql"))
 	require.NoError(t, err)
 	require.NoError(t, db.Exec(string(module)).Error)

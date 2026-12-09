@@ -37,10 +37,11 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/coreext"
 	"github.com/wso2/agent-manager/agent-manager-service/db"
-	dbmigrations "github.com/wso2/agent-manager/agent-manager-service/db_migrations"
 	"github.com/wso2/agent-manager/agent-manager-service/events"
+	"github.com/wso2/agent-manager/agent-manager-service/internal/migrate"
 	"github.com/wso2/agent-manager/agent-manager-service/internal/modhost"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/identityv1"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/server"
@@ -132,18 +133,19 @@ func Run(secretProvider secretmanagersvc.Provider, opts Options) {
 	// PostgreSQL belongs to its operator: nothing here changes its schema, and
 	// the module host's boot refuses one that doesn't match this build.
 	if cfg.Database.Driver == config.DBDriverSQLite {
-		if err := dbmigrations.Migrate(); err != nil {
-			slog.Error("error occurred while migrating", "error", err)
+		cs, err := migrate.Components(cfg.Database.Driver, modkit.Registered())
+		if err != nil {
+			slog.Error("error occurred while reading migrations", "error", err)
 			os.Exit(1)
 		}
-		results, err := moduleHost().Migrate(context.Background())
+		results, err := migrate.Apply(context.Background(), db.GetDB(), cfg.Database.Driver, cs)
 		for _, r := range results {
 			if r.Applied > 0 {
-				slog.Info("module migrations applied", "module", r.Module, "applied", r.Applied, "total", r.Total)
+				slog.Info("migrations applied", "component", r.Component, "applied", r.Applied, "total", r.Total)
 			}
 		}
 		if err != nil {
-			slog.Error("error occurred while migrating modules", "error", err)
+			slog.Error("error occurred while migrating", "error", err)
 			os.Exit(1)
 		}
 	}

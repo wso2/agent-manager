@@ -754,49 +754,35 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="2499" y="1571" class="chip" fill="#3730a3" text-anchor="middle">worker queue</text>
 </g>
 <g class="card" id="card-modules">
-<rect x="2050" y="1744" width="240" height="216" rx="9" fill="#ffffff" stroke="#0f766e" stroke-width="1.6" filter="url(#shadow)"/>
-<rect x="2050" y="1744" width="6" height="216" rx="3" fill="#0f766e"/>
-<text x="2064" y="1768" class="ctitle" fill="#0f172a">Module</text>
-<text x="2064" y="1782" class="ctable">modules, module_generation</text>
-<text x="2064" y="1804" class="cpurpose" fill="#0f172a">Install and enable state of each</text>
-<text x="2064" y="1820" class="cpurpose" fill="#0f172a">compiled-in module; no row =</text>
-<text x="2064" y="1836" class="cpurpose" fill="#0f172a">available (purge deletes it).</text>
-<text x="2064" y="1852" class="cpurpose" fill="#0f172a">Every change bumps the generation;</text>
-<text x="2064" y="1868" class="cpurpose" fill="#0f172a">replicas poll it.</text>
+<rect x="2050" y="1744" width="240" height="184" rx="9" fill="#ffffff" stroke="#0f766e" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="2050" y="1744" width="6" height="184" rx="3" fill="#0f766e"/>
+<text x="2064" y="1768" class="ctitle" fill="#0f172a">Applied migration</text>
+<text x="2064" y="1782" class="ctable">schema_migrations</text>
+<text x="2064" y="1804" class="cpurpose" fill="#0f172a">The core's and each module's</text>
+<text x="2064" y="1820" class="cpurpose" fill="#0f172a">applied migrations. Which modules</text>
+<text x="2064" y="1836" class="cpurpose" fill="#0f172a">are on comes from amp.yaml. Module</text>
+<text x="2064" y="1852" class="cpurpose" fill="#0f172a">tables are named</text>
+<text x="2064" y="1868" class="cpurpose" fill="#0f172a">mod_&lt;module&gt;_&lt;table&gt;.</text>
 <line x1="2064" y1="1877" x2="2278" y2="1877" stroke="#e2e8f0"/>
-<text x="2064" y="1894"><tspan class="fkey">name</tspan></text>
-<text x="2064" y="1910"><tspan class="fkey">version</tspan></text>
-<text x="2064" y="1926"><tspan class="fkey">state</tspan></text>
-<text x="2080" y="1942" class="fnote">active | disabled | uninstalled</text>
-</g>
-<g class="card" id="card-modmig">
-<rect x="2315" y="1744" width="240" height="152" rx="9" fill="#ffffff" stroke="#0f766e" stroke-width="1.6" filter="url(#shadow)"/>
-<rect x="2315" y="1744" width="6" height="152" rx="3" fill="#0f766e"/>
-<text x="2329" y="1768" class="ctitle" fill="#0f172a">Module migration</text>
-<text x="2329" y="1782" class="ctable">module_migrations</text>
-<text x="2329" y="1804" class="cpurpose" fill="#0f172a">Each module's applied migrations.</text>
-<text x="2329" y="1820" class="cpurpose" fill="#0f172a">Module tables are named</text>
-<text x="2329" y="1836" class="cpurpose" fill="#0f172a">mod_&lt;module&gt;_&lt;table&gt;.</text>
-<line x1="2329" y1="1845" x2="2543" y2="1845" stroke="#e2e8f0"/>
-<text x="2329" y="1862"><tspan class="fkey">module, version</tspan></text>
-<text x="2329" y="1878"><tspan class="fkey">checksum</tspan><tspan class="fnote" dx="7">sha256</tspan></text>
+<text x="2064" y="1894"><tspan class="fkey">component, version</tspan></text>
+<text x="2064" y="1910"><tspan class="fkey">checksum</tspan><tspan class="fnote" dx="7">sha256</tspan></text>
 </g>
 <g class="card" id="card-modev">
-<rect x="2580" y="1744" width="240" height="226" rx="9" fill="#ffffff" stroke="#0f766e" stroke-width="1.6" filter="url(#shadow)"/>
-<rect x="2580" y="1744" width="6" height="226" rx="3" fill="#0f766e"/>
-<text x="2594" y="1768" class="ctitle" fill="#0f172a">Module event</text>
-<text x="2594" y="1782" class="ctable">module_events,</text>
-<text x="2594" y="1796" class="ctable">module_event_deliveries</text>
-<text x="2594" y="1818" class="cpurpose" fill="#0f172a">Events for modules, one delivery</text>
-<text x="2594" y="1834" class="cpurpose" fill="#0f172a">per subscribing module, retried</text>
-<text x="2594" y="1850" class="cpurpose" fill="#0f172a">with backoff.</text>
-<line x1="2594" y1="1859" x2="2808" y2="1859" stroke="#e2e8f0"/>
-<text x="2594" y="1876"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
-<text x="2594" y="1892"><tspan class="fkey">type</tspan><tspan class="fnote" dx="7">e.g. agent.created</tspan></text>
-<text x="2594" y="1908"><tspan class="fkey">source</tspan><tspan class="fnote" dx="7">core or a module</tspan></text>
-<text x="2594" y="1924"><tspan class="fkey">attempts</tspan></text>
-<rect x="2594" y="1934" width="89" height="18" rx="9" fill="#e0e7ff"/>
-<text x="2639" y="1947" class="chip" fill="#3730a3" text-anchor="middle">worker queue</text>
+<rect x="2315" y="1744" width="240" height="226" rx="9" fill="#ffffff" stroke="#0f766e" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="2315" y="1744" width="6" height="226" rx="3" fill="#0f766e"/>
+<text x="2329" y="1768" class="ctitle" fill="#0f172a">Module event</text>
+<text x="2329" y="1782" class="ctable">module_events,</text>
+<text x="2329" y="1796" class="ctable">module_event_deliveries</text>
+<text x="2329" y="1818" class="cpurpose" fill="#0f172a">Events for modules, one delivery</text>
+<text x="2329" y="1834" class="cpurpose" fill="#0f172a">per subscribing module, retried</text>
+<text x="2329" y="1850" class="cpurpose" fill="#0f172a">with backoff.</text>
+<line x1="2329" y1="1859" x2="2543" y2="1859" stroke="#e2e8f0"/>
+<text x="2329" y="1876"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
+<text x="2329" y="1892"><tspan class="fkey">type</tspan><tspan class="fnote" dx="7">e.g. agent.created</tspan></text>
+<text x="2329" y="1908"><tspan class="fkey">source</tspan><tspan class="fnote" dx="7">core or a module</tspan></text>
+<text x="2329" y="1924"><tspan class="fkey">attempts</tspan></text>
+<rect x="2329" y="1934" width="89" height="18" rx="9" fill="#e0e7ff"/>
+<text x="2374" y="1947" class="chip" fill="#3730a3" text-anchor="middle">worker queue</text>
 </g>
 <g class="card" id="card-wlcred">
 <rect x="2050" y="1994" width="240" height="246" rx="9" fill="#ffffff" stroke="#0f766e" stroke-width="1.6" filter="url(#shadow)"/>

@@ -20,13 +20,9 @@ import (
 	"embed"
 	"fmt"
 	"io/fs"
-	"log/slog"
 	"path"
 	"sort"
 	"strings"
-
-	"github.com/go-gormigrate/gormigrate/v2"
-	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/db_migrations/schema"
 )
@@ -73,50 +69,8 @@ func Files(driver string) ([]File, error) {
 	return files, nil
 }
 
-// sqlMigrationsFor lists a database's migrations, in version order, as gormigrate migrations.
-func sqlMigrationsFor(driver string) ([]*gormigrate.Migration, error) {
-	files, err := Files(driver)
-	if err != nil {
-		return nil, err
-	}
-	list := make([]*gormigrate.Migration, 0, len(files))
-	for _, f := range files {
-		list = append(list, &gormigrate.Migration{
-			ID: f.ID,
-			Migrate: func(tx *gorm.DB) error {
-				slog.Info("dbmigrations:applying migration", "id", f.ID, "file", f.Name)
-				for _, stmt := range f.Statements {
-					if err := tx.Exec(stmt).Error; err != nil {
-						return fmt.Errorf("%s: %w", f.Name, err)
-					}
-				}
-				return nil
-			},
-		})
-	}
-	return list, nil
-}
-
 // splitStatements splits a migration file on the statement separator the generator writes, dropping comment-only
 // chunks. Hand-written migrations follow the same layout: each statement ends with ";" at the end of a line.
 func splitStatements(body string) []string {
 	return schema.Statements(body)
-}
-
-// MigrateBaseline applies a database's SQL migrations, starting from the baseline.
-func MigrateBaseline(dbConn *gorm.DB, driver string) error {
-	list, err := sqlMigrationsFor(driver)
-	if err != nil {
-		return err
-	}
-	if len(list) == 0 {
-		return fmt.Errorf("no SQL migrations for %s", driver)
-	}
-	latest := list[len(list)-1].ID
-	slog.Info("dbmigrations:starting migration", "driver", driver, "latest", latest)
-	if err := gormigrate.New(dbConn, migrateOptions, list).Migrate(); err != nil {
-		return err
-	}
-	slog.Info("dbmigrations:migration completed", "driver", driver, "latest", latest)
-	return nil
 }

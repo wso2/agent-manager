@@ -26,7 +26,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
-	dbmigrations "github.com/wso2/agent-manager/agent-manager-service/db_migrations"
+	"github.com/wso2/agent-manager/agent-manager-service/internal/migrate"
 	"github.com/wso2/agent-manager/agent-manager-service/internal/modhost"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
@@ -169,13 +169,11 @@ func TestModulesCannotTakeCoreResourceNames(t *testing.T) {
 // bootWith migrates g and creates a host for mods, after configure; the test boots it.
 func bootWith(t *testing.T, ctx context.Context, d database, g *gorm.DB, mods []modkit.Module, configure func(*modhost.Host)) *modhost.Host {
 	t.Helper()
-	require.NoError(t, dbmigrations.MigrateBaseline(g, d.driver))
+	require.NoError(t, migrate.ApplyAll(ctx, g, d.driver, mods))
 	h := modhost.NewWith(g, d.driver, quiet, mods)
 	if configure != nil {
 		configure(h)
 	}
-	_, err := h.Migrate(ctx)
-	require.NoError(t, err)
 	return h
 }
 

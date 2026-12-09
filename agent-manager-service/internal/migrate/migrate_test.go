@@ -219,3 +219,20 @@ func TestCheckReportsPending(t *testing.T) {
 	assert.Equal(t, map[string]int{"t-new": 1}, behind.Pending)
 	assert.Contains(t, err.Error(), dbmigrations.SchemaHint("sqlite"))
 }
+
+// A database an earlier build created records its migrations in
+// migration_history; this build refuses it with a plain reset message instead
+// of failing on its existing tables.
+func TestOldDatabaseIsRefused(t *testing.T) {
+	ctx := context.Background()
+	g := openSQLite(t, sqlitePath(t))
+	require.NoError(t, g.Exec(`CREATE TABLE migration_history (id VARCHAR(255) NOT NULL PRIMARY KEY)`).Error)
+	require.NoError(t, g.Exec(`CREATE TABLE environments (id TEXT)`).Error)
+	err := migrate.ApplyAll(ctx, g, "sqlite", nil)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "an earlier build created this database")
+	assert.False(t, g.Migrator().HasTable("schema_migrations"), "nothing is changed")
+	cs, err := migrate.Components("sqlite", nil)
+	require.NoError(t, err)
+	assert.ErrorContains(t, migrate.Check(ctx, g, "sqlite", cs), "reset the database", "so does the check PostgreSQL boots with")
+}

@@ -36,8 +36,8 @@ import (
 	"gorm.io/gorm/logger"
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
-	dbmigrations "github.com/wso2/agent-manager/agent-manager-service/db_migrations"
 	"github.com/wso2/agent-manager/agent-manager-service/events"
+	"github.com/wso2/agent-manager/agent-manager-service/internal/migrate"
 	"github.com/wso2/agent-manager/agent-manager-service/internal/modhost"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
@@ -68,7 +68,7 @@ func mountedModule(t *testing.T, m modkit.Module) (*modhost.Host, []audit.RouteM
 	dsn := "file:" + filepath.Join(t.TempDir(), "amp.db") + "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_txlock=immediate&_time_format=sqlite"
 	g, err := gorm.Open(sqlitedialect.Open(dsn), &gorm.Config{Logger: logger.Discard})
 	require.NoError(t, err)
-	require.NoError(t, dbmigrations.MigrateBaseline(g, "sqlite"))
+	require.NoError(t, migrate.ApplyAll(context.Background(), g, "sqlite", []modkit.Module{m}))
 	host := modhost.NewWith(g, "sqlite", slog.New(slog.DiscardHandler), []modkit.Module{m})
 	// Every activation (the trial one included) mounts afresh, as the host
 	// does; the ledgers keep each pattern's last registration. The host's
@@ -95,8 +95,6 @@ func mountedModule(t *testing.T, m modkit.Module) (*modhost.Host, []audit.RouteM
 			}
 		},
 	})
-	_, err = host.Migrate(ctx)
-	require.NoError(t, err)
 	require.NoError(t, host.Boot(ctx, []string{m.Manifest().Name}))
 	require.Equal(t, []string{m.Manifest().Name}, host.Active())
 	values := func(m map[string]audit.RouteMeta) []audit.RouteMeta {

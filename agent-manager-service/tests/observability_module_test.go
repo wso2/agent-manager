@@ -44,6 +44,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/coreext"
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/db/dbtest"
+	"github.com/wso2/agent-manager/agent-manager-service/internal/migrate"
 	"github.com/wso2/agent-manager/agent-manager-service/internal/modhost"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
@@ -85,7 +86,7 @@ func newObsWorld(t *testing.T) obsWorld {
 	t.Helper()
 	database := db.GetDB() // not db.DB: its operation timeout would run out before a later restart
 	mods := []modkit.Module{observability.New()}
-	_, err := modhost.NewWith(dbtest.AdminDB(t), config.GetConfig().Database.Driver, slog.New(slog.DiscardHandler), mods).Migrate(context.Background())
+	err := migrate.ApplyAll(context.Background(), dbtest.AdminDB(t), config.GetConfig().Database.Driver, mods)
 	require.NoError(t, err)
 
 	params := func(auth jwtassertion.Middleware) *wiring.AppParams {

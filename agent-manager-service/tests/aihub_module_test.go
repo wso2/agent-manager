@@ -41,6 +41,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/coreext"
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/db/dbtest"
+	"github.com/wso2/agent-manager/agent-manager-service/internal/migrate"
 	"github.com/wso2/agent-manager/agent-manager-service/internal/modhost"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
@@ -201,7 +202,7 @@ func newPlansWorld(t *testing.T) plansWorld {
 	database := db.GetDB() // not db.DB: its operation timeout would run out before a later restart
 	gateways := &planGateways{}
 	mods := []modkit.Module{aihub.Module(), planGatewayModule{gateways: gateways}}
-	_, err := modhost.NewWith(dbtest.AdminDB(t), config.GetConfig().Database.Driver, slog.New(slog.DiscardHandler), mods).Migrate(context.Background())
+	err := migrate.ApplyAll(context.Background(), dbtest.AdminDB(t), config.GetConfig().Database.Driver, mods)
 	require.NoError(t, err)
 
 	params := func(auth jwtassertion.Middleware) *wiring.AppParams {

@@ -5,7 +5,7 @@
 # Every column is NOT NULL unless `nullable: true`. on_delete is `cascade` or omitted (no action).
 #
 # Every table is in the baseline (001): while AMP Lite is in development the baseline is edited in place, so a schema
-# change needs a fresh database. Once a release ships, later tables go into a new migration (`migrations:` plus
+# change needs a fresh database. From 2.0.0 on, a change goes into a new migration (`migrations:` plus
 # `migration: "NNN"` on the table) instead.
 
 tables:
@@ -334,38 +334,10 @@ tables:
       - {name: agent_identity.reconciler}
 
   # --- Modules ------------------------------------------------------------------------------
-  # Lifecycle state of compiled-in modules, and the migrations each module has applied. Module
-  # tables themselves are named mod_<module>_<table> and come from each module's own schema.
-
-  - name: modules
-    columns:
-      - {name: name, type: text, size: 63}
-      - {name: version, type: text, size: 64}
-      - {name: state, type: text, size: 16}
-      - {name: created_at, type: time}
-      - {name: updated_at, type: time}
-    primary_key: [name]
-    checks:
-      - "state IN ('active', 'disabled', 'uninstalled')"
-
-  # One row. Every lifecycle change bumps value; replicas poll it and reload their module set.
-  - name: module_generation
-    columns:
-      - {name: id, type: int}
-      - {name: value, type: bigint}
-    primary_key: [id]
-    checks:
-      - "id = 1"
-    seed:
-      - {id: "1", value: "0"}
-
-  - name: module_migrations
-    columns:
-      - {name: module, type: text, size: 63}
-      - {name: version, type: text, size: 255}
-      - {name: checksum, type: text, size: 64}
-      - {name: applied_at, type: time}
-    primary_key: [module, version]
+  # Which modules are on comes from amp.yaml, not the database. Module tables are named
+  # mod_<module>_<table> and come from each module's own schema; the migrations applied to the core
+  # and each module are recorded in schema_migrations, which the migration runner
+  # (internal/migrate) creates itself.
 
   # Events for modules: core events modules subscribe to, and the events
   # modules publish. Kept apart from event_outbox, which feeds external

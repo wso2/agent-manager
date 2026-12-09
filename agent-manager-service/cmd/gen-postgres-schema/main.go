@@ -24,7 +24,7 @@ import (
 	"os"
 	"path/filepath"
 
-	dbmigrations "github.com/wso2/agent-manager/agent-manager-service/db_migrations"
+	"github.com/wso2/agent-manager/agent-manager-service/internal/migrate"
 	"github.com/wso2/agent-manager/agent-manager-service/internal/pgschema"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	_ "github.com/wso2/agent-manager/agent-manager-service/modules/all" // the modules amp ships
@@ -42,11 +42,11 @@ func main() {
 }
 
 func run(path string) error {
-	core, err := dbmigrations.Files(pgschema.Driver)
+	cs, err := migrate.Components(pgschema.Driver, modkit.Registered())
 	if err != nil {
 		return err
 	}
-	out, err := pgschema.Render(core, modkit.Registered())
+	out, err := pgschema.Render(cs)
 	if err != nil {
 		return err
 	}

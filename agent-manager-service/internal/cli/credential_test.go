@@ -30,7 +30,7 @@ import (
 	"gorm.io/gorm/logger"
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
-	dbmigrations "github.com/wso2/agent-manager/agent-manager-service/db_migrations"
+	"github.com/wso2/agent-manager/agent-manager-service/internal/migrate"
 	"github.com/wso2/agent-manager/agent-manager-service/internal/modhost"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/sqlitedialect"
@@ -69,12 +69,10 @@ func credHost(t *testing.T, on ...string) *modhost.Host {
 	sqlDB, err := g.DB()
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = sqlDB.Close() })
-	require.NoError(t, dbmigrations.MigrateBaseline(g, "sqlite"))
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
+	require.NoError(t, migrate.ApplyAll(ctx, g, "sqlite", []modkit.Module{credModule{}}))
 	h := modhost.NewWith(g, "sqlite", slog.New(slog.DiscardHandler), []modkit.Module{credModule{}})
-	_, err = h.Migrate(ctx)
-	require.NoError(t, err)
 	h.Passive = true
 	require.NoError(t, h.Boot(ctx, on))
 	return h

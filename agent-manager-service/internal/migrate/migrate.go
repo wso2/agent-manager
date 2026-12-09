@@ -74,6 +74,9 @@ func ApplyAll(ctx context.Context, db *gorm.DB, driver string, mods []modkit.Mod
 // that start together.
 func Apply(ctx context.Context, db *gorm.DB, driver string, cs []Component) ([]Result, error) {
 	db = db.WithContext(ctx)
+	if err := refuseEarlierBuild(db); err != nil {
+		return nil, err
+	}
 	if err := db.Exec(TableDDL).Error; err != nil {
 		return nil, fmt.Errorf("creating %s: %w", Table, err)
 	}
@@ -132,7 +135,14 @@ func (e *BehindError) Error() string {
 // Apply's refusals otherwise.
 func Check(ctx context.Context, db *gorm.DB, driver string, cs []Component) error {
 	db = db.WithContext(ctx)
-	if !db.Migrator().HasTable(Table) {
+	exists, err := dbmigrations.TableExists(db, Table)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		if err := refuseEarlierBuild(db); err != nil {
+			return err
+		}
 		return &BehindError{Driver: driver}
 	}
 	behind := map[string]int{}
@@ -191,4 +201,24 @@ func pending(db *gorm.DB, c Component) ([]File, error) {
 		}
 	}
 	return out, nil
+}
+
+// legacyHistory is the table builds before schema_migrations recorded the
+// core's migrations in.
+const legacyHistory = "migration_history"
+
+// refuseEarlierBuild refuses a database an earlier development build created:
+// it has legacyHistory and no Table. Its schema can't be brought forward (AMP
+// Lite is unreleased), so it must be reset.
+func refuseEarlierBuild(db *gorm.DB) error {
+	current, err := dbmigrations.TableExists(db, Table)
+	if err != nil || current {
+		return err
+	}
+	legacy, err := dbmigrations.TableExists(db, legacyHistory)
+	if err != nil || !legacy {
+		return err
+	}
+	return fmt.Errorf("an earlier build created this database (it has %s and no %s); "+
+		"this build can't migrate it: reset the database", legacyHistory, Table)
 }

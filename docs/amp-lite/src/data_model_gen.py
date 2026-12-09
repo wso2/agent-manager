@@ -387,13 +387,10 @@ card("queues", "internal", RX + 390, 0, 380, "Queue columns", "claimed_by, claim
      "Rows a worker claims carry a lease instead of a lock: agent identities, agent cards, deployment status, event outbox, event deliveries, module event deliveries.",
      [], chips=["queue"])
 
-card("modules", "modules", RX, 0, 240, "Module", "modules, module_generation",
-     "Install and enable state of each compiled-in module; no row = available (purge deletes it). Every change bumps the generation; replicas poll it.",
-     [("name", ""), ("version", ""), ("state", "active | disabled | uninstalled")])
-card("modmig", "modules", RX + 265, 0, 240, "Module migration", "module_migrations",
-     "Each module's applied migrations. Module tables are named mod_<module>_<table>.",
-     [("module, version", ""), ("checksum", "sha256")])
-card("modev", "modules", RX + 530, 0, 240, "Module event", "module_events, module_event_deliveries",
+card("modules", "modules", RX, 0, 240, "Applied migration", "schema_migrations",
+     "The core's and each module's applied migrations. Which modules are on comes from amp.yaml. Module tables are named mod_<module>_<table>.",
+     [("component, version", ""), ("checksum", "sha256")])
+card("modev", "modules", RX + 265, 0, 240, "Module event", "module_events, module_event_deliveries",
      "Events for modules, one delivery per subscribing module, retried with backoff.",
      [("type", "e.g. agent.created"), ("source", "core or a module"), ("attempts", "")], chips=["queue"])
 card("wlcred", "modules", RX, 0, 240, "Workload credential", "workload_credentials, workload_instances",
@@ -464,10 +461,10 @@ for k in ("locks", "queues"):
     cards[k].y = area_boxes["audit"][3] + 22 + 58
 i_b = bbox(["locks", "queues"])
 area_boxes["internal"] = [R_X0, i_b[1], R_X1, i_b[3]]
-for k in ("modules", "modmig", "modev"):
+for k in ("modules", "modev"):
     cards[k].y = area_boxes["internal"][3] + 22 + 58
-cards["wlcred"].y = max(cards[k].y + cards[k].h for k in ("modules", "modmig", "modev")) + 24
-m_b = bbox(["modules", "modmig", "modev", "wlcred"])
+cards["wlcred"].y = max(cards[k].y + cards[k].h for k in ("modules", "modev")) + 24
+m_b = bbox(["modules", "modev", "wlcred"])
 bottom = max(m_b[3], MID_BOTTOM)
 area_boxes["modules"] = [R_X0, m_b[1], R_X1, bottom]
 area_boxes["agents"][3] = area_boxes["gateway"][3] = bottom

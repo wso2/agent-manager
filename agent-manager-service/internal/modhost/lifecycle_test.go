@@ -33,8 +33,8 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
-	dbmigrations "github.com/wso2/agent-manager/agent-manager-service/db_migrations"
 	"github.com/wso2/agent-manager/agent-manager-service/db_migrations/schema"
+	"github.com/wso2/agent-manager/agent-manager-service/internal/migrate"
 	"github.com/wso2/agent-manager/agent-manager-service/internal/modhost"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/sqlitedialect"
@@ -146,13 +146,11 @@ func sqliteDir(t *testing.T) string {
 
 var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
 
-// migrate applies the core's and mods' migrations to g, as `amp serve` does
+// migrateDB applies the core's and mods' migrations to g, as `amp serve` does
 // on SQLite.
-func migrate(t *testing.T, ctx context.Context, g *gorm.DB, driver string, mods []modkit.Module) {
+func migrateDB(t *testing.T, ctx context.Context, g *gorm.DB, driver string, mods []modkit.Module) {
 	t.Helper()
-	require.NoError(t, dbmigrations.MigrateBaseline(g, driver))
-	_, err := modhost.NewWith(g, driver, quiet, mods).Migrate(ctx)
-	require.NoError(t, err)
+	require.NoError(t, migrate.ApplyAll(ctx, g, driver, mods))
 }
 
 // replica opens its own connection, migrates and creates a host for mods,
@@ -160,7 +158,7 @@ func migrate(t *testing.T, ctx context.Context, g *gorm.DB, driver string, mods 
 func replica(t *testing.T, ctx context.Context, d database, mods []modkit.Module) (*modhost.Host, *gorm.DB) {
 	t.Helper()
 	g := d.open(t)
-	migrate(t, ctx, g, d.driver, mods)
+	migrateDB(t, ctx, g, d.driver, mods)
 	return modhost.NewWith(g, d.driver, quiet, mods), g
 }
 
@@ -190,116 +188,6 @@ func count(t *testing.T, g *gorm.DB, query string, args ...any) int64 {
 	return n
 }
 
-func TestFailingMigrationAppliesNothing(t *testing.T) {
-	for _, d := range databases(t) {
-		t.Run(d.driver, func(t *testing.T) {
-			ctx := context.Background()
-			g := d.open(t)
-			require.NoError(t, dbmigrations.MigrateBaseline(g, d.driver))
-			broken := &testModule{
-				manifest: manifest("t-broken"),
-				migrations: rawSQL(map[string]string{
-					"001_ok.sql":   "CREATE TABLE mod_t_broken_ok (id INTEGER PRIMARY KEY);\n",
-					"002_oops.sql": "CREATE TABLE mod_t_broken_oops (id INTEGER REFERENCES mod_t_broken_nowhere (id));\nINSERT INTO mod_t_broken_oops (id) VALUES ('x', 'y');\n",
-				}),
-			}
-			h := modhost.NewWith(g, d.driver, quiet, []modkit.Module{broken})
-			_, err := h.Migrate(ctx)
-			require.Error(t, err)
-			assert.False(t, g.Migrator().HasTable("mod_t_broken_ok"), "a module whose migration failed must leave nothing behind")
-			assert.EqualValues(t, 0, count(t, g, `SELECT count(*) FROM module_migrations WHERE module = 't-broken'`))
-			// A binary whose modules are not migrated refuses to serve.
-			err = h.Boot(ctx, nil)
-			require.Error(t, err)
-			assert.Contains(t, err.Error(), dbmigrations.SchemaHint(d.driver))
-		})
-	}
-}
-
-func TestUpgradeOnMigrate(t *testing.T) {
-	for _, d := range databases(t) {
-		t.Run(d.driver, func(t *testing.T) {
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-			v1 := map[string]string{"001_notes.sql": "CREATE TABLE mod_t_upgrade_notes (body VARCHAR(32));\nINSERT INTO mod_t_upgrade_notes (body) VALUES ('kept');\n"}
-			upgrade := &testModule{manifest: manifest("t-upgrade"), migrations: rawSQL(v1)}
-			_, g := replica(t, ctx, d, []modkit.Module{upgrade})
-
-			// The next release: same module, one more migration.
-			v2 := map[string]string{
-				"001_notes.sql":  v1["001_notes.sql"],
-				"002_author.sql": "ALTER TABLE mod_t_upgrade_notes ADD COLUMN author VARCHAR(32) NOT NULL DEFAULT 'unknown';\n",
-			}
-			next := &testModule{manifest: manifest("t-upgrade"), migrations: rawSQL(v2)}
-			next.manifest.Version = "1.1.0"
-			stale := modhost.NewWith(g, d.driver, quiet, []modkit.Module{next})
-			err := stale.Boot(ctx, []string{"t-upgrade"})
-			require.Error(t, err, "a binary must not serve before its module migrations ran")
-			assert.Contains(t, err.Error(), "t-upgrade: 1")
-
-			res, err := stale.Migrate(ctx)
-			require.NoError(t, err)
-			assert.Equal(t, []modhost.MigrationResult{{Module: "t-upgrade", Applied: 1, Total: 2}}, res)
-			require.NoError(t, modhost.NewWith(g, d.driver, quiet, []modkit.Module{next}).Boot(ctx, []string{"t-upgrade"}))
-			var author string
-			require.NoError(t, g.Raw(`SELECT author FROM mod_t_upgrade_notes WHERE body = 'kept'`).Scan(&author).Error)
-			assert.Equal(t, "unknown", author)
-
-			// Editing an applied migration is refused.
-			edited := &testModule{manifest: next.manifest, migrations: rawSQL(map[string]string{
-				"001_notes.sql":  "CREATE TABLE mod_t_upgrade_notes (body VARCHAR(64));\n",
-				"002_author.sql": v2["002_author.sql"],
-			})}
-			err = modhost.NewWith(g, d.driver, quiet, []modkit.Module{edited}).CheckSchema(ctx)
-			require.Error(t, err)
-			assert.Contains(t, err.Error(), "changed after it was applied")
-
-			// So is an applied migration this binary does not know: the database is newer.
-			older := &testModule{manifest: upgrade.manifest, migrations: rawSQL(v1)}
-			err = modhost.NewWith(g, d.driver, quiet, []modkit.Module{older}).CheckSchema(ctx)
-			require.Error(t, err)
-			assert.Contains(t, err.Error(), "newer than this build")
-
-			// And a new migration that sorts before an applied one.
-			early := &testModule{manifest: next.manifest, migrations: rawSQL(map[string]string{
-				"000_early.sql":  "CREATE TABLE mod_t_upgrade_early (id INTEGER);\n",
-				"001_notes.sql":  v1["001_notes.sql"],
-				"002_author.sql": v2["002_author.sql"],
-			})}
-			err = modhost.NewWith(g, d.driver, quiet, []modkit.Module{early}).CheckSchema(ctx)
-			require.Error(t, err)
-			assert.Contains(t, err.Error(), "sorts before the applied migration 002_author")
-
-			// Migrate refuses all three as the server does, applying nothing.
-			for name, m := range map[string]*testModule{"edited": edited, "newer": older, "early": early} {
-				_, err := modhost.NewWith(g, d.driver, quiet, []modkit.Module{m}).Migrate(ctx)
-				assert.Error(t, err, name)
-			}
-			assert.False(t, g.Migrator().HasTable("mod_t_upgrade_early"))
-			assert.EqualValues(t, 2, count(t, g, `SELECT count(*) FROM module_migrations WHERE module = 't-upgrade'`))
-		})
-	}
-}
-
-func TestMigrationsStayInsideTheModulePrefix(t *testing.T) {
-	g := databases(t)[0]
-	db := g.open(t)
-	require.NoError(t, dbmigrations.MigrateBaseline(db, g.driver))
-	for name, sql := range map[string]string{
-		"core table":      "CREATE TABLE agents_extra (id INTEGER);\n",
-		"other module":    "CREATE TABLE mod_t_other_x (id INTEGER);\n",
-		"index elsewhere": "CREATE TABLE mod_t_sneaky_x (id INTEGER);\nCREATE INDEX idx_x ON agents (name);\n",
-		"write elsewhere": "INSERT INTO projects (id) VALUES ('x');\n",
-	} {
-		t.Run(name, func(t *testing.T) {
-			m := &testModule{manifest: manifest("t-sneaky"), migrations: rawSQL(map[string]string{"001_x.sql": sql})}
-			_, err := modhost.NewWith(db, g.driver, quiet, []modkit.Module{m}).Migrate(context.Background())
-			require.Error(t, err)
-			assert.Contains(t, err.Error(), "module tables are named mod_t_sneaky_")
-		})
-	}
-}
-
 func TestPassiveHostStartsNothingToList(t *testing.T) {
 	ctx := context.Background()
 	var calls atomic.Int32
@@ -313,46 +201,4 @@ func TestPassiveHostStartsNothingToList(t *testing.T) {
 		{Manifest: off.manifest, On: false},
 	}, h.List())
 	assert.EqualValues(t, 0, calls.Load(), "a passive host lists modules without starting them")
-}
-
-func TestMigrationNamesCarryAVersion(t *testing.T) {
-	d := databases(t)[0]
-	g := d.open(t)
-	require.NoError(t, dbmigrations.MigrateBaseline(g, d.driver))
-	for _, name := range []string{"1_x.sql", "x.sql", "0010_x.sql", "001-x.sql", "001_X.sql"} {
-		t.Run(name, func(t *testing.T) {
-			m := &testModule{manifest: manifest("t-named"), migrations: rawSQL(map[string]string{name: "CREATE TABLE mod_t_named_x (id INTEGER);\n"})}
-			_, err := modhost.NewWith(g, d.driver, quiet, []modkit.Module{m}).Migrate(context.Background())
-			assert.ErrorContains(t, err, "NNN_description.sql")
-		})
-	}
-}
-
-func TestModuleMigrationsMatchWhatMigrateRecords(t *testing.T) {
-	files := map[string]string{
-		"001_notes.sql":  "CREATE TABLE mod_t_sums_notes (body VARCHAR(32));\n",
-		"002_author.sql": "ALTER TABLE mod_t_sums_notes ADD COLUMN author VARCHAR(32);\n",
-	}
-	for _, d := range databases(t) {
-		t.Run(d.driver, func(t *testing.T) {
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-			m := &testModule{manifest: manifest("t-sums"), migrations: rawSQL(files)}
-			_, g := replica(t, ctx, d, []modkit.Module{m})
-
-			got, err := modhost.ModuleMigrations(m, d.driver)
-			require.NoError(t, err)
-			var recorded []struct{ Version, Checksum string }
-			require.NoError(t, g.Raw(`SELECT version, checksum FROM module_migrations WHERE module = 't-sums' ORDER BY version`).
-				Scan(&recorded).Error)
-			require.Len(t, got, 2)
-			require.Len(t, recorded, 2)
-			for i, mig := range got {
-				assert.Equal(t, recorded[i].Version, mig.Version)
-				assert.Equal(t, recorded[i].Checksum, mig.Checksum)
-				assert.Len(t, mig.Checksum, 64)
-				assert.NotEmpty(t, mig.Statements)
-			}
-		})
-	}
 }

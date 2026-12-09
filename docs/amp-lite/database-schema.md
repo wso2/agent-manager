@@ -370,33 +370,20 @@ Today usage events go to Moesif (`middleware/growthanalytics`): server-side feat
 
 ## Modules
 
-Modules are compiled into the binary (`cmd/amp` links them, `cmd/amp-core` links none) and installed, enabled and disabled at runtime. The module host keeps their state in core tables. Each module keeps its schema in `modules/<name>/schema/*.yaml`, rendered per database into `modules/<name>/migrations/{sqlite,postgres}` like the core's; every table it creates must be named `mod_<module>_<table>`, and core tables may not start with `mod_`.
+Modules are compiled into the binary (`cmd/amp` links them, `cmd/amp-core` links none); which are on comes from `amp.yaml` (or `AMP_MODULES`) at boot, and nothing about it is kept in the database. Each module keeps its schema in `modules/<name>/schema/*.yaml`, rendered per database into `modules/<name>/migrations/{sqlite,postgres}` like the core's; every table it creates must be named `mod_<module>_<table>`, and core tables may not start with `mod_`. Every compiled-in module's tables exist whether it is on or off.
 
-### modules
+### schema_migrations
 
-| Column | Type | Null | Notes |
-|---|---|---|---|
-| name | short text (63) | no | PK. Module name. |
-| version | short text (64) | no | Version that was installed. |
-| state | short text (16) | no | CHECK `active`, `disabled` or `uninstalled`. |
-| created_at, updated_at | time | no | |
-
-The server no longer reads this table, nor `module_generation` below: which modules are on comes from `amp.yaml` (or `AMP_MODULES`) at boot.
-
-### module_generation
-
-One row (`id = 1`, CHECK). Every install, enable, disable or uninstall bumps `value` in the same transaction; each replica polls it and reloads its set of active modules when it changes. Module migrations lock this row so that only one instance migrates at a time.
-
-### module_migrations
+The migrations applied to the core and to each module, one row per file. The migration runner (`internal/migrate`) creates it; it is not in the YAML schema.
 
 | Column | Type | Null | Notes |
 |---|---|---|---|
-| module | short text (63) | no | PK part 1 |
-| version | short text (255) | no | PK part 2. Migration file name, e.g. `001_widgets`. |
+| component | short text (63) | no | PK part 1. `core`, or a module's name. |
+| version | short text (255) | no | PK part 2. Migration file name, e.g. `001_baseline`, `001_init`. |
 | checksum | short text (64) | no | sha256 of the statements. An applied migration that was edited is refused. |
 | applied_at | time | no | |
 
-Module migrations run after the core's, module by module in name order. Startup is refused while any compiled-in module has unrecorded migrations.
+The core's migrations run first, then each module's in name order, one transaction per component. Startup is refused while any file of the core or of a compiled-in module is unrecorded, and a database an earlier build created (with `migration_history` and no `schema_migrations`) is refused with a reset message.
 
 ### module_events and module_event_deliveries
 
