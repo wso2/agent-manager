@@ -1192,7 +1192,7 @@ export function BudgetDetail({
             }
           />
         ) : isLoading || !budget || !lim ? (
-          <LoadingBox label="Loading budget" height={600} />
+          <LoadingBox label="Loading budget" height={[120, 240, 240]} />
         ) : (
           <Stack spacing={2.5}>
             {inactive && (

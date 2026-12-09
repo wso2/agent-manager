@@ -53,7 +53,7 @@ import { type Budget } from "@agent-management-platform/types";
 import { amount, formatUsd } from "../costFormat";
 import { PERIOD_LABELS } from "./budgetLabels";
 import { TOOLBAR_FIELD_SX } from "../controlSizes";
-import { LoadingBox } from "./LoadingBox";
+import { LIST_ROWS, LoadingBox } from "./LoadingBox";
 
 /** Delete shows on hover or focus, as in the console's other lists; touch shows it always. It is
  * hidden by opacity, so that the keyboard can still reach it. */
@@ -270,7 +270,9 @@ export function BudgetsTab({
             : undefined
         }
         isLoading={isLoading}
-        loadingPlaceholder={<LoadingBox label="Loading budgets" height={240} />}
+        loadingPlaceholder={
+          <LoadingBox label="Loading budgets" height={LIST_ROWS} />
+        }
         isEmpty={isEmpty}
         isSearchEmpty={!isLoading && isFiltered && total === 0}
         emptyState={{

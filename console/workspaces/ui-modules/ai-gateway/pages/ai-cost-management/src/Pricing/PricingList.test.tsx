@@ -96,12 +96,13 @@ beforeEach(() => {
 });
 
 describe("PricingList", () => {
-  it("shows a named spinner while loading", () => {
+  it("shows a named loading placeholder, not a spinner, while loading", () => {
     hoisted.state = { data: undefined, isLoading: true, error: undefined };
     renderList();
     expect(
-      screen.getByRole("progressbar", { name: "Loading pricing" }),
+      screen.getByRole("status", { name: "Loading pricing" }),
     ).toBeInTheDocument();
+    expect(screen.queryByRole("progressbar")).toBeNull();
   });
 
   it("shows each model with exact prices, and dashes for missing ones", () => {

@@ -150,8 +150,9 @@ describe("EntityCostTiles", () => {
     wrap(<EntityCostTiles orgName="acme" filter="agent:p/a" />);
     expect(screen.queryByText(/\$/)).toBeNull();
     expect(
-      screen.getAllByRole("progressbar", { name: "Loading cost" }).length,
+      screen.getAllByRole("status", { name: "Loading cost" }).length,
     ).toBeGreaterThan(0);
+    expect(screen.queryByRole("progressbar")).toBeNull();
   });
 
   it("says cost could not be loaded on error", () => {
@@ -243,7 +244,7 @@ describe("EntityCostChart", () => {
     expect(hoisted.chart.mock.calls[0][0].series).toEqual([]);
   });
 
-  it("says the chart could not be loaded, and shows a spinner while loading", () => {
+  it("says the chart could not be loaded, and shows a loading placeholder while loading", () => {
     hoisted.state = {
       data: undefined,
       isLoading: false,
@@ -261,7 +262,8 @@ describe("EntityCostChart", () => {
     wrap(<EntityCostChart orgName="acme" filter="x:y" groupBy="model" />);
     expect(screen.queryByTestId("chart")).toBeNull();
     expect(
-      screen.getByRole("progressbar", { name: "Loading cost" }),
+      screen.getByRole("status", { name: "Loading cost" }),
     ).toBeInTheDocument();
+    expect(screen.queryByRole("progressbar")).toBeNull();
   });
 });

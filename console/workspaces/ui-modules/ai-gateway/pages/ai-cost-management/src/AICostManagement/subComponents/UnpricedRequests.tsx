@@ -131,42 +131,34 @@ export function UnpricedRequests({
             title="Can't list unattributed requests"
             description="Remove Unattributed from the selection to see requests charged $0."
           />
+        ) : isLoading ? (
+          <LoadingBox label="Loading requests charged $0" height={[104, 220]} />
         ) : (
           <>
             <Grid container spacing={2}>
-              {isLoading ? (
-                <Grid size={{ xs: 12 }}>
-                  <LoadingBox label="Loading requests charged $0" height={104} />
-                </Grid>
-              ) : (
-                <>
-                  <Grid size={{ xs: 12, sm: 4 }}>
-                    <Tile
-                      label="Missing price"
-                      value={missing}
-                      caption="No price for the model"
-                    />
-                  </Grid>
-                  <Grid size={{ xs: 12, sm: 4 }}>
-                    <Tile
-                      label="Usage unavailable"
-                      value={unavailable}
-                      caption="No token usage in the response"
-                    />
-                  </Grid>
-                  <Grid size={{ xs: 12, sm: 4 }}>
-                    <Tile
-                      label="All requests charged $0"
-                      value={missing + unavailable}
-                      caption="Last 3 months"
-                    />
-                  </Grid>
-                </>
-              )}
+              <Grid size={{ xs: 12, sm: 4 }}>
+                <Tile
+                  label="Missing price"
+                  value={missing}
+                  caption="No price for the model"
+                />
+              </Grid>
+              <Grid size={{ xs: 12, sm: 4 }}>
+                <Tile
+                  label="Usage unavailable"
+                  value={unavailable}
+                  caption="No token usage in the response"
+                />
+              </Grid>
+              <Grid size={{ xs: 12, sm: 4 }}>
+                <Tile
+                  label="All requests charged $0"
+                  value={missing + unavailable}
+                  caption="Last 3 months"
+                />
+              </Grid>
             </Grid>
-            {isLoading ? (
-              <LoadingBox label="Loading requests charged $0" height={160} />
-            ) : rows.length === 0 ? (
+            {rows.length === 0 ? (
               <StateNotice
                 compact
                 icon={CircleDollarSign}

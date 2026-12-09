@@ -197,7 +197,7 @@ describe("BudgetDetail", () => {
     expect(meter.getAttribute("aria-valuetext")).not.toBe("100% of the limit spent");
   });
 
-  it("shows a named spinner while the budget loads", () => {
+  it("shows a named loading placeholder while the budget loads", () => {
     hoisted.get = {
       data: undefined,
       isLoading: true,
@@ -206,8 +206,9 @@ describe("BudgetDetail", () => {
     };
     renderDetail();
     expect(
-      screen.getByRole("progressbar", { name: "Loading budget" }),
+      screen.getByRole("status", { name: "Loading budget" }),
     ).toBeInTheDocument();
+    expect(screen.queryByRole("progressbar")).toBeNull();
   });
 
   it("names the budget, its status and its labels", () => {
