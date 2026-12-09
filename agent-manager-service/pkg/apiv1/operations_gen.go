@@ -212,7 +212,6 @@ var Operations = []Operation{
 	{Method: "GET", Path: "/subscription-plans/{subscriptionPlanId}", OperationID: "getSubscriptionPlan", Module: "ai-hub"},
 	{Method: "PUT", Path: "/subscription-plans/{subscriptionPlanId}", OperationID: "updateSubscriptionPlan", Module: "ai-hub"},
 	{Method: "POST", Path: "/telemetry/console-actions", OperationID: "reportConsoleActions"},
-	{Method: "GET", Path: "/ui-manifest", OperationID: "getUIManifest"},
 	{Method: "POST", Path: "/utils/generate-name", OperationID: "getNameByDisplayName"},
 	{Method: "GET", Path: "/webhook-secrets", OperationID: "listWebhookSecrets", Module: "ai-hub"},
 	{Method: "POST", Path: "/webhook-secrets", OperationID: "createWebhookSecret", Module: "ai-hub"},

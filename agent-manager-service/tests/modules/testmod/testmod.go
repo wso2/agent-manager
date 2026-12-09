@@ -105,7 +105,6 @@ func (module) Manifest() modkit.Manifest {
 	return modkit.Manifest{
 		Name:        Name,
 		DisplayName: "Test Module",
-		Version:     "1.0.0",
 		CoreAPI:     modkit.CoreAPIVersion,
 		Permissions: []modkit.Permission{
 			{Name: "widget:read", DisplayName: "Read Widgets", Description: "Read widgets"},
@@ -144,8 +143,6 @@ func (module) Migrations() fs.FS {
 	}
 	return sub
 }
-
-func (module) UI() fs.FS { return nil }
 
 // DeleteHooks clears an agent's tags and a project's pins, whether the module
 // is on or off.
@@ -671,11 +668,10 @@ var upgrader = websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return
 type consumer struct{}
 
 func (consumer) Manifest() modkit.Manifest {
-	return modkit.Manifest{Name: ConsumerName, Version: "1.0.0", CoreAPI: modkit.CoreAPIVersion}
+	return modkit.Manifest{Name: ConsumerName, CoreAPI: modkit.CoreAPIVersion}
 }
 
 func (consumer) Migrations() fs.FS { return nil }
-func (consumer) UI() fs.FS         { return nil }
 
 func (consumer) DeleteHooks(modkit.Hooks) {}
 

@@ -66,7 +66,6 @@ type rawModule struct {
 
 func (m rawModule) Manifest() modkit.Manifest { return modkit.Manifest{Name: m.name} }
 func (m rawModule) Migrations() fs.FS         { return m.files }
-func (rawModule) UI() fs.FS                   { return nil }
 func (rawModule) DeleteHooks(modkit.Hooks)    {}
 func (rawModule) Start(context.Context, modkit.Runtime) error {
 	return nil

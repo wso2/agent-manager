@@ -42,7 +42,7 @@ type credModule struct{}
 
 func (credModule) Manifest() modkit.Manifest {
 	return modkit.Manifest{
-		Name: "t-cred", Version: "1.0.0", CoreAPI: modkit.CoreAPIVersion,
+		Name: "t-cred", CoreAPI: modkit.CoreAPIVersion,
 		Workloads: []modkit.WorkloadSpec{
 			{Name: "svc", Kind: modkit.WorkloadService, Scopes: []string{"s"}, Protocols: []string{"t-cred/v1"}},
 			{Name: "other", Kind: modkit.WorkloadService, Scopes: []string{"s"}, Protocols: []string{"t-cred/v1"}},
@@ -50,7 +50,6 @@ func (credModule) Manifest() modkit.Manifest {
 	}
 }
 func (credModule) Migrations() fs.FS                           { return nil }
-func (credModule) UI() fs.FS                                   { return nil }
 func (credModule) DeleteHooks(modkit.Hooks)                    {}
 func (credModule) Start(context.Context, modkit.Runtime) error { return nil }
 

@@ -69,6 +69,8 @@ type Modules interface {
 	APIRoutes() map[string]http.Handler
 	// On reports whether a module is on.
 	On(name string) bool
+	// Active lists the modules that are on, sorted.
+	Active() []string
 	// ServeInternal serves /m/<module>/internal/... on the internal server,
 	// for module workloads.
 	ServeInternal() http.Handler
@@ -146,7 +148,11 @@ func MakeHTTPHandlerWithModules(params *wiring.AppParams, extraAPIRoutes func(*h
 	registerFileAuthRoutes(mux, params.FileAuthService, params.AuditRecorder, config.GetConfig().CORSAllowedOrigin)
 
 	// Register service-configuration discovery endpoint at root level (no authentication required)
-	registerConfigRoutes(mux)
+	var onModules func() []string
+	if modules != nil {
+		onModules = modules.Active
+	}
+	registerConfigRoutes(mux, onModules)
 
 	// Register MCP at root level, with the core's tools and those the
 	// built-in features add.
@@ -182,11 +188,6 @@ func MakeHTTPHandlerWithModules(params *wiring.AppParams, extraAPIRoutes func(*h
 	rr := middleware.NewRouteRegistrar(apiMux, params.OrgResolver, params.AuditRecorder)
 	rr.SetEventPublisher(params.EventPublisher)
 	registerAPIRoutes(rr, params)
-	var ui UISource
-	if src, ok := modules.(UISource); ok {
-		ui = src
-	}
-	registerUIManifestRoute(rr, ui)
 	if extraAPIRoutes != nil {
 		extraAPIRoutes(apiMux, params)
 	}

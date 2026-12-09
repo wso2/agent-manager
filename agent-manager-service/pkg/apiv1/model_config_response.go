@@ -19,6 +19,8 @@ var _ MappedNullable = &ConfigResponse{}
 
 // ConfigResponse struct for ConfigResponse
 type ConfigResponse struct {
+	// The modules that are on in this deployment, by name, sorted. The console runs a module's pages only when it is listed, and locks them otherwise. The list is read at boot and changes only with a restart.
+	Modules []string `json:"modules"`
 	// Whether this deployment accepts console usage analytics. The console buffers and sends nothing when false, so CONSOLE_ANALYTICS_ENABLED on the service is the single switch for the whole path rather than one half of it. Absent is treated as false.
 	ConsoleAnalyticsEnabled *bool `json:"consoleAnalyticsEnabled,omitempty"`
 	// Whether this deployment delivers platform events to event destinations, that is, whether it runs an event bus (EVENTS_MODE is not off). The console hides Events when false. Absent is treated as false.
@@ -29,8 +31,9 @@ type ConfigResponse struct {
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewConfigResponse() *ConfigResponse {
+func NewConfigResponse(modules []string) *ConfigResponse {
 	this := ConfigResponse{}
+	this.Modules = modules
 	return &this
 }
 
@@ -40,6 +43,30 @@ func NewConfigResponse() *ConfigResponse {
 func NewConfigResponseWithDefaults() *ConfigResponse {
 	this := ConfigResponse{}
 	return &this
+}
+
+// GetModules returns the Modules field value
+func (o *ConfigResponse) GetModules() []string {
+	if o == nil {
+		var ret []string
+		return ret
+	}
+
+	return o.Modules
+}
+
+// GetModulesOk returns a tuple with the Modules field value
+// and a boolean to check if the value has been set.
+func (o *ConfigResponse) GetModulesOk() ([]string, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.Modules, true
+}
+
+// SetModules sets field value
+func (o *ConfigResponse) SetModules(v []string) {
+	o.Modules = v
 }
 
 // GetConsoleAnalyticsEnabled returns the ConsoleAnalyticsEnabled field value if set, zero value otherwise.
@@ -116,6 +143,7 @@ func (o ConfigResponse) MarshalJSON() ([]byte, error) {
 
 func (o ConfigResponse) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
+	toSerialize["modules"] = o.Modules
 	if !IsNil(o.ConsoleAnalyticsEnabled) {
 		toSerialize["consoleAnalyticsEnabled"] = o.ConsoleAnalyticsEnabled
 	}

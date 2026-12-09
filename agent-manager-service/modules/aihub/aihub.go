@@ -90,7 +90,6 @@ func (module) Manifest() modkit.Manifest {
 	return modkit.Manifest{
 		Name:        Name,
 		DisplayName: "AI Hub",
-		Version:     "0.1.0",
 		Description: "AI Hub: subscription plans for MCP servers and agents",
 		CoreAPI:     modkit.CoreAPIVersion,
 		Settings:    settings,
@@ -145,7 +144,6 @@ func (module) Manifest() modkit.Manifest {
 			},
 		},
 		// The console's Organization > Manage > Subscription Plans page (UI module "ai-hub").
-		UI: &modkit.UI{Pages: []modkit.Page{{ID: "ai-hub/subscription-plans", Permission: PermPlanRead}}},
 	}
 }
 
@@ -160,8 +158,6 @@ func (module) Migrations() fs.FS {
 	}
 	return sub
 }
-
-func (module) UI() fs.FS { return nil }
 
 // DeleteHooks registers none: plans and subscriptions belong to the organization, not to a project, agent or
 // environment.

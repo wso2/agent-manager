@@ -189,12 +189,11 @@ const (
 
 func (m planGatewayModule) Manifest() modkit.Manifest {
 	return modkit.Manifest{
-		Name: planGatewayModuleName, Version: "0.1.0", CoreAPI: modkit.CoreAPIVersion,
+		Name: planGatewayModuleName, CoreAPI: modkit.CoreAPIVersion,
 		Subscribes: []string{subplanv1.SubscriptionChanged.Name()},
 	}
 }
 func (planGatewayModule) Migrations() fs.FS        { return nil }
-func (planGatewayModule) UI() fs.FS                { return nil }
 func (planGatewayModule) DeleteHooks(modkit.Hooks) {}
 func (m planGatewayModule) Start(_ context.Context, rt modkit.Runtime) error {
 	rt.Provide(planGatewayReady, true)

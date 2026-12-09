@@ -123,7 +123,7 @@ func run(distribution string, args []string) error {
 	case "version":
 		fmt.Printf("%s %s, core API v%d, modules:", distribution, config.Version, modkit.CoreAPIVersion)
 		for _, m := range modkit.Registered() {
-			fmt.Printf(" %s@%s", m.Manifest().Name, m.Manifest().Version)
+			fmt.Printf(" %s", m.Manifest().Name)
 		}
 		fmt.Println()
 		return nil

@@ -33,7 +33,8 @@ import (
 // otherwise auto-reject OPTIONS preflight requests with a 405 before the
 // CORS middleware ever runs, breaking cross-origin GETs from the console/CLI.
 // Method enforcement is done inside the handler instead.
-func registerConfigRoutes(mux *http.ServeMux) {
+// modules lists the modules that are on; nil means none.
+func registerConfigRoutes(mux *http.ServeMux, modules func() []string) {
 	corsWrap := middleware.CORS(config.GetConfig().CORSAllowedOrigin)
 	mux.Handle("/api/v1/config", corsWrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
@@ -48,10 +49,16 @@ func registerConfigRoutes(mux *http.ServeMux) {
 		consoleAnalytics := growthanalytics.ConsoleEnabled(cfg.GrowthAnalytics)
 		// Events need the event bus; the console hides them otherwise.
 		eventsOn := cfg.Events.Mode != config.EventsModeOff
+		// The console runs a module's pages only when it is listed here.
+		on := []string{}
+		if modules != nil {
+			on = append(on, modules()...)
+		}
 		w.Header().Set("Content-Type", "application/json")
 		if err := json.NewEncoder(w).Encode(apiv1.ConfigResponse{
 			ConsoleAnalyticsEnabled: &consoleAnalytics,
 			EventsEnabled:           &eventsOn,
+			Modules:                 on,
 		}); err != nil {
 			logger.GetLogger(r.Context()).Error("failed to encode config response", "error", err)
 		}

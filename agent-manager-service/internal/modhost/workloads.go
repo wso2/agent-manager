@@ -264,8 +264,8 @@ func (h *Host) ServeHeartbeat() http.Handler {
 		if !slices.Contains(spec.Protocols, req.Protocol) {
 			deny(http.StatusConflict, WorkloadError{
 				Error: ErrUnsupportedProtocol,
-				Message: fmt.Sprintf("%s %s does not accept protocol %q from %s; deploy a %s it accepts",
-					cred.Module, h.manifests[cred.Module].Version, req.Protocol, cred.Workload, cred.Workload),
+				Message: fmt.Sprintf("%s does not accept protocol %q from %s; deploy a %s it accepts",
+					cred.Module, req.Protocol, cred.Workload, cred.Workload),
 				Protocols: spec.Protocols,
 			}, cred.ID)
 			return
