@@ -15,6 +15,10 @@
  * under the License.
  */
 
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
   activeTokens,
@@ -46,14 +50,69 @@ describe("dockerCommands", () => {
   });
 
   // The gateway reads these only from its config file. Reconfigure shows the command again,
-  // so a second run must not add the tables twice, which the gateway cannot parse.
-  it("turns on budgets and cost tracking in configs/config.toml, once", () => {
+  // so a second run must not add a table twice, which the gateway cannot parse.
+  it("turns on budgets and cost tracking in configs/config.toml, each table on its own", () => {
     const { configure } = dockerCommands("2026.09.24", HOST, TOKEN);
     expect(configure).toContain(
-      "grep -q '^\\[ai_cost\\.' configs/config.toml || cat >> configs/config.toml << 'TOML'",
+      "grep -Eq '^[[:space:]]*\\[ai_cost\\.tracking\\]' configs/config.toml || cat >> configs/config.toml << 'TOML'",
+    );
+    expect(configure).toContain(
+      "grep -Eq '^[[:space:]]*\\[ai_cost\\.budgets\\]' configs/config.toml || cat >> configs/config.toml << 'TOML'",
     );
     expect(configure).toContain("[ai_cost.tracking]\nenabled = true");
     expect(configure).toContain("[ai_cost.budgets]\nenabled = true");
+    expect(configure).not.toContain("APIP_GW_AI_COST");
+  });
+
+  // The command as a shell runs it, on a config file in each state a user can have.
+  describe("run in a shell", () => {
+    const run = (initial: string, times = 1): string => {
+      const dir = mkdtempSync(join(tmpdir(), "amp-setup-"));
+      try {
+        mkdirSync(join(dir, "configs"));
+        writeFileSync(join(dir, "configs", "config.toml"), initial);
+        writeFileSync(join(dir, "api-platform.env"), "");
+        const { configure } = dockerCommands("2026.09.24", HOST, TOKEN);
+        for (let i = 0; i < times; i++) {
+          const result = spawnSync("bash", ["-c", configure], { cwd: dir, encoding: "utf8" });
+          expect(result.status, result.stderr).toBe(0);
+        }
+        return readFileSync(join(dir, "configs", "config.toml"), "utf8");
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    };
+    const headers = (toml: string, table: string): number =>
+      toml.split("\n").filter((line) => line.trim() === `[ai_cost.${table}]`).length;
+
+    it("adds both tables to the shipped file", () => {
+      const toml = run('[router]\ngateway_host = "*"\n');
+      expect(headers(toml, "tracking")).toBe(1);
+      expect(headers(toml, "budgets")).toBe(1);
+      expect(toml).toContain("[ai_cost.tracking]\nenabled = true");
+      expect(toml).toContain("[ai_cost.budgets]\nenabled = true");
+    });
+
+    it("adds nothing on a second run", () => {
+      const toml = run('[router]\ngateway_host = "*"\n', 2);
+      expect(headers(toml, "tracking")).toBe(1);
+      expect(headers(toml, "budgets")).toBe(1);
+    });
+
+    it("does not add a table a hand-indented header already declares, which TOML would refuse twice", () => {
+      const initial = "[router]\ngateway_host = \"*\"\n\n  [ai_cost.tracking]\n  enabled = false\n";
+      const toml = run(initial);
+      expect(headers(toml, "tracking")).toBe(1);
+      expect(toml).toContain("  [ai_cost.tracking]\n  enabled = false");
+      expect(headers(toml, "budgets")).toBe(1);
+    });
+
+    it("adds the table that is missing and leaves the one that is there", () => {
+      const toml = run("[ai_cost.tracking]\nenabled = true\n");
+      expect(headers(toml, "tracking")).toBe(1);
+      expect(headers(toml, "budgets")).toBe(1);
+      expect(toml).toContain("[ai_cost.budgets]\nenabled = true");
+    });
   });
 
   it("runs setup.sh before the configure step", () => {
