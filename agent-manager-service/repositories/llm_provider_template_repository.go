@@ -188,7 +188,10 @@ func (r *llmProviderTemplateRepo) Delete(ctx context.Context, ouID, handle strin
 		return err
 	}
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		_ = op.Run(ctx, tx, modkit.Finalize, req)
+		// A module that cannot remove its rows of the template rolls the delete back.
+		if err := op.Run(ctx, tx, modkit.Finalize, req); err != nil {
+			return err
+		}
 		return tx.Delete(&models.LLMProviderTemplate{}, "id = ?", t.ID).Error
 	})
 }

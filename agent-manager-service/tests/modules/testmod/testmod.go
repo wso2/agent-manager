@@ -140,8 +140,9 @@ func (module) Migrations() fs.FS {
 	return sub
 }
 
-// DeleteHooks refuses to delete an agent tagged undeletable and clears an
-// agent's tags and a project's pins, whether the module is on or off.
+// DeleteHooks refuses to delete an agent tagged undeletable, clears an
+// agent's tags and a project's pins, and fails a template's cleanup on
+// request, whether the module is on or off.
 func (module) DeleteHooks(h modkit.Hooks) {
 	h.OnDelete(modkit.ResourceAgent, modkit.Validate, func(ctx context.Context, req modkit.HookRequest) error {
 		// Outside the transaction: read only, through the runtime of the
@@ -181,6 +182,15 @@ func (module) DeleteHooks(h modkit.Hooks) {
 			return errors.New("finalize failed on request")
 		case len(tags) == 1 && tags[0] == "finalize-hangs":
 			return slowStatement(req.Tx)
+		}
+		return nil
+	})
+
+	// A template whose handle asks for it fails to clean up, which rolls the
+	// template's delete back.
+	h.OnDelete(modkit.ResourceLLMProviderTemplate, modkit.Finalize, func(_ context.Context, req modkit.HookRequest) error {
+		if handle, _ := req.Object["handle"].(string); handle == "finalize-fails" {
+			return errors.New("finalize failed on request")
 		}
 		return nil
 	})

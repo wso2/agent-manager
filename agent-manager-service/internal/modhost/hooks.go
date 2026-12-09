@@ -66,7 +66,7 @@ func (op *operation) Run(ctx context.Context, tx *gorm.DB, phase modkit.Phase, r
 		if err == nil {
 			continue
 		}
-		if phase == modkit.Finalize && op.resource != modkit.ResourceProject {
+		if phase == modkit.Finalize && !finalizeCanFail(op.resource) {
 			// Finalize only cleans up; the delete goes ahead.
 			op.h.log.Error("modhost:finalize hook failed; the delete goes ahead", "module", e.module, "resource", op.resource, "error", err)
 			continue
@@ -74,6 +74,14 @@ func (op *operation) Run(ctx context.Context, tx *gorm.DB, phase modkit.Phase, r
 		return err
 	}
 	return nil
+}
+
+// finalizeCanFail reports whether a finalize error rolls the delete of resource
+// back: a project's, which is how a module refuses it, and an LLM provider
+// template's, whose handle a later template reuses, so its module rows must
+// not outlive it.
+func finalizeCanFail(resource string) bool {
+	return resource == modkit.ResourceProject || resource == modkit.ResourceLLMProviderTemplate
 }
 
 func deepCopy(m map[string]any) map[string]any {

@@ -284,7 +284,7 @@ func (module) DeleteHooks(h modkit.Hooks) {
 | Phase | When | Can refuse? |
 |---|---|---|
 | `Validate` | Before the core tears anything down, outside any transaction (`req.Tx` is nil), read only, in module name order | Yes. `modkit.Reject(...)` is a 400; `&modkit.Error{Status, Message}` sets the status (409 vetoes the delete); any other error is a 500 |
-| `Finalize` | Inside the transaction that deletes the resource, in reverse module name order | Agents and environments: no, errors are logged and the delete goes ahead. Projects: yes, an error rolls the delete back |
+| `Finalize` | Inside the transaction that deletes the resource, in reverse module name order | Agents and environments: no, errors are logged and the delete goes ahead. Projects and LLM provider templates: yes, an error rolls the delete back (for a template, so a template recreated under the handle never inherits rows the cleanup left) |
 
 - Write through `req.Tx`, never `rt.DB()`: each hook runs in its own savepoint, so its writes commit or roll back with the resource, and a failing or timed-out hook's writes are undone without breaking the core's transaction. `req.Tx` stops working when the hook returns.
 - Each hook gets its own deep copy of `req.Object`; changing it affects nobody else.

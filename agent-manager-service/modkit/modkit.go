@@ -260,7 +260,9 @@ const (
 	// and environments it cannot refuse the delete: an error is logged, and
 	// a delete is refused in Validate. On projects, which take no other hook,
 	// it is how a module refuses: an error rolls the delete back, as a
-	// foreign key from the module's rows would.
+	// foreign key from the module's rows would. On LLM provider templates an
+	// error rolls the delete back too, so a template recreated under the
+	// handle never inherits rows the cleanup left.
 	Finalize Phase = "finalize"
 )
 

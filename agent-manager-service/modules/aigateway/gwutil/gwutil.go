@@ -281,7 +281,6 @@ const (
 	APIKeyLength = 32
 )
 
-
 // envVarNameRegex validates environment variable name format (must start with letter or underscore, followed by alphanumeric or underscores)
 var envVarNameRegex = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
 

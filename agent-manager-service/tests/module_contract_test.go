@@ -319,6 +319,20 @@ func TestModuleContract(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, code)
 	})
 
+	t.Run("a failing template finalize hook rolls the template delete back", func(t *testing.T) {
+		templates := "/api/v1/llm-provider-templates"
+		doc := map[string]any{
+			"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "LlmProviderTemplate",
+			"metadata": map[string]any{"name": "finalize-fails"}, "spec": map[string]any{"displayName": "Fails"},
+		}
+		code, body := w.call(t, w.full, http.MethodPost, templates, doc)
+		require.Equal(t, http.StatusCreated, code, string(body))
+		code, body = w.call(t, w.full, http.MethodDelete, templates+"/finalize-fails", nil)
+		assert.Equal(t, http.StatusInternalServerError, code, string(body))
+		code, _ = w.call(t, w.full, http.MethodGet, templates+"/finalize-fails", nil)
+		assert.Equal(t, http.StatusOK, code, "the failed delete keeps the template")
+	})
+
 	t.Run("a project finalize hook can refuse a project delete", func(t *testing.T) {
 		projects := "/api/v1/projects"
 		code, body := w.call(t, w.full, http.MethodPost, projects, projectDocument("pinned", "Pinned", nil))

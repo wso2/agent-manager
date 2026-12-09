@@ -44,8 +44,9 @@ type Extensions interface {
 // Operation is one change to a core resource.
 type Operation interface {
 	// Run runs the delete hooks of one phase, inside tx when tx is not nil.
-	// It returns the first validate error, and on projects the first
-	// finalize error; other finalize errors are only logged.
+	// It returns the first validate error, and on projects and LLM provider
+	// templates the first finalize error; other finalize errors are only
+	// logged.
 	Run(ctx context.Context, tx *gorm.DB, phase modkit.Phase, req modkit.HookRequest) error
 	// Emit records a core event for the modules subscribed to it, inside tx.
 	Emit(ctx context.Context, tx *gorm.DB, e modkit.Event) error
