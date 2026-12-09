@@ -16,9 +16,23 @@
  * under the License.
  */
 
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const hoisted = vi.hoisted(() => ({ access: new Set<string>() }));
+const COST_PAGE = "ai-gateway/ai-cost-management";
+
+const hoisted = vi.hoisted(() => ({
+  access: new Set<string>(),
+  // The pages the server's UI manifest lists; undefined while it has not answered.
+  pages: undefined as string[] | undefined,
+  loading: false,
+}));
+
+vi.mock("@agent-management-platform/api-client", () => ({
+  useUIManifest: () => ({
+    data: hoisted.pages ? { pages: hoisted.pages } : undefined,
+    isLoading: hoisted.loading,
+  }),
+}));
 
 vi.mock("@agent-management-platform/feature-management", () => ({
   useFeatureManagement: () => ({
@@ -38,6 +52,12 @@ const routes = contributions.filter((c) => c.type === "route");
 const navItems = contributions.filter((c) => c.type === "nav-item");
 
 describe("aiCostManagementPlugin", () => {
+  beforeEach(() => {
+    hoisted.access.clear();
+    hoisted.pages = [COST_PAGE];
+    hoisted.loading = false;
+  });
+
   it("identifies the plugin", () => {
     expect(aiCostManagementPlugin.id).toBe("ai-cost-management");
     expect(aiCostManagementPlugin.name).toBe("Cost management");
@@ -50,6 +70,45 @@ describe("aiCostManagementPlugin", () => {
     hoisted.access.add("cost_read");
     expect(activation()).toBe(true);
     hoisted.access.clear();
+  });
+
+  describe("while cost management is switched off", () => {
+    // The server then leaves the page out of the UI manifest. The menu items, the agent's
+    // tab and the pages are removed, not shown locked behind a dialog.
+    const everyActivation = () => [
+      aiCostManagementPlugin.useActivation as () => boolean | undefined,
+      ...contributions.map((c) => c.useActivation).filter(Boolean),
+    ];
+
+    it("removes everything from a user who may read cost, once the manifest says it is off", () => {
+      hoisted.access.add("cost_read");
+      hoisted.pages = ["ai-gateway/gateways", "ai-gateway/llm-providers"];
+      everyActivation().forEach((use) => expect(use()).toBe(false));
+    });
+
+    it("keeps everything while the manifest lists the page", () => {
+      hoisted.access.add("cost_read");
+      everyActivation().forEach((use) => expect(use()).toBe(true));
+    });
+
+    it("waits for the manifest before showing anything", () => {
+      hoisted.access.add("cost_read");
+      hoisted.pages = undefined;
+      hoisted.loading = true;
+      everyActivation().forEach((use) => expect(use()).toBeUndefined());
+    });
+
+    it("shows nothing when the manifest could not be read", () => {
+      hoisted.access.add("cost_read");
+      hoisted.pages = undefined;
+      everyActivation().forEach((use) => expect(use()).toBe(false));
+    });
+
+    it("never waits for a user who may not read cost", () => {
+      hoisted.pages = undefined;
+      hoisted.loading = true;
+      everyActivation().forEach((use) => expect(use()).toBe(false));
+    });
   });
 
   it("registers one wildcard page route per level", () => {
