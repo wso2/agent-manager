@@ -87,10 +87,9 @@ if [ -n "$ORG" ]; then check orgs-listed ok ok; else check orgs-listed ok "none"
 ORG=${ORG:-default}
 check organization-current 200 "$(code "${A[@]}" "$API/api/v1/organizations/current")"
 B=$API/api/v1/orgs/$ORG
-# The AI Gateway module's API.
-GW=$API/m/ai-gateway/orgs/$ORG
-# Migrated gateway resources take the org from the token.
-GWR=$API/m/ai-gateway
+# The AI Gateway module's operations are under /api/v1 like the core's; they
+# take the org from the token.
+GWR=$API/api/v1
 P=smoke-$RANDOM
 AG=ext-$RANDOM
 # Projects are documents at /api/v1/projects; the org comes from the token.
@@ -121,18 +120,15 @@ check identity-roles 409 "$(code "${A[@]}" "$API/api/v1/identities/roles")"
 check events-types 200 "$(code "${A[@]}" "$API/api/v1/events/event-types")"
 check events-old-path 404 "$(code "${A[@]}" "$B/events/event-types")"
 
-# --- Gateway routes: served by amp, absent from amp-core -----------------------------------
-check gateways "$(pick 200 404)" "$(code "${A[@]}" "$GWR/gateways")"
-check gateways-old-path 404 "$(code "${A[@]}" "$GW/gateways")"
-check self-hosted-gateways-old-path 404 "$(code "${A[@]}" "$GW/self-hosted-gateways")"
-check llm-providers "$(pick 200 404)" "$(code "${A[@]}" "$GWR/llm-providers")"
-check llm-providers-old-path 404 "$(code "${A[@]}" "$GW/llm-providers")"
-check env-gateways-old-path 404 "$(code "${A[@]}" "$GW/environments/default/gateways")"
-check agent-deployments "$(pick 200 404)" "$(code "${A[@]}" "$GWR/agents/$AG/deployments?project=$P")"
-check agent-config "$(pick 200 404)" "$(code "${A[@]}" "$GWR/agents/$AG/configurations?project=$P")"
-check agent-config-old-path 404 "$(code "${A[@]}" "$GW/projects/$P/agents/$AG/configurations")"
-check catalog "$(pick 200 404)" "$(code "${A[@]}" "$GWR/catalog")"
-check catalog-old-path 404 "$(code "${A[@]}" "$GW/catalog")"
+# --- Gateway operations: served by amp; 501 module_disabled in amp-core and amp-off ---------
+check gateways "$(pick 200 501)" "$(code "${A[@]}" "$GWR/gateways")"
+if [ "$DIST" != amp ]; then check gateways-module-disabled yes "$(has '"code":"module_disabled"')"; fi
+check gateways-module-off-needs-token 401 "$(code "$GWR/gateways")"
+check llm-providers "$(pick 200 501)" "$(code "${A[@]}" "$GWR/llm-providers")"
+check agent-deployments "$(pick 200 501)" "$(code "${A[@]}" "$GWR/agents/$AG/deployments?project=$P")"
+check agent-config "$(pick 200 501)" "$(code "${A[@]}" "$GWR/agents/$AG/configurations?project=$P")"
+check catalog "$(pick 200 501)" "$(code "${A[@]}" "$GWR/catalog")"
+check env-gateways-old-path 404 "$(code "${A[@]}" "$B/environments/default/gateways")"
 # The bundled gateway's controller connects over the internal WebSocket.
 if [ "$DIST" = amp ]; then
   connected=no
@@ -153,16 +149,15 @@ check agent-kinds 404 "$(code "${A[@]}" "$B/agent-kinds")"
 # Evaluation is not part of either distribution.
 check monitors 404 "$(code "${A[@]}" "$B/projects/$P/agents/$AG/monitors")"
 check evaluators 404 "$(code "${A[@]}" "$B/evaluators")"
-check module-route-404 404 "$(code "${A[@]}" "$API/m/testmod/whoami")"
 # Trace content is served by observability-query, outside amp: amp-api has no
 # trace routes, whether or not the observability module is on.
-OBS=$API/m/observability/traces
+OBS=$API/api/v1/observability/traces
 WINDOW="startTime=2026-01-01T00:00:00Z&endTime=2026-01-02T00:00:00Z"
 check traces-not-in-amp 404 "$(code "${A[@]}" "$OBS?project=$P&agent=$AG&$WINDOW")"
 check traces-export-not-in-amp 404 "$(code "${A[@]}" "$OBS/export?project=$P&agent=$AG&$WINDOW")"
 check trace-spans-not-in-amp 404 "$(code "${A[@]}" "$OBS/t/spans?$WINDOW")"
 check trace-span-not-in-amp 404 "$(code "${A[@]}" "$OBS/t/spans/s")"
-check setup-not-installed 404 "$(code "${A[@]}" "$API/m/observability/setup")"
+check setup-module-off 501 "$(code "${A[@]}" "$API/api/v1/observability/setup")"
 check workload-heartbeat-bad 401 "$(code -k -X POST "$INT/api/internal/v1/workloads/heartbeat" -d '{"credential":"x.y","protocol":"p/v1"}')"
 
 check agent-delete 204 "$(code "${A[@]}" -X DELETE "$AGS/$AG?project=$P")"
@@ -190,13 +185,9 @@ else
   skip "console files (--no-console)"
 fi
 
-# --- UI manifest -------------------------------------------------------------------------
-check ui-manifest-needs-token 401 "$(code "$API/api/v1/ui-manifest")"
-check ui-manifest 200 "$(code "${A[@]}" "$API/api/v1/ui-manifest")"
-CORE_PAGES=acp-core/external-agent
-GW_PAGES=ai-gateway/gateways,ai-gateway/llm-providers,ai-gateway/mcp-proxies,ai-gateway/agent-security,ai-gateway/configure-agent,agent-identity/agent-identity
-check ui-manifest-pages "$(pick "$CORE_PAGES,$GW_PAGES" "$CORE_PAGES")" "$(jq -r '.pages | join(",")' "$BODY")"
-check ui-manifest-modules "$(pick core,ai-gateway core)" "$(jq -r '[.modules[].name] | join(",")' "$BODY")"
+# --- Modules that are on ------------------------------------------------------------------
+check config-modules "$(pick ai-gateway "")" "$(curl -s "$API/api/v1/config" | jq -r '.modules | join(",")')"
+check ui-manifest-gone 404 "$(code "${A[@]}" "$API/api/v1/ui-manifest")"
 
 echo "== $DIST: $pass passed, $fail failed, $skipped skipped"
 [ "$fail" -eq 0 ]

@@ -19,7 +19,7 @@ test.describe.serial('Subscription plans', () => {
   });
 
   test.afterAll(async ({ api }) => {
-    if (proxyCreated) await api.delete(`/m/ai-gateway/mcp-proxies/${proxy}`);
+    if (proxyCreated) await api.delete(`/api/v1/mcp-proxies/${proxy}`);
     for (const handle of [plan, retired, other]) await api.delete(`${api.plans}/${handle}`);
   });
 
@@ -128,7 +128,7 @@ test.describe.serial('Subscription plans', () => {
     await expect(tab.save).toBeEnabled();
     await tab.save.click();
     await expect
-      .poll(async () => (await api.get(`/m/ai-gateway/mcp-proxies/${proxy}`)).body?.spec?.subscriptionPlans)
+      .poll(async () => (await api.get(`/api/v1/mcp-proxies/${proxy}`)).body?.spec?.subscriptionPlans)
       .toEqual([other]);
   });
 });

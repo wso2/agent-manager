@@ -2,7 +2,7 @@
 
 The observability module stores your agents' traces and shows them in the console. It is split the way the AI Gateway is: Agent Manager keeps only the control part, and everything that touches span content runs outside it, in the observability data plane.
 
-- **The control part**, in `amp-api`: it tells agents where to send spans and the console where to read them (`GET /m/observability/setup`), mints short-lived read tokens for one agent's traces (`POST /m/observability/read-token`), and queues a deleted agent's span delete. It never opens the trace store and holds none of its passwords.
+- **The control part**, in `amp-api`: it tells agents where to send spans and the console where to read them (`GET /api/v1/observability/setup`), mints short-lived read tokens for one agent's traces (`POST /api/v1/observability/read-token`), and queues a deleted agent's span delete. It never opens the trace store and holds none of its passwords.
 - **The data plane**, from the `amp-observability` image and two stock images:
   - the **OTel collector** receives spans over OTLP/HTTP, checks each agent key itself and writes the spans to the trace store;
   - **observability-query** serves traces to read tokens, checked against Agent Manager's public keys, deletes a deleted agent's spans and reports the store's health;
@@ -124,7 +124,7 @@ The control part's own settings, `otlp-endpoint` and `query-url`, are in the [co
 
 ## Send traces
 
-Agents send spans over **OTLP/HTTP** (protobuf) to `http://localhost:4318/v1/traces`, with their agent key as `Authorization: Bearer <agent-key>`. gRPC is not open. The console's **Setup Agent** panel on an agent's page shows the endpoint (the module's `otlp-endpoint` setting, from `GET /m/observability/setup`) and generates the key.
+Agents send spans over **OTLP/HTTP** (protobuf) to `http://localhost:4318/v1/traces`, with their agent key as `Authorization: Bearer <agent-key>`. gRPC is not open. The console's **Setup Agent** panel on an agent's page shows the endpoint (the module's `otlp-endpoint` setting, from `GET /api/v1/observability/setup`) and generates the key.
 
 ### From your own OpenTelemetry SDK
 
@@ -172,7 +172,7 @@ Pass the key from a secret or an env file, not in the Compose file.
 
 Open the agent in the console and choose **Traces**, or run `amctl agent traces <agent>`. Both read from observability-query with a read token:
 
-1. `POST /m/observability/read-token` with `{"project": "...", "agent": "...", "environment": "..."}` (the environment is optional) and the `observability:trace:read` permission returns `{token, expiresAt, queryUrl}`. The names are resolved in the caller's organization, and an unknown one answers 404. Each mint is audited (`observability:read_token:issue`).
+1. `POST /api/v1/observability/read-token` with `{"project": "...", "agent": "...", "environment": "..."}` (the environment is optional) and the `observability:trace:read` permission returns `{token, expiresAt, queryUrl}`. The names are resolved in the caller's organization, and an unknown one answers 404. Each mint is audited (`observability:read_token:issue`).
 2. `GET <queryUrl>/traces?startTime=...&endTime=...` with `Authorization: Bearer <token>`, and the other trace routes of observability-query's [API document](../../agent-manager-service/modules/observability/query/api/openapi.yaml). It reads only the token's organization, project and agent (and environment, when the token names one); a query parameter naming another answers 403. The trace list and export take the observer's trace filters (`status`, `minDurationMs`, `minTokens`, `minSpanCount`, `model`, `conversationId`, `tool`, `toolError`, `mcpServer`, `missing`), and the list pages by `pagination.nextCursor`: a cursor works only with a token for the same organization, project, agent and environment and with the filters it was issued for, and any other answers 400. Each trace in the list and export has `models`, `tools`, `failedTools` and `mcpServers`: the names the `model`, `tool`, `toolError` and `mcpServer` filters match, sorted, at most 10 each, and empty lists when it has none.
 
 A read token lasts 15 minutes and is signed by Agent Manager's key. observability-query checks it against the keys file alone: it never calls `amp-api` to read, so reads go on while `amp-api` is down, until the token expires. A sign-in token, an agent key and a workload's heartbeat token are refused. The console keeps read tokens in memory only, one per organization, project, agent and environment, renews each at two-thirds of its lifetime and once more after a 401, and drops them all on sign-out and when the user or organization changes. amctl mints one per command and writes none.

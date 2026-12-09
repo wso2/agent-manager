@@ -47,7 +47,8 @@ type Factory struct {
 	Prompter     prompter.Prompter
 	HTTPClient   func() *http.Client
 	AgentManager func(ctx context.Context) (*amsvc.ClientWithResponses, error)
-	// AIGateway is the AI Gateway module's API client, at /m/ai-gateway.
+	// AIGateway is the API client for the AI Gateway module's operations,
+	// under /api/v1 like the core's.
 	AIGateway func(ctx context.Context) (*amsvc.ClientWithResponses, error)
 	// Traces is observability-query's client for one agent's traces, with a
 	// read token minted for this command.

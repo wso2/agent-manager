@@ -19,7 +19,7 @@ AMP permissions become ThunderID scopes, and ThunderID's 1.0.2 bootstrap importe
 | Module audit action (declared) | `<resource>:<action>`, recorded as `<namespace>:<resource>:<action>` | `api_key:rotate` → `ai_gateway:api_key:rotate` |
 
 - Every segment is snake_case: `^[a-z][a-z0-9_]*$`. Use colons only as separators. Never use `-` or `.` in a segment.
-- The namespace is the module name with `-` replaced by `_` (`ai-gateway` → `ai_gateway`, from `modkit.PermissionNamespace`). The module name itself, its URL path (`/m/ai-gateway`) and its event types (`ai-gateway.llm_provider.created`) stay as they are.
+- The namespace is the module name with `-` replaced by `_` (`ai-gateway` → `ai_gateway`, from `modkit.PermissionNamespace`). The module name itself and its event types (`ai-gateway.llm_provider.created`) stay as they are.
 - A resource name is singular: `llm_provider`, not `llm_providers`.
 - Modules get exactly one resource level. A thing with its own lifecycle and a unique name can be its own resource (`run:read`). A sub-resource that repeats under several parents (API keys under providers, proxies and servers) or only exists through its parent becomes an action on the parent: `llm_provider:api_key_manage`, `webhook_secret:version_delete`. Never use `llm_provider:api_key:manage`.
 - Actions are `create`, `read`, `update` and `delete` first. A read with no side effects is always `read`, never `view`, `get` or `list`.

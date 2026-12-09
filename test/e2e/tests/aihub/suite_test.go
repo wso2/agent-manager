@@ -19,6 +19,7 @@ package aihub
 import (
 	"context"
 	"net/http"
+	"slices"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -57,21 +58,13 @@ var _ = BeforeSuite(func() {
 // skipWithoutAIHub skips the calling container's specs on a stack without the AI Hub, an optional module an
 // operator turns on in amp.yaml's modules list.
 func skipWithoutAIHub() {
-	resp, err := Client.Get("/api/v1/ui-manifest")
+	resp, err := Client.GetUnauthenticated("/api/v1/config")
 	Expect(err).NotTo(HaveOccurred())
 	defer resp.Body.Close()
-	manifest := framework.ExpectStatusAndDecode[struct {
-		Modules []struct {
-			Name string `json:"name"`
-		} `json:"modules"`
-		Pages []string `json:"pages"`
+	config := framework.ExpectStatusAndDecode[struct {
+		Modules []string `json:"modules"`
 	}](Default, resp, http.StatusOK)
-	on := false
-	for _, m := range manifest.Modules {
-		on = on || m.Name == "ai-hub"
-	}
-	if !on {
+	if !slices.Contains(config.Modules, "ai-hub") {
 		Skip("the AI Hub module is off (list ai-hub in amp.yaml's modules, or AMP_MODULES)")
 	}
-	Expect(manifest.Pages).To(ContainElement("ai-hub/subscription-plans"))
 }

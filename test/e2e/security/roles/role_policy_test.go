@@ -95,11 +95,11 @@ func roleProbes() []roleProbe {
 	fixedPath := func(path string) func(*framework.Config) string {
 		return func(*framework.Config) string { return path }
 	}
-	// The AI Gateway module's API. Migrated resources take the org from the token, so
-	// their routes hang off the module base with no org segment.
+	// The AI Gateway module's operations, under /api/v1 like the core's; they take
+	// the org from the token.
 	gwPath := func(suffix string) func(*framework.Config) string {
 		return func(*framework.Config) string {
-			return "/m/ai-gateway" + suffix
+			return "/api/v1" + suffix
 		}
 	}
 	return []roleProbe{
