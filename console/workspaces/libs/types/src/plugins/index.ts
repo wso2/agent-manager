@@ -28,6 +28,7 @@
 // the page code is pulled into the shell's main chunk.
 
 import type { ComponentType } from "react";
+import type { APIKeyInfo } from "../api/common";
 import type { IconType } from "../page-metadata";
 
 /** Version of this contract. The shell rejects manifests built for another one. */
@@ -346,13 +347,58 @@ export const PLUGIN_MOUNT_POINTS = {
   setupAgentSteps: "setup-agent-steps",
 } as const;
 
+/** An API key an `api-key-source` lists, with the resource it belongs to. */
+export interface APIKeySourceKey extends APIKeyInfo {
+  resourceId: string;
+}
+
+/** What an `api-key-source` contribution's `useSource` hook returns. */
+export interface APIKeySource {
+  /** The resources keys can be created for, e.g. each LLM service provider that uses API keys. */
+  resources: Array<{ id: string; label: string }>;
+  keys: APIKeySourceKey[];
+  isLoading: boolean;
+  isError: boolean;
+  /** Whether the viewer may create and revoke these keys. */
+  canManage: boolean;
+  isCreating: boolean;
+  isRevoking: boolean;
+  /** Creates a key on a resource and resolves with its one-time plaintext value. */
+  create: (
+    resourceId: string,
+    input: { displayName: string; expiresAt: string },
+  ) => Promise<string | undefined>;
+  revoke: (resourceId: string, keyName: string) => void;
+  /** A note shown above the keys, e.g. that only some resources are listed. */
+  notice?: string;
+}
+
+/**
+ * Resources with API keys, listed on the organization's Credentials page ("API Keys"). The
+ * module that owns the resources contributes a source; the page lists every active source's
+ * keys together, each beside its resource, and creates or revokes a key through its source.
+ */
+export interface PluginAPIKeySourceContribution extends PluginContributionBase {
+  type: "api-key-source";
+  /** What the source's resources are, shown beside each one: "LLM Service Provider". */
+  resourceType: string;
+  /** Sort key; lower comes first. Defaults to 0. */
+  order?: number;
+  /**
+   * React hook returning the source's resources and keys. It runs in its own component on the
+   * Credentials page, with the router's org params available.
+   */
+  useSource: () => APIKeySource;
+}
+
 export type PluginContribution =
   | PluginRouteContribution
   | PluginNavItemContribution
   | PluginAgentTabContribution
   | PluginPanelContribution
   | PluginAgentTypeContribution
-  | PluginResourceSummaryContribution;
+  | PluginResourceSummaryContribution
+  | PluginAPIKeySourceContribution;
 
 export interface PluginManifest {
   /** Stable id, used in the runtime config to disable the plugin. */

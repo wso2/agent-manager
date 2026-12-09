@@ -87,6 +87,23 @@ const (
 	EnvironmentDelete Permission = "environment:delete"
 )
 
+// Identity provider permissions: the OAuth2 authorization servers registered for an organization.
+const (
+	IdentityProviderCreate Permission = "identity_provider:create"
+	IdentityProviderRead   Permission = "identity_provider:read"
+	IdentityProviderUpdate Permission = "identity_provider:update"
+	IdentityProviderDelete Permission = "identity_provider:delete"
+)
+
+// OAuth2 key permissions: OAuth2 clients on the organization's identity providers. Read also generates a
+// token, which takes the client secret.
+const (
+	OAuth2KeyCreate Permission = "oauth2_key:create"
+	OAuth2KeyRead   Permission = "oauth2_key:read"
+	OAuth2KeyUpdate Permission = "oauth2_key:update"
+	OAuth2KeyDelete Permission = "oauth2_key:delete"
+)
+
 // Agent permissions
 const (
 	AgentCreate      Permission = "agent:create"

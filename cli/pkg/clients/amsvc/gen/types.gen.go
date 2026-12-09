@@ -322,6 +322,120 @@ func (e HealthCheckType) Valid() bool {
 	}
 }
 
+// Defines values for IdentityProviderDocumentApiVersion.
+const (
+	IdentityProviderDocumentApiVersionAiControlPlaneChoreolabsComv1 IdentityProviderDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+)
+
+// Valid indicates whether the value is a known member of the IdentityProviderDocumentApiVersion enum.
+func (e IdentityProviderDocumentApiVersion) Valid() bool {
+	switch e {
+	case IdentityProviderDocumentApiVersionAiControlPlaneChoreolabsComv1:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for IdentityProviderDocumentKind.
+const (
+	IdentityProvider IdentityProviderDocumentKind = "IdentityProvider"
+)
+
+// Valid indicates whether the value is a known member of the IdentityProviderDocumentKind enum.
+func (e IdentityProviderDocumentKind) Valid() bool {
+	switch e {
+	case IdentityProvider:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for IdentityProviderKeyPropertyType.
+const (
+	Boolean     IdentityProviderKeyPropertyType = "boolean"
+	Multiselect IdentityProviderKeyPropertyType = "multiselect"
+	Number      IdentityProviderKeyPropertyType = "number"
+	Select      IdentityProviderKeyPropertyType = "select"
+	String      IdentityProviderKeyPropertyType = "string"
+	StringList  IdentityProviderKeyPropertyType = "string_list"
+	Uri         IdentityProviderKeyPropertyType = "uri"
+)
+
+// Valid indicates whether the value is a known member of the IdentityProviderKeyPropertyType enum.
+func (e IdentityProviderKeyPropertyType) Valid() bool {
+	switch e {
+	case Boolean:
+		return true
+	case Multiselect:
+		return true
+	case Number:
+		return true
+	case Select:
+		return true
+	case String:
+		return true
+	case StringList:
+		return true
+	case Uri:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for IdentityProviderProvisioningAuthMethod.
+const (
+	ApiKey            IdentityProviderProvisioningAuthMethod = "api_key"
+	Basic             IdentityProviderProvisioningAuthMethod = "basic"
+	ClientCredentials IdentityProviderProvisioningAuthMethod = "client_credentials"
+)
+
+// Valid indicates whether the value is a known member of the IdentityProviderProvisioningAuthMethod enum.
+func (e IdentityProviderProvisioningAuthMethod) Valid() bool {
+	switch e {
+	case ApiKey:
+		return true
+	case Basic:
+		return true
+	case ClientCredentials:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for OAuth2KeyDocumentApiVersion.
+const (
+	OAuth2KeyDocumentApiVersionAiControlPlaneChoreolabsComv1 OAuth2KeyDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+)
+
+// Valid indicates whether the value is a known member of the OAuth2KeyDocumentApiVersion enum.
+func (e OAuth2KeyDocumentApiVersion) Valid() bool {
+	switch e {
+	case OAuth2KeyDocumentApiVersionAiControlPlaneChoreolabsComv1:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for OAuth2KeyDocumentKind.
+const (
+	OAuth2Key OAuth2KeyDocumentKind = "OAuth2Key"
+)
+
+// Valid indicates whether the value is a known member of the OAuth2KeyDocumentKind enum.
+func (e OAuth2KeyDocumentKind) Valid() bool {
+	switch e {
+	case OAuth2Key:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ProjectDocumentApiVersion.
 const (
 	ProjectDocumentApiVersionAiControlPlaneChoreolabsComv1 ProjectDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
@@ -1309,6 +1423,191 @@ type HealthChecks struct {
 	Startup *HealthCheck `json:"startup,omitempty"`
 }
 
+// IdentityProviderConfiguration An identity server product the platform can register applications on.
+type IdentityProviderConfiguration struct {
+	DisplayName string `json:"displayName"`
+
+	// GrantTypes The grants its applications can use, for `provisioning.supportedGrantTypes`.
+	GrantTypes []IdentityProviderKeyPropertyOption `json:"grantTypes"`
+
+	// Type The value `spec.type` takes.
+	Type string `json:"type"`
+}
+
+// IdentityProviderDiscoveryRequest defines model for IdentityProviderDiscoveryRequest.
+type IdentityProviderDiscoveryRequest struct {
+	Url string `json:"url"`
+}
+
+// IdentityProviderDiscoveryResponse The endpoints the document declares that an identity provider may be saved with. One it doesn't declare is left out. So is an endpoint that saving would refuse, one that is not https unless http endpoints are allowed, or a token or registration endpoint that is not on a public address unless private endpoints are allowed. The authorization endpoint is not resolved, since the platform never calls it.
+type IdentityProviderDiscoveryResponse struct {
+	AuthorizationEndpoint *string `json:"authorizationEndpoint,omitempty"`
+	RegistrationEndpoint  *string `json:"registrationEndpoint,omitempty"`
+	TokenEndpoint         *string `json:"tokenEndpoint,omitempty"`
+}
+
+// IdentityProviderDocument An identity provider as a document; metadata.name is its handle, unique in the organization
+// (`discover` is reserved), and spec.displayName its label.
+type IdentityProviderDocument struct {
+	ApiVersion IdentityProviderDocumentApiVersion `json:"apiVersion"`
+
+	// Kind Must match the route; never ignored.
+	Kind IdentityProviderDocumentKind `json:"kind"`
+
+	// Metadata Metadata of a document. A kind inside a project names its project in annotations.
+	Metadata DocumentMetadata `json:"metadata"`
+
+	// Spec `type` is the identity server product, as the API Portal's key manager type is. On a type from
+	// `identityProviderConfiguration` in `GET /settings`, the platform registers OAuth2 applications
+	// over Dynamic Client Registration with that type's driver, and `provisioning` is required. A
+	// `provision` identity provider has its applications created in the identity server, and only
+	// their consumer keys are recorded here: it has no `provisioning`. `type` is fixed at creation.
+	Spec IdentityProviderSpec `json:"spec"`
+
+	// Status Server-populated and ignored on input.
+	Status *IdentityProviderStatus `json:"status,omitempty"`
+}
+
+// IdentityProviderDocumentApiVersion defines model for IdentityProviderDocument.ApiVersion.
+type IdentityProviderDocumentApiVersion string
+
+// IdentityProviderDocumentKind Must match the route; never ignored.
+type IdentityProviderDocumentKind string
+
+// IdentityProviderKeyProperty defines model for IdentityProviderKeyProperty.
+type IdentityProviderKeyProperty struct {
+	// Default What a form starts with: a string, or a list of strings for a multiselect. Absent when
+	// the identity server's own default applies.
+	Default     interface{} `json:"default,omitempty"`
+	Description *string     `json:"description,omitempty"`
+	Label       string      `json:"label"`
+
+	// Name The member name, an RFC 7591 client metadata name where one exists.
+	Name     string                               `json:"name"`
+	Options  *[]IdentityProviderKeyPropertyOption `json:"options,omitempty"`
+	Required bool                                 `json:"required"`
+
+	// RequiredWhen The property is required only when another property holds, or includes, one of these values.
+	RequiredWhen *IdentityProviderKeyPropertyCondition `json:"requiredWhen,omitempty"`
+	Type         IdentityProviderKeyPropertyType       `json:"type"`
+}
+
+// IdentityProviderKeyPropertyType defines model for IdentityProviderKeyProperty.Type.
+type IdentityProviderKeyPropertyType string
+
+// IdentityProviderKeyPropertyCondition The property is required only when another property holds, or includes, one of these values.
+type IdentityProviderKeyPropertyCondition struct {
+	AnyOf    []string `json:"anyOf"`
+	Property string   `json:"property"`
+}
+
+// IdentityProviderKeyPropertyOption defines model for IdentityProviderKeyPropertyOption.
+type IdentityProviderKeyPropertyOption struct {
+	Label string `json:"label"`
+	Value string `json:"value"`
+}
+
+// IdentityProviderListResponse defines model for IdentityProviderListResponse.
+type IdentityProviderListResponse struct {
+	// Count Number of items in this page.
+	Count int32                      `json:"count"`
+	List  []IdentityProviderDocument `json:"list"`
+
+	// Pagination Where this page sits in the collection.
+	Pagination *Pagination `json:"pagination,omitempty"`
+}
+
+// IdentityProviderProvisioning How the platform registers OAuth2 applications on the identity server over Dynamic Client
+// Registration (RFC 7591), the credential it presents to do so, and which grants those
+// applications may use.
+type IdentityProviderProvisioning struct {
+	// Auth How the platform authenticates itself to the identity server to register applications.
+	// `client_credentials` needs `clientId` and `clientSecret`; `basic` needs `username` and
+	// `password`; `api_key` needs `apiKey`. Secrets are write-only: on update, one left out keeps
+	// the stored one while the method is unchanged and the endpoints that receive it stay on the
+	// same origin (the token endpoint for `clientSecret`, which mints the token sent to the
+	// registration endpoint; the registration endpoint for every method). Otherwise the update is
+	// refused with 400 until the secret is entered again.
+	Auth                 IdentityProviderProvisioningAuth `json:"auth"`
+	RegistrationEndpoint string                           `json:"registrationEndpoint"`
+
+	// SupportedGrantTypes The grants keys on this identity provider may choose, from the provider's `grantTypes`.
+	// Empty or left out allows every grant the provider offers.
+	SupportedGrantTypes *[]string `json:"supportedGrantTypes,omitempty"`
+}
+
+// IdentityProviderProvisioningAuth How the platform authenticates itself to the identity server to register applications.
+// `client_credentials` needs `clientId` and `clientSecret`; `basic` needs `username` and
+// `password`; `api_key` needs `apiKey`. Secrets are write-only: on update, one left out keeps
+// the stored one while the method is unchanged and the endpoints that receive it stay on the
+// same origin (the token endpoint for `clientSecret`, which mints the token sent to the
+// registration endpoint; the registration endpoint for every method). Otherwise the update is
+// refused with 400 until the secret is entered again.
+type IdentityProviderProvisioningAuth struct {
+	ApiKey       *string `json:"apiKey,omitempty"`
+	ClientId     *string `json:"clientId,omitempty"`
+	ClientSecret *string `json:"clientSecret,omitempty"`
+
+	// HeaderName The header the API key is sent in. Defaults to Authorization.
+	HeaderName *string                                `json:"headerName,omitempty"`
+	Method     IdentityProviderProvisioningAuthMethod `json:"method"`
+	Password   *string                                `json:"password,omitempty"`
+
+	// Resource RFC 8707 resource indicator for the provisioning token.
+	Resource *string `json:"resource,omitempty"`
+
+	// Scheme The word before the API key, such as Bearer. Left out, the key is sent alone.
+	Scheme *string `json:"scheme,omitempty"`
+
+	// Scopes Requested when minting the provisioning token.
+	Scopes   *[]string `json:"scopes,omitempty"`
+	Username *string   `json:"username,omitempty"`
+}
+
+// IdentityProviderProvisioningAuthMethod defines model for IdentityProviderProvisioningAuth.Method.
+type IdentityProviderProvisioningAuthMethod string
+
+// IdentityProviderSpec `type` is the identity server product, as the API Portal's key manager type is. On a type from
+// `identityProviderConfiguration` in `GET /settings`, the platform registers OAuth2 applications
+// over Dynamic Client Registration with that type's driver, and `provisioning` is required. A
+// `provision` identity provider has its applications created in the identity server, and only
+// their consumer keys are recorded here: it has no `provisioning`. `type` is fixed at creation.
+type IdentityProviderSpec struct {
+	// AuthorizationEndpoint For applications using the authorization code grant. Shown to developers; the platform
+	// never calls it.
+	AuthorizationEndpoint *string `json:"authorizationEndpoint,omitempty"`
+
+	// Description Shown to developers when they create a key on this identity provider.
+	Description *string `json:"description,omitempty"`
+	DisplayName string  `json:"displayName"`
+
+	// Provisioning How the platform registers OAuth2 applications on the identity server over Dynamic Client
+	// Registration (RFC 7591), the credential it presents to do so, and which grants those
+	// applications may use.
+	Provisioning  *IdentityProviderProvisioning `json:"provisioning,omitempty"`
+	TokenEndpoint string                        `json:"tokenEndpoint"`
+
+	// Type A type from `identityProviderConfiguration` in `GET /settings` (thunderid, wso2is,
+	// asgardeo, custom), or `provision` when applications are created in the identity server.
+	Type string `json:"type"`
+}
+
+// IdentityProviderStatus Server-populated and ignored on input.
+type IdentityProviderStatus struct {
+	// CreatedBy Subject that created the resource, when known.
+	CreatedBy *string `json:"createdBy,omitempty"`
+
+	// CredentialStored Whether a provisioning secret for `spec.provisioning.auth.method` is stored.
+	CredentialStored bool `json:"credentialStored"`
+
+	// KeyProperties The properties an OAuth2 key on this identity provider takes. Its grant types are limited
+	// to `spec.provisioning.supportedGrantTypes`.
+	KeyProperties []IdentityProviderKeyProperty `json:"keyProperties"`
+
+	// UpdateTimestamp When the resource last changed.
+	UpdateTimestamp *time.Time `json:"updateTimestamp,omitempty"`
+}
+
 // InputInterface Endpoint configurations
 type InputInterface struct {
 	// BasePath Base path for the endpoint
@@ -1360,6 +1659,95 @@ type JWKS struct {
 
 // Labels User-defined key/value labels. Keys are 1-63 characters of [a-zA-Z0-9._-] starting and ending alphanumeric (not enforceable here as an OpenAPI 3.0 property-name pattern — validated server-side); values follow the same rules but may be empty. At most 10 labels per resource.
 type Labels map[string]string
+
+// OAuth2KeyDocument An OAuth2 key as a document; metadata.name is its handle, unique in the organization.
+type OAuth2KeyDocument struct {
+	ApiVersion OAuth2KeyDocumentApiVersion `json:"apiVersion"`
+
+	// Kind Must match the route; never ignored.
+	Kind OAuth2KeyDocumentKind `json:"kind"`
+
+	// Metadata Metadata of a document. A kind inside a project names its project in annotations.
+	Metadata DocumentMetadata `json:"metadata"`
+	Spec     OAuth2KeySpec    `json:"spec"`
+
+	// Status Server-populated and ignored on input.
+	Status *OAuth2KeyStatus `json:"status,omitempty"`
+}
+
+// OAuth2KeyDocumentApiVersion defines model for OAuth2KeyDocument.ApiVersion.
+type OAuth2KeyDocumentApiVersion string
+
+// OAuth2KeyDocumentKind Must match the route; never ignored.
+type OAuth2KeyDocumentKind string
+
+// OAuth2KeyListResponse defines model for OAuth2KeyListResponse.
+type OAuth2KeyListResponse struct {
+	// Count Number of items in this page.
+	Count int32               `json:"count"`
+	List  []OAuth2KeyDocument `json:"list"`
+
+	// Pagination Where this page sits in the collection.
+	Pagination *Pagination `json:"pagination,omitempty"`
+}
+
+// OAuth2KeySpec defines model for OAuth2KeySpec.
+type OAuth2KeySpec struct {
+	// IdentityProvider The metadata.name of the identity provider the client is on. Fixed at creation.
+	IdentityProvider string `json:"identityProvider"`
+
+	// Properties The values for the identity provider's `status.keyProperties`. Read back from the identity
+	// provider when one key is read; left out of a list.
+	Properties *map[string]interface{} `json:"properties,omitempty"`
+}
+
+// OAuth2KeyStatus Server-populated and ignored on input.
+type OAuth2KeyStatus struct {
+	// ConsumerKey The client's client ID at the identity provider.
+	ConsumerKey string `json:"consumerKey"`
+
+	// ConsumerSecret Only in the response that registered the client. It is not stored.
+	ConsumerSecret *string `json:"consumerSecret,omitempty"`
+
+	// CreatedBy Subject that created the resource, when known.
+	CreatedBy *string `json:"createdBy,omitempty"`
+
+	// DisplayName The client's name at the identity provider, from `client_name`.
+	DisplayName                 string `json:"displayName"`
+	IdentityProviderDisplayName string `json:"identityProviderDisplayName"`
+
+	// TokenEndpoint Where the key gets tokens. Returned when the key is created, updated or read.
+	TokenEndpoint *string `json:"tokenEndpoint,omitempty"`
+
+	// UpdateTimestamp When the resource last changed.
+	UpdateTimestamp *time.Time `json:"updateTimestamp,omitempty"`
+}
+
+// OAuth2KeyTokenRequest defines model for OAuth2KeyTokenRequest.
+type OAuth2KeyTokenRequest struct {
+	ConsumerSecret *string `json:"consumerSecret,omitempty"`
+
+	// Resources RFC 8707 resource indicators, the APIs the token is for. Absolute URIs, no fragment.
+	Resources *[]string `json:"resources,omitempty"`
+
+	// Scopes Scopes to request, each a single word (RFC 6749 §3.3).
+	Scopes *[]string `json:"scopes,omitempty"`
+
+	// ValidityPeriod Requested lifetime in seconds. An identity provider may ignore it.
+	ValidityPeriod *int32 `json:"validityPeriod,omitempty"`
+}
+
+// OAuth2KeyTokenResponse defines model for OAuth2KeyTokenResponse.
+type OAuth2KeyTokenResponse struct {
+	AccessToken string `json:"accessToken"`
+
+	// ExpiresIn Lifetime in seconds; 0 when the identity provider did not say.
+	ExpiresIn int32 `json:"expiresIn"`
+
+	// Scopes The scopes granted, which may be narrower than those requested.
+	Scopes    []string `json:"scopes"`
+	TokenType string   `json:"tokenType"`
+}
 
 // OrganizationListItem defines model for OrganizationListItem.
 type OrganizationListItem struct {
@@ -1548,6 +1936,12 @@ type RoleResponse struct {
 		Permissions      *[]string `json:"permissions,omitempty"`
 		ResourceServerId *string   `json:"resourceServerId,omitempty"`
 	} `json:"permissions,omitempty"`
+}
+
+// Settings defines model for Settings.
+type Settings struct {
+	// IdentityProviderConfiguration The identity provider types the platform registers applications on.
+	IdentityProviderConfiguration []IdentityProviderConfiguration `json:"identityProviderConfiguration"`
 }
 
 // TokenRequest defines model for TokenRequest.
@@ -1847,6 +2241,33 @@ type ListUsersParams struct {
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// ListIdentityProvidersParams defines parameters for ListIdentityProviders.
+type ListIdentityProvidersParams struct {
+	// Limit Maximum number of items. Left out, every item is returned.
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Offset Number of items to skip.
+	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
+// ListOAuth2KeysParams defines parameters for ListOAuth2Keys.
+type ListOAuth2KeysParams struct {
+	// IdentityProvider Only keys on this identity provider (its metadata.name).
+	IdentityProvider *string `form:"identityProvider,omitempty" json:"identityProvider,omitempty"`
+
+	// Limit Maximum number of items. Left out, every item is returned.
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Offset Number of items to skip.
+	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
+// DeleteOAuth2KeyParams defines parameters for DeleteOAuth2Key.
+type DeleteOAuth2KeyParams struct {
+	// KeepClient Delete only the platform's record, leaving the client at the identity provider.
+	KeepClient *bool `form:"keepClient,omitempty" json:"keepClient,omitempty"`
+}
+
 // ListOrganizationsParams defines parameters for ListOrganizations.
 type ListOrganizationsParams struct {
 	// Limit Maximum number of results to return
@@ -1954,6 +2375,24 @@ type UpdateUserJSONRequestBody = UpdateUserRequest
 
 // UpdateUserProfileJSONRequestBody defines body for UpdateUserProfile for application/json ContentType.
 type UpdateUserProfileJSONRequestBody = UpdateUserRequest
+
+// CreateIdentityProviderJSONRequestBody defines body for CreateIdentityProvider for application/json ContentType.
+type CreateIdentityProviderJSONRequestBody = IdentityProviderDocument
+
+// DiscoverIdentityProviderEndpointsJSONRequestBody defines body for DiscoverIdentityProviderEndpoints for application/json ContentType.
+type DiscoverIdentityProviderEndpointsJSONRequestBody = IdentityProviderDiscoveryRequest
+
+// UpdateIdentityProviderJSONRequestBody defines body for UpdateIdentityProvider for application/json ContentType.
+type UpdateIdentityProviderJSONRequestBody = IdentityProviderDocument
+
+// CreateOAuth2KeyJSONRequestBody defines body for CreateOAuth2Key for application/json ContentType.
+type CreateOAuth2KeyJSONRequestBody = OAuth2KeyDocument
+
+// UpdateOAuth2KeyJSONRequestBody defines body for UpdateOAuth2Key for application/json ContentType.
+type UpdateOAuth2KeyJSONRequestBody = OAuth2KeyDocument
+
+// GenerateOAuth2KeyTokenJSONRequestBody defines body for GenerateOAuth2KeyToken for application/json ContentType.
+type GenerateOAuth2KeyTokenJSONRequestBody = OAuth2KeyTokenRequest
 
 // CreateProjectJSONRequestBody defines body for CreateProject for application/json ContentType.
 type CreateProjectJSONRequestBody = ProjectDocument

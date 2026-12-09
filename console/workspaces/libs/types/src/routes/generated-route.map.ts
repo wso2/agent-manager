@@ -26,11 +26,6 @@ export const generatedRouteMap =  {
           "wildPath": "/org/:orgId/catalog/*",
           "children": {}
         },
-        "credentials": {
-          "path": "/org/:orgId/credentials",
-          "wildPath": "/org/:orgId/credentials/*",
-          "children": {}
-        },
         "analytics": {
           "path": "/org/:orgId/analytics",
           "wildPath": "/org/:orgId/analytics/*",
@@ -54,11 +49,6 @@ export const generatedRouteMap =  {
         "monitors": {
           "path": "/org/:orgId/monitors",
           "wildPath": "/org/:orgId/monitors/*",
-          "children": {}
-        },
-        "tokenIdpConfigs": {
-          "path": "/org/:orgId/token-idp-configs",
-          "wildPath": "/org/:orgId/token-idp-configs/*",
           "children": {}
         },
         "budgets": {
@@ -169,6 +159,55 @@ export const generatedRouteMap =  {
               "path": "/org/:orgId/subscription-plans/edit/:planId",
               "wildPath": "/org/:orgId/subscription-plans/edit/:planId/*",
               "children": {}
+            }
+          }
+        },
+        "idps": {
+          "path": "/org/:orgId/identity-providers",
+          "wildPath": "/org/:orgId/identity-providers/*",
+          "children": {
+            "add": {
+              "path": "/org/:orgId/identity-providers/add",
+              "wildPath": "/org/:orgId/identity-providers/add/*",
+              "children": {}
+            },
+            "view": {
+              "path": "/org/:orgId/identity-providers/view/:idpId",
+              "wildPath": "/org/:orgId/identity-providers/view/:idpId/*",
+              "children": {
+                "edit": {
+                  "path": "/org/:orgId/identity-providers/view/:idpId/edit",
+                  "wildPath": "/org/:orgId/identity-providers/view/:idpId/edit/*",
+                  "children": {}
+                }
+              }
+            }
+          }
+        },
+        "credentials": {
+          "path": "/org/:orgId/credentials",
+          "wildPath": "/org/:orgId/credentials/*",
+          "children": {
+            "oauth2Keys": {
+              "path": "/org/:orgId/credentials/oauth2-keys",
+              "wildPath": "/org/:orgId/credentials/oauth2-keys/*",
+              "children": {
+                "add": {
+                  "path": "/org/:orgId/credentials/oauth2-keys/add",
+                  "wildPath": "/org/:orgId/credentials/oauth2-keys/add/*",
+                  "children": {}
+                },
+                "import": {
+                  "path": "/org/:orgId/credentials/oauth2-keys/import",
+                  "wildPath": "/org/:orgId/credentials/oauth2-keys/import/*",
+                  "children": {}
+                },
+                "edit": {
+                  "path": "/org/:orgId/credentials/oauth2-keys/edit/:keyId",
+                  "wildPath": "/org/:orgId/credentials/oauth2-keys/edit/:keyId/*",
+                  "children": {}
+                }
+              }
             }
           }
         },

@@ -97,7 +97,7 @@ export function useCreateAgent() {
 ```
 
 Rules:
-- **`useApiQuery` / `useApiMutation`** (in `shared/react-query-notifications.ts`) wrap TanStack Query and auto-fire success/error snackbars. `useApiMutation` takes `action: { verb, target }` to render the message.
+- **`useApiQuery` / `useApiMutation`** (in `shared/react-query-notifications.ts`) wrap TanStack Query and auto-fire success/error snackbars. `useApiMutation` takes `action: { verb, target }` to render the message. For a list of queries whose length varies, such as one per resource, use `useApiQueries` (not raw `useQueries`).
 - **`queryKey` is a tuple** — `[domain, params, query]` for detail, `[domain]` for the collection. Invalidation is **prefix-based**: `invalidateQueries({ queryKey: ["agents"] })` clears every `["agents", …]`.
 - **Auth token** always comes from `useAuthHooks().getToken` and is passed into the fetch fn — never read a token another way.
 
@@ -115,8 +115,8 @@ The console is split into five **UI modules** under `workspaces/ui-modules/`, ea
 
 | Module | Pages |
 |---|---|
-| `acp-core` | overview, level-resource-listing, add-new-project, add-new-agent (the agent-type picker only), external-agent (Externally-Hosted agent type and its register form), settings (+ events), identities |
-| `ai-gateway` | gateways, llm-providers, mcp-proxies, agent-security (credentials), configure-agent (an agent's LLM, MCP and A2A configuration; serves external agents too) |
+| `acp-core` | overview, level-resource-listing, add-new-project, add-new-agent (the agent-type picker only), external-agent (Externally-Hosted agent type and its register form), settings (+ events), identities, identity-providers, org-credentials (OAuth2 clients and API keys; modules add API key sources) |
+| `ai-gateway` | gateways, llm-providers (+ their API key source on Credentials), mcp-proxies, agent-security (credentials), configure-agent (an agent's LLM, MCP and A2A configuration; serves external agents too) |
 | `ai-observability` | traces, logs, metrics, eval |
 | `agent-identity` | env-thunders (Agent ID, groups, roles) |
 | `ai-hub` | subscription-plans (an organization's subscription plans: list, create, edit, deprecate). An installable module, not on by default: its pages show only once the backend `ai-hub` module is installed (`amp module install ai-hub`) |
@@ -145,6 +145,7 @@ Any module except `acp-core` can be turned off or not installed. The console mus
 | A resource card on the organization overview | the module that owns the resource | `resource-summary` contribution |
 | A "Coming soon" page for a feature that is not built yet | the module that will own the feature; `acp-core` only when no module owns it yet | `route` loading `comingSoon("<Label>")` (views) + `nav-item` with `locked: true`, both with `placeholder: true` |
 | A locked option inside a page for a feature of a module that is off (not a menu item) | the page that shows the option | `ModuleRequiredDialog` (views), with `highlight` when the option's label differs from the chip |
+| A resource's API keys on the Credentials page | the module that owns the resource | `api-key-source` contribution |
 | A component or helper two modules need | `libs/shared-component` (business) or `libs/views` (primitives) | plain import |
 | A place where other modules can add UI | the host page; name it in `PLUGIN_MOUNT_POINTS` (`libs/types/src/plugins`) and its props in `libs/shared-component` | host reads panels with `useExternalComponentModulesByMountPoint` |
 | API calls | `libs/api-client/src/<owner>/` | hooks, gated per rule 5 |
@@ -166,9 +167,11 @@ If a change needs `if (module X is installed)` inside another module's page, sto
 
 **New organization resource card**: contribute `resource-summary` with a `useSummary` hook that returns the count, action label and link from one cached list query.
 
+**API keys on the Credentials page**: contribute `api-key-source` with a `resourceType` ("LLM Service Provider") and a `useSource` hook returning an `APIKeySource`: the resources that take keys, their keys (each with its `resourceId`), and `create` and `revoke`. The page lists every active source's keys under one Resource column and sends a create or revoke to the key's own source. Gate it with `useActivation`.
+
 ### Reference
 
-- **Page plugin** (`pages/<feature>/src/plugin.ts`, exported as `<feature>/plugin`): a `PluginManifest` with `route`, `nav-item` (sidebar, org or project level), `agent-tab` (a tab on an agent's pages), `panel`, `agent-type` and `resource-summary` contributions. It must not import page components; `load` uses `import()` so the page stays in its own chunk. Types are in `@…/types` (`libs/types/src/plugins`).
+- **Page plugin** (`pages/<feature>/src/plugin.ts`, exported as `<feature>/plugin`): a `PluginManifest` with `route`, `nav-item` (sidebar, org or project level), `agent-tab` (a tab on an agent's pages), `panel`, `agent-type`, `resource-summary` and `api-key-source` contributions. It must not import page components; `load` uses `import()` so the page stays in its own chunk. Types are in `@…/types` (`libs/types/src/plugins`).
 - **Activation**: `useActivation` on the plugin or on a contribution is a React hook (route params, `useRouteAgent()`, feature flags, access). Return `undefined` while loading.
 - **Nav slots**: `section` names a slot defined in `core-ui/src/Layouts/OxygenLayout/navigationItems.tsx` (`NAV_LAYOUT`).
 - **Module** (`<module>/src/index.ts`): a `UIModuleManifest` listing its page plugins; `core-ui/src/plugins/builtinModules.ts` registers modules.
@@ -234,7 +237,7 @@ If a change needs `if (module X is installed)` inside another module's page, sto
 - [ ] New API code follows the two-file pattern and is exported from the barrel.
 - [ ] New page is registered through its `plugin.ts`, listed in its module's `src/index.ts` and in the owning backend module's `UI.Pages`.
 - [ ] No import from another `ui-modules/<module>` package; shared code is in `libs/`.
-- [ ] UI shown on another module's page is a contribution (`panel`, `agent-type`, `resource-summary`), not hard-coded in the host.
+- [ ] UI shown on another module's page is a contribution (`panel`, `agent-type`, `resource-summary`, `api-key-source`), not hard-coded in the host.
 - [ ] Query hooks of a non-core module are gated with `useUIModulePresent`; outside callers check `useIsUIModuleInstalled` and treat `undefined` as loading.
 - [ ] `plugin.ts` imports no page components, and no `load` does `import()` of a `libs/` package.
 - [ ] After changing a `plugin.ts` or what a manifest imports: the production build still starts: `make build`, then `pnpm exec vite preview` in `apps/web-ui`, open it, and check the browser console shows no `TypeError` from an `assets/*.js` chunk (a 404 for `config.js` is expected there). The dev server does not catch chunk cycles; in CI only the UI E2E jobs do.

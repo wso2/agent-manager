@@ -45,11 +45,6 @@ export const rootRouteMap: AppRoute = {
                     index: true,
                     children: {},
                 },
-                credentials: {
-                    path: 'credentials',
-                    index: true,
-                    children: {},
-                },
                 analytics: {
                     path: 'analytics',
                     index: true,
@@ -72,11 +67,6 @@ export const rootRouteMap: AppRoute = {
                 },
                 monitors: {
                     path: 'monitors',
-                    index: true,
-                    children: {},
-                },
-                tokenIdpConfigs: {
-                    path: 'token-idp-configs',
                     index: true,
                     children: {},
                 },
@@ -188,6 +178,55 @@ export const rootRouteMap: AppRoute = {
                             path: 'edit/:planId',
                             index: true,
                             children: {},
+                        },
+                    },
+                },
+                idps: {
+                    path: 'identity-providers',
+                    index: true,
+                    children: {
+                        add: {
+                            path: 'add',
+                            index: true,
+                            children: {},
+                        },
+                        view: {
+                            path: 'view/:idpId',
+                            index: true,
+                            children: {
+                                edit: {
+                                    path: 'edit',
+                                    index: true,
+                                    children: {},
+                                },
+                            },
+                        },
+                    },
+                },
+                credentials: {
+                    path: 'credentials',
+                    index: true,
+                    children: {
+                        oauth2Keys: {
+                            path: 'oauth2-keys',
+                            index: true,
+                            children: {
+                                add: {
+                                    path: 'add',
+                                    index: true,
+                                    children: {},
+                                },
+                                import: {
+                                    path: 'import',
+                                    index: true,
+                                    children: {},
+                                },
+                                edit: {
+                                    path: 'edit/:keyId',
+                                    index: true,
+                                    children: {},
+                                },
+                            },
                         },
                     },
                 },

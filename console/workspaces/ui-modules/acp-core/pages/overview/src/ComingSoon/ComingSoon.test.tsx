@@ -57,8 +57,8 @@ describe("coming-soon pages", () => {
     const byLabel = Object.fromEntries(navItems.map((item) => [item.label, item]));
     expect(Object.keys(byLabel)).toEqual(
       expect.arrayContaining([
-        "Home", "Catalog", "Models", "Credentials", "Analytics", "Budgets", "Price catalog",
-        "API Portal & AI Hub", "Token IdP configs",
+        "Home", "Catalog", "Models", "Analytics", "Budgets", "Price catalog",
+        "API Portal & AI Hub",
       ]),
     );
     expect(byLabel.Skills).toBeUndefined();
@@ -68,16 +68,13 @@ describe("coming-soon pages", () => {
     ]) {
       expect(byLabel[label]).toBeUndefined();
     }
-    expect(byLabel.Credentials.section).toBe("agent-identities");
     expect(byLabel.Analytics.section).toBe("observability");
-    expect(byLabel["Token IdP configs"].section).toBe("infrastructure");
 
     const routeIds = overviewPlugin.contributions
       .filter((c) => c.type === "route")
       .map((c) => c.id);
     for (const id of [
-      "catalog", "models", "credentials", "analytics", "budgets", "price-catalog", "api-portal",
-      "token-idp-configs",
+      "catalog", "models", "analytics", "budgets", "price-catalog", "api-portal",
     ]) {
       expect(routeIds).toContain(`${id}-page`);
     }

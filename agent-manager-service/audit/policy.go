@@ -215,6 +215,8 @@ var coalesceWindows = map[string]time.Duration{}
 var sensitiveReadPaths = map[string]bool{
 	// Credential material.
 	"/agents/{agentName}/identities": true,
+	// Reading a key can rotate or clear its stored registration access token.
+	"/oauth2-keys/{keyName}": true,
 
 	// Security configuration — who holds which privilege.
 	"/identities/permissions":                true,
@@ -236,6 +238,11 @@ var sensitiveReadPaths = map[string]bool{
 // Keys are matched against the path with the method prefix stripped, so the
 // same path under different methods maps through methodActionOverrides first.
 var actionOverrides = map[string]Action{
+	// Discovery is gated by identity-provider create or update, since it fills the form for either; it only
+	// reads a document and stores nothing.
+	"POST /identity-providers/discover": "identity_provider:discover",
+	// Gated by read: whoever holds the client secret can get a token from the identity provider directly.
+	"POST /oauth2-keys/{keyName}/token": ActionOAuth2KeyGenerateToken,
 	// Event destinations and subscriptions are gated by the permission of
 	// the scope they belong to (events, project or agent), which says nothing
 	// about the operation.

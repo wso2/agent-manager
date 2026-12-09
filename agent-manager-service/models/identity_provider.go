@@ -1,0 +1,80 @@
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package models
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// IdentityProviderTypeProvision is the type of an identity provider whose OAuth2 applications are created
+// in the identity server: its driver registers nothing and records the consumer keys given to it. Every
+// other type names the identity server product, and the driver the platform registers applications with.
+const IdentityProviderTypeProvision = "provision"
+
+// IdentityProvider is an OAuth2 authorization server that issues tokens for an organization's
+// applications (the API Portal's key manager).
+type IdentityProvider struct {
+	ID          uuid.UUID `gorm:"column:id;primaryKey"`
+	OUID        string    `gorm:"column:org_id"`
+	Handle      string    `gorm:"column:handle"`
+	DisplayName string    `gorm:"column:display_name"`
+	Description *string   `gorm:"column:description"`
+	// Type is the identity server product, the driver that manages its applications (the API Portal's key
+	// manager type), or IdentityProviderTypeProvision. Fixed at creation.
+	Type string `gorm:"column:type"`
+	// Config is the identity provider's configuration apart from the credential, stored as JSON.
+	Config IdentityProviderConfig `gorm:"column:config;serializer:json"`
+	// CredentialRef is the secrets row holding Credential.
+	CredentialRef *uuid.UUID `gorm:"column:credential_ref"`
+	// Credential is the provisioning credential (the client secret, password or API key, by
+	// AuthMethod). Kept in the secrets table, never returned by the API.
+	Credential string    `gorm:"-" json:"-"`
+	CreatedBy  *string   `gorm:"column:created_by"`
+	UpdatedBy  *string   `gorm:"column:updated_by"`
+	CreatedAt  time.Time `gorm:"column:created_at"`
+	UpdatedAt  time.Time `gorm:"column:updated_at"`
+}
+
+// TableName returns the table name for the IdentityProvider model.
+func (IdentityProvider) TableName() string { return "identity_providers" }
+
+// IdentityProviderConfig is an identity provider's endpoints and, when the platform registers applications
+// on it, how the platform authenticates itself to do so, apart from the secret.
+// RegistrationEndpoint and AuthMethod are set exactly when it is not provision; which of the
+// remaining fields apply depends on the auth method.
+type IdentityProviderConfig struct {
+	TokenEndpoint         string `json:"tokenEndpoint"`
+	AuthorizationEndpoint string `json:"authorizationEndpoint,omitempty"`
+	RegistrationEndpoint  string `json:"registrationEndpoint,omitempty"`
+	// SupportedGrantTypes limits the grants its keys may choose; empty allows every grant the provider offers.
+	SupportedGrantTypes []string `json:"supportedGrantTypes,omitempty"`
+	AuthMethod          string   `json:"authMethod,omitempty"`
+	ClientID            string   `json:"clientId,omitempty"`
+	Scopes              []string `json:"scopes,omitempty"`
+	Resource            string   `json:"resource,omitempty"`
+	Username            string   `json:"username,omitempty"`
+	HeaderName          string   `json:"headerName,omitempty"`
+	Scheme              string   `json:"scheme,omitempty"`
+}
+
+// PlatformManaged reports whether the platform registers OAuth2 applications on the identity provider,
+// rather than recording ones created in the identity server.
+func (idp *IdentityProvider) PlatformManaged() bool {
+	return idp.Type != IdentityProviderTypeProvision
+}
