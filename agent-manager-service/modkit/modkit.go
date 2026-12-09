@@ -79,6 +79,11 @@ type Manifest struct {
 
 	// Events lists the event types this module publishes.
 	Events []EventType `json:"events,omitempty"`
+	// Subscribes lists the event types this module handles (Runtime.Subscribe
+	// may name only these). Deliveries are queued for every compiled-in
+	// module that lists a type, on or off, so an event raised while a module
+	// is off is handled once it is on again (within the delivery retention).
+	Subscribes []string `json:"subscribes,omitempty"`
 	// AuditActions lists the audit actions the module's routes and tools
 	// name with Audit, and classifies any of its permissions that name one.
 	AuditActions []AuditAction `json:"auditActions,omitempty"`

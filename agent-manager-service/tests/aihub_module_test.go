@@ -181,6 +181,7 @@ const (
 func (m planGatewayModule) Manifest() modkit.Manifest {
 	return modkit.Manifest{
 		Name: planGatewayModuleName, Version: "0.1.0", CoreAPI: modkit.CoreAPIVersion,
+		Subscribes: []string{subplanv1.SubscriptionChangedEvent},
 	}
 }
 func (planGatewayModule) Migrations() fs.FS        { return nil }

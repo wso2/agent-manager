@@ -319,15 +319,18 @@ rt.Hook(modkit.ResourceAgent, modkit.Apply, func(ctx context.Context, req modkit
 ### Events
 
 ```go
-rt.Subscribe(modkit.EventAgentCreated, record)
+Subscribes: []string{modkit.EventAgentCreated, WidgetCreated}, // in the manifest
+...
+rt.Subscribe(modkit.EventAgentCreated, record) // in Start
 ...
 return rt.PublishTx(r.Context(), tx, WidgetCreated, map[string]string{"name": body.Name})
 ```
 
-- Core events: `agent.created`, `agent.deleted`, `environment.created`. A module can also subscribe to any event a compiled-in module declares.
+- Core events: `agent.created`, `agent.deleted`, `environment.created`. A module can also subscribe to any event a compiled-in module declares, or a capability contract declares with `modkit.ContractEvent`.
+- A module lists the event types it handles in its manifest's `Subscribes`; `rt.Subscribe` may name only those, and a `Subscribes` entry nothing declares stops the server at boot.
 - `PublishTx` writes the event in your transaction, so it is delivered only if the transaction commits. `Publish` writes it on its own, or through the hook's transaction when called with a hook's `ctx`. Both refuse an event type the manifest doesn't declare.
 - Delivery is asynchronous and **at least once**: one `module_event_deliveries` row per subscribing module, claimed by a replica that runs the module, with a 30-second deadline per delivery. A failed delivery is retried with backoff (2 seconds, doubling, at most 5 minutes) up to 10 attempts, then kept as failed. A handler that overruns may still be running when the retry starts, so handlers must be idempotent and safe to run concurrently; `testmod` checks for the event id before inserting.
-- Deliveries are kept for 7 days. Deliveries are queued only for modules that are on.
+- Deliveries are queued for every compiled-in module that lists the type in `Subscribes`, on or off, so an event raised while a module is off is handled after a restart turns it on. Deliveries are kept for 7 days.
 - A route that emits a webhook event (`modkit.Emits`) can add to it from its handler: `modkit.EventEnvironment(ctx, name)` sets the environment when the path does not name it (an id in the path, a name in the body), and `modkit.EventData(ctx, key, value)` adds a field to the event's data. `modkit.EmitAlso(ctx, type, data)` raises one more event after the 2xx response, about the same resource and caller: one of the module's own event types, no narrower in scope than the route's event (whose project and agent it takes), with `data` as its data (redacted like a response). Any other type, a core one included, is logged and skipped. A route that changes something only sometimes uses it, as the AI Gateway's provider update raises `deployed` for each gateway it newly placed the provider on. All three do nothing outside such a route.
 
 ### Capabilities

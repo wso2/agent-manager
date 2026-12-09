@@ -21,7 +21,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -84,15 +83,15 @@ func (h *Host) knownEvent(t string) bool {
 	return false
 }
 
-// subscribers lists the modules of v that handle an event type, sorted.
-func (v *view) subscribers(eventType string) []string {
+// subscribers lists the compiled-in modules that handle an event type, on or
+// off, sorted: a module that is off gets its deliveries once it is on.
+func (h *Host) subscribers(eventType string) []string {
 	var out []string
-	for _, s := range v.subs[eventType] {
-		if !slices.Contains(out, s.module) {
-			out = append(out, s.module)
+	for _, name := range h.names() {
+		if slices.Contains(h.manifests[name].Subscribes, eventType) {
+			out = append(out, name)
 		}
 	}
-	sort.Strings(out)
 	return out
 }
 
@@ -143,7 +142,7 @@ func (op *operation) Emit(ctx context.Context, tx *gorm.DB, e modkit.Event) erro
 	if db == nil {
 		db = op.h.db
 	}
-	return record(db.WithContext(ctx), e, op.v.subscribers(e.Type))
+	return record(db.WithContext(ctx), e, op.h.subscribers(e.Type))
 }
 
 func (h *Host) publish(ctx context.Context, tx *gorm.DB, module, eventType string, data any) error {
@@ -173,7 +172,7 @@ func (h *Host) publish(ctx context.Context, tx *gorm.DB, module, eventType strin
 		tx = h.db
 	}
 	return record(tx.WithContext(ctx), modkit.Event{Type: eventType, Source: module, OrgID: org, Data: raw},
-		h.current().subscribers(eventType))
+		h.subscribers(eventType))
 }
 
 type deliveryRow struct {

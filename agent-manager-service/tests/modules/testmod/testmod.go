@@ -112,6 +112,7 @@ func (module) Manifest() modkit.Manifest {
 			{Name: "widget:write", DisplayName: "Write Widgets", Description: "Write widgets"},
 		},
 		RoleGrants: map[string][]string{"Agent Manager Admin": {"widget:read", "widget:write"}},
+		Subscribes: []string{modkit.EventAgentCreated, modkit.EventAgentDeleted, modkit.EventEnvironmentCreated, WidgetCreated},
 		Events: []modkit.EventType{
 			{Name: WidgetCreated, Description: "A widget was created."},
 			{Name: WidgetArchived, Scope: "org", Description: "A widget was archived."},

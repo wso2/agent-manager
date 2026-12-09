@@ -58,14 +58,18 @@ func (module) Manifest() modkit.Manifest {
 		perms = append(perms, modkit.Permission{Name: a.Name, DisplayName: a.DisplayName, Description: a.Description})
 	}
 	return modkit.Manifest{
-		Name:         Name,
-		DisplayName:  "AI Gateway",
-		Version:      "1.0.0",
-		Description:  "AI Gateway: gateways, LLM providers and proxies, MCP proxies, A2A and agent identities",
-		CoreAPI:      modkit.CoreAPIVersion,
-		Permissions:  perms,
-		RoleGrants:   gwperm.RoleGrants,
-		Events:       gwaudit.Events,
+		Name:        Name,
+		DisplayName: "AI Gateway",
+		Version:     "1.0.0",
+		Description: "AI Gateway: gateways, LLM providers and proxies, MCP proxies, A2A and agent identities",
+		CoreAPI:     modkit.CoreAPIVersion,
+		Permissions: perms,
+		RoleGrants:  gwperm.RoleGrants,
+		Events:      gwaudit.Events,
+		Subscribes: []string{
+			modkit.EventAgentCreated, modkit.EventAgentDeleted, gwaudit.AgentBindingsChanged,
+			subplanv1.SubscriptionChangedEvent,
+		},
 		AuditActions: gwaudit.Actions,
 		UI:           &ui,
 		Workloads:    workloads,

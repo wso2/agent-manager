@@ -388,8 +388,8 @@ func (r *runtime) Subscribe(eventType string, h modkit.EventHandler) {
 	if !r.registering("Subscribe") {
 		return
 	}
-	if !r.h.knownEvent(eventType) {
-		r.fail(fmt.Errorf("Subscribe: no core event or module manifest declares %q", eventType))
+	if !slices.Contains(r.mf.Subscribes, eventType) {
+		r.fail(fmt.Errorf("module %q subscribes to %q without listing it in Subscribes", r.name, eventType))
 		return
 	}
 	if h == nil {

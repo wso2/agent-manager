@@ -35,6 +35,7 @@ import (
 // subscriber is a module that handles agent.created with fn.
 func subscriber(name string, fn modkit.EventHandler) *testModule {
 	mf := manifest(name)
+	mf.Subscribes = []string{modkit.EventAgentCreated}
 	return &testModule{manifest: mf, start: func(rt modkit.Runtime) error {
 		rt.Subscribe(modkit.EventAgentCreated, fn)
 		return nil
@@ -209,4 +210,62 @@ func deliveryWaitsForAReplicaThatHandlesItsType(t *testing.T, d database) {
 	})
 	assert.EqualValues(t, 1, count(t, g, `SELECT count(*) FROM module_event_deliveries WHERE event_id = ? AND claimed_by IS NULL`, id),
 		"the delivery of a type the module does not handle here stays queued")
+}
+
+// An event raised while a module that handles it is off is queued for it,
+// and handled once a restart turns the module on.
+func TestDeliveriesWaitForOffModule(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	got := make(chan string, 4)
+	consumer := subscriber("t-later", func(_ context.Context, e modkit.Event) error {
+		got <- e.Subject
+		return nil
+	})
+	other := &testModule{manifest: manifest("t-other")}
+	mods := []modkit.Module{consumer, other}
+	d := databases(t)[0]
+	g := d.open(t)
+	off := bootWith(t, ctx, d, g, mods, nil)
+	installAll(t, off, "t-other")
+	org := newOrg(t, g)
+	emit(t, off, org)
+	assert.EqualValues(t, 1, count(t, g, `SELECT count(*) FROM module_event_deliveries WHERE module = 't-later'`),
+		"queued for the module while it is off")
+
+	on := modhost.NewWith(g, d.driver, quiet, mods)
+	installAll(t, on, "t-later", "t-other")
+	select {
+	case subject := <-got:
+		assert.Equal(t, "a1", subject)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the delivery was not made once the module was on")
+	}
+	waitFor(t, "the delivery to be done", func() bool {
+		return count(t, g, `SELECT count(*) FROM module_event_deliveries WHERE module = 't-later'`) == 0
+	})
+}
+
+func TestUndeclaredSubscribeFailsStart(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m := &testModule{manifest: manifest("t-undeclared"), start: func(rt modkit.Runtime) error {
+		rt.Subscribe(modkit.EventAgentDeleted, func(context.Context, modkit.Event) error { return nil })
+		return nil
+	}}
+	h := migrated(t, ctx, []modkit.Module{m})
+	err := h.Boot(ctx, []string{"t-undeclared"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `subscribes to "agent.deleted" without listing it in Subscribes`)
+}
+
+// A module's Subscribes must name event types the core, a module or a
+// capability contract declares.
+func TestSubscribesToAnUnknownEventFailsBoot(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	mf := manifest("t-unknown-sub")
+	mf.Subscribes = []string{"nobody.declares"}
+	h := migrated(t, ctx, []modkit.Module{&testModule{manifest: mf}})
+	assert.ErrorContains(t, h.Boot(ctx, nil), `"nobody.declares"`)
 }

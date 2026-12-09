@@ -62,6 +62,7 @@ func (module) Manifest() modkit.Manifest {
 		Permissions: []modkit.Permission{
 			{Name: PermTracesRead, DisplayName: "Read Traces", Description: "Read the organization's traces"},
 		},
+		Subscribes: []string{modkit.EventAgentDeleted},
 		RoleGrants: map[string][]string{
 			"Agent Manager Admin": {PermTracesRead},
 			"Developer":           {PermTracesRead},

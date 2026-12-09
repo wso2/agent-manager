@@ -157,7 +157,9 @@ func TestSubscribeToContractEvent(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	event := modkit.ContractEvent("t-elsewhere.thing_changed")
-	m := &testModule{manifest: manifest("t-listener"), start: func(rt modkit.Runtime) error {
+	mf := manifest("t-listener")
+	mf.Subscribes = []string{event}
+	m := &testModule{manifest: mf, start: func(rt modkit.Runtime) error {
 		rt.Subscribe(event, func(context.Context, modkit.Event) error { return nil })
 		return nil
 	}}

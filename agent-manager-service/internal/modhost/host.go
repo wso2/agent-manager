@@ -259,6 +259,11 @@ func (h *Host) buildView(ctx context.Context, on []string) (*view, error) {
 		if err := declare(v.perms, mf); err != nil {
 			return nil, fmt.Errorf("module %q: %w", name, err)
 		}
+		for _, t := range mf.Subscribes {
+			if !h.knownEvent(t) {
+				return nil, fmt.Errorf("module %q: Subscribes: no core event, module manifest or capability contract declares %q", name, t)
+			}
+		}
 		if err := h.registerDeleteHooks(name, v); err != nil {
 			return nil, fmt.Errorf("module %q: delete hooks: %w", name, err)
 		}
