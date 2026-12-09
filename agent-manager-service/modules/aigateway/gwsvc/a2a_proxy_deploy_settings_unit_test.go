@@ -30,8 +30,8 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo/gwrepomocks"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
@@ -107,7 +107,7 @@ func TestUpdateAgentDeploySettingsDecidesAProxiedExternalAgentUnderTheLock(t *te
 	apiKeys := false
 
 	err := svc.UpdateAgentDeploySettings(tierGrantedCtx(t), "org-1", "checkout", "weather", "dev",
-		&gwspec.UpdateAgentDeploySettingsRequest{EnableApiKeySecurity: &apiKeys})
+		&apiv1.UpdateAgentDeploySettingsRequest{EnableApiKeySecurity: &apiKeys})
 
 	require.NoError(t, err)
 	require.Len(t, txConfigs.UpsertCalls(), 1)
@@ -133,7 +133,7 @@ func TestUpdateAgentDeploySettingsSavesWhenTheReRenderCannotBeMarked(t *testing.
 	svc := deploySettingsService(configs, m.publisher())
 
 	err := svc.UpdateAgentDeploySettings(tierGrantedCtx(t), "org-1", "checkout", "weather", "dev",
-		&gwspec.UpdateAgentDeploySettingsRequest{})
+		&apiv1.UpdateAgentDeploySettingsRequest{})
 
 	require.NoError(t, err)
 	assert.Len(t, txConfigs.UpsertCalls(), 1)
@@ -151,8 +151,8 @@ func TestUpdateAgentDeploySettingsAppliesA2ACORSToAProxiedExternalAgent(t *testi
 	enabled, inherit := true, false
 
 	err := svc.UpdateAgentDeploySettings(tierGrantedCtx(t), "org-1", "checkout", "weather", "dev",
-		&gwspec.UpdateAgentDeploySettingsRequest{
-			AgentCardCorsConfig: &gwspec.AgentCardCORSConfig{Inherit: &inherit, Enabled: &enabled, AllowOrigin: []string{"https://app.example.com"}},
+		&apiv1.UpdateAgentDeploySettingsRequest{
+			AgentCardCorsConfig: &apiv1.AgentCardCORSConfig{Inherit: &inherit, Enabled: &enabled, AllowOrigin: []string{"https://app.example.com"}},
 		})
 
 	require.NoError(t, err)
@@ -177,7 +177,7 @@ func TestUpdateAgentDeploySettingsSeesASwitchToDirectUnderTheLock(t *testing.T) 
 	svc := deploySettingsService(configs, m.publisher())
 
 	err := svc.UpdateAgentDeploySettings(tierGrantedCtx(t), "org-1", "checkout", "weather", "dev",
-		&gwspec.UpdateAgentDeploySettingsRequest{})
+		&apiv1.UpdateAgentDeploySettingsRequest{})
 
 	require.NoError(t, err)
 	assert.Len(t, txConfigs.UpsertCalls(), 1)
@@ -193,7 +193,7 @@ func TestUpdateAgentDeploySettingsRejectsADirectExternalEnvironment(t *testing.T
 	svc := deploySettingsService(configs, m.publisher())
 
 	err := svc.UpdateAgentDeploySettings(tierGrantedCtx(t), "org-1", "checkout", "weather", "dev",
-		&gwspec.UpdateAgentDeploySettingsRequest{})
+		&apiv1.UpdateAgentDeploySettingsRequest{})
 
 	require.ErrorIs(t, err, httpx.ErrInvalidInput)
 	assert.Contains(t, err.Error(), "gateway")

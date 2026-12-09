@@ -216,13 +216,3 @@ type Secrets interface {
 	// or rolls back with the module's own transaction.
 	In(tx *gorm.DB) Secrets
 }
-
-// APIDescriber is implemented by modules that describe the routes they mount
-// with Runtime.Handle in an OpenAPI 3 document, usually embedded from
-// api/openapi.yaml. Its servers entry is /m/<name>, so paths are relative to
-// the module ("/tags" for /m/<name>/tags), and info carries
-// x-amp-module: <name>. The document is self-contained: it copies the common
-// schemas it needs rather than referring to the core's document.
-type APIDescriber interface {
-	OpenAPI() []byte
-}

@@ -29,8 +29,8 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwutil"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 )
@@ -91,7 +91,7 @@ func (c *mcpProxyScopeController) CreateMCPProxyScope(w http.ResponseWriter, r *
 
 	log.Info("CreateMCPProxyScope: starting", "ouID", ouID, "proxyID", proxyID)
 
-	var doc gwspec.McpProxyScopeDocument
+	var doc apiv1.McpProxyScopeDocument
 	if err := json.NewDecoder(io.LimitReader(r.Body, maxDocumentBytes)).Decode(&doc); err != nil {
 		log.Error("CreateMCPProxyScope: failed to decode the document", "error", err)
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
@@ -143,7 +143,7 @@ func (c *mcpProxyScopeController) UpdateMCPProxyScope(w http.ResponseWriter, r *
 
 	log.Info("UpdateMCPProxyScope: starting", "ouID", ouID, "proxyID", proxyID, "action", action)
 
-	var doc gwspec.McpProxyScopeDocument
+	var doc apiv1.McpProxyScopeDocument
 	if err := json.NewDecoder(io.LimitReader(r.Body, maxDocumentBytes)).Decode(&doc); err != nil {
 		log.Error("UpdateMCPProxyScope: failed to decode the document", "error", err)
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
@@ -239,18 +239,18 @@ func (c *mcpProxyScopeController) ListAgentIdentityScopes(w http.ResponseWriter,
 		return
 	}
 
-	items := make([]gwspec.AgentIdentityScopeEntry, 0, len(entries))
+	items := make([]apiv1.AgentIdentityScopeEntry, 0, len(entries))
 	for _, e := range entries {
 		items = append(items, toAgentIdentityScopeEntry(e))
 	}
 
 	log.Info("ListAgentIdentityScopes: completed", "ouID", ouID, "envName", envName, "count", len(items))
-	httpx.WriteSuccessResponse(w, http.StatusOK, gwspec.AgentIdentityScopeListResponse{Scopes: items})
+	httpx.WriteSuccessResponse(w, http.StatusOK, apiv1.AgentIdentityScopeListResponse{Scopes: items})
 }
 
 // toAgentIdentityScopeEntry maps an env-filtered scope aggregate entry to its API representation.
-func toAgentIdentityScopeEntry(e gwmodels.EnvironmentScopeEntry) gwspec.AgentIdentityScopeEntry {
-	entry := gwspec.AgentIdentityScopeEntry{
+func toAgentIdentityScopeEntry(e gwmodels.EnvironmentScopeEntry) apiv1.AgentIdentityScopeEntry {
+	entry := apiv1.AgentIdentityScopeEntry{
 		Scope:      e.Scope,
 		McpProxyId: e.MCPProxyID,
 	}

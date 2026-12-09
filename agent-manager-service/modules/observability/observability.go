@@ -42,9 +42,6 @@ func init() {
 	modkit.Register(module{})
 }
 
-//go:embed api/openapi.yaml
-var openAPI []byte
-
 // New returns the module.
 func New() modkit.Module {
 	return module{}
@@ -116,9 +113,6 @@ func (module) UI() fs.FS { return nil }
 
 // DeleteHooks registers none: an agent's queued span delete is raised on agent.deleted.
 func (module) DeleteHooks(modkit.Hooks) {}
-
-// OpenAPI describes the routes the module mounts.
-func (module) OpenAPI() []byte { return openAPI }
 
 func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	warnStoreSettings(rt.Config, rt.Logger())

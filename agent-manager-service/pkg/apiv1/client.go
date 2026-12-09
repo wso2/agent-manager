@@ -48,7 +48,17 @@ type APIClient struct {
 
 	// API Services
 
+	A2AProxyAPI *A2AProxyAPIService
+
+	AgentAPIKeysAPI *AgentAPIKeysAPIService
+
+	AgentCardAPI *AgentCardAPIService
+
+	AgentIdentitiesAPI *AgentIdentitiesAPIService
+
 	AgentIdentityAPI *AgentIdentityAPIService
+
+	CatalogAPI *CatalogAPIService
 
 	ConfigAPI *ConfigAPIService
 
@@ -58,11 +68,39 @@ type APIClient struct {
 
 	EventsAPI *EventsAPIService
 
+	GatewayIdentityProvidersAPI *GatewayIdentityProvidersAPIService
+
+	GatewayTokensAPI *GatewayTokensAPIService
+
+	GatewaysAPI *GatewaysAPIService
+
+	HealthAPI *HealthAPIService
+
 	IdentityGroupsAPI *IdentityGroupsAPIService
 
 	IdentityRolesAPI *IdentityRolesAPIService
 
 	IdentityUsersAPI *IdentityUsersAPIService
+
+	LLMAPIKeysAPI *LLMAPIKeysAPIService
+
+	LLMDeploymentsAPI *LLMDeploymentsAPIService
+
+	LLMProviderTemplatesAPI *LLMProviderTemplatesAPIService
+
+	LLMProvidersAPI *LLMProvidersAPIService
+
+	LLMProxiesAPI *LLMProxiesAPIService
+
+	MCPAPIKeysAPI *MCPAPIKeysAPIService
+
+	MCPProxiesAPI *MCPProxiesAPIService
+
+	MCPProxyScopesAPI *MCPProxyScopesAPIService
+
+	ReadTokensAPI *ReadTokensAPIService
+
+	SetupAPI *SetupAPIService
 
 	TelemetryAPI *TelemetryAPIService
 }
@@ -83,14 +121,33 @@ func NewAPIClient(cfg *Configuration) *APIClient {
 	c.common.client = c
 
 	// API Services
+	c.A2AProxyAPI = (*A2AProxyAPIService)(&c.common)
+	c.AgentAPIKeysAPI = (*AgentAPIKeysAPIService)(&c.common)
+	c.AgentCardAPI = (*AgentCardAPIService)(&c.common)
+	c.AgentIdentitiesAPI = (*AgentIdentitiesAPIService)(&c.common)
 	c.AgentIdentityAPI = (*AgentIdentityAPIService)(&c.common)
+	c.CatalogAPI = (*CatalogAPIService)(&c.common)
 	c.ConfigAPI = (*ConfigAPIService)(&c.common)
 	c.DefaultAPI = (*DefaultAPIService)(&c.common)
 	c.EnvironmentsAPI = (*EnvironmentsAPIService)(&c.common)
 	c.EventsAPI = (*EventsAPIService)(&c.common)
+	c.GatewayIdentityProvidersAPI = (*GatewayIdentityProvidersAPIService)(&c.common)
+	c.GatewayTokensAPI = (*GatewayTokensAPIService)(&c.common)
+	c.GatewaysAPI = (*GatewaysAPIService)(&c.common)
+	c.HealthAPI = (*HealthAPIService)(&c.common)
 	c.IdentityGroupsAPI = (*IdentityGroupsAPIService)(&c.common)
 	c.IdentityRolesAPI = (*IdentityRolesAPIService)(&c.common)
 	c.IdentityUsersAPI = (*IdentityUsersAPIService)(&c.common)
+	c.LLMAPIKeysAPI = (*LLMAPIKeysAPIService)(&c.common)
+	c.LLMDeploymentsAPI = (*LLMDeploymentsAPIService)(&c.common)
+	c.LLMProviderTemplatesAPI = (*LLMProviderTemplatesAPIService)(&c.common)
+	c.LLMProvidersAPI = (*LLMProvidersAPIService)(&c.common)
+	c.LLMProxiesAPI = (*LLMProxiesAPIService)(&c.common)
+	c.MCPAPIKeysAPI = (*MCPAPIKeysAPIService)(&c.common)
+	c.MCPProxiesAPI = (*MCPProxiesAPIService)(&c.common)
+	c.MCPProxyScopesAPI = (*MCPProxyScopesAPIService)(&c.common)
+	c.ReadTokensAPI = (*ReadTokensAPIService)(&c.common)
+	c.SetupAPI = (*SetupAPIService)(&c.common)
 	c.TelemetryAPI = (*TelemetryAPIService)(&c.common)
 
 	return c

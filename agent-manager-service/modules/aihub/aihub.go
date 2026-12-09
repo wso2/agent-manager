@@ -167,12 +167,6 @@ func (module) UI() fs.FS { return nil }
 // environment.
 func (module) DeleteHooks(modkit.Hooks) {}
 
-//go:embed api/openapi.yaml
-var openAPI []byte
-
-// OpenAPI is the module's API document, at /m/ai-hub.
-func (module) OpenAPI() []byte { return openAPI }
-
 // Start registers the routes. It runs once, at boot, on every replica.
 func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	log := rt.Logger()

@@ -36,7 +36,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconv"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 )
 
 const (
@@ -67,11 +67,11 @@ type agentConfigDocumentBody struct {
 		Annotations *map[string]string `json:"annotations"`
 	} `json:"metadata"`
 	Spec *struct {
-		Description          *string                             `json:"description"`
-		ProviderName         string                              `json:"providerName"`
-		ProxyName            string                              `json:"proxyName"`
-		Configuration        *gwspec.EnvProviderConfiguration    `json:"configuration"`
-		EnvironmentVariables *[]gwspec.EnvironmentVariableConfig `json:"environmentVariables"`
+		Description          *string                            `json:"description"`
+		ProviderName         string                             `json:"providerName"`
+		ProxyName            string                             `json:"proxyName"`
+		Configuration        *apiv1.EnvProviderConfiguration    `json:"configuration"`
+		EnvironmentVariables *[]apiv1.EnvironmentVariableConfig `json:"environmentVariables"`
 	} `json:"spec"`
 }
 
@@ -108,7 +108,7 @@ func decodeAgentConfigDocument(body []byte, k agentConfigKind, project, agent st
 }
 
 // envConfigOf turns a spec configuration into the stored per-environment form.
-func envConfigOf(cfg *gwspec.EnvProviderConfiguration) gwmodels.EnvProviderConfiguration {
+func envConfigOf(cfg *apiv1.EnvProviderConfiguration) gwmodels.EnvProviderConfiguration {
 	if cfg == nil {
 		return gwmodels.EnvProviderConfiguration{}
 	}
@@ -118,7 +118,7 @@ func envConfigOf(cfg *gwspec.EnvProviderConfiguration) gwmodels.EnvProviderConfi
 	}
 }
 
-func envVarsOf(vars []gwspec.EnvironmentVariableConfig) []gwmodels.EnvironmentVariableConfig {
+func envVarsOf(vars []apiv1.EnvironmentVariableConfig) []gwmodels.EnvironmentVariableConfig {
 	out := make([]gwmodels.EnvironmentVariableConfig, 0, len(vars))
 	for _, v := range vars {
 		out = append(out, gwmodels.EnvironmentVariableConfig{Key: v.Key, Name: v.Name})
@@ -184,8 +184,8 @@ func defaultEnvProxy(m *gwmodels.AgentModelConfigResponse) *gwmodels.LLMProxyInf
 }
 
 // agentConfigParts renders a stored config's metadata, spec and status; the two kinds wrap them.
-func agentConfigParts(m *gwmodels.AgentModelConfigResponse) (gwspec.DocumentMetadata, string, *gwspec.EnvProviderConfiguration, *gwspec.AgentConfigStatus) {
-	meta := gwspec.DocumentMetadata{Name: m.Name, Annotations: modkit.AgentAnnotations(m.ProjectName, m.AgentID)}
+func agentConfigParts(m *gwmodels.AgentModelConfigResponse) (apiv1.GatewayDocumentMetadata, string, *apiv1.EnvProviderConfiguration, *apiv1.AgentConfigStatus) {
+	meta := apiv1.GatewayDocumentMetadata{Name: m.Name, Annotations: modkit.AgentAnnotations(m.ProjectName, m.AgentID)}
 	if m.UUID != "" {
 		uid := m.UUID
 		meta.Uid = &uid
@@ -204,14 +204,14 @@ func agentConfigParts(m *gwmodels.AgentModelConfigResponse) (gwspec.DocumentMeta
 		if updatedAt == nil {
 			return meta, "", nil, nil
 		}
-		return meta, "", nil, &gwspec.AgentConfigStatus{UpdateTimestamp: updatedAt}
+		return meta, "", nil, &apiv1.AgentConfigStatus{UpdateTimestamp: updatedAt}
 	}
 	target := getString(proxy.ProviderName)
-	cfg := &gwspec.EnvProviderConfiguration{
+	cfg := &apiv1.EnvProviderConfiguration{
 		Policies:   convertToSpecPolicies(&proxy.Policies),
 		Resilience: gwconv.ConvertModelToSpecResilience(proxy.Resilience),
 	}
-	status := &gwspec.AgentConfigStatus{
+	status := &apiv1.AgentConfigStatus{
 		Url:              proxy.URL,
 		ProxyUuid:        proxy.ProxyUUID,
 		ProxyName:        proxy.ProxyName,
@@ -224,27 +224,27 @@ func agentConfigParts(m *gwmodels.AgentModelConfigResponse) (gwspec.DocumentMeta
 		if proxy.AuthIn != nil && *proxy.AuthIn != "" {
 			in = *proxy.AuthIn
 		}
-		status.AuthInfo = &gwspec.AuthInfo{Type: "api-key", In: in, Name: *proxy.AuthHeaderName, Value: proxy.APIKey}
+		status.AuthInfo = &apiv1.AuthInfo{Type: "api-key", In: in, Name: *proxy.AuthHeaderName, Value: proxy.APIKey}
 	}
 	return meta, target, cfg, status
 }
 
-func envVarsSpec(vars []gwmodels.EnvironmentVariableConfig) []gwspec.EnvironmentVariableConfig {
-	out := make([]gwspec.EnvironmentVariableConfig, 0, len(vars))
+func envVarsSpec(vars []gwmodels.EnvironmentVariableConfig) []apiv1.EnvironmentVariableConfig {
+	out := make([]apiv1.EnvironmentVariableConfig, 0, len(vars))
 	for _, v := range vars {
-		out = append(out, gwspec.EnvironmentVariableConfig{Key: v.Key, Name: v.Name})
+		out = append(out, apiv1.EnvironmentVariableConfig{Key: v.Key, Name: v.Name})
 	}
 	return out
 }
 
 // agentModelConfigDocument renders a stored LLM binding as a document.
-func agentModelConfigDocument(m *gwmodels.AgentModelConfigResponse) gwspec.AgentModelConfigDocument {
+func agentModelConfigDocument(m *gwmodels.AgentModelConfigResponse) apiv1.AgentModelConfigDocument {
 	meta, target, cfg, status := agentConfigParts(m)
-	return gwspec.AgentModelConfigDocument{
+	return apiv1.AgentModelConfigDocument{
 		ApiVersion: gwconv.GroupVersion,
 		Kind:       kindAgentModelConfig,
 		Metadata:   meta,
-		Spec: gwspec.AgentModelConfigSpec{
+		Spec: apiv1.AgentModelConfigSpec{
 			Description:          getStringPtr(m.Description),
 			ProviderName:         target,
 			Configuration:        cfg,
@@ -255,13 +255,13 @@ func agentModelConfigDocument(m *gwmodels.AgentModelConfigResponse) gwspec.Agent
 }
 
 // agentMcpConfigDocument renders a stored MCP binding as a document.
-func agentMcpConfigDocument(m *gwmodels.AgentModelConfigResponse) gwspec.AgentMcpConfigDocument {
+func agentMcpConfigDocument(m *gwmodels.AgentModelConfigResponse) apiv1.AgentMcpConfigDocument {
 	meta, target, cfg, status := agentConfigParts(m)
-	return gwspec.AgentMcpConfigDocument{
+	return apiv1.AgentMcpConfigDocument{
 		ApiVersion: gwconv.GroupVersion,
 		Kind:       kindAgentMcpConfig,
 		Metadata:   meta,
-		Spec: gwspec.AgentMcpConfigSpec{
+		Spec: apiv1.AgentMcpConfigSpec{
 			Description:          getStringPtr(m.Description),
 			ProxyName:            target,
 			Configuration:        cfg,
@@ -281,19 +281,19 @@ func agentConfigDocumentOf(k agentConfigKind, m *gwmodels.AgentModelConfigRespon
 
 // agentConfigListOf renders one page of configs in the list envelope of its kind.
 func agentConfigListOf(k agentConfigKind, items []*gwmodels.AgentModelConfigResponse, page gwmodels.PaginationInfo) any {
-	pagination := gwspec.PaginationInfo{Count: int32(page.Count), Offset: int32(page.Offset), Limit: int32(page.Limit)}
+	pagination := apiv1.PaginationInfo{Count: int32(page.Count), Offset: int32(page.Offset), Limit: int32(page.Limit)}
 	if k.typ == gwmodels.AgentConfigTypeMCP {
-		list := make([]gwspec.AgentMcpConfigDocument, 0, len(items))
+		list := make([]apiv1.AgentMcpConfigDocument, 0, len(items))
 		for _, m := range items {
 			list = append(list, agentMcpConfigDocument(m))
 		}
-		return gwspec.AgentMcpConfigListResponse{Count: int32(len(list)), List: list, Pagination: pagination}
+		return apiv1.AgentMcpConfigListResponse{Count: int32(len(list)), List: list, Pagination: pagination}
 	}
-	list := make([]gwspec.AgentModelConfigDocument, 0, len(items))
+	list := make([]apiv1.AgentModelConfigDocument, 0, len(items))
 	for _, m := range items {
 		list = append(list, agentModelConfigDocument(m))
 	}
-	return gwspec.AgentModelConfigListResponse{Count: int32(len(list)), List: list, Pagination: pagination}
+	return apiv1.AgentModelConfigListResponse{Count: int32(len(list)), List: list, Pagination: pagination}
 }
 
 // writeAgentConfigError maps a config service error to its response.

@@ -188,8 +188,10 @@ func (module) DeleteHooks(h modkit.Hooks) {
 	})
 }
 
-// OpenAPI describes the routes Name mounts with Handle.
-func (module) OpenAPI() []byte { return openAPI }
+// OpenAPI describes the routes Name mounts with Handle. testmod is compiled
+// only into tests, so its operations are not in the API spec: the route
+// invariant test checks them against this document instead.
+func OpenAPI() []byte { return openAPI }
 
 // extension is the agent extension block Name accepts.
 type extension struct {

@@ -39,8 +39,8 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 )
@@ -193,7 +193,7 @@ func (c *llmController) CreateLLMProviderTemplate(w http.ResponseWriter, r *http
 	log := logger.GetLogger(ctx)
 	ouID := modkit.OrgID(ctx)
 
-	var doc gwspec.LlmProviderTemplateDocument
+	var doc apiv1.LlmProviderTemplateDocument
 	if err := json.NewDecoder(io.LimitReader(r.Body, maxDocumentBytes)).Decode(&doc); err != nil {
 		log.Error("CreateLLMProviderTemplate: failed to decode the document", "ouID", ouID, "error", err)
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
@@ -275,7 +275,7 @@ func (c *llmController) UpdateLLMProviderTemplate(w http.ResponseWriter, r *http
 	ouID := modkit.OrgID(ctx)
 	templateID := r.PathValue(gwutil.PathParamTemplateId)
 
-	var doc gwspec.LlmProviderTemplateDocument
+	var doc apiv1.LlmProviderTemplateDocument
 	if err := json.NewDecoder(io.LimitReader(r.Body, maxDocumentBytes)).Decode(&doc); err != nil {
 		log.Error("UpdateLLMProviderTemplate: failed to decode the document", "ouID", ouID, "error", err)
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
@@ -403,7 +403,7 @@ func (c *llmController) ListAvailableLLMPolicies(w http.ResponseWriter, r *http.
 func preserveOmittedProviderFields(
 	provider *gwmodels.LLMProvider,
 	existing *gwmodels.LLMProvider,
-	req *gwspec.UpdateLLMProviderRequest,
+	req *apiv1.UpdateLLMProviderRequest,
 ) {
 	if provider == nil || existing == nil || req == nil {
 		return
@@ -506,7 +506,7 @@ func (c *llmController) CreateLLMProvider(w http.ResponseWriter, r *http.Request
 	log := logger.GetLogger(ctx)
 	ouID := modkit.OrgID(ctx)
 
-	var doc gwspec.LlmProviderDocument
+	var doc apiv1.LlmProviderDocument
 	if err := json.NewDecoder(io.LimitReader(r.Body, maxDocumentBytes)).Decode(&doc); err != nil {
 		log.Error("CreateLLMProvider: failed to decode the document", "ouID", ouID, "error", err)
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
@@ -664,7 +664,7 @@ func (c *llmController) UpdateLLMProvider(w http.ResponseWriter, r *http.Request
 	// Convert spec request to model - create minimal provider with only updatable fields
 	// For update, we need to construct a CreateLLMProviderRequest with the updated fields.
 	// Id (the unique handle) is never changed on update — always taken from the existing record.
-	providerReq := &gwspec.CreateLLMProviderRequest{
+	providerReq := &apiv1.CreateLLMProviderRequest{
 		Id:             existing.Artifact.Handle,
 		Name:           gwconv.GetOrDefault(req.Name, existing.Configuration.Name),
 		Description:    req.Description,
@@ -895,7 +895,7 @@ func (c *llmController) DeleteLLMProvider(w http.ResponseWriter, r *http.Request
 // renderLLMProvider builds the provider's response document, including the gateways it is deployed to; on failure it writes a 500 and returns false.
 func (c *llmController) renderLLMProvider(
 	w http.ResponseWriter, r *http.Request, op string, provider *gwmodels.LLMProvider,
-) (gwspec.LlmProviderDocument, bool) {
+) (apiv1.LlmProviderDocument, bool) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
 	ouID := modkit.OrgID(ctx)
@@ -904,14 +904,14 @@ func (c *llmController) renderLLMProvider(
 	if err != nil {
 		log.Error(op+": failed to read the placement", "ouID", ouID, "providerID", provider.UUID, "error", err)
 		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Error fetching deployed gateways")
-		return gwspec.LlmProviderDocument{}, false
+		return apiv1.LlmProviderDocument{}, false
 	}
 
 	doc, err := gwconv.LLMProviderDocument(provider, placement[provider.UUID])
 	if err != nil {
 		log.Error(op+": failed to render the document", "ouID", ouID, "providerID", provider.UUID, "error", err)
 		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to render LLM provider")
-		return gwspec.LlmProviderDocument{}, false
+		return apiv1.LlmProviderDocument{}, false
 	}
 	return doc, true
 }
@@ -1032,9 +1032,9 @@ func (c *llmController) ListLLMProviderConsumers(w http.ResponseWriter, r *http.
 		}
 	}
 
-	items := make([]gwspec.LLMProviderConsumerItem, len(consumers))
+	items := make([]apiv1.LLMProviderConsumerItem, len(consumers))
 	for i, c := range consumers {
-		items[i] = gwspec.LLMProviderConsumerItem{
+		items[i] = apiv1.LLMProviderConsumerItem{
 			ProxyId:      c.ProxyID,
 			ProxyName:    c.ProxyName,
 			ProjectName:  c.ProjectName,
@@ -1043,7 +1043,7 @@ func (c *llmController) ListLLMProviderConsumers(w http.ResponseWriter, r *http.
 		}
 	}
 
-	resp := gwspec.LLMProviderConsumerListResponse{
+	resp := apiv1.LLMProviderConsumerListResponse{
 		Consumers: items,
 		Total:     int32(len(items)),
 	}

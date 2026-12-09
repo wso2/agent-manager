@@ -100,12 +100,6 @@ var ui = modkit.UI{Pages: []modkit.Page{
 	{ID: "agent-identity/agent-identity", Permission: "agent_identity:read"},
 }}
 
-//go:embed api/openapi.yaml
-var openAPI []byte
-
-// OpenAPI is the module's API document, at /m/ai-gateway.
-func (module) OpenAPI() []byte { return openAPI }
-
 //go:embed migrations
 var migrations embed.FS
 

@@ -29,8 +29,8 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 )
@@ -75,7 +75,7 @@ func (c *agentAPIKeyController) CreateAPIKey(w http.ResponseWriter, r *http.Requ
 
 	log.Info("CreateAgentAPIKey: starting", "ouID", ouID, "projName", projName, "agentName", agentName, "envID", envID)
 
-	var specReq gwspec.CreateLLMAPIKeyRequest
+	var specReq apiv1.CreateLLMAPIKeyRequest
 	if err := json.NewDecoder(r.Body).Decode(&specReq); err != nil {
 		log.Error("CreateAgentAPIKey: failed to decode request", "error", err)
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
@@ -224,7 +224,7 @@ func (c *agentAPIKeyController) RotateAPIKey(w http.ResponseWriter, r *http.Requ
 
 	log.Info("RotateAgentAPIKey: starting", "ouID", ouID, "agentName", agentName, "envID", envID, "keyName", keyName)
 
-	var specReq gwspec.RotateLLMAPIKeyRequest
+	var specReq apiv1.RotateLLMAPIKeyRequest
 	// Body is optional for rotation; only an empty body is acceptable.
 	if err := json.NewDecoder(r.Body).Decode(&specReq); err != nil && !errors.Is(err, io.EOF) {
 		log.Warn("RotateAgentAPIKey: invalid request body", "ouID", ouID, "agentName", agentName, "keyName", keyName, "error", err)

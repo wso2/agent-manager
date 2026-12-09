@@ -33,7 +33,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
@@ -62,9 +62,9 @@ const (
 // AgentExtension is the extensions.ai-gateway block of an agent create or
 // update. A list that is absent leaves the agent's bindings of that kind alone.
 type AgentExtension struct {
-	ModelConfig *[]gwspec.ModelConfigRequest `json:"modelConfig,omitempty"`
-	McpConfig   *[]gwspec.MCPConfigRequest   `json:"mcpConfig,omitempty"`
-	Settings    *gwspec.AgentGatewaySettings `json:"settings,omitempty"`
+	ModelConfig *[]apiv1.ModelConfigRequest `json:"modelConfig,omitempty"`
+	McpConfig   *[]apiv1.MCPConfigRequest   `json:"mcpConfig,omitempty"`
+	Settings    *apiv1.AgentGatewaySettings `json:"settings,omitempty"`
 }
 
 // DecodeAgentExtension reads the block, refusing fields it does not know.
@@ -136,7 +136,7 @@ type bindingRequest struct {
 	request json.RawMessage
 }
 
-func llmRequests(items []gwspec.ModelConfigRequest) ([]bindingRequest, error) {
+func llmRequests(items []apiv1.ModelConfigRequest) ([]bindingRequest, error) {
 	out := make([]bindingRequest, 0, len(items))
 	for _, mc := range items {
 		raw, err := json.Marshal(mc)
@@ -148,7 +148,7 @@ func llmRequests(items []gwspec.ModelConfigRequest) ([]bindingRequest, error) {
 	return out, nil
 }
 
-func mcpRequests(items []gwspec.MCPConfigRequest) ([]bindingRequest, error) {
+func mcpRequests(items []apiv1.MCPConfigRequest) ([]bindingRequest, error) {
 	out := make([]bindingRequest, 0, len(items))
 	for _, mc := range items {
 		raw, err := json.Marshal(mc)
@@ -443,13 +443,13 @@ func (s *AgentGatewayService) createBindingConfig(ctx context.Context, orgID, pr
 	name := bindingConfigName(agentName, b)
 	switch b.Kind {
 	case bindingKindLLM:
-		var mc gwspec.ModelConfigRequest
+		var mc apiv1.ModelConfigRequest
 		if err := json.Unmarshal(b.Request, &mc); err != nil {
 			return "", err
 		}
 		return s.createLLMConfig(ctx, orgID, projectName, agentName, gwmodels.DefaultEnvironmentName, name, mc)
 	case bindingKindMCP:
-		var mc gwspec.MCPConfigRequest
+		var mc apiv1.MCPConfigRequest
 		if err := json.Unmarshal(b.Request, &mc); err != nil {
 			return "", err
 		}

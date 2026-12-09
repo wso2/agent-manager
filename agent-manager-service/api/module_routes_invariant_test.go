@@ -20,7 +20,6 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
-	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -48,6 +47,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwwire"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aihub"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/sqlitedialect"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 	"github.com/wso2/agent-manager/agent-manager-service/tests/modules/testmod"
@@ -217,20 +217,37 @@ type moduleSpec struct {
 	Paths map[string]map[string]any `yaml:"paths"`
 }
 
-// checkModuleSpec checks that a module's own OpenAPI document describes
-// exactly the routes it mounts with Handle, relative to /m/<name>.
-func checkModuleSpec(t *testing.T, m modkit.Module, routes []modhost.Route) {
+// checkRoutesDocumented checks that the documented operations of a module
+// ("GET /tags") are exactly the routes it mounts with Handle.
+func checkRoutesDocumented(t *testing.T, name string, documented []string, routes []modhost.Route) {
 	t.Helper()
-	name := m.Manifest().Name
-	d, ok := m.(modkit.APIDescriber)
-	require.True(t, ok, "%s mounts routes but has no OpenAPI document", name)
-	var spec moduleSpec
-	require.NoError(t, yaml.Unmarshal(d.OpenAPI(), &spec))
-	assert.Equal(t, name, spec.Info.Module, "info.x-amp-module")
-	require.Len(t, spec.Servers, 1)
-	assert.Equal(t, "/m/"+name, spec.Servers[0].URL)
+	var mounted []string
+	for _, r := range routes {
+		mounted = append(mounted, r.Method+" "+r.Path)
+	}
+	sort.Strings(documented)
+	sort.Strings(mounted)
+	assert.Equal(t, mounted, documented, "the API spec must describe exactly the routes %s mounts", name)
+}
 
-	var documented, mounted []string
+// specOperations lists the API spec's operations tagged with module.
+func specOperations(module string) []string {
+	var out []string
+	for _, op := range apiv1.Operations {
+		if op.Module == module {
+			out = append(out, op.Method+" "+op.Path)
+		}
+	}
+	return out
+}
+
+// testmod is compiled only into tests, so its operations are described in its
+// own document, not the API spec.
+func TestModuleSpecMatchesRoutes(t *testing.T) {
+	var spec moduleSpec
+	require.NoError(t, yaml.Unmarshal(testmod.OpenAPI(), &spec))
+	assert.Equal(t, testmod.Name, spec.Info.Module, "info.x-amp-module")
+	var documented []string
 	for path, item := range spec.Paths {
 		for method := range item {
 			switch method {
@@ -239,33 +256,18 @@ func checkModuleSpec(t *testing.T, m modkit.Module, routes []modhost.Route) {
 			}
 		}
 	}
-	for _, r := range routes {
-		mounted = append(mounted, r.Method+" "+r.Path)
-	}
-	sort.Strings(documented)
-	sort.Strings(mounted)
-	assert.Equal(t, mounted, documented, "%s's OpenAPI document must describe exactly the routes it mounts", name)
-}
-
-func TestModuleSpecMatchesRoutes(t *testing.T) {
-	m := testmod.Module()
-	host, _, _ := mountedModule(t, m)
-	checkModuleSpec(t, m, host.Routes(testmod.Name))
+	host, _, _ := mountedModule(t, testmod.Module())
+	checkRoutesDocumented(t, testmod.Name, documented, host.Routes(testmod.Name))
 }
 
 func TestAIHubSpecMatchesRoutes(t *testing.T) {
-	m := aihub.Module()
-	host, _, _ := mountedModule(t, m)
-	checkModuleSpec(t, m, host.Routes(aihub.Name))
+	host, _, _ := mountedModule(t, aihub.Module())
+	checkRoutesDocumented(t, aihub.Name, specOperations(aihub.Name), host.Routes(aihub.Name))
 }
 
 func TestGatewaySpecMatchesRoutes(t *testing.T) {
 	host, _, _ := mountedGateway(t)
-	for _, m := range modkit.Registered() {
-		if m.Manifest().Name == gwperm.Module {
-			checkModuleSpec(t, m, host.Routes(gwperm.Module))
-		}
-	}
+	checkRoutesDocumented(t, gwperm.Module, specOperations(gwperm.Module), host.Routes(gwperm.Module))
 }
 
 // TestObservabilityRoutesAreAuthorized: GET /setup is for any signed-in user,
@@ -298,9 +300,8 @@ func TestObservabilityRoutesAreAudited(t *testing.T) {
 }
 
 func TestObservabilitySpecMatchesRoutes(t *testing.T) {
-	m := observability.New()
-	host, _, _ := mountedModule(t, m)
-	checkModuleSpec(t, m, host.Routes(observability.Name))
+	host, _, _ := mountedModule(t, observability.New())
+	checkRoutesDocumented(t, observability.Name, specOperations(observability.Name), host.Routes(observability.Name))
 }
 
 // TestObservabilityServesNoTraces keeps span content out of amp: the
@@ -312,30 +313,14 @@ func TestObservabilityServesNoTraces(t *testing.T) {
 	}
 }
 
-// TestCoreSpecHasNoModulePaths keeps module APIs out of the core's document:
-// each module describes its routes in its own.
-func TestCoreSpecHasNoModulePaths(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join("..", "docs", "api_v1_openapi.yaml"))
-	require.NoError(t, err)
-	var spec struct {
-		Info struct {
-			Module string `yaml:"x-amp-module"`
-		} `yaml:"info"`
-		Paths map[string]map[string]yaml.Node `yaml:"paths"`
-	}
-	require.NoError(t, yaml.Unmarshal(raw, &spec))
-	require.NotEmpty(t, spec.Paths)
-	assert.Contains(t, []string{"", "core"}, spec.Info.Module)
-	for path, item := range spec.Paths {
-		assert.False(t, path == "/m" || strings.HasPrefix(path, "/m/"), "the core spec documents %s, a module path", path)
-		for method, op := range item {
-			var ext struct {
-				Module string `yaml:"x-amp-module"`
-			}
-			if op.Kind == yaml.MappingNode && op.Decode(&ext) == nil {
-				assert.Contains(t, []string{"", "core"}, ext.Module, "%s %s belongs to module %s", method, path, ext.Module)
-			}
-		}
+// TestSpecTagsOnlyKnownModules: a module's operations are in the API spec,
+// tagged with x-amp-module, under /api/v1, never under a /m/ prefix.
+func TestSpecTagsOnlyKnownModules(t *testing.T) {
+	known := []string{"", aigateway.Name, aihub.Name, observability.Name}
+	require.NotEmpty(t, apiv1.Operations)
+	for _, op := range apiv1.Operations {
+		assert.Contains(t, known, op.Module, "%s %s", op.Method, op.Path)
+		assert.False(t, op.Path == "/m" || strings.HasPrefix(op.Path, "/m/"), "the spec documents %s, a module prefix", op.Path)
 	}
 }
 

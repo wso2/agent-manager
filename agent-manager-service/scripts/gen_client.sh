@@ -1,8 +1,7 @@
 # Generates the Go types of an OpenAPI document.
 #
-#   gen_client.sh                       the core's document into pkg/apiv1/ (package apiv1)
-#   gen_client.sh INPUT OUTPUT PACKAGE  another document, such as a module's own
-#                                       (modules/<dir>/api/openapi.yaml), into OUTPUT
+#   gen_client.sh                       the API spec into pkg/apiv1/ (package apiv1)
+#   gen_client.sh INPUT OUTPUT PACKAGE  another document into OUTPUT
 set -e
 
 INPUT="${1:-docs/api_v1_openapi.yaml}"

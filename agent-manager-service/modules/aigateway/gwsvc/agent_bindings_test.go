@@ -34,7 +34,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo/gwrepomocks"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/sqlitedialect"
 )
 
@@ -160,9 +160,9 @@ func orgOf(t *testing.T, s *AgentGatewayService) string {
 }
 
 func llmExt(providers ...string) AgentExtension {
-	items := make([]gwspec.ModelConfigRequest, 0, len(providers))
+	items := make([]apiv1.ModelConfigRequest, 0, len(providers))
 	for _, p := range providers {
-		items = append(items, gwspec.ModelConfigRequest{ProviderName: p})
+		items = append(items, apiv1.ModelConfigRequest{ProviderName: p})
 	}
 	return AgentExtension{ModelConfig: &items}
 }
