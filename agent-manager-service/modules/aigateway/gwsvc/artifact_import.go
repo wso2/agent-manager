@@ -206,6 +206,8 @@ type pushedItem struct {
 func (s *ArtifactImportService) Import(
 	ctx context.Context, ouID, gatewayID string, items []ImportArtifactRequest,
 ) ImportArtifactsResponse {
+	// A gateway that stops waiting can't resume the batch, so the push runs to the end, as API Platform's import does.
+	ctx = context.WithoutCancel(ctx)
 	resp := ImportArtifactsResponse{Total: len(items), Artifacts: make(map[string]ImportArtifactResult, len(items))}
 	report := func(p pushedItem, id, errMsg string) {
 		res := ImportArtifactResult{ID: id, Status: p.Status, Origin: gwmodels.OriginGatewayAPI, Error: errMsg}
