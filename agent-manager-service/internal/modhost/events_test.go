@@ -17,7 +17,10 @@
 package modhost_test
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
+	"sync"
 	"testing"
 	"time"
 
@@ -124,7 +127,10 @@ func eventRetentionAndUninstallPurge(t *testing.T, d database) {
 	defer cancel()
 	never := func(context.Context, modkit.Event) error { return context.Canceled }
 	g := d.open(t)
-	h := bootWith(t, ctx, d, g, []modkit.Module{subscriber("t-keep", never), subscriber("t-gone", never)}, nil)
+	mods := []modkit.Module{subscriber("t-keep", never), subscriber("t-gone", never)}
+	require.NoError(t, migrate.ApplyAll(ctx, g, d.driver, mods))
+	var logs syncBuffer
+	h := modhost.NewWith(g, d.driver, slog.New(slog.NewTextHandler(&logs, nil)), mods)
 	installAll(t, h, "t-keep", "t-gone")
 	org := newOrg(t, g)
 	old := dbx.Now().Add(-modhost.EventRetention - time.Hour)
@@ -151,6 +157,27 @@ func eventRetentionAndUninstallPurge(t *testing.T, d database) {
 	h.ExpireEvents(ctx, "")
 	assert.EqualValues(t, 1, count(t, g, `SELECT count(*) FROM module_event_deliveries WHERE module = 't-keep'`), "the expired delivery is gone")
 	assert.EqualValues(t, 2, count(t, g, `SELECT count(*) FROM module_events`), "and so is its event")
+	// An expired delivery was work a module never did: the sweep says which.
+	assert.Contains(t, logs.String(), "module event deliveries expired unhandled")
+	assert.Contains(t, logs.String(), "module=t-keep deliveries=1")
+}
+
+// syncBuffer is a bytes.Buffer a logger can write to from several goroutines.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }
 
 func TestModulesCannotTakeCoreResourceNames(t *testing.T) {

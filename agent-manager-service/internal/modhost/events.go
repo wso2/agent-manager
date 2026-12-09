@@ -342,8 +342,30 @@ func (h *Host) runHandlers(ctx context.Context, handlers []modkit.EventHandler, 
 
 // ExpireEvents drops deliveries older than EventRetention, pending or failed,
 // for one module or (module "") all, and the events no delivery needs.
+// Each module's expired deliveries are logged first: work it never did, such
+// as cleanup for an agent deleted while the module was off.
 func (h *Host) ExpireEvents(ctx context.Context, module string) {
-	if err := dropDeliveries(h.db.WithContext(ctx), module, dbx.Now().Add(-EventRetention)); err != nil && ctx.Err() == nil {
+	db := h.db.WithContext(ctx)
+	cutoff := dbx.Now().Add(-EventRetention)
+	q := `SELECT module, COUNT(*) AS n FROM module_event_deliveries
+		WHERE event_id IN (SELECT id FROM module_events WHERE created_at < ?)`
+	args := []any{cutoff}
+	if module != "" {
+		q += ` AND module = ?`
+		args = append(args, module)
+	}
+	var expired []struct {
+		Module string
+		N      int
+	}
+	if err := db.Raw(q+` GROUP BY module ORDER BY module`, args...).Scan(&expired).Error; err != nil && ctx.Err() == nil {
+		h.log.Error("modhost:counting expired module event deliveries failed", "error", err)
+	}
+	for _, e := range expired {
+		h.log.Warn("modhost:module event deliveries expired unhandled", "module", e.Module, "deliveries", e.N,
+			"retention", EventRetention)
+	}
+	if err := dropDeliveries(db, module, cutoff); err != nil && ctx.Err() == nil {
 		h.log.Error("modhost:expiring module event deliveries failed", "error", err)
 	}
 }
