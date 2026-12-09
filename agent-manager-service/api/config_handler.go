@@ -23,8 +23,8 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/growthanalytics"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
-	"github.com/wso2/agent-manager/agent-manager-service/spec"
 )
 
 // registerConfigRoutes registers the unauthenticated service-configuration
@@ -49,7 +49,7 @@ func registerConfigRoutes(mux *http.ServeMux) {
 		// Events need the event bus; the console hides them otherwise.
 		eventsOn := cfg.Events.Mode != config.EventsModeOff
 		w.Header().Set("Content-Type", "application/json")
-		if err := json.NewEncoder(w).Encode(spec.ConfigResponse{
+		if err := json.NewEncoder(w).Encode(apiv1.ConfigResponse{
 			ConsoleAnalyticsEnabled: &consoleAnalytics,
 			EventsEnabled:           &eventsOn,
 		}); err != nil {

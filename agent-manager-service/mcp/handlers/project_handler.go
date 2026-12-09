@@ -20,8 +20,8 @@ import (
 	"context"
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
-	"github.com/wso2/agent-manager/agent-manager-service/spec"
 )
 
 // ProjectHandler bridges MCP project tools to the infra resource manager service.
@@ -37,6 +37,6 @@ func (h *ProjectHandler) ListProjects(ctx context.Context, ouID string, limit in
 	return h.infraSvc.ListProjects(ctx, ouID, limit, offset)
 }
 
-func (h *ProjectHandler) CreateProject(ctx context.Context, ouID string, payload spec.CreateProjectRequest) (*models.ProjectResponse, error) {
+func (h *ProjectHandler) CreateProject(ctx context.Context, ouID string, payload apiv1.CreateProjectRequest) (*models.ProjectResponse, error) {
 	return h.infraSvc.CreateProject(ctx, ouID, payload)
 }

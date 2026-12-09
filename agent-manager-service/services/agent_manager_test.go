@@ -30,8 +30,8 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/clients/clientmocks"
 	"github.com/wso2/agent-manager/agent-manager-service/clients/thundersvc"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories/repomocks"
-	"github.com/wso2/agent-manager/agent-manager-service/spec"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
@@ -277,7 +277,7 @@ func TestUpdateAgentBasicInfo_PassesLabelsThroughToClient(t *testing.T) {
 			}
 			s := &agentManagerService{platform: platform, logger: discardLogger()}
 
-			_, err := s.UpdateAgentBasicInfo(context.Background(), "acme", "proj1", "agent-1", &spec.UpdateAgentBasicInfoRequest{
+			_, err := s.UpdateAgentBasicInfo(context.Background(), "acme", "proj1", "agent-1", &apiv1.UpdateAgentBasicInfoRequest{
 				DisplayName: "Agent 1",
 				Description: "desc",
 				Labels:      tc.reqLabels,

@@ -35,8 +35,8 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories/repomocks"
-	"github.com/wso2/agent-manager/agent-manager-service/spec"
 	"github.com/wso2/agent-manager/agent-manager-service/tests/apitestutils"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 	"github.com/wso2/agent-manager/agent-manager-service/wiring"
@@ -121,7 +121,7 @@ func TestGenerateAgentToken(t *testing.T) {
 		require.NoError(t, err)
 		t.Logf("token response body: %s", string(b))
 
-		var tokenResponse spec.TokenResponse
+		var tokenResponse apiv1.TokenResponse
 		require.NoError(t, json.Unmarshal(b, &tokenResponse))
 
 		// Validate response fields
@@ -226,7 +226,7 @@ func TestGenerateAgentToken(t *testing.T) {
 
 		require.Equal(t, http.StatusOK, tokenRR.Code)
 
-		var tokenResponse spec.TokenResponse
+		var tokenResponse apiv1.TokenResponse
 		require.NoError(t, json.NewDecoder(tokenRR.Body).Decode(&tokenResponse))
 		require.NotEmpty(t, tokenResponse.Token)
 	})
@@ -379,7 +379,7 @@ func TestConcurrentTokenGeneration(t *testing.T) {
 				tokenRR := httptest.NewRecorder()
 				app.ServeHTTP(tokenRR, tokenReq)
 
-				var tokenResponse spec.TokenResponse
+				var tokenResponse apiv1.TokenResponse
 				if tokenRR.Code == http.StatusOK {
 					_ = json.NewDecoder(tokenRR.Body).Decode(&tokenResponse)
 				}
@@ -459,7 +459,7 @@ func TestTokenExpiry(t *testing.T) {
 
 				require.Equal(t, http.StatusOK, tokenRR.Code)
 
-				var tokenResponse spec.TokenResponse
+				var tokenResponse apiv1.TokenResponse
 				require.NoError(t, json.NewDecoder(tokenRR.Body).Decode(&tokenResponse))
 
 				// Parse and verify expiry duration
@@ -507,7 +507,7 @@ func TestGetJWKSAgentManagerService(t *testing.T) {
 		require.NoError(t, err)
 		t.Logf("jwks response body: %s", string(b))
 
-		var jwksResponse spec.JWKS
+		var jwksResponse apiv1.JWKS
 		require.NoError(t, json.Unmarshal(b, &jwksResponse))
 
 		// Validate JWKS structure
@@ -550,7 +550,7 @@ func TestGetJWKSAgentManagerService(t *testing.T) {
 		// Should still return 200 - JWKS is public
 		require.Equal(t, http.StatusOK, rr.Code)
 
-		var jwksResponse spec.JWKS
+		var jwksResponse apiv1.JWKS
 		require.NoError(t, json.NewDecoder(rr.Body).Decode(&jwksResponse))
 		require.NotEmpty(t, jwksResponse.Keys)
 	})

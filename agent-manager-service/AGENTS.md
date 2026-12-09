@@ -9,7 +9,7 @@ The core (orgs, projects, environments, agents, identity, tokens, events) lives 
 | Need | Location |
 |---|---|
 | API contract (source of truth) | `docs/api_v1_openapi.yaml` |
-| Generated request/response types | `spec/` (regenerated wholesale — do not edit) |
+| Generated request/response types | `pkg/apiv1/` (regenerated wholesale — do not edit) |
 | HTTP handlers | `controllers/` |
 | Business logic | `services/` |
 | Persistence (SQL/GORM) | `repositories/` |
@@ -41,7 +41,7 @@ Follow [docs/amp-lite/modules.md](../docs/amp-lite/modules.md): what belongs in 
 Do these in order. Steps 1–2 are mandatory before writing any Go type for the request/response.
 
 1. **Edit `docs/api_v1_openapi.yaml`** — add/modify the path, operation, and schemas.
-2. **`make spec`** — regenerates `spec/` from the YAML (needs Docker). Never write a request/response struct by hand; the whole `spec/` dir is deleted and rebuilt, so edits there are lost.
+2. **`make spec`** — regenerates `pkg/apiv1/` from the YAML (needs Docker). Never write a request/response struct by hand; the whole `pkg/apiv1/` dir is deleted and rebuilt, so edits there are lost.
 3. **Add permission(s)** in `rbac/permissions.go` (`resource:verb`, see Permissions).
 4. **Implement controller → service → repository** (see Layering). Add a repository/service *interface* if needed.
 5. **Register routes with authz** in `api/<resource>_routes.go` (see Permissions).
@@ -222,7 +222,7 @@ make test-run RUN=TestAgentKindService PKG=./services/
 - [ ] **CI lint passes** — run the exact CI command (NOT just `make lint`/`gofmt`, which use a different config):
       `golangci-lint run --config .github/linters/.golangci.yaml ./...`
 - [ ] `gofmt -l` clean on changed files.
-- [ ] Regenerated `spec/`/mocks committed if the YAML or an interface changed.
+- [ ] Regenerated `pkg/apiv1/`/mocks committed if the YAML or an interface changed.
 - [ ] `go test ./api/ -run TestEveryMutatingRouteIsAudited` passes (also runs in `make test-unit`).
 
 CI lints **test files too**, with a strict config (`.github/linters/.golangci.yaml`). Trip-ups that bite test authors:

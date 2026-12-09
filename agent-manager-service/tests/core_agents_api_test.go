@@ -27,7 +27,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/wso2/agent-manager/agent-manager-service/spec"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
@@ -64,7 +64,7 @@ func agentDocument(project string, flat map[string]any) map[string]any {
 }
 
 // agentNames is the handle of every agent on a list page.
-func agentNames(list spec.AgentListResponse) []string {
+func agentNames(list apiv1.AgentListResponse) []string {
 	names := []string{}
 	for _, a := range list.List {
 		names = append(names, a.Metadata.Name)
@@ -83,7 +83,7 @@ func TestCoreAgentsAPI(t *testing.T) {
 	inApps := func(name string) string { return agentsPath("/%s?project=apps", name) }
 
 	t.Run("create", func(t *testing.T) {
-		a := decodeAs[spec.AgentDocument](t, mustCall(t, w.admin, http.StatusAccepted, http.MethodPost, agents,
+		a := decodeAs[apiv1.AgentDocument](t, mustCall(t, w.admin, http.StatusAccepted, http.MethodPost, agents,
 			agentDocument("apps", externalA2A("support", "Support", map[string]string{"team": "care"}))))
 		assert.Equal(t, "support", a.Metadata.Name)
 		assert.Equal(t, "apps", modkit.ProjectOf(a.Metadata.Annotations))
@@ -118,16 +118,16 @@ func TestCoreAgentsAPI(t *testing.T) {
 	})
 
 	t.Run("list pages and filters", func(t *testing.T) {
-		all := decodeAs[spec.AgentListResponse](t, mustCall(t, w.reader, http.StatusOK, http.MethodGet, agents+"?project=apps", nil))
+		all := decodeAs[apiv1.AgentListResponse](t, mustCall(t, w.reader, http.StatusOK, http.MethodGet, agents+"?project=apps", nil))
 		assert.Equal(t, int32(3), all.Pagination.GetTotal())
 		assert.Equal(t, int32(3), all.Count)
 		assert.ElementsMatch(t, []string{"support", "billing", "triage"}, agentNames(all), "only this project's agents")
 
-		page := decodeAs[spec.AgentListResponse](t, mustCall(t, w.reader, http.StatusOK, http.MethodGet, agents+"?project=apps&limit=2&offset=2", nil))
+		page := decodeAs[apiv1.AgentListResponse](t, mustCall(t, w.reader, http.StatusOK, http.MethodGet, agents+"?project=apps&limit=2&offset=2", nil))
 		assert.Len(t, page.List, 1)
 		assert.Equal(t, int32(3), page.Pagination.GetTotal())
 
-		care := decodeAs[spec.AgentListResponse](t, mustCall(t, w.reader, http.StatusOK, http.MethodGet, agents+"?project=apps&label=team:care", nil))
+		care := decodeAs[apiv1.AgentListResponse](t, mustCall(t, w.reader, http.StatusOK, http.MethodGet, agents+"?project=apps&label=team:care", nil))
 		assert.Equal(t, int32(2), care.Pagination.GetTotal())
 		for _, a := range care.List {
 			assert.Equal(t, "care", a.Spec.GetLabels()["team"])
@@ -143,8 +143,8 @@ func TestCoreAgentsAPI(t *testing.T) {
 	})
 
 	t.Run("without a project the list spans the org and names each agent's project", func(t *testing.T) {
-		org := decodeAs[spec.AgentListResponse](t, mustCall(t, w.reader, http.StatusOK, http.MethodGet, agents+"?limit=500", nil))
-		byName := map[string]spec.AgentDocument{}
+		org := decodeAs[apiv1.AgentListResponse](t, mustCall(t, w.reader, http.StatusOK, http.MethodGet, agents+"?limit=500", nil))
+		byName := map[string]apiv1.AgentDocument{}
 		for _, a := range org.List {
 			byName[a.Metadata.Name] = a
 		}
@@ -154,7 +154,7 @@ func TestCoreAgentsAPI(t *testing.T) {
 	})
 
 	t.Run("get", func(t *testing.T) {
-		a := decodeAs[spec.AgentDocument](t, mustCall(t, w.reader, http.StatusOK, http.MethodGet, inApps("support"), nil))
+		a := decodeAs[apiv1.AgentDocument](t, mustCall(t, w.reader, http.StatusOK, http.MethodGet, inApps("support"), nil))
 		assert.Equal(t, "Support", a.Spec.DisplayName)
 		assert.Equal(t, "about support", a.Spec.GetDescription())
 		assert.Equal(t, "external-agent-api", a.Spec.AgentType.Type)
@@ -166,19 +166,19 @@ func TestCoreAgentsAPI(t *testing.T) {
 	})
 
 	t.Run("update", func(t *testing.T) {
-		current := decodeAs[spec.AgentDocument](t, mustCall(t, w.reader, http.StatusOK, http.MethodGet, inApps("support"), nil))
+		current := decodeAs[apiv1.AgentDocument](t, mustCall(t, w.reader, http.StatusOK, http.MethodGet, inApps("support"), nil))
 		current.Spec.DisplayName = "Support Desk"
 		current.Spec.Description = stringPtr("helps")
 		current.Spec.Labels = &map[string]string{"team": "care", "tier": "gold"}
-		a := decodeAs[spec.AgentDocument](t, mustCall(t, w.admin, http.StatusOK, http.MethodPut, inApps("support"), current))
+		a := decodeAs[apiv1.AgentDocument](t, mustCall(t, w.admin, http.StatusOK, http.MethodPut, inApps("support"), current))
 		assert.Equal(t, "Support Desk", a.Spec.DisplayName)
-		got := decodeAs[spec.AgentDocument](t, mustCall(t, w.reader, http.StatusOK, http.MethodGet, inApps("support"), nil))
+		got := decodeAs[apiv1.AgentDocument](t, mustCall(t, w.reader, http.StatusOK, http.MethodGet, inApps("support"), nil))
 		assert.Equal(t, "helps", got.Spec.GetDescription(), "the change is stored")
 		assert.Equal(t, "gold", got.Spec.GetLabels()["tier"])
 
 		partial := agentDocument("apps", map[string]any{"name": "support", "displayName": "Support Desk"})
 		mustCall(t, w.admin, http.StatusOK, http.MethodPut, inApps("support"), partial)
-		kept := decodeAs[spec.AgentDocument](t, mustCall(t, w.reader, http.StatusOK, http.MethodGet, inApps("support"), nil))
+		kept := decodeAs[apiv1.AgentDocument](t, mustCall(t, w.reader, http.StatusOK, http.MethodGet, inApps("support"), nil))
 		assert.Equal(t, "helps", kept.Spec.GetDescription(), "an omitted description keeps its value")
 		assert.Equal(t, "gold", kept.Spec.GetLabels()["tier"], "omitted labels keep their value")
 
@@ -192,20 +192,20 @@ func TestCoreAgentsAPI(t *testing.T) {
 	})
 
 	t.Run("generate a free name", func(t *testing.T) {
-		free := decodeAs[spec.ResourceNameResponse](t, mustCall(t, w.admin, http.StatusOK, http.MethodPost, w.path("/utils/generate-name"),
-			spec.ResourceNameRequest{DisplayName: "Fresh Agent!", ResourceType: "agent", ProjectName: stringPtr("apps")}))
+		free := decodeAs[apiv1.ResourceNameResponse](t, mustCall(t, w.admin, http.StatusOK, http.MethodPost, w.path("/utils/generate-name"),
+			apiv1.ResourceNameRequest{DisplayName: "Fresh Agent!", ResourceType: "agent", ProjectName: stringPtr("apps")}))
 		assert.Equal(t, "fresh-agent", free.Name)
 
-		taken := decodeAs[spec.ResourceNameResponse](t, mustCall(t, w.admin, http.StatusOK, http.MethodPost, w.path("/utils/generate-name"),
-			spec.ResourceNameRequest{DisplayName: "Support", ResourceType: "agent", ProjectName: stringPtr("apps")}))
+		taken := decodeAs[apiv1.ResourceNameResponse](t, mustCall(t, w.admin, http.StatusOK, http.MethodPost, w.path("/utils/generate-name"),
+			apiv1.ResourceNameRequest{DisplayName: "Support", ResourceType: "agent", ProjectName: stringPtr("apps")}))
 		assert.NotEqual(t, "support", taken.Name, "a taken name gets a suffix")
 		assert.Regexp(t, `^support-[a-z0-9]+$`, taken.Name)
 
-		project := decodeAs[spec.ResourceNameResponse](t, mustCall(t, w.admin, http.StatusOK, http.MethodPost, w.path("/utils/generate-name"),
-			spec.ResourceNameRequest{DisplayName: "Apps", ResourceType: "project"}))
+		project := decodeAs[apiv1.ResourceNameResponse](t, mustCall(t, w.admin, http.StatusOK, http.MethodPost, w.path("/utils/generate-name"),
+			apiv1.ResourceNameRequest{DisplayName: "Apps", ResourceType: "project"}))
 		assert.NotEqual(t, "apps", project.Name)
 
-		status, _ := call(t, w.admin, http.MethodPost, w.path("/utils/generate-name"), spec.ResourceNameRequest{DisplayName: "x", ResourceType: "planet"})
+		status, _ := call(t, w.admin, http.MethodPost, w.path("/utils/generate-name"), apiv1.ResourceNameRequest{DisplayName: "x", ResourceType: "planet"})
 		assert.Equal(t, http.StatusBadRequest, status)
 	})
 
@@ -219,7 +219,7 @@ func TestCoreAgentsAPI(t *testing.T) {
 	})
 
 	t.Run("another organization's token sees none of them", func(t *testing.T) {
-		org := decodeAs[spec.AgentListResponse](t, mustCall(t, w.stranger, http.StatusOK, http.MethodGet, agents, nil))
+		org := decodeAs[apiv1.AgentListResponse](t, mustCall(t, w.stranger, http.StatusOK, http.MethodGet, agents, nil))
 		assert.Empty(t, org.List)
 		mustCall(t, w.stranger, http.StatusNotFound, http.MethodGet, inApps("support"), nil)
 		mustCall(t, w.stranger, http.StatusNotFound, http.MethodGet, agents+"?project=apps", nil)
@@ -228,7 +228,7 @@ func TestCoreAgentsAPI(t *testing.T) {
 	t.Run("delete", func(t *testing.T) {
 		mustCall(t, w.admin, http.StatusNoContent, http.MethodDelete, inApps("triage"), nil)
 		mustCall(t, w.reader, http.StatusNotFound, http.MethodGet, inApps("triage"), nil)
-		list := decodeAs[spec.AgentListResponse](t, mustCall(t, w.reader, http.StatusOK, http.MethodGet, agents+"?project=apps", nil))
+		list := decodeAs[apiv1.AgentListResponse](t, mustCall(t, w.reader, http.StatusOK, http.MethodGet, agents+"?project=apps", nil))
 		assert.Equal(t, int32(2), list.Pagination.GetTotal())
 
 		status, body := call(t, w.admin, http.MethodDelete, projectsPath("/apps"), nil)

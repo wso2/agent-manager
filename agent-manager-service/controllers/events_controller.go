@@ -28,12 +28,12 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
-	"github.com/wso2/agent-manager/agent-manager-service/spec"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
@@ -90,9 +90,9 @@ func (c *eventsController) ListEventTypes(w http.ResponseWriter, r *http.Request
 		writeEventsError(w, r, err, "Failed to list event types")
 		return
 	}
-	resp := spec.EventTypeListResponse{EventTypes: make([]spec.EventType, 0, len(types))}
+	resp := apiv1.EventTypeListResponse{EventTypes: make([]apiv1.EventType, 0, len(types))}
 	for _, t := range types {
-		resp.EventTypes = append(resp.EventTypes, spec.EventType{
+		resp.EventTypes = append(resp.EventTypes, apiv1.EventType{
 			Type: t.Name, Scope: string(t.Scope), Category: t.Category, Description: t.Description,
 		})
 	}
@@ -101,16 +101,16 @@ func (c *eventsController) ListEventTypes(w http.ResponseWriter, r *http.Request
 
 func (c *eventsController) ListDestinationKinds(w http.ResponseWriter, _ *http.Request) {
 	kinds := c.destinations.Kinds()
-	resp := spec.EventDestinationKindListResponse{Kinds: make([]spec.EventDestinationKind, 0, len(kinds))}
+	resp := apiv1.EventDestinationKindListResponse{Kinds: make([]apiv1.EventDestinationKind, 0, len(kinds))}
 	for _, k := range kinds {
-		kind := spec.EventDestinationKind{
+		kind := apiv1.EventDestinationKind{
 			Kind:               k.Kind,
 			GeneratedSecret:    k.GeneratedSecret,
 			SuppliedCredential: k.SuppliedCredential,
-			Services:           make([]spec.EventDestinationKindService, 0, len(k.Services)),
+			Services:           make([]apiv1.EventDestinationKindService, 0, len(k.Services)),
 		}
 		for _, s := range k.Services {
-			kind.Services = append(kind.Services, spec.EventDestinationKindService{
+			kind.Services = append(kind.Services, apiv1.EventDestinationKindService{
 				Id: s.ID, Label: s.Label, Category: s.Category, UrlFormat: s.URLFormat, DocsPath: s.DocsPath,
 			})
 		}
@@ -133,7 +133,7 @@ func (c *eventsController) ListDestinations(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	full := canManageDestinations(r)
-	resp := spec.EventDestinationListResponse{Destinations: make([]spec.EventDestinationResponse, 0, len(list))}
+	resp := apiv1.EventDestinationListResponse{Destinations: make([]apiv1.EventDestinationResponse, 0, len(list))}
 	for i := range list {
 		resp.Destinations = append(resp.Destinations, c.toDestinationResponse(&list[i], stats[list[i].ID], full))
 	}
@@ -190,7 +190,7 @@ func (c *eventsController) GetDestination(w http.ResponseWriter, r *http.Request
 		return
 	}
 	resp := c.toDestinationResponse(d, stats, canManageDestinations(r))
-	resp.Subscriptions = make([]spec.EventSubscriptionRef, 0, len(using))
+	resp.Subscriptions = make([]apiv1.EventSubscriptionRef, 0, len(using))
 	for i := range using {
 		resp.Subscriptions = append(resp.Subscriptions, toSubscriptionRef(&using[i]))
 	}
@@ -242,7 +242,7 @@ func (c *eventsController) RotateDestinationSecret(w http.ResponseWriter, r *htt
 		writeEventsError(w, r, err, "Failed to rotate event destination secret")
 		return
 	}
-	httpx.WriteSuccessResponse(w, http.StatusOK, spec.EventDestinationSecretResponse{Secret: secret})
+	httpx.WriteSuccessResponse(w, http.StatusOK, apiv1.EventDestinationSecretResponse{Secret: secret})
 }
 
 func (c *eventsController) TestDestination(w http.ResponseWriter, r *http.Request) {
@@ -255,7 +255,7 @@ func (c *eventsController) TestDestination(w http.ResponseWriter, r *http.Reques
 		writeEventsError(w, r, err, "Failed to send test event")
 		return
 	}
-	resp := spec.EventDestinationTestResponse{Delivered: result.Delivered}
+	resp := apiv1.EventDestinationTestResponse{Delivered: result.Delivered}
 	if result.StatusCode != 0 {
 		code := int32(result.StatusCode)
 		resp.StatusCode = &code
@@ -318,9 +318,9 @@ func (c *eventsController) ForScope(scope string) EventScopeHandlers {
 				writeEventsError(w, r, err, "Failed to list event subscriptions")
 				return
 			}
-			resp := spec.EventSubscriptionListResponse{
-				Subscriptions: make([]spec.EventSubscriptionResponse, 0, len(list.Own)),
-				Inherited:     make([]spec.EventSubscriptionResponse, 0, len(list.Inherited)),
+			resp := apiv1.EventSubscriptionListResponse{
+				Subscriptions: make([]apiv1.EventSubscriptionResponse, 0, len(list.Own)),
+				Inherited:     make([]apiv1.EventSubscriptionResponse, 0, len(list.Inherited)),
 			}
 			for i := range list.Own {
 				s := &list.Own[i]
@@ -386,8 +386,8 @@ func (c *eventsController) ForScope(scope string) EventScopeHandlers {
 				writeEventsError(w, r, err, "Failed to list event deliveries")
 				return
 			}
-			resp := spec.EventDeliveryListResponse{
-				Deliveries: make([]spec.EventDeliveryResponse, 0, len(log.Deliveries)),
+			resp := apiv1.EventDeliveryListResponse{
+				Deliveries: make([]apiv1.EventDeliveryResponse, 0, len(log.Deliveries)),
 				Total:      int32(log.Total),
 			}
 			for i := range log.Deliveries {
@@ -408,8 +408,8 @@ func (c *eventsController) ForScope(scope string) EventScopeHandlers {
 				writeEventsError(w, r, err, "Failed to list event destinations")
 				return
 			}
-			resp := spec.EventDestinationSummaryListResponse{
-				Destinations: make([]spec.EventDestinationSummary, 0, len(list)),
+			resp := apiv1.EventDestinationSummaryListResponse{
+				Destinations: make([]apiv1.EventDestinationSummary, 0, len(list)),
 			}
 			for i := range list {
 				resp.Destinations = append(resp.Destinations, c.toDestinationSummary(&list[i], stats[list[i].ID]))
@@ -421,7 +421,7 @@ func (c *eventsController) ForScope(scope string) EventScopeHandlers {
 }
 
 func decodeDestinationRequest(w http.ResponseWriter, r *http.Request) (services.EventDestinationInput, bool) {
-	var req spec.EventDestinationRequest
+	var req apiv1.EventDestinationRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
 		return services.EventDestinationInput{}, false
@@ -448,7 +448,7 @@ func decodeDestinationRequest(w http.ResponseWriter, r *http.Request) (services.
 }
 
 func decodeSubscriptionRequest(w http.ResponseWriter, r *http.Request) (services.EventSubscriptionInput, bool) {
-	var req spec.EventSubscriptionRequest
+	var req apiv1.EventSubscriptionRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
 		return services.EventSubscriptionInput{}, false
@@ -544,14 +544,14 @@ func optionalString(s string) *string {
 
 func (c *eventsController) toDestinationResponse(
 	d *models.EventDestination, stats repositories.DestinationStats, fullConfig bool,
-) spec.EventDestinationResponse {
+) apiv1.EventDestinationResponse {
 	raw := d.Config
 	if !fullConfig {
 		raw = c.destinations.RedactedConfig(d)
 	}
 	cfg := map[string]interface{}{}
 	_ = json.Unmarshal(raw, &cfg)
-	resp := spec.EventDestinationResponse{
+	resp := apiv1.EventDestinationResponse{
 		Id:                  d.ID.String(),
 		Name:                d.Name,
 		Description:         d.Description,
@@ -576,8 +576,8 @@ func (c *eventsController) toDestinationResponse(
 
 func (c *eventsController) toDestinationSummary(
 	d *models.EventDestination, stats repositories.DestinationStats,
-) spec.EventDestinationSummary {
-	return spec.EventDestinationSummary{
+) apiv1.EventDestinationSummary {
+	return apiv1.EventDestinationSummary{
 		Id:      d.ID.String(),
 		Name:    d.Name,
 		Kind:    d.Kind,
@@ -586,8 +586,8 @@ func (c *eventsController) toDestinationSummary(
 	}
 }
 
-func toSubscriptionRef(s *models.EventSubscription) spec.EventSubscriptionRef {
-	return spec.EventSubscriptionRef{
+func toSubscriptionRef(s *models.EventSubscription) apiv1.EventSubscriptionRef {
+	return apiv1.EventSubscriptionRef{
 		Id:          s.ID.String(),
 		Name:        s.Name,
 		Scope:       s.Scope,
@@ -596,8 +596,8 @@ func toSubscriptionRef(s *models.EventSubscription) spec.EventSubscriptionRef {
 	}
 }
 
-func toDeliveryCounts(byStatus map[string]int) spec.EventDeliveryCounts {
-	return spec.EventDeliveryCounts{
+func toDeliveryCounts(byStatus map[string]int) apiv1.EventDeliveryCounts {
+	return apiv1.EventDeliveryCounts{
 		Delivered: int32(byStatus[models.EventDeliveryDelivered]),
 		Failed:    int32(byStatus[models.EventDeliveryFailed]),
 		Pending:   int32(byStatus[models.EventDeliveryPending]),
@@ -608,8 +608,8 @@ func toDeliveryCounts(byStatus map[string]int) spec.EventDeliveryCounts {
 func (c *eventsController) toSubscriptionResponse(
 	s *models.EventSubscription, d *models.EventDestination,
 	stats map[uuid.UUID]repositories.DestinationStats, counts map[string]int,
-) spec.EventSubscriptionResponse {
-	resp := spec.EventSubscriptionResponse{
+) apiv1.EventSubscriptionResponse {
+	resp := apiv1.EventSubscriptionResponse{
 		Id:           s.ID.String(),
 		Scope:        s.Scope,
 		ProjectName:  s.ProjectName,
@@ -627,7 +627,7 @@ func (c *eventsController) toSubscriptionResponse(
 	if d != nil {
 		resp.Destination = c.toDestinationSummary(d, stats[d.ID])
 	} else {
-		resp.Destination = spec.EventDestinationSummary{
+		resp.Destination = apiv1.EventDestinationSummary{
 			Id: s.DestinationID.String(), Name: "Unknown destination", Health: services.DestinationIdle,
 		}
 	}
@@ -640,8 +640,8 @@ func (c *eventsController) toSubscriptionResponse(
 	return resp
 }
 
-func (c *eventsController) toDeliveryResponse(d *models.EventDelivery, log *services.DeliveryLog) spec.EventDeliveryResponse {
-	resp := spec.EventDeliveryResponse{
+func (c *eventsController) toDeliveryResponse(d *models.EventDelivery, log *services.DeliveryLog) apiv1.EventDeliveryResponse {
+	resp := apiv1.EventDeliveryResponse{
 		Id:            d.ID.String(),
 		EventId:       d.EventID,
 		EventType:     d.EventType,
@@ -649,7 +649,7 @@ func (c *eventsController) toDeliveryResponse(d *models.EventDelivery, log *serv
 		ProjectName:   optionalString(d.ProjectName),
 		AgentName:     optionalString(d.AgentName),
 		Environment:   optionalString(d.Environment),
-		Subscriptions: make([]spec.EventSubscriptionRef, 0, len(d.SubscriptionIDs)),
+		Subscriptions: make([]apiv1.EventSubscriptionRef, 0, len(d.SubscriptionIDs)),
 		Status:        d.Status,
 		Attempts:      int32(d.Attempts),
 		LastError:     optionalString(d.LastError),

@@ -23,9 +23,9 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/internal/modhost"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
-	"github.com/wso2/agent-manager/agent-manager-service/spec"
 )
 
 // CoreUI is the console UI the core serves itself, in the console's
@@ -50,7 +50,7 @@ func registerUIManifestRoute(rr *middleware.RouteRegistrar, src UISource) {
 	})
 }
 
-func uiManifest(r *http.Request, src UISource) spec.UIManifestResponse {
+func uiManifest(r *http.Request, src UISource) apiv1.UIManifestResponse {
 	mods := []modhost.ModuleUI{{Name: "core", Pages: CoreUI}}
 	if src != nil {
 		mods = append(mods, src.UI()...)
@@ -58,14 +58,14 @@ func uiManifest(r *http.Request, src UISource) spec.UIManifestResponse {
 	allowed := func(e modhost.UIEntry) bool {
 		return e.Permission == "" || jwtassertion.HoldsAnyScope(r.Context(), e.Permission)
 	}
-	out := spec.UIManifestResponse{Modules: []spec.UIManifestModule{}, Pages: []string{}}
+	out := apiv1.UIManifestResponse{Modules: []apiv1.UIManifestModule{}, Pages: []string{}}
 	seen := map[string]bool{}
 	for _, m := range mods {
-		sm := spec.UIManifestModule{
+		sm := apiv1.UIManifestModule{
 			Name:  m.Name,
 			Pages: []string{},
-			Nav:   []spec.UIManifestNavItem{},
-			Slots: []spec.UIManifestSlot{},
+			Nav:   []apiv1.UIManifestNavItem{},
+			Slots: []apiv1.UIManifestSlot{},
 		}
 		if m.Version != "" {
 			sm.Version = &m.Version
@@ -82,12 +82,12 @@ func uiManifest(r *http.Request, src UISource) spec.UIManifestResponse {
 		}
 		for _, n := range m.Nav {
 			if allowed(n) {
-				sm.Nav = append(sm.Nav, spec.UIManifestNavItem{Label: n.Label, Page: n.ID})
+				sm.Nav = append(sm.Nav, apiv1.UIManifestNavItem{Label: n.Label, Page: n.ID})
 			}
 		}
 		for _, s := range m.Slots {
 			if allowed(s) {
-				sm.Slots = append(sm.Slots, spec.UIManifestSlot{Slot: s.ID, Component: s.Component})
+				sm.Slots = append(sm.Slots, apiv1.UIManifestSlot{Slot: s.ID, Component: s.Component})
 			}
 		}
 		out.Modules = append(out.Modules, sm)
