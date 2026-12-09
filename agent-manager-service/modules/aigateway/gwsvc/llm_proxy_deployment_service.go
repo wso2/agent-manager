@@ -390,6 +390,13 @@ func (s *LLMProxyDeploymentService) SyncPlacement(
 	ctx context.Context, proxyID, ouID string, gatewayIDs []string,
 ) (deployed, undeployed []gwmodels.GatewayDeploymentResult, err error) {
 	defer s.lockPlacement(ouID, proxyID)()
+	return s.syncPlacementLocked(ctx, proxyID, ouID, gatewayIDs)
+}
+
+// syncPlacementLocked is SyncPlacement for a caller that already holds the proxy's placement lock.
+func (s *LLMProxyDeploymentService) syncPlacementLocked(
+	ctx context.Context, proxyID, ouID string, gatewayIDs []string,
+) (deployed, undeployed []gwmodels.GatewayDeploymentResult, err error) {
 	order, err := s.ValidatePlacement(ctx, proxyID, ouID, gatewayIDs)
 	if err != nil {
 		return nil, nil, err

@@ -105,7 +105,7 @@ func TestAGRoutesMCPProxyMovesAnEndpointBetweenGateways(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, rec.Code, "a deployed endpoint does not jump gateways: %s", rec.Body.String())
 
 	unplaced := expectInto[gwspec.McpProxyDocument](t,
-		a.do(http.MethodPut, "/mcp-proxies/mover", agMCPProxyBody("mover")), http.StatusOK)
+		a.do(http.MethodPut, "/mcp-proxies/mover", agMCPProxyBody("mover", []string{}...)), http.StatusOK)
 	require.Len(t, unplaced.Spec.Endpoints, 1, "the endpoint is kept")
 	assert.Empty(t, unplaced.Spec.Endpoints[0].Gateways, "the endpoint is placed nowhere")
 	require.NotNil(t, unplaced.Status)
@@ -118,8 +118,11 @@ func TestAGRoutesMCPProxyMovesAnEndpointBetweenGateways(t *testing.T) {
 	require.Len(t, moved.Status.Gateways, 1)
 	assert.Equal(t, secondGateway.UUID.String(), moved.Status.Gateways[0].GatewayId)
 
-	rec = a.do(http.MethodPost, "/mcp-proxies", agMCPProxyBody("unplaced"))
-	require.Equal(t, http.StatusBadRequest, rec.Code, "a create places every endpoint: %s", rec.Body.String())
+	// A create may leave an endpoint on no gateway: it is saved undeployed.
+	saved := expectInto[gwspec.McpProxyDocument](t,
+		a.do(http.MethodPost, "/mcp-proxies", agMCPProxyBody("unplaced")), http.StatusCreated)
+	require.Len(t, saved.Spec.Endpoints, 1)
+	assert.Empty(t, saved.Spec.Endpoints[0].Gateways)
 }
 
 // TestAGRoutesMCPProxyCreateRejectsBadRequests pins the 400s and 409s a create
@@ -149,7 +152,6 @@ func TestAGRoutesMCPProxyCreateRejectsBadRequests(t *testing.T) {
 			"spec":     map[string]any{"displayName": "n", "version": "v1"},
 		}, http.StatusBadRequest, "Bad request", "at least one endpoint"},
 		{"no upstream url", withEndpoint(func(ep map[string]any) { ep["upstream"] = map[string]any{} }), http.StatusBadRequest, "Bad request", "missing an upstream url"},
-		{"no gateways", withEndpoint(func(ep map[string]any) { delete(ep, "gateways") }), http.StatusBadRequest, "Bad request", "at least one gateway"},
 		{
 			"gateway named by UUID", withEndpoint(func(ep map[string]any) { ep["gateways"] = []any{"6f1c2f64-3f7e-4a52-9c1d-0b7a8e2d4c99"} }),
 			http.StatusBadRequest, "Bad request", "not its UUID",

@@ -2548,7 +2548,9 @@ paths:
       tags:
         - MCP Proxies
       summary: Create an MCP proxy
-      description: Creates an MCP proxy and optionally deploys its endpoints to the environments they declare.
+      description: >-
+        Creates an MCP proxy and deploys each endpoint to the gateways it lists. An endpoint that lists none is
+        saved undeployed and can be deployed later with POST /mcp-proxies/{proxyId}/deploy.
       operationId: createMCPProxy
       requestBody:
         required: true
@@ -2716,8 +2718,9 @@ paths:
       description: >-
         Updates an MCP proxy and redeploys dependent MCP mapping artifacts. metadata.name must
         name the proxy in the path. The spec replaces the stored one, so it must carry every
-        field to keep, including at least one endpoint; an endpoint's upstream credentials are
-        the exception and survive being omitted.
+        field to keep, including at least one endpoint. Two fields are the exception: an endpoint's
+        upstream credentials survive being omitted, and so does its gateways list, which keeps the
+        endpoint's placement.
       operationId: updateMCPProxy
       requestBody:
         required: true
@@ -7701,9 +7704,13 @@ components:
           type: array
           description: >-
             Handles (metadata.name) of the egress gateways this endpoint is deployed to; a read
-            returns handles too, and a UUID is refused. A create needs at least
-            one. A PUT replaces the list: a gateway left out is undeployed, and an empty list
-            keeps the endpoint undeployed. An unknown or ingress-only gateway, a gateway listed
+            returns handles too, and a UUID is refused. Absent on a create, or on a PUT for an
+            endpoint the proxy didn't have, saves the endpoint undeployed. Absent on a PUT for an
+            existing endpoint leaves its placement alone. A list replaces the placement: a gateway
+            left out is undeployed, and an empty list undeploys the endpoint everywhere. Declaring
+            it needs ai_gateway:mcp_server:deploy as well as the permission of the write. POST
+            /mcp-proxies/{proxyId}/deploy and /undeploy change it one gateway at a time. An unknown
+            or ingress-only gateway, a gateway listed
             twice, one listed under two endpoints, or two gateways of one environment is refused
             with 400 before anything is written. Placement is fixed once deployed: to move an
             endpoint to another gateway of the same environment, PUT it with an empty list, then

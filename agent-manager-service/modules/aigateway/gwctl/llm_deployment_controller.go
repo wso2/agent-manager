@@ -35,18 +35,24 @@ import (
 type LLMDeploymentController interface {
 	RestoreLLMProviderDeployment(w http.ResponseWriter, r *http.Request)
 	GetLLMProviderDeployments(w http.ResponseWriter, r *http.Request)
+	DeployLLMProvider(w http.ResponseWriter, r *http.Request)
+	UndeployLLMProvider(w http.ResponseWriter, r *http.Request)
 }
 
 type llmDeploymentController struct {
 	deploymentService *gwsvc.LLMProviderDeploymentService
+	// dependents finds the LLM proxies that keep a provider on a gateway.
+	dependents gwsvc.ProviderDependents
 }
 
 // NewLLMDeploymentController creates a new LLM deployment controller
 func NewLLMDeploymentController(
 	deploymentService *gwsvc.LLMProviderDeploymentService,
+	dependents gwsvc.ProviderDependents,
 ) LLMDeploymentController {
 	return &llmDeploymentController{
 		deploymentService: deploymentService,
+		dependents:        dependents,
 	}
 }
 

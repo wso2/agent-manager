@@ -81,6 +81,7 @@ const (
 	MCPServerDelete             = "ai_gateway:mcp_server:delete"
 	MCPServerConfigureGuardrail = "ai_gateway:mcp_server:configure_guardrail"
 	MCPServerConnect            = "ai_gateway:mcp_server:connect"
+	MCPServerDeploy             = "ai_gateway:mcp_server:deploy"
 	MCPServerAPIKeyManage       = "ai_gateway:mcp_server:api_key_manage"
 
 	ScopeCreate = "ai_gateway:scope:create"
@@ -122,7 +123,7 @@ var Actions = []Action{
 	{"llm_provider:delete", "Delete LLM Providers", "Delete an LLM provider"},
 	{"llm_provider:configure_guardrail", "Configure LLM Provider Guardrails", "Configure guardrails, rate limits, and budgets"},
 	{"llm_provider:connect", "Connect LLM Providers", "Connect an agent to an LLM provider"},
-	{"llm_provider:deploy", "Deploy LLM Providers", "Restore an LLM provider to an earlier deployment"},
+	{"llm_provider:deploy", "Deploy LLM Providers", "Deploy, undeploy, and restore an LLM provider"},
 	{"llm_provider:api_key_manage", "Manage LLM Provider API Keys", "Create, update, and delete LLM provider API keys"},
 	{"llm_provider_template:create", "Create LLM Provider Templates", "Create a provider template"},
 	{"llm_provider_template:read", "Read LLM Provider Templates", "View provider templates"},
@@ -140,6 +141,7 @@ var Actions = []Action{
 	{"mcp_server:delete", "Delete MCP Servers", "Delete an MCP server"},
 	{"mcp_server:configure_guardrail", "Configure MCP Server Guardrails", "Configure guardrails on an MCP server"},
 	{"mcp_server:connect", "Connect MCP Servers", "Connect an agent to an MCP server"},
+	{"mcp_server:deploy", "Deploy MCP Servers", "Deploy and undeploy an MCP server's endpoints"},
 	{"mcp_server:api_key_manage", "Manage MCP Server API Keys", "Create, update, and delete MCP server API keys"},
 	{"scope:create", "Create Scopes", "Create a scope"},
 	{"scope:read", "Read Scopes", "View scopes"},
@@ -163,7 +165,7 @@ var (
 	}
 	mcpAll = []string{
 		"mcp_server:create", "mcp_server:read", "mcp_server:update", "mcp_server:delete",
-		"mcp_server:configure_guardrail", "mcp_server:connect", "mcp_server:api_key_manage",
+		"mcp_server:configure_guardrail", "mcp_server:connect", "mcp_server:deploy", "mcp_server:api_key_manage",
 	}
 	scopeAll    = []string{"scope:create", "scope:read", "scope:update", "scope:delete"}
 	proxyAll    = []string{"llm_proxy:create", "llm_proxy:read", "llm_proxy:update", "llm_proxy:delete", "llm_proxy:deploy", "llm_proxy:api_key_manage"}

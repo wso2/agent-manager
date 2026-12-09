@@ -252,10 +252,11 @@ func (s *MCPProxyService) Create(ctx context.Context, orgUUID, createdBy string,
 	if len(req.Endpoints) == 0 {
 		return nil, fmt.Errorf("%w: at least one endpoint is required", httpx.ErrInvalidInput)
 	}
-	if err := s.resolveMCPEndpointGateways(orgUUID, req.Endpoints, false); err != nil {
+	// An endpoint that lists no gateway is saved undeployed; POST /mcp-proxies/{proxyId}/deploy places it later.
+	if err := s.resolveMCPEndpointGateways(orgUUID, req.Endpoints, true); err != nil {
 		return nil, err
 	}
-	if err := validateMCPEndpoints(req.Endpoints, false); err != nil {
+	if err := validateMCPEndpoints(req.Endpoints, true); err != nil {
 		return nil, err
 	}
 	if err := validateMCPSpecVersionsInRequest(req.McpSpecVersion, req.Endpoints); err != nil {
@@ -497,8 +498,11 @@ func (s *MCPProxyService) Update(ctx context.Context, orgUUID, proxyID string, r
 	if len(req.Endpoints) == 0 {
 		return nil, fmt.Errorf("%w: at least one endpoint is required", httpx.ErrInvalidInput)
 	}
-	// An update may leave an endpoint on no gateway: it is kept, undeployed, so it can be moved
-	// to another gateway of the same environment with a later update.
+	// An existing endpoint that omits its gateways keeps the ones it is placed on; one that lists none is kept,
+	// undeployed, so it can be deployed again later.
+	if err := s.keepOmittedEndpointGateways(ctx, orgUUID, handle, req.Endpoints); err != nil {
+		return nil, err
+	}
 	if err := s.resolveMCPEndpointGateways(orgUUID, req.Endpoints, true); err != nil {
 		return nil, err
 	}
@@ -1352,8 +1356,7 @@ func validateMCPProxyDeploymentHandleLengths(proxyHandle string, endpoints []gwm
 // environment maps to at most one endpoint within the proxy. The private-address check on
 // the upstream depends on where the proxy is placed, so it lives in validateMCPEndpointPlacement.
 //
-// unplacedAllowed lets an endpoint target no environment (an update undeploying it); a create
-// places every endpoint.
+// unplacedAllowed lets an endpoint target no environment: it is saved, or kept, undeployed.
 func validateMCPEndpoints(endpoints []gwmodels.MCPProxyEndpointDTO, unplacedAllowed bool) error {
 	if len(endpoints) == 0 {
 		return fmt.Errorf("%w: at least one endpoint is required", httpx.ErrInvalidInput)

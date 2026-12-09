@@ -111,19 +111,27 @@ func resourceStatus(placement []gwmodels.DeploymentSummary, createdBy string, up
 	}
 	gateways := make([]gwspec.DeploymentSummary, 0, len(placement))
 	for _, p := range placement {
-		id, name, status := p.GatewayID.String(), p.GatewayName, string(p.Status)
-		entry := gwspec.DeploymentSummary{GatewayId: id, GatewayName: name, Status: status}
-		if p.DeployedAt != nil {
-			entry.DeployedAt = p.DeployedAt
-		}
-		if p.VHost != "" {
-			vhost := p.VHost
-			entry.Vhost = &vhost
-		}
-		gateways = append(gateways, entry)
+		gateways = append(gateways, DeploymentSummary(p, ""))
 	}
 	status.Gateways = gateways
 	return status
+}
+
+// DeploymentSummary is one gateway's entry as status.gateways and the deploy and undeploy routes report it; endpoint
+// names the MCP proxy endpoint on the gateway, empty for other kinds.
+func DeploymentSummary(p gwmodels.DeploymentSummary, endpoint string) gwspec.DeploymentSummary {
+	entry := gwspec.DeploymentSummary{GatewayId: p.GatewayID.String(), GatewayName: p.GatewayName, Status: string(p.Status)}
+	if p.DeployedAt != nil {
+		entry.DeployedAt = p.DeployedAt
+	}
+	if p.VHost != "" {
+		vhost := p.VHost
+		entry.Vhost = &vhost
+	}
+	if endpoint != "" {
+		entry.Endpoint = &endpoint
+	}
+	return entry
 }
 
 // auditFields returns who created a resource and when it last changed, each nil when unknown.

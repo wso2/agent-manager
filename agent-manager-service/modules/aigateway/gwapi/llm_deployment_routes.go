@@ -25,5 +25,9 @@ import (
 func RegisterLLMDeploymentRoutes(rr Router, ctrl gwctl.LLMDeploymentController) {
 	rr.HandleFuncWithValidationAndAuthz("POST /llm-providers/{providerId}/deployments/restore", gwperm.LLMProviderDeploy,
 		rr.Track("amp.connections.deploy-llm-provider", actionDims("restored-llm-provider-deployment"), ctrl.RestoreLLMProviderDeployment))
+	rr.HandleFuncWithValidationAndAuthz("POST /llm-providers/{providerId}/deploy", gwperm.LLMProviderDeploy,
+		rr.Track("amp.connections.deploy-llm-provider", actionDims("deployed-llm-provider"), ctrl.DeployLLMProvider))
+	rr.HandleFuncWithValidationAndAuthz("POST /llm-providers/{providerId}/undeploy", gwperm.LLMProviderDeploy,
+		rr.Track("amp.connections.deploy-llm-provider", actionDims("undeployed-llm-provider"), ctrl.UndeployLLMProvider))
 	rr.HandleFuncWithValidationAndAuthz("GET /llm-providers/{providerId}/deployments", gwperm.LLMProviderRead, ctrl.GetLLMProviderDeployments)
 }
