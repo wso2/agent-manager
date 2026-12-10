@@ -197,6 +197,70 @@ describe("QuickBudgetDialog", () => {
     expect(hoisted.budgetsRefetch).toHaveBeenCalledTimes(1);
   });
 
+  it("does not create the budget while a typed warning percentage is refused", () => {
+    renderDialog();
+    type(/^Name/, "Finance monthly");
+    type(/^Amount/, "500");
+    const box = () => screen.getByLabelText("Warn at");
+    fireEvent.change(box(), { target: { value: "12.5" } });
+    fireEvent.blur(box());
+    create();
+    expect(hoisted.create).not.toHaveBeenCalled();
+    expect(box()).toHaveValue("12.5");
+    expect(
+      screen.getByText("Enter a whole percentage from 1 to 1000."),
+    ).toBeInTheDocument();
+  });
+
+  it("does not open the full form while a typed warning percentage is refused", () => {
+    renderDialog();
+    const box = () => screen.getByLabelText("Warn at");
+    fireEvent.change(box(), { target: { value: "12.5" } });
+    fireEvent.blur(box());
+    fireEvent.click(screen.getByRole("link", { name: /Advanced create/ }));
+    expect(hoisted.navigate).not.toHaveBeenCalled();
+    expect(hoisted.allowed).toBe(0);
+    expect(box()).toHaveValue("12.5");
+  });
+
+  it("ignores edits made while the budget is being created, and takes them again after a failure", () => {
+    renderDialog();
+    type(/^Name/, "Finance monthly");
+    type(/^Amount/, "500");
+    create();
+    type(/^Amount/, "900");
+    expect(screen.getByLabelText(/^Amount/)).toHaveValue("500");
+    act(() => hoisted.create.mock.calls[0][1].onError({ status: 500, body: { code: "X", message: "Server error" } }));
+    type(/^Amount/, "900");
+    expect(screen.getByLabelText(/^Amount/)).toHaveValue("900");
+  });
+
+  it("does not send a handle the server just refused again, even while the list is stale", () => {
+    renderDialog();
+    type(/^Name/, "Finance monthly");
+    type(/^Amount/, "500");
+    create();
+    const first = hoisted.create.mock.calls[0][0].body.metadata.name;
+    act(() => hoisted.create.mock.calls[0][1].onError({
+        status: 409,
+        body: {
+          code: "BUDGET_ALREADY_EXISTS",
+          message: "Budget already exists",
+          additionalData: { field: "metadata.name" },
+        },
+      }));
+    create();
+    expect(hoisted.create).toHaveBeenCalledTimes(2);
+    expect(hoisted.create.mock.calls[1][0].body.metadata.name).not.toBe(first);
+  });
+
+  it("does not mark Name and Amount with an asterisk", () => {
+    renderDialog();
+    expect(screen.getByLabelText(/^Name/)).not.toBeRequired();
+    expect(screen.getByLabelText(/^Amount/)).not.toBeRequired();
+    expect(screen.queryByText("*")).toBeNull();
+  });
+
   it("warns of a name another budget already has, and still creates it", () => {
     hoisted.budgets = [
       {
@@ -386,6 +450,8 @@ describe("QuickBudgetDialog while the budget is being created", () => {
     expect(onClose).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("link", { name: /Advanced create/ }));
     expect(screen.getByTestId("where")).toHaveTextContent("/org/acme/providers/azure-openai");
+    expect(hoisted.navigate).not.toHaveBeenCalled();
+    expect(hoisted.allowed).toBe(0);
   });
 });
 

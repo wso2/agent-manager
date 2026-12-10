@@ -559,6 +559,78 @@ describe("BudgetWizard input that must not be lost", () => {
     expect(hoisted.create).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps a refused warning percentage and its reason when the step is left and come back", () => {
+    toLimit();
+    const open = () => {
+      if (!screen.queryByLabelText("Warn at"))
+        fireEvent.click(screen.getByText("Alerts and exemptions"));
+    };
+    open();
+    fireEvent.change(screen.getByLabelText("Warn at"), { target: { value: "12.5" } });
+    fireEvent.blur(screen.getByLabelText("Warn at"));
+    fireEvent.click(screen.getByRole("button", { name: "Previous" }));
+    next();
+    open();
+    expect(screen.getByLabelText("Warn at")).toHaveValue("12.5");
+    expect(
+      screen.getByText("Enter a whole percentage from 1 to 1000."),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Create budget" }));
+    expect(hoisted.create).not.toHaveBeenCalled();
+  });
+
+  it("does not go on from Details while a typed label is refused, and goes on once it is cleared", () => {
+    renderWizard();
+    type("Name", "Careful input");
+    const box = () => screen.getByLabelText("Labels");
+    fireEvent.change(box(), { target: { value: "bad!" } });
+    fireEvent.blur(box());
+    next();
+    expect(screen.queryByLabelText("Amount")).toBeNull();
+    expect(box()).toHaveValue("bad!");
+    expect(
+      screen.getByText("Use one word: letters, digits, '.', '_' or '-'."),
+    ).toBeInTheDocument();
+    fireEvent.change(box(), { target: { value: "" } });
+    next();
+    expect(screen.getByLabelText("Amount")).toBeInTheDocument();
+  });
+
+  it("ignores edits made while the budget is being created, and takes them again after a failure", () => {
+    toLimit();
+    fireEvent.click(screen.getByRole("button", { name: "Create budget" }));
+    expect(hoisted.create).toHaveBeenCalledTimes(1);
+    type("Amount", "99");
+    expect(screen.getByLabelText("Amount")).toHaveValue("50");
+    act(() => hoisted.create.mock.calls[0][1].onError({ status: 500, body: { code: "X", message: "Server error" } }));
+    type("Amount", "99");
+    expect(screen.getByLabelText("Amount")).toHaveValue("99");
+  });
+
+  it("does not send a handle the server just refused again, even while the list is stale", () => {
+    toLimit();
+    fireEvent.click(screen.getByRole("button", { name: "Create budget" }));
+    const first = hoisted.create.mock.calls[0][0].body.metadata.name;
+    act(() => hoisted.create.mock.calls[0][1].onError({
+        status: 409,
+        body: {
+          code: "BUDGET_ALREADY_EXISTS",
+          message: "Budget already exists",
+          additionalData: { field: "metadata.name" },
+        },
+      }));
+    // The wizard goes back to the name, where the refusal shows; the user goes on again.
+    next();
+    fireEvent.click(screen.getByRole("button", { name: "Create budget" }));
+    expect(hoisted.create).toHaveBeenCalledTimes(2);
+    expect(hoisted.create.mock.calls[1][0].body.metadata.name).not.toBe(first);
+  });
+
+  it("shows an example in the Block at field", () => {
+    toLimit();
+    expect(screen.getByLabelText("Block at")).toHaveAttribute("placeholder", "e.g. 100");
+  });
+
   it("keeps the exemptions when an added filter counts the same traffic", () => {
     toLimit();
     fireEvent.click(screen.getByText("Alerts and exemptions"));

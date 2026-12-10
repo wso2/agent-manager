@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   Alert,
   Box,
@@ -58,6 +58,7 @@ import {
 } from "../AICostManagement/budgetForm";
 import {
   Channels,
+  NO_DRAFT,
   Segmented,
   Thresholds,
 } from "../AICostManagement/subComponents/BudgetForm";
@@ -98,7 +99,19 @@ export function QuickBudgetDialog({
   const destinations = useListEventDestinations(orgName, true);
   const create = useCreateBudget();
   const [initialForm] = useState<BudgetFormState>(() => formFor(start));
-  const [form, setForm] = useState<BudgetFormState>(initialForm);
+  const [form, setFormState] = useState<BudgetFormState>(initialForm);
+  // Edits made after Create is pressed are not in the request, and would be lost when it
+  // succeeds: the form takes none until the request fails.
+  const savingRef = useRef(false);
+  const setForm: typeof setFormState = (change) => {
+    if (!savingRef.current) setFormState(change);
+  };
+  // Text typed into the Warn at box and refused stays there with its reason; the form neither
+  // creates the budget nor opens the full form without it.
+  const [thresholdsDraft, setThresholdsDraft] = useState(NO_DRAFT);
+  const refused = thresholdsDraft.error !== "";
+  // Handles the server refused as taken, left out of the next try even while the list is stale.
+  const [refusedHandles, setRefusedHandles] = useState<string[]>([]);
   const [submitted, setSubmitted] = useState(false);
   const [serverErrors, setServerErrors] = useState<Record<string, string>>({});
   const set = <K extends keyof BudgetFormState>(
@@ -133,8 +146,11 @@ export function QuickBudgetDialog({
     onClose();
   };
   const taken = useMemo(
-    () => (budgets.data?.budgets ?? []).map((b) => b.metadata.name),
-    [budgets.data],
+    () => [
+      ...(budgets.data?.budgets ?? []).map((b) => b.metadata.name),
+      ...refusedHandles,
+    ],
+    [budgets.data, refusedHandles],
   );
   const channelOptions = (destinations.data?.destinations ?? []).map(
     (d) => d.name,
@@ -142,10 +158,11 @@ export function QuickBudgetDialog({
 
   const save = () => {
     setSubmitted(true);
-    if (Object.keys(validateBudgetForm(form)).length) return;
+    if (refused || Object.keys(validateBudgetForm(form)).length) return;
     const body = budgetFromForm(form, {
       name: handleFor(form.displayName, taken),
     });
+    savingRef.current = true;
     create.mutate(
       { params: { orgName }, body },
       {
@@ -154,8 +171,13 @@ export function QuickBudgetDialog({
           allowNavigation(() => navigate(viewHref(b.metadata.name)));
         },
         onError: (err) => {
-          // A name taken since the list was read: read it again, so Retry gets a free handle.
-          if (isBudgetNameTaken(err)) void budgets.refetch();
+          savingRef.current = false;
+          // A name taken since the list was read: read it again, and leave that handle out of
+          // the next try, so Retry gets a free one.
+          if (isBudgetNameTaken(err)) {
+            void budgets.refetch();
+            setRefusedHandles((h) => [...h, body.metadata.name]);
+          }
           const { field, message } = serverFieldError(err);
           // The dialog has name, amount, period, action and warnings; the rest show above.
           const shown = ["displayName", "amount", "thresholds", "channels"];
@@ -206,7 +228,6 @@ export function QuickBudgetDialog({
           </Stack>
           <TextInput
             label="Name"
-            required
             fullWidth
             value={form.displayName}
             onChange={(e) => set("displayName", e.target.value)}
@@ -224,7 +245,6 @@ export function QuickBudgetDialog({
           <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
             <TextInput
               label="Amount"
-              required
               fullWidth
               value={form.amount}
               onChange={(e) => set("amount", e.target.value)}
@@ -305,6 +325,8 @@ export function QuickBudgetDialog({
                 }));
               }}
               error={errors.thresholds}
+              draft={thresholdsDraft}
+              onDraft={setThresholdsDraft}
             />
           </Box>
           {form.thresholds.length > 0 && (
@@ -337,7 +359,7 @@ export function QuickBudgetDialog({
             // Not while the draft is being created: the full form would offer it again.
             aria-disabled={create.isPending || undefined}
             onClick={(e) => {
-              if (create.isPending) {
+              if (create.isPending || refused) {
                 e.preventDefault();
                 return;
               }
