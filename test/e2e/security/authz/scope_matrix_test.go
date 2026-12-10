@@ -175,6 +175,18 @@ func guardedRoutes(org string) []guardedRoute {
 		// --- Agent identity roles ---------------------------------------------
 		{http.MethodDelete, gwBase + "/agent-identities/roles/" + absentName, []string{"amp:ai_gateway:agent_identity:delete"}},
 
+		// --- Identity providers — where client registration credentials are kept --------
+		{http.MethodGet, "/api/v1/identity-providers", []string{"amp:identity_provider:read"}},
+		{http.MethodPost, "/api/v1/identity-providers", []string{"amp:identity_provider:create"}},
+		{http.MethodPut, "/api/v1/identity-providers/" + absentName, []string{"amp:identity_provider:update"}},
+		{http.MethodDelete, "/api/v1/identity-providers/" + absentName, []string{"amp:identity_provider:delete"}},
+		{http.MethodGet, "/api/v1/oauth2-keys", []string{"amp:oauth2_key:read"}},
+		{http.MethodPost, "/api/v1/oauth2-keys", []string{"amp:oauth2_key:create"}},
+		{http.MethodPut, "/api/v1/oauth2-keys/" + absentName, []string{"amp:oauth2_key:update"}},
+		{http.MethodDelete, "/api/v1/oauth2-keys/" + absentName, []string{"amp:oauth2_key:delete"}},
+		// Issues an access token: read suffices because the caller must also hold the client secret.
+		{http.MethodPost, "/api/v1/oauth2-keys/" + absentName + "/token", []string{"amp:oauth2_key:read"}},
+
 		// --- Catalog ----------------------------------------------------------
 		{http.MethodGet, gwBase + "/catalog", []string{"amp:ai_gateway:catalog:read"}},
 	}

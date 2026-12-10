@@ -1,0 +1,437 @@
+//go:build integration
+
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package tests
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/wso2/agent-manager/agent-manager-service/config"
+	"github.com/wso2/agent-manager/agent-manager-service/db"
+	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
+	"github.com/wso2/agent-manager/agent-manager-service/rbac"
+	"github.com/wso2/agent-manager/agent-manager-service/repositories"
+	"github.com/wso2/agent-manager/agent-manager-service/spec"
+	"github.com/wso2/agent-manager/agent-manager-service/tests/apitestutils"
+	"github.com/wso2/agent-manager/agent-manager-service/wiring"
+)
+
+// dcrServer is an RFC 7591/7592 identity server. It takes the platform's API key at the
+// registration endpoint, rotates each client's registration access token on every call, as
+// Keycloak does, answers a client that no longer exists with 401, as RFC 7592 §2 says, and reads a
+// client back with members of its own beside the ones registered.
+type dcrServer struct {
+	*httptest.Server
+	mu      sync.Mutex
+	clients map[string]*dcrClient
+	next    int
+	// The resource indicators of the last token request.
+	resources []string
+	// The Authorization header of each call to a client's configuration endpoint, so a test can see
+	// which credential a call used rather than only that it succeeded.
+	clientAuth []string
+}
+
+type dcrClient struct {
+	secret, rat string
+	metadata    map[string]any
+}
+
+// dcrJWT is a JWT-shaped access token: {"alg":"RS256","typ":"JWT"}.{"sub":"c"}.signature
+const dcrJWT = "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJjIn0.c2lnbmF0dXJl"
+
+func newDCRServer(t *testing.T) *dcrServer {
+	t.Helper()
+	s := &dcrServer{clients: map[string]*dcrClient{}}
+	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
+	t.Cleanup(s.Close)
+	return s
+}
+
+func (s *dcrServer) serve(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	reply := func(status int, body any) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(body)
+	}
+	auth := r.Header.Get("Authorization")
+	switch {
+	case r.URL.Path == "/.well-known/openid-configuration":
+		reply(http.StatusOK, map[string]any{
+			"issuer": s.URL, "token_endpoint": s.URL + "/token", "registration_endpoint": s.URL + "/register",
+			"authorization_endpoint": s.URL + "/authorize",
+		})
+	case r.URL.Path == "/register" && r.Method == http.MethodPost:
+		if auth != "Bearer platform-key" {
+			reply(http.StatusUnauthorized, map[string]any{"error": "invalid_token", "error_description": "the API key is not accepted"})
+			return
+		}
+		var metadata map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&metadata)
+		s.next++
+		id := fmt.Sprintf("client-%d", s.next)
+		c := &dcrClient{secret: "secret-" + id, rat: "rat-0", metadata: metadata}
+		s.clients[id] = c
+		reply(http.StatusCreated, s.describe(id, c, true))
+	case r.URL.Path == "/register":
+		// GET at the collection: not a client, but the platform's credential is fine here.
+		if auth != "Bearer platform-key" {
+			reply(http.StatusUnauthorized, nil)
+			return
+		}
+		reply(http.StatusMethodNotAllowed, nil)
+	case strings.HasPrefix(r.URL.Path, "/register/"):
+		s.clientAuth = append(s.clientAuth, auth)
+		id := strings.TrimPrefix(r.URL.Path, "/register/")
+		c, ok := s.clients[id]
+		if !ok || (auth != "Bearer "+c.rat && auth != "Bearer platform-key") {
+			reply(http.StatusUnauthorized, map[string]any{"error": "invalid_token"})
+			return
+		}
+		if r.Method == http.MethodDelete {
+			delete(s.clients, id)
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if r.Method == http.MethodPut {
+			var metadata map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&metadata)
+			delete(metadata, "client_id")
+			c.metadata = metadata
+		}
+		c.rat = c.rat + "+"
+		reply(http.StatusOK, s.describe(id, c, false))
+	case r.URL.Path == "/token":
+		_ = r.ParseForm()
+		id, secret, _ := r.BasicAuth()
+		c, ok := s.clients[id]
+		if !ok || c.secret != secret {
+			reply(http.StatusUnauthorized, map[string]any{"error": "invalid_client", "error_description": "client authentication failed"})
+			return
+		}
+		s.resources = r.PostForm["resource"]
+		reply(http.StatusOK, map[string]any{"access_token": dcrJWT, "token_type": "Bearer", "expires_in": 300, "scope": r.PostForm.Get("scope")})
+	default:
+		w.WriteHeader(http.StatusNotFound)
+	}
+}
+
+func (s *dcrServer) describe(id string, c *dcrClient, withSecret bool) map[string]any {
+	out := map[string]any{
+		"client_id": id, "registration_client_uri": s.URL + "/register/" + id, "registration_access_token": c.rat,
+		"subject_type": "public", "require_pushed_authorization_requests": false,
+	}
+	for k, v := range c.metadata {
+		out[k] = v
+	}
+	if withSecret {
+		out["client_secret"] = c.secret
+	}
+	return out
+}
+
+// takeClientAuth returns the credentials the client configuration calls used since the last take.
+func (s *dcrServer) takeClientAuth() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	used := s.clientAuth
+	s.clientAuth = nil
+	return used
+}
+
+// forget drops a client, as an administrator deleting it at the identity server would.
+func (s *dcrServer) forget(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.clients, id)
+}
+
+func (s *dcrServer) has(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.clients[id]
+	return ok
+}
+
+// identityProviderWorld is the identity provider and OAuth2 key API over the real database, with endpoints on
+// loopback allowed as a development install allows them. developer holds the read permissions
+// only; stranger is an admin of another organization.
+type identityProviderWorld struct {
+	admin, developer, stranger http.Handler
+}
+
+func newIdentityProviderWorld(t *testing.T) identityProviderWorld {
+	t.Helper()
+	cfg := config.GetConfig()
+	prev := cfg.IdentityProviderAllowPrivateEndpoints
+	cfg.IdentityProviderAllowPrivateEndpoints = true
+	t.Cleanup(func() { cfg.IdentityProviderAllowPrivateEndpoints = prev })
+	org, handle := freshOrg()
+	other, otherHandle := freshOrg()
+	build := func(auth jwtassertion.Middleware) http.Handler {
+		return apitestutils.MakeAppClientWithDeps(t, wiring.TestClients{
+			PlatformRepository: repositories.NewPlatformRepo(db.GetDB()),
+			SecretMgmtClient:   apitestutils.CreateMockSecretManagementClient(),
+		}, auth)
+	}
+	return identityProviderWorld{
+		admin:     build(signedIn(org, handle, adminScopes())),
+		developer: build(signedIn(org, handle, []rbac.Permission{rbac.IdentityProviderRead, rbac.OAuth2KeyRead})),
+		stranger:  build(signedIn(other, otherHandle, adminScopes())),
+	}
+}
+
+func identityProviderDoc(name string, spec map[string]any) map[string]any {
+	return map[string]any{"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "IdentityProvider", "metadata": map[string]any{"name": name}, "spec": spec}
+}
+
+func oauth2KeyDoc(name, identityProvider string, properties map[string]any) map[string]any {
+	return map[string]any{
+		"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "OAuth2Key", "metadata": map[string]any{"name": name},
+		"spec": map[string]any{"identityProvider": identityProvider, "properties": properties},
+	}
+}
+
+// The identity provider and OAuth2 key routes end to end: an identity provider registered from its discovery
+// document, keys registered on it over DCR and read back live, tokens issued with the secret
+// shown once, the guards on who may do what, and a client deleted at the identity server.
+func TestCoreIdentityProvidersAndOAuth2KeysAPI(t *testing.T) {
+	w := newIdentityProviderWorld(t)
+	idp := newDCRServer(t)
+	const idps, keys = "/api/v1/identity-providers", "/api/v1/oauth2-keys"
+
+	t.Run("discovery fills the endpoints, and says why when it cannot", func(t *testing.T) {
+		found := decodeAs[spec.IdentityProviderDiscoveryResponse](t, mustCall(t, w.admin, http.StatusOK, http.MethodPost, idps+"/discover", map[string]any{"url": idp.URL}))
+		assert.Equal(t, idp.URL+"/token", *found.TokenEndpoint)
+		assert.Equal(t, idp.URL+"/register", *found.RegistrationEndpoint)
+		assert.Equal(t, idp.URL+"/authorize", *found.AuthorizationEndpoint)
+
+		body := mustCall(t, w.admin, http.StatusBadRequest, http.MethodPost, idps+"/discover", map[string]any{"url": idp.URL + "/nowhere"})
+		assert.Contains(t, errorOf(t, body).Message, "discovery endpoint returned status 404")
+		assert.Empty(t, errorOf(t, body).Reason)
+		mustCall(t, w.developer, http.StatusForbidden, http.MethodPost, idps+"/discover", map[string]any{"url": idp.URL})
+	})
+
+	custom := map[string]any{
+		"displayName": "Corporate IdP", "type": "custom", "tokenEndpoint": idp.URL + "/token",
+		"authorizationEndpoint": idp.URL + "/authorize", "description": "The corporate identity server.",
+		"provisioning": map[string]any{
+			"registrationEndpoint": idp.URL + "/register",
+			"auth":                 map[string]any{"method": "api_key", "scheme": "Bearer", "apiKey": "platform-key"},
+		},
+	}
+	t.Run("register identity providers", func(t *testing.T) {
+		created := mustCall(t, w.admin, http.StatusCreated, http.MethodPost, idps, identityProviderDoc("corp", custom))
+		assert.NotContains(t, string(created), "platform-key", "the credential is never returned")
+		doc := decodeAs[spec.IdentityProviderDocument](t, created)
+		assert.True(t, doc.Status.CredentialStored)
+		assert.Equal(t, "custom", doc.Spec.Type)
+		assert.Equal(t, idp.URL+"/authorize", doc.Spec.GetAuthorizationEndpoint())
+		assert.Equal(t, "The corporate identity server.", doc.Spec.GetDescription())
+		assert.NotEmpty(t, doc.Status.KeyProperties, "the key form is built from these")
+
+		mustCall(t, w.admin, http.StatusCreated, http.MethodPost, idps, identityProviderDoc("partner", map[string]any{
+			"displayName": "Partner", "type": "provision", "tokenEndpoint": idp.URL + "/token",
+		}))
+		settings := decodeAs[spec.Settings](t, mustCall(t, w.developer, http.StatusOK, http.MethodGet, "/api/v1/settings", nil))
+		assert.Len(t, settings.IdentityProviderConfiguration, 4)
+
+		page := decodeAs[spec.IdentityProviderListResponse](t, mustCall(t, w.developer, http.StatusOK, http.MethodGet, idps+"?limit=1&offset=1", nil))
+		require.Len(t, page.List, 1)
+		assert.Equal(t, int32(2), *page.Pagination.Total)
+		mustCall(t, w.developer, http.StatusBadRequest, http.MethodGet, idps+"?limit=0", nil)
+		body := mustCall(t, w.admin, http.StatusConflict, http.MethodPost, idps, identityProviderDoc("corp", custom))
+		assert.Equal(t, "An identity provider with that name already exists in this organization.", errorOf(t, body).Message)
+		mustCall(t, w.developer, http.StatusForbidden, http.MethodPost, idps, identityProviderDoc("dev", custom))
+		mustCall(t, w.stranger, http.StatusNotFound, http.MethodGet, idps+"/corp", nil)
+	})
+
+	t.Run("a replace keeps the credential and refuses a new type", func(t *testing.T) {
+		provisioning := map[string]any{"registrationEndpoint": idp.URL + "/register", "auth": map[string]any{"method": "api_key", "scheme": "Bearer"}}
+		renamed := identityProviderDoc("corp", map[string]any{
+			"displayName": "Corporate", "type": "custom", "tokenEndpoint": idp.URL + "/token",
+			"provisioning": provisioning,
+		})
+		doc := decodeAs[spec.IdentityProviderDocument](t, mustCall(t, w.admin, http.StatusOK, http.MethodPut, idps+"/corp", renamed))
+		assert.Equal(t, "Corporate", doc.Spec.DisplayName)
+		assert.True(t, doc.Status.CredentialStored, "a secret left out is kept")
+		assert.Nil(t, doc.Spec.AuthorizationEndpoint, "a replace that leaves it out clears it")
+
+		for _, spec := range []map[string]any{
+			{"displayName": "Corporate", "type": "wso2is", "tokenEndpoint": idp.URL + "/token", "provisioning": provisioning},
+			{"displayName": "Corporate", "type": "provision", "tokenEndpoint": idp.URL + "/token"},
+		} {
+			body := mustCall(t, w.admin, http.StatusConflict, http.MethodPut, idps+"/corp", identityProviderDoc("corp", spec))
+			assert.Contains(t, errorOf(t, body).Message, "cannot be changed after it is created")
+		}
+	})
+
+	var key spec.OAuth2KeyDocument
+	t.Run("a key is registered, its secret shown once", func(t *testing.T) {
+		key = decodeAs[spec.OAuth2KeyDocument](t, mustCall(t, w.admin, http.StatusCreated, http.MethodPost, keys,
+			oauth2KeyDoc("orders", "corp", map[string]any{"client_name": "Orders", "scope": []any{"read"}, "grant_types": []any{"client_credentials"}})))
+		require.NotNil(t, key.Status.ConsumerSecret)
+		assert.Equal(t, "secret-"+key.Status.ConsumerKey, *key.Status.ConsumerSecret)
+		assert.Equal(t, idp.URL+"/token", *key.Status.TokenEndpoint)
+		assert.True(t, idp.has(key.Status.ConsumerKey))
+
+		list := decodeAs[spec.OAuth2KeyListResponse](t, mustCall(t, w.developer, http.StatusOK, http.MethodGet, keys, nil))
+		require.Len(t, list.List, 1)
+		assert.Nil(t, list.List[0].Status.ConsumerSecret)
+		mustCall(t, w.developer, http.StatusForbidden, http.MethodPost, keys, oauth2KeyDoc("dev", "corp", map[string]any{"client_name": "x"}))
+	})
+
+	t.Run("key refusals name the problem", func(t *testing.T) {
+		for _, tc := range []struct {
+			name       string
+			properties map[string]any
+			status     int
+			message    string
+		}{
+			{
+				"required when",
+				map[string]any{"client_name": "x", "token_endpoint_auth_method": "private_key_jwt", "grant_types": []any{"client_credentials"}},
+				http.StatusBadRequest,
+				"jwks_uri is required when token_endpoint_auth_method includes private_key_jwt.",
+			},
+			{"wrong type", map[string]any{"client_name": "x", "scope": "read write", "grant_types": []any{"client_credentials"}}, http.StatusBadRequest, "The scope property must be a list of strings."},
+			{"undeclared", map[string]any{"client_name": "x", "colour": "red", "grant_types": []any{"client_credentials"}}, http.StatusBadRequest, "This identity provider does not accept the properties: colour."},
+			{"no grant", map[string]any{"client_name": "x"}, http.StatusBadRequest, "Missing required properties: grant_types."},
+			{"taken name", map[string]any{"client_name": "x"}, http.StatusConflict, "An OAuth2 key with that name already exists in this organization."},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				name := "orders"
+				if tc.status != http.StatusConflict {
+					name = "refused"
+				}
+				body := mustCall(t, w.admin, tc.status, http.MethodPost, keys, oauth2KeyDoc(name, "corp", tc.properties))
+				assert.Equal(t, tc.message, errorOf(t, body).Message)
+			})
+		}
+		mustCall(t, w.admin, http.StatusNotFound, http.MethodPost, keys, oauth2KeyDoc("nowhere", "absent", map[string]any{"client_name": "x"}))
+	})
+
+	t.Run("a key is read back live, with only the declared properties", func(t *testing.T) {
+		idp.takeClientAuth()
+		for range 2 { // the registration access token rotates on each read
+			got := decodeAs[spec.OAuth2KeyDocument](t, mustCall(t, w.developer, http.StatusOK, http.MethodGet, keys+"/orders", nil))
+			assert.Equal(t, "Orders", got.Spec.Properties["client_name"])
+			assert.Equal(t, []any{"read"}, got.Spec.Properties["scope"])
+			assert.Equal(t, []any{"client_credentials"}, got.Spec.Properties["grant_types"])
+			assert.NotContains(t, got.Spec.Properties, "subject_type", "the identity server's own members stay out")
+		}
+		// Each read used the token the one before it was issued: the rotation was stored, and nothing
+		// fell back to the platform's credential.
+		used := idp.takeClientAuth()
+		require.Len(t, used, 2)
+		for _, auth := range used {
+			assert.True(t, strings.HasPrefix(auth, "Bearer rat-"), "a registration access token, not the platform's key: %q", auth)
+		}
+		assert.Equal(t, used[0]+"+", used[1], "the second read used the token the first one returned")
+		mustCall(t, w.stranger, http.StatusNotFound, http.MethodGet, keys+"/orders", nil)
+	})
+
+	t.Run("tokens", func(t *testing.T) {
+		if key.Status == nil || key.Status.ConsumerSecret == nil {
+			// The subtests are the steps of one lifecycle, in order; this one uses the key an earlier step registers.
+			t.Skip(`needs the key "a key is registered, its secret shown once" creates: run the whole test`)
+		}
+		secret := *key.Status.ConsumerSecret
+		token := decodeAs[spec.OAuth2KeyTokenResponse](t, mustCall(t, w.developer, http.StatusOK, http.MethodPost, keys+"/orders/token",
+			map[string]any{"consumerSecret": secret, "scopes": []string{"read"}, "resources": []string{"https://api.example.com/orders"}}))
+		assert.Equal(t, dcrJWT, token.AccessToken)
+		assert.Equal(t, []string{"read"}, token.Scopes)
+		assert.Equal(t, []string{"https://api.example.com/orders"}, idp.resources, "RFC 8707 resource indicators reach the token endpoint")
+		mustCall(t, w.developer, http.StatusBadRequest, http.MethodPost, keys+"/orders/token",
+			map[string]any{"consumerSecret": secret, "resources": []string{"relative/path"}})
+
+		body := mustCall(t, w.developer, http.StatusBadRequest, http.MethodPost, keys+"/orders/token", map[string]any{"consumerSecret": "wrong"})
+		assert.Contains(t, errorOf(t, body).Message, "invalid_client: client authentication failed")
+		mustCall(t, w.developer, http.StatusBadRequest, http.MethodPost, keys+"/orders/token", map[string]any{"consumerSecret": secret, "validityPeriod": 0})
+		mustCall(t, w.stranger, http.StatusNotFound, http.MethodPost, keys+"/orders/token", map[string]any{"consumerSecret": secret})
+	})
+
+	t.Run("a key is updated at the identity provider", func(t *testing.T) {
+		update := oauth2KeyDoc("orders", "corp", map[string]any{"client_name": "Orders v2", "scope": []any{"read", "write"}, "grant_types": []any{"client_credentials"}})
+		mustCall(t, w.developer, http.StatusForbidden, http.MethodPut, keys+"/orders", update)
+		got := decodeAs[spec.OAuth2KeyDocument](t, mustCall(t, w.admin, http.StatusOK, http.MethodPut, keys+"/orders", update))
+		assert.Equal(t, "Orders v2", got.Status.DisplayName)
+		assert.Equal(t, []any{"read", "write"}, got.Spec.Properties["scope"])
+		read := decodeAs[spec.OAuth2KeyDocument](t, mustCall(t, w.developer, http.StatusOK, http.MethodGet, keys+"/orders", nil))
+		assert.Equal(t, "Orders v2", read.Spec.Properties["client_name"], "the identity server holds the new properties")
+
+		body := mustCall(t, w.admin, http.StatusConflict, http.MethodPut, keys+"/orders",
+			oauth2KeyDoc("orders", "partner", map[string]any{"client_name": "x", "consumerKey": "p-9"}))
+		assert.Contains(t, errorOf(t, body).Message, "stays on the identity provider it was created on")
+		// A valid update in every other way, so only the name in the document can refuse it.
+		renamed := mustCall(t, w.admin, http.StatusBadRequest, http.MethodPut, keys+"/orders", oauth2KeyDoc("other", "corp",
+			map[string]any{"client_name": "Orders v2", "scope": []any{"read", "write"}, "grant_types": []any{"client_credentials"}}))
+		assert.Contains(t, errorOf(t, renamed).Message, "metadata.name does not match")
+	})
+
+	t.Run("a provision identity provider records clients by ID", func(t *testing.T) {
+		mustCall(t, w.admin, http.StatusCreated, http.MethodPost, keys, oauth2KeyDoc("partner-sync", "partner", map[string]any{"client_name": "Sync", "consumerKey": "p-1"}))
+		mustCall(t, w.admin, http.StatusConflict, http.MethodPost, keys, oauth2KeyDoc("partner-again", "partner", map[string]any{"client_name": "Again", "consumerKey": "p-1"}))
+
+		filtered := decodeAs[spec.OAuth2KeyListResponse](t, mustCall(t, w.developer, http.StatusOK, http.MethodGet, keys+"?identityProvider=partner", nil))
+		require.Len(t, filtered.List, 1)
+		assert.Equal(t, "partner-sync", filtered.List[0].Metadata.Name)
+		assert.Equal(t, int32(1), *filtered.Pagination.Total)
+
+		renamed := decodeAs[spec.OAuth2KeyDocument](t, mustCall(t, w.admin, http.StatusOK, http.MethodPut, keys+"/partner-sync",
+			oauth2KeyDoc("partner-sync", "partner", map[string]any{"client_name": "Sync (EU)", "consumerKey": "p-1"})))
+		assert.Equal(t, "Sync (EU)", renamed.Status.DisplayName)
+		mustCall(t, w.admin, http.StatusNoContent, http.MethodDelete, keys+"/partner-sync", nil)
+	})
+
+	t.Run("a client deleted at the identity server", func(t *testing.T) {
+		gone := decodeAs[spec.OAuth2KeyDocument](t, mustCall(t, w.admin, http.StatusCreated, http.MethodPost, keys,
+			oauth2KeyDoc("gone", "corp", map[string]any{"client_name": "Gone", "grant_types": []any{"client_credentials"}})))
+		idp.forget(gone.Status.ConsumerKey)
+
+		body := mustCall(t, w.admin, http.StatusNotFound, http.MethodGet, keys+"/gone", nil)
+		assert.Contains(t, errorOf(t, body).Message, "The client no longer exists at the identity provider. Delete this key")
+		mustCall(t, w.admin, http.StatusNotFound, http.MethodPost, keys+"/gone/token", map[string]any{"consumerSecret": *gone.Status.ConsumerSecret})
+		mustCall(t, w.admin, http.StatusNoContent, http.MethodDelete, keys+"/gone", nil)
+	})
+
+	t.Run("deleting", func(t *testing.T) {
+		body := mustCall(t, w.admin, http.StatusConflict, http.MethodDelete, idps+"/corp", nil)
+		assert.Equal(t, "OAuth2 keys still use this identity provider. Delete them first.", errorOf(t, body).Message)
+		mustCall(t, w.developer, http.StatusForbidden, http.MethodDelete, keys+"/orders", nil)
+
+		mustCall(t, w.admin, http.StatusNoContent, http.MethodDelete, keys+"/orders", nil)
+		assert.False(t, idp.has(key.Status.ConsumerKey), "the client is deleted at the identity server first")
+		mustCall(t, w.admin, http.StatusNotFound, http.MethodDelete, keys+"/orders", nil)
+
+		mustCall(t, w.admin, http.StatusNoContent, http.MethodDelete, idps+"/corp", nil)
+		mustCall(t, w.admin, http.StatusNoContent, http.MethodDelete, idps+"/partner", nil)
+		mustCall(t, w.admin, http.StatusNotFound, http.MethodGet, idps+"/corp", nil)
+	})
+}

@@ -34,11 +34,13 @@ vi.mock("../../acp-core/hooks/telemetry", () => ({
 vi.mock("../apis/llm-providers", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   listLLMDeployments: vi.fn(),
+  listLLMProviderAPIKeys: vi.fn(),
 }));
 
-import { listLLMDeployments } from "../apis/llm-providers";
-import { useListLLMDeployments } from "./llm-providers";
+import { listLLMDeployments, listLLMProviderAPIKeys } from "../apis/llm-providers";
+import { llmProviderAPIKeyName, useListLLMDeployments, useLLMProvidersAPIKeys } from "./llm-providers";
 import { POLL_INTERVAL } from "../../shared/utils";
+import { renderHook, waitFor } from "../../test-utils/render-hook";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -71,5 +73,50 @@ describe("useListLLMDeployments", () => {
     const query = qc.getQueryCache().find({ queryKey: ["llm-deployments", params, undefined] })!;
     const refetchInterval = query.observers[0].options.refetchInterval;
     expect(typeof refetchInterval === "function" ? refetchInterval(query) : refetchInterval).toBe(interval);
+  });
+});
+
+describe("useLLMProvidersAPIKeys", () => {
+  it("lists every provider's keys, each tagged with its provider", async () => {
+    vi.mocked(listLLMProviderAPIKeys).mockImplementation(async ({ providerId }) =>
+      ({ keys: [{ name: `${providerId}-key` }] }) as never,
+    );
+    const hook = await renderHook(() => useLLMProvidersAPIKeys("o", ["openai", "anthropic"]));
+    unmount = hook.unmount;
+    await waitFor(() => !hook.result.current.isLoading);
+    expect(hook.result.current.isError).toBe(false);
+    expect(hook.result.current.keys).toEqual([
+      { name: "openai-key", providerId: "openai" },
+      { name: "anthropic-key", providerId: "anthropic" },
+    ]);
+    expect(hook.client.getQueryData(["llm-provider-api-keys", "o", "openai"])).toEqual({ keys: [{ name: "openai-key" }] });
+  });
+
+  it("says when one provider's keys cannot be read, and lists the rest", async () => {
+    vi.mocked(listLLMProviderAPIKeys).mockImplementation(async ({ providerId }) => {
+      if (providerId === "broken") throw new Error("HTTP error! status: 500");
+      return { keys: [{ name: "k" }] } as never;
+    });
+    const hook = await renderHook(() => useLLMProvidersAPIKeys("o", ["broken", "openai"]));
+    unmount = hook.unmount;
+    await waitFor(() => !hook.result.current.isLoading);
+    expect(hook.result.current.isError).toBe(true);
+    expect(hook.result.current.keys).toEqual([{ name: "k", providerId: "openai" }]);
+  });
+
+  it("asks for nothing without an organization", async () => {
+    vi.mocked(listLLMProviderAPIKeys).mockClear();
+    const hook = await renderHook(() => useLLMProvidersAPIKeys(undefined, ["openai"]));
+    unmount = hook.unmount;
+    expect(hook.result.current.keys).toEqual([]);
+    expect(listLLMProviderAPIKeys).not.toHaveBeenCalled();
+  });
+});
+
+describe("llmProviderAPIKeyName", () => {
+  it("names the provider and differs each time", () => {
+    const first = llmProviderAPIKeyName("openai");
+    expect(first).toMatch(/^provider-openai-[a-z0-9]+$/);
+    expect(llmProviderAPIKeyName("openai")).not.toBe(first);
   });
 });
