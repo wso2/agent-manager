@@ -6,8 +6,7 @@
 # Images, host ports and ThunderID's and the gateway's own settings are
 # Compose's, in .env (optional). What amp-api needs of them, docker-compose.yml
 # passes as STACK_* variables, read below as ${env:STACK_...:-default}.
-# server.public_url and thunder.base_url repeat AMP_API_PORT, THUNDER_HOST and
-# THUNDER_PORT: change them together.
+# server.public_url repeats AMP_API_PORT: change them together.
 #
 # Secrets other than the admin password (admin unless set below) are
 # generated on first start and kept in the amp-secrets volume.
@@ -48,9 +47,10 @@ auth:
 #   audience: amp
 
 thunder:
-  # ThunderID as browsers see it, and the issuer of its tokens: THUNDER_HOST
-  # and THUNDER_PORT in .env.
-  base_url: http://thunder.amp.localhost:8080
+  # ThunderID as browsers see it, and the issuer of its tokens:
+  # THUNDER_PUBLIC_URL in .env (default http://THUNDER_HOST:THUNDER_PORT), the
+  # URL ThunderID and the gateway use too.
+  base_url: ${env:STACK_THUNDER_PUBLIC_URL:-http://thunder.amp.localhost:8080}
   # Where amp-api dials it: the thunder service on THUNDER_PORT.
   resolve_to_host: ${env:STACK_THUNDER_DIAL:-thunder:8080}
 

@@ -146,6 +146,7 @@ const composeFile = "../../deployments/standalone/amp.yaml"
 // composeStack is what docker-compose.yml works out from .env for amp-api,
 // and the amp.yaml setting each one fills, with its default.
 var composeStack = []struct{ env, key, def, set string }{
+	{"STACK_THUNDER_PUBLIC_URL", "THUNDER_BASE_URL", "http://thunder.amp.localhost:8080", "http://idp.amp.localhost:8081"},
 	{"STACK_THUNDER_DIAL", "THUNDER_RESOLVE_TO_HOST", "thunder:8080", "thunder:8081"},
 	{"STACK_CONSOLE_ORIGIN", "CORS_ALLOWED_ORIGIN", "http://localhost:3000", "http://localhost:3001"},
 	{"STACK_GATEWAY_CONTROL_PLANE_URL", "CONSOLE_GATEWAY_CONTROL_PLANE_URL", "https://localhost:9243", "https://localhost:9244"},
@@ -184,7 +185,6 @@ func TestComposeConfigFile(t *testing.T) {
 	want := map[string]string{
 		"SERVER_PUBLIC_URL":       "http://localhost:9000",
 		"INTERNAL_SERVER_PORT":    "9243",
-		"THUNDER_BASE_URL":        "http://thunder.amp.localhost:8080",
 		"AUTH_MODE":               "file",
 		"FILE_AUTH_USERS_PATH":    "/amp/fileauth/users.yaml",
 		"SECRET_MANAGER_PROVIDER": "unsupported",

@@ -19,7 +19,8 @@
 name: amp-lite
 
 # ThunderID's own settings; thunder/entrypoint.sh renders its configuration
-# from them. Its public URL must be amp.yaml's thunder.base_url.
+# from them. amp-api (amp.yaml's thunder.base_url) and gateway-config are
+# given the same public URL.
 x-thunder: &thunder
   image: ${THUNDER_IMAGE:-ghcr.io/thunder-id/thunderid:1.0.2}
   environment: &thunder-env
@@ -127,6 +128,7 @@ services:
       # boot.
       AMP_MODULES: ${AMP_MODULES:-ai-gateway}
       # What amp.yaml reads of .env (${env:STACK_...}).
+      STACK_THUNDER_PUBLIC_URL: ${THUNDER_PUBLIC_URL:-http://${THUNDER_HOST:-thunder.amp.localhost}:${THUNDER_PORT:-8080}}
       STACK_THUNDER_DIAL: thunder:${THUNDER_PORT:-8080}
       STACK_CONSOLE_ORIGIN: http://localhost:${CONSOLE_PORT:-3000}
       STACK_GATEWAY_VHOST: http://${GATEWAY_HOST:-default-default.gateway.localhost}:${GATEWAY_PORT:-19080}
