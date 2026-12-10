@@ -322,22 +322,6 @@ if ! kubectl version > /dev/null 2>&1; then
     exit 1
 fi
 
-# A private-registry environment needs the image pull secret in the namespace
-# OpenChoreo runs THIS environment's evaluation workflows in ("workflows-<env>"),
-# because the evaluation job's pod runs there rather than in the extension
-# chart's release namespace. The chart references the secret but does not create
-# it, so each new environment needs its own copy. Idempotent, and a no-op for a
-# public install.
-if declare -F amp_registry_is_private >/dev/null 2>&1 && amp_registry_is_private; then
-    echo "⏳ Creating image pull secret in workflows-${ENV_NAME}..."
-    if amp_create_pull_secret "workflows-${ENV_NAME}"; then
-        echo "✅ Image pull secret created in workflows-${ENV_NAME}"
-    else
-        echo "❌ Failed to create the image pull secret in workflows-${ENV_NAME}" >&2
-        exit 1
-    fi
-fi
-
 # A gateway extension chart in the private registry is pulled by helm on this
 # machine, which neither the pull secret nor a node's registry config covers, so
 # sign helm in with the same credentials. amp_registry_helm_login only acts when
@@ -362,6 +346,23 @@ case "$CHART_REF" in
         fi
         ;;
 esac
+
+# A private-registry environment needs the image pull secret in the namespace
+# OpenChoreo runs THIS environment's evaluation workflows in ("workflows-<env>"),
+# because the evaluation job's pod runs there rather than in the extension
+# chart's release namespace. The chart references the secret but does not create
+# it, so each new environment needs its own copy. Idempotent, and a no-op for a
+# public install. Created after the helm sign-in above: when that asks for the
+# token, the Secret uses it, not the install's older copy.
+if declare -F amp_registry_is_private >/dev/null 2>&1 && amp_registry_is_private; then
+    echo "⏳ Creating image pull secret in workflows-${ENV_NAME}..."
+    if amp_create_pull_secret "workflows-${ENV_NAME}"; then
+        echo "✅ Image pull secret created in workflows-${ENV_NAME}"
+    else
+        echo "❌ Failed to create the image pull secret in workflows-${ENV_NAME}" >&2
+        exit 1
+    fi
+fi
 
 # --- Resolve chart version ---
 # Resolve the latest OCI version or use the pinned CHART_VERSION. After the
