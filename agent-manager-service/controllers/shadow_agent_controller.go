@@ -909,6 +909,9 @@ func writeShadowError(w http.ResponseWriter, r *http.Request, err error, fallbac
 	case errors.Is(err, audit.ErrRecorderUnavailable):
 		logger.GetLogger(r.Context()).Error(fallback, "error", err)
 		utils.WriteErrorResponse(w, http.StatusServiceUnavailable, "Audit trail unavailable; the change was not applied")
+	case errors.Is(err, utils.ErrShadowScanCommandLimit):
+		utils.WriteErrorResponse(w, http.StatusTooManyRequests,
+			"Too many scan commands in the last minute, at most 5 per source and 20 per organization. Try again in a minute")
 	case errors.Is(err, utils.ErrShadowScanCommandUnavailable):
 		utils.WriteErrorResponse(w, http.StatusServiceUnavailable, err.Error())
 	case errors.Is(err, utils.ErrServiceUnavailable):

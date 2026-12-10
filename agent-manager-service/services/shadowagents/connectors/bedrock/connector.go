@@ -79,6 +79,7 @@ func (c *Connector) Provider() string { return models.ShadowProviderBedrock }
 func (c *Connector) Scan(ctx context.Context, conn sa.Connection) *sa.Result {
 	s := newScan(c, conn)
 	s.calls = sa.NewCallsFor(ctx)
+	s.fs = sa.NewFindingsFor(ctx)
 	s.run(ctx)
 	res := &sa.Result{Findings: s.fs.All(), Calls: s.calls.Results()}
 	c.logger.Info("Shadow agent discovery Bedrock scan finished",

@@ -61,7 +61,7 @@ func NewHTTPClient(rt http.RoundTripper) *http.Client {
 		rt = http.DefaultTransport
 	}
 	return &http.Client{
-		Transport:     rt,
+		Transport:     maxBody{next: rt},
 		Timeout:       DefaultRequestTimeout,
 		CheckRedirect: sameOriginRedirect,
 	}
@@ -90,7 +90,7 @@ func NewPublicHTTPClient() *http.Client {
 			return conn, withoutHostDetail(err)
 		}
 	}
-	client.Transport = httpsOnly{next: client.Transport}
+	client.Transport = maxBody{next: httpsOnly{next: client.Transport}}
 	publicRedirect := client.CheckRedirect
 	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		if err := sameOriginRedirect(req, via); err != nil {
@@ -112,6 +112,75 @@ func (t httpsOnly) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, ErrPlainHTTP
 	}
 	return t.next.RoundTrip(req)
+}
+
+// ErrResponseTooLarge is the error reading a reply returns past MaxJSONBody
+// bytes.
+var ErrResponseTooLarge error = responseTooLarge{}
+
+// responseTooLarge is ErrResponseTooLarge. The Azure SDK does not retry it
+// (NonRetriable), since the same reply would be too large again.
+type responseTooLarge struct{}
+
+func (responseTooLarge) Error() string { return "response larger than the allowed size" }
+func (responseTooLarge) NonRetriable() {}
+
+// maxBody stops reading every reply after MaxJSONBody bytes or
+// MaxReplyObjects JSON objects. It is part of the transport, so it also
+// bounds the replies the AWS, Azure and Microsoft Entra SDKs read and decode
+// themselves.
+type maxBody struct{ next http.RoundTripper }
+
+func (t maxBody) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := t.next.RoundTrip(req)
+	if resp != nil && resp.Body != nil {
+		resp.Body = &limitedBody{body: resp.Body}
+	}
+	return resp, err
+}
+
+// limitedBody is a reply body that fails with ErrResponseTooLarge past
+// MaxJSONBody bytes, and with ErrTooManyObjects past MaxReplyObjects
+// objects. It sees the body after the transport has decompressed it, so a
+// compressed reply counts at its full size.
+type limitedBody struct {
+	body    io.ReadCloser
+	read    int64
+	objects objectCounter
+}
+
+func (b *limitedBody) Read(p []byte) (int, error) {
+	n, err := b.body.Read(p)
+	b.read += int64(n)
+	// Check 1: the reply is larger than any reply may be. The bytes past the
+	// limit are not handed back.
+	if b.read > MaxJSONBody {
+		return n - int(min(b.read-MaxJSONBody, int64(n))), ErrResponseTooLarge
+	}
+	// Check 2: the reply holds more objects than any reply may hold.
+	b.objects.add(p[:n])
+	if b.objects.n > MaxReplyObjects {
+		return n, ErrTooManyObjects
+	}
+	return n, err
+}
+
+func (b *limitedBody) Close() error { return b.body.Close() }
+
+// TooLargeCallError returns the call error for a reply larger than
+// MaxJSONBody or holding more than MaxReplyObjects objects, or nil when err
+// is neither. Like NotPublicCallError, it matches the text too, for SDKs
+// that keep only the text of the error they wrap.
+func TooLargeCallError(err error) *CallError {
+	if err == nil {
+		return nil
+	}
+	for _, limit := range []error{ErrResponseTooLarge, ErrTooManyObjects} {
+		if errors.Is(err, limit) || strings.Contains(err.Error(), limit.Error()) {
+			return &CallError{Outcome: models.ShadowCallFailed, Message: limit.Error()}
+		}
+	}
+	return nil
 }
 
 // NotPublicCallError returns the call error for an endpoint the public-only
@@ -255,11 +324,14 @@ func (a *API) DoJSON(ctx context.Context, r Request, out any) error {
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, MaxJSONBody+1))
+	if ce := TooLargeCallError(err); ce != nil {
+		return ce
+	}
 	if err != nil {
 		return &CallError{Outcome: models.ShadowCallFailed, Message: ScrubText("reading the response: " + err.Error())}
 	}
 	if len(body) > MaxJSONBody {
-		return &CallError{Outcome: models.ShadowCallFailed, Message: "response larger than the allowed size"}
+		return &CallError{Outcome: models.ShadowCallFailed, Message: ErrResponseTooLarge.Error()}
 	}
 	if out == nil {
 		return nil

@@ -607,3 +607,45 @@ func TestArnHelpers(t *testing.T) {
 	assert.Equal(t, "eu-west-1", arnRegion(rtEU, "us-east-1"))
 	assert.Equal(t, "us-east-1", arnRegion("not-an-arn", "us-east-1"))
 }
+
+// The AWS SDK reads a whole reply with no limit of its own. A reply larger
+// than sa.MaxJSONBody is stopped by the shared HTTP client, so the call fails
+// instead of filling the service's memory.
+func TestScanStopsAReplyLargerThanMaxJSONBody(t *testing.T) {
+	h := newHarness(t)
+	big := `{"agentRuntimes":[` + strings.Repeat(" ", sa.MaxJSONBody+1<<20) + `]}`
+	h.fake.failWith("ListAgentRuntimes", fakeErr{raw: big})
+	res := h.scan(t, h.conn())
+
+	got := call(res, callListRuntimes)
+	assert.Equal(t, models.ShadowCallFailed, got.Outcome)
+	assert.Equal(t, "failed: response larger than the allowed size", got.Message)
+	assert.Len(t, h.fake.requests("ListAgentRuntimes"), 1, "a reply too large is not asked for again")
+}
+
+// A reply holding more than sa.MaxReplyObjects objects is stopped by the
+// shared HTTP client before the AWS SDK decodes it.
+func TestScanStopsAReplyOfTooManyObjects(t *testing.T) {
+	h := newHarness(t)
+	many := `{"agentRuntimes":[` + strings.TrimSuffix(strings.Repeat("{},", sa.MaxReplyObjects+1), ",") + `]}`
+	h.fake.failWith("ListAgentRuntimes", fakeErr{raw: many})
+	res := h.scan(t, h.conn())
+
+	got := call(res, callListRuntimes)
+	assert.Equal(t, models.ShadowCallFailed, got.Outcome)
+	assert.Equal(t, "failed: the response holds more than 250000 items, so it was not read", got.Message)
+	assert.Len(t, h.fake.requests("ListAgentRuntimes"), 1, "the reply is not asked for again")
+}
+
+// The listing stops once the scan keeps no more agents, and an agent that
+// was not kept is not read further.
+func TestScanKeepsNoMoreAgentsThanTheLimit(t *testing.T) {
+	h := newHarness(t)
+	limit := sa.NewAgentLimit(1).ForSource()
+	res := h.c.Scan(sa.WithAgentLimit(context.Background(), limit), h.conn())
+
+	assert.Len(t, res.Findings, 1)
+	assert.True(t, limit.Reached())
+	reads := len(h.fake.requests("GetAgentRuntime")) + len(h.fake.requests("GetAgent"))
+	assert.LessOrEqual(t, reads, 1, "only the kept agent is read further")
+}

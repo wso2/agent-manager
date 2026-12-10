@@ -319,10 +319,13 @@ agentManagerService:
       # public registry and needs no sign-in: global.ampImageRegistry does not
       # apply. The tag is the runner's own version ("agent-discovery-scanner" in
       # .github/release-config.json), not the release's. A mirror can set
-      # repository and tag.
+      # repository and tag. The digest pins the command to the image published
+      # for that tag; a mirror that rebuilds the image sets its own digest, or
+      # "" to use the tag alone.
       image:
         repository: ghcr.io/wso2/amp-agent-discovery-scanner
         tag: "0.1.1"
+        digest: "sha256:c72f6734ac5d23d76b1d950f57f93f8e7c5251009e9e95e276c38e2b0edeb7ae"
       # RFC 8707 resource indicator the scan token is requested for
       # (AMP_SHADOW_RUNNER_RESOURCE). Empty requests none. When set,
       # keyManager.audience must admit it.

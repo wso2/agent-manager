@@ -400,8 +400,8 @@ def scan_token(
             expires_at = token_expiry(value)
         except ScanTokenError:
             return (
-                "That is not a scan token. Enter only the token, the part after AMP_SCAN_TOKEN= in the "
-                "command from Agent Manager, or press Ctrl+C and run that command as it is."
+                "That is not a scan token. Paste the scan token Agent Manager shows under the command, "
+                "with its copy button, or press Ctrl+C and generate the command again."
             )
         if expires_at.timestamp() <= now():
             return "The scan token has expired. Generate the command again in Agent Manager."

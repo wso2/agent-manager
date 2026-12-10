@@ -120,7 +120,7 @@ describe("buildScanCommand", () => {
         `  --user "$(id -u):$(id -g)" \\`,
         `  -v "$PWD:/out" \\`,
         "  -e AMP_URL=<amp-url> \\",
-        "  -e AMP_SCAN_TOKEN=<scan-token> \\",
+        "  -e AMP_SCAN_TOKEN \\",
         "  <scanner-image> scan \\",
         "  --scan-id <scan-id> \\",
         "  --github-org <organization> \\",
@@ -207,49 +207,33 @@ describe("buildScanCommand", () => {
       image: "ghcr.io/wso2/scanner:1.0",
     };
 
-    it("is shown as a fixed number of dots", () => {
-      const shown = buildScanCommand(github, input, direct, issued);
-      expect(MASKED_TOKEN).toBe("••••••••");
-      expect(shown).toContain(`-e AMP_SCAN_TOKEN=${MASKED_TOKEN} \\`);
-      expect(shown).not.toContain("tok.en-1");
-      const long = buildScanCommand(github, input, direct, { ...issued, token: "x".repeat(900) });
-      expect(long).toContain(`-e AMP_SCAN_TOKEN=${MASKED_TOKEN} \\`);
-      expect(shown).toContain("-e AMP_URL=https://amp.example.com \\");
-      expect(shown).toContain("ghcr.io/wso2/scanner:1.0 scan \\");
-      expect(shown).toContain("--scan-id s9 \\");
-      expect(shown).not.toMatch(/<[a-z-]+>/);
+    // The command passes the bare variable; the scan asks for the token.
+    it("is never in the issued command, which passes the bare variable", () => {
+      const cmd = buildScanCommand(github, input, direct, issued);
+      expect(cmd).toContain("-e AMP_SCAN_TOKEN \\");
+      expect(cmd).not.toMatch(/AMP_SCAN_TOKEN=/);
+      expect(cmd).not.toContain("tok.en-1");
+      expect(cmd).not.toContain(MASKED_TOKEN);
+      expect(cmd).toContain("-e AMP_URL=https://amp.example.com \\");
+      expect(cmd).toContain("ghcr.io/wso2/scanner:1.0 scan \\");
+      expect(cmd).toContain("--scan-id s9 \\");
+      expect(cmd).not.toMatch(/<[a-z-]+>/);
     });
 
-    it("is in the copied command, which differs from the shown one only there", () => {
-      const shown = buildScanCommand(github, input, direct, issued);
-      const copied = buildScanCommand(github, input, direct, issued, true);
-      expect(copied).toContain("-e AMP_SCAN_TOKEN=tok.en-1 \\");
-      expect(copied).not.toContain(MASKED_TOKEN);
-      expect(copied.replace("tok.en-1", MASKED_TOKEN)).toBe(shown);
-    });
-
-    it("is shell-quoted in the copied command", () => {
-      const odd = { ...issued, token: "a b'$(c)" };
-      expect(buildScanCommand(github, input, direct, odd, true)).toContain(
-        `-e AMP_SCAN_TOKEN='a b'\\''$(c)' \\`,
+    it("leaves the command the same with or without an issued token", () => {
+      const noToken = { ...issued, token: undefined };
+      expect(buildScanCommand(github, input, direct, noToken)).toBe(
+        buildScanCommand(github, input, direct, issued),
       );
     });
 
-    it("falls back to a bare variable when the issued scan has none", () => {
-      const noToken = { ...issued, token: undefined };
-      for (const reveal of [false, true]) {
-        const cmd = buildScanCommand(github, input, direct, noToken, reveal);
-        expect(cmd).toContain("-e AMP_SCAN_TOKEN \\");
-        expect(cmd).not.toMatch(/AMP_SCAN_TOKEN=/);
-      }
+    it("is shown as a fixed number of dots in its own field", () => {
+      expect(MASKED_TOKEN).toBe("•".repeat(48));
     });
 
     it("is never in a command without direct upload", () => {
-      for (const reveal of [false, true]) {
-        const cmd = buildScanCommand(github, input, off, issued, reveal);
-        expect(cmd).not.toMatch(/AMP_URL|AMP_SCAN_TOKEN|tok\.en-1/);
-        expect(cmd).not.toContain(MASKED_TOKEN);
-      }
+      const cmd = buildScanCommand(github, input, off, issued);
+      expect(cmd).not.toMatch(/AMP_URL|AMP_SCAN_TOKEN|tok\.en-1/);
     });
   });
 });

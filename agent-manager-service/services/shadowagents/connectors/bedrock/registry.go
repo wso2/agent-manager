@@ -63,7 +63,9 @@ func (s *scan) registryRecords(ctx context.Context, rc *regionClients, registryI
 	p := reg.NewListRegistryRecordsPaginator(rc.registry, &reg.ListRegistryRecordsInput{
 		RegistryId: aws.String(registryID), Filters: nil, MaxResults: aws.Int32(pageSize), NextToken: nil,
 	})
-	n, err := paginate(ctx, maxPages, p.HasMorePages, func(ctx context.Context) (int, error) {
+	// The listing stops once the scan keeps no more agents.
+	hasMore := func() bool { return p.HasMorePages() && !s.fs.LimitReached() }
+	n, err := paginate(ctx, maxPages, hasMore, func(ctx context.Context) (int, error) {
 		out, err := p.NextPage(ctx)
 		if err != nil {
 			return 0, err

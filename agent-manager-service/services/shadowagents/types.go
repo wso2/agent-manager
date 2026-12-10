@@ -153,6 +153,8 @@ func toInt64(v any) (int64, bool) {
 type Findings struct {
 	order []*Finding
 	byKey map[string]*Finding
+	// limit, when set, bounds how many findings are kept.
+	limit *AgentLimit
 }
 
 // NewFindings returns an empty index.
@@ -160,13 +162,33 @@ func NewFindings() *Findings {
 	return &Findings{byKey: map[string]*Finding{}}
 }
 
+// NewFindingsFor returns an empty index that keeps no more agents than the
+// limit ctx carries (WithAgentLimit), if any.
+func NewFindingsFor(ctx context.Context) *Findings {
+	fs := NewFindings()
+	fs.limit = agentLimitOf(ctx)
+	return fs
+}
+
+// LimitReached reports whether a finding was not kept because the limit
+// was reached. A connector stops listing then.
+func (fs *Findings) LimitReached() bool {
+	return fs.limit != nil && fs.limit.Reached()
+}
+
 // Get returns the finding of (kind, externalID), creating it the first time.
+// Once the limit is used up, a new finding is returned for the caller to fill
+// in, but it is not kept: All does not return it.
 func (fs *Findings) Get(kind, externalID string) *Finding {
 	k := kind + "\x00" + externalID
 	if f, ok := fs.byKey[k]; ok {
 		return f
 	}
 	f := &Finding{Kind: kind, ExternalID: externalID, Attributes: map[string]any{}}
+	// The limit is used up: the caller fills in a finding that is not kept.
+	if fs.limit != nil && !fs.limit.take() {
+		return f
+	}
 	fs.byKey[k] = f
 	fs.order = append(fs.order, f)
 	return f
@@ -187,6 +209,9 @@ func (fs *Findings) Remove(kind, externalID string) {
 		return
 	}
 	delete(fs.byKey, k)
+	if fs.limit != nil {
+		fs.limit.giveBack()
+	}
 	for i, o := range fs.order {
 		if o == f {
 			fs.order = append(fs.order[:i], fs.order[i+1:]...)

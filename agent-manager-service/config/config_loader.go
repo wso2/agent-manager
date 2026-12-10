@@ -705,6 +705,12 @@ const shadowRunnerRepository = "ghcr.io/wso2/amp-agent-discovery-scanner"
 // its own, so every Agent Manager release can use the same image.
 const shadowRunnerVersion = "0.1.1"
 
+// shadowRunnerDigest is the digest shadowRunnerVersion was published with,
+// which the Helm chart pins too. The command names the image by tag and
+// digest, so a tag pushed again later is never run. Bump it with
+// shadowRunnerVersion.
+const shadowRunnerDigest = "sha256:c72f6734ac5d23d76b1d950f57f93f8e7c5251009e9e95e276c38e2b0edeb7ae"
+
 // publishedVersionPattern matches the versions the workflows push images
 // under: a release (v1.1.0, v1.1.0-rc1), a nightly (0.0.0-dev-20261201), a
 // nightly dry run (0.0.0-dryrun-20261201-<run id>) and a dev build
@@ -713,8 +719,8 @@ var publishedVersionPattern = regexp.MustCompile(
 	`^(v\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?|0\.0\.0-(dev|snapshot|dryrun)-[0-9A-Za-z-]+)$`)
 
 // shadowRunnerImage trims AMP_SHADOW_RUNNER_IMAGE. When nothing is left, a
-// published build (version is config.Version) gives the runner version this
-// code pins, or empty for any other build, such as a source build ("dev"),
+// published build (version is config.Version) gives the runner version and
+// digest this code pins, or empty for any other build, such as a source build ("dev"),
 // whose runner may differ from any published one: scan commands then stay off
 // until AMP_SHADOW_RUNNER_IMAGE is set.
 func shadowRunnerImage(v, version string) string {
@@ -722,7 +728,7 @@ func shadowRunnerImage(v, version string) string {
 		return v
 	}
 	if publishedVersionPattern.MatchString(version) {
-		return shadowRunnerRepository + ":" + shadowRunnerVersion
+		return shadowRunnerRepository + ":" + shadowRunnerVersion + "@" + shadowRunnerDigest
 	}
 	return ""
 }

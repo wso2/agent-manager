@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -385,4 +386,61 @@ func TestShadowCancelFinishedScanIsRefused(t *testing.T) {
 	repo.CancelActiveScanFunc = func(context.Context, string, uuid.UUID, time.Time) (bool, error) { return false, nil }
 	_, err = newShadowSvc(repo).CancelRunnerScan(context.Background(), shadowTestOU, scan.ID)
 	require.ErrorIs(t, err, utils.ErrShadowScanFinished)
+}
+
+// agentsConnector is a connector that lists count agents through the
+// findings index the scanner limits.
+func agentsConnector(count int) *fakeShadowConnector {
+	return &fakeShadowConnector{
+		provider: models.ShadowProviderOpenAI,
+		scanCtx: func(ctx context.Context, _ sa.Connection) *sa.Result {
+			fs := sa.NewFindingsFor(ctx)
+			for i := range count {
+				f := fs.Get(models.ShadowKindPlatformAgent, fmt.Sprintf("agent_%d", i))
+				f.Signals = []sa.Signal{{Code: sa.SigOpenAIAgentObject, Source: "GET /v1/agents"}}
+			}
+			ok := models.ShadowScanCallResult{Call: "GET /v1/agents", Outcome: models.ShadowCallOK, Items: count}
+			return &sa.Result{Findings: fs.All(), Calls: []models.ShadowScanCallResult{ok}}
+		},
+	}
+}
+
+// A connection that lists more agents than a scan keeps saves the first
+// sa.MaxScanAgents; its result is partial, so the agents not kept are not
+// marked as gone.
+func TestShadowScannerKeepsNoMoreAgentsThanTheLimit(t *testing.T) {
+	c := shadowTestConnection(t, "OpenAI prod")
+	scan := models.ShadowScan{ID: uuid.New(), OUID: shadowTestOU, Status: models.ShadowScanRunning, Attempts: 1, ConnectionIDs: []string{c.ID.String()}}
+	h := newShadowScannerHarness(scan, c)
+	connectors := ShadowConnectors{models.ShadowProviderOpenAI: agentsConnector(sa.MaxScanAgents + 5)}
+	fastShadowScanner(h, connectors).RunOnce(context.Background())
+
+	applied := h.applied[c.ID.String()]
+	require.NotNil(t, applied.Result)
+	assert.Len(t, applied.Findings, sa.MaxScanAgents)
+	assert.False(t, applied.Complete, "agents not kept are not marked as gone")
+	assert.Equal(t, shadowConnectionPartial, applied.Result.Outcome)
+	var limit *models.ShadowScanCallResult
+	for i := range applied.Result.Calls {
+		if applied.Result.Calls[i].Call == "agent limit" {
+			limit = &applied.Result.Calls[i]
+		}
+	}
+	require.NotNil(t, limit, "the result says the agent limit was reached")
+	assert.Equal(t, models.ShadowCallFailed, limit.Outcome)
+}
+
+// The connections of one scan share its agent limit.
+func TestShadowScannerConnectionsShareTheAgentLimit(t *testing.T) {
+	a := shadowTestConnection(t, "OpenAI a")
+	b := shadowTestConnection(t, "OpenAI b")
+	scan := models.ShadowScan{ID: uuid.New(), OUID: shadowTestOU, Status: models.ShadowScanRunning, Attempts: 1, ConnectionIDs: []string{a.ID.String(), b.ID.String()}}
+	h := newShadowScannerHarness(scan, a, b)
+	connectors := ShadowConnectors{models.ShadowProviderOpenAI: agentsConnector(sa.MaxScanAgents * 3 / 4)}
+	fastShadowScanner(h, connectors).RunOnce(context.Background())
+
+	kept := len(h.applied[a.ID.String()].Findings) + len(h.applied[b.ID.String()].Findings)
+	assert.Equal(t, sa.MaxScanAgents, kept, "both connections together keep no more than the scan's limit")
+	require.NotNil(t, h.finished)
+	assert.Equal(t, models.ShadowScanPartial, h.finished.Status)
 }
