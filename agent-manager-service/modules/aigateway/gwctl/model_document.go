@@ -123,11 +123,12 @@ func endpointInputFromDocument(doc gwspec.ModelEndpointDocument) *gwsvc.ModelEnd
 	return in
 }
 
-// placedGateways is the declared placement read back: the gateways the artifact is placed on.
+// placedGateways is the declared placement read back: the handles of the gateways the artifact is placed on, the
+// form a document writes, so a GET, edit and PUT is stable.
 func placedGateways(placement []gwmodels.DeploymentSummary) []string {
 	out := make([]string, 0, len(placement))
 	for _, p := range placement {
-		out = append(out, p.GatewayID.String())
+		out = append(out, p.GatewayName)
 	}
 	sort.Strings(out)
 	return out

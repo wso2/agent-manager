@@ -31,7 +31,7 @@ type ModelEndpointSpec struct {
 	Transformers []ModelEndpointTransformer `json:"transformers,omitempty"`
 	// Endpoint-wide policies (rate limits shared by every Model), after authentication
 	Policies []GatewayPolicy `json:"policies,omitempty"`
-	// Gateway UUIDs to place the endpoint on; works as on a Model.
+	// Handles (metadata.name) of the gateways the endpoint is placed on; works as on a Model.
 	Gateways []string `json:"gateways,omitempty"`
 }
 

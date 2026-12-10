@@ -269,11 +269,13 @@ func envVarsSpec(vars []gwmodels.EnvironmentVariableConfig) []gwspec.Environment
 // agentModelConfigDocument renders a stored LLM binding as a document.
 func agentModelConfigDocument(m *gwmodels.AgentModelConfigResponse) gwspec.AgentModelConfigDocument {
 	meta, target, cfg, status := agentConfigParts(m)
+	// spec's oneOf (provider or Model) makes the generator wrap it as nullable; it is always set here.
+	spec := agentModelConfigSpec(m, target, cfg)
 	return gwspec.AgentModelConfigDocument{
 		ApiVersion: gwconv.GroupVersion,
 		Kind:       kindAgentModelConfig,
 		Metadata:   meta,
-		Spec:       agentModelConfigSpec(m, target, cfg),
+		Spec:       *gwspec.NewNullableAgentModelConfigSpec(&spec),
 		Status:     status,
 	}
 }

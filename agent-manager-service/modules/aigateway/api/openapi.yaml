@@ -6082,8 +6082,10 @@ components:
         gateways:
           type: array
           description: >-
-            Gateway UUIDs to place the Model on. Absent on update keeps the current placement; [] undeploys it.
-            Reported back on read so a read-edit-write round trip keeps it.
+            Handles (metadata.name) of the gateways the Model is placed on; a read returns handles too, and a UUID
+            is refused. An unknown gateway, or one listed twice, is refused with 400 before anything is written.
+            Absent on update keeps the current placement; [] undeploys it. Reported back on read so a
+            read-edit-write round trip keeps it.
           uniqueItems: true
           items:
             type: string
@@ -6251,7 +6253,7 @@ components:
             "$ref": "#/components/schemas/GatewayPolicy"
         gateways:
           type: array
-          description: Gateway UUIDs to place the endpoint on; works as on a Model.
+          description: Handles (metadata.name) of the gateways the endpoint is placed on; works as on a Model.
           uniqueItems: true
           items:
             type: string
@@ -6365,6 +6367,14 @@ components:
     AgentModelConfigSpec:
       type: object
       description: Binds either an LLM provider (providerName) or a Model (modelName); exactly one.
+      nullable: false
+      oneOf:
+        - title: Provider binding
+          required:
+            - providerName
+        - title: Model binding
+          required:
+            - modelName
       properties:
         description:
           type: string
