@@ -263,6 +263,40 @@ func TestProviderUpdateWithoutAuthRemovesTheCredential(t *testing.T) {
 	assert.ErrorIs(t, err, modkit.ErrNotFound)
 }
 
+// An empty api-key value is refused on either endpoint (400), so it never
+// removes a credential unseen; the stored credentials are kept.
+func TestProviderEmptyAPIKeyValueIsRefused(t *testing.T) {
+	app, org := providersApp(t)
+	status, body := call(t, app, http.MethodPost, providersPath(""),
+		providerDocument("empty-key", "Empty key", "openai", apiKeyEndpoint("https://api.openai.com/v1", ""), nil))
+	require.Equal(t, http.StatusBadRequest, status, "%s", body)
+	assert.Contains(t, string(body), "spec.upstream.main.auth.value is empty")
+
+	mustCall(t, app, http.StatusCreated, http.MethodPost, providersPath(""),
+		providerDocument("empty-key", "Empty key", "openai",
+			apiKeyEndpoint("https://api.openai.com/v1", "Bearer sk-main"), apiKeyEndpoint("https://sandbox.example.com", "sk-sandbox")))
+	core := repositories.NewCoreReadAPI(db.GetDB(), nil, nil)
+	before, err := core.GetLLMProvider(context.Background(), org, "empty-key")
+	require.NoError(t, err)
+
+	for name, doc := range map[string]map[string]any{
+		"main": providerDocument("empty-key", "Empty key", "openai",
+			apiKeyEndpoint("https://api.openai.com/v1", ""), apiKeyEndpoint("https://sandbox.example.com", "***REDACTED***")),
+		"sandbox": providerDocument("empty-key", "Empty key", "openai",
+			apiKeyEndpoint("https://api.openai.com/v1", "***REDACTED***"), apiKeyEndpoint("https://sandbox.example.com", "")),
+	} {
+		status, body := call(t, app, http.MethodPut, providersPath("/empty-key"), doc)
+		require.Equal(t, http.StatusBadRequest, status, "%s: %s", name, body)
+		assert.Contains(t, string(body), "spec.upstream."+name+".auth.value is empty")
+	}
+
+	after, err := core.GetLLMProvider(context.Background(), org, "empty-key")
+	require.NoError(t, err)
+	assert.Equal(t, before.Main.Credential, after.Main.Credential, "the main credential is kept")
+	assert.Equal(t, before.Sandbox.Credential, after.Sandbox.Credential, "the sandbox credential is kept")
+	assert.False(t, after.Sandbox.Credential.IsZero())
+}
+
 // seedLLMProxy writes the gateway's rows of an LLM proxy with the handle that fronts the provider, as the gateway
 // would: its tables exist, and its delete hooks run, whether it is on or off.
 func seedLLMProxy(t *testing.T, org, providerID, handle string) {

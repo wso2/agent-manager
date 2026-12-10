@@ -88,20 +88,45 @@ func (s *llmProviderService) prepare(ctx context.Context, ouID string, in *repos
 	if err != nil {
 		return err
 	}
+	// Removing a credential is dropping the auth block (or type none); an empty value would do it unseen. Checked
+	// before the template's prefix turns a blank value into a non-empty one.
+	if err := refuseEmptyCredential(in.Upstream); err != nil {
+		return err
+	}
 	applyTemplateDefaults(&in.Upstream, t.Metadata, create)
 	if in.Upstream.Main == nil || (in.Upstream.Main.URL == "" && in.Upstream.Main.Ref == "") {
 		return httpx.NewInvalidInputError("Missing upstream", "spec.upstream.main needs a url or a ref (or a template that supplies one)")
 	}
-	for _, e := range []struct {
-		name     string
-		endpoint *models.LLMProviderEndpoint
-	}{{"main", in.Upstream.Main}, {"sandbox", in.Upstream.Sandbox}} {
+	for _, e := range providerEndpoints(in.Upstream) {
 		if e.endpoint == nil || e.endpoint.Auth == nil {
 			continue
 		}
 		if t := e.endpoint.Auth.Type; t != upstreamAuthAPIKey && t != upstreamAuthNone {
 			return httpx.NewInvalidInputError("Invalid upstream auth",
 				fmt.Sprintf("spec.upstream.%s.auth.type must be %q or %q", e.name, upstreamAuthAPIKey, upstreamAuthNone))
+		}
+	}
+	return nil
+}
+
+type namedEndpoint struct {
+	name     string
+	endpoint *models.LLMProviderEndpoint
+}
+
+func providerEndpoints(up models.LLMProviderUpstream) []namedEndpoint {
+	return []namedEndpoint{{"main", up.Main}, {"sandbox", up.Sandbox}}
+}
+
+// refuseEmptyCredential refuses an endpoint whose auth (of any type but none) sends an empty value.
+func refuseEmptyCredential(up models.LLMProviderUpstream) error {
+	for _, e := range providerEndpoints(up) {
+		if e.endpoint == nil || e.endpoint.Auth == nil || e.endpoint.Auth.Type == upstreamAuthNone {
+			continue
+		}
+		if v := e.endpoint.Auth.Value; v != nil && strings.TrimSpace(*v) == "" {
+			return httpx.NewInvalidInputError("Invalid upstream auth", fmt.Sprintf(
+				"spec.upstream.%s.auth.value is empty; leave it out to keep the credential, or drop the auth block to remove it", e.name))
 		}
 	}
 	return nil

@@ -122,3 +122,37 @@ func TestLLMProviderUpdateAddsNoAuthBlock(t *testing.T) {
 	assert.Equal(t, "https://api.openai.com/v1", got.Upstream.Main.URL, "the URL still comes from the template")
 	assert.Nil(t, got.Upstream.Main.Auth)
 }
+
+// An empty api-key value is refused on either endpoint, on create and update: removing a credential is dropping
+// the auth block (or type none), never an empty value.
+func TestLLMProviderEmptyAPIKeyValueIsRefused(t *testing.T) {
+	emptyKey := func(v string) *models.LLMProviderEndpoint {
+		return &models.LLMProviderEndpoint{URL: "https://llm.example.com", Auth: &models.LLMProviderEndpointAuth{
+			Type: "api-key", Header: "Authorization", Value: ptr(v),
+		}}
+	}
+	ok := &models.LLMProviderEndpoint{URL: "https://llm.example.com"}
+	repo := &repomocks.LLMProviderRepositoryMock{}
+	for name, up := range map[string]models.LLMProviderUpstream{
+		"main empty":         {Main: emptyKey("")},
+		"main blank":         {Main: emptyKey("  ")},
+		"sandbox empty":      {Main: ok, Sandbox: emptyKey("")},
+		"template auth type": {Main: &models.LLMProviderEndpoint{Auth: &models.LLMProviderEndpointAuth{Value: ptr("")}}},
+	} {
+		in := repositories.LLMProviderInput{Handle: "p", DisplayName: "x", Template: "openai", Upstream: up}
+		t.Run(name+" create", func(t *testing.T) {
+			_, err := providerService(repo).Create(context.Background(), "ou", in)
+			require.Error(t, err)
+			v := httpx.IsValidationError(err)
+			require.NotNil(t, v, "a 400, got %v", err)
+			assert.Contains(t, v.Reason, "auth.value is empty")
+		})
+		t.Run(name+" update", func(t *testing.T) {
+			_, err := providerService(repo).Update(context.Background(), "ou", in)
+			require.Error(t, err)
+			assert.NotNil(t, httpx.IsValidationError(err), "a 400, got %v", err)
+		})
+	}
+	assert.Empty(t, repo.CreateCalls())
+	assert.Empty(t, repo.UpdateCalls())
+}
