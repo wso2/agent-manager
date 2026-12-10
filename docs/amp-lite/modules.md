@@ -115,7 +115,7 @@ return modkit.Manifest{
 - **Events:** the event types the module publishes for modules to handle (`Publish` and `Subscribe`), named `<module>.<event>`, each with a description. The event types organizations subscribe to (webhooks) are not declared here but in the API spec, on the operation that raises them (`x-amp-event`); a manifest that lists one is refused. See [Events](#events).
 - **AuditActions:** the audit actions the module's routes and tools name with `modkit.Audit`, each named `<action>` or `<resource>:<action>` in snake_case like a permission and recorded as `<namespace>:<name>`, with a class (`credential`, `identity`, `deployment`, `config` or `read`; `config` when empty) and a severity (`info`, `notice`, `warning` or `critical`; `critical` for credential and identity actions and `info` otherwise when empty). An entry named after one of the module's permissions classifies the action that permission names; that action is the permission's full name (`ai_hub:webhook_secret:create`), and a route or tool that names no action records its permission's full name too. An action named after a permission follows it when it is renamed. `Details` lists the detail keys the action's records may carry, each with its kind (see [Audit records](#audit-records)).
 - **Workloads:** the parts of the module that run outside the binary. See [Workloads](#workloads).
-- **Settings:** the settings the module reads with `rt.Config` (and `InitRequest.Config`): key, default, description, and whether it is a secret. They go into the [configuration reference](configuration.md) (`make config-docs`); a test in the module should check them against what it reads, as `modules/aigateway/settings_test.go` does.
+- **Settings:** the settings the module reads with `rt.Config` (and `InitRequest.Config`): key, default, description, and whether it is a secret. A module reads its settings only through `rt.Config`, declares every one here, and never declares a setting of an external workload: a gateway's or a data plane's own settings are set on its containers, not in `amp.yaml`. They go into the [configuration reference](configuration.md) (`make config-docs`); a test in the module should check them against what it reads, as `modules/aigateway/settings_test.go` does.
 
 ## Migrations
 
@@ -166,7 +166,7 @@ With file sign-in, the trial organization (`DEFAULT_ORG_OU_ID`) has its default 
   - `LockAgent(ctx, tx, orgID, agentID)` locks the agent's row inside `tx` (a hook's `req.Tx` or your own transaction) until it ends, so changes to that agent made meanwhile wait;
   - `EnsureOrg(ctx, orgID)` creates the organization's default environment, which is all the core stores of an organization, if no core route has created it yet; call it before a route writes the first rows of an organization.
 - `rt.Secrets()` keeps secret values in the core's `secrets` table, sealed by the core's configured vault (see [Modules and vaults](#modules-and-vaults)): `Put(ctx, orgID, path, value)`, `Get` (`modkit.ErrNotFound` when there is none) and `Delete`. Paths are the module's own (`providers/<id>/api-key`: segments of letters, digits, `.`, `_` and `-`), so a module never reaches another module's secrets or the core's. With a hook's `ctx` they go through the hook's transaction; `rt.Secrets().In(tx)` writes through your own.
-- `rt.Config(key)` returns the module's own setting: `MODULE_<NAME>_<KEY>` from the environment, else the `config:` block of its `modules:` entry in `amp.yaml`, where a value may be an `${env:...}` or `${file:...}` reference.
+- `rt.Config(key)` returns the module's own setting, from the `config:` block of its `modules:` entry in `amp.yaml`, where a value may be an `${env:...}` or `${file:...}` reference; `MODULE_<NAME>_<KEY>` in the environment overrides it. It is the only way a module reads settings: never the environment or a file of its own.
   The observability data plane's settings (`MODULE_OBSERVABILITY_CLICKHOUSE_URL` and the rest in [Traces](observability.md#data-plane-settings)) share the prefix but are not module settings: `amp-observability` reads them from its own environment and settings files, and amp-api doesn't read them.
 - `rt.Logger()` is a logger tagged with the module.
 
@@ -335,7 +335,7 @@ type Source interface {
 
 ### Optional interfaces
 
-- `modkit.InitComponent`: `Init(ctx, req)` writes the module's own files at `amp init <module> DIR`, the way the core writes ThunderID's at `amp init thunder DIR`, for a service the module ships beside the server. It runs before any server, with no Runtime: `req.Config` reads the module's settings as `rt.Config` does, `req.Dir` is where its files go, and `req.CoreOwner` is the `uid:gid` for files the core reads back. It runs on every `amp init`, so it keeps what an earlier run generated. `pkg/initfiles` has the helpers.
+- `modkit.InitComponent`: `Init(ctx, req)` writes, at `amp init <module> DIR`, what Agent Manager hands a service the module ships beside the server, such as the AI Gateway's registration token, the way the core writes its ThunderID bootstrap resources at `amp init thunder DIR`. The service's own configuration is the deployment's, not the module's. It runs before any server, with no Runtime: `req.Config` reads the module's settings as `rt.Config` does, `req.Dir` is where its files go, and `req.CoreOwner` is the `uid:gid` for files the core reads back. It runs on every `amp init`, so it keeps what an earlier run generated. `pkg/initfiles` has the helpers.
 - `modkit.HealthReporter`: `Health(ctx, rt) map[string]any` adds the module's own detail to `amp module health`. It runs within 5 seconds and must read only shared state (its tables), never one replica's memory, so every replica gives the same answer.
 
 ## Workloads
@@ -571,8 +571,8 @@ modules:
 
 - A listed module is on; one that isn't listed is off. An entry is a name, or `name` with the module's `config`.
 - No `modules:` key, or one whose entries are all commented out, means the distribution's defaults. `modules: []` turns every module off.
-- `AMP_MODULES` overrides the list: `AMP_MODULES=widgets,reports`, or `AMP_MODULES=none` for the empty set.
-- Listing a module the binary doesn't have stops the server at boot.
+- `AMP_MODULES` overrides the list: `AMP_MODULES=widgets,reports`, or `AMP_MODULES=none` for the empty set. The Compose stack sets it (`ai-gateway`, and `ai-gateway,observability` with the observability overlay, unless `.env` sets it), so there you choose modules with `AMP_MODULES` in `.env`, and `amp.yaml`'s list only carries their settings.
+- Listing one of the product's modules that the binary doesn't have (`ai-gateway` in `amp-core`) leaves it off, with a warning at boot; a name that is no module stops the server.
 - Changing the list takes a restart. During a rolling restart, replicas may briefly differ.
 
 ```bash
@@ -615,7 +615,7 @@ The contract follows the public proof of concept, [a5anka/amp-modular-poc](https
 | [`Runtime.Secrets`](#data) | Modules keep secret values sealed by the core's vault without their own key handling. |
 | [`Module.DeleteHooks`](#hooks) and [`Manifest.Subscribes`](#events) | A module that is off still keeps its rows consistent with core deletes, and gets the events raised meanwhile once it is on again. |
 | [Typed capabilities](#capabilities) (`modkit.Cap`) | A provider or consumer that uses the wrong interface doesn't compile; consumers look providers up when they need them, so modules start in any order. |
-| [`Runtime.Config`](#data) | A module reads its own settings (`MODULE_<NAME>_<KEY>`, or its entry in `amp.yaml`) instead of the core's configuration. |
+| [`Runtime.Config`](#data) | A module reads its own settings (its entry in `amp.yaml`, or `MODULE_<NAME>_<KEY>`) instead of the core's configuration. |
 | [`modkit.EventEnvironment`, `EventData`](#events) | A route's webhook event takes its environment from the path; a module route that names it by id or in the body sets it, and adds fields the response does not carry (an API key's name, never the key), as core handlers do. |
 | [`modkit.EmitAlso`](#events) | An operation declares one event in the spec; a module route whose change is sometimes also a second event (an update that changes placement) raises it from the handler, after the response, instead of declaring a second route. |
 | [`Runtime.PublishTx`](#events) | An event written in the module's own transaction is delivered only if that transaction commits. |

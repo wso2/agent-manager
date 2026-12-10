@@ -57,7 +57,7 @@ Every image in the bundle can be replaced from `.env`, for example with images b
 
 ## Settings
 
-AMP's settings are in `amp.yaml`, in the `standalone` folder. The [configuration reference](amp-lite/configuration.md) lists every key. Environment variables override the file. Restart AMP after a change: `docker compose restart amp-api` (a mounted file's change doesn't make `docker compose up -d` recreate the container), and for settings `amp-init` writes into ThunderID's or the gateway's configuration, such as users and public URLs, `docker compose up -d --force-recreate amp-init amp-api`.
+AMP's settings are in one file, `amp.yaml`, in the `standalone` folder, including each module's. The [configuration reference](amp-lite/configuration.md) lists every key, and says what goes elsewhere: ThunderID, the gateway and the observability data plane are configured on their own services, from `.env`, and `AMP_MODULES` in `.env` chooses which modules run. Restart AMP after a change: `docker compose restart amp-api` (a mounted file's change doesn't make `docker compose up -d` recreate the container), and for settings `amp-init` writes into ThunderID, such as users and public URLs, `docker compose up -d --force-recreate amp-init amp-api`.
 
 The admin password defaults to `admin`; other passwords, client secrets and the encryption key are generated on the first start and kept: you don't set them. To choose one yourself, set it in `amp.yaml` (for example `amp: {admin_password: ...}`) before the first start; a value you set always wins.
 
@@ -138,10 +138,10 @@ The gateway is the `ai-gateway` module. Its API is in `/api/v1` beside the core'
 
 ### Turn the gateway off
 
-The gateway is on by default. To turn it off, list the modules you want on in `amp.yaml`, leaving `ai-gateway` out, and restart:
+The gateway is on by default. To turn it off, set the modules you want on in `.env`, leaving `ai-gateway` out, and restart:
 
-```yaml
-modules: []   # or, for example, [observability]
+```bash
+AMP_MODULES=none   # or, for example, observability
 ```
 
 ```bash

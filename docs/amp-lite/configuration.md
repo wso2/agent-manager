@@ -232,7 +232,7 @@ Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile a
 
 ## Module: ai-gateway
 
-Set as `MODULE_AI_GATEWAY_<KEY>`, or under `config:` in the module's `modules:` entry in `amp.yaml`:
+Set under `config:` in the module's `modules:` entry in `amp.yaml`; `MODULE_AI_GATEWAY_<KEY>` in the server's environment overrides it:
 
 ```yaml
 modules:
@@ -276,7 +276,7 @@ modules:
 
 ## Module: ai-hub
 
-Set as `MODULE_AI_HUB_<KEY>`, or under `config:` in the module's `modules:` entry in `amp.yaml`:
+Set under `config:` in the module's `modules:` entry in `amp.yaml`; `MODULE_AI_HUB_<KEY>` in the server's environment overrides it:
 
 ```yaml
 modules:
@@ -296,7 +296,7 @@ modules:
 
 ## Module: observability
 
-Set as `MODULE_OBSERVABILITY_<KEY>`, or under `config:` in the module's `modules:` entry in `amp.yaml`:
+Set under `config:` in the module's `modules:` entry in `amp.yaml`; `MODULE_OBSERVABILITY_<KEY>` in the server's environment overrides it:
 
 ```yaml
 modules:

@@ -91,7 +91,7 @@ func Render() string {
 			continue
 		}
 		fmt.Fprintf(&b, "\n## Module: %s\n\n", man.Name)
-		fmt.Fprintf(&b, "Set as `%s<KEY>`, or under `config:` in the module's `modules:` entry in `amp.yaml`:\n\n", config.ModuleConfigKey(man.Name, ""))
+		fmt.Fprintf(&b, "Set under `config:` in the module's `modules:` entry in `amp.yaml`; `%s<KEY>` in the server's environment overrides it:\n\n", config.ModuleConfigKey(man.Name, ""))
 		fmt.Fprintf(&b, "```yaml\nmodules:\n  - name: %s\n    config:\n      %s: ...\n```\n\n", man.Name, strings.ToLower(man.Settings[0].Key))
 		b.WriteString("| Key | Variable | Default | Description |\n|---|---|---|---|\n")
 		for _, s := range man.Settings {

@@ -74,7 +74,7 @@ SQLite is the default: set `DB_PATH` to the database file, and `amp serve` creat
 
 ### 4. Configurations
 <!-- Update this section when adding new configs-->
-The service reads its settings from environment variables, and from an optional `amp.yaml` for anything the environment leaves unset (`--config`, else `$AMP_CONFIG`, else `./amp.yaml`). YAML keys are the variable names nested by `_`; the [configuration reference](../docs/amp-lite/configuration.md) lists every key, and [deployments/standalone/amp.yaml](../deployments/standalone/amp.yaml) is a working file to start from. A value can be a reference, `${env:NAME}` or `${file:/path}` with an optional `:-default`, and any setting can be read from a file with `<SETTING>_FILE` (`<setting>_file` in the YAML). The file also takes the `modules:` list the server reconciles at boot. For development, create a `.env` file in the project root:
+The service reads its settings from one file, `amp.yaml` (`--config`, else `$AMP_CONFIG`, else `./amp.yaml`); an environment variable of a setting's name overrides it. YAML keys are the variable names nested by `_`; the [configuration reference](../docs/amp-lite/configuration.md) lists every key, and [deployments/standalone/amp.yaml](../deployments/standalone/amp.yaml) is a working file to start from. A value can be a reference, `${env:NAME}` or `${file:/path}` with an optional `:-default`, and any setting can be read from a file with `<SETTING>_FILE` (`<setting>_file` in the YAML). The file also takes the `modules:` list the server reads at boot, with each module's settings. The main settings, by variable name:
 
 
 | **Key**                            | **Description**                                           |
@@ -149,7 +149,7 @@ Its subcommands:
 | Command | What it does |
 |---|---|
 | `amp serve` | Run the API server, migrating SQLite first; on first run it generates the encryption key, JWT signing keys and secrets nothing sets, under `AMP_DATA_DIR` |
-| `amp init [secrets <dir>] thunder <dir> [ai-gateway <dir>] [fileauth <dir>]` | Generate the secrets nothing sets (kept afterwards), write component configuration and exit |
+| `amp init [secrets <dir>] thunder <dir> [ai-gateway <dir>] [fileauth <dir>]` | Generate the secrets nothing sets (kept afterwards), write Agent Manager's ThunderID bootstrap resources, the gateway's registration token and the file sign-in accounts, and exit |
 | `amp module list` | List the compiled-in modules and whether `amp.yaml` (or `AMP_MODULES`) turns each on |
 | `amp module credential <name> <workload> [--subject S] [--out FILE]` | Mint a workload credential, shown once; the workload trades it for short-lived tokens at `POST /api/internal/v1/workloads/heartbeat` |
 | `amp module health [<name>]` | Whether a module is on and, for each workload, whether it is connected |
