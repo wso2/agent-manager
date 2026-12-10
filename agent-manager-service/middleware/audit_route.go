@@ -215,7 +215,9 @@ func formatPathParams(params []pathParam) []string {
 //     gateway:assign-environment on .../gateways/{gatewayID}/environments/{envID},
 //     is the gateway and not the environment;
 //   - for a create that succeeded, the object the response returned, when no
-//     path parameter identified it (the created object is the action's own).
+//     path parameter identified it (the created object is the action's own):
+//     its uuid or id, or its name when it has neither, as a project, which is
+//     keyed by its name, returns.
 //
 // Anything else names no resource; pathParams gives the context. Only the
 // identifier fields are read from a response, and only a create's.
@@ -231,6 +233,10 @@ func envelopeResource(meta audit.RouteMeta, params []pathParam, rec *responseRec
 		rid, rname := responseIdentity(rec.body())
 		if id == "" {
 			id = rid
+		}
+		if id == "" {
+			// An object keyed by its name (a project) returns no id.
+			id = rname
 		}
 		if id == rid && rname != "" && rname != id {
 			name = rname

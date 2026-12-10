@@ -64,6 +64,18 @@ func TestEnvelopeNamesTheCreatedObjectFromTheResponse(t *testing.T) {
 	assert.NotContains(t, strings.Join([]string{e.ResourceID, e.ResourceName}, " "), "sk-should-not-be-read")
 }
 
+func TestEnvelopeNamesACreatedObjectKeyedByItsName(t *testing.T) {
+	// A project create answers 202 with an empty uuid: its name is its key, as
+	// on its update and delete routes ({projName}).
+	e := serveRouted(t, "POST /orgs/{orgName}/projects", rbac.ProjectCreate, http.MethodPost,
+		"/orgs/acme/projects", `{"name":"aud-ops"}`,
+		writeJSON(http.StatusAccepted, `{"name":"aud-ops","displayName":"Audit ops","uuid":""}`))
+
+	assert.Equal(t, "project", e.ResourceType)
+	assert.Equal(t, "aud-ops", e.ResourceID)
+	assert.Empty(t, e.ResourceName, "the name is already the id")
+}
+
 func TestEnvelopeNamesTheTargetFromTheLastPathParameter(t *testing.T) {
 	pattern := "PUT /orgs/{orgName}/projects/{projName}/agents/{agentName}"
 	e := serveRouted(t, pattern, rbac.AgentUpdate, http.MethodPut,
