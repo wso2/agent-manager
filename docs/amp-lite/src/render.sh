@@ -6,8 +6,10 @@
 # render.sh --check needs only python3: it regenerates architecture.drawio,
 # architecture.html and database-er.md into a temporary directory and fails when
 # they differ from the committed files, and fails when the data model misses a
-# table of the core's or a module's schema or shows one no schema has. The PNGs
-# are screenshots and are not compared.
+# table of the core's or a module's schema or shows one no schema has, or when
+# the architecture diagram misses a Compose service or a module linked into amp
+# or names a service no Compose file has. The PNGs are screenshots and are not
+# compared.
 set -euo pipefail
 
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -37,10 +39,11 @@ if [ "${1:-}" = "--check" ]; then
     echo "Run docs/amp-lite/src/render.sh and commit the result." >&2
   fi
   python3 "$SRC/table_check.py" "$REPO" || stale=1
+  python3 "$SRC/service_check.py" "$REPO" || stale=1
   if [ "$stale" -ne 0 ]; then
     exit 1
   fi
-  echo "The diagrams match their generators and the schema"
+  echo "The diagrams match their generators, the schema, the Compose services and the modules"
   exit 0
 fi
 CHROME="${CHROME:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}"
