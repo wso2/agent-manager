@@ -394,6 +394,35 @@ func CompleteAgentArg(f *Factory) func(*cobra.Command, []string, string) ([]stri
 	}
 }
 
+const (
+	// completionPageLimit is the page size used when collecting completion
+	// values. The API caps a page at 100 and defaults to 20, so the default
+	// would silently hide every value past the first page.
+	completionPageLimit = 100
+	// completionMaxItems bounds how many values one completion collects, so a
+	// huge org cannot make tab completion crawl.
+	completionMaxItems = 500
+)
+
+// collectPages walks offset-paged list endpoints until a short page comes back
+// or completionMaxItems is reached. page returns the items of one page; the
+// caller turns them into the values it completes.
+func collectPages[T any](fetch func(offset, limit int) ([]T, error)) ([]T, error) {
+	var out []T
+	for offset := 0; len(out) < completionMaxItems; {
+		page, err := fetch(offset, completionPageLimit)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, page...)
+		offset += len(page)
+		if len(page) < completionPageLimit {
+			break
+		}
+	}
+	return out, nil
+}
+
 // CompleteMCPProxies returns sorted MCP proxy handles available in the resolved
 // (org, project), including the project's own read-only proxies, matching what
 // the proxy binding commands accept. Returns nil if the scope cannot be
@@ -414,17 +443,27 @@ func CompleteMCPProxies(cmd *cobra.Command, f *Factory) []string {
 		logCompletionErr(op, map[string]string{"org": org, "project": proj}, err)
 		return nil
 	}
-	resp, err := client.ListMCPProxiesWithResponse(ctx, org, &amsvc.ListMCPProxiesParams{Project: &proj})
+	proxies, err := collectPages(func(offset, limit int) ([]amsvc.MCPProxyListItem, error) {
+		pageLimit, pageOffset := int32(limit), int32(offset)
+		resp, err := client.ListMCPProxiesWithResponse(ctx, org, &amsvc.ListMCPProxiesParams{
+			Project: &proj,
+			Limit:   &pageLimit,
+			Offset:  &pageOffset,
+		})
+		if err != nil {
+			return nil, err
+		}
+		if resp.JSON200 == nil {
+			return nil, fmt.Errorf("status %d", resp.StatusCode())
+		}
+		return resp.JSON200.List, nil
+	})
 	if err != nil {
 		logCompletionErr(op, map[string]string{"org": org, "project": proj}, err)
 		return nil
 	}
-	if resp.JSON200 == nil {
-		logCompletionErr(op, map[string]string{"org": org, "project": proj}, fmt.Errorf("status %d", resp.StatusCode()))
-		return nil
-	}
-	out := make([]string, 0, len(resp.JSON200.List))
-	for _, p := range resp.JSON200.List {
+	out := make([]string, 0, len(proxies))
+	for _, p := range proxies {
 		// id is the proxy's unique handle; name is the human-readable label and
 		// the binding commands resolve the proxy by handle only.
 		if p.Id != nil && *p.Id != "" {
@@ -453,16 +492,24 @@ func CompleteEnvironments(cmd *cobra.Command, f *Factory) []string {
 		logCompletionErr(op, map[string]string{"org": org}, err)
 		return nil
 	}
-	resp, err := client.ListEnvironmentsWithResponse(ctx, org, &amsvc.ListEnvironmentsParams{})
+	envs, err := collectPages(func(offset, limit int) ([]amsvc.Environment, error) {
+		pageLimit, pageOffset := int32(limit), int32(offset)
+		resp, err := client.ListEnvironmentsWithResponse(ctx, org, &amsvc.ListEnvironmentsParams{
+			Limit:  &pageLimit,
+			Offset: &pageOffset,
+		})
+		if err != nil {
+			return nil, err
+		}
+		if resp.JSON200 == nil {
+			return nil, fmt.Errorf("status %d", resp.StatusCode())
+		}
+		return *resp.JSON200, nil
+	})
 	if err != nil {
 		logCompletionErr(op, map[string]string{"org": org}, err)
 		return nil
 	}
-	if resp.JSON200 == nil {
-		logCompletionErr(op, map[string]string{"org": org}, fmt.Errorf("status %d", resp.StatusCode()))
-		return nil
-	}
-	envs := *resp.JSON200
 	out := make([]string, 0, len(envs))
 	for _, e := range envs {
 		if e.Name != "" {
@@ -479,15 +526,24 @@ func CompleteEnvironments(cmd *cobra.Command, f *Factory) []string {
 // matching the commands that take an optional [agent] positional.
 func CompleteAgentMCPConfigs(cmd *cobra.Command, f *Factory, args []string) []string {
 	return completeAgentConfigs(cmd, f, args, func(ctx context.Context, client *amsvc.ClientWithResponses, org, proj, agent string) ([]string, error) {
-		resp, err := client.ListAgentMCPConfigsWithResponse(ctx, org, proj, agent, &amsvc.ListAgentMCPConfigsParams{})
+		configs, err := collectPages(func(offset, limit int) ([]amsvc.AgentModelConfigListItem, error) {
+			resp, err := client.ListAgentMCPConfigsWithResponse(ctx, org, proj, agent, &amsvc.ListAgentMCPConfigsParams{
+				Limit:  &limit,
+				Offset: &offset,
+			})
+			if err != nil {
+				return nil, err
+			}
+			if resp.JSON200 == nil {
+				return nil, fmt.Errorf("status %d", resp.StatusCode())
+			}
+			return resp.JSON200.Configs, nil
+		})
 		if err != nil {
 			return nil, err
 		}
-		if resp.JSON200 == nil {
-			return nil, fmt.Errorf("status %d", resp.StatusCode())
-		}
-		names := make([]string, 0, len(resp.JSON200.Configs))
-		for _, c := range resp.JSON200.Configs {
+		names := make([]string, 0, len(configs))
+		for _, c := range configs {
 			if c.Type == "mcp" && c.Name != "" {
 				names = append(names, c.Name)
 			}
@@ -501,15 +557,24 @@ func CompleteAgentMCPConfigs(cmd *cobra.Command, f *Factory, args []string) []st
 // LLM-typed configurations. Agent resolution matches CompleteAgentMCPConfigs.
 func CompleteAgentLLMConfigs(cmd *cobra.Command, f *Factory, args []string) []string {
 	return completeAgentConfigs(cmd, f, args, func(ctx context.Context, client *amsvc.ClientWithResponses, org, proj, agent string) ([]string, error) {
-		resp, err := client.ListAgentModelConfigsWithResponse(ctx, org, proj, agent, &amsvc.ListAgentModelConfigsParams{})
+		configs, err := collectPages(func(offset, limit int) ([]amsvc.AgentModelConfigListItem, error) {
+			resp, err := client.ListAgentModelConfigsWithResponse(ctx, org, proj, agent, &amsvc.ListAgentModelConfigsParams{
+				Limit:  &limit,
+				Offset: &offset,
+			})
+			if err != nil {
+				return nil, err
+			}
+			if resp.JSON200 == nil {
+				return nil, fmt.Errorf("status %d", resp.StatusCode())
+			}
+			return resp.JSON200.Configs, nil
+		})
 		if err != nil {
 			return nil, err
 		}
-		if resp.JSON200 == nil {
-			return nil, fmt.Errorf("status %d", resp.StatusCode())
-		}
-		names := make([]string, 0, len(resp.JSON200.Configs))
-		for _, c := range resp.JSON200.Configs {
+		names := make([]string, 0, len(configs))
+		for _, c := range configs {
 			if c.Name != "" {
 				names = append(names, c.Name)
 			}
