@@ -17,7 +17,6 @@
 package gwctl
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -548,14 +547,4 @@ func (c *agentConfigurationController) RevokeLLMConfigAPIKey(w http.ResponseWrit
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
-}
-
-// callerSubject returns the acting user's token subject for created_by
-// attribution, falling back to a marker when there is no user behind the call
-// (a system client) rather than to a literal that would misattribute the change.
-func callerSubject(ctx context.Context) string {
-	if sub := modkit.PrincipalFrom(ctx).User; sub != "" {
-		return sub
-	}
-	return "system"
 }

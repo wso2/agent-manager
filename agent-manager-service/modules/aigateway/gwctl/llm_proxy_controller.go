@@ -285,7 +285,7 @@ func (c *llmController) CreateLLMProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	created, err := c.proxyService.Create(ctx, ouID, "system", proxy)
+	created, err := c.proxyService.Create(ctx, ouID, gwsvc.CallerSubject(ctx), proxy)
 	if err != nil {
 		switch {
 		case errors.Is(err, gwerr.ErrLLMProxyExists):

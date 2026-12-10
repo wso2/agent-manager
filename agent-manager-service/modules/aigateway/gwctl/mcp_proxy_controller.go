@@ -101,7 +101,7 @@ func (c *mcpProxyController) CreateMCPProxy(w http.ResponseWriter, r *http.Reque
 	// signal that the caller probed the server before registering it.
 	gwtrack.Set(ctx, "probed_first", mcpProxyWasProbedFirst(req.Endpoints))
 
-	resp, err := c.mcpProxyService.Create(ctx, ouID, "system", req)
+	resp, err := c.mcpProxyService.Create(ctx, ouID, gwsvc.CallerSubject(ctx), req)
 	if err != nil {
 		switch {
 		case errors.Is(err, gwerr.ErrContextInUse):

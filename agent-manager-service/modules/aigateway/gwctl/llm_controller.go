@@ -205,7 +205,7 @@ func (c *llmController) CreateLLMProviderTemplate(w http.ResponseWriter, r *http
 		return
 	}
 
-	created, err := c.templateService.Create(ouID, "system", template)
+	created, err := c.templateService.Create(ouID, gwsvc.CallerSubject(ctx), template)
 	if err != nil {
 		switch {
 		case errors.Is(err, gwerr.ErrSystemTemplateOverride):
@@ -539,7 +539,7 @@ func (c *llmController) CreateLLMProvider(w http.ResponseWriter, r *http.Request
 	var created *gwmodels.LLMProvider
 	var warnings []string
 	if len(req.Gateways) > 0 {
-		resp, err := c.providerService.CreateAndDeploy(ctx, ouID, "system", provider, req.Gateways, c.deploymentService)
+		resp, err := c.providerService.CreateAndDeploy(ctx, ouID, gwsvc.CallerSubject(ctx), provider, req.Gateways, c.deploymentService)
 		if err != nil {
 			writeCreateLLMProviderError(w, r, ouID, req.Template, provider.Configuration.Name, provider.Configuration.Handle, err)
 			return
@@ -554,7 +554,7 @@ func (c *llmController) CreateLLMProvider(w http.ResponseWriter, r *http.Request
 		emitPlacementEvents(ctx, created, resp.Deployments, nil)
 		warnings = gwconv.PlacementWarnings(resp.Deployments, nil)
 	} else {
-		created, err = c.providerService.Create(ctx, ouID, "system", provider)
+		created, err = c.providerService.Create(ctx, ouID, gwsvc.CallerSubject(ctx), provider)
 		if err != nil {
 			writeCreateLLMProviderError(w, r, ouID, req.Template, provider.Configuration.Name, provider.Configuration.Handle, err)
 			return

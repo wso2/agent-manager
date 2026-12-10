@@ -1585,7 +1585,7 @@ func (s *agentConfigurationService) processEnvProviderChange(
 		oldProxyUUID:     existingMapping.LLMProxyUUID,
 	}
 
-	proxy, err := s.llmProxyService.Create(ctx, ouID, gwmodels.UserRoleSystem, proxyConfig)
+	proxy, err := s.llmProxyService.Create(ctx, ouID, CallerSubject(ctx), proxyConfig)
 	if err != nil {
 		return "", rbRes, pendingAppBinding{}, fmt.Errorf("failed to create proxy for environment %s: %w", envName, err)
 	}
@@ -1820,7 +1820,7 @@ func (s *agentConfigurationService) processNewEnv(
 	// Register provider credentials immediately so they are cleaned up on any subsequent failure.
 	rbRes := rollbackResource{providerAPIKeyID: providerAPIKeyID, providerUUID: providerUUID}
 
-	proxy, err := s.llmProxyService.Create(ctx, ouID, gwmodels.UserRoleSystem, proxyConfig)
+	proxy, err := s.llmProxyService.Create(ctx, ouID, CallerSubject(ctx), proxyConfig)
 	if err != nil {
 		return rbRes, pendingAppBinding{}, fmt.Errorf("failed to create proxy for environment %s: %w", envName, err)
 	}
