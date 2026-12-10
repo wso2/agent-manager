@@ -21,17 +21,17 @@ var _ MappedNullable = &AgentModelConfigDocument{}
 type AgentModelConfigDocument struct {
 	ApiVersion string `json:"apiVersion"`
 	// Must match the route; never ignored.
-	Kind     string               `json:"kind"`
-	Metadata DocumentMetadata     `json:"metadata"`
-	Spec     AgentModelConfigSpec `json:"spec"`
-	Status   *AgentConfigStatus   `json:"status,omitempty"`
+	Kind     string                       `json:"kind"`
+	Metadata DocumentMetadata             `json:"metadata"`
+	Spec     NullableAgentModelConfigSpec `json:"spec"`
+	Status   *AgentConfigStatus           `json:"status,omitempty"`
 }
 
 // NewAgentModelConfigDocument instantiates a new AgentModelConfigDocument object
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewAgentModelConfigDocument(apiVersion string, kind string, metadata DocumentMetadata, spec AgentModelConfigSpec) *AgentModelConfigDocument {
+func NewAgentModelConfigDocument(apiVersion string, kind string, metadata DocumentMetadata, spec NullableAgentModelConfigSpec) *AgentModelConfigDocument {
 	this := AgentModelConfigDocument{}
 	this.ApiVersion = apiVersion
 	this.Kind = kind
@@ -121,27 +121,29 @@ func (o *AgentModelConfigDocument) SetMetadata(v DocumentMetadata) {
 }
 
 // GetSpec returns the Spec field value
+// If the value is explicit nil, the zero value for AgentModelConfigSpec will be returned
 func (o *AgentModelConfigDocument) GetSpec() AgentModelConfigSpec {
-	if o == nil {
+	if o == nil || o.Spec.Get() == nil {
 		var ret AgentModelConfigSpec
 		return ret
 	}
 
-	return o.Spec
+	return *o.Spec.Get()
 }
 
 // GetSpecOk returns a tuple with the Spec field value
 // and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
 func (o *AgentModelConfigDocument) GetSpecOk() (*AgentModelConfigSpec, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.Spec, true
+	return o.Spec.Get(), o.Spec.IsSet()
 }
 
 // SetSpec sets field value
 func (o *AgentModelConfigDocument) SetSpec(v AgentModelConfigSpec) {
-	o.Spec = v
+	o.Spec.Set(&v)
 }
 
 // GetStatus returns the Status field value if set, zero value otherwise.
@@ -189,7 +191,7 @@ func (o AgentModelConfigDocument) ToMap() (map[string]interface{}, error) {
 	toSerialize["apiVersion"] = o.ApiVersion
 	toSerialize["kind"] = o.Kind
 	toSerialize["metadata"] = o.Metadata
-	toSerialize["spec"] = o.Spec
+	toSerialize["spec"] = o.Spec.Get()
 	if !IsNil(o.Status) {
 		toSerialize["status"] = o.Status
 	}

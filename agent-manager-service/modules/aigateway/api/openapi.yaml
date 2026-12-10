@@ -6367,6 +6367,14 @@ components:
     AgentModelConfigSpec:
       type: object
       description: Binds either an LLM provider (providerName) or a Model (modelName); exactly one.
+      nullable: false
+      oneOf:
+        - title: Provider binding
+          required:
+            - providerName
+        - title: Model binding
+          required:
+            - modelName
       properties:
         description:
           type: string
