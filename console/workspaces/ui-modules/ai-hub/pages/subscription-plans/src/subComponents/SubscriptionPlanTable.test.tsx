@@ -18,7 +18,7 @@
 
 import type { ReactNode } from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SubscriptionPlan } from "@agent-management-platform/types";
 import { SubscriptionPlanTable } from "./SubscriptionPlanTable";
@@ -39,6 +39,8 @@ const state = vi.hoisted(() => ({
   addConfirmation: vi.fn(),
   // What GET of one plan reports as its usage, for the deprecate dialog.
   usage: undefined as { mcpProxies: number } | undefined,
+  // Whether GET of one plan is still waiting for an answer.
+  usagePending: false,
 }));
 
 vi.mock("@agent-management-platform/api-client", () => ({
@@ -56,7 +58,7 @@ vi.mock("@agent-management-platform/api-client", () => ({
   useGetSubscriptionPlan: (params: { planId?: string }) => ({
     data: params.planId ? { usage: state.usage } : undefined,
     isError: false,
-    isSuccess: Boolean(params.planId),
+    isSuccess: Boolean(params.planId) && !state.usagePending,
   }),
 }));
 
@@ -147,6 +149,33 @@ const renderTable = (createAction?: ReactNode) =>
     </MemoryRouter>,
   );
 
+// A link to another organization's plans, on the same page, so the table stays mounted.
+function OtherOrgLink() {
+  const navigate = useNavigate();
+  return (
+    <button type="button" onClick={() => navigate("/org/other/subscription-plans")}>
+      Other organization
+    </button>
+  );
+}
+
+const renderTableWithOrgSwitch = () =>
+  render(
+    <MemoryRouter initialEntries={["/org/acme/subscription-plans"]}>
+      <Routes>
+        <Route
+          element={
+            <>
+              <OtherOrgLink />
+              <SubscriptionPlanTable />
+            </>
+          }
+          path="/org/:orgId/subscription-plans"
+        />
+      </Routes>
+    </MemoryRouter>,
+  );
+
 const lastQuery = () => state.queries[state.queries.length - 1];
 
 beforeEach(() => {
@@ -170,6 +199,7 @@ beforeEach(() => {
   state.deprecate.mockReset();
   state.addConfirmation.mockReset();
   state.usage = undefined;
+  state.usagePending = false;
 });
 
 describe("SubscriptionPlanTable: the list", () => {
@@ -378,6 +408,41 @@ describe("SubscriptionPlanTable: row actions", () => {
       orgName: "acme",
       planId: "gold",
     });
+  });
+
+  it("opens the confirmation without the count when the usage doesn't arrive in time", () => {
+    vi.useFakeTimers();
+    try {
+      state.usagePending = true;
+      renderTable();
+      fireEvent.click(screen.getByRole("button", { name: "Deprecate Gold" }));
+      expect(state.addConfirmation).not.toHaveBeenCalled();
+      act(() => {
+        vi.advanceTimersByTime(3000);
+      });
+      expect(state.addConfirmation).toHaveBeenCalledTimes(1);
+      expect(state.addConfirmation.mock.calls[0][0].description).not.toContain("It is offered on");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("drops a pending deprecation when the organization changes", () => {
+    vi.useFakeTimers();
+    try {
+      state.usagePending = true;
+      renderTableWithOrgSwitch();
+      fireEvent.click(screen.getByRole("button", { name: "Deprecate Gold" }));
+      fireEvent.click(screen.getByRole("button", { name: "Other organization" }));
+      state.usagePending = false;
+      act(() => {
+        vi.advanceTimersByTime(3000);
+      });
+      expect(state.addConfirmation).not.toHaveBeenCalled();
+      expect(state.deprecate).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("lists a deprecated plan read only", () => {

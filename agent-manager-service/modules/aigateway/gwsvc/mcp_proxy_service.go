@@ -25,6 +25,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -347,9 +348,11 @@ func (s *MCPProxyService) List(ctx context.Context, orgUUID string, projectUUID 
 	return resp, nil
 }
 
-// ListAvailableMCPPolicies returns the policy versions every catalog gateway in the organization
-// (listCatalogGateways) reports. Gateways that have not reported a manifest yet are left out
-// (see gatewayManifest).
+// ListAvailableMCPPolicies returns the policies every catalog gateway in the organization
+// (listCatalogGateways) reports at the same major version, one entry per policy and major version.
+// Gateways part way through an upgrade can run different minor versions of a policy; the entry is
+// the lowest of them, the version every gateway runs at least. Gateways that have not reported a
+// manifest yet are left out (see gatewayManifest).
 func (s *MCPProxyService) ListAvailableMCPPolicies(ctx context.Context, orgUUID string) (*gwmodels.MCPPolicyAvailabilityResponse, error) {
 	_ = ctx
 	if s.gatewayRepo == nil {
@@ -373,17 +376,25 @@ func (s *MCPProxyService) ListAvailableMCPPolicies(ctx context.Context, orgUUID 
 			if policy.Name == "" || policy.Version == "" {
 				continue
 			}
-			key := policy.Name + "\x00" + policy.Version
-			gatewayPolicies[key] = policy
+			key := policy.Name + "\x00" + normalizePolicyVersionToMajor(policy.Version)
+			// A gateway reporting several minor versions of one major runs the highest of them.
+			if known, ok := gatewayPolicies[key]; !ok || comparePolicyVersions(policy.Version, known.Version) > 0 {
+				gatewayPolicies[key] = policy
+			}
 		}
 		if !seenGateway {
 			available = gatewayPolicies
 			seenGateway = true
 			continue
 		}
-		for key := range available {
-			if _, ok := gatewayPolicies[key]; !ok {
+		for key, item := range available {
+			policy, ok := gatewayPolicies[key]
+			if !ok {
 				delete(available, key)
+				continue
+			}
+			if comparePolicyVersions(policy.Version, item.Version) < 0 {
+				available[key] = policy
 			}
 		}
 	}
@@ -406,6 +417,38 @@ func (s *MCPProxyService) ListAvailableMCPPolicies(ctx context.Context, orgUUID 
 		Count: int32(len(items)),
 		List:  items,
 	}, nil
+}
+
+// comparePolicyVersions orders two policy versions such as "v1.2.0" and "1.10", comparing each dot-separated
+// number in turn; a missing or non-numeric part counts as 0. It returns -1, 0 or 1.
+func comparePolicyVersions(a, b string) int {
+	parts := func(v string) []string {
+		v = strings.TrimSpace(v)
+		if strings.HasPrefix(strings.ToLower(v), "v") {
+			v = v[1:]
+		}
+		if i := strings.IndexAny(v, "-+"); i >= 0 {
+			v = v[:i]
+		}
+		return strings.Split(v, ".")
+	}
+	pa, pb := parts(a), parts(b)
+	for i := 0; i < len(pa) || i < len(pb); i++ {
+		var na, nb int
+		if i < len(pa) {
+			na, _ = strconv.Atoi(pa[i])
+		}
+		if i < len(pb) {
+			nb, _ = strconv.Atoi(pb[i])
+		}
+		if na != nb {
+			if na < nb {
+				return -1
+			}
+			return 1
+		}
+	}
+	return 0
 }
 
 // Get retrieves an MCP proxy by handle.
@@ -561,6 +604,11 @@ func (s *MCPProxyService) Update(ctx context.Context, orgUUID, proxyID string, r
 		// Left out of the request, the offered plans stay as they are.
 		if req.SubscriptionPlans == nil {
 			plans = proxy.Configuration.SubscriptionPlans
+		} else if h := unretainablePlan(plans, currentPlans, proxy.Configuration.SubscriptionPlans); h != "" {
+			// The plans were checked against the proxy as read before the lock; another update has since removed
+			// one this request keeps, so keeping it would add it back unchecked.
+			return fmt.Errorf("%w: subscription plan %q was removed from the MCP proxy while saving; reload it and save again",
+				httpx.ErrConflict, h)
 		}
 		proxy.MCPServerID = &server.ID
 		proxy.Configuration = gwmodels.MCPProxyConfig{

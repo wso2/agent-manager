@@ -80,6 +80,38 @@ export function useListSubscriptionPlans(
   });
 }
 
+/** The page size, and the most pages, useListAllSubscriptionPlans reads. */
+const ALL_PLANS_PAGE = 100;
+const ALL_PLANS_MAX_PAGES = 50;
+
+/**
+ * Every plan of the organization, read a page at a time, for views that need each plan's
+ * conditions whatever page it would fall on (the plans an MCP proxy offers, for instance).
+ */
+export function useListAllSubscriptionPlans(params: ListSubscriptionPlansPathParams) {
+  const { getToken } = useAuthHooks();
+  const present = useAIHubPresent();
+  return useApiQuery<SubscriptionPlanListResponse>({
+    queryKey: [...subscriptionPlanKeys.lists(), params, "all"] as const,
+    queryFn: async () => {
+      const list: SubscriptionPlan[] = [];
+      let total = 0;
+      for (let page = 0; page < ALL_PLANS_MAX_PAGES; page++) {
+        const res = await listSubscriptionPlans(
+          params,
+          { limit: ALL_PLANS_PAGE, offset: page * ALL_PLANS_PAGE },
+          getToken,
+        );
+        list.push(...res.list);
+        total = res.pagination.total;
+        if (res.list.length < ALL_PLANS_PAGE || list.length >= total) break;
+      }
+      return { list, count: list.length, pagination: { total, offset: 0, limit: list.length } };
+    },
+    enabled: present && !!params.orgName,
+  });
+}
+
 /** One plan, with its usage (what offers or uses it). `planId` undefined keeps it idle. */
 export function useGetSubscriptionPlan(params: { orgName?: string; planId?: string }) {
   const { getToken } = useAuthHooks();

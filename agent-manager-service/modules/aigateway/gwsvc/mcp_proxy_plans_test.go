@@ -157,3 +157,24 @@ type failingPlans struct{ planList }
 func (failingPlans) ListPlans(context.Context, string) ([]subplanv1.Plan, error) {
 	return nil, errors.New("database unavailable")
 }
+
+func TestUnretainablePlan(t *testing.T) {
+	tests := []struct {
+		name                      string
+		handles, recorded, locked []string
+		want                      string
+	}{
+		{"nothing changed concurrently", []string{"retired", "silver"}, []string{"retired", "gold"}, []string{"retired", "gold"}, ""},
+		{"a kept plan was removed concurrently", []string{"retired", "silver"}, []string{"retired", "gold"}, []string{"gold"}, "retired"},
+		{"a removed plan this request also removes", []string{"silver"}, []string{"retired", "gold"}, []string{"gold"}, ""},
+		{"an added plan is checked as an addition", []string{"silver"}, []string{"gold"}, []string{}, ""},
+		{"a plan added concurrently", []string{"gold"}, []string{"gold"}, []string{"gold", "bronze"}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := unretainablePlan(tt.handles, tt.recorded, tt.locked); got != tt.want {
+				t.Errorf("unretainablePlan() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

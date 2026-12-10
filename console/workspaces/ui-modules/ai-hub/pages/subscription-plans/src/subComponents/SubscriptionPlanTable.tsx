@@ -66,6 +66,9 @@ interface SubscriptionPlanTableProps {
 
 /** The organization's plans: a full-width search, then a table of name, conditions, an active
  * switch and edit and deprecate, paged on the server. A deprecated plan is listed read only. */
+// How long Deprecate waits for the plan's usage before opening the confirmation without it.
+const USAGE_WAIT_MS = 3000;
+
 export function SubscriptionPlanTable({ createAction }: SubscriptionPlanTableProps) {
   const { orgId = "" } = useParams<{ orgId: string }>();
   const navigate = useNavigate();
@@ -143,14 +146,36 @@ export function SubscriptionPlanTable({ createAction }: SubscriptionPlanTablePro
 
   // Deprecating keeps the plan for the subscriptions on it, so it is allowed in use too; it can't
   // be undone, so the name must be typed to confirm. The plan's usage is read first, to say how
-  // many MCP servers offer it; without it the dialog still opens.
-  const [deprecating, setDeprecating] = useState<SubscriptionPlan | null>(null);
-  const deprecatingUsage = useGetSubscriptionPlan({ orgName: orgId, planId: deprecating?.id });
-  const confirmDeprecate = (plan: SubscriptionPlan) => setDeprecating(plan);
+  // many MCP servers offer it; without it, or when it takes longer than USAGE_WAIT_MS, the dialog
+  // still opens. The plan is held with its organization: switching organization discards it, so
+  // the dialog never opens, or deprecates, on another organization's page.
+  const [deprecating, setDeprecating] = useState<{ plan: SubscriptionPlan; orgId: string } | null>(
+    null,
+  );
+  const [usageTimedOut, setUsageTimedOut] = useState(false);
+  const deprecatingUsage = useGetSubscriptionPlan({
+    orgName: deprecating?.orgId ?? orgId,
+    planId: deprecating?.plan.id,
+  });
+  const confirmDeprecate = (plan: SubscriptionPlan) => setDeprecating({ plan, orgId });
   useEffect(() => {
-    if (!deprecating || (!deprecatingUsage.isSuccess && !deprecatingUsage.isError)) return;
-    const plan = deprecating;
-    const offers = deprecatingUsage.data?.usage?.mcpProxies ?? 0;
+    setDeprecating(null);
+  }, [orgId]);
+  useEffect(() => {
+    setUsageTimedOut(false);
+    if (!deprecating) return undefined;
+    const timer = setTimeout(() => setUsageTimedOut(true), USAGE_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [deprecating]);
+  useEffect(() => {
+    if (!deprecating) return;
+    if (deprecating.orgId !== orgId) {
+      setDeprecating(null);
+      return;
+    }
+    if (!deprecatingUsage.isSuccess && !deprecatingUsage.isError && !usageTimedOut) return;
+    const { plan, orgId: planOrgId } = deprecating;
+    const offers = deprecatingUsage.isSuccess ? deprecatingUsage.data?.usage?.mcpProxies ?? 0 : 0;
     setDeprecating(null);
     addConfirmation({
       analytics: { action: "deprecate", entity: "subscription-plan" },
@@ -166,7 +191,11 @@ export function SubscriptionPlanTable({ createAction }: SubscriptionPlanTablePro
             "but can't offer it again once they remove it."
           : ""),
       onConfirm: () =>
-        deprecatePlan.mutate({ displayName: plan.displayName, orgName: orgId, planId: plan.id }),
+        deprecatePlan.mutate({
+          displayName: plan.displayName,
+          orgName: planOrgId,
+          planId: plan.id,
+        }),
       title: "Deprecate plan",
     });
   }, [
@@ -177,6 +206,7 @@ export function SubscriptionPlanTable({ createAction }: SubscriptionPlanTablePro
     deprecatingUsage.isError,
     deprecatingUsage.isSuccess,
     orgId,
+    usageTimedOut,
   ]);
 
   const editPath = (plan: SubscriptionPlan) =>

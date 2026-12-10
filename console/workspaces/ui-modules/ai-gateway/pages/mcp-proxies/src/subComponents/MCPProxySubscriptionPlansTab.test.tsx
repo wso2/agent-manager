@@ -28,6 +28,7 @@ import type {
 import {
   MCPProxySubscriptionPlansTab,
   isAvailable,
+  nextExpiry,
   planOptions,
   samePlans,
   shortDate,
@@ -55,7 +56,7 @@ vi.mock("@agent-management-platform/feature-management", () => ({
   useFeatureAccess: (key: string) => (key === "subscription_plan_read" ? state.canReadPlans : false),
 }));
 vi.mock("@agent-management-platform/api-client", () => ({
-  useListSubscriptionPlans: () => ({
+  useListAllSubscriptionPlans: () => ({
     data: { list: state.plans, count: state.plans.length },
     isLoading: state.isLoading,
     error: state.error,
@@ -345,5 +346,21 @@ describe("MCPProxySubscriptionPlansTab", () => {
     fireEvent.mouseEnter(within(gold).getByText("Gold"));
     fireEvent.mouseEnter(within(gold).getByText("For production agents"));
     expect(gold).toBeInTheDocument();
+  });
+});
+
+describe("plan expiry", () => {
+  it("drops a plan that has expired by the given clock, and names the next expiry", () => {
+    const at = Date.parse("2030-01-01T00:00:00Z");
+    const plans = [
+      plan("gold", "Gold", { expiryTime: "2030-01-01T00:00:00Z" }),
+      plan("silver", "Silver", { expiryTime: "2031-01-01T00:00:00Z" }),
+    ];
+    expect(planOptions(plans, [], at - 1).map((o) => o.id)).toEqual(["gold", "silver"]);
+    expect(planOptions(plans, [], at).map((o) => o.id)).toEqual(["silver"]);
+    expect(planOptions(plans, ["gold"], at).map((o) => o.id)).toEqual(["gold", "silver"]);
+    expect(nextExpiry(plans, at - 1)).toBe(at);
+    expect(nextExpiry(plans, at)).toBe(Date.parse("2031-01-01T00:00:00Z"));
+    expect(nextExpiry([plan("bronze", "Bronze")], at)).toBeUndefined();
   });
 });

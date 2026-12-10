@@ -40,7 +40,7 @@ import {
 import { Check, Layers, ShieldCheck } from "@wso2/oxygen-ui-icons-react";
 import {
   extractServerErrorMessage,
-  useListSubscriptionPlans,
+  useListAllSubscriptionPlans,
 } from "@agent-management-platform/api-client";
 import {
   absoluteRouteMap,
@@ -86,11 +86,16 @@ export type PlanOption = {
  * plan since deactivated or deprecated stays while it is selected; once unticked it leaves the
  * list, as it can't be offered anew.
  */
-export function planOptions(plans: SubscriptionPlan[], selected: string[]): PlanOption[] {
+export function planOptions(
+  plans: SubscriptionPlan[],
+  selected: string[],
+  now: number = Date.now(),
+): PlanOption[] {
   const byId = new Map(plans.map((p) => [p.id, p]));
   const options: PlanOption[] = plans
     .filter(
-      (p) => (p.status === "ACTIVE" && !p.deprecated && !isExpired(p)) || selected.includes(p.id),
+      (p) =>
+        (p.status === "ACTIVE" && !p.deprecated && !isExpired(p, now)) || selected.includes(p.id),
     )
     .map((p) => ({
       id: p.id,
@@ -108,8 +113,24 @@ export function planOptions(plans: SubscriptionPlan[], selected: string[]): Plan
 }
 
 /** Whether a plan can be offered anew: active, not expired and not deprecated. */
-export const isAvailable = (option: PlanOption): boolean =>
-  !option.deprecated && option.status === "ACTIVE" && !isExpired(option);
+export const isAvailable = (option: PlanOption, now: number = Date.now()): boolean =>
+  !option.deprecated && option.status === "ACTIVE" && !isExpired(option, now);
+
+/** The next expiry time after `now` among the plans, when one is due; the clock moves on then. */
+export function nextExpiry(
+  plans: readonly { expiryTime?: string }[],
+  now: number,
+): number | undefined {
+  let next: number | undefined;
+  for (const p of plans) {
+    const at = p.expiryTime ? Date.parse(p.expiryTime) : NaN;
+    if (!Number.isNaN(at) && at > now && (next === undefined || at < next)) next = at;
+  }
+  return next;
+}
+
+// setTimeout's longest delay; an expiry further off is waited for in steps.
+const MAX_TIMER_MS = 2_147_483_647;
 
 export function samePlans(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((id) => b.includes(id));
@@ -355,11 +376,23 @@ export function MCPProxySubscriptionPlansTab({
   useEffect(() => setSelected(offered), [offered]);
   useEffect(() => setEndpoints(savedEndpoints), [savedEndpoints]);
 
-  const { data, isLoading, error } = useListSubscriptionPlans(
-    { orgName: canReadPlans ? orgName : undefined },
-    { limit: 100 },
+  // Every page: an offered plan past the first still needs its conditions for the policy checks.
+  const { data, isLoading, error } = useListAllSubscriptionPlans({
+    orgName: canReadPlans ? orgName : undefined,
+  });
+  // The clock the cards are filtered by, moved on when a plan expires, so a plan that expires
+  // while the tab is open stops being offered.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const at = nextExpiry(data?.list ?? [], now);
+    if (at === undefined) return undefined;
+    const timer = setTimeout(() => setNow(Date.now()), Math.min(at - Date.now() + 1, MAX_TIMER_MS));
+    return () => clearTimeout(timer);
+  }, [data, now]);
+  const options = useMemo(
+    () => planOptions(data?.list ?? [], selected, now),
+    [data, selected, now],
   );
-  const options = useMemo(() => planOptions(data?.list ?? [], selected), [data, selected]);
   const byId = useMemo(() => new Map(options.map((o) => [o.id, o])), [options]);
   const plansOf = (ids: string[]) =>
     ids.flatMap((id) => byId.get(id) ?? []).map((o) => ({ conditions: o.conditions ?? [] }));

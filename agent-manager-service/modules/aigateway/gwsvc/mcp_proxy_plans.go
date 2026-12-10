@@ -92,6 +92,18 @@ func (s *MCPProxyService) offeredPlans(ctx context.Context, orgUUID string, requ
 	return handles, nil
 }
 
+// unretainablePlan returns a plan in handles that offeredPlans kept only because the proxy offered it when it was
+// read (recorded), but that the proxy, read again under its row lock (locked), no longer offers: a concurrent
+// update removed it. Such a plan wasn't checked as an addition, so it must not be written back. "" when there is none.
+func unretainablePlan(handles, recorded, locked []string) string {
+	for _, h := range handles {
+		if slices.Contains(recorded, h) && !slices.Contains(locked, h) {
+			return h
+		}
+	}
+	return ""
+}
+
 // planSource is the module that owns plans, when one is active.
 func (s *MCPProxyService) planSource() (subplanv1.Source, bool) {
 	if s.plans == nil {
