@@ -21,7 +21,7 @@ TOOLS_CI_PATH = @[ -z "$$GITHUB_PATH" ] || echo "$(TOOLS_BIN)" >> "$$GITHUB_PATH
 _tools_saved_default_goal := $(.DEFAULT_GOAL)
 
 .PHONY: tools tools-codegen tools-lint tools-dev tools-api-check
-tools: tools-codegen tools-lint tools-dev tools-api-check
+tools: tools-codegen tools-lint tools-dev
 
 # Code generation and formatting (output is committed and diffed in CI)
 tools-codegen:

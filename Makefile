@@ -307,6 +307,14 @@ amctl-gen-client:
 	@oapi-codegen -config cli/pkg/clients/amsvc/gen/oapi-codegen-client.yaml agent-manager-service/docs/api_v1_openapi.yaml
 	@echo "amctl client generated successfully"
 
+# Breaking-change check of the OpenAPI spec against a git ref (default: upstream/amp-2.x);
+# oasdiff comes from `make tools-api-check`. CI runs the same comparison.
+.PHONY: api-check
+api-check:
+	@command -v oasdiff >/dev/null 2>&1 || { echo "ERROR: oasdiff not found. Install: make tools-api-check"; exit 1; }
+	@mkdir -p .tools && git show "$(or $(BASE),upstream/amp-2.x):agent-manager-service/docs/api_v1_openapi.yaml" > .tools/api-base.yaml
+	@PATH="$$PATH" oasdiff breaking .tools/api-base.yaml agent-manager-service/docs/api_v1_openapi.yaml --fail-on ERR
+
 # amctl CLI build targets
 amctl-build:
 	scripts/build-amctl.sh --single-target

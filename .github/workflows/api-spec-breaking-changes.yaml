@@ -28,6 +28,10 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          # The checkout is the PR merge commit; its first parent is the base
+          # the PR was merged onto, so a moving base branch cannot change the result.
+          fetch-depth: 2
 
       - name: Setup Go
         uses: ./.github/actions/setup-go
@@ -35,11 +39,11 @@ jobs:
       - name: Install pinned oasdiff (tools.mk)
         run: make tools-api-check
 
-      - name: Fetch the spec on the base branch
+      - name: Read the spec on the base
         id: base
         run: |
-          git fetch --depth=1 origin "$BASE_REF"
-          if git show "FETCH_HEAD:$SPEC" > "$RUNNER_TEMP/base-openapi.yaml" 2>/dev/null; then
+          if git cat-file -e "HEAD^1:$SPEC" 2>/dev/null; then
+            git show "HEAD^1:$SPEC" > "$RUNNER_TEMP/base-openapi.yaml"
             echo "found=true" >> "$GITHUB_OUTPUT"
           else
             echo "found=false" >> "$GITHUB_OUTPUT"

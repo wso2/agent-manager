@@ -84,7 +84,7 @@ Run these in `agent-manager-service`:
 
 CI fails if generated code is out of date (`make codegenfmt-check`). Commit the generated files with your change.
 
-A pull request that changes the OpenAPI spec is also compared with the spec on its base branch (`oasdiff breaking`, pinned in `tools.mk`), and CI fails on a breaking change such as a removed operation or a request field that became required. The breaking changes are listed in the job summary. A deliberate break passes when the pull request has the `api-breaking-change` label; run `make tools-api-check` to get the same check locally.
+A pull request that changes the OpenAPI spec is also compared with the spec on its base branch (`oasdiff breaking`, version pinned in `tools.mk`). CI fails on ERR-level changes: a removed operation or path, a newly required request field or parameter, a type change, a removed required response property, a removed request enum value. WARN-level changes, such as a removed optional response property, are listed but do not fail. The job summary lists them all. A deliberate break passes when the pull request has the `api-breaking-change` label. To run the check locally, install oasdiff with `make tools-api-check`, then `make api-check BASE=<ref>` (default `upstream/amp-2.x`).
 
 Every route needs an RBAC permission, and operations on credentials, permissions or deletions need an audit event. The [database schema](amp-lite/database-schema.md) explains the tables and the rules they follow.
 
