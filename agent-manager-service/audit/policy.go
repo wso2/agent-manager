@@ -179,6 +179,7 @@ var sensitiveReadPaths = map[string]bool{
 	"/orgs/{orgName}/projects/{projName}/agents/{agentName}/environments/{envID}/api-keys":                            true,
 	"/orgs/{orgName}/projects/{projName}/agents/{agentName}/mcp-configs/{configId}/environments/{envName}/api-keys":   true,
 	"/orgs/{orgName}/projects/{projName}/agents/{agentName}/model-configs/{configId}/environments/{envName}/api-keys": true,
+	"/orgs/{orgName}/projects/{projName}/mcp-proxies/{proxyId}/environments/{envName}/api-keys":                       true,
 	"/orgs/{orgName}/gateways/{gatewayID}/tokens":                                                                     true,
 	"/orgs/{orgName}/self-hosted-gateways/{gatewayID}/tokens":                                                         true,
 	"/orgs/{orgName}/projects/{projName}/agents/{agentName}/identities":                                               true,
@@ -232,6 +233,22 @@ var actionOverrides = map[string]Action{
 	// Event destinations and subscriptions are gated by the permission of
 	// the scope they belong to (events, project or agent), which says nothing
 	// about the operation.
+	// Shadow Agent Discovery: one manage permission gates every operation.
+	"POST /orgs/{orgName}/shadow-agents/connections":                                                      "shadow-connection:create",
+	"PUT /orgs/{orgName}/shadow-agents/connections/{connectionId}":                                        "shadow-connection:update",
+	"DELETE /orgs/{orgName}/shadow-agents/connections/{connectionId}":                                     "shadow-connection:delete",
+	"POST /orgs/{orgName}/shadow-agents/connections/{connectionId}/test":                                  "shadow-connection:test",
+	"POST /orgs/{orgName}/shadow-agents/connections/{connectionId}/runner-scans":                          "shadow-scan-token:issue",
+	"POST /orgs/{orgName}/shadow-agents/connections/{connectionId}/inventory":                             "shadow-inventory:upload",
+	"POST /orgs/{orgName}/shadow-agents/scans":                                                            "shadow-scan:create",
+	"DELETE /orgs/{orgName}/shadow-agents/scans":                                                          "shadow-scan:clear",
+	"DELETE /orgs/{orgName}/shadow-agents/scans/{scanId}":                                                 "shadow-scan:delete",
+	"POST /orgs/{orgName}/shadow-agents/scans/{scanId}/results":                                           "shadow-scan:publish",
+	"POST /orgs/{orgName}/shadow-agents/scans/{scanId}/cancel":                                            "shadow-scan:cancel",
+	"POST /orgs/{orgName}/shadow-agents/findings/{findingId}/onboarding":                                  "shadow-finding:onboard",
+	"PUT /orgs/{orgName}/shadow-agents/findings/{findingId}/hidden":                                       "shadow-finding:hide",
+	"DELETE /orgs/{orgName}/shadow-agents/findings/{findingId}":                                           "shadow-finding:delete",
+	"DELETE /orgs/{orgName}/shadow-agents/findings":                                                       "shadow-finding:clear",
 	"POST /orgs/{orgName}/events/destinations":                                                            "event-destination:create",
 	"PUT /orgs/{orgName}/events/destinations/{destinationId}":                                             "event-destination:update",
 	"DELETE /orgs/{orgName}/events/destinations/{destinationId}":                                          "event-destination:delete",
@@ -300,6 +317,12 @@ var actionOverrides = map[string]Action{
 	"POST /orgs/{orgName}/projects/{projName}/agents/{agentName}/mcp-configs/{configId}/environments/{envName}/api-keys":               "api-key:create",
 	"PUT /orgs/{orgName}/projects/{projName}/agents/{agentName}/mcp-configs/{configId}/environments/{envName}/api-keys/{keyName}":      "api-key:rotate",
 	"DELETE /orgs/{orgName}/projects/{projName}/agents/{agentName}/mcp-configs/{configId}/environments/{envName}/api-keys/{keyName}":   "api-key:revoke",
+
+	// One permission, several operations — project MCP proxy binding API keys.
+	"POST /orgs/{orgName}/projects/{projName}/mcp-proxies/{proxyId}/environments/{envName}/api-keys":             "api-key:create",
+	"POST /orgs/{orgName}/projects/{projName}/mcp-proxies/{proxyId}/environments/{envName}/api-keys/test":        "api-key:issue-test",
+	"PUT /orgs/{orgName}/projects/{projName}/mcp-proxies/{proxyId}/environments/{envName}/api-keys/{keyName}":    "api-key:rotate",
+	"DELETE /orgs/{orgName}/projects/{projName}/mcp-proxies/{proxyId}/environments/{envName}/api-keys/{keyName}": "api-key:revoke",
 
 	// One permission, several operations — gateway tokens and configuration.
 	"POST /orgs/{orgName}/gateways/{gatewayID}/tokens":                         "gateway-token:rotate",
@@ -376,6 +399,9 @@ var actionOverrides = map[string]Action{
 	// Likewise the build publisher route: a build token (issued to IDP_CLIENT_ID
 	// for one organization) is its only gate, so the action is named here.
 	"POST /build-publisher/builds/{buildName}/workload": "build-workload:publish",
+	// The scan publisher route is gated by the publish permission, which a
+	// scan token alone carries; the action names what it does to the scan.
+	"POST /shadow-agent-publisher/scans/{scanId}/results": "shadow-scan:publish",
 
 	"POST /orgs/{orgName}/repositories/branches":         "repository:list-branches",
 	"POST /orgs/{orgName}/repositories/commits":          "repository:list-commits",
@@ -388,6 +414,7 @@ var actionOverrides = map[string]Action{
 	"GET /orgs/{orgName}/projects/{projName}/agents/{agentName}/environments/{envID}/api-keys":                            "api-key:list",
 	"GET /orgs/{orgName}/projects/{projName}/agents/{agentName}/mcp-configs/{configId}/environments/{envName}/api-keys":   "api-key:list",
 	"GET /orgs/{orgName}/projects/{projName}/agents/{agentName}/model-configs/{configId}/environments/{envName}/api-keys": "api-key:list",
+	"GET /orgs/{orgName}/projects/{projName}/mcp-proxies/{proxyId}/environments/{envName}/api-keys":                       "api-key:list",
 	"GET /orgs/{orgName}/gateways/{gatewayID}/tokens":                                                                     "gateway-token:list",
 	"GET /orgs/{orgName}/self-hosted-gateways/{gatewayID}/tokens":                                                         "gateway-token:list",
 	"GET /orgs/{orgName}/projects/{projName}/agents/{agentName}/identities":                                               "agent-identity:read",

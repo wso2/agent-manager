@@ -115,7 +115,7 @@ func (c *mcpProxyScopeController) CreateMCPProxyScope(w http.ResponseWriter, r *
 		case errors.Is(err, utils.ErrMCPProxyProjectOwned):
 			log.Warn("CreateMCPProxyScope: project-owned MCP proxy", "ouID", ouID, "proxyID", proxyID)
 			utils.WriteErrorResponseWithReason(w, http.StatusConflict, "MCP proxy belongs to a project",
-				err.Error(), utils.ErrCodeProjectOwned)
+				utils.PublicReason(err), utils.ErrCodeProjectOwned)
 		case errors.Is(err, utils.ErrMCPProxyNotFound):
 			log.Warn("CreateMCPProxyScope: MCP proxy not found", "ouID", ouID, "proxyID", proxyID)
 			utils.WriteErrorResponse(w, http.StatusNotFound, "MCP proxy not found")
@@ -163,7 +163,7 @@ func (c *mcpProxyScopeController) UpdateMCPProxyScope(w http.ResponseWriter, r *
 		case errors.Is(err, utils.ErrMCPProxyProjectOwned):
 			log.Warn("UpdateMCPProxyScope: project-owned MCP proxy", "ouID", ouID, "proxyID", proxyID)
 			utils.WriteErrorResponseWithReason(w, http.StatusConflict, "MCP proxy belongs to a project",
-				err.Error(), utils.ErrCodeProjectOwned)
+				utils.PublicReason(err), utils.ErrCodeProjectOwned)
 		case errors.Is(err, utils.ErrMCPProxyNotFound), errors.Is(err, utils.ErrScopeNotFound):
 			log.Warn("UpdateMCPProxyScope: not found", "ouID", ouID, "proxyID", proxyID, "action", action)
 			utils.WriteErrorResponse(w, http.StatusNotFound, "MCP proxy or scope not found")
@@ -194,7 +194,7 @@ func (c *mcpProxyScopeController) DeleteMCPProxyScope(w http.ResponseWriter, r *
 		case errors.Is(err, utils.ErrMCPProxyProjectOwned):
 			log.Warn("DeleteMCPProxyScope: project-owned MCP proxy", "ouID", ouID, "proxyID", proxyID)
 			utils.WriteErrorResponseWithReason(w, http.StatusConflict, "MCP proxy belongs to a project",
-				err.Error(), utils.ErrCodeProjectOwned)
+				utils.PublicReason(err), utils.ErrCodeProjectOwned)
 		case errors.Is(err, utils.ErrMCPProxyNotFound), errors.Is(err, utils.ErrScopeNotFound):
 			log.Warn("DeleteMCPProxyScope: not found", "ouID", ouID, "proxyID", proxyID, "action", action)
 			utils.WriteErrorResponse(w, http.StatusNotFound, "MCP proxy or scope not found")

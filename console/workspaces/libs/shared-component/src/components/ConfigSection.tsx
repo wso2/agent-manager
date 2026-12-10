@@ -70,6 +70,11 @@ export function ConfigSection({
       onChange={(_, isExpanded) => setExpanded(isExpanded)}
       disableGutters
       variant="outlined"
+      sx={{
+        // Stacked sections share one border between them rather than doubling it.
+        "&:not(:last-of-type)": { borderBottom: 0 },
+        "&::before": { display: "none" },
+      }}
     >
       <AccordionSummary expandIcon={<ChevronDown size={18} />}>
         <Stack
@@ -79,9 +84,7 @@ export function ConfigSection({
           gap={2}
           sx={{ width: "100%", pr: 1 }}
         >
-          <Typography variant="subtitle1" fontWeight={600}>
-            {title}
-          </Typography>
+          <Typography>{title}</Typography>
           <Typography
             variant="body2"
             color={hasError ? "error" : "text.secondary"}

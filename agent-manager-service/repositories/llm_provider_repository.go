@@ -28,6 +28,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
@@ -38,6 +39,10 @@ import (
 type LLMProviderRepository interface {
 	Create(tx *gorm.DB, p *models.LLMProvider, handle, name, version string, orgUUID string) error
 	GetByUUID(providerID, orgUUID string) (*models.LLMProvider, error)
+	// ListByUUIDs returns the organization's LLM providers with the given ids, with their
+	// artifacts, in one query, without their OpenAPI spec and model list. A provider that does
+	// not exist (deleted) is not returned.
+	ListByUUIDs(ctx context.Context, providerIDs []string, orgUUID string) ([]*models.LLMProvider, error)
 	GetByHandle(handle, orgUUID string) (*models.LLMProvider, error)
 	List(orgUUID string, limit, offset int) ([]*models.LLMProvider, error)
 	Count(orgUUID string) (int, error)
@@ -68,6 +73,31 @@ func NewLLMProviderRepo(db *gorm.DB) LLMProviderRepository {
 		db:           db,
 		artifactRepo: NewArtifactRepo(db),
 	}
+}
+
+// LLMProviderSyncLocker serializes dependent-proxy auth syncs for one provider
+// across every replica of the service. LLMProviderRepo implements it; the
+// service discovers it by type assertion so the generated repository mock need
+// not.
+type LLMProviderSyncLocker interface {
+	// LockProviderSync blocks until the provider's sync lock is free or ctx is
+	// done. On success the caller holds the lock until it calls release,
+	// exactly once.
+	LockProviderSync(ctx context.Context, providerUUID string) (release func(), err error)
+}
+
+var _ LLMProviderSyncLocker = (*LLMProviderRepo)(nil)
+
+// LockProviderSync holds an advisory lock on providerUUID until release, on a
+// connection from the dedicated lock pool (db.GetLockDB), so a held lock never
+// takes a connection the sync's own repository calls need. See
+// holdAdvisoryLock.
+func (r *LLMProviderRepo) LockProviderSync(ctx context.Context, providerUUID string) (func(), error) {
+	release, err := holdAdvisoryLock(ctx, db.GetLockDB(), llmProviderSyncLockNamespace, providerUUID)
+	if err != nil {
+		return nil, fmt.Errorf("lock LLM provider sync: %w", err)
+	}
+	return release, nil
 }
 
 // Create inserts a new LLM provider
@@ -135,6 +165,31 @@ func (r *LLMProviderRepo) GetByUUID(providerID, orgUUID string) (*models.LLMProv
 
 	slog.Info("LLMProviderRepo.GetByID: completed successfully", "providerID", providerID, "orgUUID", orgUUID, "uuid", provider.UUID)
 	return &provider, nil
+}
+
+func (r *LLMProviderRepo) ListByUUIDs(ctx context.Context, providerIDs []string, orgUUID string) ([]*models.LLMProvider, error) {
+	if len(providerIDs) == 0 {
+		return []*models.LLMProvider{}, nil
+	}
+	var providers []*models.LLMProvider
+	// The registry shows the provider's name and guardrails; its OpenAPI spec and model list
+	// are large text columns it never uses, so they are not read.
+	err := r.db.WithContext(ctx).
+		Omit("openapi_spec", "model_list").
+		Preload("Artifact").
+		Joins("JOIN artifacts a ON llm_providers.uuid = a.uuid").
+		Where("a.uuid IN ? AND a.ou_id = ? AND a.kind = ?", providerIDs, orgUUID, models.KindLLMProvider).
+		Find(&providers).Error
+	if err != nil {
+		return nil, fmt.Errorf("list LLM providers by id: %w", err)
+	}
+	// Populate InCatalog from the preloaded artifact, as GetByUUID does.
+	for _, provider := range providers {
+		if provider.Artifact != nil {
+			provider.InCatalog = provider.Artifact.InCatalog
+		}
+	}
+	return providers, nil
 }
 
 // GetByHandle retrieves an LLM provider by artifact handle

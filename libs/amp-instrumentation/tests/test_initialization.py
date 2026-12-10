@@ -69,6 +69,18 @@ class TestInitializeInstrumentation:
         assert mock_traceloop.initialized is True
         assert mock_traceloop.init_kwargs["api_endpoint"] == "https://otel.example.com"
         assert mock_traceloop.init_kwargs["headers"]["x-amp-api-key"] == "test-key"
+        assert mock_traceloop.init_kwargs["telemetry_enabled"] is False
+
+    def test_second_call_does_not_reinitialize(self, clean_environment, mock_traceloop):
+        os.environ[env_vars.AMP_OTEL_ENDPOINT] = "https://otel.example.com"
+        os.environ[env_vars.AMP_AGENT_API_KEY] = "test-key"
+        initialization._initialized = False
+        initialization.initialize_instrumentation()
+
+        mock_traceloop.reset()
+        initialization.initialize_instrumentation()
+
+        assert mock_traceloop.initialized is False
 
     def test_initialization_with_version(self, clean_environment, mock_traceloop):
         """Test initialization with agent version resource attribute."""
@@ -109,6 +121,69 @@ class TestInitializeInstrumentation:
         assert mock_traceloop.initialized is True
         assert "resource_attributes" in mock_traceloop.init_kwargs
         assert mock_traceloop.init_kwargs["resource_attributes"] == {}
+
+
+class TestProcessEnvironment:
+    """The bootstrap runs inside the application, so it must not override its settings."""
+
+    @pytest.fixture
+    def init(self, clean_environment, mock_traceloop, monkeypatch):
+        os.environ[env_vars.AMP_OTEL_ENDPOINT] = "https://otel.example.com"
+        os.environ[env_vars.AMP_AGENT_API_KEY] = "test-key"
+        for var in (
+            env_vars.AMP_TRACE_CONTENT,
+            env_vars.TRACELOOP_TRACE_CONTENT,
+            env_vars.TRACELOOP_METRICS_ENABLED,
+            "OTEL_EXPORTER_OTLP_INSECURE",
+        ):
+            monkeypatch.delenv(var, raising=False)
+
+        def run(**env):
+            os.environ.update(env)
+            initialization._initialized = False
+            initialization.initialize_instrumentation()
+
+        return run
+
+    @pytest.mark.parametrize(
+        "env, expected",
+        [
+            ({}, "true"),
+            ({env_vars.AMP_TRACE_CONTENT: "false"}, "false"),
+            ({env_vars.TRACELOOP_TRACE_CONTENT: "false"}, "false"),
+            (
+                {
+                    env_vars.AMP_TRACE_CONTENT: "true",
+                    env_vars.TRACELOOP_TRACE_CONTENT: "false",
+                },
+                "false",
+            ),
+            (
+                {
+                    env_vars.AMP_TRACE_CONTENT: "false",
+                    env_vars.TRACELOOP_TRACE_CONTENT: "true",
+                },
+                "false",
+            ),
+            ({env_vars.AMP_TRACE_CONTENT: "True"}, "true"),
+            ({env_vars.TRACELOOP_TRACE_CONTENT: " true"}, "false"),
+        ],
+    )
+    def test_trace_content_opt_out_is_kept(self, init, env, expected):
+        init(**env)
+        assert os.environ[env_vars.TRACELOOP_TRACE_CONTENT] == expected
+
+    def test_metrics_disabled_by_default(self, init):
+        init()
+        assert os.environ[env_vars.TRACELOOP_METRICS_ENABLED] == "false"
+
+    def test_metrics_setting_is_kept(self, init):
+        init(**{env_vars.TRACELOOP_METRICS_ENABLED: "true"})
+        assert os.environ[env_vars.TRACELOOP_METRICS_ENABLED] == "true"
+
+    def test_otlp_insecure_is_not_set(self, init):
+        init()
+        assert "OTEL_EXPORTER_OTLP_INSECURE" not in os.environ
 
 
 class TestConversationIdProcessor:

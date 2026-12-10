@@ -713,6 +713,26 @@ func (c *identityController) AddGroupMembers(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	groupRoles, err := c.client.GetGroupRoles(ctx, groupID)
+	if err != nil {
+		log.Error("AddGroupMembers failed", "groupID", groupID, "error", err)
+		utils.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to add group members")
+		return
+	}
+	for _, groupRole := range groupRoles {
+		// Read each role on its own, as the role routes do, so the check sees
+		// the role's full permission set whatever the list response carries.
+		role, err := c.client.GetRole(ctx, groupRole.ID)
+		if err != nil {
+			log.Error("AddGroupMembers failed", "groupID", groupID, "roleID", groupRole.ID, "error", err)
+			utils.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to add group members")
+			return
+		}
+		if !requireHeldScopes(w, ctx, resolvedOrg.OUID, "join-group-unheld-scope", role.Permissions) {
+			return
+		}
+	}
+
 	attempt, ok := beginAuditOrFail(
 		w, r, "AddGroupMembers", "Failed to add group members", audit.ActionGroupAddMember,
 		audit.Org(resolvedOrg.OUID), audit.OrgHandle(resolvedOrg.OuHandle),
@@ -912,10 +932,9 @@ func (c *identityController) ListRoles(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// The OU-scoped ListRoles already restricts to the caller's OU and hides
-	// Thunder's native Administrator role and the AMP system-client role
-	// (thundersvc.NativeAdministratorRoleName, AMPSystemClientRoleName), so its
-	// total is the true post-filter count; only the display-only IsReadOnly
-	// flag is computed here.
+	// Thunder's native Administrator role, the AMP system-client role and the
+	// shadow scan role (thundersvc.IsHiddenRole), so its total is the true
+	// post-filter count; only the display-only IsReadOnly flag is computed here.
 	for i := range roles {
 		roles[i].IsReadOnly = constants.IsPredefinedRole(roles[i].Name)
 	}
@@ -1169,6 +1188,9 @@ func (c *identityController) AddRolePermissions(w http.ResponseWriter, r *http.R
 		utils.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
 		return
 	}
+	if !requireHeldScopes(w, ctx, resolvedOrg.OUID, "grant-unheld-scope", []thundersvc.RolePermissionRequest{req}) {
+		return
+	}
 
 	// The granted scopes are recorded in full. This is the privilege-escalation
 	// path, and a record naming only the role cannot answer "who granted what
@@ -1281,9 +1303,16 @@ func (c *identityController) AddRoleAssignees(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	if !validateHiddenRoleAssignees(w, role.Name) {
+		return
+	}
+
 	req, err := decodeRoleAssigneeRequest(r)
 	if err != nil {
 		utils.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+	if !requireHeldScopes(w, ctx, resolvedOrg.OUID, "assign-unheld-scope", role.Permissions) {
 		return
 	}
 
@@ -1334,6 +1363,10 @@ func (c *identityController) RemoveRoleAssignees(w http.ResponseWriter, r *http.
 	}
 
 	if !validateRoleOwnership(w, ctx, role, resolvedOrg.OUID) {
+		return
+	}
+
+	if !validateHiddenRoleAssignees(w, role.Name) {
 		return
 	}
 
@@ -1581,6 +1614,29 @@ func validateRoleOwnership(w http.ResponseWriter, ctx context.Context, role *thu
 	return true
 }
 
+// requireHeldScopes refuses, with 403, a grant of any scope the caller does not
+// hold, so role:update cannot hand out more than its holder has.
+func requireHeldScopes(w http.ResponseWriter, ctx context.Context, ouID, reason string, grants []thundersvc.RolePermissionRequest) bool {
+	for _, grant := range grants {
+		for _, scope := range grant.Permissions {
+			if jwtassertion.HasAllScopes(ctx, []string{scope}) {
+				continue
+			}
+			audit.RecordAncillary(
+				ctx, audit.ActionAuthzDeny,
+				audit.Org(ouID),
+				audit.OutcomeOpt(audit.OutcomeDeny),
+				audit.Detail("reason", reason),
+				audit.Detail("missingScope", scope),
+				audit.Detail("grantedScopes", jwtassertion.GrantedScopeCount(ctx)),
+			)
+			utils.WriteErrorResponse(w, http.StatusForbidden, fmt.Sprintf("cannot grant %s: you do not hold it", scope))
+			return false
+		}
+	}
+	return true
+}
+
 // sanitizeAttributesForLogging removes sensitive fields before logging
 func sanitizeAttributesForLogging(attrs interface{}) map[string]string {
 	result := make(map[string]string)
@@ -1624,6 +1680,20 @@ func validatePredefinedRole(w http.ResponseWriter, roleName string) bool {
 	return true
 }
 
+// validateHiddenRoleAssignees refuses assignee changes on the roles Agent Manager
+// hides (thundersvc.IsHiddenRole), so nobody can take the shadow scan role from
+// its app or hand it, or the native admin roles, to users and groups. Other
+// predefined roles stay assignable, so this is not validatePredefinedRole. It
+// answers 400 like validatePredefinedRole, which already refuses every other write
+// to these roles here, rather than 404, since GetRole shows them read-only.
+func validateHiddenRoleAssignees(w http.ResponseWriter, roleName string) bool {
+	if thundersvc.IsHiddenRole(roleName) {
+		utils.WriteErrorResponse(w, http.StatusBadRequest, "System roles cannot be assigned or unassigned")
+		return false
+	}
+	return true
+}
+
 // validateSystemGroup checks if a group is a system group and blocks access if so
 func validateSystemGroup(w http.ResponseWriter, groupName string) bool {
 	if groupName == thundersvc.NativeAdministratorsGroupName {
@@ -1657,10 +1727,11 @@ func validateReservedGroupName(w http.ResponseWriter, groupName string) bool {
 
 // validateReservedRoleName complements validatePredefinedRole, which only
 // inspects a role's current name — without this an ordinary role could be
-// renamed to Administrator or AMP System Client Thunder Admin.
+// renamed to Administrator, AMP System Client Thunder Admin or Agent Manager
+// Shadow Scan Publisher.
 func validateReservedRoleName(w http.ResponseWriter, roleName string) bool {
 	return validateReservedName(w, roleName,
-		[]string{thundersvc.NativeAdministratorRoleName, thundersvc.AMPSystemClientRoleName}, "role")
+		[]string{thundersvc.NativeAdministratorRoleName, thundersvc.AMPSystemClientRoleName, thundersvc.ShadowScanRoleName}, "role")
 }
 
 // assignmentSummary flattens role assignments into parallel id and type lists

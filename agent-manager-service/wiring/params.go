@@ -84,10 +84,13 @@ type AppParams struct {
 	MCPProxyScopeController          controllers.MCPProxyScopeController
 	AgentIdentityController          controllers.AgentIdentityController
 	EventsController                 controllers.EventsController
+	ShadowAgentController            controllers.ShadowAgentController
 	MonitorAlertController           controllers.MonitorAlertController
 	MonitorScheduler                 services.MonitorSchedulerService
 	AgentThunderReconciler           services.AgentThunderReconcilerService
 	A2ACardReconciler                services.A2ACardReconcilerService
+	MCPCapabilityDiscovery           services.ProjectMCPCapabilityDiscoveryService
+	ShadowAgentScanner               services.ShadowAgentScanner
 	DeploymentTimeoutSweeper         services.DeploymentTimeoutSweeper
 	ReconcileWorker                  *reconcile.Worker
 
@@ -108,6 +111,7 @@ type AppParams struct {
 	LLMProviderDeploymentService *services.LLMProviderDeploymentService
 	PlatformGatewayService       *services.PlatformGatewayService
 	MCPProxyService              *services.MCPProxyService
+	ProjectMCPProxyService       *services.ProjectMCPProxyService
 	AgentConfigurationService    services.AgentConfigurationService
 
 	// Events

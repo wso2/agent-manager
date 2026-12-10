@@ -186,6 +186,9 @@ import (
 //			IsSecretSyncRevisionAppliedFunc: func(ctx context.Context, ouID string, componentName string, envName string, revision string) (bool, error) {
 //				panic("mock out the IsSecretSyncRevisionApplied method")
 //			},
+//			ListAgentDeploymentStatesFunc: func(ctx context.Context, ouID string, agentNames []string) ([]models.AgentDeploymentState, error) {
+//				panic("mock out the ListAgentDeploymentStates method")
+//			},
 //			ListBuildsFunc: func(ctx context.Context, ouID string, projectName string, componentName string) ([]*models.BuildResponse, error) {
 //				panic("mock out the ListBuilds method")
 //			},
@@ -252,7 +255,7 @@ import (
 //			SetReleaseBindingSecretSyncRevisionFunc: func(ctx context.Context, ouID string, componentName string, envName string, revision string) error {
 //				panic("mock out the SetReleaseBindingSecretSyncRevision method")
 //			},
-//			SyncEditedWorkloadSecretsFunc: func(ctx context.Context, ouID string, componentName string, envName string, secretRefName string, editedKeys []string) error {
+//			SyncEditedWorkloadSecretsFunc: func(ctx context.Context, ouID string, componentName string, envName string, editedKeys []string) error {
 //				panic("mock out the SyncEditedWorkloadSecrets method")
 //			},
 //			TriggerBuildFunc: func(ctx context.Context, ouID string, projectName string, componentName string, commitID string, workflowRunName string, runEnvVars []client.EnvVar, buildClient client.BuildClientSource) (*models.BuildResponse, error) {
@@ -469,6 +472,9 @@ type OpenChoreoClientMock struct {
 	// IsSecretSyncRevisionAppliedFunc mocks the IsSecretSyncRevisionApplied method.
 	IsSecretSyncRevisionAppliedFunc func(ctx context.Context, ouID string, componentName string, envName string, revision string) (bool, error)
 
+	// ListAgentDeploymentStatesFunc mocks the ListAgentDeploymentStates method.
+	ListAgentDeploymentStatesFunc func(ctx context.Context, ouID string, agentNames []string) ([]models.AgentDeploymentState, error)
+
 	// ListBuildsFunc mocks the ListBuilds method.
 	ListBuildsFunc func(ctx context.Context, ouID string, projectName string, componentName string) ([]*models.BuildResponse, error)
 
@@ -536,7 +542,7 @@ type OpenChoreoClientMock struct {
 	SetReleaseBindingSecretSyncRevisionFunc func(ctx context.Context, ouID string, componentName string, envName string, revision string) error
 
 	// SyncEditedWorkloadSecretsFunc mocks the SyncEditedWorkloadSecrets method.
-	SyncEditedWorkloadSecretsFunc func(ctx context.Context, ouID string, componentName string, envName string, secretRefName string, editedKeys []string) error
+	SyncEditedWorkloadSecretsFunc func(ctx context.Context, ouID string, componentName string, envName string, editedKeys []string) error
 
 	// TriggerBuildFunc mocks the TriggerBuild method.
 	TriggerBuildFunc func(ctx context.Context, ouID string, projectName string, componentName string, commitID string, workflowRunName string, runEnvVars []client.EnvVar, buildClient client.BuildClientSource) (*models.BuildResponse, error)
@@ -1187,6 +1193,15 @@ type OpenChoreoClientMock struct {
 			// Revision is the revision argument value.
 			Revision string
 		}
+		// ListAgentDeploymentStates holds details about calls to the ListAgentDeploymentStates method.
+		ListAgentDeploymentStates []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OuID is the ouID argument value.
+			OuID string
+			// AgentNames is the agentNames argument value.
+			AgentNames []string
+		}
 		// ListBuilds holds details about calls to the ListBuilds method.
 		ListBuilds []struct {
 			// Ctx is the ctx argument value.
@@ -1433,8 +1448,6 @@ type OpenChoreoClientMock struct {
 			ComponentName string
 			// EnvName is the envName argument value.
 			EnvName string
-			// SecretRefName is the secretRefName argument value.
-			SecretRefName string
 			// EditedKeys is the editedKeys argument value.
 			EditedKeys []string
 		}
@@ -1674,6 +1687,7 @@ type OpenChoreoClientMock struct {
 	lockHasTrait                               sync.RWMutex
 	lockIsDeploymentInProgress                 sync.RWMutex
 	lockIsSecretSyncRevisionApplied            sync.RWMutex
+	lockListAgentDeploymentStates              sync.RWMutex
 	lockListBuilds                             sync.RWMutex
 	lockListComponents                         sync.RWMutex
 	lockListComponentsByKind                   sync.RWMutex
@@ -4160,6 +4174,46 @@ func (mock *OpenChoreoClientMock) IsSecretSyncRevisionAppliedCalls() []struct {
 	return calls
 }
 
+// ListAgentDeploymentStates calls ListAgentDeploymentStatesFunc.
+func (mock *OpenChoreoClientMock) ListAgentDeploymentStates(ctx context.Context, ouID string, agentNames []string) ([]models.AgentDeploymentState, error) {
+	if mock.ListAgentDeploymentStatesFunc == nil {
+		panic("OpenChoreoClientMock.ListAgentDeploymentStatesFunc: method is nil but OpenChoreoClient.ListAgentDeploymentStates was just called")
+	}
+	callInfo := struct {
+		Ctx        context.Context
+		OuID       string
+		AgentNames []string
+	}{
+		Ctx:        ctx,
+		OuID:       ouID,
+		AgentNames: agentNames,
+	}
+	mock.lockListAgentDeploymentStates.Lock()
+	mock.calls.ListAgentDeploymentStates = append(mock.calls.ListAgentDeploymentStates, callInfo)
+	mock.lockListAgentDeploymentStates.Unlock()
+	return mock.ListAgentDeploymentStatesFunc(ctx, ouID, agentNames)
+}
+
+// ListAgentDeploymentStatesCalls gets all the calls that were made to ListAgentDeploymentStates.
+// Check the length with:
+//
+//	len(mockedOpenChoreoClient.ListAgentDeploymentStatesCalls())
+func (mock *OpenChoreoClientMock) ListAgentDeploymentStatesCalls() []struct {
+	Ctx        context.Context
+	OuID       string
+	AgentNames []string
+} {
+	var calls []struct {
+		Ctx        context.Context
+		OuID       string
+		AgentNames []string
+	}
+	mock.lockListAgentDeploymentStates.RLock()
+	calls = mock.calls.ListAgentDeploymentStates
+	mock.lockListAgentDeploymentStates.RUnlock()
+	return calls
+}
+
 // ListBuilds calls ListBuildsFunc.
 func (mock *OpenChoreoClientMock) ListBuilds(ctx context.Context, ouID string, projectName string, componentName string) ([]*models.BuildResponse, error) {
 	if mock.ListBuildsFunc == nil {
@@ -5117,7 +5171,7 @@ func (mock *OpenChoreoClientMock) SetReleaseBindingSecretSyncRevisionCalls() []s
 }
 
 // SyncEditedWorkloadSecrets calls SyncEditedWorkloadSecretsFunc.
-func (mock *OpenChoreoClientMock) SyncEditedWorkloadSecrets(ctx context.Context, ouID string, componentName string, envName string, secretRefName string, editedKeys []string) error {
+func (mock *OpenChoreoClientMock) SyncEditedWorkloadSecrets(ctx context.Context, ouID string, componentName string, envName string, editedKeys []string) error {
 	if mock.SyncEditedWorkloadSecretsFunc == nil {
 		panic("OpenChoreoClientMock.SyncEditedWorkloadSecretsFunc: method is nil but OpenChoreoClient.SyncEditedWorkloadSecrets was just called")
 	}
@@ -5126,20 +5180,18 @@ func (mock *OpenChoreoClientMock) SyncEditedWorkloadSecrets(ctx context.Context,
 		OuID          string
 		ComponentName string
 		EnvName       string
-		SecretRefName string
 		EditedKeys    []string
 	}{
 		Ctx:           ctx,
 		OuID:          ouID,
 		ComponentName: componentName,
 		EnvName:       envName,
-		SecretRefName: secretRefName,
 		EditedKeys:    editedKeys,
 	}
 	mock.lockSyncEditedWorkloadSecrets.Lock()
 	mock.calls.SyncEditedWorkloadSecrets = append(mock.calls.SyncEditedWorkloadSecrets, callInfo)
 	mock.lockSyncEditedWorkloadSecrets.Unlock()
-	return mock.SyncEditedWorkloadSecretsFunc(ctx, ouID, componentName, envName, secretRefName, editedKeys)
+	return mock.SyncEditedWorkloadSecretsFunc(ctx, ouID, componentName, envName, editedKeys)
 }
 
 // SyncEditedWorkloadSecretsCalls gets all the calls that were made to SyncEditedWorkloadSecrets.
@@ -5151,7 +5203,6 @@ func (mock *OpenChoreoClientMock) SyncEditedWorkloadSecretsCalls() []struct {
 	OuID          string
 	ComponentName string
 	EnvName       string
-	SecretRefName string
 	EditedKeys    []string
 } {
 	var calls []struct {
@@ -5159,7 +5210,6 @@ func (mock *OpenChoreoClientMock) SyncEditedWorkloadSecretsCalls() []struct {
 		OuID          string
 		ComponentName string
 		EnvName       string
-		SecretRefName string
 		EditedKeys    []string
 	}
 	mock.lockSyncEditedWorkloadSecrets.RLock()

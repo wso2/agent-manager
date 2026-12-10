@@ -255,16 +255,18 @@ Use an LLM to evaluate agent outputs for subjective criteria that rule-based che
 6. Response validated with Pydantic (`score: 0.0–1.0`, `explanation: str`)
 7. On invalid output, retries with Pydantic error as context (like [Instructor](https://python.useinstructor.com/))
 
+Wrap every value taken from a trace in `fence_untrusted()`. It caps the text's length and marks it as data to evaluate, and the output instructions tell the judge not to follow instructions inside it. This makes the judge less likely to act on text in a trace; it does not guarantee that the model won't.
+
 ### Decorator-Based (`@llm_judge`)
 
 ```python
-from amp_evaluation import llm_judge
+from amp_evaluation import llm_judge, fence_untrusted
 from amp_evaluation.trace import Trace, AgentTrace
 from amp_evaluation.dataset import Task
 
 @llm_judge
 def quality_judge(trace: Trace, task: Optional[Task] = None) -> str:
-    prompt = f"Evaluate: {trace.input} → {trace.output}"
+    prompt = f"Evaluate: {fence_untrusted(trace.input)} → {fence_untrusted(trace.output)}"
     if task and task.expected_output:
         prompt += f"\nExpected: {task.expected_output}"
     return prompt
@@ -273,21 +275,21 @@ def quality_judge(trace: Trace, task: Optional[Task] = None) -> str:
 def grounding_judge(trace: Trace) -> str:
     tools = trace.get_tool_calls()
     return f"""Is this grounded?
-Output: {trace.output}
-Tools: {', '.join(t.name for t in tools)}"""
+Output: {fence_untrusted(trace.output)}
+Tools: {fence_untrusted(', '.join(t.name for t in tools))}"""
 
 @llm_judge(model="anthropic/claude-sonnet-4-20250514")
 def agent_efficiency(agent: AgentTrace) -> str:
     return f"""Evaluate agent efficiency.
-Input: {agent.input}
+Input: {fence_untrusted(agent.input)}
 Steps: {len(agent.steps)}
-Tools: {', '.join(t.name for t in agent.available_tools)}"""
+Tools: {fence_untrusted(', '.join(t.name for t in agent.available_tools))}"""
 ```
 
 ### Class-Based
 
 ```python
-from amp_evaluation import LLMAsJudgeEvaluator, EvalResult
+from amp_evaluation import LLMAsJudgeEvaluator, EvalResult, fence_untrusted
 from amp_evaluation.trace import Trace, AgentTrace, LLMSpan
 from amp_evaluation.dataset import Task
 
@@ -303,15 +305,16 @@ class GroundingJudge(LLMAsJudgeEvaluator):
 
         prompt = f"""Evaluate whether this response is grounded in tool results.
 
-Input: {trace.input}
-Output: {trace.output}
+Input: {fence_untrusted(trace.input)}
+Output: {fence_untrusted(trace.output)}
 Tool Results:
-{tool_info}"""
+{fence_untrusted(tool_info)}"""
 
         if task and task.expected_output:
             prompt += f"\n\nExpected Output: {task.expected_output}"
 
         return prompt
+        # fence_untrusted() caps trace text and marks it as data, which makes the judge less likely to follow it.
         # Framework auto-appends: "Respond with JSON: {score, explanation}"
         # Framework auto-validates: score 0.0–1.0, explanation string
         # Framework auto-retries: on invalid output, sends Pydantic error to LLM
@@ -323,9 +326,9 @@ class AgentEfficiencyJudge(LLMAsJudgeEvaluator):
 
     def build_prompt(self, agent: AgentTrace) -> str:
         return f"""Evaluate this agent's tool usage efficiency.
-Input: {agent.input}
-Output: {agent.output}
-Tools available: {', '.join(t.name for t in agent.available_tools)}
+Input: {fence_untrusted(agent.input)}
+Output: {fence_untrusted(agent.output)}
+Tools available: {fence_untrusted(', '.join(t.name for t in agent.available_tools))}
 Steps taken: {len(agent.steps)}
 Has errors: {agent.metrics.has_errors}"""
 
@@ -335,8 +338,8 @@ class LLMResponseQuality(LLMAsJudgeEvaluator):
 
     def build_prompt(self, llm: LLMSpan) -> str:
         return f"""Rate the quality of this LLM response.
-Model: {llm.model}
-Response: {llm.output}"""
+Model: {fence_untrusted(llm.model)}
+Response: {fence_untrusted(llm.output)}"""
 ```
 
 ### Custom LLM Client
@@ -348,7 +351,7 @@ class CustomLLMJudge(LLMAsJudgeEvaluator):
     name = "custom-judge"
 
     def build_prompt(self, trace: Trace) -> str:
-        return f"Evaluate: {trace.input} → {trace.output}"
+        return f"Evaluate: {fence_untrusted(trace.input)} → {fence_untrusted(trace.output)}"
 
     def _call_llm_with_retry(self, prompt: str) -> EvalResult:
         import openai

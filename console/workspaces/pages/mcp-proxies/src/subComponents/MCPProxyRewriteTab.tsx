@@ -45,7 +45,6 @@ import { ChevronDown } from "@wso2/oxygen-ui-icons-react";
 import { useMCPPoliciesCatalog } from "@agent-management-platform/api-client";
 import {
   type MCPEndpointConfig,
-  type MCPProxy,
   type MCPProxyPolicy,
   INPUT_LIMITS,
 } from "@agent-management-platform/types";
@@ -53,6 +52,7 @@ import { TextInput } from "@agent-management-platform/views";
 import { useUnsavedChangesGuard } from "@agent-management-platform/shared-component";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import { REWRITE_POLICY_NAME } from "../constants";
+import { resolveRequiredMCPPolicy } from "./mcpPolicySelection";
 import type { CapabilityKind } from "./mcpEndpoints";
 
 const KIND_LABEL: Record<CapabilityKind, string> = {
@@ -342,8 +342,12 @@ export type MCPProxyRewriteTabProps = {
   config: MCPEndpointConfig | undefined;
   selectedEndpointId: string;
   orgName: string | undefined;
+  /** MCP proxy handle; scopes policy availability to the proxy's gateways. */
+  proxyId?: string;
+  /** Environment UUID; narrows policy availability to that environment's gateways. */
+  environmentUuid?: string;
   isLoading?: boolean;
-  onUpdate: (fields: Partial<MCPEndpointConfig>) => Promise<MCPProxy>;
+  onUpdate: (fields: Partial<MCPEndpointConfig>) => Promise<unknown>;
   isUpdating: boolean;
 };
 
@@ -351,6 +355,8 @@ export function MCPProxyRewriteTab({
   config,
   selectedEndpointId,
   orgName,
+  proxyId,
+  environmentUuid,
   isLoading = false,
   onUpdate,
   isUpdating,
@@ -378,10 +384,13 @@ export function MCPProxyRewriteTab({
 
   const { data: catalog, isLoading: isCatalogLoading } = useMCPPoliciesCatalog(
     orgName,
+    proxyId,
+    environmentUuid,
   );
   const availableRewritePolicy = useMemo(
-    () => catalog?.data?.find((p) => p.name === REWRITE_POLICY_NAME),
-    [catalog],
+    () =>
+      resolveRequiredMCPPolicy(catalog, REWRITE_POLICY_NAME, config?.policies),
+    [catalog, config?.policies],
   );
 
   useEffect(() => {
@@ -620,10 +629,8 @@ export function MCPProxyRewriteTab({
           alignItems: "flex-start",
         }}
       >
-        <Stack
-          spacing={1}
-          sx={{ maxHeight: "calc(100vh - 520px)", overflowY: "auto", pr: 0.5 }}
-        >
+        {/* No spacing, so the sections join into a single accordion group. */}
+        <Stack sx={{ maxHeight: "calc(100vh - 520px)", overflowY: "auto", pr: 0.5 }}>
           {(["tool", "resource", "prompt"] as CapabilityKind[]).map((kind) => {
             const items = meta.filter((m) => m.kind === kind);
             if (!items.length) return null;
@@ -632,6 +639,11 @@ export function MCPProxyRewriteTab({
                 key={kind}
                 variant="outlined"
                 disableGutters
+                sx={{
+                  // Stacked sections share one border between them rather than doubling it.
+                  "&:not(:last-of-type)": { borderBottom: 0 },
+                  "&::before": { display: "none" },
+                }}
                 expanded={openSections[kind]}
                 onChange={(_, isExpanded) =>
                   setOpenSections((prev) => ({ ...prev, [kind]: isExpanded }))

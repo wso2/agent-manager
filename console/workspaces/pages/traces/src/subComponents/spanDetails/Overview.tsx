@@ -54,6 +54,8 @@ interface MessageListProps {
   "data-testid"?: string;
   showEmptyMessage?: boolean;
   defaultExpanded?: boolean;
+  /** Draws a divider above the list, to separate it from a section before it. */
+  separated?: boolean;
 }
 
 function formattedMessage(message: string) {
@@ -110,6 +112,7 @@ const MessageList = memo(function MessageList({
   "data-testid": testId,
   showEmptyMessage = false,
   defaultExpanded = false,
+  separated = false,
 }: MessageListProps) {
   const [isExpanded, setIsExpanded] = useState(defaultExpanded);
 
@@ -135,8 +138,8 @@ const MessageList = memo(function MessageList({
   }
 
   return (
-    <Stack pt={2} data-testid={testId}>
-      <Divider sx={{ mb: 2 }} />
+    <Stack data-testid={testId}>
+      {separated && <Divider sx={{ my: 2 }} />}
       <Accordion
         expanded={isExpanded}
         onChange={(_, expanded) => setIsExpanded(expanded)}
@@ -310,6 +313,8 @@ export function Overview({ ampAttributes }: OverviewProps) {
     }
   }, []);
 
+  const hasLeadingSection = !!(name || taskDescription || systemPrompt);
+
   if (!hasContent && !name) {
     return (
       <NoDataFound
@@ -324,7 +329,7 @@ export function Overview({ ampAttributes }: OverviewProps) {
   return (
     <Stack spacing={3}>
       {name && (
-        <Stack>
+        <Stack spacing={1}>
           <Typography variant="h6">Name</Typography>
           <Card variant="outlined">
             <CardContent>
@@ -335,7 +340,7 @@ export function Overview({ ampAttributes }: OverviewProps) {
       )}
 
       {taskDescription && (
-        <Stack>
+        <Stack spacing={1}>
           <Typography variant="h6">Description</Typography>
           <Card variant="outlined">
             <CardContent>
@@ -354,7 +359,7 @@ export function Overview({ ampAttributes }: OverviewProps) {
       )}
 
       {systemPrompt && (
-        <Stack>
+        <Stack spacing={1}>
           <Typography variant="h6">System Prompt</Typography>
           <Card variant="outlined">
             <CardContent>
@@ -372,6 +377,8 @@ export function Overview({ ampAttributes }: OverviewProps) {
         </Stack>
       )}
 
+      {/* A divider only between sections: the first one sits right under the tab bar,
+          which already draws its own line. */}
       <MessageList
         title="Input Messages"
         messages={inputMessages}
@@ -379,6 +386,7 @@ export function Overview({ ampAttributes }: OverviewProps) {
         data-testid="input-messages"
         showEmptyMessage={false}
         defaultExpanded
+        separated={hasLeadingSection}
       />
       <MessageList
         title="Output Messages"
@@ -386,6 +394,7 @@ export function Overview({ ampAttributes }: OverviewProps) {
         getRoleColor={getRoleColor}
         data-testid="output-messages"
         showEmptyMessage={false}
+        separated={hasLeadingSection || inputMessages.length > 0}
       />
     </Stack>
   );

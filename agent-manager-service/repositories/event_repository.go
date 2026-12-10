@@ -18,6 +18,7 @@ package repositories
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -91,7 +92,9 @@ type EventRepository interface {
 	// DestinationsByID returns those of ids that are the org's destinations.
 	DestinationsByID(ctx context.Context, ouID string, ids []uuid.UUID) ([]models.EventDestination, error)
 	// CreateDestination saves a new destination. A name the org already uses,
-	// in any case, fails with utils.ErrEventDestinationNameTaken.
+	// in any case, fails with utils.ErrEventDestinationNameTaken, and an org
+	// that already has MaxEventDestinationsPerOrg destinations fails with
+	// utils.ErrEventDestinationLimitReached.
 	CreateDestination(ctx context.Context, d *models.EventDestination) error
 	// UpdateDestination saves d with its row locked. check gets the
 	// subscriptions that send to it, read under the lock so none can be added
@@ -123,6 +126,7 @@ type EventRepository interface {
 	// destination, read with the row share-locked so its availability cannot
 	// change meanwhile, and can veto the save: its error is returned as is.
 	// A destination that is not the org's fails with gorm.ErrRecordNotFound.
+	// An owner at the subscription limit fails with utils.ErrInvalidInput.
 	CreateSubscription(ctx context.Context, s *models.EventSubscription, check func(*models.EventDestination) error) error
 	// UpdateSubscription saves s, checking its destination as
 	// CreateSubscription does.
@@ -215,10 +219,27 @@ func (r *eventRepository) DestinationsByID(ctx context.Context, ouID string, ids
 	return out, nil
 }
 
+// MaxEventDestinationsPerOrg is how many event destinations an organization can have.
+const MaxEventDestinationsPerOrg = 50
+
+// CreateDestination counts the org's destinations and inserts d in one transaction holding the org's advisory lock,
+// so concurrent creates are serialised and cannot each see room under the limit and all insert.
 func (r *eventRepository) CreateDestination(ctx context.Context, d *models.EventDestination) error {
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	d.CreatedAt, d.UpdatedAt = now, now
-	err := r.db.WithContext(ctx).Create(d).Error
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := advisoryXactLock(tx, eventDestinationLockNamespace, d.OUID); err != nil {
+			return fmt.Errorf("failed to lock the organization's event destinations: %w", err)
+		}
+		var count int64
+		if err := tx.Model(&models.EventDestination{}).Where("ou_id = ?", d.OUID).Count(&count).Error; err != nil {
+			return fmt.Errorf("failed to count event destinations: %w", err)
+		}
+		if count >= MaxEventDestinationsPerOrg {
+			return utils.ErrEventDestinationLimitReached
+		}
+		return tx.Create(d).Error
+	})
 	if pgErrorCode(err) == pgUniqueViolation {
 		return utils.ErrEventDestinationNameTaken
 	}
@@ -416,8 +437,8 @@ func (r *eventRepository) RemoveProjectFromDestinations(ctx context.Context, ouI
 	).Error
 }
 
-func (r *eventRepository) owned(ctx context.Context, t EventTarget) *gorm.DB {
-	q := r.db.WithContext(ctx).Where("ou_id = ? AND scope = ?", t.OUID, t.Scope)
+func ownedSubscriptions(db *gorm.DB, t EventTarget) *gorm.DB {
+	q := db.Where("ou_id = ? AND scope = ?", t.OUID, t.Scope)
 	switch t.Scope {
 	case models.EventScopeProject:
 		q = q.Where("project_name = ?", t.ProjectName)
@@ -429,7 +450,7 @@ func (r *eventRepository) owned(ctx context.Context, t EventTarget) *gorm.DB {
 
 func (r *eventRepository) ListSubscriptions(ctx context.Context, t EventTarget) ([]models.EventSubscription, error) {
 	var out []models.EventSubscription
-	if err := r.owned(ctx, t).Order("created_at ASC").Find(&out).Error; err != nil {
+	if err := ownedSubscriptions(r.db.WithContext(ctx), t).Order("created_at ASC").Find(&out).Error; err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -437,7 +458,7 @@ func (r *eventRepository) ListSubscriptions(ctx context.Context, t EventTarget) 
 
 func (r *eventRepository) GetSubscription(ctx context.Context, t EventTarget, id uuid.UUID) (*models.EventSubscription, error) {
 	var s models.EventSubscription
-	if err := r.owned(ctx, t).Where("id = ?", id).First(&s).Error; err != nil {
+	if err := ownedSubscriptions(r.db.WithContext(ctx), t).Where("id = ?", id).First(&s).Error; err != nil {
 		return nil, err
 	}
 	return &s, nil
@@ -454,41 +475,63 @@ func (r *eventRepository) SubscriptionsByID(ctx context.Context, ouID string, id
 	return out, nil
 }
 
-// withDestination runs save inside a transaction that first reads s's
-// destination with its row share-locked and passes it to check.
-func (r *eventRepository) withDestination(
-	ctx context.Context, s *models.EventSubscription, check func(*models.EventDestination) error, save func(tx *gorm.DB) error,
-) error {
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var d models.EventDestination
-		err := tx.Clauses(clause.Locking{Strength: "SHARE"}).
-			Where("ou_id = ? AND id = ?", s.OUID, s.DestinationID).First(&d).Error
-		if err != nil {
-			return err
-		}
-		if check != nil {
-			if err := check(&d); err != nil {
-				return err
-			}
-		}
-		return save(tx)
-	})
+// checkSubscriptionDestination protects destination availability until the save commits.
+func checkSubscriptionDestination(tx *gorm.DB, s *models.EventSubscription, check func(*models.EventDestination) error) error {
+	var d models.EventDestination
+	if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).
+		Where("ou_id = ? AND id = ?", s.OUID, s.DestinationID).First(&d).Error; err != nil {
+		return err
+	}
+	if check != nil {
+		return check(&d)
+	}
+	return nil
 }
+
+const maxEventSubscriptionsPerOwner = 25
 
 func (r *eventRepository) CreateSubscription(
 	ctx context.Context, s *models.EventSubscription, check func(*models.EventDestination) error,
 ) error {
-	return r.withDestination(ctx, s, check, func(tx *gorm.DB) error {
+	target := EventTarget{OUID: s.OUID, Scope: s.Scope, ProjectName: s.ProjectName, AgentName: s.AgentName}
+	// Use the same owner fields as ownedSubscriptions. Quoting preserves field boundaries.
+	lockKey := fmt.Sprintf("%q/%q", target.OUID, target.Scope)
+	switch target.Scope {
+	case models.EventScopeProject:
+		lockKey += fmt.Sprintf("/%q", target.ProjectName)
+	case models.EventScopeAgent:
+		lockKey += fmt.Sprintf("/%q/%q", target.ProjectName, target.AgentName)
+	}
+
+	// Read committed gives the count a fresh snapshot after a preceding creator releases the lock.
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := advisoryXactLock(tx, eventSubscriptionLockNamespace, lockKey); err != nil {
+			return fmt.Errorf("failed to lock the owner's event subscriptions: %w", err)
+		}
+		var count int64
+		if err := ownedSubscriptions(tx, target).Model(&models.EventSubscription{}).Count(&count).Error; err != nil {
+			return fmt.Errorf("failed to count event subscriptions: %w", err)
+		}
+		if count >= maxEventSubscriptionsPerOwner {
+			return fmt.Errorf("%w: at most %d event subscriptions are allowed here",
+				utils.ErrInvalidInput, maxEventSubscriptionsPerOwner)
+		}
+		if err := checkSubscriptionDestination(tx, s, check); err != nil {
+			return err
+		}
 		now := time.Now()
 		s.CreatedAt, s.UpdatedAt = now, now
 		return tx.Create(s).Error
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }
 
 func (r *eventRepository) UpdateSubscription(
 	ctx context.Context, s *models.EventSubscription, check func(*models.EventDestination) error,
 ) error {
-	return r.withDestination(ctx, s, check, func(tx *gorm.DB) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := checkSubscriptionDestination(tx, s, check); err != nil {
+			return err
+		}
 		s.UpdatedAt = time.Now()
 		return tx.Model(&models.EventSubscription{}).Where("id = ?", s.ID).
 			Select("name", "description", "destination_id", "event_types", "environments", "enabled", "updated_at").
@@ -497,7 +540,7 @@ func (r *eventRepository) UpdateSubscription(
 }
 
 func (r *eventRepository) DeleteSubscription(ctx context.Context, t EventTarget, id uuid.UUID) (bool, error) {
-	res := r.owned(ctx, t).Where("id = ?", id).Delete(&models.EventSubscription{})
+	res := ownedSubscriptions(r.db.WithContext(ctx), t).Where("id = ?", id).Delete(&models.EventSubscription{})
 	if res.Error != nil {
 		return false, res.Error
 	}

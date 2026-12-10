@@ -71,10 +71,12 @@ window.__RUNTIME_CONFIG__ = {
   basePath: '$BASE_PATH',
   apiBaseUrl: '$API_BASE_URL',
   configDiscoveryBaseUrl: '$CONFIG_DISCOVERY_BASE_URL',
+  identityPlatformConsoleUrl: '$IDENTITY_PLATFORM_URL',
   gatewayControlPlaneUrl: '$GATEWAY_CONTROL_PLANE_URL',
   gatewayVersion: '$GATEWAY_VERSION',
   ampVersion: '$AMP_VERSION',
   scriptBaseUrl: '$SCRIPT_BASE_URL',
+  externalProjectManagementUrl: '$EXTERNAL_PROJECT_MANAGEMENT_URL',
   ampRegistry: '$AMP_REGISTRY',
   ampChartRegistry: '$AMP_CHART_REGISTRY',
   bundleUrl: '$BUNDLE_URL',
@@ -85,15 +87,6 @@ window.__RUNTIME_CONFIG__ = {
   agentManagerInternalCpHost: '$AGENT_MANAGER_INTERNAL_CP_HOST',
   idpHostBaseDomain: '$IDP_HOST_BASE_DOMAIN',
   tlsEnabled: '$TLS_ENABLED' === 'true',
-  guardrailsCatalogUrl: '$GUARDRAILS_CATALOG_URL',
-  guardrailsDefinitionBaseUrl: '$GUARDRAILS_DEFINITION_BASE_URL',
-  guardrailCapabilities: {
-    awsBedrock: '$GUARDRAIL_CAP_AWS_BEDROCK' === 'true',
-    azureContentSafety: '$GUARDRAIL_CAP_AZURE_CONTENT_SAFETY' === 'true',
-    graniteGuardian: '$GUARDRAIL_CAP_GRANITE_GUARDIAN' === 'true',
-    nemoGuard: '$GUARDRAIL_CAP_NEMO_GUARD' === 'true',
-    semanticGuardrails: '$GUARDRAIL_CAP_SEMANTIC_GUARDRAILS' === 'true',
-  },
   featureFlags: {
     enablePrivateRepoSupport: '$FEATURE_FLAG_ENABLE_PRIVATE_REPO_SUPPORT' === 'true',
     enableIdentityProviderManagedMode: '$FEATURE_FLAG_ENABLE_IDENTITY_PROVIDER_MANAGED_MODE' === 'true',
@@ -109,13 +102,19 @@ window.__RUNTIME_CONFIG__ = {
   maxRequestBodyBytes: '$MAX_REQUEST_BODY_BYTES',
   fileMountMaxFileBytes: '$FILE_MOUNT_MAX_FILE_BYTES',
   docsUrl: '$DOCS_URL',
+  // Product name shown across the console: the logo, page titles, diagrams and copy.
+  // Defaults to "Choreo AI & Agent Management".
+  product: {
+    brand: ('$PRODUCT_BRAND'.trim() || 'Choreo'),
+    name: ('$PRODUCT_NAME'.trim() || 'AI & Agent Management'),
+  },
   footerLinks: {
-    privacyPolicyUrl: 'https://wso2.com/agent-platform/agent-manager/',
-    termsOfUseUrl: 'https://wso2.com/agent-platform/agent-manager/',
-    supportUrl: 'https://discord.com/invite/wso2',
+    privacyPolicyUrl: 'https://choreolabs.com/privacy-policy',
+    termsOfUseUrl: 'https://choreolabs.com/terms-of-use',
+    supportUrl: 'https://choreolabs.com/subscription',
   },
   instrumentationDocLinks: {
-    manualInstrumentation: '/guides/amp-instrumentation/#manual-instrumentation',
-    versionMapping: '/guides/amp-instrumentation/#amp-instrumentation-version-mapping',
+    manualInstrumentation: '/guides/platform-administration/amp-instrumentation/#manual-instrumentation',
+    versionMapping: '/guides/platform-administration/amp-instrumentation/#amp-instrumentation-version-mapping',
   },
 };

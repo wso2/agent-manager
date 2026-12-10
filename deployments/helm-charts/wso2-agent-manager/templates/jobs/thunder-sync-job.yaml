@@ -1,0 +1,151 @@
+{{- /*
+Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+
+Choreo Labs licenses this file to you under the Apache License,
+Version 2.0 (the "License"); you may not use this file except
+in compliance with the License.
+You may obtain a copy of the License at
+
+http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing,
+software distributed under the License is distributed on an
+"AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+KIND, either express or implied.  See the License for the
+specific language governing permissions and limitations
+under the License.
+*/}}
+{{- /*
+The Thunder bootstrap (wso2-amp-thunder-extension) runs only on a fresh install.
+This Job adds to the platform Thunder what this release's bootstrap sets up and
+an upgraded install lacks: the Shadow Agent Discovery and Agent Registry
+scopes, the Admin role's permissions, the applications' scopes and the scan
+client. It only adds what is missing, so a run on an up-to-date Thunder
+changes nothing.
+*/}}
+{{- if and .Values.thunderSync.enabled .Values.agentManagerService.config.thunder.baseURL }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: amp-thunder-sync
+  labels:
+    {{- include "agent-management-platform.labels" . | nindent 4 }}
+    app.kubernetes.io/component: thunder-sync
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "0"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+{{- /*
+The deadline covers every try: (backoffLimit + 1) tries of attemptSeconds
+each, the waits Kubernetes puts before each retry (10s, 20s, 40s, ..., at
+most 6 minutes), and 15 seconds for pods to start.
+*/}}
+{{- $retries := int .Values.thunderSync.backoffLimit }}
+{{- $backoff := 0 }}
+{{- $delay := 10 }}
+{{- range until $retries }}
+{{- $backoff = add $backoff $delay }}
+{{- $delay = min (mul $delay 2) 360 }}
+{{- end }}
+spec:
+  backoffLimit: {{ $retries }}
+  activeDeadlineSeconds: {{ add (mul (add $retries 1) (int .Values.thunderSync.attemptSeconds)) $backoff 15 }}
+  # Exit code 3 is a refusal from Thunder (400, 401, 403), such as a wrong
+  # client secret: a retry cannot fix it, so the Job fails at once.
+  podFailurePolicy:
+    rules:
+      - action: FailJob
+        onExitCodes:
+          containerName: thunder-sync
+          operator: In
+          values: [3]
+  template:
+    metadata:
+      name: amp-thunder-sync
+      labels:
+        {{- include "agent-management-platform.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: thunder-sync
+    spec:
+      {{- include "agent-management-platform.imagePullSecrets" . | nindent 6 }}
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      {{- with .Values.thunderSync.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: thunder-sync
+          {{- with .Values.thunderSync.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          image: "{{ include "agent-management-platform.image" (dict "image" .Values.agentManagerService.image "ctx" .) }}"
+          imagePullPolicy: {{ .Values.agentManagerService.image.pullPolicy }}
+          command:
+            - /go/bin/agent-manager-service
+            - -thunder-sync
+          env:
+            # Required by the service's configuration loader; the sync does
+            # not connect to the database.
+            - name: DB_HOST
+              value: {{ include "agent-management-platform.postgresql.host" . | quote }}
+            - name: DB_PORT
+              value: {{ include "agent-management-platform.postgresql.port" . | quote }}
+            - name: DB_NAME
+              value: {{ include "agent-management-platform.postgresql.database" . | quote }}
+            - name: DB_USER
+              value: {{ include "agent-management-platform.postgresql.username" . | quote }}
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "agent-management-platform.postgresql.secretName" . }}
+                  key: {{ include "agent-management-platform.postgresql.secretPasswordKey" . }}
+            - name: LOG_LEVEL
+              value: "INFO"
+            - name: THUNDER_SYNC_ATTEMPT_SECONDS
+              value: {{ .Values.thunderSync.attemptSeconds | quote }}
+            - name: OPEN_CHOREO_BASE_URL
+              value: "http://openchoreo-api.openchoreo-control-plane:8080/api/v1"
+            # The Thunder admin API settings, as the API's ConfigMap and
+            # Deployment set them.
+            {{- with .Values.agentManagerService.config.thunder }}
+            - name: THUNDER_BASE_URL
+              value: {{ .baseURL | default "" | quote }}
+            - name: THUNDER_RESOLVE_TO_HOST
+              value: {{ .resolveToHost | default "" | quote }}
+            - name: AMP_USE_THUNDER_DEFAULT_RESOURCE_SERVER
+              value: {{ .useDefaultResourceServer | default false | quote }}
+            - name: AMP_THUNDER_SYSTEM_RESOURCE_IDENTIFIER
+              value: {{ .systemResourceIdentifier | default "" | quote }}
+            - name: THUNDER_CLIENT_ID
+              value: {{ .clientId | default "" | quote }}
+            - name: THUNDER_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  {{- if .existingSecret }}
+                  name: {{ .existingSecret | quote }}
+                  key: {{ .existingSecretKey | default "thunder-client-secret" | quote }}
+                  {{- else if .clientSecret }}
+                  name: {{ include "agent-management-platform.agentManagerService.fullname" $ }}
+                  key: thunder-client-secret
+                  {{- else }}
+                  name: amp-platform-oauth
+                  key: AMP_SYSTEM_CLIENT_SECRET
+                  {{- end }}
+            {{- end }}
+            # The scan client to create when it is missing. Its secret is
+            # optional: without the key, the sync skips the scan client and
+            # says how to add it.
+            - name: AMP_SHADOW_RUNNER_CLIENT_ID
+              value: {{ dig "shadowRunner" "clientId" "" .Values.agentManagerService.config | quote }}
+            - name: AMP_SHADOW_RUNNER_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: amp-platform-oauth
+                  key: AMP_SHADOW_SCAN_CLIENT_SECRET
+                  optional: true
+          {{- with .Values.thunderSync.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+{{- end }}

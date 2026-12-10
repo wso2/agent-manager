@@ -211,13 +211,15 @@ func (m *MockToolsetHandler) GatewayEnvironmentIDs(
 
 func (m *MockToolsetHandler) ListLLMGuardrails(
 	ctx context.Context, ouID string, providerID string,
-) (*models.LLMPolicyAvailabilityResponse, error) {
+) (*models.PolicyCatalogResponse, error) {
 	m.recordCall("ListLLMGuardrails", ouID, providerID)
 	schema := map[string]interface{}{"type": "object", "properties": map[string]interface{}{"mask": map[string]interface{}{"type": "boolean"}}}
-	return &models.LLMPolicyAvailabilityResponse{Count: 3, List: []models.LLMPolicyDefinition{
-		{Name: testGuardrailName, Version: "v1", Parameters: schema},
-		{Name: "word-count", Version: "v1", Parameters: schema},
-		{Name: "cors", Version: "v1", Parameters: schema},
+	installed := models.PolicyCatalogStatusInstalled
+	return &models.PolicyCatalogResponse{Count: 4, AvailabilityKnown: true, List: []models.PolicyCatalogItem{
+		{Name: testGuardrailName, Version: "v1", Status: installed, Parameters: schema},
+		{Name: "word-count", Version: "v1", Status: installed, Parameters: schema},
+		{Name: "cors", Version: "v1", Status: installed, Parameters: schema},
+		{Name: testNotInstalledGuardrail, Version: "v1", Status: models.PolicyCatalogStatusNotInstalled, Parameters: schema},
 	}}, nil
 }
 
@@ -275,15 +277,22 @@ func (m *MockToolsetHandler) saveGuardrails(
 // MCP Proxy Toolset Handler
 
 func (m *MockToolsetHandler) ListMCPProxies(
-	ctx context.Context, ouID string, limit int, offset int,
+	ctx context.Context, ouID string, projectName string, limit int, offset int,
 ) (*models.MCPProxyListResponse, error) {
-	m.recordCall("ListMCPProxies", ouID, limit, offset)
+	m.recordCall("ListMCPProxies", ouID, projectName, limit, offset)
 	id, name := testProxyID, "Test Proxy"
 	return &models.MCPProxyListResponse{
 		Count:      1,
 		List:       []models.MCPProxyListItem{{ID: &id, Name: &name}},
 		Pagination: models.PaginationInfo{Count: 1, Limit: limit, Offset: offset},
 	}, nil
+}
+
+func (m *MockToolsetHandler) GetProjectMCPProxy(
+	ctx context.Context, ouID string, projectName string, proxyID string,
+) (*models.ProjectMCPProxyResponse, error) {
+	m.recordCall("GetProjectMCPProxy", ouID, projectName, proxyID)
+	return &models.ProjectMCPProxyResponse{ID: proxyID, Name: "Test Proxy", Version: "1.0.0", ProjectName: projectName}, nil
 }
 
 func (m *MockToolsetHandler) GetMCPProxy(

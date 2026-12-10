@@ -41,6 +41,14 @@ const TITLE_TAIL_SX = {
   flexGrow: 1,
   minWidth: 0,
 } as const;
+// Oxygen's back button defaults to display: flex, which stretches it (and the link around
+// it) across the whole row. A passed sx replaces that default, so this repeats the rest.
+const BACK_BUTTON_SX = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  marginLeft: '-10px',
+  textDecoration: 'none',
+} as const;
 
 export interface PageHeaderProps {
   title?: string;
@@ -59,7 +67,7 @@ export interface PageHeaderProps {
    */
   meta?: ReactNode;
   /**
-   * Avatar beside the title. Defaults to a `primary` letter tile built from
+   * Avatar beside the title. Defaults to a `primary` light letter tile built from
    * `title`; pass a spec to override (logo `src`, brand `color`, custom
    * `children`), or `null` to drop the avatar entirely.
    */
@@ -81,6 +89,7 @@ export function PageHeader({
   actions,
   isLoading = false,
 }: PageHeaderProps) {
+  const avatarShape = avatar?.shape ?? 'circular';
   const avatarProps =
     avatar === null
       ? null
@@ -110,18 +119,21 @@ export function PageHeader({
   return (
     <PageTitle>
       {backHref && (
-        <PageTitle.BackButton component={<Link to={backHref} state={backState} />}>
+        <PageTitle.BackButton
+          component={<Link to={backHref} state={backState} />}
+          sx={BACK_BUTTON_SX}
+        >
           {backLabel || 'Back'}
         </PageTitle.BackButton>
       )}
       {avatarProps &&
         (isLoading ? (
           <PageTitle.Avatar
-            variant={avatarProps.variant}
+            variant={avatarShape}
             sx={{ bgcolor: 'transparent' }}
           >
             <Skeleton
-              variant={avatarProps.variant === 'circular' ? 'circular' : 'rounded'}
+              variant={avatarShape === 'circular' ? 'circular' : 'rounded'}
               width="100%"
               height="100%"
             />

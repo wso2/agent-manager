@@ -40,6 +40,15 @@ import (
 
 // stubEventHub is a hand-written EventHub stub (no generated mock exists for
 // this in-package interface); it records published events and no-ops the rest.
+// inMockTx makes m run its Transaction callback against itself, with no database transaction: the broadcaster then
+// publishes each event outside one, as it does without a key store.
+func inMockTx(m *repomocks.APIKeyRepositoryMock) *repomocks.APIKeyRepositoryMock {
+	m.TransactionFunc = func(_ context.Context, fn func(repositories.APIKeyRepository, *gorm.DB) error) error {
+		return fn(m, nil)
+	}
+	return m
+}
+
 type stubEventHub struct {
 	published []eventhub.Event
 }
@@ -132,6 +141,7 @@ func newAPIKeyServiceFixture(t *testing.T, existing *models.StoredAPIKey) *apiKe
 	}
 
 	connChecker := &stubConnChecker{connected: true}
+	inMockTx(apiKeyRepo)
 	svc := NewAgentAPIKeyService(artifactRepo, oc, gatewayRepo, NewGatewayEventsService(&stubEventHub{}), apiKeyRepo, connChecker)
 	return &apiKeyServiceFixture{
 		svc:          svc,
@@ -157,7 +167,7 @@ func TestAgentAPIKeyService_IssueTestAPIKey_PerUser(t *testing.T) {
 	t.Run("creates a per-user key named from the JWT subject", func(t *testing.T) {
 		fx := newAPIKeyServiceFixture(t, nil)
 
-		resp, err := fx.svc.IssueTestAPIKey(auditableCtx(t), org, proj, agent, env, "user-a-sub")
+		resp, err := fx.svc.IssueTestAPIKey(tierGrantedCtx(t), org, proj, agent, env, "user-a-sub")
 
 		require.NoError(t, err)
 		require.NotNil(t, resp)
@@ -176,9 +186,9 @@ func TestAgentAPIKeyService_IssueTestAPIKey_PerUser(t *testing.T) {
 	t.Run("different users get distinct key rows", func(t *testing.T) {
 		fx := newAPIKeyServiceFixture(t, nil)
 
-		_, err := fx.svc.IssueTestAPIKey(auditableCtx(t), org, proj, agent, env, "user-a-sub")
+		_, err := fx.svc.IssueTestAPIKey(tierGrantedCtx(t), org, proj, agent, env, "user-a-sub")
 		require.NoError(t, err)
-		_, err = fx.svc.IssueTestAPIKey(auditableCtx(t), org, proj, agent, env, "user-b-sub")
+		_, err = fx.svc.IssueTestAPIKey(tierGrantedCtx(t), org, proj, agent, env, "user-b-sub")
 		require.NoError(t, err)
 
 		require.Len(t, *fx.upsertedKeys, 2)
@@ -194,7 +204,7 @@ func TestAgentAPIKeyService_IssueTestAPIKey_PerUser(t *testing.T) {
 		}
 		fx := newAPIKeyServiceFixture(t, existing)
 
-		resp, err := fx.svc.IssueTestAPIKey(auditableCtx(t), org, proj, agent, env, "user-a-sub")
+		resp, err := fx.svc.IssueTestAPIKey(tierGrantedCtx(t), org, proj, agent, env, "user-a-sub")
 
 		require.NoError(t, err)
 		assert.NotEmpty(t, resp.APIKey)
@@ -205,7 +215,7 @@ func TestAgentAPIKeyService_IssueTestAPIKey_PerUser(t *testing.T) {
 	t.Run("reports gateway websocket connectivity in the response", func(t *testing.T) {
 		fx := newAPIKeyServiceFixture(t, nil)
 
-		resp, err := fx.svc.IssueTestAPIKey(auditableCtx(t), org, proj, agent, env, "user-a-sub")
+		resp, err := fx.svc.IssueTestAPIKey(tierGrantedCtx(t), org, proj, agent, env, "user-a-sub")
 		require.NoError(t, err)
 		require.NotNil(t, resp.GatewayConnected)
 		assert.True(t, *resp.GatewayConnected)
@@ -214,7 +224,7 @@ func TestAgentAPIKeyService_IssueTestAPIKey_PerUser(t *testing.T) {
 		// gateway reported disconnected.
 		fx.connChecker.connected = false
 		fx.gateway.IsActive = false
-		resp, err = fx.svc.IssueTestAPIKey(auditableCtx(t), org, proj, agent, env, "user-a-sub")
+		resp, err = fx.svc.IssueTestAPIKey(tierGrantedCtx(t), org, proj, agent, env, "user-a-sub")
 		require.NoError(t, err)
 		require.NotNil(t, resp.GatewayConnected)
 		assert.False(t, *resp.GatewayConnected)
@@ -229,7 +239,7 @@ func TestAgentAPIKeyService_IssueTestAPIKey_PerUser(t *testing.T) {
 		fx.connChecker.connected = false
 		fx.gateway.IsActive = true
 
-		resp, err := fx.svc.IssueTestAPIKey(auditableCtx(t), org, proj, agent, env, "user-a-sub")
+		resp, err := fx.svc.IssueTestAPIKey(tierGrantedCtx(t), org, proj, agent, env, "user-a-sub")
 		require.NoError(t, err)
 		require.NotNil(t, resp.GatewayConnected)
 		assert.True(t, *resp.GatewayConnected)
@@ -243,7 +253,7 @@ func TestAgentAPIKeyService_IssueTestAPIKey_PerUser(t *testing.T) {
 		}
 		fx := newAPIKeyServiceFixture(t, existing)
 
-		_, err := fx.svc.IssueTestAPIKey(auditableCtx(t), org, proj, agent, env, "user-a-sub")
+		_, err := fx.svc.IssueTestAPIKey(tierGrantedCtx(t), org, proj, agent, env, "user-a-sub")
 
 		assert.ErrorIs(t, err, utils.ErrBadRequest)
 	})
@@ -255,7 +265,7 @@ func TestAgentAPIKeyCreateOnRestApiArtifact(t *testing.T) {
 		return &models.Artifact{UUID: uuid.New(), Kind: models.KindRestAPI}, nil
 	}
 
-	resp, err := fx.svc.CreateAPIKey(auditableCtx(t), "default", "default", "restagent", "dev", &models.CreateAPIKeyRequest{Name: "ci-key"})
+	resp, err := fx.svc.CreateAPIKey(tierGrantedCtx(t), "default", "default", "restagent", "dev", &models.CreateAPIKeyRequest{Name: "ci-key"})
 
 	require.NoError(t, err)
 	assert.NotEmpty(t, resp.APIKey)
@@ -264,7 +274,7 @@ func TestAgentAPIKeyCreateOnRestApiArtifact(t *testing.T) {
 
 func TestAgentAPIKeyCreateAnnotatesEvent(t *testing.T) {
 	fx := newAPIKeyServiceFixture(t, nil)
-	ctx, notes := events.WithAnnotations(auditableCtx(t))
+	ctx, notes := events.WithAnnotations(tierGrantedCtx(t))
 
 	_, err := fx.svc.CreateAPIKey(ctx, "default", "default", "customeragent",
 		"dada1090-0ddb-457a-a116-7f03d3cd0c4c", &models.CreateAPIKeyRequest{Name: "ci-key"})
@@ -356,7 +366,7 @@ func TestAgentAPIKeyService_CreateAPIKey_ReservedTestKeyPrefix(t *testing.T) {
 	t.Run("rejects names with the console test-key prefix", func(t *testing.T) {
 		fx := newAPIKeyServiceFixture(t, nil)
 
-		_, err := fx.svc.CreateAPIKey(auditableCtx(t), org, proj, agent, env,
+		_, err := fx.svc.CreateAPIKey(tierGrantedCtx(t), org, proj, agent, env,
 			&models.CreateAPIKeyRequest{Name: models.APIKeyTestKeyPrefix + "deadbeef0123"})
 
 		assert.ErrorIs(t, err, utils.ErrBadRequest)
@@ -367,7 +377,7 @@ func TestAgentAPIKeyService_CreateAPIKey_ReservedTestKeyPrefix(t *testing.T) {
 		fx.connChecker.connected = false
 		fx.gateway.IsActive = false
 
-		resp, err := fx.svc.CreateAPIKey(auditableCtx(t), org, proj, agent, env,
+		resp, err := fx.svc.CreateAPIKey(tierGrantedCtx(t), org, proj, agent, env,
 			&models.CreateAPIKeyRequest{Name: "my-key"})
 
 		require.NoError(t, err)
@@ -380,7 +390,7 @@ func TestAgentAPIKeyService_CreateAPIKey_ReservedTestKeyPrefix(t *testing.T) {
 		fx.connChecker.connected = false
 		fx.gateway.IsActive = true
 
-		resp, err := fx.svc.CreateAPIKey(auditableCtx(t), org, proj, agent, env,
+		resp, err := fx.svc.CreateAPIKey(tierGrantedCtx(t), org, proj, agent, env,
 			&models.CreateAPIKeyRequest{Name: "my-key"})
 
 		require.NoError(t, err)
@@ -401,7 +411,7 @@ func TestAgentAPIKeyService_CreateAPIKey_MinNameLength(t *testing.T) {
 		t.Run("rejects a too-short "+desc+" without storing the key", func(t *testing.T) {
 			fx := newAPIKeyServiceFixture(t, nil)
 
-			_, err := fx.svc.CreateAPIKey(auditableCtx(t), org, proj, agent, env, req)
+			_, err := fx.svc.CreateAPIKey(tierGrantedCtx(t), org, proj, agent, env, req)
 
 			assert.ErrorIs(t, err, utils.ErrBadRequest)
 			assert.Empty(t, *fx.upsertedKeys)
@@ -411,7 +421,7 @@ func TestAgentAPIKeyService_CreateAPIKey_MinNameLength(t *testing.T) {
 	t.Run("accepts a name at the minimum length", func(t *testing.T) {
 		fx := newAPIKeyServiceFixture(t, nil)
 
-		_, err := fx.svc.CreateAPIKey(auditableCtx(t), org, proj, agent, env,
+		_, err := fx.svc.CreateAPIKey(tierGrantedCtx(t), org, proj, agent, env,
 			&models.CreateAPIKeyRequest{DisplayName: "abc"})
 
 		require.NoError(t, err)

@@ -18,7 +18,7 @@
 
 import React from "react";
 import { Link, generatePath, useParams } from "react-router-dom";
-import { Alert, Button, Skeleton } from "@wso2/oxygen-ui";
+import { Alert, Box, Button, CircularProgress } from "@wso2/oxygen-ui";
 import { KeyRound, Lock, Network, Rocket, ServerCrash, ShieldOff } from "@wso2/oxygen-ui-icons-react";
 import {
   useCreateAgentAPIKey,
@@ -242,7 +242,9 @@ export const SecurityComponent: React.FC = () => {
   return (
     <PageLayout title="API Keys" disableIcon actions={<EnvironmentSelector />}>
       {isLoading ? (
-        <Skeleton variant="rectangular" width="100%" height={200} />
+        <Box display="flex" justifyContent="center" alignItems="center" minHeight={240}>
+          <CircularProgress aria-label="Loading API keys" />
+        </Box>
       ) : notice ? (
         <StateNotice {...notice} />
       ) : (

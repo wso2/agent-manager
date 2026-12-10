@@ -30,6 +30,9 @@ import (
 //			GetFunc: func(ctx context.Context, ouID string, projectName string, agentName string, environmentName string) (*models.AgentConfig, error) {
 //				panic("mock out the Get method")
 //			},
+//			ListByAgentFunc: func(ctx context.Context, ouID string, projectName string, agentName string) ([]models.AgentConfig, error) {
+//				panic("mock out the ListByAgent method")
+//			},
 //			UpsertFunc: func(ctx context.Context, config *models.AgentConfig) error {
 //				panic("mock out the Upsert method")
 //			},
@@ -54,6 +57,9 @@ type AgentConfigRepositoryMock struct {
 
 	// GetFunc mocks the Get method.
 	GetFunc func(ctx context.Context, ouID string, projectName string, agentName string, environmentName string) (*models.AgentConfig, error)
+
+	// ListByAgentFunc mocks the ListByAgent method.
+	ListByAgentFunc func(ctx context.Context, ouID string, projectName string, agentName string) ([]models.AgentConfig, error)
 
 	// UpsertFunc mocks the Upsert method.
 	UpsertFunc func(ctx context.Context, config *models.AgentConfig) error
@@ -103,6 +109,17 @@ type AgentConfigRepositoryMock struct {
 			// EnvironmentName is the environmentName argument value.
 			EnvironmentName string
 		}
+		// ListByAgent holds details about calls to the ListByAgent method.
+		ListByAgent []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OuID is the ouID argument value.
+			OuID string
+			// ProjectName is the projectName argument value.
+			ProjectName string
+			// AgentName is the agentName argument value.
+			AgentName string
+		}
 		// Upsert holds details about calls to the Upsert method.
 		Upsert []struct {
 			// Ctx is the ctx argument value.
@@ -120,6 +137,7 @@ type AgentConfigRepositoryMock struct {
 	lockDeleteAllByAgent     sync.RWMutex
 	lockDeleteForEnvironment sync.RWMutex
 	lockGet                  sync.RWMutex
+	lockListByAgent          sync.RWMutex
 	lockUpsert               sync.RWMutex
 	lockWithTx               sync.RWMutex
 }
@@ -289,6 +307,50 @@ func (mock *AgentConfigRepositoryMock) GetCalls() []struct {
 	mock.lockGet.RLock()
 	calls = mock.calls.Get
 	mock.lockGet.RUnlock()
+	return calls
+}
+
+// ListByAgent calls ListByAgentFunc.
+func (mock *AgentConfigRepositoryMock) ListByAgent(ctx context.Context, ouID string, projectName string, agentName string) ([]models.AgentConfig, error) {
+	if mock.ListByAgentFunc == nil {
+		panic("AgentConfigRepositoryMock.ListByAgentFunc: method is nil but AgentConfigRepository.ListByAgent was just called")
+	}
+	callInfo := struct {
+		Ctx         context.Context
+		OuID        string
+		ProjectName string
+		AgentName   string
+	}{
+		Ctx:         ctx,
+		OuID:        ouID,
+		ProjectName: projectName,
+		AgentName:   agentName,
+	}
+	mock.lockListByAgent.Lock()
+	mock.calls.ListByAgent = append(mock.calls.ListByAgent, callInfo)
+	mock.lockListByAgent.Unlock()
+	return mock.ListByAgentFunc(ctx, ouID, projectName, agentName)
+}
+
+// ListByAgentCalls gets all the calls that were made to ListByAgent.
+// Check the length with:
+//
+//	len(mockedAgentConfigRepository.ListByAgentCalls())
+func (mock *AgentConfigRepositoryMock) ListByAgentCalls() []struct {
+	Ctx         context.Context
+	OuID        string
+	ProjectName string
+	AgentName   string
+} {
+	var calls []struct {
+		Ctx         context.Context
+		OuID        string
+		ProjectName string
+		AgentName   string
+	}
+	mock.lockListByAgent.RLock()
+	calls = mock.calls.ListByAgent
+	mock.lockListByAgent.RUnlock()
 	return calls
 }
 

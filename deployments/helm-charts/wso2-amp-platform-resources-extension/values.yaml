@@ -7,6 +7,7 @@ global:
   # -- OAuth / IDP configuration for workload publishing
   oauth:
     # -- OAuth token endpoint URL
+    # checkov:skip=CKV_SECRET_6:OAuth endpoint URL
     tokenUrl: "http://host.k3d.internal:8080/oauth2/token"
     # -- Host header for OAuth requests
     hostHeader: "thunder.amp.localhost"
@@ -82,11 +83,11 @@ global:
           remoteImage: "gcr.io/buildpacks/google-22/run:latest"
           cachedImage: "buildpacks-cache/google-run:latest"
         - id: "ballerina-builder"
-          remoteImage: "ghcr.io/openchoreo/buildpack/ballerina:18"
-          cachedImage: "buildpacks-cache/ballerina-builder:18"
+          remoteImage: "docker.io/ballerina/buildpack-build:0.2.114"
+          cachedImage: "buildpacks-cache/ballerina-builder:0.2.114"
         - id: "ballerina-run"
-          remoteImage: "ghcr.io/openchoreo/buildpack/ballerina:18-run"
-          cachedImage: "buildpacks-cache/ballerina-run:18"
+          remoteImage: "docker.io/ballerina/buildpack-run:0.2.114"
+          cachedImage: "buildpacks-cache/ballerina-run:0.2.114"
 
 # Kubectl image configuration for jobs
 kubectl:

@@ -19,7 +19,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { TextInput } from "@agent-management-platform/views";
 import {
   type MCPEndpointConfig,
-  type MCPProxy,
   INPUT_LIMITS,
 } from "@agent-management-platform/types";
 import {
@@ -38,22 +37,36 @@ import {
 } from "@wso2/oxygen-ui";
 import { ChevronDown, HelpCircle } from "@wso2/oxygen-ui-icons-react";
 import {
+  getErrorMessage,
   ResilienceTimeoutFields,
   useUnsavedChangesGuard,
   validateEndpointUrl,
 } from "@agent-management-platform/shared-component";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import { AuthHeaderRow } from "./AuthHeaderRow";
+import {
+  getOriginChangeWarningMessage,
+  getUpstreamAuthValidationError,
+  hasUpstreamOriginChanged,
+  MASKED_CREDENTIAL_VALUE,
+  nextCredentialStateForUrlChange,
+} from "./upstreamAuthOrigin";
 
-const MASKED_CREDENTIAL_VALUE = "••••••••••••";
 const DURATION_PATTERN = /^\d+(\.\d+)?(ms|s|m|h)$/;
 
 export type MCPProxyConnectionTabProps = {
   config: MCPEndpointConfig | undefined;
   selectedEndpointId: string;
   isLoading?: boolean;
-  onUpdate: (fields: Partial<MCPEndpointConfig>) => Promise<MCPProxy>;
+  onUpdate: (fields: Partial<MCPEndpointConfig>) => Promise<unknown>;
   isUpdating: boolean;
+  /**
+   * Shown in place of an editable URL, for a server whose upstream is resolved rather than
+   * entered (a project component's endpoint). Only the credential can be changed then.
+   */
+  readOnlyURLText?: string;
+  /** Shown under the read-only URL, e.g. where it is changed instead. */
+  readOnlyURLHelperText?: string;
 };
 
 export function MCPProxyConnectionTab({
@@ -62,6 +75,8 @@ export function MCPProxyConnectionTab({
   isLoading = false,
   onUpdate,
   isUpdating,
+  readOnlyURLText,
+  readOnlyURLHelperText,
 }: MCPProxyConnectionTabProps) {
   const { canWrite } = useResourceAccess("mcp_server");
   const theme = useTheme();
@@ -76,6 +91,7 @@ export function MCPProxyConnectionTab({
   const [isCredentialMasked, setIsCredentialMasked] = useState(false);
   const [isCredentialEdited, setIsCredentialEdited] = useState(false);
   const [showCredential, setShowCredential] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(true);
   const [resilienceTimeout, setResilienceTimeout] = useState("");
   const [resilienceIdleTimeout, setResilienceIdleTimeout] = useState("");
   const [endpointError, setEndpointError] = useState<string | null>(null);
@@ -151,6 +167,7 @@ export function MCPProxyConnectionTab({
 
   // An empty field only differs from what's saved when a credential is stored.
   const typedCredential = credentialValue.trim();
+  const effectiveCredential = isCredentialMasked ? "" : typedCredential;
   const credentialChanged =
     authEnabled &&
     isCredentialEdited &&
@@ -158,9 +175,30 @@ export function MCPProxyConnectionTab({
     (typedCredential !== "" || hasStoredCredential);
   const effectiveAuthHeader = authEnabled ? authHeader.trim() : "";
 
+  const savedUrl = (config?.upstream?.main?.url ?? "").trim();
+  const originChanged = hasUpstreamOriginChanged({
+    savedUrl,
+    currentUrl: endpoint,
+    hasStoredCredential,
+    isEditable: readOnlyURLText === undefined,
+  });
+  const originWarningMessage = getOriginChangeWarningMessage({
+    originChanged,
+    effectiveAuthHeader,
+    hasTypedCredential: Boolean(effectiveCredential),
+  });
+  const authValidationError = getUpstreamAuthValidationError({
+    originChanged,
+    hasStoredCredential,
+    authEnabled,
+    effectiveAuthHeader,
+    typedCredential: effectiveCredential,
+    isCredentialMasked,
+    isCredentialEdited,
+  });
+
   const isDirty = useMemo(() => {
     if (!config) return false;
-    const savedUrl = (config.upstream?.main?.url ?? "").trim();
     const savedHeader = (config.upstream?.main?.auth?.header ?? "").trim();
     const savedResilienceTimeout = (config.resilience?.timeout ?? "").trim();
     const savedResilienceIdleTimeout = (config.resilience?.idleTimeout ?? "").trim();
@@ -172,6 +210,7 @@ export function MCPProxyConnectionTab({
     return false;
   }, [
     config,
+    savedUrl,
     endpoint,
     effectiveAuthHeader,
     resilienceTimeout,
@@ -189,7 +228,8 @@ export function MCPProxyConnectionTab({
   const handleSave = useCallback(async () => {
     if (!config) return;
 
-    const endpointValidationError = validateEndpoint(endpoint);
+    const endpointValidationError =
+      readOnlyURLText === undefined ? validateEndpoint(endpoint) : null;
     if (endpointValidationError) {
       setStatus({ message: endpointValidationError, severity: "error" });
       return;
@@ -205,6 +245,10 @@ export function MCPProxyConnectionTab({
       validateResilienceIdleTimeout(resilienceIdleTimeout);
     if (resilienceIdleTimeoutValidationError) {
       setStatus({ message: resilienceIdleTimeoutValidationError, severity: "error" });
+      return;
+    }
+    if (authValidationError) {
+      setStatus({ message: authValidationError, severity: "error" });
       return;
     }
     const existingAuth = config.upstream?.main?.auth;
@@ -245,15 +289,22 @@ export function MCPProxyConnectionTab({
         message: "Connection updated successfully.",
         severity: "success",
       });
-      if (credentialChanged) {
+      if (effectiveAuthHeader) {
         setCredentialValue(MASKED_CREDENTIAL_VALUE);
         setIsCredentialMasked(true);
-        setIsCredentialEdited(false);
+      } else {
+        setAuthHeader("");
+        setAuthEnabled(true);
+        setCredentialValue("");
+        setIsCredentialMasked(false);
       }
-    } catch {
-      setStatus({ message: "Failed to update connection.", severity: "error" });
+      setIsCredentialEdited(false);
+      setShowCredential(false);
+    } catch (err) {
+      setStatus({ message: getErrorMessage(err), severity: "error" });
     }
   }, [
+    authValidationError,
     config,
     endpoint,
     effectiveAuthHeader,
@@ -262,6 +313,7 @@ export function MCPProxyConnectionTab({
     credentialChanged,
     typedCredential,
     onUpdate,
+    readOnlyURLText,
     validateEndpoint,
     validateResilienceTimeout,
     validateResilienceIdleTimeout,
@@ -290,18 +342,35 @@ export function MCPProxyConnectionTab({
         <Grid size={{ xs: 12, md: 12, xl: 8 }}>
           <TextInput
             label="MCP Server Endpoint URL"
-            disabled={!canWrite}
+            disabled={!canWrite || readOnlyURLText !== undefined}
             maxLength={INPUT_LIMITS.URL}
             hideCharacterCount={(endpoint?.length ?? 0) < INPUT_LIMITS.URL}
             size="small"
-            value={endpoint}
+            value={readOnlyURLText ?? endpoint}
             onChange={(e) => {
-              setEndpoint(e.target.value);
-              if (endpointError) validateEndpoint(e.target.value);
+              const nextUrl = e.target.value;
+              setEndpoint(nextUrl);
+              if (endpointError) validateEndpoint(nextUrl);
+              const nextCredState = nextCredentialStateForUrlChange({
+                savedUrl,
+                nextUrl,
+                hasStoredCredential,
+                isEditable: readOnlyURLText === undefined,
+                isCredentialMasked,
+                isCredentialEdited,
+                credentialValue,
+              });
+              if (nextCredState) {
+                setCredentialValue(nextCredState.credentialValue);
+                setIsCredentialMasked(nextCredState.isCredentialMasked);
+                if (nextCredState.expandAdvanced) {
+                  setAdvancedOpen(true);
+                }
+              }
             }}
             onBlur={() => validateEndpoint(endpoint)}
             error={!!endpointError}
-            helperText={endpointError}
+            helperText={endpointError ?? readOnlyURLHelperText}
             placeholder="Enter URL of your MCP Server"
             sx={{
               "& .MuiInputBase-input": {
@@ -313,7 +382,12 @@ export function MCPProxyConnectionTab({
         </Grid>
 
         <Grid size={{ xs: 12 }}>
-          <Accordion defaultExpanded disableGutters variant="outlined">
+          <Accordion
+            expanded={advancedOpen}
+            onChange={(_, expanded) => setAdvancedOpen(expanded)}
+            disableGutters
+            variant="outlined"
+          >
             <AccordionSummary expandIcon={<ChevronDown size={18} />}>
               <Stack direction="row" alignItems="center" spacing={1}>
                 <Typography variant="subtitle2" fontWeight={600}>
@@ -325,32 +399,41 @@ export function MCPProxyConnectionTab({
               </Stack>
             </AccordionSummary>
             <AccordionDetails>
-              <AuthHeaderRow
-                enabled={authEnabled}
-                onEnabledChange={setAuthEnabled}
-                headerValue={authHeader}
-                onHeaderChange={setAuthHeader}
-                valueValue={credentialValue}
-                onValueFocus={() => {
-                  if (isCredentialMasked) {
-                    setCredentialValue("");
-                    setIsCredentialMasked(false);
+              <Stack spacing={2}>
+                {originWarningMessage && (
+                  <Alert severity="warning">{originWarningMessage}</Alert>
+                )}
+                <AuthHeaderRow
+                  disabled={!canWrite || isUpdating}
+                  enabled={authEnabled}
+                  onEnabledChange={setAuthEnabled}
+                  headerValue={authHeader}
+                  onHeaderChange={setAuthHeader}
+                  valueValue={credentialValue}
+                  onValueFocus={() => {
+                    if (isCredentialMasked) {
+                      setCredentialValue("");
+                      setIsCredentialMasked(false);
+                    }
+                  }}
+                  onValueChange={(value) => {
+                    setCredentialValue(value);
+                    setIsCredentialEdited(true);
+                  }}
+                  showValue={showCredential}
+                  onToggleShowValue={() => setShowCredential((p) => !p)}
+                  error={Boolean(authValidationError)}
+                  caption={
+                    authValidationError ??
+                    (hasStoredCredential && !originChanged
+                      ? "The stored value is hidden. Leave it unchanged to keep the current credential, or enter a new value to replace it."
+                      : null)
                   }
-                }}
-                onValueChange={(value) => {
-                  setCredentialValue(value);
-                  setIsCredentialEdited(true);
-                }}
-                showValue={showCredential}
-                onToggleShowValue={() => setShowCredential((p) => !p)}
-                caption={
-                  hasStoredCredential
-                    ? "The stored value is hidden. Leave it unchanged to keep the current credential, or enter a new value to replace it."
-                    : null
-                }
-                monospaceValue
-                iconButtonSize="small"
-              />
+                  captionColor={authValidationError ? "error" : "text.secondary"}
+                  monospaceValue
+                  iconButtonSize="small"
+                />
+              </Stack>
             </AccordionDetails>
           </Accordion>
         </Grid>
@@ -404,6 +487,7 @@ export function MCPProxyConnectionTab({
                   isUpdating ||
                   !isDirty ||
                   !!endpointError ||
+                  !!authValidationError ||
                   !!resilienceTimeoutError ||
                   !!resilienceIdleTimeoutError
                 }

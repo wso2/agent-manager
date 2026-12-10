@@ -18,6 +18,7 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"sort"
@@ -98,7 +99,15 @@ type guardrailItem struct {
 type listLLMGuardrailsOutput struct {
 	Total      int             `json:"total"`
 	Guardrails []guardrailItem `json:"guardrails"`
+	// AvailabilityKnown is false when no gateway has reported its policies yet; the list is then the full catalog,
+	// whether or not a gateway has each guardrail installed.
+	AvailabilityKnown bool   `json:"availability_known"`
+	Note              string `json:"note,omitempty"`
 }
+
+const guardrailAvailabilityUnknownNote = "No gateway has reported its policies yet, so these are all known guardrails and it is not known " +
+	"which are installed. Availability is checked once a gateway reports."
+
 type providerDeploymentItem struct {
 	GatewayID string `json:"gateway_id"`
 	Success   bool   `json:"success"`
@@ -164,16 +173,20 @@ func (t *Toolsets) registerLLMProviderTools(server *gomcp.Server, reg *toolRegis
 			"limit":  intProperty(fmt.Sprintf("Optional. Max providers to return (default %d, min %d, max %d).", utils.DefaultLimit, utils.MinLimit, utils.MaxLimit)),
 			"offset": intProperty(fmt.Sprintf("Optional. Pagination offset (default %d, min %d).", utils.DefaultOffset, utils.MinOffset)),
 		}, nil),
+		Annotations: &gomcp.ToolAnnotations{ReadOnlyHint: true},
 	}, audit.ActionLLMProviderRead, listLLMProviders(t.LLMProviderToolset), rbac.LLMProviderRead)
 
 	addTool(reg, server, &gomcp.Tool{
 		Name: "get_llm_provider",
 		Description: "Get one LLM provider's details: its template, upstream URL, the guardrails enforced on it, " +
 			"and the gateways it is deployed to with each deployment's status and the environments that gateway serves. " +
-			"Use it to check a provider is deployed before attach_llm_provider_to_agent. Credentials are never returned.",
+			"Use it to check a provider is deployed before attach_llm_provider_to_agent. Credentials are never returned. " +
+			"Guardrail parameter names are listed, but text values are shown as \"" + redactedParamValue + "\" because a guardrail parameter " +
+			"can hold a secret; booleans and numbers are shown as set.",
 		InputSchema: createSchema(map[string]any{
 			"provider_id": stringProperty("Required. LLM provider id from list_llm_providers."),
 		}, []string{"provider_id"}),
+		Annotations: &gomcp.ToolAnnotations{ReadOnlyHint: true},
 	}, audit.ActionLLMProviderRead, getLLMProvider(t.LLMProviderToolset, t.EnvironmentToolset), rbac.LLMProviderRead)
 
 	addTool(reg, server, &gomcp.Tool{
@@ -187,6 +200,7 @@ func (t *Toolsets) registerLLMProviderTools(server *gomcp.Server, reg *toolRegis
 			"provider_id": stringProperty("Required. LLM provider id from list_llm_providers."),
 			"guardrails":  arrayProperty("Required. Guardrails to add or replace.", guardrailSchema()),
 		}, []string{"provider_id", "guardrails"}),
+		Annotations: &gomcp.ToolAnnotations{ReadOnlyHint: false, DestructiveHint: new(true)},
 	}, audit.ActionLLMProviderUpdate, addLLMProviderGuardrails(t.LLMProviderToolset), rbac.LLMProviderUpdate)
 
 	addTool(reg, server, &gomcp.Tool{
@@ -200,6 +214,7 @@ func (t *Toolsets) registerLLMProviderTools(server *gomcp.Server, reg *toolRegis
 			"name":        stringProperty("Required. Name of the guardrail to remove, as get_llm_provider lists it."),
 			"version":     stringProperty("Optional. Version of the guardrail to remove; required when the provider has more than one version of it."),
 		}, []string{"provider_id", "name"}),
+		Annotations: &gomcp.ToolAnnotations{ReadOnlyHint: false, DestructiveHint: new(true)},
 	}, audit.ActionLLMProviderUpdate, removeLLMProviderGuardrail(t.LLMProviderToolset), rbac.LLMProviderUpdate)
 
 	addTool(reg, server, &gomcp.Tool{
@@ -210,6 +225,7 @@ func (t *Toolsets) registerLLMProviderTools(server *gomcp.Server, reg *toolRegis
 		InputSchema: createSchema(map[string]any{
 			"provider_id": stringProperty("Required. LLM provider `id` from list_llm_providers."),
 		}, []string{"provider_id"}),
+		Annotations: &gomcp.ToolAnnotations{ReadOnlyHint: false, DestructiveHint: new(false)},
 	}, audit.ActionLLMProviderUpdate, addLLMProviderToCatalog(t.LLMProviderToolset), rbac.LLMProviderUpdate)
 
 	addTool(reg, server, &gomcp.Tool{
@@ -222,6 +238,7 @@ func (t *Toolsets) registerLLMProviderTools(server *gomcp.Server, reg *toolRegis
 			"provider_id": stringProperty("Optional. LLM provider id; limits the result to guardrails on the gateways that provider is deployed to."),
 			"name":        stringProperty("Optional. A guardrail name from an earlier call; returns only that guardrail, with its parameter schema."),
 		}, nil),
+		Annotations: &gomcp.ToolAnnotations{ReadOnlyHint: true},
 	}, audit.ActionLLMProviderRead, listLLMGuardrails(t.LLMProviderToolset), rbac.LLMProviderRead)
 }
 
@@ -536,6 +553,72 @@ func routeLabels(paths []models.LLMPolicyPath) []string {
 	return labels
 }
 
+// redactedParamValue replaces every text value in a guardrail's params in
+// model-facing output. Policy definitions do not yet mark which parameters are
+// sensitive, so a parameter name says nothing reliable and values are denied by
+// default. Booleans and numbers are kept: they cannot carry a secret.
+const redactedParamValue = "[redacted]"
+
+// redactParams returns a copy of params with every string leaf, at any depth,
+// replaced by redactedParamValue. The keys stay, so the model can see which
+// parameters are configured. An empty string is kept, as it holds nothing.
+func redactParams(params map[string]any) map[string]any {
+	if params == nil {
+		return nil
+	}
+	out := make(map[string]any, len(params))
+	for k, v := range params {
+		out[k] = redactParamValue(v)
+	}
+	return out
+}
+
+func redactParamValue(v any) any {
+	switch t := v.(type) {
+	case nil, bool, float64, float32, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, json.Number:
+		return t
+	case string:
+		if t == "" {
+			return t
+		}
+		return redactedParamValue
+	case map[string]any:
+		return redactParams(t)
+	case []any:
+		out := make([]any, len(t))
+		for i, item := range t {
+			out[i] = redactParamValue(item)
+		}
+		return out
+	default:
+		// An unknown shape could hold anything.
+		return redactedParamValue
+	}
+}
+
+// containsRedactedValue reports whether params holds the redaction marker at
+// any depth: a model that copies a value it read back into a write would
+// otherwise overwrite the stored value with the marker.
+func containsRedactedValue(v any) bool {
+	switch t := v.(type) {
+	case string:
+		return t == redactedParamValue
+	case map[string]any:
+		for _, item := range t {
+			if containsRedactedValue(item) {
+				return true
+			}
+		}
+	case []any:
+		for _, item := range t {
+			if containsRedactedValue(item) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // toProviderGuardrailItems shows each guardrail with its full scope, so a
 // guardrail the console scoped to single routes never reads as provider-wide.
 // It is never nil, so an empty list is [] in JSON.
@@ -545,9 +628,9 @@ func toProviderGuardrailItems(policies []models.LLMPolicy) []providerGuardrailIt
 		g := providerGuardrailItem{Name: p.Name, Version: p.Version}
 		for _, path := range p.Paths {
 			if !isAllRoutesPath(path) {
-				g.Routes = append(g.Routes, guardrailRouteItem{Path: path.Path, Methods: path.Methods, Params: path.Params})
+				g.Routes = append(g.Routes, guardrailRouteItem{Path: path.Path, Methods: path.Methods, Params: redactParams(path.Params)})
 			} else if !g.AllRoutes {
-				g.AllRoutes, g.Params = true, path.Params
+				g.AllRoutes, g.Params = true, redactParams(path.Params)
 			}
 		}
 		items = append(items, g)
@@ -561,9 +644,21 @@ func listLLMGuardrails(handler LLMProviderToolsetHandler) func(context.Context, 
 		if err != nil {
 			return nil, nil, wrapToolError("list_llm_guardrails", err)
 		}
-		var policies []models.LLMPolicyDefinition
+		var policies []models.PolicyCatalogItem
+		known := resp == nil || resp.AvailabilityKnown
+		note := ""
+		if !known {
+			note = guardrailAvailabilityUnknownNote
+		}
 		if resp != nil {
-			policies = resp.List
+			for _, p := range resp.List {
+				// The catalog also lists policies no gateway has installed; only
+				// installed ones can be attached, unless no gateway has reported
+				// yet and installed vs not is unknown.
+				if !known || p.Status == models.PolicyCatalogStatusInstalled {
+					policies = append(policies, p)
+				}
+			}
 		}
 
 		// One guardrail with its schema. The full list with every schema runs to
@@ -573,7 +668,7 @@ func listLLMGuardrails(handler LLMProviderToolsetHandler) func(context.Context, 
 			for _, p := range policies {
 				if p.Name == name && !nonGuardrailPolicies[p.Name] {
 					item := guardrailItem{Name: p.Name, Version: p.Version, DisplayName: p.DisplayName, Description: p.Description, Parameters: p.Parameters}
-					return handleToolResult(listLLMGuardrailsOutput{Total: 1, Guardrails: []guardrailItem{item}}, nil)
+					return handleToolResult(listLLMGuardrailsOutput{Total: 1, Guardrails: []guardrailItem{item}, AvailabilityKnown: known, Note: note}, nil)
 				}
 			}
 			return nil, nil, fmt.Errorf("list_llm_guardrails: no guardrail named %q. Call list_llm_guardrails without name to see valid guardrails", name)
@@ -586,7 +681,7 @@ func listLLMGuardrails(handler LLMProviderToolsetHandler) func(context.Context, 
 			}
 			items = append(items, guardrailItem{Name: p.Name, Version: p.Version, DisplayName: p.DisplayName, Description: p.Description})
 		}
-		return handleToolResult(listLLMGuardrailsOutput{Total: len(items), Guardrails: items}, nil)
+		return handleToolResult(listLLMGuardrailsOutput{Total: len(items), Guardrails: items, AvailabilityKnown: known, Note: note}, nil)
 	}
 }
 
@@ -643,6 +738,10 @@ func validateGuardrails(guardrails []guardrailInput) error {
 		if strings.TrimSpace(g.Name) == "" || strings.TrimSpace(g.Version) == "" {
 			return fmt.Errorf("guardrails[%d]: name and version are required. Call list_llm_guardrails to see valid guardrails", i)
 		}
+		if containsRedactedValue(g.Params) {
+			return fmt.Errorf("guardrails[%d] (%s): params contain %q, which get_llm_provider shows in place of a stored value. "+
+				"This tool cannot read stored text values back, so send the real value, or change this guardrail in the console", i, strings.TrimSpace(g.Name), redactedParamValue)
+		}
 		if path := credentialParam(g.Params, ""); path != "" {
 			return fmt.Errorf("guardrails[%d] (%s): parameter %q looks like a credential, and a credential must not pass through an MCP tool call. "+
 				"Set this guardrail in the console instead, where the value never reaches the model", i, strings.TrimSpace(g.Name), path)
@@ -656,7 +755,9 @@ func validateGuardrails(guardrails []guardrailInput) error {
 // not a guardrail (jwt-auth, cors): either would otherwise be stored on the
 // provider and pushed to its gateways. Guardrails are checked against what the
 // provider's gateways report; a provider on no gateway yet reports nothing, so
-// it is checked against the org's gateways, where it can be deployed.
+// it is checked against the org's gateways, where it can be deployed. If no
+// gateway has reported its policies at all, installation is unknown and not
+// checked: any catalog guardrail at a matching major version is accepted.
 func requireAvailableGuardrails(
 	ctx context.Context, toolName string, handler LLMProviderToolsetHandler, ouID, providerID string, guardrails []models.LLMPolicy,
 ) error {
@@ -677,8 +778,10 @@ func requireAvailableGuardrails(
 	}
 	versions := map[string][]string{}
 	if resp != nil {
+		// When no gateway has reported yet, installed vs not is unknown: a catalog guardrail is accepted whatever its
+		// status, so a gateway that has not reported does not block the request.
 		for _, p := range resp.List {
-			if !nonGuardrailPolicies[p.Name] {
+			if (!resp.AvailabilityKnown || p.Status == models.PolicyCatalogStatusInstalled) && !nonGuardrailPolicies[p.Name] {
 				versions[p.Name] = append(versions[p.Name], p.Version)
 			}
 		}
@@ -692,12 +795,26 @@ func requireAvailableGuardrails(
 			return fmt.Errorf("%s: no guardrail named %q is available on the provider's gateways. "+
 				"Call list_llm_guardrails with provider_id to see valid guardrails", toolName, g.Name)
 		}
-		if !slices.Contains(available, g.Version) {
+		if !slices.ContainsFunc(available, func(v string) bool { return sameMajorVersion(v, g.Version) }) {
 			return fmt.Errorf("%s: %s version %s is not available on the provider's gateways; available: %s version %s",
 				toolName, g.Name, g.Version, g.Name, strings.Join(available, ", "))
 		}
 	}
 	return nil
+}
+
+// sameMajorVersion reports whether two policy versions share a major version: "v1", "v1.0.2" and "1.3.0" all do.
+// The catalog lists one installed version per guardrail, and a gateway serves any version of the major it has.
+func sameMajorVersion(a, b string) bool {
+	return guardrailMajor(a) == guardrailMajor(b)
+}
+
+// guardrailMajor returns the major segment of a version, without any leading "v"/"V".
+func guardrailMajor(version string) string {
+	version = strings.TrimSpace(version)
+	version = strings.TrimPrefix(strings.TrimPrefix(version, "v"), "V")
+	major, _, _ := strings.Cut(version, ".")
+	return major
 }
 
 // credentialParamNames are parameter names, lowercased with separators

@@ -214,7 +214,7 @@ func (c *Core) deployTo(ctx context.Context, tx *gorm.DB, kind Kind, p models.Pl
 	if !kind.RendersInline() {
 		return c.owe(ctx, tx, p, "")
 	}
-	rendered, err := kind.Render(db.CtxWithTx(ctx, tx), p.ArtifactRef)
+	rendered, err := kind.Render(WithRenderGateway(db.CtxWithTx(ctx, tx), p.GatewayUUID), p.ArtifactRef)
 	if errors.Is(err, ErrInputNotReady) {
 		return c.owe(ctx, tx, p, renderReason(kind, err))
 	}
@@ -437,7 +437,7 @@ func (c *Core) renderClaim(ctx context.Context, claim models.ClaimedRender) erro
 	}
 
 	renderCtx, cancel := context.WithTimeout(ctx, c.cfg.Lease/2)
-	rendered, err := kind.Render(renderCtx, claim.ArtifactRef)
+	rendered, err := kind.Render(WithRenderGateway(renderCtx, claim.GatewayUUID), claim.ArtifactRef)
 	cancel()
 	if err == nil {
 		err = c.writeBack(ctx, kind, claim, rendered)

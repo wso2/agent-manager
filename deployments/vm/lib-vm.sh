@@ -64,7 +64,7 @@ amp_helm_args() {
     "--set" "agentManagerService.config.serverPublicURL=https://${AMP_HOST_API}" \
     "--set" "agentManagerService.config.oauthAuthorizationServers=https://${AMP_HOST_THUNDER}" \
     "--set" "agentManagerService.config.keyManager.issuer=https://${AMP_HOST_THUNDER}" \
-    "--set" "agentManagerService.config.keyManager.audience=urn:wso2:amp\,amp-console-client\,amp-api-client\,amp-publisher-*\,amctl\,am-mcp\,https://${AMP_HOST_API}/mcp" \
+    "--set" "agentManagerService.config.keyManager.audience=urn:wso2:amp\,amp-console-client\,amp-api-client\,amp-shadow-scan-client\,amp-publisher-*\,amctl\,am-mcp\,https://${AMP_HOST_API}/mcp" \
     "--set" "agentManagerService.config.thunder.baseURL=https://${AMP_HOST_THUNDER}" \
     "--set" "agentManagerService.config.thunder.resolveToHost=amp-thunder-extension-service.amp-thunder.svc.cluster.local:8090" \
     "--set" "agentManagerService.config.tlsEnabled=true" \

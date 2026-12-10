@@ -1,0 +1,98 @@
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package controllers
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
+	"github.com/wso2/agent-manager/agent-manager-service/models"
+	"github.com/wso2/agent-manager/agent-manager-service/services"
+)
+
+// registryViewAgentService records which listing the handler asked for. Every other method
+// is nil and panics if a handler reaches it.
+type registryViewAgentService struct {
+	services.AgentManagerService
+	called *string
+}
+
+func (s registryViewAgentService) ListOrgAgents(context.Context, string) ([]*models.AgentSummary, error) {
+	*s.called = "ListOrgAgents"
+	return []*models.AgentSummary{}, nil
+}
+
+func (s registryViewAgentService) ListOrgAgentRegistry(context.Context, string) ([]*models.AgentSummary, error) {
+	*s.called = "ListOrgAgentRegistry"
+	return []*models.AgentSummary{}, nil
+}
+
+func (s registryViewAgentService) GetAgent(context.Context, string, string, string) (*models.AgentResponse, error) {
+	*s.called = "GetAgent"
+	return &models.AgentResponse{Name: "notes"}, nil
+}
+
+func (s registryViewAgentService) GetAgentWithRegistry(context.Context, string, string, string) (*models.AgentResponse, error) {
+	*s.called = "GetAgentWithRegistry"
+	return &models.AgentResponse{Name: "notes"}, nil
+}
+
+// The routes need agent:read; the registry view also needs agent-registry:read.
+func TestRegistryViewNeedsAgentRegistryRead(t *testing.T) {
+	const agentRead = "amp:agent:read"
+	const registryRead = "amp:agent:read amp:agent-registry:read"
+	cases := []struct {
+		name     string
+		target   string
+		scopes   string
+		wantCode int
+		wantCall string
+	}{
+		{"list without view needs only agent:read", "/orgs/o/agents", agentRead, http.StatusOK, "ListOrgAgents"},
+		{"list registry view without the scope is refused", "/orgs/o/agents?view=registry", agentRead, http.StatusForbidden, ""},
+		{"list registry view with the scope", "/orgs/o/agents?view=registry", registryRead, http.StatusOK, "ListOrgAgentRegistry"},
+		{"list with an unknown view", "/orgs/o/agents?view=other", registryRead, http.StatusBadRequest, ""},
+		{"agent without view needs only agent:read", "/orgs/o/projects/p/agents/notes", agentRead, http.StatusOK, "GetAgent"},
+		{"agent registry view without the scope is refused", "/orgs/o/projects/p/agents/notes?view=registry", agentRead, http.StatusForbidden, ""},
+		{"agent registry view with the scope", "/orgs/o/projects/p/agents/notes?view=registry", registryRead, http.StatusOK, "GetAgentWithRegistry"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var called string
+			ctrl := NewAgentController(registryViewAgentService{called: &called}, nil, nil)
+			req := httptest.NewRequest(http.MethodGet, tc.target, nil)
+			req = req.WithContext(jwtassertion.ContextWithScopes(req.Context(), tc.scopes))
+			w := httptest.NewRecorder()
+
+			if req.URL.Path == "/orgs/o/agents" {
+				ctrl.ListOrgAgents(w, req)
+			} else {
+				ctrl.GetAgent(w, req)
+			}
+
+			if w.Code != tc.wantCode {
+				t.Fatalf("status = %d, want %d; body=%s", w.Code, tc.wantCode, w.Body.String())
+			}
+			if called != tc.wantCall {
+				t.Errorf("service call = %q, want %q", called, tc.wantCall)
+			}
+		})
+	}
+}

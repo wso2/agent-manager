@@ -22,6 +22,7 @@ import (
 	"math/rand"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -89,6 +90,9 @@ func ValidateAgentBuildParametersUpdatePayload(payload spec.UpdateAgentBuildPara
 		return err
 	}
 	if err := validateHealthChecks(payload.HealthChecks); err != nil {
+		return err
+	}
+	if err := validateImageScan(payload.ImageScan); err != nil {
 		return err
 	}
 
@@ -853,19 +857,21 @@ func validateInputInterfacePort(port *int32) error {
 	return nil
 }
 
-// healthCheckDefaults are the values a check uses for a field that is not set. They must match
+// HealthCheckDefaults are the values a check uses for a field that is not set. They must match
 // the fallbacks in the agent-api ComponentType (agent-api.yaml).
-type healthCheckDefaults struct {
-	initialDelaySeconds int32
-	periodSeconds       int32
-	timeoutSeconds      int32
-	failureThreshold    int32
+type HealthCheckDefaults struct {
+	InitialDelaySeconds int32
+	PeriodSeconds       int32
+	TimeoutSeconds      int32
+	FailureThreshold    int32
 }
 
 var (
-	startupCheckDefaults   = healthCheckDefaults{initialDelaySeconds: 10, periodSeconds: 5, timeoutSeconds: 1, failureThreshold: 60}
-	readinessCheckDefaults = healthCheckDefaults{initialDelaySeconds: 0, periodSeconds: 5, timeoutSeconds: 1, failureThreshold: 6}
-	livenessCheckDefaults  = healthCheckDefaults{initialDelaySeconds: 0, periodSeconds: 10, timeoutSeconds: 1, failureThreshold: 3}
+	// Exported because the deploy status also uses them: they decide how long an agent may
+	// stay starting before its deployment is reported failed.
+	StartupCheckDefaults   = HealthCheckDefaults{InitialDelaySeconds: 10, PeriodSeconds: 5, TimeoutSeconds: 1, FailureThreshold: 60}
+	ReadinessCheckDefaults = HealthCheckDefaults{InitialDelaySeconds: 0, PeriodSeconds: 5, TimeoutSeconds: 1, FailureThreshold: 6}
+	LivenessCheckDefaults  = HealthCheckDefaults{InitialDelaySeconds: 0, PeriodSeconds: 10, TimeoutSeconds: 1, FailureThreshold: 3}
 )
 
 // maxHealthCheckSeconds caps a health check's initial delay, interval and timeout, and the
@@ -882,16 +888,34 @@ func validateHealthChecks(healthChecks *spec.HealthChecks) error {
 	if healthChecks == nil {
 		return nil
 	}
-	if err := validateHealthCheck("startup", healthChecks.Startup, startupCheckDefaults); err != nil {
+	if err := validateHealthCheck("startup", healthChecks.Startup, StartupCheckDefaults); err != nil {
 		return err
 	}
-	if err := validateHealthCheck("readiness", healthChecks.Readiness, readinessCheckDefaults); err != nil {
+	if err := validateHealthCheck("readiness", healthChecks.Readiness, ReadinessCheckDefaults); err != nil {
 		return err
 	}
-	return validateHealthCheck("liveness", healthChecks.Liveness, livenessCheckDefaults)
+	return validateHealthCheck("liveness", healthChecks.Liveness, LivenessCheckDefaults)
 }
 
-func validateHealthCheck(checkName string, check *spec.HealthCheck, defaults healthCheckDefaults) error {
+// imageScanSeverities are the severities an image scan can report and fail from, lowest last.
+var imageScanSeverities = []string{"CRITICAL", "HIGH", "MEDIUM"}
+
+// validateImageScan checks the image scan setting when sent. The build workflow reads the
+// severity as is, so a value outside the list would be saved here and only misread later.
+func validateImageScan(imageScan *spec.ImageScan) error {
+	if imageScan == nil || imageScan.Severity == nil {
+		return nil
+	}
+	if !slices.Contains(imageScanSeverities, *imageScan.Severity) {
+		return NewValidationErrorf(
+			"Invalid image scan severity",
+			"imageScan.severity must be one of %s, got %q", strings.Join(imageScanSeverities, ", "), *imageScan.Severity,
+		)
+	}
+	return nil
+}
+
+func validateHealthCheck(checkName string, check *spec.HealthCheck, defaults HealthCheckDefaults) error {
 	// Not set: the default check is used.
 	if check == nil {
 		return nil
@@ -951,10 +975,10 @@ func validateHealthCheck(checkName string, check *spec.HealthCheck, defaults hea
 	}
 	// The rules below combine fields, so a field that is not set counts as its default.
 	// int64, so interval × failures allowed can't overflow and slip under the cap.
-	initialDelay := int64(IntPointerAsInt(check.InitialDelaySeconds, defaults.initialDelaySeconds))
-	period := int64(IntPointerAsInt(check.PeriodSeconds, defaults.periodSeconds))
-	timeout := int64(IntPointerAsInt(check.TimeoutSeconds, defaults.timeoutSeconds))
-	failures := int64(IntPointerAsInt(check.FailureThreshold, defaults.failureThreshold))
+	initialDelay := int64(IntPointerAsInt(check.InitialDelaySeconds, defaults.InitialDelaySeconds))
+	period := int64(IntPointerAsInt(check.PeriodSeconds, defaults.PeriodSeconds))
+	timeout := int64(IntPointerAsInt(check.TimeoutSeconds, defaults.TimeoutSeconds))
+	failures := int64(IntPointerAsInt(check.FailureThreshold, defaults.FailureThreshold))
 	// The initial delay, interval and timeout are each capped.
 	if initialDelay > maxHealthCheckSeconds || period > maxHealthCheckSeconds || timeout > maxHealthCheckSeconds {
 		return NewValidationErrorf(
@@ -1307,14 +1331,14 @@ func WriteErrorResponseWithReason(w http.ResponseWriter, statusCode int, message
 
 // WriteValidationErrorResponse writes a validation error response.
 // If err is a ValidationError, uses its user-friendly Message and technical Reason.
-// Otherwise, uses err.Error() for both message and reason.
+// Otherwise the message is err's public text (see PublicReason), so a wrapped
+// low-level error never reaches the caller, and no separate reason is sent.
 func WriteValidationErrorResponse(w http.ResponseWriter, err error) {
 	if ve := IsValidationError(err); ve != nil {
-		WriteErrorResponseWithReason(w, http.StatusBadRequest, ve.Message, ve.Reason, ErrCodeValidation)
+		WriteErrorResponseWithReason(w, http.StatusBadRequest, ve.Message, PublicReason(ve), ErrCodeValidation)
 		return
 	}
-	// Fallback for non-ValidationError
-	WriteErrorResponseWithReason(w, http.StatusBadRequest, err.Error(), err.Error(), ErrCodeValidation)
+	WriteErrorResponseWithReason(w, http.StatusBadRequest, PublicMessage(err, "Invalid request"), "", ErrCodeValidation)
 }
 
 // statusCodeToErrorCode maps HTTP status codes to default error codes
