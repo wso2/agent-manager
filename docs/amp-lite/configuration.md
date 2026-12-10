@@ -158,7 +158,7 @@ A value in `amp.yaml` can be a reference: `${env:NAME}` or `${file:/path}`, opti
 | `CONSOLE_AUTH_BASE_URL` | `console.auth_base_url` | `IDP_ISSUER` | The identity provider, for idp sign-in. |
 | `CONSOLE_AUTH_CLIENT_ID` | `console.auth_client_id` | `amp-console-client` | The console's client. |
 | `CONSOLE_AUTH_MODE` | `console.auth_mode` | `AUTH_MODE` | file or idp; must match the API. |
-| `CONSOLE_AUTH_SCOPES` | `console.auth_scopes` | `the active modules' scopes` | Scopes the console asks for. |
+| `CONSOLE_AUTH_SCOPES` | `console.auth_scopes` | `every compiled-in module's scopes, on or off` | Scopes the console asks for. |
 | `CONSOLE_AUTH_ORG_HANDLE` | `console.auth_org_handle` |  | Organization the console signs in to. |
 | `CONSOLE_AUTH_RESOURCE` | `console.auth_resource` |  | Resource the console asks tokens for. |
 | `CONSOLE_SIGN_IN_REDIRECT_URL` | `console.sign_in_redirect_url` | `SERVER_PUBLIC_URL/login` | Where sign-in returns. |
