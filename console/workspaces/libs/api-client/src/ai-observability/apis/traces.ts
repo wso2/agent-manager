@@ -24,6 +24,7 @@ import type {
   TraceFilters,
   TraceOverview,
   Span,
+  TraceScoresResponse,
   TraceSpanSummary,
   TraceSpanSummaryListResponse,
 } from "@agent-management-platform/types";
@@ -34,7 +35,7 @@ const QUERY_UNREACHABLE =
   "observability-query is not reachable, or doesn't allow this console's address";
 
 /** GETs path from observability-query with the user token and no cookies. */
-async function queryGET(
+export async function queryGET(
   path: string,
   searchParams: Record<string, string>,
   reader: TraceReader,
@@ -84,6 +85,7 @@ interface ModuleTraceExport {
 interface ModuleSpanList {
   spans?: TraceSpanSummary[];
   pagination?: { limit?: number; total?: number };
+  scores?: TraceScoresResponse;
 }
 
 /** The module's trace list as the trace page reads it. */
@@ -112,7 +114,12 @@ export function toTraceExport(body: ModuleTraceExport): TraceExportResponse {
 /** The module's span list as the trace drawer reads it. */
 export function toSpanList(body: ModuleSpanList): TraceSpanSummaryListResponse {
   const spans = body.spans ?? [];
-  return { spans, totalCount: body.pagination?.total ?? spans.length };
+  const list: TraceSpanSummaryListResponse = {
+    spans,
+    totalCount: body.pagination?.total ?? spans.length,
+  };
+  if (body.scores) list.scores = body.scores;
+  return list;
 }
 
 // Params for direct observer service calls.
@@ -124,10 +131,12 @@ export interface ObserverTraceListParams {
   filters?: TraceFilters;
   /** nextCursor from the previous page of the same window, sort order and filters. */
   cursor?: string;
+  /** Sends each trace's scores, which needs the permission to read scores. */
+  includeScores?: boolean;
 }
 
 /** Export takes the list's window and filters; it has no cursor. */
-export type ExportTracesQueryParams = Omit<ObserverTraceListParams, "cursor">;
+export type ExportTracesQueryParams = Omit<ObserverTraceListParams, "cursor" | "includeScores">;
 
 /** Returns only the set filter fields, in a fixed order. */
 export function normalizeTraceFilters(filters?: TraceFilters): TraceFilters {
@@ -161,6 +170,8 @@ export interface ObserverTraceSpanListParams {
   endTime: string;
   limit?: number;
   sortOrder?: "asc" | "desc";
+  /** Sends the trace's scores with the spans. */
+  includeScores?: boolean;
 }
 
 export interface ObserverTraceSpanDetailParams {
@@ -184,6 +195,7 @@ export async function getTraceList(
     sortOrder,
     filters,
     cursor,
+    includeScores,
   } = params;
   assertRequired(startTime, "startTime");
   assertRequired(endTime, "endTime");
@@ -196,6 +208,7 @@ export async function getTraceList(
   if (sortOrder) searchParams.sortOrder = sortOrder;
   Object.assign(searchParams, traceFilterSearchParams(filters));
   if (cursor) searchParams.cursor = cursor;
+  if (includeScores) searchParams.includeScores = "true";
 
   const res = await queryGET("/traces", searchParams, reader);
   return toTraceList(await res.json());
@@ -238,6 +251,7 @@ export async function listTraceSpans(
     endTime,
     limit,
     sortOrder,
+    includeScores,
   } = params;
 
   assertRequired(traceId, "traceId");
@@ -250,6 +264,7 @@ export async function listTraceSpans(
   };
   if (limit !== undefined) searchParams.limit = limit.toString();
   if (sortOrder) searchParams.sortOrder = sortOrder;
+  if (includeScores) searchParams.includeScores = "true";
 
   const res = await queryGET(`/traces/${encodeURIComponent(traceId)}/spans`, searchParams, reader);
   return toSpanList(await res.json());

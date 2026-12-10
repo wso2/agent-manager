@@ -31,18 +31,6 @@ export interface MonitorEvaluator {
   config?: Record<string, unknown>;
 }
 
-/** References an org-level LLM provider by name. Used in create/update requests. */
-export interface MonitorLLMProviderRef {
-  providerName: string;
-}
-
-/** Describes an LLM provider configured for a monitor (read from API response). */
-export interface MonitorLLMProviderInfo {
-  providerName: string;
-  displayName: string;
-  templateHandle?: string;
-}
-
 export interface MonitorRunResponse {
   id: string;
   monitorName?: string;
@@ -62,12 +50,10 @@ export interface MonitorResponse {
   displayName: string;
   description?: string;
   type: MonitorType;
-  orgName: string;
   projectName: string;
   agentName: string;
-  environmentName: string;
+  agentId: string;
   evaluators: MonitorEvaluator[];
-  llmProvider?: MonitorLLMProviderInfo;
   intervalMinutes?: number;
   nextRunTime?: string;
   traceStart?: string;
@@ -83,24 +69,20 @@ export interface MonitorListResponse {
   total: number;
 }
 
+/** Whether an evaluation runner can score runs, as observability-query last reported. */
+export type EvaluationRunnerState = "connected" | "unreachable" | "none" | "unknown";
+
 export interface MonitorRunListResponse {
   runs: MonitorRunResponse[];
   total: number;
-}
-
-export interface MonitorRunScoresResponse {
-  runId: string;
-  monitorName: string;
-  evaluators: EvaluatorScoreSummary[];
+  evaluationRunner: EvaluationRunnerState;
 }
 
 export interface CreateMonitorRequest {
   name: string;
   displayName: string;
   description?: string;
-  environmentName: string;
   evaluators: MonitorEvaluator[];
-  llmProvider?: MonitorLLMProviderRef;
   type: MonitorType;
   intervalMinutes?: number;
   traceStart?: string;
@@ -111,7 +93,6 @@ export interface CreateMonitorRequest {
 export interface UpdateMonitorRequest {
   displayName?: string;
   evaluators?: MonitorEvaluator[];
-  llmProvider?: MonitorLLMProviderRef | null;
   intervalMinutes?: number;
   traceStart?: string;
   traceEnd?: string;
@@ -119,10 +100,6 @@ export interface UpdateMonitorRequest {
 }
 
 export type ListMonitorsPathParams = AgentPathParams;
-export interface ListMonitorsQueryParams {
-  /** When set, only monitors for this environment are returned (server `?environment=`). */
-  environmentName?: string;
-}
 export type CreateMonitorPathParams = AgentPathParams;
 
 export interface MonitorPathParams extends AgentPathParams {
@@ -139,7 +116,6 @@ export type ListMonitorRunsPathParams = MonitorPathParams;
 export interface ListMonitorRunsQueryParams {
   limit?: number;
   offset?: number;
-  includeScores?: boolean;
 }
 export type MonitorScoresPathParams = MonitorPathParams;
 export type MonitorScoresTimeSeriesPathParams = MonitorPathParams;
@@ -149,7 +125,6 @@ export interface MonitorRunPathParams extends MonitorPathParams {
 }
 
 export type RerunMonitorPathParams = MonitorRunPathParams;
-export type MonitorRunLogsPathParams = MonitorRunPathParams;
 
 export interface MonitorScoresQueryParams {
   startTime?: string;
@@ -174,11 +149,12 @@ export interface EvaluatorScoreSummary {
   level: EvaluationLevel;
   count: number;
   skippedCount: number;
+  failedCount?: number;
   aggregations: Record<string, unknown>;
 }
 
 export interface MonitorScoresResponse {
-  monitorName: string;
+  monitorId: string;
   timeRange: TimeRange;
   evaluators: EvaluatorScoreSummary[];
 }
@@ -190,27 +166,21 @@ export interface TimeSeriesPoint {
   aggregations: Record<string, unknown>;
 }
 
-export interface TimeSeriesResponse {
-  monitorName: string;
-  evaluatorName: string;
-  granularity: MonitorScoreGranularity;
-  points: TimeSeriesPoint[];
-}
-
 export interface BatchTimeSeriesEvaluatorSeries {
   evaluatorName: string;
   points: TimeSeriesPoint[];
 }
 
 export interface BatchTimeSeriesResponse {
-  monitorName: string;
+  monitorId: string;
   granularity: MonitorScoreGranularity;
   evaluators: BatchTimeSeriesEvaluatorSeries[];
+  truncated?: boolean;
 }
 
 export interface LabelEvaluatorSummary {
   evaluatorName: string;
-  mean: number;
+  mean: number | null;
   count: number;
   skippedCount: number;
 }
@@ -221,7 +191,7 @@ export interface ScoreLabelGroup {
 }
 
 export interface GroupedScoresResponse {
-  monitorName: string;
+  monitorId: string;
   level: EvaluationLevel;
   timeRange: TimeRange;
   groups: ScoreLabelGroup[];
@@ -234,3 +204,19 @@ export interface GroupedScoresQueryParams {
 }
 
 export type GroupedScoresPathParams = MonitorPathParams;
+
+/** The address and model LLM judges call; the key is never returned. */
+export interface JudgeConnectionResponse {
+  baseUrl: string;
+  model: string;
+  hasApiKey: boolean;
+  updatedBy: string;
+  updatedAt: string;
+}
+
+/** Sets the judge connection; without apiKey the stored key is kept. */
+export interface JudgeConnectionRequest {
+  baseUrl: string;
+  model: string;
+  apiKey?: string;
+}
