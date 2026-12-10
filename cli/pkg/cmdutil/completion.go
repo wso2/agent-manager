@@ -425,8 +425,10 @@ func CompleteMCPProxies(cmd *cobra.Command, f *Factory) []string {
 	}
 	out := make([]string, 0, len(resp.JSON200.List))
 	for _, p := range resp.JSON200.List {
-		if p.Name != nil && *p.Name != "" {
-			out = append(out, *p.Name)
+		// id is the proxy's unique handle; name is the human-readable label and
+		// the binding commands resolve the proxy by handle only.
+		if p.Id != nil && *p.Id != "" {
+			out = append(out, *p.Id)
 		}
 	}
 	sort.Strings(out)
@@ -471,13 +473,61 @@ func CompleteEnvironments(cmd *cobra.Command, f *Factory) []string {
 	return out
 }
 
-// CompleteAgentModelConfigs returns sorted names of the resolved agent's
-// configurations of the given type (for example "mcp" or "llm"). The agent
-// comes from args[0] when present, otherwise from the linked context, matching
-// the commands that take an optional [agent] positional. Returns nil if the
-// agent cannot be resolved or on any API error.
-func CompleteAgentModelConfigs(cmd *cobra.Command, f *Factory, args []string, configType string) []string {
-	const op = "CompleteAgentModelConfigs"
+// CompleteAgentMCPConfigs returns sorted names of the resolved agent's MCP
+// configurations, for the --name flag of the commands that act on one. The
+// agent comes from args[0] when present, otherwise from the linked context,
+// matching the commands that take an optional [agent] positional.
+func CompleteAgentMCPConfigs(cmd *cobra.Command, f *Factory, args []string) []string {
+	return completeAgentConfigs(cmd, f, args, func(ctx context.Context, client *amsvc.ClientWithResponses, org, proj, agent string) ([]string, error) {
+		resp, err := client.ListAgentMCPConfigsWithResponse(ctx, org, proj, agent, &amsvc.ListAgentMCPConfigsParams{})
+		if err != nil {
+			return nil, err
+		}
+		if resp.JSON200 == nil {
+			return nil, fmt.Errorf("status %d", resp.StatusCode())
+		}
+		names := make([]string, 0, len(resp.JSON200.Configs))
+		for _, c := range resp.JSON200.Configs {
+			if c.Type == "mcp" && c.Name != "" {
+				names = append(names, c.Name)
+			}
+		}
+		return names, nil
+	})
+}
+
+// CompleteAgentLLMConfigs returns sorted names of the resolved agent's LLM
+// configurations. It reads the model-configs endpoint, which returns only
+// LLM-typed configurations. Agent resolution matches CompleteAgentMCPConfigs.
+func CompleteAgentLLMConfigs(cmd *cobra.Command, f *Factory, args []string) []string {
+	return completeAgentConfigs(cmd, f, args, func(ctx context.Context, client *amsvc.ClientWithResponses, org, proj, agent string) ([]string, error) {
+		resp, err := client.ListAgentModelConfigsWithResponse(ctx, org, proj, agent, &amsvc.ListAgentModelConfigsParams{})
+		if err != nil {
+			return nil, err
+		}
+		if resp.JSON200 == nil {
+			return nil, fmt.Errorf("status %d", resp.StatusCode())
+		}
+		names := make([]string, 0, len(resp.JSON200.Configs))
+		for _, c := range resp.JSON200.Configs {
+			if c.Name != "" {
+				names = append(names, c.Name)
+			}
+		}
+		return names, nil
+	})
+}
+
+// completeAgentConfigs resolves the agent the command will act on and returns
+// the sorted configuration names that fetch supplies. The two list endpoints
+// are typed server-side, so each caller picks its own.
+func completeAgentConfigs(
+	cmd *cobra.Command,
+	f *Factory,
+	args []string,
+	fetch func(context.Context, *amsvc.ClientWithResponses, string, string, string) ([]string, error),
+) []string {
+	const op = "completeAgentConfigs"
 	org, proj, err := f.ResolveOrgProject(cmd, true, true)
 	if err != nil {
 		logCompletionErr(op, nil, err)
@@ -497,21 +547,11 @@ func CompleteAgentModelConfigs(cmd *cobra.Command, f *Factory, args []string, co
 		logCompletionErr(op, map[string]string{"org": org, "project": proj, "agent": agent}, err)
 		return nil
 	}
-	resp, err := client.ListAgentModelConfigsWithResponse(ctx, org, proj, agent, &amsvc.ListAgentModelConfigsParams{})
+	names, err := fetch(ctx, client, org, proj, agent)
 	if err != nil {
 		logCompletionErr(op, map[string]string{"org": org, "project": proj, "agent": agent}, err)
 		return nil
 	}
-	if resp.JSON200 == nil {
-		logCompletionErr(op, map[string]string{"org": org, "project": proj, "agent": agent}, fmt.Errorf("status %d", resp.StatusCode()))
-		return nil
-	}
-	out := make([]string, 0, len(resp.JSON200.Configs))
-	for _, c := range resp.JSON200.Configs {
-		if c.Type == configType && c.Name != "" {
-			out = append(out, c.Name)
-		}
-	}
-	sort.Strings(out)
-	return out
+	sort.Strings(names)
+	return names
 }

@@ -557,7 +557,11 @@ func newMCPProxyServer(t *testing.T, expectedOrg, expectedProj string, status in
 		if status == http.StatusOK {
 			items := make([]amsvc.MCPProxyListItem, 0, len(handles))
 			for _, h := range handles {
-				items = append(items, amsvc.MCPProxyListItem{Name: h})
+				// Name is the display label; the handle lives in Id, so a fixture
+				// that set both would hide a regression that completes the label.
+				item := amsvc.MCPProxyListItem{Name: strPtr("Display " + derefOr(h, "nil"))}
+				item.Id = h
+				items = append(items, item)
 			}
 			_ = json.NewEncoder(w).Encode(amsvc.MCPProxyListResponse{
 				Count: int32(len(items)), List: items,
@@ -601,6 +605,13 @@ func newProjectCmd(t *testing.T, org, project string) *cobra.Command {
 }
 
 func strPtr(s string) *string { return &s }
+
+func derefOr(p *string, fallback string) string {
+	if p == nil {
+		return fallback
+	}
+	return *p
+}
 
 func TestCompleteMCPProxies_ReturnsSortedHandles(t *testing.T) {
 	f, cleanup := newMCPProxyServer(t, "acme", "triage", http.StatusOK,
@@ -683,7 +694,7 @@ func newModelConfigServer(t *testing.T, expectedAgent string, configs []amsvc.Ag
 	return f, server.Close
 }
 
-func TestCompleteAgentModelConfigs_FiltersByType(t *testing.T) {
+func TestCompleteAgentMCPConfigs_ReturnsMCPConfigNames(t *testing.T) {
 	f, cleanup := newModelConfigServer(t, "order-bot", []amsvc.AgentModelConfigListItem{
 		{Name: "z-mcp", Type: "mcp"},
 		{Name: "a-mcp", Type: "mcp"},
@@ -691,19 +702,33 @@ func TestCompleteAgentModelConfigs_FiltersByType(t *testing.T) {
 	})
 	defer cleanup()
 
-	got := CompleteAgentModelConfigs(newProjectCmd(t, "acme", "triage"), f, []string{"order-bot"}, "mcp")
+	got := CompleteAgentMCPConfigs(newProjectCmd(t, "acme", "triage"), f, []string{"order-bot"})
 	want := []string{"a-mcp", "z-mcp"}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("CompleteAgentModelConfigs = %v, want %v", got, want)
+		t.Errorf("CompleteAgentMCPConfigs = %v, want %v", got, want)
 	}
 }
 
-func TestCompleteAgentModelConfigs_NoAgentReturnsNil(t *testing.T) {
+func TestCompleteAgentLLMConfigs_ReturnsLLMConfigNames(t *testing.T) {
+	f, cleanup := newModelConfigServer(t, "order-bot", []amsvc.AgentModelConfigListItem{
+		{Name: "primary", Type: "llm"},
+		{Name: "backup", Type: "llm"},
+	})
+	defer cleanup()
+
+	got := CompleteAgentLLMConfigs(newProjectCmd(t, "acme", "triage"), f, []string{"order-bot"})
+	want := []string{"backup", "primary"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("CompleteAgentLLMConfigs = %v, want %v", got, want)
+	}
+}
+
+func TestCompleteAgentMCPConfigs_NoAgentReturnsNil(t *testing.T) {
 	f, cleanup := newModelConfigServer(t, "order-bot", nil)
 	defer cleanup()
 
-	if got := CompleteAgentModelConfigs(newProjectCmd(t, "acme", "triage"), f, nil, "mcp"); got != nil {
-		t.Errorf("CompleteAgentModelConfigs without an agent = %v, want nil", got)
+	if got := CompleteAgentMCPConfigs(newProjectCmd(t, "acme", "triage"), f, nil); got != nil {
+		t.Errorf("CompleteAgentMCPConfigs without an agent = %v, want nil", got)
 	}
 }
 
