@@ -24,6 +24,8 @@ type Setting struct {
 	Default     string
 	Description string
 	Secret      bool
+	// Advanced marks settings most deployments leave at their default.
+	Advanced bool
 }
 
 // Groups orders the reference's sections.
@@ -55,15 +57,15 @@ var Settings = []Setting{
 	{Key: "INTERNAL_SERVER_PORT", Group: "Server and ports", Default: "9243", Description: "Port of the internal server."},
 	{Key: "INTERNAL_SERVER_TLS_ENABLED", Group: "Server and ports", Default: "true", Description: "Serve the internal server over TLS, with a certificate generated into INTERNAL_SERVER_CERT_DIR."},
 	{Key: "INTERNAL_SERVER_CERT_DIR", Group: "Server and ports", Default: "<data dir>/certs", Description: "Where the internal server's certificate is kept."},
-	{Key: "INTERNAL_SERVER_READ_TIMEOUT_SECONDS", Group: "Server and ports", Default: "10", Description: "Internal server read timeout."},
-	{Key: "INTERNAL_SERVER_WRITE_TIMEOUT_SECONDS", Group: "Server and ports", Default: "90", Description: "Internal server write timeout."},
-	{Key: "INTERNAL_SERVER_IDLE_TIMEOUT_SECONDS", Group: "Server and ports", Default: "60", Description: "Internal server idle timeout."},
-	{Key: "INTERNAL_SERVER_MAX_HEADER_BYTES", Group: "Server and ports", Default: "65536", Description: "Largest request header the internal server accepts."},
-	{Key: "HTTP_READ_TIMEOUT_SECONDS", Group: "Server and ports", Default: "10", Description: "API read timeout."},
-	{Key: "HTTP_WRITE_TIMEOUT_SECONDS", Group: "Server and ports", Default: "90", Description: "API write timeout."},
-	{Key: "HTTP_IDLE_TIMEOUT_SECONDS", Group: "Server and ports", Default: "60", Description: "API idle timeout."},
-	{Key: "HTTP_MAX_HEADER_BYTES", Group: "Server and ports", Default: "65536", Description: "Largest request header the API accepts."},
-	{Key: "HEALTH_CHECK_TIMEOUT_SECONDS", Group: "Server and ports", Default: "5", Description: "How long /healthz waits on its checks."},
+	{Key: "INTERNAL_SERVER_READ_TIMEOUT_SECONDS", Group: "Server and ports", Default: "10", Description: "Internal server read timeout.", Advanced: true},
+	{Key: "INTERNAL_SERVER_WRITE_TIMEOUT_SECONDS", Group: "Server and ports", Default: "90", Description: "Internal server write timeout.", Advanced: true},
+	{Key: "INTERNAL_SERVER_IDLE_TIMEOUT_SECONDS", Group: "Server and ports", Default: "60", Description: "Internal server idle timeout.", Advanced: true},
+	{Key: "INTERNAL_SERVER_MAX_HEADER_BYTES", Group: "Server and ports", Default: "65536", Description: "Largest request header the internal server accepts.", Advanced: true},
+	{Key: "HTTP_READ_TIMEOUT_SECONDS", Group: "Server and ports", Default: "10", Description: "API read timeout.", Advanced: true},
+	{Key: "HTTP_WRITE_TIMEOUT_SECONDS", Group: "Server and ports", Default: "90", Description: "API write timeout.", Advanced: true},
+	{Key: "HTTP_IDLE_TIMEOUT_SECONDS", Group: "Server and ports", Default: "60", Description: "API idle timeout.", Advanced: true},
+	{Key: "HTTP_MAX_HEADER_BYTES", Group: "Server and ports", Default: "65536", Description: "Largest request header the API accepts.", Advanced: true},
+	{Key: "HEALTH_CHECK_TIMEOUT_SECONDS", Group: "Server and ports", Default: "5", Description: "How long /healthz waits on its checks.", Advanced: true},
 	{Key: "DB_DRIVER", Group: "Database", Default: "sqlite, or postgres when DB_HOST is set", Description: "sqlite or postgres."},
 	{Key: "DB_PATH", Group: "Database", Default: "<data dir>/agent-manager.db", Description: "The SQLite file."},
 	{Key: "DB_HOST", Group: "Database", Default: "", Description: "PostgreSQL host."},
@@ -73,13 +75,13 @@ var Settings = []Setting{
 	{Key: "DB_NAME", Group: "Database", Default: "", Description: "PostgreSQL database."},
 	{Key: "DB_SSL_MODE", Group: "Database", Default: "", Description: "PostgreSQL sslmode (disable, require, verify-full, ...); empty leaves the driver default."},
 	{Key: "DB_SSL_ROOT_CERT", Group: "Database", Default: "", Description: "PostgreSQL sslrootcert: a CA bundle path, or \"system\"."},
-	{Key: "DB_MAX_IDLE_COUNT", Group: "Database", Default: "2", Description: "Idle connections kept open; negative keeps none."},
-	{Key: "DB_MAX_OPEN_COUNT", Group: "Database", Default: "unlimited", Description: "Most open connections."},
-	{Key: "DB_MAX_IDLE_TIME_SECONDS", Group: "Database", Default: "", Description: "How long a connection may stay idle."},
-	{Key: "DB_MAX_LIFETIME_SECONDS", Group: "Database", Default: "", Description: "How long a connection may be reused."},
+	{Key: "DB_MAX_IDLE_COUNT", Group: "Database", Default: "2", Description: "Idle connections kept open; negative keeps none.", Advanced: true},
+	{Key: "DB_MAX_OPEN_COUNT", Group: "Database", Default: "unlimited", Description: "Most open connections.", Advanced: true},
+	{Key: "DB_MAX_IDLE_TIME_SECONDS", Group: "Database", Default: "", Description: "How long a connection may stay idle.", Advanced: true},
+	{Key: "DB_MAX_LIFETIME_SECONDS", Group: "Database", Default: "", Description: "How long a connection may be reused.", Advanced: true},
 	{Key: "DB_OPERATION_TIMEOUT_SECONDS", Group: "Database", Default: "10", Description: "Timeout of one database operation."},
-	{Key: "GORM_SKIP_DEFAULT_TRANSACTION", Group: "Database", Default: "true", Description: "Skip the transaction GORM wraps single writes in."},
-	{Key: "GORM_SLOW_THRESHOLD_MILLISECONDS", Group: "Database", Default: "200", Description: "Queries slower than this are logged."},
+	{Key: "GORM_SKIP_DEFAULT_TRANSACTION", Group: "Database", Default: "true", Description: "Skip the transaction GORM wraps single writes in.", Advanced: true},
+	{Key: "GORM_SLOW_THRESHOLD_MILLISECONDS", Group: "Database", Default: "200", Description: "Queries slower than this are logged.", Advanced: true},
 	{Key: "AUTH_MODE", Group: "Sign-in and tokens", Default: "idp", Description: "How operators sign in: file (accounts in FILE_AUTH_USERS_PATH, the API issues tokens; no identity provider, so no users, groups, roles or agent identities) or idp (an OpenID Connect identity provider, IDP_ISSUER)."},
 	{Key: "FILE_AUTH_USERS_PATH", Group: "Sign-in and tokens", Default: "<data dir>/fileauth/users.yaml", Description: "The file sign-in accounts; written on first start from the admin password and AMP_DEFAULT_USERS."},
 	{Key: "FILE_AUTH_ISSUER", Group: "Sign-in and tokens", Default: "amp-file-auth", Description: "Issuer of file sign-in tokens."},

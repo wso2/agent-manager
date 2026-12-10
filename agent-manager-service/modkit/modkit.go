@@ -105,6 +105,8 @@ type Setting struct {
 	Default     string `json:"default,omitempty"`
 	Description string `json:"description"`
 	Secret      bool   `json:"secret,omitempty"`
+	// Advanced marks settings most deployments leave at their default.
+	Advanced bool `json:"advanced,omitempty"`
 }
 
 // WorkloadKind says how a workload runs.

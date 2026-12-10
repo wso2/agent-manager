@@ -13,6 +13,18 @@ Agent Manager reads each setting from, first found:
 
 A value in `amp.yaml` can be a reference: `${env:NAME}` or `${file:/path}`, optionally with a default (`${env:NAME:-default}`). A reference that does not resolve stops startup when `amp.yaml`'s value is the one used, or when nothing reads that setting; a setting the environment overrides may hold one. `amp serve` generates the secrets marked _generated_ on first run when nothing sets them, and keeps them; `amp init` generates them all except `ENCRYPTION_KEY`, which only `amp serve` creates because it first checks that the database holds no data. For these secrets, an empty value or an empty file counts as unset. A generated secret's file that exists but cannot be read stops startup and is never replaced.
 
+## What goes in amp.yaml, and what doesn't
+
+`amp.yaml` configures Agent Manager's server and its modules. The workloads that run beside it keep their own settings:
+
+- **ThunderID**: the `thunder` and `thunder-setup` services' environment in Compose (`THUNDER_PORT`, `THUNDER_PUBLIC_URL`, `THUNDER_CORS_ORIGINS`, `THUNDER_ADMIN_*`), which `deployments/standalone/thunder/entrypoint.sh` renders into its configuration.
+- **The gateway controller and runtime**: the `gateway-config` service's environment (`GATEWAY_*`), which `deployments/standalone/gateway/render.sh` renders into the gateway's `config.toml`.
+- **The observability data plane** (collector, query service, store, ClickHouse): its own settings file, and `MODULE_OBSERVABILITY_*` on its services in `docker-compose.observability.yml`. Only `otlp-endpoint` and `query-url` of the observability module are in `amp.yaml`.
+
+An environment variable of the same name overrides any key, which is how secrets are set and how Kubernetes configures the server. Under the Compose stack, the server's environment carries only `AMP_CONFIG`, `AMP_DATA_DIR`, `AMP_MODULES` and the `STACK_*` values that `amp.yaml` reads with `${env:...}`, so set everything else in `amp.yaml`.
+
+Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile and failure intervals); most deployments keep their defaults.
+
 ## Public URLs
 
 | Setting | amp.yaml | Default | Description |
@@ -32,15 +44,15 @@ A value in `amp.yaml` can be a reference: `${env:NAME}` or `${file:/path}`, opti
 | `INTERNAL_SERVER_PORT` | `internal.server_port` | `9243` | Port of the internal server. |
 | `INTERNAL_SERVER_TLS_ENABLED` | `internal.server_tls_enabled` | `true` | Serve the internal server over TLS, with a certificate generated into INTERNAL_SERVER_CERT_DIR. |
 | `INTERNAL_SERVER_CERT_DIR` | `internal.server_cert_dir` | `<data dir>/certs` | Where the internal server's certificate is kept. |
-| `INTERNAL_SERVER_READ_TIMEOUT_SECONDS` | `internal.server_read_timeout_seconds` | `10` | Internal server read timeout. |
-| `INTERNAL_SERVER_WRITE_TIMEOUT_SECONDS` | `internal.server_write_timeout_seconds` | `90` | Internal server write timeout. |
-| `INTERNAL_SERVER_IDLE_TIMEOUT_SECONDS` | `internal.server_idle_timeout_seconds` | `60` | Internal server idle timeout. |
-| `INTERNAL_SERVER_MAX_HEADER_BYTES` | `internal.server_max_header_bytes` | `65536` | Largest request header the internal server accepts. |
-| `HTTP_READ_TIMEOUT_SECONDS` | `http.read_timeout_seconds` | `10` | API read timeout. |
-| `HTTP_WRITE_TIMEOUT_SECONDS` | `http.write_timeout_seconds` | `90` | API write timeout. |
-| `HTTP_IDLE_TIMEOUT_SECONDS` | `http.idle_timeout_seconds` | `60` | API idle timeout. |
-| `HTTP_MAX_HEADER_BYTES` | `http.max_header_bytes` | `65536` | Largest request header the API accepts. |
-| `HEALTH_CHECK_TIMEOUT_SECONDS` | `health.check_timeout_seconds` | `5` | How long /healthz waits on its checks. |
+| `INTERNAL_SERVER_READ_TIMEOUT_SECONDS` | `internal.server_read_timeout_seconds` | `10` | Internal server read timeout. **Advanced.** |
+| `INTERNAL_SERVER_WRITE_TIMEOUT_SECONDS` | `internal.server_write_timeout_seconds` | `90` | Internal server write timeout. **Advanced.** |
+| `INTERNAL_SERVER_IDLE_TIMEOUT_SECONDS` | `internal.server_idle_timeout_seconds` | `60` | Internal server idle timeout. **Advanced.** |
+| `INTERNAL_SERVER_MAX_HEADER_BYTES` | `internal.server_max_header_bytes` | `65536` | Largest request header the internal server accepts. **Advanced.** |
+| `HTTP_READ_TIMEOUT_SECONDS` | `http.read_timeout_seconds` | `10` | API read timeout. **Advanced.** |
+| `HTTP_WRITE_TIMEOUT_SECONDS` | `http.write_timeout_seconds` | `90` | API write timeout. **Advanced.** |
+| `HTTP_IDLE_TIMEOUT_SECONDS` | `http.idle_timeout_seconds` | `60` | API idle timeout. **Advanced.** |
+| `HTTP_MAX_HEADER_BYTES` | `http.max_header_bytes` | `65536` | Largest request header the API accepts. **Advanced.** |
+| `HEALTH_CHECK_TIMEOUT_SECONDS` | `health.check_timeout_seconds` | `5` | How long /healthz waits on its checks. **Advanced.** |
 
 ## Database
 
@@ -55,13 +67,13 @@ A value in `amp.yaml` can be a reference: `${env:NAME}` or `${file:/path}`, opti
 | `DB_NAME` | `db.name` |  | PostgreSQL database. |
 | `DB_SSL_MODE` | `db.ssl_mode` |  | PostgreSQL sslmode (disable, require, verify-full, ...); empty leaves the driver default. |
 | `DB_SSL_ROOT_CERT` | `db.ssl_root_cert` |  | PostgreSQL sslrootcert: a CA bundle path, or "system". |
-| `DB_MAX_IDLE_COUNT` | `db.max_idle_count` | `2` | Idle connections kept open; negative keeps none. |
-| `DB_MAX_OPEN_COUNT` | `db.max_open_count` | `unlimited` | Most open connections. |
-| `DB_MAX_IDLE_TIME_SECONDS` | `db.max_idle_time_seconds` |  | How long a connection may stay idle. |
-| `DB_MAX_LIFETIME_SECONDS` | `db.max_lifetime_seconds` |  | How long a connection may be reused. |
+| `DB_MAX_IDLE_COUNT` | `db.max_idle_count` | `2` | Idle connections kept open; negative keeps none. **Advanced.** |
+| `DB_MAX_OPEN_COUNT` | `db.max_open_count` | `unlimited` | Most open connections. **Advanced.** |
+| `DB_MAX_IDLE_TIME_SECONDS` | `db.max_idle_time_seconds` |  | How long a connection may stay idle. **Advanced.** |
+| `DB_MAX_LIFETIME_SECONDS` | `db.max_lifetime_seconds` |  | How long a connection may be reused. **Advanced.** |
 | `DB_OPERATION_TIMEOUT_SECONDS` | `db.operation_timeout_seconds` | `10` | Timeout of one database operation. |
-| `GORM_SKIP_DEFAULT_TRANSACTION` | `gorm.skip_default_transaction` | `true` | Skip the transaction GORM wraps single writes in. |
-| `GORM_SLOW_THRESHOLD_MILLISECONDS` | `gorm.slow_threshold_milliseconds` | `200` | Queries slower than this are logged. |
+| `GORM_SKIP_DEFAULT_TRANSACTION` | `gorm.skip_default_transaction` | `true` | Skip the transaction GORM wraps single writes in. **Advanced.** |
+| `GORM_SLOW_THRESHOLD_MILLISECONDS` | `gorm.slow_threshold_milliseconds` | `200` | Queries slower than this are logged. **Advanced.** |
 
 ## Sign-in and tokens
 
@@ -244,19 +256,19 @@ modules:
 | `manifest_cache_redis_password` | `MODULE_AI_GATEWAY_MANIFEST_CACHE_REDIS_PASSWORD` |  | Redis password for the manifest cache. **Secret.** |
 | `manifest_cache_redis_db` | `MODULE_AI_GATEWAY_MANIFEST_CACHE_REDIS_DB` | `0` | Redis database number for the manifest cache. |
 | `manifest_cache_redis_tls_enabled` | `MODULE_AI_GATEWAY_MANIFEST_CACHE_REDIS_TLS_ENABLED` | `false` | Connect to Redis over TLS. |
-| `websocket_max_connections` | `MODULE_AI_GATEWAY_WEBSOCKET_MAX_CONNECTIONS` | `1000` | Most gateway connections the control plane accepts. |
-| `websocket_connection_timeout` | `MODULE_AI_GATEWAY_WEBSOCKET_CONNECTION_TIMEOUT` | `30` | Seconds a gateway connection may stay silent before it is dropped. |
-| `websocket_rate_limit_per_min` | `MODULE_AI_GATEWAY_WEBSOCKET_RATE_LIMIT_PER_MIN` | `10` | Connection attempts one gateway may make per minute. |
-| `deployment_timeout_sweep_interval_seconds` | `MODULE_AI_GATEWAY_DEPLOYMENT_TIMEOUT_SWEEP_INTERVAL_SECONDS` | `60` | How often deployments that never completed are looked for. |
-| `deployment_timeout_seconds` | `MODULE_AI_GATEWAY_DEPLOYMENT_TIMEOUT_SECONDS` | `300` | How long a deployment may stay in progress before it is marked failed. |
-| `reconcile_render_interval_seconds` | `MODULE_AI_GATEWAY_RECONCILE_RENDER_INTERVAL_SECONDS` | `5` | How often due renders are claimed; a save also starts one. |
-| `reconcile_place_interval_seconds` | `MODULE_AI_GATEWAY_RECONCILE_PLACE_INTERVAL_SECONDS` | `600` | How often the fleet-wide placement pass runs. |
-| `reconcile_drift_interval_seconds` | `MODULE_AI_GATEWAY_RECONCILE_DRIFT_INTERVAL_SECONDS` | `300` | How often deployed artifacts are checked for drift. |
-| `reconcile_render_lease_seconds` | `MODULE_AI_GATEWAY_RECONCILE_RENDER_LEASE_SECONDS` | `120` | How long a claimed render is held before another replica may claim it. |
-| `reconcile_render_attempt_budget` | `MODULE_AI_GATEWAY_RECONCILE_RENDER_ATTEMPT_BUDGET` | `30` | Failed renders that give up a deploy; waiting for an input never counts. |
-| `failure_threshold_seconds` | `MODULE_AI_GATEWAY_FAILURE_THRESHOLD_SECONDS` | `300` | A gateway disconnected for longer than this counts as failed. |
-| `failure_max_age_seconds` | `MODULE_AI_GATEWAY_FAILURE_MAX_AGE_SECONDS` | `604800` | A gateway disconnected for longer than this no longer counts as failed. |
-| `failure_percentage_threshold` | `MODULE_AI_GATEWAY_FAILURE_PERCENTAGE_THRESHOLD` | `10` | Percentage of failed gateways at which the fleet is reported unhealthy. |
+| `websocket_max_connections` | `MODULE_AI_GATEWAY_WEBSOCKET_MAX_CONNECTIONS` | `1000` | Most gateway connections the control plane accepts. **Advanced.** |
+| `websocket_connection_timeout` | `MODULE_AI_GATEWAY_WEBSOCKET_CONNECTION_TIMEOUT` | `30` | Seconds a gateway connection may stay silent before it is dropped. **Advanced.** |
+| `websocket_rate_limit_per_min` | `MODULE_AI_GATEWAY_WEBSOCKET_RATE_LIMIT_PER_MIN` | `10` | Connection attempts one gateway may make per minute. **Advanced.** |
+| `deployment_timeout_sweep_interval_seconds` | `MODULE_AI_GATEWAY_DEPLOYMENT_TIMEOUT_SWEEP_INTERVAL_SECONDS` | `60` | How often deployments that never completed are looked for. **Advanced.** |
+| `deployment_timeout_seconds` | `MODULE_AI_GATEWAY_DEPLOYMENT_TIMEOUT_SECONDS` | `300` | How long a deployment may stay in progress before it is marked failed. **Advanced.** |
+| `reconcile_render_interval_seconds` | `MODULE_AI_GATEWAY_RECONCILE_RENDER_INTERVAL_SECONDS` | `5` | How often due renders are claimed; a save also starts one. **Advanced.** |
+| `reconcile_place_interval_seconds` | `MODULE_AI_GATEWAY_RECONCILE_PLACE_INTERVAL_SECONDS` | `600` | How often the fleet-wide placement pass runs. **Advanced.** |
+| `reconcile_drift_interval_seconds` | `MODULE_AI_GATEWAY_RECONCILE_DRIFT_INTERVAL_SECONDS` | `300` | How often deployed artifacts are checked for drift. **Advanced.** |
+| `reconcile_render_lease_seconds` | `MODULE_AI_GATEWAY_RECONCILE_RENDER_LEASE_SECONDS` | `120` | How long a claimed render is held before another replica may claim it. **Advanced.** |
+| `reconcile_render_attempt_budget` | `MODULE_AI_GATEWAY_RECONCILE_RENDER_ATTEMPT_BUDGET` | `30` | Failed renders that give up a deploy; waiting for an input never counts. **Advanced.** |
+| `failure_threshold_seconds` | `MODULE_AI_GATEWAY_FAILURE_THRESHOLD_SECONDS` | `300` | A gateway disconnected for longer than this counts as failed. **Advanced.** |
+| `failure_max_age_seconds` | `MODULE_AI_GATEWAY_FAILURE_MAX_AGE_SECONDS` | `604800` | A gateway disconnected for longer than this no longer counts as failed. **Advanced.** |
+| `failure_percentage_threshold` | `MODULE_AI_GATEWAY_FAILURE_PERCENTAGE_THRESHOLD` | `10` | Percentage of failed gateways at which the fleet is reported unhealthy. **Advanced.** |
 | `agent_cors_allowed_origin` | `MODULE_AI_GATEWAY_AGENT_CORS_ALLOWED_ORIGIN` | `*` | CORS origins an agent's gateway route allows unless its settings say otherwise. |
 | `agent_cors_allowed_methods` | `MODULE_AI_GATEWAY_AGENT_CORS_ALLOWED_METHODS` | `GET,POST,PUT,DELETE,PATCH,OPTIONS` | CORS methods an agent's gateway route allows. |
 | `agent_cors_allowed_headers` | `MODULE_AI_GATEWAY_AGENT_CORS_ALLOWED_HEADERS` | `authorization,Content-Type,Origin,X-API-Key` | CORS headers an agent's gateway route allows. |
