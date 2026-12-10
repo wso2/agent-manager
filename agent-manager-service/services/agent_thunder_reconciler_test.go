@@ -186,6 +186,11 @@ func TestAgentThunderReconciler_RunCycle_AttemptsRunConcurrently(t *testing.T) {
 			ProvisioningType: models.AgentProvisioningTypeExternal, Status: models.AgentThunderStatusPending,
 		}))
 	}
+	// FindDue takes the oldest due bindings first; make ours the oldest so
+	// leftovers from other tests can't push them out of the batch.
+	cond, args := repositories.AgentCond(db.GetDB(), org, project, agent)
+	require.NoError(t, db.GetDB().Model(&models.AgentThunderClient{}).Where(cond, args...).
+		Update("created_at", time.Unix(0, 0).UTC()).Error)
 
 	// Other due bindings may exist in the shared test DB from unrelated tests
 	// and also call attemptFunc. Only OUR n bindings wait for each other; any
