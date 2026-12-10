@@ -236,7 +236,7 @@ The collector and observability-query listen on `127.0.0.1` only. Before agents 
 - A read token works until it expires (15 minutes), even after the user loses access to the agent.
 - A deleted agent's key works until it expires; spans it sends after the delete are kept until the TTL removes them; nobody can read them, since no read token names a deleted agent.
 - In the Compose stack, observability-query doesn't check `amp-api`'s internal certificate unless `.env` turns the check on ([TLS to amp-api's internal port](#tls-to-amp-apis-internal-port)).
-- Disabling or uninstalling the module stops new read tokens and delete tasks, but the collector keeps storing spans sent with valid agent keys while it runs: it checks keys on its own, and `amp-api` never calls the data plane. To stop ingest, stop the data plane (see [Turn it off](#turn-it-off)).
+- Turning the module off stops new read tokens and delete tasks, but the collector keeps storing spans sent with valid agent keys while it runs: it checks keys on its own, and `amp-api` never calls the data plane. To stop ingest, stop the data plane (see [Turn it off](#turn-it-off)).
 
 ## The trace store
 
@@ -248,6 +248,6 @@ To stop the data plane, run `make down`, then `make up` (or `make dev-up`). That
 
 In a real install, remove `docker-compose.observability.yml` from `COMPOSE_FILE` and `observability` from `COMPOSE_PROFILES`, then run `docker compose up -d --wait --remove-orphans`; that turns the module off as well, unless `.env` sets `AMP_MODULES`.
 
-Turning the module off removes its routes, the console's traces page and the Setup Agent panel's tracing steps. In the Compose stack, stopping the data plane as above does it; elsewhere, leave it out of `amp.yaml`'s `modules:` list (or `AMP_MODULES`) and restart `amp-api`.
+Turning the module off makes its operations answer `501 module_disabled` and shows the console's traces pages locked. In the Compose stack, stopping the data plane as above does it; elsewhere, leave it out of `amp.yaml`'s `modules:` list (or `AMP_MODULES`) and restart `amp-api`.
 
 observability-query then stands by: `amp-api` refuses its heartbeats until the module is on again. The collector keeps storing spans sent with valid agent keys until you stop the data plane, as above. The module's queued deletes and observability-query's credential stay while it is off. Spans stay in ClickHouse until the span TTL (`clickhouse.ttl-days`, 30 days) removes them; `make reset` deletes them with the rest of the stack's data (the bundled ClickHouse's only).
