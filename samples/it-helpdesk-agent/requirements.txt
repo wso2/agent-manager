@@ -1,8 +1,8 @@
 # Versions locked from a clean install of the LangChain 1.x ecosystem.
 langchain>=1.4.7
-langchain-core>=1.7.3
-langchain-openai>=1.7.3
-langgraph>=1.2.19
+langchain-core>=1.9.3
+langchain-openai>=1.8.8
+langgraph>=1.3.1
 
 # Only needed when USE_MCP=true. Supplies MultiServerMCPClient, which turns the
 # tools an MCP server advertises into LangChain tools.
