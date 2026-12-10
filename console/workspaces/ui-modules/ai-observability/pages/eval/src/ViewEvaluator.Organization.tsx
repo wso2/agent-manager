@@ -73,7 +73,10 @@ import {
   extractCodeBody,
   validateNumericParamConstraints,
 } from "./subComponents/EvaluatorForm";
-import { useResourceAccess } from "@agent-management-platform/feature-management";
+import {
+  useFeatureAccess,
+  useResourceAccess,
+} from "@agent-management-platform/feature-management";
 import { SectionErrorBoundary } from "./subComponents/SectionErrorBoundary";
 
 // ---------------------------------------------------------------------------
@@ -636,7 +639,8 @@ export const ViewEvaluatorOrganization: React.FC = () => {
 
   const location = useLocation();
   const { mode: colorSchemeMode } = useColorScheme();
-  const { canWrite } = useResourceAccess("evaluator");
+  const { canWrite: canWriteEvaluators } = useResourceAccess("evaluator");
+  const canWriteCode = useFeatureAccess("evaluator_write_code");
 
   const {
     data: evaluator,
@@ -647,6 +651,8 @@ export const ViewEvaluatorOrganization: React.FC = () => {
     orgName: orgId!,
     evaluatorId: evaluatorId!,
   });
+  // A code evaluator runs the user's code, so changing one needs its own permission.
+  const canWrite = canWriteEvaluators && (evaluator?.type !== "code" || canWriteCode);
 
   const {
     mutate: updateEvaluator,

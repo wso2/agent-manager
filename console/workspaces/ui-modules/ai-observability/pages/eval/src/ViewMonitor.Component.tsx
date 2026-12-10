@@ -21,10 +21,12 @@ import {
   formatTraceWindow,
   MONITOR_TIME_RANGE_OPTIONS,
   PageLayout,
+  StateNotice,
   TimeRangeSelector,
   useTimeRangeParams,
 } from "@agent-management-platform/views";
 import {
+  Alert,
   Button,
   Chip,
   CircularProgress,
@@ -38,6 +40,7 @@ import {
   useTheme,
 } from "@wso2/oxygen-ui";
 import {
+  AlertTriangle,
   ChevronDown,
   Clock,
   GitCompare,
@@ -70,12 +73,13 @@ import ScoreBreakdownCard from "./subComponents/ScoreBreakdownCard";
 import {
   useGetMonitor,
   useGroupedScores,
+  useListMonitorRuns,
   useListMonitors,
   useMonitorScores,
 } from "@agent-management-platform/api-client";
 import { useQueryClient } from "@tanstack/react-query";
 import MonitorRunList from "./subComponents/MonitorRunList";
-import { MonitorAlertButton } from "./subComponents/MonitorAlertButton";
+import { useScoreAccess } from "./hooks/useScoreAccess";
 import {
   computeAverageScore,
   computeLevelSummaries,
@@ -96,7 +100,6 @@ export const ViewMonitorComponent: React.FC = () => {
     useState<HTMLElement | null>(null);
   const { data: compareCandidates } = useListMonitors(
     { orgName: orgId ?? "", projName: projectId ?? "", agentName: agentId ?? "" },
-    { environmentName: envId },
   );
   const otherMonitors = useMemo(
     () => (compareCandidates?.monitors ?? []).filter((m) => m.name !== monitorId),
@@ -171,6 +174,7 @@ export const ViewMonitorComponent: React.FC = () => {
     }),
     [monitorId, orgId, projectId, agentId],
   );
+  const canReadScores = useScoreAccess();
 
   const {
     data: monitorData,
@@ -204,7 +208,13 @@ export const ViewMonitorComponent: React.FC = () => {
     refetch: refetchMain,
     isLoading: isScoresMainLoading,
     isRefetching: isScoresMainRefetching,
-  } = useMonitorScores(commonParams, scoreQueryParams);
+  } = useMonitorScores(commonParams, scoreQueryParams, { enabled: canReadScores });
+
+  // The latest run, and whether the evaluation runner can be reached.
+  const { data: latestRuns } = useListMonitorRuns(commonParams, { limit: 1 });
+  const runnerState = latestRuns?.evaluationRunner;
+  const latestFailure =
+    latestRuns?.runs?.[0]?.status === "failed" ? latestRuns.runs[0].errorMessage : undefined;
 
   const isLoading = isMonitorLoading || isScoresMainLoading;
   const isRefetching = isMonitorRefetching || isScoresMainRefetching;
@@ -331,7 +341,7 @@ export const ViewMonitorComponent: React.FC = () => {
   } = useGroupedScores(
     commonParams,
     { level: "agent", ...scoreQueryParams },
-    { enabled: hasAgentLevel },
+    { enabled: canReadScores && hasAgentLevel },
   );
 
   const {
@@ -341,7 +351,7 @@ export const ViewMonitorComponent: React.FC = () => {
   } = useGroupedScores(
     commonParams,
     { level: "llm", ...scoreQueryParams },
-    { enabled: hasLlmLevel },
+    { enabled: canReadScores && hasLlmLevel },
   );
 
   const handleRefresh = useCallback(() => {
@@ -456,14 +466,6 @@ export const ViewMonitorComponent: React.FC = () => {
                     onCustomRangeApply={handleCustomRangeApply}
                   />
                 )}
-                <MonitorAlertButton
-                  orgName={orgId}
-                  projName={projectId}
-                  agentName={agentId}
-                  monitorName={monitorId}
-                  monitorDisplayName={monitorData?.displayName}
-                  evaluators={monitorData?.evaluators ?? []}
-                />
                 <Button
                   size="small"
                   variant="outlined"
@@ -509,6 +511,27 @@ export const ViewMonitorComponent: React.FC = () => {
             }
           >
             <Stack spacing={3}>
+              {runnerState && runnerState !== "connected" && (
+                <StateNotice
+                  compact
+                  tone="warning"
+                  icon={AlertTriangle}
+                  title={
+                    runnerState === "none"
+                      ? "No evaluation runner is set up"
+                      : "The evaluation runner can't be reached"
+                  }
+                  description="Runs wait until the evaluation runner is back; scores already written stay."
+                />
+              )}
+              {latestFailure && (
+                <Alert severity="error">The latest run failed: {latestFailure}</Alert>
+              )}
+              {!canReadScores && (
+                <Alert severity="info">
+                  Reading scores needs the permissions to read scores and traces.
+                </Alert>
+              )}
               {isLoading ? (
                 <>
                   <Grid container spacing={3}>
@@ -593,7 +616,6 @@ export const ViewMonitorComponent: React.FC = () => {
                   <PerformanceByEvaluatorCard
                     evaluators={evaluatorInfoList}
                     timeRange={timeRange}
-                    environmentId={monitorData?.environmentName}
                     traceStart={
                       isPastMonitor
                         ? monitorData?.traceStart

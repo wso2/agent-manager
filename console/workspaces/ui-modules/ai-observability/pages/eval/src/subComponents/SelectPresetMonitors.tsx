@@ -25,7 +25,6 @@ import {
   CardHeader,
   Chip,
   CircularProgress,
-  Divider,
   Form,
   ListingTable,
   SearchBar,
@@ -41,27 +40,23 @@ import {
   Edit,
   Plus,
   Search as SearchIcon,
-  Settings,
 } from "@wso2/oxygen-ui-icons-react";
 import {
   absoluteRouteMap,
   withBasePath,
   type EvaluatorResponse,
   type MonitorEvaluator,
-  type MonitorLLMProviderRef,
 } from "@agent-management-platform/types";
 import {
   useGetEvaluator,
-  useGetLLMProvider,
-  useListCatalogLLMProviders,
+  useJudgeConnection,
   useListEvaluators,
-  useListLLMProviderTemplates,
 } from "@agent-management-platform/api-client";
+import { useFeatureAccess } from "@agent-management-platform/feature-management";
 import { generatePath, useParams } from "react-router-dom";
 import { useMemo, useRef, useState, useCallback, useEffect } from "react";
 import debounce from "lodash/debounce";
 import EvaluatorDetailsDrawer from "./EvaluatorDetailsDrawer";
-import { MonitorLLMProviderDrawer } from "./MonitorLLMProviderDrawer";
 
 const toSlug = (value: string): string =>
   value
@@ -77,6 +72,9 @@ const getEvaluatorIdentifier = (evaluator: {
 
 const PAGE_SIZE = 12;
 
+/** The Evaluators page query param that opens the judge connection drawer. */
+export const JUDGE_CONNECTION_PARAM = "judgeConnection";
+
 interface SelectPresetMonitorsProps {
   selectedEvaluators: MonitorEvaluator[];
   onToggleEvaluator: (evaluator: EvaluatorResponse) => void;
@@ -84,24 +82,14 @@ interface SelectPresetMonitorsProps {
     evaluator: EvaluatorResponse,
     config: Record<string, unknown>,
   ) => void;
-  llmProvider?: MonitorLLMProviderRef;
-  onLLMProviderChange: (provider: MonitorLLMProviderRef | undefined) => void;
-  onHasLLMJudgeChange: (hasLLMJudge: boolean) => void;
   error?: string;
-  llmProviderError?: string;
-  environmentName?: string;
 }
 
 export function SelectPresetMonitors({
   selectedEvaluators,
   onToggleEvaluator,
   onSaveEvaluatorConfig,
-  llmProvider,
-  onLLMProviderChange,
-  onHasLLMJudgeChange,
   error,
-  llmProviderError,
-  environmentName,
 }: SelectPresetMonitorsProps) {
   const { orgId } = useParams<{ orgId: string }>();
   const [search, setSearch] = useState("");
@@ -159,41 +147,6 @@ export function SelectPresetMonitors({
     return () => observer.disconnect();
   }, [hasMore, isLoading]);
 
-  const selectedProviderName = llmProvider?.providerName;
-
-  const { data: selectedProvider } = useGetLLMProvider({
-    orgName: orgId,
-    providerId: selectedProviderName,
-  });
-  const selectedProviderTemplate = selectedProvider?.template;
-  const providerDisplayName = selectedProvider?.name ?? selectedProviderName;
-
-  const { data: catalogProvidersData } = useListCatalogLLMProviders(
-    { orgName: orgId },
-    { limit: 100 },
-  );
-  const { data: llmTemplatesData } = useListLLMProviderTemplates({
-    orgName: orgId,
-  });
-
-  const providerTemplateMap = useMemo(() => {
-    const map = new Map<string, { displayName: string; logoUrl?: string }>();
-    for (const t of llmTemplatesData?.templates ?? []) {
-      map.set(t.name, { displayName: t.name, logoUrl: t.metadata?.logoUrl });
-      map.set(t.id, { displayName: t.name, logoUrl: t.metadata?.logoUrl });
-    }
-    return map;
-  }, [llmTemplatesData]);
-
-  const providerLogoUrl = useMemo(() => {
-    const entry = (catalogProvidersData?.entries ?? []).find(
-      (e) => e.handle === selectedProviderName,
-    );
-    return entry
-      ? providerTemplateMap.get(entry.template ?? "")?.logoUrl
-      : undefined;
-  }, [catalogProvidersData, selectedProviderName, providerTemplateMap]);
-
   const [llmJudgeIds, setLlmJudgeIds] = useState<Set<string>>(() => new Set());
 
   // Accumulate evaluator types across page loads so hasLLMJudge is correct in
@@ -215,22 +168,8 @@ export function SelectPresetMonitors({
     });
   }, [allEvaluators]);
 
-  const [providerDrawerOpen, setProviderDrawerOpen] = useState(false);
-  const [pendingEvaluator, setPendingEvaluator] =
-    useState<EvaluatorResponse | null>(null);
   const [drawerEvaluator, setDrawerEvaluator] =
     useState<EvaluatorResponse | null>(null);
-
-  const handleProviderChange = useCallback(
-    (name: string | undefined) => {
-      onLLMProviderChange(name ? { providerName: name } : undefined);
-      if (name && pendingEvaluator) {
-        setDrawerEvaluator(pendingEvaluator);
-        setPendingEvaluator(null);
-      }
-    },
-    [onLLMProviderChange, pendingEvaluator],
-  );
 
   const selectedEvaluatorNames = useMemo(
     () => selectedEvaluators.map((item) => getEvaluatorIdentifier(item)),
@@ -276,9 +215,10 @@ export function SelectPresetMonitors({
     [selectedEvaluatorNames, evaluatorTypeMap, llmJudgeIdsOnPage, llmJudgeIds],
   );
 
-  useEffect(() => {
-    onHasLLMJudgeChange(hasLLMJudge);
-  }, [hasLLMJudge, onHasLLMJudgeChange]);
+  // Admins see when judges would fail for want of a connection; others are told who sets it.
+  const canManageJudge = useFeatureAccess("judge_manage");
+  const { data: judgeConnection } = useJudgeConnection(canManageJudge && hasLLMJudge);
+  const judgeMissing = canManageJudge && judgeConnection === null;
 
   const debouncedSetSearch = useMemo(
     () =>
@@ -299,14 +239,9 @@ export function SelectPresetMonitors({
 
   const handleOpenDrawer = useCallback(
     (evaluator: EvaluatorResponse) => {
-      if (evaluator.type === "llm_judge" && !selectedProviderName) {
-        setPendingEvaluator(evaluator);
-        setProviderDrawerOpen(true);
-        return;
-      }
       setDrawerEvaluator(evaluator);
     },
-    [selectedProviderName],
+    [],
   );
 
   const handleCloseDrawer = useCallback(() => {
@@ -386,11 +321,6 @@ export function SelectPresetMonitors({
         setLlmJudgeIds(
           (prev) => new Set(Array.from(prev).concat(drawerIdentifier)),
         );
-        if (!selectedProviderName) {
-          handleCloseDrawer();
-          setProviderDrawerOpen(true);
-          return;
-        }
       }
       handleCloseDrawer();
     },
@@ -399,7 +329,6 @@ export function SelectPresetMonitors({
       drawerIdentifier,
       handleCloseDrawer,
       onSaveEvaluatorConfig,
-      selectedProviderName,
     ],
   );
 
@@ -411,29 +340,28 @@ export function SelectPresetMonitors({
       onToggleEvaluator(drawerEvaluator);
     }
     if (drawerEvaluator.type === "llm_judge") {
-      const isLastLLMJudge =
-        llmJudgeIds.size === 1 && llmJudgeIds.has(drawerIdentifier);
       setLlmJudgeIds((prev) => {
         const next = new Set(Array.from(prev));
         next.delete(drawerIdentifier);
         return next;
       });
-      if (isLastLLMJudge) {
-        onLLMProviderChange(undefined);
-      }
     }
     handleCloseDrawer();
   }, [
     drawerEvaluator,
     drawerIdentifier,
     handleCloseDrawer,
-    llmJudgeIds,
-    onLLMProviderChange,
     onToggleEvaluator,
     selectedEvaluatorNames,
   ]);
 
   // Opened in a new tab via window.open, which bypasses the router basename.
+  const judgeConnectionHref = orgId
+    ? withBasePath(
+        `${generatePath(absoluteRouteMap.children.org.children.evaluators.path, { orgId })}` +
+          `?${JUDGE_CONNECTION_PARAM}=open`,
+      )
+    : undefined;
   const createEvaluatorHref = orgId
     ? withBasePath(generatePath(
         absoluteRouteMap.children.org.children.evaluators.children.create.path,
@@ -454,80 +382,6 @@ export function SelectPresetMonitors({
             >
               <Typography variant="subtitle1">Evaluators</Typography>
               <Stack direction="row" alignItems="center" spacing={2}>
-                {selectedProviderName ? (
-                  <Tooltip title="Change LLM provider" placement="top" arrow>
-                    <Box
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => setProviderDrawerOpen(true)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          setProviderDrawerOpen(true);
-                        }
-                      }}
-                      sx={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        height: 24,
-                        border: "1px solid",
-                        borderColor: "primary.main",
-                        borderRadius: "12px",
-                        cursor: "pointer",
-                        overflow: "hidden",
-                        userSelect: "none",
-                        "&:hover": { bgcolor: "action.hover" },
-                      }}
-                    >
-                      <Box
-                        sx={{
-                          width: 28,
-                          height: "100%",
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          flexShrink: 0,
-                          color: "primary.main",
-                        }}
-                      >
-                        {providerLogoUrl ? (
-                          <Box
-                            component="img"
-                            src={providerLogoUrl}
-                            alt=""
-                            width={16}
-                            height={16}
-                            sx={{ borderRadius: "50%", display: "block" }}
-                          />
-                        ) : (
-                          <Check size={14} />
-                        )}
-                      </Box>
-                      <Divider
-                        orientation="vertical"
-                        flexItem
-                        sx={{ borderColor: "primary.main", opacity: 0.4 }}
-                      />
-                      <Typography
-                        variant="caption"
-                        color="primary"
-                        sx={{ px: 1, fontWeight: 500, whiteSpace: "nowrap" }}
-                      >
-                        {providerDisplayName}
-                      </Typography>
-                    </Box>
-                  </Tooltip>
-                ) : (
-                  <Button
-                    variant="text"
-                    size="small"
-                    startIcon={<Settings size={14} />}
-                    onClick={() => setProviderDrawerOpen(true)}
-                    sx={{ whiteSpace: "nowrap" }}
-                  >
-                    Configure LLM
-                  </Button>
-                )}
                 <SearchBar
                   placeholder="Search evaluators"
                   size="small"
@@ -540,13 +394,33 @@ export function SelectPresetMonitors({
                 />
               </Stack>
             </Stack>
-            {llmProviderError && (
-              <Typography variant="caption" color="error">
-                {llmProviderError}
+            {hasLLMJudge && !canManageJudge && (
+              <Typography variant="caption" color="text.secondary">
+                LLM judges use the organization&apos;s judge connection, which an Agent
+                Manager Admin sets.
               </Typography>
             )}
           </Stack>
         </Box>
+        {hasLLMJudge && judgeMissing && (
+          <Alert
+            severity="warning"
+            action={
+              judgeConnectionHref && (
+                <Button
+                  color="inherit"
+                  size="small"
+                  onClick={() => window.open(judgeConnectionHref, "_blank")}
+                >
+                  Set judge connection
+                </Button>
+              )
+            }
+          >
+            No judge connection is set, so this monitor&apos;s LLM judges will fail until
+            one is.
+          </Alert>
+        )}
         {selectedChipEvaluators.length > 0 && (
           <Stack spacing={2}>
             <Typography variant="subtitle1">
@@ -577,21 +451,11 @@ export function SelectPresetMonitors({
                           evaluatorTypeMap.get(identifier) === "llm_judge" ||
                           llmJudgeIds.has(identifier);
                         if (isJudge) {
-                          const selectedJudgeCount =
-                            selectedEvaluatorNames.filter(
-                              (id: string) =>
-                                evaluatorTypeMap.get(id) === "llm_judge" ||
-                                llmJudgeIds.has(id),
-                            ).length;
-                          const isLastLLMJudge = selectedJudgeCount === 1;
                           setLlmJudgeIds((prev: Set<string>) => {
                             const next = new Set(Array.from(prev));
                             next.delete(identifier);
                             return next;
                           });
-                          if (isLastLLMJudge) {
-                            onLLMProviderChange(undefined);
-                          }
                         }
                         onToggleEvaluator({
                           id: identifier,
@@ -879,7 +743,6 @@ export function SelectPresetMonitors({
         )}
       </Stack>
       <EvaluatorDetailsDrawer
-        providerTemplate={selectedProviderTemplate}
         evaluator={drawerEvaluator}
         open={Boolean(drawerEvaluator)}
         onClose={handleCloseDrawer}
@@ -887,16 +750,6 @@ export function SelectPresetMonitors({
         initialConfig={drawerInitialConfig}
         onAdd={handleConfirmEvaluator}
         onRemove={handleRemoveEvaluator}
-      />
-      <MonitorLLMProviderDrawer
-        open={providerDrawerOpen}
-        onClose={() => {
-          setProviderDrawerOpen(false);
-          setPendingEvaluator(null);
-        }}
-        selectedProviderName={selectedProviderName}
-        onProviderChange={handleProviderChange}
-        environmentName={environmentName}
       />
     </Form.Stack>
   );

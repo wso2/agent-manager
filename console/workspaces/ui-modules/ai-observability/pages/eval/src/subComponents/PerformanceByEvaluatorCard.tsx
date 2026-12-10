@@ -38,6 +38,7 @@ import {
   TraceListTimeRange,
 } from "@agent-management-platform/types";
 import { useMonitorScoresTimeSeriesForEvaluators } from "@agent-management-platform/api-client";
+import { useScoreAccess } from "../hooks/useScoreAccess";
 import MetricsTooltip from "./MetricsTooltip";
 import { LEVEL_CONFIG, levelChipSx } from "./levelConfig";
 
@@ -61,7 +62,6 @@ export interface EvaluatorInfo {
 interface PerformanceByEvaluatorCardProps {
   evaluators: EvaluatorInfo[];
   timeRange: TraceListTimeRange;
-  environmentId?: string;
   traceStart?: string;
   traceEnd?: string;
 }
@@ -69,12 +69,12 @@ interface PerformanceByEvaluatorCardProps {
 const PerformanceByEvaluatorCard: React.FC<PerformanceByEvaluatorCardProps> = ({
   evaluators,
   timeRange,
-  environmentId,
   traceStart,
   traceEnd,
 }) => {
   const theme = useTheme();
   const isDark = theme.palette.mode === "dark";
+  const canReadScores = useScoreAccess();
   const { orgId, projectId, agentId, envId, monitorId } = useParams<{
     orgId: string;
     projectId: string;
@@ -111,7 +111,9 @@ const PerformanceByEvaluatorCard: React.FC<PerformanceByEvaluatorCardProps> = ({
   );
 
   const { data: timeSeriesByEvaluator, isLoading: isFetching } =
-    useMonitorScoresTimeSeriesForEvaluators(commonParams, timeSeriesQuery);
+    useMonitorScoresTimeSeriesForEvaluators(commonParams, timeSeriesQuery, {
+      enabled: canReadScores,
+    });
 
   const chartData = useMemo(() => {
     if (!timeSeriesByEvaluator) {
@@ -224,7 +226,7 @@ const PerformanceByEvaluatorCard: React.FC<PerformanceByEvaluatorCardProps> = ({
                   orgId: orgId ?? "",
                   projectId: projectId ?? "",
                   agentId: agentId ?? "",
-                  envId: environmentId ?? envId ?? "",
+                  envId: envId ?? "",
                 },
               );
               const params = new URLSearchParams();

@@ -98,7 +98,7 @@ export default function RunSummaryCard() {
       projName: projectId ?? "",
       agentName: agentId ?? "",
     },
-    { limit: 3, includeScores: true },
+    { limit: 3 },
   );
 
   const latestRuns: MonitorRunResponse[] = useMemo(

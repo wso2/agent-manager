@@ -165,7 +165,6 @@ export default function MonitorRunList() {
     () => ({
       limit: rowsPerPage,
       offset: page * rowsPerPage,
-      includeScores: true,
     }),
     [page, rowsPerPage],
   );
@@ -456,10 +455,6 @@ export default function MonitorRunList() {
             run={selectedRun}
             onClose={handleDrawerClose}
             onFullscreenChange={setDrawerFullscreen}
-            orgName={orgId ?? ""}
-            projectName={projectId ?? ""}
-            agentName={agentId ?? ""}
-            monitorName={monitorId ?? ""}
             traceWindowLabel={formatTraceWindow(
               dateFormatter,
               selectedRun.traceStart,

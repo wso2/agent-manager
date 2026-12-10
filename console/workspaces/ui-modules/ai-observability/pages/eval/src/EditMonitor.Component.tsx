@@ -27,21 +27,10 @@ import {
   type UpdateMonitorRequest,
 } from "@agent-management-platform/types";
 import {
-  useApplyMonitorAlert,
   useGetMonitor,
-  useMonitorAlert,
-  useEventsEnabled,
   useUpdateMonitor,
 } from "@agent-management-platform/api-client";
-import {
-  MonitorFormWizard,
-  type MonitorAlertChoice,
-} from "./subComponents/MonitorFormWizard";
-import {
-  toAlertRequest,
-  alertSettingsFromResponse,
-  type AlertSettingsValue,
-} from "./subComponents/MonitorAlertSettings";
+import { MonitorFormWizard } from "./subComponents/MonitorFormWizard";
 import type { CreateMonitorFormValues } from "./form/schema";
 
 export const EditMonitorComponent: React.FC = () => {
@@ -77,21 +66,6 @@ export const EditMonitorComponent: React.FC = () => {
     agentName: agentId ?? "",
   });
 
-  const alertsEnabled = useEventsEnabled();
-  const { data: currentAlert, isLoading: isLoadingAlert, error: alertError } = useMonitorAlert(
-    { orgName: orgId, projName: projectId, agentName: agentId, monitorName: monitorId },
-    alertsEnabled,
-  );
-  const { mutate: applyAlert, isPending: isSavingAlert } = useApplyMonitorAlert({
-    orgName: orgId,
-    projName: projectId,
-    agentName: agentId,
-  });
-  const initialAlert = useMemo<AlertSettingsValue | null>(
-    () => (currentAlert?.enabled ? alertSettingsFromResponse(currentAlert) : null),
-    [currentAlert],
-  );
-
   const missingParamsMessage = useMemo(() => {
     if (!orgId) return "Organization is required to edit a monitor.";
     if (!projectId) return "Project context is required.";
@@ -126,16 +100,12 @@ export const EditMonitorComponent: React.FC = () => {
       displayName: monitorData.displayName ?? "",
       name: monitorData.name,
       description: "",
-      environmentName: monitorData.environmentName,
       type: monitorData.type,
       traceStart: toDate(monitorData.traceStart),
       traceEnd: toDate(monitorData.traceEnd),
       intervalMinutes: monitorData.intervalMinutes ?? undefined,
       samplingRate: samplingRatePercent,
       evaluators: monitorData.evaluators ?? [],
-      llmProvider: monitorData.llmProvider
-        ? { providerName: monitorData.llmProvider.providerName }
-        : undefined,
     };
   }, [monitorData]);
 
@@ -143,25 +113,14 @@ export const EditMonitorComponent: React.FC = () => {
     (
       values: CreateMonitorFormValues,
       allowNavigation: (action: () => void) => void,
-      alert: MonitorAlertChoice,
     ) => {
       if (!orgId || !projectId || !agentId || !monitorId) {
         return;
       }
 
-      // Only include llmProvider in the PATCH when the user explicitly changed it.
-      // If the backend returned null (e.g. metadata resolution failure) and the user
-      // didn't touch the field, omitting it prevents accidental deprovisioning.
-      const initialProviderName = initialValues?.llmProvider?.providerName;
-      const currentProviderName = values.llmProvider?.providerName;
-      const llmProviderChanged = currentProviderName !== initialProviderName;
-
       const payload: UpdateMonitorRequest = {
         displayName: values.displayName.trim(),
         evaluators: values.evaluators,
-        ...(llmProviderChanged
-          ? { llmProvider: values.llmProvider ?? null }
-          : {}),
         intervalMinutes: values.intervalMinutes ?? undefined,
         traceStart: values.traceStart?.toISOString(),
         traceEnd: values.traceEnd?.toISOString(),
@@ -171,27 +130,11 @@ export const EditMonitorComponent: React.FC = () => {
             : undefined,
       };
 
-      // Only a changed alert is saved: an untouched form leaves it as it is.
-      const alertRequest = alert ? toAlertRequest(alert) : null;
-      const initialRequest = initialAlert ? toAlertRequest(initialAlert) : null;
-      const alertChanged =
-        alert !== undefined && JSON.stringify(alertRequest) !== JSON.stringify(initialRequest);
-
       updateMonitor(payload, {
-        onSuccess: () => {
-          const goBack = () => allowNavigation(() => navigate(backHref));
-          if (alertChanged) {
-            applyAlert({ monitorName: monitorId, alert: alertRequest }, { onSettled: goBack });
-            return;
-          }
-          goBack();
-        },
+        onSuccess: () => allowNavigation(() => navigate(backHref)),
       });
     },
-    [
-      agentId, applyAlert, backHref, initialValues, initialAlert, monitorId, navigate, orgId,
-      projectId, updateMonitor,
-    ],
+    [agentId, backHref, monitorId, navigate, orgId, projectId, updateMonitor],
   );
 
   if (!canWrite) {
@@ -212,7 +155,7 @@ export const EditMonitorComponent: React.FC = () => {
     );
   }
 
-  if (isLoading || (alertsEnabled && isLoadingAlert)) {
+  if (isLoading) {
     return (
       <PageLayout
         title="Edit Monitor"
@@ -263,12 +206,9 @@ export const EditMonitorComponent: React.FC = () => {
       submitLabel="Save changes"
       initialValues={initialValues}
       onSubmit={handleUpdateMonitor}
-      isSubmitting={isUpdating || isSavingAlert}
+      isSubmitting={isUpdating}
       serverError={updateError}
       isTypeEditable={false}
-      initialAlert={initialAlert}
-      // A failed alert request disables only the Alerting section.
-      alertUnavailable={alertsEnabled && !!alertError}
     />
   );
 };

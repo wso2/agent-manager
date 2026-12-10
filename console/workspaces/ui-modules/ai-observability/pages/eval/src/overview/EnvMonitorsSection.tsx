@@ -17,6 +17,7 @@
  */
 
 import React, { useMemo } from "react";
+import { useScoreAccess } from "../hooks/useScoreAccess";
 import {
   NESTED_CARD_SX,
   DonutIcon,
@@ -81,9 +82,11 @@ interface MonitorTileProps {
 }
 
 const MonitorTile: React.FC<MonitorTileProps> = ({ monitor, orgId, projectId, agentId, envId }) => {
+    const canReadScores = useScoreAccess();
     const { data: scoresData, isLoading } = useMonitorScores(
         { orgName: orgId, projName: projectId, agentName: agentId, monitorName: monitor.name },
         { timeRange: TraceListTimeRange.SEVEN_DAYS },
+        { enabled: canReadScores },
     );
 
     const scorePercent = useMemo(() => {
@@ -158,9 +161,9 @@ const MonitorTile: React.FC<MonitorTileProps> = ({ monitor, orgId, projectId, ag
 };
 
 /**
- * Per-environment "Agent Performance" monitors, rendered as a section inside an
- * EnvironmentCard (alongside EnvObservabilitySection). Lists only the monitors
- * that belong to this environment. Renders nothing when the env has no monitors.
+ * The agent's monitors, rendered as a section inside an EnvironmentCard (alongside
+ * EnvObservabilitySection). Monitors belong to the agent, not to an environment, so
+ * every environment card lists the same ones. Renders nothing when the agent has none.
  */
 export const EnvMonitorsSection: React.FC<EnvMonitorsSectionProps> = ({
     orgId, projectId, agentId, envId,
@@ -171,7 +174,6 @@ export const EnvMonitorsSection: React.FC<EnvMonitorsSectionProps> = ({
             projName: projectId,
             agentName: agentId,
         },
-        { environmentName: envId },
     );
 
     const monitors = monitorsList?.monitors ?? [];

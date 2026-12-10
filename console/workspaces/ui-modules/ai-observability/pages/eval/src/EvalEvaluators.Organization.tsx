@@ -53,13 +53,20 @@ import {
 } from "@wso2/oxygen-ui";
 import {
   Edit as EditIcon,
+  Plug,
   Plus,
   CircleIcon,
   Filter,
   Search as SearchIcon,
   Trash,
 } from "@wso2/oxygen-ui-icons-react";
-import { generatePath, Link, useNavigate, useParams } from "react-router-dom";
+import {
+  generatePath,
+  Link,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
 import {
   absoluteRouteMap,
   type EvaluatorLevel,
@@ -70,8 +77,13 @@ import {
   useDeleteCustomEvaluator,
 } from "@agent-management-platform/api-client";
 import debounce from "lodash/debounce";
-import { useResourceAccess } from "@agent-management-platform/feature-management";
+import {
+  useFeatureAccess,
+  useResourceAccess,
+} from "@agent-management-platform/feature-management";
 import { SectionErrorBoundary } from "./subComponents/SectionErrorBoundary";
+import { JudgeConnectionDrawer } from "./subComponents/JudgeConnectionDrawer";
+import { JUDGE_CONNECTION_PARAM } from "./subComponents/SelectPresetMonitors";
 
 type EvaluatorSource = "builtin" | "custom";
 
@@ -101,6 +113,24 @@ export const EvalEvaluatorsOrganization: React.FC = () => {
   }>();
   const navigate = useNavigate();
   const { canWrite } = useResourceAccess("evaluator");
+  const canWriteCode = useFeatureAccess("evaluator_write_code");
+  const canManageJudge = useFeatureAccess("judge_manage");
+  // The drawer opens from the header button, or from a link that asks for it.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const judgeDrawerOpen = canManageJudge && searchParams.has(JUDGE_CONNECTION_PARAM);
+  const setJudgeDrawerOpen = useCallback(
+    (open: boolean) =>
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          if (open) next.set(JUDGE_CONNECTION_PARAM, "open");
+          else next.delete(JUDGE_CONNECTION_PARAM);
+          return next;
+        },
+        { replace: true },
+      ),
+    [setSearchParams],
+  );
 
   const [selectedSources, setSelectedSources] = useState<EvaluatorSource[]>([]);
   const [search, setSearch] = useState("");
@@ -203,7 +233,22 @@ export const EvalEvaluatorsOrganization: React.FC = () => {
       <PageLayout
         title="Evaluators"
         disableIcon
-         actions={showHeaderCreate && canWrite ? createButton : undefined}
+        actions={
+          (canManageJudge || (showHeaderCreate && canWrite)) && (
+            <Stack direction="row" spacing={2} alignItems="center">
+              {canManageJudge && (
+                <Button
+                  variant="outlined"
+                  startIcon={<Plug size={16} />}
+                  onClick={() => setJudgeDrawerOpen(true)}
+                >
+                  Judge connection
+                </Button>
+              )}
+              {showHeaderCreate && canWrite && createButton}
+            </Stack>
+          )
+        }
       >
         <Stack spacing={2}>
           {!isEmpty && (
@@ -504,7 +549,9 @@ export const EvalEvaluatorsOrganization: React.FC = () => {
                             ) : (
                               <span />
                             )}
-                            {!evaluator.isBuiltin && canWrite && (
+                            {!evaluator.isBuiltin &&
+                              canWrite &&
+                              (evaluator.type !== "code" || canWriteCode) && (
                               <Form.DisappearingCardButtonContent>
                                 <Tooltip title="Edit">
                                   <IconButton
@@ -554,6 +601,10 @@ export const EvalEvaluatorsOrganization: React.FC = () => {
           )}
         </Stack>
       </PageLayout>
+      <JudgeConnectionDrawer
+        open={judgeDrawerOpen}
+        onClose={() => setJudgeDrawerOpen(false)}
+      />
       <Snackbar
         open={!!deleteError}
         autoHideDuration={6000}

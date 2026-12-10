@@ -91,7 +91,6 @@ export function MonitorTable({ createAction }: MonitorTableProps) {
       projName: projectId,
       agentName: agentId,
     },
-    { environmentName: envId },
   );
 
   const { mutate: deleteMonitor } = useDeleteMonitor();
