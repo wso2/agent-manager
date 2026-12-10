@@ -173,6 +173,12 @@ func TestTraceFilterErrors(t *testing.T) {
 		{"toolError=1", "toolError must be 'true' or 'false'"},
 		{"missing=model", `invalid missing value "model": must be 'conversationId'`},
 		{"missing=conversationId&conversationId=c1", "conversationId and missing=conversationId can't be combined"},
+		{"minScore=2", "minScore must be a number from 0 to 1"},
+		{"minScore=abc", "minScore must be a number from 0 to 1"},
+		{"maxScore=NaN", "maxScore must be a number from 0 to 1"},
+		{"minScore=0.8&maxScore=0.2", "minScore must not be above maxScore"},
+		{"scoreLevel=other", "scoreLevel must be 'trace' or 'span'"},
+		{"evaluator=" + long, "evaluator must be at most 256 characters"},
 	} {
 		for name, route := range map[string]http.HandlerFunc{"list": h.listTraces, "export": h.exportTraces} {
 			w := serve(route, botScope, "/?"+testWindow+"&"+tc.query)
@@ -199,6 +205,8 @@ func TestTraceFilterValues(t *testing.T) {
 		{"conversationId=c1", store.TraceFilters{ConversationID: "c1"}},
 		{"tool=search&toolError=true&mcpServer=github", store.TraceFilters{Tool: "search", ToolError: true, MCPServer: "github"}},
 		{"missing=%20conversationId,&missing=conversationId", store.TraceFilters{MissingConversationID: true}},
+		{"minScore=0&maxScore=1", store.TraceFilters{MinScore: ptr(0.0), MaxScore: ptr(1.0)}},
+		{"evaluator=x'%20OR%201=1--&scoreLevel=span", store.TraceFilters{Evaluator: "x' OR 1=1--", ScoreLevel: "span"}},
 	} {
 		query, _ := url.ParseQuery(tc.query)
 		got, err := parseTraceFilters(query)

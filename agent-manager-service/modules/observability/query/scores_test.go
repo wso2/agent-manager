@@ -66,6 +66,8 @@ func scoreRoutes(org string) map[string]string {
 		"breakdown":  "/monitors/m1/scores/breakdown?" + bot + "&" + scoreWindow + "&level=agent",
 		"list":       "/traces?" + bot + "&" + testWindow + "&includeScores=true",
 		"spans":      "/traces/" + org + "-bot/spans?" + bot + "&" + testWindow + "&includeScores=true",
+		"filter":     "/traces?" + bot + "&" + testWindow + "&minScore=0.5",
+		"export":     "/traces/export?" + bot + "&" + testWindow + "&evaluator=Speed",
 	}
 }
 

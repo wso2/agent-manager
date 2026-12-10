@@ -139,7 +139,7 @@ func (m *Store) QueryTraces(_ context.Context, s store.Scope, q store.TraceQuery
 			e.trace.SpanCount = len(e.spans)
 			e.trace = withSpanTimes(e.trace, e.spans)
 		}
-		if store.MatchTrace(q.Filters, e.trace, e.spans) {
+		if store.MatchTrace(q.Filters, e.trace, e.spans) && m.matchScores(q.Filters, e) {
 			matched = append(matched, e)
 		}
 	}

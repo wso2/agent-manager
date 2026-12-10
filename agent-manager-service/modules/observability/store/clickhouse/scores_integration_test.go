@@ -45,6 +45,15 @@ func TestScoreStoreSuite(t *testing.T) {
 	})
 }
 
+func TestScoreFilterSuite(t *testing.T) {
+	storetest.RunScoreFilter(t, func(t *testing.T, seeds []storetest.Seed) storetest.ScoredStore {
+		e := clickhouseEnv(t)
+		e.insert(t, records(seeds))
+		r := e.readerStore(t)
+		return storetest.ScoredStore{Traces: r, Scores: r}
+	})
+}
+
 // countRows is the score table's rows as stored, replaced ones included.
 func (e testEnv) countRows(t *testing.T, where string) int {
 	t.Helper()

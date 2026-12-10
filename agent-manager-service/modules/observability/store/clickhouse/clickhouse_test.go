@@ -295,3 +295,32 @@ func TestNewestSpan(t *testing.T) {
 		}
 	}
 }
+
+// The score filter is one subquery over the newest scores of the list's scope, with every value bound.
+func TestScoreFilterSQL(t *testing.T) {
+	if got := scoreFilter(store.TraceFilters{}, "org_id = {org:String}", time.Time{}, time.Time{}, map[string]string{}); got != "" {
+		t.Errorf("no score filter = %q, want empty", got)
+	}
+	params := map[string]string{}
+	lo, hi := 0.25, 0.75
+	sql := scoreFilter(store.TraceFilters{
+		MinScore: &lo, MaxScore: &hi, Evaluator: "x' OR 1=1 --", ScoreLevel: store.ScoreLevelSpan,
+	}, "org_id = {org:String}", time.Unix(10, 0), time.Unix(20, 0), params)
+	for _, want := range []string{
+		"(project_id, agent_id, TraceId) IN (SELECT project_id, agent_id, trace_id FROM " + ScoresTable + " FINAL WHERE org_id = {org:String}",
+		"trace_start >= fromUnixTimestamp64Nano({trace_from:Int64})",
+		"score IS NOT NULL AND level != 'trace'",
+		"evaluator = {score_evaluator:String}",
+		"score >= {min_score:Float64}", "score <= {max_score:Float64}",
+	} {
+		if !strings.Contains(sql, want) {
+			t.Errorf("SQL %q lacks %q", sql, want)
+		}
+	}
+	if strings.Contains(sql, "OR 1=1") {
+		t.Errorf("SQL %q holds the evaluator's text", sql)
+	}
+	if params["score_evaluator"] != "x' OR 1=1 --" || params["min_score"] != "0.25" || params["max_score"] != "0.75" {
+		t.Errorf("params = %v", params)
+	}
+}

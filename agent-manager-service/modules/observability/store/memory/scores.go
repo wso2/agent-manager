@@ -68,6 +68,16 @@ func (m *Store) DeleteMonitor(_ context.Context, orgID, agentID, monitorID strin
 }
 
 // dropScores removes the scores drop reports, under the lock.
+// matchScores reports whether trace e has a score of its own scope that meets f's score filter.
+func (m *Store) matchScores(f store.TraceFilters, e entry) bool {
+	if !f.HasScoreFilter() {
+		return true
+	}
+	return slices.ContainsFunc(m.scores, func(se scoreEntry) bool {
+		return se.scope == e.scope && se.score.TraceID == e.trace.TraceID && f.MatchScore(se.score)
+	})
+}
+
 func (m *Store) dropScores(drop func(scoreEntry) bool) {
 	m.scores = slices.DeleteFunc(m.scores, drop)
 }

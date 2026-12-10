@@ -333,10 +333,11 @@ func TestCheckOrigins(t *testing.T) {
 	}
 }
 
-// traceFilterParams are the filters parseTraceFilters reads.
+// traceFilterParams are the parameter components of the filters parseTraceFilters reads.
 var traceFilterParams = []string{
 	"status", "minDurationMs", "minTokens", "minSpanCount", "model",
 	"conversationId", "tool", "toolError", "mcpServer", "missing",
+	"minScore", "maxScore", "scoreEvaluator", "scoreLevel",
 }
 
 // TestOpenAPIDescribesTheRoutes: the document has exactly the served routes,

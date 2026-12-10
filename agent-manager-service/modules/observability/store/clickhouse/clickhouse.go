@@ -217,7 +217,7 @@ func (s *Store) QueryTraces(ctx context.Context, sc store.Scope, q store.TraceQu
 	traceFrom, traceTo := store.TraceBounds(q.StartTime, q.EndTime)
 	spread, _ := timeFilter("Timestamp", traceFrom, traceTo, "trace_from", "trace_to", params)
 	where := scope + spread + " AND TraceId IN (SELECT TraceId FROM " + Table + " WHERE " + scope +
-		" AND ParentSpanId = ''" + window + ")"
+		" AND ParentSpanId = ''" + window + ")" + scoreFilter(q.Filters, scope, traceFrom, traceTo, params)
 	columns, having := traceFilters(q.Filters, params)
 	havingClause := ""
 	if len(having) > 0 {

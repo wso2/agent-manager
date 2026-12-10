@@ -44,6 +44,16 @@ func TestScoreSuite(t *testing.T) {
 	})
 }
 
+func TestScoreFilterSuite(t *testing.T) {
+	storetest.RunScoreFilter(t, func(_ *testing.T, seeds []storetest.Seed) storetest.ScoredStore {
+		m := memory.New()
+		for _, s := range seeds {
+			m.Add(s.Scope, s.Trace, s.Spans...)
+		}
+		return storetest.ScoredStore{Traces: m, Scores: m}
+	})
+}
+
 func TestEmptyOrgRunsNoQuery(t *testing.T) {
 	m := memory.New()
 	m.Add(store.Scope{OrgID: "org-a"}, store.Trace{TraceID: "trace-a"})

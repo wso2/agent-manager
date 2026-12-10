@@ -63,6 +63,10 @@ paths:
         - $ref: "#/components/parameters/toolError"
         - $ref: "#/components/parameters/mcpServer"
         - $ref: "#/components/parameters/missing"
+        - $ref: "#/components/parameters/minScore"
+        - $ref: "#/components/parameters/maxScore"
+        - $ref: "#/components/parameters/scoreEvaluator"
+        - $ref: "#/components/parameters/scoreLevel"
         - $ref: "#/components/parameters/includeScores"
         - name: cursor
           in: query
@@ -131,6 +135,10 @@ paths:
         - $ref: "#/components/parameters/toolError"
         - $ref: "#/components/parameters/mcpServer"
         - $ref: "#/components/parameters/missing"
+        - $ref: "#/components/parameters/minScore"
+        - $ref: "#/components/parameters/maxScore"
+        - $ref: "#/components/parameters/scoreEvaluator"
+        - $ref: "#/components/parameters/scoreLevel"
       responses:
         "200":
           description: The exported traces
@@ -612,6 +620,43 @@ components:
       schema:
         type: boolean
         default: false
+    minScore:
+      name: minScore
+      in: query
+      description: |
+        Keep traces with a score at or above this, from 0 to 1. A skipped score never matches.
+        Any score filter needs the permission to read scores (403 without it).
+      schema:
+        type: number
+        format: double
+        minimum: 0
+        maximum: 1
+    maxScore:
+      name: maxScore
+      in: query
+      description: Keep traces with a score at or below this, from 0 to 1; not below `minScore`.
+      schema:
+        type: number
+        format: double
+        minimum: 0
+        maximum: 1
+    scoreEvaluator:
+      name: evaluator
+      in: query
+      description: Apply the score bounds to this evaluator's scores only; without it, any evaluator's.
+      schema:
+        type: string
+        maxLength: 256
+    scoreLevel:
+      name: scoreLevel
+      in: query
+      description: |
+        `trace` compares the trace's own scores; `span` matches when any scored span of the trace
+        is within the bounds.
+      schema:
+        type: string
+        enum: [trace, span]
+        default: trace
     missing:
       name: missing
       in: query

@@ -147,6 +147,39 @@ type TraceFilters struct {
 	ToolError bool
 	// MissingConversationID keeps traces with no conversation ID.
 	MissingConversationID bool
+	// MinScore and MaxScore bound a score, each from 0 to 1 and either open; a skipped score never matches.
+	MinScore *float64
+	MaxScore *float64
+	// Evaluator applies the score bounds to that evaluator only; empty means any evaluator.
+	Evaluator string
+	// ScoreLevel is ScoreLevelTrace (the trace's own scores) or ScoreLevelSpan (any span's); empty means ScoreLevelTrace.
+	ScoreLevel string
+}
+
+// Score filter levels: which scores the bounds apply to.
+const (
+	ScoreLevelTrace = "trace"
+	ScoreLevelSpan  = "span"
+)
+
+// HasScoreFilter reports whether f keeps only traces with a matching score.
+func (f TraceFilters) HasScoreFilter() bool {
+	return f.MinScore != nil || f.MaxScore != nil || f.Evaluator != "" || f.ScoreLevel != ""
+}
+
+// MatchScore reports whether score sc, of the filtered trace, meets f's score filter.
+func (f TraceFilters) MatchScore(sc Score) bool {
+	if sc.Value == nil {
+		return false
+	}
+	if f.Evaluator != "" && sc.Evaluator != f.Evaluator {
+		return false
+	}
+	if (f.ScoreLevel == ScoreLevelSpan) != (sc.Level != LevelTrace) {
+		return false
+	}
+	v := *sc.Value
+	return (f.MinScore == nil || v >= *f.MinScore) && (f.MaxScore == nil || v <= *f.MaxScore)
 }
 
 // SpanQuery is the time window and paging of a span list. The window is the

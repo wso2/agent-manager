@@ -19,6 +19,7 @@ package clickhouse
 import (
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
 )
@@ -275,4 +276,35 @@ func traceFilters(f store.TraceFilters, params map[string]string) (columns, havi
 		having = append(having, "countIf("+containsParam(spanMCPServer, "mcp_server")+") > 0")
 	}
 	return columns, having
+}
+
+// scoreFilter narrows a trace list to traces with a score that meets f's score
+// filter: the newest, not skipped, of the same org, project and agent, and of
+// the window's traces. scope is the list's scope over the score table's
+// columns of the same names; params gets the values.
+func scoreFilter(f store.TraceFilters, scope string, from, to time.Time, params map[string]string) string {
+	if !f.HasScoreFilter() {
+		return ""
+	}
+	// The same bounds and keys as the span window; a window no span is in never reaches here.
+	window, _ := timeFilter("trace_start", from, to, "trace_from", "trace_to", params)
+	where := scope + window + " AND score IS NOT NULL"
+	if f.ScoreLevel == store.ScoreLevelSpan {
+		where += " AND level != " + lit(store.LevelTrace)
+	} else {
+		where += " AND level = " + lit(store.LevelTrace)
+	}
+	if f.Evaluator != "" {
+		params["score_evaluator"] = strParam(f.Evaluator)
+		where += " AND evaluator = {score_evaluator:String}"
+	}
+	if f.MinScore != nil {
+		params["min_score"] = strconv.FormatFloat(*f.MinScore, 'g', -1, 64)
+		where += " AND score >= {min_score:Float64}"
+	}
+	if f.MaxScore != nil {
+		params["max_score"] = strconv.FormatFloat(*f.MaxScore, 'g', -1, 64)
+		where += " AND score <= {max_score:Float64}"
+	}
+	return " AND (project_id, agent_id, TraceId) IN (SELECT project_id, agent_id, trace_id FROM " + scoresFinal + " WHERE " + where + ")"
 }

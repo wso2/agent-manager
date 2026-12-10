@@ -82,6 +82,15 @@ func (h handlers) traceQuery(r *http.Request, limit int) (store.Scope, window, s
 	if err != nil {
 		return store.Scope{}, window{}, store.TraceQuery{}, err
 	}
+	// Which traces a score filter keeps says what their scores are.
+	if filters.HasScoreFilter() {
+		if !mayReadScores(r.Context()) {
+			return store.Scope{}, window{}, store.TraceQuery{}, &statusError{status: http.StatusForbidden, msg: errNoScorePermission}
+		}
+		if _, err := h.scoreStore(); err != nil {
+			return store.Scope{}, window{}, store.TraceQuery{}, err
+		}
+	}
 	q := store.TraceQuery{
 		StartTime: win.start, EndTime: win.end, Limit: win.limit, SortOrder: win.sort,
 		Filters: filters, Cursor: query.Get("cursor"),
