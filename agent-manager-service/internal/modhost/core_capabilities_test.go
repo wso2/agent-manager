@@ -19,12 +19,10 @@ import (
 	"context"
 	"fmt"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	dbmigrations "github.com/wso2/agent-manager/agent-manager-service/db_migrations"
 	"github.com/wso2/agent-manager/agent-manager-service/internal/modhost"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/identityv1"
@@ -32,16 +30,15 @@ import (
 
 type fakeDirectory struct{ identityv1.Directory }
 
-// A module that requires a core capability installs with nothing else present and finds the core's
-// implementation; a module may not provide one.
+// A module finds the core's capabilities with nothing else present; a module may not provide one.
 func TestCoreCapabilities(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	found := make(chan identityv1.Directory, 1)
 	user := &testModule{
-		manifest: manifest("t-directory-user", []string{identityv1.ID}, nil),
-		activate: func(rt modkit.Runtime) error {
-			dir, ok := modkit.Lookup[identityv1.Directory](rt, identityv1.ID)
+		manifest: manifest("t-directory-user"),
+		start: func(rt modkit.Runtime) error {
+			dir, ok := modkit.Lookup(rt, identityv1.ID)
 			if !ok {
 				return fmt.Errorf("%s not resolvable", identityv1.ID)
 			}
@@ -52,25 +49,22 @@ func TestCoreCapabilities(t *testing.T) {
 			return nil
 		},
 	}
-	d := databases(t)[0]
-	g := d.open(t)
-	require.NoError(t, dbmigrations.MigrateBaseline(g, d.driver))
-	h := modhost.NewWith(g, d.driver, quiet, []modkit.Module{user})
-	h.PollInterval = 20 * time.Millisecond
+	impostor := &testModule{manifest: manifest("t-impostor"), start: func(rt modkit.Runtime) error {
+		modkit.Provide(rt, identityv1.ID, identityv1.Directory(fakeDirectory{}))
+		return nil
+	}}
+	h, g := replica(t, ctx, databases(t)[0], []modkit.Module{user, impostor})
 	impl := fakeDirectory{}
-	h.Attach(modhost.Deps{Capabilities: map[string]any{identityv1.ID: impl}})
-	_, err := h.Migrate(ctx)
-	require.NoError(t, err)
-	require.NoError(t, h.Boot(ctx))
-
-	_, err = h.Install(ctx, "t-directory-user", false)
-	require.NoError(t, err)
+	h.Attach(modhost.Deps{Capabilities: map[string]any{identityv1.ID.ID(): impl}})
+	require.NoError(t, h.Boot(ctx, []string{"t-directory-user"}))
 	assert.Equal(t, identityv1.Directory(impl), <-found)
 	assert.Contains(t, h.Active(), "t-directory-user")
 
-	assert.Panics(t, func() {
-		modhost.NewWith(g, d.driver, quiet, []modkit.Module{&testModule{manifest: manifest("t-impostor", nil, []string{identityv1.ID})}})
-	}, "a module may not provide a core capability")
+	other := modhost.NewWith(g, "sqlite", quiet, []modkit.Module{user, impostor})
+	other.Attach(modhost.Deps{Capabilities: map[string]any{identityv1.ID.ID(): impl}})
+	err := other.Boot(ctx, []string{"t-impostor"})
+	require.Error(t, err, "a module may not provide a core capability")
+	assert.Contains(t, err.Error(), "which the core provides")
 	assert.Panics(t, func() {
 		h.Attach(modhost.Deps{Capabilities: map[string]any{"made.up/v1": impl}})
 	}, "only declared core capabilities can be attached")

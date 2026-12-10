@@ -26,7 +26,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 )
 
 // agCreateToolProxy creates an MCP proxy whose endpoint discovered tools, with
@@ -66,10 +66,10 @@ func TestAGRoutesMCPProxyScopeLifecycle(t *testing.T) {
 	agCreateToolProxy(t, a, "forecast", false, "get_forecast", "get_alerts")
 	base := "/mcp-proxies/forecast/scopes"
 
-	empty := expectInto[gwspec.MCPProxyScopeListResponse](t, a.do(http.MethodGet, base, nil), http.StatusOK)
+	empty := expectInto[apiv1.MCPProxyScopeListResponse](t, a.do(http.MethodGet, base, nil), http.StatusOK)
 	assert.Empty(t, empty.List)
 
-	created := expectInto[gwspec.McpProxyScopeDocument](t, a.do(http.MethodPost, base, agScopeDoc("read", map[string]any{
+	created := expectInto[apiv1.McpProxyScopeDocument](t, a.do(http.MethodPost, base, agScopeDoc("read", map[string]any{
 		"description": "read the forecast", "tools": []string{"get_forecast"},
 	})), http.StatusCreated)
 	assert.Equal(t, "ai-control-plane.choreolabs.com/v1", created.ApiVersion)
@@ -79,13 +79,13 @@ func TestAGRoutesMCPProxyScopeLifecycle(t *testing.T) {
 	assert.Equal(t, "read the forecast", *created.Spec.Description)
 	assert.Equal(t, []string{"get_forecast"}, created.Spec.Tools)
 
-	updated := expectInto[gwspec.McpProxyScopeDocument](t, a.do(http.MethodPut, base+"/read", agScopeDoc("read", map[string]any{
+	updated := expectInto[apiv1.McpProxyScopeDocument](t, a.do(http.MethodPut, base+"/read", agScopeDoc("read", map[string]any{
 		"description": "read everything", "tools": []string{"get_forecast", "get_alerts"},
 	})), http.StatusOK)
 	assert.Equal(t, "read everything", *updated.Spec.Description)
 	assert.Equal(t, []string{"get_alerts", "get_forecast"}, updated.Spec.Tools, "tools are stored sorted")
 
-	list := expectInto[gwspec.MCPProxyScopeListResponse](t, a.do(http.MethodGet, base, nil), http.StatusOK)
+	list := expectInto[apiv1.MCPProxyScopeListResponse](t, a.do(http.MethodGet, base, nil), http.StatusOK)
 	require.Len(t, list.List, 1)
 	assert.Equal(t, "forecast:read", *list.List[0].Spec.Scope)
 	assert.Equal(t, "read everything", *list.List[0].Spec.Description)
@@ -97,7 +97,7 @@ func TestAGRoutesMCPProxyScopeLifecycle(t *testing.T) {
 
 	rec = a.do(http.MethodDelete, base+"/read", nil)
 	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
-	list = expectInto[gwspec.MCPProxyScopeListResponse](t, a.do(http.MethodGet, base, nil), http.StatusOK)
+	list = expectInto[apiv1.MCPProxyScopeListResponse](t, a.do(http.MethodGet, base, nil), http.StatusOK)
 	assert.Empty(t, list.List)
 }
 
@@ -149,7 +149,7 @@ func TestAGRoutesMCPProxyScopeRejections(t *testing.T) {
 		rec := a.do(r.method, r.path, agScopeDoc("x", nil), withScopes(scope(r.perm)))
 		assert.Equal(t, http.StatusForbidden, rec.Code, "%s %s: %s", r.method, r.path, rec.Body.String())
 	}
-	list := expectInto[gwspec.MCPProxyScopeListResponse](t, a.do(http.MethodGet, base, nil), http.StatusOK)
+	list := expectInto[apiv1.MCPProxyScopeListResponse](t, a.do(http.MethodGet, base, nil), http.StatusOK)
 	require.Len(t, list.List, 1, "the refused calls changed nothing")
 }
 
@@ -163,7 +163,7 @@ func TestAGRoutesAgentIdentityScopes(t *testing.T) {
 		agScopeDoc("read", map[string]any{"description": "read it"})), http.StatusCreated)
 	expect(t, a.do(http.MethodPost, "/mcp-proxies/keyed/scopes", agScopeDoc("read", nil)), http.StatusCreated)
 
-	got := expectInto[gwspec.AgentIdentityScopeListResponse](t,
+	got := expectInto[apiv1.AgentIdentityScopeListResponse](t,
 		a.do(http.MethodGet, "/agent-identities/scopes", nil), http.StatusOK)
 	require.Len(t, got.Scopes, 1, "only the identity-secured proxy's scope is grantable")
 	assert.Equal(t, "secured:read", got.Scopes[0].Scope)

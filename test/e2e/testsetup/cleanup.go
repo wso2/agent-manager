@@ -184,7 +184,7 @@ func cleanupStaleDeploymentPipelines(client *framework.AMPClient, orgName string
 // "e2e", case-insensitive) created more than the cutoff ago. These are org-scoped and
 // are not cascaded by project or environment deletion.
 func cleanupStaleLLMProviders(client *framework.AMPClient) {
-	resp, err := client.Get("/m/ai-gateway/llm-providers?limit=100")
+	resp, err := client.Get("/api/v1/llm-providers?limit=100")
 	if err != nil {
 		ginkgo.GinkgoWriter.Printf("stale cleanup: failed to list LLM providers: %v\n", err)
 		return
@@ -218,7 +218,7 @@ func cleanupStaleLLMProviders(client *framework.AMPClient) {
 			continue
 		}
 
-		delResp, err := client.Delete(fmt.Sprintf("/m/ai-gateway/llm-providers/%s", handle))
+		delResp, err := client.Delete(fmt.Sprintf("/api/v1/llm-providers/%s", handle))
 		if err != nil {
 			ginkgo.GinkgoWriter.Printf("stale cleanup: failed to delete LLM provider %s: %v\n", handle, err)
 			continue
@@ -232,7 +232,7 @@ func cleanupStaleLLMProviders(client *framework.AMPClient) {
 // E2EMCPProxyPrefix) created more than the cutoff ago. These are org-scoped and
 // are not cascaded by project or environment deletion.
 func cleanupStaleMCPProxies(client *framework.AMPClient) {
-	resp, err := client.Get("/m/ai-gateway/mcp-proxies")
+	resp, err := client.Get("/api/v1/mcp-proxies")
 	if err != nil {
 		ginkgo.GinkgoWriter.Printf("stale cleanup: failed to list MCP proxies: %v\n", err)
 		return
@@ -268,7 +268,7 @@ func cleanupStaleMCPProxies(client *framework.AMPClient) {
 			continue
 		}
 
-		delResp, err := client.Delete(fmt.Sprintf("/m/ai-gateway/mcp-proxies/%s", handle))
+		delResp, err := client.Delete(fmt.Sprintf("/api/v1/mcp-proxies/%s", handle))
 		if err != nil {
 			ginkgo.GinkgoWriter.Printf("stale cleanup: failed to delete MCP proxy %s: %v\n", handle, err)
 			continue

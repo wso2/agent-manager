@@ -22,7 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 )
 
 func storedProvider() *gwmodels.LLMProvider {
@@ -53,7 +53,7 @@ func TestPreserveOmittedProviderFields_PartialUpdateKeepsStoredValues(t *testing
 	existing := storedProvider()
 	// A caller changing only the description: every other field is absent.
 	description := "just a new description"
-	req := &gwspec.UpdateLLMProviderRequest{Description: &description}
+	req := &apiv1.UpdateLLMProviderRequest{Description: &description}
 
 	// What conversion produces from that request: the omitted fields are all empty.
 	provider := &gwmodels.LLMProvider{Configuration: gwmodels.LLMProviderConfig{Name: "acme-openai"}}
@@ -77,8 +77,8 @@ func TestPreserveOmittedProviderFields_PartialUpdateKeepsStoredValues(t *testing
 func TestPreserveOmittedProviderFields_SuppliedValuesWin(t *testing.T) {
 	existing := storedProvider()
 	disabled := false
-	req := &gwspec.UpdateLLMProviderRequest{
-		Security: &gwspec.SecurityConfig{Enabled: &disabled},
+	req := &apiv1.UpdateLLMProviderRequest{
+		Security: &apiv1.SecurityConfig{Enabled: &disabled},
 	}
 
 	// Conversion already wrote the request's security onto the model.
@@ -103,7 +103,7 @@ func TestPreserveOmittedProviderFields_SuppliedValuesWin(t *testing.T) {
 // must keep the ability to remove every policy.
 func TestPreserveOmittedProviderFields_EmptySliceClears(t *testing.T) {
 	existing := storedProvider()
-	req := &gwspec.UpdateLLMProviderRequest{Policies: []gwspec.LLMPolicy{}}
+	req := &apiv1.UpdateLLMProviderRequest{Policies: []apiv1.LLMPolicy{}}
 
 	provider := &gwmodels.LLMProvider{
 		Configuration: gwmodels.LLMProviderConfig{Policies: []gwmodels.LLMPolicy{}},
@@ -118,7 +118,7 @@ func TestPreserveOmittedProviderFields_EmptySliceClears(t *testing.T) {
 // An update that omits description keeps the stored one rather than clearing it.
 func TestPreserveOmittedProviderFields_OmittedDescriptionKept(t *testing.T) {
 	existing := storedProvider()
-	req := &gwspec.UpdateLLMProviderRequest{}
+	req := &apiv1.UpdateLLMProviderRequest{}
 	provider := &gwmodels.LLMProvider{}
 
 	preserveOmittedProviderFields(provider, existing, req)

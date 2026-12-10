@@ -75,7 +75,7 @@ func (op *operation) Check(ext map[string]json.RawMessage) error {
 	return nil
 }
 
-// Run runs the hooks of one phase: validate and apply in activation order,
+// Run runs the hooks of one phase: validate and apply in start order,
 // finalize in reverse. Each hook sees only its own extension block and its own
 // copy of the object.
 func (op *operation) Run(ctx context.Context, tx *gorm.DB, phase modkit.Phase, req modkit.HookRequest, ext map[string]json.RawMessage) error {
@@ -86,6 +86,9 @@ func (op *operation) Run(ctx context.Context, tx *gorm.DB, phase modkit.Phase, r
 	}
 	req.Resource = op.resource
 	for _, e := range entries {
+		if e.deleteOnly && req.Action != modkit.ActionDelete {
+			continue
+		}
 		r := req
 		r.Extension = ext[e.module]
 		r.Object = deepCopy(req.Object)

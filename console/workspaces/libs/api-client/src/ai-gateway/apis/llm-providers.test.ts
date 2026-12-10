@@ -65,7 +65,7 @@ vi.mock("../../shared/utils", async (importOriginal) => ({
   httpDELETE: vi.fn(),
 }));
 
-const BASE = "/m/ai-gateway/llm-providers";
+const BASE = "/api/v1/llm-providers";
 const getToken = async () => "jwt";
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
@@ -307,8 +307,8 @@ describe("template document conversion", () => {
 });
 
 const PROV = `${BASE}/open%2Fai`;
-const TEMPLATES = "/m/ai-gateway/llm-provider-templates";
-const PROXIES = "/m/ai-gateway/llm-proxies";
+const TEMPLATES = "/api/v1/llm-provider-templates";
+const PROXIES = "/api/v1/llm-proxies";
 const PROXY = `${PROXIES}/px%2F1`;
 const PROJECT = { project: "p 1" };
 const org = { orgName: "acme corp" };

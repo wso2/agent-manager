@@ -81,8 +81,8 @@ describe("getProjectMCPProxy", () => {
   });
 });
 
-const ORG = "/m/ai-gateway/orgs/acme%20corp";
-const PROXIES = "/m/ai-gateway/mcp-proxies";
+const ORG = "/api/v1/orgs/acme%20corp";
+const PROXIES = "/api/v1/mcp-proxies";
 const proxy = { orgName: "acme corp", proxyId: "orders/v1" };
 const body = { id: "orders", name: "Orders MCP", version: "v1.0" };
 const doc = documentFromProxy(body as never);

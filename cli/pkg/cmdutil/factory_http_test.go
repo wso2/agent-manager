@@ -39,7 +39,7 @@ type recordedRequest struct {
 	Path, Auth, Accept string
 }
 
-// fakePlatform serves the API (/api/v1, /m/ai-gateway), a token endpoint and
+// fakePlatform serves the API (/api/v1, modules included), a token endpoint and
 // the discovery documents on one host.
 type fakePlatform struct {
 	*httptest.Server
@@ -93,9 +93,9 @@ func newFakePlatform(t *testing.T) *fakePlatform {
 			_, _ = w.Write([]byte(p.configBody))
 		case "/api/v1/organizations":
 			_, _ = w.Write([]byte(`{"organizations":[{"name":"acme","createdAt":"2026-01-01T00:00:00Z"}],"limit":20,"offset":0,"total":1}`))
-		case "/m/ai-gateway/llm-providers":
+		case "/api/v1/llm-providers":
 			_, _ = w.Write([]byte(`{"list":[{"metadata":{"name":"zeta"}},{"metadata":{"name":"alpha"}}]}`))
-		case "/m/ai-gateway/llm-provider-templates":
+		case "/api/v1/llm-provider-templates":
 			_, _ = w.Write([]byte(`{"list":[{"metadata":{"name":"openai"}},{"metadata":{"name":"anthropic"}}]}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
@@ -173,11 +173,8 @@ func TestNewFactory_AIGatewayUsesModulePath(t *testing.T) {
 	if err != nil || resp.JSON200 == nil {
 		t.Fatalf("err=%v resp=%v", err, resp)
 	}
-	if got := p.lastRequest(t); got.Path != "/m/ai-gateway/llm-providers" || got.Auth != "Bearer tok" {
+	if got := p.lastRequest(t); got.Path != "/api/v1/llm-providers" || got.Auth != "Bearer tok" {
 		t.Errorf("request = %+v", got)
-	}
-	if ModuleBase("x") != "/m/x" {
-		t.Errorf("ModuleBase = %q", ModuleBase("x"))
 	}
 }
 

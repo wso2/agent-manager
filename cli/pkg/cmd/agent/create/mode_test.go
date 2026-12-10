@@ -126,7 +126,7 @@ func TestCreate_FileMode_External_TokenFlow(t *testing.T) {
 		},
 		"/agents": {
 			Status: 202,
-			Body:   testAgentDoc("testing", "Testing", "", amsvc.AgentType{Type: "external-agent-api"}, amsvc.ProvisioningTypeExternal),
+			Body:   testAgentDoc("testing", "Testing", "", amsvc.AgentType{Type: "external-agent-api"}, amsvc.External),
 		},
 	}
 	clientFn, captured, cleanup := newTestRouter(t, routes)

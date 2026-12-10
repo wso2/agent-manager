@@ -25,7 +25,7 @@ import (
 
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
-	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
+	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 	"github.com/wso2/agent-manager/cli/pkg/clierr"
 	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
 	"github.com/wso2/agent-manager/cli/pkg/iostreams"
@@ -36,7 +36,7 @@ import (
 type UnsetOptions struct {
 	IO           *iostreams.IOStreams
 	Prompter     prompter.Prompter
-	Client       func(context.Context) (*aigateway.ClientWithResponses, error)
+	Client       func(context.Context) (*amsvc.ClientWithResponses, error)
 	ResolveScope func(*cobra.Command, bool, bool) (string, string, error)
 	MakeScope    func(org, proj, agent string) render.Scope
 	ResolveAgent func([]string) (string, []string, error)
@@ -121,8 +121,8 @@ func runUnset(ctx context.Context, o *UnsetOptions) error {
 	return runUnsetDelete(ctx, o, client, id)
 }
 
-func runUnsetDelete(ctx context.Context, o *UnsetOptions, client *aigateway.ClientWithResponses, id openapi_types.UUID) error {
-	resp, err := client.DeleteAgentMCPConfigWithResponse(ctx, o.AgentName, id, &aigateway.DeleteAgentMCPConfigParams{Project: o.Proj})
+func runUnsetDelete(ctx context.Context, o *UnsetOptions, client *amsvc.ClientWithResponses, id openapi_types.UUID) error {
+	resp, err := client.DeleteAgentMCPConfigWithResponse(ctx, o.AgentName, id, &amsvc.DeleteAgentMCPConfigParams{Project: o.Proj})
 	if err != nil {
 		return render.Error(o.IO, o.Scope, clierr.Newf(clierr.Transport, "%v", err))
 	}

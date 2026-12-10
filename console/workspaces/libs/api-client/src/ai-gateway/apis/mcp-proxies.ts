@@ -40,9 +40,9 @@ import type {
   ProjectMCPProxy,
   UpdateMCPProxyPathParams,
 } from "@agent-management-platform/types";
-import { encodeRequired, httpDELETE, httpGET, httpPOST, httpPUT, GATEWAY_BASE } from "../../shared/utils";
+import { encodeRequired, httpDELETE, httpGET, httpPOST, httpPUT, SERVICE_BASE } from "../../shared/utils";
 
-const PROXIES = `${GATEWAY_BASE}/mcp-proxies`;
+const PROXIES = `${SERVICE_BASE}/mcp-proxies`;
 const API_VERSION = "ai-control-plane.choreolabs.com/v1";
 const KIND = "McpProxy";
 
@@ -124,7 +124,7 @@ export async function getProjectMCPProxy(
   const token = getToken ? await getToken() : undefined;
 
   const res = await httpGET(
-    `${GATEWAY_BASE}/orgs/${org}/projects/${proj}/mcp-proxies/${proxyId}`,
+    `${SERVICE_BASE}/orgs/${org}/projects/${proj}/mcp-proxies/${proxyId}`,
     { token },
   );
   if (!res.ok) throw await res.json();

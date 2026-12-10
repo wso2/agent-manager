@@ -165,7 +165,6 @@ A value in `amp.yaml` can be a reference: `${env:NAME}` or `${file:/path}`, opti
 | `CONSOLE_SIGN_OUT_REDIRECT_URL` | `console.sign_out_redirect_url` | `SERVER_PUBLIC_URL/login` | Where sign-out returns. |
 | `CONSOLE_BASE_PATH` | `console.base_path` | `/` | Path the console is served under. |
 | `CONSOLE_DOCS_URL` | `console.docs_url` | `https://choreolabs.com/agent-platform/docs/next` | Documentation the console links to. |
-| `CONSOLE_UI_MODULES_ENABLE` | `console.ui_modules_enable` |  | Console UI modules to turn on besides those the API's modules offer, space-separated. |
 | `CONSOLE_GATEWAY_CONTROL_PLANE_URL` | `console.gateway_control_plane_url` |  | The internal server URL a gateway is told to connect to. |
 | `CONSOLE_GATEWAY_VERSION` | `console.gateway_version` |  | Gateway version shown in setup instructions. |
 | `CONSOLE_AGENT_MANAGER_INTERNAL_BASE_URL` | `console.agent_manager_internal_base_url` |  | The internal server, as the console shows it. |
@@ -316,5 +315,5 @@ modules:
 
 | Key | Variable | Default | Description |
 |---|---|---|---|
-| `otlp-endpoint` | `MODULE_OBSERVABILITY_OTLP_ENDPOINT` | `http://localhost:4318` | The OTLP/HTTP base URL agents send traces to, without /v1/traces: the OTel collector's, as the Set up agent drawer shows it (GET /m/observability/setup). An http(s) URL with no login, query or fragment. |
-| `query-url` | `MODULE_OBSERVABILITY_QUERY_URL` | `http://localhost:9098` | observability-query's URL as browsers and amctl reach it, where they read traces with read tokens (GET /m/observability/setup). An http(s) URL with no login, query or fragment. |
+| `otlp-endpoint` | `MODULE_OBSERVABILITY_OTLP_ENDPOINT` | `http://localhost:4318` | The OTLP/HTTP base URL agents send traces to, without /v1/traces: the OTel collector's, as the Set up agent drawer shows it (GET /api/v1/observability/setup). An http(s) URL with no login, query or fragment. |
+| `query-url` | `MODULE_OBSERVABILITY_QUERY_URL` | `http://localhost:9098` | observability-query's URL as browsers and amctl reach it, where they read traces with read tokens (GET /api/v1/observability/setup). An http(s) URL with no login, query or fragment. |

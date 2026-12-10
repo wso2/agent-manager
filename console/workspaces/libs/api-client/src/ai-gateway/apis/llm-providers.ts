@@ -68,10 +68,10 @@ import type {
   UpdateLLMProviderTemplatePathParams,
   UpdateLLMProxyPathParams,
 } from "@agent-management-platform/types";
-import { encodeRequired, httpDELETE, httpGET, httpPOST, httpPUT, GATEWAY_BASE } from "../../shared/utils";
+import { encodeRequired, httpDELETE, httpGET, httpPOST, httpPUT, SERVICE_BASE } from "../../shared/utils";
 
-const PROVIDERS = `${GATEWAY_BASE}/llm-providers`;
-const TEMPLATES = `${GATEWAY_BASE}/llm-provider-templates`;
+const PROVIDERS = `${SERVICE_BASE}/llm-providers`;
+const TEMPLATES = `${SERVICE_BASE}/llm-provider-templates`;
 const API_VERSION = "ai-control-plane.choreolabs.com/v1";
 const KIND = "LlmProvider";
 
@@ -380,7 +380,7 @@ export function templateDocumentFromRequest(
   };
 }
 
-const PROXIES = `${GATEWAY_BASE}/llm-proxies`;
+const PROXIES = `${SERVICE_BASE}/llm-proxies`;
 
 // The project goes in the query, which encodes it, so it is not pre-encoded like a path segment.
 function requiredProject(project: string | undefined): string {

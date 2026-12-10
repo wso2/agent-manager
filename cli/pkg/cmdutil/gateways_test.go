@@ -27,12 +27,12 @@ import (
 	"strconv"
 	"testing"
 
-	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
+	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 )
 
 // pagedGatewayServer serves `total` synthetic gateways, honouring the limit and
 // offset the client asks for, and records each offset it was called with.
-func pagedGatewayServer(t *testing.T, total int) (*aigateway.ClientWithResponses, *[]string) {
+func pagedGatewayServer(t *testing.T, total int) (*amsvc.ClientWithResponses, *[]string) {
 	t.Helper()
 	var offsets []string
 
@@ -42,23 +42,23 @@ func pagedGatewayServer(t *testing.T, total int) (*aigateway.ClientWithResponses
 		offset, _ := strconv.Atoi(query.Get("offset"))
 		limit, _ := strconv.Atoi(query.Get("limit"))
 
-		page := []aigateway.GatewayDocument{}
+		page := []amsvc.GatewayDocument{}
 		for i := offset; i < offset+limit && i < total; i++ {
-			page = append(page, aigateway.GatewayDocument{
-				Metadata: aigateway.DocumentMetadata{Name: "gw-" + strconv.Itoa(i)},
+			page = append(page, amsvc.GatewayDocument{
+				Metadata: amsvc.GatewayDocumentMetadata{Name: "gw-" + strconv.Itoa(i)},
 			})
 		}
 		w.Header().Set("Content-Type", "application/json")
 		n, all, l, o := int32(len(page)), int32(total), int32(limit), int32(offset)
-		_ = json.NewEncoder(w).Encode(aigateway.GatewayListResponse{
+		_ = json.NewEncoder(w).Encode(amsvc.GatewayListResponse{
 			Count:      &n,
 			List:       page,
-			Pagination: &aigateway.Pagination{Total: &all, Limit: &l, Offset: &o},
+			Pagination: &amsvc.Pagination{Total: &all, Limit: &l, Offset: &o},
 		})
 	}))
 	t.Cleanup(srv.Close)
 
-	client, err := aigateway.NewClientWithResponses(srv.URL)
+	client, err := amsvc.NewClientWithResponses(srv.URL)
 	if err != nil {
 		t.Fatalf("NewClientWithResponses: %v", err)
 	}
@@ -130,14 +130,14 @@ func TestListAllGateways_StopsOnEmptyPageDespiteOverstatedTotal(t *testing.T) {
 		calls++
 		w.Header().Set("Content-Type", "application/json")
 		total := int32(99)
-		_ = json.NewEncoder(w).Encode(aigateway.GatewayListResponse{
-			List:       []aigateway.GatewayDocument{},
-			Pagination: &aigateway.Pagination{Total: &total},
+		_ = json.NewEncoder(w).Encode(amsvc.GatewayListResponse{
+			List:       []amsvc.GatewayDocument{},
+			Pagination: &amsvc.Pagination{Total: &total},
 		})
 	}))
 	defer srv.Close()
 
-	client, err := aigateway.NewClientWithResponses(srv.URL)
+	client, err := amsvc.NewClientWithResponses(srv.URL)
 	if err != nil {
 		t.Fatalf("NewClientWithResponses: %v", err)
 	}
@@ -165,20 +165,20 @@ func TestListAllGateways_ReturnsPagesGatheredBeforeAFailure(t *testing.T) {
 			w.WriteHeader(http.StatusInternalServerError)
 			return
 		}
-		page := make([]aigateway.GatewayDocument, 0, int(gatewayPageLimit))
+		page := make([]amsvc.GatewayDocument, 0, int(gatewayPageLimit))
 		for i := range int(gatewayPageLimit) {
-			page = append(page, aigateway.GatewayDocument{Metadata: aigateway.DocumentMetadata{Name: "gw-" + strconv.Itoa(i)}})
+			page = append(page, amsvc.GatewayDocument{Metadata: amsvc.GatewayDocumentMetadata{Name: "gw-" + strconv.Itoa(i)}})
 		}
 		w.Header().Set("Content-Type", "application/json")
 		total := gatewayPageLimit * 2
-		_ = json.NewEncoder(w).Encode(aigateway.GatewayListResponse{
+		_ = json.NewEncoder(w).Encode(amsvc.GatewayListResponse{
 			List:       page,
-			Pagination: &aigateway.Pagination{Total: &total},
+			Pagination: &amsvc.Pagination{Total: &total},
 		})
 	}))
 	defer srv.Close()
 
-	client, err := aigateway.NewClientWithResponses(srv.URL)
+	client, err := amsvc.NewClientWithResponses(srv.URL)
 	if err != nil {
 		t.Fatalf("NewClientWithResponses: %v", err)
 	}
@@ -200,7 +200,7 @@ func TestListAllGateways_ServerErrorIsSurfaced(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	client, err := aigateway.NewClientWithResponses(srv.URL)
+	client, err := amsvc.NewClientWithResponses(srv.URL)
 	if err != nil {
 		t.Fatalf("NewClientWithResponses: %v", err)
 	}

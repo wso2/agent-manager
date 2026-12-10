@@ -28,7 +28,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
-	"github.com/wso2/agent-manager/agent-manager-service/spec"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
@@ -78,12 +78,12 @@ func TestProjectDocument_DecodeRejects(t *testing.T) {
 func TestProjectDocument_CreateAndUpdate(t *testing.T) {
 	req, err := projectCreateFromDocument([]byte(projectDoc("shop", `{"displayName":"Shop","description":"d"}`)))
 	require.NoError(t, err)
-	assert.Equal(t, spec.CreateProjectRequest{Name: "shop", DisplayName: "Shop", Description: req.Description}, req)
+	assert.Equal(t, apiv1.CreateProjectRequest{Name: "shop", DisplayName: "Shop", Description: req.Description}, req)
 	assert.Equal(t, "d", *req.Description)
 
 	upd, err := projectUpdateFromDocument([]byte(projectDoc("shop", `{"displayName":"New"}`)), "shop")
 	require.NoError(t, err)
-	assert.Equal(t, spec.UpdateProjectRequest{DisplayName: "New"}, upd, "an absent description is left for the store to keep")
+	assert.Equal(t, apiv1.UpdateProjectRequest{DisplayName: "New"}, upd, "an absent description is left for the store to keep")
 
 	upd, err = projectUpdateFromDocument([]byte(projectDoc("shop", `{"displayName":"New","description":""}`)), "shop")
 	require.NoError(t, err)
@@ -102,11 +102,11 @@ type storedProjects struct {
 	stubProjects
 }
 
-func (s *storedProjects) CreateProject(_ context.Context, _ string, p spec.CreateProjectRequest) (*models.ProjectResponse, error) {
+func (s *storedProjects) CreateProject(_ context.Context, _ string, p apiv1.CreateProjectRequest) (*models.ProjectResponse, error) {
 	return &models.ProjectResponse{Name: p.Name, DisplayName: p.DisplayName}, nil
 }
 
-func (s *storedProjects) UpdateProject(_ context.Context, _, name string, p spec.UpdateProjectRequest) (*models.ProjectResponse, error) {
+func (s *storedProjects) UpdateProject(_ context.Context, _, name string, p apiv1.UpdateProjectRequest) (*models.ProjectResponse, error) {
 	return &models.ProjectResponse{Name: name, DisplayName: p.DisplayName, Description: utils.StrPointerAsStr(p.Description, "")}, nil
 }
 

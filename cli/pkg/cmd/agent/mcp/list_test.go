@@ -23,11 +23,11 @@ import (
 	"strings"
 	"testing"
 
-	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
+	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 	"github.com/wso2/agent-manager/cli/pkg/clierr"
 )
 
-func mixedListResponse() aigateway.AgentMcpConfigListResponse {
+func mixedListResponse() amsvc.AgentMcpConfigListResponse {
 	primary := mcpItem("primary", "11111111-1111-1111-1111-111111111111")
 	desc := "primary github binding"
 	primary.Spec.Description = &desc

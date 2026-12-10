@@ -18,12 +18,12 @@ package utils
 
 import (
 	"github.com/wso2/agent-manager/agent-manager-service/models"
-	"github.com/wso2/agent-manager/agent-manager-service/spec"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 )
 
-func ConvertToAgentResponse(component *models.AgentResponse) spec.AgentResponse {
+func ConvertToAgentResponse(component *models.AgentResponse) apiv1.AgentResponse {
 	if component == nil {
-		return spec.AgentResponse{}
+		return apiv1.AgentResponse{}
 	}
 
 	return convertToExternalAgentResponse(component)
@@ -31,19 +31,19 @@ func ConvertToAgentResponse(component *models.AgentResponse) spec.AgentResponse 
 
 // convertToCreatedBy maps the best-effort agent-creator info resolved in
 // AgentManagerService.GetAgent onto the wire type. Nil when unresolved.
-func convertToCreatedBy(createdBy *models.AgentCreatedBy) *spec.AgentCreatedBy {
+func convertToCreatedBy(createdBy *models.AgentCreatedBy) *apiv1.AgentCreatedBy {
 	if createdBy == nil {
 		return nil
 	}
-	result := &spec.AgentCreatedBy{Id: createdBy.ID}
+	result := &apiv1.AgentCreatedBy{Id: createdBy.ID}
 	if createdBy.Display != "" {
 		result.Display = &createdBy.Display
 	}
 	return result
 }
 
-func convertToExternalAgentResponse(component *models.AgentResponse) spec.AgentResponse {
-	response := spec.AgentResponse{
+func convertToExternalAgentResponse(component *models.AgentResponse) apiv1.AgentResponse {
+	response := apiv1.AgentResponse{
 		Uuid:        component.UUID,
 		Name:        component.Name,
 		DisplayName: component.DisplayName,
@@ -51,10 +51,10 @@ func convertToExternalAgentResponse(component *models.AgentResponse) spec.AgentR
 		ProjectName: component.ProjectName,
 		CreatedAt:   component.CreatedAt,
 		Status:      &component.Status,
-		Provisioning: spec.Provisioning{
+		Provisioning: apiv1.Provisioning{
 			Type: component.Provisioning.Type,
 		},
-		AgentType: spec.AgentType{
+		AgentType: apiv1.AgentType{
 			Type: component.Type.Type,
 		},
 		CreatedBy: convertToCreatedBy(component.CreatedBy),
@@ -65,12 +65,12 @@ func convertToExternalAgentResponse(component *models.AgentResponse) spec.AgentR
 	return response
 }
 
-func ConvertToEnvironmentListResponse(environments []*models.EnvironmentResponse) []spec.Environment {
+func ConvertToEnvironmentListResponse(environments []*models.EnvironmentResponse) []apiv1.Environment {
 	if len(environments) == 0 {
-		return []spec.Environment{}
+		return []apiv1.Environment{}
 	}
 
-	responses := make([]spec.Environment, len(environments))
+	responses := make([]apiv1.Environment, len(environments))
 	for i, env := range environments {
 		responses[i] = ConvertToEnvironmentResponse(env)
 	}
@@ -78,12 +78,12 @@ func ConvertToEnvironmentListResponse(environments []*models.EnvironmentResponse
 	return responses
 }
 
-func ConvertToEnvironmentResponse(env *models.EnvironmentResponse) spec.Environment {
+func ConvertToEnvironmentResponse(env *models.EnvironmentResponse) apiv1.Environment {
 	if env == nil {
-		return spec.Environment{}
+		return apiv1.Environment{}
 	}
 
-	return spec.Environment{
+	return apiv1.Environment{
 		Uuid:         env.UUID,
 		Name:         env.Name,
 		DataplaneRef: env.DataplaneRef,
@@ -94,12 +94,12 @@ func ConvertToEnvironmentResponse(env *models.EnvironmentResponse) spec.Environm
 	}
 }
 
-func ConvertToOrganizationResponse(org *models.OrganizationResponse) spec.OrganizationResponse {
+func ConvertToOrganizationResponse(org *models.OrganizationResponse) apiv1.OrganizationResponse {
 	if org == nil {
-		return spec.OrganizationResponse{}
+		return apiv1.OrganizationResponse{}
 	}
 
-	return spec.OrganizationResponse{
+	return apiv1.OrganizationResponse{
 		Name:        org.Name,
 		DisplayName: org.DisplayName,
 		Description: org.Description,
@@ -107,24 +107,24 @@ func ConvertToOrganizationResponse(org *models.OrganizationResponse) spec.Organi
 	}
 }
 
-func ConvertToOrganizationListItems(org *models.OrganizationResponse) spec.OrganizationListItem {
+func ConvertToOrganizationListItems(org *models.OrganizationResponse) apiv1.OrganizationListItem {
 	if org == nil {
-		return spec.OrganizationListItem{}
+		return apiv1.OrganizationListItem{}
 	}
 
-	return spec.OrganizationListItem{
+	return apiv1.OrganizationListItem{
 		Name:        org.Name,
 		DisplayName: org.DisplayName,
 		Handle:      stringToPtr(org.Handle),
 	}
 }
 
-func ConvertToOrganizationListResponse(orgs []*models.OrganizationResponse) []spec.OrganizationListItem {
+func ConvertToOrganizationListResponse(orgs []*models.OrganizationResponse) []apiv1.OrganizationListItem {
 	if len(orgs) == 0 {
-		return []spec.OrganizationListItem{}
+		return []apiv1.OrganizationListItem{}
 	}
 
-	responses := make([]spec.OrganizationListItem, len(orgs))
+	responses := make([]apiv1.OrganizationListItem, len(orgs))
 	for i, org := range orgs {
 		responses[i] = ConvertToOrganizationListItems(org)
 	}

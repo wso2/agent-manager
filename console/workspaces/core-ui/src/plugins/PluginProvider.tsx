@@ -45,7 +45,6 @@ import {
 import {
   absoluteRouteMap,
   AGENT_TAB_GROUPS,
-  globalConfig,
   PLUGIN_API_VERSION,
   PLUGIN_MOUNT_POINTS,
   type PluginActivationHook,
@@ -75,7 +74,7 @@ import {
 } from "@agent-management-platform/views";
 import { matchPath, useLocation, useParams } from "react-router-dom";
 import { moduleSetupHref } from "../pages/ModuleManager/routes";
-import { useUIManifest } from "@agent-management-platform/api-client";
+import { useRuntimeConfig } from "@agent-management-platform/api-client";
 
 export interface ActivePluginRoute {
   key: string;
@@ -124,7 +123,7 @@ interface PluginHostValue {
   /** Plugins that are enabled by config, in installed modules, and therefore run. */
   plugins: PluginManifest[];
   /**
-   * Plugins of non-core modules that do not run: left out by the UI manifest, or in a
+   * Plugins of non-core modules that do not run: turned off by the server's modules list, or in a
    * module that isn't installed. Their nav items stay in the menu, locked.
    */
   offPlugins: OffPlugin[];
@@ -136,27 +135,27 @@ interface PluginHostValue {
   /** Install phases set on setup pages; in memory only for now. */
   installOverrides: Record<string, UIModuleInstallPhase>;
   setInstallPhase: (moduleId: string, phase: UIModuleInstallPhase | undefined) => void;
-  /** Modules and "<module>/<plugin>" keys the server's UI manifest leaves out. */
+  /** Modules and "<module>/<plugin>" keys the server's modules list turns off. */
   disabled: Set<string>;
-  /** True until the UI manifest has loaded: non-core plugins wait for it. */
+  /** True until the server's modules list has loaded: non-core plugins wait for it. */
   manifestPending: boolean;
-  /** Ids of plugins of non-core modules (which the UI manifest decides). */
+  /** Ids of plugins of non-core modules (which the server's modules list decides). */
   gatedPlugins: Set<string>;
-  setServerPages: (pages: ServerPages) => void;
+  setServerModules: (modules: ServerModules) => void;
 }
 
 /**
- * The pages the server's UI manifest lists: undefined while it loads. When
- * it cannot be read the set is MANIFEST_UNREADABLE (empty), so only core modules show.
+ * The server modules that are on (GET /api/v1/config): undefined while it loads. When it
+ * cannot be read the set is CONFIG_UNREADABLE (empty), so only core modules show.
  */
-type ServerPages = Set<string> | undefined;
+type ServerModules = Set<string> | undefined;
 
 /**
- * Stands for a UI manifest that could not be read. Nothing is known about the optional
+ * Stands for a modules list that could not be read. Nothing is known about the optional
  * modules then, so none of their pages show: not even locked, which would wrongly say
  * they are not enabled.
  */
-const MANIFEST_UNREADABLE: Set<string> = new Set();
+const CONFIG_UNREADABLE: Set<string> = new Set();
 
 const PluginHostContext = createContext<PluginHostValue>({
   catalog: [],
@@ -171,7 +170,7 @@ const PluginHostContext = createContext<PluginHostValue>({
   disabled: new Set(),
   manifestPending: false,
   gatedPlugins: new Set(),
-  setServerPages: () => {},
+  setServerModules: () => {},
 });
 
 // lazy() must return the same component on every render, or React remounts the
@@ -206,7 +205,7 @@ function labelAt(plugin: PluginManifest, pathname: string): string | undefined {
  * The page shown at a route whose plugin is off: it says what to turn on. Titled by the
  * plugin's menu item (or agent tab) for the URL, else by the plugin. One component per
  * route and requirement, so a route whose requirement changes (its module is uninstalled,
- * the UI manifest is read again) gets the page for the new one.
+ * the modules list is read again) gets the page for the new one.
  */
 const requiredPageCache = new WeakMap<
   PluginRouteContribution,
@@ -321,28 +320,16 @@ function buildCatalog(modules: UIModuleManifest[]): CatalogEntry[] {
 export const pluginKey = (moduleId: string, pluginId: string) => `${moduleId}/${pluginId}`;
 
 /**
- * What the server's UI manifest leaves out: a non-core module none of whose
- * pages it lists, and each page it does not list. Core modules are always on.
+ * The UI modules whose server module is off: each such module, and every page of it.
+ * Core modules are always on.
  */
-function manifestDisabled(
-  catalog: CatalogEntry[],
-  pages: ServerPages,
-  operatorOn: string[],
-): Set<string> {
+function manifestDisabled(catalog: CatalogEntry[], modulesOn: ServerModules): Set<string> {
   const disabled = new Set<string>();
-  if (!pages) return disabled;
-  // The deployment's own additions (uiModules.enable in config.js, from
-  // CONSOLE_UI_MODULES_ENABLE): a module id turns on all its pages.
-  const on = new Set(operatorOn);
+  if (!modulesOn) return disabled;
   for (const { module, plugins } of catalog) {
-    if (module.core) continue;
-    let any = false;
-    for (const plugin of plugins) {
-      const key = pluginKey(module.id, plugin.id);
-      if (pages.has(key) || on.has(key) || on.has(module.id)) any = true;
-      else disabled.add(pluginKey(module.id, plugin.id));
-    }
-    if (!any) disabled.add(module.id);
+    if (module.core || modulesOn.has(module.serverModule ?? module.id)) continue;
+    disabled.add(module.id);
+    for (const plugin of plugins) disabled.add(pluginKey(module.id, plugin.id));
   }
   return disabled;
 }
@@ -375,7 +362,7 @@ function installPhaseOf(
 }
 
 /**
- * What a plugin the server's UI manifest leaves out asks for: the module its `requires`
+ * What a plugin the server's modules list turns off asks for: the module its `requires`
  * names, else its own module. The manifest lists only the pages the user may open, so
  * when that module is on anyway the page is marked `pageOnly`: it is turned off or not
  * this user's to see, and enabling the module would change nothing.
@@ -449,7 +436,7 @@ function useContributions() {
   return useMemo(() => {
     const result: ActiveContribution<PluginManifest["contributions"][number]>[] = [];
     for (const plugin of plugins) {
-      // Until the UI manifest says which pages this deployment has, plugins of
+      // Until the server's modules list says which modules are on, plugins of
       // non-core modules are pending: their routes answer deep links, but
       // nothing of theirs is shown yet.
       const waiting = manifestPending && gatedPlugins.has(plugin.id);
@@ -485,11 +472,11 @@ export function PluginProvider({
 }: PluginProviderProps) {
   const catalog = useMemo(() => buildCatalog(modules), [modules]);
 
-  const [serverPages, setServerPages] = useState<ServerPages>(undefined);
-  const manifestPending = serverPages === undefined;
+  const [serverModules, setServerModules] = useState<ServerModules>(undefined);
+  const manifestPending = serverModules === undefined;
   const disabled = useMemo(
-    () => manifestDisabled(catalog, serverPages, globalConfig?.uiModules?.enable ?? []),
-    [catalog, serverPages],
+    () => manifestDisabled(catalog, serverModules),
+    [catalog, serverModules],
   );
   const gatedPlugins = useMemo(() => {
     const ids = new Set<string>();
@@ -549,7 +536,7 @@ export function PluginProvider({
 
   // Install status for pages in other modules (useIsUIModuleInstalled), and of each
   // page by "<module>/<plugin>" (useIsUIPageInstalled): a module can be on with only some
-  // of its pages listed. A module or page the UI manifest leaves out counts as not
+  // of its pages listed. A module or page the server's modules list turns off counts as not
   // installed.
   const moduleStatus = useMemo<UIModuleStatusMap>(() => {
     const result: UIModuleStatusMap = {};
@@ -565,12 +552,12 @@ export function PluginProvider({
     return result;
   }, [catalog, phases, disabled]);
 
-  // What the UI manifest leaves out stays off for the page's lifetime; the
+  // What the server's modules list turns off stays off for the page's lifetime; the
   // AI module manager cannot switch it back on.
   const [usable, offPlugins] = useMemo(() => {
     const on: PluginManifest[] = [];
     const off: OffPlugin[] = [];
-    const unreadable = serverPages === MANIFEST_UNREADABLE;
+    const unreadable = serverModules === CONFIG_UNREADABLE;
     // Modules the server serves pages of, by display name: what a plugin's `requires`
     // names. One of these is on, so a page it leaves out is not fixed by enabling it.
     const namesOn = new Set(
@@ -599,7 +586,7 @@ export function PluginProvider({
       }
     }
     return [on, off];
-  }, [catalog, phases, disabled, serverPages]);
+  }, [catalog, phases, disabled, serverModules]);
 
   const probes = useMemo(() => {
     const list: ActivationProbeSpec[] = [...installProbes];
@@ -663,7 +650,7 @@ export function PluginProvider({
       disabled,
       manifestPending,
       gatedPlugins,
-      setServerPages,
+      setServerModules,
     }),
     [
       catalog,
@@ -847,21 +834,19 @@ class ActivationBoundary extends Component<
  * read the current org/project/agent params and call authenticated APIs.
  */
 export function PluginActivators() {
-  const { probes, report, setServerPages } = useContext(PluginHostContext);
+  const { probes, report, setServerModules } = useContext(PluginHostContext);
   const { pathname } = useLocation();
-  const manifest = useUIManifest();
+  const config = useRuntimeConfig();
   useEffect(() => {
-    if (manifest.data) {
-      setServerPages(new Set(manifest.data.pages));
-    } else if (manifest.isError) {
-      // The query reports the error to the user; show the core pages only.
-      warn("Could not read the UI manifest (/api/v1/ui-manifest); showing the core pages only.");
-      setServerPages(MANIFEST_UNREADABLE);
-    } else if (manifest.isPending) {
-      // A new sign-in: wait for this user's manifest.
-      setServerPages(undefined);
+    if (config.data) {
+      setServerModules(new Set(config.data.modules ?? []));
+    } else if (config.isError) {
+      warn("Could not read the modules that are on (/api/v1/config); showing the core pages only.");
+      setServerModules(CONFIG_UNREADABLE);
+    } else if (config.isPending) {
+      setServerModules(undefined);
     }
-  }, [manifest.data, manifest.isError, manifest.isPending, setServerPages]);
+  }, [config.data, config.isError, config.isPending, setServerModules]);
   return (
     <>
       {probes.map(({ key, useActivation }) => (
@@ -979,7 +964,7 @@ export function usePluginRoutes(level: PluginLevel): ActivePluginRoute[] {
  * Every active plugin nav item for one level, in any section, sorted by
  * `order`. Pending items are hidden until their activation settles.
  *
- * A plugin of a non-core module that does not run (UI manifest, module not installed)
+ * A plugin of a non-core module that does not run (module off on the server, module not installed)
  * still shows its items, locked and saying what to turn on, to the users its permission
  * hooks let see them. So does a running plugin with `requires` whose own activation hook
  * said no. Neither while it is still deciding.
@@ -1068,7 +1053,7 @@ export interface UIModuleStatus {
   description: string;
   /** Core modules are always installed and cannot be turned off as a whole. */
   core: boolean;
-  /** False when the server's UI manifest lists none of the module's pages. */
+  /** False when the module's server module is off. */
   enabled: boolean;
   /** Where the module is in its install lifecycle. */
   installPhase: UIModuleInstallPhase;

@@ -72,7 +72,7 @@ linters:
           - exhaustruct
         path: \_test.go
     paths:
-      - agent-manager-service/spec
+      - agent-manager-service/pkg/apiv1
       - third_party$
       - builtin$
       - examples$
@@ -84,7 +84,7 @@ formatters:
   exclusions:
     generated: lax
     paths:
-      - agent-manager-service/spec
+      - agent-manager-service/pkg/apiv1
       - third_party$
       - builtin$
       - examples$

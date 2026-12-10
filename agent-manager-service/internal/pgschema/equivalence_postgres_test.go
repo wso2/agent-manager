@@ -34,8 +34,10 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/db/dbtest"
 	dbmigrations "github.com/wso2/agent-manager/agent-manager-service/db_migrations"
 	"github.com/wso2/agent-manager/agent-manager-service/db_migrations/schema"
+	"github.com/wso2/agent-manager/agent-manager-service/internal/migrate"
 	"github.com/wso2/agent-manager/agent-manager-service/internal/modhost"
 	"github.com/wso2/agent-manager/agent-manager-service/internal/pgschema"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 )
 
 // scratch creates an empty database and drops it when the test ends.
@@ -73,8 +75,7 @@ func shape(t *testing.T, g *gorm.DB) map[string][]string {
 		"indexes": `SELECT indexname || ' ' || indexdef FROM pg_indexes WHERE schemaname = 'public'`,
 		"constraints": `SELECT c.conrelid::regclass::text || ' ' || c.conname || ' ' || pg_get_constraintdef(c.oid)
 			FROM pg_constraint c JOIN pg_namespace n ON n.oid = c.connamespace WHERE n.nspname = 'public'`,
-		"history":           `SELECT id FROM migration_history`,
-		"module_migrations": `SELECT module || ' ' || version || ' ' || checksum FROM module_migrations`,
+		"migrations": `SELECT component || ' ' || version || ' ' || checksum FROM schema_migrations`,
 	}
 	out := map[string][]string{}
 	for k, q := range queries {
@@ -98,12 +99,10 @@ func TestSchemaSQLMatchesMigrations(t *testing.T) {
 	require.NoError(t, apply(fromFile))
 
 	migrated := scratch(t)
-	require.NoError(t, dbmigrations.MigrateBaseline(migrated, config.DBDriverPostgres))
-	_, err := modhost.New(migrated, config.DBDriverPostgres, slog.New(slog.DiscardHandler)).Migrate(context.Background())
-	require.NoError(t, err)
+	require.NoError(t, migrate.ApplyAll(context.Background(), migrated, config.DBDriverPostgres, modkit.Registered()))
 
 	want, got := shape(t, migrated), shape(t, fromFile)
-	require.NotEmpty(t, want["module_migrations"], "the full distribution's modules are linked")
+	require.Greater(t, len(want["migrations"]), 1, "the full distribution's modules are linked")
 	for k := range want {
 		assert.Equal(t, want[k], got[k], k)
 	}
@@ -118,7 +117,7 @@ func TestSchemaSQLLeavesANonEmptyDatabaseAlone(t *testing.T) {
 }
 
 // One file serves both distributions: amp-core links no modules and ignores
-// their tables and history rows.
+// their tables and schema_migrations rows.
 func TestSchemaSQLServesEveryDistribution(t *testing.T) {
 	g := scratch(t)
 	require.NoError(t, apply(g))
@@ -129,7 +128,7 @@ func TestSchemaSQLServesEveryDistribution(t *testing.T) {
 }
 
 // The first start against a freshly provisioned database generates the
-// encryption key: the history rows the file records are not data.
+// encryption key: the schema_migrations rows the file records are not data.
 func TestSchemaSQLDatabaseHoldsNoData(t *testing.T) {
 	g := scratch(t)
 	require.NoError(t, apply(g))

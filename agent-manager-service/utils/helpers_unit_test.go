@@ -26,7 +26,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/aesgcm"
-	"github.com/wso2/agent-manager/agent-manager-service/spec"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 )
 
 func TestConvertAgents(t *testing.T) {
@@ -55,7 +55,7 @@ func TestConvertAgents(t *testing.T) {
 	assert.Nil(t, bare.Labels, "no labels are omitted, not sent empty")
 	assert.Nil(t, bare.CreatedBy.Display, "an unresolved creator has only an id")
 	assert.Nil(t, ConvertToAgentResponse(&models.AgentResponse{}).CreatedBy)
-	assert.Equal(t, spec.AgentResponse{}, ConvertToAgentResponse(nil))
+	assert.Equal(t, apiv1.AgentResponse{}, ConvertToAgentResponse(nil))
 }
 
 func TestConvertEnvironments(t *testing.T) {
@@ -67,10 +67,10 @@ func TestConvertEnvironments(t *testing.T) {
 	assert.Equal(t, "Default", *got.DisplayName)
 	require.NotNil(t, got.DnsPrefix)
 	assert.Equal(t, "dev", *got.DnsPrefix)
-	assert.Equal(t, spec.Environment{}, ConvertToEnvironmentResponse(nil))
+	assert.Equal(t, apiv1.Environment{}, ConvertToEnvironmentResponse(nil))
 
 	assert.Len(t, ConvertToEnvironmentListResponse([]*models.EnvironmentResponse{env, env}), 2)
-	assert.Equal(t, []spec.Environment{}, ConvertToEnvironmentListResponse(nil))
+	assert.Equal(t, []apiv1.Environment{}, ConvertToEnvironmentListResponse(nil))
 }
 
 func TestConvertOrganizations(t *testing.T) {
@@ -80,13 +80,13 @@ func TestConvertOrganizations(t *testing.T) {
 	require.NotNil(t, got.Handle)
 	assert.Equal(t, "acme", *got.Handle)
 	assert.Nil(t, ConvertToOrganizationResponse(&models.OrganizationResponse{Name: "o"}).Handle, "no handle is omitted")
-	assert.Equal(t, spec.OrganizationResponse{}, ConvertToOrganizationResponse(nil))
+	assert.Equal(t, apiv1.OrganizationResponse{}, ConvertToOrganizationResponse(nil))
 
 	items := ConvertToOrganizationListResponse([]*models.OrganizationResponse{org, nil})
 	require.Len(t, items, 2)
 	assert.Equal(t, "acme", *items[0].Handle)
-	assert.Equal(t, spec.OrganizationListItem{}, items[1])
-	assert.Equal(t, []spec.OrganizationListItem{}, ConvertToOrganizationListResponse(nil))
+	assert.Equal(t, apiv1.OrganizationListItem{}, items[1])
+	assert.Equal(t, []apiv1.OrganizationListItem{}, ConvertToOrganizationListResponse(nil))
 }
 
 func TestAPIKeyHashing(t *testing.T) {

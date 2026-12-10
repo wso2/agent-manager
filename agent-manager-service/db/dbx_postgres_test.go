@@ -19,6 +19,7 @@
 package db_test
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -26,14 +27,14 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/db/dbtest"
-	dbmigrations "github.com/wso2/agent-manager/agent-manager-service/db_migrations"
+	"github.com/wso2/agent-manager/agent-manager-service/internal/migrate"
 )
 
 // postgresBaseline is a fresh database next to the test database, holding the PostgreSQL baseline.
 func postgresBaseline(t *testing.T) *gorm.DB {
 	t.Helper()
 	scratch := dbtest.PostgresAdmin(t, dbtest.ScratchPostgres(t, "dbx"))
-	require.NoError(t, dbmigrations.MigrateBaseline(scratch, config.DBDriverPostgres))
+	require.NoError(t, migrate.ApplyAll(context.Background(), scratch, config.DBDriverPostgres, nil))
 	return scratch
 }
 

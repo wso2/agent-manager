@@ -27,7 +27,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 )
 
 func proxyBody(t *testing.T, mutate func(map[string]any)) []byte {
@@ -189,7 +189,7 @@ func TestWithWarnings(t *testing.T) {
 	created := WithWarnings(nil, []string{"w"})
 	require.Equal(t, []string{"w"}, created.Warnings)
 
-	existing := &gwspec.ResourceStatus{}
+	existing := &apiv1.ResourceStatus{}
 	require.Same(t, existing, WithWarnings(existing, []string{"w"}))
 	require.Equal(t, []string{"w"}, existing.Warnings)
 }

@@ -27,8 +27,8 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 )
 
 // llmProviderUpdate is a PUT document that names handle and sets only spec.
@@ -60,18 +60,18 @@ func TestLLMRoutesProviderLifecycle(t *testing.T) {
 	uid := *created.Metadata.Uid
 
 	for _, id := range []string{handle, uid} {
-		got := expectInto[gwspec.LlmProviderDocument](t, a.do(http.MethodGet, "/llm-providers/"+id, nil), http.StatusOK)
+		got := expectInto[apiv1.LlmProviderDocument](t, a.do(http.MethodGet, "/llm-providers/"+id, nil), http.StatusOK)
 		require.Equal(t, uid, *got.Metadata.Uid)
 	}
 
-	list := expectInto[gwspec.LLMProviderListResponse](t, a.do(http.MethodGet, "/llm-providers?limit=0&offset=-1", nil), http.StatusOK)
+	list := expectInto[apiv1.LLMProviderListResponse](t, a.do(http.MethodGet, "/llm-providers?limit=0&offset=-1", nil), http.StatusOK)
 	require.EqualValues(t, 1, *list.Count)
 	require.EqualValues(t, 20, *list.Pagination.Limit, "a zero limit falls back to the default")
 	require.EqualValues(t, 1, *list.Pagination.Total)
 	require.Equal(t, handle, list.List[0].Metadata.Name)
 	require.Nil(t, list.List[0].Spec.Openapi, "list rows leave out the OpenAPI spec")
 
-	updated := expectInto[gwspec.LlmProviderDocument](t, a.do(http.MethodPut, "/llm-providers/"+uid,
+	updated := expectInto[apiv1.LlmProviderDocument](t, a.do(http.MethodPut, "/llm-providers/"+uid,
 		llmProviderUpdate(handle, map[string]any{
 			"displayName": "Renamed",
 			"description": "changed",
@@ -84,7 +84,7 @@ func TestLLMRoutesProviderLifecycle(t *testing.T) {
 	require.Equal(t, "v1.0", updated.Spec.Version, "an omitted version keeps the stored one")
 	require.Equal(t, "/"+handle, updated.Spec.Context, "an omitted context keeps the stored one")
 
-	got := expectInto[gwspec.LlmProviderDocument](t, a.do(http.MethodGet, "/llm-providers/"+uid, nil), http.StatusOK)
+	got := expectInto[apiv1.LlmProviderDocument](t, a.do(http.MethodGet, "/llm-providers/"+uid, nil), http.StatusOK)
 	require.Equal(t, "Renamed", got.Spec.DisplayName)
 	require.Equal(t, "https://llm.example.com/v1", *got.Spec.Upstream.Main.Url)
 
@@ -103,19 +103,19 @@ func TestLLMRoutesProviderCatalogFlag(t *testing.T) {
 	body := llmProviderDoc(handle)
 	body["spec"].(map[string]any)["inCatalog"] = false
 
-	created := expectInto[gwspec.LlmProviderDocument](t, a.do(http.MethodPost, "/llm-providers", body), http.StatusCreated)
+	created := expectInto[apiv1.LlmProviderDocument](t, a.do(http.MethodPost, "/llm-providers", body), http.StatusCreated)
 	require.False(t, *created.Spec.InCatalog)
 	uid := *created.Metadata.Uid
 
-	updated := expectInto[gwspec.LlmProviderDocument](t, a.do(http.MethodPut, "/llm-providers/"+uid,
+	updated := expectInto[apiv1.LlmProviderDocument](t, a.do(http.MethodPut, "/llm-providers/"+uid,
 		llmProviderUpdate(handle, map[string]any{"inCatalog": true})), http.StatusOK)
 	require.True(t, *updated.Spec.InCatalog)
 
-	got := expectInto[gwspec.LlmProviderDocument](t, a.do(http.MethodGet, "/llm-providers/"+handle, nil), http.StatusOK)
+	got := expectInto[apiv1.LlmProviderDocument](t, a.do(http.MethodGet, "/llm-providers/"+handle, nil), http.StatusOK)
 	require.True(t, *got.Spec.InCatalog, "the catalog change is stored")
 
 	// The handle names the provider on update too, as it does on GET and DELETE.
-	byHandle := expectInto[gwspec.LlmProviderDocument](t, a.do(http.MethodPut, "/llm-providers/"+handle,
+	byHandle := expectInto[apiv1.LlmProviderDocument](t, a.do(http.MethodPut, "/llm-providers/"+handle,
 		llmProviderUpdate(handle, map[string]any{"inCatalog": false, "gateways": []string{}})), http.StatusOK)
 	require.False(t, *byHandle.Spec.InCatalog)
 	require.Equal(t, uid, *byHandle.Metadata.Uid)
@@ -133,19 +133,19 @@ func TestLLMRoutesProviderGatewaysPlacement(t *testing.T) {
 	require.Equal(t, gw.UUID.String(), created.Status.Gateways[0].GatewayId)
 	uid := *created.Metadata.Uid
 
-	deployments := expectInto[[]gwspec.LLMDeploymentResponse](t,
+	deployments := expectInto[[]apiv1.LLMDeploymentResponse](t,
 		a.do(http.MethodGet, "/llm-providers/"+handle+"/deployments", nil), http.StatusOK)
 	require.Len(t, deployments, 1)
 	require.Equal(t, gw.UUID.String(), deployments[0].GatewayId)
 
-	list := expectInto[gwspec.LLMProviderListResponse](t, a.do(http.MethodGet, "/llm-providers", nil), http.StatusOK)
+	list := expectInto[apiv1.LLMProviderListResponse](t, a.do(http.MethodGet, "/llm-providers", nil), http.StatusOK)
 	require.Equal(t, []string{gw.Name}, list.List[0].Spec.Gateways)
 
-	updated := expectInto[gwspec.LlmProviderDocument](t, a.do(http.MethodPut, "/llm-providers/"+uid,
+	updated := expectInto[apiv1.LlmProviderDocument](t, a.do(http.MethodPut, "/llm-providers/"+uid,
 		llmProviderUpdate(handle, map[string]any{"gateways": []string{}})), http.StatusOK)
 	require.Equal(t, "Provider "+handle, updated.Spec.DisplayName)
 
-	undeploying := expectInto[[]gwspec.LLMDeploymentResponse](t,
+	undeploying := expectInto[[]apiv1.LLMDeploymentResponse](t,
 		a.do(http.MethodGet, "/llm-providers/"+handle+"/deployments?status=UNDEPLOYING", nil), http.StatusOK)
 	require.Len(t, undeploying, 1, "the empty gateway list undeploys the provider")
 }
@@ -240,7 +240,7 @@ func TestLLMRoutesProviderCreateErrors(t *testing.T) {
 		})
 	}
 
-	list := expectInto[gwspec.LLMProviderListResponse](t, a.do(http.MethodGet, "/llm-providers", nil), http.StatusOK)
+	list := expectInto[apiv1.LLMProviderListResponse](t, a.do(http.MethodGet, "/llm-providers", nil), http.StatusOK)
 	require.EqualValues(t, 1, *list.Count, "no refused create is stored")
 }
 
@@ -292,7 +292,7 @@ func TestLLMRoutesProviderUpdateErrors(t *testing.T) {
 		})
 	}
 
-	got := expectInto[gwspec.LlmProviderDocument](t, a.do(http.MethodGet, path, nil), http.StatusOK)
+	got := expectInto[apiv1.LlmProviderDocument](t, a.do(http.MethodGet, path, nil), http.StatusOK)
 	require.Equal(t, "v1.0", got.Spec.Version, "no refused update is stored")
 	require.Equal(t, "openai", got.Spec.Template)
 }
@@ -345,7 +345,7 @@ func TestLLMRoutesProviderConsumers(t *testing.T) {
 	created := llmCreateProvider(t, a, handle)
 	uid := *created.Metadata.Uid
 
-	empty := expectInto[gwspec.LLMProviderConsumerListResponse](t,
+	empty := expectInto[apiv1.LLMProviderConsumerListResponse](t,
 		a.do(http.MethodGet, "/llm-providers/"+handle+"/consumers", nil), http.StatusOK)
 	require.Empty(t, empty.Consumers)
 
@@ -353,7 +353,7 @@ func TestLLMRoutesProviderConsumers(t *testing.T) {
 	proxy := llmCreateProxy(t, a, "llm-cons", uid, unique("px"))
 	gwtest.LLMConfig(t, a.db, a.org, agentID, a.defaultEnv(), llmProxyUUID(t, proxy))
 
-	consumers := expectInto[gwspec.LLMProviderConsumerListResponse](t,
+	consumers := expectInto[apiv1.LLMProviderConsumerListResponse](t,
 		a.do(http.MethodGet, "/llm-providers/"+uid+"/consumers", nil), http.StatusOK)
 	require.EqualValues(t, 1, consumers.Total)
 	require.Equal(t, "agent", consumers.Consumers[0].ConsumerType)
@@ -392,13 +392,13 @@ func TestLLMRoutesProviderUpdateDeploysAndDeleteUndeploys(t *testing.T) {
 	handle := unique("sync")
 	uid := *llmCreateProvider(t, a, handle).Metadata.Uid
 
-	updated := expectInto[gwspec.LlmProviderDocument](t, a.do(http.MethodPut, "/llm-providers/"+uid,
+	updated := expectInto[apiv1.LlmProviderDocument](t, a.do(http.MethodPut, "/llm-providers/"+uid,
 		llmProviderUpdate(handle, map[string]any{"gateways": []string{gw.Name}, "description": "placed"})), http.StatusOK)
 	require.Equal(t, []string{gw.Name}, updated.Spec.Gateways)
 	require.Len(t, updated.Status.Gateways, 1)
 	require.Equal(t, "placed", *updated.Spec.Description)
 
-	got := expectInto[gwspec.LlmProviderDocument](t, a.do(http.MethodGet, "/llm-providers/"+handle, nil), http.StatusOK)
+	got := expectInto[apiv1.LlmProviderDocument](t, a.do(http.MethodGet, "/llm-providers/"+handle, nil), http.StatusOK)
 	require.Equal(t, []string{gw.Name}, got.Spec.Gateways, "the placement is stored")
 
 	rec := a.do(http.MethodDelete, "/llm-providers/"+uid, nil)
@@ -423,7 +423,7 @@ func TestLLMRoutesProviderPlacementNeedsDeployScope(t *testing.T) {
 	rec = a.do(http.MethodPost, "/llm-providers", llmProviderDoc(unique("prov"), gw), writeOnly)
 	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
 
-	got := expectInto[gwspec.LlmProviderDocument](t, a.do(http.MethodGet, url, nil), http.StatusOK)
+	got := expectInto[apiv1.LlmProviderDocument](t, a.do(http.MethodGet, url, nil), http.StatusOK)
 	require.Equal(t, []string{gw}, got.Spec.Gateways, "a refused change leaves the placement alone")
 
 	// Without spec.gateways the write needs no deploy permission.
@@ -431,7 +431,7 @@ func TestLLMRoutesProviderPlacementNeedsDeployScope(t *testing.T) {
 	expect(t, a.do(http.MethodPost, "/llm-providers", llmProviderDoc(unique("prov")), writeOnly), http.StatusCreated)
 
 	withDeploy := withScopes(scope(gwperm.LLMProviderUpdate), scope(gwperm.LLMProviderRead), scope(gwperm.LLMProviderDeploy))
-	cleared := expectInto[gwspec.LlmProviderDocument](t,
+	cleared := expectInto[apiv1.LlmProviderDocument](t,
 		a.do(http.MethodPut, url, llmProviderDoc(handle, []string{}...), withDeploy), http.StatusOK)
 	require.Empty(t, cleared.Spec.Gateways)
 }

@@ -40,7 +40,7 @@ const mocks = {
 } as unknown as HttpMocks;
 
 const params = { orgName: "acme corp", projName: "p/1", agentName: "bot", envId: "dev" };
-const ENV = "/m/ai-gateway/agents/bot";
+const ENV = "/api/v1/agents/bot";
 const IN_PROJECT = { project: "p/1" };
 const proxy = { status: "DEPLOYED", gatewayUrl: "https://gw.example/a2a" };
 const card = { source: "external", status: "fetched", sourceUrl: "https://a.example/card" };

@@ -24,8 +24,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
-	"github.com/wso2/agent-manager/agent-manager-service/spec"
 )
 
 func TestValidateResourceName(t *testing.T) {
@@ -57,37 +57,37 @@ func TestValidateResourceDisplayName(t *testing.T) {
 }
 
 func TestValidateUpdatePayloads(t *testing.T) {
-	assert.NoError(t, ValidateProjectUpdatePayload(spec.UpdateProjectRequest{DisplayName: "P"}))
-	assert.Error(t, ValidateProjectUpdatePayload(spec.UpdateProjectRequest{}))
+	assert.NoError(t, ValidateProjectUpdatePayload(apiv1.UpdateProjectRequest{DisplayName: "P"}))
+	assert.Error(t, ValidateProjectUpdatePayload(apiv1.UpdateProjectRequest{}))
 
-	assert.NoError(t, ValidateAgentBasicInfoUpdatePayload(spec.UpdateAgentBasicInfoRequest{DisplayName: "A"}))
-	assert.EqualError(t, ValidateAgentBasicInfoUpdatePayload(spec.UpdateAgentBasicInfoRequest{}), "Agent display name cannot be empty")
+	assert.NoError(t, ValidateAgentBasicInfoUpdatePayload(apiv1.UpdateAgentBasicInfoRequest{DisplayName: "A"}))
+	assert.EqualError(t, ValidateAgentBasicInfoUpdatePayload(apiv1.UpdateAgentBasicInfoRequest{}), "Agent display name cannot be empty")
 	good := map[string]string{"team": "a"}
-	assert.NoError(t, ValidateAgentBasicInfoUpdatePayload(spec.UpdateAgentBasicInfoRequest{DisplayName: "A", Labels: &good}))
+	assert.NoError(t, ValidateAgentBasicInfoUpdatePayload(apiv1.UpdateAgentBasicInfoRequest{DisplayName: "A", Labels: &good}))
 	bad := map[string]string{"Bad Key": "a"}
-	err := ValidateAgentBasicInfoUpdatePayload(spec.UpdateAgentBasicInfoRequest{DisplayName: "A", Labels: &bad})
+	err := ValidateAgentBasicInfoUpdatePayload(apiv1.UpdateAgentBasicInfoRequest{DisplayName: "A", Labels: &bad})
 	require.Error(t, err)
 	assert.NotNil(t, httpx.IsValidationError(err), "a bad label is a validation error with its own message")
 }
 
 func TestValidateAgentCreatePayload(t *testing.T) {
-	external := spec.AgentType{Type: string(AgentTypeExternalAPI)}
-	base := func() spec.CreateAgentRequest {
-		return spec.CreateAgentRequest{
-			Name: "agent", DisplayName: "Agent", Provisioning: spec.Provisioning{Type: string(ExternalAgent)}, AgentType: &external,
+	external := apiv1.AgentType{Type: string(AgentTypeExternalAPI)}
+	base := func() apiv1.CreateAgentRequest {
+		return apiv1.CreateAgentRequest{
+			Name: "agent", DisplayName: "Agent", Provisioning: apiv1.Provisioning{Type: string(ExternalAgent)}, AgentType: &external,
 		}
 	}
 	assert.NoError(t, ValidateAgentCreatePayload(base()))
 
-	for name, mutate := range map[string]func(*spec.CreateAgentRequest){
-		"bad name":         func(r *spec.CreateAgentRequest) { r.Name = "Agent" },
-		"no display name":  func(r *spec.CreateAgentRequest) { r.DisplayName = "" },
-		"internal":         func(r *spec.CreateAgentRequest) { r.Provisioning.Type = string(InternalAgent) },
-		"no agent type":    func(r *spec.CreateAgentRequest) { r.AgentType = nil },
-		"unknown type":     func(r *spec.CreateAgentRequest) { r.AgentType = &spec.AgentType{Type: "robot"} },
-		"bad label":        func(r *spec.CreateAgentRequest) { r.Labels = &map[string]string{"": "x"} },
-		"internal type":    func(r *spec.CreateAgentRequest) { r.AgentType = &spec.AgentType{Type: string(AgentTypeAPI)} },
-		"has health check": func(r *spec.CreateAgentRequest) { r.HealthChecks = &spec.HealthChecks{} },
+	for name, mutate := range map[string]func(*apiv1.CreateAgentRequest){
+		"bad name":         func(r *apiv1.CreateAgentRequest) { r.Name = "Agent" },
+		"no display name":  func(r *apiv1.CreateAgentRequest) { r.DisplayName = "" },
+		"internal":         func(r *apiv1.CreateAgentRequest) { r.Provisioning.Type = string(InternalAgent) },
+		"no agent type":    func(r *apiv1.CreateAgentRequest) { r.AgentType = nil },
+		"unknown type":     func(r *apiv1.CreateAgentRequest) { r.AgentType = &apiv1.AgentType{Type: "robot"} },
+		"bad label":        func(r *apiv1.CreateAgentRequest) { r.Labels = &map[string]string{"": "x"} },
+		"internal type":    func(r *apiv1.CreateAgentRequest) { r.AgentType = &apiv1.AgentType{Type: string(AgentTypeAPI)} },
+		"has health check": func(r *apiv1.CreateAgentRequest) { r.HealthChecks = &apiv1.HealthChecks{} },
 	} {
 		req := base()
 		mutate(&req)
@@ -102,7 +102,7 @@ func TestValidateAgentCreatePayload(t *testing.T) {
 func TestValidateResourceNameRequest(t *testing.T) {
 	empty := ""
 	proj := "apps"
-	for _, ok := range []spec.ResourceNameRequest{
+	for _, ok := range []apiv1.ResourceNameRequest{
 		{DisplayName: "A", ResourceType: "agent", ProjectName: &proj},
 		{DisplayName: "A", ResourceType: "agent"},
 		{DisplayName: "P", ResourceType: "project"},
@@ -110,10 +110,10 @@ func TestValidateResourceNameRequest(t *testing.T) {
 	} {
 		assert.NoError(t, ValidateResourceNameRequest(ok), ok.ResourceType)
 	}
-	assert.EqualError(t, ValidateResourceNameRequest(spec.ResourceNameRequest{ResourceType: "agent"}),
+	assert.EqualError(t, ValidateResourceNameRequest(apiv1.ResourceNameRequest{ResourceType: "agent"}),
 		"invalid resource display name: Resource display name cannot be empty")
-	assert.EqualError(t, ValidateResourceNameRequest(spec.ResourceNameRequest{DisplayName: "x", ResourceType: "planet"}), "invalid resource type")
-	assert.EqualError(t, ValidateResourceNameRequest(spec.ResourceNameRequest{DisplayName: "x", ResourceType: "agent", ProjectName: &empty}),
+	assert.EqualError(t, ValidateResourceNameRequest(apiv1.ResourceNameRequest{DisplayName: "x", ResourceType: "planet"}), "invalid resource type")
+	assert.EqualError(t, ValidateResourceNameRequest(apiv1.ResourceNameRequest{DisplayName: "x", ResourceType: "agent", ProjectName: &empty}),
 		"projectName cannot be empty for agent resource type")
 }
 

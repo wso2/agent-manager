@@ -185,7 +185,7 @@ agent_key() {
 # Mints a read token for the smoke agent: OUT_JWT. Its queryUrl goes to
 # $DIR/query-url.
 read_token() {
-  api -X POST "$API/m/observability/read-token" -d "{\"project\":\"$P\",\"agent\":\"$AG\"}" >/dev/null
+  api -X POST "$API/api/v1/observability/read-token" -d "{\"project\":\"$P\",\"agent\":\"$AG\"}" >/dev/null
   jq -r '.token // empty' "$BODY" > "$1"
   jq -r '.queryUrl // empty' "$BODY" > "$DIR/query-url"
   : > "$BODY"
@@ -382,7 +382,7 @@ dropped() {
 # --- The agent ---------------------------------------------------------------------
 signin
 if [ -s "$DIR/signin.h" ]; then check login ok ok; else check login ok "no token (is AUTH_MODE file?)"; exit 1; fi
-check setup 200 "$(api "$API/m/observability/setup")"
+check setup 200 "$(api "$API/api/v1/observability/setup")"
 check setup-otlp-endpoint "$OTLP" "$(jq -r '.otlpEndpoint' "$BODY")"
 check setup-query-url "$QUERY" "$(jq -r '.queryUrl' "$BODY")"
 check project-create 202 "$(api -X POST "$API/api/v1/projects" \
@@ -400,7 +400,7 @@ check read-token-query-url "$QUERY" "$(cat "$DIR/query-url")"
 bearer "$DIR/read.jwt" "$DIR/read.h"
 T0=$(date +%s)
 WINDOW="startTime=$(iso $((T0 - 600)))&endTime=$(iso $((T0 + 3600)))"
-check no-trace-routes-on-amp 404 "$(api "$API/m/observability/traces?project=$P&agent=$AG&$WINDOW")"
+check no-trace-routes-on-amp 404 "$(api "$API/api/v1/observability/traces?project=$P&agent=$AG&$WINDOW")"
 
 # --- A span from the agent's own SDK, read with a read token ---------------------------
 TRACE=$(openssl rand -hex 16)

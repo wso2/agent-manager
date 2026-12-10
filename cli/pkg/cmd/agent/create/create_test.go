@@ -30,7 +30,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
 	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 	"github.com/wso2/agent-manager/cli/pkg/clients/observersvc"
 	"github.com/wso2/agent-manager/cli/pkg/clierr"
@@ -131,12 +130,12 @@ func testCreateCmd(t *testing.T, ios *iostreams.IOStreams, clientFn func(context
 		IOStreams:    ios,
 		AgentManager: clientFn,
 		// The gateway's routes are served by the same test router.
-		AIGateway: func(ctx context.Context) (*aigateway.ClientWithResponses, error) {
+		AIGateway: func(ctx context.Context) (*amsvc.ClientWithResponses, error) {
 			core, err := clientFn(ctx)
 			if err != nil {
 				return nil, err
 			}
-			return aigateway.NewClientWithResponses(core.ClientInterface.(*amsvc.Client).Server)
+			return amsvc.NewClientWithResponses(core.ClientInterface.(*amsvc.Client).Server)
 		},
 		Observer: func(context.Context) (*observersvc.Client, error) {
 			if observerURL == "" {
@@ -179,7 +178,7 @@ func decodeEnvelope(t *testing.T, raw string) map[string]any {
 }
 
 func agentResponse() amsvc.AgentDocument {
-	return testAgentDoc("my-agent", "My Agent", "test", amsvc.AgentType{Type: "agent-api"}, amsvc.ProvisioningTypeInternal)
+	return testAgentDoc("my-agent", "My Agent", "test", amsvc.AgentType{Type: "agent-api"}, amsvc.Internal)
 }
 
 func buildpackArgs() []string {
@@ -528,7 +527,7 @@ func TestCreate_External_Text(t *testing.T) {
 		},
 		"/agents": {
 			Status: 202,
-			Body:   testAgentDoc("testing", "Testing", "dssdf", amsvc.AgentType{Type: "external-agent-api"}, amsvc.ProvisioningTypeExternal),
+			Body:   testAgentDoc("testing", "Testing", "dssdf", amsvc.AgentType{Type: "external-agent-api"}, amsvc.External),
 		},
 	}
 	clientFn, captured, cleanup := newTestRouter(t, routes)
@@ -595,7 +594,7 @@ func TestCreate_External_JSON(t *testing.T) {
 		},
 		"/agents": {
 			Status: 202,
-			Body:   testAgentDoc("testing", "Testing", "", amsvc.AgentType{Type: "external-agent-api"}, amsvc.ProvisioningTypeExternal),
+			Body:   testAgentDoc("testing", "Testing", "", amsvc.AgentType{Type: "external-agent-api"}, amsvc.External),
 		},
 	}
 	clientFn, _, cleanup := newTestRouter(t, routes)
@@ -638,7 +637,7 @@ func TestCreate_External_NoTraceService(t *testing.T) {
 		},
 		"/agents": {
 			Status: 202,
-			Body:   testAgentDoc("testing", "Testing", "", amsvc.AgentType{Type: "external-agent-api"}, amsvc.ProvisioningTypeExternal),
+			Body:   testAgentDoc("testing", "Testing", "", amsvc.AgentType{Type: "external-agent-api"}, amsvc.External),
 		},
 	}
 	args := []string{
@@ -700,7 +699,7 @@ func TestCreate_External_TokenWithoutEnvironment(t *testing.T) {
 		},
 		"/agents": {
 			Status: 202,
-			Body:   testAgentDoc("testing", "Testing", "", amsvc.AgentType{Type: "external-agent-api"}, amsvc.ProvisioningTypeExternal),
+			Body:   testAgentDoc("testing", "Testing", "", amsvc.AgentType{Type: "external-agent-api"}, amsvc.External),
 		},
 	}
 	clientFn, captured, cleanup := newTestRouter(t, routes)
@@ -737,7 +736,7 @@ func TestCreate_External_TokenFailure_WarnsAndSucceeds(t *testing.T) {
 		},
 		"/agents": {
 			Status: 202,
-			Body:   testAgentDoc("testing", "Testing", "", amsvc.AgentType{Type: "external-agent-api"}, amsvc.ProvisioningTypeExternal),
+			Body:   testAgentDoc("testing", "Testing", "", amsvc.AgentType{Type: "external-agent-api"}, amsvc.External),
 		},
 	}
 	clientFn, _, cleanup := newTestRouter(t, routes)
@@ -784,7 +783,7 @@ func TestCreate_External_TokenFailure_TextMode(t *testing.T) {
 		},
 		"/agents": {
 			Status: 202,
-			Body:   testAgentDoc("testing", "Testing", "", amsvc.AgentType{Type: "external-agent-api"}, amsvc.ProvisioningTypeExternal),
+			Body:   testAgentDoc("testing", "Testing", "", amsvc.AgentType{Type: "external-agent-api"}, amsvc.External),
 		},
 	}
 	clientFn, _, cleanup := newTestRouter(t, routes)
@@ -821,7 +820,7 @@ func externalA2AAgentRoutes() map[string]routeResponse {
 		},
 		"/agents": {
 			Status: 202,
-			Body:   testAgentDoc("testing", "Testing", "", amsvc.AgentType{Type: "external-agent-api"}, amsvc.ProvisioningTypeExternal),
+			Body:   testAgentDoc("testing", "Testing", "", amsvc.AgentType{Type: "external-agent-api"}, amsvc.External),
 		},
 	}
 }

@@ -34,7 +34,7 @@ vi.mock("../../shared/utils", async (importOriginal) => ({
   httpDELETE: vi.fn(),
 }));
 
-const PLANS = "/m/ai-hub/subscription-plans";
+const PLANS = "/api/v1/subscription-plans";
 const getToken = async () => "jwt";
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const DOC = { apiVersion: "ai-control-plane.choreolabs.com/v1", kind: "SubscriptionPlan" };

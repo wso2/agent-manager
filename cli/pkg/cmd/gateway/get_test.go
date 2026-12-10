@@ -22,12 +22,12 @@ import (
 	"strings"
 	"testing"
 
-	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
+	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 )
 
 func TestGet_SuccessJSON(t *testing.T) {
 	io, out, _ := newTestIO()
-	gw := sampleGateway("edge", "11111111-1111-1111-1111-111111111111", aigateway.GatewayTypeBOTH)
+	gw := sampleGateway("edge", "11111111-1111-1111-1111-111111111111", amsvc.GatewayTypeBOTH)
 	clientFn, captured, closeFn := newTestClient(t, http.StatusOK, gw)
 	defer closeFn()
 
@@ -52,7 +52,7 @@ func TestGet_AcceptsUUIDAndName(t *testing.T) {
 	for _, identifier := range []string{"edge", "11111111-1111-1111-1111-111111111111"} {
 		io, _, _ := newTestIO()
 		clientFn, captured, closeFn := newTestClient(t, http.StatusOK,
-			sampleGateway("edge", "11111111-1111-1111-1111-111111111111", aigateway.GatewayTypeBOTH))
+			sampleGateway("edge", "11111111-1111-1111-1111-111111111111", amsvc.GatewayTypeBOTH))
 
 		err := runGet(context.Background(), &GetOptions{
 			IO: io, Client: clientFn, Org: "acme", Scope: baseScope(), Gateway: identifier,
@@ -70,7 +70,7 @@ func TestGet_AcceptsUUIDAndName(t *testing.T) {
 func TestGet_TextOutputShowsUUIDAndType(t *testing.T) {
 	io, out, _ := newTextTestIO(true)
 	clientFn, _, closeFn := newTestClient(t, http.StatusOK,
-		sampleGateway("edge", "11111111-1111-1111-1111-111111111111", aigateway.GatewayTypeEGRESS))
+		sampleGateway("edge", "11111111-1111-1111-1111-111111111111", amsvc.GatewayTypeEGRESS))
 	defer closeFn()
 
 	if err := runGet(context.Background(), &GetOptions{

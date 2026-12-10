@@ -139,7 +139,7 @@ var _ = Describe("MCP Proxy Lifecycle", Label("mcp-proxy"), Ordered, func() {
 	})
 
 	It("should manage the proxy's tool scopes", func() {
-		scopes := fmt.Sprintf("/m/ai-gateway/mcp-proxies/%s/scopes", proxyID)
+		scopes := fmt.Sprintf("/api/v1/mcp-proxies/%s/scopes", proxyID)
 		// A scope is named by metadata.name: the action. Renaming one means delete + create.
 		scopeDoc := func(action, description string, tools []string) framework.MCPProxyScopeDocument {
 			return framework.MCPProxyScopeDocument{
@@ -184,7 +184,7 @@ var _ = Describe("MCP Proxy Lifecycle", Label("mcp-proxy"), Ordered, func() {
 	})
 
 	It("should list the policies an MCP proxy can use", func() {
-		policies := framework.CallObj(Default, Client, http.MethodGet, "/m/ai-gateway/mcp-proxies/policies", nil, http.StatusOK)
+		policies := framework.CallObj(Default, Client, http.MethodGet, "/api/v1/mcp-proxies/policies", nil, http.StatusOK)
 		Expect(policies["count"]).To(BeNumerically(">", 0))
 	})
 

@@ -79,7 +79,7 @@ Run these in `agent-manager-service`:
 | The OpenAPI spec | `make spec` |
 | Wiring in `wiring/wire.go` or `modules/aigateway/gwwire/wire.go` | `make wire` (regenerates both) |
 | A repository or client interface | `make mocks` (needs moq v0.5.3 from `make tools`) |
-| The database schema in `db_migrations/schema/lite.yaml`, or a module's in `modules/<dir>/schema/` (the module name without dashes) | `make schema`, which regenerates the SQLite and PostgreSQL migrations |
+| The database schema in `db_migrations/schema/001_baseline.yaml`, or a module's in `modules/<dir>/schema/` (the module name without dashes) | `make schema`, which regenerates the SQLite and PostgreSQL migrations |
 | Anything you want to run outside Compose | `make build` (`bin/amp`, `bin/amp-core`; run `make console-embed` first to include the console) |
 
 CI fails if generated code is out of date (`make codegenfmt-check`). Commit the generated files with your change.
@@ -102,7 +102,7 @@ pnpm lint
 pnpm build
 ```
 
-[console/UX_GUIDELINES.md](../console/UX_GUIDELINES.md) covers page layout and wording. Components come from Oxygen UI. Pages belong to UI modules; which ones show is decided by the API (`GET /api/v1/ui-manifest`), so a new page is also listed in its backend module's manifest ([console/AGENTS.md](../console/AGENTS.md)).
+[console/UX_GUIDELINES.md](../console/UX_GUIDELINES.md) covers page layout and wording. Components come from Oxygen UI. Pages belong to UI modules; which ones run follows the modules that are on (`GET /api/v1/config`'s `modules`), so a new page needs only its UI module's `serverModule` ([console/AGENTS.md](../console/AGENTS.md)).
 
 ### Observer and CLI
 
@@ -110,7 +110,7 @@ Both are plain Go modules. Run `go build ./... && go test ./...` in `agent-manag
 
 ### Diagrams
 
-The architecture and data-model diagrams are generated. Edit the generators in [docs/amp-lite/src](amp-lite/src) and run `docs/amp-lite/src/render.sh` (it needs Python 3 and Google Chrome). It also regenerates the ER diagram in `agent-manager-service/docs/database-er.md` from `lite.yaml`, so run it after a schema change.
+The architecture and data-model diagrams are generated. Edit the generators in [docs/amp-lite/src](amp-lite/src) and run `docs/amp-lite/src/render.sh` (it needs Python 3 and Google Chrome). It also regenerates the ER diagram in `agent-manager-service/docs/database-er.md` from `001_baseline.yaml`, so run it after a schema change.
 
 ## Tests
 

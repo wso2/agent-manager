@@ -19,7 +19,7 @@ package cmdutil
 import (
 	"context"
 
-	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
+	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 	"github.com/wso2/agent-manager/cli/pkg/clierr"
 )
 
@@ -36,11 +36,11 @@ const gatewayPageLimit = int32(100)
 // gathered before it. Callers that need the complete set must treat a non-nil error
 // as fatal; a best-effort caller such as shell completion can still use the partial
 // result, which beats offering nothing when a later page times out.
-func ListAllGateways(ctx context.Context, client *aigateway.ClientWithResponses, org string) ([]aigateway.GatewayDocument, error) {
-	var all []aigateway.GatewayDocument
+func ListAllGateways(ctx context.Context, client *amsvc.ClientWithResponses, org string) ([]amsvc.GatewayDocument, error) {
+	var all []amsvc.GatewayDocument
 	for {
 		limit, offset := gatewayPageLimit, int32(len(all))
-		resp, err := client.ListGatewaysWithResponse(ctx, &aigateway.ListGatewaysParams{
+		resp, err := client.ListGatewaysWithResponse(ctx, &amsvc.ListGatewaysParams{
 			Limit:  &limit,
 			Offset: &offset,
 		})

@@ -26,7 +26,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 )
 
 const llmTemplatesPath = "/llm-provider-templates"
@@ -46,12 +46,12 @@ func TestLLMRoutesTemplateLifecycle(t *testing.T) {
 	a := newRouteAPI(t)
 	handle := unique("custom-tpl")
 
-	before := expectInto[gwspec.LLMProviderTemplateListResponse](t, a.do(http.MethodGet, llmTemplatesPath, nil), http.StatusOK)
+	before := expectInto[apiv1.LLMProviderTemplateListResponse](t, a.do(http.MethodGet, llmTemplatesPath, nil), http.StatusOK)
 	require.NotEmpty(t, before.List, "the built-in templates are listed")
 	require.EqualValues(t, len(before.List), *before.Count)
 	require.EqualValues(t, len(before.List), *before.Pagination.Total)
 
-	created := expectInto[gwspec.LlmProviderTemplateDocument](t, a.do(http.MethodPost, llmTemplatesPath, llmTemplateDoc(handle, map[string]any{
+	created := expectInto[apiv1.LlmProviderTemplateDocument](t, a.do(http.MethodPost, llmTemplatesPath, llmTemplateDoc(handle, map[string]any{
 		"displayName": "Custom", "description": "a custom template",
 		"metadata": map[string]any{"endpointUrl": "https://llm.example.com/v1"},
 	})), http.StatusCreated)
@@ -62,7 +62,7 @@ func TestLLMRoutesTemplateLifecycle(t *testing.T) {
 	require.NotNil(t, created.Spec.Metadata)
 	require.Equal(t, "https://llm.example.com/v1", *created.Spec.Metadata.EndpointUrl)
 
-	after := expectInto[gwspec.LLMProviderTemplateListResponse](t,
+	after := expectInto[apiv1.LLMProviderTemplateListResponse](t,
 		a.do(http.MethodGet, llmTemplatesPath+"?limit=500&offset=-3", nil), http.StatusOK)
 	require.EqualValues(t, *before.Pagination.Total+1, *after.Pagination.Total)
 	require.EqualValues(t, 100, *after.Pagination.Limit, "the limit is capped")
@@ -73,11 +73,11 @@ func TestLLMRoutesTemplateLifecycle(t *testing.T) {
 	}
 	require.Contains(t, names, handle)
 
-	got := expectInto[gwspec.LlmProviderTemplateDocument](t, a.do(http.MethodGet, llmTemplatesPath+"/"+handle, nil), http.StatusOK)
+	got := expectInto[apiv1.LlmProviderTemplateDocument](t, a.do(http.MethodGet, llmTemplatesPath+"/"+handle, nil), http.StatusOK)
 	require.Equal(t, *created.Metadata.Uid, *got.Metadata.Uid)
 
 	// A PUT replaces the spec: the description it leaves out is cleared.
-	updated := expectInto[gwspec.LlmProviderTemplateDocument](t, a.do(http.MethodPut, llmTemplatesPath+"/"+handle,
+	updated := expectInto[apiv1.LlmProviderTemplateDocument](t, a.do(http.MethodPut, llmTemplatesPath+"/"+handle,
 		llmTemplateDoc(handle, map[string]any{"displayName": "Renamed"})), http.StatusOK)
 	require.Equal(t, "Renamed", updated.Spec.DisplayName)
 	require.Nil(t, updated.Spec.Description)
@@ -116,7 +116,7 @@ func TestLLMRoutesTemplateInUseIsNotDeleted(t *testing.T) {
 func TestLLMRoutesTemplateBuiltInIsReadOnly(t *testing.T) {
 	a := newRouteAPI(t)
 
-	got := expectInto[gwspec.LlmProviderTemplateDocument](t, a.do(http.MethodGet, llmTemplatesPath+"/openai", nil), http.StatusOK)
+	got := expectInto[apiv1.LlmProviderTemplateDocument](t, a.do(http.MethodGet, llmTemplatesPath+"/openai", nil), http.StatusOK)
 	require.Equal(t, "openai", got.Metadata.Name)
 
 	mine := llmTemplateDoc("openai", map[string]any{"displayName": "Mine"})
