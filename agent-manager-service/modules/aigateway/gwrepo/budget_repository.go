@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -102,9 +103,15 @@ func (r *budgetRepository) CreateManyForControlPlane(ctx context.Context, budget
 	if len(budgets) != len(names) {
 		return fmt.Errorf("got %d budgets and %d names", len(budgets), len(names))
 	}
+	// In name order, so two bulk creates of the same new names cannot each hold one the other waits for.
+	order := make([]int, len(names))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortFunc(order, func(a, b int) int { return strings.Compare(names[a], names[b]) })
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		for i, b := range budgets {
-			if err := createControlPlaneBudget(tx, b, names[i]); err != nil {
+		for _, i := range order {
+			if err := createControlPlaneBudget(tx, budgets[i], names[i]); err != nil {
 				return err
 			}
 		}

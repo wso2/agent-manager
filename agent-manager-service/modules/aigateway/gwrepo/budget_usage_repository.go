@@ -517,6 +517,9 @@ func latestPeriods(rows []gwmodels.BudgetUsage) []gwmodels.BudgetUsage {
 }
 
 func (r *budgetUsageRepository) ForBudgets(ctx context.Context, ouID string, budgetIDs []uuid.UUID) ([]gwmodels.BudgetUsage, error) {
+	if ouID == "" {
+		return nil, errNoOrganization
+	}
 	rows := []gwmodels.BudgetUsage{}
 	for _, chunk := range dbx.Chunks(budgetIDs) {
 		var page []gwmodels.BudgetUsage
