@@ -117,7 +117,7 @@ amctl login --url http://localhost:9000 --name local --username admin
 
 It asks for the password; in scripts, pipe it in with `--password-stdin`. File-based login issues no refresh token, so when the session ends (8 hours by default) run `amctl login` again; it remembers the instance and the username.
 
-To sign the API, `amctl` and MCP clients in through another OpenID Connect provider, set `idp.issuer` and `idp.audience`; its tokens must carry `ouId` and `ouHandle`. Permissions are scopes: `amp:<resource>:<action>` for the core's and `amp:<module>:<resource>:<action>` for a module's, every part snake_case. See [Connecting another identity provider](../deployments/standalone/README.md#connecting-another-identity-provider).
+To sign the API, `amctl` and MCP clients in through another OpenID Connect provider, set `idp.issuer` and `idp.audience`; its tokens must carry `ouId` and `ouHandle`. Permissions are scopes: `amp:<resource>:<action>` for the core's and `amp:<module>:<resource>:<action>` (or `amp:<module>:<action>` for a permission with no resource) for a module's, every part snake_case, with `<module>` the module name with `-` replaced by `_`. See [Connecting another identity provider](../deployments/standalone/README.md#connecting-another-identity-provider).
 
 ## Register an agent
 

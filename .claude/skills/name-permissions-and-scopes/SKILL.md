@@ -95,8 +95,7 @@ Core audit actions (`role:grant-permission`, `group:add-member`, `agent-identity
 A rename breaks every issued token and every saved scope list, so treat it as an upgrade step:
 1. Change every place listed above in the same PR, including the docs, the samples and the `.env.example` files. Search for the old name across the whole repo, not only Go files.
 2. Search the tests for the old full names (`audit.BuildEvent(ctx, "...")`, `record("...")`, the e2e `r.Action == "..."` checks).
-3. Add an old → new line to the upgrade notes in `docs/user-guide.md`: re-run `amp init thunder` (it's additive), update `console.auth_scopes`, and log in again for fresh tokens.
-4. Put the full old → new mapping in the PR description.
+3. Put the full old → new mapping in the PR description, and in the release notes of the release that ships it, with the upgrade steps: run `amp init thunder` again and apply its output (on the Compose stack, `make up` reruns `amp-init` and `thunder-setup`; both are additive), update `console.auth_scopes` if it is set, and sign in again for fresh tokens.
 
 ## Common mistakes
 
