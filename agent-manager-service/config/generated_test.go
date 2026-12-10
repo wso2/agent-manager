@@ -28,7 +28,7 @@ func TestGeneratedFallback(t *testing.T) {
 	reloadAfter(t)
 	dir := t.TempDir()
 	t.Setenv("AMP_SECRETS_DIR", dir)
-	unset(t, "IDP_CLIENT_SECRET", "AMP_API_CLIENT_SECRET", "LOG_LEVEL")
+	unset(t, "IDP_CLIENT_SECRET", "LOG_LEVEL")
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "amp-api-client-secret"), []byte("generated\n"), 0o600))
 	require.NoError(t, loadWith(t, "server: {port: 8080}\n"))
 
@@ -55,7 +55,7 @@ func TestGeneratedFallback(t *testing.T) {
 func TestGeneratedMissingFile(t *testing.T) {
 	reloadAfter(t)
 	t.Setenv("AMP_SECRETS_DIR", t.TempDir())
-	unset(t, "IDP_CLIENT_SECRET", "AMP_API_CLIENT_SECRET")
+	unset(t, "IDP_CLIENT_SECRET")
 	require.NoError(t, loadWith(t, "server: {port: 8080}\n"))
 	assert.Equal(t, "", Value("IDP_CLIENT_SECRET"), "no file and no value: unset, not the old literal default")
 }
@@ -65,7 +65,7 @@ func TestGeneratedMissingFile(t *testing.T) {
 func TestEmptyEnvDoesNotHideFileSecret(t *testing.T) {
 	reloadAfter(t)
 	t.Setenv("AMP_SECRETS_DIR", t.TempDir())
-	unset(t, "AMP_API_CLIENT_SECRET", "IDP_CLIENT_SECRET_FILE")
+	unset(t, "IDP_CLIENT_SECRET_FILE")
 	t.Setenv("IDP_CLIENT_SECRET", "")
 	require.NoError(t, loadWith(t, "idp: {client_secret: from-yaml}\n"))
 	assert.Equal(t, "from-yaml", Value("IDP_CLIENT_SECRET"))
@@ -76,7 +76,7 @@ func TestEmptyEnvDoesNotHideFileSecret(t *testing.T) {
 func TestEmptySecretFileDoesNotHideFileSecret(t *testing.T) {
 	reloadAfter(t)
 	t.Setenv("AMP_SECRETS_DIR", t.TempDir())
-	unset(t, "AMP_API_CLIENT_SECRET", "IDP_CLIENT_SECRET")
+	unset(t, "IDP_CLIENT_SECRET")
 	t.Setenv("IDP_CLIENT_SECRET_FILE", secretFile(t, "\n"))
 	require.NoError(t, loadWith(t, "idp: {client_secret: from-yaml}\n"))
 	assert.Equal(t, "from-yaml", Value("IDP_CLIENT_SECRET"))
@@ -88,7 +88,7 @@ func TestGeneratedUnreadableFileFailsLoad(t *testing.T) {
 	reloadAfter(t)
 	dir := t.TempDir()
 	t.Setenv("AMP_SECRETS_DIR", dir)
-	unset(t, "IDP_CLIENT_SECRET", "AMP_API_CLIENT_SECRET", "IDP_CLIENT_SECRET_FILE")
+	unset(t, "IDP_CLIENT_SECRET", "IDP_CLIENT_SECRET_FILE")
 	require.NoError(t, os.Mkdir(filepath.Join(dir, "amp-api-client-secret"), 0o700))
 	err := loadWith(t, "server: {port: 8080}\n")
 	require.Error(t, err)
@@ -101,7 +101,7 @@ func TestUnreadableSecretFileDoesNotFallBack(t *testing.T) {
 	reloadAfter(t)
 	dir := t.TempDir()
 	t.Setenv("AMP_SECRETS_DIR", dir)
-	unset(t, "IDP_CLIENT_SECRET", "AMP_API_CLIENT_SECRET", "IDP_CLIENT_SECRET_FILE")
+	unset(t, "IDP_CLIENT_SECRET", "IDP_CLIENT_SECRET_FILE")
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "amp-api-client-secret"), []byte("generated"), 0o600))
 	require.NoError(t, loadWith(t, "server: {port: 8080}\n"))
 

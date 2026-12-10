@@ -53,7 +53,6 @@ type Config struct {
 	IsLocalDevEnv bool
 
 	// Default Chat API configuration
-	DefaultChatAPI DefaultChatAPIConfig
 	// DefaultOrg is the organization created at startup, so a fresh install
 	// lists one before anything has been written to it.
 	DefaultOrg DefaultOrgConfig
@@ -93,9 +92,6 @@ type Config struct {
 	// IDP OAuth2 client credentials for service-to-service auth
 	IDP IDPConfig
 
-	// GitHub configuration for repository API access
-	GitHub GitHubConfig
-
 	// OrgNamespace names the org the ThunderID instances are addressed by
 	// (release name, namespace, host). The deployment runs a single one.
 	OrgNamespace string
@@ -132,9 +128,6 @@ type Config struct {
 	// re-registered, a handle-based allowlist would silently hand
 	// platform-admin access to whoever claims it next. The OU ID does not move.
 	PlatformAdminOUID string
-
-	// TLS Configurations
-	TLSConfig TLSConfig
 
 	// Audit configures the audit trail.
 	Audit AuditConfig
@@ -206,11 +199,6 @@ type AuditConfig struct {
 	FlushIntervalMs int
 }
 
-type TLSConfig struct {
-	// EnableTLS indicates whether TLS is enabled for the server
-	EnableTLS bool
-}
-
 // SecretManagerConfig holds secret manager client configuration
 type SecretManagerConfig struct {
 	// Provider is the secret store provider name (e.g., "inhouse")
@@ -224,13 +212,6 @@ type SecretManagerConfig struct {
 	VaultReaders string
 	// VaultBindLocalRows enables row binding after the mixed-version and rollback window.
 	VaultBindLocalRows bool
-}
-
-// GitHubConfig holds GitHub API configuration
-type GitHubConfig struct {
-	// Token is a GitHub Personal Access Token for API authentication (optional but recommended)
-	// Without a token, rate limit is 60 requests/hour; with token, 5000 requests/hour
-	Token string `json:"-"`
 }
 
 type IDPConfig struct {
@@ -391,11 +372,6 @@ type DbConfigs struct {
 	MaxOpenCount       *int64 // <= 0 means unlimited
 	MaxLifetimeSeconds *int64 // maximum amount of time a connection may be reused
 	MaxIdleTimeSeconds *int64
-}
-
-type DefaultChatAPIConfig struct {
-	DefaultHTTPPort int32
-	DefaultBasePath string
 }
 
 // JWTSigningConfig holds configuration for JWT token generation

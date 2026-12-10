@@ -47,7 +47,7 @@ func TestEverySettingIsDocumented(t *testing.T) {
 	}
 	var missing, stale []string
 	for _, k := range known {
-		if !documented[k] && !strings.HasPrefix(k, config.ModulePrefix) && !config.IsOldName(k) {
+		if !documented[k] && !strings.HasPrefix(k, config.ModulePrefix) {
 			missing = append(missing, k)
 		}
 	}

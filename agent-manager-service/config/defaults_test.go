@@ -51,26 +51,6 @@ func TestDataDirDefaults(t *testing.T) {
 	assert.Equal(t, "/run/amp-secrets", SecretsDir())
 }
 
-func TestAliasFallback(t *testing.T) {
-	reloadAfter(t)
-	unset(t, "SERVER_PUBLIC_URL", "AMP_PUBLIC_URL", "THUNDER_BASE_URL", "THUNDER_PUBLIC_URL")
-	t.Setenv("THUNDER_CLIENT_SECRET", "s")
-
-	t.Setenv("AMP_PUBLIC_URL", "http://old.example")
-	require.NoError(t, loadWith(t, "log_level: INFO\n"))
-	assert.Equal(t, "http://old.example", Value("SERVER_PUBLIC_URL"), "the old name still works")
-
-	t.Setenv("SERVER_PUBLIC_URL", "http://new.example")
-	assert.Equal(t, "http://new.example", Value("SERVER_PUBLIC_URL"), "the canonical name wins")
-
-	unset(t, "AMP_PUBLIC_URL", "SERVER_PUBLIC_URL")
-	require.NoError(t, loadWith(t, "thunder: {public_url: http://thunder.example}\n"))
-	assert.Equal(t, "http://thunder.example", Value("THUNDER_BASE_URL"), "an old name in amp.yaml works")
-	fileMu.Lock()
-	defer fileMu.Unlock()
-	assert.Empty(t, unknownKeys(map[string]string{"THUNDER_PUBLIC_URL": "x"}), "an old name is not a typo")
-}
-
 func TestDerivedDefaults(t *testing.T) {
 	reloadAfter(t)
 	unset(t, "KEY_MANAGER_JWKS_URL", "KEY_MANAGER_ISSUER", "KEY_MANAGER_AUDIENCE",

@@ -17,8 +17,8 @@ A value in `amp.yaml` can be a reference: `${env:NAME}` or `${file:/path}`, opti
 
 | Setting | amp.yaml | Default | Description |
 |---|---|---|---|
-| `SERVER_PUBLIC_URL` | `server.public_url` |  | Where browsers and clients reach the API and the console. Several defaults are worked out from it. Also read as `AMP_PUBLIC_URL`. |
-| `THUNDER_BASE_URL` | `thunder.base_url` |  | The bundled ThunderID as browsers see it; the issuer of its tokens, and the identity provider when IDP_ISSUER is unset. Also read as `THUNDER_PUBLIC_URL`. |
+| `SERVER_PUBLIC_URL` | `server.public_url` |  | Where browsers and clients reach the API and the console. Several defaults are worked out from it. |
+| `THUNDER_BASE_URL` | `thunder.base_url` |  | The bundled ThunderID as browsers see it; the issuer of its tokens, and the identity provider when IDP_ISSUER is unset. |
 | `INTERNAL_SERVER_PUBLIC_URL` | `internal.server_public_url` |  | The origin module workloads reach the internal server at; empty means each request's own origin. |
 | `CORS_ALLOWED_ORIGIN` | `cors.allowed_origin` | `http://localhost:3000` | Origin allowed to call the API from a browser (the dev console). |
 
@@ -41,7 +41,6 @@ A value in `amp.yaml` can be a reference: `${env:NAME}` or `${file:/path}`, opti
 | `HTTP_IDLE_TIMEOUT_SECONDS` | `http.idle_timeout_seconds` | `60` | API idle timeout. |
 | `HTTP_MAX_HEADER_BYTES` | `http.max_header_bytes` | `65536` | Largest request header the API accepts. |
 | `HEALTH_CHECK_TIMEOUT_SECONDS` | `health.check_timeout_seconds` | `5` | How long /healthz waits on its checks. |
-| `TLS_ENABLED` | `tls.enabled` | `false` | Read but not used by the server; the internal server has INTERNAL_SERVER_TLS_ENABLED. |
 
 ## Database
 
@@ -101,10 +100,10 @@ A value in `amp.yaml` can be a reference: `${env:NAME}` or `${file:/path}`, opti
 | Setting | amp.yaml | Default | Description |
 |---|---|---|---|
 | `THUNDER_RESOLVE_TO_HOST` | `thunder.resolve_to_host` |  | host:port the API dials ThunderID at (a container name), while THUNDER_BASE_URL stays the issuer. |
-| `THUNDER_CLIENT_ID` | `thunder.client_id` | `amp-system-client` | ThunderID client the API administers it with. Also read as `AMP_SYSTEM_CLIENT_ID`. |
-| `THUNDER_CLIENT_SECRET` | `thunder.client_secret` | `generated` | Its secret. Also read as `AMP_SYSTEM_CLIENT_SECRET`. **Secret.** |
-| `IDP_CLIENT_ID` | `idp.client_id` | `amp-api-client` | The client amp init registers for API automation (client credentials). Also read as `AMP_API_CLIENT_ID`. |
-| `IDP_CLIENT_SECRET` | `idp.client_secret` | `generated` | Its secret. Also read as `AMP_API_CLIENT_SECRET`. **Secret.** |
+| `THUNDER_CLIENT_ID` | `thunder.client_id` | `amp-system-client` | ThunderID client the API administers it with. |
+| `THUNDER_CLIENT_SECRET` | `thunder.client_secret` | `generated` | Its secret. **Secret.** |
+| `IDP_CLIENT_ID` | `idp.client_id` | `amp-api-client` | The client amp init registers for API automation (client credentials). |
+| `IDP_CLIENT_SECRET` | `idp.client_secret` | `generated` | Its secret. **Secret.** |
 | `AMP_CONSOLE_CLIENT_ID` | `amp.console_client_id` | `amp-console-client` | The console client amp init registers. |
 | `AMP_CONSOLE_CLIENT_SECRET` | `amp.console_client_secret` | `generated` | Its secret. **Secret.** |
 | `AMP_USE_THUNDER_DEFAULT_RESOURCE_SERVER` | `amp.use_thunder_default_resource_server` | `false` | Request administrative tokens for ThunderID's default resource server. |
@@ -124,7 +123,6 @@ A value in `amp.yaml` can be a reference: `${env:NAME}` or `${file:/path}`, opti
 | `SECRET_VAULT_PROVIDER` | `secret.vault_provider` | `local` | The vault that seals stored secrets. |
 | `SECRET_VAULT_READERS` | `secret.vault_readers` |  | Other vaults kept for reading and cleanup, comma-separated. |
 | `SECRET_VAULT_BIND_LOCAL_ROWS` | `secret.vault_bind_local_rows` | `false` | Bind each locally sealed secret to its row. |
-| `GITHUB_TOKEN` | `github.token` |  | GitHub token for repository API calls. **Secret.** |
 
 ## Events
 
@@ -226,8 +224,6 @@ A value in `amp.yaml` can be a reference: `${env:NAME}` or `${file:/path}`, opti
 | `MOESIF_COLLECTOR_BASE_URL` | `moesif.collector_base_url` |  | Usage collector URL. |
 | `MOESIF_COLLECTOR_HOST_HEADER` | `moesif.collector_host_header` |  | Host header for the usage collector. |
 | `MOESIF_APPLICATION_ID` | `moesif.application_id` |  | Usage tracking application id. **Secret.** |
-| `DEFAULT_CHAT_API_HTTP_PORT` | `default.chat_api_http_port` | `8000` | Port a chat agent listens on unless it says otherwise. |
-| `DEFAULT_CHAT_API_BASE_PATH` | `default.chat_api_base_path` | `/` | Base path of a chat agent unless it says otherwise. |
 
 ## Module: ai-gateway
 

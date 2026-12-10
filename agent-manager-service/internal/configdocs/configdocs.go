@@ -59,9 +59,6 @@ func Render() string {
 				continue
 			}
 			desc := s.Description
-			if old := config.OldName(s.Key); old != "" {
-				desc += fmt.Sprintf(" Also read as `%s`.", old)
-			}
 			if s.Secret {
 				desc += " **Secret.**"
 			}

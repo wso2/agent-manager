@@ -32,14 +32,14 @@ import (
 func setThunderEnv(t *testing.T) {
 	t.Helper()
 	for k, v := range map[string]string{
-		"THUNDER_PUBLIC_URL":        "https://id.example.com",
+		"THUNDER_BASE_URL":          "https://id.example.com",
 		"THUNDER_PORT":              "8090",
-		"AMP_PUBLIC_URL":            "https://api.example.com/",
+		"SERVER_PUBLIC_URL":         "https://api.example.com/",
 		"CONSOLE_URL":               "https://console.example.com",
-		"AMP_API_CLIENT_SECRET":     "s1",
+		"IDP_CLIENT_SECRET":         "s1",
 		"AMP_CONSOLE_CLIENT_SECRET": "s2",
-		"AMP_SYSTEM_CLIENT_SECRET":  "s4",
-		"AMP_API_CLIENT_ID":         "custom-api",
+		"THUNDER_CLIENT_SECRET":     "s4",
+		"IDP_CLIENT_ID":             "custom-api",
 		"AMP_DEFAULT_USERS":         "dev:pw1, ops:pw2:admin",
 	} {
 		t.Setenv(k, v)
@@ -482,7 +482,6 @@ func TestConsoleRedirectsKeepThePublicConsole(t *testing.T) {
 func TestConsoleURLDefaultIsTrimmed(t *testing.T) {
 	setThunderEnv(t)
 	t.Setenv("CONSOLE_URL", "")
-	t.Setenv("AMP_PUBLIC_URL", "")
 	t.Setenv("SERVER_PUBLIC_URL", " https://api.example.com/ ")
 	cfg, err := LoadThunderConfig()
 	if err != nil {

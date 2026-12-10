@@ -129,11 +129,6 @@ func loadSettings(strict bool) {
 	config.DbOperationTimeoutSeconds = int(r.readOptionalInt64("DB_OPERATION_TIMEOUT_SECONDS", 10))
 	config.HealthCheckTimeoutSeconds = int(r.readOptionalInt64("HEALTH_CHECK_TIMEOUT_SECONDS", 5))
 
-	config.DefaultChatAPI = DefaultChatAPIConfig{
-		DefaultHTTPPort: int32(r.readOptionalInt64("DEFAULT_CHAT_API_HTTP_PORT", 8000)),
-		DefaultBasePath: r.readOptionalString("DEFAULT_CHAT_API_BASE_PATH", "/"),
-	}
-
 	// Use Version from ldflags or environment variable override
 	config.PackageVersion = r.readOptionalString("AMP_VERSION", Version)
 
@@ -274,11 +269,6 @@ func loadSettings(strict bool) {
 		}
 	}
 
-	// GitHub configuration for repository API access
-	config.GitHub = GitHubConfig{
-		Token: r.readOptionalString("GITHUB_TOKEN", ""),
-	}
-
 	config.OrgNamespace = r.readOptionalString("AMP_ORG_NAMESPACE", "default")
 
 	// Internal Server configuration (for WebSocket and gateway internal APIs)
@@ -323,10 +313,6 @@ func loadSettings(strict bool) {
 		}
 	}
 	validateThunderConfig(config, r)
-
-	config.TLSConfig = TLSConfig{
-		EnableTLS: r.readOptionalBool("TLS_ENABLED", false),
-	}
 
 	// Cross-organization platform routes accept only the platform organization's
 	// tokens. Left unset, it is the trial organization with file sign-in (the

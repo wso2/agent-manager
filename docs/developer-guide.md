@@ -63,7 +63,7 @@ Other ways to run it:
 | Shell in the API container | `make service-shell` |
 | Open the database | `make db-connect` (SQLite) |
 | Restart the console | `make console` (`BACKGROUND=true` to detach) |
-| Get an API token | `curl -X POST http://thunder.amp.localhost:8080/oauth2/token -u amp-api-client:<AMP_API_CLIENT_SECRET> -d grant_type=client_credentials -d "scope=<the amp:* scopes you need>"`. ThunderID only puts requested scopes in the token |
+| Get an API token | `curl -X POST http://thunder.amp.localhost:8080/oauth2/token -u amp-api-client:<IDP_CLIENT_SECRET> -d grant_type=client_credentials -d "scope=<the amp:* scopes you need>"`. ThunderID only puts requested scopes in the token |
 
 If the API looks up but serves old code, check `make service-logs`: air keeps the container running even when the build or the process fails.
 
