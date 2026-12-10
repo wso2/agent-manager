@@ -157,7 +157,7 @@ func configFlag(args []string) ([]string, string, error) {
 func legacy(args []string, configPath string) error {
 	fs := flag.NewFlagSet("amp", flag.ContinueOnError)
 	initThunderDir := fs.String("init-thunder", "", "write Agent Manager's ThunderID bootstrap resources into this directory and exit")
-	initGatewayDir := fs.String("init-gateway", "", "write the AI Gateway's configuration into this directory and exit")
+	initGatewayDir := fs.String("init-gateway", "", "write the AI Gateway's registration token into this directory and exit")
 	initFileAuthDir := fs.String("init-fileauth", "", "write the file-based sign-in user file into this directory and exit")
 	if err := fs.Parse(args); err != nil {
 		return errUsage

@@ -37,9 +37,8 @@ Agent Manager reads each setting from, first found:
 1. the environment variable of its name (even an empty one, except for a generated secret);
 2. ` + "`<NAME>_FILE`" + ` in the environment, a file holding the value;
 3. ` + "`amp.yaml`" + ` (` + "`--config`" + `, else ` + "`$AMP_CONFIG`" + `, else ` + "`./amp.yaml`" + `), where the name is nested by ` + "`_`" + `: ` + "`DB_HOST`" + ` is ` + "`db: {host: ...}`" + `, and ` + "`<key>_file`" + ` names a file;
-4. its older name, where it has one;
-5. for a generated secret, its file in the secrets directory (` + "`amp secret list`" + `);
-6. its default.
+4. for a generated secret, its file in the secrets directory (` + "`amp secret list`" + `);
+5. its default.
 
 A value in ` + "`amp.yaml`" + ` can be a reference: ` + "`${env:NAME}`" + ` or ` + "`${file:/path}`" + `, optionally with a default (` + "`${env:NAME:-default}`" + `). A reference that does not resolve stops startup when ` + "`amp.yaml`" + `'s value is the one used, or when nothing reads that setting; a setting the environment overrides may hold one. ` + "`amp serve`" + ` generates the secrets marked _generated_ on first run when nothing sets them, and keeps them; ` + "`amp init`" + ` generates them all except ` + "`ENCRYPTION_KEY`" + `, which only ` + "`amp serve`" + ` creates because it first checks that the database holds no data. For these secrets, an empty value or an empty file counts as unset. A generated secret's file that exists but cannot be read stops startup and is never replaced.
 `
