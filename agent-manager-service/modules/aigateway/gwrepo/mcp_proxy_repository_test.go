@@ -48,7 +48,7 @@ func createMCPProxyForTest(t *testing.T, repo MCPProxyRepository, ou, handle str
 	require.NoError(t, db.GetDB().Transaction(func(tx *gorm.DB) error {
 		return repo.Create(ctx, tx, proxy, handle, handle, "v1", ou, projectUUID, projectName)
 	}))
-	t.Cleanup(func() { _ = repo.Delete(context.Background(), handle, ou) })
+	t.Cleanup(func() { _ = repo.DeleteTx(context.Background(), db.GetDB(), proxy.UUID, ou) })
 	return proxy
 }
 
@@ -185,13 +185,13 @@ func TestDeleteProjectProxyDoesNotReadTheCore(t *testing.T) {
 	})
 	t.Cleanup(func() { gwmodels.UseCore(db.GetDB(), repositories.NewCoreReadAPI(db.GetDB(), nil, nil)) })
 
-	require.NoError(t, repo.Delete(context.Background(), "doomed-proxy", ou))
+	require.NoError(t, repo.DeleteTx(context.Background(), db.GetDB(), proxy.UUID, ou))
 
 	assert.Zero(t, reads)
 	var left int64
 	require.NoError(t, db.GetDB().Model(&gwmodels.Artifact{}).Where("id = ?", proxy.UUID).Count(&left).Error)
 	assert.Zero(t, left)
-	assert.ErrorIs(t, repo.Delete(context.Background(), "doomed-proxy", ou), gorm.ErrRecordNotFound)
+	assert.ErrorIs(t, repo.DeleteTx(context.Background(), db.GetDB(), proxy.UUID, ou), gorm.ErrRecordNotFound)
 }
 
 // A delete names the proxy the caller loaded by its id: a proxy created since under the
@@ -200,7 +200,7 @@ func TestDeleteTxSparesAReplacementUnderTheSameHandle(t *testing.T) {
 	ou := uuid.NewString()
 	repo := NewMCPProxyRepo(db.GetDB(), repositories.NewCoreReadAPI(db.GetDB(), nil, nil))
 	first := createMCPProxyForTest(t, repo, ou, "reused-handle", nil, nil, nil)
-	require.NoError(t, repo.Delete(context.Background(), "reused-handle", ou))
+	require.NoError(t, repo.DeleteTx(context.Background(), db.GetDB(), first.UUID, ou))
 	second := createMCPProxyForTest(t, repo, ou, "reused-handle", nil, nil, nil)
 	require.NotEqual(t, first.UUID, second.UUID)
 

@@ -19,6 +19,7 @@ package gwsvc
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"testing"
 
@@ -216,6 +217,20 @@ func TestOrgDeleteProjectProxyInUse_409HasMappings(t *testing.T) {
 
 	err := svc.Delete(context.Background(), "org", "p1-mcp")
 	assert.ErrorIs(t, err, gwerr.ErrMCPProxyHasMappings, "an agent still using the proxy refuses the delete")
+	assert.Empty(t, deleted)
+}
+
+func TestDeleteProxyWhoseScopesCannotBeReadDeletesNothing(t *testing.T) {
+	var deleted []uuid.UUID
+	svc := deletableProjectProxySvc(orgPickerProjectProxy(), nil, &deleted)
+	svc.mcpProxyScopeRepo = &gwrepomocks.MCPProxyScopeRepositoryMock{
+		ListByProxyFunc: func(context.Context, uuid.UUID) ([]gwmodels.MCPProxyScope, error) {
+			return nil, errors.New("database unavailable")
+		},
+	}
+
+	err := svc.Delete(context.Background(), "org", "p1-mcp")
+	require.Error(t, err, "without its scopes the role permissions could not be cleaned up afterwards")
 	assert.Empty(t, deleted)
 }
 

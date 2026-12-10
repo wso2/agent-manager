@@ -653,7 +653,7 @@ func (s *MCPProxyService) Delete(ctx context.Context, orgUUID, proxyID string) e
 	if err := s.ensureMCPProxyNotInUse(ctx, orgUUID, proxy); err != nil {
 		return err
 	}
-	return s.deleteLoadedMCPProxy(ctx, orgUUID, handle, proxy)
+	return s.deleteLoadedMCPProxy(ctx, orgUUID, proxy)
 }
 
 // ensureMCPProxyNotInUse refuses (gwerr.ErrMCPProxyHasMappings) while an agent still
@@ -683,7 +683,7 @@ func (s *MCPProxyService) ensureMCPProxyNotInUse(ctx context.Context, orgUUID st
 	//
 	// This read sits outside the delete transaction, so it is a fast path that returns a
 	// clean error rather than the invariant itself: agent_mcp_config_proxy.mcp_proxy_uuid
-	// is ON DELETE RESTRICT, and MCPProxyRepo.Delete maps its 23503 violation onto the same
+	// is ON DELETE RESTRICT, and MCPProxyRepo.DeleteTx maps its 23503 violation onto the same
 	// error, which is what actually closes the window against a reference committed after
 	// this read.
 	if s.agentConfigRepo != nil {
@@ -702,19 +702,17 @@ func (s *MCPProxyService) ensureMCPProxyNotInUse(ctx context.Context, orgUUID st
 // artifacts in one transaction. The caller has already loaded the proxy and checked it is not
 // in use.
 //
-// The proxy row goes first: an agent reference committed after that check makes its ON DELETE
-// RESTRICT key refuse the delete (gwerr.ErrMCPProxyHasMappings) before anything is torn down.
-// The artifacts' delete events are written to the gateways' event store in the same
-// transaction, so a teardown that fails rolls the proxy delete back and the caller gets the
-// error with everything still in place to retry, and a delete that commits has its gateways'
-// removal recorded durably.
-func (s *MCPProxyService) deleteLoadedMCPProxy(ctx context.Context, orgUUID, handle string, proxy *gwmodels.MCPProxy) error {
-	// Capture the proxy's scope rows before the row delete cascades them away
-	// (mcp_proxy_scopes FK is ON DELETE CASCADE) — the Thunder cleanup below needs
-	// every scope string to strip from role permissions.
-	scopes, _ := s.mcpProxyScopeRepo.ListByProxy(ctx, proxy.UUID)
-
-	// The endpoint and join rows cascade-delete with the proxy, so read the artifacts first.
+// The proxy row goes first, so an agent reference committed since that check makes its
+// ON DELETE RESTRICT key refuse the delete before anything is torn down. The artifacts'
+// delete events are written in the same transaction: a failed teardown rolls the whole
+// delete back, and a committed one has its gateways' removal recorded durably.
+func (s *MCPProxyService) deleteLoadedMCPProxy(ctx context.Context, orgUUID string, proxy *gwmodels.MCPProxy) error {
+	// The scope, endpoint and join rows cascade-delete with the proxy, so read them first:
+	// the Thunder cleanup needs every scope string to strip from role permissions.
+	scopes, err := s.mcpProxyScopeRepo.ListByProxy(ctx, proxy.UUID)
+	if err != nil {
+		return fmt.Errorf("failed to list MCP proxy scopes before delete: %w", err)
+	}
 	var artifactUUIDs []uuid.UUID
 	endpointEnvs, err := s.endpointRepo.ListEndpointEnvironmentsByProxy(ctx, proxy.UUID)
 	if err != nil {
@@ -727,11 +725,14 @@ func (s *MCPProxyService) deleteLoadedMCPProxy(ctx context.Context, orgUUID, han
 	}
 
 	if err := s.tx(ctx, func(tx *gorm.DB) error {
-		events, err := s.prepareMCPArtifactDeletes(ctx, tx, orgUUID, artifactUUIDs)
-		if err != nil {
+		if err := s.repo.DeleteTx(ctx, tx, proxy.UUID, orgUUID); err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return gwerr.ErrMCPProxyNotFound
+			}
 			return err
 		}
-		if err := s.repo.DeleteTx(ctx, tx, proxy.UUID, orgUUID); err != nil {
+		events, err := s.prepareMCPArtifactDeletes(ctx, tx, orgUUID, artifactUUIDs)
+		if err != nil {
 			return err
 		}
 		for _, artifactUUID := range artifactUUIDs {
@@ -741,10 +742,7 @@ func (s *MCPProxyService) deleteLoadedMCPProxy(ctx context.Context, orgUUID, han
 		}
 		return reconcile.MergeDeleteEvents(events...).Publish(ctx, tx)
 	}); err != nil {
-		switch {
-		case errors.Is(err, gorm.ErrRecordNotFound):
-			return gwerr.ErrMCPProxyNotFound
-		case errors.Is(err, gwerr.ErrMCPProxyHasMappings):
+		if errors.Is(err, gwerr.ErrMCPProxyNotFound) || errors.Is(err, gwerr.ErrMCPProxyHasMappings) {
 			return err
 		}
 		return fmt.Errorf("failed to delete MCP proxy: %w", err)
