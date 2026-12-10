@@ -351,29 +351,30 @@ card("status", "gateway", 1590, 0, 270, "Deployment status", "artifact_gateway_s
 cards["status"].y = cards["deploy"].y + cards["deploy"].h + 22
 
 TY = cards["status"].y + cards["status"].h + 80
-TW = 210
-card("prov", "gateway", 975, TY, TW, "LLM provider gateway config", "llm_providers, llm_provider_teardowns",
+TW = 215
+PW = 250  # wide enough for its title
+card("prov", "gateway", 975, TY, PW, "LLM provider gateway config", "llm_providers, llm_provider_teardowns",
      "How gateways serve a core LLM provider: its settings and placement. A deployment adds the provider's upstream when a gateway pulls it.",
      [("provider_id", "the core provider's id"), ("context, vhost", ""), ("policies, security", "JSON")],
      rel="A teardown holds a deleted provider until its gateways drop it.")
-card("lproxy", "gateway", 1235, TY, TW, "LLM proxy", "llm_proxies",
+card("lproxy", "gateway", 1255, TY, TW, "LLM proxy", "llm_proxies",
      "A project's governed route to a provider. What agents call.",
      [("project_id", "owning project"), ("provider_id", "core LLM provider"), ("configuration", "policies")],
      chips=["secret"])
-card("mproxy", "gateway", 1495, TY, TW, "MCP proxy", "mcp_proxies",
+card("mproxy", "gateway", 1500, TY, TW, "MCP proxy", "mcp_proxies",
      "Gateway front for a core MCP server, which gives it its upstream and tools.",
      [("project_id", "empty = org-level"), ("mcp_server_id", "core MCP server, no FK"), ("configuration", "JSON")])
-card("mmap", "gateway", 1755, TY, TW, "MCP proxy mapping", "mcp_proxy_mappings",
+card("mmap", "gateway", 1745, TY, TW, "MCP proxy mapping", "mcp_proxy_mappings",
      "An agent's own deployable mapping of an MCP proxy.",
      [("source_mcp_proxy_id", "the MCP proxy"), ("configuration", "JSON")])
 BY = max(cards[k].y + cards[k].h for k in ("prov", "lproxy", "mproxy", "mmap")) + 70
-card("tmpl", "gateway", 975, BY, TW, "Template settings", "llm_provider_templates",
+card("tmpl", "gateway", 975, BY, PW, "Template settings", "llm_provider_templates",
      "The gateway settings of a core template (token extraction). Built-ins' ship in code.",
      [("template_handle", "the core template"), ("configuration", "JSON")])
-card("scopes", "gateway", 1495, BY, TW, "MCP scope", "mcp_proxy_scopes, mcp_proxy_scope_tools",
+card("scopes", "gateway", 1500, BY, TW, "MCP scope", "mcp_proxy_scopes, mcp_proxy_scope_tools",
      "Named permission on an MCP proxy, covering a set of tools.",
      [("action", "unique per proxy"), ("tool_name", "one row per tool")])
-card("endpoint", "gateway", 1755, BY, 232, "MCP endpoint", "mcp_proxy_endpoints, mcp_proxy_endpoint_environments",
+card("endpoint", "gateway", 1745, BY, 232, "MCP endpoint", "mcp_proxy_endpoints, mcp_proxy_endpoint_environments",
      "Where and how the proxy's MCP server is served. One per proxy in Lite, placed in the default environment.",
      [("configuration", "policies, security"), ("artifact_id", "per env")],
      chips=["env"])
@@ -448,7 +449,7 @@ deferred = [
     ("d_host", "Hosted-agent runtime", "builds, deployments, env vars, resources, git credentials, agent kinds",
      "Lite only connects external agents. Added if hosted agents come to Lite."),
     ("d_pmcp", "Project MCP proxies", "mcp_proxies.project_id",
-     "Exposing a hosted agent's own MCP endpoint. Reads handle one, but nothing in Lite creates one."),
+     "Exposing a hosted agent's own MCP endpoint. Lite can read and delete one, but nothing creates one."),
     ("d_envs", "More environments", "environment rows, deployment pipeline, per-env Thunder",
      "Full product only. Per-environment tables already carry environment_id."),
 ]
