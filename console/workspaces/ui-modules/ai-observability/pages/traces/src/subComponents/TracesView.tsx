@@ -32,6 +32,7 @@ export interface TracesViewProps {
   loadError?: Error | null;
   visibleColumns?: TraceColumn[];
   sortOrder?: "asc" | "desc";
+  showScores?: boolean;
 
   // Handlers
   onTraceSelect: (traceId: string) => void;
@@ -50,6 +51,7 @@ export const TracesView: React.FC<TracesViewProps> = ({
   loadError,
   visibleColumns,
   sortOrder,
+  showScores,
   onTraceSelect,
   onLoadMore,
   onConversationSelect,
@@ -71,6 +73,7 @@ export const TracesView: React.FC<TracesViewProps> = ({
         onConversationSelect={onConversationSelect}
         sortOrder={sortOrder}
         onSortOrderChange={onSortOrderChange}
+        showScores={showScores}
       />
     </>
   );
