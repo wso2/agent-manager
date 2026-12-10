@@ -4,8 +4,10 @@
 # key.
 #
 # Images, host ports and ThunderID's and the gateway's own settings are
-# Compose's, in .env (optional). A value below that names a .env variable
-# repeats it: change them together.
+# Compose's, in .env (optional). What amp-api needs of them, docker-compose.yml
+# passes as STACK_* variables, read below as ${env:STACK_...:-default}.
+# server.public_url and thunder.base_url repeat AMP_API_PORT, THUNDER_HOST and
+# THUNDER_PORT: change them together.
 #
 # Secrets other than the admin password (admin unless set below) are
 # generated on first start and kept in the amp-secrets volume.
@@ -50,7 +52,7 @@ thunder:
   # and THUNDER_PORT in .env.
   base_url: http://thunder.amp.localhost:8080
   # Where amp-api dials it: the thunder service on THUNDER_PORT.
-  resolve_to_host: thunder:8080
+  resolve_to_host: ${env:STACK_THUNDER_DIAL:-thunder:8080}
 
 amp:
   # The console admin signs in as admin / admin unless you set these before
@@ -64,6 +66,10 @@ amp:
 file:
   # The file sign-in accounts amp-init writes (the fileauth-config volume).
   auth_users_path: /amp/fileauth/users.yaml
+
+cors:
+  # The dev console (`make console`, on CONSOLE_PORT) may call the API.
+  allowed_origin: ${env:STACK_CONSOLE_ORIGIN:-http://localhost:3000}
 
 secret:
   # Lite answers 501 for internal agents, the only writers of agent
@@ -79,33 +85,35 @@ log:
 console:
   docs_url: https://choreolabs.com/agent-platform/docs/next
   # The internal server as a self-hosted gateway reaches it
-  # (AMP_INTERNAL_PORT in .env), and the gateway version, for the console's
-  # gateway setup instructions.
-  gateway_control_plane_url: https://localhost:9243
+  # (AMP_INTERNAL_PORT), and the gateway version, for the console's gateway
+  # setup instructions.
+  gateway_control_plane_url: ${env:STACK_GATEWAY_CONTROL_PLANE_URL:-https://localhost:9243}
   gateway_version: v2026.09.24
   feature_flag_enable_profile_management: true
   feature_flag_enable_user_management: true
   feature_flag_enable_self_hosted_gateways: true
 
-# The modules that are on, each with its settings. Changing the list takes a
-# restart; AMP_MODULES replaces it ("none" for none), and a module it leaves
-# off keeps its settings unused.
+# The modules that are on, each with its settings; changing the list takes a
+# restart. AMP_MODULES replaces the list ("none" for none), and in Compose it
+# decides: docker-compose.yml turns on ai-gateway, and
+# docker-compose.observability.yml adds observability (set AMP_MODULES in
+# .env to choose). A module that is off keeps its settings unused, and a
+# binary without a module (amp-core) skips it.
 modules:
   - name: ai-gateway
     config:
       # The bundled gateway, registered at startup with the token amp-init
-      # writes (none yet while amp-init runs the first time): agents reach it
-      # at GATEWAY_HOST and GATEWAY_PORT in .env.
+      # writes (none yet while amp-init runs the first time), at the host
+      # agents reach it on (GATEWAY_HOST and GATEWAY_PORT).
       default_gateway_name: default
-      default_gateway_vhost: http://default-default.gateway.localhost:19080
+      default_gateway_vhost: ${env:STACK_GATEWAY_VHOST:-http://default-default.gateway.localhost:19080}
       default_gateway_token: ${file:/amp/gw/registration-token:-}
       # Agent card fetches dial the gateway's service.
       a2a_card_fetch_dial_addr: gateway-runtime:19080
-  # Traces, with the data plane in docker-compose.observability.yml; make
-  # up-observability turns it on with AMP_MODULES. Agents send spans to the
-  # OTel collector and the console reads them from observability-query, at
-  # AMP_OTLP_PORT and AMP_QUERY_PORT in .env.
-  # - name: observability
-  #   config:
-  #     otlp-endpoint: http://localhost:4318
-  #     query-url: http://localhost:9098
+  # Traces, with the data plane in docker-compose.observability.yml: agents
+  # send spans to the OTel collector and the console reads them from
+  # observability-query (AMP_OTLP_PORT and AMP_QUERY_PORT).
+  - name: observability
+    config:
+      otlp-endpoint: ${env:STACK_OTLP_URL:-http://localhost:4318}
+      query-url: ${env:STACK_QUERY_URL:-http://localhost:9098}

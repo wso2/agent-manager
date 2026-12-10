@@ -121,9 +121,16 @@ services:
     environment:
       AMP_CONFIG: /etc/amp/amp.yaml
       AMP_DATA_DIR: /var/lib/agent-manager
-      # The modules that are on, replacing amp.yaml's list when set ("none" for
-      # none); make up-observability sets it. Read once at boot.
-      AMP_MODULES: ${AMP_MODULES:-}
+      # The modules that are on, replacing amp.yaml's list ("none" for none):
+      # the AI Gateway, unless .env or the environment says otherwise
+      # (docker-compose.observability.yml adds observability). Read once at
+      # boot.
+      AMP_MODULES: ${AMP_MODULES:-ai-gateway}
+      # What amp.yaml reads of .env (${env:STACK_...}).
+      STACK_THUNDER_DIAL: thunder:${THUNDER_PORT:-8080}
+      STACK_CONSOLE_ORIGIN: http://localhost:${CONSOLE_PORT:-3000}
+      STACK_GATEWAY_VHOST: http://${GATEWAY_HOST:-default-default.gateway.localhost}:${GATEWAY_PORT:-19080}
+      STACK_GATEWAY_CONTROL_PLANE_URL: https://localhost:${AMP_INTERNAL_PORT:-9243}
     volumes:
       - ./amp.yaml:/etc/amp/amp.yaml:ro
       - amp-data:/var/lib/agent-manager

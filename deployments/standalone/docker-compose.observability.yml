@@ -15,7 +15,7 @@
 #
 # Startup order: observability-init writes the files; observability-migrate
 # applies the trace store's schema; once amp-api is healthy (with the
-# observability module installed: `make up-observability` installs it), the
+# observability module on, which this overlay turns on), the
 # key refresher fetches its public keys and observability-credential mints
 # observability-query's workload credential; then the collector and
 # observability-query start. observability-query reaches amp-api's internal
@@ -74,9 +74,13 @@ services:
         condition: service_completed_successfully
     networks: [observability-migrate]
 
-  # Where agents send spans and where observability-query is are the
-  # observability module's settings in amp.yaml.
+  # Turns the observability module on, and tells it where agents send spans
+  # and where observability-query is (amp.yaml reads them).
   amp-api:
+    environment:
+      AMP_MODULES: ${AMP_MODULES:-ai-gateway,observability}
+      STACK_OTLP_URL: http://localhost:${AMP_OTLP_PORT:-4318}
+      STACK_QUERY_URL: http://localhost:${AMP_QUERY_PORT:-9098}
     networks: [observability-core, observability-refresher]
 
   # Mints observability-query's workload credential into a volume only
@@ -94,7 +98,7 @@ services:
       AMP_CONFIG: /etc/amp/amp.yaml
       # The same modules list as amp-api: the credential is only issued for a
       # module that is on.
-      AMP_MODULES: ${AMP_MODULES:-}
+      AMP_MODULES: ${AMP_MODULES:-ai-gateway,observability}
       AMP_DATA_DIR: /var/lib/agent-manager
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
