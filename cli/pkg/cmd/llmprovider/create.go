@@ -17,6 +17,7 @@
 package llmprovider
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -365,12 +366,7 @@ type CreateResult struct {
 // It keeps the server's code and status so a script can still tell why the second call failed.
 func notDeployedError(id string, handles []string, o *CreateOptions, cause error) clierr.CLIError {
 	retry := "amctl llm-provider deploy " + id + " --gateways " + strings.Join(handles, ",")
-	if o.Context != "" && o.Context != defaultContext {
-		retry += " --context " + o.Context
-	}
-	if o.AccessMode != "" && o.AccessMode != defaultAccessMode {
-		retry += " --access-mode " + o.AccessMode
-	}
+	retry += " --context " + cmp.Or(o.Context, defaultContext) + " --access-mode " + o.accessMode()
 	out := clierr.CLIError{Code: clierr.ServerError, AdditionalData: map[string]any{"provider": id, "created": true, "deployed": false}}
 	reason := cause.Error()
 	var ce clierr.CLIError

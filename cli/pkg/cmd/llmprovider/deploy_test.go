@@ -288,10 +288,6 @@ func TestDeploy_NotFound(t *testing.T) {
 	}
 }
 
-func TestDeploy_RequiresGateways(t *testing.T) {
-	runTreeExpectViolation(t, []string{"llm-provider", "deploy", "openai"}, "--gateways is required")
-}
-
 func TestDeploy_MalformedGateway(t *testing.T) {
 	runTreeExpectViolation(t, []string{"llm-provider", "deploy", "openai", "--gateways", "acme/edge"}, "must not contain '/'")
 }
@@ -299,4 +295,61 @@ func TestDeploy_MalformedGateway(t *testing.T) {
 func TestCreate_GatewaySettingsNeedGateways(t *testing.T) {
 	runTreeExpectViolation(t, []string{"llm-provider", "create", "p", "--display-name", "X", "--template", "openai", "--context", "/x", "--access-mode", "deny_all"},
 		"--context applies to the gateway deployment", "--access-mode applies to the gateway deployment")
+}
+
+func retryMessage(t *testing.T, o *CreateOptions) string {
+	t.Helper()
+	io, out, _ := newTestIO(true)
+	clientFn, _, closeFn := newSequenceClient(t,
+		reply{http.StatusCreated, sampleProviderResponse()},
+		reply{http.StatusBadRequest, amsvc.ErrorResponse{Code: "GATEWAY_NOT_FOUND", Message: "nope"}},
+	)
+	defer closeFn()
+	o.IO, o.ProviderClient, o.Scope = io, clientFn, baseScope()
+	o.ID, o.DisplayName, o.Template, o.AuthType = "openai", "OpenAI", "openai", "api-key"
+	if err := runCreate(context.Background(), o); err == nil {
+		t.Fatal("expected an error")
+	}
+	msg, _ := decodeEnvelope(t, out.String())["error"].(map[string]any)["message"].(string)
+	return msg
+}
+
+// A failed second call leaves the provider with no gateway config, so a retry that left out a setting would deploy
+// the server's default for it, not what the create meant.
+func TestCreate_RetryCommandCarriesTheEffectiveSettings(t *testing.T) {
+	msg := retryMessage(t, &CreateOptions{Gateways: []string{"edge"}})
+	if !strings.Contains(msg, "--gateways edge --context / --access-mode allow_all") {
+		t.Errorf("default retry command incomplete: %q", msg)
+	}
+	msg = retryMessage(t, &CreateOptions{Gateways: []string{"edge"}, Context: "/openai", AccessMode: "deny_all"})
+	if !strings.Contains(msg, "--gateways edge --context /openai --access-mode deny_all") {
+		t.Errorf("non-default retry command incomplete: %q", msg)
+	}
+}
+
+func TestDeploy_NoneUndeploysEverywhere(t *testing.T) {
+	io, _, _ := newTestIO(true)
+	clientFn, calls, closeFn := newSequenceClient(t,
+		reply{http.StatusOK, amsvc.LlmProviderGatewayConfig{Gateways: &[]string{"old"}}},
+		reply{http.StatusOK, amsvc.LlmProviderGatewayConfig{Gateways: &[]string{}}},
+	)
+	defer closeFn()
+	if err := runDeploy(context.Background(), &DeployOptions{
+		IO: io, Client: clientFn, Scope: baseScope(), Provider: "openai", None: true,
+	}); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	cfg := gatewayConfigOf(t, (*calls)[1].body)
+	if got, _ := json.Marshal(cfg["gateways"]); string(got) != `[]` {
+		t.Errorf("gateways = %s, want an explicit []", got)
+	}
+}
+
+func TestDeploy_NoneExcludesGateways(t *testing.T) {
+	runTreeExpectViolation(t, []string{"llm-provider", "deploy", "openai", "--none", "--gateways", "edge"},
+		"--none and --gateways are mutually exclusive")
+}
+
+func TestDeploy_NeedsGatewaysOrNone(t *testing.T) {
+	runTreeExpectViolation(t, []string{"llm-provider", "deploy", "openai"}, "one of --gateways or --none is required")
 }

@@ -40,6 +40,8 @@ type DeployOptions struct {
 	Provider string
 
 	Gateways []string
+	// None undeploys the provider everywhere: it sends an explicit empty placement.
+	None bool
 	// Context and AccessMode replace the provider's current setting when non-empty.
 	Context    string
 	AccessMode string
@@ -52,10 +54,11 @@ func NewDeployCmd(f *cmdutil.Factory) *cobra.Command {
 		MakeScope: f.Scope,
 	}
 	cmd := &cobra.Command{
-		Use:   "deploy <provider> --gateways <gateway>[,<gateway>...]",
+		Use:   "deploy <provider> (--gateways <gateway>[,<gateway>...] | --none)",
 		Short: "Deploy an LLM provider to gateways",
 		Long: "Place an LLM provider on the named gateways, as 'amctl gateway list' shows them. " +
-			"The list is the provider's whole placement: a gateway left out is undeployed.\n\n" +
+			"The list is the provider's whole placement: a gateway left out is undeployed, " +
+			"and --none undeploys the provider from every gateway.\n\n" +
 			"The provider's other gateway settings are kept, except --context and --access-mode when given.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -68,7 +71,8 @@ func NewDeployCmd(f *cmdutil.Factory) *cobra.Command {
 			return runDeploy(cmd.Context(), opts)
 		},
 	}
-	cmd.Flags().StringSliceVar(&opts.Gateways, "gateways", nil, "Names of the gateways to place the provider on (required, repeatable)")
+	cmd.Flags().StringSliceVar(&opts.Gateways, "gateways", nil, "Names of the gateways to place the provider on (repeatable; one of --gateways or --none is required)")
+	cmd.Flags().BoolVar(&opts.None, "none", false, "Undeploy the provider from every gateway")
 	cmd.Flags().StringVar(&opts.Context, "context", "", "Replace the API context path (must start with /, no trailing slash)")
 	cmd.Flags().StringVar(&opts.AccessMode, "access-mode", "",
 		fmt.Sprintf("Replace the route access control: %s", strings.Join(validAccessModes, " or ")))
@@ -92,8 +96,11 @@ func validateDeploy(o *DeployOptions) error {
 		return err
 	}
 	var v []string
-	if len(o.Gateways) == 0 {
-		v = append(v, "--gateways is required")
+	switch {
+	case o.None && len(o.Gateways) > 0:
+		v = append(v, "--none and --gateways are mutually exclusive")
+	case !o.None && len(o.Gateways) == 0:
+		v = append(v, "one of --gateways or --none is required")
 	}
 	for _, g := range o.Gateways {
 		if msg := gatewayViolation(g); msg != "" && !slices.Contains(v, msg) {
@@ -152,7 +159,7 @@ func runDeploy(ctx context.Context, o *DeployOptions) error {
 		return render.JSONSuccess(o.IO, o.Scope, saved)
 	}
 	cs := o.IO.StderrColorScheme()
-	fmt.Fprintf(o.IO.ErrOut, "%s Saved the gateway config of LLM provider %s\n", cs.SuccessIcon(), o.Provider)
+	_, _ = fmt.Fprintf(o.IO.ErrOut, "%s Saved the gateway config of LLM provider %s\n", cs.SuccessIcon(), o.Provider)
 	printGatewayConfigSummary(o.IO, saved)
 	return nil
 }
@@ -176,11 +183,13 @@ func putGatewayConfig(ctx context.Context, client *amsvc.ClientWithResponses, pr
 func printGatewayConfigSummary(ios *iostreams.IOStreams, cfg *amsvc.LlmProviderGatewayConfig) {
 	cs := ios.StderrColorScheme()
 	if cfg.Gateways != nil && len(*cfg.Gateways) > 0 {
-		fmt.Fprintf(ios.ErrOut, "  Gateways: %s\n", strings.Join(*cfg.Gateways, ", "))
+		_, _ = fmt.Fprintf(ios.ErrOut, "  Gateways: %s\n", strings.Join(*cfg.Gateways, ", "))
 	}
+	var warnings []string
 	if cfg.Warnings != nil {
-		for _, w := range *cfg.Warnings {
-			fmt.Fprintf(ios.ErrOut, "%s %s\n", cs.Yellow("!"), w)
-		}
+		warnings = *cfg.Warnings
+	}
+	for _, w := range warnings {
+		_, _ = fmt.Fprintf(ios.ErrOut, "%s %s\n", cs.Yellow("!"), w)
 	}
 }
