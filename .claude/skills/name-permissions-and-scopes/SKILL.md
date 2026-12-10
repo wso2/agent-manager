@@ -1,6 +1,6 @@
 ---
 name: name-permissions-and-scopes
-description: Use when adding, renaming or reviewing an RBAC permission, OAuth scope, module permission, module resource or module audit action in agent-manager-service, or when ThunderID bootstrap fails with IMP-1002 or RES-1017, a module fails to activate with "declares the resource ... which ... also declares", or checkManifest refuses an audit action name.
+description: Use when adding, renaming or reviewing an RBAC permission, OAuth scope, module permission, module resource or module audit action in agent-manager-service, or when ThunderID bootstrap fails with IMP-1002 or RES-1017, the server refuses to start with "declares the resource ... which ... also declares", or checkManifest refuses an audit action name.
 ---
 
 # Name permissions, scopes and module audit actions
@@ -66,7 +66,7 @@ ThunderID renders each scope as resource → child resource → action, under th
   - A module's namespace and resource names must not match any core resource. `rbac.ReservedResources()` holds the core resources plus `amp`.
   - The namespace itself is a resource handle too, so it can't match a core resource or another module's namespace or resources.
   - Two modules must not declare the same resource. If `ai_gateway` already has `agent_identity`, another module can't declare `agent_identity:*`. Prefix the name or pick a different one.
-  - `modhost` enforces this when the host is built (`checkResourceClash` and `checkReserved` in `NewWith`), so a binary with a clash panics at startup, naming both owners, whether or not either module is installed. Rename the new resource. Don't relax the check.
+  - `modhost` enforces this when the host is built (`checkResourceClash` and `checkReserved` in `NewWith`), so a binary with a clash panics at startup, naming both owners. Rename the new resource. Don't relax the check.
 
 ## Where each name lives
 
@@ -74,7 +74,7 @@ ThunderID renders each scope as resource → child resource → action, under th
 1. `agent-manager-service/rbac/permissions.go`, plus a grant in `rbac/predefined_roles.go`.
 2. The resource and its action in `agent-manager-service/ampinit/templates/thunder/bootstrap/60-amp-resource-server.yaml` (and `60-mcp-resource-servers.yaml` if the MCP server exposes it). The client and role files are rendered from `rbac` (`clientScopes`, `rolePermissions`), so don't edit them.
 3. `ampScopes` in `test/e2e/framework/auth.go`. `make test-unit` fails until steps 1–3 agree.
-4. `AUTH_SCOPES` in `console/apps/web-ui/.env.development`. A deployed console defaults `console.auth_scopes` to the active modules' scopes, so only explicit lists need editing.
+4. `AUTH_SCOPES` in `console/apps/web-ui/.env.development`. A deployed console defaults `console.auth_scopes` to every compiled-in module's scopes, on or off, so only explicit lists need editing.
 
 **A module permission:**
 1. The module's `Permissions` in its manifest, using the short name (`llm_proxy:read`), and its `RoleGrants`. Keep the names as constants: a large module gets its own package (`modules/aigateway/gwperm`), a small one keeps them beside the manifest (`modules/aihub/aihub.go`).
