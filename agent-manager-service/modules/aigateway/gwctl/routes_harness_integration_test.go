@@ -55,7 +55,10 @@ const modulePrefix = "/api/v1"
 
 // scopesHeader carries the scopes a test's token holds; without it the token
 // holds every scope.
-const scopesHeader = "X-Test-Scopes"
+const (
+	scopesHeader  = "X-Test-Scopes"
+	subjectHeader = "X-Test-Subject"
+)
 
 // routeAPI is the server for one test, signed in to the test's organization.
 type routeAPI struct {
@@ -112,8 +115,12 @@ func tokenFor(org string) jwtassertion.Middleware {
 					}
 				}
 			}
+			sub := "route-test-user"
+			if s, ok := r.Header[subjectHeader]; ok {
+				sub = strings.Join(s, "")
+			}
 			claims := &jwtassertion.TokenClaims{
-				Sub: "route-test-user", Scope: scope, OuId: org, OuHandle: handle,
+				Sub: sub, Scope: scope, OuId: org, OuHandle: handle,
 				RegisteredClaims: jwt.RegisteredClaims{ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour))},
 			}
 			next.ServeHTTP(w, r.WithContext(jwtassertion.ContextWithTokenClaimsAndScope(r.Context(), claims)))
@@ -159,6 +166,10 @@ func withScopes(scopes ...string) reqOpt {
 			r.Header.Add(scopesHeader, s)
 		}
 	}
+}
+
+func withSubject(sub string) reqOpt {
+	return func(r *http.Request) { r.Header[subjectHeader] = []string{sub} }
 }
 
 // withHeader sets a request header.

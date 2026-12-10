@@ -36,6 +36,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconv"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 )
 
@@ -393,7 +394,7 @@ func (c *agentConfigurationController) createConfig(w http.ResponseWriter, r *ht
 		httpx.WriteValidationErrorResponse(w, err)
 		return
 	}
-	created, err := c.agentConfigService.Create(ctx, modkit.OrgID(ctx), project, agent, req, callerSubject(ctx))
+	created, err := c.agentConfigService.Create(ctx, modkit.OrgID(ctx), project, agent, req, gwsvc.CallerSubject(ctx))
 	if err != nil {
 		writeAgentConfigError(w, log, k, op, err)
 		return
