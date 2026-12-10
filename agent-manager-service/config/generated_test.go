@@ -123,7 +123,6 @@ func TestDBPasswordIsNotGenerated(t *testing.T) {
 	_, ok := GeneratedFile("DB_PASSWORD")
 	assert.False(t, ok)
 
-	t.Setenv("ENV_FILE_PATH", "")
 	t.Setenv(FileEnv, "")
 	p := filepath.Join(t.TempDir(), "amp.yaml")
 	require.NoError(t, os.WriteFile(p, []byte("db: {driver: postgres, host: db.example.com, user: amp_app, name: agent_manager}\n"), 0o600))

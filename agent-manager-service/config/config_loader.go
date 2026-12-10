@@ -21,13 +21,10 @@ import (
 	"log/slog"
 	"net"
 	"net/url"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
-
-	"github.com/joho/godotenv"
 )
 
 var config *Config
@@ -61,13 +58,6 @@ func loadEnvs() { loadSettings(true) }
 func loadSettings(strict bool) {
 	config = &Config{}
 
-	envFilePath := os.Getenv("ENV_FILE_PATH")
-	if envFilePath != "" {
-		err := godotenv.Load(envFilePath)
-		if err != nil {
-			panic(err)
-		}
-	}
 	r := &configReader{}
 	config.ServerHost = r.readOptionalString("SERVER_HOST", "")
 	config.ServerPort = int(r.readOptionalInt64("SERVER_PORT", 8080))

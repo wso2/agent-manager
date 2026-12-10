@@ -36,7 +36,7 @@ func firstRunEnv(t *testing.T, authMode string) string {
 	for _, k := range []string{
 		"AMP_SECRETS_DIR", "ENCRYPTION_KEY", "JWT_SIGNING_PRIVATE_KEY_PATH", "JWT_SIGNING_PUBLIC_KEYS_CONFIG",
 		"FILE_AUTH_USERS_PATH", "AMP_ADMIN_PASSWORD", "IDP_CLIENT_SECRET",
-		"DB_DRIVER", "DB_HOST", "AMP_FILE_OWNER", "AMP_CONFIG", "ENV_FILE_PATH",
+		"DB_DRIVER", "DB_HOST", "AMP_FILE_OWNER", "AMP_CONFIG",
 	} {
 		t.Setenv(k, "")
 		require.NoError(t, os.Unsetenv(k))
