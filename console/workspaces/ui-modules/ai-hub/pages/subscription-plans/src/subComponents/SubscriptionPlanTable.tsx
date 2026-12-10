@@ -149,33 +149,43 @@ export function SubscriptionPlanTable({ createAction }: SubscriptionPlanTablePro
   // many MCP servers offer it; without it, or when it takes longer than USAGE_WAIT_MS, the dialog
   // still opens. The plan is held with its organization: switching organization discards it, so
   // the dialog never opens, or deprecates, on another organization's page.
-  const [deprecating, setDeprecating] = useState<{ plan: SubscriptionPlan; orgId: string } | null>(
-    null,
-  );
+  // `at` is when Deprecate was clicked: only a usage read that settles after it counts, so a cached
+  // count from earlier can't stand in for the current one.
+  const [deprecating, setDeprecating] = useState<
+    { plan: SubscriptionPlan; orgId: string; at: number } | null
+  >(null);
   const [usageTimedOut, setUsageTimedOut] = useState(false);
   const deprecatingUsage = useGetSubscriptionPlan({
     orgName: deprecating?.orgId ?? orgId,
     planId: deprecating?.plan.id,
   });
-  const confirmDeprecate = (plan: SubscriptionPlan) => setDeprecating({ plan, orgId });
+  const refetchUsage = deprecatingUsage.refetch;
+  const confirmDeprecate = (plan: SubscriptionPlan) =>
+    setDeprecating({ plan, orgId, at: Date.now() });
   useEffect(() => {
     setDeprecating(null);
   }, [orgId]);
   useEffect(() => {
     setUsageTimedOut(false);
     if (!deprecating) return undefined;
+    // Read the usage again for this click, even when an earlier read is cached.
+    void refetchUsage();
     const timer = setTimeout(() => setUsageTimedOut(true), USAGE_WAIT_MS);
     return () => clearTimeout(timer);
-  }, [deprecating]);
+  }, [deprecating, refetchUsage]);
   useEffect(() => {
     if (!deprecating) return;
     if (deprecating.orgId !== orgId) {
       setDeprecating(null);
       return;
     }
-    if (!deprecatingUsage.isSuccess && !deprecatingUsage.isError && !usageTimedOut) return;
+    const read = !deprecatingUsage.isFetching &&
+      ((deprecatingUsage.isSuccess && deprecatingUsage.dataUpdatedAt >= deprecating.at) ||
+        (deprecatingUsage.isError && deprecatingUsage.errorUpdatedAt >= deprecating.at));
+    if (!read && !usageTimedOut) return;
     const { plan, orgId: planOrgId } = deprecating;
-    const offers = deprecatingUsage.isSuccess ? deprecatingUsage.data?.usage?.mcpProxies ?? 0 : 0;
+    const offers =
+      read && deprecatingUsage.isSuccess ? deprecatingUsage.data?.usage?.mcpProxies ?? 0 : 0;
     setDeprecating(null);
     addConfirmation({
       analytics: { action: "deprecate", entity: "subscription-plan" },
@@ -203,7 +213,10 @@ export function SubscriptionPlanTable({ createAction }: SubscriptionPlanTablePro
     deprecatePlan,
     deprecating,
     deprecatingUsage.data,
+    deprecatingUsage.dataUpdatedAt,
+    deprecatingUsage.errorUpdatedAt,
     deprecatingUsage.isError,
+    deprecatingUsage.isFetching,
     deprecatingUsage.isSuccess,
     orgId,
     usageTimedOut,

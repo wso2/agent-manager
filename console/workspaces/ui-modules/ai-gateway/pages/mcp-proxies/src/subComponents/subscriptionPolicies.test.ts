@@ -59,6 +59,23 @@ describe("missingPolicies and withPoliciesAdded", () => {
     const missing = missingPolicies(required, [{ policies: full }, { policies: [] }]);
     expect(names(missing)).toHaveLength(2);
   });
+  it("keeps a configured v2's settings when an older validation comes before it", () => {
+    const configured = {
+      name: "subscription-validation",
+      version: "v2",
+      params: { subscriptionKeyHeader: "X-Key" },
+    } as MCPProxyPolicy;
+    const next = withPoliciesAdded(
+      [
+        { name: "subscription-tool-ratelimit", version: "v1" },
+        { name: "subscription-validation", version: "v1" },
+        configured,
+      ],
+      required,
+    );
+    expect(names(next)).toEqual(["subscription-validation v2", "subscription-tool-ratelimit v1"]);
+    expect(next[0]).toBe(configured);
+  });
   it("puts validation first, replaces v1 in place, and keeps other policies", () => {
     const next = withPoliciesAdded(
       [

@@ -126,8 +126,10 @@ export function withPoliciesAdded(
     if (policy.name === SUBSCRIPTION_VALIDATION) {
       if (hasPolicy(next, policy) && !validationOutOfOrder(next)) continue;
       const at = next.findIndex((p) => p.name === SUBSCRIPTION_VALIDATION);
-      // An existing v2 keeps its settings when it is only moved.
-      const kept = at >= 0 && hasPolicy([next[at]], policy) ? next[at] : policy;
+      // An existing v2 keeps its settings when it is only moved, even when an older version of the
+      // policy comes before it.
+      const kept =
+        next.find((p) => p.name === SUBSCRIPTION_VALIDATION && hasPolicy([p], policy)) ?? policy;
       const rest = next.filter((p) => p.name !== SUBSCRIPTION_VALIDATION);
       const firstLimit = rest.findIndex((p) => RATE_LIMITS.has(p.name));
       const place = Math.min(

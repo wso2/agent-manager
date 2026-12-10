@@ -30,8 +30,11 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 
+	"log/slog"
+
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
+
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/ssrf"
 )
@@ -264,31 +267,7 @@ func (c *mcpProxyController) UpdateMCPProxy(w http.ResponseWriter, r *http.Reque
 
 	resp, err := c.mcpProxyService.Update(ctx, ouID, proxyID, req)
 	if err != nil {
-		switch {
-		case errors.Is(err, gwerr.ErrContextInUse):
-			log.Warn("UpdateMCPProxy: context in use on the gateway", "ouID", ouID, "error", err)
-			httpx.WriteErrorResponseWithReason(w, http.StatusConflict, gwerr.ErrContextInUse.Error(), err.Error(),
-				gwerr.ErrCodeContextInUse)
-		case errors.Is(err, gwerr.ErrMCPProxyNotFound):
-			log.Warn("UpdateMCPProxy: MCP proxy not found", "ouID", ouID, "proxyID", proxyID)
-			httpx.WriteErrorResponse(w, http.StatusNotFound, "MCP proxy not found")
-		case errors.Is(err, gwerr.ErrMCPProxyProjectOwned):
-			log.Warn("UpdateMCPProxy: project-owned MCP proxy", "ouID", ouID, "proxyID", proxyID)
-			httpx.WriteErrorResponseWithReason(w, http.StatusConflict, "MCP proxy belongs to a project",
-				err.Error(), gwerr.ErrCodeProjectOwned)
-		case errors.Is(err, httpx.ErrInvalidInput), errors.Is(err, ssrf.ErrInvalidURL):
-			log.Error("UpdateMCPProxy: invalid request", "ouID", ouID, "proxyID", proxyID, "error", err)
-			httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "Bad request", err.Error(), httpx.ErrCodeBadRequest)
-		case errors.Is(err, gwerr.ErrArtifactExists):
-			log.Error("UpdateMCPProxy: handle already in use by another artifact", "ouID", ouID, "proxyID", proxyID)
-			httpx.WriteErrorResponse(w, http.StatusConflict, err.Error())
-		case errors.Is(err, gwerr.ErrMCPEnvAlreadyBound):
-			log.Error("UpdateMCPProxy: environment already bound to another endpoint", "ouID", ouID, "proxyID", proxyID)
-			httpx.WriteErrorResponse(w, http.StatusConflict, err.Error())
-		default:
-			log.Error("UpdateMCPProxy: failed", "ouID", ouID, "proxyID", proxyID, "error", err)
-			httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to update MCP proxy")
-		}
+		writeMCPProxyUpdateError(w, log, ouID, proxyID, err)
 		return
 	}
 
@@ -373,4 +352,37 @@ func getMCPProxyIntQueryParam(r *http.Request, key string, defaultValue int) int
 		return defaultValue
 	}
 	return parsed
+}
+
+// writeMCPProxyUpdateError writes the response for a failed MCP proxy update.
+func writeMCPProxyUpdateError(w http.ResponseWriter, log *slog.Logger, ouID, proxyID string, err error) {
+	switch {
+	case errors.Is(err, gwerr.ErrContextInUse):
+		log.Warn("UpdateMCPProxy: context in use on the gateway", "ouID", ouID, "error", err)
+		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, gwerr.ErrContextInUse.Error(), err.Error(),
+			gwerr.ErrCodeContextInUse)
+	case errors.Is(err, gwerr.ErrMCPProxyNotFound):
+		log.Warn("UpdateMCPProxy: MCP proxy not found", "ouID", ouID, "proxyID", proxyID)
+		httpx.WriteErrorResponse(w, http.StatusNotFound, "MCP proxy not found")
+	case errors.Is(err, gwerr.ErrMCPProxyProjectOwned):
+		log.Warn("UpdateMCPProxy: project-owned MCP proxy", "ouID", ouID, "proxyID", proxyID)
+		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, "MCP proxy belongs to a project",
+			err.Error(), gwerr.ErrCodeProjectOwned)
+	case errors.Is(err, httpx.ErrInvalidInput), errors.Is(err, ssrf.ErrInvalidURL):
+		log.Error("UpdateMCPProxy: invalid request", "ouID", ouID, "proxyID", proxyID, "error", err)
+		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "Bad request", err.Error(), httpx.ErrCodeBadRequest)
+	case errors.Is(err, gwerr.ErrArtifactExists):
+		log.Error("UpdateMCPProxy: handle already in use by another artifact", "ouID", ouID, "proxyID", proxyID)
+		httpx.WriteErrorResponse(w, http.StatusConflict, err.Error())
+	case errors.Is(err, gwerr.ErrMCPEnvAlreadyBound):
+		log.Error("UpdateMCPProxy: environment already bound to another endpoint", "ouID", ouID, "proxyID", proxyID)
+		httpx.WriteErrorResponse(w, http.StatusConflict, err.Error())
+	case errors.Is(err, httpx.ErrConflict):
+		// Another update changed the proxy while this one was being checked: reload and save again.
+		log.Warn("UpdateMCPProxy: conflicting update", "ouID", ouID, "proxyID", proxyID, "error", err)
+		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, "Conflict", err.Error(), httpx.ErrCodeConflict)
+	default:
+		log.Error("UpdateMCPProxy: failed", "ouID", ouID, "proxyID", proxyID, "error", err)
+		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to update MCP proxy")
+	}
 }

@@ -41,6 +41,9 @@ const state = vi.hoisted(() => ({
   usage: undefined as { mcpProxies: number } | undefined,
   // Whether GET of one plan is still waiting for an answer.
   usagePending: false,
+  // When the usage read last settled: 0 is a cached answer from before the click.
+  usageReadAt: Number.MAX_SAFE_INTEGER,
+  refetchUsage: vi.fn(),
 }));
 
 vi.mock("@agent-management-platform/api-client", () => ({
@@ -58,7 +61,11 @@ vi.mock("@agent-management-platform/api-client", () => ({
   useGetSubscriptionPlan: (params: { planId?: string }) => ({
     data: params.planId ? { usage: state.usage } : undefined,
     isError: false,
+    isFetching: false,
     isSuccess: Boolean(params.planId) && !state.usagePending,
+    dataUpdatedAt: state.usageReadAt,
+    errorUpdatedAt: 0,
+    refetch: state.refetchUsage,
   }),
 }));
 
@@ -200,6 +207,8 @@ beforeEach(() => {
   state.addConfirmation.mockReset();
   state.usage = undefined;
   state.usagePending = false;
+  state.usageReadAt = Number.MAX_SAFE_INTEGER;
+  state.refetchUsage.mockReset();
 });
 
 describe("SubscriptionPlanTable: the list", () => {
@@ -408,6 +417,27 @@ describe("SubscriptionPlanTable: row actions", () => {
       orgName: "acme",
       planId: "gold",
     });
+  });
+
+  it("waits for a fresh usage read, not one cached from before the click", () => {
+    // Gold was offered nowhere when it was last read; an MCP server offers it now.
+    state.usage = { mcpProxies: 0 };
+    state.usageReadAt = 0;
+    const { rerender } = renderTable();
+    fireEvent.click(screen.getByRole("button", { name: "Deprecate Gold" }));
+    expect(state.refetchUsage).toHaveBeenCalled();
+    expect(state.addConfirmation).not.toHaveBeenCalled();
+    state.usage = { mcpProxies: 1 };
+    state.usageReadAt = Number.MAX_SAFE_INTEGER;
+    rerender(
+      <MemoryRouter initialEntries={["/org/acme/subscription-plans"]}>
+        <Routes>
+          <Route element={<SubscriptionPlanTable />} path="/org/:orgId/subscription-plans" />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(state.addConfirmation).toHaveBeenCalledTimes(1);
+    expect(state.addConfirmation.mock.calls[0][0].description).toContain("It is offered on 1 MCP server,");
   });
 
   it("opens the confirmation without the count when the usage doesn't arrive in time", () => {

@@ -104,9 +104,16 @@ export function useListAllSubscriptionPlans(params: ListSubscriptionPlansPathPar
         );
         list.push(...res.list);
         total = res.pagination.total;
-        if (res.list.length < ALL_PLANS_PAGE || list.length >= total) break;
+        if (res.list.length < ALL_PLANS_PAGE || list.length >= total) {
+          return { list, count: list.length, pagination: { total, offset: 0, limit: list.length } };
+        }
       }
-      return { list, count: list.length, pagination: { total, offset: 0, limit: list.length } };
+      // A partial list would read the conditions of the plans past it as none: fail instead, so the
+      // view shows that the plans couldn't be loaded.
+      throw new Error(
+        `The organization has more than ${ALL_PLANS_PAGE * ALL_PLANS_MAX_PAGES} subscription plans; ` +
+          "they can't all be loaded.",
+      );
     },
     enabled: present && !!params.orgName,
   });
