@@ -108,22 +108,22 @@ comp("amapi", 300, 330, 1020, 446, GREEN, "Agent Manager (amp-api)",
      "", logos=[IMG["amapi_logo0"]],
      prod="one image, two distributions · amp = core + ai-gateway, ai-hub and observability · amp-core = core only",
      prod_color=GREEN)
-sub("console", 318, 404, 190, 356,
+sub("console", 318, 404, 190, 150,
     "<b>Embedded console</b><br/>served on :9000 with the API<br/><br/>"
     "owns its pages and reads the modules that are on from GET /api/v1/config (config.modules)<br/><br/>"
     "a module that is off keeps its pages locked",
     GREEN, "#F2FBF7")
-reg("console", 318, 404, 190, 356)
-sub("core", 520, 404, 290, 356,
+reg("console", 318, 404, 190, 150)
+sub("core", 520, 404, 290, 234,
     "<b>Core</b><br/>one REST API under /api/v1, from one OpenAPI spec, and an MCP server<br/><br/>"
     "projects, external agents and their tokens, per org (from the token)<br/>"
     "LLM providers, LLM provider templates and MCP servers<br/>"
-    "RBAC, audit log, events, secrets<br/><br/>"
-    "a module's operations answer <b>501 module_disabled</b> while the module is off<br/><br/>"
-    "provides identity.directory/v1 (the platform ThunderID)<br/><br/>"
+    "RBAC, audit log, events, secrets<br/>"
+    "a module's operations answer <b>501 module_disabled</b> while the module is off<br/>"
+    "provides identity.directory/v1 (the platform ThunderID)<br/>"
     "at start on SQLite: migrates the database (one runner); with file sign-in, sets up the trial org",
     GREEN, "#F2FBF7")
-reg("core", 520, 404, 290, 356)
+reg("core", 520, 404, 290, 234)
 sub("modhost", 870, 404, 432, 356,
     "<b>Modules</b> · chosen at boot: amp.yaml's modules list, replaced by AMP_MODULES "
     "(in Compose it decides); each module starts once<br/>"
