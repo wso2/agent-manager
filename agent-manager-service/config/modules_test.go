@@ -89,3 +89,77 @@ func TestModulesEnvRejectsState(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `"ai-gateway=off"`)
 }
+
+// A module the modules list leaves off keeps its settings in amp.yaml unused:
+// the Compose stack ships one file for every distribution and AMP_MODULES.
+func TestOffModuleConfigIsIgnored(t *testing.T) {
+	reloadAfter(t)
+	loadModules(t, `modules:
+  - name: ai-gateway
+  - name: observability
+    config:
+      otlp-endpoint: http://localhost:4318
+      query-url: http://localhost:9098
+`)
+	t.Setenv(ModulesEnv, "ai-gateway")
+	on, err := ModulesOn(nil, knownModules)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"ai-gateway"}, on, "observability is off")
+	fileMu.RLock()
+	defer fileMu.RUnlock()
+	assert.Empty(t, unknownKeys(fileVars), "an off module's settings are not unknown keys")
+}
+
+// composeFile is the amp.yaml the Compose stack ships.
+const composeFile = "../../deployments/standalone/amp.yaml"
+
+// The Compose stack's amp-api is configured by its amp.yaml alone: it holds
+// what the service's environment used to set, and serves every distribution.
+func TestComposeConfigFile(t *testing.T) {
+	reloadAfter(t)
+	want := map[string]string{
+		"SERVER_PUBLIC_URL":                                       "http://localhost:9000",
+		"INTERNAL_SERVER_PORT":                                    "9243",
+		"THUNDER_BASE_URL":                                        "http://thunder.amp.localhost:8080",
+		"THUNDER_RESOLVE_TO_HOST":                                 "thunder:8080",
+		"AUTH_MODE":                                               "file",
+		"FILE_AUTH_USERS_PATH":                                    "/amp/fileauth/users.yaml",
+		"SECRET_MANAGER_PROVIDER":                                 "unsupported",
+		"EVENTS_MODE":                                             "embedded",
+		"CONSOLE_GATEWAY_CONTROL_PLANE_URL":                       "https://localhost:9243",
+		"CONSOLE_GATEWAY_VERSION":                                 "v2026.09.24",
+		"CONSOLE_FEATURE_FLAG_ENABLE_PROFILE_MANAGEMENT":          "true",
+		"CONSOLE_FEATURE_FLAG_ENABLE_USER_MANAGEMENT":             "true",
+		"CONSOLE_FEATURE_FLAG_ENABLE_SELF_HOSTED_GATEWAYS":        "true",
+		ModuleConfigKey("ai-gateway", "default_gateway_name"):     "default",
+		ModuleConfigKey("ai-gateway", "default_gateway_vhost"):    "http://default-default.gateway.localhost:19080",
+		ModuleConfigKey("ai-gateway", "a2a_card_fetch_dial_addr"): "gateway-runtime:19080",
+	}
+	for k := range want {
+		t.Setenv(k, "")
+		require.NoError(t, os.Unsetenv(k))
+	}
+	// Generated on first start; the test has no secrets volume.
+	t.Setenv("THUNDER_CLIENT_SECRET", "x")
+	t.Setenv(FileEnv, "")
+	t.Setenv(ModulesEnv, "")
+	require.NoError(t, Load(composeFile))
+	for k, v := range want {
+		assert.Equal(t, v, Value(k), k)
+	}
+
+	on, err := ModulesOn(nil, knownModules)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"ai-gateway"}, on, "amp")
+	t.Setenv(ModulesEnv, "none")
+	on, err = ModulesOn(nil, knownModules)
+	require.NoError(t, err)
+	assert.Empty(t, on, "amp-off")
+	on, err = ModulesOn(nil, nil)
+	require.NoError(t, err)
+	assert.Empty(t, on, "amp-core, which has no modules")
+	t.Setenv(ModulesEnv, "ai-gateway,observability")
+	on, err = ModulesOn(nil, knownModules)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"ai-gateway", "observability"}, on, "make up-observability")
+}

@@ -110,13 +110,13 @@ services:
     restart: unless-stopped
 
   # --- Agent Manager ------------------------------------------------------------
-  # The API, and the console on the same port. Its settings are in amp.yaml;
-  # what remains here is what only Compose knows.
+  # The API, and the console on the same port. Its settings are in amp.yaml.
   amp-api:
     image: ${AMP_API_IMAGE:-amp-api:lite}
     command: ["serve"]
     ports:
       - "${AMP_API_PORT:-9000}:8080"
+      # The internal server: internal.server_port in amp.yaml.
       - "${AMP_INTERNAL_PORT:-9243}:9243"
     environment:
       AMP_CONFIG: /etc/amp/amp.yaml
@@ -124,29 +124,6 @@ services:
       # The modules that are on, replacing amp.yaml's list when set ("none" for
       # none); make up-observability sets it. Read once at boot.
       AMP_MODULES: ${AMP_MODULES:-}
-      DB_SSL_MODE: disable
-      # The console is same-origin; this lets the dev console (Vite) call in.
-      CORS_ALLOWED_ORIGIN: http://localhost:${CONSOLE_PORT:-3000}
-      # ThunderID is dialled by its service name; its public URL (amp.yaml)
-      # stays the token issuer.
-      THUNDER_RESOLVE_TO_HOST: thunder:${THUNDER_PORT:-8080}
-      FILE_AUTH_USERS_PATH: /amp/fileauth/users.yaml
-      # Lite answers 501 for internal agents, the only writers of agent
-      # credentials, so no secret manager provider is wired here.
-      SECRET_MANAGER_PROVIDER: unsupported
-      MODULE_AI_GATEWAY_A2A_CARD_FETCH_DIAL_ADDR: gateway-runtime:19080
-      # The bundled gateway, registered at startup with the token amp-init wrote.
-      MODULE_AI_GATEWAY_DEFAULT_GATEWAY_NAME: default
-      MODULE_AI_GATEWAY_DEFAULT_GATEWAY_VHOST: http://${GATEWAY_HOST:-default-default.gateway.localhost}:${GATEWAY_PORT:-19080}
-      MODULE_AI_GATEWAY_DEFAULT_GATEWAY_TOKEN_FILE: /amp/gw/registration-token
-      # The console's settings (CONSOLE_<NAME> fills $NAME in its config.js).
-      # The API base URL, ThunderID URL, sign-in redirects, AUTH_MODE and the
-      # sign-in scopes default from amp.yaml.
-      CONSOLE_GATEWAY_CONTROL_PLANE_URL: https://localhost:${AMP_INTERNAL_PORT:-9243}
-      CONSOLE_GATEWAY_VERSION: v2026.09.24
-      CONSOLE_FEATURE_FLAG_ENABLE_PROFILE_MANAGEMENT: "true"
-      CONSOLE_FEATURE_FLAG_ENABLE_USER_MANAGEMENT: "true"
-      CONSOLE_FEATURE_FLAG_ENABLE_SELF_HOSTED_GATEWAYS: "true"
     volumes:
       - ./amp.yaml:/etc/amp/amp.yaml:ro
       - amp-data:/var/lib/agent-manager
@@ -177,6 +154,9 @@ services:
     user: "0:0"
     entrypoint: ["/bin/sh", "/amp/gateway/render.sh"]
     environment:
+      # amp-api's internal server (internal.server_port in amp.yaml) and its
+      # API's key set, on the API's port in the container (8080): change them
+      # with amp.yaml.
       GATEWAY_CONTROLPLANE_HOST: amp-api:9243
       GATEWAY_AMP_JWKS_URL: http://amp-api:8080/auth/external/jwks.json
       GATEWAY_HOST: ${GATEWAY_HOST:-default-default.gateway.localhost}
