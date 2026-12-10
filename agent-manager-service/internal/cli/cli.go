@@ -21,7 +21,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"io/fs"
@@ -72,7 +71,6 @@ Settings come from the environment and, for anything it leaves unset, from the
 configuration file: --config, else $AMP_CONFIG, else ./amp.yaml if present.
 The modules that are on are its modules: list (or $AMP_MODULES); the server
 reads it at boot, so a change takes a restart.
-The -init-thunder=DIR, -init-gateway=DIR and -init-fileauth=DIR flags of earlier releases still work.
 `
 
 // Main runs the command line. distribution names the binary; defaultModules
@@ -96,18 +94,21 @@ func run(distribution string, args []string) error {
 	if err != nil {
 		return err
 	}
+	if len(args) > 0 && strings.HasPrefix(args[0], "-") {
+		return errUsage
+	}
 	// Settings: the environment, then the configuration file, then defaults.
 	// amp init runs before the server's settings are complete.
 	// So does amp serve, which generates what is missing before checking.
 	loadConfig := config.Load
-	if len(args) == 0 || strings.HasPrefix(args[0], "-") || args[0] == "init" || args[0] == "serve" || args[0] == "secret" || args[0] == "health" {
+	if len(args) == 0 || args[0] == "init" || args[0] == "serve" || args[0] == "secret" || args[0] == "health" {
 		loadConfig = config.LoadUnchecked
 	}
 	if err := loadConfig(path); err != nil {
 		return err
 	}
-	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
-		return legacy(args, path)
+	if len(args) == 0 {
+		return serve(nil, path)
 	}
 	switch args[0] {
 	case "serve":
@@ -127,8 +128,6 @@ func run(distribution string, args []string) error {
 		}
 		fmt.Println()
 		return nil
-	case "help", "-h", "--help":
-		return errUsage
 	default:
 		return errUsage
 	}
@@ -151,29 +150,6 @@ func configFlag(args []string) ([]string, string, error) {
 		}
 	}
 	return args, "", nil
-}
-
-// legacy keeps the init flags of earlier releases working: no subcommand serves.
-func legacy(args []string, configPath string) error {
-	fs := flag.NewFlagSet("amp", flag.ContinueOnError)
-	initThunderDir := fs.String("init-thunder", "", "write Agent Manager's ThunderID bootstrap resources into this directory and exit")
-	initGatewayDir := fs.String("init-gateway", "", "write the AI Gateway's registration token into this directory and exit")
-	initFileAuthDir := fs.String("init-fileauth", "", "write the file-based sign-in user file into this directory and exit")
-	if err := fs.Parse(args); err != nil {
-		return errUsage
-	}
-	if *initThunderDir != "" || *initGatewayDir != "" || *initFileAuthDir != "" {
-		others := map[string]string{}
-		if *initGatewayDir != "" {
-			others["ai-gateway"] = *initGatewayDir
-		}
-		return writeConfig("", *initThunderDir, *initFileAuthDir, others)
-	}
-	if err := prepareServer(configPath); err != nil {
-		return err
-	}
-	runApp(app.Options{Server: true})
-	return nil
 }
 
 func serve(args []string, configPath string) error {

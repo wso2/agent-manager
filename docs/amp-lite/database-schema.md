@@ -10,8 +10,8 @@ AMP Lite is a version of Agent Manager that runs anywhere, with no OpenChoreo. E
 
 ## Decisions that shape the schema
 
-- Lite only connects external agents. Agent runtime (builds, deployments, env vars, resources, git credentials, agent kinds) are deferred, and evaluation (evaluators, monitors, runs, scores, alerts) is removed from Lite; if they come back, they come as modules with their own tables.
-- The schema is split between the core and modules (see [Modules](#modules)). The core owns tenancy, agents, identity, secrets, events, audit and the module host's own tables. A module's tables are named `mod_<module>_<table>` and come from the module's own migrations. The AI Gateway's 32 tables are listed under [Gateway module tables](#gateway-module-tables) and the AI Hub's five under [AI Hub module tables](#ai-hub-module-tables); `amp-core` (no modules) doesn't have them.
+- Lite only connects external agents. Agent runtime (builds, deployments, env vars, resources, git credentials, agent kinds) are deferred, and evaluation (evaluators, monitors, runs, scores, alerts) is not part of Lite; if they come back, they come as modules with their own tables.
+- The schema is split between the core and modules (see [Modules](#modules)). The core owns tenancy, agents, identity, secrets, events, audit and the module host's own tables. A module's tables are named `mod_<module>_<table>` and come from the module's own migrations. The AI Gateway's 33 tables are listed under [Gateway module tables](#gateway-module-tables), the AI Hub's five under [AI Hub module tables](#ai-hub-module-tables) and the observability module's two under [Observability module tables](#observability-module-tables); `amp-core` (no modules) doesn't have them.
 - Multi-tenant, with the organization taken from the caller's token. No table holds organizations: every tenant-owned row carries its `org_id`, and an organization exists in the database through its `default` environment, created on its first request.
 - Environments are kept for a later version but hidden in Lite. Every org gets one `default` environment. Lite's API and console never show or accept an environment; the service always uses the org's default. Tables that are per-environment today keep an `environment_id`, so adding more environments later needs no table changes. No deployment pipeline or promotion.
 - Console login is file-based to start with: a default username and password belong to a trial org (`DEFAULT_ORG_OU_ID`); connecting an identity provider starts in the provider's own org, and the trial org's rows stay behind under its id; a file maps scopes to roles (admin, developer). No users, roles or scopes tables. Tables refer to users by username.
@@ -19,7 +19,7 @@ AMP Lite is a version of Agent Manager that runs anywhere, with no OpenChoreo. E
 - Gateways belong to an org, with no limit per org, and are managed by the `ai-gateway` module. With `amp`, the trial org's bundled gateway is running out of the box; users add more (managed or self-hosted).
 - Secrets live in our database, encrypted. Production can plug in an external vault.
 - Audit log (console actions) and console usage tracking are stored in our database.
-- Traces, runtime logs, build logs and metrics are not stored in Lite; they come back with an observability module and its own store.
+- Traces are kept by the observability module in its own trace store (ClickHouse), outside this database; this database holds only that module's span deletes and store health reports. Runtime logs, build logs and metrics are not stored.
 - Databases: SQLite ships with Lite and holds everything. Production uses PostgreSQL 18, SQL Server 2025 or Oracle 19c.
 
 ## Database rules
@@ -66,7 +66,7 @@ Taken with the same lease update as job claims (rule 10). Rows are seeded by mig
 
 ### Queue tables
 
-Every table a worker claims rows from carries `claimed_by` (short text (255), nullable) and `claimed_until` (time, nullable): `agent_identities`, `agent_cards`, `artifact_gateway_status` (the render queue), `event_deliveries` and `event_outbox`. `module_event_deliveries` uses `claimed_by` with `available_at` as the lease end.
+Every table a worker claims rows from carries `claimed_by` (short text (255), nullable) and `claimed_until` (time, nullable): `agent_identities`, `agent_cards`, `artifact_gateway_status` (the render queue), `secret_jobs`, `event_deliveries`, `event_outbox` and the observability module's `mod_observability_span_deletes`. `module_event_deliveries` uses `claimed_by` with `available_at` as the lease end.
 
 ## Orgs and projects
 
@@ -90,7 +90,7 @@ Unique: (org_id, name); (org_id, id) for child composite keys.
 
 ### Behaviour
 
-- With file sign-in, every start makes sure the trial org (`default.org_ou_id`, `default.org_handle` in `amp.yaml`) has its `default` environment; the core does this before modules activate, so it works with or without modules and modules can rely on it. With an identity provider nothing is set up at startup: the provider's org gets its environment on its first request. With `amp`, the gateway module then seeds the default gateway its `amp.yaml` entry configures (`default_gateway_*`) in the core's default org (`default.org_ou_id`, the trial org by default) with its registration token, attached to that org's default environment, and keeps an existing gateway and token.
+- With file sign-in, every start makes sure the trial org (`default.org_ou_id`, `default.org_handle` in `amp.yaml`) has its `default` environment; the core does this before modules start, so it works with or without modules and modules can rely on it. With an identity provider nothing is set up at startup: the provider's org gets its environment on its first request. When the `ai-gateway` module is on, it then seeds at startup the default gateway its `amp.yaml` entry configures (`default_gateway_*`) in the core's default org (`default.org_ou_id`, the trial org by default) with its registration token, attached to that org's default environment, and keeps an existing gateway and token.
 - Orgs are never renamed or deleted here; they belong to the identity provider. Connecting one starts in its own org, with no gateway until one is registered; the trial org's rows stay under the trial id and come back if sign-in returns to file.
 - Deleting a project is refused while it still has agents, LLM proxies or MCP proxies; the conflict names what is left. Its event subscriptions and its entries in event destinations' project lists are removed in the same transaction, before the project row.
 - Dropped from today's API: org `namespace`, project `deploymentPipeline`. There is no pipeline table.
@@ -331,9 +331,9 @@ Common changes to every existing table here: `ou_id` becomes `org_id`, the organ
 - `mcp_proxy_mappings`: unchanged apart from common changes.
 - `mcp_proxy_scopes`: unique (mcp_proxy_id, action), description.
 - `mcp_proxy_scope_tools`: (scope_id, tool_name) PK; replaces the JSON tools list because agent-identity screens look scopes up by tool.
-- `mcp_proxy_endpoints`: cascade from the proxy: an endpoint's gateway settings (resilience, policies, security). The upstream, its credential, the tools and MCP versions are the MCP server's; only a project proxy's binding keeps an upstream, its source component's. Unique (mcp_proxy_id, id) for the child key below. Lite creates one endpoint per proxy.
+- `mcp_proxy_endpoints`: cascade from the proxy: an endpoint's gateway settings (resilience, policies, security). The upstream, its credential, the tools and MCP versions are the MCP server's. A project proxy's binding would keep its source component's upstream instead, but nothing in Lite creates a project proxy (see below). Unique (mcp_proxy_id, id) for the child key below. Lite creates one endpoint per proxy.
 - `mcp_proxy_endpoint_environments`: PK (endpoint_id, environment_id), mcp_proxy_id, artifact_id (not null, unique, no action), status. One FK (mcp_proxy_id, endpoint_id) → mcp_proxy_endpoints(mcp_proxy_id, id) cascade, so there is one cascade path; deleting the proxy deletes these artifacts in the service. Unique (mcp_proxy_id, environment_id) keeps "one endpoint per environment per proxy". Lite has one row: the single endpoint in the default environment.
-- Project MCP proxies (expose a hosted agent's MCP endpoint) are deferred.
+- A project MCP proxy (`project_id` set, exposing a hosted agent's own MCP endpoint) can be read and listed in Lite, and deleted once its project is gone, but nothing in Lite creates one: the API has no route for it.
 
 ### A2A
 
@@ -455,11 +455,11 @@ The core's migrations run first, then each module's in name order, one transacti
 
 ### module_events and module_event_deliveries
 
-Events for modules: core events (`agent.created`, `agent.deleted`, `environment.created`) that a module subscribes to, and events modules publish. They are kept apart from `event_outbox`, which feeds external destinations.
+Events for modules: core events (`agent.created`, `agent.deleted`, `environment.created`, `llm_provider.created|updated|deleted`, `mcp_server.created|updated|deleted`) that a module subscribes to, and events modules publish. They are kept apart from `event_outbox`, which feeds external destinations.
 
 - `module_events`: id, org_id (the organization's id, no foreign key), type (short text (128)), source (core or a module name), subject (nullable), data JSON, created_at. Written in the same transaction as the change it describes.
 - `module_event_deliveries`: PK (event_id, module), event_id FK → module_events cascade. One row per subscribing module, until that module has handled it. attempts, available_at, claimed_by, last_error, failed_at. A failed delivery is retried with backoff; after the last attempt `failed_at` is set and the row is kept. Index (available_at).
-- Events and deliveries are deleted after a retention period (7 days by default); uninstalling a module deletes its deliveries.
+- Deliveries are queued for every compiled-in module that subscribes, on or off: a module that is off handles them once it is on again. Deliveries are deleted after 7 days, handled or not (those that expire unhandled are logged per module), and events once no delivery needs them.
 
 ### workload_credentials
 
@@ -510,7 +510,7 @@ Organizations are not deleted in Lite.
 
 ### AI Hub module tables
 
-The `ai-hub` module (`modules/aihub`) creates its five tables with its own migration, rendered from `modules/aihub/schema/001_init.yaml` by `make schema`, as the AI Gateway's are. They have no foreign keys into core tables: `org_id` holds the organization's id. `amp-core` doesn't have them. In `amp` they are created with every compiled-in module's tables (by `amp serve` on SQLite, by `schema.sql` on PostgreSQL), whether or not the module is installed. `001_init` replaced the module's earlier `001_subscription_plans` and `002_subscriptions` before any release had them, so a development database that applied those must be recreated: Agent Manager refuses it, as it refuses a migration it doesn't know.
+The `ai-hub` module (`modules/aihub`) creates its five tables with its own migration, rendered from `modules/aihub/schema/001_init.yaml` by `make schema`, as the AI Gateway's are. They have no foreign keys into core tables: `org_id` holds the organization's id. `amp-core` doesn't have them. In `amp` they are created with every compiled-in module's tables (by `amp serve` on SQLite, by `schema.sql` on PostgreSQL), whether the module is on or off.
 
 **mod_ai_hub_subscription_plans**: one row per plan of an organization. A plan is never deleted, only deprecated (`deprecated_at`).
 
@@ -586,6 +586,13 @@ Unique (org_id, handle) and (org_id, id). Index (org_id, reference_id).
 | masked_secret | short text (255) | no | The prefix and the last four characters |
 | created_by | short text (200) | yes | |
 | created_at | time | no | |
+
+### Observability module tables
+
+The `observability` module (`modules/observability`) creates its two tables with its own migration, rendered from `modules/observability/schema/001_init.yaml` by `make schema`, as the AI Gateway's are. They hold no span content: traces are in the module's trace store, which observability-query reads and writes outside Agent Manager ([observability](observability.md)).
+
+- `mod_observability_span_deletes`: one row per deleted agent whose spans observability-query is to delete. id, org_id, agent_id (unique per org), attempts, claimed_by, claimed_until, created_at. The `agent.deleted` handler inserts it; observability-query leases it, deletes the spans and removes the row under its lease. A lease that runs out lets the row be leased again.
+- `mod_observability_reports`: observability-query's last report of the trace store's health, PK instance, one row per query instance: store, store_reachable, newest_span, keys_file_age_seconds, error, reported_at. Health shows the newest. Aggregates only.
 
 ## Known differences from the code
 

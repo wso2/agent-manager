@@ -3720,7 +3720,7 @@ func buildMCPProxyMapping(sourceProxyUUID uuid.UUID, deployedProxy *gwmodels.MCP
 }
 
 // ensureMCPEnvVarRows creates the per-environment MCP env var name rows (with empty secret
-// references) for a config/environment. The repository uses ON CONFLICT DO NOTHING on
+// references) for a config/environment. The repository skips rows that already exist on
 // the config/environment/name/key unique constraint, so concurrent callers race safely.
 func (s *agentConfigurationService) ensureMCPEnvVarRows(ctx context.Context, configUUID, envUUID uuid.UUID, envTemplates []EnvConfigTemplate) error {
 	variables := make([]gwmodels.AgentEnvConfigVariable, 0, len(envTemplates))

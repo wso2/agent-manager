@@ -43,9 +43,11 @@ if [ ! -f "$ENV_TEST_FILE" ]; then
     exit 1
 fi
 
-# Load test database credentials from .env.test
+# Load test database credentials from .env.test. Its values win over the
+# environment's: this runner drops and recreates the database it names, so
+# an inherited DB_NAME must never point it at another database.
 . "$PROJECT_ROOT/scripts/dotenv.sh"
-load_dotenv "$ENV_TEST_FILE"
+load_dotenv "$ENV_TEST_FILE" override
 
 # Test database credentials from .env.test. That user is the admin: it
 # creates the database and the two roles below.

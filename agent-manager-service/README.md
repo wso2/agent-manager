@@ -155,8 +155,6 @@ Its subcommands:
 | `amp module health [<name>]` | Whether a module is on and, for each workload, whether it is connected |
 | `amp secret list`, `amp secret show <name>` | List the generated secrets, or print one (for example `admin-password` to sign in) |
 
-The `-init-*` flags of earlier releases (`-init-thunder=<dir>`, ...) still work.
-
 Each module keeps its tables in `modules/<dir>/schema/NNN_description.yaml`, in the same format as `db_migrations/schema/001_baseline.yaml`, with tables named `mod_<module>_<table>`. `make schema` renders them into `modules/<dir>/migrations/<database>/`, which the module embeds and returns from `Migrations()`.
 
 ### 7. Start Development Server
@@ -203,7 +201,7 @@ Without `make console-embed` the binaries serve a placeholder page instead of th
 
 ### Modules
 
-A module is a Go package under `modules/<name>` that implements `modkit.Module` (manifest, migrations, activation) and registers itself in `init()`. A distribution links it with a blank import: `modules/all` lists the modules `cmd/amp` ships, and `cmd/amp-core` imports none. [Writing a module](../docs/amp-lite/modules.md) walks through adding one and running it.
+A module is a Go package under `modules/<name>` that implements `modkit.Module` (manifest, migrations, delete hooks, `Start`) and registers itself in `init()`. A distribution links it with a blank import: `modules/all` lists the modules `cmd/amp` ships, and `cmd/amp-core` imports none. [Writing a module](../docs/amp-lite/modules.md) walks through adding one and running it.
 
 ### OpenAPI Specification
 

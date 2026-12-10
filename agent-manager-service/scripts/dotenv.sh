@@ -1,10 +1,12 @@
 # shellcheck shell=bash
-# load_dotenv FILE exports the KEY=VALUE lines of FILE, as a dotenv loader
-# does: a variable already set in the environment keeps its value, a later
-# line wins over an earlier one, one pair of surrounding quotes is removed,
-# and values are taken literally, never run as shell.
+# load_dotenv FILE [override] exports the KEY=VALUE lines of FILE, as a
+# dotenv loader does: a variable already set in the environment keeps its
+# value, a later line wins over an earlier one, one pair of surrounding
+# quotes is removed, and values are taken literally, never run as shell.
+# With "override", FILE's values replace the environment's instead, for a
+# runner whose file must decide what it touches.
 load_dotenv() {
-    local line key value loaded=" "
+    local line key value loaded=" " override="${2:-}"
     while IFS= read -r line || [ -n "$line" ]; do
         line="${line%$'\r'}"
         line="${line#"${line%%[![:space:]]*}"}"
@@ -24,7 +26,7 @@ load_dotenv() {
         case "$loaded" in
         *" $key "*) ;;
         *)
-            [ -n "${!key+x}" ] && continue
+            [ "$override" != override ] && [ -n "${!key+x}" ] && continue
             loaded="$loaded$key "
             ;;
         esac

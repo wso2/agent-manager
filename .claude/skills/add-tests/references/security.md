@@ -6,7 +6,7 @@ The static invariants (`agent-manager-service/api/*_invariant_test.go`, `rbac/*_
 
 1. Declare it in `rbac/` (`resource:verb`) and register the route with an authz registrar.
 2. Grant it to at least one predefined role.
-3. Advertise its scope in `agent-manager-service/ampinit/templates/thunder/bootstrap/50-amp-api-client.yaml` and `60-amp-resource-server.yaml`.
+3. Declare its scope in `agent-manager-service/ampinit/templates/thunder/bootstrap/60-amp-resource-server.yaml`. The client documents (`50-amp-api-client.yaml` and the others) take their scopes from it, so don't edit them.
 4. Add the scope to `ampScopes` in `test/e2e/framework/auth.go`, so the e2e client requests it.
 
 Check with `make security-test-static` at the repository root. An authorization invariant you add must be named `TestSecurityInvariant…` or that target never runs it.

@@ -54,8 +54,8 @@ const CoreAPIVersion = 1
 // implement yet.
 var ErrNotImplemented = errors.New("modkit: not implemented by this core")
 
-// Manifest describes a module: what it needs, what it offers and what it adds
-// to the API and the console.
+// Manifest describes a module: what it needs and what it declares to the core
+// (permissions, events, audit actions, workloads and settings).
 type Manifest struct {
 	Name string `json:"name"`
 	// DisplayName names the module to people, such as its permissions'
@@ -209,10 +209,11 @@ type Module interface {
 	// the database, so turning a module off never skips its "in use" check or
 	// leaves its rows behind.
 	DeleteHooks(h Hooks)
-	// Start registers routes, event handlers, workers and capabilities. The core calls it once, at boot, on every replica, for a
-	// module that is on. It may seed small idempotent rows; work that must
-	// run once across replicas belongs in a worker (Runtime.Go) under a lease.
-	// An error stops the server.
+	// Start registers routes, event handlers, workers and capabilities. The
+	// core calls it once, at boot, on every replica, for a module that is on.
+	// It may seed small idempotent rows; work that must run once across
+	// replicas belongs in a worker (Runtime.Go) under a lease. An error stops
+	// the server.
 	Start(ctx context.Context, rt Runtime) error
 }
 
@@ -788,7 +789,7 @@ func CheckName(name string, others []string) error {
 }
 
 // Register makes a module available in this binary. Call it from init().
-// Being registered does not install the module.
+// Being registered does not turn the module on.
 func Register(m Module) {
 	regMu.Lock()
 	defer regMu.Unlock()

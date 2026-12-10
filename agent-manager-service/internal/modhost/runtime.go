@@ -46,7 +46,9 @@ type runtime struct {
 	v    *view
 	log  *slog.Logger
 
-	// building is true while Start runs, when v is not yet the current snapshot.
+	// building is true while Start runs, when v is not yet the current
+	// snapshot: registrations are accepted only then, and a capability lookup
+	// finds only the core's.
 	building atomic.Bool
 
 	mu   sync.Mutex

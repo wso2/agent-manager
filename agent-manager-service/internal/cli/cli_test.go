@@ -57,6 +57,15 @@ func TestUsageErrors(t *testing.T) {
 	}
 }
 
+// Components are written by amp init only; flags in its place are unknown.
+func TestInitFlagsAreUnknown(t *testing.T) {
+	for _, flag := range []string{"-init-thunder", "-init-gateway", "-init-fileauth"} {
+		dir := filepath.Join(t.TempDir(), "out")
+		assert.ErrorIs(t, run("amp", []string{flag + "=" + dir}), errUsage, flag)
+		assert.NoDirExists(t, dir, flag)
+	}
+}
+
 func TestModuleArgs(t *testing.T) {
 	a, err := parseModuleArgs("credential", []string{"--subject", "default", "ai-gateway", "gateway-controller", "--out=/amp/gw/credential"})
 	assert.NoError(t, err)

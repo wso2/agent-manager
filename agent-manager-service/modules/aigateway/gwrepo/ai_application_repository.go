@@ -30,9 +30,9 @@ import (
 //
 //go:generate moq -rm -fmt goimports -skip-ensure -pkg gwrepomocks -out gwrepomocks/ai_application_repository_mock.go . AIApplicationRepository:AIApplicationRepositoryMock
 type AIApplicationRepository interface {
-	// Create inserts an AIApplication row. Uses ON CONFLICT DO NOTHING so it is safe to
+	// Create inserts an AIApplication row. A duplicate is not an error, so it is safe to
 	// call idempotently on retry. Returns (true, nil) when a new row was inserted, or
-	// (false, nil) when the conflict path fired (caller must re-fetch with GetByAgentEnv).
+	// (false, nil) when the row already existed (caller must re-fetch with GetByAgentEnv).
 	Create(ctx context.Context, tx *gorm.DB, app *gwmodels.AIApplication) (bool, error)
 	// GetByAgentEnv returns the AIApplication for the given org/project/agent/environment.
 	// Returns gorm.ErrRecordNotFound when no row exists.
@@ -59,7 +59,7 @@ func NewAIApplicationRepository(db *gorm.DB) *AIApplicationRepo {
 }
 
 // Create inserts an AIApplication, ignoring conflicts on (ou_id, project_name, agent_id, environment_name).
-// Returns (true, nil) when a new row was inserted; (false, nil) when ON CONFLICT DO NOTHING fired.
+// Returns (true, nil) when a new row was inserted; (false, nil) when the row already existed.
 func (r *AIApplicationRepo) Create(ctx context.Context, tx *gorm.DB, app *gwmodels.AIApplication) (bool, error) {
 	db := tx
 	if db == nil {
