@@ -170,7 +170,8 @@ if [ "$CONSOLE" = yes ]; then
   check config-authmode yes "$(has "authMode: 'file'")"
   check config-apibase yes "$(has "apiBaseUrl: '$API'")"
   check config-console-env yes "$(has "gatewayVersion: 'v")"
-  check config-scopes-gateway "$(pick yes no)" "$(has 'amp:ai_gateway:gateway:read')"
+  # A compiled-in module's scopes stay registered while it is off; amp-core has no gateway.
+  check config-scopes-gateway "$([ "$DIST" = amp-core ] && echo no || echo yes)" "$(has 'amp:ai_gateway:gateway:read')"
   check config-scopes-core yes "$(has 'amp:agent:create')"
 else
   skip "console files (--no-console)"
