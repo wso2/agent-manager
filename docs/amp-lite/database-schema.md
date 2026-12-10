@@ -92,7 +92,7 @@ Unique: (org_id, name); (org_id, id) for child composite keys.
 
 - With file sign-in, every start makes sure the trial org (`default.org_ou_id`, `default.org_handle` in `amp.yaml`) has its `default` environment; the core does this before modules start, so it works with or without modules and modules can rely on it. With an identity provider nothing is set up at startup: the provider's org gets its environment on its first request. When the `ai-gateway` module is on, it then seeds at startup the default gateway its `amp.yaml` entry configures (`default_gateway_*`) in the core's default org (`default.org_ou_id`, the trial org by default) with its registration token, attached to that org's default environment, and keeps an existing gateway and token.
 - Orgs are never renamed or deleted here; they belong to the identity provider. Connecting one starts in its own org, with no gateway until one is registered; the trial org's rows stay under the trial id and come back if sign-in returns to file.
-- Deleting a project is refused while it still has agents, LLM proxies or MCP proxies; the conflict names what is left. Its event subscriptions and its entries in event destinations' project lists are removed in the same transaction, before the project row.
+- Deleting a project is refused while it still has agents, LLM proxies or MCP proxies; the conflict names what is left, to be deleted first. Its event subscriptions and its entries in event destinations' project lists are removed in the same transaction, before the project row.
 - Dropped from today's API: org `namespace`, project `deploymentPipeline`. There is no pipeline table.
 
 ## Environments
@@ -305,7 +305,7 @@ Common changes to every existing table here: `ou_id` becomes `org_id`, the organ
 - `artifacts`: base row for every gateway-deployable item (kind: RestApi, WebSubAPI, LlmProvider, LlmProxy, Agent, McpProxy, McpProxyMapping), in_catalog. Unique (org_id, kind, handle), (org_id, kind, name, version): handles are unique per kind, so an LLM provider's artifact, which takes the core provider's handle, can share it with an LLM or MCP proxy. An agent's per-environment artifact (Agent or RestApi) is kept unique by handle across its two kinds by the service.
 - `artifact_deployments` (was `deployments`): artifact_id cascade; gateway_id and base_deployment_id no action (SQL Server rejects multiple cascade paths and self-referencing SET NULL; the service clears them). content binary, metadata JSON. An LLM provider's content is its gateway config only: when a gateway pulls it, the module adds the provider's current display name, template and main upstream from the core, with the credential it reads through `ReadCredential`, so a restore replays the old gateway config against the current upstream.
 - `artifact_gateway_status` (was `deployment_status`): PK (artifact_id, gateway_id), org_id. Cascade from artifact only; deleting a gateway clears its rows in the service. Status CHECK constraints kept. claimed_by, claimed_until for the render queue.
-- Typed rows share the artifact's id (`llm_providers` as provider_id, `llm_proxies`, `mcp_proxies`, `mcp_proxy_mappings`): FK (org_id, id) → artifacts(org_id, id) ON DELETE CASCADE, so deleting the artifact deletes the typed row and everything under it. They have no key into `projects`; the module's project finalize hook refuses (409) to delete a project that still has LLM proxies or MCP proxies.
+- Typed rows share the artifact's id (`llm_providers` as provider_id, `llm_proxies`, `mcp_proxies`, `mcp_proxy_mappings`): FK (org_id, id) → artifacts(org_id, id) ON DELETE CASCADE, so deleting the artifact deletes the typed row and everything under it. They have no key into `projects`; the module's project finalize hook refuses (409) to delete a project that still has LLM proxies or MCP proxies, which are deleted first.
 
 ### LLM
 
@@ -333,7 +333,7 @@ Common changes to every existing table here: `ou_id` becomes `org_id`, the organ
 - `mcp_proxy_scope_tools`: (scope_id, tool_name) PK; replaces the JSON tools list because agent-identity screens look scopes up by tool.
 - `mcp_proxy_endpoints`: cascade from the proxy: an endpoint's gateway settings (resilience, policies, security). The upstream, its credential, the tools and MCP versions are the MCP server's. A project proxy's binding would keep its source component's upstream instead, but nothing in Lite creates a project proxy (see below). Unique (mcp_proxy_id, id) for the child key below. Lite creates one endpoint per proxy.
 - `mcp_proxy_endpoint_environments`: PK (endpoint_id, environment_id), mcp_proxy_id, artifact_id (not null, unique, no action), status. One FK (mcp_proxy_id, endpoint_id) → mcp_proxy_endpoints(mcp_proxy_id, id) cascade, so there is one cascade path; deleting the proxy deletes these artifacts in the service. Unique (mcp_proxy_id, environment_id) keeps "one endpoint per environment per proxy". Lite has one row: the single endpoint in the default environment.
-- A project MCP proxy (`project_id` set, exposing a hosted agent's own MCP endpoint) can be read and listed in Lite, and deleted once its project is gone, but nothing in Lite creates one: the API has no route for it.
+- A project MCP proxy (`project_id` set, exposing a hosted agent's own MCP endpoint) can be read, listed and deleted in Lite through the org routes, with the same teardown as an org proxy, whether or not its project row still exists, but nothing in Lite creates one: the API has no route for it.
 
 ### A2A
 
@@ -498,7 +498,7 @@ The `ai-gateway` module (`modules/aigateway`) creates its tables with its own mi
 Its finalize hooks do what the dropped keys did, in the core's delete transaction:
 
 - **Agent deleted:** its `agent_gateway_settings` rows are deleted, and an `agent_teardowns` row records the agent's id and organization. Its `agent_model_configs` (and, through their keys, the per-config tables), `ai_applications`, `agent_exposures`, `agent_cards` and `a2a_proxies` rows, and the per-environment `artifacts` that carry its `agent_id`, stay until the `agent.deleted` handler has revoked their credentials and withdrawn them from the gateways; it then deletes them and the teardown row. The handler finds them all by the agent's id, so an agent created with the same project and name meanwhile keeps its own.
-- **Project deleted:** refused (409) while the project has LLM proxies or MCP proxies.
+- **Project deleted:** refused (409) while the project has LLM proxies or MCP proxies; delete them first.
 - **Environment deleted:** refused (409) while a gateway mapped to it serves artifacts; otherwise its rows in the module's per-environment tables are deleted.
 
 `locks` (in `001_init.yaml`) holds the drift scan's lease, row `drift_scan`, with the columns of the core's [locks](#locks) table, so only one replica scans at a time.

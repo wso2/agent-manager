@@ -200,7 +200,7 @@ func (r ApiDeleteMCPProxyRequest) Execute() (*http.Response, error) {
 /*
 DeleteMCPProxy Delete MCP proxy
 
-Deletes an MCP proxy if no agent mappings still reference it. A project proxy is refused with 409 PROJECT_OWNED while its project exists; once the project is gone (looked up by the project name stored on the proxy), this route deletes it with the same teardown.
+Deletes an MCP proxy if no agent mappings still reference it, undeploying it from its gateways. A project proxy is deleted the same way, whether or not its project still exists; its project cannot be deleted while it has one.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param proxyId MCP proxy UUID or handle
@@ -357,7 +357,7 @@ func (r ApiGetMCPProxyRequest) Execute() (*McpProxyDocument, *http.Response, err
 /*
 GetMCPProxy Get MCP proxy details
 
-Retrieve detailed information about an MCP proxy. Also returns a project's proxy (read only), with spec.projectName set and no endpoints; its per-environment data (security, deployment status) is on the project's own route.
+Retrieve detailed information about an MCP proxy. Also returns a project's proxy, which can be read or deleted but not changed, with spec.projectName set and no endpoints.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param proxyId MCP proxy UUID or handle

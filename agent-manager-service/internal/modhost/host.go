@@ -242,7 +242,7 @@ func (h *Host) Boot(ctx context.Context, on []string) error {
 	rbac.SetCurrent(v.perms)
 	h.log.Info("modhost:modules started", "on", v.active)
 	h.publishCatalogs()
-	h.syncWorkers(v)
+	h.startWorkers(v)
 	go h.drain(ctx)
 	return nil
 }

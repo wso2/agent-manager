@@ -39,19 +39,48 @@ jobs:
       - name: Install pinned oasdiff (tools.mk)
         run: make tools-api-check
 
+      # Only the pull request's spec must be valid: a broken spec on the base
+      # must not block the pull request that fixes it. The label does not
+      # override this step.
+      - name: Validate the spec
+        run: |
+          status=0
+          oasdiff validate "$SPEC" --fail-on ERR > "$RUNNER_TEMP/validate.txt" 2>&1 || status=$?
+          cat "$RUNNER_TEMP/validate.txt"
+          if [ "$status" -ne 0 ]; then
+            {
+              echo "### $SPEC is not a valid OpenAPI spec"
+              echo
+              echo '```'
+              cat "$RUNNER_TEMP/validate.txt"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::$SPEC is not a valid OpenAPI spec (oasdiff validate exited $status). The api-breaking-change label does not override this."
+            exit "$status"
+          fi
+
       - name: Read the spec on the base
         id: base
         run: |
           # Fails the job if the checkout has no first parent.
           git rev-parse --verify --quiet HEAD^1 > /dev/null
-          # From here a non-zero exit means only that the base has no spec.
-          if git cat-file -e "HEAD^1:$SPEC"; then
-            git show "HEAD^1:$SPEC" > "$RUNNER_TEMP/base-openapi.yaml"
-            echo "found=true" >> "$GITHUB_OUTPUT"
-          else
+          if ! git cat-file -e "HEAD^1:$SPEC"; then
             echo "found=false" >> "$GITHUB_OUTPUT"
             echo "$BASE_REF has no $SPEC, so there is nothing to compare against." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
           fi
+          git show "HEAD^1:$SPEC" > "$RUNNER_TEMP/base-openapi.yaml"
+          # A base spec that does not load (oasdiff exits other than 0 or 1)
+          # is skipped, so it cannot block the pull request that repairs it.
+          # Findings (exit 1) still leave a spec that can be compared.
+          status=0
+          oasdiff validate "$RUNNER_TEMP/base-openapi.yaml" --fail-on ERR > /dev/null 2>&1 || status=$?
+          if [ "$status" -gt 1 ]; then
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            echo "The $SPEC on $BASE_REF does not load (oasdiff validate exited $status), so there is nothing to compare against." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "found=true" >> "$GITHUB_OUTPUT"
 
       - name: Check for breaking changes
         if: steps.base.outputs.found == 'true'
@@ -68,6 +97,12 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           if [ "$status" -eq 0 ]; then
             exit 0
+          fi
+          # oasdiff exits 1 for breaking changes; any other status (102: a spec
+          # failed to load) is a failure the label must not override.
+          if [ "$status" -ne 1 ]; then
+            echo "::error::oasdiff breaking exited $status, which is not a breaking-change result. The api-breaking-change label does not override this."
+            exit "$status"
           fi
           if [ "$DELIBERATE" = "true" ]; then
             echo "::notice::Breaking changes found; the api-breaking-change label marks them as deliberate."

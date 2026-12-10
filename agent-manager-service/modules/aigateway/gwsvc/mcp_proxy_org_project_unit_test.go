@@ -29,6 +29,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
@@ -164,11 +165,58 @@ func TestOrgUpdateProjectProxy_409ProjectOwned(t *testing.T) {
 	assert.ErrorIs(t, err, gwerr.ErrMCPProxyProjectOwned)
 }
 
-func TestOrgDeleteProjectProxy_409ProjectOwned(t *testing.T) {
-	svc := orgPickerSvc(nil, orgPickerProjectProxy())
+// deletableProjectProxySvc serves proxy for a delete: its project exists, no environment
+// binds it, and mappings are the agent mappings that reference it. deleted records the
+// ids of the proxies the repository deleted.
+func deletableProjectProxySvc(proxy *gwmodels.MCPProxy, mappings []gwmodels.EnvAgentMCPMapping, deleted *[]uuid.UUID) *MCPProxyService {
+	svc := orgPickerSvc(nil, proxy)
+	repo := svc.repo.(*gwrepomocks.MCPProxyRepositoryMock)
+	repo.DeleteTxFunc = func(_ context.Context, _ *gorm.DB, proxyID uuid.UUID, _ string) error {
+		*deleted = append(*deleted, proxyID)
+		return nil
+	}
+	svc.tx = inlineTx
+	svc.coreAPI = &gwtest.Core{
+		GetProjectFunc: func(_ context.Context, _, name string) (*modkit.Project, error) {
+			return &modkit.Project{ID: *proxy.ProjectUUID, Name: name}, nil
+		},
+		ListEnvironmentsFunc: func(context.Context, string) ([]*modkit.Environment, error) { return []*modkit.Environment{}, nil },
+	}
+	svc.endpointRepo = &gwrepomocks.MCPProxyEndpointRepositoryMock{
+		ListEndpointEnvironmentsByProxyFunc: func(context.Context, uuid.UUID) ([]gwmodels.MCPProxyEndpointEnvironment, error) {
+			return []gwmodels.MCPProxyEndpointEnvironment{}, nil
+		},
+	}
+	svc.mcpProxyScopeRepo = &gwrepomocks.MCPProxyScopeRepositoryMock{
+		ListByProxyFunc: func(context.Context, uuid.UUID) ([]gwmodels.MCPProxyScope, error) {
+			return []gwmodels.MCPProxyScope{}, nil
+		},
+	}
+	svc.envMCPMappingRepo = &gwrepomocks.EnvAgentMCPMappingRepositoryMock{
+		ListByMCPProxyFunc: func(context.Context, uuid.UUID) ([]gwmodels.EnvAgentMCPMapping, error) {
+			return mappings, nil
+		},
+	}
+	return svc
+}
+
+func TestOrgDeleteProjectProxyDeletesIt(t *testing.T) {
+	var deleted []uuid.UUID
+	proxy := orgPickerProjectProxy()
+	svc := deletableProjectProxySvc(proxy, nil, &deleted)
+
+	require.NoError(t, svc.Delete(context.Background(), "org", "p1-mcp"),
+		"a project proxy is deleted directly, while its project still exists")
+	assert.Equal(t, []uuid.UUID{proxy.UUID}, deleted, "the proxy it loaded is the one deleted")
+}
+
+func TestOrgDeleteProjectProxyInUse_409HasMappings(t *testing.T) {
+	var deleted []uuid.UUID
+	svc := deletableProjectProxySvc(orgPickerProjectProxy(), []gwmodels.EnvAgentMCPMapping{{}}, &deleted)
 
 	err := svc.Delete(context.Background(), "org", "p1-mcp")
-	assert.ErrorIs(t, err, gwerr.ErrMCPProxyProjectOwned)
+	assert.ErrorIs(t, err, gwerr.ErrMCPProxyHasMappings, "an agent still using the proxy refuses the delete")
+	assert.Empty(t, deleted)
 }
 
 func TestScopeMutationsOnProjectProxy_ProjectOwned(t *testing.T) {

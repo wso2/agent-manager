@@ -342,10 +342,6 @@ func (c *mcpProxyController) DeleteMCPProxy(w http.ResponseWriter, r *http.Reque
 		case errors.Is(err, gwerr.ErrMCPProxyNotFound):
 			log.Warn("DeleteMCPProxy: MCP proxy not found", "ouID", ouID, "proxyID", proxyID)
 			httpx.WriteErrorResponse(w, http.StatusNotFound, "MCP proxy not found")
-		case errors.Is(err, gwerr.ErrMCPProxyProjectOwned):
-			log.Warn("DeleteMCPProxy: project-owned MCP proxy", "ouID", ouID, "proxyID", proxyID)
-			httpx.WriteErrorResponseWithReason(w, http.StatusConflict, "MCP proxy belongs to a project",
-				err.Error(), gwerr.ErrCodeProjectOwned)
 		case errors.Is(err, gwerr.ErrMCPProxyHasMappings):
 			log.Warn("DeleteMCPProxy: MCP proxy has mappings", "ouID", ouID, "proxyID", proxyID)
 			httpx.WriteErrorResponse(w, http.StatusConflict, gwerr.ErrMCPProxyHasMappings.Error())

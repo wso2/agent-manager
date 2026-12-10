@@ -121,11 +121,11 @@ var (
 	// agents have the platform inject them, so user-managed actions are rejected.
 	ErrAgentConfigNotExternal = errors.New("API key management is only available for external agents")
 	// ErrMCPProxyHandleInUse means the handle belongs to an org-level proxy, another
-	// project's proxy, or another artifact (409 HANDLE_IN_USE on the project routes).
+	// project's proxy, or another artifact (409 HANDLE_IN_USE).
 	ErrMCPProxyHandleInUse = errors.New("MCP proxy handle already in use")
-	// ErrMCPProxyProjectOwned means an org-level mutation targeted a project-scoped proxy
-	// (409 PROJECT_OWNED on the org routes). Project proxies change only via the project routes.
-	ErrMCPProxyProjectOwned = errors.New("MCP proxy belongs to a project and can only be changed through the project routes")
+	// ErrMCPProxyProjectOwned means an update or scope change targeted a project's proxy
+	// (409 PROJECT_OWNED). A project's proxy can be read, listed and deleted, but not changed.
+	ErrMCPProxyProjectOwned = errors.New("a project's MCP proxy cannot be changed, only read or deleted")
 	// ErrContextInUse means an artifact's gateway context, of any kind, equals, contains or sits under another
 	// artifact's context on the same vhost of the gateway (409 CONTEXT_IN_USE).
 	ErrContextInUse = errors.New("the context is already in use on the gateway")

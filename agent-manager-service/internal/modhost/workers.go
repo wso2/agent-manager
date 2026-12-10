@@ -19,7 +19,6 @@ package modhost
 import (
 	"context"
 	"fmt"
-	"slices"
 	"sync"
 	"time"
 )
@@ -46,27 +45,18 @@ type moduleWorkers struct {
 	wg     sync.WaitGroup
 }
 
-// syncWorkers starts the workers of the modules v runs. Boot calls it once,
+// startWorkers starts the workers of the modules v runs. Boot calls it once,
 // after every module has started. Workers run only on a booted, non-passive
 // host.
-func (h *Host) syncWorkers(v *view) {
+func (h *Host) startWorkers(v *view) {
 	h.workMu.Lock()
 	defer h.workMu.Unlock()
-	var stopping []*moduleWorkers
-	for name, mw := range h.running {
-		if !slices.Contains(v.active, name) {
-			stopping = append(stopping, mw)
-			delete(h.running, name)
-			h.log.Info("modhost:stopping module workers", "module", name)
-		}
-	}
-	h.drainWorkers(stopping)
 	if h.NoWorkers || h.runCtx == nil || h.runCtx.Err() != nil {
 		return
 	}
 	for _, name := range v.active {
 		entries := v.workers[name]
-		if _, ok := h.running[name]; ok || len(entries) == 0 {
+		if len(entries) == 0 {
 			continue
 		}
 		ctx, cancel := context.WithCancel(h.runCtx)
