@@ -639,6 +639,18 @@ export const LABEL_PATTERN = /^[a-zA-Z0-9]([a-zA-Z0-9._-]{0,61}[a-zA-Z0-9])?$/;
 /** The most labels a budget may have. */
 export const MAX_LABELS = 10;
 
+/** The longest description the server accepts, in characters (not UTF-16 units). */
+export const MAX_DESCRIPTION = 1023;
+
+/**
+ * The value cut to at most max characters, counted as the server does (a native maxlength
+ * counts UTF-16 units, so it would stop emoji at half the length).
+ */
+export function limitCharacters(value: string, max: number): string {
+  const chars = [...value];
+  return chars.length > max ? chars.slice(0, max).join("") : value;
+}
+
 /** What is wrong with a row's values: none picked, a repeat, or a too long expression. */
 function rowError(
   type: ScopeKind,
@@ -667,6 +679,8 @@ function rowError(
 export function validateBudgetForm(form: BudgetFormState): BudgetFormErrors {
   const errors: BudgetFormErrors = {};
   if (!form.displayName.trim()) errors.displayName = "Enter a name.";
+  if ([...form.description.trim()].length > MAX_DESCRIPTION)
+    errors.description = `Use at most ${MAX_DESCRIPTION} characters.`;
   if (!form.amount.trim()) {
     errors.amount = "Enter an amount.";
   } else if (
@@ -735,10 +749,12 @@ export function validateBudgetForm(form: BudgetFormState): BudgetFormErrors {
 }
 
 /**
- * Another budget already uses this display name (ignoring case and spaces at either end):
- * names must tell budgets apart on every page. ownName is the budget being edited.
+ * Another budget already has this display name (ignoring case and spaces at either end): a
+ * notice, never an error. The server does not require display names to differ (an import can
+ * bring duplicates, and every budget has its own handle), so the form warns and saves anyway.
+ * ownName is the budget being edited.
  */
-export function duplicateNameError(
+export function duplicateNameWarning(
   displayName: string,
   budgets: { metadata: { name: string }; spec: { displayName?: string } }[],
   ownName?: string,
@@ -751,7 +767,7 @@ export function duplicateNameError(
       (b.spec.displayName ?? b.metadata.name).trim().toLowerCase() === name,
   );
   return clash
-    ? `A budget named ${displayName.trim()} already exists.`
+    ? `Another budget is also named ${displayName.trim()}.`
     : undefined;
 }
 
@@ -762,6 +778,23 @@ export function duplicateNameError(
 export function isBudgetNotFound(error: unknown): boolean {
   const e = error as { code?: unknown; status?: unknown } | null;
   return e?.status === 404 || e?.code === "BUDGET_NOT_FOUND";
+}
+
+/**
+ * The name is taken: a 409, or the server's BUDGET_ALREADY_EXISTS body. The handle comes from
+ * the budgets the page already has, so one taken since needs the list read again.
+ */
+export function isBudgetNameTaken(error: unknown): boolean {
+  const e = error as {
+    code?: unknown;
+    status?: unknown;
+    body?: { code?: unknown };
+  } | null;
+  return (
+    e?.status === 409 ||
+    e?.code === "BUDGET_ALREADY_EXISTS" ||
+    e?.body?.code === "BUDGET_ALREADY_EXISTS"
+  );
 }
 
 /** One-word labels as the shared label chips take them: each word a key, no value. */

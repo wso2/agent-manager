@@ -34,6 +34,7 @@ import {
   Box,
   Button,
   Chip,
+  CircularProgress,
   Divider,
   Form,
   FormControlLabel,
@@ -101,7 +102,10 @@ import {
   newExemption,
   newFilter,
   startFromQuery,
-  duplicateNameError,
+  duplicateNameWarning,
+  isBudgetNameTaken,
+  MAX_DESCRIPTION,
+  limitCharacters,
   isBudgetNotFound,
   sentExemptionRows,
   sentFilterRows,
@@ -718,18 +722,30 @@ function AddChip({
   );
 }
 
+/**
+ * What is typed into a box of chips and not yet accepted, and why it was refused. The form
+ * holds it, so it survives a change of step and the form can refuse to go on without it.
+ */
+export interface ChipDraft {
+  text: string;
+  error: string;
+}
+export const NO_DRAFT: ChipDraft = { text: "", error: "" };
+
 /** Warning thresholds: a labelled box of percentages; type one and press Enter. */
 export function Thresholds({
   value,
   onChange,
   error,
+  draft: { text: draft, error: draftError },
+  onDraft,
 }: {
   value: number[];
   onChange: (v: number[]) => void;
   error?: string;
+  draft: ChipDraft;
+  onDraft: (d: ChipDraft) => void;
 }) {
-  const [draft, setDraft] = useState("");
-  const [draftError, setDraftError] = useState("");
   // A whole number, with spaces around it and one % after it at most.
   const percent = (typed: string) => typed.trim().replace(/\s*%$/, "");
   // Each entry is checked as it is added; the reason shows under the box.
@@ -739,13 +755,15 @@ export function Thresholds({
       const text = percent(String(e));
       const n = Number(text);
       if (!/^\d+$/.test(text) || n < 1 || n > 1000) {
-        setDraftError("Enter a whole percentage from 1 to 1000.");
+        onDraft({
+          text: draft,
+          error: "Enter a whole percentage from 1 to 1000.",
+        });
         return;
       }
       next.push(n);
     }
-    setDraftError("");
-    setDraft("");
+    onDraft(NO_DRAFT);
     onChange([...new Set(next)].sort((x, y) => x - y));
   };
   return (
@@ -776,10 +794,7 @@ export function Thresholds({
         value={value.map(String)}
         inputValue={draft}
         onInputChange={(_, v, reason) => {
-          if (reason === "input") {
-            setDraft(v);
-            setDraftError("");
-          }
+          if (reason === "input") onDraft({ text: v, error: "" });
         }}
         onChange={(_, v) => accept(v as string[])}
         renderTags={(tags, getTagProps) =>
@@ -819,30 +834,34 @@ export function Labels({
   value,
   onChange,
   error,
+  draft: { text: draft, error: draftError },
+  onDraft,
 }: {
   value: string[];
   onChange: (v: string[]) => void;
   error?: string;
+  draft: ChipDraft;
+  onDraft: (d: ChipDraft) => void;
 }) {
-  const [draft, setDraft] = useState("");
-  const [draftError, setDraftError] = useState("");
   // Each label is checked as it is added; the reason shows under the box.
   const accept = (entries: string[]) => {
     const next: string[] = [];
     for (const e of entries) {
       const word = String(e).trim();
       if (!LABEL_PATTERN.test(word)) {
-        setDraftError("Use one word: letters, digits, '.', '_' or '-'.");
+        onDraft({
+          text: draft,
+          error: "Use one word: letters, digits, '.', '_' or '-'.",
+        });
         return;
       }
       if (!next.includes(word)) next.push(word);
     }
     if (next.length > MAX_LABELS) {
-      setDraftError(`Add at most ${MAX_LABELS} labels.`);
+      onDraft({ text: draft, error: `Add at most ${MAX_LABELS} labels.` });
       return;
     }
-    setDraftError("");
-    setDraft("");
+    onDraft(NO_DRAFT);
     onChange(next);
   };
   return (
@@ -866,10 +885,8 @@ export function Labels({
         value={value}
         inputValue={draft}
         onInputChange={(_, v, reason) => {
-          if (reason === "input") {
-            setDraft(v.replace(/\s/g, ""));
-            setDraftError("");
-          }
+          if (reason === "input")
+            onDraft({ text: v.replace(/\s/g, ""), error: "" });
         }}
         onChange={(_, v) => accept(v as string[])}
         renderTags={(tags, getTagProps) =>
@@ -1002,7 +1019,26 @@ export function BudgetWizard({
         (location.state as { draft?: BudgetFormState } | null)?.draft) ||
       undefined,
   );
-  const [form, setForm] = useState<BudgetFormState>(draft ?? start);
+  const [form, setFormState] = useState<BudgetFormState>(draft ?? start);
+  // Edits made after Create or Save is pressed are not in the request, and would be lost when
+  // it succeeds: the form takes none until the request fails.
+  const savingRef = useRef(false);
+  const setForm: typeof setFormState = (change) => {
+    if (!savingRef.current) setFormState(change);
+  };
+  // Text typed into the Labels or Warn at box and refused stays there with its reason; nothing
+  // goes on without it, as with a refused expression.
+  const [labelsDraft, setLabelsDraftState] = useState(NO_DRAFT);
+  const [thresholdsDraft, setThresholdsDraftState] = useState(NO_DRAFT);
+  // Like the form, the boxes take no text once Create or Save is pressed.
+  const setLabelsDraft = (d: ChipDraft) => {
+    if (!savingRef.current) setLabelsDraftState(d);
+  };
+  const setThresholdsDraft = (d: ChipDraft) => {
+    if (!savingRef.current) setThresholdsDraftState(d);
+  };
+  // Handles the server refused as taken, left out of the next try even while the list is stale.
+  const [refusedHandles, setRefusedHandles] = useState<string[]>([]);
   const [initial, setInitial] = useState<BudgetFormState>(start);
   // Text typed into an expression box and not yet entered is a change too.
   const [hasDrafts, setHasDrafts] = useState(false);
@@ -1039,8 +1075,12 @@ export function BudgetWizard({
   // Pages whose errors are shown: those Next or Save has checked.
   const [checked, setChecked] = useState<Set<number>>(new Set());
 
+  // Text left in a chip box, refused or not, is unsaved input too.
   const isDirty =
-    hasDrafts || JSON.stringify(form) !== JSON.stringify(initial);
+    hasDrafts ||
+    labelsDraft.text !== "" ||
+    thresholdsDraft.text !== "" ||
+    JSON.stringify(form) !== JSON.stringify(initial);
   const { allowNavigation } = useUnsavedChangesGuard(isDirty);
   // A check that failed brings the first field in error into view and focuses it.
   const [failedChecks, setFailedChecks] = useState(0);
@@ -1052,15 +1092,14 @@ export function BudgetWizard({
   }, [failedChecks, step]);
   // A failed save's message sits next to the field the server named, until the next change.
   const [serverErrors, setServerErrors] = useState<BudgetFormErrors>({});
-  const duplicateName = duplicateNameError(
+  // Another budget with this name is a notice under the field, not a reason to stop.
+  const duplicateName = duplicateNameWarning(
     form.displayName,
     budgets.data?.budgets ?? [],
     budgetName,
   );
-  const errorsFor = (f: BudgetFormState): BudgetFormErrors => ({
-    ...validateBudgetForm(f),
-    ...(duplicateName ? { displayName: duplicateName } : {}),
-  });
+  const errorsFor = (f: BudgetFormState): BudgetFormErrors =>
+    validateBudgetForm(f);
   const allErrors = errorsFor(form);
   const errors: BudgetFormErrors = {
     ...Object.fromEntries(
@@ -1191,8 +1230,11 @@ export function BudgetWizard({
   };
   const allowedExemptionKinds = exemptionKinds();
   const taken = useMemo(
-    () => (budgets.data?.budgets ?? []).map((b) => b.metadata.name),
-    [budgets.data],
+    () => [
+      ...(budgets.data?.budgets ?? []).map((b) => b.metadata.name),
+      ...refusedHandles,
+    ],
+    [budgets.data, refusedHandles],
   );
   const handle = handleFor(form.displayName, taken);
 
@@ -1295,12 +1337,25 @@ export function BudgetWizard({
     setStep(n);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
+  const blockedByDraft = () => {
+    const field = labelsDraft.error
+      ? "labels"
+      : thresholdsDraft.error
+        ? "thresholds"
+        : "";
+    if (!field) return false;
+    setStep(stepOfField(field));
+    setFailedChecks((n) => n + 1);
+    return true;
+  };
   const next = () => {
+    if (blockedByDraft()) return;
     const current = commitDrafts();
     if (current && check([step], current)) goTo(step + 1);
   };
 
-  const onSaveError = (err: unknown, sent: BudgetFormState) => {
+  const onSaveError = (err: unknown, sent: BudgetFormState, name: string) => {
+    savingRef.current = false;
     const { field, message } = serverFieldError(
       err,
       existing.data
@@ -1309,11 +1364,17 @@ export function BudgetWizard({
       sentExemptionRows(sent.exemptions),
     );
     setServerErrors({ [field]: message });
+    // A name taken since the list was read: read it again, so the next try gets a free handle.
+    if (isBudgetNameTaken(err)) {
+      void budgets.refetch();
+      setRefusedHandles((h) => [...h, name]);
+    }
     setStep(stepOfField(field));
     setFailedChecks((n) => n + 1);
   };
 
   const save = () => {
+    if (blockedByDraft()) return;
     const current = commitDrafts();
     if (
       !current ||
@@ -1328,12 +1389,13 @@ export function BudgetWizard({
       existing: existing.data,
     });
     const done = (name: string) => allowNavigation(() => onSaved(name));
+    savingRef.current = true;
     if (editing) {
       update.mutate(
         { params: { orgName, budgetName }, body },
         {
           onSuccess: () => done(body.metadata.name),
-          onError: (err) => onSaveError(err, current),
+          onError: (err) => onSaveError(err, current, body.metadata.name),
         },
       );
     } else {
@@ -1341,7 +1403,7 @@ export function BudgetWizard({
         { params: { orgName }, body },
         {
           onSuccess: (b) => done(b.metadata.name),
-          onError: (err) => onSaveError(err, current),
+          onError: (err) => onSaveError(err, current, body.metadata.name),
         },
       );
     }
@@ -1523,7 +1585,12 @@ export function BudgetWizard({
           onChange={(e) => set("displayName", e.target.value)}
           placeholder="e.g. Payments on OpenAI"
           error={!!errors.displayName}
-          helperText={errors.displayName}
+          helperText={errors.displayName ?? duplicateName}
+          sx={
+            !errors.displayName && duplicateName
+              ? { "& .MuiFormHelperText-root": { color: "warning.main" } }
+              : undefined
+          }
           maxLength={INPUT_LIMITS.NAME}
           hideCharacterCount
         />
@@ -1533,17 +1600,19 @@ export function BudgetWizard({
           multiline
           minRows={3}
           value={form.description}
-          onChange={(e) => set("description", e.target.value)}
+          onChange={(e) =>
+            set("description", limitCharacters(e.target.value, MAX_DESCRIPTION))
+          }
           placeholder="e.g. Payments team's OpenAI spend"
           error={!!errors.description}
           helperText={errors.description}
-          maxLength={INPUT_LIMITS.DESCRIPTION}
-          hideCharacterCount
         />
         <Labels
           value={form.labels}
           onChange={(labels) => set("labels", labels)}
           error={errors.labels}
+          draft={labelsDraft}
+          onDraft={setLabelsDraft}
         />
       </Stack>
     </Section>
@@ -1878,6 +1947,7 @@ export function BudgetWizard({
             fullWidth
             value={form.blockAt}
             onChange={(e) => set("blockAt", e.target.value)}
+            placeholder="e.g. 100"
             error={!!errors.blockAt}
             helperText={
               errors.blockAt ?? "Refuse requests at this % of the amount."
@@ -1906,6 +1976,8 @@ export function BudgetWizard({
           value={form.thresholds}
           onChange={(v) => set("thresholds", v)}
           error={errors.thresholds}
+          draft={thresholdsDraft}
+          onDraft={setThresholdsDraft}
         />
         <Channels
           value={form.channels}
@@ -1959,6 +2031,7 @@ export function BudgetWizard({
           color="primary"
           onClick={save}
           disabled={saving}
+          startIcon={saving ? <CircularProgress size={16} color="inherit" /> : undefined}
         >
           Save changes
         </Button>
@@ -2001,6 +2074,7 @@ export function BudgetWizard({
             color="primary"
             onClick={save}
             disabled={saving}
+            startIcon={saving ? <CircularProgress size={16} color="inherit" /> : undefined}
           >
             Create budget
           </Button>

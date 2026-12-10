@@ -19,6 +19,7 @@
 import React, { useEffect, useState } from "react";
 import {
   generatePath,
+  Link as RouterLink,
   Navigate,
   Route,
   Routes,
@@ -27,7 +28,10 @@ import {
   useParams,
   useSearchParams,
 } from "react-router-dom";
+import { Button } from "@wso2/oxygen-ui";
+import { Building2 } from "@wso2/oxygen-ui-icons-react";
 import {
+  NoDataFound,
   PageLayout,
   returnToState,
   useReturnTo,
@@ -80,6 +84,7 @@ function useScope() {
     budgets: generatePath(budgets.path, params),
     // On a project's or agent's page, a new organization budget for it.
     start,
+    orgPricing: generatePath(org.costManagement.children.pricing.path, { orgId }),
     createBase: generatePath(orgBudgets.children.create.path, { orgId }),
     orgBudgetView: (budgetName: string) =>
       generatePath(orgBudgets.children.view.path, { orgId, budgetName }),
@@ -238,6 +243,38 @@ function Guard({
   return allowed ? children : <Navigate to={fallback} replace />;
 }
 
+/** In place of an organization-only page opened from a project: says so, and has a button to
+ * the page at organization level. The user moves there on their own; nothing redirects.
+ * `state` is what the page at organization level is opened with, such as where Back goes. */
+function OrgLevelOnly({
+  title,
+  message,
+  subtitle,
+  href,
+  state,
+}: {
+  title: string;
+  message: string;
+  subtitle: string;
+  href: string;
+  state?: unknown;
+}) {
+  return (
+    <PageLayout title={title} disableIcon>
+      <NoDataFound
+        iconElement={Building2}
+        message={message}
+        subtitle={subtitle}
+        action={
+          <Button variant="contained" component={RouterLink} to={href} state={state}>
+            Go to Organization level
+          </Button>
+        }
+      />
+    </PageLayout>
+  );
+}
+
 function UnpricedRequestsPage() {
   const { orgId, projectId, agentId, overview } = useScope();
   const [searchParams] = useSearchParams();
@@ -308,7 +345,8 @@ function BudgetFormRoute({ editing }: { editing?: boolean }) {
 /** Cost Management for an organization or one of its projects; the left
  * navigation's Cost Management section opens each view. */
 export const AICostManagement: React.FC = () => {
-  const { overview, budgets, projectId } = useScope();
+  const { overview, budgets, projectId, orgPricing, budgetCreate } = useScope();
+  const location = useLocation();
   const { hasAccess } = useFeatureManagement();
   // The module is active only with costs.read (plugin.ts), which reads every page;
   // creating and editing check their own access.
@@ -320,19 +358,33 @@ export const AICostManagement: React.FC = () => {
       <Route
         path="pricing"
         element={
-          <Guard allowed={!projectId} fallback={overview}>
+          projectId ? (
+            <OrgLevelOnly
+              title="Pricing catalog"
+              message="Pricing catalog is available at the organization level."
+              subtitle="Switch to organization level to view and manage the pricing catalog."
+              href={orgPricing}
+            />
+          ) : (
             <PricingPage />
-          </Guard>
+          )
         }
       />
       <Route
         path="budgets/create"
         element={
-          <Guard
-            allowed={hasAccess("cost_write") && !projectId}
-            fallback={budgets}
-          >
-            <BudgetFormRoute />
+          <Guard allowed={hasAccess("cost_write")} fallback={budgets}>
+            {projectId ? (
+              <OrgLevelOnly
+                title="Create budget"
+                message="Budgets are created at the organization level."
+                subtitle="Switch to organization level to create a budget."
+                href={budgetCreate}
+                state={returnToState(location)}
+              />
+            ) : (
+              <BudgetFormRoute />
+            )}
           </Guard>
         }
       />
@@ -349,13 +401,22 @@ export const AICostManagement: React.FC = () => {
 /** Edit, for users who may update budgets; others go to the budget's page. */
 function BudgetEditRoute() {
   const { budgetName = "" } = useParams<{ budgetName: string }>();
-  const { budgetView, projectId } = useScope();
-  // Budgets are managed at organization level only.
-  const allowed =
-    useFeatureManagement().hasAccess("cost_write") && !projectId;
+  const { budgetView, budgetEdit, projectId } = useScope();
+  const allowed = useFeatureManagement().hasAccess("cost_write");
+  // Budgets are managed at organization level only: a project's user with the access is
+  // told so, with a link, rather than sent away.
   return (
     <Guard allowed={allowed} fallback={budgetView(budgetName)}>
-      <BudgetFormRoute editing />
+      {projectId ? (
+        <OrgLevelOnly
+          title="Edit budget"
+          message="Budgets are edited at the organization level."
+          subtitle="Switch to organization level to edit this budget."
+          href={budgetEdit(budgetName)}
+        />
+      ) : (
+        <BudgetFormRoute editing />
+      )}
     </Guard>
   );
 }

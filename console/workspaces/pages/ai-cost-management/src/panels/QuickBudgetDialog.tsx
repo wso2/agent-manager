@@ -16,11 +16,12 @@
  * under the License.
  */
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   Alert,
   Box,
   Button,
+  CircularProgress,
   Dialog,
   DialogActions,
   DialogContent,
@@ -46,9 +47,10 @@ import { returnToState, TextInput } from "@agent-management-platform/views";
 import { INPUT_LIMITS } from "@agent-management-platform/types";
 import {
   budgetFromForm,
-  duplicateNameError,
+  duplicateNameWarning,
   formFor,
   handleFor,
+  isBudgetNameTaken,
   serverFieldError,
   startQuery,
   validateBudgetForm,
@@ -57,6 +59,8 @@ import {
 } from "../AICostManagement/budgetForm";
 import {
   Channels,
+  NO_DRAFT,
+  type ChipDraft,
   Segmented,
   Thresholds,
 } from "../AICostManagement/subComponents/BudgetForm";
@@ -97,7 +101,23 @@ export function QuickBudgetDialog({
   const destinations = useListEventDestinations(orgName, true);
   const create = useCreateBudget();
   const [initialForm] = useState<BudgetFormState>(() => formFor(start));
-  const [form, setForm] = useState<BudgetFormState>(initialForm);
+  const [form, setFormState] = useState<BudgetFormState>(initialForm);
+  // Edits made after Create is pressed are not in the request, and would be lost when it
+  // succeeds: the form takes none until the request fails.
+  const savingRef = useRef(false);
+  const setForm: typeof setFormState = (change) => {
+    if (!savingRef.current) setFormState(change);
+  };
+  // Text typed into the Warn at box and refused stays there with its reason; the form neither
+  // creates the budget nor opens the full form without it.
+  const [thresholdsDraft, setThresholdsDraftState] = useState(NO_DRAFT);
+  // Like the form, the box takes no text once Create is pressed.
+  const setThresholdsDraft = (d: ChipDraft) => {
+    if (!savingRef.current) setThresholdsDraftState(d);
+  };
+  const refused = thresholdsDraft.error !== "";
+  // Handles the server refused as taken, left out of the next try even while the list is stale.
+  const [refusedHandles, setRefusedHandles] = useState<string[]>([]);
   const [submitted, setSubmitted] = useState(false);
   const [serverErrors, setServerErrors] = useState<Record<string, string>>({});
   const set = <K extends keyof BudgetFormState>(
@@ -107,18 +127,21 @@ export function QuickBudgetDialog({
     setServerErrors({});
     setForm((f) => ({ ...f, [key]: value }));
   };
-  const duplicateName = duplicateNameError(
+  // Another budget with this name is a notice under the field, not a reason to stop.
+  const duplicateName = duplicateNameWarning(
     form.displayName,
     budgets.data?.budgets ?? [],
   );
   const errors: Record<string, string | undefined> = {
     ...(submitted ? validateBudgetForm(form) : {}),
-    ...(submitted && duplicateName ? { displayName: duplicateName } : {}),
     ...serverErrors,
   };
   // Typed input is not thrown away by a stray click outside or Escape; Cancel and the
   // close button still close.
-  const dirty = JSON.stringify(form) !== JSON.stringify(initialForm);
+  // Text left in the Warn at box, refused or not, counts too.
+  const dirty =
+    thresholdsDraft.text !== "" ||
+    JSON.stringify(form) !== JSON.stringify(initialForm);
   // Nor by leaving the page.
   const { allowNavigation } = useUnsavedChangesGuard(dirty);
   const closeUnlessDirty = (
@@ -132,8 +155,11 @@ export function QuickBudgetDialog({
     onClose();
   };
   const taken = useMemo(
-    () => (budgets.data?.budgets ?? []).map((b) => b.metadata.name),
-    [budgets.data],
+    () => [
+      ...(budgets.data?.budgets ?? []).map((b) => b.metadata.name),
+      ...refusedHandles,
+    ],
+    [budgets.data, refusedHandles],
   );
   const channelOptions = (destinations.data?.destinations ?? []).map(
     (d) => d.name,
@@ -141,10 +167,11 @@ export function QuickBudgetDialog({
 
   const save = () => {
     setSubmitted(true);
-    if (Object.keys(validateBudgetForm(form)).length || duplicateName) return;
+    if (refused || Object.keys(validateBudgetForm(form)).length) return;
     const body = budgetFromForm(form, {
       name: handleFor(form.displayName, taken),
     });
+    savingRef.current = true;
     create.mutate(
       { params: { orgName }, body },
       {
@@ -153,6 +180,13 @@ export function QuickBudgetDialog({
           allowNavigation(() => navigate(viewHref(b.metadata.name)));
         },
         onError: (err) => {
+          savingRef.current = false;
+          // A name taken since the list was read: read it again, and leave that handle out of
+          // the next try, so Retry gets a free one.
+          if (isBudgetNameTaken(err)) {
+            void budgets.refetch();
+            setRefusedHandles((h) => [...h, body.metadata.name]);
+          }
           const { field, message } = serverFieldError(err);
           // The dialog has name, amount, period, action and warnings; the rest show above.
           const shown = ["displayName", "amount", "thresholds", "channels"];
@@ -203,20 +237,25 @@ export function QuickBudgetDialog({
           </Stack>
           <TextInput
             label="Name"
-            required
             fullWidth
+            // Required for assistive technology; the label carries no asterisk.
+            slotProps={{ htmlInput: { "aria-required": true } }}
             value={form.displayName}
             onChange={(e) => set("displayName", e.target.value)}
             placeholder={`e.g. ${label} monthly budget`}
             error={!!errors.displayName}
-            helperText={errors.displayName}
+            helperText={errors.displayName ?? duplicateName}
+            sx={
+              !errors.displayName && duplicateName
+                ? { "& .MuiFormHelperText-root": { color: "warning.main" } }
+                : undefined
+            }
             maxLength={INPUT_LIMITS.NAME}
             hideCharacterCount
           />
           <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
             <TextInput
               label="Amount"
-              required
               fullWidth
               value={form.amount}
               onChange={(e) => set("amount", e.target.value)}
@@ -225,6 +264,7 @@ export function QuickBudgetDialog({
               helperText={errors.amount}
               inputMode="decimal"
               slotProps={{
+                htmlInput: { "aria-required": true },
                 input: {
                   startAdornment: (
                     <InputAdornment position="start">$</InputAdornment>
@@ -297,6 +337,8 @@ export function QuickBudgetDialog({
                 }));
               }}
               error={errors.thresholds}
+              draft={thresholdsDraft}
+              onDraft={setThresholdsDraft}
             />
           </Box>
           {form.thresholds.length > 0 && (
@@ -329,7 +371,7 @@ export function QuickBudgetDialog({
             // Not while the draft is being created: the full form would offer it again.
             aria-disabled={create.isPending || undefined}
             onClick={(e) => {
-              if (create.isPending) {
+              if (create.isPending || refused) {
                 e.preventDefault();
                 return;
               }
@@ -362,7 +404,16 @@ export function QuickBudgetDialog({
         >
           Cancel
         </Button>
-        <Button variant="contained" onClick={save} disabled={create.isPending}>
+        <Button
+          variant="contained"
+          onClick={save}
+          disabled={create.isPending}
+          startIcon={
+            create.isPending ? (
+              <CircularProgress size={16} color="inherit" />
+            ) : undefined
+          }
+        >
           Create budget
         </Button>
       </DialogActions>
