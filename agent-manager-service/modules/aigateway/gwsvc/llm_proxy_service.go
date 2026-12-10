@@ -88,6 +88,12 @@ func (s *LLMProxyService) Create(ctx context.Context, ouID, createdBy string, pr
 	if providerModel == nil {
 		return nil, gwerr.ErrLLMProviderNotFound
 	}
+	if err := refuseModelsOnly(providerModel); err != nil {
+		return nil, err
+	}
+	if c := proxy.Configuration.Context; c != nil && IsReservedModelContext(*c) {
+		return nil, fmt.Errorf("%w: %w", httpx.ErrInvalidInput, gwerr.ErrModelEndpointReserved)
+	}
 	// Whether the provider is mid-delete is deliberately NOT checked here: reading
 	// providerModel.Status now and inserting later would itself be a TOCTOU race
 	// against LLMProviderService.Delete's MarkDeleting. Instead proxyRepo.Create

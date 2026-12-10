@@ -355,6 +355,9 @@ func (c *llmController) DeleteLLMProviderTemplate(w http.ResponseWriter, r *http
 // Returns true if an error was written (caller should return), false if err is nil.
 func writeCreateLLMProviderError(w http.ResponseWriter, r *http.Request, ouID, templateHandle, providerName, providerHandle string, err error) {
 	log := logger.GetLogger(r.Context())
+	if writeArtifactGuardError(w, err) || writeProviderModelRuleError(w, err) {
+		return
+	}
 	switch {
 	case errors.Is(err, gwerr.ErrLLMProviderExists):
 		log.Warn("CreateLLMProvider: provider already exists", "ouID", ouID, "providerName", providerName, "providerHandle", providerHandle)
@@ -683,6 +686,12 @@ func (c *llmController) UpdateLLMProvider(w http.ResponseWriter, r *http.Request
 	providerReq.Policies = req.Policies
 	providerReq.RateLimiting = req.RateLimiting
 	providerReq.Security = req.Security
+	// An omitted exposure keeps the provider's current one.
+	providerReq.Exposure = req.Exposure
+	if providerReq.Exposure == nil && existing.Configuration.Exposure != "" {
+		exposure := existing.Configuration.Exposure
+		providerReq.Exposure = &exposure
+	}
 	// Resilience is not part of CreateLLMProviderRequest's field set on the request struct
 	// itself (it's applied to the model after conversion) so an omitted value in the update
 	// request preserves the existing setting rather than wiping it.
@@ -730,7 +739,7 @@ func (c *llmController) UpdateLLMProvider(w http.ResponseWriter, r *http.Request
 		log.Info("UpdateLLMProvider: updating and syncing deployments to gateways", "ouID", ouID, "gatewayCount", len(req.Gateways))
 		resp, err := c.providerService.UpdateAndSync(ctx, providerID, ouID, provider, req.Gateways, c.deploymentService)
 		if err != nil {
-			if writeArtifactGuardError(w, err) {
+			if writeArtifactGuardError(w, err) || writeProviderModelRuleError(w, err) {
 				return
 			}
 			switch {
@@ -791,7 +800,7 @@ func (c *llmController) UpdateLLMProvider(w http.ResponseWriter, r *http.Request
 		var err error
 		updated, err = c.providerService.Update(ctx, providerID, ouID, provider)
 		if err != nil {
-			if writeArtifactGuardError(w, err) {
+			if writeArtifactGuardError(w, err) || writeProviderModelRuleError(w, err) {
 				return
 			}
 			switch {
@@ -876,7 +885,7 @@ func (c *llmController) DeleteLLMProvider(w http.ResponseWriter, r *http.Request
 	}
 
 	if err := c.providerService.Delete(ctx, providerID, ouID, c.deploymentService); err != nil {
-		if writeArtifactGuardError(w, err) {
+		if writeArtifactGuardError(w, err) || writeProviderModelRuleError(w, err) {
 			return
 		}
 		switch {
@@ -1063,4 +1072,24 @@ func (c *llmController) ListLLMProviderConsumers(w http.ResponseWriter, r *http.
 		Total:     int32(len(items)),
 	}
 	httpx.WriteSuccessResponse(w, http.StatusOK, resp)
+}
+
+// writeProviderModelRuleError writes the response for a provider rule the Model feature adds, and reports whether
+// err was one.
+func writeProviderModelRuleError(w http.ResponseWriter, err error) bool {
+	switch {
+	case errors.Is(err, gwerr.ErrModelEndpointReserved):
+		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "The context /openai/v1 is reserved for the default model endpoint", "", "RESERVED_CONTEXT")
+	case errors.Is(err, gwerr.ErrLLMProviderUsedByModels):
+		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", "PROVIDER_USED_BY_MODELS")
+	case errors.Is(err, gwerr.ErrLLMProviderExposureInUse):
+		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", "PROVIDER_ROUTE_IN_USE")
+	case errors.Is(err, gwerr.ErrLLMProviderModelsOnly):
+		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", "PROVIDER_MODELS_ONLY")
+	case errors.Is(err, gwerr.ErrLLMProviderInvalidExposure):
+		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, err.Error(), "", httpx.ErrCodeValidation)
+	default:
+		return false
+	}
+	return true
 }

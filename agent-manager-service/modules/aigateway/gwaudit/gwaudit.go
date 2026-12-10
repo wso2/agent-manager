@@ -40,11 +40,12 @@ const (
 // route shares one action, so without it the trail cannot tell an agent key
 // from an LLM-provider key.
 const (
-	APIKeyOwnerAgent       = "agent"
-	APIKeyOwnerLLMProvider = "llm-provider"
-	APIKeyOwnerLLMProxy    = "llm-proxy"
-	APIKeyOwnerModelConfig = "model-config"
-	APIKeyOwnerMCPConfig   = "mcp-config"
+	APIKeyOwnerAgent         = "agent"
+	APIKeyOwnerLLMProvider   = "llm-provider"
+	APIKeyOwnerLLMProxy      = "llm-proxy"
+	APIKeyOwnerModelConfig   = "model-config"
+	APIKeyOwnerMCPConfig     = "mcp-config"
+	APIKeyOwnerModelEndpoint = "model-endpoint"
 )
 
 // Actions are the module's audit actions, by their manifest names.
@@ -103,6 +104,12 @@ var Actions = withDetails([]modkit.AuditAction{
 	{Name: "mcp_server:fetch_server_info", Class: "read", Severity: "info", Description: "Fetch server info (mcp servers)"},
 	{Name: "mcp_server:read", Class: "read", Severity: "info", Description: "Read (mcp servers)"},
 	{Name: "mcp_server:update", Class: "config", Severity: "info", Description: "Update (mcp servers)"},
+	{Name: "model:create", Class: "config", Severity: "info", Description: "Create (models)"},
+	{Name: "model:delete", Class: "config", Severity: "notice", Description: "Delete (models)"},
+	{Name: "model:update", Class: "config", Severity: "info", Description: "Update (models)"},
+	{Name: "model_endpoint:create", Class: "config", Severity: "info", Description: "Create (model endpoints)"},
+	{Name: "model_endpoint:delete", Class: "config", Severity: "notice", Description: "Delete (model endpoints)"},
+	{Name: "model_endpoint:update", Class: "config", Severity: "info", Description: "Update (model endpoints)"},
 	{Name: "scope:create", Class: "identity", Severity: "critical", Description: "Create (scopes)"},
 	{Name: "scope:delete", Class: "identity", Severity: "critical", Description: "Delete (scopes)"},
 	{Name: "scope:update", Class: "identity", Severity: "critical", Description: "Update (scopes)"},
@@ -147,6 +154,12 @@ const (
 	AgentAPIKeyCreated    = "ai-gateway.agent.api_key_created"
 	AgentAPIKeyRotated    = "ai-gateway.agent.api_key_rotated"
 	AgentAPIKeyRevoked    = "ai-gateway.agent.api_key_revoked"
+	ModelCreated          = "ai-gateway.model.created"
+	ModelUpdated          = "ai-gateway.model.updated"
+	ModelDeleted          = "ai-gateway.model.deleted"
+	ModelEndpointCreated  = "ai-gateway.model_endpoint.created"
+	ModelEndpointUpdated  = "ai-gateway.model_endpoint.updated"
+	ModelEndpointDeleted  = "ai-gateway.model_endpoint.deleted"
 )
 
 // AgentBindingsChanged is published when an agent update changes its
@@ -172,6 +185,12 @@ var Events = []modkit.EventType{
 	{Name: AgentAPIKeyCreated, Scope: "agent", Description: "An API key was created for the agent."},
 	{Name: AgentAPIKeyRotated, Scope: "agent", Description: "An API key was rotated."},
 	{Name: AgentAPIKeyRevoked, Scope: "agent", Description: "An API key was revoked."},
+	{Name: ModelCreated, Scope: "org", Description: "A Model was added."},
+	{Name: ModelUpdated, Scope: "org", Description: "A Model was updated."},
+	{Name: ModelDeleted, Scope: "org", Description: "A Model was deleted."},
+	{Name: ModelEndpointCreated, Scope: "org", Description: "A model endpoint was added."},
+	{Name: ModelEndpointUpdated, Scope: "org", Description: "A model endpoint was updated."},
+	{Name: ModelEndpointDeleted, Scope: "org", Description: "A model endpoint was deleted."},
 }
 
 // withDetails gives each action the detail keys its records may carry.
@@ -223,6 +242,9 @@ func withDetails(actions []modkit.AuditAction) []modkit.AuditAction {
 		// Set when a write changes catalog membership, which v1 audited as its own update-catalog action.
 		"llm_provider:create": {"inCatalog": "flag"},
 		"llm_provider:update": {"inCatalog": "flag"},
+		// Set when an update was forced over the agent model configurations it breaks.
+		"model:update":          {"forced": "flag", "affectedBindings": "name-list"},
+		"model_endpoint:update": {"forced": "flag", "affectedBindings": "name-list"},
 
 		"agent:set_card_source": {"agentName": "name", "sourceUrl": "url"},
 		// Removing the source of a proxied environment removes the proxy too.

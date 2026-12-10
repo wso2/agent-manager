@@ -30,11 +30,11 @@ AMP permissions become ThunderID scopes, and ThunderID's 1.0.2 bootstrap importe
 | Action | Means | Used by |
 |---|---|---|
 | `build`, `suspend` | Lifecycle operations on an agent | `agent` |
-| `deploy` | Deploy to a gateway | `llm_provider`, `llm_proxy` |
+| `deploy` | Deploy to a gateway | `llm_provider`, `llm_proxy`, `model` |
 | `connect` | Use the resource from an agent | `llm_provider`, `mcp_server` |
 | `configure_guardrail` | Change guardrail policies | `llm_provider`, `mcp_server` |
 | `rotate` | Replace a credential's value | `webhook_secret` |
-| `token_manage`, `api_key_manage` | Issue, rotate and revoke credentials of the resource | `agent`, `gateway`, `llm_provider`, `llm_proxy`, `mcp_server` |
+| `token_manage`, `api_key_manage` | Issue, rotate and revoke credentials of the resource | `agent`, `gateway`, `llm_provider`, `llm_proxy`, `mcp_server`, `model` |
 | `manage` | One specific management capability, not "everything under this" | `events`, `agent_api_key` |
 | `invite_member`, `remove_member`, `assign_role`, `manage_idp`, `manage_service_account`, `modify_settings` | Organization administration | `org` |
 | `update_attributes` | Change your own profile attributes | `profile` |

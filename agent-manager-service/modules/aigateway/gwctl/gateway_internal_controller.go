@@ -48,6 +48,9 @@ type GatewayInternalController interface {
 	GetLLMProviderAPIKeys(w http.ResponseWriter, r *http.Request)
 	GetLLMProxyAPIKeys(w http.ResponseWriter, r *http.Request)
 	GetAPIKeys(w http.ResponseWriter, r *http.Request)
+	GetModelEndpointAPIKeys(w http.ResponseWriter, r *http.Request)
+	GetModel(w http.ResponseWriter, r *http.Request)
+	GetModelEndpoint(w http.ResponseWriter, r *http.Request)
 	GetSubscriptionPlans(w http.ResponseWriter, r *http.Request)
 	GetAPISubscriptions(w http.ResponseWriter, r *http.Request)
 	GetDeployments(w http.ResponseWriter, r *http.Request)
@@ -349,6 +352,55 @@ func (c *gatewayInternalController) GetAPI(w http.ResponseWriter, r *http.Reques
 // GetLLMProviderAPIKeys handles GET /api/internal/v1/llm-providers/api-keys
 func (c *gatewayInternalController) GetLLMProviderAPIKeys(w http.ResponseWriter, r *http.Request) {
 	c.getAPIKeysByKinds(w, r, gwmodels.KindLLMProvider)
+}
+
+// GetModelEndpointAPIKeys handles GET /api/internal/v1/model-endpoints/api-keys: every model endpoint key of the gateway's organization.
+func (c *gatewayInternalController) GetModelEndpointAPIKeys(w http.ResponseWriter, r *http.Request) {
+	c.getAPIKeysByKinds(w, r, gwmodels.KindModelEndpoint)
+}
+
+// GetModel handles GET /api/internal/v1/models/{modelId}: the Model's deployment on the calling gateway, zipped.
+func (c *gatewayInternalController) GetModel(w http.ResponseWriter, r *http.Request) {
+	c.serveDeployment(w, r, gwmodels.KindModel, r.PathValue("modelId"), "model")
+}
+
+// GetModelEndpoint handles GET /api/internal/v1/model-endpoints/{endpointId}.
+func (c *gatewayInternalController) GetModelEndpoint(w http.ResponseWriter, r *http.Request) {
+	c.serveDeployment(w, r, gwmodels.KindModelEndpoint, r.PathValue("endpointId"), "model-endpoint")
+}
+
+// serveDeployment writes the artifact's pullable deployment on the calling gateway as a ZIP of its YAML, with
+// secret references resolved.
+func (c *gatewayInternalController) serveDeployment(w http.ResponseWriter, r *http.Request, kind, id, prefix string) {
+	ctx := r.Context()
+	log := logger.GetLogger(ctx)
+	identity, ok := c.authenticateGateway(w, r, "internal-read")
+	if !ok {
+		return
+	}
+	content, err := c.gatewayInternalService.GetActiveDeploymentByGateway(ctx, kind, id, identity.OUID, identity.ID)
+	if err != nil {
+		if errors.Is(err, gwerr.ErrDeploymentNotActive) {
+			http.Error(w, "No active deployment found on this gateway", http.StatusNotFound)
+			return
+		}
+		log.Error("Failed to get deployment", "kind", kind, "id", id, "error", err)
+		http.Error(w, "Failed to get deployment", http.StatusInternalServerError)
+		return
+	}
+	zipData, err := gwutil.CreateKindYamlZip(prefix+"-", map[string]string{id: content})
+	if err != nil {
+		log.Error("Failed to create ZIP", "kind", kind, "id", id, "error", err)
+		http.Error(w, "Failed to create package", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s-%s.zip\"", prefix, id))
+	w.Header().Set("Content-Length", fmt.Sprintf("%d", len(zipData)))
+	w.WriteHeader(http.StatusOK)
+	if _, err := w.Write(zipData); err != nil {
+		log.Error("Failed to write ZIP response", "kind", kind, "id", id, "error", err)
+	}
 }
 
 // GetLLMProxyAPIKeys handles GET /api/internal/v1/llm-proxies/api-keys

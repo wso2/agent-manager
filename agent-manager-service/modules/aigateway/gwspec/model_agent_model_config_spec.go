@@ -17,12 +17,16 @@ import (
 // checks if the AgentModelConfigSpec type satisfies the MappedNullable interface at compile time
 var _ MappedNullable = &AgentModelConfigSpec{}
 
-// AgentModelConfigSpec struct for AgentModelConfigSpec
+// AgentModelConfigSpec Binds either an LLM provider (providerName) or a Model (modelName); exactly one.
 type AgentModelConfigSpec struct {
 	// Description of the configuration.
 	Description *string `json:"description,omitempty"`
 	// Handle of the LLM provider this configuration binds to.
-	ProviderName  string                    `json:"providerName"`
+	ProviderName *string `json:"providerName,omitempty"`
+	// Name (metadata.name) of the Model this configuration binds to. The Model must be placed on a gateway the agent can reach. AMP issues the agent an API key on the model endpoint it calls (endpointName); the agent sends the Model's spec.modelName in `model`. An unknown Model is 404 MODEL_NOT_FOUND; a Model on no gateway is 409 MODEL_NOT_AVAILABLE. On update (external agents), another Model on the same endpoint keeps the agent's key; another endpoint gets a new key on that endpoint, returned once in status.authInfo, and the old key is revoked. A Model binding can't become a providerName binding, or the reverse (400): delete and create instead.
+	ModelName *string `json:"modelName,omitempty"`
+	// With modelName, the model endpoint the agent calls. Defaults to openai.
+	EndpointName  *string                   `json:"endpointName,omitempty"`
 	Configuration *EnvProviderConfiguration `json:"configuration,omitempty"`
 	// Names of the environment variables the agent reads the binding from. If omitted on create, names are generated from the configuration name. On update, entries are merged by key. Duplicate keys are rejected with 400.
 	EnvironmentVariables []EnvironmentVariableConfig `json:"environmentVariables,omitempty"`
@@ -32,9 +36,8 @@ type AgentModelConfigSpec struct {
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewAgentModelConfigSpec(providerName string) *AgentModelConfigSpec {
+func NewAgentModelConfigSpec() *AgentModelConfigSpec {
 	this := AgentModelConfigSpec{}
-	this.ProviderName = providerName
 	return &this
 }
 
@@ -78,28 +81,100 @@ func (o *AgentModelConfigSpec) SetDescription(v string) {
 	o.Description = &v
 }
 
-// GetProviderName returns the ProviderName field value
+// GetProviderName returns the ProviderName field value if set, zero value otherwise.
 func (o *AgentModelConfigSpec) GetProviderName() string {
-	if o == nil {
+	if o == nil || IsNil(o.ProviderName) {
 		var ret string
 		return ret
 	}
-
-	return o.ProviderName
+	return *o.ProviderName
 }
 
-// GetProviderNameOk returns a tuple with the ProviderName field value
+// GetProviderNameOk returns a tuple with the ProviderName field value if set, nil otherwise
 // and a boolean to check if the value has been set.
 func (o *AgentModelConfigSpec) GetProviderNameOk() (*string, bool) {
-	if o == nil {
+	if o == nil || IsNil(o.ProviderName) {
 		return nil, false
 	}
-	return &o.ProviderName, true
+	return o.ProviderName, true
 }
 
-// SetProviderName sets field value
+// HasProviderName returns a boolean if a field has been set.
+func (o *AgentModelConfigSpec) HasProviderName() bool {
+	if o != nil && !IsNil(o.ProviderName) {
+		return true
+	}
+
+	return false
+}
+
+// SetProviderName gets a reference to the given string and assigns it to the ProviderName field.
 func (o *AgentModelConfigSpec) SetProviderName(v string) {
-	o.ProviderName = v
+	o.ProviderName = &v
+}
+
+// GetModelName returns the ModelName field value if set, zero value otherwise.
+func (o *AgentModelConfigSpec) GetModelName() string {
+	if o == nil || IsNil(o.ModelName) {
+		var ret string
+		return ret
+	}
+	return *o.ModelName
+}
+
+// GetModelNameOk returns a tuple with the ModelName field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *AgentModelConfigSpec) GetModelNameOk() (*string, bool) {
+	if o == nil || IsNil(o.ModelName) {
+		return nil, false
+	}
+	return o.ModelName, true
+}
+
+// HasModelName returns a boolean if a field has been set.
+func (o *AgentModelConfigSpec) HasModelName() bool {
+	if o != nil && !IsNil(o.ModelName) {
+		return true
+	}
+
+	return false
+}
+
+// SetModelName gets a reference to the given string and assigns it to the ModelName field.
+func (o *AgentModelConfigSpec) SetModelName(v string) {
+	o.ModelName = &v
+}
+
+// GetEndpointName returns the EndpointName field value if set, zero value otherwise.
+func (o *AgentModelConfigSpec) GetEndpointName() string {
+	if o == nil || IsNil(o.EndpointName) {
+		var ret string
+		return ret
+	}
+	return *o.EndpointName
+}
+
+// GetEndpointNameOk returns a tuple with the EndpointName field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *AgentModelConfigSpec) GetEndpointNameOk() (*string, bool) {
+	if o == nil || IsNil(o.EndpointName) {
+		return nil, false
+	}
+	return o.EndpointName, true
+}
+
+// HasEndpointName returns a boolean if a field has been set.
+func (o *AgentModelConfigSpec) HasEndpointName() bool {
+	if o != nil && !IsNil(o.EndpointName) {
+		return true
+	}
+
+	return false
+}
+
+// SetEndpointName gets a reference to the given string and assigns it to the EndpointName field.
+func (o *AgentModelConfigSpec) SetEndpointName(v string) {
+	o.EndpointName = &v
 }
 
 // GetConfiguration returns the Configuration field value if set, zero value otherwise.
@@ -179,7 +254,15 @@ func (o AgentModelConfigSpec) ToMap() (map[string]interface{}, error) {
 	if !IsNil(o.Description) {
 		toSerialize["description"] = o.Description
 	}
-	toSerialize["providerName"] = o.ProviderName
+	if !IsNil(o.ProviderName) {
+		toSerialize["providerName"] = o.ProviderName
+	}
+	if !IsNil(o.ModelName) {
+		toSerialize["modelName"] = o.ModelName
+	}
+	if !IsNil(o.EndpointName) {
+		toSerialize["endpointName"] = o.EndpointName
+	}
 	if !IsNil(o.Configuration) {
 		toSerialize["configuration"] = o.Configuration
 	}

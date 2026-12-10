@@ -40,6 +40,9 @@ type CreateAgentModelConfigRequest struct {
 type EnvModelConfigRequest struct {
 	ProviderName  string                   `json:"providerName" binding:"required"`
 	Configuration EnvProviderConfiguration `json:"configuration,omitempty"`
+	// ModelID and EndpointID bind a Model (type model); EndpointID defaults to the reserved `openai` endpoint.
+	ModelID    string `json:"modelId,omitempty"`
+	EndpointID string `json:"endpointId,omitempty"`
 }
 
 // EnvProviderConfiguration contains provider-specific policies
@@ -86,9 +89,14 @@ type LLMProxyInfo struct {
 	// AuthIn is where AuthHeaderName's credential is carried: "header" or "query".
 	// Reported alongside the name rather than assumed, since a proxy's api-key
 	// security can be configured either way.
-	AuthIn       *string     `json:"authIn,omitempty"`
-	ProxyUUID    *string     `json:"proxyUuid"`
-	ProxyName    *string     `json:"proxyName,omitempty"` // Handle of the LLM proxy (used to manage proxy API keys)
+	AuthIn    *string `json:"authIn,omitempty"`
+	ProxyUUID *string `json:"proxyUuid"`
+	ProxyName *string `json:"proxyName,omitempty"` // Handle of the LLM proxy (used to manage proxy API keys)
+	// ModelID and ModelName describe the bound Model of a type `model` configuration.
+	ModelID   *string `json:"modelId,omitempty"`
+	ModelName *string `json:"modelName,omitempty"`
+	// EndpointName is the model endpoint a type `model` configuration calls.
+	EndpointName *string     `json:"endpointName,omitempty"`
 	ProviderUUID *string     `json:"providerUuid,omitempty"`
 	ProviderName *string     `json:"providerName"` // Handle/name of the provider
 	Policies     []LLMPolicy `json:"policies,omitempty"`

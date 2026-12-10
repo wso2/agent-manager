@@ -297,7 +297,13 @@ func (s *LLMProviderService) prepareProvider(ouID, createdBy string, provider *g
 		slog.Error("LLMProviderService.Create: missing required fields", "ouID", ouID, "handle", handle, "name", name, "version", version)
 		return httpx.ErrInvalidInput
 	}
+	if err := validateProviderExposure(provider.Configuration); err != nil {
+		return err
+	}
 
+	if handle == gwmodels.DefaultModelEndpointHandle {
+		return gwerr.ErrHandleReserved
+	}
 	// Fail fast if a provider with this handle already exists, before storing its credential.
 	if _, err := s.providerRepo.GetByHandle(handle, ouID); err == nil {
 		slog.Warn("LLMProviderService.Create: provider already exists", "ouID", ouID, "handle", handle)
@@ -571,6 +577,12 @@ func (s *LLMProviderService) update(
 			return nil, err
 		}
 	}
+	if err := validateProviderExposure(updates.Configuration); err != nil {
+		return nil, err
+	}
+	if err := s.checkExposureChange(ctx, existing, updates.Configuration); err != nil {
+		return nil, err
+	}
 	apiKeyAuthWasEnabled := isAPIKeyAuthEnabled(existing.Configuration.Security)
 	// The caller may name the provider by handle; the row is keyed by UUID.
 	providerID = existing.UUID.String()
@@ -775,6 +787,9 @@ func (s *LLMProviderService) Delete(ctx context.Context, providerID, ouID string
 	if hasProxies {
 		slog.Warn("LLMProviderService.Delete: provider has associated proxies", "ouID", ouID, "providerID", providerID)
 		return gwerr.ErrLLMProviderHasProxies
+	}
+	if err := s.modelsUsing(ctx, ouID, providerUUID); err != nil {
+		return err
 	}
 
 	// An import is already off its gateways, which keep what they hold, so there is nothing to undeploy.
@@ -993,6 +1008,15 @@ func (s *LLMProviderService) UpdateAndSync(ctx context.Context, providerID, ouID
 	newGatewayMap := make(map[string]bool)
 	for _, gw := range gatewayUUIDs {
 		newGatewayMap[gw.String()] = true
+	}
+
+	// A gateway being dropped must not still run a Model that targets this provider.
+	for _, gatewayID := range currentGateways {
+		if !newGatewayMap[gatewayID] {
+			if err := deploymentService.modelsOnGateway(ctx, ouID, providerUUID, gatewayID); err != nil {
+				return nil, err
+			}
+		}
 	}
 
 	// Deploy to newly added gateways and track results

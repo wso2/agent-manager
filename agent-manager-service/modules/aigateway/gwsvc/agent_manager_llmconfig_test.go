@@ -50,7 +50,7 @@ func TestCreateLLMConfig_KeysUnderFirstEnv(t *testing.T) {
 	s := &AgentGatewayService{agentConfigurationService: spy}
 
 	id, err := s.createLLMConfig(context.Background(), "org", "proj", "my-agent", "Development", "my-agent-llm-config-1",
-		gwspec.ModelConfigRequest{ProviderName: "openai"})
+		gwspec.ModelConfigRequest{ProviderName: gwspec.PtrString("openai")})
 	require.NoError(t, err)
 	require.Equal(t, "cfg", id)
 	require.Equal(t, "my-agent-llm-config-1", spy.lastReq.Name)

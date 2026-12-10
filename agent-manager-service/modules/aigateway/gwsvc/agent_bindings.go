@@ -143,7 +143,7 @@ func llmRequests(items []gwspec.ModelConfigRequest) ([]bindingRequest, error) {
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, bindingRequest{target: mc.ProviderName, request: raw})
+		out = append(out, bindingRequest{target: llmBindingTarget(mc), request: raw})
 	}
 	return out, nil
 }
@@ -180,11 +180,33 @@ func (s *AgentGatewayService) ValidateAgentExtension(ctx context.Context, tx *go
 	}
 	if ext.ModelConfig != nil {
 		handles := make([]string, 0, len(*ext.ModelConfig))
-		for _, mc := range *ext.ModelConfig {
-			handles = append(handles, mc.ProviderName)
+		var models []ModelBindingRef
+		for i, mc := range *ext.ModelConfig {
+			provider, model := mc.GetProviderName(), mc.GetModelName()
+			switch {
+			case (provider == "") == (model == ""):
+				return modkit.Reject("extensions.ai-gateway.modelConfig[%d]: set providerName or modelName, exactly one", i)
+			case model == "" && mc.GetEndpointName() != "":
+				return modkit.Reject("extensions.ai-gateway.modelConfig[%d]: endpointName goes with modelName", i)
+			case model != "" && hasPerAgentConfiguration(mc.Configuration):
+				return modkit.Reject("extensions.ai-gateway.modelConfig[%d]: configuration (per-agent policies and "+
+					"resilience) applies to LLM provider bindings only; a Model binding has no per-agent route. Set limits on "+
+					"the Model or its endpoint", i)
+			case model != "":
+				models = append(models, ModelBindingRef{Model: model, Endpoint: mc.GetEndpointName()})
+			default:
+				handles = append(handles, provider)
+			}
 		}
-		if err := s.ValidateProviders(ctx, req.OrgID, handles); err != nil {
-			return rejectBinding("modelConfig", err)
+		if len(handles) > 0 {
+			if err := s.ValidateProviders(ctx, req.OrgID, handles); err != nil {
+				return rejectBinding("modelConfig", err)
+			}
+		}
+		if len(models) > 0 {
+			if err := s.agentConfigurationService.ValidateModelBindings(ctx, req.OrgID, models); err != nil {
+				return rejectBinding("modelConfig", err)
+			}
 		}
 	}
 	if ext.McpConfig != nil {
@@ -210,7 +232,7 @@ func (s *AgentGatewayService) ValidateAgentExtension(ctx context.Context, tx *go
 // rejectBinding turns a refusal of a requested provider or proxy into a 400;
 // any other error stays a server error.
 func rejectBinding(field string, err error) error {
-	for _, want := range []error{httpx.ErrInvalidInput, gwerr.ErrLLMProviderNotFound, gwerr.ErrMCPProxyNotFound} {
+	for _, want := range []error{httpx.ErrInvalidInput, gwerr.ErrLLMProviderNotFound, gwerr.ErrMCPProxyNotFound, gwerr.ErrModelNotFound} {
 		if errors.Is(err, want) {
 			return modkit.Reject("extensions.ai-gateway.%s: %v", field, err)
 		}
@@ -570,4 +592,22 @@ func (s *AgentGatewayService) AgentConfigurations(ctx context.Context, ouID, pro
 		return nil, nil, err
 	}
 	return cfg, bindings, nil
+}
+
+// llmBindingTarget is what a requested LLM binding binds, as the binding stores it: the provider's handle, or
+// "model:<name>/<endpoint>" for a Model, so a provider and a Model of the same name are different bindings.
+func llmBindingTarget(mc gwspec.ModelConfigRequest) string {
+	if m := mc.GetModelName(); m != "" {
+		endpoint := mc.GetEndpointName()
+		if endpoint == "" {
+			endpoint = gwmodels.DefaultModelEndpointHandle
+		}
+		return "model:" + m + "/" + endpoint
+	}
+	return mc.GetProviderName()
+}
+
+// hasPerAgentConfiguration reports whether a binding asks for per-agent policies or resilience.
+func hasPerAgentConfiguration(c *gwspec.EnvProviderConfiguration) bool {
+	return c != nil && (len(c.Policies) > 0 || c.Resilience != nil)
 }

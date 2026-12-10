@@ -49,6 +49,17 @@ var routeOptions = map[string][]modkit.RouteOption{
 	"PUT /llm-providers/{providerId}":    {modkit.Audit("llm_provider:update"), modkit.Emits(gwaudit.LLMProviderUpdated)},
 	"DELETE /llm-providers/{providerId}": {modkit.Audit("llm_provider:delete"), modkit.Emits(gwaudit.LLMProviderDeleted)},
 
+	"POST /models":                                            {modkit.Audit("model:create"), modkit.Emits(gwaudit.ModelCreated)},
+	"PUT /models/{modelId}":                                   {modkit.Audit("model:update"), modkit.Emits(gwaudit.ModelUpdated)},
+	"DELETE /models/{modelId}":                                {modkit.Audit("model:delete"), modkit.Emits(gwaudit.ModelDeleted)},
+	"POST /model-endpoints":                                   {modkit.Audit("model_endpoint:create"), modkit.Emits(gwaudit.ModelEndpointCreated)},
+	"PUT /model-endpoints/{endpointId}":                       {modkit.Audit("model_endpoint:update"), modkit.Emits(gwaudit.ModelEndpointUpdated)},
+	"DELETE /model-endpoints/{endpointId}":                    {modkit.Audit("model_endpoint:delete"), modkit.Emits(gwaudit.ModelEndpointDeleted)},
+	"GET /model-endpoints/{endpointId}/api-keys":              {modkit.Audit("api_key:list")},
+	"POST /model-endpoints/{endpointId}/api-keys":             {modkit.Audit("api_key:create"), modkit.AuditFailClosed()},
+	"PUT /model-endpoints/{endpointId}/api-keys/{keyName}":    {modkit.Audit("api_key:rotate"), modkit.AuditFailClosed()},
+	"DELETE /model-endpoints/{endpointId}/api-keys/{keyName}": {modkit.Audit("api_key:revoke"), modkit.AuditFailClosed()},
+
 	"POST /mcp-proxies":                                  {modkit.Audit("mcp_server:create"), modkit.Emits(gwaudit.MCPServerCreated)},
 	"PUT /mcp-proxies/{proxyId}":                         {modkit.Audit("mcp_server:update"), modkit.Emits(gwaudit.MCPServerUpdated)},
 	"DELETE /mcp-proxies/{proxyId}":                      {modkit.Audit("mcp_server:delete"), modkit.Emits(gwaudit.MCPServerDeleted)},
@@ -123,6 +134,7 @@ const syncWindow = 5 * time.Minute
 var internalRouteOptions = map[string][]modkit.RouteOption{
 	"GET /llm-providers/api-keys":              {modkit.Audit("api_key:sync"), modkit.AuditCoalesce(syncWindow)},
 	"GET /llm-proxies/api-keys":                {modkit.Audit("api_key:sync"), modkit.AuditCoalesce(syncWindow)},
+	"GET /model-endpoints/api-keys":            {modkit.Audit("api_key:sync"), modkit.AuditCoalesce(syncWindow)},
 	"GET /apis/api-keys":                       {modkit.Audit("api_key:sync"), modkit.AuditCoalesce(syncWindow)},
 	"POST /deployments/fetch-batch":            {modkit.Audit("deployment:sync")},
 	"POST /artifacts/exists":                   {modkit.Audit("artifact:check_exists")},

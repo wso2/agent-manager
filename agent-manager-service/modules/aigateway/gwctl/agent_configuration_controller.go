@@ -102,7 +102,7 @@ func (c *agentConfigurationController) DeleteAgentModelConfig(w http.ResponseWri
 		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to delete configuration")
 		return
 	}
-	if existing.Type != gwmodels.AgentConfigTypeLLM {
+	if existing.Type != gwmodels.AgentConfigTypeLLM && existing.Type != gwmodels.AgentConfigTypeModel {
 		httpx.WriteErrorResponse(w, http.StatusNotFound, "Configuration not found")
 		return
 	}

@@ -31,7 +31,8 @@ type APIKeyInfo struct {
 	// Creation timestamp in RFC3339 format.
 	CreatedAt time.Time `json:"createdAt"`
 	// Optional expiration timestamp if set.
-	ExpiresAt NullableTime `json:"expiresAt,omitempty"`
+	ExpiresAt NullableTime         `json:"expiresAt,omitempty"`
+	ManagedBy *APIKeyInfoManagedBy `json:"managedBy,omitempty"`
 }
 
 // NewAPIKeyInfo instantiates a new APIKeyInfo object
@@ -219,6 +220,38 @@ func (o *APIKeyInfo) UnsetExpiresAt() {
 	o.ExpiresAt.Unset()
 }
 
+// GetManagedBy returns the ManagedBy field value if set, zero value otherwise.
+func (o *APIKeyInfo) GetManagedBy() APIKeyInfoManagedBy {
+	if o == nil || IsNil(o.ManagedBy) {
+		var ret APIKeyInfoManagedBy
+		return ret
+	}
+	return *o.ManagedBy
+}
+
+// GetManagedByOk returns a tuple with the ManagedBy field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *APIKeyInfo) GetManagedByOk() (*APIKeyInfoManagedBy, bool) {
+	if o == nil || IsNil(o.ManagedBy) {
+		return nil, false
+	}
+	return o.ManagedBy, true
+}
+
+// HasManagedBy returns a boolean if a field has been set.
+func (o *APIKeyInfo) HasManagedBy() bool {
+	if o != nil && !IsNil(o.ManagedBy) {
+		return true
+	}
+
+	return false
+}
+
+// SetManagedBy gets a reference to the given APIKeyInfoManagedBy and assigns it to the ManagedBy field.
+func (o *APIKeyInfo) SetManagedBy(v APIKeyInfoManagedBy) {
+	o.ManagedBy = &v
+}
+
 func (o APIKeyInfo) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -236,6 +269,9 @@ func (o APIKeyInfo) ToMap() (map[string]interface{}, error) {
 	toSerialize["createdAt"] = o.CreatedAt
 	if o.ExpiresAt.IsSet() {
 		toSerialize["expiresAt"] = o.ExpiresAt.Get()
+	}
+	if !IsNil(o.ManagedBy) {
+		toSerialize["managedBy"] = o.ManagedBy
 	}
 	return toSerialize, nil
 }

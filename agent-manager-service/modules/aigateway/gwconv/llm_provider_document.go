@@ -94,6 +94,13 @@ func LLMProviderDocument(
 	}, nil
 }
 
+// ResourceStatus is resourceStatus, for the Model and model endpoint documents.
+func ResourceStatus(
+	placement []gwmodels.DeploymentSummary, createdBy string, updated time.Time, origin string,
+) *gwspec.ResourceStatus {
+	return resourceStatus(placement, createdBy, updated, origin)
+}
+
 // resourceStatus renders one entry per gateway, replacing v1's single status string plus flat ID
 // list, which could not say which gateway had failed. A nil placement means "not reported" and
 // leaves status.gateways absent; an empty array means "reported, placed nowhere".
@@ -119,6 +126,10 @@ func resourceStatus(
 		if p.VHost != "" {
 			vhost := p.VHost
 			entry.Vhost = &vhost
+		}
+		if p.Reason != "" {
+			reason := p.Reason
+			entry.Reason = &reason
 		}
 		gateways = append(gateways, entry)
 	}

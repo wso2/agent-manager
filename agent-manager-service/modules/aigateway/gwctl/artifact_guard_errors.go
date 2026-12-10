@@ -25,12 +25,16 @@ import (
 )
 
 // writeArtifactGuardError writes the 403 or 409 for a gateway-created
-// artifact's guard errors and reports whether it wrote anything.
+// artifact's guard errors, and for a create that takes the reserved name,
+// and reports whether it wrote anything.
 func writeArtifactGuardError(w http.ResponseWriter, err error) bool {
 	switch {
 	case errors.Is(err, gwerr.ErrArtifactReadOnly):
 		httpx.WriteErrorResponseWithReason(w, http.StatusForbidden,
 			"Artifact is read-only", err.Error(), gwerr.ErrCodeArtifactReadOnly)
+	case errors.Is(err, gwerr.ErrHandleReserved):
+		httpx.WriteErrorResponseWithReason(w, http.StatusConflict,
+			"Name is reserved", err.Error(), gwerr.ErrCodeHandleReserved)
 	case errors.Is(err, gwerr.ErrArtifactDeployed):
 		httpx.WriteErrorResponseWithReason(w, http.StatusConflict,
 			"Artifact is deployed", err.Error(), gwerr.ErrCodeArtifactDeployed)

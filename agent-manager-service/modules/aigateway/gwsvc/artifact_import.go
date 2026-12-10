@@ -48,9 +48,12 @@ const (
 	importedBy = "gateway"
 )
 
-// importKindOrder imports a batch's templates first, then providers, proxies and MCP proxies, so whatever an item
-// refers to is imported before it.
-var importKindOrder = map[string]int{kindLLMProviderTemplate: 0, kindLLMProvider: 1, kindLLMProxy: 2, kindMCPProxy: 3}
+// importKindOrder imports a batch's templates first, then providers, model endpoints, Models, proxies and MCP proxies,
+// so whatever an item refers to is imported before it: an endpoint's transformers and a Model's targets name
+// providers, and a Model names its endpoints.
+var importKindOrder = map[string]int{
+	kindLLMProviderTemplate: 0, kindLLMProvider: 1, kindModelEndpoint: 2, kindModel: 3, kindLLMProxy: 4, kindMCPProxy: 5,
+}
 
 // metadataWriteMode is what a push may write to AMP's working copy of an artifact.
 type metadataWriteMode int
@@ -194,8 +197,10 @@ func NewArtifactImportService(
 				providers: providers, templates: templates, artifacts: artifacts,
 				dependents: providerDependents{providers: providerService, proxies: proxyService, deployments: proxyDeployments},
 			},
-			kindLLMProxy: &proxyImporter{proxies: proxies, providers: providers, artifacts: artifacts, core: core},
-			kindMCPProxy: &mcpImporter{mcp: mcp, core: core},
+			kindLLMProxy:      &proxyImporter{proxies: proxies, providers: providers, artifacts: artifacts, core: core},
+			kindMCPProxy:      &mcpImporter{mcp: mcp, core: core},
+			kindModelEndpoint: &modelEndpointImporter{artifacts: artifacts},
+			kindModel:         &modelImporter{artifacts: artifacts},
 		},
 	}
 }
@@ -364,6 +369,14 @@ func (s *ArtifactImportService) attempt(
 func (s *ArtifactImportService) findExisting(tx *gorm.DB, kind string, removal bool, in *importInput) error {
 	if kind == "" {
 		return nil
+	}
+	// The default model endpoint's name is reserved for it; there is nothing else of that name to remove.
+	if in.Handle == gwmodels.DefaultModelEndpointHandle && kind != gwmodels.KindModelEndpoint {
+		if removal {
+			return nil
+		}
+		return newItemError("the name %q is reserved for the default model endpoint in Agent Manager; rename the "+
+			"gateway's artifact to import it", in.Handle)
 	}
 	art, err := s.artifacts.WithTx(tx).GetByHandle(in.Handle, in.OUID)
 	if errors.Is(err, gwerr.ErrArtifactNotFound) {

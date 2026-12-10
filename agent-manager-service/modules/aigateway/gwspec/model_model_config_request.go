@@ -17,10 +17,14 @@ import (
 // checks if the ModelConfigRequest type satisfies the MappedNullable interface at compile time
 var _ MappedNullable = &ModelConfigRequest{}
 
-// ModelConfigRequest struct for ModelConfigRequest
+// ModelConfigRequest One LLM binding the agent gets when it is created: an LLM provider (providerName) or a Model (modelName, with endpointName); exactly one. A Model binding is what POST /agents/{agentName}/model-configs creates with spec.modelName: AMP issues the agent a key for the Model, valid on the endpoint it names. An unknown Model, or an endpoint the Model is not served on (or that checks no API keys), refuses the agent create with 400.
 type ModelConfigRequest struct {
-	// Handle of an LLM provider in the organization's catalog.
-	ProviderName  string                    `json:"providerName"`
+	// Handle of an LLM provider in the organization's catalog. Set this or modelName.
+	ProviderName *string `json:"providerName,omitempty"`
+	// The Model's name (metadata.name) to bind. Set this or providerName.
+	ModelName *string `json:"modelName,omitempty"`
+	// With modelName, the model endpoint the agent calls. Defaults to openai.
+	EndpointName  *string                   `json:"endpointName,omitempty"`
 	Configuration *EnvProviderConfiguration `json:"configuration,omitempty"`
 	// Optional custom environment variable names exposed to the agent
 	EnvironmentVariables []EnvironmentVariableConfig `json:"environmentVariables,omitempty"`
@@ -30,9 +34,8 @@ type ModelConfigRequest struct {
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewModelConfigRequest(providerName string) *ModelConfigRequest {
+func NewModelConfigRequest() *ModelConfigRequest {
 	this := ModelConfigRequest{}
-	this.ProviderName = providerName
 	return &this
 }
 
@@ -44,28 +47,100 @@ func NewModelConfigRequestWithDefaults() *ModelConfigRequest {
 	return &this
 }
 
-// GetProviderName returns the ProviderName field value
+// GetProviderName returns the ProviderName field value if set, zero value otherwise.
 func (o *ModelConfigRequest) GetProviderName() string {
-	if o == nil {
+	if o == nil || IsNil(o.ProviderName) {
 		var ret string
 		return ret
 	}
-
-	return o.ProviderName
+	return *o.ProviderName
 }
 
-// GetProviderNameOk returns a tuple with the ProviderName field value
+// GetProviderNameOk returns a tuple with the ProviderName field value if set, nil otherwise
 // and a boolean to check if the value has been set.
 func (o *ModelConfigRequest) GetProviderNameOk() (*string, bool) {
-	if o == nil {
+	if o == nil || IsNil(o.ProviderName) {
 		return nil, false
 	}
-	return &o.ProviderName, true
+	return o.ProviderName, true
 }
 
-// SetProviderName sets field value
+// HasProviderName returns a boolean if a field has been set.
+func (o *ModelConfigRequest) HasProviderName() bool {
+	if o != nil && !IsNil(o.ProviderName) {
+		return true
+	}
+
+	return false
+}
+
+// SetProviderName gets a reference to the given string and assigns it to the ProviderName field.
 func (o *ModelConfigRequest) SetProviderName(v string) {
-	o.ProviderName = v
+	o.ProviderName = &v
+}
+
+// GetModelName returns the ModelName field value if set, zero value otherwise.
+func (o *ModelConfigRequest) GetModelName() string {
+	if o == nil || IsNil(o.ModelName) {
+		var ret string
+		return ret
+	}
+	return *o.ModelName
+}
+
+// GetModelNameOk returns a tuple with the ModelName field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *ModelConfigRequest) GetModelNameOk() (*string, bool) {
+	if o == nil || IsNil(o.ModelName) {
+		return nil, false
+	}
+	return o.ModelName, true
+}
+
+// HasModelName returns a boolean if a field has been set.
+func (o *ModelConfigRequest) HasModelName() bool {
+	if o != nil && !IsNil(o.ModelName) {
+		return true
+	}
+
+	return false
+}
+
+// SetModelName gets a reference to the given string and assigns it to the ModelName field.
+func (o *ModelConfigRequest) SetModelName(v string) {
+	o.ModelName = &v
+}
+
+// GetEndpointName returns the EndpointName field value if set, zero value otherwise.
+func (o *ModelConfigRequest) GetEndpointName() string {
+	if o == nil || IsNil(o.EndpointName) {
+		var ret string
+		return ret
+	}
+	return *o.EndpointName
+}
+
+// GetEndpointNameOk returns a tuple with the EndpointName field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *ModelConfigRequest) GetEndpointNameOk() (*string, bool) {
+	if o == nil || IsNil(o.EndpointName) {
+		return nil, false
+	}
+	return o.EndpointName, true
+}
+
+// HasEndpointName returns a boolean if a field has been set.
+func (o *ModelConfigRequest) HasEndpointName() bool {
+	if o != nil && !IsNil(o.EndpointName) {
+		return true
+	}
+
+	return false
+}
+
+// SetEndpointName gets a reference to the given string and assigns it to the EndpointName field.
+func (o *ModelConfigRequest) SetEndpointName(v string) {
+	o.EndpointName = &v
 }
 
 // GetConfiguration returns the Configuration field value if set, zero value otherwise.
@@ -142,7 +217,15 @@ func (o ModelConfigRequest) MarshalJSON() ([]byte, error) {
 
 func (o ModelConfigRequest) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	toSerialize["providerName"] = o.ProviderName
+	if !IsNil(o.ProviderName) {
+		toSerialize["providerName"] = o.ProviderName
+	}
+	if !IsNil(o.ModelName) {
+		toSerialize["modelName"] = o.ModelName
+	}
+	if !IsNil(o.EndpointName) {
+		toSerialize["endpointName"] = o.EndpointName
+	}
 	if !IsNil(o.Configuration) {
 		toSerialize["configuration"] = o.Configuration
 	}

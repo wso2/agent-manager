@@ -32,6 +32,8 @@ type DeploymentSummary struct {
 	Status string `json:"status"`
 	// Gateway virtual host
 	Vhost *string `json:"vhost,omitempty"`
+	// Why the status is what it is, when there is something to say. It starts with a code, optionally followed by \": \" and the gateway's detail. FAILED: the gateway's error code (for a Model, MODEL_ROUTE_ACCESS_DENIED or MODEL_VALIDATION_FAILED; GATEWAY_PROCESSING_ERROR), with the gateway's detail when it sends one, e.g. \"MODEL_VALIDATION_FAILED: spec.endpoints[1]: model endpoint 'partners' has no transformer for provider 'anthropic-prod'\"; or DEPLOYMENT_TIMEOUT. DEPLOYED Model: NOT_SERVED_ON_ENDPOINTS when the gateway left the Model off some of its endpoints after the deploy (a provider or policy change), e.g. \"NOT_SERVED_ON_ENDPOINTS: partners: <why>\"; it clears when the gateway serves it on all of them again. Also why a redeploy is waiting.
+	Reason *string `json:"reason,omitempty"`
 }
 
 // NewDeploymentSummary instantiates a new DeploymentSummary object
@@ -222,6 +224,38 @@ func (o *DeploymentSummary) SetVhost(v string) {
 	o.Vhost = &v
 }
 
+// GetReason returns the Reason field value if set, zero value otherwise.
+func (o *DeploymentSummary) GetReason() string {
+	if o == nil || IsNil(o.Reason) {
+		var ret string
+		return ret
+	}
+	return *o.Reason
+}
+
+// GetReasonOk returns a tuple with the Reason field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *DeploymentSummary) GetReasonOk() (*string, bool) {
+	if o == nil || IsNil(o.Reason) {
+		return nil, false
+	}
+	return o.Reason, true
+}
+
+// HasReason returns a boolean if a field has been set.
+func (o *DeploymentSummary) HasReason() bool {
+	if o != nil && !IsNil(o.Reason) {
+		return true
+	}
+
+	return false
+}
+
+// SetReason gets a reference to the given string and assigns it to the Reason field.
+func (o *DeploymentSummary) SetReason(v string) {
+	o.Reason = &v
+}
+
 func (o DeploymentSummary) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -243,6 +277,9 @@ func (o DeploymentSummary) ToMap() (map[string]interface{}, error) {
 	toSerialize["status"] = o.Status
 	if !IsNil(o.Vhost) {
 		toSerialize["vhost"] = o.Vhost
+	}
+	if !IsNil(o.Reason) {
+		toSerialize["reason"] = o.Reason
 	}
 	return toSerialize, nil
 }
