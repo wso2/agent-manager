@@ -59,7 +59,6 @@ export function BaseUrlsCard({
       view: views.find((v) => v.gatewayId === id),
     };
   });
-  const showStatus = !reserved;
 
   return (
     <SectionCard title="Base URLs" description="Where clients call this endpoint, on each AI gateway.">
@@ -75,29 +74,33 @@ export function BaseUrlsCard({
               <ListingTable.Row>
                 <ListingTable.Cell>Gateway</ListingTable.Cell>
                 <ListingTable.Cell>Hosting</ListingTable.Cell>
-                {showStatus && <ListingTable.Cell>Status</ListingTable.Cell>}
+                <ListingTable.Cell>Status</ListingTable.Cell>
                 <ListingTable.Cell>Base URL</ListingTable.Cell>
                 {onAction && <ListingTable.Cell align="right">Actions</ListingTable.Cell>}
               </ListingTable.Row>
             </ListingTable.Head>
             <ListingTable.Body>
               {rows.map(({ id, name, hosting, url, view }) => {
-                const placed = Boolean(view && (view.serving || view.inFlight || view.failed));
+                // The default endpoint is in effect where the gateway has reported it.
+                const placed = reserved
+                  ? Boolean(url || view?.serving)
+                  : Boolean(view && (view.serving || view.inFlight || view.failed));
+                const label = reserved
+                  ? placed ? "Deployed" : "Not deployed"
+                  : (view?.label ?? "Not deployed");
+                const color = reserved
+                  ? placed ? "success" : "warning"
+                  : (view?.color ?? "default");
                 return (
                   <ListingTable.Row key={id}>
                     <ListingTable.Cell>{name}</ListingTable.Cell>
                     <ListingTable.Cell>{hosting}</ListingTable.Cell>
-                    {showStatus && (
-                      <ListingTable.Cell>
-                        <Stack spacing={0.5} alignItems="flex-start">
-                          <StatusChip
-                            label={view?.label ?? "Not deployed"}
-                            color={view?.color ?? "default"}
-                          />
-                          {view?.failed && <ReasonBox code={view.code} detail={view.detail} />}
-                        </Stack>
-                      </ListingTable.Cell>
-                    )}
+                    <ListingTable.Cell>
+                      <Stack spacing={0.5} alignItems="flex-start">
+                        <StatusChip label={label} color={color} />
+                        {view?.failed && <ReasonBox code={view.code} detail={view.detail} />}
+                      </Stack>
+                    </ListingTable.Cell>
                     <ListingTable.Cell>
                       {url && (reserved || placed) ? (
                         <Typography variant="body2" component="code" sx={{ overflowWrap: "anywhere" }}>

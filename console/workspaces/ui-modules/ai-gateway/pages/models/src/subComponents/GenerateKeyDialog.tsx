@@ -31,7 +31,7 @@ import {
 } from "@wso2/oxygen-ui";
 import { TextInput } from "@agent-management-platform/views";
 import type { APIKeyInfo } from "@agent-management-platform/types";
-import { checkKeyName, endOfDayIso, KEY_NAME_MAX } from "../../utils/apiKeys";
+import { checkKeyName, endOfDayIso, KEY_NAME_MAX } from "../utils/apiKeys";
 
 export interface GenerateKeyDialogProps {
   open: boolean;

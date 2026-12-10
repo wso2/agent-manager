@@ -86,8 +86,8 @@ export function refusalTitle(code: string, fallback: string): string {
       return "You don't have permission to do this";
     case "AGENT_MANAGED_KEY":
       return "This key is managed from an agent";
-    case "MODEL_KEY_UNCHECKABLE":
-      return "API keys aren't needed for this model";
+    case "ENDPOINT_KEY_UNCHECKABLE":
+      return "This endpoint doesn't check API keys";
     case "PROVIDER_USED_BY_MODELS":
       return "Models use this LLM provider";
     case "PROVIDER_MODELS_ONLY":

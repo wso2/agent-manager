@@ -17,14 +17,9 @@
  */
 
 import type {
-  CreateLLMAPIKeyRequest,
-  CreateLLMAPIKeyResponse,
-  CreateModelAPIKeyPathParams,
   CreateModelPathParams,
   DeleteModelPathParams,
   GetModelPathParams,
-  ListAPIKeysResponse,
-  ListModelAPIKeysPathParams,
   ListModelConsumersPathParams,
   ListModelsPathParams,
   ListModelsQuery,
@@ -34,10 +29,6 @@ import type {
   ModelListResponse,
   ModelSpec,
   ModelUpdateOptions,
-  RevokeModelAPIKeyPathParams,
-  RotateLLMAPIKeyRequest,
-  RotateLLMAPIKeyResponse,
-  RotateModelAPIKeyPathParams,
   UpdateModelPathParams,
 } from "@agent-management-platform/types";
 import { encodeRequired, httpDELETE, httpGET, httpPOST, httpPUT, GATEWAY_BASE } from "../../shared/utils";
@@ -151,55 +142,4 @@ export async function listModelConsumers(
   const res = await httpGET(`${MODELS}/${id}/consumers`, { token });
   if (!res.ok) throw await res.json();
   return res.json();
-}
-
-// -----------------------------------------------------------------------------
-// Model API keys
-// -----------------------------------------------------------------------------
-
-export async function listModelAPIKeys(
-  params: ListModelAPIKeysPathParams,
-  getToken?: () => Promise<string>,
-): Promise<ListAPIKeysResponse> {
-  const id = encodeRequired(params.modelId, "modelId");
-  const token = getToken ? await getToken() : undefined;
-  const res = await httpGET(`${MODELS}/${id}/api-keys`, { token });
-  if (!res.ok) throw await res.json();
-  return res.json();
-}
-
-export async function createModelAPIKey(
-  params: CreateModelAPIKeyPathParams,
-  body: CreateLLMAPIKeyRequest,
-  getToken?: () => Promise<string>,
-): Promise<CreateLLMAPIKeyResponse> {
-  const id = encodeRequired(params.modelId, "modelId");
-  const token = getToken ? await getToken() : undefined;
-  const res = await httpPOST(`${MODELS}/${id}/api-keys`, body, { token });
-  if (!res.ok) throw await res.json();
-  return res.json();
-}
-
-export async function rotateModelAPIKey(
-  params: RotateModelAPIKeyPathParams,
-  body: RotateLLMAPIKeyRequest,
-  getToken?: () => Promise<string>,
-): Promise<RotateLLMAPIKeyResponse> {
-  const id = encodeRequired(params.modelId, "modelId");
-  const keyName = encodeRequired(params.keyName, "keyName");
-  const token = getToken ? await getToken() : undefined;
-  const res = await httpPUT(`${MODELS}/${id}/api-keys/${keyName}`, body, { token });
-  if (!res.ok) throw await res.json();
-  return res.json();
-}
-
-export async function revokeModelAPIKey(
-  params: RevokeModelAPIKeyPathParams,
-  getToken?: () => Promise<string>,
-): Promise<void> {
-  const id = encodeRequired(params.modelId, "modelId");
-  const keyName = encodeRequired(params.keyName, "keyName");
-  const token = getToken ? await getToken() : undefined;
-  const res = await httpDELETE(`${MODELS}/${id}/api-keys/${keyName}`, { token });
-  if (!res.ok) throw await res.json();
 }

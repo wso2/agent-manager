@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@agent-management-platform/api-client", async () =>
@@ -26,6 +26,16 @@ vi.mock("@agent-management-platform/api-client", async () =>
 vi.mock("@agent-management-platform/shared-component", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   PolicyListSection: ({ title }: { title: string }) => <div>{title}</div>,
+  // The provider form has its own tests; submitting is enough here.
+  AddLLMProviderForm: ({ onSubmit, submitLabel }: {
+    onSubmit: (values: unknown, guardrails: unknown[]) => void;
+    submitLabel: string;
+  }) => (
+    <button type="button" onClick={() => onSubmit({ name: "new-prov" }, [])}>
+      {submitLabel}
+    </button>
+  ),
+  buildCreateLLMProviderRequest: (values: unknown) => values,
 }));
 
 import { api, query, resetApi } from "../__test__/apiClientMock";
@@ -85,20 +95,34 @@ describe("ModelForm · create", () => {
     expect(await screen.findByText("at /org/acme/models/view/support-router")).toBeInTheDocument();
   });
 
-  it("asks for routing weights with two targets and warns about a routed provider", async () => {
+  it("leaves routing out of create, sending two targets round robin, and warns about a routed provider", async () => {
+    api.createModel.mutateAsync.mockResolvedValue(makeModel());
     renderWithProviders(<ModelForm orgId="acme" />, { path: "/org/acme/models/add", route: "/org/:orgId/models/add" });
+    type("Name", "Support Router");
+    await chooseProvider(0, /^openai-prod/);
     fireEvent.click(screen.getByRole("button", { name: "Add target" }));
     await chooseProvider(1, /^anthropic-prod/);
     expect(screen.getByText(/Requests go through anthropic-prod's own route/)).toBeInTheDocument();
     expect(screen.getByText("Through provider's route")).toBeInTheDocument();
-    expect(screen.getByLabelText("Routing policy")).toBeInTheDocument();
-    expect(screen.getAllByText("50%")).toHaveLength(2);
+    // Routing is changed on the model's Routing tab once it exists.
+    expect(screen.queryByLabelText("Routing policy")).not.toBeInTheDocument();
+    expect(screen.getByText(/targets in turn \(round robin\)/)).toBeInTheDocument();
+    const [first, second] = screen.getAllByLabelText("Model");
+    fireEvent.change(first, { target: { value: "gpt-4o-mini" } });
+    fireEvent.change(second, { target: { value: "claude-haiku" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create model" }));
+    await waitFor(() => expect(api.createModel.mutateAsync).toHaveBeenCalled());
+    const { routing } = api.createModel.mutateAsync.mock.calls[0][0].body.spec;
+    expect(routing.policy.name).toBe("model-round-robin");
+    const weights = routing.params.models.map((m: { weight?: number }) => m.weight);
+    expect(weights).toEqual([undefined, undefined]);
   });
 
   it("names its sections as reviewed", () => {
     renderWithProviders(<ModelForm orgId="acme" />, { path: "/org/acme/models/add", route: "/org/:orgId/models/add" });
     expect(screen.getByText("Target providers")).toBeInTheDocument();
-    expect(screen.getByText("Endpoints")).toBeInTheDocument();
+    // Models are served on the default endpoint: nothing to choose.
+    expect(screen.queryByText("Endpoints")).not.toBeInTheDocument();
     expect(screen.getByText("Model policies (optional)")).toBeInTheDocument();
     expect(screen.queryByText(/Alias/)).not.toBeInTheDocument();
   });
@@ -115,38 +139,46 @@ describe("ModelForm · create", () => {
   });
 });
 
-describe("ModelForm · edit", () => {
-  const binding = {
-    agentName: "support-agent",
-    projectName: "care",
-    configurationName: "support-llm",
-    model: "support-router",
-    endpoint: "openai",
-  };
-
-  it("lists affected agents on a 409 and repeats the save with force", async () => {
-    const model = makeModel({}, { gateways: [{ gatewayId: "gw-1", gatewayName: "default", status: "DEPLOYED" }] });
-    api.updateModel.mutateAsync
-      .mockRejectedValueOnce({ code: "MODEL_IN_USE", message: "in use", additionalData: { affectedBindings: [binding] } })
-      .mockResolvedValueOnce(model);
-    renderWithProviders(<ModelForm orgId="acme" model={model} />, {
-      path: "/org/acme/models/view/support-router/edit",
-      route: "/org/:orgId/models/view/:modelId/edit",
+describe("ModelForm · create a provider inline", () => {
+  const renderCreate = (access?: Record<string, boolean>) =>
+    renderWithProviders(<ModelForm orgId="acme" />, {
+      path: "/org/acme/models/add",
+      route: "/org/:orgId/models/add",
+      access,
     });
-    expect(screen.getByLabelText("Identifier")).toBeDisabled();
-    expect(screen.getByText(/Deployed on default/)).toBeInTheDocument();
-    type("Description (optional)", "Moved to a new provider");
-    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
-    const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText("This change affects 1 agent")).toBeInTheDocument();
-    // The model name clients send is kept as saved.
-    expect(api.updateModel.mutateAsync.mock.calls[0][0].body.spec.modelName).toBe("support-router");
-    // Placement is kept: an edit never sends spec.gateways.
-    expect(api.updateModel.mutateAsync.mock.calls[0][0].body.spec).not.toHaveProperty("gateways");
+  it("creates an LLM provider from a target's picker and uses it there", async () => {
+    api.createProvider.mutate.mockImplementation(
+      (_req: unknown, opts: { onSuccess: (p: { id: string }) => void }) =>
+        opts.onSuccess({ id: "new-prov" }),
+    );
+    renderCreate();
+    await chooseProvider(0, /Create LLM provider/);
+    expect(await screen.findByText("Once it's created, this target uses it.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Create and use provider" }));
+    expect(api.createProvider.mutate).toHaveBeenCalledWith(
+      { params: { orgName: "acme" }, body: { name: "new-prov" } },
+      expect.anything(),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("combobox", { name: "LLM provider" })).toHaveTextContent("new-prov"),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText("Once it's created, this target uses it.")).not.toBeInTheDocument(),
+    );
+  });
 
-    fireEvent.click(within(dialog).getByRole("button", { name: "Change anyway" }));
-    await waitFor(() => expect(api.updateModel.mutateAsync).toHaveBeenCalledTimes(2));
-    expect(api.updateModel.mutateAsync.mock.calls[1][0]).toMatchObject({ force: true });
+  it("offers to create the first provider when there are none", async () => {
+    api.providers = query({ providers: [] }) as never;
+    renderCreate();
+    fireEvent.click(screen.getByRole("button", { name: "Create LLM provider" }));
+    expect(await screen.findByText("Once it's created, this target uses it.")).toBeInTheDocument();
+  });
+
+  it("offers no create without permission to write LLM providers", async () => {
+    renderCreate({ llm_provider_write: false });
+    fireEvent.mouseDown(screen.getByRole("combobox", { name: "LLM provider" }));
+    await screen.findByRole("option", { name: /^openai-prod/ });
+    expect(screen.queryByRole("option", { name: /Create LLM provider/ })).not.toBeInTheDocument();
   });
 });

@@ -201,7 +201,7 @@ describe("AddLLMProviderForm", () => {
 
   it("offers no exposure choice unless asked", () => {
     setup();
-    expect(screen.queryByRole("checkbox", { name: "Use for models only" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: "Deploy API route" })).not.toBeInTheDocument();
   });
 
   it("submits a models-only provider without route settings or a gateway", () => {
@@ -209,10 +209,10 @@ describe("AddLLMProviderForm", () => {
     type("displayName", "Shared OpenAI");
     fireEvent.click(screen.getByText("OpenAI"));
     type("apiKey", "sk-1");
-    expect(screen.getByRole("checkbox", { name: "Use for models only" })).not.toBeChecked();
+    expect(screen.getByRole("switch", { name: "Deploy API route" })).toBeChecked();
 
-    fireEvent.click(screen.getByRole("checkbox", { name: "Use for models only" }));
-    expect(screen.getByText(/only models can use this provider/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("switch", { name: "Deploy API route" }));
+    expect(screen.getByText(/No API route is deployed for this provider/)).toBeInTheDocument();
     expect(field("context")).toBeNull();
     expect(screen.queryByTestId("guardrails")).not.toBeInTheDocument();
     // Nothing to deploy now, so no gateway is needed.

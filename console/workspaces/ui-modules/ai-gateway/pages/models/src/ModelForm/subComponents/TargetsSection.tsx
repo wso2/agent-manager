@@ -16,6 +16,7 @@
  * under the License.
  */
 
+import { useState } from "react";
 import {
   Alert,
   Box,
@@ -23,6 +24,7 @@ import {
   Card,
   CardContent,
   Chip,
+  Divider,
   Form,
   Grid,
   IconButton,
@@ -32,8 +34,8 @@ import {
   Typography,
 } from "@wso2/oxygen-ui";
 import { Plus, ServerCog, Trash } from "@wso2/oxygen-ui-icons-react";
-import { Link as RouterLink, useLocation } from "react-router-dom";
-import { returnToState, StateNotice, TextInput } from "@agent-management-platform/views";
+import { useResourceAccess } from "@agent-management-platform/feature-management";
+import { StateNotice, TextInput } from "@agent-management-platform/views";
 import type { LLMProviderResponse } from "@agent-management-platform/types";
 import {
   TARGET_NAME_MAX,
@@ -41,7 +43,7 @@ import {
   type TargetFormValue,
 } from "../../utils/modelForm";
 import { templateLabel } from "../../utils/endpointForm";
-import { addProviderPath } from "../../utils/paths";
+import { CreateProviderDrawer } from "./CreateProviderDrawer";
 
 export interface TargetsSectionProps {
   orgId: string;
@@ -57,13 +59,16 @@ export interface TargetsSectionProps {
 
 const isModelsOnly = (p: LLMProviderResponse | undefined) => p?.exposure === "none";
 
+/** The provider picker's last option: create one in a drawer instead of picking. */
+const CREATE_PROVIDER = "__create-provider__";
+
 function modelFieldCopy(template: string | undefined) {
   switch (template) {
     case "awsbedrock":
       return {
-        label: "Model ID",
+        label: "Model",
         placeholder: "e.g. us.anthropic.claude-haiku-4-5-20251001-v1:0",
-        help: "The Bedrock model ID or inference profile.",
+        help: "Bedrock model ID or inference profile ID.",
       };
     case "azure-openai":
       return {
@@ -88,7 +93,9 @@ export function TargetsSection({
   onAdd,
   onRemove,
 }: TargetsSectionProps) {
-  const location = useLocation();
+  const { canWrite: canCreateProvider } = useResourceAccess("llm_provider");
+  // The target a provider is being created for; null while the drawer is closed.
+  const [createFor, setCreateFor] = useState<number | null>(null);
   const byHandle = new Map(providers.map((p) => [p.id, p]));
 
   return (
@@ -102,16 +109,18 @@ export function TargetsSection({
           compact
           icon={ServerCog}
           title="No LLM providers yet"
-          description="A target names a model on one of your LLM providers. Add a provider first."
+          description="A target names a model on one of your LLM providers. Create a provider first."
           actions={
-            <Button
-              variant="outlined"
-              component={RouterLink}
-              to={addProviderPath(orgId)}
-              state={returnToState(location)}
-            >
-              Add LLM provider
-            </Button>
+            canCreateProvider ? (
+              <Button
+                variant="outlined"
+                startIcon={<Plus size={16} />}
+                onClick={() => setCreateFor(0)}
+                disabled={disabled}
+              >
+                Create LLM provider
+              </Button>
+            ) : undefined
           }
         />
       ) : (
@@ -174,27 +183,40 @@ export function TargetsSection({
                                 ),
                             },
                           }}
-                          onChange={(e) => onChange(i, { ...target, provider: e.target.value })}
+                          onChange={(e) =>
+                            e.target.value === CREATE_PROVIDER
+                              ? setCreateFor(i)
+                              : onChange(i, { ...target, provider: e.target.value })
+                          }
                           disabled={disabled || providersLoading}
                           error={Boolean(errors[`targets.${i}.provider`])}
                           helperText={
                             errors[`targets.${i}.provider`] ??
                             (provider
                               ? modelsOnly
-                                ? "Models only: goes to the gateway with this model."
-                                : "Has its own route: must already be on the gateway."
+                                ? "No API route: deployed with this model."
+                                : "Has an API route: must already be deployed on the gateway."
                               : undefined)
                           }
                         >
                           {providers.map((p) => (
                             <MenuItem key={p.id} value={p.id}>
                               {`${p.id} · ${templateLabel(p.template)} · ${
-                                isModelsOnly(p) ? "Models only" : "own route"
+                                isModelsOnly(p) ? "no API route" : "API route"
                               }`}
                             </MenuItem>
                           ))}
                           {target.provider && !provider && (
                             <MenuItem value={target.provider}>{target.provider}</MenuItem>
+                          )}
+                          {canCreateProvider && <Divider />}
+                          {canCreateProvider && (
+                            <MenuItem value={CREATE_PROVIDER}>
+                              <Stack direction="row" spacing={1} alignItems="center">
+                                <Plus size={16} />
+                                <span>Create LLM provider</span>
+                              </Stack>
+                            </MenuItem>
                           )}
                         </TextInput>
                       </Grid>
@@ -247,6 +269,16 @@ export function TargetsSection({
           </Box>
         </Stack>
       )}
+      <CreateProviderDrawer
+        orgId={orgId}
+        open={createFor !== null}
+        onClose={() => setCreateFor(null)}
+        onCreated={(handle) => {
+          const index = createFor ?? 0;
+          const target = targets[index];
+          if (target) onChange(index, { ...target, provider: handle });
+        }}
+      />
     </Form.Section>
   );
 }

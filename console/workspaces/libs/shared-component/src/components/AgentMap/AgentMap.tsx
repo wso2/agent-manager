@@ -60,8 +60,9 @@ export interface AgentMapProps extends AgentMapData, AgentMapAddActions {
   /** Height of the canvas in px. Defaults to 640. */
   height?: number;
   /**
-   * Items shown per list (interfaces, skills, LLM providers, Models, MCP servers). The rest fold
-   * into a "+N" node that opens the whole list in a drawer. Defaults to 5.
+   * Items shown per list (interfaces, skills, models, MCP servers); the models list counts LLM
+   * providers and Models together. The rest fold into a "+N" node that opens the whole list in
+   * a drawer. Defaults to 5.
    */
   maxVisible?: number;
   /** Extra styles for the outer card, e.g. a nested card's background. */

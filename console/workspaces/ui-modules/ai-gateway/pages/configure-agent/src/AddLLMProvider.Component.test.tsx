@@ -141,7 +141,7 @@ describe("AddLLMProviderComponent", () => {
   it("waits for the environments before rendering the form", () => {
     state.envs = { environments: [], isLoading: true };
     renderPage();
-    expect(screen.getByText("Add LLM Configuration")).toBeInTheDocument();
+    expect(screen.getByText("Add model configuration")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
   });
 
@@ -288,7 +288,7 @@ describe("AddLLMProviderComponent", () => {
         (_vars, opts: { onSuccess: () => void }) => opts.onSuccess(),
       );
       renderPage(`${BASE}/llm/cfg-9/edit`);
-      expect(screen.getByText("Edit LLM Configuration")).toBeInTheDocument();
+      expect(screen.getByText("Edit model configuration")).toBeInTheDocument();
       expect(screen.getByLabelText("Name")).toHaveValue("saved-llm");
       expect(screen.getByDisplayValue("BASE_URL")).toBeInTheDocument();
       expect(screen.getByText("guardrail pii")).toBeInTheDocument();

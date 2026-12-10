@@ -34,22 +34,22 @@ vi.mock("../apis/models", async (importOriginal) => ({
   // The pure helpers stay real; only the requests are mocked.
   ...(await importOriginal<object>()),
   createModel: vi.fn(),
-  createModelAPIKey: vi.fn(),
   deleteModel: vi.fn(),
   getModel: vi.fn(),
-  listModelAPIKeys: vi.fn(),
   listModelConsumers: vi.fn(),
   listModels: vi.fn(),
-  revokeModelAPIKey: vi.fn(),
-  rotateModelAPIKey: vi.fn(),
   updateModel: vi.fn(),
 }));
 vi.mock("../apis/model-endpoints", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   createModelEndpoint: vi.fn(),
+  createModelEndpointAPIKey: vi.fn(),
   deleteModelEndpoint: vi.fn(),
   getModelEndpoint: vi.fn(),
+  listModelEndpointAPIKeys: vi.fn(),
   listModelEndpoints: vi.fn(),
+  revokeModelEndpointAPIKey: vi.fn(),
+  rotateModelEndpointAPIKey: vi.fn(),
   updateModelEndpoint: vi.fn(),
 }));
 
@@ -62,21 +62,21 @@ import {
   MODEL_DIALOG_REFUSAL_CODES,
   placementRefetchInterval,
   useCreateModel,
-  useCreateModelAPIKey,
   useDeleteModel,
   useGetModel,
-  useListModelAPIKeys,
   useListModelConsumers,
   useListModels,
-  useRevokeModelAPIKey,
-  useRotateModelAPIKey,
   useUpdateModel,
 } from "./models";
 import {
   useCreateModelEndpoint,
+  useCreateModelEndpointAPIKey,
   useDeleteModelEndpoint,
   useGetModelEndpoint,
+  useListModelEndpointAPIKeys,
   useListModelEndpoints,
+  useRevokeModelEndpointAPIKey,
+  useRotateModelEndpointAPIKey,
   useUpdateModelEndpoint,
 } from "./model-endpoints";
 
@@ -89,8 +89,8 @@ const m = vi.mocked(modelsApi);
 const e = vi.mocked(endpointsApi);
 const org = { orgName: "o" };
 const model = { orgName: "o", modelId: "chat" };
-const key = { ...model, keyName: "k" };
 const endpoint = { orgName: "o", endpointId: "partners" };
+const key = { ...endpoint, keyName: "k" };
 const picker = { deployed: true };
 
 describeQueryHooks("Model queries", [
@@ -113,11 +113,11 @@ describeQueryHooks("Model queries", [
     idle: [() => useListModelConsumers({ ...model, modelId: "" })],
   },
   {
-    name: "useListModelAPIKeys",
-    use: () => useListModelAPIKeys(model),
-    api: m.listModelAPIKeys, args: [model], key: ["model-api-keys", model],
+    name: "useListModelEndpointAPIKeys",
+    use: () => useListModelEndpointAPIKeys(endpoint),
+    api: e.listModelEndpointAPIKeys, args: [endpoint], key: ["model-endpoint-api-keys", endpoint],
     // Users without model:api_key_manage never call it.
-    idle: [() => useListModelAPIKeys(model, { enabled: false })],
+    idle: [() => useListModelEndpointAPIKeys(endpoint, { enabled: false })],
   },
   {
     name: "useListModelEndpoints",
@@ -138,7 +138,7 @@ const SEEDED = {
   model: ["models", "detail", model],
   endpoints: ["model-endpoints", org],
   consumers: ["model-consumers", model],
-  keys: ["model-api-keys", model],
+  keys: ["model-endpoint-api-keys", endpoint],
   providers: ["llm-providers", org],
 } as const;
 
@@ -168,19 +168,22 @@ describeMutationHooks("Model mutations", SEEDED, [
   {
     name: "useDeleteModel", use: () => useDeleteModel(), api: m.deleteModel,
     variables: model, args: [model],
-    invalidates: ["models", "model", "endpoints", "consumers", "keys", "providers"],
+    invalidates: ["models", "model", "endpoints", "consumers", "providers"],
   },
   {
-    name: "useCreateModelAPIKey", use: () => useCreateModelAPIKey(), api: m.createModelAPIKey,
-    variables: { params: model, body: { displayName: "CI" } }, args: [model, { displayName: "CI" }],
+    name: "useCreateModelEndpointAPIKey", use: () => useCreateModelEndpointAPIKey(),
+    api: e.createModelEndpointAPIKey,
+    variables: { params: endpoint, body: { displayName: "CI" } }, args: [endpoint, { displayName: "CI" }],
     invalidates: ["keys"],
   },
   {
-    name: "useRotateModelAPIKey", use: () => useRotateModelAPIKey(), api: m.rotateModelAPIKey,
+    name: "useRotateModelEndpointAPIKey", use: () => useRotateModelEndpointAPIKey(),
+    api: e.rotateModelEndpointAPIKey,
     variables: { params: key, body: {} }, args: [key, {}], invalidates: ["keys"],
   },
   {
-    name: "useRevokeModelAPIKey", use: () => useRevokeModelAPIKey(), api: m.revokeModelAPIKey,
+    name: "useRevokeModelEndpointAPIKey", use: () => useRevokeModelEndpointAPIKey(),
+    api: e.revokeModelEndpointAPIKey,
     variables: key, args: [key], invalidates: ["keys"],
   },
   {

@@ -17,6 +17,7 @@
  */
 
 import { z } from "zod";
+import { toProviderId } from "./llmProviderPayload";
 
 // Exported so the add/edit forms cap their inputs at exactly what this schema
 // accepts, instead of a generic limit that would reject valid values or let the
@@ -29,6 +30,10 @@ export const LLM_PROVIDER_DESCRIPTION_MAX_LENGTH = 512;
 export const RESERVED_MODEL_CONTEXT = "/openai/v1";
 export const RESERVED_CONTEXT_MESSAGE =
   "Can't be /openai/v1: the default model endpoint uses it.";
+/** The default model endpoint's name, which no other artifact in the organization can take. */
+export const RESERVED_PROVIDER_ID = "openai";
+export const RESERVED_NAME_MESSAGE =
+  'Can\'t give it the ID "openai": the default model endpoint uses it. Try e.g. "OpenAI Prod".';
 /** Upper bound for a provider API version such as Azure OpenAI's "2024-10-21". */
 export const LLM_PROVIDER_API_VERSION_MAX_LENGTH = 64;
 
@@ -60,7 +65,9 @@ export const addLLMProviderSchema = z.object({
     .trim()
     .min(1, "Display name is required")
     .min(2, "Display name must be at least 2 characters")
-    .max(LLM_PROVIDER_NAME_MAX_LENGTH, `Display name must be at most ${LLM_PROVIDER_NAME_MAX_LENGTH} characters`),
+    .max(LLM_PROVIDER_NAME_MAX_LENGTH, `Display name must be at most ${LLM_PROVIDER_NAME_MAX_LENGTH} characters`)
+    // The ID is derived from the name.
+    .refine((v) => toProviderId(v) !== RESERVED_PROVIDER_ID, RESERVED_NAME_MESSAGE),
   version: z
     .string()
     .trim()

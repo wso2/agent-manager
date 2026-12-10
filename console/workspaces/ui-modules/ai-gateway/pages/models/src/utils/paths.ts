@@ -35,8 +35,12 @@ export const modelKeysPath = (orgId: string, modelId: string) =>
   generatePath(models.children.view.children.keys.path, { orgId, modelId });
 export const modelRoutingPath = (orgId: string, modelId: string) =>
   generatePath(models.children.view.children.routing.path, { orgId, modelId });
+export const modelPoliciesPath = (orgId: string, modelId: string) =>
+  generatePath(models.children.view.children.policies.path, { orgId, modelId });
 export const modelDeploymentsPath = (orgId: string, modelId: string) =>
   generatePath(models.children.view.children.deployments.path, { orgId, modelId });
+export const modelEndpointsPath = (orgId: string, modelId: string) =>
+  generatePath(models.children.view.children.endpoints.path, { orgId, modelId });
 
 export const endpointsPath = (orgId: string) => generatePath(endpoints.path, { orgId });
 export const addEndpointPath = (orgId: string) =>

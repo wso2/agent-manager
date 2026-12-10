@@ -17,7 +17,7 @@
  */
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Box, Button, SearchBar, Stack, TablePagination } from "@wso2/oxygen-ui";
+import { Box, Button, SearchBar, Stack, TablePagination, Tooltip } from "@wso2/oxygen-ui";
 import { Cpu, Trash } from "@wso2/oxygen-ui-icons-react";
 import { Link as RouterLink, useLocation, useNavigate } from "react-router-dom";
 import {
@@ -43,6 +43,7 @@ import { refusalFromError, type Refusal } from "../../utils/refusals";
 import { addProviderPath, modelPath } from "../../utils/paths";
 import { RefusalAlert } from "../../subComponents/RefusalAlert";
 import { DeploymentStatusCell, NameListCell } from "../../subComponents/ListCells";
+import { GATEWAY_MANAGED_MESSAGES, importDeleteBlocked } from "../../utils/gatewayManaged";
 
 export interface ModelsTabProps {
   orgId: string;
@@ -187,6 +188,8 @@ export function ModelsTab({ orgId, query, createAction }: ModelsTabProps) {
             <ResourceTable.Body>
               {paged.map((model) => {
                 const { spec, metadata } = model;
+                // The service still refuses the delete while a gateway runs it.
+                const deleteBlocked = importDeleteBlocked(model);
                 const endpoints = spec.endpoints?.length
                   ? spec.endpoints
                   : [RESERVED_MODEL_ENDPOINT];
@@ -223,16 +226,23 @@ export function ModelsTab({ orgId, query, createAction }: ModelsTabProps) {
                         {/* In the tab order even while hidden: tabbing to it reveals it. */}
                         {canWrite && (
                           <Box className={RESOURCE_ROW_ACTIONS}>
-                            <Button
-                              variant="outlined"
-                              color="error"
-                              size="small"
-                              startIcon={<Trash size={14} />}
-                              aria-label={`Delete ${spec.displayName}`}
-                              onClick={() => confirmDelete(model)}
+                            <Tooltip
+                              title={deleteBlocked ? GATEWAY_MANAGED_MESSAGES.deleteHint : ""}
                             >
-                              Delete
-                            </Button>
+                              <Box component="span">
+                                <Button
+                                  variant="outlined"
+                                  color="error"
+                                  size="small"
+                                  startIcon={<Trash size={14} />}
+                                  aria-label={`Delete ${spec.displayName}`}
+                                  disabled={deleteBlocked}
+                                  onClick={() => confirmDelete(model)}
+                                >
+                                  Delete
+                                </Button>
+                              </Box>
+                            </Tooltip>
                           </Box>
                         )}
                       </Stack>

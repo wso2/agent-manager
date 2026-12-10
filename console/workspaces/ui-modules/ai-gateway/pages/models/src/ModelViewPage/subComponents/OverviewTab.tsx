@@ -17,12 +17,8 @@
  */
 
 import { Card, CardContent, Chip, Grid, Stack, Tooltip, Typography } from "@wso2/oxygen-ui";
-import {
-  useListModelAPIKeys,
-  useListModelConsumers,
-} from "@agent-management-platform/api-client";
+import { useListModelConsumers } from "@agent-management-platform/api-client";
 import type { ModelDocument } from "@agent-management-platform/types";
-import { useModelsAccess } from "../../hooks/useModelsData";
 import { plural } from "../../utils/refusals";
 import { routingLabel } from "../../utils/routing";
 import { FactCard, FactGrid } from "../../subComponents/SectionCard";
@@ -38,18 +34,14 @@ export interface OverviewTabProps {
 }
 
 export function OverviewTab({ orgId, model }: OverviewTabProps) {
-  const { canManageKeys } = useModelsAccess();
   const modelId = model.metadata.name;
   const { spec } = model;
   const endpointNames = spec.endpoints?.length ? spec.endpoints : ["openai"];
 
   const consumers = useListModelConsumers({ orgName: orgId, modelId });
-  const keys = useListModelAPIKeys({ orgName: orgId, modelId }, { enabled: canManageKeys });
 
   const consumerList = consumers.data?.consumers ?? [];
   const agentCount = new Set(consumerList.map((c) => `${c.projectName}/${c.consumerName}`)).size;
-  const keyList = keys.data?.keys ?? [];
-  const agentKeys = keyList.filter((k) => k.managedBy).length;
   const providers = [...new Set(spec.targets.map((t) => t.provider))];
   const shownProviders = providers.slice(0, MAX_PROVIDER_CHIPS);
   const moreProviders = providers.slice(MAX_PROVIDER_CHIPS);
@@ -74,17 +66,10 @@ export function OverviewTab({ orgId, model }: OverviewTabProps) {
           }
         />
         <FactCard label="Endpoints" value={endpointNames.join(", ")} />
-        {canManageKeys ? (
-          <FactCard
-            label="API keys"
-            value={keys.isLoading ? "…" : `${keyList.length} active · ${agentKeys} for agents`}
-          />
-        ) : (
-          <FactCard
-            label="Used by"
-            value={consumers.isLoading ? "…" : plural(agentCount, "agent")}
-          />
-        )}
+        <FactCard
+          label="Agents"
+          value={consumers.isLoading ? "…" : plural(agentCount, "agent")}
+        />
       </FactGrid>
 
       <UsedByCard

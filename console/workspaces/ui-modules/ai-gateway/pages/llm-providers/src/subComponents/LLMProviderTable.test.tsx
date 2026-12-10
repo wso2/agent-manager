@@ -30,6 +30,9 @@ vi.mock("@agent-management-platform/api-client", () => ({
   useListLLMProviders: () => hoisted.list,
   useDeleteLLMProvider: () => ({ mutate: hoisted.deleteProvider }),
   useListLLMProviderTemplates: () => ({ data: { templates: [] } }),
+  // The Models-only chip and the "used by Models" refusal need these.
+  modelErrorFromError: () => undefined,
+  useListModels: () => ({ data: { list: [] }, isLoading: false, error: null }),
 }));
 
 import { renderWithProviders } from "../__test__/renderWithProviders";

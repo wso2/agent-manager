@@ -28,7 +28,7 @@ import {
   type ModelEndpointDocument,
 } from "@agent-management-platform/types";
 
-/** The Model an LLM configuration binds, when it binds one instead of a provider. */
+/** The Model a model configuration binds, when it binds one instead of a provider. */
 export interface ModelBinding {
   modelName: string;
   /** The model endpoint the agent calls; the API defaults it to openai. */
@@ -90,7 +90,7 @@ export function modelViewHref(orgId: string, modelName: string): string {
 }
 
 /**
- * A readable message for a failed save of an LLM configuration, for the
+ * A readable message for a failed save of a model configuration, for the
  * refusals Models add; other errors keep their own message.
  */
 export function describeConfigSaveError(error: unknown): string {

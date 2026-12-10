@@ -17,15 +17,24 @@
  */
 
 import type {
+  CreateLLMAPIKeyRequest,
+  CreateLLMAPIKeyResponse,
+  CreateModelEndpointAPIKeyPathParams,
   CreateModelEndpointPathParams,
   DeleteModelEndpointPathParams,
   GetModelEndpointPathParams,
+  ListAPIKeysResponse,
+  ListModelEndpointAPIKeysPathParams,
   ListModelEndpointsPathParams,
   ListModelEndpointsQuery,
   ModelEndpointDocument,
   ModelEndpointListResponse,
   ModelEndpointSpec,
   ModelUpdateOptions,
+  RevokeModelEndpointAPIKeyPathParams,
+  RotateLLMAPIKeyRequest,
+  RotateLLMAPIKeyResponse,
+  RotateModelEndpointAPIKeyPathParams,
   UpdateModelEndpointPathParams,
 } from "@agent-management-platform/types";
 import {
@@ -108,5 +117,56 @@ export async function deleteModelEndpoint(
   const id = encodeRequired(params.endpointId, "endpointId");
   const token = getToken ? await getToken() : undefined;
   const res = await httpDELETE(`${ENDPOINTS}/${id}`, { token });
+  if (!res.ok) throw await res.json();
+}
+
+// -----------------------------------------------------------------------------
+// Model endpoint API keys: clients authenticate at the endpoint they call.
+// -----------------------------------------------------------------------------
+
+export async function listModelEndpointAPIKeys(
+  params: ListModelEndpointAPIKeysPathParams,
+  getToken?: () => Promise<string>,
+): Promise<ListAPIKeysResponse> {
+  const id = encodeRequired(params.endpointId, "endpointId");
+  const token = getToken ? await getToken() : undefined;
+  const res = await httpGET(`${ENDPOINTS}/${id}/api-keys`, { token });
+  if (!res.ok) throw await res.json();
+  return res.json();
+}
+
+export async function createModelEndpointAPIKey(
+  params: CreateModelEndpointAPIKeyPathParams,
+  body: CreateLLMAPIKeyRequest,
+  getToken?: () => Promise<string>,
+): Promise<CreateLLMAPIKeyResponse> {
+  const id = encodeRequired(params.endpointId, "endpointId");
+  const token = getToken ? await getToken() : undefined;
+  const res = await httpPOST(`${ENDPOINTS}/${id}/api-keys`, body, { token });
+  if (!res.ok) throw await res.json();
+  return res.json();
+}
+
+export async function rotateModelEndpointAPIKey(
+  params: RotateModelEndpointAPIKeyPathParams,
+  body: RotateLLMAPIKeyRequest,
+  getToken?: () => Promise<string>,
+): Promise<RotateLLMAPIKeyResponse> {
+  const id = encodeRequired(params.endpointId, "endpointId");
+  const keyName = encodeRequired(params.keyName, "keyName");
+  const token = getToken ? await getToken() : undefined;
+  const res = await httpPUT(`${ENDPOINTS}/${id}/api-keys/${keyName}`, body, { token });
+  if (!res.ok) throw await res.json();
+  return res.json();
+}
+
+export async function revokeModelEndpointAPIKey(
+  params: RevokeModelEndpointAPIKeyPathParams,
+  getToken?: () => Promise<string>,
+): Promise<void> {
+  const id = encodeRequired(params.endpointId, "endpointId");
+  const keyName = encodeRequired(params.keyName, "keyName");
+  const token = getToken ? await getToken() : undefined;
+  const res = await httpDELETE(`${ENDPOINTS}/${id}/api-keys/${keyName}`, { token });
   if (!res.ok) throw await res.json();
 }

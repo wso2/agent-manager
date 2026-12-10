@@ -19,7 +19,11 @@
 // How a Model's or endpoint's placement on a gateway (status.gateways[]) reads.
 // `reason` is one string, "CODE" or "CODE: detail"; it is split at the first ": ".
 
-import type { ModelGatewayStatus, ModelResourceStatus } from "@agent-management-platform/types";
+import type {
+  ModelEndpointDocument,
+  ModelGatewayStatus,
+  ModelResourceStatus,
+} from "@agent-management-platform/types";
 
 export type ChipColor = "default" | "success" | "info" | "warning" | "error";
 
@@ -275,4 +279,14 @@ export function deploymentSummary(views: PlacementView[]): DeploymentSummary {
     color: lead.color,
     perGateway: views.map((v) => `${v.gatewayName}: ${v.label}`),
   };
+}
+
+/**
+ * The gateways serving the default endpoint: each gateway provisions it itself and reports
+ * it, and only then does it take effect there. None means it isn't in effect anywhere yet.
+ */
+export function defaultEndpointGateways(endpoint: ModelEndpointDocument): string[] {
+  const reported = placementViews(endpoint.status).filter((v) => v.serving);
+  if (reported.length) return reported.map((v) => v.gatewayName);
+  return (endpoint.status?.baseUrls ?? []).map((u) => u.gatewayName ?? u.gatewayId);
 }

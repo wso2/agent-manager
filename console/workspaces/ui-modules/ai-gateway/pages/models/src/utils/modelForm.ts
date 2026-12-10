@@ -27,7 +27,7 @@ import {
   type ModelSpec,
 } from "@agent-management-platform/types";
 import { policyFromSelection, selectionFromPolicy } from "./policies";
-import { targetRef, WEIGHTED_ROUTER } from "./routing";
+import { ROUND_ROBIN_ROUTER, targetRef, WEIGHTED_ROUTER } from "./routing";
 
 // Limits from the API's ModelSpec / ModelTarget schemas.
 export const DISPLAY_NAME_MAX = 100;
@@ -91,7 +91,7 @@ export function emptyModelForm(): ModelFormValues {
     version: "v1.0",
     description: "",
     targets: [emptyTarget()],
-    router: WEIGHTED_ROUTER,
+    router: ROUND_ROBIN_ROUTER,
     weights: {},
     suspendDuration: "",
     endpoints: [RESERVED_MODEL_ENDPOINT],
@@ -132,7 +132,7 @@ export function modelFormFromDocument(doc: ModelDocument): ModelFormValues {
     version: spec.version,
     description: spec.description ?? "",
     targets: targets.length ? targets : [emptyTarget()],
-    router: spec.routing?.policy.name ?? WEIGHTED_ROUTER,
+    router: spec.routing?.policy.name ?? ROUND_ROBIN_ROUTER,
     weights,
     suspendDuration: typeof suspend === "number" ? String(suspend) : "",
     endpoints: spec.endpoints?.length ? [...spec.endpoints] : [RESERVED_MODEL_ENDPOINT],
@@ -238,6 +238,19 @@ export function withRoutingNames(targets: TargetFormValue[]): TargetFormValue[] 
     used.add(alias);
     return { ...t, alias };
   });
+}
+
+/** Switches the router; a switch to weighted gives each target without a weight a weight of 1. */
+export function withRouter(
+  values: ModelFormValues,
+  router: ModelRoutingPolicyName,
+): ModelFormValues {
+  if (router !== WEIGHTED_ROUTER) return { ...values, router };
+  const weights = { ...values.weights };
+  values.targets.forEach((t) => {
+    if (!(weights[t.key] ?? "").trim()) weights[t.key] = "1";
+  });
+  return { ...values, router, weights };
 }
 
 export function routingFromForm(values: ModelFormValues): ModelRouting | undefined {

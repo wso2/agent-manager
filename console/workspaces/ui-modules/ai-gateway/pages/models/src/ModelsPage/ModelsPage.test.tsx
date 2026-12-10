@@ -146,41 +146,47 @@ describe("ModelsPage · Models tab", () => {
 });
 
 describe("ModelsPage · Endpoints tab", () => {
-  it("puts the reserved endpoint first with delete disabled, and shows security", () => {
+  const renderEndpoints = () =>
+    renderWithProviders(<ModelsPage />, {
+      path: "/org/acme/models/endpoints",
+      route: "/org/:orgId/models/endpoints",
+    });
+
+  it("lists the default endpoint first, then gateway-created ones, with no add or delete", () => {
     api.endpoints = query({
       list: [
-        makeEndpoint("sandbox", { security: { enabled: false } }),
-        makeEndpoint("openai", { context: "/openai/v1" }),
+        makeEndpoint("sandbox", { displayName: "Sandbox", security: { enabled: false } }, {
+          origin: "gateway_api",
+          readOnly: true,
+          gateways: [{ gatewayId: "gw-1", gatewayName: "default", status: "DEPLOYED" }],
+        }),
+        makeEndpoint("openai", { context: "/openai/v1" }, {
+          reserved: true,
+          baseUrls: [{ gatewayId: "gw-1", gatewayName: "default", url: "http://gw/openai/v1" }],
+        }),
       ],
     }) as never;
-    renderWithProviders(<ModelsPage />, {
-      path: "/org/acme/models/endpoints",
-      route: "/org/:orgId/models/endpoints",
-    });
+    renderEndpoints();
     const rows = screen.getAllByRole("row");
+    expect(rows).toHaveLength(3);
     expect(within(rows[1]).getByText("Default")).toBeInTheDocument();
-    expect(within(rows[1]).getByRole("button", { name: "Delete openai" })).toBeDisabled();
     expect(within(rows[1]).getByText("API key")).toBeInTheDocument();
     expect(within(rows[1]).getByText("Deployed")).toBeInTheDocument();
-    expect(within(rows[1]).queryByText("Every gateway")).not.toBeInTheDocument();
+    expect(within(rows[2]).getByText("Sandbox")).toBeInTheDocument();
+    expect(within(rows[2]).queryByText("Default")).not.toBeInTheDocument();
     expect(within(rows[2]).getByText("None")).toBeInTheDocument();
-    expect(within(rows[2]).getByRole("button", { name: "Delete sandbox" })).toBeEnabled();
-    expect(screen.getByRole("link", { name: "Add endpoint" })).toBeInTheDocument();
-  });
-
-  it("shows the version next to the name, without the identifier", () => {
-    api.endpoints = query({
-      list: [makeEndpoint("partners", { displayName: "Partners", version: "v2.0" })],
-    }) as never;
-    renderWithProviders(<ModelsPage />, {
-      path: "/org/acme/models/endpoints",
-      route: "/org/:orgId/models/endpoints",
-    });
+    expect(screen.queryByRole("link", { name: "Add endpoint" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Delete/ })).not.toBeInTheDocument();
+    expect(screen.getByText(/Each AI gateway provisions the default endpoint/)).toBeInTheDocument();
     const headers = screen.getAllByRole("columnheader").map((h) => h.textContent);
     expect(headers.slice(0, 3)).toEqual(["Name", "Version", "Base path"]);
-    const row = screen.getAllByRole("row")[1];
-    expect(within(row).getByText("Partners")).toBeInTheDocument();
-    expect(within(row).queryByText("partners")).not.toBeInTheDocument();
-    expect(within(row).getByText("v2.0")).toBeInTheDocument();
+  });
+
+  it("shows the default endpoint as not deployed until a gateway provisions it", () => {
+    api.endpoints = query({
+      list: [makeEndpoint("openai", { context: "/openai/v1" }, { reserved: true, baseUrls: [] })],
+    }) as never;
+    renderEndpoints();
+    expect(within(screen.getAllByRole("row")[1]).getByText("Not deployed")).toBeInTheDocument();
   });
 });

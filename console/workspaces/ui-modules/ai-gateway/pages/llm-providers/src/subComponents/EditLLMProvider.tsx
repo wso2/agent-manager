@@ -35,7 +35,7 @@ import {
   type EditLLMProviderFormValues,
   LLM_PROVIDER_NAME_MAX_LENGTH,
   LLM_PROVIDER_DESCRIPTION_MAX_LENGTH,
-  ModelsOnlyCheckbox,
+  DeployRouteSwitch,
   RESERVED_CONTEXT_MESSAGE,
   isReservedModelContext,
 } from "@agent-management-platform/shared-component";
@@ -210,7 +210,7 @@ function EditLLMProviderForm({
         if (refused?.code === PROVIDER_ROUTE_IN_USE) {
           setSaveError(
             "LLM proxies use this provider's route, so it can't become Models only. " +
-              "Remove it from those proxies and agent LLM configurations first, then try again.",
+              "Remove it from those proxies and agent model configurations first, then try again.",
           );
         } else if (refused?.code === RESERVED_CONTEXT) {
           setContextError(refused.message || RESERVED_CONTEXT_MESSAGE);
@@ -290,9 +290,9 @@ function EditLLMProviderForm({
 
         {showExposure && (
           <Form.Stack spacing={1.5}>
-            <ModelsOnlyCheckbox
-              checked={exposure === "none"}
-              onChange={(checked) => setExposure(checked ? "none" : "route")}
+            <DeployRouteSwitch
+              checked={exposure !== "none"}
+              onChange={(checked) => setExposure(checked ? "route" : "none")}
               disabled={isUpdating}
               note={
                 exposure === "none" && savedExposure === "route"

@@ -23,7 +23,6 @@ import {
   modelDocument,
   useCreateModel,
   useLLMPoliciesCatalog,
-  useUpdateModel,
 } from "@agent-management-platform/api-client";
 import {
   PolicyListSection,
@@ -31,15 +30,7 @@ import {
   useUnsavedChangesGuard,
 } from "@agent-management-platform/shared-component";
 import { FormGridSpacer, PageLayout, TextInput, useReturnTo } from "@agent-management-platform/views";
-import type { AffectedBinding, ModelDocument } from "@agent-management-platform/types";
-import {
-  gatewayLabel,
-  useEndpoints,
-  useModelsAccess,
-  usePlacementGateways,
-  useProviders,
-} from "../hooks/useModelsData";
-import { currentGatewayIds } from "../utils/deploymentStatus";
+import { useModelsAccess, usePlacementGateways, useProviders } from "../hooks/useModelsData";
 import {
   comparableModelForm,
   DESCRIPTION_MAX,
@@ -47,7 +38,6 @@ import {
   emptyModelForm,
   emptyTarget,
   IDENTIFIER_MAX,
-  modelFormFromDocument,
   modelSpecFromForm,
   toIdentifier,
   hasRequiredModelFields,
@@ -65,46 +55,34 @@ import {
 } from "../utils/policies";
 
 const withLabel = (p: PolicySelection): PolicySelection => ({ ...p, displayName: policyLabel(p) });
-import {
-  isForceableEdit,
-  NAME_TAKEN_CODES,
-  refusalFromError,
-  refusalTitle,
-  type Refusal,
-} from "../utils/refusals";
+import { NAME_TAKEN_CODES, refusalFromError, refusalTitle, type Refusal } from "../utils/refusals";
 import { modelPath, modelsPath } from "../utils/paths";
-import { AffectedAgentsDialog } from "../subComponents/AffectedAgentsDialog";
 import { DeploySection } from "../subComponents/DeploySection";
 import { RefusalAlert } from "../subComponents/RefusalAlert";
-import { EndpointsSection } from "./subComponents/EndpointsSection";
-import { RoutingSection } from "./subComponents/RoutingSection";
 import { TargetsSection } from "./subComponents/TargetsSection";
 
 export interface ModelFormProps {
   orgId: string;
-  /** The Model to edit; absent on create. */
-  model?: ModelDocument;
 }
 
 const shortField = { xs: 12, md: 6, xl: 4 } as const;
 const longField = { xs: 12, xl: 8 } as const;
 
-/** Create and edit page for a Model. */
-export function ModelForm({ orgId, model }: ModelFormProps) {
-  const isEdit = Boolean(model);
+/**
+ * The Add model page. Once created, a Model's name and description change on its Edit page, and
+ * its targets, routing, policies, endpoints and deployments on its tabs.
+ */
+export function ModelForm({ orgId }: ModelFormProps) {
   const navigate = useNavigate();
   const { canDeploy } = useModelsAccess();
-  const listHref = modelsPath(orgId);
-  const returnTo = useReturnTo(model ? modelPath(orgId, model.metadata.name) : listHref);
+  const returnTo = useReturnTo(modelsPath(orgId));
 
-  // Frozen at mount: a refetch of the Model must not move the baseline under the user.
-  const [initial] = useState(() => (model ? modelFormFromDocument(model) : emptyModelForm()));
+  const [initial] = useState(emptyModelForm);
   const [values, setValues] = useState<ModelFormValues>(initial);
   const [errors, setErrors] = useState<ModelFormErrors>({});
   const [submitted, setSubmitted] = useState(false);
   const [submitRefusal, setSubmitRefusal] = useState<Refusal>();
-  const [affected, setAffected] = useState<AffectedBinding[]>();
-  const [identifierEdited, setIdentifierEdited] = useState(isEdit);
+  const [identifierEdited, setIdentifierEdited] = useState(false);
 
   const { providers, isLoading: providersLoading } = useProviders(orgId);
   // The picker only fetches its catalog when it isn't filtered, so supply it here.
@@ -113,28 +91,25 @@ export function ModelForm({ orgId, model }: ModelFormProps) {
     isLoading: policyCatalogLoading,
     error: policyCatalogError,
   } = useLLMPoliciesCatalog(orgId);
-  const { endpoints, isLoading: endpointsLoading } = useEndpoints(orgId);
+  // A new Model is served on the default endpoint, which each gateway provisions; other
+  // endpoints are picked on the Model's Model endpoints tab.
   const placement = usePlacementGateways(orgId);
 
-  // Edit keeps the placement unless the Model isn't placed yet; moves happen on its page.
-  const placedOn = model ? currentGatewayIds(model.spec.gateways, model.status) : [];
-  const [deploy, setDeploy] = useState(!isEdit);
+  const [deploy, setDeploy] = useState(true);
   const [gatewayIds, setGatewayIds] = useState<string[]>([]);
   const [gatewaysValid, setGatewaysValid] = useState(true);
   const [gatewayError, setGatewayError] = useState<string>();
 
-  const { mutateAsync: createModel, isPending: creating } = useCreateModel({ showError: false });
-  const { mutateAsync: updateModel, isPending: updating } = useUpdateModel({ showError: false });
-  const isPending = creating || updating;
+  const { mutateAsync: createModel, isPending } = useCreateModel({ showError: false });
 
   const isDirty =
     JSON.stringify(comparableModelForm(values)) !== JSON.stringify(comparableModelForm(initial)) ||
-    deploy !== !isEdit;
+    !deploy;
   const { allowNavigation } = useUnsavedChangesGuard(isDirty && !isPending);
 
   const update = (next: ModelFormValues) => {
     setValues(next);
-    if (submitted) setErrors(validateModelForm(next, { isEdit }));
+    if (submitted) setErrors(validateModelForm(next));
   };
   const setField = <K extends keyof ModelFormValues>(key: K, value: ModelFormValues[K]) =>
     update({ ...values, [key]: value });
@@ -173,48 +148,19 @@ export function ModelForm({ orgId, model }: ModelFormProps) {
       values.targets.filter((_, i) => i !== index),
     );
 
-  const describeBinding = (b: AffectedBinding) => {
-    if (!model) return undefined;
-    const changes: string[] = [];
-    const newName = values.modelName.trim();
-    if (newName !== model.spec.modelName) {
-      changes.push(`Model name: sends "${model.spec.modelName}", must send "${newName}".`);
-    }
-    if (b.endpoint && !values.endpoints.includes(b.endpoint)) {
-      changes.push(`Its endpoint ${b.endpoint} no longer serves this model.`);
-    }
-    return changes.join(" ") || undefined;
-  };
-
-  const save = async (force = false) => {
-    const gateways =
-      canDeploy && deploy && placedOn.length === 0 && gatewayIds.length ? gatewayIds : undefined;
+  const save = async () => {
+    const gateways = canDeploy && deploy && gatewayIds.length ? gatewayIds : undefined;
     const body = modelDocument(values.identifier.trim(), modelSpecFromForm(values, gateways));
     setSubmitRefusal(undefined);
     try {
-      if (model) {
-        await updateModel({
-          params: { orgName: orgId, modelId: model.metadata.name },
-          body,
-          force,
-        });
-        setAffected(undefined);
-        allowNavigation(() => navigate(returnTo));
-      } else {
-        const created = await createModel({ params: { orgName: orgId }, body });
-        allowNavigation(() =>
-          navigate(modelPath(orgId, created?.metadata?.name ?? body.metadata.name), {
-            replace: true,
-          }),
-        );
-      }
+      const created = await createModel({ params: { orgName: orgId }, body });
+      allowNavigation(() =>
+        navigate(modelPath(orgId, created?.metadata?.name ?? body.metadata.name), {
+          replace: true,
+        }),
+      );
     } catch (err) {
       const refusal = refusalFromError(err);
-      if (model && !force && isForceableEdit(refusal) && refusal.kind === "bindings") {
-        setAffected(refusal.bindings);
-        return;
-      }
-      setAffected(undefined);
       if (NAME_TAKEN_CODES.includes(refusal.code)) {
         setErrors((prev) => ({
           ...prev,
@@ -229,12 +175,11 @@ export function ModelForm({ orgId, model }: ModelFormProps) {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitted(true);
-    const next = validateModelForm(values, { isEdit });
+    const next = validateModelForm(values);
     setErrors(next);
     const needsGateway =
       canDeploy &&
       deploy &&
-      placedOn.length === 0 &&
       placement.gateways.length > 0 &&
       (gatewayIds.length === 0 || !gatewaysValid);
     setGatewayError(needsGateway ? "Choose a gateway, or clear Deploy." : undefined);
@@ -242,31 +187,13 @@ export function ModelForm({ orgId, model }: ModelFormProps) {
     void save();
   };
 
-  const placedNote =
-    isEdit && placedOn.length
-      ? `Deployed on ${placedOn
-          .map((id) => gatewayLabel(placement.byId.get(id), id))
-          .join(", ")}. Move or undeploy it from the model's page.`
-      : undefined;
-
   return (
-    <PageLayout
-      title={isEdit ? "Edit model" : "Add model"}
-      avatar={null}
-      backHref={returnTo}
-      backLabel={isEdit ? "Back to model" : "Back to models"}
-      description={
-        isEdit && model
-          ? `${model.spec.displayName} · ${model.metadata.name}. Changes that break agents using ` +
-            "this model ask you first."
-          : undefined
-      }
-    >
+    <PageLayout title="Add model" avatar={null} backHref={returnTo} backLabel="Back to models">
       <form onSubmit={handleSubmit} noValidate>
         <Stack spacing={3}>
           {submitRefusal && (
             <RefusalAlert
-              title={refusalTitle(submitRefusal.code, isEdit ? "Couldn't save the model" : "Couldn't create the model")}
+              title={refusalTitle(submitRefusal.code, "Couldn't create the model")}
               refusal={submitRefusal}
               onClose={() => setSubmitRefusal(undefined)}
             />
@@ -304,11 +231,8 @@ export function ModelForm({ orgId, model }: ModelFormProps) {
                     setField("identifier", e.target.value);
                   }}
                   error={Boolean(errors.identifier)}
-                  helperText={
-                    errors.identifier ??
-                    (isEdit ? "Can't be changed." : "Can't be changed later.")
-                  }
-                  disabled={isPending || isEdit}
+                  helperText={errors.identifier ?? "Can't be changed later."}
+                  disabled={isPending}
                 />
               </Grid>
               <FormGridSpacer />
@@ -357,29 +281,11 @@ export function ModelForm({ orgId, model }: ModelFormProps) {
           />
 
           {values.targets.length > 1 && (
-            <RoutingSection
-              targets={values.targets}
-              router={values.router}
-              weights={values.weights}
-              suspendDuration={values.suspendDuration}
-              errors={errors}
-              disabled={isPending}
-              onRouterChange={(router) => setField("router", router)}
-              onWeightChange={(key, weight) =>
-                setField("weights", { ...values.weights, [key]: weight })
-              }
-              onSuspendDurationChange={(value) => setField("suspendDuration", value)}
-            />
+            <Alert severity="info">
+              Requests go to the targets in turn (round robin). Change how they&apos;re routed on
+              the model&apos;s Routing tab once it&apos;s created.
+            </Alert>
           )}
-
-          <EndpointsSection
-            endpoints={endpoints}
-            isLoading={endpointsLoading}
-            selected={values.endpoints}
-            error={errors.endpoints}
-            disabled={isPending}
-            onChange={(selected) => setField("endpoints", selected)}
-          />
 
           <PolicyListSection
             title="Model policies (optional)"
@@ -420,7 +326,7 @@ export function ModelForm({ orgId, model }: ModelFormProps) {
           {canDeploy && (
             <DeploySection
               orgId={orgId}
-              label={isEdit ? "Deploy after saving" : "Deploy after creating"}
+              label="Deploy after creating"
               help={
                 "Providers used for models only are deployed with the model. A provider with its " +
                 "own route must already be on the gateway."
@@ -437,7 +343,6 @@ export function ModelForm({ orgId, model }: ModelFormProps) {
               gatewayError={gatewayError}
               isLoading={placement.isLoading}
               disabled={isPending}
-              placedNote={placedNote}
             />
           )}
 
@@ -459,34 +364,13 @@ export function ModelForm({ orgId, model }: ModelFormProps) {
             <Button
               type="submit"
               variant="contained"
-              disabled={isPending || !hasRequiredModelFields(values, { isEdit })}
+              disabled={isPending || !hasRequiredModelFields(values)}
             >
-              {isPending
-                ? isEdit
-                  ? "Saving..."
-                  : "Creating..."
-                : isEdit
-                  ? "Save changes"
-                  : "Create model"}
+              {isPending ? "Creating..." : "Create model"}
             </Button>
           </Box>
         </Stack>
       </form>
-
-      <AffectedAgentsDialog
-        open={Boolean(affected)}
-        bindings={affected ?? []}
-        intro={`Their model configurations use ${model?.spec.modelName ?? "this model"}. Saving changes what they call:`}
-        outro={
-          "Their operators must update these agents, or their calls fail after the change. To " +
-          "rename without breaking agents, add a new model, switch the configurations to it, " +
-          "then delete this one."
-        }
-        describe={describeBinding}
-        isPending={isPending}
-        onCancel={() => setAffected(undefined)}
-        onConfirm={() => void save(true)}
-      />
     </PageLayout>
   );
 }

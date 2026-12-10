@@ -110,8 +110,9 @@ export const llmProvidersPlugin: PluginManifest = {
       type: "nav-item",
       id: "nav",
       level: "org",
-      section: "resources",
-      order: 30,
+      // Under Models, after the model catalog (10).
+      section: "models",
+      order: 20,
       label: "LLM providers",
       icon: Network,
       route: orgNav.llmProviders,

@@ -29,6 +29,8 @@ export const ROUTERS: ReadonlyArray<{ name: ModelRoutingPolicyName; label: strin
 ];
 
 export const WEIGHTED_ROUTER: ModelRoutingPolicyName = "model-weighted-round-robin";
+/** The router a Model gets by default: each target in turn. */
+export const ROUND_ROBIN_ROUTER: ModelRoutingPolicyName = "model-round-robin";
 
 /** The name routing params use for a target: its alias, else its model name. */
 export function targetRef(target: Pick<ModelTarget, "alias" | "name">): string {

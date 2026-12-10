@@ -37,7 +37,7 @@ export interface AgentSetupState {
 }
 
 /**
- * Whether the agent still needs its first-run setup: no LLM configuration, no MCP server
+ * Whether the agent still needs its first-run setup: no model configuration, no MCP server
  * and no A2A agent card. Counts are agent-wide, not per environment. A failed fetch is not
  * proof that nothing is configured, so it reads as "done".
  */

@@ -27,7 +27,7 @@ import {
   validateEndpointForm,
 } from "./endpointForm";
 import { buildCallSnippet } from "./callSnippet";
-import { checkKeyName, keysNotNeeded } from "./apiKeys";
+import { checkKeyName } from "./apiKeys";
 
 const valid = () => ({
   ...emptyEndpointForm(),
@@ -96,13 +96,5 @@ describe("API key helpers", () => {
     expect(checkKeyName("agent-a-c-default", keys).error).toMatch(/agent/);
     expect(checkKeyName("billing", keys)).toEqual({ replaces: "billing" });
     expect(checkKeyName("new-key", keys)).toEqual({});
-  });
-  it("knows when no endpoint checks keys", () => {
-    const off = { spec: { security: { enabled: false } } };
-    const on = { spec: { security: { enabled: true } } };
-    const byName = new Map([["a", off], ["b", on]]) as never;
-    expect(keysNotNeeded(["a"], byName)).toBe(true);
-    expect(keysNotNeeded(["a", "b"], byName)).toBe(false);
-    expect(keysNotNeeded(["missing"], byName)).toBe(false);
   });
 });

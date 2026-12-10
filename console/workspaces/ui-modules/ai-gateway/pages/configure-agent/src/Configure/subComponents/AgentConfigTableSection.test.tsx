@@ -44,8 +44,8 @@ const model = item("support-llm", { modelName: "support-router", endpointName: "
 const provider = item("openai-direct", { providerName: "openai-prod" });
 
 const labels = {
-  title: "LLM Configurations",
-  addButtonLabel: "Add LLM Configuration",
+  title: "Model configurations",
+  addButtonLabel: "Add model configuration",
   searchPlaceholder: "Search",
   emptyTitle: "None",
   emptyDescription: "None",

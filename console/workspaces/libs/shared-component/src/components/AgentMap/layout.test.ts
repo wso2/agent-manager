@@ -294,7 +294,7 @@ describe("buildAgentMapLayout: LLM providers and MCP servers stay apart", () => 
   });
 });
 
-describe("buildAgentMapLayout · Models on a row under the LLM providers", () => {
+describe("buildAgentMapLayout · LLM providers and Models as one Models group", () => {
   const withModels: AgentMapData = {
     ...data,
     gatewayModels: [
@@ -304,73 +304,66 @@ describe("buildAgentMapLayout · Models on a row under the LLM providers", () =>
   };
   const at = (nodes: ReturnType<typeof buildAgentMapLayout>["nodes"], id: string) =>
     nodes.find((node) => node.id === id)!.position;
-  const x = (nodes: ReturnType<typeof buildAgentMapLayout>["nodes"], id: string) => at(nodes, id).x;
 
-  it("titles the Models as their own group", () => {
+  it("titles providers and Models together as one group", () => {
     const { nodes } = buildAgentMapLayout(withModels);
     expect(byType(nodes, "groupLabel").map((node) => node.data)).toEqual([
-      { group: "models", count: 1 },
-      { group: "gatewayModels", count: 2 },
+      { group: "models", count: 3 },
       { group: "tools", count: 2 },
     ]);
   });
 
-  it("wires both rows from the LLMs connector, each along its own parallel bus line", () => {
+  it("draws providers then Models on one row, with one Add, from the Models connector", () => {
     const { nodes, edges } = buildAgentMapLayout(withModels, {
       onAddModel: () => {},
       onAddGatewayModel: () => {},
     });
-    const llmEdges = edges.filter((edge) => edge.sourceHandle === "models");
-    expect(llmEdges.map((edge) => edge.target))
-      .toEqual(["models:m1:0", "models:add", "gatewayModels:g1:0", "gatewayModels:g2:1", "gatewayModels:add"]);
-    const busY = (target: string) =>
-      (llmEdges.find((edge) => edge.target === target)!.data as { busY: number }).busY;
-    // The Models row, its title and its bus all sit below the providers'.
-    expect(at(nodes, "label:gatewayModels").y).toBeGreaterThan(at(nodes, "models:add").y);
-    expect(busY("gatewayModels:g1:0")).toBeGreaterThan(at(nodes, "models:add").y);
-    expect(busY("gatewayModels:g1:0")).toBeLessThan(at(nodes, "gatewayModels:g1:0").y);
-    expect(busY("gatewayModels:g1:0")).toBe(busY("gatewayModels:add"));
-    // Both rows end at the same x, left of the LLMs connector.
-    const agent = nodes.find((node) => node.type === "agent")!;
-    const llmsX = agent.position.x + 340 * 0.25;
-    expect(x(nodes, "gatewayModels:add") + 128).toBe(x(nodes, "models:add") + 128);
-    expect(x(nodes, "models:add") + 128).toBeLessThan(llmsX);
-    expect(x(nodes, "label:gatewayModels")).toBe(x(nodes, "gatewayModels:g1:0"));
-    // The MCP servers stay on the first row.
-    expect(at(nodes, "tools:t1:0").y).toBe(at(nodes, "models:m1:0").y);
+    const modelEdges = edges.filter((edge) => edge.sourceHandle === "models");
+    expect(modelEdges.map((edge) => edge.target))
+      .toEqual(["models:m1:0", "models:g1:1", "models:g2:2", "models:add"]);
+    for (const id of ["models:g1:1", "models:g2:2", "models:add"]) {
+      expect(at(nodes, id).y).toBe(at(nodes, "models:m1:0").y);
+    }
+    // One bus line for the whole group.
+    expect(new Set(modelEdges.map((edge) => (edge.data as { busY: number }).busY)).size).toBe(1);
   });
 
-  it("keeps the providers where they were when there are no Models", () => {
-    const before = buildAgentMapLayout(data).nodes;
-    const after = buildAgentMapLayout({ ...data, gatewayModels: [] }).nodes;
-    expect(x(after, "models:m1:0")).toBe(x(before, "models:m1:0"));
-    expect(after.some((node) => node.id === "label:gatewayModels")).toBe(false);
+  it("shares one limit across providers and Models", () => {
+    const many: AgentMapData = {
+      agent: { name: "x" },
+      models: [1, 2, 3].map((i) => ({ id: `m${i}`, name: `m${i}` })),
+      gatewayModels: [1, 2, 3].map((i) => ({ id: `g${i}`, name: `g${i}` })),
+    };
+    const { nodes } = buildAgentMapLayout(many, {}, { onShowAll: () => {} });
+    expect(byType(nodes, "resource").map((node) => node.id))
+      .toEqual(["models:m1:0", "models:m2:1", "models:m3:2", "models:g1:3", "models:g2:4"]);
+    expect(nodes.find((node) => node.id === "models:more")?.data).toMatchObject({
+      kind: "models",
+      hidden: 1,
+    });
   });
 
-  it("draws a Models group with only its Add node when it has none", () => {
-    const { nodes } = buildAgentMapLayout(data, { onAddGatewayModel: () => {} });
-    expect(nodes.find((node) => node.id === "label:gatewayModels")?.data).toEqual({
-      group: "gatewayModels",
+  it("uses the Model add when it is the only one", () => {
+    const onAddGatewayModel = () => {};
+    const { nodes } = buildAgentMapLayout({ agent: { name: "x" } }, { onAddGatewayModel });
+    expect(nodes.find((node) => node.id === "label:models")?.data).toEqual({
+      group: "models",
       count: 0,
     });
-    expect(nodes.some((node) => node.id === "gatewayModels:add")).toBe(true);
+    expect(nodes.find((node) => node.id === "models:add")?.data)
+      .toMatchObject({ onClick: onAddGatewayModel });
   });
 });
 
 describe("summarizeAgentMap", () => {
-  it("counts each kind, with singulars", () => {
-    expect(summarizeAgentMap(data)).toBe(
-      "2 interfaces · 3 skills · 1 LLM provider · 2 MCP servers",
-    );
+  it("counts providers and Models together as models, with singulars", () => {
+    expect(summarizeAgentMap(data)).toBe("2 interfaces · 3 skills · 1 model · 2 MCP servers");
     expect(summarizeAgentMap({ ...data, gatewayModels: [{ id: "g1", name: "chat" }] })).toBe(
-      "2 interfaces · 3 skills · 1 LLM provider · 1 model · 2 MCP servers",
+      "2 interfaces · 3 skills · 2 models · 2 MCP servers",
     );
   });
 
-  it("leaves out empty card fields but always counts LLM providers and MCP servers", () => {
-    expect(summarizeAgentMap({ agent: { name: "x" } })).toBe("0 LLM providers · 0 MCP servers");
-    expect(summarizeAgentMap({ agent: { name: "x" }, gatewayModels: [] })).toBe(
-      "0 LLM providers · 0 models · 0 MCP servers",
-    );
+  it("leaves out empty card fields but always counts models and MCP servers", () => {
+    expect(summarizeAgentMap({ agent: { name: "x" } })).toBe("0 models · 0 MCP servers");
   });
 });

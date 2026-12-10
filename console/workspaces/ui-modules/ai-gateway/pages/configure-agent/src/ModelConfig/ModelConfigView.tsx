@@ -67,7 +67,7 @@ const ENV_VAR_DESCRIPTIONS: Record<string, string> = {
 };
 
 /**
- * An LLM configuration that binds a Model: which Model and endpoint the agent
+ * A model configuration that binds a Model: which Model and endpoint the agent
  * calls, where, and how it authenticates. Changing the Model or endpoint is on
  * the edit page; the binding never turns into a provider one.
  */
@@ -240,9 +240,9 @@ export function ModelConfigView({
             agentName={agentId}
             configId={config.uuid}
             envName={envName}
-            description={`The API key this agent sends to call ${clientModelName}. It calls only this model and shows in the model's API keys. Only one key exists per configuration.`}
+            description={`The API key this agent sends to call ${clientModelName}. It is issued on the model endpoint the agent calls and shows in that endpoint's API keys. Only one key exists per configuration.`}
             emptyDescription="Generate an API key for this agent to call the model."
-            keyDisplayName="Model API key"
+            keyDisplayName="Model endpoint API key"
           />
         )}
 

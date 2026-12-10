@@ -66,9 +66,19 @@ export const generatedRouteMap =  {
                   "wildPath": "/org/:orgId/models/view/:modelId/routing/*",
                   "children": {}
                 },
+                "policies": {
+                  "path": "/org/:orgId/models/view/:modelId/policies",
+                  "wildPath": "/org/:orgId/models/view/:modelId/policies/*",
+                  "children": {}
+                },
                 "deployments": {
                   "path": "/org/:orgId/models/view/:modelId/deployments",
                   "wildPath": "/org/:orgId/models/view/:modelId/deployments/*",
+                  "children": {}
+                },
+                "endpoints": {
+                  "path": "/org/:orgId/models/view/:modelId/endpoints",
+                  "wildPath": "/org/:orgId/models/view/:modelId/endpoints/*",
                   "children": {}
                 }
               }

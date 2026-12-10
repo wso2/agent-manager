@@ -17,9 +17,8 @@
  */
 
 import { useState } from "react";
-import { Alert, AlertTitle, Box, Button, Chip, Stack } from "@wso2/oxygen-ui";
-import { Edit } from "@wso2/oxygen-ui-icons-react";
-import { Link, useLocation, useParams } from "react-router-dom";
+import { Alert, AlertTitle, Box, Chip, Stack } from "@wso2/oxygen-ui";
+import { useParams } from "react-router-dom";
 import {
   modelEndpointDocument,
   useGetModelEndpoint,
@@ -27,27 +26,28 @@ import {
   useUpdateModelEndpoint,
 } from "@agent-management-platform/api-client";
 import { useConfirmationDialog } from "@agent-management-platform/shared-component";
-import { PageLayout, returnToState } from "@agent-management-platform/views";
+import { PageLayout } from "@agent-management-platform/views";
 import {
   isReservedEndpoint,
   useModelsAccess,
   usePlacementGateways,
 } from "../hooks/useModelsData";
-import { currentGatewayIds } from "../utils/deploymentStatus";
+import { currentGatewayIds, defaultEndpointGateways } from "../utils/deploymentStatus";
 import { clientFormat } from "../utils/endpointForm";
 import { refusalFromError, refusalTitle, type Refusal } from "../utils/refusals";
-import { editEndpointPath, endpointsPath } from "../utils/paths";
+import { endpointsPath } from "../utils/paths";
 import { RefusalAlert } from "../subComponents/RefusalAlert";
 import { ResourceLoadState } from "../subComponents/ResourceLoadState";
 import { FactCard, FactGrid } from "../subComponents/SectionCard";
 import { BaseUrlsCard, type EndpointGatewayAction } from "./subComponents/BaseUrlsCard";
+import { TransformersCard } from "./subComponents/TransformersCard";
+import { EndpointKeysCard } from "./subComponents/EndpointKeysCard";
 import { EndpointModelsCard } from "./subComponents/EndpointModelsCard";
 
-/** A model endpoint's page: read-only for the reserved openai, editable for the org's own. */
+/** A model endpoint's page: read-only for the reserved openai and for any a gateway created. */
 export function EndpointViewPage() {
   const { orgId = "", endpointId = "" } = useParams<{ orgId: string; endpointId: string }>();
-  const location = useLocation();
-  const { canWrite, canDeploy } = useModelsAccess();
+  const { canDeploy, canManageKeys } = useModelsAccess();
   const { addConfirmation } = useConfirmationDialog();
   const { data: endpoint, isLoading, error } = useGetModelEndpoint({
     orgName: orgId,
@@ -78,11 +78,14 @@ export function EndpointViewPage() {
 
   const { spec, metadata } = endpoint;
   const reserved = isReservedEndpoint(endpoint);
+  // Created on a gateway and reported to AMP: the gateway decides where it runs.
+  const gatewayManaged = !reserved && Boolean(endpoint.status?.readOnly);
   const format = clientFormat(spec.inboundFormat);
   const keysOn = spec.security?.enabled !== false;
   const models = modelsQuery.data?.list ?? [];
   const displayNames = Object.fromEntries(models.map((m) => [m.metadata.name, m.spec.displayName]));
   const current = currentGatewayIds(spec.gateways, endpoint.status);
+  const inEffect = defaultEndpointGateways(endpoint).length > 0;
 
   const applyPlacement = async (
     action: EndpointGatewayAction,
@@ -145,26 +148,28 @@ export function EndpointViewPage() {
           </Box>
         ) : undefined
       }
-      actions={
-        !reserved && canWrite ? (
-          <Button
-            variant="contained"
-            startIcon={<Edit size={16} />}
-            component={Link}
-            to={editEndpointPath(orgId, metadata.name)}
-            state={returnToState(location)}
-          >
-            Edit endpoint
-          </Button>
-        ) : undefined
-      }
     >
       <Stack spacing={3}>
+        {reserved && !inEffect && (
+          <Alert severity="warning">
+            <AlertTitle>Not in effect yet</AlertTitle>
+            No AI gateway has provisioned this endpoint, so clients can&apos;t call it and models
+            served on it aren&apos;t reachable. Each gateway provisions it when it starts; it
+            takes effect once a connected gateway reports it to AMP.
+          </Alert>
+        )}
         {reserved && (
           <Alert severity="info">
-            <AlertTitle>Read-only</AlertTitle>
-            Each AI gateway creates this endpoint itself, so it can&apos;t be edited or deleted
-            here. Its policies and transformers will show once gateways report them to AMP.
+            <AlertTitle>Managed on the gateway</AlertTitle>
+            Each AI gateway provisions this endpoint itself, so it can&apos;t be edited or
+            deleted here. Edit it on the gateway; AMP shows the change once the gateway syncs it.
+          </Alert>
+        )}
+        {gatewayManaged && (
+          <Alert severity="info">
+            <AlertTitle>Managed on the gateway</AlertTitle>
+            This endpoint was created on an AI gateway, so it can&apos;t be edited, deployed or
+            deleted here. Change it on the gateway; AMP shows the change once the gateway syncs it.
           </Alert>
         )}
         <FactGrid>
@@ -179,7 +184,7 @@ export function EndpointViewPage() {
           endpoint={endpoint}
           gateways={placement.gateways}
           reserved={reserved}
-          onAction={!reserved && canDeploy ? onPlacementAction : undefined}
+          onAction={!reserved && !gatewayManaged && canDeploy ? onPlacementAction : undefined}
           isPending={updating}
           refusal={
             placementRefusal && (
@@ -197,6 +202,12 @@ export function EndpointViewPage() {
             )
           }
         />
+        {/* Clients authenticate here; the default endpoint takes keys once a gateway has it. */}
+        {canManageKeys && keysOn && (!reserved || inEffect) && (
+          <EndpointKeysCard orgId={orgId} endpointId={metadata.name} />
+        )}
+        {/* Until a gateway reports the default endpoint, AMP doesn't know its transformers. */}
+        {(!reserved || inEffect) && <TransformersCard transformers={spec.transformers} />}
         <EndpointModelsCard
           orgId={orgId}
           endpointName={metadata.name}

@@ -22,6 +22,18 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@agent-management-platform/api-client", async () =>
   (await import("../__test__/apiClientMock")).apiClientMock(),
 );
+// The policy picker has its own tests; adding one policy is enough here.
+vi.mock("@agent-management-platform/shared-component", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  PolicyListSection: ({ title, onAdd }: {
+    title: string;
+    onAdd: (p: { name: string; version: string; settings: Record<string, unknown> }) => void;
+  }) => (
+    <button type="button" onClick={() => onAdd({ name: "pii-masking", version: "v1", settings: {} })}>
+      {`Add to ${title}`}
+    </button>
+  ),
+}));
 
 import { api, query, resetApi } from "../__test__/apiClientMock";
 import {
@@ -51,7 +63,10 @@ const renderOverview = (access: Record<string, boolean> = {}) =>
     access,
   });
 
-const renderTab = (tab: "routing" | "deployments", access: Record<string, boolean> = {}) =>
+const renderTab = (
+  tab: "routing" | "policies" | "deployments",
+  access: Record<string, boolean> = {},
+) =>
   renderWithProviders(<ModelViewPage />, {
     path: `/org/acme/models/view/support-router/${tab}`,
     route: `/org/:orgId/models/view/:modelId/${tab}`,
@@ -104,11 +119,11 @@ describe("ModelViewPage · overview", () => {
     expect(screen.getByText("+2")).toBeInTheDocument();
   });
 
-  it("has Overview, Routing and Deployments tabs and no line under the title", () => {
+  it("has Overview, Routing, Policies and Deployments tabs and no line under the title", () => {
     api.model = query(deployed()) as never;
     renderOverview();
     const tabs = screen.getAllByRole("tab").map((t) => t.textContent);
-    expect(tabs.slice(0, 3)).toEqual(["Overview", "Routing", "Deployments"]);
+    expect(tabs.slice(0, 4)).toEqual(["Overview", "Routing", "Policies", "Deployments"]);
     expect(screen.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
     expect(screen.queryByText(/Clients send/)).not.toBeInTheDocument();
     // Deployments and routing live on their own tabs.
@@ -117,9 +132,9 @@ describe("ModelViewPage · overview", () => {
     expect(screen.getByText("Used by")).toBeInTheDocument();
   });
 
-  it("shows the targets and routing on the Routing tab", () => {
+  it("shows the targets and routing on the Routing tab to users who can't change it", () => {
     api.model = query(deployed()) as never;
-    renderTab("routing");
+    renderTab("routing", { model_write: false });
     expect(screen.getByRole("tab", { name: "Routing" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByText("Targets and routing")).toBeInTheDocument();
     expect(screen.queryByText("Used by")).not.toBeInTheDocument();
@@ -142,7 +157,7 @@ describe("ModelViewPage · overview", () => {
         { gateways: [{ gatewayId: "gw-1", gatewayName: "default", status: "DEPLOYED" }] },
       ),
     ) as never;
-    renderTab("routing");
+    renderTab("routing", { model_write: false });
     const headers = screen.getAllByRole("columnheader").map((h) => h.textContent);
     expect(headers).toContain("Target model");
     expect(headers).toContain("Connection");
@@ -154,6 +169,70 @@ describe("ModelViewPage · overview", () => {
     expect(within(rows[0]).queryByText(/Routing name/)).not.toBeInTheDocument();
     expect(within(rows[1]).getByText("Routing name: azure-prod")).toBeInTheDocument();
     expect(within(rows[1]).getByText("Via provider's route")).toBeInTheDocument();
+  });
+});
+
+describe("ModelViewPage · edit in place", () => {
+  const save = () => fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+  it("saves a target change from the Routing tab, and discards one", async () => {
+    api.model = query(deployed()) as never;
+    api.updateModel.mutateAsync.mockResolvedValue(deployed());
+    renderTab("routing");
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    const model = screen.getByLabelText("Model");
+    const before = (model as HTMLInputElement).value;
+    fireEvent.change(model, { target: { value: "gpt-4.1-mini" } });
+    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    expect(screen.getByLabelText("Model")).toHaveValue(before);
+
+    fireEvent.change(screen.getByLabelText("Model"), { target: { value: "gpt-4.1-mini" } });
+    save();
+    await waitFor(() => expect(api.updateModel.mutateAsync).toHaveBeenCalled());
+    const call = api.updateModel.mutateAsync.mock.calls[0][0];
+    expect(call).toMatchObject({ params: { orgName: "acme", modelId: "support-router" }, force: false });
+    expect(call.body.spec.targets[0]).toMatchObject({ provider: "openai-prod", name: "gpt-4.1-mini" });
+    // The rest of the Model goes back as it was.
+    expect(call.body.spec.displayName).toBe(deployed().spec.displayName);
+  });
+
+  it("asks before a change that affects agents, and forces it on confirm", async () => {
+    api.model = query(deployed()) as never;
+    api.updateModel.mutateAsync
+      .mockRejectedValueOnce({
+        code: "MODEL_IN_USE",
+        message: "in use",
+        additionalData: { affectedBindings: [binding] },
+      })
+      .mockResolvedValueOnce(deployed());
+    renderTab("routing");
+    fireEvent.change(screen.getByLabelText("Model"), { target: { value: "gpt-4.1-mini" } });
+    save();
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/support-agent/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Change anyway" }));
+    await waitFor(() => expect(api.updateModel.mutateAsync).toHaveBeenCalledTimes(2));
+    expect(api.updateModel.mutateAsync.mock.calls[1][0]).toMatchObject({ force: true });
+  });
+
+  it("adds a policy from the Policies tab and saves it", async () => {
+    api.model = query(deployed()) as never;
+    api.updateModel.mutateAsync.mockResolvedValue(deployed());
+    renderTab("policies");
+    expect(screen.getByRole("tab", { name: "Policies" })).toHaveAttribute("aria-selected", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Add to Model policies" }));
+    save();
+    await waitFor(() => expect(api.updateModel.mutateAsync).toHaveBeenCalled());
+    expect(api.updateModel.mutateAsync.mock.calls[0][0].body.spec.policies).toEqual([
+      expect.objectContaining({ name: "pii-masking", version: "v1" }),
+    ]);
+  });
+
+  it("shows the policies read-only to users who can't change the Model", () => {
+    api.model = query(deployed()) as never;
+    renderTab("policies", { model_write: false });
+    expect(screen.getByText("Model policies")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
   });
 });
 
@@ -193,76 +272,163 @@ describe("ModelViewPage · deployments", () => {
 
 });
 
-describe("ModelViewPage · keys", () => {
-  it("shows the key summary only to key managers", () => {
+describe("ModelViewPage · API keys", () => {
+  const twoEndpoints = () => {
+    api.model = query(
+      makeModel({ endpoints: ["partners", "openai"], gateways: ["gw-1"] }, {
+        gateways: [{ gatewayId: "gw-1", gatewayName: "default", status: "DEPLOYED" }],
+      }),
+    ) as never;
+    api.endpoints = query({
+      list: [
+        makeEndpoint("openai", { context: "/openai/v1" }, {
+          reserved: true,
+          baseUrls: [{ gatewayId: "gw-1", gatewayName: "default", url: "http://gw/openai/v1" }],
+        }),
+        makeEndpoint("partners", { displayName: "Partners" }),
+      ],
+    }) as never;
+  };
+
+  it("is a tab for key managers only, and says keys are the endpoint's", () => {
     api.model = query(deployed()) as never;
-    api.keys = query({ keys: [{ name: "k", maskedApiKey: "x", status: "active", createdAt: "" }] }) as never;
     const { unmount } = renderOverview();
-    expect(screen.getByText("1 active · 0 for agents")).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "API keys" })).toBeInTheDocument();
     unmount();
     renderOverview({ model_api_key_manage: false });
-    expect(screen.getByText("1 agent")).toBeInTheDocument();
     expect(screen.queryByRole("tab", { name: "API keys" })).not.toBeInTheDocument();
   });
-});
 
-describe("ModelViewPage · API keys", () => {
-  it("marks agent keys read-only and offers rotate and revoke on the others", () => {
-    api.model = query(deployed()) as never;
-    api.keys = query({
-      keys: [
-        { name: "billing", maskedApiKey: "****3f9a", status: "active", createdAt: "" },
-        {
-          name: "agent-support-agent-support-llm-default",
-          maskedApiKey: "****9b07",
-          status: "active",
-          createdAt: "",
-          managedBy: { agentName: "support-agent", configurationName: "support-llm" },
-        },
-      ],
-    }) as never;
-    renderKeys();
-    expect(screen.getByRole("button", { name: "Rotate billing" })).toBeInTheDocument();
-    expect(screen.getAllByRole("columnheader").map((c) => c.textContent)).toEqual([
-      "Name", "Key", "Status", "Expires", "Created", "Actions",
-    ]);
-    expect(screen.getAllByText("Active")).toHaveLength(2);
-    // The agent that owns a key is named under the key's name.
-    expect(screen.getByRole("link", { name: "support-agent" })).toHaveAttribute(
-      "href",
-      "/org/acme/project/care/agents/support-agent/configure",
-    );
-    expect(screen.queryByRole("button", { name: /Rotate agent-/ })).not.toBeInTheDocument();
-    expect(
-      screen.getByLabelText("agent-support-agent-support-llm-default is managed from the agent's model configuration"),
-    ).toBeInTheDocument();
-  });
-
-  it("generates a key and shows it once", async () => {
-    api.model = query(deployed()) as never;
+  it("picks the default endpoint first, and generates keys on the endpoint picked", async () => {
+    twoEndpoints();
     api.createKey.mutateAsync.mockResolvedValue({ status: "ok", message: "", apiKey: "sk-secret-value" });
     renderKeys();
+    expect(screen.getByText(/generated for the model endpoint this model is exposed/)).toBeTruthy();
+    expect(screen.getByLabelText("Model endpoint")).toHaveTextContent("openai (default)");
+    fireEvent.mouseDown(screen.getByLabelText("Model endpoint"));
+    fireEvent.click(await screen.findByRole("option", { name: "Partners" }));
+    expect(screen.getByLabelText("Model endpoint")).toHaveTextContent("Partners");
     fireEvent.click(screen.getByRole("button", { name: "Generate API key" }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "billing-service" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Generate" }));
     await waitFor(() => expect(api.createKey.mutateAsync).toHaveBeenCalled());
-    expect(api.createKey.mutateAsync.mock.calls[0][0].body).toMatchObject({ name: "billing-service" });
-    expect(await screen.findByText("API key billing-service created")).toBeInTheDocument();
-    expect(screen.getByDisplayValue("sk-secret-value")).toBeInTheDocument();
+    expect(api.createKey.mutateAsync.mock.calls[0][0].params).toEqual({
+      orgName: "acme",
+      endpointId: "partners",
+    });
   });
 
-  it("says keys aren't needed when every endpoint has them off", () => {
-    api.model = query(deployed()) as never;
-    api.endpoints = query({ list: [makeEndpoint("openai", { security: { enabled: false } })] }) as never;
+  it("lists only the model's endpoints, and stays enabled with just one", async () => {
+    twoEndpoints();
+    // The org has partners too, but this model is only on the default endpoint.
+    api.model = query(
+      makeModel({ endpoints: ["openai"], gateways: ["gw-1"] }, {
+        gateways: [{ gatewayId: "gw-1", gatewayName: "default", status: "DEPLOYED" }],
+      }),
+    ) as never;
     renderKeys();
-    expect(screen.getByText("API keys aren't needed for this model")).toBeInTheDocument();
+    const picker = screen.getByLabelText("Model endpoint");
+    expect(picker).toHaveTextContent("openai (default)");
+    expect(picker).not.toHaveAttribute("aria-disabled", "true");
+    fireEvent.mouseDown(picker);
+    const options = await screen.findAllByRole("option");
+    expect(options.map((o) => o.textContent)).toEqual(["openai (default)"]);
+  });
+
+  it("says when the picked endpoint can't take keys", () => {
+    api.model = query(deployed()) as never;
+    api.endpoints = query({
+      list: [makeEndpoint("openai", { context: "/openai/v1" }, { reserved: true, baseUrls: [] })],
+    }) as never;
+    renderKeys();
+    expect(screen.getByText(/No AI gateway has provisioned the default endpoint/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Generate API key" })).not.toBeInTheDocument();
   });
 
   it("sends users without key access back to the overview", () => {
     api.model = query(deployed()) as never;
     renderKeys({ model_api_key_manage: false });
+    expect(screen.getByText("at /org/acme/models/view/support-router")).toBeInTheDocument();
+  });
+});
+
+describe("ModelViewPage · Model endpoints", () => {
+  const renderEndpoints = (access: Record<string, boolean> = {}) =>
+    renderWithProviders(<ModelViewPage />, {
+      path: "/org/acme/models/view/support-router/endpoints",
+      route: "/org/:orgId/models/view/:modelId/endpoints",
+      access,
+    });
+  const withPartners = () => {
+    api.endpoints = query({
+      list: [
+        makeEndpoint("openai", { context: "/openai/v1" }, {
+          reserved: true,
+          baseUrls: [{ gatewayId: "gw-1", gatewayName: "default", url: "http://gw/openai/v1" }],
+        }),
+        makeEndpoint("partners", { displayName: "Partners", context: "/partners/v1" }),
+      ],
+    }) as never;
+  };
+
+  it("has no tab while the default endpoint is the only one", () => {
+    api.model = query(makeModel()) as never;
+    renderOverview();
+    expect(screen.queryByRole("tab", { name: "Model endpoints" })).not.toBeInTheDocument();
+  });
+
+  it("sits before API keys once a gateway reports another endpoint", () => {
+    withPartners();
+    api.model = query(makeModel()) as never;
+    renderOverview();
+    const tabs = screen.getAllByRole("tab").map((t) => t.textContent);
+    expect(tabs.indexOf("Model endpoints")).toBeGreaterThan(-1);
+    expect(tabs.indexOf("Model endpoints")).toBe(tabs.indexOf("API keys") - 1);
+  });
+
+  it("adds an endpoint in place and saves the model", async () => {
+    withPartners();
+    api.model = query(makeModel({ endpoints: ["openai"] })) as never;
+    renderEndpoints();
+    const group = screen.getByRole("group", { name: "Serve on endpoints" });
+    expect(within(group).getByRole("checkbox", { name: /openai/ })).toBeChecked();
+    fireEvent.click(within(group).getByRole("checkbox", { name: /Partners/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.updateModel.mutateAsync).toHaveBeenCalled());
+    expect(api.updateModel.mutateAsync.mock.calls[0][0].body.spec.endpoints).toEqual([
+      "openai",
+      "partners",
+    ]);
+  });
+
+  it("needs at least one endpoint", () => {
+    withPartners();
+    api.model = query(makeModel({ endpoints: ["openai"] })) as never;
+    renderEndpoints();
+    fireEvent.click(screen.getByRole("checkbox", { name: /openai/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.getByText("Serve the model on at least one endpoint.")).toBeInTheDocument();
+    expect(api.updateModel.mutateAsync).not.toHaveBeenCalled();
+  });
+
+  it("is read-only for a model a gateway created, and for readers", () => {
+    withPartners();
+    api.model = query(makeModel({}, { readOnly: true, origin: "gateway_api" } as never)) as never;
+    const first = renderEndpoints();
+    expect(screen.getByText(/Model endpoints are managed by the gateway/)).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: /Partners/ })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+    first.unmount();
+    api.model = query(makeModel()) as never;
+    renderEndpoints({ model_write: false });
+    expect(screen.getByRole("checkbox", { name: /openai/ })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+  });
+
+  it("sends the endpoints URL back to the overview when there's nothing to choose", () => {
+    api.model = query(makeModel()) as never;
+    renderEndpoints();
     expect(screen.getByText("at /org/acme/models/view/support-router")).toBeInTheDocument();
   });
 });

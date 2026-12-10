@@ -94,14 +94,14 @@ interface AgentConfigTableSectionProps {
   showType?: boolean;
 }
 
-/** What an LLM configuration binds, as the Type column names it. */
+/** What a model configuration binds, as the Type column names it. */
 export function configTypeLabel(config: AgentConfigListItem): string {
   return modelBindingOf(config) ? "Model" : "LLM provider";
 }
 
 /**
  * A searchable, paginated listing of an agent's model configs of a given type.
- * The LLM Configurations and MCP Servers tables are identical apart from their copy
+ * The model configurations and MCP Servers tables are identical apart from their copy
  * and routes, so both render through this component.
  */
 export function AgentConfigTableSection({

@@ -119,8 +119,9 @@ export function EnvAgentMap({ orgId, projectId, agentId, envId, external }: EnvA
   const modelsAvailable = useModelsAvailable();
 
   // Built from the two config lists alone: each list document already says what the
-  // config is bound to, so there is no request per config. LLM configurations split into
-  // the LLM providers and the Models the agent calls, drawn as two groups.
+  // config is bound to, so there is no request per config. Model configurations split into
+  // the LLM providers and the Models the agent calls, drawn together as one Models group; the
+  // subtitle says which each one is.
   const llmConfigs = useMemo(() => bound(modelList?.configs ?? []), [modelList]);
   const gatewayModels = useMemo(
     () =>
@@ -134,8 +135,7 @@ export function EnvAgentMap({ orgId, projectId, agentId, envId, external }: EnvA
         return [{
           id: config.uuid,
           name: config.name,
-          // The group already says Model: the Model's identifier and the endpoint.
-          subtitle: `${model.modelName} · ${model.endpointName}`,
+          subtitle: `Model · ${model.modelName}`,
           avatarIcon: <Cpu size={28} />,
           onClick: () => navigate(href),
         }];
@@ -152,7 +152,7 @@ export function EnvAgentMap({ orgId, projectId, agentId, envId, external }: EnvA
         return {
           id: config.uuid,
           name: config.name,
-          subtitle: template?.name ?? providerName,
+          subtitle: ["LLM provider", template?.name ?? providerName].filter(Boolean).join(" · "),
           avatarSrc: template?.metadata?.logoUrl,
           avatarColor: getProviderAvatarColor(providerName ?? config.name),
           onClick: () => navigate(href),
@@ -193,14 +193,10 @@ export function EnvAgentMap({ orgId, projectId, agentId, envId, external }: EnvA
     };
   }, [agent, agentId, isA2A]);
 
-  // Each group's Add opens the LLM configuration form with its kind already chosen.
+  // The Models group's one Add opens the model configuration form, which asks whether to
+  // bind a Model or an LLM provider.
   const onAddModel = useCallback(
-    () => navigate(buildAddLLMProviderHref(orgId, projectId, agentId,
-      modelsAvailable ? "provider" : undefined)),
-    [navigate, orgId, projectId, agentId, modelsAvailable],
-  );
-  const onAddGatewayModel = useCallback(
-    () => navigate(buildAddLLMProviderHref(orgId, projectId, agentId, "model")),
+    () => navigate(buildAddLLMProviderHref(orgId, projectId, agentId)),
     [navigate, orgId, projectId, agentId],
   );
   const onAddMcpServer = useCallback(
@@ -224,7 +220,7 @@ export function EnvAgentMap({ orgId, projectId, agentId, envId, external }: EnvA
   // nobody creates a duplicate of a config the map couldn't show.
   const failed = [
     isA2A && cardFailed && "agent card",
-    modelsFailed && "LLM configurations",
+    modelsFailed && "model configurations",
     mcpFailed && "MCP servers",
   ].filter(Boolean);
 
@@ -244,13 +240,9 @@ export function EnvAgentMap({ orgId, projectId, agentId, envId, external }: EnvA
         interfaces={interfaces}
         skills={skills}
         models={models}
-        // The Models group shows where Models are available, or once the agent binds one.
-        gatewayModels={modelsAvailable || gatewayModels.length > 0 ? gatewayModels : undefined}
+        gatewayModels={gatewayModels}
         mcpServers={mcpServers}
         onAddModel={canWrite && !modelsFailed ? onAddModel : undefined}
-        onAddGatewayModel={
-          canWrite && !modelsFailed && modelsAvailable ? onAddGatewayModel : undefined
-        }
         onAddMcpServer={canWrite && !mcpFailed ? onAddMcpServer : undefined}
         onAddInterface={canAddInterface ? onAddInterface : undefined}
         actions={external ? <ViewApiKeyButton variant="outlined" /> : undefined}

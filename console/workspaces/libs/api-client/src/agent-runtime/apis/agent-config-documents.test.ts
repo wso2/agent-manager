@@ -161,7 +161,7 @@ describe("Model bindings", () => {
   };
 
   it("creates a Model binding with no per-agent configuration", () => {
-    const doc = agentConfigDocumentFromCreateRequest("AgentModelConfig", "p1", {
+    const doc = agentConfigDocumentFromCreateRequest("AgentModelConfig", "p1", "bot", {
       name: "chat", type: "llm", description: "d",
       envMappings: { default: { modelName: "chat-standard", endpointName: "partners", configuration: { policies } } },
     } as never);
@@ -171,7 +171,7 @@ describe("Model bindings", () => {
   });
 
   it("switches the endpoint of a Model binding on update, keeping it a Model binding", () => {
-    const doc = agentConfigDocumentFromUpdateRequest("AgentModelConfig", "p1", {
+    const doc = agentConfigDocumentFromUpdateRequest("AgentModelConfig", "p1", "bot", {
       envMappings: { default: { modelName: "chat-standard", endpointName: "openai" } },
     } as never, modelBound as never);
     expect(doc.spec).toMatchObject({ modelName: "chat-standard", endpointName: "openai" });
@@ -180,7 +180,7 @@ describe("Model bindings", () => {
   });
 
   it("keeps the bound Model when an update names no target", () => {
-    const doc = agentConfigDocumentFromUpdateRequest("AgentModelConfig", "p1", {
+    const doc = agentConfigDocumentFromUpdateRequest("AgentModelConfig", "p1", "bot", {
       description: "new", envMappings: { default: { configuration: { policies } } },
     } as never, modelBound as never);
     expect(doc.spec).toEqual({

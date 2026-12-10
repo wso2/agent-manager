@@ -96,12 +96,12 @@ beforeEach(() => {
 });
 
 describe("ConfigureComponent", () => {
-  it("lists the agent's LLM configurations by default", () => {
+  it("lists the agent's model configurations by default", () => {
     renderPage();
-    expect(screen.getByRole("tab", { name: "LLM Configurations" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Model configurations" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByText("openai-chat")).toBeInTheDocument();
     expect(screen.getByText("anthropic-chat")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Add LLM configuration" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Add model configuration" })).toHaveAttribute(
       "href",
       "/org/o/project/p/agents/a/configure/llm-providers/add",
     );
@@ -111,32 +111,32 @@ describe("ConfigureComponent", () => {
     state.llm = { data: undefined, isLoading: true, error: null };
     renderPage();
     expect(screen.queryByRole("columnheader", { name: "Name" })).not.toBeInTheDocument();
-    expect(screen.queryByText("No LLM configurations added yet")).not.toBeInTheDocument();
+    expect(screen.queryByText("No model configurations added yet")).not.toBeInTheDocument();
   });
 
   it("shows an empty state with an add action", () => {
     state.llm = configs([]);
     renderPage();
-    expect(screen.getByText("No LLM configurations added yet")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Add LLM configuration" })).toBeInTheDocument();
-    expect(screen.queryByPlaceholderText("Search LLM configurations")).not.toBeInTheDocument();
+    expect(screen.getByText("No model configurations added yet")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Add model configuration" })).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText("Search model configurations")).not.toBeInTheDocument();
   });
 
   it("shows the load error", () => {
     state.llm = { data: undefined, isLoading: false, error: new Error("backend down") };
     renderPage();
-    expect(screen.getByText("Failed to load LLM configurations")).toBeInTheDocument();
+    expect(screen.getByText("Failed to load model configurations")).toBeInTheDocument();
     expect(screen.getByText("backend down")).toBeInTheDocument();
   });
 
   it("filters configurations by search", () => {
     renderPage();
-    const search = screen.getByPlaceholderText("Search LLM configurations");
+    const search = screen.getByPlaceholderText("Search model configurations");
     fireEvent.change(search, { target: { value: "anthropic" } });
     expect(screen.queryByText("openai-chat")).not.toBeInTheDocument();
     expect(screen.getByText("anthropic-chat")).toBeInTheDocument();
     fireEvent.change(search, { target: { value: "gemini" } });
-    expect(screen.getByText("No LLM configurations match your search")).toBeInTheDocument();
+    expect(screen.getByText("No model configurations match your search")).toBeInTheDocument();
   });
 
   it("opens a configuration when its row is clicked", () => {
@@ -147,10 +147,10 @@ describe("ConfigureComponent", () => {
     );
   });
 
-  it("removes an LLM configuration after confirmation", () => {
+  it("removes a model configuration after confirmation", () => {
     renderPage();
     fireEvent.click(screen.getByRole("button", { name: "Remove configuration openai-chat" }));
-    expect(screen.getByText("Remove LLM Configuration")).toBeInTheDocument();
+    expect(screen.getByText("Remove model configuration")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Remove" }));
     expect(state.deleteLLM).toHaveBeenCalledWith({
       orgName: "o",
@@ -241,7 +241,7 @@ describe("ConfigureComponent", () => {
   it("hides add and remove actions without write access", () => {
     renderPage("", false);
     expect(screen.getByText("openai-chat")).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Add LLM configuration" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Add model configuration" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Remove configuration/ })).not.toBeInTheDocument();
   });
 });

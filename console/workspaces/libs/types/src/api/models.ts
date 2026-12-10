@@ -19,7 +19,7 @@
 // Models and model endpoints: the documents served at /m/ai-gateway/models and
 // /m/ai-gateway/model-endpoints. Both are organization-level (no project).
 
-import type { DocumentMetadata, ErrorResponse, OrgPathParams } from "./common";
+import type { DocumentMetadata, DocumentOrigin, ErrorResponse, OrgPathParams } from "./common";
 import type { GatewayPlacement } from "./llm-providers";
 
 export const MODEL_API_VERSION = "ai-control-plane.choreolabs.com/v1";
@@ -59,7 +59,7 @@ export interface ModelGatewayStatus extends GatewayPlacement {
 }
 
 /** Observed state; server-populated and ignored on input. */
-export interface ModelResourceStatus {
+export interface ModelResourceStatus extends DocumentOrigin {
   deployedAt?: string;
   gateways?: ModelGatewayStatus[];
   /** Non-fatal findings, e.g. agents a forced change affected. */
@@ -262,7 +262,7 @@ export type ModelErrorCode =
   | "MODEL_ENDPOINT_EXISTS"
   | "FORBIDDEN"
   | "AGENT_MANAGED_KEY"
-  | "MODEL_KEY_UNCHECKABLE"
+  | "ENDPOINT_KEY_UNCHECKABLE"
   | "PROVIDER_USED_BY_MODELS"
   | "PROVIDER_MODELS_ONLY"
   | "RESERVED_ENDPOINT"
@@ -314,15 +314,6 @@ export type GetModelPathParams = ModelPathParams;
 export type UpdateModelPathParams = ModelPathParams;
 export type DeleteModelPathParams = ModelPathParams;
 export type ListModelConsumersPathParams = ModelPathParams;
-export type ListModelAPIKeysPathParams = ModelPathParams;
-export type CreateModelAPIKeyPathParams = ModelPathParams;
-
-export interface ModelAPIKeyPathParams extends ModelPathParams {
-  keyName: string | undefined;
-}
-
-export type RotateModelAPIKeyPathParams = ModelAPIKeyPathParams;
-export type RevokeModelAPIKeyPathParams = ModelAPIKeyPathParams;
 
 export type ListModelEndpointsPathParams = OrgPathParams;
 export type CreateModelEndpointPathParams = OrgPathParams;
@@ -331,6 +322,16 @@ export interface ModelEndpointPathParams extends OrgPathParams {
   /** The endpoint's name or UUID. */
   endpointId: string | undefined;
 }
+
+export type ListModelEndpointAPIKeysPathParams = ModelEndpointPathParams;
+export type CreateModelEndpointAPIKeyPathParams = ModelEndpointPathParams;
+
+export interface ModelEndpointAPIKeyPathParams extends ModelEndpointPathParams {
+  keyName: string | undefined;
+}
+
+export type RotateModelEndpointAPIKeyPathParams = ModelEndpointAPIKeyPathParams;
+export type RevokeModelEndpointAPIKeyPathParams = ModelEndpointAPIKeyPathParams;
 
 export type GetModelEndpointPathParams = ModelEndpointPathParams;
 export type UpdateModelEndpointPathParams = ModelEndpointPathParams;

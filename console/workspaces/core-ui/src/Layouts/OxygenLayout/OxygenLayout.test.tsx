@@ -129,6 +129,9 @@ const coreModule: UIModuleManifest = {
         nav("Settings", "org", "/org/:orgId/settings", { section: "footer", pinBottom: true }),
         nav("Help", "org", "/org/:orgId/help", { section: "footer", dividerBefore: true }),
         nav("Gateways", "org", "/org/:orgId/gateways", { section: "resources" }),
+        // Listed out of order: a section sorts its items by order.
+        nav("LLM providers", "org", "/org/:orgId/llm-providers", { section: "models", order: 20 }),
+        nav("Model catalog", "org", "/org/:orgId/models", { section: "models", order: 10 }),
         nav("Orphan", "org", "/org/:orgId/orphan", { section: "no-such-slot" }),
         nav("Secrets", "org", "/org/:orgId/secrets", {
           section: "resources",
@@ -490,6 +493,19 @@ describe("OxygenLayout navigation", () => {
     expect(category.previousElementSibling).toHaveClass("MuiDivider-root");
     const cost = screen.getByRole("button", { name: "Cost" }).closest(".MuiBox-root")!;
     expect(cost.previousElementSibling).not.toHaveClass("MuiDivider-root");
+  });
+
+  it("groups the model catalog and LLM providers under a collapsible Models section", () => {
+    renderAt("/org/acme/overview");
+    const models = screen.getByRole("button", { name: "Models" });
+    expect(models).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(models);
+    expect(models).toHaveAttribute("aria-expanded", "true");
+    const links = screen
+      .getAllByRole("link")
+      .map((l) => l.textContent)
+      .filter((t) => t === "Model catalog" || t === "LLM providers");
+    expect(links).toEqual(["Model catalog", "LLM providers"]);
   });
 
   it("shows Resources as a plain title that always stays open", () => {

@@ -26,6 +26,7 @@ import {
   validateModelForm,
   withRoutingNames,
   type ModelFormValues,
+  withRouter,
 } from "./modelForm";
 import { routingLabel, targetWeight, weightShares } from "./routing";
 import { majorVersion, policyFromSelection, upsertSelection } from "./policies";
@@ -42,6 +43,7 @@ const filled = (): ModelFormValues => {
       { ...first, provider: "openai-prod", name: "gpt-4o-mini", alias: "primary" },
       { key: "k2", provider: "anthropic-prod", name: "claude", alias: "" },
     ],
+    router: "model-weighted-round-robin",
     weights: { [first.key]: "3", k2: "1" },
   };
 };
@@ -75,6 +77,23 @@ describe("validateModelForm", () => {
     const v = filled();
     v.identifier = "";
     expect(validateModelForm(v, { isEdit: true }).identifier).toBeUndefined();
+  });
+});
+
+describe("routing defaults", () => {
+  it("starts a new Model, and reads one saved without routing, as round robin", () => {
+    expect(emptyModelForm().router).toBe("model-round-robin");
+    const v = { ...filled(), router: emptyModelForm().router };
+    expect(modelSpecFromForm(v).routing).toEqual({
+      policy: { name: "model-round-robin", version: "v1" },
+      params: { models: [{ model: "primary" }, { model: "claude" }] },
+    });
+  });
+  it("gives each unweighted target a weight of 1 on a switch to weighted, keeping set ones", () => {
+    const v = { ...filled(), router: "model-round-robin" as const, weights: { k2: "4" } };
+    const next = withRouter(v, "model-weighted-round-robin");
+    expect(next.weights).toEqual({ [v.targets[0].key]: "1", k2: "4" });
+    expect(withRouter(next, "model-round-robin").router).toBe("model-round-robin");
   });
 });
 

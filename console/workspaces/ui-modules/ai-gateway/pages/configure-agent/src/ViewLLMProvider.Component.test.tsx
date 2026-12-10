@@ -167,7 +167,7 @@ describe("ViewLLMProviderComponent", () => {
   it("shows a skeleton while the configuration loads", () => {
     state.config = { data: undefined, isLoading: true, isError: false };
     renderPage();
-    expect(screen.getByText("LLM Configuration")).toBeInTheDocument();
+    expect(screen.getByText("Model configuration")).toBeInTheDocument();
     expect(screen.queryByTestId("guardrails")).not.toBeInTheDocument();
   });
 

@@ -121,7 +121,7 @@ describe("AgentSetupChecklist", () => {
   });
 
   it.each([
-    ["an LLM configuration", { models: list(1) }],
+    ["a model configuration", { models: list(1) }],
     ["an MCP server", { mcps: list(2) }],
     ["an agent card", { card: { data: { card: {} }, isLoading: false, isError: false } }],
   ])("is gone once the agent has %s", (_name, override) => {

@@ -18,6 +18,7 @@
 
 import { Stack } from "@wso2/oxygen-ui";
 import type { ModelDocument } from "@agent-management-platform/types";
+import { GatewayManagedNotice } from "@agent-management-platform/views";
 import {
   gatewayLabel,
   useEndpoints,
@@ -28,6 +29,7 @@ import { RefusalAlert } from "../../subComponents/RefusalAlert";
 import { usePlacementActions } from "../hooks/usePlacementActions";
 import { CallModelCard } from "./CallModelCard";
 import { DeploymentsCard } from "./DeploymentsCard";
+import { GATEWAY_MANAGED_MESSAGES, isGatewayManaged } from "../../utils/gatewayManaged";
 
 export interface DeploymentsTabProps {
   orgId: string;
@@ -36,7 +38,10 @@ export interface DeploymentsTabProps {
 
 /** Where the Model is deployed, deploy and undeploy, and how to call it there. */
 export function DeploymentsTab({ orgId, model }: DeploymentsTabProps) {
-  const { canDeploy } = useModelsAccess();
+  const { canDeploy: canDeployModels } = useModelsAccess();
+  const managed = isGatewayManaged(model);
+  // An import runs where its gateway put it.
+  const canDeploy = canDeployModels && !managed;
   const { spec } = model;
   const endpointNames = spec.endpoints?.length ? spec.endpoints : ["openai"];
   const placement = usePlacementGateways(orgId);
@@ -47,6 +52,7 @@ export function DeploymentsTab({ orgId, model }: DeploymentsTabProps) {
 
   return (
     <Stack spacing={3}>
+      {managed && <GatewayManagedNotice message={GATEWAY_MANAGED_MESSAGES.deployments} />}
       <DeploymentsCard
         gateways={placement.gateways}
         status={model.status}

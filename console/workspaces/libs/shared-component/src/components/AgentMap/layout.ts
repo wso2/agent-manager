@@ -38,12 +38,8 @@ export const RESOURCE_W = 128;
 const RESOURCE_GAP = 16;
 /** Space between the LLM providers group (left of the agent's centre) and the MCP servers. */
 const GROUP_GAP = 160;
-/** The LLM rows end this far left of the wire coming down from the LLMs connector. */
+/** The models end this far left of the wire coming down from the Models connector. */
 const TRUNK_MARGIN = 32;
-/** A resource node's height: avatar, name and an optional subtitle. */
-const RESOURCE_H = 112;
-/** Space between the LLM providers' items and the Models row's title below them. */
-const ROW_SPACING = 48;
 /** Space between the lowest column or the agent, and the resource groups below. */
 const BOTTOM_OFFSET = 130;
 /** Group title, then the dashed bus line, then the items: title → bus → items, top to bottom. */
@@ -56,15 +52,8 @@ const TITLE_ABOVE_COLUMN = 44;
 /** Items shown per list before the rest fold into a "+N" node. */
 export const DEFAULT_MAX_VISIBLE = 5;
 
-/** `models` is the LLM providers; `gatewayModels` the Models. Both hang off the LLMs connector. */
-export type AgentMapGroup = "models" | "gatewayModels" | "tools";
-
-/** The agent handle each group is wired from. */
-const GROUP_HANDLE: Record<AgentMapGroup, "models" | "tools"> = {
-  models: "models",
-  gatewayModels: "models",
-  tools: "tools",
-};
+/** `models` is the LLM providers and the Models together, under the Models connector. */
+export type AgentMapGroup = "models" | "tools";
 
 export type InterfaceNodeData = { item: AgentMapInterface };
 export type SkillNodeData = { item: AgentMapSkill };
@@ -130,8 +119,9 @@ export function buildAgentMapLayout(
   const showAll = options.onShowAll;
   const interfaces = data.interfaces ?? [];
   const skills = data.skills ?? [];
-  const models = data.models ?? [];
-  const gatewayModels = data.gatewayModels ?? [];
+  // LLM providers and Models are one list: providers first, then Models.
+  const models = [...(data.models ?? []), ...(data.gatewayModels ?? [])];
+  const onAddModel = actions.onAddModel ?? actions.onAddGatewayModel;
   const mcpServers = data.mcpServers ?? [];
   const left = fold(interfaces, max, !!showAll);
   const right = fold(skills, max, !!showAll);
@@ -164,23 +154,17 @@ export function buildAgentMapLayout(
   const agentY = middleY - AGENT_H / 2;
 
   const modelsFold = fold(models, max, !!showAll);
-  const gatewayModelsFold = fold(gatewayModels, max, !!showAll);
   const toolsFold = fold(mcpServers, max, !!showAll);
   const groupCount = (shown: unknown[], hidden: number, onAdd?: () => void) =>
     shown.length + (hidden ? 1 : 0) + (onAdd ? 1 : 0);
-  const modelItems = groupCount(modelsFold.shown, modelsFold.hidden, actions.onAddModel);
-  const gatewayModelItems = groupCount(
-    gatewayModelsFold.shown,
-    gatewayModelsFold.hidden,
-    actions.onAddGatewayModel,
-  );
+  const modelItems = groupCount(modelsFold.shown, modelsFold.hidden, onAddModel);
   const toolItems = groupCount(toolsFold.shown, toolsFold.hidden, actions.onAddMcpServer);
 
   nodes.push({
     id: AGENT_ID,
     type: "agent",
     position: { x: agentX, y: agentY },
-    data: { agent: data.agent, hasModelsOrTools: modelItems + gatewayModelItems + toolItems > 0 },
+    data: { agent: data.agent, hasModelsOrTools: modelItems + toolItems > 0 },
   });
 
   // Left column: interfaces → agent.
@@ -238,22 +222,16 @@ export function buildAgentMapLayout(
     edges.push({ id: `e:${id}`, source: AGENT_ID, sourceHandle: "out", target: id });
   }
 
-  // Below: LLM providers then Models end left of the agent's centre and MCP servers start right
-  // of it, so the bus lines from the two connectors never share a stretch however many items
-  // any group has.
+  // Below: the models end left of the agent's centre and MCP servers start right of it, so the
+  // bus lines from the two connectors never share a stretch however many items either group has.
   const columnsBottom = Math.max(
     leftTop + columnHeight(leftRows),
     rightTop + columnHeight(rightRows),
     agentY + AGENT_H,
   );
-  type Row = { labelY: number; itemsY: number; busY: number };
-  const row = (labelY: number): Row => {
-    const itemsY = labelY + LABEL_TO_ITEMS;
-    return { labelY, itemsY, busY: itemsY - BUS_ABOVE_ITEMS };
-  };
-  const firstRow = row(columnsBottom + BOTTOM_OFFSET);
-  // The Models get a row of their own under the LLM providers, with a bus line parallel to theirs.
-  const modelsRow = row(firstRow.itemsY + RESOURCE_H + ROW_SPACING);
+  const labelY = columnsBottom + BOTTOM_OFFSET;
+  const itemsY = labelY + LABEL_TO_ITEMS;
+  const busY = itemsY - BUS_ABOVE_ITEMS;
   const agentCenterX = agentX + AGENT_W / 2;
 
   const addGroup = (
@@ -262,7 +240,6 @@ export function buildAgentMapLayout(
     { shown, hidden }: { shown: AgentMapResource[]; hidden: number },
     total: number,
     onAdd: (() => void) | undefined,
-    { labelY, itemsY, busY }: Row = firstRow,
   ) => {
     if (groupCount(shown, hidden, onAdd) === 0) return;
     // The wire from Tools comes straight down at its handle; the MCP servers title starts to
@@ -279,7 +256,7 @@ export function buildAgentMapLayout(
       edges.push({
         id: `e:${target}`,
         source: AGENT_ID,
-        sourceHandle: GROUP_HANDLE[group],
+        sourceHandle: group,
         target,
         type: "bus",
         data: { busY } satisfies BusEdgeData,
@@ -310,18 +287,12 @@ export function buildAgentMapLayout(
       wire(id);
     }
   };
-  // Both LLM rows end left of the LLMs connector, so the wire down to the Models row passes
-  // to the right of the providers rather than through them.
-  const llmsRight = Math.min(agentCenterX - GROUP_GAP / 2, agentX + AGENT_W * 0.25 - TRUNK_MARGIN);
-  addGroup("models", llmsRight - groupWidth(modelItems), modelsFold, models.length, actions.onAddModel);
-  addGroup(
-    "gatewayModels",
-    llmsRight - groupWidth(gatewayModelItems),
-    gatewayModelsFold,
-    gatewayModels.length,
-    actions.onAddGatewayModel,
-    modelsRow,
+  // The models end left of the Models connector.
+  const modelsRight = Math.min(
+    agentCenterX - GROUP_GAP / 2,
+    agentX + AGENT_W * 0.25 - TRUNK_MARGIN,
   );
+  addGroup("models", modelsRight - groupWidth(modelItems), modelsFold, models.length, onAddModel);
   addGroup("tools", agentCenterX + GROUP_GAP / 2, toolsFold, mcpServers.length, actions.onAddMcpServer);
 
   // React Flow turns pointer events off for nodes that are neither selectable nor draggable,
@@ -345,8 +316,8 @@ const plural = (count: number, one: string, many: string) =>
   `${count} ${count === 1 ? one : many}`;
 
 /**
- * "5 interfaces · 7 skills · 1 LLM provider · 4 models · 3 MCP servers", leaving out empty card
- * fields, and the Models when the map has no Models list.
+ * "5 interfaces · 7 skills · 5 models · 3 MCP servers", leaving out empty card fields. The
+ * models count the LLM providers and the Models together, as the map draws them.
  */
 export function summarizeAgentMap(data: AgentMapData): string {
   const interfaces = data.interfaces?.length ?? 0;
@@ -354,8 +325,7 @@ export function summarizeAgentMap(data: AgentMapData): string {
   return [
     interfaces > 0 && plural(interfaces, "interface", "interfaces"),
     skills > 0 && plural(skills, "skill", "skills"),
-    plural(data.models?.length ?? 0, "LLM provider", "LLM providers"),
-    data.gatewayModels && plural(data.gatewayModels.length, "model", "models"),
+    plural((data.models?.length ?? 0) + (data.gatewayModels?.length ?? 0), "model", "models"),
     plural(data.mcpServers?.length ?? 0, "MCP server", "MCP servers"),
   ]
     .filter(Boolean)

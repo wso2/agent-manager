@@ -71,7 +71,7 @@ export interface ModelConfigFormProps {
   environmentNames: string[];
   /** External agents read no injected variables, so they get no variable names. */
   isExternal: boolean;
-  /** Names already used by the agent's LLM configurations (for a unique default). */
+  /** Names already used by the agent's model configurations (for a unique default). */
   existingNames: string[];
   backHref: string;
   /** Reports unsaved user input; the page owns the unsaved-changes guard. */
@@ -86,7 +86,7 @@ const ENDPOINT_LIST_QUERY = { limit: 100 } as const;
 const monoSx = { fontFamily: "monospace" } as const;
 
 /**
- * Adds or edits an LLM configuration that binds a Model: the Model, the model
+ * Adds or edits a model configuration that binds a Model: the Model, the model
  * endpoint the agent calls, a name and the variable names the platform
  * injects. A Model binding takes no guardrails or resilience settings.
  */
@@ -256,9 +256,9 @@ export function ModelConfigForm({
 
   const envVarDescriptions: Record<EnvVarKey, string> = {
     url: "The endpoint's base URL on this environment's AI gateway",
-    apikey: `An API key AMP issues to this agent for the model. It calls only ${
-      selectedModel?.spec.modelName ?? "this model"
-    } and shows in the model's API keys.`,
+    apikey:
+      "An API key AMP issues to this agent on the endpoint it calls. It calls every model that " +
+      "endpoint serves and shows in the endpoint's API keys.",
   };
 
   const endpointLabel = (name: string) => {
@@ -329,32 +329,36 @@ export function ModelConfigForm({
                 ))}
               </TextInput>
             </Grid>
-            <Grid size={{ xs: 12, md: 6, xl: 4 }}>
-              <TextInput
-                select
-                label="Endpoint"
-                id="model-config-endpoint"
-                value={selectedModel && endpointNames.includes(endpointName) ? endpointName : ""}
-                slotProps={{
-                  select: {
-                    displayEmpty: true,
-                    renderValue: (value) =>
-                      value
-                        ? endpointLabel(String(value))
-                        : placeholder(selectedModel ? "Select an endpoint" : "Select a model first"),
-                  },
-                }}
-                onChange={(e) => setEndpointName(e.target.value)}
-                disabled={!selectedModel}
-                helperText="Endpoints this model is served on."
-              >
-                {endpointNames.map((name) => (
-                  <MenuItem key={name} value={name}>
-                    {endpointLabel(name)}
-                  </MenuItem>
-                ))}
-              </TextInput>
-            </Grid>
+            {/* Models are served on the default endpoint, picked for the agent. Only a Model
+                served on more than one, from before, asks which. */}
+            {endpointNames.length > 1 && (
+              <Grid size={{ xs: 12, md: 6, xl: 4 }}>
+                <TextInput
+                  select
+                  label="Endpoint"
+                  id="model-config-endpoint"
+                  value={selectedModel && endpointNames.includes(endpointName) ? endpointName : ""}
+                  slotProps={{
+                    select: {
+                      displayEmpty: true,
+                      renderValue: (value) =>
+                        value
+                          ? endpointLabel(String(value))
+                          : placeholder(selectedModel ? "Select an endpoint" : "Select a model first"),
+                    },
+                  }}
+                  onChange={(e) => setEndpointName(e.target.value)}
+                  disabled={!selectedModel}
+                  helperText="Endpoints this model is served on."
+                >
+                  {endpointNames.map((name) => (
+                    <MenuItem key={name} value={name}>
+                      {endpointLabel(name)}
+                    </MenuItem>
+                  ))}
+                </TextInput>
+              </Grid>
+            )}
           </Grid>
         )}
 
@@ -394,7 +398,7 @@ export function ModelConfigForm({
               configNameEdited.current = true;
               setConfigName(value);
             }}
-            description="A name for this LLM configuration."
+            description="A name for this model configuration."
             placeholder="e.g. support-llm"
           />
           {nameError && (

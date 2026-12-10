@@ -22,42 +22,61 @@ import { Link, Navigate, useLocation, useMatch, useParams } from "react-router-d
 import { useGetModel } from "@agent-management-platform/api-client";
 import { PageLayout, returnToState } from "@agent-management-platform/views";
 import { absoluteRouteMap } from "@agent-management-platform/types";
-import { useModelsAccess } from "../hooks/useModelsData";
+import { useEndpoints, useModelsAccess } from "../hooks/useModelsData";
 import { overallStatus } from "../utils/deploymentStatus";
 import {
   editModelPath,
   modelDeploymentsPath,
+  modelEndpointsPath,
   modelKeysPath,
   modelPath,
+  modelPoliciesPath,
   modelRoutingPath,
   modelsPath,
 } from "../utils/paths";
 import { ResourceLoadState } from "../subComponents/ResourceLoadState";
 import { StatusChip } from "../subComponents/PlacementStatus";
 import { DeploymentsTab } from "./subComponents/DeploymentsTab";
+import { ModelEndpointsTab } from "./subComponents/ModelEndpointsTab";
 import { ModelKeysTab } from "./subComponents/ModelKeysTab";
 import { OverviewTab } from "./subComponents/OverviewTab";
+import { PoliciesTab } from "./subComponents/PoliciesTab";
 import { RoutingTab } from "./subComponents/RoutingTab";
 
 const viewRoutes = absoluteRouteMap.children.org.children.models.children.view.children;
 
-type ModelTab = "overview" | "routing" | "deployments" | "keys";
+type ModelTab = "overview" | "routing" | "policies" | "deployments" | "endpoints" | "keys";
 
-/** A Model's page: Overview, Routing, Deployments, and API keys for users who manage them. */
+/**
+ * A Model's page: Overview, Routing, Policies, Deployments, Model endpoints when the org has more
+ * than one (others are created on a gateway), and API keys for users who manage them. Routing,
+ * Policies and Model endpoints edit in place for users who can change Models. Keys are issued on
+ * the endpoints the Model is served on: clients authenticate at the endpoint they call.
+ */
 export function ModelViewPage() {
   const { orgId = "", modelId = "" } = useParams<{ orgId: string; modelId: string }>();
   const location = useLocation();
   const onKeys = useMatch(viewRoutes.keys.path) !== null;
   const onRouting = useMatch(viewRoutes.routing.path) !== null;
+  const onPolicies = useMatch(viewRoutes.policies.path) !== null;
   const onDeployments = useMatch(viewRoutes.deployments.path) !== null;
+  const onEndpoints = useMatch(viewRoutes.endpoints.path) !== null;
   let tab: ModelTab = "overview";
   if (onKeys) tab = "keys";
+  else if (onEndpoints) tab = "endpoints";
   else if (onRouting) tab = "routing";
+  else if (onPolicies) tab = "policies";
   else if (onDeployments) tab = "deployments";
   const { canWrite, canManageKeys } = useModelsAccess();
   const { data: model, isLoading, error } = useGetModel({ orgName: orgId, modelId });
+  const { endpoints, isLoading: endpointsLoading } = useEndpoints(orgId);
+  // Only the default endpoint: nothing to choose, so no tab.
+  const hasEndpointChoice = endpoints.length > 1;
 
   if (onKeys && !canManageKeys) return <Navigate to={modelPath(orgId, modelId)} replace />;
+  if (onEndpoints && !endpointsLoading && !hasEndpointChoice) {
+    return <Navigate to={modelPath(orgId, modelId)} replace />;
+  }
   if (isLoading || !model) {
     return (
       <ResourceLoadState
@@ -117,11 +136,25 @@ export function ModelViewPage() {
             to={modelRoutingPath(orgId, metadata.name)}
           />
           <Tab
+            label="Policies"
+            value="policies"
+            component={Link}
+            to={modelPoliciesPath(orgId, metadata.name)}
+          />
+          <Tab
             label="Deployments"
             value="deployments"
             component={Link}
             to={modelDeploymentsPath(orgId, metadata.name)}
           />
+          {hasEndpointChoice && (
+            <Tab
+              label="Model endpoints"
+              value="endpoints"
+              component={Link}
+              to={modelEndpointsPath(orgId, metadata.name)}
+            />
+          )}
           {canManageKeys && (
             <Tab
               label="API keys"
@@ -135,7 +168,9 @@ export function ModelViewPage() {
         <Box sx={{ p: { xs: 2, md: 3 } }}>
           {tab === "keys" && <ModelKeysTab orgId={orgId} model={model} />}
           {tab === "routing" && <RoutingTab orgId={orgId} model={model} />}
+          {tab === "policies" && <PoliciesTab orgId={orgId} model={model} />}
           {tab === "deployments" && <DeploymentsTab orgId={orgId} model={model} />}
+          {tab === "endpoints" && <ModelEndpointsTab orgId={orgId} model={model} />}
           {tab === "overview" && <OverviewTab orgId={orgId} model={model} />}
         </Box>
       </Card>

@@ -94,7 +94,7 @@ describe("Configure page A2A tab", () => {
     mockAgent("chat-api");
     renderPage("?tab=a2a");
     expect(screen.queryByRole("tab", { name: "A2A" })).not.toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "LLM Configurations" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Model configurations" })).toHaveAttribute("aria-selected", "true");
     expect(screen.queryByText(/card panel/)).not.toBeInTheDocument();
   });
 

@@ -804,7 +804,7 @@ export const ViewLLMProviderComponent: React.FC = () => {
   if (isLoading) {
     return (
       <PageLayout
-        title="LLM Configuration"
+        title="Model configuration"
         backHref={backHref}
         disableIcon
         backLabel="Back to configure"
@@ -821,7 +821,7 @@ export const ViewLLMProviderComponent: React.FC = () => {
   if (isEnvironmentsError) {
     return (
       <PageLayout
-        title="LLM Configuration"
+        title="Model configuration"
         backHref={backHref}
         disableIcon
         backLabel="Back to configure"
@@ -836,7 +836,7 @@ export const ViewLLMProviderComponent: React.FC = () => {
   if (isConfigError || !config) {
     return (
       <PageLayout
-        title="LLM Configuration"
+        title="Model configuration"
         backHref={backHref}
         disableIcon
         backLabel="Back to configure"

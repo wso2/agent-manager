@@ -19,14 +19,9 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuthHooks } from "@agent-management-platform/auth";
 import type {
-  CreateLLMAPIKeyRequest,
-  CreateLLMAPIKeyResponse,
-  CreateModelAPIKeyPathParams,
   CreateModelPathParams,
   DeleteModelPathParams,
   GetModelPathParams,
-  ListAPIKeysResponse,
-  ListModelAPIKeysPathParams,
   ListModelConsumersPathParams,
   ListModelsPathParams,
   ListModelsQuery,
@@ -34,10 +29,6 @@ import type {
   ModelDocument,
   ModelListResponse,
   ModelResourceStatus,
-  RevokeModelAPIKeyPathParams,
-  RotateLLMAPIKeyRequest,
-  RotateLLMAPIKeyResponse,
-  RotateModelAPIKeyPathParams,
   UpdateModelPathParams,
 } from "@agent-management-platform/types";
 import { useApiMutation, useApiQuery } from "../../shared/react-query-notifications";
@@ -45,15 +36,11 @@ import { useUIModulePresent } from "../../shared/useUIModulePresent";
 import { POLL_INTERVAL } from "../../shared/utils";
 import {
   createModel,
-  createModelAPIKey,
   deleteModel,
   getModel,
-  listModelAPIKeys,
   listModelConsumers,
   listModels,
   modelErrorFromError,
-  revokeModelAPIKey,
-  rotateModelAPIKey,
   updateModel,
 } from "../apis/models";
 
@@ -196,70 +183,7 @@ export function useDeleteModel(options?: ModelMutationOptions) {
       queryClient.invalidateQueries({ queryKey: ["models"] });
       queryClient.invalidateQueries({ queryKey: ["model-endpoints"] });
       queryClient.invalidateQueries({ queryKey: ["model-consumers"] });
-      queryClient.invalidateQueries({ queryKey: ["model-api-keys"] });
       queryClient.invalidateQueries({ queryKey: ["llm-providers"] });
-    },
-  });
-}
-
-// Model API keys (need model:api_key_manage; gate with `enabled`).
-
-export function useListModelAPIKeys(
-  params: ListModelAPIKeysPathParams,
-  options: { enabled?: boolean } = {},
-) {
-  const gatewayPresent = useUIModulePresent("ai-gateway");
-  const { getToken } = useAuthHooks();
-  return useApiQuery<ListAPIKeysResponse>({
-    queryKey: ["model-api-keys", params],
-    queryFn: () => listModelAPIKeys(params, getToken),
-    enabled: gatewayPresent && (options.enabled ?? true) && !!params.orgName && !!params.modelId,
-  });
-}
-
-export function useCreateModelAPIKey(options?: ModelMutationOptions) {
-  const { getToken } = useAuthHooks();
-  const queryClient = useQueryClient();
-  return useApiMutation<
-    CreateLLMAPIKeyResponse,
-    unknown,
-    { params: CreateModelAPIKeyPathParams; body: CreateLLMAPIKeyRequest }
-  >({
-    action: { verb: "generate", target: "model api key" },
-    ...modelErrorOptions(options),
-    mutationFn: ({ params, body }) => createModelAPIKey(params, body, getToken),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["model-api-keys"] });
-    },
-  });
-}
-
-export function useRotateModelAPIKey(options?: ModelMutationOptions) {
-  const { getToken } = useAuthHooks();
-  const queryClient = useQueryClient();
-  return useApiMutation<
-    RotateLLMAPIKeyResponse,
-    unknown,
-    { params: RotateModelAPIKeyPathParams; body: RotateLLMAPIKeyRequest }
-  >({
-    action: { verb: "rotate", target: "model api key" },
-    ...modelErrorOptions(options),
-    mutationFn: ({ params, body }) => rotateModelAPIKey(params, body, getToken),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["model-api-keys"] });
-    },
-  });
-}
-
-export function useRevokeModelAPIKey(options?: ModelMutationOptions) {
-  const { getToken } = useAuthHooks();
-  const queryClient = useQueryClient();
-  return useApiMutation<void, unknown, RevokeModelAPIKeyPathParams>({
-    action: { verb: "revoke", target: "model api key" },
-    ...modelErrorOptions(options),
-    mutationFn: (params) => revokeModelAPIKey(params, getToken),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["model-api-keys"] });
     },
   });
 }

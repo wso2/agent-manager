@@ -40,7 +40,7 @@ import {
   LLM_PROVIDER_API_VERSION_MAX_LENGTH,
   templateRequiresApiVersion,
 } from "./schema";
-import { ModelsOnlyCheckbox } from "./ModelsOnlyCheckbox";
+import { DeployRouteSwitch } from "./DeployRouteSwitch";
 import { useValidatedForm } from "./useValidatedForm";
 import { EnvironmentGatewaySelector } from "../EnvironmentGatewaySelector/EnvironmentGatewaySelector";
 import { getErrorMessage } from "../../utils/errorHelpers";
@@ -588,9 +588,9 @@ export const AddLLMProviderForm: React.FC<AddLLMProviderFormProps> = ({
         </Box>
       </Form.Stack>
       {showExposure && (
-        <ModelsOnlyCheckbox
-          checked={isModelsOnly}
-          onChange={(checked) => handleFieldChange("exposure", checked ? "none" : "route")}
+        <DeployRouteSwitch
+          checked={!isModelsOnly}
+          onChange={(checked) => handleFieldChange("exposure", checked ? "route" : "none")}
         />
       )}
       <Collapse in={!!formData.templateId}>

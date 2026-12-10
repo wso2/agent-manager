@@ -22,17 +22,13 @@ import { httpDELETE, httpGET, httpPOST, httpPUT } from "../../shared/utils";
 import { describeHttpCases, getToken, type HttpMocks } from "../../test-utils/http-cases";
 import {
   createModel,
-  createModelAPIKey,
   deleteModel,
   forceSearchParams,
   getModel,
-  listModelAPIKeys,
   listModelConsumers,
   listModels,
   modelDocument,
   modelErrorFromError,
-  revokeModelAPIKey,
-  rotateModelAPIKey,
   updateModel,
 } from "./models";
 import {
@@ -42,6 +38,10 @@ import {
   listModelEndpoints,
   modelEndpointDocument,
   updateModelEndpoint,
+  createModelEndpointAPIKey,
+  listModelEndpointAPIKeys,
+  revokeModelEndpointAPIKey,
+  rotateModelEndpointAPIKey,
 } from "./model-endpoints";
 
 vi.mock("../../shared/utils", async (importOriginal) => ({
@@ -63,8 +63,8 @@ const MODELS = "/m/ai-gateway/models";
 const ENDPOINTS = "/m/ai-gateway/model-endpoints";
 const org = { orgName: "acme" };
 const model = { orgName: "acme", modelId: "chat/standard" };
-const key = { ...model, keyName: "ci key" };
 const endpoint = { orgName: "acme", endpointId: "partners" };
+const key = { ...endpoint, keyName: "ci key" };
 
 const spec: ModelSpec = {
   displayName: "Chat Standard",
@@ -114,22 +114,6 @@ describeHttpCases("Model API", mocks, [
     name: "listModelConsumers", call: () => listModelConsumers(model, getToken),
     method: "GET", url: `${MODELS}/chat%2Fstandard/consumers`,
   },
-  {
-    name: "listModelAPIKeys", call: () => listModelAPIKeys(model, getToken),
-    method: "GET", url: `${MODELS}/chat%2Fstandard/api-keys`,
-  },
-  {
-    name: "createModelAPIKey", call: () => createModelAPIKey(model, { displayName: "CI" }, getToken),
-    method: "POST", url: `${MODELS}/chat%2Fstandard/api-keys`, body: { displayName: "CI" },
-  },
-  {
-    name: "rotateModelAPIKey", call: () => rotateModelAPIKey(key, {}, getToken),
-    method: "PUT", url: `${MODELS}/chat%2Fstandard/api-keys/ci%20key`, body: {},
-  },
-  {
-    name: "revokeModelAPIKey", call: () => revokeModelAPIKey(key, getToken),
-    method: "DELETE", url: `${MODELS}/chat%2Fstandard/api-keys/ci%20key`, returnsBody: false,
-  },
 ]);
 
 describeHttpCases("Model endpoint API", mocks, [
@@ -150,6 +134,23 @@ describeHttpCases("Model endpoint API", mocks, [
   {
     name: "deleteModelEndpoint", call: () => deleteModelEndpoint(endpoint, getToken),
     method: "DELETE", url: `${ENDPOINTS}/partners`, returnsBody: false,
+  },
+  {
+    name: "listModelEndpointAPIKeys", call: () => listModelEndpointAPIKeys(endpoint, getToken),
+    method: "GET", url: `${ENDPOINTS}/partners/api-keys`,
+  },
+  {
+    name: "createModelEndpointAPIKey",
+    call: () => createModelEndpointAPIKey(endpoint, { displayName: "CI" }, getToken),
+    method: "POST", url: `${ENDPOINTS}/partners/api-keys`, body: { displayName: "CI" },
+  },
+  {
+    name: "rotateModelEndpointAPIKey", call: () => rotateModelEndpointAPIKey(key, {}, getToken),
+    method: "PUT", url: `${ENDPOINTS}/partners/api-keys/ci%20key`, body: {},
+  },
+  {
+    name: "revokeModelEndpointAPIKey", call: () => revokeModelEndpointAPIKey(key, getToken),
+    method: "DELETE", url: `${ENDPOINTS}/partners/api-keys/ci%20key`, returnsBody: false,
   },
 ]);
 

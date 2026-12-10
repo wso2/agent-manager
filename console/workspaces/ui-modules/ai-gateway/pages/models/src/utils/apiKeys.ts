@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import type { APIKeyInfo, ModelEndpointDocument } from "@agent-management-platform/types";
+import type { APIKeyInfo } from "@agent-management-platform/types";
 
 /** The gateway drops keys whose name is shorter than this. */
 export const MIN_KEY_NAME_LENGTH = 3;
@@ -29,7 +29,7 @@ export interface KeyNameCheck {
   replaces?: string;
 }
 
-/** Checks a name for a new Model key against the Model's keys. */
+/** Checks a name for a new endpoint key against the endpoint's keys. */
 export function checkKeyName(name: string, keys: APIKeyInfo[]): KeyNameCheck {
   const value = name.trim();
   if (!value) return { error: "Enter a name." };
@@ -47,18 +47,6 @@ export function checkKeyName(name: string, keys: APIKeyInfo[]): KeyNameCheck {
     };
   }
   return existing ? { replaces: existing.name } : {};
-}
-
-/**
- * True when every endpoint the Model is served on checks no API keys, so a
- * Model key would never be asked for. Unknown endpoints count as checking keys.
- */
-export function keysNotNeeded(
-  endpointNames: string[],
-  byName: Map<string, ModelEndpointDocument>,
-): boolean {
-  if (!endpointNames.length) return false;
-  return endpointNames.every((n) => byName.get(n)?.spec.security?.enabled === false);
 }
 
 /** End of the picked day in local time, as RFC 3339. */

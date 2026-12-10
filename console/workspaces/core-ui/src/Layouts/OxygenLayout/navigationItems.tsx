@@ -21,6 +21,7 @@ import {
   Activity,
   Boxes,
   CircleDollarSign,
+  Cpu,
   ClipboardCheck as EvaluationOutline,
   IdCard,
   Server,
@@ -73,6 +74,8 @@ const NAV_LAYOUT: NavSlot[] = [
     collapsible: false,
     dividerBefore: true,
   },
+  // The model catalog and the LLM providers its models route to.
+  { key: "models", title: "Models", icon: <Cpu size={20} /> },
   { key: "agent-identities", title: "Identity & access", icon: <IdCard /> },
   { key: "observability", title: "Observability", icon: <Activity size={20} /> },
   { key: "evaluation", title: "Evaluation", icon: <EvaluationOutline /> },

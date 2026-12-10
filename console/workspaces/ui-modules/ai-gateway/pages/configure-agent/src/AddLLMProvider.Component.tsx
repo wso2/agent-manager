@@ -835,7 +835,7 @@ export const AddLLMProviderComponent: React.FC = () => {
   if (isLoadingEnvironments || (isEditMode && isLoadingConfig)) {
     return (
       <PageLayout
-        title={isEditMode ? "Edit LLM Configuration" : "Add LLM Configuration"}
+        title={isEditMode ? "Edit model configuration" : "Add model configuration"}
         backHref={backHref}
         disableIcon
         backLabel="Back to configure"
@@ -852,7 +852,7 @@ export const AddLLMProviderComponent: React.FC = () => {
   if (isEditMode && !isLoadingConfig && (isConfigError || !existingConfig)) {
     return (
       <PageLayout
-        title="Edit LLM Configuration"
+        title="Edit model configuration"
         backHref={backHref}
         disableIcon
         backLabel="Back to configure"
@@ -884,7 +884,7 @@ export const AddLLMProviderComponent: React.FC = () => {
   if (isEditMode && existingConfig && modelBindingOf(existingConfig)) {
     return (
       <PageLayout
-        title="Edit LLM Configuration"
+        title="Edit model configuration"
         backHref={backHref}
         disableIcon
         backLabel="Back to configure"
@@ -899,7 +899,7 @@ export const AddLLMProviderComponent: React.FC = () => {
 
   return (
     <PageLayout
-      title={isEditMode ? "Edit LLM Configuration" : "Add LLM Configuration"}
+      title={isEditMode ? "Edit model configuration" : "Add model configuration"}
       backHref={backHref}
       disableIcon
       backLabel="Back to configure"
@@ -1135,7 +1135,7 @@ export const AddLLMProviderComponent: React.FC = () => {
               configNameEditedRef.current = true;
               setConfigName(value);
             }}
-            description="A name for this LLM configuration."
+            description="A name for this model configuration."
             placeholder="my-llm-configuration"
           />
         )}

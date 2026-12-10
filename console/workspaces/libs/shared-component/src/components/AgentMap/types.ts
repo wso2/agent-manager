@@ -65,8 +65,8 @@ export interface AgentMapData {
   /** LLM providers the agent calls directly. */
   models?: AgentMapResource[];
   /**
-   * Models (the organization's Models, served by the AI gateway) the agent calls. Drawn as
-   * their own group beside the LLM providers, under the same connector.
+   * Models (the organization's Models, served by the AI gateway) the agent calls. Drawn in one
+   * Models group with the LLM providers, after them; the group's limit covers both.
    */
   gatewayModels?: AgentMapResource[];
   mcpServers?: AgentMapResource[];
@@ -74,9 +74,9 @@ export interface AgentMapData {
 
 /** What the map offers to add; each adds an "Add" node to its group when set. */
 export interface AgentMapAddActions {
-  /** Adds an LLM provider. */
+  /** The Models group's one Add: an LLM provider or a Model. */
   onAddModel?: () => void;
-  /** Adds a Model. */
+  /** Used for that Add when onAddModel isn't set. */
   onAddGatewayModel?: () => void;
   onAddMcpServer?: () => void;
   /**
@@ -92,4 +92,4 @@ export interface AgentMapAddActions {
 }
 
 /** A list on the map that can fold into a "+N" node and open in full. */
-export type AgentMapListKind = "interfaces" | "skills" | "models" | "gatewayModels" | "tools";
+export type AgentMapListKind = "interfaces" | "skills" | "models" | "tools";

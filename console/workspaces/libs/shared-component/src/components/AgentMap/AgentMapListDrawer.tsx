@@ -31,16 +31,14 @@ import type { AgentMapData, AgentMapListKind, AgentMapResource } from "./types";
 const TITLES: Record<AgentMapListKind, string> = {
   interfaces: "Interfaces",
   skills: "Skills",
-  models: "LLM providers",
-  gatewayModels: "Models",
+  models: "Models",
   tools: "MCP servers",
 };
 
 const ICONS: Record<AgentMapListKind, ReactNode> = {
   interfaces: <Network size={18} />,
   skills: <Sparkles size={18} />,
-  models: <Network size={18} />,
-  gatewayModels: <Cpu size={18} />,
+  models: <Cpu size={18} />,
   tools: <Wrench size={18} />,
 };
 
@@ -102,13 +100,11 @@ export function AgentMapListDrawer({ kind, data, onClose }: AgentMapListDrawerPr
         <Typography variant="body2">{item.name}</Typography>
       </Row>
     ));
-  } else if (kind === "models" || kind === "gatewayModels" || kind === "tools") {
-    const lists = {
-      models: data.models,
-      gatewayModels: data.gatewayModels,
-      tools: data.mcpServers,
-    };
-    const items = lists[kind] ?? [];
+  } else if (kind === "models" || kind === "tools") {
+    // The models list is the LLM providers, then the Models, as the map draws them.
+    const items = kind === "models"
+      ? [...(data.models ?? []), ...(data.gatewayModels ?? [])]
+      : (data.mcpServers ?? []);
     rows = items.map((item) => (
       <Row
         key={item.id}

@@ -23,7 +23,6 @@ import { useListModels } from "@agent-management-platform/api-client";
 import { PageLayout, returnToState } from "@agent-management-platform/views";
 import { useModelsAccess } from "../hooks/useModelsData";
 import {
-  addEndpointPath,
   addModelPath,
   endpointsPath,
   endpointsRoute,
@@ -59,18 +58,6 @@ export function ModelsPage() {
       Add model
     </Button>
   );
-  const addEndpoint = (
-    <Button
-      variant="contained"
-      component={Link}
-      to={addEndpointPath(orgId)}
-      state={returnToState(location)}
-      startIcon={<Plus size={16} />}
-    >
-      Add endpoint
-    </Button>
-  );
-
   return (
     <PageLayout title="Models" avatar={null}>
       <Stack spacing={3}>
@@ -86,7 +73,7 @@ export function ModelsPage() {
           )}
         </Tabs>
         {onEndpoints ? (
-          <EndpointsTab orgId={orgId} createAction={canWrite ? addEndpoint : undefined} />
+          <EndpointsTab orgId={orgId} />
         ) : (
           <ModelsTab
             orgId={orgId}

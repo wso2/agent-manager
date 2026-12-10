@@ -110,7 +110,7 @@ describe("EditLLMProvider", () => {
 
   it("makes a provider models only", async () => {
     renderPage();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Use for models only" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Deploy API route" }));
     expect(screen.getByText(/can't switch/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>
@@ -127,7 +127,7 @@ describe("EditLLMProvider", () => {
       message: "the LLM provider's route is used by LLM proxies",
     });
     renderPage();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Use for models only" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Deploy API route" }));
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(
       await screen.findByText(/LLM proxies use this provider's route, so it can't become/),
@@ -143,7 +143,7 @@ describe("EditLLMProvider", () => {
     };
     renderPage();
     expect(screen.queryByLabelText("Context path")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Use for models only" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Deploy API route" }));
     const context = screen.getByLabelText("Context path");
     expect(context).toHaveValue("/openai-prod");
 

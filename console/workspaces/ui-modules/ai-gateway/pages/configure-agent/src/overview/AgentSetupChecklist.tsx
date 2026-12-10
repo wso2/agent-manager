@@ -128,7 +128,7 @@ export function AgentSetupChecklist({
       <Divider />
       <SetupStep
         icon={<Cpu size={18} />}
-        title="Add an LLM configuration"
+        title="Add a model configuration"
         description="Connect a model or an LLM provider."
         actionLabel="Add LLM"
         href={buildAddLLMProviderHref(orgId, projectId, agentId)}

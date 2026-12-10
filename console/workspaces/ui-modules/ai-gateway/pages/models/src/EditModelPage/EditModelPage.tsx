@@ -18,10 +18,10 @@
 
 import { useParams } from "react-router-dom";
 import { useGetModel } from "@agent-management-platform/api-client";
-import { ModelForm } from "../ModelForm/ModelForm";
 import { useModelsAccess } from "../hooks/useModelsData";
 import { modelPath } from "../utils/paths";
 import { ResourceLoadState } from "../subComponents/ResourceLoadState";
+import { ModelDetailsForm } from "./ModelDetailsForm";
 
 export function EditModelPage() {
   const { orgId = "", modelId = "" } = useParams<{ orgId: string; modelId: string }>();
@@ -39,8 +39,9 @@ export function EditModelPage() {
       />
     );
   }
+  // Name and description only, as for an LLM provider; the rest changes on the Model's tabs.
   // Keyed so a different Model starts a fresh form.
-  return <ModelForm key={data.metadata.name} orgId={orgId} model={data} />;
+  return <ModelDetailsForm key={data.metadata.name} orgId={orgId} model={data} />;
 }
 
 export default EditModelPage;

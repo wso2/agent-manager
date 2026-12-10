@@ -177,7 +177,7 @@ export interface PluginNavItemContribution extends PluginContributionBase {
    * The left navigation is one fixed menu that does not change with the
    * org/project scope. Org- and project-level items share it: flat slots
    * ("main" at the top, "footer" after the sections) and collapsible
-   * sections "resources", "agent-identities" (Identity & access),
+   * sections "resources", "models", "agent-identities" (Identity & access),
    * "observability", "evaluation", "cost", "infrastructure" and "manage".
    * A project-level item shows only inside a project, and replaces an
    * org-level item with the same label there.

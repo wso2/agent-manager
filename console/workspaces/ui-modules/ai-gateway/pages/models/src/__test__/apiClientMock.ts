@@ -46,6 +46,8 @@ export const api = {
   createKey: mutation(),
   rotateKey: mutation(),
   revokeKey: mutation(),
+  templates: query({ templates: [] }),
+  createProvider: mutation(),
 };
 
 export const listModelsCalls: unknown[][] = [];
@@ -72,6 +74,8 @@ export function resetApi() {
     createKey: mutation(),
     rotateKey: mutation(),
     revokeKey: mutation(),
+    templates: query({ templates: [] }),
+    createProvider: mutation(),
   });
   listModelsCalls.length = 0;
 }
@@ -110,17 +114,19 @@ export function apiClientMock() {
     useListGateways: () => api.gateways,
     useListEnvironments: () => api.environments,
     useListLLMProviders: () => api.providers,
+    useListLLMProviderTemplates: () => api.templates,
+    useCreateLLMProvider: () => api.createProvider,
     useListModelConsumers: () => api.consumers,
-    useListModelAPIKeys: () => api.keys,
+    useListModelEndpointAPIKeys: () => api.keys,
     useCreateModel: () => api.createModel,
     useUpdateModel: () => api.updateModel,
     useDeleteModel: () => api.deleteModel,
     useCreateModelEndpoint: () => api.createEndpoint,
     useUpdateModelEndpoint: () => api.updateEndpoint,
     useDeleteModelEndpoint: () => api.deleteEndpoint,
-    useCreateModelAPIKey: () => api.createKey,
-    useRotateModelAPIKey: () => api.rotateKey,
-    useRevokeModelAPIKey: () => api.revokeKey,
+    useCreateModelEndpointAPIKey: () => api.createKey,
+    useRotateModelEndpointAPIKey: () => api.rotateKey,
+    useRevokeModelEndpointAPIKey: () => api.revokeKey,
     useLLMPoliciesCatalog: () => query({ count: 0, data: [] }),
     useGuardrailPolicyDefinition: () => query(),
     filterGuardrailPolicies: (policies: unknown[]) => policies,

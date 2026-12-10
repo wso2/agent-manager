@@ -27,7 +27,7 @@ import {
 } from "@wso2/oxygen-ui";
 import type { ModelEndpointDocument } from "@agent-management-platform/types";
 import { isReservedEndpoint } from "../../hooks/useModelsData";
-import { placementViews } from "../../utils/deploymentStatus";
+import { defaultEndpointGateways, placementViews } from "../../utils/deploymentStatus";
 import { clientFormat } from "../../utils/endpointForm";
 
 export interface EndpointsSectionProps {
@@ -40,14 +40,18 @@ export interface EndpointsSectionProps {
 }
 
 function whereServed(endpoint: ModelEndpointDocument): string {
-  if (isReservedEndpoint(endpoint)) return "on every gateway";
-  const on = placementViews(endpoint.status)
-    .filter((v) => v.serving || v.inFlight)
-    .map((v) => v.gatewayName);
-  return on.length ? on.join(", ") : "not deployed";
+  const on = isReservedEndpoint(endpoint)
+    ? defaultEndpointGateways(endpoint)
+    : placementViews(endpoint.status)
+        .filter((v) => v.serving || v.inFlight)
+        .map((v) => v.gatewayName);
+  return on.length ? `on ${on.join(", ")}` : "not deployed";
 }
 
-/** The endpoints that serve the Model; the reserved openai is the default. */
+/**
+ * The model endpoints that serve the Model, as checkboxes; the default endpoint is first. Used on
+ * the Model's Model endpoints tab, not when adding a Model (a new Model is on the default one).
+ */
 export function EndpointsSection({
   endpoints,
   isLoading,
@@ -63,10 +67,11 @@ export function EndpointsSection({
 
   return (
     <Form.Section>
-      <Form.Header>Endpoints</Form.Header>
+      <Form.Header>Model endpoints</Form.Header>
       <Typography variant="body2" color="text.secondary">
-        You can start with the default endpoint, which every gateway serves. Add another for a
-        different client format or policies.
+        Clients call this model through the endpoints selected here. The default endpoint is the
+        one every gateway provisions; others are created on a gateway, for example for a different
+        client format or policies.
       </Typography>
       {isLoading ? (
         <Skeleton variant="rectangular" height={96} sx={{ mt: 1 }} />
@@ -100,7 +105,7 @@ export function EndpointsSection({
                   label={
                     <Stack spacing={0.25}>
                       <Typography variant="subtitle2">
-                        {name}
+                        {e.spec.displayName || name}
                         {isReservedEndpoint(e) && (
                           <Typography component="span" variant="body2" color="text.secondary">
                             {" (default)"}

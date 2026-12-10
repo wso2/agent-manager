@@ -41,8 +41,8 @@ type PageName =
   | "AddModelPage"
   | "EditModelPage"
   | "ModelViewPage"
-  | "AddEndpointPage"
-  | "EditEndpointPage"
+  // Endpoint create and edit pages aren't routed: the default endpoint is the only one, and
+  // each gateway provisions and edits it.
   | "EndpointViewPage";
 
 /** Every page of the package, by route; a page may serve more than one route (tabs). */
@@ -58,18 +58,22 @@ const PAGES: Array<{ id: string; path: string; page: PageName }> = [
     page: "ModelViewPage",
   },
   {
+    id: "model-policies-page",
+    path: models.children.view.children.policies.path,
+    page: "ModelViewPage",
+  },
+  {
     id: "model-deployments-page",
     path: models.children.view.children.deployments.path,
     page: "ModelViewPage",
   },
-  { id: "edit-model-page", path: models.children.view.children.edit.path, page: "EditModelPage" },
-  { id: "add-endpoint-page", path: endpoints.children.add.path, page: "AddEndpointPage" },
-  { id: "endpoint-page", path: endpoints.children.view.path, page: "EndpointViewPage" },
   {
-    id: "edit-endpoint-page",
-    path: endpoints.children.view.children.edit.path,
-    page: "EditEndpointPage",
+    id: "model-endpoints-page",
+    path: models.children.view.children.endpoints.path,
+    page: "ModelViewPage",
   },
+  { id: "edit-model-page", path: models.children.view.children.edit.path, page: "EditModelPage" },
+  { id: "endpoint-page", path: endpoints.children.view.path, page: "EndpointViewPage" },
 ];
 
 const useCanReadModels = () => useFeatureAccess("model_read");
@@ -124,10 +128,10 @@ export const modelsPlugin: PluginManifest = {
       type: "nav-item",
       id: "nav",
       level: "org",
-      section: "resources",
-      // After LLM providers (30).
-      order: 40,
-      label: "Models",
+      section: "models",
+      // Before LLM providers (20).
+      order: 10,
+      label: "Model catalog",
       icon: Cpu,
       route: models,
       useActivation: useCanReadModels,

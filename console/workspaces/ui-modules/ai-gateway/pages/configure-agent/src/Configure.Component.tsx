@@ -49,20 +49,20 @@ const configureRoutes =
     .configure.children;
 
 const llmLabels: AgentConfigTableLabels = {
-  title: "LLM Configurations",
-  searchPlaceholder: "Search LLM configurations",
-  addButtonLabel: "Add LLM configuration",
-  emptyTitle: "No LLM configurations added yet",
+  title: "Model configurations",
+  searchPlaceholder: "Search model configurations",
+  addButtonLabel: "Add model configuration",
+  emptyTitle: "No model configurations added yet",
   emptyDescription:
-    "Click Add LLM Configuration to connect a model or a service provider.",
-  errorTitle: "Failed to load LLM configurations",
-  errorFallback: "Failed to load LLM configurations. Please try again.",
-  searchEmptyTitle: "No LLM configurations match your search",
+    "Click Add model configuration to connect a model or a service provider.",
+  errorTitle: "Failed to load model configurations",
+  errorFallback: "Failed to load model configurations. Please try again.",
+  searchEmptyTitle: "No model configurations match your search",
   searchEmptyDescription: "Try adjusting your search keywords.",
-  removeTitle: "Remove LLM Configuration",
-  removeTooltip: "Remove LLM configuration",
+  removeTitle: "Remove model configuration",
+  removeTooltip: "Remove model configuration",
   removeConfirmation: () =>
-    "This will remove the LLM configuration and its environment variable mappings from the agent. The catalog service itself will not be affected.",
+    "This will remove the model configuration and its environment variable mappings from the agent. The catalog service itself will not be affected.",
   removeAriaLabel: (config) =>
     `Remove configuration ${config.name || config.uuid}`,
 };

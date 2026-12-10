@@ -72,17 +72,22 @@ describe("modelsPlugin routes", () => {
     ["model-page", "/org/:orgId/models/view/:modelId", "ModelViewPage"],
     ["model-keys-page", "/org/:orgId/models/view/:modelId/keys", "ModelViewPage"],
     ["model-routing-page", "/org/:orgId/models/view/:modelId/routing", "ModelViewPage"],
+    ["model-policies-page", "/org/:orgId/models/view/:modelId/policies", "ModelViewPage"],
     ["model-deployments-page", "/org/:orgId/models/view/:modelId/deployments", "ModelViewPage"],
+    ["model-endpoints-page", "/org/:orgId/models/view/:modelId/endpoints", "ModelViewPage"],
     ["edit-model-page", "/org/:orgId/models/view/:modelId/edit", "EditModelPage"],
-    ["add-endpoint-page", "/org/:orgId/models/endpoints/add", "AddEndpointPage"],
     ["endpoint-page", "/org/:orgId/models/endpoints/view/:endpointId", "EndpointViewPage"],
-    ["edit-endpoint-page", "/org/:orgId/models/endpoints/view/:endpointId/edit", "EditEndpointPage"],
   ])("%s mounts %s", async (id, path, page) => {
     const route = contribution<PluginRouteContribution>(id);
     expect(route).toMatchObject({ type: "route", level: "org", path });
     await expect(route.load()).resolves.toEqual({
       default: (pages as Record<string, unknown>)[page],
     });
+  });
+
+  it("routes no endpoint create or edit page: gateways provision the default endpoint", () => {
+    expect(contribution<PluginRouteContribution>("add-endpoint-page")).toBeUndefined();
+    expect(contribution<PluginRouteContribution>("edit-endpoint-page")).toBeUndefined();
   });
 });
 
@@ -91,10 +96,10 @@ describe("modelsPlugin nav item", () => {
     expect(modelsPlugin.requires).toEqual({ type: "config-module", module: "AI Gateway" });
   });
 
-  it("sits in Resources after LLM providers", () => {
+  it("is the Models section's model catalog, before LLM providers", () => {
     const nav = contribution<PluginNavItemContribution>("nav");
-    expect(nav).toMatchObject({ level: "org", section: "resources", label: "Models" });
-    expect(nav.order).toBeGreaterThan(30);
+    expect(nav).toMatchObject({ level: "org", section: "models", label: "Model catalog" });
+    expect(nav.order).toBeLessThan(20);
     expect(nav.route.path).toBe("/org/:orgId/models");
   });
 

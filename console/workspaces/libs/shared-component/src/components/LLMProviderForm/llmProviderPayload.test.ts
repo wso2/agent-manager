@@ -22,7 +22,7 @@ import {
   mapLLMProviderTemplatesToCards,
   toProviderId,
 } from "./llmProviderPayload";
-import { addLLMProviderSchema, editLLMProviderSchema } from "./schema";
+import { addLLMProviderSchema, editLLMProviderSchema, RESERVED_NAME_MESSAGE } from "./schema";
 import type { AddLLMProviderFormValues, TemplateCard } from "./AddLLMProviderForm";
 import type { LLMProviderTemplateResponse } from "@agent-management-platform/types";
 
@@ -209,6 +209,8 @@ describe("addLLMProviderSchema", () => {
 
   it("accepts a valid form", () => {
     expect(firstError({})).toBeUndefined();
+    // Only the ID "openai" is reserved; a name that derives another ID is fine.
+    expect(firstError({ displayName: "OpenAI Prod" })).toBeUndefined();
     expect(firstError({ context: "/a/b", resilienceTimeout: "500ms", resilienceIdleTimeout: "1.5h" })).toBeUndefined();
   });
 
@@ -222,6 +224,8 @@ describe("addLLMProviderSchema", () => {
     [{ context: "/" }, expect.stringContaining("root path (/) is invalid")],
     [{ context: "no-slash" }, expect.stringContaining("Context must start with /")],
     [{ context: "/OpenAI/v1" }, "Can't be /openai/v1: the default model endpoint uses it."],
+    [{ displayName: "OpenAI" }, RESERVED_NAME_MESSAGE],
+    [{ displayName: " openai " }, RESERVED_NAME_MESSAGE],
     [{ upstreamUrl: "not a url" }, "Enter a valid URL"],
 
     [{ resilienceTimeout: "5" }, "Enter a duration like 5s, 500ms, or 1m"],

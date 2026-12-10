@@ -29,7 +29,7 @@ export type LLMProxyAPIKeysSectionProps = {
   orgName: string | undefined;
   projName: string | undefined;
   agentName: string | undefined;
-  /** LLM configuration UUID. */
+  /** Model configuration UUID. */
   configId: string | undefined;
   /** Selected environment name. */
   envName: string | undefined;
@@ -41,7 +41,7 @@ export type LLMProxyAPIKeysSectionProps = {
 };
 
 /**
- * Manages the single API key for an external agent's LLM configuration in the
+ * Manages the single API key for an external agent's model configuration in the
  * selected environment. The key is resolved server-side from the configuration +
  * environment to the backing LLM proxy, so the box never depends on a proxy
  * identifier being present in the config response.

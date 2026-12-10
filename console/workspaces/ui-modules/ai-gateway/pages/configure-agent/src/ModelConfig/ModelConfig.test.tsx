@@ -182,7 +182,7 @@ describe("modelBinding", () => {
   });
 });
 
-describe("Add LLM configuration with a Model", () => {
+describe("Add model configuration with a Model", () => {
   it("asks first what the agent calls", () => {
     renderPage();
     expect(screen.getByRole("radio", { name: "Model" })).toHaveAttribute("aria-checked", "false");
@@ -194,12 +194,12 @@ describe("Add LLM configuration with a Model", () => {
     expect(screen.getByText("No service providers available")).toBeInTheDocument();
   });
 
-  it("prompts in the empty dropdowns", () => {
+  it("prompts for a model, with no endpoint to choose: Models use the default one", () => {
     renderPage();
     fireEvent.click(screen.getByRole("radio", { name: "Model" }));
-    const [modelSelect, endpointSelect] = screen.getAllByRole("combobox");
+    const [modelSelect] = screen.getAllByRole("combobox");
     expect(modelSelect).toHaveTextContent("Select a model");
-    expect(endpointSelect).toHaveTextContent("Select a model first");
+    expect(screen.queryByRole("combobox", { name: "Endpoint" })).not.toBeInTheDocument();
     pickOption(0, /Support Router · support-router/);
     expect(screen.getAllByRole("combobox")[0]).toHaveTextContent("Support Router · support-router");
   });
@@ -236,7 +236,7 @@ describe("Add LLM configuration with a Model", () => {
     expect(screen.getByLabelText("Name")).toHaveValue("support-router");
     expect(screen.getByDisplayValue("SUPPORT_ROUTER_URL")).toBeInTheDocument();
     expect(screen.getByDisplayValue("SUPPORT_ROUTER_API_KEY")).toBeInTheDocument();
-    expect(screen.getByText(/It calls only support-router/)).toBeInTheDocument();
+    expect(screen.getByText(/It calls every model that endpoint serves/)).toBeInTheDocument();
 
     pickOption(1, /partners · \/partners\/v1/);
     expect(screen.getByText("https://gw.example.com/partners/v1")).toBeInTheDocument();

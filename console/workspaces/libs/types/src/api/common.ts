@@ -176,6 +176,8 @@ export interface APIKeyInfo {
 export interface APIKeyManagedBy {
   agentName: string;
   configurationName: string;
+  /** The agent's project; set on model endpoint keys. */
+  projectName?: string;
 }
 
 // Response shape for listing an artifact's API keys.

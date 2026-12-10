@@ -24,7 +24,7 @@ export const MODELS_PAGE_KEY = "ai-gateway/models";
 
 /**
  * Whether the caller can use Models here: the Models page is on and they hold
- * model_read. The Model option of an LLM configuration and links to a Model
+ * model_read. The Model option of a model configuration and links to a Model
  * show only then.
  */
 export function useModelsAvailable(): boolean {

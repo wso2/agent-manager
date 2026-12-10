@@ -30,7 +30,7 @@ export interface DeploySectionProps {
   onCheckedChange: (checked: boolean) => void;
   /** The gateways the org has; none shows a "connect a gateway first" note. */
   gateways: GatewayResponse[];
-  /** Chosen gateways: at most one per environment. */
+  /** Chosen gateways, by UUID as Model and endpoint placement takes them: one per environment. */
   gatewayIds: string[];
   onGatewayIdsChange: (gatewayIds: string[]) => void;
   /** False while an environment with several gateways has none chosen. */
@@ -58,6 +58,9 @@ export function DeploySection({
   disabled = false,
   placedNote,
 }: DeploySectionProps) {
+  // The selector names gateways by handle; Model and endpoint placement takes UUIDs.
+  const handleOf = new Map(gateways.map((g) => [g.uuid, g.name]));
+  const uuidOf = new Map(gateways.map((g) => [g.name, g.uuid]));
   return (
     <Form.Section>
       <Form.Header>Deploy</Form.Header>
@@ -85,8 +88,8 @@ export function DeploySection({
             ) : (
               <EnvironmentGatewaySelector
                 orgId={orgId}
-                value={gatewayIds}
-                onChange={onGatewayIdsChange}
+                value={gatewayIds.map((id) => handleOf.get(id) ?? id)}
+                onChange={(handles) => onGatewayIdsChange(handles.map((h) => uuidOf.get(h) ?? h))}
                 onValidityChange={onValidityChange}
                 disabled={disabled || isLoading}
               />

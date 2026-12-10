@@ -27,7 +27,7 @@ import {
   type NodeProps,
 } from "@xyflow/react";
 import { Avatar, Box, Chip, IconButton, Stack, Tooltip, Typography } from "@wso2/oxygen-ui";
-import { Check, Copy, Cpu, Network, Plus, Sparkles, Wrench, X } from "@wso2/oxygen-ui-icons-react";
+import { Check, Copy, Cpu, Plus, Sparkles, Wrench, X } from "@wso2/oxygen-ui-icons-react";
 import { getAvatarInitials, SecondaryText } from "@agent-management-platform/views";
 import type { AgentMapResource } from "./types";
 import {
@@ -231,7 +231,7 @@ export const AgentNode = memo(function AgentNode({ data }: Props<"agent">) {
                 transform: "translateX(-50%)",
               }}
             >
-              <SecondaryText variant="caption">{id === "models" ? "LLMs" : "Tools"}</SecondaryText>
+              <SecondaryText variant="caption">{id === "models" ? "Models" : "Tools"}</SecondaryText>
             </Box>
           ))}
           <Handle
@@ -267,10 +267,9 @@ export const ColumnTitleNode = memo(function ColumnTitleNode({ data }: Props<"co
   );
 });
 
-/** Group titles and icons; the icons match the sidebar's LLM providers and Models. */
+/** Group titles and icons; the models icon matches the sidebar's Models section. */
 export const GROUP_TITLES: Record<AgentMapGroup, { label: string; icon: ReactNode }> = {
-  models: { label: "LLM providers", icon: <Network size={16} /> },
-  gatewayModels: { label: "Models", icon: <Cpu size={16} /> },
+  models: { label: "Models", icon: <Cpu size={16} /> },
   tools: { label: "MCP servers", icon: <Wrench size={16} /> },
 };
 
@@ -392,8 +391,7 @@ export const AddNode = memo(function AddNode({ data }: Props<"add">) {
 const MORE_LABELS = {
   interfaces: ["interface", "interfaces"],
   skills: ["skill", "skills"],
-  models: ["LLM provider", "LLM providers"],
-  gatewayModels: ["model", "models"],
+  models: ["model", "models"],
   tools: ["MCP server", "MCP servers"],
 } as const;
 

@@ -85,8 +85,18 @@ export const rootRouteMap: AppRoute = {
                                     index: true,
                                     children: {},
                                 },
+                                policies: {
+                                    path: 'policies',
+                                    index: true,
+                                    children: {},
+                                },
                                 deployments: {
                                     path: 'deployments',
+                                    index: true,
+                                    children: {},
+                                },
+                                endpoints: {
+                                    path: 'endpoints',
                                     index: true,
                                     children: {},
                                 },
