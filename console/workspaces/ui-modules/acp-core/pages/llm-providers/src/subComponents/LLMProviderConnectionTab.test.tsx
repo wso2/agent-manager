@@ -97,6 +97,39 @@ describe("LLMProviderConnectionTab", () => {
     expect(await screen.findByDisplayValue("••••••••••••")).toBeInTheDocument();
   });
 
+  it("keeps the stored credential when the user types and then clears the field", async () => {
+    renderTab(makeProvider(), { valuePrefix: "Bearer " });
+    const cred = screen.getByLabelText("Credentials");
+    fireEvent.focus(cred);
+    fireEvent.change(cred, { target: { value: "sk-new" } });
+    fireEvent.change(cred, { target: { value: "  " } });
+    fireEvent.change(endpoint(), { target: { value: "https://llm.example.com" } });
+    fireEvent.click(save());
+
+    await waitFor(() => expect(onUpdate).toHaveBeenCalled());
+    // The redacted value goes back, so the server keeps the credential; an empty one would be refused.
+    expect(onUpdate.mock.calls[0][0].upstream.main.auth).toEqual({
+      type: "api-key",
+      header: "Authorization",
+      value: "Bearer secret",
+    });
+  });
+
+  it("sends no credential value when none is stored and none is typed", async () => {
+    renderTab(
+      makeProvider({
+        upstream: { main: { url: "https://api.openai.com/v1", auth: { type: "none" } } },
+      }),
+    );
+    fireEvent.mouseDown(screen.getByRole("combobox"));
+    fireEvent.click(within(screen.getByRole("listbox")).getByRole("option", { name: "API Key" }));
+    fireEvent.change(screen.getByLabelText("Authentication Header"), { target: { value: "X-Key" } });
+    fireEvent.click(save());
+
+    await waitFor(() => expect(onUpdate).toHaveBeenCalled());
+    expect(onUpdate.mock.calls[0][0].upstream.main.auth).toEqual({ type: "api-key", header: "X-Key" });
+  });
+
   it("sends an empty auth block when authentication is set to None", async () => {
     renderTab();
     fireEvent.mouseDown(screen.getByRole("combobox"));

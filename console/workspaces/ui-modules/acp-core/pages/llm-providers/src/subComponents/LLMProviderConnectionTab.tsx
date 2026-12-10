@@ -69,7 +69,6 @@ export function LLMProviderConnectionTab({
 }: LLMProviderConnectionTabProps) {
   const { canWrite } = useResourceAccess("llm_provider");
   const initializedProviderIdRef = useRef<string | null>(null);
-  const userActuallyTypedCredentialRef = useRef(false);
 
   const [providerEndpoint, setProviderEndpoint] = useState("");
   const [authenticationType, setAuthenticationType] =
@@ -162,24 +161,20 @@ export function LLMProviderConnectionTab({
       return;
     }
 
-    let authValue = providerData.upstream?.main?.auth?.value ?? "";
+    // An empty field keeps the stored credential (its redacted value goes back, or none is sent when there is
+    // none); the server refuses an empty value. Removing it is choosing None.
+    let authValue = providerData.upstream?.main?.auth?.value || undefined;
+    const nextValue = credentialValue.trim();
     if (
       !isCredentialMasked &&
-      credentialValue.trim() !== MASKED_CREDENTIAL_VALUE
+      nextValue !== MASKED_CREDENTIAL_VALUE &&
+      nextValue !== ""
     ) {
-      if (
-        credentialValue.trim() === "" &&
-        !userActuallyTypedCredentialRef.current
-      ) {
-        authValue = providerData.upstream?.main?.auth?.value ?? "";
-      } else {
-        const nextValue = credentialValue.trim();
-        authValue = valuePrefix
-          ? nextValue.startsWith(valuePrefix)
-            ? nextValue
-            : `${valuePrefix}${nextValue}`
-          : nextValue;
-      }
+      authValue = valuePrefix
+        ? nextValue.startsWith(valuePrefix)
+          ? nextValue
+          : `${valuePrefix}${nextValue}`
+        : nextValue;
     }
 
     const authPayload =
@@ -188,7 +183,7 @@ export function LLMProviderConnectionTab({
         : {
             type: (authenticationType || AUTH_TYPE_API_KEY) as UpstreamAuthType,
             header: authenticationHeader.trim() || "",
-            value: authValue,
+            ...(authValue !== undefined && { value: authValue }),
           };
 
     try {
@@ -315,13 +310,9 @@ export function LLMProviderConnectionTab({
                 if (isCredentialMasked) {
                   setCredentialValue("");
                   setIsCredentialMasked(false);
-                  userActuallyTypedCredentialRef.current = false;
                 }
               }}
-              onChange={(e) => {
-                userActuallyTypedCredentialRef.current = true;
-                setCredentialValue(e.target.value);
-              }}
+              onChange={(e) => setCredentialValue(e.target.value)}
               sx={{
                 "& .MuiInputBase-input": {
                   fontFamily: "monospace",
