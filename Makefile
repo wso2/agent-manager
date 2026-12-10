@@ -316,8 +316,13 @@ api-check:
 	if [ -z "$$base" ]; then \
 		base=$$(git merge-base HEAD origin/amp-2.x 2>/dev/null) || { echo "ERROR: no origin/amp-2.x to compare with. Pass API_BASE=<ref>."; exit 1; }; \
 	fi; \
-	oasdiff validate agent-manager-service/docs/api_v1_openapi.yaml --fail-on ERR && \
-	mkdir -p .tools && git show "$$base:agent-manager-service/docs/api_v1_openapi.yaml" > .tools/api-base.yaml && \
+	oasdiff validate agent-manager-service/docs/api_v1_openapi.yaml --fail-on ERR || exit $$?; \
+	mkdir -p .tools && git show "$$base:agent-manager-service/docs/api_v1_openapi.yaml" > .tools/api-base.yaml || exit 1; \
+	status=0; oasdiff validate .tools/api-base.yaml --fail-on ERR >/dev/null 2>&1 || status=$$?; \
+	if [ "$$status" -gt 1 ]; then \
+		echo "The spec on $$base does not load (oasdiff validate exited $$status), so there is nothing to compare against."; \
+		exit 0; \
+	fi; \
 	oasdiff breaking .tools/api-base.yaml agent-manager-service/docs/api_v1_openapi.yaml --fail-on ERR
 
 # amctl CLI build targets

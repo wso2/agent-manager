@@ -39,7 +39,7 @@ jobs:
       - name: Install pinned oasdiff (tools.mk)
         run: make tools-api-check
 
-      # Only the pull request's spec is validated: a broken spec on the base
+      # Only the pull request's spec must be valid: a broken spec on the base
       # must not block the pull request that fixes it. The label does not
       # override this step.
       - name: Validate the spec
@@ -64,14 +64,23 @@ jobs:
         run: |
           # Fails the job if the checkout has no first parent.
           git rev-parse --verify --quiet HEAD^1 > /dev/null
-          # From here a non-zero exit means only that the base has no spec.
-          if git cat-file -e "HEAD^1:$SPEC"; then
-            git show "HEAD^1:$SPEC" > "$RUNNER_TEMP/base-openapi.yaml"
-            echo "found=true" >> "$GITHUB_OUTPUT"
-          else
+          if ! git cat-file -e "HEAD^1:$SPEC"; then
             echo "found=false" >> "$GITHUB_OUTPUT"
             echo "$BASE_REF has no $SPEC, so there is nothing to compare against." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
           fi
+          git show "HEAD^1:$SPEC" > "$RUNNER_TEMP/base-openapi.yaml"
+          # A base spec that does not load (oasdiff exits other than 0 or 1)
+          # is skipped, so it cannot block the pull request that repairs it.
+          # Findings (exit 1) still leave a spec that can be compared.
+          status=0
+          oasdiff validate "$RUNNER_TEMP/base-openapi.yaml" --fail-on ERR > /dev/null 2>&1 || status=$?
+          if [ "$status" -gt 1 ]; then
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            echo "The $SPEC on $BASE_REF does not load (oasdiff validate exited $status), so there is nothing to compare against." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "found=true" >> "$GITHUB_OUTPUT"
 
       - name: Check for breaking changes
         if: steps.base.outputs.found == 'true'
