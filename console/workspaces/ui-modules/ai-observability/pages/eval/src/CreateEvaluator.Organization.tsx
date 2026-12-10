@@ -18,7 +18,10 @@
 
 import React, { useCallback } from "react";
 import { generatePath, Navigate, useNavigate, useParams } from "react-router-dom";
-import { useResourceAccess } from "@agent-management-platform/feature-management";
+import {
+  useFeatureAccess,
+  useResourceAccess,
+} from "@agent-management-platform/feature-management";
 import {
   absoluteRouteMap,
   type CreateCustomEvaluatorRequest,
@@ -37,6 +40,7 @@ export const CreateEvaluatorOrganization: React.FC = () => {
   }>();
   const navigate = useNavigate();
   const { canWrite } = useResourceAccess("evaluator");
+  const canWriteCode = useFeatureAccess("evaluator_write_code");
 
   const {
     mutate: createEvaluator,
@@ -90,6 +94,7 @@ export const CreateEvaluatorOrganization: React.FC = () => {
           isSubmitting={isPending}
           serverError={error}
           submitLabel="Create evaluator"
+          allowCode={canWriteCode}
         />
       </SectionErrorBoundary>
     </PageLayout>

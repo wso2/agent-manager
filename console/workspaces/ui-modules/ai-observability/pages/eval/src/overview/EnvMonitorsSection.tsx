@@ -17,6 +17,7 @@
  */
 
 import React, { useMemo } from "react";
+import { useScoreAccess } from "../hooks/useScoreAccess";
 import {
   NESTED_CARD_SX,
   DonutIcon,
@@ -81,9 +82,11 @@ interface MonitorTileProps {
 }
 
 const MonitorTile: React.FC<MonitorTileProps> = ({ monitor, orgId, projectId, agentId, envId }) => {
+    const canReadScores = useScoreAccess();
     const { data: scoresData, isLoading } = useMonitorScores(
         { orgName: orgId, projName: projectId, agentName: agentId, monitorName: monitor.name },
         { timeRange: TraceListTimeRange.SEVEN_DAYS },
+        { enabled: canReadScores },
     );
 
     const scorePercent = useMemo(() => {
@@ -171,7 +174,6 @@ export const EnvMonitorsSection: React.FC<EnvMonitorsSectionProps> = ({
             projName: projectId,
             agentName: agentId,
         },
-        { environmentName: envId },
     );
 
     const monitors = monitorsList?.monitors ?? [];

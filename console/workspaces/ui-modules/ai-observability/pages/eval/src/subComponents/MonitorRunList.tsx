@@ -165,7 +165,6 @@ export default function MonitorRunList() {
     () => ({
       limit: rowsPerPage,
       offset: page * rowsPerPage,
-      includeScores: true,
     }),
     [page, rowsPerPage],
   );

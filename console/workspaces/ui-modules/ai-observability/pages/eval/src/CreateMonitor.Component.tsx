@@ -30,22 +30,14 @@ import {
   type CreateMonitorRequest,
 } from "@agent-management-platform/types";
 import {
-  useApplyMonitorAlert,
   useCreateMonitor,
   useGetMonitor,
 } from "@agent-management-platform/api-client";
 import { Alert, Skeleton, Stack } from "@wso2/oxygen-ui";
 import { PageLayout } from "@agent-management-platform/views";
-import {
-  getErrorMessage,
-  useOrgEnvironments,
-} from "@agent-management-platform/shared-component";
+import { getErrorMessage } from "@agent-management-platform/shared-component";
 import { type CreateMonitorFormValues } from "./form/schema";
-import {
-  MonitorFormWizard,
-  type MonitorAlertChoice,
-} from "./subComponents/MonitorFormWizard";
-import { toAlertRequest } from "./subComponents/MonitorAlertSettings";
+import { MonitorFormWizard } from "./subComponents/MonitorFormWizard";
 import { slugifyMonitorName } from "./utils/monitorFormUtils";
 
 export const CreateMonitorComponent: React.FC = () => {
@@ -81,13 +73,6 @@ export const CreateMonitorComponent: React.FC = () => {
     agentName: agentId ?? "",
   });
 
-  const environments = useOrgEnvironments(orgId);
-  const { mutate: applyAlert, isPending: isSavingAlert } = useApplyMonitorAlert({
-    orgName: orgId,
-    projName: projectId,
-    agentName: agentId,
-  });
-
   const defaultTimeRange = useMemo(() => {
     const end = new Date();
     const start = new Date(end.getTime() - 24 * 60 * 60 * 1000);
@@ -105,14 +90,12 @@ export const CreateMonitorComponent: React.FC = () => {
         displayName,
         name: slugifyMonitorName(displayName),
         description: sourceMonitor.description ?? "",
-        environmentName: sourceMonitor.environmentName,
         type: sourceMonitor.type,
         traceStart: sourceMonitor.traceStart ? new Date(sourceMonitor.traceStart) : null,
         traceEnd: sourceMonitor.traceEnd ? new Date(sourceMonitor.traceEnd) : null,
         intervalMinutes: sourceMonitor.intervalMinutes ?? undefined,
         samplingRate: samplingRatePercent,
         evaluators: sourceMonitor.evaluators ?? [],
-        // llmProvider intentionally omitted — user must select/create a new provider
       };
     }
 
@@ -120,7 +103,6 @@ export const CreateMonitorComponent: React.FC = () => {
       displayName: "",
       name: "",
       description: "",
-      environmentName: envId ?? "",
       type: "past",
       traceStart: defaultTimeRange.start,
       traceEnd: defaultTimeRange.end,
@@ -128,7 +110,7 @@ export const CreateMonitorComponent: React.FC = () => {
       samplingRate: 100,
       evaluators: [],
     };
-  }, [duplicateFrom, sourceMonitor, defaultTimeRange, envId]);
+  }, [duplicateFrom, sourceMonitor, defaultTimeRange]);
 
   const missingParamsMessage = useMemo(() => {
     if (!orgId) return "Organization is required to create a monitor.";
@@ -153,7 +135,6 @@ export const CreateMonitorComponent: React.FC = () => {
     (
       values: CreateMonitorFormValues,
       allowNavigation: (action: () => void) => void,
-      alert: MonitorAlertChoice,
     ) => {
       if (!orgId || !projectId || !agentId || !envId) {
         return;
@@ -163,9 +144,7 @@ export const CreateMonitorComponent: React.FC = () => {
         name: values.name.trim(),
         displayName: values.displayName.trim(),
         description: values.description?.trim() || undefined,
-        environmentName: values.environmentName,
         evaluators: values.evaluators,
-        llmProvider: values.llmProvider,
         type: values.type,
         intervalMinutes: values.intervalMinutes ?? undefined,
         traceStart: values.traceStart
@@ -175,8 +154,6 @@ export const CreateMonitorComponent: React.FC = () => {
         samplingRate: (values.samplingRate ?? 100) / 100,
       };
 
-      // Land on the monitor list for whichever environment it was actually
-      // created in, which may differ from the page's originating envId.
       const goToMonitors = () => allowNavigation(() => navigate(
         generatePath(
           absoluteRouteMap.children.org.children.projects.children.agents
@@ -186,27 +163,16 @@ export const CreateMonitorComponent: React.FC = () => {
             orgId,
             projectId,
             agentId,
-            envId: values.environmentName,
+            envId,
           },
         ),
       ));
 
       createMonitor(payload, {
-        onSuccess: () => {
-          // The alert can only be saved once the monitor exists. A failure is
-          // reported on its own and does not undo the monitor.
-          if (alert) {
-            applyAlert(
-              { monitorName: payload.name, alert: toAlertRequest(alert) },
-              { onSettled: goToMonitors },
-            );
-            return;
-          }
-          goToMonitors();
-        },
+        onSuccess: goToMonitors,
       });
     },
-    [agentId, applyAlert, createMonitor, envId, navigate, orgId, projectId],
+    [agentId, createMonitor, envId, navigate, orgId, projectId],
   );
 
   const title = duplicateFrom && sourceMonitor
@@ -258,10 +224,9 @@ export const CreateMonitorComponent: React.FC = () => {
       submitLabel="Create monitor"
       initialValues={initialValues}
       onSubmit={handleCreateMonitor}
-      isSubmitting={isPending || isSavingAlert}
+      isSubmitting={isPending}
       serverError={error}
       missingParamsMessage={missingParamsMessage}
-      environments={environments}
     />
   );
 };

@@ -33,9 +33,7 @@ import { ChartBar, Logs, Timer, Users } from "@wso2/oxygen-ui-icons-react";
 import {
   DrawerContent,
   DrawerHeader,
-  LogsPanel,
 } from "@agent-management-platform/views";
-import { useMonitorRunLogs } from "@agent-management-platform/api-client";
 import {
   type EvaluationLevel,
   type EvaluatorScoreSummary,
@@ -76,23 +74,11 @@ export interface MonitorRunDrawerProps {
 
 export function MonitorRunDrawer({
   run,
-  orgName,
-  projectName,
-  agentName,
-  monitorName,
   onClose,
   onFullscreenChange,
   traceWindowLabel,
   durationLabel,
 }: MonitorRunDrawerProps) {
-  const { data, isLoading, error } = useMonitorRunLogs({
-    orgName,
-    projName: projectName,
-    agentName,
-    monitorName,
-    runId: run.id ?? "",
-  });
-
   const theme = useTheme();
   const isDark = theme.palette.mode === "dark";
   const [activeTab, setActiveTab] = useState(0);
@@ -103,12 +89,6 @@ export function MonitorRunDrawer({
     onFullscreenChange?.(next);
   };
 
-  const logs = [...(data?.logs ?? [])].reverse();
-  const logsEmptyState = {
-    title: "No logs yet",
-    description: "Run logs will appear once this monitor produces output.",
-    illustration: <Logs size={64} />,
-  };
   const chipColor = RUN_STATUS_CHIP_COLOR_MAP[run.status] ?? "default";
   const evaluatorCount = run.evaluators?.length ?? 0;
 
@@ -203,23 +183,11 @@ export function MonitorRunDrawer({
               onChange={(_, v) => setActiveTab(v as number)}
               sx={{ borderBottom: 1, borderColor: "divider", mb: 1 }}
             >
-              <Tab label="Logs" />
               {hasScores && <Tab label="Scores" />}
               <Tab label="Evaluator Configs" />
             </Tabs>
 
-            {activeTab === 0 && (
-              <LogsPanel
-                logs={logs}
-                isLoading={isLoading}
-                error={error}
-                showSearch={false}
-                maxHeight="calc(100vh - 300px)"
-                emptyState={logsEmptyState}
-              />
-            )}
-
-            {hasScores && activeTab === 1 && (
+            {hasScores && activeTab === 0 && (
               <Box sx={{ overflowY: "auto", maxHeight: "calc(100vh - 300px)" }}>
                 <Stack spacing={1.5}>
                   {scores.map((ev: EvaluatorScoreSummary) => {
@@ -305,7 +273,7 @@ export function MonitorRunDrawer({
               </Box>
             )}
 
-            {activeTab === (hasScores ? 2 : 1) && (
+            {activeTab === (hasScores ? 1 : 0) && (
               <Box sx={{ overflowY: "auto", maxHeight: "calc(100vh - 300px)" }}>
                 {(run.evaluators ?? []).length === 0 ? (
                   <Stack

@@ -26,12 +26,12 @@ import {
   absoluteRouteMap,
   PLUGIN_API_VERSION,
   PLUGIN_MOUNT_POINTS,
+  type PluginActivationState,
   type PluginManifest,
   type ResourceSummaryState,
 } from "@agent-management-platform/types";
-import { comingSoon } from "@agent-management-platform/views";
 import { generatePath, useParams } from "react-router-dom";
-import { useListEvaluators } from "@agent-management-platform/api-client";
+import { useListEvaluators, useUIManifest } from "@agent-management-platform/api-client";
 
 // Route-map shorthands (absolute paths, used for both routes and links).
 const orgNav = absoluteRouteMap.children.org.children;
@@ -41,11 +41,22 @@ const evaluators = orgNav.evaluators;
 // Monitor pages live under environment/:envId/evaluation/monitor.
 const monitor = agentNav.environment.children.evaluation.children.monitor;
 
+/** Whether the server's observability module, which serves evaluators and monitors, is on. */
+function useObservabilityModule(): PluginActivationState {
+  const { data, isLoading } = useUIManifest();
+  if (isLoading) return undefined;
+  return data?.modules.some((m) => m.name === "observability") ?? false;
+}
+
+const useEvaluatorAccess = () => useFeatureAccess("evaluator_read");
+const useMonitorAccess = () => useFeatureAccess("monitor_read");
+
 const evaluatorRoute = (id: string, path: string, page: string) => ({
   type: "route" as const,
   id,
   level: "org" as const,
   path,
+  useActivation: useEvaluatorAccess,
   load: () =>
     import("./index").then((m) => ({
       default: m.metaData.pages.organization[page]!.component as ComponentType,
@@ -55,6 +66,7 @@ const evaluatorRoute = (id: string, path: string, page: string) => ({
 const monitorRoute = (id: string, path: string, page: string) => ({
   ...evaluatorRoute(id, path, page),
   level: "agent" as const,
+  useActivation: useMonitorAccess,
 });
 
 /** The organization overview's Evaluators card. */
@@ -73,6 +85,7 @@ export const evalPlugin: PluginManifest = {
   id: "eval",
   name: "Evaluation",
   apiVersion: PLUGIN_API_VERSION,
+  useActivation: useObservabilityModule,
   contributions: [
     {
       // Organization overview: the Evaluators card.
@@ -83,6 +96,7 @@ export const evalPlugin: PluginManifest = {
       description: "Checks that score your agents' traces, from built-in to your own.",
       icon: Code,
       useSummary: useEvaluatorsSummary,
+      useActivation: useEvaluatorAccess,
     },
     {
       // Agent overview, per environment: evaluation monitors and scores.
@@ -90,6 +104,7 @@ export const evalPlugin: PluginManifest = {
       id: "overview-monitors",
       mountPoint: PLUGIN_MOUNT_POINTS.agentOverviewEnvironment,
       order: 60,
+      useActivation: useMonitorAccess,
       load: () => import("./index").then((m) => ({ default: m.EnvMonitorsSection as ComponentType })),
     },
     evaluatorRoute("evaluators-page", evaluators.path, "evalEvaluators"),
@@ -138,31 +153,7 @@ export const evalPlugin: PluginManifest = {
       label: "Evaluators",
       icon: Code,
       route: orgNav.evaluators,
-      useActivation: () => useFeatureAccess("evaluator_read"),
-    },
-    {
-      // No org-wide Monitors page yet: a "Coming soon" page behind a locked menu item.
-      // While this plugin is off, the item instead says what to turn on.
-      type: "route",
-      id: "org-coming-soon-page",
-      placeholder: true,
-      level: "org",
-      path: orgNav.monitors.path,
-      // Imported statically: the shell already loads the views library, and a dynamic
-      // import() of that whole library splits it into chunks that load in a cycle.
-      load: () => Promise.resolve({ default: comingSoon("Monitors") }),
-    },
-    {
-      type: "nav-item",
-      id: "org-coming-soon-nav",
-      placeholder: true,
-      level: "org",
-      section: "evaluation",
-      order: 20,
-      label: "Monitors",
-      icon: MonitorCheck,
-      route: orgNav.monitors,
-      locked: true,
+      useActivation: useEvaluatorAccess,
     },
     {
       type: "agent-tab",
@@ -172,6 +163,7 @@ export const evalPlugin: PluginManifest = {
       label: "Monitors",
       icon: MonitorCheck,
       route: agentNav.environment.children.evaluation.children.monitor,
+      useActivation: useMonitorAccess,
     },
   ],
 };

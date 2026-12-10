@@ -63,6 +63,7 @@ import {
   computeLevelSummaries,
   getMean,
 } from "./utils/monitorScoreUtils";
+import { useScoreAccess } from "./hooks/useScoreAccess";
 
 /** Guard a raw query-param value before treating it as a TraceListTimeRange. */
 function isValidTimeRange(value: string | null): value is TraceListTimeRange {
@@ -174,7 +175,6 @@ export const CompareMonitorComponent: React.FC = () => {
   );
   const { data: candidateMonitors } = useListMonitors(
     { orgName: orgId ?? "", projName: projectId ?? "", agentName: agentId ?? "" },
-    { environmentName: envId },
   );
   const otherMonitors = useMemo(
     () =>
@@ -249,6 +249,7 @@ export const CompareMonitorComponent: React.FC = () => {
   const { data: targetMonitor, isLoading: isTargetMonitorLoading } =
     useGetMonitor(targetParams);
 
+  const canReadScores = useScoreAccess();
   const sourceScoreQuery = useMemo(
     () => buildScoreQueryParams(sourceMonitor, sourceTimeRange),
     [sourceMonitor, sourceTimeRange],
@@ -259,9 +260,9 @@ export const CompareMonitorComponent: React.FC = () => {
   );
 
   const { data: sourceScores, isLoading: isSourceScoresLoading } =
-    useMonitorScores(sourceParams, sourceScoreQuery);
+    useMonitorScores(sourceParams, sourceScoreQuery, { enabled: canReadScores });
   const { data: targetScores, isLoading: isTargetScoresLoading } =
-    useMonitorScores(targetParams, targetScoreQuery);
+    useMonitorScores(targetParams, targetScoreQuery, { enabled: canReadScores });
 
   const isLoading =
     isSourceMonitorLoading ||

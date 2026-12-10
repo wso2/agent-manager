@@ -25,7 +25,6 @@ export const MONITOR_DESCRIPTION_MAX_LENGTH = 512;
 
 import type {
   MonitorEvaluator,
-  MonitorLLMProviderRef,
   MonitorType,
 } from "@agent-management-platform/types";
 
@@ -33,10 +32,6 @@ const evaluatorSchema: z.ZodType<MonitorEvaluator> = z.object({
   identifier: z.string().trim().min(1, "Evaluator identifier is required"),
   displayName: z.string().trim().min(1, "Evaluator display name is required"),
   config: z.record(z.string(), z.unknown()).optional(),
-});
-
-const monitorLLMProviderRefSchema: z.ZodType<MonitorLLMProviderRef> = z.object({
-  providerName: z.string().trim().min(1, "Provider name is required"),
 });
 
 export const createMonitorSchema = z
@@ -59,7 +54,6 @@ export const createMonitorSchema = z
       .trim()
       .max(MONITOR_DESCRIPTION_MAX_LENGTH, `Description cannot exceed ${MONITOR_DESCRIPTION_MAX_LENGTH} characters`)
       .optional(),
-    environmentName: z.string().trim().min(1, "Environment is required"),
     type: z.enum(["past", "future"]) as z.ZodType<MonitorType>,
     traceStart: z.date().nullable().optional(),
     traceEnd: z.date().nullable().optional(),
@@ -99,7 +93,6 @@ export const createMonitorSchema = z
     evaluators: z
       .array(evaluatorSchema)
       .min(1, "Select at least one evaluator"),
-    llmProvider: monitorLLMProviderRefSchema.optional(),
   })
   .superRefine((value, ctx) => {
     if (value.type !== "past") {
