@@ -26,14 +26,16 @@ import type {
   ListEvaluatorsPathParams,
   UpdateCustomEvaluatorRequest,
 } from "@agent-management-platform/types";
-import { encodeRequired, httpDELETE, httpGET, httpPOST, httpPUT, SERVICE_BASE } from "../../shared/utils";
+import { encodeRequired, httpDELETE, httpGET, httpPOST, httpPUT, moduleBase } from "../../shared/utils";
+
+/** The observability module's evaluators; the organization comes from the token. */
+const EVALUATORS = `${moduleBase("observability")}/evaluators`;
 
 export async function listEvaluators(
-  params: ListEvaluatorsPathParams,
+  _params: ListEvaluatorsPathParams,
   query?: EvaluatorListQuery,
   getToken?: () => Promise<string>
 ): Promise<EvaluatorListResponse> {
-  const org = encodeRequired(params.orgName, "orgName");
   const token = getToken ? await getToken() : undefined;
 
   const searchParams: Record<string, string> = {};
@@ -58,11 +60,10 @@ export async function listEvaluators(
     }
   }
 
-  const res = await httpGET(`${SERVICE_BASE}/orgs/${org}/evaluators`, {
+  const res = await httpGET(EVALUATORS, {
     searchParams: Object.keys(searchParams).length > 0 ? searchParams : undefined,
     token,
   });
-  if (!res.ok) throw await res.json();
   return res.json();
 }
 
@@ -70,46 +71,19 @@ export async function getEvaluator(
   params: GetEvaluatorPathParams,
   getToken?: () => Promise<string>
 ): Promise<EvaluatorResponse> {
-  const org = encodeRequired(params.orgName, "orgName");
-  const evaluatorId = encodeRequired(params.evaluatorId, "evaluatorId");
+  const identifier = encodeRequired(params.evaluatorId, "evaluatorId");
   const token = getToken ? await getToken() : undefined;
-
-  const res = await httpGET(
-    `${SERVICE_BASE}/orgs/${org}/evaluators/${evaluatorId}`,
-    { token }
-  );
-  if (!res.ok) throw await res.json();
+  const res = await httpGET(`${EVALUATORS}/${identifier}`, { token });
   return res.json();
 }
 
 export async function createCustomEvaluator(
-  params: ListEvaluatorsPathParams,
+  _params: ListEvaluatorsPathParams,
   body: CreateCustomEvaluatorRequest,
   getToken?: () => Promise<string>
 ): Promise<EvaluatorResponse> {
-  const org = encodeRequired(params.orgName, "orgName");
   const token = getToken ? await getToken() : undefined;
-
-  const res = await httpPOST(`${SERVICE_BASE}/orgs/${org}/evaluators/custom`, body, {
-    token,
-  });
-  if (!res.ok) throw await res.json();
-  return res.json();
-}
-
-export async function getCustomEvaluator(
-  params: CustomEvaluatorPathParams,
-  getToken?: () => Promise<string>
-): Promise<EvaluatorResponse> {
-  const org = encodeRequired(params.orgName, "orgName");
-  const identifier = encodeRequired(params.identifier, "identifier");
-  const token = getToken ? await getToken() : undefined;
-
-  const res = await httpGET(
-    `${SERVICE_BASE}/orgs/${org}/evaluators/custom/${identifier}`,
-    { token }
-  );
-  if (!res.ok) throw await res.json();
+  const res = await httpPOST(EVALUATORS, body, { token });
   return res.json();
 }
 
@@ -118,16 +92,9 @@ export async function updateCustomEvaluator(
   body: UpdateCustomEvaluatorRequest,
   getToken?: () => Promise<string>
 ): Promise<EvaluatorResponse> {
-  const org = encodeRequired(params.orgName, "orgName");
   const identifier = encodeRequired(params.identifier, "identifier");
   const token = getToken ? await getToken() : undefined;
-
-  const res = await httpPUT(
-    `${SERVICE_BASE}/orgs/${org}/evaluators/custom/${identifier}`,
-    body,
-    { token }
-  );
-  if (!res.ok) throw await res.json();
+  const res = await httpPUT(`${EVALUATORS}/${identifier}`, body, { token });
   return res.json();
 }
 
@@ -135,13 +102,7 @@ export async function deleteCustomEvaluator(
   params: CustomEvaluatorPathParams,
   getToken?: () => Promise<string>
 ): Promise<void> {
-  const org = encodeRequired(params.orgName, "orgName");
   const identifier = encodeRequired(params.identifier, "identifier");
   const token = getToken ? await getToken() : undefined;
-
-  const res = await httpDELETE(
-    `${SERVICE_BASE}/orgs/${org}/evaluators/custom/${identifier}`,
-    { token }
-  );
-  if (!res.ok) throw await res.json();
+  await httpDELETE(`${EVALUATORS}/${identifier}`, { token });
 }
