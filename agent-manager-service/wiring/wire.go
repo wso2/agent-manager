@@ -66,6 +66,7 @@ var clientProviderSet = wire.NewSet(
 	services.NewPlatformThunderSecretReader,
 	services.NewPlatformThunderURLReader,
 	ProvideEnvThunderResolverWithEndpoints,
+	services.NewMCPServerProbe,
 )
 
 var serviceProviderSet = wire.NewSet(
@@ -90,6 +91,7 @@ var serviceProviderSet = wire.NewSet(
 	services.NewEventDispatcherService,
 	services.NewLLMProviderTemplateService,
 	services.NewLLMProviderService,
+	services.NewMCPServerService,
 )
 
 var controllerProviderSet = wire.NewSet(
@@ -101,6 +103,7 @@ var controllerProviderSet = wire.NewSet(
 	controllers.NewEventsController,
 	controllers.NewLLMProviderTemplateController,
 	controllers.NewLLMProviderController,
+	controllers.NewMCPServerController,
 )
 
 var testClientProviderSet = wire.NewSet(
@@ -113,6 +116,7 @@ var testClientProviderSet = wire.NewSet(
 	services.NewPlatformThunderSecretReader,
 	services.NewPlatformThunderURLReader,
 	ProvideEnvThunderResolver,
+	ProvideTestMCPServerProbe,
 )
 
 // thunderProvisioningTestSet builds the provisioning service for
@@ -164,6 +168,7 @@ var repositoryProviderSet = wire.NewSet(
 	repositories.NewEventRepository,
 	repositories.NewLLMProviderTemplateRepo,
 	repositories.NewLLMProviderRepo,
+	repositories.NewMCPServerRepo,
 )
 
 // Test client providers
@@ -266,6 +271,14 @@ func ProvideTestOUHandleLookup(testClients TestClients, client thundersvc.Identi
 		return testClients.OUHandleLookup
 	}
 	return ProvideOUHandleLookup(client)
+}
+
+// ProvideTestMCPServerProbe uses the test's MCP server probe when it supplies one, and the server's otherwise.
+func ProvideTestMCPServerProbe(testClients TestClients) *services.MCPServerProbe {
+	if testClients.MCPServerProbe != nil {
+		return testClients.MCPServerProbe
+	}
+	return services.NewMCPServerProbe()
 }
 
 // ProvideOrgResolver creates the org resolver backed by Thunder, with a per-org OU ID cache.

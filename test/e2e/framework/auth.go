@@ -48,6 +48,7 @@ const ampScopes = "amp:agent:build amp:agent:create amp:agent:delete amp:agent:r
 	"amp:events:read amp:events:manage " +
 	"amp:llm_provider_template:create amp:llm_provider_template:delete amp:llm_provider_template:read amp:llm_provider_template:update " +
 	"amp:llm_provider:create amp:llm_provider:delete amp:llm_provider:read amp:llm_provider:update " +
+	"amp:mcp_server:create amp:mcp_server:delete amp:mcp_server:read amp:mcp_server:update " +
 	"amp:org:assign_role amp:org:invite_member amp:org:manage_idp amp:org:manage_service_account amp:org:modify_settings amp:org:remove_member amp:org:read " +
 	"amp:project:create amp:project:delete amp:project:read amp:project:update " +
 	"amp:role:create amp:role:delete amp:role:read amp:role:update " +

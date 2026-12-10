@@ -342,6 +342,18 @@ func (unimplementedCore) ListLLMProviders(context.Context, string) ([]modkit.LLM
 	return nil, modkit.ErrNotImplemented
 }
 
+func (unimplementedCore) GetMCPServer(context.Context, string, string) (modkit.MCPServer, error) {
+	return modkit.MCPServer{}, modkit.ErrNotImplemented
+}
+
+func (unimplementedCore) GetMCPServerByID(context.Context, string, string) (modkit.MCPServer, error) {
+	return modkit.MCPServer{}, modkit.ErrNotImplemented
+}
+
+func (unimplementedCore) ListMCPServers(context.Context, string) ([]modkit.MCPServer, error) {
+	return nil, modkit.ErrNotImplemented
+}
+
 func (unimplementedCore) ReadCredential(context.Context, modkit.CredentialRef) (string, error) {
 	return "", modkit.ErrNotImplemented
 }

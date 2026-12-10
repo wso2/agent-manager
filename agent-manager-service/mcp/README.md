@@ -63,13 +63,19 @@ That's it — Claude Code now sees the platform's tools alongside its own.
 | --- | --- |
 | `list_environments` | Paginated list of the org's environments (name, display name, production flag). Discovers valid names for tools that take an `environment` argument |
 
+### LLM providers and MCP servers
+
+| Tool | Purpose |
+| --- | --- |
+| `list_llm_providers`, `get_llm_provider` | The organization's LLM providers and one provider's details (upstream URL, whether a credential is set, models) |
+| `list_mcp_servers`, `get_mcp_server` | The organization's MCP servers and one server's details (upstream URL, whether a credential is set, MCP versions, tools, prompts and resources) |
+
 ### AI Gateway (`amp` only)
 
 The `ai-gateway` module adds these tools with `rt.MCPTool` while it is active. `amp-core` serves only the tools above.
 
 | Tool | Purpose |
 | --- | --- |
-| `list_llm_providers`, `get_llm_provider` | The organization's LLM providers and one provider's details |
 | `add_llm_provider_guardrails`, `remove_llm_provider_guardrail` | Add or remove guardrails on all of a provider's routes |
 | `list_llm_guardrails` | The guardrails the organization's gateways can enforce |
 | `add_llm_provider_to_catalog` | Put a provider back in the catalog so agents can be attached to it |

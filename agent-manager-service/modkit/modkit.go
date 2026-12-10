@@ -446,6 +446,24 @@ type LLMProvider struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
+// MCPServer is an MCP server: the upstream a gateway or any other module
+// sends MCP requests to, and what it offers, as fetch-server-info found it.
+type MCPServer struct {
+	ID          string   `json:"id"`
+	Handle      string   `json:"handle"`
+	DisplayName string   `json:"displayName"`
+	Description string   `json:"description,omitempty"`
+	Upstream    Upstream `json:"upstream"`
+	// SpecVersions are the MCP specification versions the server supports.
+	SpecVersions []string `json:"specVersions,omitempty"`
+	// Tools, Prompts and Resources are the server's lists, as its tools/list,
+	// prompts/list and resources/list returned them.
+	Tools     json.RawMessage `json:"tools,omitempty"`
+	Prompts   json.RawMessage `json:"prompts,omitempty"`
+	Resources json.RawMessage `json:"resources,omitempty"`
+	UpdatedAt time.Time       `json:"updatedAt"`
+}
+
 // Upstream is one endpoint of a provider or server: its URL (or a reference
 // to one) and how to authenticate to it. The credential itself stays in the
 // core; CoreAPI.ReadCredential reads it.
@@ -466,7 +484,8 @@ type CredentialRef struct {
 	Kind string `json:"kind,omitempty"`
 	// ID is the resource's id.
 	ID string `json:"id,omitempty"`
-	// Endpoint is the provider's endpoint, "main" or "sandbox".
+	// Endpoint is the provider's endpoint, "main" or "sandbox"; empty for an
+	// MCP server, which has one.
 	Endpoint string `json:"endpoint,omitempty"`
 }
 
@@ -505,6 +524,11 @@ type CoreAPI interface {
 	GetLLMProvider(ctx context.Context, orgID, handle string) (LLMProvider, error)
 	GetLLMProviderByID(ctx context.Context, orgID, id string) (LLMProvider, error)
 	ListLLMProviders(ctx context.Context, orgID string) ([]LLMProvider, error)
+	// GetMCPServer and GetMCPServerByID are the MCP server with the handle or
+	// the id; ListMCPServers lists the organization's, oldest first.
+	GetMCPServer(ctx context.Context, orgID, handle string) (MCPServer, error)
+	GetMCPServerByID(ctx context.Context, orgID, id string) (MCPServer, error)
+	ListMCPServers(ctx context.Context, orgID string) ([]MCPServer, error)
 	// ReadCredential returns the value of a credential an Upstream names.
 	// Every read is recorded in the audit trail as a credential read by the
 	// calling module, so a module reads it only when it needs the value, and

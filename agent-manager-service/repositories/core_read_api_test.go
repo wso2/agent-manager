@@ -366,6 +366,76 @@ func TestCoreReadAPILLMProviders(t *testing.T) {
 	assert.ErrorIs(t, err, modkit.ErrNotFound)
 }
 
+// Modules read an organization's MCP servers with the credential by reference only, and read it through the
+// core, which records the read; another organization's server or credential is not found.
+func TestCoreReadAPIMCPServers(t *testing.T) {
+	ctx := context.Background()
+	secrets := testSecrets(t)
+	records := &recordedAudit{}
+	api := NewCoreReadAPI(db.GetDB(), secrets, records)
+	servers := NewMCPServerRepo(db.GetDB(), secrets)
+	ou, other := newOrg(t), newOrg(t)
+	key := "Bearer mcp-key"
+	created, err := servers.Create(ctx, ou, MCPServerInput{
+		Handle: "weather", DisplayName: "Weather", Description: "Forecasts",
+		Upstream:     models.MCPServerUpstream{URL: "https://mcp.example.com/mcp", Auth: &models.MCPServerAuth{Type: "api-key", Header: "Authorization", Value: &key}},
+		SpecVersions: []string{"2025-06-18"},
+		Tools:        []byte(`[{"name":"forecast"}]`),
+	})
+	require.NoError(t, err)
+	_, err = servers.Create(ctx, ou, MCPServerInput{
+		Handle: "open", DisplayName: "Open", Upstream: models.MCPServerUpstream{URL: "https://open.example.com/mcp"},
+	})
+	require.NoError(t, err)
+
+	got, err := api.GetMCPServer(ctx, ou, "weather")
+	require.NoError(t, err)
+	assert.Equal(t, created.UUID, got.ID)
+	assert.Equal(t, "Forecasts", got.Description)
+	assert.Equal(t, "https://mcp.example.com/mcp", got.Upstream.URL)
+	assert.Equal(t, "api-key", got.Upstream.AuthType)
+	assert.Equal(t, "Authorization", got.Upstream.AuthHeader)
+	assert.Equal(t, modkit.CredentialRef{OrgID: ou, Kind: modkit.ResourceMCPServer, ID: created.UUID}, got.Upstream.Credential)
+	assert.Equal(t, []string{"2025-06-18"}, got.SpecVersions)
+	assert.JSONEq(t, `[{"name":"forecast"}]`, string(got.Tools))
+
+	byID, err := api.GetMCPServerByID(ctx, ou, created.UUID)
+	require.NoError(t, err)
+	assert.Equal(t, got, byID)
+	all, err := api.ListMCPServers(ctx, ou)
+	require.NoError(t, err)
+	require.Len(t, all, 2)
+	assert.Equal(t, got, all[0])
+	assert.True(t, all[1].Upstream.Credential.IsZero(), "a server without auth has no credential")
+
+	value, err := api.ReadCredential(ctx, got.Upstream.Credential)
+	require.NoError(t, err)
+	assert.Equal(t, key, value)
+	require.Len(t, records.events, 1, "the read is recorded")
+	assert.Equal(t, "mcp_server:credential_read", string(records.events[0].Action))
+	assert.Equal(t, "weather", records.events[0].ResourceName)
+
+	_, err = api.ReadCredential(ctx, all[1].Upstream.Credential)
+	assert.ErrorIs(t, err, modkit.ErrNotFound)
+	noCredential := got.Upstream.Credential
+	noCredential.ID = all[1].ID
+	_, err = api.ReadCredential(ctx, noCredential)
+	assert.ErrorIs(t, err, modkit.ErrNotFound, "a server without a credential")
+	foreignRef := got.Upstream.Credential
+	foreignRef.OrgID = other
+	_, err = api.ReadCredential(ctx, foreignRef)
+	assert.ErrorIs(t, err, modkit.ErrNotFound, "the credential under another organization")
+	_, err = api.ReadCredential(modkit.WithOrgID(ctx, other), got.Upstream.Credential)
+	assert.ErrorIs(t, err, modkit.ErrNotFound, "a request of another organization")
+	_, err = api.GetMCPServer(ctx, other, "weather")
+	assert.ErrorIs(t, err, modkit.ErrNotFound, "another organization's server")
+	_, err = api.GetMCPServerByID(ctx, ou, "not-a-uuid")
+	assert.ErrorIs(t, err, modkit.ErrNotFound)
+	theirs, err := api.ListMCPServers(ctx, other)
+	require.NoError(t, err)
+	assert.Empty(t, theirs)
+}
+
 // recordedAudit keeps the audit records written through it.
 type recordedAudit struct{ events []audit.Event }
 

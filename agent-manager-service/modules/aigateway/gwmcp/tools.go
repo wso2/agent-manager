@@ -42,13 +42,9 @@ type DeploymentToolsetHandler interface {
 }
 
 type LLMProviderToolsetHandler interface {
-	ListLLMProviders(ctx context.Context, ouID string, limit int, offset int) ([]*gwmodels.LLMProvider, int, error)
 	ListLLMGuardrails(ctx context.Context, ouID string, providerID string) (*gwmodels.LLMPolicyAvailabilityResponse, error)
 	// AddLLMProviderToCatalog puts a provider back in the catalog.
 	AddLLMProviderToCatalog(ctx context.Context, ouID string, providerID string) (*gwmodels.LLMProvider, error)
-	// GatewayEnvironmentIDs returns the UUIDs of the environments each gateway serves.
-	GatewayEnvironmentIDs(ctx context.Context, gatewayIDs []string) (map[string][]string, error)
-	GetLLMProvider(ctx context.Context, ouID string, providerID string) (*gwmodels.LLMProvider, []*gwmodels.Deployment, error)
 	// UpdateLLMProviderGuardrails reads the provider once, saves change(its guardrails) and redeploys it. An
 	// error from change is returned as is, and nothing is saved.
 	UpdateLLMProviderGuardrails(ctx context.Context, ouID string, providerID string, change func([]gwmodels.LLMPolicy) ([]gwmodels.LLMPolicy, error)) (*gwmodels.LLMProvider, []gwmodels.GatewayDeploymentResult, error)

@@ -112,6 +112,28 @@ CREATE TABLE llm_providers (
 );
 CREATE INDEX idx_llm_providers_org_id_template_handle ON llm_providers (org_id, template_handle);
 
+CREATE TABLE mcp_servers (
+    id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    handle VARCHAR(255) NOT NULL,
+    display_name VARCHAR(255) NOT NULL,
+    description VARCHAR(1024),
+    url VARCHAR(2048) NOT NULL,
+    auth_type VARCHAR(32),
+    auth_header VARCHAR(255),
+    secret_id UUID,
+    spec_versions JSONB,
+    tools JSONB,
+    prompts JSONB,
+    resources JSONB,
+    server_info JSONB,
+    created_by VARCHAR(255),
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mcp_servers PRIMARY KEY (id),
+    CONSTRAINT uq_mcp_servers_org_id_handle UNIQUE (org_id, handle)
+);
+
 CREATE TABLE secrets (
     id UUID NOT NULL,
     org_id UUID NOT NULL,

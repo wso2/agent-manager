@@ -362,3 +362,37 @@ func TestWithEvents_LLMProviderEventsCarryTheDocument(t *testing.T) {
 	assert.Equal(t, "llm_provider.deleted", pub.got[0].Name())
 	assert.Equal(t, "openai-main", pub.got[0].Subject)
 }
+
+// The core's MCP server routes raise mcp_server.* with the response as data: the server document, whose credential
+// the controller already redacts.
+func TestWithEvents_MCPServerEventsCarryTheDocument(t *testing.T) {
+	doc := `{"kind":"McpServer","metadata":{"name":"weather"},"spec":{"displayName":"Weather",` +
+		`"upstream":{"url":"https://mcp.example.com/mcp","auth":{"type":"api-key","header":"Authorization","value":"***REDACTED***"}}}}`
+	for _, tc := range []struct {
+		pattern, want string
+		status        int
+	}{
+		{"POST /mcp-servers", "mcp_server.created", http.StatusCreated},
+		{"PUT /mcp-servers/{mcpServerId}", "mcp_server.updated", http.StatusOK},
+	} {
+		pub := serveEvent(t, tc.pattern, map[string]string{"mcpServerId": "weather"},
+			func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(doc))
+			})
+		require.Len(t, pub.got, 1, tc.pattern)
+		e := pub.got[0]
+		assert.Equal(t, tc.want, e.Name())
+		assert.Equal(t, "weather", e.Subject)
+		data := e.Data.(map[string]any)
+		assert.Equal(t, "weather", data["metadata"].(map[string]any)["name"])
+		auth := data["spec"].(map[string]any)["upstream"].(map[string]any)["auth"].(map[string]any)
+		assert.Equal(t, "***REDACTED***", auth["value"])
+	}
+
+	pub := serveEvent(t, "DELETE /mcp-servers/{mcpServerId}", map[string]string{"mcpServerId": "weather"},
+		func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	require.Len(t, pub.got, 1)
+	assert.Equal(t, "mcp_server.deleted", pub.got[0].Name())
+	assert.Equal(t, "weather", pub.got[0].Subject)
+}

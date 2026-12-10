@@ -20,11 +20,8 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"sort"
 	"strings"
 	"unicode"
-
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwutil"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwaudit"
@@ -40,13 +37,6 @@ const (
 	guardrailPathAll = "/*"
 )
 
-type listLLMProvidersInput struct {
-	Limit  *int `json:"limit,omitempty"`
-	Offset *int `json:"offset,omitempty"`
-}
-type getLLMProviderInput struct {
-	ProviderID string `json:"provider_id"`
-}
 type addLLMProviderGuardrailsInput struct {
 	ProviderID string           `json:"provider_id"`
 	Guardrails []guardrailInput `json:"guardrails"`
@@ -83,10 +73,6 @@ type llmProviderItem struct {
 	// cannot be attached to.
 	InCatalog bool `json:"in_catalog"`
 }
-type listLLMProvidersOutput struct {
-	Total     int               `json:"total"`
-	Providers []llmProviderItem `json:"providers"`
-}
 type guardrailItem struct {
 	Name        string         `json:"name"`
 	Version     string         `json:"version"`
@@ -117,23 +103,6 @@ type guardrailRouteItem struct {
 	Methods []string       `json:"methods"`
 	Params  map[string]any `json:"params,omitempty"`
 }
-type providerGatewayDeploymentItem struct {
-	GatewayID string `json:"gateway_id"`
-	Status    string `json:"status,omitempty"`
-	// Environments are the names of the environments the gateway serves, the
-	// names attach_llm_provider_to_agent takes.
-	Environments []string `json:"environments"`
-}
-type getLLMProviderOutput struct {
-	llmProviderItem
-	Description    string                          `json:"description,omitempty"`
-	Version        string                          `json:"version,omitempty"`
-	UpstreamURL    string                          `json:"upstream_url,omitempty"`
-	UpstreamAuth   bool                            `json:"upstream_auth_configured"`
-	Guardrails     []providerGuardrailItem         `json:"guardrails"`
-	Deployments    []providerGatewayDeploymentItem `json:"deployments"`
-	ModelProviders []string                        `json:"model_providers,omitempty"`
-}
 type setGuardrailsOutput struct {
 	ProviderID  string                   `json:"provider_id"`
 	Guardrails  []providerGuardrailItem  `json:"guardrails"`
@@ -154,27 +123,6 @@ func guardrailSchema() map[string]any {
 }
 
 func (t *Tools) registerLLMProviderTools(reg Registrar) {
-	addTool(reg, toolDef{
-		Name: "list_llm_providers",
-		Description: "List the LLM providers configured in your organization. " +
-			"An LLM provider is an org-level connection to a model vendor (for example OpenAI) that agents reach through the AI gateway. " +
-			"Use a provider's `id` as the `provider_id` argument of attach_llm_provider_to_agent; only providers with `in_catalog` true can be attached.",
-		InputSchema: createSchema(map[string]any{
-			"limit":  intProperty(fmt.Sprintf("Optional. Max providers to return (default %d, min %d, max %d).", gwutil.DefaultLimit, gwutil.MinLimit, gwutil.MaxLimit)),
-			"offset": intProperty(fmt.Sprintf("Optional. Pagination offset (default %d, min %d).", gwutil.DefaultOffset, gwutil.MinOffset)),
-		}, nil),
-	}, gwaudit.LLMProviderRead, listLLMProviders(t.LLMProviders), gwperm.LLMProviderGatewayRead)
-
-	addTool(reg, toolDef{
-		Name: "get_llm_provider",
-		Description: "Get one LLM provider's details: its template, upstream URL, the guardrails enforced on it, " +
-			"and the gateways it is deployed to with each deployment's status and the environments that gateway serves. " +
-			"Use it to check a provider is deployed before attach_llm_provider_to_agent. Credentials are never returned.",
-		InputSchema: createSchema(map[string]any{
-			"provider_id": stringProperty("Required. LLM provider id from list_llm_providers."),
-		}, []string{"provider_id"}),
-	}, gwaudit.LLMProviderRead, getLLMProvider(t.LLMProviders, t.Core), gwperm.LLMProviderGatewayRead)
-
 	addTool(reg, toolDef{
 		Name: "add_llm_provider_guardrails",
 		Description: "Add guardrails to an existing LLM provider on all of its routes; they apply to every agent that uses it. " +
@@ -204,7 +152,7 @@ func (t *Tools) registerLLMProviderTools(reg Registrar) {
 	addTool(reg, toolDef{
 		Name: "add_llm_provider_to_catalog",
 		Description: "Put an LLM provider back in the catalog, so agents can be attached to it again with attach_llm_provider_to_agent. " +
-			"list_llm_providers shows `in_catalog`; a provider already in the catalog is left as it is. " +
+			"Its result shows `in_catalog`; a provider already in the catalog is left as it is. " +
 			"Taking a provider out of the catalog is done in the console.",
 		InputSchema: createSchema(map[string]any{
 			"provider_id": stringProperty("Required. LLM provider `id` from list_llm_providers."),
@@ -222,111 +170,6 @@ func (t *Tools) registerLLMProviderTools(reg Registrar) {
 			"name":        stringProperty("Optional. A guardrail name from an earlier call; returns only that guardrail, with its parameter schema."),
 		}, nil),
 	}, gwaudit.LLMProviderRead, listLLMGuardrails(t.LLMProviders), gwperm.LLMProviderGatewayRead)
-}
-
-func listLLMProviders(handler LLMProviderToolsetHandler) func(context.Context, listLLMProvidersInput) (any, error) {
-	return func(ctx context.Context, input listLLMProvidersInput) (any, error) {
-		limit, offset, err := resolvePagination(input.Limit, input.Offset)
-		if err != nil {
-			return nil, err
-		}
-		providers, total, err := handler.ListLLMProviders(ctx, modkit.OrgID(ctx), limit, offset)
-		if err != nil {
-			return nil, wrapToolError("list_llm_providers", err)
-		}
-		items := make([]llmProviderItem, 0, len(providers))
-		for _, p := range providers {
-			if p != nil {
-				items = append(items, toLLMProviderItem(p))
-			}
-		}
-		return listLLMProvidersOutput{Total: total, Providers: items}, nil
-	}
-}
-
-func getLLMProvider(handler LLMProviderToolsetHandler, core CoreReader) func(context.Context, getLLMProviderInput) (any, error) {
-	return func(ctx context.Context, input getLLMProviderInput) (any, error) {
-		providerID := strings.TrimSpace(input.ProviderID)
-		if providerID == "" {
-			return nil, fmt.Errorf("provider_id is required. Call list_llm_providers to see valid providers")
-		}
-		ouID := modkit.OrgID(ctx)
-		provider, deployments, err := handler.GetLLMProvider(ctx, ouID, providerID)
-		if err != nil {
-			return nil, wrapToolError("get_llm_provider", err)
-		}
-		if provider == nil {
-			return nil, fmt.Errorf("get_llm_provider: provider service returned an empty response")
-		}
-
-		cfg := provider.Configuration
-		out := getLLMProviderOutput{
-			llmProviderItem: toLLMProviderItem(provider),
-			Description:     provider.Description,
-			Version:         cfg.Version,
-			Guardrails:      toProviderGuardrailItems(cfg.Policies),
-			Deployments:     []providerGatewayDeploymentItem{},
-		}
-		// Only the redacted URL and whether auth is set: the auth value is the
-		// vendor key, and a URL can carry credentials of its own.
-		if cfg.Upstream != nil && cfg.Upstream.Main != nil {
-			out.UpstreamURL = redactURL(cfg.Upstream.Main.URL)
-			out.UpstreamAuth = cfg.Upstream.Main.Auth != nil
-		}
-		for _, d := range deployments {
-			// Archived rows are superseded history; showing them beside the live
-			// deployment on the same gateway reads as a half-deployed provider.
-			if d == nil || (d.Status != nil && *d.Status == gwmodels.DeploymentStatusArchived) {
-				continue
-			}
-			item := providerGatewayDeploymentItem{GatewayID: d.GatewayUUID.String(), Environments: []string{}}
-			if d.Status != nil {
-				item.Status = string(*d.Status)
-			}
-			out.Deployments = append(out.Deployments, item)
-		}
-		if err := nameDeploymentEnvironments(ctx, handler, core, ouID, out.Deployments); err != nil {
-			return nil, wrapToolError("get_llm_provider", err)
-		}
-		for _, mp := range provider.ModelProviders {
-			if mp.Name != "" {
-				out.ModelProviders = append(out.ModelProviders, mp.Name)
-			}
-		}
-		return out, nil
-	}
-}
-
-// nameDeploymentEnvironments fills in the environments each deployment's gateway
-// serves, by name, so a caller can pass them to attach_llm_provider_to_agent.
-// A name lookup that fails leaves the environment's UUID, as get_mcp_proxy does.
-func nameDeploymentEnvironments(
-	ctx context.Context, handler LLMProviderToolsetHandler, core CoreReader,
-	ouID string, deployments []providerGatewayDeploymentItem,
-) error {
-	if len(deployments) == 0 {
-		return nil
-	}
-	gatewayIDs := make([]string, 0, len(deployments))
-	for _, d := range deployments {
-		gatewayIDs = append(gatewayIDs, d.GatewayID)
-	}
-	envIDs, err := handler.GatewayEnvironmentIDs(ctx, gatewayIDs)
-	if err != nil {
-		return err
-	}
-	names := environmentNamesByUUID(ctx, core, ouID)
-	for i := range deployments {
-		for _, id := range envIDs[deployments[i].GatewayID] {
-			name := names[id]
-			if name == "" {
-				name = id
-			}
-			deployments[i].Environments = append(deployments[i].Environments, name)
-		}
-		sort.Strings(deployments[i].Environments)
-	}
-	return nil
 }
 
 func addLLMProviderGuardrails(handler LLMProviderToolsetHandler) func(context.Context, addLLMProviderGuardrailsInput) (any, error) {

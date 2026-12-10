@@ -149,7 +149,7 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	gwapi.RegisterInternalRoutes(gwapi.NewModuleInternalRouter(rt), gw)
 	(&gwmcp.Tools{
 		Deployments:  gwmcp.NewDeploymentHandler(gw.AgentGateway),
-		LLMProviders: gwmcp.NewLLMProviderHandler(gw.LLMProviderService, gw.LLMProviderDeploymentService, gw.PlatformGatewayService),
+		LLMProviders: gwmcp.NewLLMProviderHandler(gw.LLMProviderService, gw.LLMProviderDeploymentService),
 		MCPProxies:   gwmcp.NewMCPProxyHandler(gw.MCPProxyService),
 		AgentConfigs: gwmcp.NewAgentConfigHandler(gw.AgentConfigurationService),
 		Core:         rt.Core(),

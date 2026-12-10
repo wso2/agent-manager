@@ -104,6 +104,15 @@ resources:
       - { name: Read, handle: read, description: "View LLM providers" }
       - { name: Update, handle: update, description: "Update an LLM provider and its upstream credentials" }
       - { name: Delete, handle: delete, description: "Delete an LLM provider" }
+  - name: MCP Server
+    handle: mcp_server
+    parent: amp
+    description: MCP servers
+    actions:
+      - { name: Create, handle: create, description: "Register an MCP server, and fetch an MCP server's tools to do so" }
+      - { name: Read, handle: read, description: "View MCP servers" }
+      - { name: Update, handle: update, description: "Update an MCP server and its upstream credential" }
+      - { name: Delete, handle: delete, description: "Delete an MCP server" }
   - name: Events
     handle: events
     parent: amp

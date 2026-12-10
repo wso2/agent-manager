@@ -35,6 +35,7 @@ var PredefinedRolePermissions = map[string][]Permission{
 		AgentSuspend, AgentTokenManage,
 		LLMProviderTemplateCreate, LLMProviderTemplateRead, LLMProviderTemplateUpdate, LLMProviderTemplateDelete,
 		LLMProviderCreate, LLMProviderRead, LLMProviderUpdate, LLMProviderDelete,
+		MCPServerCreate, MCPServerRead, MCPServerUpdate, MCPServerDelete,
 		EventsRead, EventsManage,
 		RoleCreate, RoleRead, RoleUpdate, RoleDelete,
 		GroupCreate, GroupRead, GroupUpdate, GroupDelete,
@@ -47,7 +48,7 @@ var PredefinedRolePermissions = map[string][]Permission{
 		EnvironmentRead,
 		AgentCreate, AgentRead, AgentUpdate, AgentDelete, AgentBuild,
 		AgentSuspend, AgentTokenManage,
-		LLMProviderTemplateRead, LLMProviderRead,
+		LLMProviderTemplateRead, LLMProviderRead, MCPServerRead,
 		ProfileRead, ProfileUpdateAttributes,
 	},
 
@@ -58,6 +59,7 @@ var PredefinedRolePermissions = map[string][]Permission{
 		AgentRead, AgentBuild, AgentSuspend,
 		LLMProviderTemplateCreate, LLMProviderTemplateRead, LLMProviderTemplateUpdate, LLMProviderTemplateDelete,
 		LLMProviderCreate, LLMProviderRead, LLMProviderUpdate, LLMProviderDelete,
+		MCPServerCreate, MCPServerRead, MCPServerUpdate, MCPServerDelete,
 		ProfileRead, ProfileUpdateAttributes,
 	},
 
@@ -68,6 +70,7 @@ var PredefinedRolePermissions = map[string][]Permission{
 		AgentRead, AgentBuild, AgentSuspend,
 		LLMProviderTemplateCreate, LLMProviderTemplateRead, LLMProviderTemplateUpdate, LLMProviderTemplateDelete,
 		LLMProviderCreate, LLMProviderRead, LLMProviderUpdate, LLMProviderDelete,
+		MCPServerCreate, MCPServerRead, MCPServerUpdate, MCPServerDelete,
 		ProfileRead, ProfileUpdateAttributes,
 	},
 }

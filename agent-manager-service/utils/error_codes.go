@@ -53,4 +53,7 @@ const (
 	ErrCodeTemplateReadOnly = "TEMPLATE_READ_ONLY"
 	// ErrCodeTemplateInUse: an LLM provider template providers use cannot be deleted.
 	ErrCodeTemplateInUse = "TEMPLATE_IN_USE"
+	// ErrCodeMCPServerNotFound and ErrCodeMCPServerAlreadyExists: no MCP server with the handle, or one already.
+	ErrCodeMCPServerNotFound      = "MCP_SERVER_NOT_FOUND"
+	ErrCodeMCPServerAlreadyExists = "MCP_SERVER_ALREADY_EXISTS"
 )

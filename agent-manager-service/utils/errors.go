@@ -45,6 +45,13 @@ var (
 	ErrLLMProviderTemplateInUse = errors.New("the LLM provider template is in use")
 	ErrLLMProviderNotFound      = errors.New("LLM provider not found")
 	ErrLLMProviderExists        = errors.New("an LLM provider with this handle already exists")
+	ErrMCPServerNotFound        = errors.New("MCP server not found")
+	ErrMCPServerExists          = errors.New("an MCP server with this handle already exists")
+	// The answers of an MCP server probe that are the server's, or the probe limit's, not the caller's input.
+	ErrMCPServerUnreachable   = errors.New("MCP server URL is unreachable")
+	ErrMCPServerUnauthorized  = errors.New("MCP server unauthorized")
+	ErrMCPResponseTooLarge    = errors.New("MCP response body too large")
+	ErrTooManyMCPServerProbes = errors.New("too many MCP server probes in progress")
 
 	// ErrResourceBeingDeleted is returned when a create collides with a same-named
 	// resource that has been deleted but is still waiting on its cleanup finalizer.

@@ -165,6 +165,18 @@ func (c *Core) ListLLMProviders(_ context.Context, orgID string) ([]modkit.LLMPr
 	return append([]modkit.LLMProvider{}, c.providers[orgID]...), nil
 }
 
+func (c *Core) GetMCPServer(context.Context, string, string) (modkit.MCPServer, error) {
+	panic("gwtest.Core: GetMCPServer")
+}
+
+func (c *Core) GetMCPServerByID(context.Context, string, string) (modkit.MCPServer, error) {
+	panic("gwtest.Core: GetMCPServerByID")
+}
+
+func (c *Core) ListMCPServers(context.Context, string) ([]modkit.MCPServer, error) {
+	panic("gwtest.Core: ListMCPServers")
+}
+
 func (c *Core) ReadCredential(_ context.Context, ref modkit.CredentialRef) (string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

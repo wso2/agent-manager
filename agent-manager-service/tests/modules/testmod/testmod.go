@@ -110,7 +110,7 @@ func (module) Manifest() modkit.Manifest {
 		RoleGrants: map[string][]string{"Agent Manager Admin": {"widget:read", "widget:write"}},
 		Subscribes: []string{
 			modkit.EventAgentCreated, modkit.EventAgentDeleted, modkit.EventEnvironmentCreated,
-			modkit.EventLLMProviderUpdated, WidgetCreated,
+			modkit.EventLLMProviderUpdated, modkit.EventMCPServerUpdated, WidgetCreated,
 		},
 		Events: []modkit.EventType{
 			{Name: WidgetCreated, Description: "A widget was created."},
@@ -287,8 +287,8 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 			_ = json.Unmarshal(e.Data, &a)
 			subject = a.Name
 		}
-		if e.Type == modkit.EventLLMProviderUpdated {
-			// The provider's id from the event data.
+		if e.Type == modkit.EventLLMProviderUpdated || e.Type == modkit.EventMCPServerUpdated {
+			// The provider's or server's id from the event data.
 			var p struct {
 				ID string `json:"id"`
 			}
@@ -318,7 +318,8 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 			e.ID, e.Type, e.OrgID, subject).Error
 	}
 	for _, t := range []string{
-		modkit.EventAgentCreated, modkit.EventAgentDeleted, modkit.EventEnvironmentCreated, modkit.EventLLMProviderUpdated, WidgetCreated,
+		modkit.EventAgentCreated, modkit.EventAgentDeleted, modkit.EventEnvironmentCreated, modkit.EventLLMProviderUpdated,
+		modkit.EventMCPServerUpdated, WidgetCreated,
 	} {
 		rt.Subscribe(t, record)
 	}
@@ -510,6 +511,21 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"value": v, "id": p.ID})
+	})
+	// The credential of an MCP server, read through the core.
+	rt.Handle(http.MethodGet, "/mcp-credentials/{handle}", "widget:read", func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+		s, err := rt.Core().GetMCPServer(ctx, modkit.OrgID(ctx), r.PathValue("handle"))
+		if err != nil {
+			writeJSON(w, http.StatusNotFound, map[string]string{"message": err.Error()})
+			return
+		}
+		v, err := rt.Core().ReadCredential(ctx, s.Upstream.Credential)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"message": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"value": v, "id": s.ID})
 	})
 	rt.Handle(http.MethodPost, "/org", "widget:write", func(w http.ResponseWriter, r *http.Request) {
 		o, err := rt.Core().EnsureOrg(r.Context(), modkit.OrgID(r.Context()))

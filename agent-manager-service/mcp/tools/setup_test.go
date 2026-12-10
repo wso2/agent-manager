@@ -22,6 +22,7 @@ import (
 	"testing"
 
 	gomcp "github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 )
@@ -55,6 +56,8 @@ func setupTestServer(t *testing.T) (*gomcp.ClientSession, *MockToolsetHandler) {
 		ProjectToolset:     mock,
 		AgentToolset:       mock,
 		EnvironmentToolset: mock,
+		LLMProviderToolset: mock,
+		MCPServerToolset:   mock,
 	}
 	return setupTestServerWithToolsets(t, toolsets), mock
 }
@@ -109,7 +112,7 @@ type toolTestSpec struct {
 	name string
 
 	// Toolset group names, used by partial-registration tests
-	toolset string // "project", "agent" or "environment"
+	toolset string // "project", "agent", "environment", "llm_provider" or "mcp_server"
 
 	// Permissions the tool must declare via addTool. Required: the
 	// registration test fails any tool whose spec leaves this empty.
@@ -135,6 +138,7 @@ var allToolSpecs = func() []toolTestSpec {
 	specs = append(specs, projectToolSpecs()...)
 	specs = append(specs, agentToolSpecs()...)
 	specs = append(specs, environmentToolSpecs()...)
+	specs = append(specs, providerAndServerToolSpecs()...)
 	return specs
 }()
 

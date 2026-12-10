@@ -157,6 +157,31 @@ Unique: (org_id, handle). Index: (org_id, template_handle).
 
 - A create, update or delete raises `llm_provider.created|updated|deleted` for modules in the same transaction; a delete runs the modules' delete hooks for `llm_provider` and releases the provider's secrets.
 
+## MCP servers
+
+### mcp_servers
+
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| id | ID | no | PK |
+| org_id | ID | no | The organization's id; no foreign key. |
+| handle | short text (255) | no | Immutable. |
+| display_name | short text (255) | no | |
+| description | text (1024) | yes | |
+| url | text (2048) | no | The server's endpoint URL. |
+| auth_type | short text (32) | yes | `api-key` or `none`; null when the server takes no auth block. |
+| auth_header | short text (255) | yes | |
+| secret_id | ID | yes | The credential, a row of `secrets` (owner kind `mcp_server`), never the value. |
+| spec_versions | JSON | yes | The MCP versions the server supports (dates). |
+| tools, prompts, resources | JSON | yes | What the server offers, as fetch-server-info found it and the caller kept it. |
+| server_info | JSON | yes | The server's info as it reported it. |
+| created_by | short text (255) | yes | |
+| created_at, updated_at | time | no | |
+
+Unique: (org_id, handle).
+
+- A create, update or delete raises `mcp_server.created|updated|deleted` for modules in the same transaction; a delete runs the modules' delete hooks for `mcp_server` and releases the server's secret.
+
 ## Agents and secrets
 
 Lite has external agents only. Runtime tables (build settings, builds, deployments, env vars, resources, health checks, instrumentation) are added later if hosted agents land in Lite.

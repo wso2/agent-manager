@@ -44,6 +44,9 @@ const (
 	// A module read the credential of an LLM provider's endpoint through the
 	// core, to call the provider with it.
 	ActionLLMProviderCredentialRead Action = "llm_provider:credential_read"
+	// A module read the credential of an MCP server through the core, to call
+	// the server with it.
+	ActionMCPServerCredentialRead Action = "mcp_server:credential_read"
 
 	ActionAgentIdentityProvision         Action = "agent-identity:provision"
 	ActionAgentIdentityRegenerateSecret  Action = "agent-identity:regenerate-secret"
@@ -84,6 +87,8 @@ const (
 	ActionAgentRead       Action = "agent:read"
 	ActionProjectRead     Action = "project:read"
 	ActionEnvironmentRead Action = "environment:read"
+	ActionLLMProviderRead Action = "llm_provider:read"
+	ActionMCPServerRead   Action = "mcp_server:read"
 
 	// Binding a model or MCP config to an agent; the REST routes are gated by
 	// agent:update alone, so that is the action they derive.
@@ -126,6 +131,7 @@ const (
 	ResourceEventDestination  = "event-destination"
 	ResourceEventSubscription = "event-subscription"
 	ResourceLLMProvider       = "llm-provider"
+	ResourceMCPServer         = "mcp-server"
 )
 
 // class, severity and permitted detail keys next to the action itself keeps the
@@ -175,6 +181,10 @@ func init() {
 	registerCredential(ActionLLMProviderCredentialRead, map[string]FieldKind{
 		"module":   KindName,
 		"upstream": KindEnum,
+	})
+
+	registerCredential(ActionMCPServerCredentialRead, map[string]FieldKind{
+		"module": KindName,
 	})
 
 	registerCredential(ActionAgentIdentityProvision, map[string]FieldKind{
@@ -304,6 +314,10 @@ func init() {
 	RegisterDetailSchema(ActionProjectRead, nil)
 	Register(ActionEnvironmentRead, ClassRead, SeverityInfo)
 	RegisterDetailSchema(ActionEnvironmentRead, nil)
+	Register(ActionLLMProviderRead, ClassRead, SeverityInfo)
+	RegisterDetailSchema(ActionLLMProviderRead, nil)
+	Register(ActionMCPServerRead, ClassRead, SeverityInfo)
+	RegisterDetailSchema(ActionMCPServerRead, nil)
 
 	Register(ActionAgentCreate, ClassConfig, SeverityNotice)
 	RegisterDetailSchema(ActionAgentCreate, map[string]FieldKind{

@@ -31,36 +31,6 @@ import (
 func llmProviderToolSpecs() []toolTestSpec {
 	return []toolTestSpec{
 		{
-			name:                "list_llm_providers",
-			toolset:             "llm-provider",
-			permissions:         []rbac.Permission{gwperm.LLMProviderGatewayRead},
-			descriptionKeywords: []string{"list", "provider"},
-			descriptionMinLen:   20,
-			optionalParams:      []string{"limit", "offset"},
-			testArgs:            map[string]any{},
-			expectedMethod:      "ListLLMProviders",
-			validateCall: func(t *testing.T, args []interface{}) {
-				if got := args[0]; got != testOrgName {
-					t.Errorf("ouID: got %v, want %q", got, testOrgName)
-				}
-			},
-		},
-		{
-			name:                "get_llm_provider",
-			toolset:             "llm-provider",
-			permissions:         []rbac.Permission{gwperm.LLMProviderGatewayRead},
-			descriptionKeywords: []string{"provider", "guardrail", "deployed"},
-			descriptionMinLen:   20,
-			requiredParams:      []string{"provider_id"},
-			testArgs:            map[string]any{"provider_id": testProviderID},
-			expectedMethod:      "GetLLMProvider",
-			validateCall: func(t *testing.T, args []interface{}) {
-				if got := args[1]; got != testProviderID {
-					t.Errorf("providerID: got %v, want %q", got, testProviderID)
-				}
-			},
-		},
-		{
 			name:                "add_llm_provider_guardrails",
 			toolset:             "llm-provider",
 			permissions:         []rbac.Permission{gwperm.LLMProviderGatewayUpdate},
@@ -250,11 +220,6 @@ func TestDetailToolsNeverReturnCredentials(t *testing.T) {
 		want []string
 	}{
 		{
-			"get_llm_provider",
-			map[string]any{"provider_id": testProviderID},
-			[]string{`"upstream_url":"https://api.openai.com/v1"`, `"upstream_auth_configured":true`, testGuardrailName, `"status":"DEPLOYED"`},
-		},
-		{
 			"get_mcp_proxy",
 			map[string]any{"proxy_id": testProxyID},
 			[]string{`"upstream_auth_configured":true`, `"tools":["search"]`, `"name":"` + testEnvName + `"`},
@@ -350,12 +315,6 @@ const (
 	credentialUpstreamURL = "https://user:" + urlSecret + "@upstream.example.com/v1?api-version=1&api-key=" + urlSecret
 )
 
-func (m credentialURLMock) GetLLMProvider(ctx context.Context, ouID string, providerID string) (*gwmodels.LLMProvider, []*gwmodels.Deployment, error) {
-	p, d, err := m.MockToolsetHandler.GetLLMProvider(ctx, ouID, providerID)
-	p.Configuration.Upstream.Main.URL = credentialUpstreamURL
-	return p, d, err
-}
-
 func (m credentialURLMock) GetMCPProxy(ctx context.Context, ouID string, proxyID string) (*gwmodels.MCPProxyDTO, error) {
 	p, err := m.MockToolsetHandler.GetMCPProxy(ctx, ouID, proxyID)
 	for i := range p.Endpoints {
@@ -370,8 +329,7 @@ func TestDetailToolsRedactUpstreamURLCredentials(t *testing.T) {
 		Core: mock, LLMProviders: mock, MCPProxies: mock,
 	})
 	for tool, args := range map[string]map[string]any{
-		"get_llm_provider": {"provider_id": testProviderID},
-		"get_mcp_proxy":    {"proxy_id": testProxyID},
+		"get_mcp_proxy": {"proxy_id": testProxyID},
 	} {
 		t.Run(tool, func(t *testing.T) {
 			res, err := session.CallTool(context.Background(), &gomcp.CallToolParams{Name: tool, Arguments: args})

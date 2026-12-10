@@ -1151,6 +1151,36 @@ func (e McpProxyScopeDocumentKind) Valid() bool {
 	}
 }
 
+// Defines values for McpServerDocumentApiVersion.
+const (
+	McpServerDocumentApiVersionAiControlPlaneChoreolabsComv1 McpServerDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+)
+
+// Valid indicates whether the value is a known member of the McpServerDocumentApiVersion enum.
+func (e McpServerDocumentApiVersion) Valid() bool {
+	switch e {
+	case McpServerDocumentApiVersionAiControlPlaneChoreolabsComv1:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for McpServerDocumentKind.
+const (
+	McpServer McpServerDocumentKind = "McpServer"
+)
+
+// Valid indicates whether the value is a known member of the McpServerDocumentKind enum.
+func (e McpServerDocumentKind) Valid() bool {
+	switch e {
+	case McpServer:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ModuleDisabledResponseCode.
 const (
 	ModuleDisabledResponseCodeModuleDisabled ModuleDisabledResponseCode = "module_disabled"
@@ -1285,13 +1315,13 @@ func (e SubscriptionPlanConditionType) Valid() bool {
 
 // Defines values for SubscriptionPlanDocumentApiVersion.
 const (
-	SubscriptionPlanDocumentApiVersionAiControlPlaneChoreolabsComv1 SubscriptionPlanDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+	AiControlPlaneChoreolabsComv1 SubscriptionPlanDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
 )
 
 // Valid indicates whether the value is a known member of the SubscriptionPlanDocumentApiVersion enum.
 func (e SubscriptionPlanDocumentApiVersion) Valid() bool {
 	switch e {
-	case SubscriptionPlanDocumentApiVersionAiControlPlaneChoreolabsComv1:
+	case AiControlPlaneChoreolabsComv1:
 		return true
 	default:
 		return false
@@ -3025,6 +3055,14 @@ type ExtractionIdentifier struct {
 // ExtractionIdentifierLocation Where to find the token information
 type ExtractionIdentifierLocation string
 
+// FetchMCPServerInfoRequest defines model for FetchMCPServerInfoRequest.
+type FetchMCPServerInfoRequest struct {
+	Auth *UpstreamAuth `json:"auth,omitempty"`
+
+	// Url MCP server endpoint URL
+	Url string `json:"url"`
+}
+
 // GatewayDocument A gateway as a document; metadata.name is its name, spec.displayName its label.
 type GatewayDocument struct {
 	ApiVersion GatewayDocumentApiVersion `json:"apiVersion"`
@@ -4083,6 +4121,16 @@ type MCPServerInfoFetchResponse struct {
 	Tools             *[]map[string]interface{} `json:"tools,omitempty"`
 }
 
+// MCPServerListResponse defines model for MCPServerListResponse.
+type MCPServerListResponse struct {
+	// Count Number of items in this page.
+	Count *int32              `json:"count,omitempty"`
+	List  []McpServerDocument `json:"list"`
+
+	// Pagination Where this page sits in the collection.
+	Pagination *Pagination `json:"pagination,omitempty"`
+}
+
 // McpProxyDocument An MCP proxy as a document; metadata.name is its handle, spec.displayName its label. Each endpoint is placed on the gateways in its spec.endpoints[].gateways, and status.gateways reports each placement with the endpoint it carries.
 type McpProxyDocument struct {
 	ApiVersion McpProxyDocumentApiVersion `json:"apiVersion"`
@@ -4176,6 +4224,60 @@ type McpProxySpec struct {
 
 	// Vhost Virtual host assigned to the MCP proxy
 	Vhost *string `json:"vhost,omitempty"`
+}
+
+// McpServerDocument An MCP server as a document; metadata.name is its handle, spec.displayName its label.
+type McpServerDocument struct {
+	ApiVersion McpServerDocumentApiVersion `json:"apiVersion"`
+
+	// Kind Must match the route; never ignored.
+	Kind McpServerDocumentKind `json:"kind"`
+
+	// Metadata Metadata of a document. A kind inside a project names its project in annotations.
+	Metadata DocumentMetadata `json:"metadata"`
+	Spec     McpServerSpec    `json:"spec"`
+
+	// Status Observed state of a kind that reports nothing else. Server-populated and ignored on input.
+	Status *DocumentStatus `json:"status,omitempty"`
+}
+
+// McpServerDocumentApiVersion defines model for McpServerDocument.ApiVersion.
+type McpServerDocumentApiVersion string
+
+// McpServerDocumentKind Must match the route; never ignored.
+type McpServerDocumentKind string
+
+// McpServerSpec defines model for McpServerSpec.
+type McpServerSpec struct {
+	// Description Description of the MCP server
+	Description *string `json:"description,omitempty"`
+
+	// DisplayName Display name of the MCP server
+	DisplayName string `json:"displayName"`
+
+	// McpSpecVersions MCP specification versions the server supports, for example from the supportedVersions of /mcp-servers/fetch-server-info. Each value is a date (YYYY-MM-DD).
+	McpSpecVersions *[]string `json:"mcpSpecVersions,omitempty"`
+
+	// Prompts The server's prompts, as prompts/list returns them
+	Prompts *[]map[string]interface{} `json:"prompts,omitempty"`
+
+	// Resources The server's resources, as resources/list returns them
+	Resources *[]map[string]interface{} `json:"resources,omitempty"`
+
+	// ServerInfo The server's info, as it reported it
+	ServerInfo *map[string]interface{} `json:"serverInfo,omitempty"`
+
+	// Tools The server's tools, as tools/list returns them
+	Tools    *[]map[string]interface{} `json:"tools,omitempty"`
+	Upstream McpServerUpstream         `json:"upstream"`
+}
+
+// McpServerUpstream defines model for McpServerUpstream.
+type McpServerUpstream struct {
+	Auth *UpstreamAuth `json:"auth,omitempty"`
+
+	// Url The MCP server's endpoint URL
+	Url string `json:"url"`
 }
 
 // ModuleDisabledResponse defines model for ModuleDisabledResponse.
@@ -5665,6 +5767,15 @@ type ListMCPProxiesParams struct {
 	Offset *int32 `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
+// ListMCPServersParams defines parameters for ListMCPServers.
+type ListMCPServersParams struct {
+	// Limit Maximum number of results to return
+	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Offset Number of results to skip
+	Offset *int32 `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
 // ListOrganizationsParams defines parameters for ListOrganizations.
 type ListOrganizationsParams struct {
 	// Limit Maximum number of results to return
@@ -5916,6 +6027,15 @@ type CreateMCPProxyScopeJSONRequestBody = McpProxyScopeDocument
 
 // UpdateMCPProxyScopeJSONRequestBody defines body for UpdateMCPProxyScope for application/json ContentType.
 type UpdateMCPProxyScopeJSONRequestBody = McpProxyScopeDocument
+
+// CreateMCPServerJSONRequestBody defines body for CreateMCPServer for application/json ContentType.
+type CreateMCPServerJSONRequestBody = McpServerDocument
+
+// FetchMCPServerInfoJSONRequestBody defines body for FetchMCPServerInfo for application/json ContentType.
+type FetchMCPServerInfoJSONRequestBody = FetchMCPServerInfoRequest
+
+// UpdateMCPServerJSONRequestBody defines body for UpdateMCPServer for application/json ContentType.
+type UpdateMCPServerJSONRequestBody = McpServerDocument
 
 // MintReadTokenJSONRequestBody defines body for MintReadToken for application/json ContentType.
 type MintReadTokenJSONRequestBody = ReadTokenRequest

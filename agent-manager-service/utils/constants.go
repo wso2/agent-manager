@@ -35,14 +35,15 @@ const (
 
 // Path parameter names used in HTTP routes
 const (
-	PathParamOrgName    = "orgName"
-	PathParamProjName   = "projName"
-	PathParamAgentName  = "agentName"
-	PathParamUserID     = "userID"
-	PathParamGroupID    = "groupID"
-	PathParamRoleID     = "roleID"
-	PathParamTemplateID = "templateId"
-	PathParamProviderID = "providerId"
+	PathParamOrgName     = "orgName"
+	PathParamProjName    = "projName"
+	PathParamAgentName   = "agentName"
+	PathParamUserID      = "userID"
+	PathParamGroupID     = "groupID"
+	PathParamRoleID      = "roleID"
+	PathParamTemplateID  = "templateId"
+	PathParamProviderID  = "providerId"
+	PathParamMCPServerID = "mcpServerId"
 )
 
 // QueryParamProject names the project on a route whose path does not carry it.
