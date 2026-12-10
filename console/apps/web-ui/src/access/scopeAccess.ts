@@ -51,8 +51,14 @@ const apiPortal = {
   update: { anyOf: [portalScope('api_portal', 'update')] },
   delete: { anyOf: [portalScope('api_portal', 'delete')] },
 };
-const evaluator = resource('evaluator');
-const monitor = resource('monitor');
+/** A resource of the observability module, whose scopes are amp:observability:<resource>:<action>. */
+const observabilityScope = (name: string, action: string) => `amp:observability:${name}:${action}`;
+const observabilityResource = (name: string) => ({
+  read: { anyOf: [observabilityScope(name, 'read')] },
+  write: { anyOf: ['create', 'update', 'delete'].map((action) => observabilityScope(name, action)) },
+});
+const evaluator = observabilityResource('evaluator');
+const monitor = observabilityResource('monitor');
 const idp = resource('identity_provider');
 const oauth2Key = resource('oauth2_key');
 const members = ['amp:org:invite_member', 'amp:org:remove_member'];
@@ -126,7 +132,11 @@ export const SCOPE_RULES: Record<keyof FeatureAccessConfig, ScopeRule> = {
   evaluator_write: evaluator.write,
   monitor_read: monitor.read,
   monitor_write: monitor.write,
-  monitor_execute: { anyOf: ['amp:monitor:execute'] },
+  monitor_execute: { anyOf: [observabilityScope('monitor', 'execute')] },
+  evaluator_write_code: { anyOf: [observabilityScope('evaluator', 'write_code')] },
+  judge_manage: { anyOf: [observabilityScope('judge', 'manage')] },
+  score_read: { anyOf: [observabilityScope('score', 'read')] },
+  trace_read: { anyOf: [observabilityScope('trace', 'read')] },
 
   // Cost management: cost read opens the dashboard, cost panels, budgets and prices. Each budget
   // action has its own scope, as for subscription plans: a role that may only update budgets

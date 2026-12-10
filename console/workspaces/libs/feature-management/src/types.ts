@@ -127,6 +127,14 @@ export interface FeatureAccessConfig {
   monitor_write: boolean;
   /** Start, stop and re-run monitors. */
   monitor_execute: boolean;
+  /** Create, change or delete custom code evaluators. */
+  evaluator_write_code: boolean;
+  /** Set the organization's LLM judge connection. */
+  judge_manage: boolean;
+  /** Read evaluation scores. */
+  score_read: boolean;
+  /** Read agents' traces. */
+  trace_read: boolean;
   member_read: boolean;
   /** Add or invite users to the organization. */
   member_invite: boolean;
