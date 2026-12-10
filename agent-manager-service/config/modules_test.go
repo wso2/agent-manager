@@ -17,6 +17,8 @@
 package config
 
 import (
+	"bytes"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
@@ -68,6 +70,34 @@ func TestModulesOnRejectsUnknown(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `unknown module "ai-gatway"`)
 	assert.Contains(t, err.Error(), "known: ai-gateway, ai-hub, observability")
+}
+
+// captureLogs sends slog's default logger to a buffer for the test.
+func captureLogs(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	return &buf
+}
+
+// A product module this binary doesn't have (amp-core reading the full
+// distribution's amp.yaml) is skipped with a warning; a typo is still an
+// error.
+func TestModulesOnSkipsModuleNotCompiledIn(t *testing.T) {
+	logs := captureLogs(t)
+	loadModules(t, "modules: [ai-gateway, observability]\n")
+	on, err := ModulesOn(nil, nil)
+	require.NoError(t, err)
+	assert.Empty(t, on)
+	assert.Contains(t, logs.String(), "ai-gateway")
+	assert.Contains(t, logs.String(), "observability")
+
+	loadModules(t, "modules: [ai-gateway, ai-gatway]\n")
+	_, err = ModulesOn(nil, nil)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `unknown module "ai-gatway"`)
 }
 
 func TestModulesEnvOverridesFile(t *testing.T) {
