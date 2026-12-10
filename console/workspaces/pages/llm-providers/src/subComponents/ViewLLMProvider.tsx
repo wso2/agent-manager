@@ -142,6 +142,15 @@ export const ViewLLMProvider: React.FC = () => {
     );
   }, [providerData?.template, templatesData?.templates]);
 
+  // A provider created before its template stored a spec has none of its own: show the template's.
+  const providerView = useMemo(
+    () =>
+      providerData && !providerData.openapi?.trim() && template?.openapi?.trim()
+        ? { ...providerData, openapi: template.openapi }
+        : providerData,
+    [providerData, template?.openapi],
+  );
+
   const templateLogoUrl = template?.metadata?.logoUrl;
   const templateDisplayName = template?.name ?? providerData?.template ?? "";
   const openapiSpecUrl = template?.metadata?.openapiSpecUrl;
@@ -239,7 +248,7 @@ export const ViewLLMProvider: React.FC = () => {
             {/* Overview tab */}
             <TabPanel value={tabIndex} index={0}>
               <LLMProviderOverviewTab
-                providerData={providerData}
+                providerData={providerView}
                 openapiSpecUrl={openapiSpecUrl}
                 orgName={orgId}
                 providerId={providerId}
@@ -257,7 +266,7 @@ export const ViewLLMProvider: React.FC = () => {
             {/* Connection tab */}
             <TabPanel value={tabIndex} index={1}>
               <LLMProviderConnectionTab
-                providerData={providerData}
+                providerData={providerView}
                 valuePrefix={authValuePrefix}
                 isLoading={isLoading}
                 onUpdate={updateProvider}
@@ -268,7 +277,7 @@ export const ViewLLMProvider: React.FC = () => {
             {/* Deployment tab */}
             <TabPanel value={tabIndex} index={2}>
               <LLMProviderDeploymentTab
-                providerData={providerData}
+                providerData={providerView}
                 orgName={orgId}
                 providerId={providerId}
                 isLoading={isLoading}
@@ -280,7 +289,7 @@ export const ViewLLMProvider: React.FC = () => {
             {/* Access Control tab */}
             <TabPanel value={tabIndex} index={3}>
               <LLMProviderAccessControlTab
-                providerData={providerData}
+                providerData={providerView}
                 openapiSpecUrl={openapiSpecUrl}
                 isLoading={isLoading}
                 onUpdate={updateProvider}
@@ -291,7 +300,7 @@ export const ViewLLMProvider: React.FC = () => {
             {/* Security tab */}
             <TabPanel value={tabIndex} index={4}>
               <LLMProviderSecurityTab
-                providerData={providerData}
+                providerData={providerView}
                 isLoading={isLoading}
                 onUpdate={updateProvider}
                 isUpdating={isUpdating}
@@ -301,7 +310,7 @@ export const ViewLLMProvider: React.FC = () => {
             {/* API Keys tab */}
             <TabPanel value={tabIndex} index={5}>
               <LLMProviderAPIKeysTab
-                providerData={providerData}
+                providerData={providerView}
                 orgName={orgId}
                 providerId={providerId}
                 isLoading={isLoading}
@@ -314,7 +323,7 @@ export const ViewLLMProvider: React.FC = () => {
             {/* Rate Limiting tab */}
             <TabPanel value={tabIndex} index={6}>
               <LLMProviderRateLimitingTab
-                providerData={providerData}
+                providerData={providerView}
                 openapiSpecUrl={openapiSpecUrl}
                 isLoading={isLoading}
                 onUpdate={updateProvider}
@@ -325,7 +334,7 @@ export const ViewLLMProvider: React.FC = () => {
             {/* Guardrails tab */}
             <TabPanel value={tabIndex} index={7}>
               <LLMProviderGuardrailsTab
-                providerData={providerData}
+                providerData={providerView}
                 openapiSpecUrl={openapiSpecUrl}
                 isLoading={isLoading}
                 error={providerError instanceof Error ? providerError :
@@ -346,7 +355,7 @@ export const ViewLLMProvider: React.FC = () => {
             {/* Models tab */}
             {/* <TabPanel value={tabIndex} index={9}>
               <LLMProviderModelsTab
-                providerData={providerData}
+                providerData={providerView}
                 isLoading={isLoading}
                 error={providerError}
               />

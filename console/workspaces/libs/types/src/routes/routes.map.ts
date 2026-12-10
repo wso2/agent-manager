@@ -176,6 +176,22 @@ export const rootRouteMap: AppRoute = {
                                 },
                             },
                         },
+                        llmProviderTemplates: {
+                            path: 'llm-provider-templates',
+                            index: true,
+                            children: {
+                                create: {
+                                    path: 'create',
+                                    index: true,
+                                    children: {},
+                                },
+                                detail: {
+                                    path: ':templateId',
+                                    index: true,
+                                    children: {},
+                                },
+                            },
+                        },
                     },
                 },
                 mcpProxies: {

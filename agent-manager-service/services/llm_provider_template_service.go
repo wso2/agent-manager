@@ -173,7 +173,7 @@ func (s *LLMProviderTemplateService) Get(ouID, templateID string) (*models.LLMPr
 }
 
 // GetCustomTemplateManifest renders an organization's custom template as the gateway's LlmProviderTemplate
-// manifest. 
+// manifest.
 func (s *LLMProviderTemplateService) GetCustomTemplateManifest(ouID, templateID string) (string, error) {
 	if templateID == "" {
 		return "", utils.ErrInvalidInput
@@ -305,6 +305,9 @@ func (s *LLMProviderTemplateService) serializeConfiguration(template *models.LLM
 	if template.ResponseModel != nil {
 		config["responseModel"] = template.ResponseModel
 	}
+	if template.OpenAPISpec != "" {
+		config["openapi"] = template.OpenAPISpec
+	}
 
 	configJSON, err := json.Marshal(config)
 	if err != nil {
@@ -329,6 +332,7 @@ func (s *LLMProviderTemplateService) deserializeConfiguration(template *models.L
 		RemainingTokens  *models.ExtractionIdentifier        `json:"remainingTokens,omitempty"`
 		RequestModel     *models.ExtractionIdentifier        `json:"requestModel,omitempty"`
 		ResponseModel    *models.ExtractionIdentifier        `json:"responseModel,omitempty"`
+		OpenAPISpec      string                              `json:"openapi,omitempty"`
 	}
 
 	if err := json.Unmarshal([]byte(template.Configuration), &config); err != nil {
@@ -342,6 +346,7 @@ func (s *LLMProviderTemplateService) deserializeConfiguration(template *models.L
 	template.RemainingTokens = config.RemainingTokens
 	template.RequestModel = config.RequestModel
 	template.ResponseModel = config.ResponseModel
+	template.OpenAPISpec = config.OpenAPISpec
 
 	return nil
 }

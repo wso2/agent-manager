@@ -27,7 +27,7 @@ import {
   ListSubheader,
   Typography,
 } from "@wso2/oxygen-ui";
-import { Folder, Shield, Users } from "@wso2/oxygen-ui-icons-react";
+import { Folder, LayoutTemplate, Shield, Users } from "@wso2/oxygen-ui-icons-react";
 import {
   generatePath,
   matchPath,
@@ -36,7 +36,11 @@ import {
   Link,
 } from "react-router-dom";
 import { PageLayout } from "@agent-management-platform/views";
-import { settingsRoute, useIdentityVisibility } from "./settingsRoutes";
+import {
+  settingsRoute,
+  useCanReadLLMProviderTemplates,
+  useIdentityVisibility,
+} from "./settingsRoutes";
 
 interface SubNavItem {
   label: string;
@@ -61,6 +65,7 @@ export const SettingsLayout: React.FC<{ children: ReactNode }> = ({
   const { orgId } = useParams<{ orgId: string }>();
   const { pathname } = useLocation();
   const identityVisibility = useIdentityVisibility();
+  const canReadTemplates = useCanReadLLMProviderTemplates();
 
   const identityNode = settingsRoute.children.identities.children;
 
@@ -90,16 +95,31 @@ export const SettingsLayout: React.FC<{ children: ReactNode }> = ({
     });
   }
 
-  const sections: SubNavSection[] = userMgmtItems.length > 0
-    ? [{ title: "User management", items: userMgmtItems }]
-    : [];
+  const sections: SubNavSection[] = [];
+  if (userMgmtItems.length > 0) {
+    sections.push({ title: "User management", items: userMgmtItems });
+  }
+  if (canReadTemplates) {
+    const templatesNode = settingsRoute.children.llmProviderTemplates;
+    sections.push({
+      title: "AI gateway",
+      items: [
+        {
+          label: "LLM templates",
+          href: generatePath(templatesNode.path, { orgId }),
+          wildPath: templatesNode.wildPath,
+          icon: <LayoutTemplate size={18} />,
+        },
+      ],
+    });
+  }
 
   return (
     <PageLayout title="Settings" disableIcon>
       <Card sx={{ display: "flex", overflow: "hidden", minHeight: "calc(70vh - 64px)" }}>
         <Box
           component="nav"
-          sx={{ width: 200, flexShrink: 0, overflowY: "auto", p: 2 }}
+          sx={{ width: 240, flexShrink: 0, overflowY: "auto", p: 2 }}
         >
           {sections.map((section) => (
             <List

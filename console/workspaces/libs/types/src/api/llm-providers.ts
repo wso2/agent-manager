@@ -59,6 +59,8 @@ export interface LLMProviderTemplateResponse {
   remainingTokens?: ExtractionIdentifier;
   requestModel?: ExtractionIdentifier;
   responseModel?: ExtractionIdentifier;
+  /** OpenAPI spec (YAML or JSON) uploaded with the template; copied into providers created from it. */
+  openapi?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -81,6 +83,7 @@ export interface CreateLLMProviderTemplateRequest {
   remainingTokens?: ExtractionIdentifier;
   requestModel?: ExtractionIdentifier;
   responseModel?: ExtractionIdentifier;
+  openapi?: string;
 }
 
 export interface UpdateLLMProviderTemplateRequest {
@@ -93,6 +96,7 @@ export interface UpdateLLMProviderTemplateRequest {
   remainingTokens?: ExtractionIdentifier;
   requestModel?: ExtractionIdentifier;
   responseModel?: ExtractionIdentifier;
+  openapi?: string;
 }
 
 export type ListLLMProviderTemplatesPathParams = OrgPathParams;

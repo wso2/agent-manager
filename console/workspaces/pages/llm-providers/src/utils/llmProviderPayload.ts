@@ -51,6 +51,7 @@ export function mapLLMProviderTemplatesToCards(
       authType: t.metadata?.auth?.type,
       authHeader: t.metadata?.auth?.header,
       authValuePrefix: t.metadata?.auth?.valuePrefix,
+      openapi: t.openapi,
     })) ?? []
   );
 }
@@ -119,6 +120,8 @@ export function buildCreateLLMProviderRequest(
           }
         : undefined,
     description: values.description?.trim() || undefined,
+    // As in AI Workspace, a provider keeps its own copy of the spec uploaded with its template.
+    openapi: selectedTemplate?.openapi?.trim() ? selectedTemplate.openapi : undefined,
     security: values.apiKey
       ? {
           enabled: true,

@@ -30,6 +30,8 @@ type UpdateLLMProviderTemplateRequest struct {
 	RemainingTokens  *ExtractionIdentifier        `json:"remainingTokens,omitempty"`
 	RequestModel     *ExtractionIdentifier        `json:"requestModel,omitempty"`
 	ResponseModel    *ExtractionIdentifier        `json:"responseModel,omitempty"`
+	// OpenAPI specification of the provider's API (YAML or JSON), kept with the template and copied into each provider created from it
+	Openapi *string `json:"openapi,omitempty"`
 }
 
 // NewUpdateLLMProviderTemplateRequest instantiates a new UpdateLLMProviderTemplateRequest object
@@ -337,6 +339,38 @@ func (o *UpdateLLMProviderTemplateRequest) SetResponseModel(v ExtractionIdentifi
 	o.ResponseModel = &v
 }
 
+// GetOpenapi returns the Openapi field value if set, zero value otherwise.
+func (o *UpdateLLMProviderTemplateRequest) GetOpenapi() string {
+	if o == nil || IsNil(o.Openapi) {
+		var ret string
+		return ret
+	}
+	return *o.Openapi
+}
+
+// GetOpenapiOk returns a tuple with the Openapi field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *UpdateLLMProviderTemplateRequest) GetOpenapiOk() (*string, bool) {
+	if o == nil || IsNil(o.Openapi) {
+		return nil, false
+	}
+	return o.Openapi, true
+}
+
+// HasOpenapi returns a boolean if a field has been set.
+func (o *UpdateLLMProviderTemplateRequest) HasOpenapi() bool {
+	if o != nil && !IsNil(o.Openapi) {
+		return true
+	}
+
+	return false
+}
+
+// SetOpenapi gets a reference to the given string and assigns it to the Openapi field.
+func (o *UpdateLLMProviderTemplateRequest) SetOpenapi(v string) {
+	o.Openapi = &v
+}
+
 func (o UpdateLLMProviderTemplateRequest) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -373,6 +407,9 @@ func (o UpdateLLMProviderTemplateRequest) ToMap() (map[string]interface{}, error
 	}
 	if !IsNil(o.ResponseModel) {
 		toSerialize["responseModel"] = o.ResponseModel
+	}
+	if !IsNil(o.Openapi) {
+		toSerialize["openapi"] = o.Openapi
 	}
 	return toSerialize, nil
 }

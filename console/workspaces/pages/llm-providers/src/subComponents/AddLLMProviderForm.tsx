@@ -71,6 +71,10 @@ export type TemplateCard = {
    */
   authType?: string;
   /**
+   * OpenAPI spec stored on the template, copied into the new provider.
+   */
+  openapi?: string;
+  /**
    * Auth header from template metadata (e.g., "Authorization").
    */
   authHeader?: string;

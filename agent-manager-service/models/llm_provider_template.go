@@ -45,6 +45,9 @@ type LLMProviderTemplate struct {
 	RemainingTokens  *ExtractionIdentifier        `gorm:"-" json:"remainingTokens,omitempty"`
 	RequestModel     *ExtractionIdentifier        `gorm:"-" json:"requestModel,omitempty"`
 	ResponseModel    *ExtractionIdentifier        `gorm:"-" json:"responseModel,omitempty"`
+	// OpenAPISpec is the provider API's OpenAPI document (YAML or JSON), stored inline so a template made from an
+	// uploaded file can hand its spec to the providers created from it. Authoring data only: never sent to gateways.
+	OpenAPISpec string `gorm:"-" json:"openapi,omitempty"`
 }
 
 // TableName returns the table name for the LLMProviderTemplate model

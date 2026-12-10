@@ -31,6 +31,12 @@ export interface IdentityVisibility {
   groups: boolean;
 }
 
+/** Whether the user can open the LLM provider templates settings. */
+export function useCanReadLLMProviderTemplates(): boolean {
+  const { hasAccess } = useFeatureManagement();
+  return hasAccess("llm_provider_template_read");
+}
+
 /** Which identity settings tabs the user can open, from the shared feature access. */
 export function useIdentityVisibility(): IdentityVisibility {
   const { hasAccess } = useFeatureManagement();

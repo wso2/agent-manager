@@ -21087,6 +21087,10 @@ components:
           $ref: "#/components/schemas/ExtractionIdentifier"
         responseModel:
           $ref: "#/components/schemas/ExtractionIdentifier"
+        openapi:
+          type: string
+          description: OpenAPI specification of the provider's API (YAML or JSON), kept with the template and copied into each provider created from it
+          maxLength: 10485760
 
     UpdateLLMProviderTemplateRequest:
       type: object
@@ -21115,6 +21119,10 @@ components:
           $ref: "#/components/schemas/ExtractionIdentifier"
         responseModel:
           $ref: "#/components/schemas/ExtractionIdentifier"
+        openapi:
+          type: string
+          description: OpenAPI specification of the provider's API (YAML or JSON), kept with the template and copied into each provider created from it
+          maxLength: 10485760
 
     LLMProviderTemplateResponse:
       type: object
@@ -21160,6 +21168,10 @@ components:
           $ref: "#/components/schemas/ExtractionIdentifier"
         responseModel:
           $ref: "#/components/schemas/ExtractionIdentifier"
+        openapi:
+          type: string
+          description: OpenAPI specification of the provider's API (YAML or JSON), kept with the template and copied into each provider created from it
+          maxLength: 10485760
         createdAt:
           type: string
           format: date-time
