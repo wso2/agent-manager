@@ -169,7 +169,7 @@ const coreModule: UIModuleManifest = {
   ],
 };
 
-// A non-core module the server manifest leaves out: its menu items stay, locked.
+// A non-core module whose server module is off: its menu items stay, locked.
 const offModule: UIModuleManifest = {
   id: "observability",
   name: "Observability",

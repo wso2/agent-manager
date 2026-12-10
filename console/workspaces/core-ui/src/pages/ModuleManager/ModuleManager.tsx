@@ -59,7 +59,7 @@ const isInstalled = (module: UIModuleStatus) => {
   return state === "installed" || state === "built-in";
 };
 
-/** Can be installed: not installed, and not left out by the server UI manifest. */
+/** Can be installed: not installed, and its server module is not off. */
 const isAvailable = (module: UIModuleStatus) =>
   !isInstalled(module) && marketplaceState(module) !== "turned-off";
 

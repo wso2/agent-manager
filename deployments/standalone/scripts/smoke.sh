@@ -6,8 +6,8 @@
 # amp is the full stack (`make up`), amp-core the core binary without the AI
 # Gateway (`make up-core`), and amp-off the full stack with every module off
 # (AMP_MODULES=none), which must look like amp-core. The checks cover sign-in, the core API, which
-# routes each distribution serves, the console the API serves and the UI
-# manifest. --no-console skips the console files, for an
+# routes each distribution serves, the console the API serves and the
+# modules GET /api/v1/config lists. --no-console skips the console files, for an
 # image built with CONSOLE=none.
 #
 # Settings come from the environment, else from .env next to the compose

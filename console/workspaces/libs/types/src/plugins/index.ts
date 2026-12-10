@@ -406,7 +406,7 @@ export interface PluginManifest {
   useActivation?: PluginActivationHook;
   /**
    * What the plugin's pages need to run. In a module that isn't core, a plugin the
-   * server's UI manifest leaves out keeps its nav items in the menu, locked; choosing one
+   * server's modules list turns off keeps its nav items in the menu, locked; choosing one
    * opens a dialog that says this. Defaults to the plugin's module, by its display name
    * (or, when the module is on and only this plugin's pages are left out, to a message
    * that the page itself is not enabled). Set it when another server module serves the

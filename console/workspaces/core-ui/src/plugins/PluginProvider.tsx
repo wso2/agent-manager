@@ -369,9 +369,9 @@ function installPhaseOf(
 
 /**
  * What a plugin the server's modules list turns off asks for: the module its `requires`
- * names, else its own module. The manifest lists only the pages the user may open, so
- * when that module is on anyway the page is marked `pageOnly`: it is turned off or not
- * this user's to see, and enabling the module would change nothing.
+ * names, else its own module. When the module `requires` names is on anyway (the plugin's
+ * own server module is off), the page is marked `pageOnly`: enabling the named module
+ * would change nothing.
  */
 function unlistedRequirement(
   plugin: PluginManifest,

@@ -17,8 +17,8 @@
  */
 
 // ACP Core UI module. Lists the module's page plugins; the console registers
-// modules, and the server turns a whole module or a single page on or
-// off (GET /api/v1/ui-manifest).
+// modules and runs a module's pages while its server module is on
+// (GET /api/v1/config lists the modules that are on).
 //
 // Import only each page package's `/plugin` entry: the package root pulls in
 // its page components and would put them in the shell's main chunk.
@@ -42,7 +42,7 @@ export const acpCoreModule: UIModuleManifest = {
     "Overview, project and agent listings, create flows (including externally-hosted " +
     "agents), LLM providers, MCP servers, settings and events.",
   apiVersion: PLUGIN_API_VERSION,
-  // Always on: the server's UI manifest gates the other modules only.
+  // Always on: the server's modules list gates the other modules only.
   core: true,
   plugins: [
     overviewPlugin,

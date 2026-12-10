@@ -6,8 +6,8 @@ How to run AMP Lite from source, change it and test it. To install and use a rel
 
 | Folder | What it holds |
 |---|---|
-| [agent-manager-service](../agent-manager-service) | Agent Manager API, MCP server, module host and embedded console (Go). Builds `amp` (core and modules) and `amp-core` (core only); `amp init` generates the ThunderID and gateway configuration |
-| [agent-manager-observer](../agent-manager-observer) | Trace query API over OpenSearch (Go); not part of the Lite stack until traces return as a module |
+| [agent-manager-service](../agent-manager-service) | Agent Manager API, MCP server, module host and embedded console (Go). Builds `amp` (core and modules) and `amp-core` (core only); `amp init` generates the secrets, Agent Manager's ThunderID bootstrap resources and the gateway's registration token (ThunderID and the gateway render their own configuration in Compose) |
+| [agent-manager-observer](../agent-manager-observer) | Trace query API over OpenSearch (Go); not part of the Lite stack, where the observability module's query service serves traces. The instrumentation matrix's contract is generated from it |
 | [console](../console) | Web console (React, TypeScript, pnpm workspace) |
 | [cli](../cli) | `amctl`, the command-line client (Go) |
 | [libs/amp-instrumentation](../libs/amp-instrumentation) | Python auto-instrumentation for agents |
@@ -39,7 +39,7 @@ make dev-up    # every day after that
 - The console runs as a Vite dev server on http://localhost:3000.
 - Everything else (ThunderID, gateway) runs from images.
 
-Sign in at http://localhost:3000 as `admin` with the password `admin` (set `amp.admin_password` in `deployments/standalone/amp.yaml` before the first start to change it). A stack started before this default keeps its generated password: `docker compose -f deployments/standalone/docker-compose.yml exec amp-api cat /var/lib/agent-manager/secrets/admin-password` prints it, or `make reset` (which deletes the stack's data) then `make dev-up` starts over. Settings are in `deployments/standalone/amp.yaml`; `.env` there is optional.
+Sign in at http://localhost:3000 as `admin` with the password `admin` (set `amp.admin_password` in `deployments/standalone/amp.yaml` before the first start to change it). Settings are in `deployments/standalone/amp.yaml`; `.env` there is optional.
 
 Other ways to run it:
 
@@ -47,7 +47,8 @@ Other ways to run it:
 |---|---|
 | `make up` | Builds every image from this checkout and runs the stack as a release would, with the console served by the API on :9000 |
 | `make up-core` | The same with the `amp-core` binary: no modules, no AI Gateway (`down-core`, `reset-core` to stop it) |
-| `make smoke` / `make smoke-core` | Smoke-tests the running stack (`deployments/standalone/scripts/smoke.sh`) |
+| `make smoke` / `make smoke-core` | Smoke-tests the running stack (`deployments/standalone/scripts/smoke.sh`); `smoke.sh amp-off` checks a stack started with `AMP_MODULES=none` |
+| `make up-observability` / `make smoke-observability` | Starts the stack with the observability overlay, then smoke-tests it (`scripts/smoke-observability.sh`) |
 | `make dev-down` / `make down` | Stops the stack and keeps its data |
 | `make reset` / `make teardown` | Stops the stack and deletes all its data |
 | `make dev-rebuild` | Rebuilds the images and restarts |
@@ -88,11 +89,11 @@ A pull request that changes the OpenAPI spec is also compared with the spec at i
 
 Every route needs an RBAC permission, and operations on credentials, permissions or deletions need an audit event. The [database schema](amp-lite/database-schema.md) explains the tables and the rules they follow.
 
-Agent Manager's settings are in one file, `amp.yaml`; an environment variable of a setting's name overrides it, which is how secrets and Kubernetes set them. The [configuration reference](amp-lite/configuration.md) lists every key and says which settings belong to ThunderID, the gateway and the observability data plane instead. The Compose stack reads [`deployments/standalone/amp.yaml`](../deployments/standalone/amp.yaml), passes `amp-api` only `AMP_CONFIG`, `AMP_DATA_DIR`, `AMP_MODULES` and the `STACK_*` values that file reads, and generates its secrets into the `amp-secrets` volume; the console admin's password is `admin` unless `amp.admin_password` is set. A stack created before secrets were generated needs `make reset` once.
+Agent Manager's settings are in one file, `amp.yaml`; an environment variable of a setting's name overrides it, which is how secrets and Kubernetes set them. The [configuration reference](amp-lite/configuration.md) lists every key and says which settings belong to ThunderID, the gateway and the observability data plane instead. The Compose stack reads [`deployments/standalone/amp.yaml`](../deployments/standalone/amp.yaml), passes `amp-api` only `AMP_CONFIG`, `AMP_DATA_DIR`, `AMP_MODULES` and the `STACK_*` values that file reads, and generates its secrets into the `amp-secrets` volume; the console admin's password is `admin` unless `amp.admin_password` is set.
 
 ### Modules
 
-The core (organizations, projects, agents, identities, tokens, events, RBAC and audit) imports no module; everything else, including the AI Gateway, is a module under `agent-manager-service/modules/`. [Writing a module](amp-lite/modules.md) covers the split, the contract, testing and operation; to add one, follow [Add a module, step by step](amp-lite/modules.md#add-a-module-step-by-step). A module imports only `modkit`, the domain-free libraries under `agent-manager-service/pkg/` and its own packages; [Module boundaries](amp-lite/modules.md#module-boundaries) gives the rules, and core code that both sides need goes to `pkg/` only when it has no core imports, no global state and no domain. A module reads its settings only through `rt.Config`, declares every one in its manifest, and never declares a setting of a workload it runs beside the server, such as the gateway's. Run `make up-core` and `make smoke-core` as well as `make up` when a change touches the line between the core and a module.
+The core (organizations, projects, agents, identities, tokens, LLM providers and their templates, MCP servers, events, RBAC and audit) imports no module; everything else, including the AI Gateway, is a module under `agent-manager-service/modules/`. [Writing a module](amp-lite/modules.md) covers the split, the contract, testing and operation; to add one, follow [Add a module, step by step](amp-lite/modules.md#add-a-module-step-by-step). A module imports only `modkit`, the domain-free libraries under `agent-manager-service/pkg/` and its own packages; [Module boundaries](amp-lite/modules.md#module-boundaries) gives the rules, and core code that both sides need goes to `pkg/` only when it has no core imports, no global state and no domain. A module reads its settings only through `rt.Config`, declares every one in its manifest, and never declares a setting of a workload it runs beside the server, such as the gateway's. Run `make smoke-core` on `make up-core` and `smoke.sh amp-off` on a stack with `AMP_MODULES=none`, as well as `make smoke` on `make up`, when a change touches the line between the core and a module.
 
 ### Console
 
