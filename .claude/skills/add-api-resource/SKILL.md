@@ -37,12 +37,12 @@ A module's operations are part of the same spec and the same `make spec` run; th
 1. In the spec, tag the operation `x-amp-module: <module name>` and give it `"501": $ref: "#/components/responses/ModuleDisabled"` (an off module's operations answer `501 module_disabled`). If the route raises a webhook event, add `x-amp-event` with its `type` and `scope`, as the existing operations do.
 2. `make spec` regenerates `pkg/apiv1/` and `pkg/apiv1/operations_gen.go` (every operation with its module, every event type). Commit both; `make codegenfmt-check` fails on drift.
 3. Register the route in the module with `rt.Handle(method, path, permission, handler, options...)`, not in `api/`. The permission is one of the module's own manifest permissions (the `name-permissions-and-scopes` skill).
-4. Add the module's `Test<Module>SpecMatchesRoutes` to `api/module_routes_invariant_test.go` if it has none; it fails when a route and a tagged operation differ. `TestNoCoreRouteIsTagged` fails if you tag a core route, and `TestSpecTagsOnlyKnownModules` if the tag names an unknown module.
+4. Add the module's `Test<Module>SpecMatchesRoutes` to `api/module_routes_invariant_test.go` if it has none, written like `TestAIHubSpecMatchesRoutes`: it mounts the module with `mountedModule` and passes `specOperations(<name>)` and `host.Routes(<name>)` to `checkRoutesDocumented`, which fails when a route and a tagged operation differ. `TestNoCoreRouteIsTagged` fails if you tag a core route, and `TestSpecTagsOnlyKnownModules` if the tag names an unknown module.
 5. Add a `Test<Module>RoutesAreAudited` there for a mutating route, or for a module whose routes name only manifest permissions, a `Test<Module>PermissionsGateRoutes` (see `manifestOnlyModules` in `api/permission_owner_invariant_test.go`).
 
 ## Breaking changes
 
-A pull request that touches the spec is checked for breaking changes against its base branch (`.github/workflows/api-spec-breaking-changes.yaml`). Run the same check locally with `make tools-api-check` once, then `make api-check` (`API_BASE=<ref>` to compare with another ref). A removed operation or a newly required field fails it. A deliberate break passes when the pull request carries the label `api-breaking-change`.
+A pull request that touches the spec is checked for breaking changes against its base branch (`.github/workflows/api-spec-breaking-changes.yaml`). Run the same check locally with `make tools-api-check` once, then `make api-check`: by default it compares with the merge base of `HEAD` and `origin/amp-2.x`, so for a pull request to another branch pass `API_BASE=<ref>` (for example `API_BASE=$(git merge-base HEAD origin/main)`). A removed operation or a newly required field fails it. A deliberate break passes when the pull request carries the label `api-breaking-change`.
 
 ## Audit logging
 
