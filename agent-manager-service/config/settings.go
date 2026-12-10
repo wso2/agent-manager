@@ -175,7 +175,6 @@ var Settings = []Setting{
 	{Key: "CONSOLE_CLOCK_TOLERANCE", Group: "Console", Default: "", Description: "Clock skew allowed when checking tokens."},
 	{Key: "CONSOLE_VALIDATE_ID_TOKEN", Group: "Console", Default: "", Description: "Validate ID tokens in the console."},
 	{Key: "CONSOLE_DISABLE_AUTH", Group: "Console", Default: "", Description: "Turn sign-in off (development only)."},
-	{Key: "CONSOLE_TLS_ENABLED", Group: "Console", Default: "", Description: "Whether the console is served over TLS."},
 	{Key: "CONSOLE_MAX_REQUEST_BODY_BYTES", Group: "Console", Default: "", Description: "Largest request the console sends."},
 	{Key: "CONSOLE_ENABLE_UI_MARKETPLACE", Group: "Console", Default: "", Description: "Show the UI module marketplace."},
 	{Key: "CONSOLE_PROMPTS_BASE_URL", Group: "Console", Default: "", Description: "Prompt catalog URL."},
