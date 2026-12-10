@@ -1,0 +1,70 @@
+name: API Spec Breaking Changes
+
+on:
+  pull_request:
+    branches: ["main", "amp-2.x"]
+    # labeled/unlabeled re-run the check so adding or removing the
+    # api-breaking-change label updates the result without a new push.
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+    paths:
+      - "agent-manager-service/docs/api_v1_openapi.yaml"
+      - "tools.mk"
+      - ".github/workflows/api-spec-breaking-changes.yaml"
+
+# Default token scope is read-only; jobs that publish, push or deploy
+# request the extra scopes they need at job level.
+permissions:
+  contents: read
+
+jobs:
+  breaking-changes:
+    name: Compare the spec with the base branch
+    runs-on:
+      - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
+    env:
+      SPEC: agent-manager-service/docs/api_v1_openapi.yaml
+      BASE_REF: ${{ github.event.pull_request.base.ref }}
+      DELIBERATE: ${{ contains(github.event.pull_request.labels.*.name, 'api-breaking-change') }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Setup Go
+        uses: ./.github/actions/setup-go
+
+      - name: Install pinned oasdiff (tools.mk)
+        run: make tools-api-check
+
+      - name: Fetch the spec on the base branch
+        id: base
+        run: |
+          git fetch --depth=1 origin "$BASE_REF"
+          if git show "FETCH_HEAD:$SPEC" > "$RUNNER_TEMP/base-openapi.yaml" 2>/dev/null; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            echo "$BASE_REF has no $SPEC, so there is nothing to compare against." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Check for breaking changes
+        if: steps.base.outputs.found == 'true'
+        run: |
+          status=0
+          oasdiff breaking "$RUNNER_TEMP/base-openapi.yaml" "$SPEC" --fail-on ERR > "$RUNNER_TEMP/breaking.txt" 2>&1 || status=$?
+          cat "$RUNNER_TEMP/breaking.txt"
+          {
+            echo "### API spec breaking changes against \`$BASE_REF\`"
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/breaking.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$status" -eq 0 ]; then
+            exit 0
+          fi
+          if [ "$DELIBERATE" = "true" ]; then
+            echo "::notice::Breaking changes found; the api-breaking-change label marks them as deliberate."
+            exit 0
+          fi
+          echo "::error::The spec breaks its API against $BASE_REF. If that is deliberate, add the api-breaking-change label to the pull request."
+          exit "$status"

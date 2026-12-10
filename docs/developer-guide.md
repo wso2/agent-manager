@@ -84,6 +84,8 @@ Run these in `agent-manager-service`:
 
 CI fails if generated code is out of date (`make codegenfmt-check`). Commit the generated files with your change.
 
+A pull request that changes the OpenAPI spec is also compared with the spec on its base branch (`oasdiff breaking`, pinned in `tools.mk`), and CI fails on a breaking change such as a removed operation or a request field that became required. The breaking changes are listed in the job summary. A deliberate break passes when the pull request has the `api-breaking-change` label; run `make tools-api-check` to get the same check locally.
+
 Every route needs an RBAC permission, and operations on credentials, permissions or deletions need an audit event. The [database schema](amp-lite/database-schema.md) explains the tables and the rules they follow.
 
 Agent Manager's settings are in one file, `amp.yaml`; an environment variable of a setting's name overrides it, which is how secrets and Kubernetes set them. The [configuration reference](amp-lite/configuration.md) lists every key and says which settings belong to ThunderID, the gateway and the observability data plane instead. The Compose stack reads [`deployments/standalone/amp.yaml`](../deployments/standalone/amp.yaml), passes `amp-api` only `AMP_CONFIG`, `AMP_DATA_DIR`, `AMP_MODULES` and the `STACK_*` values that file reads, and generates its secrets into the `amp-secrets` volume; the console admin's password is `admin` unless `amp.admin_password` is set. A stack created before secrets were generated needs `make reset` once.
