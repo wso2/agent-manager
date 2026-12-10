@@ -189,13 +189,12 @@ var _ = Describe("Self-hosted gateway", Label("gateway"), Ordered, func() {
 	It("keeps a gateway that serves a deployment, and removes it, with its tokens, once that is gone", func() {
 		uid := framework.Str(meta(framework.CallObj(Default, Client, http.MethodGet, gw("/%s", name), nil, http.StatusOK)), "uid")
 		url, header, value := "https://api.openai.com/v1", "Authorization", "Bearer sk-e2e-placeholder"
-		prov := llmproviderop.CreateLLMProvider(Default, Client, providerName, framework.LLMProviderSpec{
-			DisplayName: providerName, Version: "v1.0", Context: "/" + providerName, Template: "openai",
+		prov := llmproviderop.CreateAndDeployLLMProvider(Default, Client, providerName, framework.LLMProviderSpec{
+			DisplayName: providerName, Template: "openai",
 			Upstream: framework.UpstreamConfig{Main: &framework.UpstreamEndpoint{
 				URL: &url, Auth: &framework.UpstreamAuth{Type: "api-key", Header: &header, Value: &value},
 			}},
-			Gateways: []string{name},
-		})
+		}, name)
 		deps := func() []framework.Obj {
 			return framework.CallJSON[[]framework.Obj](Default, Client, http.MethodGet,
 				"/api/v1/llm-providers/"+prov.Metadata.UID+"/deployments", nil, http.StatusOK)

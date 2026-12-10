@@ -521,17 +521,29 @@ type DocumentMetadata struct {
 	CreationTimestamp *time.Time `json:"creationTimestamp,omitempty"`
 }
 
+// LLMProviderSpec is a core LLM provider: what it is and where its upstream is. How gateways serve it is its
+// gateway config (LLMProviderGatewayConfig).
 type LLMProviderSpec struct {
-	DisplayName   string            `json:"displayName"`
-	Description   *string           `json:"description,omitempty"`
-	Version       string            `json:"version"`
-	Context       string            `json:"context"`
-	Template      string            `json:"template"`
-	Upstream      UpstreamConfig    `json:"upstream"`
-	Security      *SecurityConfig   `json:"security,omitempty"`
+	DisplayName string         `json:"displayName"`
+	Description *string        `json:"description,omitempty"`
+	Template    string         `json:"template"`
+	Upstream    UpstreamConfig `json:"upstream"`
+}
+
+// LLMProviderGatewayConfig is the AI Gateway's settings of a provider. A PUT replaces the whole config, so a change
+// starts from the config a GET returns.
+type LLMProviderGatewayConfig struct {
+	Context       string            `json:"context,omitempty"`
+	Vhost         *string           `json:"vhost,omitempty"`
+	Resilience    map[string]any    `json:"resilience,omitempty"`
 	AccessControl *LLMAccessControl `json:"accessControl,omitempty"`
+	RateLimiting  map[string]any    `json:"rateLimiting,omitempty"`
 	Policies      []LLMPolicy       `json:"policies,omitempty"`
-	Gateways      []string          `json:"gateways,omitempty"`
+	Security      *SecurityConfig   `json:"security,omitempty"`
+	InCatalog     *bool             `json:"inCatalog,omitempty"`
+	// Gateways is the placement: nil keeps it on a PUT, an empty list undeploys everywhere.
+	Gateways []string `json:"gateways,omitzero"`
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 type LLMProviderDocument struct {
@@ -539,11 +551,6 @@ type LLMProviderDocument struct {
 	Kind       string           `json:"kind"`
 	Metadata   DocumentMetadata `json:"metadata"`
 	Spec       LLMProviderSpec  `json:"spec"`
-}
-
-type LLMProviderListResponse struct {
-	List  []LLMProviderDocument `json:"list"`
-	Count int                   `json:"count"`
 }
 
 // ---------------------------------------------------------------------------
@@ -611,13 +618,6 @@ type MCPPolicy struct {
 	Params             map[string]any `json:"params,omitempty"`
 }
 
-// MCPProxyCapabilities holds the capabilities discovered from the upstream MCP server.
-type MCPProxyCapabilities struct {
-	Tools     []map[string]any `json:"tools,omitempty"`
-	Prompts   []map[string]any `json:"prompts,omitempty"`
-	Resources []map[string]any `json:"resources,omitempty"`
-}
-
 // MCPGatewayPlacement is one gateway an MCP proxy endpoint is placed on, as the document's
 // status reports it.
 type MCPGatewayPlacement struct {
@@ -634,18 +634,15 @@ type MCPProxyStatus struct {
 	Gateways  []MCPGatewayPlacement `json:"gateways,omitempty"`
 }
 
-// MCPProxyEndpoint is one deployable endpoint of an MCP proxy. It carries the upstream
-// (URL + auth under Upstream.Main), policies, capabilities, security, and tool-scope bindings,
-// and is deployed to the gateways it lists; the server derives each gateway's environment. ID is
-// unique within the parent proxy, and a gateway carries one endpoint of a proxy.
+// MCPProxyEndpoint is one deployable endpoint of an MCP proxy: the gateway settings (policies, security) its MCP
+// server is served with on the gateways it lists; the server derives each gateway's environment. ID is unique within
+// the parent proxy, and a gateway carries one endpoint of a proxy.
 type MCPProxyEndpoint struct {
-	ID           string                `json:"id"`
-	Name         string                `json:"name,omitempty"`
-	Upstream     UpstreamConfig        `json:"upstream"`
-	Policies     []MCPPolicy           `json:"policies,omitempty"`
-	Capabilities *MCPProxyCapabilities `json:"capabilities,omitempty"`
-	Security     *SecurityConfig       `json:"security,omitempty"`
-	Gateways     []string              `json:"gateways,omitempty"`
+	ID       string          `json:"id"`
+	Name     string          `json:"name,omitempty"`
+	Policies []MCPPolicy     `json:"policies,omitempty"`
+	Security *SecurityConfig `json:"security,omitempty"`
+	Gateways []string        `json:"gateways,omitempty"`
 }
 
 // MCPProxyAPIVersion, MCPProxyKind and MCPProxyScopeKind identify MCP proxy documents.
@@ -655,16 +652,17 @@ const (
 	MCPProxyScopeKind  = "McpProxyScope"
 )
 
-// MCPProxySpec is the desired state of an MCP proxy. The deployable configuration lives on
-// each endpoint; where each endpoint is placed is reported in the document's status.
+// MCPProxySpec is the desired state of an MCP proxy. It fronts a core MCP server (McpServer), which gives it its
+// upstream and tools; the gateway settings live on each endpoint, and where each endpoint is placed is reported in
+// the document's status.
 type MCPProxySpec struct {
-	DisplayName    string  `json:"displayName"`
-	Description    *string `json:"description,omitempty"`
-	Version        string  `json:"version"`
-	Context        *string `json:"context,omitempty"`
-	Vhost          *string `json:"vhost,omitempty"`
-	McpSpecVersion *string `json:"mcpSpecVersion,omitempty"`
-	InCatalog      bool    `json:"inCatalog,omitempty"`
+	DisplayName string  `json:"displayName"`
+	Description *string `json:"description,omitempty"`
+	Version     string  `json:"version"`
+	Context     *string `json:"context,omitempty"`
+	Vhost       *string `json:"vhost,omitempty"`
+	McpServer   string  `json:"mcpServer,omitempty"`
+	InCatalog   bool    `json:"inCatalog,omitempty"`
 	// Endpoints are the deployable endpoint definitions. Each endpoint is deployed to the
 	// gateways listed in its Gateways block on create/update.
 	Endpoints   []MCPProxyEndpoint `json:"endpoints,omitempty"`
@@ -787,18 +785,51 @@ type SecurityMCPProbeResponse struct {
 	Error          string `json:"error"`
 }
 
-// MCPServerInfoFetchRequest is the body for the discover/fetch-server-info endpoint.
+// ---------------------------------------------------------------------------
+// MCP Server
+// ---------------------------------------------------------------------------
+
+// MCPServerKind identifies a core MCP server document.
+const MCPServerKind = "McpServer"
+
+// MCPServerUpstream is where an MCP server is reached, and the credential the gateway sends it.
+type MCPServerUpstream struct {
+	URL  string        `json:"url"`
+	Auth *UpstreamAuth `json:"auth,omitempty"`
+}
+
+// MCPServerSpec is a core MCP server: its upstream and what it offers, as fetch-server-info reports it.
+type MCPServerSpec struct {
+	DisplayName     string            `json:"displayName"`
+	Description     *string           `json:"description,omitempty"`
+	Upstream        MCPServerUpstream `json:"upstream"`
+	MCPSpecVersions []string          `json:"mcpSpecVersions,omitempty"`
+	Tools           []map[string]any  `json:"tools,omitempty"`
+	Prompts         []map[string]any  `json:"prompts,omitempty"`
+	Resources       []map[string]any  `json:"resources,omitempty"`
+	ServerInfo      map[string]any    `json:"serverInfo,omitempty"`
+}
+
+type MCPServerDocument struct {
+	APIVersion string           `json:"apiVersion"`
+	Kind       string           `json:"kind"`
+	Metadata   DocumentMetadata `json:"metadata"`
+	Spec       MCPServerSpec    `json:"spec"`
+}
+
+// MCPServerInfoFetchRequest is the body for /mcp-servers/fetch-server-info.
 type MCPServerInfoFetchRequest struct {
 	URL  string        `json:"url"`
 	Auth *UpstreamAuth `json:"auth,omitempty"`
 }
 
-// MCPServerInfoFetchResponse is the capabilities payload returned by discovery.
+// MCPServerInfoFetchResponse is what an MCP server reports about itself.
 type MCPServerInfoFetchResponse struct {
-	ServerInfo map[string]any   `json:"serverInfo,omitempty"`
-	Tools      []map[string]any `json:"tools,omitempty"`
-	Prompts    []map[string]any `json:"prompts,omitempty"`
-	Resources  []map[string]any `json:"resources,omitempty"`
+	ServerInfo        map[string]any   `json:"serverInfo,omitempty"`
+	Tools             []map[string]any `json:"tools,omitempty"`
+	Prompts           []map[string]any `json:"prompts,omitempty"`
+	Resources         []map[string]any `json:"resources,omitempty"`
+	SupportedVersions []string         `json:"supportedVersions,omitempty"`
 }
 
 // ---------------------------------------------------------------------------

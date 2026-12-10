@@ -60,6 +60,50 @@ erDiagram
         time created_at
         time updated_at
     }
+    llm_provider_templates {
+        id id PK
+        id org_id
+        text handle
+        text display_name
+        text description "nullable"
+        json metadata "nullable"
+        text created_by "nullable"
+        time created_at
+        time updated_at
+    }
+    llm_providers {
+        id id PK
+        id org_id
+        text handle
+        text display_name
+        text description "nullable"
+        text template_handle
+        json upstream
+        json model_providers "nullable"
+        longtext openapi "nullable"
+        text created_by "nullable"
+        time created_at
+        time updated_at
+    }
+    mcp_servers {
+        id id PK
+        id org_id
+        text handle
+        text display_name
+        text description "nullable"
+        text url
+        text auth_type "nullable"
+        text auth_header "nullable"
+        id secret_id "nullable"
+        json spec_versions "nullable"
+        json tools "nullable"
+        json prompts "nullable"
+        json resources "nullable"
+        json server_info "nullable"
+        text created_by "nullable"
+        time created_at
+        time updated_at
+    }
     secrets {
         id id PK
         id org_id

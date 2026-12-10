@@ -111,12 +111,19 @@ check environments 200 "$(code "${A[@]}" "$API/api/v1/environments")"
 # and roles answer 409 IDENTITY_PROVIDER_REQUIRED.
 check identity-roles 409 "$(code "${A[@]}" "$API/api/v1/identities/roles")"
 check events-types 200 "$(code "${A[@]}" "$API/api/v1/events/event-types")"
+# LLM providers and MCP servers are the core's; only a provider's gateway config is the AI Gateway's.
+LP=smoke-$RANDOM
+check llm-providers 200 "$(code "${A[@]}" "$API/api/v1/llm-providers")"
+check llm-provider-create 201 "$(code "${A[@]}" -X POST "$API/api/v1/llm-providers" -d "{\"apiVersion\":\"ai-control-plane.choreolabs.com/v1\",\"kind\":\"LlmProvider\",\"metadata\":{\"name\":\"$LP\"},\"spec\":{\"displayName\":\"Smoke $LP\",\"template\":\"openai\",\"upstream\":{}}}")"
+check llm-provider-gateway-config "$(pick 200 501)" "$(code "${A[@]}" "$API/api/v1/llm-providers/$LP/gateway-config")"
+check llm-provider-delete 204 "$(code "${A[@]}" -X DELETE "$API/api/v1/llm-providers/$LP")"
+check mcp-servers 200 "$(code "${A[@]}" "$API/api/v1/mcp-servers")"
 
 # --- Gateway operations: served by amp; 501 module_disabled in amp-core and amp-off ---------
 check gateways "$(pick 200 501)" "$(code "${A[@]}" "$GWR/gateways")"
 if [ "$DIST" != amp ]; then check gateways-module-disabled yes "$(has '"code":"module_disabled"')"; fi
 check gateways-module-off-needs-token 401 "$(code "$GWR/gateways")"
-check llm-providers "$(pick 200 501)" "$(code "${A[@]}" "$GWR/llm-providers")"
+check mcp-proxies "$(pick 200 501)" "$(code "${A[@]}" "$GWR/mcp-proxies")"
 check agent-deployments "$(pick 200 501)" "$(code "${A[@]}" "$GWR/agents/$AG/deployments?project=$P")"
 check agent-config "$(pick 200 501)" "$(code "${A[@]}" "$GWR/agents/$AG/configurations?project=$P")"
 check catalog "$(pick 200 501)" "$(code "${A[@]}" "$GWR/catalog")"

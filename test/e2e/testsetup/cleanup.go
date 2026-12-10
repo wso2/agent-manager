@@ -109,11 +109,19 @@ func CleanupStaleE2EResources(client *framework.AMPClient, orgName string) {
 
 	// Order matters and mirrors the platform's referential deletion guards:
 	// projects (done above) → deployment pipelines (a pipeline refuses deletion while a
-	// project references it) → LLM providers → environments (an environment refuses
-	// deletion while a pipeline references it).
+	// project references it) → MCP proxies → MCP servers and LLM providers (a server or
+	// provider refuses deletion while a proxy fronts it).
 	cleanupStaleDeploymentPipelines(client, orgName)
-	cleanupStaleLLMProviders(client)
-	cleanupStaleMCPProxies(client)
+	cleanupStaleDocuments(client, "MCP proxy", "/api/v1/mcp-proxies", func(d staleDocument) bool {
+		return strings.HasPrefix(d.Metadata.Name, framework.E2EMCPProxyPrefix)
+	})
+	cleanupStaleDocuments(client, "MCP server", "/api/v1/mcp-servers", func(d staleDocument) bool {
+		return strings.HasPrefix(d.Metadata.Name, framework.E2EMCPServerPrefix)
+	})
+	// e2e providers are named/identified "E2E ..." / "e2e-..."; match either handle or display name.
+	cleanupStaleDocuments(client, "LLM provider", "/api/v1/llm-providers", func(d staleDocument) bool {
+		return strings.HasPrefix(strings.ToLower(d.Spec.DisplayName), "e2e") || strings.HasPrefix(strings.ToLower(d.Metadata.Name), "e2e")
+	})
 }
 
 // logDeleteResult reports a stale-cleanup DELETE outcome without misreporting a
@@ -180,101 +188,62 @@ func cleanupStaleDeploymentPipelines(client *framework.AMPClient, orgName string
 	}
 }
 
-// cleanupStaleLLMProviders deletes e2e-created LLM providers (name prefixed with
-// "e2e", case-insensitive) created more than the cutoff ago. These are org-scoped and
-// are not cascaded by project or environment deletion.
-func cleanupStaleLLMProviders(client *framework.AMPClient) {
-	resp, err := client.Get("/api/v1/llm-providers?limit=100")
-	if err != nil {
-		ginkgo.GinkgoWriter.Printf("stale cleanup: failed to list LLM providers: %v\n", err)
-		return
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		ginkgo.GinkgoWriter.Printf("stale cleanup: list LLM providers returned %d, skipping\n", resp.StatusCode)
-		return
-	}
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		ginkgo.GinkgoWriter.Printf("stale cleanup: failed to read LLM providers response: %v\n", err)
-		return
-	}
-
-	var providers framework.LLMProviderListResponse
-	if err := json.Unmarshal(body, &providers); err != nil {
-		ginkgo.GinkgoWriter.Printf("stale cleanup: failed to decode LLM providers: %v\n", err)
-		return
-	}
-
-	for _, p := range providers.List {
-		// e2e providers are named/identified "E2E ..." / "e2e-..."; match either handle or display name.
-		handle := p.Metadata.Name
-		if !strings.HasPrefix(strings.ToLower(p.Spec.DisplayName), "e2e") && !strings.HasPrefix(strings.ToLower(handle), "e2e") {
-			continue
-		}
-		if p.Metadata.CreationTimestamp != nil && time.Since(*p.Metadata.CreationTimestamp) < cutoff {
-			continue
-		}
-
-		delResp, err := client.Delete(fmt.Sprintf("/api/v1/llm-providers/%s", handle))
-		if err != nil {
-			ginkgo.GinkgoWriter.Printf("stale cleanup: failed to delete LLM provider %s: %v\n", handle, err)
-			continue
-		}
-		delResp.Body.Close()
-		logDeleteResult("LLM provider", handle, delResp.StatusCode)
-	}
+// staleDocument is the part of an org-scoped document the stale sweep reads.
+type staleDocument struct {
+	Metadata framework.DocumentMetadata `json:"metadata"`
+	Spec     struct {
+		DisplayName string `json:"displayName"`
+	} `json:"spec"`
 }
 
-// cleanupStaleMCPProxies deletes e2e-created MCP proxies (handle prefixed with
-// E2EMCPProxyPrefix) created more than the cutoff ago. These are org-scoped and
-// are not cascaded by project or environment deletion.
-func cleanupStaleMCPProxies(client *framework.AMPClient) {
-	resp, err := client.Get("/api/v1/mcp-proxies")
+// cleanupStaleDocuments deletes the org-scoped documents at path (by handle) that match
+// and were created more than the cutoff ago. These are not cascaded by project or
+// environment deletion. A document whose age cannot be read is left alone rather than
+// deleted out from under a concurrent run.
+func cleanupStaleDocuments(client *framework.AMPClient, kind, path string, match func(staleDocument) bool) {
+	resp, err := client.Get(path + "?limit=100")
 	if err != nil {
-		ginkgo.GinkgoWriter.Printf("stale cleanup: failed to list MCP proxies: %v\n", err)
+		ginkgo.GinkgoWriter.Printf("stale cleanup: failed to list %s: %v\n", path, err)
 		return
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		ginkgo.GinkgoWriter.Printf("stale cleanup: list MCP proxies returned %d, skipping\n", resp.StatusCode)
+		ginkgo.GinkgoWriter.Printf("stale cleanup: list %s returned %d, skipping\n", path, resp.StatusCode)
 		return
 	}
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		ginkgo.GinkgoWriter.Printf("stale cleanup: failed to read MCP proxies response: %v\n", err)
+		ginkgo.GinkgoWriter.Printf("stale cleanup: failed to read %s response: %v\n", path, err)
 		return
 	}
 
-	var proxies framework.MCPProxyListResponse
-	if err := json.Unmarshal(body, &proxies); err != nil {
-		ginkgo.GinkgoWriter.Printf("stale cleanup: failed to decode MCP proxies: %v\n", err)
+	var docs struct {
+		List []staleDocument `json:"list"`
+	}
+	if err := json.Unmarshal(body, &docs); err != nil {
+		ginkgo.GinkgoWriter.Printf("stale cleanup: failed to decode %s: %v\n", path, err)
 		return
 	}
 
-	for _, p := range proxies.List {
-		handle := p.Metadata.Name
-		if !strings.HasPrefix(handle, framework.E2EMCPProxyPrefix) {
+	for _, d := range docs.List {
+		handle := d.Metadata.Name
+		if !match(d) {
 			continue
 		}
-		// A row whose age cannot be read is left alone rather than deleted out from
-		// under a concurrent run.
-		created := p.Metadata.CreationTimestamp
+		created := d.Metadata.CreationTimestamp
 		if created == nil || time.Since(*created) < cutoff {
 			continue
 		}
 
-		delResp, err := client.Delete(fmt.Sprintf("/api/v1/mcp-proxies/%s", handle))
+		delResp, err := client.Delete(path + "/" + url.PathEscape(handle))
 		if err != nil {
-			ginkgo.GinkgoWriter.Printf("stale cleanup: failed to delete MCP proxy %s: %v\n", handle, err)
+			ginkgo.GinkgoWriter.Printf("stale cleanup: failed to delete %s %s: %v\n", kind, handle, err)
 			continue
 		}
 		delResp.Body.Close()
-		logDeleteResult("MCP proxy", handle, delResp.StatusCode)
+		logDeleteResult(kind, handle, delResp.StatusCode)
 	}
 }
 

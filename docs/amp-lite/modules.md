@@ -308,7 +308,7 @@ return rt.PublishTx(r.Context(), tx, WidgetCreated, map[string]string{"name": bo
 - Delivery is asynchronous and **at least once**: one `module_event_deliveries` row per subscribing module, claimed by a replica that runs the module, with a 30-second deadline per delivery. A failed delivery is retried with backoff (2 seconds, doubling, at most 5 minutes) up to 10 attempts, then kept as failed. A handler that overruns may still be running when the retry starts, so handlers must be idempotent and safe to run concurrently; `testmod` checks for the event id before inserting.
 - Deliveries are queued for every compiled-in module that lists the type in `Subscribes`, on or off, so an event raised while a module is off is handled after a restart turns it on. Deliveries are kept for 7 days; the hourly sweep logs, per module, the ones that expired unhandled.
 - **Webhook events** are declared in the API spec: `x-amp-event` on the operation that raises one (`type`, `scope`, `category`, `description`, and `data: none` when the response holds a credential), or the top-level `x-amp-events` list for one no operation raises. Every module's types are listed in `GET /api/v1/events/event-types` whether the module is on or off, with `module` and `available` (false while it is off); a subscription can name an off module's type and receives it once the module is on. The operation raises it after a 2xx response, with the response body as its data unless `data: none`.
-- A route that emits a webhook event can add to it from its handler: `modkit.EventEnvironment(ctx, name)` sets the environment when the path does not name it (an id in the path, a name in the body), and `modkit.EventData(ctx, key, value)` adds a field to the event's data. `modkit.EmitAlso(ctx, type, data)` raises one more event after the 2xx response, about the same resource and caller: one of the module's own webhook types (from the spec), no narrower in scope than the route's event (whose project and agent it takes), with `data` as its data (redacted like a response). Any other type, a core one included, is logged and skipped. A route that changes something only sometimes uses it, as the AI Gateway's provider update raises `deployed` for each gateway it newly placed the provider on. All three do nothing outside such a route.
+- A route that emits a webhook event can add to it from its handler: `modkit.EventEnvironment(ctx, name)` sets the environment when the path does not name it (an id in the path, a name in the body), and `modkit.EventData(ctx, key, value)` adds a field to the event's data. `modkit.EmitAlso(ctx, type, data)` raises one more event after the 2xx response, about the same resource and caller: one of the module's own webhook types (from the spec), no narrower in scope than the route's event (whose project and agent it takes), with `data` as its data (redacted like a response). Any other type, a core one included, is logged and skipped. A route that changes something only sometimes uses it, as the AI Gateway's update of a provider's gateway config raises `deployed` for each gateway it newly placed the provider on. All three do nothing outside such a route.
 
 ### Capabilities
 
@@ -422,10 +422,11 @@ reports each module that is on (or one) as `ok`, `degraded` or `inactive` (off),
 
 | You need to | Use |
 |---|---|
-| Refuse or clean up after a delete of an agent, environment, project, LLM provider template or LLM provider, atomically | A delete hook |
+| Refuse or clean up after a delete of an agent, environment, project, LLM provider template, LLM provider or MCP server, atomically | A delete hook |
 | React after something happened, where a delay and a retry are fine | An event subscription |
 | Offer a service other modules or the core call directly | A capability |
-| Read orgs, projects, agents or environments | `rt.Core()` |
+| Read orgs, projects, agents, environments, LLM provider templates, LLM providers or MCP servers | `rt.Core()` |
+| Use the credential of an LLM provider or MCP server | `rt.Core().ReadCredential`, audited, when you need it |
 | Keep a secret value | `rt.Secrets()` |
 | Serve your own API | `rt.Handle`, described in your own OpenAPI document |
 | Let your own workloads call you | `rt.HandleInternal`, with the workload declared in the manifest |
@@ -505,7 +506,7 @@ A module reaches core data and services in one of three ways:
 
 | Use | For | Example |
 |---|---|---|
-| `rt.Core()` | Reading core resources (organizations, projects, agents, environments) and the few core writes a module needs inside a hook (`LockAgent`, `EnsureOrg`). It is org-scoped: every call names the organization, and another organization's resource is not found. | The gateway resolves an agent's name with `GetAgent`. |
+| `rt.Core()` | Reading core resources (organizations, projects, agents, environments, LLM provider templates, LLM providers and MCP servers), the credential an LLM provider or MCP server names (`ReadCredential`, audited) and the few core writes a module needs inside a hook (`LockAgent`, `EnsureOrg`). It is org-scoped: every call names the organization, and another organization's resource is not found. | The gateway resolves an agent's name with `GetAgent`, and reads a provider's upstream and credential when a gateway pulls the provider. |
 | A capability | A core or module service with behaviour behind it, versioned so it can change without breaking its users. | The gateway's agent-identity pages manage roles and groups through `identity.directory/v1`. |
 | `rt.DB()` | The module's own tables (`mod_<name>_*`), never the core's or another module's. | The gateway's repositories. |
 
@@ -621,7 +622,7 @@ The contract follows the public proof of concept, [a5anka/amp-modular-poc](https
 | [`Runtime.IssueCredential`, `RevokeCredential`](#credentials) | A module mints workload credentials for the runtimes it registers itself, not only through `amp module credential`. |
 | [`Runtime.HandleWebhook`](#webhooks) | A module receives signed deliveries from a sender outside the installation (the AI Hub's developer portal webhook), which can't present a workload token. |
 | [`Runtime.HandleInternalAt`](#fixed-internal-paths-temporary) | Time-boxed: keeps the AI Gateway's released controllers working on their fixed `/api/internal/v1` paths until they can register as workloads (#2493). A test lists the modules allowed to call it. |
-| [Wider `CoreAPI`](#data): organizations, projects and environments, lookups by name, `LockAgent`, `EnsureOrg` | The proof of concept reads agents only; the gateway addresses projects, agents and environments by name and must lock an agent or create an organization. |
+| [Wider `CoreAPI`](#data): organizations, projects and environments, lookups by name, LLM provider templates, LLM providers and MCP servers, `ReadCredential`, `LockAgent`, `EnsureOrg` | The proof of concept reads agents only; the gateway addresses projects, agents and environments by name, serves the core's LLM providers and MCP servers with their upstreams and credentials, and must lock an agent or create an organization. |
 | [`modkit.OrgID(ctx)`](#routes); `OrgID` on `HookRequest`, `Event` and `TokenRequest` | Lite is multi-organization, so every call and event is org-scoped. |
 | `Event` gains `ID` and `Subject`; the PoC's `AgentCreated` payload type is gone | Handlers dedupe on `ID`, since delivery is at least once; `Subject` names what the event is about. |
 | [`modkit.CheckName`](#the-manifest) | Names are at most 24 characters and may not give overlapping `mod_` table prefixes; the PoC only rejects duplicates. |

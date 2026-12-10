@@ -19,7 +19,9 @@ test.describe.serial('Subscription plans', () => {
   });
 
   test.afterAll(async ({ api }) => {
-    if (proxyCreated) await api.delete(`/api/v1/mcp-proxies/${proxy}`);
+    // The proxy fronts a server of the same handle, which can go only after it.
+    await api.delete(`/api/v1/mcp-proxies/${proxy}`);
+    await api.delete(`/api/v1/mcp-servers/${proxy}`);
     for (const handle of [plan, retired, other]) await api.delete(`${api.plans}/${handle}`);
   });
 

@@ -28,16 +28,6 @@ import (
 	"github.com/wso2/agent-manager/test/e2e/framework"
 )
 
-// FetchServerInfo connects to an upstream MCP server and returns its capabilities.
-func FetchServerInfo(g Gomega, client *framework.AMPClient, req framework.MCPServerInfoFetchRequest) framework.MCPServerInfoFetchResponse {
-	resp, err := client.Post("/api/v1/mcp-proxies/fetch-server-info", req)
-	g.Expect(err).NotTo(HaveOccurred(), "fetch MCP server info request failed")
-	defer resp.Body.Close()
-	framework.ExpectStatus(g, resp, 200)
-
-	return framework.DecodeBody[framework.MCPServerInfoFetchResponse](g, resp)
-}
-
 // CreateMCPProxy creates an MCP proxy in the token's org, named by handle.
 func CreateMCPProxy(g Gomega, client *framework.AMPClient, handle string, spec framework.MCPProxySpec) framework.MCPProxyDocument {
 	doc := framework.MCPProxyDocument{

@@ -98,8 +98,6 @@ var _ = Describe("LLM provider configured for an external agent:", Label("llm-pr
 		prov := llmproviderop.CreateLLMProvider(Default, Client, providerID,
 			framework.LLMProviderSpec{
 				DisplayName: "E2E OpenAI Provider " + suffix,
-				Version:     "v1.0",
-				Context:     "/" + providerID,
 				Template:    "openai",
 				Upstream: framework.UpstreamConfig{
 					Main: &framework.UpstreamEndpoint{
@@ -111,20 +109,24 @@ var _ = Describe("LLM provider configured for an external agent:", Label("llm-pr
 						},
 					},
 				},
-				Security: &framework.SecurityConfig{
-					Enabled: true,
-					APIKey: &framework.SecurityAPIKey{
-						Enabled: true,
-						Key:     "X-API-Key",
-						In:      "header",
-					},
-				},
-				AccessControl: &framework.LLMAccessControl{
-					Mode:       "allow_all",
-					Exceptions: []string{},
-				},
-				Gateways: []string{gatewayHandle},
 			})
+		By("Deploying it to the gateway through its gateway config")
+		llmproviderop.PutGatewayConfig(Default, Client, providerID, framework.LLMProviderGatewayConfig{
+			Context: "/" + providerID,
+			Security: &framework.SecurityConfig{
+				Enabled: true,
+				APIKey: &framework.SecurityAPIKey{
+					Enabled: true,
+					Key:     "X-API-Key",
+					In:      "header",
+				},
+			},
+			AccessControl: &framework.LLMAccessControl{
+				Mode:       "allow_all",
+				Exceptions: []string{},
+			},
+			Gateways: []string{gatewayHandle},
+		})
 		providerUUID = prov.Metadata.UID
 		Expect(providerUUID).NotTo(BeEmpty())
 		GinkgoWriter.Printf("LLM provider created and deployed: %s (UUID: %s, gateway: %s)\n", providerID, providerUUID, gatewayUUID)
@@ -316,7 +318,7 @@ var _ = Describe("LLM provider configured for an external agent:", Label("llm-pr
 		doc := llmproviderop.GetLLMProvider(Default, Client, providerID)
 		rotated := "Bearer " + Cfg.OpenAIAPIKey
 		doc.Spec.Upstream.Main.Auth.Value = &rotated
-		framework.Call(Default, Client, http.MethodPut, "/api/v1/llm-providers/"+providerUUID, doc, http.StatusOK)
+		framework.Call(Default, Client, http.MethodPut, "/api/v1/llm-providers/"+providerID, doc, http.StatusOK)
 
 		By("Calling the model through the agent's unchanged proxy key")
 		body := `{"model":"gpt-5-mini","messages":[{"role":"user","content":"Say hello in one word"}]}`
