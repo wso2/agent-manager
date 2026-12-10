@@ -44,6 +44,7 @@ import {
   useGetAgent,
   useGetOrganization,
   useListEnvironments,
+  useListMonitors,
   type TraceListWithRange,
   ConsoleAction,
   useTrack,
@@ -172,6 +173,21 @@ export const TracesComponent: React.FC = () => {
   const visibleColumns = useMemo(() => parseTraceColumns(searchParams), [searchParams]);
   // Scores show only to users who may read them; the list asks for them only then.
   const canReadScores = useFeatureAccess("score_read");
+  // The score filter offers the evaluators of the agent's monitors.
+  const canReadMonitors = useFeatureAccess("monitor_read");
+  const { data: monitorList } = useListMonitors({
+    orgName: canReadScores && canReadMonitors ? organization : undefined,
+    projName: projectId,
+    agentName: agentId,
+  });
+  const scoreEvaluators = useMemo(
+    () =>
+      canReadScores
+        ? [...new Set((monitorList?.monitors ?? []).flatMap((m) =>
+            (m.evaluators ?? []).map((e) => e.displayName)))].sort()
+        : undefined,
+    [canReadScores, monitorList],
+  );
 
   const {
     data: traceData,
@@ -406,6 +422,7 @@ export const TracesComponent: React.FC = () => {
           open={filtersOpen && !selectedTrace}
           onOpenChange={setFiltersOpen}
           onTraceSearch={handleTraceSelect}
+          scoreEvaluators={scoreEvaluators}
           actions={
             <>
               <TraceColumnsMenu visibleColumns={visibleColumns} onChange={handleColumnsChange} />

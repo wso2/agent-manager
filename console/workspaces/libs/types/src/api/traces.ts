@@ -130,7 +130,18 @@ export interface TraceFilters {
   mcpServer?: string;
   /** Only traces without these fields. Can't be combined with the same field's value filter. */
   missing?: TraceMissingField[];
+  /** Only traces with a score at or above this, from 0 to 1; a skipped score never matches. */
+  minScore?: number;
+  /** Only traces with a score at or below this, from 0 to 1. */
+  maxScore?: number;
+  /** The score bounds apply to this evaluator's scores only. */
+  evaluator?: string;
+  /** trace compares the trace's own scores; span, any span's. */
+  scoreLevel?: TraceScoreLevel;
 }
+
+/** Which scores a trace score filter compares. */
+export type TraceScoreLevel = "trace" | "span";
 
 // Keep Trace as an alias for backward compatibility
 export type Trace = TraceOverview;

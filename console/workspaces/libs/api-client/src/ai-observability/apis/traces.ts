@@ -152,6 +152,10 @@ export function normalizeTraceFilters(filters?: TraceFilters): TraceFilters {
   if (filters.toolError === true) out.toolError = true;
   if (filters.mcpServer) out.mcpServer = filters.mcpServer;
   if (filters.missing?.length) out.missing = [...new Set(filters.missing)].sort();
+  if (filters.minScore !== undefined) out.minScore = filters.minScore;
+  if (filters.maxScore !== undefined) out.maxScore = filters.maxScore;
+  if (filters.evaluator) out.evaluator = filters.evaluator;
+  if (filters.scoreLevel) out.scoreLevel = filters.scoreLevel;
   return out;
 }
 

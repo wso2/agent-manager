@@ -29,7 +29,7 @@ import {
 
 export type TraceFilterKey = keyof TraceFilters;
 type NumericFilterKey = "minDurationMs" | "minTokens" | "minSpanCount";
-type TextFilterKey = "model" | "conversationId" | "tool" | "mcpServer";
+type TextFilterKey = "model" | "conversationId" | "tool" | "mcpServer" | "evaluator";
 
 // URL param names match the API query params; this is also the chip order.
 export const TRACE_FILTER_KEYS: TraceFilterKey[] = [
@@ -43,12 +43,30 @@ export const TRACE_FILTER_KEYS: TraceFilterKey[] = [
   "tool",
   "toolError",
   "mcpServer",
+  "minScore",
+  "maxScore",
+  "evaluator",
+  "scoreLevel",
 ];
 
 const MISSING_FIELDS: TraceMissingField[] = ["conversationId"];
 
 const NUMERIC_KEYS: NumericFilterKey[] = ["minDurationMs", "minTokens", "minSpanCount"];
-const TEXT_KEYS: TextFilterKey[] = ["model", "conversationId", "tool", "mcpServer"];
+const TEXT_KEYS: TextFilterKey[] = ["model", "conversationId", "tool", "mcpServer", "evaluator"];
+
+// Score bounds the drawer offers, from 0 to 1.
+export const MIN_SCORE_PRESETS = [0.5, 0.7, 0.9];
+export const MAX_SCORE_PRESETS = [0.3, 0.5, 0.7];
+
+/** A score bound as a percentage, e.g. 0.7 is 70%. */
+export const formatScore = (score: number) => `${Math.round(score * 1000) / 10}%`;
+
+/** A score bound from the URL: a plain decimal from 0 to 1. */
+function parseScoreParam(raw: string | null): number | undefined {
+  if (!raw || !/^(\d+\.?\d*|\.\d+)$/.test(raw)) return undefined;
+  const n = Number(raw);
+  return n >= 0 && n <= 1 ? n : undefined;
+}
 
 // The API rejects longer text filter values.
 export const MAX_TEXT_FILTER_LENGTH = 256;
@@ -102,6 +120,15 @@ export function parseTraceFilters(searchParams: URLSearchParams): TraceFilters {
     if (raw && raw.length <= MAX_TEXT_FILTER_LENGTH) filters[key] = raw;
   }
   if (searchParams.get("toolError") === "true") filters.toolError = true;
+  const minScore = parseScoreParam(searchParams.get("minScore"));
+  const maxScore = parseScoreParam(searchParams.get("maxScore"));
+  if (minScore !== undefined) filters.minScore = minScore;
+  // The API rejects a minimum above the maximum.
+  if (maxScore !== undefined && (minScore === undefined || minScore <= maxScore)) {
+    filters.maxScore = maxScore;
+  }
+  const scoreLevel = searchParams.get("scoreLevel");
+  if (scoreLevel === "trace" || scoreLevel === "span") filters.scoreLevel = scoreLevel;
   const missingParam = searchParams.get("missing")?.split(",") ?? [];
   // The API rejects a field filtered both by value and as missing.
   const missing = MISSING_FIELDS.filter((field) => missingParam.includes(field) && !filters[field]);
@@ -191,6 +218,28 @@ export function traceFilterChips(filters: TraceFilters, time?: TraceTime): Trace
   }
   if (filters.mcpServer) {
     add("mcpServer", "MCP server", filters.mcpServer, `MCP server: ${filters.mcpServer}`);
+  }
+  // The score fields share one chip.
+  const { minScore, maxScore, evaluator, scoreLevel } = filters;
+  if (minScore !== undefined || maxScore !== undefined || evaluator || scoreLevel) {
+    const bounds =
+      minScore !== undefined && maxScore !== undefined
+        ? `${formatScore(minScore)} to ${formatScore(maxScore)}`
+        : minScore !== undefined
+          ? `≥ ${formatScore(minScore)}`
+          : maxScore !== undefined
+            ? `≤ ${formatScore(maxScore)}`
+            : "any";
+    const value = [bounds, evaluator, scoreLevel === "span" ? "any span" : undefined]
+      .filter(Boolean)
+      .join(", ");
+    chips.push({
+      key: "minScore",
+      label: `Score: ${value}`,
+      name: "Score",
+      value,
+      alsoClears: ["maxScore", "evaluator", "scoreLevel"],
+    });
   }
   return chips;
 }
@@ -282,9 +331,18 @@ export function customError(draft: TraceFilterDraft, key: ThresholdKey): string 
   return THRESHOLDS[key].invalidHint;
 }
 
-/** Whether every custom value, and the window unless it is still the applied one, can apply. */
+/** Why the draft's score bounds can't apply; undefined when they can. */
+export function scoreBoundsError(draft: TraceFilterDraft): string | undefined {
+  const { minScore, maxScore } = draft.filters;
+  return minScore !== undefined && maxScore !== undefined && minScore > maxScore
+    ? "The lowest score is above the highest"
+    : undefined;
+}
+
+/** Whether every custom value, the score bounds and the window (unless applied) can apply. */
 export const isDraftValid = (draft: TraceFilterDraft, applied: TraceTime) =>
   (Object.keys(draft.custom) as ThresholdKey[]).every((key) => !customError(draft, key)) &&
+  !scoreBoundsError(draft) &&
   !timeDraftError(draft.time, applied);
 
 /** The filters Filter applies: the draft's, with custom values parsed and text trimmed. */
