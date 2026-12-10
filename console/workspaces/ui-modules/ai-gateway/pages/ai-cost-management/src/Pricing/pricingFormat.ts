@@ -24,7 +24,6 @@ export function formatPrice(value: string | null | undefined): string {
   return value ? `$${value}` : NO_VALUE;
 }
 
-/** A token count with thousands separators (128000 -> "128,000"). */
 /** When the catalog last got a model, in the viewer's time zone. */
 export function formatUpdated(iso: string | null | undefined): string {
   if (!iso) return "";

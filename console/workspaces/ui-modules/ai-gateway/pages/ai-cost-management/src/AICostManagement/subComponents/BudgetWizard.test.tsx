@@ -697,6 +697,19 @@ describe("BudgetWizard input that must not be lost", () => {
     expect(hoisted.create).not.toHaveBeenCalled();
     expect(box()).toHaveValue(tooLong);
   });
+
+  it("stays on the step, keeping a refused typed expression, when Previous is pressed", () => {
+    toLimit();
+    fireEvent.click(screen.getByText("Add filter"));
+    openSelect("Filter 1 type");
+    fireEvent.click(screen.getByRole("option", { name: "Custom attribute" }));
+    const box = () => screen.getByRole("combobox", { name: "Filter 1 expressions" });
+    const tooLong = "x".repeat(1100);
+    fireEvent.change(box(), { target: { value: tooLong } });
+    fireEvent.blur(box());
+    fireEvent.click(screen.getByRole("button", { name: "Previous" }));
+    expect(box()).toHaveValue(tooLong);
+  });
 });
 
 describe("BudgetWizard review follow-ups", () => {

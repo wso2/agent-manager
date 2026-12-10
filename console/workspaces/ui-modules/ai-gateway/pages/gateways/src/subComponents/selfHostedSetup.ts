@@ -40,18 +40,19 @@ export function dockerCommands(version: string, cpHost: string, token: string): 
     setup: `cd ${distribution} && ./scripts/setup.sh`,
     // Budgets and AI cost tracking are off by default on a gateway; Agent Manager uses both.
     // The gateway reads them only from its config file, and Reconfigure shows this again, so
-    // each table is added only when the file has no such header (it may be indented), which
-    // keeps a second run from declaring a table twice, and never changes one that is there.
+    // each table is added only when the file has no such header (it may be indented, or have
+    // spaces inside its brackets), which keeps a second run from declaring a table twice, and
+    // never changes one that is there.
     configure: `cat >> ${ENV_FILE} << 'ENVFILE'
 APIP_GW_CONTROLLER_CONTROLPLANE_HOST=${cpHost}
 APIP_GW_CONTROLLER_CONTROLPLANE_TOKEN=${token}
 ENVFILE
-grep -Eq '^[[:space:]]*\\[ai_cost\\.tracking\\]' ${CONFIG_FILE} || cat >> ${CONFIG_FILE} << 'TOML'
+grep -Eq '^[[:space:]]*\\[[[:space:]]*ai_cost\\.tracking[[:space:]]*\\]' ${CONFIG_FILE} || cat >> ${CONFIG_FILE} << 'TOML'
 
 [ai_cost.tracking]
 enabled = true
 TOML
-grep -Eq '^[[:space:]]*\\[ai_cost\\.budgets\\]' ${CONFIG_FILE} || cat >> ${CONFIG_FILE} << 'TOML'
+grep -Eq '^[[:space:]]*\\[[[:space:]]*ai_cost\\.budgets[[:space:]]*\\]' ${CONFIG_FILE} || cat >> ${CONFIG_FILE} << 'TOML'
 
 [ai_cost.budgets]
 enabled = true

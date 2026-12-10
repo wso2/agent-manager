@@ -110,7 +110,7 @@ const renderSection = (
 };
 
 beforeEach(() => {
-  hoisted.access = new Set(["budget_create"]);
+  hoisted.access = new Set(["cost_read", "budget_create"]);
   // Nothing unsaved on the page: the action runs at once.
   hoisted.confirm = vi.fn((action: () => void) => action());
 });
@@ -205,6 +205,13 @@ describe("LLMProviderCostSection", () => {
     renderSection();
     expect(screen.queryByRole("button", { name: "Add budget" })).toBeNull();
     expect(screen.getByTestId("tiles")).toBeInTheDocument();
+  });
+
+  it("shows nothing without cost_read", () => {
+    hoisted.access = new Set(["budget_create"]);
+    renderSection();
+    expect(screen.queryByText("Cost")).toBeNull();
+    expect(screen.queryByTestId("tiles")).toBeNull();
   });
 });
 

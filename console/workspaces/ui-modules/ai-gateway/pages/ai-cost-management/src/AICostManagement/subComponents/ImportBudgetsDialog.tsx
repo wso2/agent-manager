@@ -129,6 +129,7 @@ export function ImportBudgetsDialog({
     const id = ++latest.current;
     setResult(null);
     check.reset();
+    save.reset();
     if (chosen.size > IMPORT_MAX_BYTES) {
       setFile(null);
       setReading(false);

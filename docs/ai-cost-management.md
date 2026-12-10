@@ -21,7 +21,7 @@ How to see what your agents spend on LLM calls, and how to cap it with budgets. 
   enabled = true
   ```
 
-  With several gateways, also turn on `[counters.redis]` so they share one spend total. Without it each gateway counts and enforces on its own, and the console adds what they count.
+  With several gateways, also turn on `[redis]` so they share one spend total. Without it each gateway counts and enforces on its own, and the console adds what they count.
 - You have the cost permissions: `amp:ai_gateway:cost:read` to see budgets, costs and prices, `amp:ai_gateway:budget:create` to create a budget, `amp:ai_gateway:budget:update` to change one, and `amp:ai_gateway:budget:delete` to delete one. Importing budgets needs both create and update, because an import can change a budget that exists.
 - For warnings, an organization notification channel exists (for example an email channel named `cost-owners-email`) and is available to the whole organization.
 
@@ -40,7 +40,7 @@ How to see what your agents spend on LLM calls, and how to cap it with budgets. 
 
 After a budget is created, its name, **Reset period**, **Applies to** filters and **Separate limit per** cannot change. You can change its display name, description, amount, enforcement, **Block at**, exemptions, warnings, labels and status.
 
-When several budgets apply to a request, all of them count it, and it is refused if any one of them is used up.
+When several budgets apply to a request, all of them count it, and it is refused if any **Block** budget among them has reached its limit, or its **Block at** share when one is set.
 
 ## Create a budget in the console
 
@@ -141,7 +141,7 @@ If a budget made in the console has the same name as a gateway's own budget, tha
 - Names: lowercase letters, digits and hyphens, up to 63 characters.
 - A budget has up to 20 filters, 100 exemptions, 10 warning percentages and 20 channels.
 - Periods are UTC. A budget created part-way through a period counts only usage after it exists.
-- With one gateway and no `[counters.redis]`, a gateway restart resets what it has counted this period. Use Redis for spend that must survive restarts.
+- With one gateway and no `[redis]`, a gateway restart resets what it has counted this period. Use Redis for spend that must survive restarts.
 - Only LLM traffic through the AI Gateway is counted.
 
 ## Troubleshooting

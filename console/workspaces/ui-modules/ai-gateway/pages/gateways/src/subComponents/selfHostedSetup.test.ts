@@ -54,10 +54,10 @@ describe("dockerCommands", () => {
   it("turns on budgets and cost tracking in configs/config.toml, each table on its own", () => {
     const { configure } = dockerCommands("2026.09.24", HOST, TOKEN);
     expect(configure).toContain(
-      "grep -Eq '^[[:space:]]*\\[ai_cost\\.tracking\\]' configs/config.toml || cat >> configs/config.toml << 'TOML'",
+      "grep -Eq '^[[:space:]]*\\[[[:space:]]*ai_cost\\.tracking[[:space:]]*\\]' configs/config.toml || cat >> configs/config.toml << 'TOML'",
     );
     expect(configure).toContain(
-      "grep -Eq '^[[:space:]]*\\[ai_cost\\.budgets\\]' configs/config.toml || cat >> configs/config.toml << 'TOML'",
+      "grep -Eq '^[[:space:]]*\\[[[:space:]]*ai_cost\\.budgets[[:space:]]*\\]' configs/config.toml || cat >> configs/config.toml << 'TOML'",
     );
     expect(configure).toContain("[ai_cost.tracking]\nenabled = true");
     expect(configure).toContain("[ai_cost.budgets]\nenabled = true");
@@ -104,6 +104,13 @@ describe("dockerCommands", () => {
       const toml = run(initial);
       expect(headers(toml, "tracking")).toBe(1);
       expect(toml).toContain("  [ai_cost.tracking]\n  enabled = false");
+      expect(headers(toml, "budgets")).toBe(1);
+    });
+
+    it("does not add a table whose header has spaces inside its brackets", () => {
+      const toml = run("[ ai_cost.tracking ]\nenabled = false\n");
+      expect(toml).not.toContain("[ai_cost.tracking]\nenabled = true");
+      expect(toml).toContain("[ ai_cost.tracking ]\nenabled = false");
       expect(headers(toml, "budgets")).toBe(1);
     });
 

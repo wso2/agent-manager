@@ -315,6 +315,15 @@ describe("ImportBudgetsDialog", () => {
     expect(importButton()).toBeDisabled();
   });
 
+  it("drops the earlier import's error when another file is chosen, even one it refuses", async () => {
+    renderDialog();
+    const big = csvFile("all-teams.csv");
+    Object.defineProperty(big, "size", { value: 1024 * 1024 + 1 });
+    fireEvent.change(fileInput(), { target: { files: [big] } });
+    await screen.findByText("The file must be at most 1 MB.");
+    expect(hoisted.saveReset).toHaveBeenCalled();
+  });
+
   it("keeps the second file when the first is still being read", async () => {
     renderDialog();
     let finishFirst: (csv: string) => void = () => {};

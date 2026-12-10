@@ -22,6 +22,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
 } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { ThemeProvider, createTheme } from "@wso2/oxygen-ui";
@@ -149,7 +150,7 @@ beforeEach(() => {
     data: budget(),
     isLoading: false,
     error: undefined,
-    refetch: vi.fn(),
+    refetch: vi.fn(() => Promise.resolve({ data: hoisted.get.data, isError: false })),
   };
   hoisted.usage = {
     data: { periodStart: "2026-11-01", usages: [] },
@@ -439,10 +440,10 @@ describe("BudgetDetail", () => {
     expect(screen.getByRole("button", { name: "Enable" })).toBeInTheDocument();
   });
 
-  it("disables a budget by sending the whole kind with its status flipped", () => {
+  it("disables a budget by sending the whole kind with its status flipped", async () => {
     renderDetail();
     fireEvent.click(screen.getByRole("button", { name: "Disable" }));
-    expect(hoisted.update).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(hoisted.update).toHaveBeenCalledTimes(1));
     const call = hoisted.update.mock.calls[0][0];
     expect(call.params).toEqual({
       orgName: "acme",
@@ -461,11 +462,37 @@ describe("BudgetDetail", () => {
     expect(call.body.status).toBeUndefined();
   });
 
-  it("enables an inactive budget", () => {
+  it("enables an inactive budget", async () => {
     hoisted.get.data = budget({ status: "inactive" });
     renderDetail();
     fireEvent.click(screen.getByRole("button", { name: "Enable" }));
+    await waitFor(() => expect(hoisted.update).toHaveBeenCalledTimes(1));
     expect(hoisted.update.mock.calls[0][0].body.spec.status).toBe("active");
+  });
+
+  it("disables the budget as read again, keeping a change saved since the page loaded", async () => {
+    const saved = budget({
+      limit: { amount: "75.00", period: "month", action: "block", blockAt: 100 },
+    });
+    hoisted.get.refetch = vi.fn(() => Promise.resolve({ data: saved, isError: false }));
+    renderDetail();
+    fireEvent.click(screen.getByRole("button", { name: "Disable" }));
+    await waitFor(() => expect(hoisted.update).toHaveBeenCalledTimes(1));
+    const body = hoisted.update.mock.calls[0][0].body;
+    expect(body.spec.limit.amount).toBe("75.00");
+    expect(body.spec.status).toBe("inactive");
+  });
+
+  it("sends nothing when the budget cannot be read again", async () => {
+    const read = Promise.resolve({ data: budget(), isError: true });
+    hoisted.get.refetch = vi.fn(() => read);
+    renderDetail();
+    fireEvent.click(screen.getByRole("button", { name: "Disable" }));
+    await act(async () => {
+      await read;
+    });
+    expect(hoisted.get.refetch).toHaveBeenCalledTimes(1);
+    expect(hoisted.update).not.toHaveBeenCalled();
   });
 
   it("goes to the edit page", () => {

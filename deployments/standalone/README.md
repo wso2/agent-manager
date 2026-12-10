@@ -138,7 +138,7 @@ On macOS with Colima, keep this folder inside your home folder: Colima shares on
 
 ## Spend and restarts
 
-The bundled gateway keeps what it has counted (budget spend and request costs) in the gateway controller's memory. When the controller restarts, the counters start from zero: a Block budget counts again from zero, while the console adds the new spend to what it was given before, so it shows more than the gateway enforces against. For spend that survives restarts, run Redis and turn on `[counters.redis]` in the gateway's `config.toml` (`APIP_GW_COUNTERS_REDIS_ENABLED`, `APIP_GW_COUNTERS_REDIS_ADDRESS`).
+The bundled gateway keeps what it has counted (budget spend and request costs) in the gateway controller's memory. When the controller restarts, the counters start from zero: a Block budget counts again from zero, while the console adds the new spend to what it was given before, so it shows more than the gateway enforces against. For spend that survives restarts, run Redis and turn on `[redis]` in the gateway's `config.toml` (`APIP_GW_REDIS_ENABLED`, `APIP_GW_REDIS_ADDRESS`).
 
 ## Host names
 

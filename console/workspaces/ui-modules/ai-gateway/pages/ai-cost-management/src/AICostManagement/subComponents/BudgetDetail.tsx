@@ -1067,18 +1067,20 @@ export function BudgetDetail({
     : (budget?.spec.displayName ?? budget?.metadata.name ?? budgetName ?? "");
   const updatedAt = budget?.status?.updatedAt ?? budget?.status?.createdAt;
 
-  const toggle = () => {
+  const [reading, setReading] = useState(false);
+  const toggle = async () => {
     if (!budget) return;
+    const status = inactive ? "active" : "inactive";
+    // Read it again first, so a change saved since this page loaded is not sent back over.
+    setReading(true);
+    const fresh = await refetch();
+    setReading(false);
+    if (fresh.isError || !fresh.data) return;
     // The kind goes back whole with the status flipped; the server sets `status`.
-    const { apiVersion, kind, metadata, spec } = budget;
+    const { apiVersion, kind, metadata, spec } = fresh.data;
     update({
       params: { orgName, budgetName: budgetName ?? "" },
-      body: {
-        apiVersion,
-        kind,
-        metadata,
-        spec: { ...spec, status: inactive ? "active" : "inactive" },
-      },
+      body: { apiVersion, kind, metadata, spec: { ...spec, status } },
     });
   };
 
@@ -1102,7 +1104,7 @@ export function BudgetDetail({
           variant="outlined"
           startIcon={<Power size={16} />}
           onClick={toggle}
-          disabled={isUpdating}
+          disabled={isUpdating || reading}
         >
           {inactive ? "Enable" : "Disable"}
         </Button>
