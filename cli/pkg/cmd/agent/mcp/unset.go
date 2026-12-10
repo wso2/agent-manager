@@ -98,7 +98,7 @@ func NewUnsetCmd(f *cmdutil.Factory) *cobra.Command {
 		return cmdutil.CompleteEnvironments(cmd, f), cobra.ShellCompDirectiveNoFileComp
 	})
 	_ = cmd.RegisterFlagCompletionFunc("name", func(cmd *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
-		return cmdutil.CompleteAgentModelConfigs(cmd, f, args, configType), cobra.ShellCompDirectiveNoFileComp
+		return cmdutil.CompleteAgentMCPConfigs(cmd, f, args), cobra.ShellCompDirectiveNoFileComp
 	})
 	return cmd
 }
