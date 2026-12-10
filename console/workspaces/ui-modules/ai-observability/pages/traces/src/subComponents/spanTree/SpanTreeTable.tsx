@@ -349,6 +349,16 @@ interface SpanTreeTableProps {
   totalSpans?: number;
 }
 
+// The card behind a parent row: its gap to the row's top and bottom (the sheets sit in
+// the bottom one), its reach left of the expand button, and how far each sheet sits
+// behind it.
+const CARD_Y_PX = 6;
+const CARD_LEFT_PX = 2;
+const CARD_SHEET_PX = 2;
+// Its gap to the row's right end: half the cell's padding, so the right column's text
+// keeps as much room inside the card as the expand button does.
+const CARD_RIGHT_PX = 8;
+
 const guideLine = {
   position: "absolute",
   bgcolor: "divider",
@@ -363,12 +373,15 @@ function TreeGuides({
   depth,
   guide,
   noToggle,
+  card,
   motion,
 }: {
   depth: number;
   guide: TreeGuide;
   /** The row shows no expand button (a leaf, or any row while filtering). */
   noToggle: boolean;
+  /** The row has a card behind it, which the lines stop at rather than cross. */
+  card: boolean;
   /** The row's fade, on the layer itself: a transform on a wrapper would collapse it. */
   motion: SxProps<Theme>;
 }) {
@@ -377,7 +390,11 @@ function TreeGuides({
   // Where a line into this row ends: at the chevron, or with no button, just short of
   // the kind icon, so it never stops in the empty slot.
   const rowStart = CELL_PAD_PX + depth * INDENT_PX;
-  const reachX = noToggle ? rowStart + TOGGLE_PX + ICON_GAP_PX - 4 : rowStart + CHEVRON_INSET_PX;
+  const reachX = card
+    ? rowStart - CARD_LEFT_PX
+    : noToggle
+      ? rowStart + TOGGLE_PX + ICON_GAP_PX - 4
+      : rowStart + CHEVRON_INSET_PX;
   return (
     <Box
       aria-hidden
@@ -411,7 +428,12 @@ function TreeGuides({
         </>
       )}
       {guide.opensBelow &&
-        (noToggle ? (
+        (card ? (
+          // From the card's bottom edge, below the expand button.
+          <Box
+            sx={{ ...guideLine, left: x(depth), top: `calc(100% - ${CARD_Y_PX}px)`, bottom: 0, width: "1px" }}
+          />
+        ) : noToggle ? (
           // No button to hang from: the line leaves the kind icon's side and turns down.
           <>
             <Box sx={{ ...guideLine, left: x(depth), top: "50%", height: "1px", width: reachX - x(depth) }} />
@@ -423,6 +445,72 @@ function TreeGuides({
           />
         ))}
     </Box>
+  );
+}
+
+/**
+ * Behind a row with children: a card across the row, from its indent. Open, it is a
+ * plain outline; collapsed, it is the top of a small stack, with two sheets peeking out
+ * below and to the right for the spans it hides.
+ * Drawn from the name cell, `restPx` past its end, so the other cells stay as they are;
+ * it takes no room, so the row neither grows nor shifts. It has no fill and uses the
+ * theme's divider colour, so it sits on any row colour in light and dark mode.
+ */
+function SpanCard({
+  depth,
+  restPx,
+  stacked,
+  motion,
+}: {
+  depth: number;
+  /** The width of the columns after the name column. */
+  restPx: number;
+  /** The row is collapsed. */
+  stacked: boolean;
+  /** The row's fade and dimming. */
+  motion: SxProps<Theme>;
+}) {
+  return (
+    <Box
+      aria-hidden
+      sx={[
+        {
+          position: "absolute",
+          top: CARD_Y_PX,
+          bottom: CARD_Y_PX,
+          left: CELL_PAD_PX + depth * INDENT_PX - CARD_LEFT_PX,
+          right: CARD_RIGHT_PX - restPx,
+          pointerEvents: "none",
+          borderRadius: 1,
+          border: 1,
+          borderColor: "divider",
+          // The sheets: the card's right and bottom edges again, a step and two steps
+          // behind it. Lines only, so they sit on any row colour in either theme.
+          "&::before, &::after": {
+            content: '""',
+            position: "absolute",
+            // The card's border box, which its border sits in.
+            inset: -1,
+            borderRadius: "inherit",
+            borderRight: 1,
+            borderBottom: 1,
+            borderColor: "divider",
+            // Open: tucked in behind the card, so collapsing slides them out.
+            opacity: stacked ? 1 : 0,
+            transform: "none",
+            transition: "transform 0.15s, opacity 0.15s",
+            "@media (prefers-reduced-motion: reduce)": { transition: "none" },
+          },
+          ...(stacked && {
+            "&::before": { transform: `translate(${CARD_SHEET_PX}px, ${CARD_SHEET_PX}px)` },
+            "&::after": {
+              transform: `translate(${2 * CARD_SHEET_PX}px, ${2 * CARD_SHEET_PX}px)`,
+            },
+          }),
+        },
+        ...(Array.isArray(motion) ? motion : [motion]),
+      ]}
+    />
   );
 }
 
@@ -447,6 +535,20 @@ export function SpanTreeTable({
   const show = (c: SpanColumn) => columns.includes(c);
   const win = useMemo(() => traceWindow(spans), [spans]);
   const [axisWidth, setAxisWidth] = useState(0);
+  // The columns after the name column, for a collapsed row's card to reach across.
+  const nameHeadRef = useRef<HTMLSpanElement>(null);
+  const [restPx, setRestPx] = useState(0);
+  useEffect(() => {
+    const cell = nameHeadRef.current?.closest("th");
+    const row = cell?.parentElement;
+    if (!cell || !row || typeof ResizeObserver === "undefined") return;
+    const measure = () =>
+      setRestPx(row.getBoundingClientRect().width - cell.getBoundingClientRect().width);
+    const observer = new ResizeObserver(measure);
+    observer.observe(cell);
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, []);
   const ticks = useMemo(
     () =>
       timelineTicks(
@@ -590,11 +692,22 @@ export function SpanTreeTable({
             aria-label="Spans"
             stickyHeader
             // Sticky cells need a solid fill, or rows show through them as they scroll by.
-            sx={{ "& .MuiTableCell-stickyHeader": { bgcolor: "background.paper", zIndex: 3 } }}
+            sx={(theme) => ({
+              "& .MuiTableCell-stickyHeader": { bgcolor: "background.paper", zIndex: 3 },
+              // Faint row lines: the cards and tree lines already show where rows are.
+              // From the theme's CSS variable, so it follows light and dark mode.
+              "& .MuiTableCell-body": {
+                borderBottomColor: `color-mix(in srgb, ${(theme.vars || theme).palette.divider} 40%, transparent)`,
+              },
+            })}
           >
             <ListingTable.Head>
               <ListingTable.Row>
-                <ListingTable.Cell width="60%">Span</ListingTable.Cell>
+                <ListingTable.Cell width="60%">
+                  <Box component="span" ref={nameHeadRef}>
+                    Span
+                  </Box>
+                </ListingTable.Cell>
                 {show("tokens") && (
                   <ListingTable.Cell align="right" width={88}>
                     <Box component="span" sx={fadeInSx}>
@@ -655,10 +768,19 @@ export function SpanTreeTable({
                     <ListingTable.Cell
                       sx={{ position: "relative", pl: `${CELL_PAD_PX}px` }}
                     >
+                      {hasChildren && (
+                        <SpanCard
+                          depth={depth}
+                          restPx={restPx}
+                          stacked={!open}
+                          motion={motion}
+                        />
+                      )}
                       <TreeGuides
                         depth={depth}
                         guide={guides[index]}
                         noToggle={!hasChildren || filtering}
+                        card={hasChildren}
                         motion={motion}
                       />
                       <Stack
@@ -752,7 +874,11 @@ export function SpanTreeTable({
                     </ListingTable.Cell>
                     {show("tokens") && (
                       <ListingTable.Cell align="right">
-                        <Box component="span" sx={{ display: "inline-block", ...motion }}>
+                        {/* Positioned, so it paints over a collapsed row's card. */}
+                        <Box
+                          component="span"
+                          sx={{ display: "inline-block", position: "relative", ...motion }}
+                        >
                           {/* A root always shows its subtree's total, the trace list's
                               total for the trace's root; any other parent only while
                               collapsed. */}
@@ -772,6 +898,7 @@ export function SpanTreeTable({
                           color="text.secondary"
                           sx={{
                             display: "inline-block",
+                            position: "relative",
                             fontVariantNumeric: "tabular-nums",
                             whiteSpace: "nowrap",
                             ...motion,
@@ -783,7 +910,7 @@ export function SpanTreeTable({
                     )}
                     {show("timeline") && (
                       <ListingTable.Cell>
-                        <Box sx={motion}>
+                        <Box sx={{ position: "relative", ...motion }}>
                           <TimelineBar
                             span={span}
                             failed={failed}

@@ -44,6 +44,9 @@ function Loading({ label }: { label: string }) {
   );
 }
 
+// The span details panel's widest, so a maximized drawer gives the rest to the tree.
+const SPAN_DETAILS_MAX_PX = 720;
+
 /** Adapts a list-summary to the Span shape SpanTreeTable reads.
  *  Field names differ between the two backend endpoints:
  *  spanName → name, durationNs → durationInNanos.
@@ -199,9 +202,11 @@ export function TraceDetails({
       direction="row"
       sx={{ flex: 1, minHeight: 0, height: "100%", ...fadeInSx }}
     >
+      {/* The tree takes what the details leave, so a maximized drawer widens the tree. */}
       <Box
         sx={{
-          width: "45%",
+          flex: 1,
+          minWidth: 0,
           pr: 1,
           minHeight: 0,
           display: "flex",
@@ -218,8 +223,9 @@ export function TraceDetails({
           />
         )}
       </Box>
-      {/* The span's details sit in a card, like the span table beside them. */}
-      <Box sx={{ width: "55%", pl: 1, minHeight: 0 }}>
+      {/* The span's details sit in a card, like the span table beside them. Their share
+          stops growing past a readable width. */}
+      <Box sx={{ width: "55%", maxWidth: SPAN_DETAILS_MAX_PX, flexShrink: 0, pl: 1, minHeight: 0 }}>
         <Card
           sx={{
             height: "100%",
