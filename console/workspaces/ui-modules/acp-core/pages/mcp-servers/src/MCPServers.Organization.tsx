@@ -25,6 +25,7 @@ import { absoluteRouteMap } from "@agent-management-platform/types";
 import { generatePath, Link, Navigate, Route, Routes, useParams } from "react-router-dom";
 import { MCPServerTable } from "./subComponents/MCPServerTable";
 import { RegisterMCPServer } from "./subComponents/RegisterMCPServer";
+import { EditMCPServer } from "./subComponents/EditMCPServer";
 import { ViewMCPServer } from "./subComponents/ViewMCPServer";
 
 export function MCPServersOrganization() {
@@ -62,6 +63,7 @@ export function MCPServersOrganization() {
       />
       <Route path="add" element={<RegisterMCPServer />} />
       <Route path="view/:mcpServerId" element={<ViewMCPServer />} />
+      <Route path="view/:mcpServerId/edit" element={<EditMCPServer />} />
       <Route
         path="*"
         element={<Navigate to={generatePath(mcpServers.path, { orgId })} replace />}

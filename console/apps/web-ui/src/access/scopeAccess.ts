@@ -78,6 +78,7 @@ export const SCOPE_RULES: Record<keyof FeatureAccessConfig, ScopeRule> = {
   llm_proxy_write: llmProxy.write,
   mcp_server_read: mcpServer.read,
   mcp_server_write: mcpServer.write,
+  mcp_server_update: { anyOf: ['amp:mcp_server:update'] },
   mcp_proxy_read: mcpProxy.read,
   mcp_proxy_write: mcpProxy.write,
   // Subscription plans (the installable AI Hub module). Each action has its own scope, so a role

@@ -76,6 +76,8 @@ export interface FeatureAccessConfig {
   llm_proxy_write: boolean;
   mcp_server_read: boolean;
   mcp_server_write: boolean;
+  /** Change a registered MCP server (its URL, credential and tools). */
+  mcp_server_update: boolean;
   /** MCP proxies: MCP servers served through the AI Gateway. */
   mcp_proxy_read: boolean;
   mcp_proxy_write: boolean;

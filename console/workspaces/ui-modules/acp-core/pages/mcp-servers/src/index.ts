@@ -34,3 +34,4 @@ export const metaData: PageMetadata = {
 export { MCPServersOrganization };
 export { RegisterMCPServer } from "./subComponents/RegisterMCPServer";
 export { ViewMCPServer } from "./subComponents/ViewMCPServer";
+export { EditMCPServer } from "./subComponents/EditMCPServer";

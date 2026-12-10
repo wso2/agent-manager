@@ -256,7 +256,13 @@ export const generatedRouteMap =  {
             "view": {
               "path": "/org/:orgId/mcp-servers/view/:mcpServerId",
               "wildPath": "/org/:orgId/mcp-servers/view/:mcpServerId/*",
-              "children": {}
+              "children": {
+                "edit": {
+                  "path": "/org/:orgId/mcp-servers/view/:mcpServerId/edit",
+                  "wildPath": "/org/:orgId/mcp-servers/view/:mcpServerId/edit/*",
+                  "children": {}
+                }
+              }
             }
           }
         },

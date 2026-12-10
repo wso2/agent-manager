@@ -275,7 +275,13 @@ export const rootRouteMap: AppRoute = {
                         view: {
                             path: 'view/:mcpServerId',
                             index: true,
-                            children: {},
+                            children: {
+                                edit: {
+                                    path: 'edit',
+                                    index: true,
+                                    children: {},
+                                },
+                            },
                         },
                     },
                 },

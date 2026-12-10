@@ -16,13 +16,16 @@
  * under the License.
  */
 
-import { generatePath, useParams } from "react-router-dom";
+import { generatePath, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useGetMCPServer } from "@agent-management-platform/api-client";
 import { absoluteRouteMap } from "@agent-management-platform/types";
-import { CreatedMetadata, PageLayout } from "@agent-management-platform/views";
+import { CreatedMetadata, PageLayout, returnToState } from "@agent-management-platform/views";
+import { useFeatureAccess } from "@agent-management-platform/feature-management";
 import { getErrorMessage } from "@agent-management-platform/shared-component";
+import { Edit } from "@wso2/oxygen-ui-icons-react";
 import {
   Alert,
+  Button,
   Card,
   CardContent,
   Chip,
@@ -47,6 +50,9 @@ function Detail({ label, children }: { label: string; children: React.ReactNode 
 export function ViewMCPServer() {
   const { orgId = "", mcpServerId = "" } = useParams<{ orgId: string; mcpServerId: string }>();
   const { data: server, isLoading, error } = useGetMCPServer({ orgName: orgId, mcpServerId });
+  const canUpdate = useFeatureAccess("mcp_server_update");
+  const navigate = useNavigate();
+  const location = useLocation();
 
   return (
     <PageLayout
@@ -56,6 +62,26 @@ export function ViewMCPServer() {
       backLabel="Back to MCP servers"
       isLoading={isLoading}
       meta={<CreatedMetadata createdAt={server?.createdAt} />}
+      actions={
+        server && canUpdate ? (
+          <Button
+            variant="contained"
+            startIcon={<Edit size={16} />}
+            onClick={() =>
+              navigate(
+                generatePath(
+                  absoluteRouteMap.children.org.children.mcpServers.children.view.children.edit
+                    .path,
+                  { orgId, mcpServerId },
+                ),
+                { state: returnToState(location) },
+              )
+            }
+          >
+            Edit MCP server
+          </Button>
+        ) : undefined
+      }
     >
       {error ? (
         <Alert severity="error">{getErrorMessage(error)}</Alert>
