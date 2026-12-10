@@ -5,8 +5,8 @@
 #
 # Allowed licences: MIT or Apache-2.0 (scripts/check_deps.py). Never add
 # tree-sitter-language-pack: it bundles GPL and unlicensed grammars.
-tree-sitter==0.26.0
+tree-sitter==0.27.0
 tree-sitter-python==0.25.0
 tree-sitter-javascript==0.25.0
 tree-sitter-typescript==0.23.2
-tree-sitter-c-sharp==0.23.5
+tree-sitter-c-sharp==0.24.0
