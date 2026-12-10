@@ -28,6 +28,9 @@ import (
 //			DeleteFunc: func(ctx context.Context, handle string, orgUUID string) error {
 //				panic("mock out the Delete method")
 //			},
+//			DeleteTxFunc: func(ctx context.Context, tx *gorm.DB, handle string, orgUUID string) error {
+//				panic("mock out the DeleteTx method")
+//			},
 //			ExistsFunc: func(ctx context.Context, handle string, orgUUID string) (bool, error) {
 //				panic("mock out the Exists method")
 //			},
@@ -70,6 +73,9 @@ type MCPProxyRepositoryMock struct {
 
 	// DeleteFunc mocks the Delete method.
 	DeleteFunc func(ctx context.Context, handle string, orgUUID string) error
+
+	// DeleteTxFunc mocks the DeleteTx method.
+	DeleteTxFunc func(ctx context.Context, tx *gorm.DB, handle string, orgUUID string) error
 
 	// ExistsFunc mocks the Exists method.
 	ExistsFunc func(ctx context.Context, handle string, orgUUID string) (bool, error)
@@ -132,6 +138,17 @@ type MCPProxyRepositoryMock struct {
 		Delete []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
+			// Handle is the handle argument value.
+			Handle string
+			// OrgUUID is the orgUUID argument value.
+			OrgUUID string
+		}
+		// DeleteTx holds details about calls to the DeleteTx method.
+		DeleteTx []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Tx is the tx argument value.
+			Tx *gorm.DB
 			// Handle is the handle argument value.
 			Handle string
 			// OrgUUID is the orgUUID argument value.
@@ -238,6 +255,7 @@ type MCPProxyRepositoryMock struct {
 	lockCount                sync.RWMutex
 	lockCreate               sync.RWMutex
 	lockDelete               sync.RWMutex
+	lockDeleteTx             sync.RWMutex
 	lockExists               sync.RWMutex
 	lockGetByHandle          sync.RWMutex
 	lockGetByHandleForUpdate sync.RWMutex
@@ -386,6 +404,50 @@ func (mock *MCPProxyRepositoryMock) DeleteCalls() []struct {
 	mock.lockDelete.RLock()
 	calls = mock.calls.Delete
 	mock.lockDelete.RUnlock()
+	return calls
+}
+
+// DeleteTx calls DeleteTxFunc.
+func (mock *MCPProxyRepositoryMock) DeleteTx(ctx context.Context, tx *gorm.DB, handle string, orgUUID string) error {
+	if mock.DeleteTxFunc == nil {
+		panic("MCPProxyRepositoryMock.DeleteTxFunc: method is nil but MCPProxyRepository.DeleteTx was just called")
+	}
+	callInfo := struct {
+		Ctx     context.Context
+		Tx      *gorm.DB
+		Handle  string
+		OrgUUID string
+	}{
+		Ctx:     ctx,
+		Tx:      tx,
+		Handle:  handle,
+		OrgUUID: orgUUID,
+	}
+	mock.lockDeleteTx.Lock()
+	mock.calls.DeleteTx = append(mock.calls.DeleteTx, callInfo)
+	mock.lockDeleteTx.Unlock()
+	return mock.DeleteTxFunc(ctx, tx, handle, orgUUID)
+}
+
+// DeleteTxCalls gets all the calls that were made to DeleteTx.
+// Check the length with:
+//
+//	len(mockedMCPProxyRepository.DeleteTxCalls())
+func (mock *MCPProxyRepositoryMock) DeleteTxCalls() []struct {
+	Ctx     context.Context
+	Tx      *gorm.DB
+	Handle  string
+	OrgUUID string
+} {
+	var calls []struct {
+		Ctx     context.Context
+		Tx      *gorm.DB
+		Handle  string
+		OrgUUID string
+	}
+	mock.lockDeleteTx.RLock()
+	calls = mock.calls.DeleteTx
+	mock.lockDeleteTx.RUnlock()
 	return calls
 }
 

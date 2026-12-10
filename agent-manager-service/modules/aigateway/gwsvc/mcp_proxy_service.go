@@ -698,17 +698,23 @@ func (s *MCPProxyService) ensureMCPProxyNotInUse(ctx context.Context, orgUUID st
 	return nil
 }
 
-// deleteLoadedMCPProxy tears down the proxy's per-(endpoint,environment) gateway artifacts and
-// deletes the proxy. The caller has already loaded the proxy and checked it is not in use.
+// deleteLoadedMCPProxy deletes the proxy and tears down its per-(endpoint,environment) gateway
+// artifacts in one transaction. The caller has already loaded the proxy and checked it is not
+// in use.
+//
+// The proxy row goes first: an agent reference committed after that check makes its ON DELETE
+// RESTRICT key refuse the delete (gwerr.ErrMCPProxyHasMappings) before anything is torn down.
+// The artifacts' delete events are written to the gateways' event store in the same
+// transaction, so a teardown that fails rolls the proxy delete back and the caller gets the
+// error with everything still in place to retry, and a delete that commits has its gateways'
+// removal recorded durably.
 func (s *MCPProxyService) deleteLoadedMCPProxy(ctx context.Context, orgUUID, handle string, proxy *gwmodels.MCPProxy) error {
 	// Capture the proxy's scope rows before the row delete cascades them away
 	// (mcp_proxy_scopes FK is ON DELETE CASCADE) — the Thunder cleanup below needs
 	// every scope string to strip from role permissions.
 	scopes, _ := s.mcpProxyScopeRepo.ListByProxy(ctx, proxy.UUID)
 
-	// Tear down the per-(endpoint,env) gateway artifacts this proxy deployed before removing
-	// the proxy row. The endpoint and join rows cascade-delete with the parent proxy; here we
-	// only need to broadcast deletion and remove the backing artifacts rows. Best-effort.
+	// The endpoint and join rows cascade-delete with the proxy, so read the artifacts first.
 	var artifactUUIDs []uuid.UUID
 	endpointEnvs, err := s.endpointRepo.ListEndpointEnvironmentsByProxy(ctx, proxy.UUID)
 	if err != nil {
@@ -719,13 +725,27 @@ func (s *MCPProxyService) deleteLoadedMCPProxy(ctx context.Context, orgUUID, han
 			artifactUUIDs = append(artifactUUIDs, ee.ArtifactUUID)
 		}
 	}
-	if err := s.deleteMCPProxyEnvironmentArtifacts(ctx, artifactUUIDs, orgUUID); err != nil {
-		s.logger.Warn("Failed to delete MCP proxy endpoint artifacts during proxy delete", "proxyID", proxy.UUID, "error", err)
-	}
 
-	if err := s.repo.Delete(ctx, handle, orgUUID); err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
+	if err := s.tx(ctx, func(tx *gorm.DB) error {
+		events, err := s.prepareMCPArtifactDeletes(ctx, tx, orgUUID, artifactUUIDs)
+		if err != nil {
+			return err
+		}
+		if err := s.repo.DeleteTx(ctx, tx, handle, orgUUID); err != nil {
+			return err
+		}
+		for _, artifactUUID := range artifactUUIDs {
+			if err := deleteMCPArtifactRows(tx, artifactUUID, orgUUID); err != nil {
+				return err
+			}
+		}
+		return reconcile.MergeDeleteEvents(events...).Publish(ctx, tx)
+	}); err != nil {
+		switch {
+		case errors.Is(err, gorm.ErrRecordNotFound):
 			return gwerr.ErrMCPProxyNotFound
+		case errors.Is(err, gwerr.ErrMCPProxyHasMappings):
+			return err
 		}
 		return fmt.Errorf("failed to delete MCP proxy: %w", err)
 	}

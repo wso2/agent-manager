@@ -29,6 +29,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
@@ -170,10 +171,11 @@ func TestOrgUpdateProjectProxy_409ProjectOwned(t *testing.T) {
 func deletableProjectProxySvc(proxy *gwmodels.MCPProxy, mappings []gwmodels.EnvAgentMCPMapping, deleted *[]string) *MCPProxyService {
 	svc := orgPickerSvc(nil, proxy)
 	repo := svc.repo.(*gwrepomocks.MCPProxyRepositoryMock)
-	repo.DeleteFunc = func(_ context.Context, handle, _ string) error {
+	repo.DeleteTxFunc = func(_ context.Context, _ *gorm.DB, handle, _ string) error {
 		*deleted = append(*deleted, handle)
 		return nil
 	}
+	svc.tx = inlineTx
 	svc.coreAPI = &gwtest.Core{
 		GetProjectFunc: func(_ context.Context, _, name string) (*modkit.Project, error) {
 			return &modkit.Project{ID: *proxy.ProjectUUID, Name: name}, nil

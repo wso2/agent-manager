@@ -61,6 +61,8 @@ type MCPProxyRepository interface {
 	// gwerr.ErrMCPProxyNotFound when no such proxy is in the organization.
 	ReassignProject(ctx context.Context, tx *gorm.DB, proxyUUID uuid.UUID, orgUUID, projectName, fromProjectUUID, toProjectUUID string) error
 	Delete(ctx context.Context, handle, orgUUID string) error
+	// DeleteTx is Delete in the caller's transaction.
+	DeleteTx(ctx context.Context, tx *gorm.DB, handle, orgUUID string) error
 	Count(ctx context.Context, orgUUID string) (int, error)
 	Exists(ctx context.Context, handle, orgUUID string) (bool, error)
 }
@@ -340,7 +342,13 @@ func (r *MCPProxyRepo) ReassignProject(
 
 // Delete removes an MCP proxy and its artifact row.
 func (r *MCPProxyRepo) Delete(ctx context.Context, handle, orgUUID string) error {
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return r.DeleteTx(ctx, r.db, handle, orgUUID)
+}
+
+// DeleteTx is Delete in the caller's transaction. An agent configuration still
+// referencing the proxy refuses it with gwerr.ErrMCPProxyHasMappings.
+func (r *MCPProxyRepo) DeleteTx(ctx context.Context, tx *gorm.DB, handle, orgUUID string) error {
+	return tx.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var proxy gwmodels.MCPProxy
 		err := tx.
 			Joins("JOIN mod_ai_gateway_artifacts a ON mod_ai_gateway_mcp_proxies.id = a.id").
