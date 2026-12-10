@@ -25,6 +25,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { SpanDetailsPanel } from "./SpanDetailsPanel";
 import { fadeInSx } from "./spanTree/motion";
 import { SpanTreeTable } from "./spanTree/SpanTreeTable";
+import { TraceScores } from "./TraceScores";
 
 /** A centred spinner filling the space it stands in for (UX_GUIDELINES.md §3). */
 function Loading({ label }: { label: string }) {
@@ -83,6 +84,8 @@ interface TraceDetailsProps {
   environment: string;
   startTime: string;
   endTime: string;
+  // Reads and shows the trace's scores; needs the permission to read them.
+  includeScores?: boolean;
 }
 export function TraceDetails({
   traceId,
@@ -92,6 +95,7 @@ export function TraceDetails({
   environment,
   startTime,
   endTime,
+  includeScores = false,
 }: TraceDetailsProps) {
   const {
     data: traceDetails,
@@ -106,6 +110,7 @@ export function TraceDetails({
     traceId,
     startTime,
     endTime,
+    includeScores,
   );
 
   const [selectedSpanId, setSelectedSpanId] = useState<string | null>(null);
@@ -235,6 +240,12 @@ export function TraceDetails({
             overflow: "hidden",
           }}
         >
+          {/* Scores scroll on their own, so a long list never hides the span's details. */}
+          {includeScores && (
+            <Box sx={{ flexShrink: 0, maxHeight: "40%", overflow: "auto" }}>
+              <TraceScores scores={traceDetails?.scores} spanId={selectedSpanId} />
+            </Box>
+          )}
           {showSpanDetailLoading ? (
             <Loading label="Loading span" />
           ) : isSpanDetailError ? (

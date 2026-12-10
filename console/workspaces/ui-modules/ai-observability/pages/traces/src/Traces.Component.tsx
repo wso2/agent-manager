@@ -54,6 +54,7 @@ import {
   TraceFilterBar,
   TracesView,
 } from "./subComponents";
+import { useFeatureAccess } from "@agent-management-platform/feature-management";
 import { parseTraceFilters, withTraceFilters } from "./traceFilters";
 import { type TraceTime, sameTraceTime, withTraceTime } from "./traceTime";
 import { type TraceColumn, parseTraceColumns, withTraceColumns } from "./traceColumns";
@@ -169,6 +170,8 @@ export const TracesComponent: React.FC = () => {
   const [filtersOpen, setFiltersOpen] = useState(false);
 
   const visibleColumns = useMemo(() => parseTraceColumns(searchParams), [searchParams]);
+  // Scores show only to users who may read them; the list asks for them only then.
+  const canReadScores = useFeatureAccess("score_read");
 
   const {
     data: traceData,
@@ -189,7 +192,7 @@ export const TracesComponent: React.FC = () => {
     sortOrder,
     customStartTime,
     customEndTime,
-    { filters, paged: true },
+    { filters, paged: true, includeScores: canReadScores },
   );
 
   // Resolved time range used by the TraceDetails drawer.
@@ -452,6 +455,7 @@ export const TracesComponent: React.FC = () => {
             onConversationSelect={handleConversationSelect}
             sortOrder={sortOrder}
             onSortOrderChange={handleSortOrderChange}
+            showScores={canReadScores}
           />
         </TraceFilterBar>
         <DrawerWrapper
@@ -483,6 +487,7 @@ export const TracesComponent: React.FC = () => {
                 environment={environmentName!}
                 startTime={resolvedTimeRange.startTime}
                 endTime={resolvedTimeRange.endTime}
+                includeScores={canReadScores}
               />
             ) : null}
           </DrawerContent>
