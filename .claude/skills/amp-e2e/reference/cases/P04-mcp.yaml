@@ -1,0 +1,105 @@
+# Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+#
+# Choreo Labs licenses this file to you under the Apache License,
+# Version 2.0 (the "License"); you may not use this file except
+# in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+phase: P04
+title: MCP servers (proxies) - org and project level, scopes, tools, policies
+cases:
+  - id: "9.1"
+    title: MCP server CRUD at org and project level
+    mode: UI
+    needs: [fixture.mcp_upstream]
+    depends: ["N.4"]
+    routes: [org.mcpProxies, org.mcpProxies.add, org.mcpProxies.view, org.mcpProxies.view.edit,
+             org.projects.mcpProxies, org.projects.mcpProxies.add, org.projects.mcpProxies.view, org.projects.mcpProxies.view.edit]
+    steps:
+      - MCP Servers (org), Register MCP Server - Name "<pfx>-mcp", Handle, Version, Context, MCP Server Endpoint URL = first of mcp.servers (or the tunnelled local server <fixtures.mcp.url> with header X-Insurance-Upstream-Key from fixtures/mcp.upstream_key), auth header rows from mcp.servers[].headers. Save. R:mcp_org.
+      - Check "What tools does this server provide?" lists the upstream tools.
+      - Edit MCP Server - change description; save; reload.
+      - In <pfx>-main, MCP servers, register a project-only server "<pfx>-pmcp" with the same upstream. R:mcp_project. Use the scope filter All / Project / From organization.
+      - Delete a third throwaway server "<pfx>-mcp-del" after creating it.
+    expect:
+      - Create/view/edit/delete work at both levels; tools discovered; mcp_server.* events at the webhook.
+  - id: "N.19"
+    title: MCP server tabs - Overview, Connection, Manage Tools, Policies, Rewrite
+    mode: UI
+    depends: ["9.1"]
+    routes: [org.mcpProxies.view]
+    steps:
+      - Overview and Connection tabs - data matches what was registered; MCP Spec Versions shown per endpoint.
+      - Manage Tools - disable one tool (it shows "Blocked by Manage Tools"); save. Re-enable it at the end of P07 after the agent check.
+      - Policies - Add policy (e.g. a header or rate policy), save, reload, remove.
+      - Rewrite - edit a tool's name/description and its Input/Output Schema, target; save; reload; revert.
+    expect:
+      - Every tab persists after reload; disabled tool is hidden from agents (verified in P07 9.3).
+  - id: "9.2"
+    title: Scopes and tool bindings
+    mode: UI
+    depends: ["9.1"]
+    routes: [org.mcpProxies.view]
+    steps:
+      - Security tab - Create Scope "<pfx>:read" bound to one tool and to a role; Create Scope "<pfx>:write" bound to another tool; Assign scopes to tools; save.
+      - Delete a throwaway scope.
+    expect:
+      - Saves without needing an extra role; resource server registered (no error toast).
+  - id: "9.11"
+    title: Security tab unsaved-changes guard
+    mode: UI
+    depends: ["9.2"]
+    routes: [org.mcpProxies.view]
+    steps:
+      - Security tab - change something, do not save. Check the save bar appears.
+      - Click another left-nav item (in-app navigation).
+      - Choose Stay; then discard and leave.
+    expect:
+      - Save bar shown; the in-app Leave/Stay dialog appears (not the native browser prompt); Stay keeps the edit.
+  - id: "G.15"
+    title: Multiple endpoints, per-environment assignment, project API keys, refresh
+    mode: UI
+    depends: ["9.1", "6.1"]
+    routes: [org.mcpProxies.view.edit, org.projects.mcpProxies.view]
+    steps:
+      - Edit <pfx>-mcp - add a second endpoint (second mcp.servers entry or the same URL with Endpoint Name "alt"), assign endpoints per environment, mark one Primary; save; reload.
+      - Project server <pfx>-pmcp - API Keys tab - create, rotate, revoke a key; refresh capabilities; remove one environment binding.
+    expect:
+      - Endpoint assignment persists per env; project API key lifecycle works; capability refresh re-lists tools.
+  - id: "9.10"
+    title: MCP server with 50+ tools (GitHub MCP)
+    mode: UI
+    needs: [mcp.github_pat]
+    routes: [org.mcpProxies.add]
+    steps:
+      - Register "<pfx>-github" with URL https://api.githubcopilot.com/mcp/ and header Authorization = "Bearer <mcp.github_pat>". Save. R:mcp_github.
+    expect:
+      - Saves; all tools listed (50+).
+  - id: "9.12"
+    title: MCP ACL policy pulled on a fresh gateway
+    mode: UI+CLI
+    depends: ["9.2"]
+    routes: [org.mcpProxies.view]
+    steps:
+      - "CLI - kube.sh kubectl logs for the gateway controller in each env namespace (e.g. -n default-default, grep -i mcp-acl); confirm the mcp-acl-list policy was pulled from the policy hub after 9.2 deployed."
+    expect:
+      - Policy pull logged without errors (the 403 check itself runs in 9.3).
+  - id: "9.13"
+    title: Two MCP endpoints on different spec versions
+    mode: UI+CLI
+    needs: [tool.go, network.allow_public_tunnels]
+    routes: [org.mcpProxies.add]
+    steps:
+      - "CLI - write two tiny MCP servers in <run-dir>/fixtures/mcpver (one with the Go MCP SDK v1.8.0 stateless, one pinned to an older SDK), run them on two ports, tunnel both (tunnel.sh)."
+      - Register one MCP server with both endpoints.
+    expect:
+      - Tools fetched; proxy deploys; MCP Spec Versions shown per endpoint (newer list vs 2025-06-18).

@@ -1,0 +1,317 @@
+# Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+#
+# Choreo Labs licenses this file to you under the Apache License,
+# Version 2.0 (the "License"); you may not use this file except
+# in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+phase: P11
+title: Evaluators and monitors (+ monitor alerts)
+cases:
+  - id: "N.24"
+    title: Evaluators catalog
+    mode: UI
+    routes: [org.evaluators, org.evaluators.view]
+    steps:
+      - Evaluators - count built-ins (expect 20 - Length Compliance, Iteration Efficiency, Latency Performance, Content Safety, Content Coverage, Tool Coverage, Step Success Rate, Token Efficiency, Sequence Adherence, Accuracy, Clarity, Coherence, Completeness, Conciseness, Context Relevance, Error Recovery, Groundedness, Helpfulness, Instruction Following, Path Efficiency).
+      - Source filter built-in / custom; search; open a details view; Data model reference drawer; LLM-judge provider section.
+    expect:
+      - 20 built-ins (record the real list if it differs); drawers render.
+  - id: "G.16"
+    title: Custom evaluators - Code and LLM Judge at each level
+    mode: UI
+    needs: [llm.openai_key]
+    routes: [org.evaluators.create, org.evaluators.edit, org.evaluators.view]
+    steps:
+      - Create Evaluator - Code, level Trace, a small scorer returning 1.0 when the output is non-empty; Config Params editor - a number param with default, min/max, required; tags. Save. R:eval_code.
+      - Create LLM Judge evaluators at AgentTrace and LLMSpan levels (provider <pfx>-openai). R:eval_judge.
+      - Try "Use AI to write" (copies a prompt) - check the clipboard.
+      - Edit evaluator inline on the view page; save.
+    expect:
+      - All three saved and editable; evaluator.* events.
+  - id: "10.11"
+    title: Past-window monitor with built-in + custom evaluators
+    mode: UI
+    depends: ["10.0-traffic", "G.16"]
+    routes: [org.projects.agents.environment.evaluation.monitor, org.projects.agents.environment.evaluation.monitor.create,
+             org.projects.agents.environment.evaluation.monitor.view, org.projects.agents.environment.evaluation.monitor.view.runs]
+    steps:
+      - IT Helpdesk agent, default env - Eval Monitors - Create Monitor - Past traces covering the traffic window; evaluators Helpfulness, Tool Coverage, Latency Performance + R:eval_code + R:eval_judge; per-evaluator config drawer for one; Monitor LLM provider <pfx>-openai.
+      - Wait for the run; open Run Summary, performance by evaluator, Run History, run drawer tabs (Logs, Scores, Evaluator Configs); View all traces.
+    expect:
+      - Run completes; scores shown for every evaluator. R:monitor_past.
+  - id: "10.14"
+    title: Custom evaluator used in a monitor
+    mode: UI
+    depends: ["10.11"]
+    routes: [org.projects.agents.environment.evaluation.monitor.create]
+    steps:
+      - Covered by 10.11 when the custom evaluators are added to the past monitor; check their scores there.
+    expect:
+      - Custom evaluators produce scores.
+  - id: "10.16"
+    title: Init and failed requests excluded from evaluation
+    mode: UI
+    depends: ["10.11"]
+    routes: [org.projects.agents.environment.evaluation.monitor.view.runs]
+    steps:
+      - In the run's Scores, look for the malformed requests from 10.0-traffic.
+    expect:
+      - They are not evaluated.
+  - id: "10.13"
+    title: LLM-as-judge with Anthropic
+    mode: UI
+    needs: [llm.anthropic_key]
+    depends: ["10.11", "8.1-anthropic"]
+    routes: [org.projects.agents.environment.evaluation.monitor.create]
+    steps:
+      - Duplicate the past monitor; switch the LLM provider to <pfx>-anthropic ("Change LLM provider"); run.
+    expect:
+      - Scores produced; no temperature errors.
+  - id: "G.17"
+    title: Monitor lifecycle details
+    mode: UI
+    depends: ["10.11"]
+    routes: [org.projects.agents.environment.evaluation.monitor, org.projects.agents.environment.evaluation.monitor.edit]
+    steps:
+      - Duplicate a monitor; Edit Monitor - Sampling Rate (%) 50, Run Every (minutes) 5 on a Future-traces monitor; inline "Create & use provider" in the LLM provider drawer (Change LLM provider) with <pfx>-openai-2 settings; save.
+      - Run History - Re-run this evaluation.
+      - Start / Stop a future monitor; note "Past monitors cannot be started".
+    expect:
+      - All edits persist; re-run creates a new run; monitor.* and monitor_run.* events.
+  - id: "10.12"
+    title: Scheduled (future) monitor - kick off
+    mode: UI
+    depends: ["10.11"]
+    long_wait: true
+    routes: [org.projects.agents.environment.evaluation.monitor.create]
+    steps:
+      - Create a Future-traces monitor, Run Every 5 minutes; keep traffic flowing (seed_traffic from 10.10 or a few chats). Verified in P16 (10.12-verify).
+    expect:
+      - Created and running. R:monitor_sched.
+  - id: "10.15"
+    title: Compare runs
+    mode: UI
+    depends: ["10.11"]
+    routes: [org.projects.agents.environment.evaluation.monitor.compare]
+    steps:
+      - Compare - pick source and target runs (re-run from G.17).
+    expect:
+      - Comparison values match the two runs.
+  - id: "12.4"
+    title: Monitor alerts
+    mode: UI
+    depends: ["10.12", "12.1-setup"]
+    routes: [org.projects.agents.environment.evaluation.monitor.edit]
+    steps:
+      - Edit the scheduled monitor - Enable monitor alerts - destination <pfx>-hook; rules - "When a run fails or cannot start", "Every time a run completes", and a Score threshold set so it breaches (e.g. Helpfulness above 1.01).
+      - Wait for the next run; read events.jsonl.
+      - Disable alerting afterwards.
+    expect:
+      - Alerts arrive with the score and a link to the monitor; each rule type fires as configured.
+  - id: "10.22"
+    title: Custom code evaluator cannot read IdP secrets
+    mode: UI
+    depends: ["10.11"]
+    routes: [org.evaluators.create]
+    steps:
+      - Create a Code evaluator (Trace level) that returns the process environment variable NAMES (not values) in its explanation; attach to a past monitor with at least one trace; run.
+      - Read the explanation; delete the monitor and the evaluator.
+    expect:
+      - No IDP_CLIENT_SECRET / IDP_CLIENT_ID (or other platform credentials) visible.
+  - id: "10.17"
+    title: Monitor creation with 100+ Thunder apps
+    mode: UI+CLI
+    depends: ["10.11"]
+    long_wait: true
+    routes: [org.projects.agents.environment.evaluation.monitor.create]
+    steps:
+      - "CLI - create 100+ OAuth applications in the default env ThunderID (script against its admin API; credentials from the env's admin secret; name them <pfx>-app-N)."
+      - Create a monitor.
+      - CLI - delete the apps.
+    expect:
+      - Monitor creation succeeds.
+  - id: 10.11-samples
+    title: Past-window monitor on every sample agent
+    mode: UI+CLI
+    depends:
+    - '10.11'
+    routes:
+    - org.projects.agents.environment.evaluation.monitor.create
+    - org.projects.agents.environment.evaluation.monitor.view.runs
+    steps:
+    - 'For each sample agent that exists in state.resources (R:agent_cs, R:agent_insurance, R:agent_hotel, R:agent_bal, R:agent_bal14, R:agent_a2a, R:agent_dotnet, R:agent_ext_py, R:agent_ext_dotnet,
+      R:agent_ext_bal13, R:agent_ext_bal14): invoke it twice (Try it, A2A send for <pfx>-a2a, or POST /chat for the external ones; restart an external process or container first if it
+      has stopped).'
+    - Wait 2 minutes, then for each - Eval Monitors - Create Monitor "<pfx>-mon-<agent>" - Past traces over the last 3 hours; evaluators Latency Performance, Token Efficiency, Helpfulness;
+      Monitor LLM provider <pfx>-openai. Save R:monitor_<agent>.
+    - Do not wait here; the per-agent cases below read the results.
+    expect:
+    - A monitor was created for every existing sample agent (list any agent the console would not allow, with the message shown).
+  - id: 10.11-s-cs
+    title: Monitor run on the cs sample agent
+    mode: UI
+    depends:
+    - 10.11-samples
+    - '5.1'
+    routes:
+    - org.projects.agents.environment.evaluation.monitor.view
+    - org.projects.agents.environment.evaluation.monitor.view.runs
+    steps:
+    - Open R:monitor_cs (create it as in 10.11-samples if missing) on R:agent_cs; wait for the run (up to 15 min); open Run Summary, Scores and the run drawer Logs.
+    expect:
+    - Run status Completed; every evaluator has scores for the agent's traces; no evaluator errors.
+  - id: 10.11-s-insurance
+    title: Monitor run on the insurance sample agent
+    mode: UI
+    depends:
+    - 10.11-samples
+    - '5.3'
+    routes:
+    - org.projects.agents.environment.evaluation.monitor.view
+    - org.projects.agents.environment.evaluation.monitor.view.runs
+    steps:
+    - Open R:monitor_insurance (create it as in 10.11-samples if missing) on R:agent_insurance; wait for the run (up to 15 min); open Run Summary, Scores and the run drawer Logs.
+    expect:
+    - Run status Completed; every evaluator has scores for the agent's traces; no evaluator errors.
+  - id: 10.11-s-hotel
+    title: Monitor run on the hotel sample agent
+    mode: UI
+    depends:
+    - 10.11-samples
+    - 5.3-hotel
+    routes:
+    - org.projects.agents.environment.evaluation.monitor.view
+    - org.projects.agents.environment.evaluation.monitor.view.runs
+    steps:
+    - Open R:monitor_hotel (create it as in 10.11-samples if missing) on R:agent_hotel; wait for the run (up to 15 min); open Run Summary, Scores and the run drawer Logs.
+    expect:
+    - Run status Completed; every evaluator has scores for the agent's traces; no evaluator errors.
+  - id: 10.11-s-bal
+    title: Monitor run on the bal sample agent
+    mode: UI
+    depends:
+    - 10.11-samples
+    - '5.12'
+    routes:
+    - org.projects.agents.environment.evaluation.monitor.view
+    - org.projects.agents.environment.evaluation.monitor.view.runs
+    steps:
+    - Open R:monitor_bal (create it as in 10.11-samples if missing) on R:agent_bal; wait for the run (up to 15 min); open Run Summary, Scores and the run drawer Logs.
+    expect:
+    - Run status Completed; every evaluator has scores for the agent's traces; no evaluator errors.
+  - id: 10.11-s-bal14
+    title: Monitor run on the bal14 sample agent
+    mode: UI
+    needs:
+    - samples.ballerina_v14_repo
+    depends:
+    - 10.11-samples
+    - 5.12-v14
+    routes:
+    - org.projects.agents.environment.evaluation.monitor.view
+    - org.projects.agents.environment.evaluation.monitor.view.runs
+    steps:
+    - Open R:monitor_bal14 (create it as in 10.11-samples if missing) on R:agent_bal14; wait for the run (up to 15 min); open Run Summary, Scores and the run drawer Logs.
+    expect:
+    - Run status Completed; every evaluator has scores for the agent's traces; no evaluator errors.
+  - id: 10.11-s-a2a
+    title: Monitor run on the a2a sample agent
+    mode: UI
+    depends:
+    - 10.11-samples
+    - '7.1'
+    routes:
+    - org.projects.agents.environment.evaluation.monitor.view
+    - org.projects.agents.environment.evaluation.monitor.view.runs
+    steps:
+    - Open R:monitor_a2a (create it as in 10.11-samples if missing) on R:agent_a2a; wait for the run (up to 15 min); open Run Summary, Scores and the run drawer Logs.
+    expect:
+    - Run status Completed; every evaluator has scores for the agent's traces; no evaluator errors.
+  - id: 10.11-s-dotnet
+    title: Monitor run on the dotnet sample agent
+    mode: UI
+    depends:
+    - 10.11-samples
+    - G.3-docker
+    routes:
+    - org.projects.agents.environment.evaluation.monitor.view
+    - org.projects.agents.environment.evaluation.monitor.view.runs
+    steps:
+    - Open R:monitor_dotnet (create it as in 10.11-samples if missing) on R:agent_dotnet; wait for the run (up to 15 min); open Run Summary, Scores and the run drawer Logs.
+    expect:
+    - Run status Completed; every evaluator has scores for the agent's traces; no evaluator errors.
+  - id: 10.11-s-ext-py
+    title: Monitor run on the ext-py sample agent
+    mode: UI
+    depends:
+    - 10.11-samples
+    - '5.2'
+    routes:
+    - org.projects.agents.environment.evaluation.monitor.view
+    - org.projects.agents.environment.evaluation.monitor.view.runs
+    steps:
+    - Open R:monitor_ext-py (create it as in 10.11-samples if missing) on R:agent_ext_py; wait for the run (up to 15 min); open Run Summary, Scores and the run drawer Logs.
+    expect:
+    - Run status Completed; every evaluator has scores for the agent's traces; no evaluator errors.
+  - id: 10.11-s-ext-dotnet
+    title: Monitor run on the ext-dotnet sample agent
+    mode: UI
+    depends:
+    - 10.11-samples
+    - '5.2'
+    routes:
+    - org.projects.agents.environment.evaluation.monitor.view
+    - org.projects.agents.environment.evaluation.monitor.view.runs
+    steps:
+    - Open R:monitor_ext-dotnet (create it as in 10.11-samples if missing) on R:agent_ext_dotnet; wait for the run (up to 15 min); open Run Summary, Scores and the run drawer Logs.
+    expect:
+    - Run status Completed; every evaluator has scores for the agent's traces; no evaluator errors.
+  - id: 10.11-s-ext-bal13
+    title: Monitor run on the ext-bal13 sample agent
+    mode: UI
+    depends:
+    - 10.11-samples
+    - 5.2-bal13
+    routes:
+    - org.projects.agents.environment.evaluation.monitor.view
+    - org.projects.agents.environment.evaluation.monitor.view.runs
+    steps:
+    - Open R:monitor_ext-bal13 (create it as in 10.11-samples if missing) on R:agent_ext_bal13; wait for the run (up to 15 min); open Run Summary, Scores and the run drawer Logs.
+    expect:
+    - Run status Completed; every evaluator has scores for the agent's traces; no evaluator errors.
+  - id: 10.11-s-ext-bal14
+    title: Monitor run on the ext-bal14 sample agent
+    mode: UI
+    depends:
+    - 10.11-samples
+    - 5.2-bal14
+    routes:
+    - org.projects.agents.environment.evaluation.monitor.view
+    - org.projects.agents.environment.evaluation.monitor.view.runs
+    steps:
+    - Open R:monitor_ext-bal14 (create it as in 10.11-samples if missing) on R:agent_ext_bal14; wait for the run (up to 15 min); open Run Summary, Scores and the run drawer Logs.
+    expect:
+    - Run status Completed; every evaluator has scores for the agent's traces; no evaluator errors.
+  - id: 10.11-utf8
+    title: Monitor evaluates traces with non-ASCII text
+    mode: UI
+    depends:
+    - '10.11'
+    - '10.21'
+    routes:
+    - org.projects.agents.environment.evaluation.monitor.view.runs
+    steps:
+    - In R:monitor_past's run - Scores - find R:trace_si and R:trace_ja. If the run's window missed them, create a past monitor over a window that covers just those traces and run it.
+    - Open each trace's scores and evaluator explanations.
+    expect:
+    - Both traces are evaluated with scores for every evaluator; no encoding errors; explanation text renders correctly.
