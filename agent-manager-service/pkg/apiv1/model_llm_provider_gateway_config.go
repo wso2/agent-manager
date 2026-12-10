@@ -29,7 +29,7 @@ type LlmProviderGatewayConfig struct {
 	// Policies applied to the provider
 	Policies []LLMPolicy     `json:"policies,omitempty"`
 	Security *SecurityConfig `json:"security,omitempty"`
-	// Whether the provider is published to the catalog. Absent on a PUT leaves it as it is.
+	// Whether the provider is published to the catalog. Absent on a PUT is true.
 	InCatalog *bool `json:"inCatalog,omitempty"`
 	// Handles (metadata.name) of the gateways the provider is placed on; a read returns handles too. A UUID is refused. Absent on a PUT leaves the placement alone; an empty list undeploys it everywhere. Declaring a list that differs from the placement needs ai_gateway:llm_provider_gateway:deploy as well. An unknown gateway, or one listed twice, is refused with 400 before anything is written. A gateway that fails to deploy or undeploy is reported in warnings, and the settings are still saved.
 	Gateways []string `json:"gateways,omitempty"`

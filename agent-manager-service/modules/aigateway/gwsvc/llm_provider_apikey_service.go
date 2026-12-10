@@ -59,7 +59,7 @@ func (s *LLMProviderAPIKeyService) ListAPIKeys(
 	ctx context.Context,
 	orgID, providerID string,
 ) (*gwmodels.ListAPIKeysResponse, error) {
-	provider, err := lookupLLMProvider(s.providerRepo, providerID, orgID)
+	provider, err := lookupLLMProvider(ctx, s.providerRepo, providerID, orgID)
 	if err != nil {
 		if errors.Is(err, gwerr.ErrLLMProviderNotFound) {
 			return nil, err
@@ -82,7 +82,7 @@ func (s *LLMProviderAPIKeyService) CreateAPIKey(
 	orgID, providerID string,
 	req *gwmodels.CreateAPIKeyRequest,
 ) (*gwmodels.CreateAPIKeyResponse, error) {
-	provider, err := lookupLLMProvider(s.providerRepo, providerID, orgID)
+	provider, err := lookupLLMProvider(ctx, s.providerRepo, providerID, orgID)
 	if err != nil {
 		if errors.Is(err, gwerr.ErrLLMProviderNotFound) {
 			return nil, err
@@ -107,7 +107,7 @@ func (s *LLMProviderAPIKeyService) RevokeAPIKey(
 	ctx context.Context,
 	orgID, providerID, keyName string,
 ) error {
-	provider, err := lookupLLMProvider(s.providerRepo, providerID, orgID)
+	provider, err := lookupLLMProvider(ctx, s.providerRepo, providerID, orgID)
 	if err != nil {
 		if errors.Is(err, gwerr.ErrLLMProviderNotFound) {
 			return err
@@ -133,7 +133,7 @@ func (s *LLMProviderAPIKeyService) RevokeAllUserManagedKeys(
 	ctx context.Context,
 	orgID, providerID string,
 ) error {
-	provider, err := lookupLLMProvider(s.providerRepo, providerID, orgID)
+	provider, err := lookupLLMProvider(ctx, s.providerRepo, providerID, orgID)
 	if err != nil {
 		if errors.Is(err, gwerr.ErrLLMProviderNotFound) {
 			return err
@@ -163,7 +163,7 @@ func (s *LLMProviderAPIKeyService) RotateAPIKey(
 	orgID, providerID, keyName string,
 	req *gwmodels.RotateAPIKeyRequest,
 ) (*gwmodels.CreateAPIKeyResponse, error) {
-	provider, err := lookupLLMProvider(s.providerRepo, providerID, orgID)
+	provider, err := lookupLLMProvider(ctx, s.providerRepo, providerID, orgID)
 	if err != nil {
 		if errors.Is(err, gwerr.ErrLLMProviderNotFound) {
 			return nil, err

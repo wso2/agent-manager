@@ -17,6 +17,7 @@
 package gwsvc
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -33,8 +34,8 @@ import (
 // means it always implements the full LLMProviderRepository interface as it grows.
 func providerRepoMock(provider *gwmodels.LLMProvider, err error) *gwrepomocks.LLMProviderRepositoryMock {
 	return &gwrepomocks.LLMProviderRepositoryMock{
-		GetByUUIDFunc:   func(_, _ string) (*gwmodels.LLMProvider, error) { return provider, err },
-		GetByHandleFunc: func(_, _ string) (*gwmodels.LLMProvider, error) { return provider, err },
+		GetByUUIDFunc:   func(_ context.Context, _, _ string) (*gwmodels.LLMProvider, error) { return provider, err },
+		GetByHandleFunc: func(_ context.Context, _, _ string) (*gwmodels.LLMProvider, error) { return provider, err },
 	}
 }
 
@@ -64,7 +65,7 @@ func TestGenerateLLMProxyDeploymentYAML_Basic(t *testing.T) {
 		},
 	}
 
-	yamlStr, err := service.generateLLMProxyDeploymentYAML(proxy, "test-org")
+	yamlStr, err := service.generateLLMProxyDeploymentYAML(context.Background(), proxy, "test-org")
 	if err != nil {
 		t.Fatalf("expected no error, got: %v", err)
 	}
@@ -129,7 +130,7 @@ func TestGenerateLLMProxyDeploymentYAML_WithResilience(t *testing.T) {
 		},
 	}
 
-	yamlStr, err := service.generateLLMProxyDeploymentYAML(proxy, "test-org")
+	yamlStr, err := service.generateLLMProxyDeploymentYAML(context.Background(), proxy, "test-org")
 	if err != nil {
 		t.Fatalf("expected no error, got: %v", err)
 	}
@@ -176,7 +177,7 @@ func TestGenerateLLMProxyDeploymentYAML_NoResilienceOmitsField(t *testing.T) {
 		},
 	}
 
-	yamlStr, err := service.generateLLMProxyDeploymentYAML(proxy, "test-org")
+	yamlStr, err := service.generateLLMProxyDeploymentYAML(context.Background(), proxy, "test-org")
 	if err != nil {
 		t.Fatalf("expected no error, got: %v", err)
 	}
@@ -220,7 +221,7 @@ func TestGenerateLLMProxyDeploymentYAML_WithContext(t *testing.T) {
 		},
 	}
 
-	yamlStr, err := service.generateLLMProxyDeploymentYAML(proxy, "test-org")
+	yamlStr, err := service.generateLLMProxyDeploymentYAML(t.Context(), proxy, "test-org")
 	if err != nil {
 		t.Fatalf("expected no error, got: %v", err)
 	}
@@ -272,7 +273,7 @@ func TestGenerateLLMProxyDeploymentYAML_WithSecurityAPIKey(t *testing.T) {
 		},
 	}
 
-	yamlStr, err := service.generateLLMProxyDeploymentYAML(proxy, "test-org")
+	yamlStr, err := service.generateLLMProxyDeploymentYAML(context.Background(), proxy, "test-org")
 	if err != nil {
 		t.Fatalf("expected no error, got: %v", err)
 	}
@@ -399,7 +400,7 @@ func TestGenerateLLMProxyDeploymentYAML_SecurityValidation(t *testing.T) {
 				},
 			}
 
-			_, err := service.generateLLMProxyDeploymentYAML(proxy, "test-org")
+			_, err := service.generateLLMProxyDeploymentYAML(context.Background(), proxy, "test-org")
 			if tc.expectError {
 				if err == nil {
 					t.Fatal("expected error, got nil")
@@ -469,7 +470,7 @@ func TestGenerateLLMProxyDeploymentYAML_WithPolicies(t *testing.T) {
 		},
 	}
 
-	yamlStr, err := service.generateLLMProxyDeploymentYAML(proxy, "test-org")
+	yamlStr, err := service.generateLLMProxyDeploymentYAML(context.Background(), proxy, "test-org")
 	if err != nil {
 		t.Fatalf("expected no error, got: %v", err)
 	}
@@ -536,7 +537,7 @@ func TestGenerateLLMProxyDeploymentYAML_WithUpstreamAuth(t *testing.T) {
 		},
 	}
 
-	yamlStr, err := service.generateLLMProxyDeploymentYAML(proxy, "test-org")
+	yamlStr, err := service.generateLLMProxyDeploymentYAML(context.Background(), proxy, "test-org")
 	if err != nil {
 		t.Fatalf("expected no error, got: %v", err)
 	}
@@ -638,7 +639,7 @@ func TestGenerateLLMProxyDeploymentYAML_ValidationErrors(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := tc.service.generateLLMProxyDeploymentYAML(tc.proxy, "test-org")
+			_, err := tc.service.generateLLMProxyDeploymentYAML(context.Background(), tc.proxy, "test-org")
 			if tc.expectError {
 				if err == nil {
 					t.Fatal("expected error, got nil")

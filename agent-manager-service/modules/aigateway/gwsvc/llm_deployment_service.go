@@ -116,21 +116,21 @@ type GatewayUpstream struct {
 }
 
 // resolveProvider looks up a provider by UUID or handle.
-func (s *LLMProviderDeploymentService) resolveProvider(identifier, ouID string) (*gwmodels.LLMProvider, error) {
-	return lookupLLMProvider(s.providerRepo, identifier, ouID)
+func (s *LLMProviderDeploymentService) resolveProvider(ctx context.Context, identifier, ouID string) (*gwmodels.LLMProvider, error) {
+	return lookupLLMProvider(ctx, s.providerRepo, identifier, ouID)
 }
 
 // lookupLLMProvider finds an org's provider by UUID or handle. An unknown one is
 // ErrLLMProviderNotFound.
-func lookupLLMProvider(repo gwrepo.LLMProviderRepository, identifier, ouID string) (*gwmodels.LLMProvider, error) {
+func lookupLLMProvider(ctx context.Context, repo gwrepo.LLMProviderRepository, identifier, ouID string) (*gwmodels.LLMProvider, error) {
 	var (
 		provider *gwmodels.LLMProvider
 		err      error
 	)
 	if _, parseErr := uuid.Parse(identifier); parseErr == nil {
-		provider, err = repo.GetByUUID(identifier, ouID)
+		provider, err = repo.GetByUUID(ctx, identifier, ouID)
 	} else {
-		provider, err = repo.GetByHandle(identifier, ouID)
+		provider, err = repo.GetByHandle(ctx, identifier, ouID)
 	}
 	if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && provider == nil) {
 		return nil, gwerr.ErrLLMProviderNotFound
@@ -140,7 +140,7 @@ func lookupLLMProvider(repo gwrepo.LLMProviderRepository, identifier, ouID strin
 
 // DeployLLMProvider deploys the provider's current configuration to a gateway. The deployment is named by the
 // kind; a client's name and metadata are ignored.
-func (s *LLMProviderDeploymentService) DeployLLMProvider(providerID string, req *gwmodels.DeployAPIRequest, ouID string) (*gwmodels.Deployment, error) {
+func (s *LLMProviderDeploymentService) DeployLLMProvider(ctx context.Context, providerID string, req *gwmodels.DeployAPIRequest, ouID string) (*gwmodels.Deployment, error) {
 	slog.Info("LLMProviderDeploymentService.DeployLLMProvider: starting", "providerID", providerID, "ouID", ouID,
 		"base", req.Base, "gatewayID", req.GatewayID)
 
@@ -168,7 +168,7 @@ func (s *LLMProviderDeploymentService) DeployLLMProvider(providerID string, req 
 		return nil, gwerr.ErrGatewayNotFound
 	}
 
-	provider, err := s.resolveProvider(providerID, ouID)
+	provider, err := s.resolveProvider(ctx, providerID, ouID)
 	if err != nil {
 		slog.Error("LLMProviderDeploymentService.DeployLLMProvider: failed to get provider", "providerID", providerID, "ouID", ouID, "error", err)
 		return nil, fmt.Errorf("failed to get provider: %w", err)
@@ -178,7 +178,6 @@ func (s *LLMProviderDeploymentService) DeployLLMProvider(providerID string, req 
 		return nil, gwerr.ErrLLMProviderNotFound
 	}
 
-	ctx := context.Background()
 	existing, err := s.deploymentRepo.PlacedGateways(ctx, ouID, provider.UUID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list the gateways the provider is placed on: %w", err)
@@ -278,8 +277,8 @@ func restoreAndRead(
 }
 
 // RestoreLLMProviderDeployment restores a previous deployment
-func (s *LLMProviderDeploymentService) RestoreLLMProviderDeployment(providerID, deploymentID, gatewayID, ouID string) (*gwmodels.Deployment, error) {
-	provider, err := s.resolveProvider(providerID, ouID)
+func (s *LLMProviderDeploymentService) RestoreLLMProviderDeployment(ctx context.Context, providerID, deploymentID, gatewayID, ouID string) (*gwmodels.Deployment, error) {
+	provider, err := s.resolveProvider(ctx, providerID, ouID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get provider: %w", err)
 	}
@@ -295,7 +294,6 @@ func (s *LLMProviderDeploymentService) RestoreLLMProviderDeployment(providerID, 
 		return nil, gwerr.ErrGatewayIDMismatch
 	}
 
-	ctx := context.Background()
 	placement := providerPlacement(provider, ouID, deployment.GatewayUUID)
 	current, err := s.deploymentRepo.GetStatusRecord(ctx, placement)
 	if err != nil {
@@ -345,9 +343,9 @@ func getRestorableDeployment(repo gwrepo.DeploymentRepository, deploymentID, art
 }
 
 // GetLLMProviderDeployments retrieves all deployments for a provider
-func (s *LLMProviderDeploymentService) GetLLMProviderDeployments(providerID, ouID string, gatewayID *string, status *string) ([]*gwmodels.Deployment, error) {
+func (s *LLMProviderDeploymentService) GetLLMProviderDeployments(ctx context.Context, providerID, ouID string, gatewayID *string, status *string) ([]*gwmodels.Deployment, error) {
 	// Get provider
-	provider, err := s.resolveProvider(providerID, ouID)
+	provider, err := s.resolveProvider(ctx, providerID, ouID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get provider: %w", err)
 	}

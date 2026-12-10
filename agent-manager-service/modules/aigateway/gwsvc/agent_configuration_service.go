@@ -819,7 +819,7 @@ func (s *agentConfigurationService) compensatingDeleteConfig(ctx context.Context
 // that is in catalog. Returns ErrLLMProviderNotFound (missing) or ErrInvalidInput
 // (empty handle / not in catalog). Handles are deduped.
 func (s *agentConfigurationService) ValidateProvidersInCatalog(
-	_ context.Context, ouID string, providerHandles []string,
+	ctx context.Context, ouID string, providerHandles []string,
 ) error {
 	seen := make(map[string]struct{}, len(providerHandles))
 	for _, handle := range providerHandles {
@@ -831,7 +831,7 @@ func (s *agentConfigurationService) ValidateProvidersInCatalog(
 		}
 		seen[handle] = struct{}{}
 
-		provider, err := s.llmProviderRepo.GetByHandle(handle, ouID)
+		provider, err := s.llmProviderRepo.GetByHandle(ctx, handle, ouID)
 		if err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return fmt.Errorf("provider %s not found: %w", handle, gwerr.ErrLLMProviderNotFound)
@@ -1696,7 +1696,7 @@ func (s *agentConfigurationService) processEnvProxyUpdate(
 		return rollbackResource{}, fmt.Errorf("failed to resolve gateway for environment %s: %w", envName, err)
 	}
 
-	proxyConfig, providerUUID, err := s.buildLLMProxyUpdateConfig(config, envMapping, existingMapping.LLMProxy)
+	proxyConfig, providerUUID, err := s.buildLLMProxyUpdateConfig(ctx, config, envMapping, existingMapping.LLMProxy)
 	if err != nil {
 		return rollbackResource{}, fmt.Errorf("failed to build proxy config for environment %s: %w", envName, err)
 	}
@@ -1710,7 +1710,7 @@ func (s *agentConfigurationService) processEnvProxyUpdate(
 	proxyConfig.CreatedBy = existingMapping.LLMProxy.CreatedBy
 	proxyConfig.Status = existingMapping.LLMProxy.Status
 
-	updatedProxy, err := s.llmProxyService.Update(proxyHandle, ouID, proxyConfig)
+	updatedProxy, err := s.llmProxyService.Update(ctx, proxyHandle, ouID, proxyConfig)
 	if err != nil {
 		return rollbackResource{}, fmt.Errorf("failed to update proxy for environment %s: %w", envName, err)
 	}
@@ -2488,7 +2488,7 @@ func (s *agentConfigurationService) Update(ctx context.Context, configUUID uuid.
 			if err := envMapping.Configuration.Resilience.Validate(); err != nil {
 				return nil, fmt.Errorf("%w: environment %s: %w", httpx.ErrInvalidInput, envName, err)
 			}
-			provider, err := s.llmProviderRepo.GetByHandle(envMapping.ProviderName, ouID)
+			provider, err := s.llmProviderRepo.GetByHandle(ctx, envMapping.ProviderName, ouID)
 			if err != nil {
 				if errors.Is(err, gorm.ErrRecordNotFound) {
 					s.logger.Warn("Provider not found", "env", envName, "error", err)
@@ -2629,7 +2629,7 @@ func (s *agentConfigurationService) Update(ctx context.Context, configUUID uuid.
 		if hasExisting {
 			var newProviderUUID string
 			if existingMapping.LLMProxy != nil {
-				newProvider, err := s.llmProviderRepo.GetByHandle(envMapping.ProviderName, ouID)
+				newProvider, err := s.llmProviderRepo.GetByHandle(ctx, envMapping.ProviderName, ouID)
 				if err == nil {
 					newProviderUUID = newProvider.UUID.String()
 				}
@@ -3189,7 +3189,7 @@ func (s *agentConfigurationService) ProviderEnvironments(
 	}
 	policy := placementPolicyFor(agent)
 
-	provider, err := s.llmProviderRepo.GetByHandle(providerHandle, ouID)
+	provider, err := s.llmProviderRepo.GetByHandle(ctx, providerHandle, ouID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, fmt.Errorf("provider %s not found: %w", providerHandle, gwerr.ErrLLMProviderNotFound)
@@ -3246,7 +3246,7 @@ func (s *agentConfigurationService) requireProviderPlacements(
 		if err != nil {
 			return fmt.Errorf("invalid environment id %q: %w", envName, err)
 		}
-		provider, err := s.llmProviderRepo.GetByHandle(requested[envName].ProviderName, ouID)
+		provider, err := s.llmProviderRepo.GetByHandle(ctx, requested[envName].ProviderName, ouID)
 		if err != nil {
 			return fmt.Errorf("failed to get provider: %w", err)
 		}
@@ -3432,7 +3432,7 @@ func (s *agentConfigurationService) buildLLMProxyConfig(
 	}
 
 	// Get provider details
-	provider, err := s.llmProviderRepo.GetByHandle(envMapping.ProviderName, config.OUID)
+	provider, err := s.llmProviderRepo.GetByHandle(ctx, envMapping.ProviderName, config.OUID)
 	if err != nil {
 		return nil, "", "", "", fmt.Errorf("failed to get provider: %w", err)
 	}
@@ -3511,11 +3511,12 @@ func (s *agentConfigurationService) buildLLMProxyConfig(
 // It preserves the existing proxy's Name, Context, Security, and ProjectUUID —
 // only mutable fields (Provider, UpstreamAuth, Policies) are updated.
 func (s *agentConfigurationService) buildLLMProxyUpdateConfig(
+	ctx context.Context,
 	config *gwmodels.AgentConfiguration,
 	envMapping gwmodels.EnvModelConfigRequest,
 	existingProxy *gwmodels.LLMProxy,
 ) (*gwmodels.LLMProxy, string, error) {
-	provider, err := s.llmProviderRepo.GetByHandle(envMapping.ProviderName, config.OUID)
+	provider, err := s.llmProviderRepo.GetByHandle(ctx, envMapping.ProviderName, config.OUID)
 	if err != nil {
 		return nil, "", fmt.Errorf("failed to get provider: %w", err)
 	}
@@ -4180,7 +4181,7 @@ func (s *agentConfigurationService) rollbackProxies(ctx context.Context, resourc
 		// the old deployment without undeploying — the generic full-proxy teardown below
 		// assumes the proxy was newly created.
 		if res.priorProxyConfig != nil {
-			if _, err := s.llmProxyService.Update(res.proxyHandle, ouID, res.priorProxyConfig); err != nil {
+			if _, err := s.llmProxyService.Update(ctx, res.proxyHandle, ouID, res.priorProxyConfig); err != nil {
 				s.logger.Error("Failed to restore prior proxy configuration during rollback",
 					"proxyHandle", res.proxyHandle, "error", err)
 			} else {
@@ -4277,7 +4278,7 @@ func (s *agentConfigurationService) buildConfigResponse(ctx context.Context, con
 				Policies:       mapping.PolicyConfiguration,
 				Resilience:     mapping.LLMProxy.Configuration.Resilience,
 			}
-			if provider, err := s.llmProviderRepo.GetByUUID(providerUUID, config.OUID); err == nil {
+			if provider, err := s.llmProviderRepo.GetByUUID(ctx, providerUUID, config.OUID); err == nil {
 				if provider.Artifact != nil {
 					proxyInfo.ProviderName = gwutil.StrAsStrPointer(provider.Artifact.Handle)
 				}
@@ -4411,7 +4412,7 @@ func (s *agentConfigurationService) buildExternalAgentConfigResponse(
 				Policies:       mapping.PolicyConfiguration,
 				Resilience:     mapping.LLMProxy.Configuration.Resilience,
 			}
-			if provider, err := s.llmProviderRepo.GetByUUID(providerUUID, config.OUID); err == nil {
+			if provider, err := s.llmProviderRepo.GetByUUID(ctx, providerUUID, config.OUID); err == nil {
 				if provider.Artifact != nil {
 					proxyInfo.ProviderName = gwutil.StrAsStrPointer(provider.Artifact.Handle)
 				}

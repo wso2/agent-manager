@@ -61,7 +61,7 @@ func TestCovLLMProviderRepoReadsTheCoreWithItsGatewayConfig(t *testing.T) {
 	cp, handle := covProvider(core, ou, "sk-provider")
 	covProvider(core, ou, "sk-second")
 
-	byHandle, err := repo.GetByHandle(handle, ou)
+	byHandle, err := repo.GetByHandle(context.Background(), handle, ou)
 	require.NoError(t, err)
 	assert.Equal(t, cp.ID, byHandle.UUID.String())
 	assert.Equal(t, "Provider "+handle, byHandle.Configuration.Name)
@@ -70,18 +70,18 @@ func TestCovLLMProviderRepoReadsTheCoreWithItsGatewayConfig(t *testing.T) {
 	assert.Nil(t, byHandle.Configuration.Upstream.Main.Auth.Value, "the credential stays in the core")
 	require.Len(t, byHandle.ModelProviders, 1)
 	assert.False(t, byHandle.HasGatewayConfig(), "the gateway keeps no config of it yet")
-	_, err = repo.GetByHandle(handle, newOrg(t))
+	_, err = repo.GetByHandle(context.Background(), handle, newOrg(t))
 	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
-	_, err = repo.GetByUUID(uuid.NewString(), ou)
+	_, err = repo.GetByUUID(context.Background(), uuid.NewString(), ou)
 	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
-	_, err = repo.GetByUUID("not-a-uuid", ou)
+	_, err = repo.GetByUUID(context.Background(), "not-a-uuid", ou)
 	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
 
 	ctx := context.Background()
 	context1 := "/one"
 	byHandle.Configuration.Context = &context1
 	require.NoError(t, repo.SaveGatewayConfig(ctx, byHandle))
-	got, err := repo.GetByUUID(cp.ID, ou)
+	got, err := repo.GetByUUID(context.Background(), cp.ID, ou)
 	require.NoError(t, err)
 	require.True(t, got.HasGatewayConfig())
 	assert.Equal(t, handle, got.Artifact.Handle, "the artifact takes the core handle")
@@ -93,22 +93,21 @@ func TestCovLLMProviderRepoReadsTheCoreWithItsGatewayConfig(t *testing.T) {
 	got.Configuration.Context = &context2
 	got.Configuration.Policies = []gwmodels.LLMPolicy{{Name: "pii", Version: "v1"}}
 	require.NoError(t, repo.SaveGatewayConfig(ctx, got))
-	got, err = repo.GetByUUID(cp.ID, ou)
+	got, err = repo.GetByUUID(context.Background(), cp.ID, ou)
 	require.NoError(t, err)
 	assert.Equal(t, "/two", *got.Configuration.Context)
 	require.Len(t, got.Configuration.Policies, 1)
 
-	n, err := repo.Count(ou)
+	page1, total, err := repo.List(ctx, ou, 1, 0)
 	require.NoError(t, err)
-	assert.Equal(t, 2, n)
-	page1, err := repo.List(ou, 1, 0)
-	require.NoError(t, err)
-	page2, err := repo.List(ou, 1, 1)
+	assert.Equal(t, 2, total, "the count comes with the page")
+	page2, _, err := repo.List(ctx, ou, 1, 1)
 	require.NoError(t, err)
 	require.Len(t, page1, 1)
 	require.Len(t, page2, 1)
 	assert.NotEqual(t, page1[0].UUID, page2[0].UUID)
-	empty, err := repo.List(ou, 1, 5)
+	empty, total, err := repo.List(ctx, ou, 1, 5)
+	assert.Equal(t, 2, total)
 	require.NoError(t, err)
 	assert.Empty(t, empty)
 
@@ -121,9 +120,9 @@ func TestCovLLMProviderRepoReadsTheCoreWithItsGatewayConfig(t *testing.T) {
 	has, err := repo.HasAssociatedProxies(ctx, got.UUID)
 	require.NoError(t, err)
 	assert.True(t, has)
-	handles, total, err := LLMProxiesUsing(gdb, ou, got.UUID.String(), 10)
+	handles, users, err := LLMProxiesUsing(gdb, ou, got.UUID.String(), 10)
 	require.NoError(t, err)
-	assert.EqualValues(t, 1, total)
+	assert.EqualValues(t, 1, users)
 	assert.Equal(t, []string{proxyHandle}, handles)
 }
 

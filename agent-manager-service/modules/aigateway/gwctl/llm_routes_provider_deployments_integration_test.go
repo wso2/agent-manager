@@ -162,7 +162,7 @@ func TestLLMProviderSyncMarksNewPlacements(t *testing.T) {
 	ctx := context.Background()
 	sync := func(gateways ...string) *gwsvc.UpdateAndSyncResponse {
 		t.Helper()
-		stored, err := gw.LLMProviderService.Get(handle, a.org)
+		stored, err := gw.LLMProviderService.Get(ctx, handle, a.org)
 		require.NoError(t, err)
 		resp, err := gw.LLMProviderService.UpdateAndSync(ctx, handle, a.org, stored, gateways, gw.LLMProviderDeploymentService)
 		require.NoError(t, err)

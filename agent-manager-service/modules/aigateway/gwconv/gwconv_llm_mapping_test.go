@@ -93,19 +93,25 @@ func TestLLMProviderGatewayConfigRoundTrips(t *testing.T) {
 	assert.Equal(t, []string{"gw-a"}, resp.Gateways)
 }
 
-// A PUT that omits a setting keeps the stored one; an empty provider reads as the root context, placed nowhere.
-func TestLLMProviderGatewayConfigKeepsOmittedSettings(t *testing.T) {
+// A PUT replaces the settings: one it omits is cleared; an empty provider reads as the root context, placed
+// nowhere.
+func TestLLMProviderGatewayConfigClearsOmittedSettings(t *testing.T) {
 	model := &gwmodels.LLMProvider{}
 	resp := LLMProviderGatewayConfig(model, nil)
 	assert.Equal(t, "/", *resp.Context)
 	assert.Empty(t, resp.Gateways)
 	assert.Nil(t, resp.Security)
 
-	ApplyLLMProviderGatewayConfig(model, apiv1.LlmProviderGatewayConfig{Security: mapSecurity()})
+	ApplyLLMProviderGatewayConfig(model, apiv1.LlmProviderGatewayConfig{
+		Security: mapSecurity(), RateLimiting: mapRateLimiting(), Policies: mapPolicies(), Vhost: mapPtr("h"),
+	})
+	require.NotNil(t, model.Configuration.Security)
 	ApplyLLMProviderGatewayConfig(model, apiv1.LlmProviderGatewayConfig{Context: mapPtr("/x")})
-	require.NotNil(t, model.Configuration.Security, "an omitted setting keeps its value")
 	assert.Equal(t, "/x", *model.Configuration.Context)
-	assert.Nil(t, model.Configuration.Resilience)
+	assert.Nil(t, model.Configuration.Security, "an omitted setting is cleared")
+	assert.Nil(t, model.Configuration.RateLimiting)
+	assert.Nil(t, model.Configuration.Policies)
+	assert.Nil(t, model.Configuration.VHost)
 }
 
 // An update that echoes the masked credential keeps the stored one rather than saving the mask.

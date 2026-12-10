@@ -17,19 +17,16 @@ import (
 //
 //		// make and configure a mocked gwrepo.LLMProviderRepository
 //		mockedLLMProviderRepository := &LLMProviderRepositoryMock{
-//			CountFunc: func(orgUUID string) (int, error) {
-//				panic("mock out the Count method")
-//			},
-//			GetByHandleFunc: func(handle string, orgUUID string) (*gwmodels.LLMProvider, error) {
+//			GetByHandleFunc: func(ctx context.Context, handle string, orgUUID string) (*gwmodels.LLMProvider, error) {
 //				panic("mock out the GetByHandle method")
 //			},
-//			GetByUUIDFunc: func(providerID string, orgUUID string) (*gwmodels.LLMProvider, error) {
+//			GetByUUIDFunc: func(ctx context.Context, providerID string, orgUUID string) (*gwmodels.LLMProvider, error) {
 //				panic("mock out the GetByUUID method")
 //			},
 //			HasAssociatedProxiesFunc: func(ctx context.Context, providerUUID uuid.UUID) (bool, error) {
 //				panic("mock out the HasAssociatedProxies method")
 //			},
-//			ListFunc: func(orgUUID string, limit int, offset int) ([]*gwmodels.LLMProvider, error) {
+//			ListFunc: func(ctx context.Context, orgUUID string, limit int, offset int) ([]*gwmodels.LLMProvider, int, error) {
 //				panic("mock out the List method")
 //			},
 //			SaveGatewayConfigFunc: func(ctx context.Context, p *gwmodels.LLMProvider) error {
@@ -42,33 +39,27 @@ import (
 //
 //	}
 type LLMProviderRepositoryMock struct {
-	// CountFunc mocks the Count method.
-	CountFunc func(orgUUID string) (int, error)
-
 	// GetByHandleFunc mocks the GetByHandle method.
-	GetByHandleFunc func(handle string, orgUUID string) (*gwmodels.LLMProvider, error)
+	GetByHandleFunc func(ctx context.Context, handle string, orgUUID string) (*gwmodels.LLMProvider, error)
 
 	// GetByUUIDFunc mocks the GetByUUID method.
-	GetByUUIDFunc func(providerID string, orgUUID string) (*gwmodels.LLMProvider, error)
+	GetByUUIDFunc func(ctx context.Context, providerID string, orgUUID string) (*gwmodels.LLMProvider, error)
 
 	// HasAssociatedProxiesFunc mocks the HasAssociatedProxies method.
 	HasAssociatedProxiesFunc func(ctx context.Context, providerUUID uuid.UUID) (bool, error)
 
 	// ListFunc mocks the List method.
-	ListFunc func(orgUUID string, limit int, offset int) ([]*gwmodels.LLMProvider, error)
+	ListFunc func(ctx context.Context, orgUUID string, limit int, offset int) ([]*gwmodels.LLMProvider, int, error)
 
 	// SaveGatewayConfigFunc mocks the SaveGatewayConfig method.
 	SaveGatewayConfigFunc func(ctx context.Context, p *gwmodels.LLMProvider) error
 
 	// calls tracks calls to the methods.
 	calls struct {
-		// Count holds details about calls to the Count method.
-		Count []struct {
-			// OrgUUID is the orgUUID argument value.
-			OrgUUID string
-		}
 		// GetByHandle holds details about calls to the GetByHandle method.
 		GetByHandle []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
 			// Handle is the handle argument value.
 			Handle string
 			// OrgUUID is the orgUUID argument value.
@@ -76,6 +67,8 @@ type LLMProviderRepositoryMock struct {
 		}
 		// GetByUUID holds details about calls to the GetByUUID method.
 		GetByUUID []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
 			// ProviderID is the providerID argument value.
 			ProviderID string
 			// OrgUUID is the orgUUID argument value.
@@ -90,6 +83,8 @@ type LLMProviderRepositoryMock struct {
 		}
 		// List holds details about calls to the List method.
 		List []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
 			// OrgUUID is the orgUUID argument value.
 			OrgUUID string
 			// Limit is the limit argument value.
@@ -105,7 +100,6 @@ type LLMProviderRepositoryMock struct {
 			P *gwmodels.LLMProvider
 		}
 	}
-	lockCount                sync.RWMutex
 	lockGetByHandle          sync.RWMutex
 	lockGetByUUID            sync.RWMutex
 	lockHasAssociatedProxies sync.RWMutex
@@ -113,54 +107,24 @@ type LLMProviderRepositoryMock struct {
 	lockSaveGatewayConfig    sync.RWMutex
 }
 
-// Count calls CountFunc.
-func (mock *LLMProviderRepositoryMock) Count(orgUUID string) (int, error) {
-	if mock.CountFunc == nil {
-		panic("LLMProviderRepositoryMock.CountFunc: method is nil but LLMProviderRepository.Count was just called")
-	}
-	callInfo := struct {
-		OrgUUID string
-	}{
-		OrgUUID: orgUUID,
-	}
-	mock.lockCount.Lock()
-	mock.calls.Count = append(mock.calls.Count, callInfo)
-	mock.lockCount.Unlock()
-	return mock.CountFunc(orgUUID)
-}
-
-// CountCalls gets all the calls that were made to Count.
-// Check the length with:
-//
-//	len(mockedLLMProviderRepository.CountCalls())
-func (mock *LLMProviderRepositoryMock) CountCalls() []struct {
-	OrgUUID string
-} {
-	var calls []struct {
-		OrgUUID string
-	}
-	mock.lockCount.RLock()
-	calls = mock.calls.Count
-	mock.lockCount.RUnlock()
-	return calls
-}
-
 // GetByHandle calls GetByHandleFunc.
-func (mock *LLMProviderRepositoryMock) GetByHandle(handle string, orgUUID string) (*gwmodels.LLMProvider, error) {
+func (mock *LLMProviderRepositoryMock) GetByHandle(ctx context.Context, handle string, orgUUID string) (*gwmodels.LLMProvider, error) {
 	if mock.GetByHandleFunc == nil {
 		panic("LLMProviderRepositoryMock.GetByHandleFunc: method is nil but LLMProviderRepository.GetByHandle was just called")
 	}
 	callInfo := struct {
+		Ctx     context.Context
 		Handle  string
 		OrgUUID string
 	}{
+		Ctx:     ctx,
 		Handle:  handle,
 		OrgUUID: orgUUID,
 	}
 	mock.lockGetByHandle.Lock()
 	mock.calls.GetByHandle = append(mock.calls.GetByHandle, callInfo)
 	mock.lockGetByHandle.Unlock()
-	return mock.GetByHandleFunc(handle, orgUUID)
+	return mock.GetByHandleFunc(ctx, handle, orgUUID)
 }
 
 // GetByHandleCalls gets all the calls that were made to GetByHandle.
@@ -168,10 +132,12 @@ func (mock *LLMProviderRepositoryMock) GetByHandle(handle string, orgUUID string
 //
 //	len(mockedLLMProviderRepository.GetByHandleCalls())
 func (mock *LLMProviderRepositoryMock) GetByHandleCalls() []struct {
+	Ctx     context.Context
 	Handle  string
 	OrgUUID string
 } {
 	var calls []struct {
+		Ctx     context.Context
 		Handle  string
 		OrgUUID string
 	}
@@ -182,21 +148,23 @@ func (mock *LLMProviderRepositoryMock) GetByHandleCalls() []struct {
 }
 
 // GetByUUID calls GetByUUIDFunc.
-func (mock *LLMProviderRepositoryMock) GetByUUID(providerID string, orgUUID string) (*gwmodels.LLMProvider, error) {
+func (mock *LLMProviderRepositoryMock) GetByUUID(ctx context.Context, providerID string, orgUUID string) (*gwmodels.LLMProvider, error) {
 	if mock.GetByUUIDFunc == nil {
 		panic("LLMProviderRepositoryMock.GetByUUIDFunc: method is nil but LLMProviderRepository.GetByUUID was just called")
 	}
 	callInfo := struct {
+		Ctx        context.Context
 		ProviderID string
 		OrgUUID    string
 	}{
+		Ctx:        ctx,
 		ProviderID: providerID,
 		OrgUUID:    orgUUID,
 	}
 	mock.lockGetByUUID.Lock()
 	mock.calls.GetByUUID = append(mock.calls.GetByUUID, callInfo)
 	mock.lockGetByUUID.Unlock()
-	return mock.GetByUUIDFunc(providerID, orgUUID)
+	return mock.GetByUUIDFunc(ctx, providerID, orgUUID)
 }
 
 // GetByUUIDCalls gets all the calls that were made to GetByUUID.
@@ -204,10 +172,12 @@ func (mock *LLMProviderRepositoryMock) GetByUUID(providerID string, orgUUID stri
 //
 //	len(mockedLLMProviderRepository.GetByUUIDCalls())
 func (mock *LLMProviderRepositoryMock) GetByUUIDCalls() []struct {
+	Ctx        context.Context
 	ProviderID string
 	OrgUUID    string
 } {
 	var calls []struct {
+		Ctx        context.Context
 		ProviderID string
 		OrgUUID    string
 	}
@@ -254,15 +224,17 @@ func (mock *LLMProviderRepositoryMock) HasAssociatedProxiesCalls() []struct {
 }
 
 // List calls ListFunc.
-func (mock *LLMProviderRepositoryMock) List(orgUUID string, limit int, offset int) ([]*gwmodels.LLMProvider, error) {
+func (mock *LLMProviderRepositoryMock) List(ctx context.Context, orgUUID string, limit int, offset int) ([]*gwmodels.LLMProvider, int, error) {
 	if mock.ListFunc == nil {
 		panic("LLMProviderRepositoryMock.ListFunc: method is nil but LLMProviderRepository.List was just called")
 	}
 	callInfo := struct {
+		Ctx     context.Context
 		OrgUUID string
 		Limit   int
 		Offset  int
 	}{
+		Ctx:     ctx,
 		OrgUUID: orgUUID,
 		Limit:   limit,
 		Offset:  offset,
@@ -270,7 +242,7 @@ func (mock *LLMProviderRepositoryMock) List(orgUUID string, limit int, offset in
 	mock.lockList.Lock()
 	mock.calls.List = append(mock.calls.List, callInfo)
 	mock.lockList.Unlock()
-	return mock.ListFunc(orgUUID, limit, offset)
+	return mock.ListFunc(ctx, orgUUID, limit, offset)
 }
 
 // ListCalls gets all the calls that were made to List.
@@ -278,11 +250,13 @@ func (mock *LLMProviderRepositoryMock) List(orgUUID string, limit int, offset in
 //
 //	len(mockedLLMProviderRepository.ListCalls())
 func (mock *LLMProviderRepositoryMock) ListCalls() []struct {
+	Ctx     context.Context
 	OrgUUID string
 	Limit   int
 	Offset  int
 } {
 	var calls []struct {
+		Ctx     context.Context
 		OrgUUID string
 		Limit   int
 		Offset  int

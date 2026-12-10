@@ -100,11 +100,11 @@ func NewLLMProviderService(
 }
 
 // resolveProvider looks up a provider by UUID or handle.
-func (s *LLMProviderService) resolveProvider(identifier, ouID string) (*gwmodels.LLMProvider, error) {
+func (s *LLMProviderService) resolveProvider(ctx context.Context, identifier, ouID string) (*gwmodels.LLMProvider, error) {
 	if _, err := uuid.Parse(identifier); err == nil {
-		return s.providerRepo.GetByUUID(identifier, ouID)
+		return s.providerRepo.GetByUUID(ctx, identifier, ouID)
 	}
-	return s.providerRepo.GetByHandle(identifier, ouID)
+	return s.providerRepo.GetByHandle(ctx, identifier, ouID)
 }
 
 // validateProxyAPIKeyLocation adapts gwmodels.SecurityConfig.ValidateAPIKeyLocation — the
@@ -139,19 +139,13 @@ func applyDefaultProxyAPIKeyHeader(provider *gwmodels.LLMProvider) {
 }
 
 // List lists all LLM providers for an organization
-func (s *LLMProviderService) List(ouID string, limit, offset int) ([]*gwmodels.LLMProvider, int, error) {
+func (s *LLMProviderService) List(ctx context.Context, ouID string, limit, offset int) ([]*gwmodels.LLMProvider, int, error) {
 	slog.Info("LLMProviderService.List: starting", "ouID", ouID, "limit", limit, "offset", offset)
 
-	providers, err := s.providerRepo.List(ouID, limit, offset)
+	providers, totalCount, err := s.providerRepo.List(ctx, ouID, limit, offset)
 	if err != nil {
 		slog.Error("LLMProviderService.List: failed to list providers", "ouID", ouID, "error", err)
 		return nil, 0, fmt.Errorf("failed to list providers: %w", err)
-	}
-
-	totalCount, err := s.providerRepo.Count(ouID)
-	if err != nil {
-		slog.Error("LLMProviderService.List: failed to count providers", "ouID", ouID, "error", err)
-		return nil, 0, fmt.Errorf("failed to count providers: %w", err)
 	}
 
 	slog.Info("LLMProviderService.List: completed successfully", "ouID", ouID, "count", len(providers), "total", totalCount)
@@ -167,7 +161,7 @@ func (s *LLMProviderService) ListAvailableLLMPolicies(ctx context.Context, ouID,
 	var available map[string]llmPolicyManifestItem
 	var err error
 	if providerID != "" {
-		provider, resolveErr := s.resolveProvider(providerID, ouID)
+		provider, resolveErr := s.resolveProvider(ctx, providerID, ouID)
 		if resolveErr != nil {
 			if errors.Is(resolveErr, gorm.ErrRecordNotFound) {
 				return nil, gwerr.ErrLLMProviderNotFound
@@ -205,7 +199,7 @@ func (s *LLMProviderService) ListAvailableLLMPolicies(ctx context.Context, ouID,
 }
 
 // Get retrieves an LLM provider by ID
-func (s *LLMProviderService) Get(providerID, ouID string) (*gwmodels.LLMProvider, error) {
+func (s *LLMProviderService) Get(ctx context.Context, providerID, ouID string) (*gwmodels.LLMProvider, error) {
 	slog.Info("LLMProviderService.Get: starting", "ouID", ouID, "providerID", providerID)
 
 	if providerID == "" {
@@ -213,7 +207,7 @@ func (s *LLMProviderService) Get(providerID, ouID string) (*gwmodels.LLMProvider
 		return nil, httpx.ErrInvalidInput
 	}
 
-	provider, err := s.resolveProvider(providerID, ouID)
+	provider, err := s.resolveProvider(ctx, providerID, ouID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			slog.Warn("LLMProviderService.Get: provider not found", "ouID", ouID, "providerID", providerID)
@@ -246,7 +240,7 @@ func (s *LLMProviderService) SaveGatewayConfig(ctx context.Context, providerID, 
 	// user-managed keys below if the user is turning it off. The read must succeed: a
 	// swallowed error here would leave the snapshot at false and silently skip revocation,
 	// so surface it to the caller instead of proceeding with a stale snapshot.
-	existing, err := s.resolveProvider(providerID, ouID)
+	existing, err := s.resolveProvider(ctx, providerID, ouID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, gwerr.ErrLLMProviderNotFound
@@ -289,7 +283,7 @@ func (s *LLMProviderService) SaveGatewayConfig(ctx context.Context, providerID, 
 		return nil, fmt.Errorf("failed to save the provider's gateway config: %w", err)
 	}
 
-	updated, err := s.resolveProvider(providerID, ouID)
+	updated, err := s.resolveProvider(ctx, providerID, ouID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, gwerr.ErrLLMProviderNotFound
@@ -425,7 +419,7 @@ func (s *LLMProviderService) UpdateAndSync(ctx context.Context, providerID, ouID
 
 			deployReq := &gwmodels.DeployAPIRequest{GatewayID: gatewayID}
 
-			if _, err := deploymentService.DeployLLMProvider(providerID, deployReq, ouID); err != nil {
+			if _, err := deploymentService.DeployLLMProvider(ctx, providerID, deployReq, ouID); err != nil {
 				logger.GetLogger(ctx).Error("LLMProviderService.UpdateAndSync: failed to deploy to new gateway", "ouID", ouID, "providerID", providerID, "gatewayID", gatewayID, "error", err)
 				deploymentResults = append(deploymentResults, DeploymentResult{
 					GatewayID: gatewayID,
@@ -448,7 +442,7 @@ func (s *LLMProviderService) UpdateAndSync(ctx context.Context, providerID, ouID
 			slog.Info("LLMProviderService.UpdateAndSync: updating the current deployment", "providerID", providerID, "gatewayID", gatewayID)
 			deployReq := &gwmodels.DeployAPIRequest{GatewayID: gatewayID}
 
-			if _, err := deploymentService.DeployLLMProvider(providerID, deployReq, ouID); err != nil {
+			if _, err := deploymentService.DeployLLMProvider(ctx, providerID, deployReq, ouID); err != nil {
 				logger.GetLogger(ctx).Error("LLMProviderService.UpdateAndSync: failed to update deployment in gateway", "ouID", ouID, "providerID", providerID, "gatewayID", gatewayID, "error", err)
 				deploymentResults = append(deploymentResults, DeploymentResult{
 					GatewayID: gatewayID,
@@ -610,7 +604,7 @@ func (s *LLMProviderService) SyncDependentProxyAuthHeaders(
 
 	// Re-read rather than trust the caller's snapshot: this runs detached in its own
 	// goroutine, so a second edit can commit and start its own sync before this one runs.
-	current, err := s.providerRepo.GetByUUID(provider.UUID.String(), ouID)
+	current, err := s.providerRepo.GetByUUID(ctx, provider.UUID.String(), ouID)
 	if err != nil {
 		return fmt.Errorf("failed to refetch provider %s before syncing dependent proxies: %w", provider.UUID.String(), err)
 	}
@@ -837,7 +831,7 @@ func (s *LLMProviderService) syncProxyAuthHeader(
 	if len(proxy.Configuration.AuthRolloutPendingGateways) > 0 {
 		proxy.Configuration.AuthRolloutPendingGateways = []string{}
 	}
-	if _, err := proxyService.Update(proxy.Handle, ouID, proxy); err != nil {
+	if _, err := proxyService.Update(ctx, proxy.Handle, ouID, proxy); err != nil {
 		revokeMintedKey()
 		return false, fmt.Errorf("failed to update proxy %s: %w", proxy.Handle, err)
 	}
@@ -897,7 +891,7 @@ func (s *LLMProviderService) GetProviderGatewayMapping(ctx context.Context, prov
 }
 
 // UpdateCatalogStatus updates the catalog visibility status of an LLM provider
-func (s *LLMProviderService) UpdateCatalogStatus(providerID, ouID string, inCatalog bool) (*gwmodels.LLMProvider, error) {
+func (s *LLMProviderService) UpdateCatalogStatus(ctx context.Context, providerID, ouID string, inCatalog bool) (*gwmodels.LLMProvider, error) {
 	slog.Info("LLMProviderService.UpdateCatalogStatus: starting", "providerID", providerID, "ouID", ouID, "inCatalog", inCatalog)
 
 	// Validate UUIDs
@@ -930,7 +924,7 @@ func (s *LLMProviderService) UpdateCatalogStatus(providerID, ouID string, inCata
 	// Verify provider exists and belongs to org (within transaction)
 	// Note: We use the non-transactional repo here since GetByUUID doesn't support tx parameter
 	// This is acceptable as the critical update happens within the transaction
-	provider, err := s.resolveProvider(providerID, ouID)
+	provider, err := s.resolveProvider(ctx, providerID, ouID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			slog.Error("LLMProviderService.UpdateCatalogStatus: provider not found", "providerID", providerID, "ouID", ouID)
@@ -983,7 +977,7 @@ func (s *LLMProviderService) ListConsumers(ctx context.Context, providerID, ouID
 		return nil, httpx.ErrInvalidInput
 	}
 
-	provider, err := s.resolveProvider(providerID, ouID)
+	provider, err := s.resolveProvider(ctx, providerID, ouID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, gwerr.ErrLLMProviderNotFound

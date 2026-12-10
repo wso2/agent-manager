@@ -51,7 +51,7 @@ type LLMProviderKind struct {
 // when there is one.
 func NewLLMProviderKind(db *gorm.DB, core modkit.CoreAPI) *LLMProviderKind {
 	return &LLMProviderKind{db: db, load: func(ctx context.Context, artifact gwmodels.ArtifactRef) (*gwmodels.LLMProvider, error) {
-		return gwrepo.NewLLMProviderRepo(gwtx.Or(ctx, db), core).GetByUUID(artifact.ArtifactUUID.String(), artifact.OUID)
+		return gwrepo.NewLLMProviderRepo(gwtx.Or(ctx, db), core).GetByUUID(ctx, artifact.ArtifactUUID.String(), artifact.OUID)
 	}}
 }
 

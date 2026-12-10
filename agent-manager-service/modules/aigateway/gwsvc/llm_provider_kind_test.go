@@ -74,7 +74,7 @@ func (f *providerFixture) newProvider(t *testing.T) *gwmodels.LLMProvider {
 		db.GetDB().Exec(`DELETE FROM mod_ai_gateway_artifacts WHERE id = ?`, id)
 		db.GetDB().Exec(`DELETE FROM mod_ai_gateway_llm_provider_teardowns WHERE provider_id = ?`, id)
 	})
-	provider, err := f.providers.Get(id.String(), f.sync.ouID)
+	provider, err := f.providers.Get(context.Background(), id.String(), f.sync.ouID)
 	require.NoError(t, err)
 	golden.Configuration.Handle, golden.Configuration.Name = provider.Configuration.Handle, provider.Configuration.Name
 	golden.Configuration.Upstream = provider.Configuration.Upstream

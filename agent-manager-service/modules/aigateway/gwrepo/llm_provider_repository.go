@@ -35,10 +35,10 @@ import (
 //
 //go:generate moq -rm -fmt goimports -skip-ensure -pkg gwrepomocks -out gwrepomocks/llm_provider_repository_mock.go . LLMProviderRepository:LLMProviderRepositoryMock
 type LLMProviderRepository interface {
-	GetByUUID(providerID, orgUUID string) (*gwmodels.LLMProvider, error)
-	GetByHandle(handle, orgUUID string) (*gwmodels.LLMProvider, error)
-	List(orgUUID string, limit, offset int) ([]*gwmodels.LLMProvider, error)
-	Count(orgUUID string) (int, error)
+	GetByUUID(ctx context.Context, providerID, orgUUID string) (*gwmodels.LLMProvider, error)
+	GetByHandle(ctx context.Context, handle, orgUUID string) (*gwmodels.LLMProvider, error)
+	// List lists a page of the organization's providers, oldest first, and how many it has.
+	List(ctx context.Context, orgUUID string, limit, offset int) ([]*gwmodels.LLMProvider, int, error)
 	// SaveGatewayConfig writes the provider's gateway config, creating its artifact, under the provider's id and
 	// handle, the first time.
 	SaveGatewayConfig(ctx context.Context, p *gwmodels.LLMProvider) error
@@ -57,61 +57,57 @@ func NewLLMProviderRepo(db *gorm.DB, core modkit.CoreAPI) LLMProviderRepository 
 }
 
 // GetByUUID reads the provider with the id.
-func (r *LLMProviderRepo) GetByUUID(providerID, orgUUID string) (*gwmodels.LLMProvider, error) {
+func (r *LLMProviderRepo) GetByUUID(ctx context.Context, providerID, orgUUID string) (*gwmodels.LLMProvider, error) {
 	if _, err := uuid.Parse(providerID); err != nil {
 		return nil, gorm.ErrRecordNotFound
 	}
-	cp, err := r.core.GetLLMProviderByID(context.Background(), orgUUID, providerID)
-	return r.withGatewayConfig(cp, orgUUID, err)
+	cp, err := r.core.GetLLMProviderByID(ctx, orgUUID, providerID)
+	return r.withGatewayConfig(ctx, cp, orgUUID, err)
 }
 
 // GetByHandle reads the provider with the handle.
-func (r *LLMProviderRepo) GetByHandle(handle, orgUUID string) (*gwmodels.LLMProvider, error) {
-	cp, err := r.core.GetLLMProvider(context.Background(), orgUUID, handle)
-	return r.withGatewayConfig(cp, orgUUID, err)
+func (r *LLMProviderRepo) GetByHandle(ctx context.Context, handle, orgUUID string) (*gwmodels.LLMProvider, error) {
+	cp, err := r.core.GetLLMProvider(ctx, orgUUID, handle)
+	return r.withGatewayConfig(ctx, cp, orgUUID, err)
 }
 
-func (r *LLMProviderRepo) withGatewayConfig(cp modkit.LLMProvider, orgUUID string, err error) (*gwmodels.LLMProvider, error) {
+func (r *LLMProviderRepo) withGatewayConfig(
+	ctx context.Context, cp modkit.LLMProvider, orgUUID string, err error,
+) (*gwmodels.LLMProvider, error) {
 	if errors.Is(err, modkit.ErrNotFound) {
 		return nil, gorm.ErrRecordNotFound
 	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to read the LLM provider: %w", err)
 	}
-	providers, err := r.assemble(orgUUID, []modkit.LLMProvider{cp})
+	providers, err := r.assemble(ctx, orgUUID, []modkit.LLMProvider{cp})
 	if err != nil {
 		return nil, err
 	}
 	return providers[0], nil
 }
 
-// List lists the organization's providers, oldest first.
-func (r *LLMProviderRepo) List(orgUUID string, limit, offset int) ([]*gwmodels.LLMProvider, error) {
-	all, err := r.core.ListLLMProviders(context.Background(), orgUUID)
+// List lists a page of the organization's providers, oldest first, and how many it has, from one read of the core.
+func (r *LLMProviderRepo) List(ctx context.Context, orgUUID string, limit, offset int) ([]*gwmodels.LLMProvider, int, error) {
+	all, err := r.core.ListLLMProviders(ctx, orgUUID)
 	if err != nil {
-		return nil, fmt.Errorf("failed to list the LLM providers: %w", err)
+		return nil, 0, fmt.Errorf("failed to list the LLM providers: %w", err)
 	}
-	if offset >= len(all) {
-		return []*gwmodels.LLMProvider{}, nil
+	total := len(all)
+	if offset >= total {
+		return []*gwmodels.LLMProvider{}, total, nil
 	}
-	all = all[offset:]
-	if limit > 0 && limit < len(all) {
-		all = all[:limit]
+	page := all[offset:]
+	if limit > 0 && limit < len(page) {
+		page = page[:limit]
 	}
-	return r.assemble(orgUUID, all)
-}
-
-// Count counts the organization's providers.
-func (r *LLMProviderRepo) Count(orgUUID string) (int, error) {
-	all, err := r.core.ListLLMProviders(context.Background(), orgUUID)
-	if err != nil {
-		return 0, fmt.Errorf("failed to list the LLM providers: %w", err)
-	}
-	return len(all), nil
+	providers, err := r.assemble(ctx, orgUUID, page)
+	return providers, total, err
 }
 
 // assemble joins the core's providers with their gateway configs and artifacts.
-func (r *LLMProviderRepo) assemble(orgUUID string, core []modkit.LLMProvider) ([]*gwmodels.LLMProvider, error) {
+func (r *LLMProviderRepo) assemble(ctx context.Context, orgUUID string, core []modkit.LLMProvider) ([]*gwmodels.LLMProvider, error) {
+	db := r.db.WithContext(ctx)
 	ids := make([]uuid.UUID, 0, len(core))
 	for _, cp := range core {
 		id, err := uuid.Parse(cp.ID)
@@ -123,10 +119,10 @@ func (r *LLMProviderRepo) assemble(orgUUID string, core []modkit.LLMProvider) ([
 	var configs []gwmodels.LLMProviderGateway
 	var artifacts []gwmodels.Artifact
 	if len(ids) > 0 {
-		if err := r.db.Where("org_id = ? AND provider_id IN ?", orgUUID, ids).Find(&configs).Error; err != nil {
+		if err := db.Where("org_id = ? AND provider_id IN ?", orgUUID, ids).Find(&configs).Error; err != nil {
 			return nil, fmt.Errorf("failed to read the LLM providers' gateway configs: %w", err)
 		}
-		if err := r.db.Where("org_id = ? AND kind = ? AND id IN ?", orgUUID, gwmodels.KindLLMProvider, ids).
+		if err := db.Where("org_id = ? AND kind = ? AND id IN ?", orgUUID, gwmodels.KindLLMProvider, ids).
 			Find(&artifacts).Error; err != nil {
 			return nil, fmt.Errorf("failed to read the LLM providers' artifacts: %w", err)
 		}

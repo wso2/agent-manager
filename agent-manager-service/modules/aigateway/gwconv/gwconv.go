@@ -149,19 +149,14 @@ func LLMProviderGatewayConfig(p *gwmodels.LLMProvider, gateways []string) apiv1.
 	return out
 }
 
-// ApplyLLMProviderGatewayConfig puts the settings a PUT names on the provider's stored ones; an omitted setting
-// keeps its value.
+// ApplyLLMProviderGatewayConfig replaces the provider's gateway settings with the ones a PUT carries: a setting it
+// leaves out, or sends as null, is cleared (an absent context is the root). The placement is not a setting.
 func ApplyLLMProviderGatewayConfig(p *gwmodels.LLMProvider, req apiv1.LlmProviderGatewayConfig) {
 	cfg := &p.Configuration
-	if req.Context != nil {
-		cfg.Context = req.Context
-	}
-	if req.Vhost != nil {
-		cfg.VHost = req.Vhost
-	}
-	if req.Resilience != nil {
-		cfg.Resilience = ConvertSpecToModelResilience(req.Resilience)
-	}
+	cfg.Context = req.Context
+	cfg.VHost = req.Vhost
+	cfg.Resilience = ConvertSpecToModelResilience(req.Resilience)
+	cfg.AccessControl, cfg.RateLimiting, cfg.Policies, cfg.Security = nil, nil, nil, nil
 	if req.AccessControl != nil {
 		ac := ConvertSpecToModelLLMAccessControl(*req.AccessControl)
 		cfg.AccessControl = &ac
@@ -170,7 +165,7 @@ func ApplyLLMProviderGatewayConfig(p *gwmodels.LLMProvider, req apiv1.LlmProvide
 		rl := ConvertSpecToModelLLMRateLimitingConfig(*req.RateLimiting)
 		cfg.RateLimiting = &rl
 	}
-	if req.Policies != nil {
+	if len(req.Policies) > 0 {
 		cfg.Policies = make([]gwmodels.LLMPolicy, len(req.Policies))
 		for i, pol := range req.Policies {
 			cfg.Policies[i] = ConvertSpecToModelLLMPolicy(pol)

@@ -78,14 +78,16 @@ func newProxyHarness() *proxyHarness {
 			GetByIDCtxFunc: func(context.Context, string, string) (*gwmodels.LLMProxy, error) { return nil, nil },
 		},
 		providers: &gwrepomocks.LLMProviderRepositoryMock{
-			GetByUUIDFunc: func(_, _ string) (*gwmodels.LLMProvider, error) {
+			GetByUUIDFunc: func(_ context.Context, _, _ string) (*gwmodels.LLMProvider, error) {
 				return &gwmodels.LLMProvider{
 					UUID: proxyTestProvider, Artifact: &gwmodels.Artifact{UUID: proxyTestProvider, Handle: "openai"},
+					Configuration: gwmodels.LLMProviderConfig{Handle: "openai"},
 				}, nil
 			},
-			GetByHandleFunc: func(_, _ string) (*gwmodels.LLMProvider, error) {
+			GetByHandleFunc: func(_ context.Context, _, _ string) (*gwmodels.LLMProvider, error) {
 				return &gwmodels.LLMProvider{
 					UUID: proxyTestProvider, Artifact: &gwmodels.Artifact{UUID: proxyTestProvider, Handle: "openai"},
+					Configuration: gwmodels.LLMProviderConfig{Handle: "openai"},
 				}, nil
 			},
 		},
@@ -163,7 +165,7 @@ func TestGetLLMProxyFailures(t *testing.T) {
 			h.gateways.GetByOrganizationIDFunc = func(context.Context, string) ([]*gwmodels.Gateway, error) { return nil, boom }
 		}, http.StatusInternalServerError},
 		{"provider read fails", func(h *proxyHarness) {
-			h.providers.GetByUUIDFunc = func(_, _ string) (*gwmodels.LLMProvider, error) { return nil, boom }
+			h.providers.GetByUUIDFunc = func(_ context.Context, _, _ string) (*gwmodels.LLMProvider, error) { return nil, boom }
 		}, http.StatusInternalServerError},
 	}
 	for _, tt := range tests {
@@ -176,7 +178,7 @@ func TestGetLLMProxyFailures(t *testing.T) {
 
 	t.Run("a deleted provider falls back to its id", func(t *testing.T) {
 		h := newProxyHarness()
-		h.providers.GetByUUIDFunc = func(_, _ string) (*gwmodels.LLMProvider, error) { return nil, nil } //nolint:nilnil // the case under test is a lookup that finds nothing without an error
+		h.providers.GetByUUIDFunc = func(_ context.Context, _, _ string) (*gwmodels.LLMProvider, error) { return nil, nil } //nolint:nilnil // the case under test is a lookup that finds nothing without an error
 		recorder := h.call(t, get, http.MethodGet, "?project=checkout", "")
 		require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
 		require.Contains(t, recorder.Body.String(), proxyTestProvider.String())
@@ -207,7 +209,7 @@ func TestListLLMProxies(t *testing.T) {
 			h.gateways.GetByOrganizationIDFunc = func(context.Context, string) ([]*gwmodels.Gateway, error) { return nil, boom }
 		}, http.StatusInternalServerError},
 		{"provider read fails", func(h *proxyHarness) {
-			h.providers.GetByUUIDFunc = func(_, _ string) (*gwmodels.LLMProvider, error) { return nil, boom }
+			h.providers.GetByUUIDFunc = func(_ context.Context, _, _ string) (*gwmodels.LLMProvider, error) { return nil, boom }
 		}, http.StatusInternalServerError},
 		{"a proxy without a handle cannot be rendered", func(h *proxyHarness) {
 			h.proxies.ListByProjectFunc = func(_, _ string, _, _ int) ([]*gwmodels.LLMProxy, error) {
@@ -246,10 +248,10 @@ func TestCreateLLMProxyRefusals(t *testing.T) {
 		{"a gateway UUID instead of its handle", proxyDocument(`,"gateways":["` + uuid.NewString() + `"]`), nil, http.StatusBadRequest},
 		{"a gateway listed twice", proxyDocument(`,"gateways":["gw-a","gw-a"]`), nil, http.StatusBadRequest},
 		{"provider not found", proxyDocument(""), func(h *proxyHarness) {
-			h.providers.GetByHandleFunc = func(_, _ string) (*gwmodels.LLMProvider, error) { return nil, nil } //nolint:nilnil // the case under test is a lookup that finds nothing without an error
+			h.providers.GetByHandleFunc = func(_ context.Context, _, _ string) (*gwmodels.LLMProvider, error) { return nil, nil } //nolint:nilnil // the case under test is a lookup that finds nothing without an error
 		}, http.StatusBadRequest},
 		{"provider lookup fails", proxyDocument(""), func(h *proxyHarness) {
-			h.providers.GetByHandleFunc = func(_, _ string) (*gwmodels.LLMProvider, error) { return nil, boom }
+			h.providers.GetByHandleFunc = func(_ context.Context, _, _ string) (*gwmodels.LLMProvider, error) { return nil, boom }
 		}, http.StatusInternalServerError},
 	}
 	for _, tt := range tests {
@@ -314,10 +316,10 @@ func TestUpdateLLMProxyChecksBeforeWriting(t *testing.T) {
 		{"a gateway UUID instead of its handle", proxyDocument(`,"gateways":["` + uuid.NewString() + `"]`), nil, http.StatusBadRequest},
 		{"a gateway listed twice", proxyDocument(`,"gateways":["gw-a","gw-a"]`), nil, http.StatusBadRequest},
 		{"provider not found", proxyDocument(""), func(h *proxyHarness) {
-			h.providers.GetByHandleFunc = func(_, _ string) (*gwmodels.LLMProvider, error) { return nil, nil } //nolint:nilnil // the case under test is a lookup that finds nothing without an error
+			h.providers.GetByHandleFunc = func(_ context.Context, _, _ string) (*gwmodels.LLMProvider, error) { return nil, nil } //nolint:nilnil // the case under test is a lookup that finds nothing without an error
 		}, http.StatusBadRequest},
 		{"provider lookup fails", proxyDocument(""), func(h *proxyHarness) {
-			h.providers.GetByHandleFunc = func(_, _ string) (*gwmodels.LLMProvider, error) { return nil, boom }
+			h.providers.GetByHandleFunc = func(_ context.Context, _, _ string) (*gwmodels.LLMProvider, error) { return nil, boom }
 		}, http.StatusInternalServerError},
 		{
 			"the proxy disappears while the gateways are checked",

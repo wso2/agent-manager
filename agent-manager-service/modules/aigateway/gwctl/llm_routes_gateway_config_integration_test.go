@@ -218,3 +218,54 @@ func seedUID(t *testing.T, a *intAPI, handle string) *string {
 	require.NotNil(t, got.Metadata.Uid)
 	return got.Metadata.Uid
 }
+
+// A PUT replaces the gateway settings: a setting the body leaves out is cleared, and the next deployment has none
+// of its policies. Only the placement is kept when gateways is left out.
+func TestGatewayConfigPutClearsOmittedSettings(t *testing.T) {
+	a := newINTAPI(t)
+	handle := unique("clear")
+	expect(t, a.do(http.MethodPost, "/llm-providers", coreProviderDoc(handle, "https://u1.example.com/v1")), http.StatusCreated)
+	window := map[string]any{"duration": 1, "unit": "minute"}
+	expect(t, a.do(http.MethodPut, llmProviderGatewayConfigPath(handle), map[string]any{
+		"context":  "/" + handle,
+		"vhost":    "llm.example.com",
+		"security": map[string]any{"enabled": true, "apiKey": map[string]any{"enabled": true, "key": "x-api-key", "in": "header"}},
+		"rateLimiting": map[string]any{"providerLevel": map[string]any{"global": map[string]any{
+			"request": map[string]any{"enabled": true, "count": 100, "reset": window},
+			"token":   map[string]any{"enabled": true, "count": 5000, "reset": window},
+		}}},
+		"gateways": []string{a.gateway.Name},
+	}), http.StatusOK)
+	uid := *seedUID(t, a, handle)
+	require.Len(t, a.pullPolicies(uid), 3, "api-key-auth and both rate limits are deployed")
+
+	saved := expectInto[apiv1.LlmProviderGatewayConfig](t,
+		a.do(http.MethodPut, llmProviderGatewayConfigPath(handle), map[string]any{"context": "/" + handle, "vhost": nil}), http.StatusOK)
+	require.Equal(t, []string{a.gateway.Name}, saved.Gateways, "an omitted gateways keeps the placement")
+
+	got := expectInto[apiv1.LlmProviderGatewayConfig](t, a.do(http.MethodGet, llmProviderGatewayConfigPath(handle), nil), http.StatusOK)
+	require.Nil(t, got.Security, "an omitted setting is cleared")
+	require.Nil(t, got.RateLimiting)
+	require.Nil(t, got.Vhost, "a null setting is cleared")
+	require.Equal(t, "/"+handle, *got.Context)
+	require.Empty(t, a.pullPolicies(uid), "the redeployment has none of the cleared settings' policies")
+}
+
+// pullPolicies is the names of the policies of the provider's deployment the test's gateway pulls.
+func (a *intAPI) pullPolicies(providerUID string) []string {
+	a.t.Helper()
+	content := intZipEntry(a.t, a.call(http.MethodGet, "/llm-providers/"+providerUID, nil), "llm-provider-"+providerUID+".yaml")
+	var doc struct {
+		Spec struct {
+			Policies []struct {
+				Name string `yaml:"name"`
+			} `yaml:"policies"`
+		} `yaml:"spec"`
+	}
+	require.NoError(a.t, yaml.Unmarshal([]byte(content), &doc), content)
+	names := make([]string, 0, len(doc.Spec.Policies))
+	for _, p := range doc.Spec.Policies {
+		names = append(names, p.Name)
+	}
+	return names
+}

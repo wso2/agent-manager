@@ -142,7 +142,7 @@ func (s *GatewayInternalAPIService) GetActiveLLMProviderDeploymentByGateway(ctx 
 	if _, err := uuid.Parse(providerID); err != nil {
 		return nil, gwerr.ErrLLMProviderNotFound
 	}
-	provider, err := s.providerRepo.GetByUUID(providerID, ouID)
+	provider, err := s.providerRepo.GetByUUID(ctx, providerID, ouID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, gwerr.ErrLLMProviderNotFound

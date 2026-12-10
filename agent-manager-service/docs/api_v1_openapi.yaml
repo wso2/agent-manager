@@ -5389,8 +5389,10 @@ paths:
         - LLM Providers
       summary: Set an LLM provider's gateway settings
       description: >-
-        Save the AI Gateway's settings of the provider and, with gateways, its placement. An omitted setting keeps
-        its value. The gateways the provider stays on are redeployed with the new settings.
+        Replace the AI Gateway's settings of the provider and, with gateways, its placement. A setting the body
+        omits or sends as null is cleared to its default (context /, inCatalog true, the others unset). gateways is
+        the exception: omitted, it keeps the placement and redeploys the provider there with the new settings; an
+        empty list undeploys it everywhere.
       operationId: updateLLMProviderGatewayConfig
       requestBody:
         required: true
@@ -12197,7 +12199,7 @@ components:
           $ref: "#/components/schemas/SecurityConfig"
         inCatalog:
           type: boolean
-          description: Whether the provider is published to the catalog. Absent on a PUT leaves it as it is.
+          description: Whether the provider is published to the catalog. Absent on a PUT is true.
         gateways:
           type: array
           description: >-

@@ -113,7 +113,7 @@ func TestLLMProviderService_ListAvailableLLMPolicies_ScopesToProviderDeployment(
 	provider := &gwmodels.LLMProvider{UUID: providerUUID}
 
 	providerRepo := &gwrepomocks.LLMProviderRepositoryMock{
-		GetByUUIDFunc: func(_ string, _ string) (*gwmodels.LLMProvider, error) {
+		GetByUUIDFunc: func(_ context.Context, _ string, _ string) (*gwmodels.LLMProvider, error) {
 			return provider, nil
 		},
 	}
@@ -143,7 +143,7 @@ func TestLLMProviderService_ListAvailableLLMPolicies_ScopesToProviderDeployment(
 
 func TestLLMProviderService_ListAvailableLLMPolicies_UnknownProviderReturnsNotFound(t *testing.T) {
 	providerRepo := &gwrepomocks.LLMProviderRepositoryMock{
-		GetByUUIDFunc: func(_ string, _ string) (*gwmodels.LLMProvider, error) {
+		GetByUUIDFunc: func(_ context.Context, _ string, _ string) (*gwmodels.LLMProvider, error) {
 			return nil, gorm.ErrRecordNotFound
 		},
 	}
@@ -169,7 +169,7 @@ func TestLLMProviderService_UpdateAndSync_RejectsPlacementInvalidGatewayWithoutU
 	providerUUID := uuid.New()
 
 	outerProviderRepo := &gwrepomocks.LLMProviderRepositoryMock{
-		GetByUUIDFunc: func(id, _ string) (*gwmodels.LLMProvider, error) {
+		GetByUUIDFunc: func(_ context.Context, id, _ string) (*gwmodels.LLMProvider, error) {
 			return &gwmodels.LLMProvider{UUID: uuid.MustParse(id)}, nil
 		},
 		SaveGatewayConfigFunc: func(context.Context, *gwmodels.LLMProvider) error {
@@ -192,7 +192,7 @@ func TestLLMProviderService_UpdateAndSync_RejectsPlacementInvalidGatewayWithoutU
 	// short-circuits before that loop runs, i.e. gateway A is never touched.
 	undeployPathReached := false
 	deploymentProviderRepo := &gwrepomocks.LLMProviderRepositoryMock{
-		GetByUUIDFunc: func(_, _ string) (*gwmodels.LLMProvider, error) {
+		GetByUUIDFunc: func(_ context.Context, _, _ string) (*gwmodels.LLMProvider, error) {
 			undeployPathReached = true
 			return nil, errors.New("deploy/undeploy path should not be reached")
 		},
@@ -220,7 +220,7 @@ func TestLLMProviderService_UpdateAndSync_AllRedeploysFailedAfterSave(t *testing
 
 	updated := false
 	outerProviderRepo := &gwrepomocks.LLMProviderRepositoryMock{
-		GetByUUIDFunc: func(id, _ string) (*gwmodels.LLMProvider, error) {
+		GetByUUIDFunc: func(_ context.Context, id, _ string) (*gwmodels.LLMProvider, error) {
 			return &gwmodels.LLMProvider{UUID: uuid.MustParse(id)}, nil
 		},
 		SaveGatewayConfigFunc: func(context.Context, *gwmodels.LLMProvider) error {

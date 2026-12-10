@@ -261,7 +261,7 @@ func (c *llmController) GetLLMProviderGatewayConfig(w http.ResponseWriter, r *ht
 	ctx := r.Context()
 	ouID := modkit.OrgID(ctx)
 	providerID := r.PathValue(gwutil.PathParamProviderId)
-	provider, err := c.providerService.Get(providerID, ouID)
+	provider, err := c.providerService.Get(ctx, providerID, ouID)
 	if err != nil {
 		writeGatewayConfigError(w, ctx, "GetLLMProviderGatewayConfig", ouID, providerID, err)
 		return
@@ -274,9 +274,9 @@ func (c *llmController) GetLLMProviderGatewayConfig(w http.ResponseWriter, r *ht
 	httpx.WriteSuccessResponse(w, http.StatusOK, gwconv.LLMProviderGatewayConfig(provider, gateways))
 }
 
-// UpdateLLMProviderGatewayConfig handles PUT /api/v1/llm-providers/{providerId}/gateway-config. Omitted settings
-// keep their value; gateways, when given, is the placement, and otherwise the gateways the provider is placed on
-// are redeployed with the new settings.
+// UpdateLLMProviderGatewayConfig handles PUT /api/v1/llm-providers/{providerId}/gateway-config. The body replaces
+// the settings: an omitted or null one is cleared to its default. gateways, when given, is the placement; when
+// omitted the gateways the provider is placed on are redeployed with the new settings.
 func (c *llmController) UpdateLLMProviderGatewayConfig(w http.ResponseWriter, r *http.Request) {
 	const op = "UpdateLLMProviderGatewayConfig"
 	ctx := r.Context()
@@ -289,7 +289,7 @@ func (c *llmController) UpdateLLMProviderGatewayConfig(w http.ResponseWriter, r 
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
 		return
 	}
-	existing, err := c.providerService.Get(providerID, ouID)
+	existing, err := c.providerService.Get(ctx, providerID, ouID)
 	if err != nil {
 		writeGatewayConfigError(w, ctx, op, ouID, providerID, err)
 		return
@@ -341,15 +341,17 @@ func (c *llmController) UpdateLLMProviderGatewayConfig(w http.ResponseWriter, r 
 		}()
 	}
 
-	if body.InCatalog != nil && updated.InCatalog != *body.InCatalog {
-		if _, err := c.providerService.UpdateCatalogStatus(updated.UUID.String(), ouID, *body.InCatalog); err != nil {
+	// An absent inCatalog is the default every provider starts with: in the catalog.
+	inCatalog := body.InCatalog == nil || *body.InCatalog
+	if updated.InCatalog != inCatalog {
+		if _, err := c.providerService.UpdateCatalogStatus(ctx, updated.UUID.String(), ouID, inCatalog); err != nil {
 			log.Error(op+": failed to set the catalog status", "ouID", ouID, "providerID", providerID, "error", err)
 			httpx.WriteErrorResponse(w, http.StatusInternalServerError,
 				"The LLM provider's gateway settings were saved, but setting its catalog status failed; retry the update")
 			return
 		}
-		modkit.AuditDetail(ctx, "inCatalog", *body.InCatalog)
-		updated.InCatalog = *body.InCatalog
+		modkit.AuditDetail(ctx, "inCatalog", inCatalog)
+		updated.InCatalog = inCatalog
 	}
 
 	handles, err := c.placedGatewayHandles(ctx, ouID, updated)

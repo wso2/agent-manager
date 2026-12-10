@@ -67,7 +67,7 @@ func loadLLMProxy(
 	if err != nil {
 		return nil, nil, err
 	}
-	provider, err := gwrepo.NewLLMProviderRepo(tx, core).GetByUUID(proxy.Configuration.Provider, artifact.OUID)
+	provider, err := gwrepo.NewLLMProviderRepo(tx, core).GetByUUID(ctx, proxy.Configuration.Provider, artifact.OUID)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil, reconcile.Permanent(gwerr.ErrLLMProviderNotFound)
 	}

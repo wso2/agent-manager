@@ -317,11 +317,11 @@ func TestPublicDeployRefusesASecondGatewayOfAPlacedEnvironment(t *testing.T) {
 		assert.ErrorIs(t, err, httpx.ErrInvalidInput)
 	})
 	t.Run("LLM provider", func(t *testing.T) {
-		_, err := f.deployment.DeployLLMProvider(f.provider.UUID.String(),
+		_, err := f.deployment.DeployLLMProvider(context.Background(), f.provider.UUID.String(),
 			&gwmodels.DeployAPIRequest{GatewayID: first.String()}, f.sync.ouID)
 		require.NoError(t, err)
 
-		_, err = f.deployment.DeployLLMProvider(f.provider.UUID.String(),
+		_, err = f.deployment.DeployLLMProvider(context.Background(), f.provider.UUID.String(),
 			&gwmodels.DeployAPIRequest{GatewayID: second.String()}, f.sync.ouID)
 
 		assert.ErrorIs(t, err, httpx.ErrInvalidInput)
@@ -379,7 +379,7 @@ func scenarioBRollback(t *testing.T, f *proxyFixture) (
 	changed, err := proxies.GetByID(proxy.Handle, f.sync.ouID)
 	require.NoError(t, err)
 	changed.Description = "changed-" + uuid.NewString()
-	updated, err := svc.llmProxyService.Update(proxy.Handle, f.sync.ouID, changed)
+	updated, err := svc.llmProxyService.Update(context.Background(), proxy.Handle, f.sync.ouID, changed)
 	require.NoError(t, err)
 	updated.Handle = proxy.Handle
 	next, err = f.proxies.Redeploy(ctx, updated, f.sync.ouID, gateway, "scenario B update")

@@ -77,7 +77,7 @@ func (s *LLMProxyService) Create(ctx context.Context, ouID, createdBy string, pr
 		return nil, httpx.ErrInvalidInput
 	}
 	// Validate provider exists
-	providerModel, err := s.providerRepo.GetByUUID(provider, ouID)
+	providerModel, err := s.providerRepo.GetByUUID(ctx, provider, ouID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, gwerr.ErrLLMProviderNotFound
@@ -175,7 +175,7 @@ func (s *LLMProxyService) Get(proxyID, ouID string) (*gwmodels.LLMProxy, error) 
 }
 
 // Update updates an existing LLM proxy
-func (s *LLMProxyService) Update(proxyID, ouID string, updates *gwmodels.LLMProxy) (*gwmodels.LLMProxy, error) {
+func (s *LLMProxyService) Update(ctx context.Context, proxyID, ouID string, updates *gwmodels.LLMProxy) (*gwmodels.LLMProxy, error) {
 	if proxyID == "" || updates == nil {
 		return nil, httpx.ErrInvalidInput
 	}
@@ -195,7 +195,7 @@ func (s *LLMProxyService) Update(proxyID, ouID string, updates *gwmodels.LLMProx
 	// Validate provider if specified
 	provider := updates.Configuration.Provider
 	if provider != "" {
-		providerModel, err := s.providerRepo.GetByUUID(provider, ouID)
+		providerModel, err := s.providerRepo.GetByUUID(ctx, provider, ouID)
 		if err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return nil, gwerr.ErrLLMProviderNotFound
@@ -334,13 +334,13 @@ func proxyDeleteError(err error) error {
 }
 
 // ListByProvider lists all proxies for a specific provider
-func (s *LLMProxyService) ListByProvider(ouID, providerID string, limit, offset int) ([]*gwmodels.LLMProxy, int, error) {
+func (s *LLMProxyService) ListByProvider(ctx context.Context, ouID, providerID string, limit, offset int) ([]*gwmodels.LLMProxy, int, error) {
 	if providerID == "" {
 		return nil, 0, httpx.ErrInvalidInput
 	}
 
 	// Get provider to get its UUID
-	provider, err := lookupLLMProvider(s.providerRepo, providerID, ouID)
+	provider, err := lookupLLMProvider(ctx, s.providerRepo, providerID, ouID)
 	if err != nil {
 		if errors.Is(err, gwerr.ErrLLMProviderNotFound) {
 			return nil, 0, err

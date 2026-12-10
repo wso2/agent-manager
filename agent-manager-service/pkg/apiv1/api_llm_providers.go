@@ -1278,7 +1278,7 @@ func (r ApiUpdateLLMProviderGatewayConfigRequest) Execute() (*LlmProviderGateway
 /*
 UpdateLLMProviderGatewayConfig Set an LLM provider's gateway settings
 
-Save the AI Gateway's settings of the provider and, with gateways, its placement. An omitted setting keeps its value. The gateways the provider stays on are redeployed with the new settings.
+Replace the AI Gateway's settings of the provider and, with gateways, its placement. A setting the body omits or sends as null is cleared to its default (context /, inCatalog true, the others unset). gateways is the exception: omitted, it keeps the placement and redeploys the provider there with the new settings; an empty list undeploys it everywhere.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param providerId Provider handle or UUID

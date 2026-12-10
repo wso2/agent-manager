@@ -594,7 +594,7 @@ func (s *LLMProxyDeploymentService) DeleteLLMProxyDeployment(proxyID, deployment
 }
 
 // generateLLMProxyDeploymentYAML generates deployment YAML for an LLM proxy
-func (s *LLMProxyDeploymentService) generateLLMProxyDeploymentYAML(proxy *gwmodels.LLMProxy, ouID string) (string, error) {
+func (s *LLMProxyDeploymentService) generateLLMProxyDeploymentYAML(ctx context.Context, proxy *gwmodels.LLMProxy, ouID string) (string, error) {
 	if proxy == nil {
 		return "", errors.New("proxy is required")
 	}
@@ -603,7 +603,7 @@ func (s *LLMProxyDeploymentService) generateLLMProxyDeploymentYAML(proxy *gwmode
 	}
 
 	// Get provider to validate it exists
-	provider, err := s.providerRepo.GetByUUID(proxy.Configuration.Provider, ouID)
+	provider, err := s.providerRepo.GetByUUID(ctx, proxy.Configuration.Provider, ouID)
 	if err != nil {
 		return "", fmt.Errorf("failed to get provider: %w", err)
 	}

@@ -78,7 +78,7 @@ func newProxySyncFixture(t *testing.T) *proxySyncFixture {
 	stored := *f.proxy
 
 	providerRepo := &gwrepomocks.LLMProviderRepositoryMock{
-		GetByUUIDFunc: func(string, string) (*gwmodels.LLMProvider, error) { return f.provider, nil },
+		GetByUUIDFunc: func(context.Context, string, string) (*gwmodels.LLMProvider, error) { return f.provider, nil },
 	}
 	f.proxyRepo = &gwrepomocks.LLMProxyRepositoryMock{
 		GetByIDFunc: func(string, string) (*gwmodels.LLMProxy, error) {

@@ -19,6 +19,7 @@
 package gwctl_test
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"testing"
@@ -89,7 +90,7 @@ func seedProviderErr(t *testing.T, a *routeAPI, doc map[string]any) (*gwmodels.L
 	if rec := a.do(http.MethodPut, llmProviderGatewayConfigPath(handle), gatewayConfig); rec.Code != http.StatusOK {
 		return nil, fmt.Errorf("set the provider's gateway config: %d %s", rec.Code, rec.Body.String())
 	}
-	return aigateway.Current().LLMProviderService.Get(handle, a.org)
+	return aigateway.Current().LLMProviderService.Get(context.Background(), handle, a.org)
 }
 
 // llmProviderGatewayConfigPath is the gateway-config route of the provider with the handle.
