@@ -139,9 +139,25 @@ func guardedRoutes(org string) []guardedRoute {
 			[]string{"amp:agent:suspend", "amp:agent:env-non-production"},
 		},
 		{http.MethodPost, agentBase + "/" + absentName + "/publish-kind", []string{"amp:agent-kind:create"}},
+		// Issuing, rotating and revoking a key for an environment is an all-of
+		// guard: the key-management scope and the environment tier scope. Keys
+		// for production need the production tier scope, so the route can't be
+		// reached by holding the key-management scope alone.
 		{
 			http.MethodPost, agentBase + "/" + absentName + "/environments/" + absentName + "/api-keys",
-			[]string{"amp:agent:api-key-manage"},
+			[]string{"amp:agent:api-key-manage", "amp:agent:env-non-production"},
+		},
+		{
+			http.MethodPost, agentBase + "/" + absentName + "/environments/" + absentName + "/api-keys/test",
+			[]string{"amp:agent:api-key-manage", "amp:agent:env-non-production"},
+		},
+		{
+			http.MethodPut, agentBase + "/" + absentName + "/environments/" + absentName + "/api-keys/" + absentName,
+			[]string{"amp:agent:api-key-manage", "amp:agent:env-non-production"},
+		},
+		{
+			http.MethodDelete, agentBase + "/" + absentName + "/environments/" + absentName + "/api-keys/" + absentName,
+			[]string{"amp:agent:api-key-manage", "amp:agent:env-non-production"},
 		},
 
 		// --- Projects --------------------------------------------------------
