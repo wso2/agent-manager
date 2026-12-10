@@ -82,8 +82,6 @@ type MCPProxyService struct {
 	core            *reconcile.Core
 	kind            *MCPProxyKind
 	isExternalAgent externalAgentLookup
-	// getProject resolves a project by name; nil treats every project as existing.
-	getProject func(ctx context.Context, ouID, projectName string) (*modkit.Project, error)
 }
 
 // externalAgentLookup reports whether the named agent of an organization is an external agent
@@ -110,16 +108,9 @@ func NewMCPProxyService(
 	ocClient modkit.CoreAPI,
 	plans *SubscriptionPlans,
 ) *MCPProxyService {
-	var getProject func(ctx context.Context, ouID, projectName string) (*modkit.Project, error)
-	if ocClient != nil {
-		getProject = func(ctx context.Context, ouID, projectName string) (*modkit.Project, error) {
-			return LookupProject(ctx, ocClient, ouID, projectName)
-		}
-	}
 	return &MCPProxyService{
 		coreAPI:              ocClient,
 		isExternalAgent:      externalAgentLookupFrom(ocClient),
-		getProject:           getProject,
 		core:                 core,
 		kind:                 kind,
 		db:                   db,
@@ -644,8 +635,8 @@ func (s *MCPProxyService) Update(ctx context.Context, orgUUID, proxyID string, r
 
 // Delete removes an MCP proxy by handle. MCP proxy mappings are deployable artifacts
 // derived from an MCP proxy, so the source proxy cannot be deleted while mappings exist.
-// A project proxy is refused (gwerr.ErrMCPProxyProjectOwned) unless the platform store no longer
-// has its project.
+// A project proxy is deleted the same way, whether or not its project still exists: its
+// project cannot be deleted while it has one.
 func (s *MCPProxyService) Delete(ctx context.Context, orgUUID, proxyID string) error {
 	handle := strings.TrimSpace(proxyID)
 	if handle == "" {
@@ -659,41 +650,10 @@ func (s *MCPProxyService) Delete(ctx context.Context, orgUUID, proxyID string) e
 		}
 		return fmt.Errorf("failed to get MCP proxy before delete: %w", err)
 	}
-	if proxy.ProjectUUID != nil {
-		// A project proxy is removed through its project's routes, unless the project is gone:
-		// then the org route is the way to remove what it left.
-		gone, err := s.projectGone(ctx, orgUUID, proxy)
-		if err != nil {
-			return err
-		}
-		if !gone {
-			return gwerr.ErrMCPProxyProjectOwned
-		}
-	}
-
 	if err := s.ensureMCPProxyNotInUse(ctx, orgUUID, proxy); err != nil {
 		return err
 	}
 	return s.deleteLoadedMCPProxy(ctx, orgUUID, handle, proxy)
-}
-
-// projectGone reports whether the platform store no longer has the project a project proxy was published by, looked up
-// by the project name stored on the proxy. A project of that name with another UUID was re-created after the
-// proxy's was deleted, so the proxy's own project is gone too. A lookup failure other than not-found is returned,
-// never taken for a gone project.
-func (s *MCPProxyService) projectGone(ctx context.Context, orgUUID string, proxy *gwmodels.MCPProxy) (bool, error) {
-	projectName := valueOrEmpty(proxy.ProjectName)
-	if s.getProject == nil || projectName == "" {
-		return false, nil
-	}
-	project, err := s.getProject(ctx, orgUUID, projectName)
-	if err != nil {
-		if errors.Is(err, gwerr.ErrProjectNotFound) {
-			return true, nil
-		}
-		return false, fmt.Errorf("failed to resolve the MCP proxy's project: %w", err)
-	}
-	return project != nil && proxy.ProjectUUID != nil && project.ID != *proxy.ProjectUUID, nil
 }
 
 // ensureMCPProxyNotInUse refuses (gwerr.ErrMCPProxyHasMappings) while an agent still

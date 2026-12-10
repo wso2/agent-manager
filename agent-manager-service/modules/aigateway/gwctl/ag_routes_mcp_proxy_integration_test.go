@@ -21,12 +21,16 @@ package gwctl_test
 import (
 	"net/http"
 	"testing"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/wso2/agent-manager/agent-manager-service/db/dbtest"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 )
@@ -228,7 +232,7 @@ func TestAGRoutesMCPProxyMissingAndForbidden(t *testing.T) {
 
 // TestAGRoutesMCPProxyProjectFilterAndOwnership pins that ?project= adds the
 // project's proxies to the listing, and that the org routes refuse to change a
-// project-owned proxy.
+// project-owned proxy, though they delete it (TestAGRoutesMCPProxyDeleteProjectProxy).
 func TestAGRoutesMCPProxyProjectFilterAndOwnership(t *testing.T) {
 	a, _ := agSetup(t)
 	gatewayID := agGatewayIn(t, a, a.defaultEnv().String())
@@ -248,12 +252,117 @@ func TestAGRoutesMCPProxyProjectFilterAndOwnership(t *testing.T) {
 	rec := a.do(http.MethodPut, "/mcp-proxies/proj-proxy", agMCPProxyBody("proj-proxy", gatewayID))
 	require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
 	assert.Equal(t, "MCP proxy belongs to a project", errorMessage(t, rec))
-	rec = a.do(http.MethodDelete, "/mcp-proxies/proj-proxy", nil)
-	require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
-	assert.Equal(t, "MCP proxy belongs to a project", errorMessage(t, rec))
 	rec = a.do(http.MethodPost, "/mcp-proxies/proj-proxy/scopes", agScopeDoc("read", nil))
 	require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
 	assert.Equal(t, "MCP proxy belongs to a project", errorMessage(t, rec))
+}
+
+// agMoveProxyToProject makes the proxy handle a project proxy of the project with id projectID.
+func agMoveProxyToProject(t *testing.T, a *routeAPI, handle, projectID string) string {
+	t.Helper()
+	var proxyID string
+	require.NoError(t, a.db.Raw(`SELECT id FROM mod_ai_gateway_artifacts WHERE handle = ? AND org_id = ? AND kind = 'McpProxy'`,
+		handle, a.org).Scan(&proxyID).Error)
+	require.NotEmpty(t, proxyID)
+	require.NoError(t, a.db.Exec(`UPDATE mod_ai_gateway_mcp_proxies SET project_id = ? WHERE id = ?`, projectID, proxyID).Error)
+	return proxyID
+}
+
+// agArtifactsOfProxy is the proxy's artifact and the per-environment artifacts it deployed.
+func agArtifactsOfProxy(t *testing.T, a *routeAPI, proxyID string) []string {
+	t.Helper()
+	ids := []string{proxyID}
+	var deployed []string
+	require.NoError(t, a.db.Raw(`SELECT artifact_id FROM mod_ai_gateway_mcp_proxy_endpoint_environments WHERE mcp_proxy_id = ?`,
+		proxyID).Scan(&deployed).Error)
+	return append(ids, deployed...)
+}
+
+// agRowsOfProxy counts the rows a deleted proxy must not leave behind, given its artifacts.
+func agRowsOfProxy(t *testing.T, a *routeAPI, artifacts []string) map[string]int64 {
+	t.Helper()
+	out := map[string]int64{}
+	for table, column := range map[string]string{
+		"mod_ai_gateway_artifacts":                       "id",
+		"mod_ai_gateway_mcp_proxies":                     "id",
+		"mod_ai_gateway_mcp_proxy_endpoints":             "mcp_proxy_id",
+		"mod_ai_gateway_mcp_proxy_endpoint_environments": "mcp_proxy_id",
+		"mod_ai_gateway_mcp_proxy_scopes":                "mcp_proxy_id",
+		"mod_ai_gateway_api_keys":                        "artifact_id",
+		"mod_ai_gateway_artifact_deployments":            "artifact_id",
+	} {
+		var n int64
+		require.NoError(t, a.db.Table(table).Where(column+" IN ?", artifacts).Count(&n).Error)
+		out[table] = n
+	}
+	return out
+}
+
+// TestAGRoutesMCPProxyDeleteProjectProxy pins that a project proxy is deleted
+// through the org route, with everything it holds, so its project can then be
+// deleted; and that a proxy whose project row is gone is deleted the same way.
+func TestAGRoutesMCPProxyDeleteProjectProxy(t *testing.T) {
+	t.Run("project exists", func(t *testing.T) {
+		a := newRouteAPIWithRealCore(t)
+		gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleBoth)
+		project := unique("pp")
+		projectID := dbtest.EnsureProject(t, a.db, a.org, project)
+		agCreateMCPProxy(t, a, "proj-proxy")
+		expect(t, a.do(http.MethodPost, "/mcp-proxies/proj-proxy/scopes", agScopeDoc("read", nil)), http.StatusCreated)
+		proxyID := agMoveProxyToProject(t, a, "proj-proxy", projectID.String())
+		require.NoError(t, gwrepo.NewAPIKeyRepo(a.db).Upsert(&gwmodels.StoredAPIKey{
+			Name: "key-0001", ArtifactUUID: uuid.MustParse(proxyID), OUID: a.org, APIKeyHash: "hash-key-0001",
+			MaskedAPIKey: "****0001", Status: "active", CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
+		}))
+		artifacts := agArtifactsOfProxy(t, a, proxyID)
+		before := agRowsOfProxy(t, a, artifacts)
+		for _, table := range []string{
+			"mod_ai_gateway_mcp_proxy_endpoint_environments", "mod_ai_gateway_mcp_proxy_scopes",
+			"mod_ai_gateway_api_keys", "mod_ai_gateway_artifact_deployments",
+		} {
+			require.Positive(t, before[table], "the proxy holds rows in %s before the delete", table)
+		}
+
+		rec := a.raw(http.MethodDelete, "/api/v1/projects/"+project, nil)
+		require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
+		assert.Contains(t, errorMessage(t, rec), "1 MCP proxy(ies); delete them first")
+
+		rec = a.do(http.MethodDelete, "/mcp-proxies/proj-proxy", nil)
+		require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+		for table, n := range agRowsOfProxy(t, a, artifacts) {
+			assert.Zero(t, n, "%s keeps no row of the deleted proxy", table)
+		}
+		expect(t, a.do(http.MethodGet, "/mcp-proxies/proj-proxy", nil), http.StatusNotFound)
+
+		rec = a.raw(http.MethodDelete, "/api/v1/projects/"+project, nil)
+		require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+	})
+
+	t.Run("project row gone", func(t *testing.T) {
+		a, _ := agSetup(t)
+		agCreateMCPProxy(t, a, "orphan")
+		proxyID := agMoveProxyToProject(t, a, "orphan", uuid.NewString())
+		artifacts := agArtifactsOfProxy(t, a, proxyID)
+
+		rec := a.do(http.MethodDelete, "/mcp-proxies/orphan", nil)
+		require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+		for table, n := range agRowsOfProxy(t, a, artifacts) {
+			assert.Zero(t, n, "%s keeps no row of the deleted proxy", table)
+		}
+	})
+
+	t.Run("still used by an agent", func(t *testing.T) {
+		a, _ := agSetup(t)
+		agCreateMCPProxy(t, a, "bound-proj")
+		expect(t, a.do(http.MethodPost, agAgentPath("/mcp-configs"), agMCPConfigBody("tools", "bound-proj")), http.StatusCreated)
+		var projectID string
+		require.NoError(t, a.db.Raw(`SELECT id FROM projects WHERE org_id = ? AND name = ?`, a.org, agProject).Scan(&projectID).Error)
+		agMoveProxyToProject(t, a, "bound-proj", projectID)
+
+		rec := a.do(http.MethodDelete, "/mcp-proxies/bound-proj", nil)
+		require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
+		assert.Contains(t, errorMessage(t, rec), "associated MCP proxy mappings")
+	})
 }
 
 // TestAGRoutesMCPProxyDeleteRefusedWhileBound pins that a proxy an agent's MCP

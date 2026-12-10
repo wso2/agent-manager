@@ -123,8 +123,9 @@ var (
 	// ErrMCPProxyHandleInUse means the handle belongs to an org-level proxy, another
 	// project's proxy, or another artifact (409 HANDLE_IN_USE on the project routes).
 	ErrMCPProxyHandleInUse = errors.New("MCP proxy handle already in use")
-	// ErrMCPProxyProjectOwned means an org-level mutation targeted a project-scoped proxy
-	// (409 PROJECT_OWNED on the org routes). Project proxies change only via the project routes.
+	// ErrMCPProxyProjectOwned means an org-level update or scope change targeted a project-scoped
+	// proxy (409 PROJECT_OWNED on the org routes). A project proxy can be read, listed and deleted
+	// there, but not changed.
 	ErrMCPProxyProjectOwned = errors.New("MCP proxy belongs to a project and can only be changed through the project routes")
 	// ErrContextInUse means an artifact's gateway context, of any kind, equals, contains or sits under another
 	// artifact's context on the same vhost of the gateway (409 CONTEXT_IN_USE).

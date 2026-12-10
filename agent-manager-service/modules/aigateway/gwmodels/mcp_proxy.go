@@ -17,11 +17,14 @@
 package gwmodels
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 )
 
 // MCPProxy represents an MCP proxy entity.
@@ -58,6 +61,7 @@ func (MCPProxy) TableName() string {
 }
 
 // AfterFind reads the project name of a project-scoped proxy through the core.
+// A proxy whose project is gone loads without a name, so it can still be deleted.
 func (p *MCPProxy) AfterFind(tx *gorm.DB) error {
 	if p.ProjectUUID == nil || p.ProjectName != nil {
 		return nil
@@ -67,6 +71,9 @@ func (p *MCPProxy) AfterFind(tx *gorm.DB) error {
 		return err
 	}
 	project, err := core.GetProject(ctx, p.OrgID, *p.ProjectUUID)
+	if errors.Is(err, modkit.ErrNotFound) {
+		return nil
+	}
 	if err != nil {
 		return fmt.Errorf("reading project %s of MCP proxy %s: %w", *p.ProjectUUID, p.UUID, err)
 	}
