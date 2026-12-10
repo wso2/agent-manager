@@ -96,7 +96,7 @@ func NewGetCmd(f *cmdutil.Factory) *cobra.Command {
 		},
 	}
 	cmdutil.AddEnvFlag(cmd)
-	cmd.ValidArgsFunction = completeAgentArg(f)
+	cmd.ValidArgsFunction = cmdutil.CompleteAgentArg(f)
 	return cmd
 }
 
