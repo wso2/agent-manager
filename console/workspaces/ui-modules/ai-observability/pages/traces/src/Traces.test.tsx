@@ -247,6 +247,33 @@ const toolFailedBox = () =>
 const chip = (label: string) => screen.queryByTitle(label);
 const clearAllButton = () => screen.queryByRole("button", { name: "Clear all" });
 
+describe("trace score filter", () => {
+  it("reads the score params, drops bad ones, and writes them back", () => {
+    const parsed = parseTraceFilters(new URLSearchParams(
+      "minScore=0.5&maxScore=0.9&evaluator=%20Helpfulness%20&scoreLevel=span",
+    ));
+    expect(parsed).toEqual({
+      minScore: 0.5, maxScore: 0.9, evaluator: "Helpfulness", scoreLevel: "span",
+    });
+    expect(withTraceFilters(new URLSearchParams(), parsed).toString()).toBe(
+      "minScore=0.5&maxScore=0.9&evaluator=Helpfulness&scoreLevel=span",
+    );
+    for (const bad of ["minScore=2", "minScore=abc", "minScore=-0.1", "scoreLevel=other"]) {
+      expect(parseTraceFilters(new URLSearchParams(bad))).toEqual({});
+    }
+    expect(parseTraceFilters(new URLSearchParams("minScore=0.8&maxScore=0.2"))).toEqual({
+      minScore: 0.8,
+    });
+  });
+
+  it("shows the score fields as one chip that clears them all", () => {
+    const chips = traceFilterChips({ minScore: 0.5, evaluator: "Helpfulness", scoreLevel: "span" });
+    expect(chips).toHaveLength(1);
+    expect(chips[0].label).toBe("Score: ≥ 50%, Helpfulness, any span");
+    expect(chips[0].alsoClears).toEqual(["maxScore", "evaluator", "scoreLevel"]);
+  });
+});
+
 describe("trace filter URL parsing", () => {
   it("keeps valid params and drops ones the API would reject", () => {
     expect(

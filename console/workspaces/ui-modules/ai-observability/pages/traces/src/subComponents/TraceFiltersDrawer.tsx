@@ -32,7 +32,15 @@ import {
   Typography,
 } from "@wso2/oxygen-ui";
 import { X as CloseIcon } from "@wso2/oxygen-ui-icons-react";
-import { EMPTY_DRAFT, type TraceFilterDraft, isDraftValid } from "../traceFilters";
+import {
+  EMPTY_DRAFT,
+  MAX_SCORE_PRESETS,
+  MIN_SCORE_PRESETS,
+  type TraceFilterDraft,
+  formatScore,
+  isDraftValid,
+  scoreBoundsError,
+} from "../traceFilters";
 import type { TraceTime } from "../traceTime";
 import {
   FilterSection,
@@ -192,6 +200,71 @@ const ConversationSection: React.FC<SectionProps> = ({ draft, onDraftChange, onS
   );
 };
 
+// The pill for no score bound or any evaluator.
+const ANY = "any";
+
+/** Pills for a score bound: Any, the presets, and the applied value when it is none of them. */
+const scoreOptions = (presets: number[], current: number | undefined, sign: string) =>
+  [
+    { value: ANY, label: "Any" },
+    ...[...new Set([...presets, ...(current === undefined ? [] : [current])])]
+      .sort((a, b) => a - b)
+      .map((n) => ({ value: String(n), label: `${sign} ${formatScore(n)}` })),
+  ];
+
+/** Score bounds, their evaluator, and whether the trace's or any span's scores count. */
+const ScoreSection: React.FC<SectionProps & { evaluators: string[] }> = ({
+  draft,
+  onDraftChange,
+  evaluators,
+}) => {
+  const { minScore, maxScore, evaluator, scoreLevel } = draft.filters;
+  const bound = (v: string) => (v === ANY ? undefined : Number(v));
+  const names = [...new Set([...evaluators, ...(evaluator ? [evaluator] : [])])];
+  const error = scoreBoundsError(draft);
+  return (
+    <FilterSection title="Score">
+      <Typography variant="body2" color="text.secondary">Score at least</Typography>
+      <PillGroup
+        aria-label="Score at least"
+        options={scoreOptions(MIN_SCORE_PRESETS, minScore, "≥")}
+        value={minScore === undefined ? ANY : String(minScore)}
+        onChange={(v) => onDraftChange(withFilter(draft, "minScore", bound(v)))}
+      />
+      <Typography variant="body2" color="text.secondary">Score at most</Typography>
+      <PillGroup
+        aria-label="Score at most"
+        options={scoreOptions(MAX_SCORE_PRESETS, maxScore, "≤")}
+        value={maxScore === undefined ? ANY : String(maxScore)}
+        onChange={(v) => onDraftChange(withFilter(draft, "maxScore", bound(v)))}
+      />
+      {error && (
+        <Typography variant="caption" color="error">
+          {error}
+        </Typography>
+      )}
+      <Typography variant="body2" color="text.secondary">Evaluator</Typography>
+      <PillGroup
+        aria-label="Evaluator"
+        options={[{ value: ANY, label: "Any" }, ...names.map((n) => ({ value: n, label: n }))]}
+        value={evaluator ?? ANY}
+        onChange={(v) => onDraftChange(withFilter(draft, "evaluator", v === ANY ? undefined : v))}
+      />
+      <Typography variant="body2" color="text.secondary">Scores of</Typography>
+      <PillGroup
+        aria-label="Scores of"
+        options={[
+          { value: "trace", label: "The trace" },
+          { value: "span", label: "Any span" },
+        ]}
+        value={scoreLevel ?? "trace"}
+        onChange={(v) =>
+          onDraftChange(withFilter(draft, "scoreLevel", v === "span" ? "span" : undefined))}
+      />
+    </FilterSection>
+  );
+};
+
 export interface TraceFiltersDrawerProps {
   /** The Filters button the panel hangs from. */
   anchorEl: HTMLElement;
@@ -201,6 +274,8 @@ export interface TraceFiltersDrawerProps {
   onDraftChange: (draft: TraceFilterDraft) => void;
   onApply: () => void;
   onClose: () => void;
+  /** Evaluators the score filter offers; without it the drawer has no score filter. */
+  scoreEvaluators?: string[];
 }
 
 /** Panel under the Filters button that edits a draft; Filter applies it, Escape discards it. */
@@ -211,6 +286,7 @@ export const TraceFiltersDrawer: React.FC<TraceFiltersDrawerProps> = ({
   onDraftChange,
   onApply,
   onClose,
+  scoreEvaluators,
 }) => {
   const valid = isDraftValid(draft, appliedTime);
   // Rerenders so a window that went stale since the last render shows its error.
@@ -327,6 +403,9 @@ export const TraceFiltersDrawer: React.FC<TraceFiltersDrawerProps> = ({
                 </Stack>
                 <Stack spacing={2.5} divider={<Divider flexItem />} sx={{ flex: 1, minWidth: 0 }}>
                   <ModelToolsSection {...sectionProps} />
+                  {scoreEvaluators && (
+                    <ScoreSection {...sectionProps} evaluators={scoreEvaluators} />
+                  )}
                 </Stack>
               </Stack>
             </Stack>
