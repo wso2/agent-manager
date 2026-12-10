@@ -1617,7 +1617,7 @@ func buildEnvironmentOrder(promotionPaths []models.PromotionPath) []string {
 }
 
 // IsDeploymentInProgress checks whether the release binding for the given component and environment
-// has a deployment currently in progress (ResourcesReady condition with ResourcesProgressing reason).
+// has a deployment currently in progress (its Ready condition has an in-progress reason).
 func (c *openChoreoClient) IsDeploymentInProgress(ctx context.Context, ouID, componentName, environment string) (bool, error) {
 	namespaceName := c.NamespaceFor(ouID)
 	resp, err := c.ocClient.ListReleaseBindingsWithResponse(ctx, namespaceName, &gen.ListReleaseBindingsParams{
@@ -2058,7 +2058,8 @@ func determineDeploymentStatus(binding *gen.ReleaseBinding, runtime runtimeRepli
 			case "False":
 				// Check reason for more specific status
 				switch condition.Reason {
-				case "Progressing", "Pending", "ResourcesProgressing":
+				// ResourcesUnknown: OpenChoreo has not yet seen a resource it applied; it re-checks about every 10s.
+				case "Progressing", "Pending", "ResourcesProgressing", "ResourcesUnknown":
 					return DeploymentStatusInProgress
 				case "Failed", "Error":
 					return DeploymentStatusFailed
