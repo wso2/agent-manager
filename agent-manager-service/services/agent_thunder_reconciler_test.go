@@ -188,14 +188,16 @@ func TestAgentThunderReconciler_RunCycle_AttemptsRunConcurrently(t *testing.T) {
 	}
 
 	// Other due bindings may exist in the shared test DB from unrelated tests
-	// and would also call attemptFunc — only wait for OUR n known bindings to
-	// arrive, not an exact total, so a stray extra can't deadlock this barrier.
+	// and also call attemptFunc. Only OUR n bindings wait for each other; any
+	// other returns at once, so strays can't hold the reconciler's limited
+	// slots and keep one of ours from ever starting.
 	var mine atomic.Int32
 	provisioning := &fakeProvisioningService{
 		attemptFunc: func(_ context.Context, b models.AgentThunderClient) {
-			if b.OUID == org && b.ProjectName == project && b.AgentName == agent {
-				mine.Add(1)
+			if b.OUID != org || b.ProjectName != project || b.AgentName != agent {
+				return
 			}
+			mine.Add(1)
 			for mine.Load() < n {
 				time.Sleep(time.Millisecond)
 			}
