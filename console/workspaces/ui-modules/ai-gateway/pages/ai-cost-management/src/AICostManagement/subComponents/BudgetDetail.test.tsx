@@ -374,6 +374,23 @@ describe("BudgetDetail", () => {
     expect(screen.getByText("$45.00 of $90.00 · 50%")).toBeInTheDocument();
   });
 
+  it("says the limit is reached, not over by nothing, when a budget that allows is exactly at it", () => {
+    hoisted.get.data = budget({
+      limit: { amount: "90.00", period: "day", action: "allow", splitBy: { type: "agent" } },
+      filters: [],
+      exemptions: [],
+    });
+    hoisted.usage.data = {
+      periodStart: "2026-11-01",
+      usages: [
+        { usage: { project: "support", agent: "triage" }, spent: "90.00", unpricedRequests: 0 },
+      ],
+    };
+    renderDetail();
+    expect(screen.getByText("Limit reached")).toBeInTheDocument();
+    expect(screen.queryByText(/Over the limit by/)).toBeNull();
+  });
+
   it("pages the spend breakdown on the server, 10 at a time", () => {
     hoisted.get.data = budget({
       limit: {

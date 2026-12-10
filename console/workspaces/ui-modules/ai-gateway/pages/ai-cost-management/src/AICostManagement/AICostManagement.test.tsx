@@ -230,6 +230,18 @@ const GoToOtherEdit = () => {
   );
 };
 
+// The switch to another project's page, as the project picker does it.
+const GoToOtherProject = () => {
+  const navigate = useNavigate();
+  return (
+    <button
+      onClick={() => navigate("/org/acme/project/support/cost-management/budgets")}
+    >
+      switch project
+    </button>
+  );
+};
+
 const renderAt = (url: string) =>
   render(
     <ThemeProvider theme={createTheme()}>
@@ -247,6 +259,7 @@ const renderAt = (url: string) =>
         <Where />
         <OpenedWith />
         <GoToOtherOrg />
+        <GoToOtherProject />
         <GoToOtherEdit />
       </MemoryRouter>
     </ThemeProvider>,
@@ -376,6 +389,14 @@ describe("AICostManagement", () => {
       `acme {"project":"payments"} Project Payments ${ORG}/budgets/create ${ORG}/budgets/view/azure-eu-monthly`,
     );
     fireEvent.click(screen.getByText("close quick"));
+    expect(screen.queryByTestId("quick")).toBeNull();
+  });
+
+  it("closes the quick form when the project it was opened for is left", () => {
+    renderAt(`${PROJECT}/budgets`);
+    fireEvent.click(screen.getAllByRole("button", { name: "Add budget" })[0]);
+    expect(screen.getByTestId("quick")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("switch project"));
     expect(screen.queryByTestId("quick")).toBeNull();
   });
 

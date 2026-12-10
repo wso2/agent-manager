@@ -314,6 +314,34 @@ describe("BudgetsTab", () => {
   });
 });
 
+describe("BudgetsTab share of the limit", () => {
+  it("does not say the limit is reached while some of it is left", () => {
+    const spent = (name: string, value: string) =>
+      budget(
+        name,
+        {
+          limit: { amount: "1000.00", period: "month", action: "block", blockAt: 100 },
+          warnings: { thresholds: [], channels: [] },
+        },
+        {
+          currentPeriod: { periodStart: "2026-11-01", spent: value, unpricedRequests: 0 },
+          createdAt: "2026-11-01T00:00:00Z",
+          updatedAt: "2026-11-01T00:00:00Z",
+        },
+      );
+    hoisted.state = {
+      data: list([spent("nearly", "999.00"), spent("full", "1000.00")]),
+      isLoading: false,
+      error: undefined,
+    };
+    renderTab();
+    const row = (name: string) =>
+      within(screen.getByText(`Budget ${name}`).closest("tr") as HTMLElement);
+    expect(row("nearly").getByText("99% of the limit")).toBeInTheDocument();
+    expect(row("full").getByText("100% of the limit")).toBeInTheDocument();
+  });
+});
+
 describe("BudgetsTab with a keyboard", () => {
   it("opens a budget from a focusable name", () => {
     const onOpen = vi.fn();
