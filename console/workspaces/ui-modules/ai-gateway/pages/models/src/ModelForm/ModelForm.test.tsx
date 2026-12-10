@@ -89,7 +89,7 @@ describe("ModelForm · create", () => {
       modelName: "support-router",
       endpoints: ["openai"],
       targets: [{ provider: "openai-prod", name: "gpt-4o-mini" }],
-      gateways: ["gw-1"],
+      gateways: ["default"], // by handle
     });
     expect(body.spec.routing).toBeUndefined();
     expect(await screen.findByText("at /org/acme/models/view/support-router")).toBeInTheDocument();

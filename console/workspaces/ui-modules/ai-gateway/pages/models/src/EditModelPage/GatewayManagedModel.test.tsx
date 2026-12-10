@@ -38,7 +38,7 @@ import { EditModelPage } from "./EditModelPage";
 // A Model a gateway created and pushed to AMP, running on that gateway.
 const imported = (status = "DEPLOYED") =>
   makeModel(
-    { gateways: ["gw-1"], description: "From the edge" },
+    { gateways: ["default"], description: "From the edge" },
     {
       origin: "gateway_api",
       readOnly: true,

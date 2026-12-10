@@ -59,7 +59,7 @@ import {
   useModelsAccess,
   usePlacementGateways,
 } from "../hooks/useModelsData";
-import { currentGatewayIds } from "../utils/deploymentStatus";
+import { currentGatewayIds, gatewayHandles } from "../utils/deploymentStatus";
 import {
   CLIENT_FORMATS,
   CONTEXT_MAX,
@@ -124,7 +124,9 @@ export function EndpointForm({ orgId, endpoint }: EndpointFormProps) {
 
   const placement = usePlacementGateways(orgId);
   const { byName } = useEndpoints(orgId);
-  const placedOn = endpoint ? currentGatewayIds(endpoint.spec.gateways, endpoint.status) : [];
+  const placedOn = endpoint
+    ? currentGatewayIds(endpoint.spec.gateways, endpoint.status, placement.gateways)
+    : [];
   const [deploy, setDeploy] = useState(!isEdit);
   const [gatewayIds, setGatewayIds] = useState<string[]>([]);
   const [gatewaysValid, setGatewaysValid] = useState(true);
@@ -175,7 +177,9 @@ export function EndpointForm({ orgId, endpoint }: EndpointFormProps) {
 
   const save = async (force = false) => {
     const gateways =
-      canDeploy && deploy && placedOn.length === 0 && gatewayIds.length ? gatewayIds : undefined;
+      canDeploy && deploy && placedOn.length === 0 && gatewayIds.length
+        ? gatewayHandles(gatewayIds, placement.gateways)
+        : undefined;
     const body = modelEndpointDocument(
       values.identifier.trim(),
       endpointSpecFromForm(values, gateways),

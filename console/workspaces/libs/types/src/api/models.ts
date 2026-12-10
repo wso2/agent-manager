@@ -123,8 +123,8 @@ export interface ModelSpec {
   policies?: GatewayPolicy[];
   faultPolicies?: GatewayPolicy[];
   /**
-   * Gateway UUIDs to place the Model on. Omit on update to keep the placement;
-   * [] undeploys it.
+   * Handles (metadata.name) of the gateways to place the Model on; a UUID is refused.
+   * Omit on update to keep the placement; [] undeploys it.
    */
   gateways?: string[];
 }
@@ -207,7 +207,7 @@ export interface ModelEndpointSpec {
   /** Defaults to the five openai-to-* entries for an openai endpoint. */
   transformers?: ModelEndpointTransformer[];
   policies?: GatewayPolicy[];
-  /** Works as on a Model: omit to keep the placement, [] undeploys. */
+  /** Gateway handles; works as on a Model: omit to keep the placement, [] undeploys. */
   gateways?: string[];
 }
 

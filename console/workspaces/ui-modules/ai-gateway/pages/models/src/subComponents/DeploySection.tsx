@@ -30,7 +30,7 @@ export interface DeploySectionProps {
   onCheckedChange: (checked: boolean) => void;
   /** The gateways the org has; none shows a "connect a gateway first" note. */
   gateways: GatewayResponse[];
-  /** Chosen gateways, by UUID as Model and endpoint placement takes them: one per environment. */
+  /** Chosen gateways by UUID, one per environment; the form sends their handles. */
   gatewayIds: string[];
   onGatewayIdsChange: (gatewayIds: string[]) => void;
   /** False while an environment with several gateways has none chosen. */
@@ -58,7 +58,7 @@ export function DeploySection({
   disabled = false,
   placedNote,
 }: DeploySectionProps) {
-  // The selector names gateways by handle; Model and endpoint placement takes UUIDs.
+  // The selector names gateways by handle; the forms keep UUIDs.
   const handleOf = new Map(gateways.map((g) => [g.uuid, g.name]));
   const uuidOf = new Map(gateways.map((g) => [g.name, g.uuid]));
   return (

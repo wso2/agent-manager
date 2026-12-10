@@ -31,6 +31,7 @@ import {
 } from "@agent-management-platform/shared-component";
 import { FormGridSpacer, PageLayout, TextInput, useReturnTo } from "@agent-management-platform/views";
 import { useModelsAccess, usePlacementGateways, useProviders } from "../hooks/useModelsData";
+import { gatewayHandles } from "../utils/deploymentStatus";
 import {
   comparableModelForm,
   DESCRIPTION_MAX,
@@ -149,7 +150,10 @@ export function ModelForm({ orgId }: ModelFormProps) {
     );
 
   const save = async () => {
-    const gateways = canDeploy && deploy && gatewayIds.length ? gatewayIds : undefined;
+    const gateways =
+      canDeploy && deploy && gatewayIds.length
+        ? gatewayHandles(gatewayIds, placement.gateways)
+        : undefined;
     const body = modelDocument(values.identifier.trim(), modelSpecFromForm(values, gateways));
     setSubmitRefusal(undefined);
     try {

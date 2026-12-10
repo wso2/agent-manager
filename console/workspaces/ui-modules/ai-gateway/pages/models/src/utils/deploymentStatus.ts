@@ -20,6 +20,7 @@
 // `reason` is one string, "CODE" or "CODE: detail"; it is split at the first ": ".
 
 import type {
+  GatewayResponse,
   ModelEndpointDocument,
   ModelGatewayStatus,
   ModelResourceStatus,
@@ -183,12 +184,46 @@ export function overallStatus(status: ModelResourceStatus | undefined): {
   return { label: pick.label, color: pick.color };
 }
 
-/** The gateway a Model runs on: its requested placement, else where status puts it. */
+// spec.gateways names gateways by handle; the console's rows and forms key them by UUID. Both
+// directions look in the org's gateways and in status, which also covers a gateway the list lacks.
+function gatewayIndex(gateways: GatewayResponse[], status: ModelResourceStatus | undefined) {
+  const idOf = new Map<string, string>();
+  const handleOf = new Map<string, string>();
+  for (const g of status?.gateways ?? []) {
+    if (!g.gatewayName) continue;
+    idOf.set(g.gatewayName, g.gatewayId);
+    handleOf.set(g.gatewayId, g.gatewayName);
+  }
+  for (const g of gateways) {
+    idOf.set(g.name, g.uuid);
+    handleOf.set(g.uuid, g.name);
+  }
+  return { idOf, handleOf };
+}
+
+/** The handles spec.gateways takes, for gateway UUIDs. */
+export function gatewayHandles(
+  ids: string[],
+  gateways: GatewayResponse[],
+  status?: ModelResourceStatus,
+): string[] {
+  const { handleOf } = gatewayIndex(gateways, status);
+  return ids.map((id) => handleOf.get(id) ?? id);
+}
+
+/**
+ * The gateways a Model or endpoint runs on, by UUID: its requested placement (handles in
+ * spec.gateways), else where status puts it.
+ */
 export function currentGatewayIds(
   specGateways: string[] | undefined,
   status: ModelResourceStatus | undefined,
+  gateways: GatewayResponse[] = [],
 ): string[] {
-  if (specGateways?.length) return specGateways;
+  if (specGateways?.length) {
+    const { idOf } = gatewayIndex(gateways, status);
+    return specGateways.map((handle) => idOf.get(handle) ?? handle);
+  }
   return placementViews(status)
     .filter((v) => v.serving || v.inFlight || v.failed)
     .map((v) => v.gatewayId);

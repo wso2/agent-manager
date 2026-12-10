@@ -74,7 +74,7 @@ describe("EndpointForm · create", () => {
       context: "/partners/v1",
       inboundFormat: "openai",
       security: { enabled: true },
-      gateways: ["gw-1"],
+      gateways: ["default"], // by handle
     });
     expect(body.spec.transformers).toHaveLength(5);
   });

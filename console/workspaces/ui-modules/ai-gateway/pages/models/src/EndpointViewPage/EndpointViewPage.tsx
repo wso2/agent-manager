@@ -32,7 +32,11 @@ import {
   useModelsAccess,
   usePlacementGateways,
 } from "../hooks/useModelsData";
-import { currentGatewayIds, defaultEndpointGateways } from "../utils/deploymentStatus";
+import {
+  currentGatewayIds,
+  defaultEndpointGateways,
+  gatewayHandles,
+} from "../utils/deploymentStatus";
 import { clientFormat } from "../utils/endpointForm";
 import { refusalFromError, refusalTitle, type Refusal } from "../utils/refusals";
 import { endpointsPath } from "../utils/paths";
@@ -84,7 +88,7 @@ export function EndpointViewPage() {
   const keysOn = spec.security?.enabled !== false;
   const models = modelsQuery.data?.list ?? [];
   const displayNames = Object.fromEntries(models.map((m) => [m.metadata.name, m.spec.displayName]));
-  const current = currentGatewayIds(spec.gateways, endpoint.status);
+  const current = currentGatewayIds(spec.gateways, endpoint.status, placement.gateways);
   const inEffect = defaultEndpointGateways(endpoint).length > 0;
 
   const applyPlacement = async (
@@ -100,7 +104,10 @@ export function EndpointViewPage() {
     try {
       await updateEndpoint({
         params: { orgName: orgId, endpointId: metadata.name },
-        body: modelEndpointDocument(metadata.name, { ...spec, gateways }),
+        body: modelEndpointDocument(metadata.name, {
+          ...spec,
+          gateways: gatewayHandles(gateways, placement.gateways, endpoint.status),
+        }),
       });
     } catch (err) {
       const r = refusalFromError(err);

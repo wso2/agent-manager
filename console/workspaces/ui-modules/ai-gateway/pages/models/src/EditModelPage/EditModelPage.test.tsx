@@ -37,7 +37,7 @@ beforeEach(() => {
   resetApi();
   api.model = query(
     makeModel(
-      { gateways: ["gw-1"], description: "Before" },
+      { gateways: ["default"], description: "Before" },
       { gateways: [{ gatewayId: "gw-1", gatewayName: "default", status: "DEPLOYED" }] },
     ),
   ) as never;

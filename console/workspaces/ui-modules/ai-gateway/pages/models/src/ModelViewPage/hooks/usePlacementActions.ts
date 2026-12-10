@@ -20,7 +20,8 @@ import { useState } from "react";
 import { modelDocument, useUpdateModel } from "@agent-management-platform/api-client";
 import { useConfirmationDialog } from "@agent-management-platform/shared-component";
 import type { ModelDocument } from "@agent-management-platform/types";
-import { currentGatewayIds } from "../../utils/deploymentStatus";
+import { usePlacementGateways } from "../../hooks/useModelsData";
+import { currentGatewayIds, gatewayHandles } from "../../utils/deploymentStatus";
 import { refusalFromError, refusalTitle, type Refusal } from "../../utils/refusals";
 
 export type PlacementAction = "deploy" | "redeploy" | "move" | "undeploy";
@@ -41,7 +42,8 @@ export function usePlacementActions(orgId: string, model: ModelDocument | undefi
   const [refusal, setRefusal] = useState<PlacementRefusal>();
 
   const name = model?.spec.displayName ?? "";
-  const current = model ? currentGatewayIds(model.spec.gateways, model.status) : [];
+  const { gateways: orgGateways } = usePlacementGateways(orgId);
+  const current = model ? currentGatewayIds(model.spec.gateways, model.status, orgGateways) : [];
 
   const titleFor = (action: PlacementAction, gatewayName: string, r: Refusal) => {
     if (r.kind === "bindings") {
@@ -70,7 +72,10 @@ export function usePlacementActions(orgId: string, model: ModelDocument | undefi
     try {
       await updateModel({
         params: { orgName: orgId, modelId: model.metadata.name },
-        body: modelDocument(model.metadata.name, { ...model.spec, gateways }),
+        body: modelDocument(model.metadata.name, {
+          ...model.spec,
+          gateways: gatewayHandles(gateways, orgGateways, model.status),
+        }),
       });
     } catch (err) {
       const r = refusalFromError(err);

@@ -68,7 +68,7 @@ describe("EndpointViewPage", () => {
 
   it("shows an endpoint a gateway created read-only, with no deploy or undeploy", () => {
     api.endpoint = query(
-      makeEndpoint("partners", { context: "/partners/v1", gateways: ["gw-1"] }, {
+      makeEndpoint("partners", { context: "/partners/v1", gateways: ["default"] }, {
         origin: "gateway_api",
         readOnly: true,
         gateways: [{ gatewayId: "gw-1", gatewayName: "default", status: "DEPLOYED" }],
@@ -136,6 +136,22 @@ describe("EndpointViewPage", () => {
     expect(screen.queryByText("support-router")).not.toBeInTheDocument();
     // Deleting is on the endpoints table, not here.
     expect(screen.queryByRole("button", { name: "Delete endpoint" })).not.toBeInTheDocument();
+  });
+
+  it("deploys to another gateway by adding its handle to spec.gateways", async () => {
+    api.endpoint = query(
+      makeEndpoint("partners", { context: "/partners/v1", gateways: ["default"] }, {
+        gateways: [{ gatewayId: "gw-1", gatewayName: "default", status: "DEPLOYED" }],
+        baseUrls: [{ gatewayId: "gw-1", url: "http://default/partners/v1" }],
+      }),
+    ) as never;
+    renderView("partners");
+    fireEvent.click(screen.getByRole("button", { name: "Deploy" }));
+    await waitFor(() => expect(api.updateEndpoint.mutateAsync).toHaveBeenCalledTimes(1));
+    expect(api.updateEndpoint.mutateAsync.mock.calls[0][0].body.spec.gateways).toEqual([
+      "default",
+      "edge-eu",
+    ]);
   });
 });
 

@@ -17,8 +17,10 @@
  */
 
 import { describe, expect, it } from "vitest";
+import type { GatewayResponse } from "@agent-management-platform/types";
 import {
   currentGatewayIds,
+  gatewayHandles,
   deploymentSummary,
   overallStatus,
   parseNotServed,
@@ -164,5 +166,25 @@ describe("deploymentSummary", () => {
       label: "Deployed · not served everywhere",
       color: "warning",
     });
+  });
+});
+
+describe("spec.gateways handles", () => {
+  const orgGateways = [
+    { uuid: "g1", name: "default" },
+    { uuid: "g2", name: "edge-eu" },
+  ] as GatewayResponse[];
+  const status = { gateways: [{ gatewayId: "g9", gatewayName: "retired", status: "DEPLOYED" }] };
+
+  it("reads spec.gateways handles as UUIDs, from the org's gateways or status", () => {
+    expect(currentGatewayIds(["edge-eu", "retired"], status, orgGateways)).toEqual(["g2", "g9"]);
+  });
+
+  it("writes UUIDs as handles, keeping one it can't name", () => {
+    expect(gatewayHandles(["g1", "g9", "gx"], orgGateways, status)).toEqual([
+      "default",
+      "retired",
+      "gx",
+    ]);
   });
 });

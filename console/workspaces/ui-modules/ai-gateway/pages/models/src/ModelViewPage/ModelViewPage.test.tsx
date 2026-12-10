@@ -46,7 +46,7 @@ import {
 import { ModelViewPage } from "./ModelViewPage";
 
 const deployed = (reason?: string, status = "DEPLOYED") =>
-  makeModel({ gateways: ["gw-1"] }, { gateways: [{ gatewayId: "gw-1", gatewayName: "default", status, reason }] });
+  makeModel({ gateways: ["default"] }, { gateways: [{ gatewayId: "gw-1", gatewayName: "default", status, reason }] });
 
 const binding = {
   agentName: "support-agent",
@@ -108,7 +108,7 @@ describe("ModelViewPage · overview", () => {
     }));
     // p1 twice: a provider is listed once however many targets it has.
     api.model = query(
-      makeModel({ gateways: ["gw-1"], targets: [{ provider: "p1", name: "gpt-4o-mini" }, ...targets] }),
+      makeModel({ gateways: ["default"], targets: [{ provider: "p1", name: "gpt-4o-mini" }, ...targets] }),
     ) as never;
     renderOverview();
     expect(screen.getByText("Target providers")).toBeInTheDocument();
@@ -147,7 +147,7 @@ describe("ModelViewPage · overview", () => {
     api.model = query(
       makeModel(
         {
-          gateways: ["gw-1"],
+          gateways: ["default"],
           targets: [
             { provider: "openai-prod", name: "gpt-4o" },
             { provider: "azure-prod", name: "gpt-4o", alias: "azure-prod" },
@@ -270,12 +270,20 @@ describe("ModelViewPage · deployments", () => {
     expect(screen.queryByRole("button", { name: "Change anyway" })).not.toBeInTheDocument();
   });
 
+  it("moves the model by putting the gateway's handle in spec.gateways", async () => {
+    api.model = query(deployed()) as never;
+    renderTab("deployments");
+    fireEvent.click(screen.getByRole("button", { name: "Move here" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Move" }));
+    await waitFor(() => expect(api.updateModel.mutateAsync).toHaveBeenCalledTimes(1));
+    expect(api.updateModel.mutateAsync.mock.calls[0][0].body.spec.gateways).toEqual(["edge-eu"]);
+  });
 });
 
 describe("ModelViewPage · API keys", () => {
   const twoEndpoints = () => {
     api.model = query(
-      makeModel({ endpoints: ["partners", "openai"], gateways: ["gw-1"] }, {
+      makeModel({ endpoints: ["partners", "openai"], gateways: ["default"] }, {
         gateways: [{ gatewayId: "gw-1", gatewayName: "default", status: "DEPLOYED" }],
       }),
     ) as never;
@@ -323,7 +331,7 @@ describe("ModelViewPage · API keys", () => {
     twoEndpoints();
     // The org has partners too, but this model is only on the default endpoint.
     api.model = query(
-      makeModel({ endpoints: ["openai"], gateways: ["gw-1"] }, {
+      makeModel({ endpoints: ["openai"], gateways: ["default"] }, {
         gateways: [{ gatewayId: "gw-1", gatewayName: "default", status: "DEPLOYED" }],
       }),
     ) as never;
