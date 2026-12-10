@@ -83,6 +83,16 @@ thunder: {base_url: "http://thunder.amp.localhost:8080", resolve_to_host: "thund
 auth: {mode: idp}
 `))
 	assert.Equal(t, "http://thunder:8080/oauth2/jwks", GetConfig().KeyManagerConfigurations.JWKSUrl)
+	assert.Equal(t, "http://thunder:8080/oauth2/jwks", GetConfig().Thunder.JWKSURL)
+
+	// The dial address is ThunderID's plain-HTTP listener, as the admin client
+	// dials it, whatever scheme the public URL has.
+	require.NoError(t, loadWith(t, `
+thunder: {base_url: "https://id.example.com", resolve_to_host: "thunder:8080"}
+auth: {mode: idp}
+`))
+	assert.Equal(t, "http://thunder:8080/oauth2/jwks", GetConfig().KeyManagerConfigurations.JWKSUrl)
+	assert.Equal(t, "http://thunder:8080/oauth2/jwks", GetConfig().Thunder.JWKSURL)
 
 	t.Setenv("KEY_MANAGER_JWKS_URL", "http://explicit/jwks")
 	require.NoError(t, loadWith(t, "auth: {mode: idp}\n"))
