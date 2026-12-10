@@ -182,6 +182,7 @@ describe("MCP proxy document conversions", () => {
     // A document without status places the endpoint nowhere.
     expect(proxyFromDocument(documentFromProxy(full as never))).toEqual({
       ...full,
+      readOnly: false,
       endpoints: [{ ...full.endpoints[0], placements: [] }],
     });
   });
@@ -228,6 +229,13 @@ describe("MCP proxy document conversions", () => {
     expect(document.spec.displayName).toBe("Orders MCP");
   });
 
+  it("reads status.readOnly, defaulting to false", () => {
+    const base = documentFromProxy(full as never);
+    const readOnlyDoc = { ...base, status: { origin: "gateway_api" as const, readOnly: true } };
+    expect(proxyFromDocument(readOnlyDoc).readOnly).toBe(true);
+    expect(proxyFromDocument(base).readOnly).toBe(false);
+  });
+
   it("keeps an absent endpoints key absent rather than sending an empty list", () => {
     const withoutEndpoints = { ...full, endpoints: undefined };
     const document = documentFromProxy(withoutEndpoints as never);
@@ -257,6 +265,36 @@ describe("MCP proxy document conversions", () => {
       createdBy: undefined,
       createdAt: undefined,
       updatedAt: undefined,
+      readOnly: false,
     });
+  });
+
+  it("carries a gateway-managed proxy's readOnly flag onto the list row", () => {
+    const base = documentFromProxy(full as never);
+    const list = proxyListFromDocuments({
+      list: [{ ...base, status: { origin: "gateway_api", readOnly: true } }],
+    });
+    expect(list.list[0].readOnly).toBe(true);
+  });
+
+  it("carries the gateways a list row is placed on", () => {
+    const base = documentFromProxy(full as never);
+    const list = proxyListFromDocuments({
+      list: [
+        {
+          ...base,
+          status: {
+            origin: "gateway_api",
+            readOnly: true,
+            gateways: [
+              { gatewayId: "gw-1", gatewayName: "default", status: "DEPLOYED", endpoint: "primary" },
+            ],
+          },
+        },
+        base,
+      ],
+    });
+    expect(list.list[0].gateways).toEqual(["gw-1"]);
+    expect(list.list[1].gateways).toBeUndefined();
   });
 });

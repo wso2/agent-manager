@@ -282,4 +282,38 @@ describe("LLMProviderDeploymentTab", () => {
     expect(getCheckbox("Beta")).toBeEnabled();
     expect(screen.getByText("Deploying")).toBeInTheDocument();
   });
+
+  const managed =
+    "Deployments are managed by the gateway that created this provider and are read-only here.";
+
+  it("locks the deployment selection for a provider created on a gateway", () => {
+    renderTab({ providerData: makeProvider(["gw-a"]), readOnly: true });
+    expect(screen.getByText(managed)).toBeInTheDocument();
+    expect(getCheckbox("Beta")).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /save/i })).not.toBeInTheDocument();
+  });
+
+  it("leaves the deployment selection editable when the provider is not from a gateway", () => {
+    renderTab({ providerData: makeProvider(["gw-a"]), readOnly: false });
+    expect(screen.queryByText(managed)).not.toBeInTheDocument();
+    expect(getCheckbox("Beta")).toBeEnabled();
+    expect(getSaveButton()).toBeInTheDocument();
+  });
+
+  it("does not guard navigation for a locked provider the selector auto-fills", () => {
+    // One environment with one managed gateway: the selector picks it by itself.
+    mockUseListEnvironments.mockReturnValue({
+      data: [makeEnvironment("env-a", "Alpha")],
+      isLoading: false,
+    } as ReturnType<typeof useListEnvironments>);
+    mockUseListGateways.mockReturnValue({
+      data: { gateways: [makeGateway("gw-a", ["env-a"])] },
+      isLoading: false,
+    } as ReturnType<typeof useListGateways>);
+    renderTab({ providerData: makeProvider([]), readOnly: true });
+
+    const leave = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(leave);
+    expect(leave.defaultPrevented).toBe(false);
+  });
 });

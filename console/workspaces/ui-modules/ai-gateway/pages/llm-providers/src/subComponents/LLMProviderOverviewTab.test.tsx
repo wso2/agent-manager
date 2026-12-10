@@ -138,7 +138,7 @@ describe("LLMProviderOverviewTab", () => {
     expect(screen.getByText("Staging · Failed")).toBeInTheDocument();
     // gw-3 has no environment and gw-gone is not in the gateway list.
     expect(screen.getAllByText("Unmapped")).toHaveLength(2);
-    expect(screen.getByDisplayValue("https://prod.example.com/openai")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("https://prod.example.com/openai")).toBeEnabled();
     expect(screen.queryByDisplayValue(/gw-2/)).not.toBeInTheDocument();
   });
 
@@ -203,6 +203,73 @@ describe("LLMProviderOverviewTab", () => {
     });
   });
 
+  describe("a provider created on a gateway", () => {
+    beforeEach(() => {
+      hoisted.gateways = { data: { gateways: [gateway("gw-1", "Production")] }, isLoading: false };
+      hoisted.deployments = { data: [{ gatewayId: gwUuid("gw-1"), status: "DEPLOYED" }], isLoading: false };
+    });
+
+    it("keeps the OpenAPI definition read-only but downloadable", () => {
+      renderTab(makeProvider({ gateways: ["gw-1"], readOnly: true }), {
+        readOnly: true,
+        openapiSpecUrl: "https://specs.example.com/openai.yaml",
+      });
+      const notice = screen.getByText(
+        "This provider is managed by the gateway that created it. You can edit its description and create API keys for it here.",
+      );
+      expect(notice.compareDocumentPosition(screen.getByText("Context")))
+        .toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+      expect(screen.getByPlaceholderText("https://example.com/openapi.json")).toBeDisabled();
+      expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+      expect(screen.queryByText(/Click Save to/)).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Download" })).toBeEnabled();
+    });
+
+    it("offers no edit or API key to a user who can't edit it", () => {
+      renderTab(makeProvider({ gateways: ["gw-1"], readOnly: true }), { readOnly: true }, { llm_provider_write: false });
+      expect(screen.getByText("This provider is managed by the gateway that created it.")).toBeInTheDocument();
+      expect(screen.queryByText(/You can edit/)).not.toBeInTheDocument();
+    });
+
+    it("shows its invoke URLs read-only and still generates API keys", () => {
+      renderTab(makeProvider({ gateways: ["gw-1"], readOnly: true }), { readOnly: true });
+      expect(screen.getByDisplayValue("https://gw-1.example.com/openai")).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Generate API key" })).toBeEnabled();
+    });
+
+    it("offers no deploy shortcut when it is not deployed", () => {
+      renderTab(makeProvider({ gateways: [], readOnly: true }), { readOnly: true });
+      expect(screen.getByText("Not deployed")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Deploy to a gateway" })).not.toBeInTheDocument();
+    });
+
+    it("keeps a gateway-managed OpenAPI in step with the server", () => {
+      const withSpec = (openapi: string) => (
+        <LLMProviderOverviewTab
+          providerData={makeProvider({ gateways: ["gw-1"], openapi, readOnly: true })}
+          openapiSpecUrl={undefined}
+          orgName="acme"
+          providerId="p-1"
+          onUpdate={onUpdate}
+          isUpdating={false}
+          readOnly
+        />
+      );
+      const { rerenderWith } = renderTab(
+        makeProvider({ gateways: ["gw-1"], openapi: "https://a.example/spec.json", readOnly: true }),
+        { readOnly: true },
+      );
+      rerenderWith(withSpec("https://b.example/spec.json"));
+      rerenderWith(withSpec("https://c.example/spec.json"));
+
+      expect(screen.getByPlaceholderText("https://example.com/openapi.json"))
+        .toHaveValue("https://c.example/spec.json");
+      const leave = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(leave);
+      expect(leave.defaultPrevented).toBe(false);
+    });
+  });
+
   describe("OpenAPI resources", () => {
     it("previews the template's spec URL and saves an edited one", async () => {
       renderTab(makeProvider(), { openapiSpecUrl: "https://specs.example.com/openai.yaml" });
@@ -239,6 +306,16 @@ describe("LLMProviderOverviewTab", () => {
       });
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
       expect(await screen.findByText("save failed")).toBeInTheDocument();
+    });
+
+    it("does not guard navigation for a user without write access", () => {
+      renderTab(makeProvider(), {}, { llm_provider_write: false });
+      fireEvent.change(screen.getByPlaceholderText("https://example.com/openapi.json"), {
+        target: { value: "https://x.example.com/spec.json" },
+      });
+      const leave = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(leave);
+      expect(leave.defaultPrevented).toBe(false);
     });
 
     it("downloads the spec from its URL", async () => {

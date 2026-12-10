@@ -43,6 +43,8 @@ export interface AuthHeaderRowProps {
   captionColor?: "error" | "text.secondary";
   monospaceValue?: boolean;
   iconButtonSize?: "small" | "medium";
+  /** Locks every control in the row. */
+  disabled?: boolean;
 }
 
 // Postman-style auth header row: a checkbox that excludes the header from the
@@ -62,6 +64,7 @@ export function AuthHeaderRow({
   captionColor = "text.secondary",
   monospaceValue = false,
   iconButtonSize,
+  disabled = false,
 }: AuthHeaderRowProps) {
   return (
     <Stack spacing={1}>
@@ -74,6 +77,7 @@ export function AuthHeaderRow({
           checked={enabled}
           onChange={(event) => onEnabledChange(event.target.checked)}
           aria-label="Enable header"
+          disabled={disabled}
         />
         <FormControl sx={{ flex: 1 }} error={error}>
           <TextField
@@ -83,7 +87,7 @@ export function AuthHeaderRow({
             placeholder="Key"
             value={headerValue}
             onChange={(event) => onHeaderChange(event.target.value)}
-            disabled={!enabled}
+            disabled={disabled || !enabled}
             error={error}
           />
         </FormControl>
@@ -95,7 +99,7 @@ export function AuthHeaderRow({
             value={valueValue}
             onFocus={onValueFocus}
             onChange={(event) => onValueChange(event.target.value)}
-            disabled={!enabled}
+            disabled={disabled || !enabled}
             error={error}
             type={showValue ? "text" : "password"}
             slotProps={{
@@ -110,7 +114,7 @@ export function AuthHeaderRow({
                       }
                       onClick={onToggleShowValue}
                       edge="end"
-                      disabled={!enabled}
+                      disabled={disabled || !enabled}
                     >
                       {showValue ? <EyeOff size={18} /> : <Eye size={18} />}
                     </IconButton>

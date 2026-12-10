@@ -23,6 +23,7 @@ import {
   Chip,
   Stack,
   TablePagination,
+  Tooltip,
 } from "@wso2/oxygen-ui";
 import { ServerCog, Trash } from "@wso2/oxygen-ui-icons-react";
 import { generatePath, useNavigate, useParams } from "react-router-dom";
@@ -44,6 +45,7 @@ import {
   ResourceTable,
 } from "@agent-management-platform/views";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
+import { GATEWAY_MANAGED_MESSAGES } from "../utils/gatewayManaged";
 
 interface LLMProviderTableProps {
   /** CTA shown in the empty state; the page owns how a provider gets created. */
@@ -172,6 +174,9 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
                 provider.uuid;
               const templateDisplayName =
                 templateDisplayNameMap[provider.template] ?? provider.template;
+              // The service still refuses the delete while a gateway runs it.
+              const deleteBlocked =
+                provider.readOnly && (provider.gateways?.length ?? 0) > 0;
               return (
                 <ResourceTable.Row
                   key={provider.uuid}
@@ -237,30 +242,39 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
                       {/* In the tab order even while hidden: tabbing to it reveals it. */}
                       {canWrite && (
                         <Box className={RESOURCE_ROW_ACTIONS}>
-                          <Button
-                              variant="outlined"
-                              color="error"
-                              size="small"
-                              startIcon={<Trash size={14} />}
-                              onClick={() =>
-                                addConfirmation({
-                                  analytics: { entity: "llm-provider", action: "delete" },
-                                  title: "Delete LLM Provider",
-                                  description:
-                                    "Are you sure you want to delete this provider? This action cannot be undone.",
-                                  confirmButtonText: "Delete",
-                                  confirmButtonColor: "error",
-                                  confirmButtonIcon: <Trash size={16} />,
-                                  onConfirm: () =>
-                                    deleteProvider({
-                                      orgName: orgId,
-                                      providerId: provider.uuid,
-                                    }),
-                                })
-                              }
-                            >
-                              Delete
-                            </Button>
+                          <Tooltip
+                            title={
+                              deleteBlocked ? GATEWAY_MANAGED_MESSAGES.deleteHint : ""
+                            }
+                          >
+                            <Box component="span">
+                            <Button
+                                variant="outlined"
+                                color="error"
+                                size="small"
+                                startIcon={<Trash size={14} />}
+                                disabled={deleteBlocked}
+                                onClick={() =>
+                                  addConfirmation({
+                                    analytics: { entity: "llm-provider", action: "delete" },
+                                    title: "Delete LLM Provider",
+                                    description:
+                                      "Are you sure you want to delete this provider? This action cannot be undone.",
+                                    confirmButtonText: "Delete",
+                                    confirmButtonColor: "error",
+                                    confirmButtonIcon: <Trash size={16} />,
+                                    onConfirm: () =>
+                                      deleteProvider({
+                                        orgName: orgId,
+                                        providerId: provider.uuid,
+                                      }),
+                                  })
+                                }
+                              >
+                                Delete
+                              </Button>
+                            </Box>
+                          </Tooltip>
                         </Box>
                       )}
                     </Stack>

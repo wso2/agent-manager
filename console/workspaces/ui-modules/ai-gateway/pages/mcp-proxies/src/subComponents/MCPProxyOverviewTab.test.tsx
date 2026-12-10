@@ -17,9 +17,19 @@
  */
 
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MCPEndpointConfig, MCPProxy } from "@agent-management-platform/types";
 import { MCPProxyOverviewTab } from "./MCPProxyOverviewTab";
+
+const hoisted = vi.hoisted(() => ({ canWrite: true }));
+
+vi.mock("@agent-management-platform/feature-management", () => ({
+  useResourceAccess: () => ({ canRead: true, canWrite: hoisted.canWrite }),
+}));
+
+beforeEach(() => {
+  hoisted.canWrite = true;
+});
 
 vi.setConfig({ testTimeout: 30000 });
 
@@ -89,6 +99,27 @@ describe("MCPProxyOverviewTab", () => {
 
     fireEvent.click(screen.getByText("Prompts"));
     expect(screen.getByText("No prompts found.")).toBeInTheDocument();
+  });
+
+  it("tells a user who can edit that only the description of a server created on a gateway is editable", () => {
+    render(<MCPProxyOverviewTab proxy={proxy} config={config} readOnly />);
+    expect(
+      screen.getByText(
+        "This MCP server is managed by the gateway that created it. You can edit its description here.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("offers no edit to a user who can't edit a server created on a gateway", () => {
+    hoisted.canWrite = false;
+    render(<MCPProxyOverviewTab proxy={proxy} config={config} readOnly />);
+    expect(screen.getByText("This MCP server is managed by the gateway that created it.")).toBeInTheDocument();
+    expect(screen.queryByText(/You can edit/)).not.toBeInTheDocument();
+  });
+
+  it("shows no notice for a server created here", () => {
+    render(<MCPProxyOverviewTab proxy={proxy} config={config} />);
+    expect(screen.queryByText(/managed by the gateway/)).not.toBeInTheDocument();
   });
 
   it("reports no tools and no deployment", () => {

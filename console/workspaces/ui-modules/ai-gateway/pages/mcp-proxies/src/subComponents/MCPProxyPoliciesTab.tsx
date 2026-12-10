@@ -31,7 +31,10 @@ import {
   type PolicySelection,
 } from "@agent-management-platform/shared-component";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
+import { Stack } from "@wso2/oxygen-ui";
+import { GatewayManagedNotice } from "@agent-management-platform/views";
 import { MANAGED_MCP_POLICY_NAMES } from "../constants";
+import { GATEWAY_MANAGED_MESSAGES } from "../utils/gatewayManaged";
 
 function isManagedMCPPolicy(name: string): boolean {
   return MANAGED_MCP_POLICY_NAMES.includes(name);
@@ -65,14 +68,18 @@ export type MCPProxyPoliciesTabProps = {
   orgName?: string;
   onUpdate: (fields: Partial<MCPEndpointConfig>) => Promise<MCPProxy>;
   isUpdating: boolean;
+  /** Server was created on a gateway; its policies are managed there. */
+  readOnly?: boolean;
 };
 
 export function MCPProxyPoliciesTab({
   config,
   orgName,
   onUpdate,
+  readOnly = false,
 }: MCPProxyPoliciesTabProps) {
   const { canWrite } = useResourceAccess("mcp_server");
+  const locked = !canWrite || readOnly;
   const {
     data: catalogData,
     isLoading: isLoadingCatalog,
@@ -146,37 +153,40 @@ export function MCPProxyPoliciesTab({
   );
 
   return (
-    <PolicyListSection
-      policies={visibleSelections}
-      onAdd={replacePolicy}
-      onEdit={replacePolicy}
-      onRemove={removePolicy}
-      onReorder={reorderPolicies}
-      readOnly={!canWrite}
-      catalogData={catalogData}
-      isLoadingCatalog={isLoadingCatalog}
-      catalogError={catalogError}
-      filterPolicies={(items) =>
-        items.filter((policy) => !isManagedMCPPolicy(policy.name))
-      }
-      getPolicyDefinitionVersion={(policy) =>
-        (policy as MCPPolicyDefinition).policyHubVersion ?? policy.version
-      }
-      title="Policies"
-      description="Add policies to this server and drag to change their execution order."
-      addButtonLabel="Add policy"
-      drawerAddTitle="Add Policy"
-      drawerEditTitle="Edit Policy"
-      drawerAddSubtitle="Choose a policy to configure advanced options."
-      drawerEditSubtitle="Update the policy configuration."
-      policyNoun="policy"
-      loadingLabel="Loading policies..."
-      searchPlaceholder="Search policies"
-      catalogErrorLabel="Failed to load policies."
-      emptySearchTitle="No policies match your search"
-      emptyCatalogTitle="No policies available"
-      emptyCatalogDescription="No MCP policies reported by the active gateway are available in the policy hub."
-    />
+    <Stack spacing={2}>
+      {readOnly && <GatewayManagedNotice message={GATEWAY_MANAGED_MESSAGES.policies} />}
+      <PolicyListSection
+        policies={visibleSelections}
+        onAdd={replacePolicy}
+        onEdit={replacePolicy}
+        onRemove={removePolicy}
+        onReorder={reorderPolicies}
+        readOnly={locked}
+        catalogData={catalogData}
+        isLoadingCatalog={isLoadingCatalog}
+        catalogError={catalogError}
+        filterPolicies={(items) =>
+          items.filter((policy) => !isManagedMCPPolicy(policy.name))
+        }
+        getPolicyDefinitionVersion={(policy) =>
+          (policy as MCPPolicyDefinition).policyHubVersion ?? policy.version
+        }
+        title="Policies"
+        description="Add policies to this server and drag to change their execution order."
+        addButtonLabel="Add policy"
+        drawerAddTitle="Add Policy"
+        drawerEditTitle="Edit Policy"
+        drawerAddSubtitle="Choose a policy to configure advanced options."
+        drawerEditSubtitle="Update the policy configuration."
+        policyNoun="policy"
+        loadingLabel="Loading policies..."
+        searchPlaceholder="Search policies"
+        catalogErrorLabel="Failed to load policies."
+        emptySearchTitle="No policies match your search"
+        emptyCatalogTitle="No policies available"
+        emptyCatalogDescription="No MCP policies reported by the active gateway are available in the policy hub."
+      />
+    </Stack>
   );
 }
 

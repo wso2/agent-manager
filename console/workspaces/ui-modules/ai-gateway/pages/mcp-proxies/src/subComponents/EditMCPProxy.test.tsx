@@ -352,4 +352,37 @@ describe("EditMCPProxy", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
   });
+
+  describe("for a server created on a gateway", () => {
+    const managed =
+      "This MCP server was created on a gateway. Its endpoint and environments are managed there; only the description can be edited here.";
+
+    it("locks the identity and endpoints and keeps the description editable", () => {
+      hoisted.proxy = { ...hoisted.proxy, data: { ...proxy, readOnly: true } };
+      renderPage();
+
+      expect(screen.getByText(managed)).toBeInTheDocument();
+      expect(screen.getByLabelText("Name")).toBeDisabled();
+      expect(screen.getByLabelText("Version")).toBeDisabled();
+      expect(screen.getByLabelText("Context (optional)")).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Edit endpoint" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Remove endpoint" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Add endpoint" })).toBeDisabled();
+      expect(screen.getByLabelText("Description (optional)")).toBeEnabled();
+      expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+    });
+
+    it("keeps everything editable for a server that is not from a gateway", () => {
+      renderPage();
+
+      expect(screen.queryByText(managed)).not.toBeInTheDocument();
+      expect(screen.getByLabelText("Name")).toBeEnabled();
+      expect(screen.getByLabelText("Version")).toBeEnabled();
+      expect(screen.getByLabelText("Context (optional)")).toBeEnabled();
+      expect(screen.getByRole("button", { name: "Edit endpoint" })).toBeEnabled();
+      expect(screen.getByRole("button", { name: "Remove endpoint" })).toBeEnabled();
+      expect(screen.getByRole("button", { name: "Add endpoint" })).toBeEnabled();
+      expect(screen.getByLabelText("Description (optional)")).toBeEnabled();
+    });
+  });
 });

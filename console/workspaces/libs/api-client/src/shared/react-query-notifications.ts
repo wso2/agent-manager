@@ -57,9 +57,10 @@ type MutationActionConfig = {
   target: string;
 };
 
+// A function returning undefined keeps the default message for that value.
 type MessageResolver<TValue, TVariables> =
   | string
-  | ((value: TValue, variables: TVariables) => string)
+  | ((value: TValue, variables: TVariables) => string | undefined)
   | undefined;
 
 type ApiMutationOptions<TData, TError, TVariables, TContext> =
