@@ -187,3 +187,26 @@ func decodeMCPRequest(r *http.Request) mcpRequest {
 	_ = json.NewDecoder(r.Body).Decode(&req)
 	return req
 }
+
+// Reads, updates and deletes refuse a bad handle or server before the repository, and a failed list is reported.
+func TestMCPServerReadsUpdatesAndDeletes(t *testing.T) {
+	repo := &repomocks.MCPServerRepositoryMock{
+		ListFunc: func(context.Context, string) ([]*models.MCPServerResponse, error) { return nil, assert.AnError },
+	}
+	svc := NewMCPServerService(repo, nil)
+	_, _, err := svc.List(context.Background(), "ou", 10, 0)
+	require.ErrorIs(t, err, assert.AnError)
+
+	_, err = svc.Get(context.Background(), "ou", "Bad Handle")
+	require.NotNil(t, httpx.IsValidationError(err), "a 400, got %v", err)
+	err = svc.Delete(context.Background(), "ou", "Bad Handle")
+	require.NotNil(t, httpx.IsValidationError(err), "a 400, got %v", err)
+	bad := validServer()
+	bad.Upstream.URL = ""
+	_, err = svc.Update(context.Background(), "ou", bad)
+	require.NotNil(t, httpx.IsValidationError(err), "a 400, got %v", err)
+
+	assert.Empty(t, repo.GetCalls())
+	assert.Empty(t, repo.DeleteCalls())
+	assert.Empty(t, repo.UpdateCalls())
+}

@@ -18,6 +18,7 @@ package services
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -155,4 +156,81 @@ func TestLLMProviderEmptyAPIKeyValueIsRefused(t *testing.T) {
 	}
 	assert.Empty(t, repo.CreateCalls())
 	assert.Empty(t, repo.UpdateCalls())
+}
+
+// providerServiceWithTemplate is the provider service on repo, where the organization template "own" is t.
+func providerServiceWithTemplate(repo *repomocks.LLMProviderRepositoryMock, t *models.LLMProviderTemplateResponse) LLMProviderService {
+	templates := NewLLMProviderTemplateService(&repomocks.LLMProviderTemplateRepositoryMock{
+		GetFunc: func(context.Context, string, string) (*models.LLMProviderTemplateResponse, error) {
+			return t, nil
+		},
+	})
+	return NewLLMProviderService(repo, templates)
+}
+
+// A description over the limit, and an upstream that neither the caller nor the template gives a URL, are refused.
+func TestLLMProviderCreateRefusesALongDescriptionAndNoUpstream(t *testing.T) {
+	repo := &repomocks.LLMProviderRepositoryMock{}
+	_, err := providerService(repo).Create(context.Background(), "ou", repositories.LLMProviderInput{
+		Handle: "p", DisplayName: "x", Template: "openai", Description: strings.Repeat("d", maxProviderDescription+1),
+	})
+	require.NotNil(t, httpx.IsValidationError(err), "a 400, got %v", err)
+
+	for name, tmpl := range map[string]*models.LLMProviderTemplateResponse{
+		"template without metadata":    {Handle: "own"},
+		"template with empty metadata": {Handle: "own", Metadata: &models.LLMProviderTemplateMetadata{}},
+		"template with only auth": {Handle: "own", Metadata: &models.LLMProviderTemplateMetadata{
+			Auth: &models.LLMProviderTemplateAuth{Type: "api-key", Header: "x-key"},
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := providerServiceWithTemplate(repo, tmpl).Create(context.Background(), "ou",
+				repositories.LLMProviderInput{Handle: "p", DisplayName: "x", Template: "own"})
+			v := httpx.IsValidationError(err)
+			require.NotNil(t, v, "a 400, got %v", err)
+			assert.Equal(t, "Missing upstream", v.Message)
+		})
+	}
+	assert.Empty(t, repo.CreateCalls())
+}
+
+// A template lookup that fails for a reason other than a missing template is not reported as an unknown template.
+func TestLLMProviderCreateReportsATemplateLookupFailure(t *testing.T) {
+	templates := NewLLMProviderTemplateService(&repomocks.LLMProviderTemplateRepositoryMock{
+		GetFunc: func(context.Context, string, string) (*models.LLMProviderTemplateResponse, error) {
+			return nil, assert.AnError
+		},
+	})
+	_, err := NewLLMProviderService(&repomocks.LLMProviderRepositoryMock{}, templates).Create(context.Background(), "ou",
+		repositories.LLMProviderInput{Handle: "p", DisplayName: "x", Template: "own"})
+	assert.ErrorIs(t, err, assert.AnError)
+	assert.Nil(t, httpx.IsValidationError(err))
+}
+
+// An endpoint kept by reference keeps it: the template's URL fills only an endpoint with neither.
+func TestLLMProviderCreateKeepsAnEndpointRef(t *testing.T) {
+	var got repositories.LLMProviderInput
+	_, err := providerService(storing(&got)).Create(context.Background(), "ou", repositories.LLMProviderInput{
+		Handle: "p", DisplayName: "x", Template: "openai",
+		Upstream: models.LLMProviderUpstream{Main: &models.LLMProviderEndpoint{Ref: "shared"}},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "shared", got.Upstream.Main.Ref)
+	assert.Empty(t, got.Upstream.Main.URL)
+}
+
+// Reads and deletes refuse a bad handle before the repository, and a failed list is reported.
+func TestLLMProviderReadsAndDeletes(t *testing.T) {
+	repo := &repomocks.LLMProviderRepositoryMock{
+		ListFunc: func(context.Context, string) ([]*models.LLMProviderResponse, error) { return nil, assert.AnError },
+	}
+	svc := providerService(repo)
+	_, _, err := svc.List(context.Background(), "ou", 10, 0)
+	require.ErrorIs(t, err, assert.AnError)
+	_, err = svc.Get(context.Background(), "ou", "Bad Handle")
+	require.NotNil(t, httpx.IsValidationError(err), "a 400, got %v", err)
+	err = svc.Delete(context.Background(), "ou", "Bad Handle")
+	require.NotNil(t, httpx.IsValidationError(err), "a 400, got %v", err)
+	assert.Empty(t, repo.GetCalls())
+	assert.Empty(t, repo.DeleteCalls())
 }
