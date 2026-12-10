@@ -307,13 +307,17 @@ amctl-gen-client:
 	@oapi-codegen -config cli/pkg/clients/amsvc/gen/oapi-codegen-client.yaml agent-manager-service/docs/api_v1_openapi.yaml
 	@echo "amctl client generated successfully"
 
-# Breaking-change check of the OpenAPI spec against a git ref (default: upstream/amp-2.x);
-# oasdiff comes from `make tools-api-check`. CI runs the same comparison.
+# Breaking-change check of the OpenAPI spec against a git ref (default: the merge base of
+# HEAD and origin/amp-2.x); oasdiff comes from `make tools-api-check`. CI runs the same comparison.
 .PHONY: api-check
 api-check:
 	@command -v oasdiff >/dev/null 2>&1 || { echo "ERROR: oasdiff not found. Install: make tools-api-check"; exit 1; }
-	@mkdir -p .tools && git show "$(or $(BASE),upstream/amp-2.x):agent-manager-service/docs/api_v1_openapi.yaml" > .tools/api-base.yaml
-	@PATH="$$PATH" oasdiff breaking .tools/api-base.yaml agent-manager-service/docs/api_v1_openapi.yaml --fail-on ERR
+	@base="$(API_BASE)"; \
+	if [ -z "$$base" ]; then \
+		base=$$(git merge-base HEAD origin/amp-2.x 2>/dev/null) || { echo "ERROR: no origin/amp-2.x to compare with. Pass API_BASE=<ref>."; exit 1; }; \
+	fi; \
+	mkdir -p .tools && git show "$$base:agent-manager-service/docs/api_v1_openapi.yaml" > .tools/api-base.yaml && \
+	oasdiff breaking .tools/api-base.yaml agent-manager-service/docs/api_v1_openapi.yaml --fail-on ERR
 
 # amctl CLI build targets
 amctl-build:

@@ -42,7 +42,10 @@ jobs:
       - name: Read the spec on the base
         id: base
         run: |
-          if git cat-file -e "HEAD^1:$SPEC" 2>/dev/null; then
+          # Fails the job if the checkout has no first parent.
+          git rev-parse --verify --quiet HEAD^1 > /dev/null
+          # From here a non-zero exit means only that the base has no spec.
+          if git cat-file -e "HEAD^1:$SPEC"; then
             git show "HEAD^1:$SPEC" > "$RUNNER_TEMP/base-openapi.yaml"
             echo "found=true" >> "$GITHUB_OUTPUT"
           else
