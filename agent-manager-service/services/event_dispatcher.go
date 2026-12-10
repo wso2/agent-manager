@@ -300,16 +300,7 @@ func (d *eventDispatcher) handleDelivery(ctx context.Context, msg events.Message
 			// job that was already delivered, has none either, so the record is
 			// written only when the destination itself is gone.
 			if e.OrgID != "" && d.destinationGone(ctx, e.OrgID, destinationID) {
-				recordEventDeliveryEnd(ctx, &models.EventDelivery{
-					OUID:          e.OrgID,
-					DestinationID: destinationID,
-					EventID:       e.ID,
-					EventType:     e.Name(),
-					EventScope:    string(e.Scope),
-					ProjectName:   e.Project,
-					AgentName:     e.Agent,
-					Environment:   e.Environment,
-				}, &models.EventDestination{ID: destinationID}, models.EventDeliverySkipped, 0, 0, eventSkipDestinationDeleted)
+				recordDeliveryOfDeletedDestination(ctx, e, destinationID)
 			}
 			_ = msg.Drop()
 			return
@@ -552,6 +543,36 @@ func recordEventDeliveryEnd(
 	}
 	if status != models.EventDeliveryDelivered {
 		opts = append(opts, audit.OutcomeOpt(audit.OutcomeFailure))
+	}
+	audit.Record(ctx, audit.ActionSystemEventDelivery, opts...)
+}
+
+// recordDeliveryOfDeletedDestination records a queued delivery whose
+// destination was deleted, and its delivery row with it. Only what the event
+// says is known: the attempts made, the subscriptions it was for and the
+// destination's name and kind went with the row, so they are left out rather
+// than recorded as zero.
+func recordDeliveryOfDeletedDestination(ctx context.Context, e events.Event, destinationID uuid.UUID) {
+	opts := []audit.Option{
+		audit.Org(e.OrgID),
+		audit.ResourceNamed(audit.ResourceEventDestination, destinationID.String(), ""),
+		audit.Actor(audit.ActorSystem, systemActorEventDispatcher, ""),
+		audit.SurfaceOpt(audit.SurfaceSystem),
+		audit.Detail("eventId", e.ID),
+		audit.Detail("eventType", e.Name()),
+		audit.Detail("eventScope", string(e.Scope)),
+		audit.Detail("status", models.EventDeliverySkipped),
+		audit.Detail("reason", eventSkipDestinationDeleted),
+		audit.OutcomeOpt(audit.OutcomeFailure),
+	}
+	if e.Project != "" {
+		opts = append(opts, audit.Project(e.Project))
+	}
+	if e.Agent != "" {
+		opts = append(opts, audit.Detail("agentName", e.Agent))
+	}
+	if e.Environment != "" {
+		opts = append(opts, audit.Environment(e.Environment))
 	}
 	audit.Record(ctx, audit.ActionSystemEventDelivery, opts...)
 }

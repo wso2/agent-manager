@@ -299,6 +299,9 @@ func TestEventDispatcher_DeletedDestinationRecordsTheSkippedDelivery(t *testing.
 	assert.Equal(t, "destination-deleted", e.Details["reason"])
 	assert.Equal(t, evt.ID, e.Details["eventId"])
 	assert.Equal(t, "refund-agent", e.Details["agentName"])
+	for _, unknown := range []string{"attempts", "subscriptions", "monitorAlert", "destinationKind", "statusCode"} {
+		assert.NotContains(t, e.Details, unknown, "went with the deleted delivery row; not recorded as zero")
+	}
 	assertShadowRecordSafe(t, e)
 }
 
