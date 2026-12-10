@@ -17,7 +17,7 @@ Startup, in order:
 4. `gateway-config` (the `gateway-controller` image, `gateway/render.sh`) renders the gateway's `config.toml` from `gateway/config.toml.tmpl` with that token and its service's environment (`GATEWAY_CONTROLPLANE_HOST`, `GATEWAY_AMP_JWKS_URL`, `GATEWAY_HOST`, and the ThunderID issuer from `THUNDER_PUBLIC_URL` and key set it trusts agent identities from). On the first run it also creates the gateway's admin password, encryption key and listener certificate, and keeps them afterwards. Every file is the gateway user's (10001), readable by it alone.
 5. `gateway-controller` connects to `amp-api` with that token and receives its APIs.
 
-The stack runs no trace store, and the gateway serves no `/otel` trace-ingest API. `make up-observability` adds the observability data plane with a bundled ClickHouse for development, and real installs add it for their own ClickHouse: see [Traces](#traces).
+The base stack keeps no traces. `make up-observability` adds the observability data plane, whose OTel collector agents send spans to directly, with a bundled ClickHouse for development; real installs add it for their own ClickHouse: see [Traces](#traces).
 
 ## Run
 
