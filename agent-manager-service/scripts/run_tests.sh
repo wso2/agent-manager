@@ -1,10 +1,9 @@
 #!/bin/bash
 
 # Export the local .env, when there is one, for the test processes.
+. scripts/dotenv.sh
 if [ -f .env ]; then
-    set -a
-    . ./.env
-    set +a
+    load_dotenv .env
 fi
 
 # Generate RSA keys if they don't exist

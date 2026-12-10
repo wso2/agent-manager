@@ -784,12 +784,12 @@ func derivedDefaults(serverPort int) defaults {
 	publicURL := strings.TrimRight(strings.TrimSpace(Value("SERVER_PUBLIC_URL")), "/")
 	thunderURL := strings.TrimRight(strings.TrimSpace(Value("THUNDER_BASE_URL")), "/")
 	// The server dials ThunderID by THUNDER_RESOLVE_TO_HOST when set (a
-	// container name), though its tokens name the public URL.
+	// container name), though its tokens name the public URL. That address is
+	// ThunderID's plain-HTTP listener, as the admin client dials it, whatever
+	// the public URL's scheme.
 	thunderDial := thunderURL
 	if h := strings.TrimSpace(Value("THUNDER_RESOLVE_TO_HOST")); h != "" && thunderURL != "" {
-		if u, err := url.Parse(thunderURL); err == nil {
-			thunderDial = u.Scheme + "://" + h
-		}
+		thunderDial = "http://" + h
 	}
 	// The issuer is kept as given: it is compared with the tokens' iss claim
 	// exactly, and some providers end it with a slash.

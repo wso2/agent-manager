@@ -30,9 +30,16 @@ for name in GATEWAY_CONTROLPLANE_HOST GATEWAY_AMP_JWKS_URL GATEWAY_HOST; do
   eval "value=\${$name:-}"
   [ -n "$value" ] || fail "$name is required"
 done
-case "$GATEWAY_LISTENER_PORT" in
-  '' | *[!0-9]*) fail "GATEWAY_LISTENER_PORT: \"$GATEWAY_LISTENER_PORT\" is not a port" ;;
+# A port in canonical decimal, as TOML takes it: 019080 is 19080.
+port=$GATEWAY_LISTENER_PORT
+case "$port" in
+  '' | *[!0-9]*) fail "GATEWAY_LISTENER_PORT: \"$port\" is not a port" ;;
 esac
+port=${port#"${port%%[!0]*}"}
+if [ -z "$port" ] || [ "${#port}" -gt 5 ] || [ "$port" -gt 65535 ]; then
+  fail "GATEWAY_LISTENER_PORT: \"$GATEWAY_LISTENER_PORT\" is not a port (1-65535)"
+fi
+GATEWAY_LISTENER_PORT=$port
 if [ -n "$GATEWAY_THUNDER_ISSUER" ]; then has_issuer=1; else has_issuer=0; fi
 if [ -n "$GATEWAY_THUNDER_JWKS_URL" ]; then has_jwks=1; else has_jwks=0; fi
 if [ "$has_issuer" != "$has_jwks" ]; then
@@ -92,13 +99,22 @@ export GATEWAY_CONTROLPLANE_HOST GATEWAY_AMP_JWKS_URL GATEWAY_HOST GATEWAY_LISTE
 awk '
   BEGIN {
     header = 1
+    # TOML basic strings escape the backslash, the quote and control characters.
+    for (i = 1; i < 32; i++) esc[sprintf("%c", i)] = sprintf("\\u%04X", i)
+    esc[sprintf("%c", 127)] = "\\u007F"
+    esc["\t"] = "\\t"; esc["\n"] = "\\n"; esc["\r"] = "\\r"
+    esc["\\"] = "\\\\"; esc["\""] = "\\\""
     print "# AI Gateway configuration, shared by gateway-controller and gateway-runtime."
     print "# Rendered at every start by the gateway-config service from"
     print "# deployments/standalone/gateway/config.toml.tmpl; edit that instead."
   }
-  function quote(s) {
-    gsub(/\\/, "\\\\", s); gsub(/"/, "\\\"", s)
-    return "\"" s "\""
+  function quote(s,    out, i, c) {
+    out = ""
+    for (i = 1; i <= length(s); i++) {
+      c = substr(s, i, 1)
+      out = out ((c in esc) ? esc[c] : c)
+    }
+    return "\"" out "\""
   }
   header && /^#/ { next }
   { header = 0 }
