@@ -807,7 +807,7 @@ ListLLMProviderConsumers List consumers of an LLM provider
 Returns a flat list of agents that consume any LLM proxy pointing to this provider. Each item identifies the proxy, the project it belongs to, and the agent that is using it.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param providerId Provider UUID or handle
+	@param providerId Provider handle or UUID
 	@return ApiListLLMProviderConsumersRequest
 */
 func (a *LLMProvidersAPIService) ListLLMProviderConsumers(ctx context.Context, providerId string) ApiListLLMProviderConsumersRequest {

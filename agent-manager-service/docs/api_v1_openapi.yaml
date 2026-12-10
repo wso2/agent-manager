@@ -5451,7 +5451,7 @@ paths:
       - name: providerId
         in: path
         required: true
-        description: Provider UUID or handle
+        description: Provider handle or UUID
         schema:
           type: string
 
@@ -6244,7 +6244,7 @@ paths:
       - name: providerId
         in: path
         required: true
-        description: Provider UUID
+        description: Provider handle or UUID
         schema:
           type: string
 
@@ -6316,7 +6316,7 @@ paths:
       - name: providerId
         in: path
         required: true
-        description: Provider UUID
+        description: Provider handle or UUID
         schema:
           type: string
 
@@ -6387,7 +6387,7 @@ paths:
       - name: providerId
         in: path
         required: true
-        description: Provider UUID
+        description: Provider handle or UUID
         schema:
           type: string
 
@@ -6484,7 +6484,7 @@ paths:
       - name: providerId
         in: path
         required: true
-        description: Provider UUID
+        description: Provider handle or UUID
         schema:
           type: string
       - name: keyName
