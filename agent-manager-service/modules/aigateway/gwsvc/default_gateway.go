@@ -144,8 +144,8 @@ func (s *DefaultGatewaySeeder) ensureToken(ctx context.Context, gateway *gwmodel
 	return nil
 }
 
-// ensureThunderKeyManager records the core's identity provider, the one "amp init ai-gateway"
-// writes into the gateway's config.toml, so agent OAuth, which accepts only recorded issuers,
+// ensureThunderKeyManager records the core's identity provider, the one the deployment writes
+// into the bundled gateway's config.toml, so agent OAuth, which accepts only recorded issuers,
 // accepts the one the gateway trusts. A managed gateway refuses identity providers through the
 // API, so nothing else would record it. When the core has no ThunderID it does nothing, and a
 // record that already matches is left as it is.

@@ -34,6 +34,7 @@ jobs:
           shellcheck -S error \
             deployments/setup/*.sh \
             deployments/standalone/thunder/entrypoint.sh \
+            deployments/standalone/gateway/render.sh \
             deployments/standalone/scripts/*.sh \
             .github/scripts/*.sh
         shell: bash

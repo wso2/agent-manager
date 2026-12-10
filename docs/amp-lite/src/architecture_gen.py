@@ -130,7 +130,8 @@ comp("thunder", 300, 600, 820, 135, RED, "ThunderID",
 
 sub("init", 300, 745, 820, 62,
     "<b>amp-init</b> (one-shot, same image, <i>amp init</i>): generates the ThunderID config and bootstrap, "
-    "and on amp the gateway's config.toml, encryption key, TLS certificate and registration token; set from .env or amp.yaml",
+    "and on amp the gateway's registration token, set from amp.yaml; gateway-config then writes the gateway's "
+    "config.toml, encryption key and TLS certificate",
     SLATE, "#F1F5F9")
 
 # ---------------------------------------------------------------- data plane

@@ -21,7 +21,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"log/slog"
-	"math/big"
 	"os"
 	"path/filepath"
 	"strings"
@@ -57,7 +56,6 @@ var Secrets = []Secret{
 	// A known default keeps the first sign-in simple; set AMP_ADMIN_PASSWORD
 	// (amp.admin_password) before the first start to choose another.
 	{Setting: "AMP_ADMIN_PASSWORD", Shared: true, Gen: fixed(DefaultAdminPassword)},
-	{Setting: "MODULE_AI_GATEWAY_ADMIN_PASSWORD", Gen: randomPassword(24)},
 }
 
 // EnsureSecrets writes into dir each secret amp init generates: kept if its
@@ -130,23 +128,6 @@ func randomToken(n int) func() ([]byte, error) {
 
 func fixed(v string) func() ([]byte, error) {
 	return func() ([]byte, error) { return []byte(v), nil }
-}
-
-const passwordAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
-
-func randomPassword(n int) func() ([]byte, error) {
-	return func() ([]byte, error) {
-		out := make([]byte, n)
-		limit := big.NewInt(int64(len(passwordAlphabet)))
-		for i := range out {
-			j, err := rand.Int(rand.Reader, limit)
-			if err != nil {
-				return nil, err
-			}
-			out[i] = passwordAlphabet[j.Int64()]
-		}
-		return out, nil
-	}
 }
 
 // EnsureServeSecret writes the secret amp serve generates for setting into

@@ -18,7 +18,7 @@ package aigateway
 import "github.com/wso2/agent-manager/agent-manager-service/modkit"
 
 // settings documents what the module reads with Runtime.Config, and what
-// "amp init ai-gateway" reads for the bundled gateway's config.toml.
+// "amp init ai-gateway" reads for the registration token it writes.
 var settings = []modkit.Setting{
 	{Key: "DEFAULT_GATEWAY_NAME", Description: "Registers a gateway with this name at startup, in the core's default organization (default.org_ou_id), so a bundled gateway connects with no manual step; empty registers none."},
 	{Key: "DEFAULT_GATEWAY_DISPLAY_NAME", Default: "Default AI Gateway", Description: "The registered gateway's display name."},
@@ -50,12 +50,4 @@ var settings = []modkit.Setting{
 	{Key: "AGENT_CORS_ALLOWED_METHODS", Default: "GET,POST,PUT,DELETE,PATCH,OPTIONS", Description: "CORS methods an agent's gateway route allows."},
 	{Key: "AGENT_CORS_ALLOWED_HEADERS", Default: "authorization,Content-Type,Origin,X-API-Key", Description: "CORS headers an agent's gateway route allows."},
 	{Key: "AGENT_CORS_ALLOW_CREDENTIALS", Default: "false", Description: "Whether an agent's gateway route allows credentials."},
-	{Key: "CONTROLPLANE_HOST", Description: "amp init: host:port of Agent Manager's gateway listener, written into the gateway's config.toml."},
-	{Key: "ADMIN_PASSWORD", Description: "amp init: the gateway's admin password; generated and kept when unset.", Secret: true},
-	{Key: "AMP_JWKS_URL", Description: "amp init: Agent Manager's key set, which the gateway validates agent tokens with."},
-	{Key: "THUNDER_ISSUER", Description: "amp init: the platform identity provider's token issuer, seeded as the gateway's ThunderKeyManager; optional, set together with THUNDER_JWKS_URL. The server records ThunderKeyManager for the default gateway from the core's thunder.base_url, not from this setting."},
-	{Key: "THUNDER_JWKS_URL", Description: "amp init: that identity provider's key set URL, as the gateway dials it. The server records the core's ThunderID key set instead."},
-	{Key: "HOST", Description: "amp init: the gateway's public host name, for MCP auth metadata and its listener certificate."},
-	{Key: "LISTENER_PORT", Default: "19080", Description: "amp init: the gateway's listener port."},
-	{Key: "FILE_OWNER", Description: "amp init: uid:gid the gateway's files are given."},
 }

@@ -1,0 +1,121 @@
+#!/bin/sh
+# render.sh — writes the AI Gateway's files into the gateway-config volume
+# (OUT_DIR) for gateway-controller and gateway-runtime: its admin password,
+# encryption key and listener certificate, generated on the first run and kept
+# afterwards, and config.toml, rendered from config.toml.tmpl on every run
+# with the registration token amp init wrote there and the GATEWAY_* settings
+# below. Runs as root in the gateway-controller image (docker-compose.yml's
+# gateway-config service) and gives every file to the gateway's user, readable
+# by no one else.
+#
+# Settings: GATEWAY_CONTROLPLANE_HOST, GATEWAY_AMP_JWKS_URL, GATEWAY_HOST
+# (required); GATEWAY_LISTENER_PORT (19080); GATEWAY_THUNDER_ISSUER and
+# GATEWAY_THUNDER_JWKS_URL (optional, together: they seed the
+# ThunderKeyManager key manager); GATEWAY_ADMIN_PASSWORD (generated and kept
+# when unset); GATEWAY_FILE_OWNER (uid:gid, 10001:10001).
+set -eu
+umask 077
+
+SRC_DIR=$(dirname "$0")
+OUT_DIR=${OUT_DIR:-/amp/gw}
+OWNER=${GATEWAY_FILE_OWNER:-10001:10001}
+GATEWAY_LISTENER_PORT=${GATEWAY_LISTENER_PORT:-19080}
+GATEWAY_THUNDER_ISSUER=${GATEWAY_THUNDER_ISSUER:-}
+GATEWAY_THUNDER_ISSUER=${GATEWAY_THUNDER_ISSUER%/}
+GATEWAY_THUNDER_JWKS_URL=${GATEWAY_THUNDER_JWKS_URL:-}
+
+fail() { echo "gateway-config: $*" >&2; exit 1; }
+
+for name in GATEWAY_CONTROLPLANE_HOST GATEWAY_AMP_JWKS_URL GATEWAY_HOST; do
+  eval "value=\${$name:-}"
+  [ -n "$value" ] || fail "$name is required"
+done
+case "$GATEWAY_LISTENER_PORT" in
+  '' | *[!0-9]*) fail "GATEWAY_LISTENER_PORT: \"$GATEWAY_LISTENER_PORT\" is not a port" ;;
+esac
+if [ -n "$GATEWAY_THUNDER_ISSUER" ]; then has_issuer=1; else has_issuer=0; fi
+if [ -n "$GATEWAY_THUNDER_JWKS_URL" ]; then has_jwks=1; else has_jwks=0; fi
+if [ "$has_issuer" != "$has_jwks" ]; then
+  fail "GATEWAY_THUNDER_ISSUER and GATEWAY_THUNDER_JWKS_URL must be set together"
+fi
+[ -s "$OUT_DIR/registration-token" ] ||
+  fail "$OUT_DIR/registration-token is missing: amp init ai-gateway writes it"
+
+# settle FILE: gives FILE to the gateway's user, readable by it alone.
+settle() { chown "$OWNER" "$1" && chmod 600 "$1"; }
+
+mkdir -p "$OUT_DIR/aesgcm-keys" "$OUT_DIR/listener-certs"
+chown "$OWNER" "$OUT_DIR/aesgcm-keys" "$OUT_DIR/listener-certs"
+chmod 700 "$OUT_DIR/aesgcm-keys" "$OUT_DIR/listener-certs"
+
+password_file=$OUT_DIR/admin-password
+if [ -n "${GATEWAY_ADMIN_PASSWORD:-}" ]; then
+  printf '%s' "$GATEWAY_ADMIN_PASSWORD" >"$password_file.tmp"
+  mv "$password_file.tmp" "$password_file"
+elif [ ! -s "$password_file" ]; then
+  echo "gateway-config: generating the gateway's admin password"
+  openssl rand -base64 48 | tr -dc 'A-Za-z0-9' | cut -c1-24 | tr -d '\n' >"$password_file.tmp"
+  mv "$password_file.tmp" "$password_file"
+fi
+settle "$password_file"
+
+key_file=$OUT_DIR/aesgcm-keys/default-aesgcm256-v1.bin
+if [ ! -s "$key_file" ]; then
+  echo "gateway-config: generating the gateway's encryption key"
+  openssl rand -out "$key_file.tmp" 32
+  mv "$key_file.tmp" "$key_file"
+fi
+settle "$key_file"
+
+cert_file=$OUT_DIR/listener-certs/default-listener.crt
+cert_key=$OUT_DIR/listener-certs/default-listener.key
+if [ ! -s "$cert_file" ] || [ ! -s "$cert_key" ]; then
+  echo "gateway-config: generating the listener certificate for $GATEWAY_HOST"
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
+    -keyout "$cert_key.tmp" -out "$cert_file.tmp" -days 825 -subj "/CN=$GATEWAY_HOST" \
+    -addext "subjectAltName=DNS:$GATEWAY_HOST,DNS:localhost" \
+    -addext "keyUsage=critical,digitalSignature" -addext "extendedKeyUsage=serverAuth" 2>/dev/null
+  mv "$cert_key.tmp" "$cert_key"
+  mv "$cert_file.tmp" "$cert_file"
+fi
+settle "$cert_key"
+settle "$cert_file"
+
+GATEWAY_REGISTRATION_TOKEN=$(tr -d '\r\n' <"$OUT_DIR/registration-token")
+GATEWAY_ADMIN_PASSWORD=$(cat "$password_file")
+export GATEWAY_CONTROLPLANE_HOST GATEWAY_AMP_JWKS_URL GATEWAY_HOST GATEWAY_LISTENER_PORT \
+  GATEWAY_THUNDER_ISSUER GATEWAY_THUNDER_JWKS_URL GATEWAY_REGISTRATION_TOKEN GATEWAY_ADMIN_PASSWORD
+
+# {{q NAME}} becomes NAME's value as a TOML basic string, {{NAME}} the bare
+# value; lines from {{if NAME}} to {{end}} stay only when NAME is set. The
+# template's leading comment describes the template, not the file.
+awk '
+  BEGIN {
+    header = 1
+    print "# AI Gateway configuration, shared by gateway-controller and gateway-runtime."
+    print "# Rendered at every start by the gateway-config service from"
+    print "# deployments/standalone/gateway/config.toml.tmpl; edit that instead."
+  }
+  function quote(s) {
+    gsub(/\\/, "\\\\", s); gsub(/"/, "\\\"", s)
+    return "\"" s "\""
+  }
+  header && /^#/ { next }
+  { header = 0 }
+  /^\{\{if [A-Z_]+\}\}$/ { name = substr($0, 6, length($0) - 7); skip = (ENVIRON[name] == ""); next }
+  /^\{\{end\}\}$/ { skip = 0; next }
+  skip { next }
+  {
+    rest = $0; out = ""
+    while (match(rest, /\{\{(q )?[A-Z_]+\}\}/)) {
+      tag = substr(rest, RSTART + 2, RLENGTH - 4)
+      value = substr(tag, 1, 2) == "q " ? quote(ENVIRON[substr(tag, 3)]) : ENVIRON[tag]
+      out = out substr(rest, 1, RSTART - 1) value
+      rest = substr(rest, RSTART + RLENGTH)
+    }
+    print out rest
+  }
+' "$SRC_DIR/config.toml.tmpl" >"$OUT_DIR/config.toml.tmp"
+mv "$OUT_DIR/config.toml.tmp" "$OUT_DIR/config.toml"
+settle "$OUT_DIR/config.toml"
+echo "gateway-config: wrote $OUT_DIR/config.toml"

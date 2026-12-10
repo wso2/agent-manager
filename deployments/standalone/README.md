@@ -11,10 +11,11 @@ Runs AMP Lite with no Kubernetes, Helm or ingress controller. Every service publ
 
 Startup, in order:
 
-1. `amp-init` (the `amp-api` image, `amp init thunder … ai-gateway … fileauth …`) generates the secrets nothing sets (client secrets, the admin and gateway passwords) into the `amp-secrets` volume, then writes Agent Manager's ThunderID bootstrap resources (its clients, users, roles and resource servers) and the AI Gateway's `config.toml` from `amp.yaml`: public URLs, client IDs and secrets, default users. Scope lists and role grants come from Agent Manager's own permission catalog. On the first run it also creates the gateway's encryption key, listener certificate and registration token, and keeps all of these afterwards.
+1. `amp-init` (the `amp-api` image, `amp init thunder … ai-gateway … fileauth …`) generates the secrets nothing sets (client secrets, the admin password) into the `amp-secrets` volume, then writes Agent Manager's ThunderID bootstrap resources (its clients, users, roles and resource servers) from `amp.yaml`: public URLs, client IDs and secrets, default users. Scope lists and role grants come from Agent Manager's own permission catalog. On the first run it also creates the gateway's registration token in the `gateway-config` volume, and keeps all of these afterwards.
 2. `thunder-setup` renders ThunderID's own configuration from its service's environment (`THUNDER_PORT`, `THUNDER_PUBLIC_URL`, which must match `thunder.base_url` in `amp.yaml`, the `THUNDER_CORS_ORIGINS` browsers may call it from, and its admin account, `THUNDER_ADMIN_*`), and runs ThunderID's setup when that or amp-init's bootstrap differs from the one last applied. A rerun is additive: it updates AMP's clients, roles and settings and keeps everything else in ThunderID's database. It also sets the admin password to the one in `amp-secrets` again.
 3. `amp-api` (`amp serve`) migrates the core's and every module's tables on SQLite (on PostgreSQL it checks the schema instead), starts the module host, and, with file sign-in, gives the trial organization (`DEFAULT_ORG_*`) its `default` environment if needed. The `ai-gateway` module, on by default in `amp`, then registers the default gateway (`MODULE_AI_GATEWAY_DEFAULT_GATEWAY_*`) with the token from step 1 ([how the default gateway registers itself](../../docs/amp-lite/ai-gateway.md#how-the-default-gateway-registers-itself)).
-4. `gateway-controller` connects to `amp-api` with that token and receives its APIs.
+4. `gateway-config` (the `gateway-controller` image, `gateway/render.sh`) renders the gateway's `config.toml` from `gateway/config.toml.tmpl` with that token and its service's environment (`GATEWAY_CONTROLPLANE_HOST`, `GATEWAY_AMP_JWKS_URL`, `GATEWAY_HOST`, and the ThunderID issuer from `THUNDER_PUBLIC_URL` and key set it trusts agent identities from). On the first run it also creates the gateway's admin password, encryption key and listener certificate, and keeps them afterwards. Every file is the gateway user's (10001), readable by it alone.
+5. `gateway-controller` connects to `amp-api` with that token and receives its APIs.
 
 The stack runs no trace store, and the gateway serves no `/otel` trace-ingest API. `make up-observability` adds the observability data plane with a bundled ClickHouse for development, and real installs add it for their own ClickHouse: see [Traces](#traces).
 
@@ -107,7 +108,7 @@ Today this covers the API, `amctl` and MCP clients. The console still signs in w
 
 ### amp-core (no AI Gateway)
 
-`make up-core` builds the core binary (`DISTRIBUTION=amp-core`: organizations, projects, agents, sign-in, tokens, no modules) and starts it without `gateway-controller` and `gateway-runtime`; `amp-init` writes no gateway configuration. It adds `docker-compose.core.yml` and runs as its own Compose project, `amp-lite-core`, so its data stays apart from the full stack's. Both use the same ports, so run one at a time. `make down-core` and `make reset-core` stop it. The console shows only the pages the core serves. Without make, from this folder:
+`make up-core` builds the core binary (`DISTRIBUTION=amp-core`: organizations, projects, agents, sign-in, tokens, no modules) and starts it without `gateway-config`, `gateway-controller` and `gateway-runtime`; `amp-init` writes no gateway registration token. It adds `docker-compose.core.yml` and runs as its own Compose project, `amp-lite-core`, so its data stays apart from the full stack's. Both use the same ports, so run one at a time. `make down-core` and `make reset-core` stop it. The console shows only the pages the core serves. Without make, from this folder:
 
 ```bash
 docker compose -p amp-lite-core -f docker-compose.yml -f docker-compose.build.yml -f docker-compose.core.yml up -d --build --wait
@@ -155,4 +156,5 @@ make down / make reset     # the same, with the observability data plane too
 - `docker-compose.observability-clickhouse.yml` — the bundled ClickHouse, for development only (`make up-observability`); not in the release bundle.
 - `scripts/smoke-observability.sh` — the observability smoke test (`make smoke-observability`).
 - `thunder/` — ThunderID's own configuration: `entrypoint.sh` renders `deployment.yaml`, its console and gate `config.js` and its CORS, admin and System resource server bootstrap documents (`bootstrap/`) from the service's environment, adds the bootstrap resources `amp-init` generated (templates in `agent-manager-service/ampinit`), and runs ThunderID's setup or server.
+- `gateway/config.toml.tmpl` and `gateway/render.sh` — the gateway's `config.toml` and the `gateway-config` service that renders it.
 - `gateway/model_prices.json` — LLM pricing data for the gateway's cost policies.

@@ -11,9 +11,10 @@
 # never use it.
 #
 # Startup order: amp-init generates the secrets and writes Agent Manager's
-# ThunderID bootstrap resources and the gateway configuration, thunder-setup
-# applies them with ThunderID's own, amp-api registers the default gateway,
-# and the gateway connects and receives its APIs from amp-api.
+# ThunderID bootstrap resources and the gateway's registration token,
+# thunder-setup applies them with ThunderID's own, amp-api registers the
+# default gateway, gateway-config writes the gateway's configuration with that
+# token, and the gateway connects and receives its APIs from amp-api.
 
 name: amp-lite
 
@@ -31,9 +32,8 @@ services:
   # --- Generated configuration --------------------------------------------------
   # Generates the secrets nothing sets, and writes Agent Manager's ThunderID
   # bootstrap resources (its clients, users, roles and resource servers) and
-  # the AI Gateway's config.toml, keys and registration token, from amp.yaml.
-  # Reruns regenerate the configuration and keep generated secrets, keys and
-  # tokens.
+  # the AI Gateway's registration token, from amp.yaml. Reruns regenerate the
+  # configuration and keep generated secrets and tokens.
   # The same image and binary as amp-api, run as `amp init`.
   amp-init:
     image: ${AMP_API_IMAGE:-amp-api:lite}
@@ -51,12 +51,7 @@ services:
       # The console amp-api serves (server.public_url) may always sign in; the
       # dev console (`make console`, Vite on CONSOLE_PORT) may too.
       CONSOLE_REDIRECT_URIS: http://localhost:${CONSOLE_PORT:-3000}/login
-      MODULE_AI_GATEWAY_CONTROLPLANE_HOST: amp-api:9243
-      MODULE_AI_GATEWAY_AMP_JWKS_URL: http://amp-api:8080/auth/external/jwks.json
-      MODULE_AI_GATEWAY_THUNDER_ISSUER: http://${THUNDER_HOST:-thunder.amp.localhost}:${THUNDER_PORT:-8080}
-      MODULE_AI_GATEWAY_THUNDER_JWKS_URL: http://thunder:${THUNDER_PORT:-8080}/oauth2/jwks
-      MODULE_AI_GATEWAY_HOST: ${GATEWAY_HOST:-default-default.gateway.localhost}
-      MODULE_AI_GATEWAY_FILE_OWNER: "10001:10001"
+      # amp-api's user, which reads the registration token.
       AMP_FILE_OWNER: "1000:1000"
     volumes:
       - ./amp.yaml:/etc/amp/amp.yaml:ro
@@ -170,9 +165,37 @@ services:
     restart: unless-stopped
 
   # --- AI Gateway -----------------------------------------------------------------
-  # Uses config.toml from amp-init and connects to amp-api with the registration
-  # token amp-api registered at startup; amp-api pushes its APIs over that
-  # connection.
+  # Writes the gateway's own files into the gateway-config volume (gateway/
+  # render.sh): its admin password, encryption key and listener certificate,
+  # generated on the first run and kept, and config.toml, rendered from
+  # gateway/config.toml.tmpl with the registration token amp-init wrote and the
+  # settings below. Runs the controller's image, which has the tools it needs.
+  gateway-config:
+    image: ${GATEWAY_CONTROLLER_IMAGE:-ghcr.io/wso2/api-platform/gateway-controller:2026.09.24}
+    # Reads amp-init's registration token, which only root and amp-api may, and
+    # gives each file to the gateway's user.
+    user: "0:0"
+    entrypoint: ["/bin/sh", "/amp/gateway/render.sh"]
+    environment:
+      GATEWAY_CONTROLPLANE_HOST: amp-api:9243
+      GATEWAY_AMP_JWKS_URL: http://amp-api:8080/auth/external/jwks.json
+      GATEWAY_HOST: ${GATEWAY_HOST:-default-default.gateway.localhost}
+      # The platform ThunderID, trusted for agent identities as
+      # ThunderKeyManager: its public URL, the token issuer, as thunder has it.
+      GATEWAY_THUNDER_ISSUER: ${THUNDER_PUBLIC_URL:-http://${THUNDER_HOST:-thunder.amp.localhost}:${THUNDER_PORT:-8080}}
+      GATEWAY_THUNDER_JWKS_URL: http://thunder:${THUNDER_PORT:-8080}/oauth2/jwks
+      GATEWAY_FILE_OWNER: "10001:10001"
+    volumes:
+      - ./gateway:/amp/gateway:ro
+      - gateway-config:/amp/gw
+    depends_on:
+      amp-init:
+        condition: service_completed_successfully
+    networks: [amp]
+
+  # Uses config.toml from gateway-config and connects to amp-api with the
+  # registration token amp-api registered at startup; amp-api pushes its APIs
+  # over that connection.
   gateway-controller:
     image: ${GATEWAY_CONTROLLER_IMAGE:-ghcr.io/wso2/api-platform/gateway-controller:2026.09.24}
     command: ["-config", "/amp/gw/config.toml"]
@@ -182,6 +205,8 @@ services:
       - gateway-config:/amp/gw:ro
       - gateway-data:/app/data
     depends_on:
+      gateway-config:
+        condition: service_completed_successfully
       amp-api:
         condition: service_healthy
     healthcheck:

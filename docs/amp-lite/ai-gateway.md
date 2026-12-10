@@ -39,7 +39,7 @@ What it already does as a module:
   | `FAILURE_THRESHOLD_SECONDS`, `FAILURE_MAX_AGE_SECONDS`, `FAILURE_PERCENTAGE_THRESHOLD` | The platform gateway failure summary. |
   | `AGENT_CORS_ALLOWED_ORIGIN`, `_METHODS`, `_HEADERS`, `AGENT_CORS_ALLOW_CREDENTIALS` | The CORS policy agents' gateway routes get by default. |
 
-  `amp init ai-gateway DIR` reads its own keys from the same place: `CONTROLPLANE_HOST`, `ADMIN_PASSWORD`, `AMP_JWKS_URL`, `THUNDER_ISSUER`, `THUNDER_JWKS_URL`, `HOST`, `LISTENER_PORT` and `FILE_OWNER` for the controller's `config.toml`, and `DEFAULT_GATEWAY_TOKEN` as the registration token it writes (it generates and keeps one when unset). `THUNDER_ISSUER` and `THUNDER_JWKS_URL` are optional but go together: they seed the `ThunderKeyManager` key manager, which trusts the platform identity provider's tokens. Without them the gateway trusts no platform identity provider, so Agent Identity on MCP proxies is unavailable there, as on any self-hosted gateway. The server does not read these two: it records `ThunderKeyManager` among the default gateway's identity providers from the core's platform ThunderID, where agent identities live (`rt.Core().IdentityProvider`: `thunder.base_url` as the issuer, and its key set as the API dials it, `THUNDER_RESOLVE_TO_HOST` or else the base URL, with `/oauth2/jwks`), because agent OAuth accepts only recorded issuers and a managed gateway refuses identity providers added through the API. It does so whichever provider operators sign in through, and records none only when no ThunderID is configured.
+  `amp init ai-gateway DIR` reads one key from the same place: `DEFAULT_GATEWAY_TOKEN`, the registration token it writes to `DIR/registration-token` (it generates and keeps one when unset). That token is all Agent Manager hands the gateway. The gateway's own configuration is the deployment's: in the Compose stack, the `gateway-config` service renders the controller's and runtime's `config.toml` from `deployments/standalone/gateway/config.toml.tmpl` (`gateway/render.sh`) with that token, its own settings (`GATEWAY_CONTROLPLANE_HOST`, `GATEWAY_AMP_JWKS_URL`, `GATEWAY_HOST`, `GATEWAY_LISTENER_PORT`, `GATEWAY_THUNDER_ISSUER`, `GATEWAY_THUNDER_JWKS_URL`) and the admin password, encryption key and listener certificate it generates on the first run and keeps. `GATEWAY_THUNDER_ISSUER` and `GATEWAY_THUNDER_JWKS_URL` are optional but go together: they seed the `ThunderKeyManager` key manager, which trusts the platform identity provider's tokens; Compose sets the issuer from `THUNDER_PUBLIC_URL`, ThunderID's own public URL, so the two cannot drift. Without them the gateway trusts no platform identity provider, so Agent Identity on MCP proxies is unavailable there, as on any self-hosted gateway. The server does not read these: it records `ThunderKeyManager` among the default gateway's identity providers from the core's platform ThunderID, where agent identities live (`rt.Core().IdentityProvider`: `thunder.base_url` as the issuer, and its key set as the API dials it, `THUNDER_RESOLVE_TO_HOST` or else the base URL, with `/oauth2/jwks`), because agent OAuth accepts only recorded issuers and a managed gateway refuses identity providers added through the API. It does so whichever provider operators sign in through, and records none only when no ThunderID is configured.
 
   Identity providers a gateway trusts for agent OAuth live in its `config.toml` (`[[policy_configurations.jwtauth_v1.keymanagers]]`), which the gateway reads at start. The identity provider routes (`/gateways/{gatewayID}/identity-providers`) keep only the module's record of them, which agent OAuth settings are checked against; the console generates the matching `config.toml` entry, which the operator adds to the gateway before restarting it.
 
@@ -53,6 +53,7 @@ A gateway connects to Agent Manager with a registration token: Agent Manager kee
 sequenceDiagram
     autonumber
     participant Init as amp init ai-gateway
+    participant Cfg as gateway-config<br/>(gateway/render.sh)
     participant Vol as Gateway config<br/>(gateway-config volume)
     participant API as amp-api<br/>(ai-gateway module)
     participant DB as Database
@@ -61,7 +62,8 @@ sequenceDiagram
     Note over Init,Vol: First run only, later runs keep the token
     Init->>Init: DEFAULT_GATEWAY_TOKEN, or generate one
     Init->>Vol: registration-token
-    Init->>Vol: config.toml [controller.controlplane] host + token
+    Cfg->>Vol: read registration-token
+    Cfg->>Vol: config.toml [controller.controlplane] host + token
 
     Note over API,DB: Every start, before the module's workers run
     API->>Vol: read the token (DEFAULT_GATEWAY_TOKEN_FILE)
@@ -80,7 +82,7 @@ sequenceDiagram
     API-->>Ctl: deployed LLM providers, proxies and policies
 ```
 
-1. **The token** (`gwinit`). `amp init ai-gateway DIR` uses `DEFAULT_GATEWAY_TOKEN` when it is set, and otherwise generates a token on the first run and keeps it: a UUID, a dash and 43 base64url characters, where the UUID is the prefix the token is looked up by. It writes the token to `DIR/registration-token` and into `DIR/config.toml`, next to the control plane's address (`CONTROLPLANE_HOST`). A token set later replaces the kept one.
+1. **The token** (`gwinit`). `amp init ai-gateway DIR` uses `DEFAULT_GATEWAY_TOKEN` when it is set, and otherwise generates a token on the first run and keeps it: a UUID, a dash and 43 base64url characters, where the UUID is the prefix the token is looked up by. It writes the token to `DIR/registration-token`. A token set later replaces the kept one. The deployment puts the token into the gateway's `config.toml`, next to the control plane's address (in the Compose stack, `gateway-config` from `GATEWAY_CONTROLPLANE_HOST`).
 2. **The registration** (`gwsvc.DefaultGatewaySeeder`, run by the module before its workers start). It reads the token from `DEFAULT_GATEWAY_TOKEN`, else from `DEFAULT_GATEWAY_TOKEN_FILE`, and resolves the default environment of the core's default organization (`default.org_ou_id`, the trial organization unless set; the module ensures that organization's default environment first). A gateway not yet registered under `DEFAULT_GATEWAY_NAME` is registered as a managed gateway with `DEFAULT_GATEWAY_DISPLAY_NAME`, `DEFAULT_GATEWAY_VHOST` and `DEFAULT_GATEWAY_TYPE`, attached to that environment. It then stores the token's salted hash as an active token of the gateway.
 3. **The connection.** The controller opens its WebSocket at `/api/internal/v1/ws/gateways/connect` on the internal port with the token in the `api-key` header. The module finds the stored token by its prefix, checks the hash, and from then on pushes the gateway everything deployed to it. A controller that connects before step 2 is done is refused and retries; a failed step 2 restarts the module's worker with backoff.
 
@@ -95,6 +97,6 @@ Step 2 runs on every start and changes nothing that is already there:
 | A token with this prefix that belongs to another gateway, or another token | Startup fails: configure a new token |
 | `DEFAULT_GATEWAY_NAME` set without a vhost and a token or token file | Settings are refused at startup |
 
-**In the Compose stack**, `amp-init` writes the token into the `gateway-config` volume, which `amp-api` mounts read-only and the gateway reads `config.toml` from, and `docker-compose.yml` sets `DEFAULT_GATEWAY_NAME=default`, the vhost from `GATEWAY_HOST` and `GATEWAY_PORT`, and `DEFAULT_GATEWAY_TOKEN_FILE=/amp/gw/registration-token`. Nothing needs setting.
+**In the Compose stack**, `amp-init` writes the token into the `gateway-config` volume, which `amp-api` mounts read-only, `gateway-config` renders it into `config.toml` there, which the gateway reads, and `docker-compose.yml` sets `DEFAULT_GATEWAY_NAME=default`, the vhost from `GATEWAY_HOST` and `GATEWAY_PORT`, and `DEFAULT_GATEWAY_TOKEN_FILE=/amp/gw/registration-token`. Nothing needs setting.
 
-**A gateway you run yourself** registers the same way: set `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_NAME`, a `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_VHOST` agents can reach, and the token (`MODULE_AI_GATEWAY_DEFAULT_GATEWAY_TOKEN` or `_TOKEN_FILE`), and give the gateway controller the same token and Agent Manager's internal address. `amp init ai-gateway DIR` writes a `config.toml` with both. To register gateways in the console instead, leave the name empty.
+**A gateway you run yourself** registers the same way: set `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_NAME`, a `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_VHOST` agents can reach, and the token (`MODULE_AI_GATEWAY_DEFAULT_GATEWAY_TOKEN` or `_TOKEN_FILE`), and give the gateway controller the same token and Agent Manager's internal address in its `config.toml`; `deployments/standalone/gateway/config.toml.tmpl` is a starting point. To register gateways in the console instead, leave the name empty.
