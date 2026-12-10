@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -584,12 +585,14 @@ func (c *coreReadAPI) ReadCredentialFor(ctx context.Context, module string, ref 
 // DefaultOrgID is the configured default organization (default.org_ou_id).
 func (c *coreReadAPI) DefaultOrgID(context.Context) string { return config.GetConfig().DefaultOrg.OUID }
 
-// IdentityProvider is the bundled ThunderID: the resolved idp.issuer and the
-// key set the core dials. Another identity provider, or none, is the zero value.
+// IdentityProvider is the platform ThunderID, where agent identities live,
+// whichever provider operators sign in through: its base URL as the issuer and
+// the key set the core dials. Without a ThunderID it is the zero value.
 func (c *coreReadAPI) IdentityProvider(context.Context) modkit.IdentityProvider {
 	cfg := config.GetConfig()
-	if !cfg.IdentityProvider.Bundled || cfg.IdentityProvider.Issuer == "" || cfg.Thunder.JWKSURL == "" {
+	issuer := strings.TrimRight(strings.TrimSpace(cfg.Thunder.BaseURL), "/")
+	if issuer == "" || cfg.Thunder.JWKSURL == "" {
 		return modkit.IdentityProvider{}
 	}
-	return modkit.IdentityProvider{Issuer: cfg.IdentityProvider.Issuer, JWKSURL: cfg.Thunder.JWKSURL}
+	return modkit.IdentityProvider{Issuer: issuer, JWKSURL: cfg.Thunder.JWKSURL}
 }

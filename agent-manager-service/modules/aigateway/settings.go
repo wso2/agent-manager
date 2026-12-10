@@ -53,7 +53,7 @@ var settings = []modkit.Setting{
 	{Key: "CONTROLPLANE_HOST", Description: "amp init: host:port of Agent Manager's gateway listener, written into the gateway's config.toml."},
 	{Key: "ADMIN_PASSWORD", Description: "amp init: the gateway's admin password; generated and kept when unset.", Secret: true},
 	{Key: "AMP_JWKS_URL", Description: "amp init: Agent Manager's key set, which the gateway validates agent tokens with."},
-	{Key: "THUNDER_ISSUER", Description: "amp init: the platform identity provider's token issuer, seeded as the gateway's ThunderKeyManager; optional, set together with THUNDER_JWKS_URL. The server records ThunderKeyManager for the default gateway from the core's idp.issuer, not from this setting."},
+	{Key: "THUNDER_ISSUER", Description: "amp init: the platform identity provider's token issuer, seeded as the gateway's ThunderKeyManager; optional, set together with THUNDER_JWKS_URL. The server records ThunderKeyManager for the default gateway from the core's thunder.base_url, not from this setting."},
 	{Key: "THUNDER_JWKS_URL", Description: "amp init: that identity provider's key set URL, as the gateway dials it. The server records the core's ThunderID key set instead."},
 	{Key: "HOST", Description: "amp init: the gateway's public host name, for MCP auth metadata and its listener certificate."},
 	{Key: "LISTENER_PORT", Default: "19080", Description: "amp init: the gateway's listener port."},

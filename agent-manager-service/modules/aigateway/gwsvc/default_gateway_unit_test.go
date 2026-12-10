@@ -125,13 +125,11 @@ func TestDefaultGatewaySeederRefusesTokenOfAnotherGateway(t *testing.T) {
 func TestDefaultGatewaySeederRegistersMissingGateway(t *testing.T) {
 	cfg, _ := seedConfig(t)
 	registered := &gwmodels.Gateway{UUID: uuid.New(), OUID: seedOUID, Name: "default", Vhost: cfg.Vhost}
-	lookups := 0
 	transactions := 0
 	repo := &gwrepomocks.GatewayRepositoryMock{
 		GetByNameAndOrgIDFunc: func(name, ouID string) (*gwmodels.Gateway, error) {
-			lookups++
-			// The seeder's lookup and RegisterGateway's uniqueness check find nothing; the read-back finds it.
-			if lookups <= 2 {
+			// Found only once the registration's transaction created it.
+			if transactions == 0 {
 				return nil, gwerr.ErrGatewayNotFound
 			}
 			return registered, nil
@@ -186,17 +184,17 @@ func TestDefaultGatewayRegistersUnderTheCoreDefaultOrg(t *testing.T) {
 	cfg, _ := seedConfig(t)
 	registered := &gwmodels.Gateway{UUID: uuid.New(), OUID: "ou-x", Name: "default", Vhost: cfg.Vhost}
 	var orgs []string
-	lookups := 0
+	created := false
 	repo := &gwrepomocks.GatewayRepositoryMock{
 		GetByNameAndOrgIDFunc: func(name, ouID string) (*gwmodels.Gateway, error) {
 			orgs = append(orgs, ouID)
-			lookups++
-			if lookups <= 2 {
+			if !created {
 				return nil, gwerr.ErrGatewayNotFound
 			}
 			return registered, nil
 		},
-		TransactionFunc: func(fn func(tx *gorm.DB) error) error { return nil },
+		// The gateway exists once the registration's transaction ran.
+		TransactionFunc: func(fn func(tx *gorm.DB) error) error { created = true; return nil },
 		GetActiveTokenByPrefixFunc: func(ctx context.Context, prefix string) (*gwmodels.GatewayToken, error) {
 			return nil, gorm.ErrRecordNotFound
 		},

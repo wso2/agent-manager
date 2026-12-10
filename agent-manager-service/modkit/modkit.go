@@ -544,14 +544,15 @@ type CoreAPI interface {
 	// the trial organization file sign-in names, or the identity provider's
 	// organization a deployment sets it to.
 	DefaultOrgID(ctx context.Context) string
-	// IdentityProvider is the bundled ThunderID as the core resolves it: the
-	// issuer idp.issuer resolves to and the key set the core dials. It is the
-	// zero value when idp.issuer names another provider or there is no ThunderID.
+	// IdentityProvider is the platform ThunderID, where agent identities
+	// live, whichever provider operators sign in through: thunder.base_url
+	// as the issuer and the key set the core dials. It is the zero value
+	// when there is no ThunderID.
 	IdentityProvider(ctx context.Context) IdentityProvider
 }
 
-// IdentityProvider is the platform identity provider: the issuer its tokens
-// name and the key set they are checked with, as a server dials it.
+// IdentityProvider is the platform ThunderID: the issuer its tokens name and
+// the key set they are checked with, as a server dials it.
 type IdentityProvider struct {
 	Issuer  string
 	JWKSURL string

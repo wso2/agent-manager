@@ -451,7 +451,7 @@ func (r *recordedAudit) Close(context.Context) error { return nil }
 func TestCoreIdentityProviderMatchesTheDerivedDefaults(t *testing.T) {
 	// Registered before the variables below, so it runs after they are restored.
 	t.Cleanup(func() { require.NoError(t, config.LoadUnchecked("")) })
-	for _, k := range []string{"IDP_ISSUER", "KEY_MANAGER_JWKS_URL", "AMP_CONFIG"} {
+	for _, k := range []string{"IDP_ISSUER", "IDP_AUDIENCE", "KEY_MANAGER_JWKS_URL", "AMP_CONFIG"} {
 		t.Setenv(k, "")
 	}
 	t.Setenv("AUTH_MODE", "file")
@@ -466,6 +466,15 @@ func TestCoreIdentityProviderMatchesTheDerivedDefaults(t *testing.T) {
 	assert.Equal(t, modkit.IdentityProvider{Issuer: "http://t:8080", JWKSURL: "http://thunder:8080/oauth2/jwks"},
 		api.IdentityProvider(ctx), "the values Compose set by hand")
 	assert.Equal(t, "01900000-0000-7000-8000-0000000000aa", api.DefaultOrgID(ctx))
+
+	// Operators sign in through another provider; agent identities stay in ThunderID.
+	t.Setenv("AUTH_MODE", "idp")
+	t.Setenv("IDP_ISSUER", "https://other-idp.example")
+	t.Setenv("IDP_AUDIENCE", "amp")
+	t.Setenv("THUNDER_BASE_URL", "http://t:8080/")
+	require.NoError(t, config.LoadUnchecked(""))
+	assert.Equal(t, modkit.IdentityProvider{Issuer: "http://t:8080", JWKSURL: "http://thunder:8080/oauth2/jwks"},
+		api.IdentityProvider(ctx), "the platform ThunderID, not the sign-in provider")
 
 	t.Setenv("THUNDER_BASE_URL", "")
 	t.Setenv("THUNDER_RESOLVE_TO_HOST", "")
