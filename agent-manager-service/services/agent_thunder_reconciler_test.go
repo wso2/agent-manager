@@ -216,6 +216,7 @@ func TestAgentThunderReconciler_RunCycle_AttemptsRunConcurrently(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("runCycle did not complete — attempts are not running concurrently")
 	}
+	assert.Equal(t, int32(n), mine.Load(), "every one of this test's bindings must have been attempted")
 }
 
 // TestAgentThunderReconciler_RunCycle_ConcurrencyIsCapped verifies that reconciler concurrency
