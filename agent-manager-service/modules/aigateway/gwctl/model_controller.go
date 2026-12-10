@@ -345,6 +345,26 @@ func (c *modelController) ListModels(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// resolveGatewayHandles turns the handles in spec.gateways into gateway UUIDs before anything else reads them, so
+// the placement checks and the services compare UUIDs. A refusal writes the 400.
+func (c *modelController) resolveGatewayHandles(w http.ResponseWriter, r *http.Request, op string, handles []string) ([]string, bool) {
+	if handles == nil {
+		return nil, true // absent: the placement is left alone
+	}
+	ctx := r.Context()
+	resolved, err := c.deployments.ResolveGatewayHandles(modkit.OrgID(ctx), handles)
+	if err == nil {
+		return resolved, true
+	}
+	if errors.Is(err, httpx.ErrInvalidInput) {
+		httpx.WriteErrorResponse(w, http.StatusBadRequest, err.Error())
+		return nil, false
+	}
+	logger.GetLogger(ctx).Error(op+": failed to resolve spec.gateways", "error", err)
+	httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to resolve the gateways")
+	return nil, false
+}
+
 // CreateModel creates a Model and, when spec.gateways names any, places it there. The placement is checked first,
 // as on an update: when no requested gateway can take the Model, nothing is created and the call fails. A gateway
 // that still fails during the deploy is reported in status.warnings.
@@ -361,6 +381,9 @@ func (c *modelController) CreateModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(doc.Spec.Gateways) > 0 && !c.canDeploy(w, r) {
+		return
+	}
+	if doc.Spec.Gateways, ok = c.resolveGatewayHandles(w, r, "create model", doc.Spec.Gateways); !ok {
 		return
 	}
 	// A placement that would be refused creates nothing: check it before saving, as an update does.
@@ -427,6 +450,9 @@ func (c *modelController) UpdateModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if d.gatewaysDeclared && !c.canDeploy(w, r) {
+		return
+	}
+	if doc.Spec.Gateways, ok = c.resolveGatewayHandles(w, r, "update model", doc.Spec.Gateways); !ok {
 		return
 	}
 	current, err := c.models.GetModel(ctx, ouID, id)
@@ -651,6 +677,9 @@ func (c *modelController) CreateModelEndpoint(w http.ResponseWriter, r *http.Req
 	if len(doc.Spec.Gateways) > 0 && !c.canDeploy(w, r) {
 		return
 	}
+	if doc.Spec.Gateways, ok = c.resolveGatewayHandles(w, r, "create model endpoint", doc.Spec.Gateways); !ok {
+		return
+	}
 	v, err := c.models.CreateModelEndpoint(ctx, ouID, callerSubject(ctx), endpointInputFromDocument(doc))
 	if err != nil {
 		writeModelError(w, r, "create model endpoint", err)
@@ -703,6 +732,9 @@ func (c *modelController) UpdateModelEndpoint(w http.ResponseWriter, r *http.Req
 		return
 	}
 	if d.gatewaysDeclared && !c.canDeploy(w, r) {
+		return
+	}
+	if doc.Spec.Gateways, ok = c.resolveGatewayHandles(w, r, "update model endpoint", doc.Spec.Gateways); !ok {
 		return
 	}
 	current, err := c.models.GetModelEndpoint(ctx, ouID, ref)

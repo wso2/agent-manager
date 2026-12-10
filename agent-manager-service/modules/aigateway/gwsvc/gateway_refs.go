@@ -80,6 +80,11 @@ func ResolveGatewayHandles(repo gwrepo.GatewayRepository, ouID string, handles [
 	return resolved, nil
 }
 
+// ResolveGatewayHandles resolves a Model's or model endpoint's spec.gateways; see the package function.
+func (s *ModelDeploymentService) ResolveGatewayHandles(ouID string, handles []string) ([]string, error) {
+	return ResolveGatewayHandles(s.gatewayRepo, ouID, handles)
+}
+
 // ResolveGatewayHandles resolves a provider's or proxy's spec.gateways; see the package function.
 func (s *LLMProviderService) ResolveGatewayHandles(ouID string, handles []string) ([]string, error) {
 	return ResolveGatewayHandles(s.gatewayRepo, ouID, handles)

@@ -108,7 +108,7 @@ func TestModelDocumentNamesProvidersAndReportsPlacement(t *testing.T) {
 	assert.Equal(t, "chat", doc.Metadata.Name)
 	require.NotNil(t, doc.Metadata.Uid)
 	assert.Equal(t, "openai-prod", doc.Spec.Targets[0].Provider, "a target names its provider by name")
-	assert.Equal(t, []string{gateway.String()}, doc.Spec.Gateways, "read back so a round trip keeps the placement")
+	assert.Equal(t, []string{"default"}, doc.Spec.Gateways, "read back as handles so a round trip keeps the placement")
 	require.NotNil(t, doc.Status)
 	require.Len(t, doc.Status.Gateways, 1)
 	assert.Equal(t, "FAILED", doc.Status.Gateways[0].Status)
