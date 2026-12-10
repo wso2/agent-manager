@@ -353,3 +353,24 @@ func TestDeploy_NoneExcludesGateways(t *testing.T) {
 func TestDeploy_NeedsGatewaysOrNone(t *testing.T) {
 	runTreeExpectViolation(t, []string{"llm-provider", "deploy", "openai"}, "one of --gateways or --none is required")
 }
+
+func TestCreate_RetryCommandQuotesShellSpecials(t *testing.T) {
+	msg := retryMessage(t, &CreateOptions{Gateways: []string{"it's", "edge"}, Context: "/my api*"})
+	want := `amctl llm-provider deploy openai --gateways 'it'\''s,edge' --context '/my api*' --access-mode allow_all`
+	if !strings.Contains(msg, want) {
+		t.Errorf("hint %q lacks %q", msg, want)
+	}
+}
+
+func TestShellQuote(t *testing.T) {
+	for in, want := range map[string]string{
+		"plain-1_2.3/x:y,z=@": "plain-1_2.3/x:y,z=@",
+		"a b":                 `'a b'`,
+		"$HOME;rm":            `'$HOME;rm'`,
+		"":                    `''`,
+	} {
+		if got := shellQuote(in); got != want {
+			t.Errorf("shellQuote(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

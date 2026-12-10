@@ -362,11 +362,23 @@ type CreateResult struct {
 	GatewayConfig *amsvc.LlmProviderGatewayConfig `json:"gatewayConfig,omitempty"`
 }
 
+// shellQuote returns v as one shell word: unchanged when it has only characters a shell leaves alone, else in single
+// quotes with each embedded ' written as '\”.
+func shellQuote(v string) string {
+	if v != "" && !strings.ContainsFunc(v, func(r rune) bool {
+		safe := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("_./:,=@-", r)
+		return !safe
+	}) {
+		return v
+	}
+	return "'" + strings.ReplaceAll(v, "'", `'\''`) + "'"
+}
+
 // notDeployedError tells the user the provider was created and is not deployed, and the command that retries it.
 // It keeps the server's code and status so a script can still tell why the second call failed.
 func notDeployedError(id string, handles []string, o *CreateOptions, cause error) clierr.CLIError {
-	retry := "amctl llm-provider deploy " + id + " --gateways " + strings.Join(handles, ",")
-	retry += " --context " + cmp.Or(o.Context, defaultContext) + " --access-mode " + o.accessMode()
+	retry := "amctl llm-provider deploy " + shellQuote(id) + " --gateways " + shellQuote(strings.Join(handles, ","))
+	retry += " --context " + shellQuote(cmp.Or(o.Context, defaultContext)) + " --access-mode " + shellQuote(o.accessMode())
 	out := clierr.CLIError{Code: clierr.ServerError, AdditionalData: map[string]any{"provider": id, "created": true, "deployed": false}}
 	reason := cause.Error()
 	var ce clierr.CLIError
