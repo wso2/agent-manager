@@ -97,8 +97,8 @@ export const ViewLLMProvider: React.FC = () => {
     async (fields: UpdateLLMProviderRequest) => {
       return updateProviderMutation({
         params: { orgName: orgId, providerId },
-        // The PUT replaces the whole provider, so an endpoint a tab leaves out (the connection tab sends only
-        // main) keeps its stored URL and redacted credential instead of being released.
+        // The PUT replaces the whole provider, so an endpoint a tab leaves out (the connection
+        // tab sends only main) keeps its stored URL and redacted credential, not released.
         body: {
           ...providerData,
           ...fields,

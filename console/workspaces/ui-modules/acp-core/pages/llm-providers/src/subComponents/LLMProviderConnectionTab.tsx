@@ -161,8 +161,8 @@ export function LLMProviderConnectionTab({
       return;
     }
 
-    // An empty field keeps the stored credential (its redacted value goes back, or none is sent when there is
-    // none); the server refuses an empty value. Removing it is choosing None.
+    // An empty field keeps the stored credential (its redacted value goes back, or no value when
+    // there is none); the server refuses an empty value. Removing it is choosing None.
     let authValue = providerData.upstream?.main?.auth?.value || undefined;
     const nextValue = credentialValue.trim();
     if (

@@ -107,7 +107,7 @@ describe("LLMProviderConnectionTab", () => {
     fireEvent.click(save());
 
     await waitFor(() => expect(onUpdate).toHaveBeenCalled());
-    // The redacted value goes back, so the server keeps the credential; an empty one would be refused.
+    // The redacted value goes back, so the server keeps the credential; it refuses an empty one.
     expect(onUpdate.mock.calls[0][0].upstream.main.auth).toEqual({
       type: "api-key",
       header: "Authorization",
