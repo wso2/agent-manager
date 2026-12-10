@@ -157,7 +157,9 @@ var _ = Describe("LLM provider administration:", Label("llm-provider", "admin"),
 	})
 
 	It("undeploys the provider with an empty placement and restores it", func() {
-		depID := gatewayDeployments(Default)[0]
+		deps := gatewayDeployments(Default)
+		Expect(deps).NotTo(BeEmpty(), "the provider has no deployment on the gateway to restore")
+		depID := deps[0]
 		Expect(llmproviderop.PlaceLLMProvider(Default, Client, providerName, []string{}).Gateways).To(BeEmpty())
 		framework.Call(Default, Client, http.MethodPost, dep("/restore?deploymentId=%s&gatewayId=%s", depID, gatewayID), nil, http.StatusOK)
 		Expect(gatewayDeployments(Default)).To(ContainElement(depID))
