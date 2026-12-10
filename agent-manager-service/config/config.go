@@ -453,6 +453,9 @@ type ThunderConfig struct {
 	// administrative token requests. When empty and UseDefaultResourceServer is false,
 	// the identifier defaults to <BaseURL>/mcp for backward compatibility.
 	SystemResourceIdentifier string
+	// JWKSURL is ThunderID's key set as this server dials it (ResolveToHost,
+	// else BaseURL); empty without a BaseURL.
+	JWKSURL string
 }
 
 // ResolvedSystemResourceIdentifier returns the RFC 8707 resource parameter for

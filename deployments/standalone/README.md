@@ -67,18 +67,16 @@ Agent Manager keeps no table of organizations: a request's organization is the o
 The bundled gateway is registered to file sign-in's trial organization. A stack that signs in through an identity provider from its first start can register it to the provider's organization instead:
 
 1. Find the provider's organization id, the `ouId` its tokens carry. For the bundled ThunderID it is `01900000-0000-7000-8000-000000000001`; for your own ThunderID it is the id of the organization unit your users belong to (its console, `GET /organization-units`, or the `ouId` claim of one of its tokens).
-2. Before the first start, set the sign-in mode and the gateway's organization in `amp.yaml`:
+2. Before the first start, set the sign-in mode and the default organization in `amp.yaml`; the gateway is registered in the default organization:
 
    ```yaml
    auth:
      mode: idp
-   modules:
-     - name: ai-gateway
-       config:
-         default_gateway_org_ou_id: 01900000-0000-7000-8000-000000000001   # the provider's organization id
+   default:
+     org_ou_id: 01900000-0000-7000-8000-000000000001   # the provider's organization id
    ```
 
-   A `modules:` list is authoritative: a module it leaves out is off. With no list only `ai-gateway` is on, so list any other module you want on as well. `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_ORG_OU_ID` on `amp-api` does the same.
+   `DEFAULT_ORG_OU_ID` on `amp-api` does the same.
 3. Start the stack (`make up`), sign in through the provider, and check that **Infrastructure → Gateways** lists *Default AI Gateway* as active.
 
 This works only before the bundled gateway has registered elsewhere. After a trial with file sign-in its registration token belongs to the trial organization, and pointing it at another organization leaves the gateway unregistered: the gateway module keeps retrying and logs "its token's prefix belongs to another token". Register a new gateway for the provider's organization from the console instead (**Add gateway**).

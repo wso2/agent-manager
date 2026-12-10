@@ -109,7 +109,7 @@ var Settings = []Setting{
 	{Key: "AMP_CONSOLE_CLIENT_SECRET", Group: "Bundled ThunderID", Default: "generated", Description: "Its secret.", Secret: true},
 	{Key: "AMP_USE_THUNDER_DEFAULT_RESOURCE_SERVER", Group: "Bundled ThunderID", Default: "false", Description: "Request administrative tokens for ThunderID's default resource server."},
 	{Key: "AMP_THUNDER_SYSTEM_RESOURCE_IDENTIFIER", Group: "Bundled ThunderID", Default: "THUNDER_BASE_URL/mcp", Description: "Resource server administrative tokens are requested for."},
-	{Key: "DEFAULT_ORG_OU_ID", Group: "Sign-in and tokens", Default: "00000000-0000-0000-0000-000000000001", Description: "The trial organization file sign-in tokens name. Connecting an identity provider starts in its own organization. Change it together with the AI Gateway's default_gateway_org_ou_id."},
+	{Key: "DEFAULT_ORG_OU_ID", Group: "Sign-in and tokens", Default: "00000000-0000-0000-0000-000000000001", Description: "The trial organization file sign-in tokens name, and the organization the AI Gateway registers its default gateway in. Connecting an identity provider starts in its own organization: set this to it (its tokens' ouId) for the default gateway to be there."},
 	{Key: "DEFAULT_ORG_HANDLE", Group: "Sign-in and tokens", Default: "default", Description: "The trial organization's handle. Do not change it once in use: traces are found by it."},
 	{Key: "AMP_ORG_NAMESPACE", Group: "Bundled ThunderID", Default: "default", Description: "The organization ThunderID instances are addressed by."},
 	{Key: "AMP_DATA_DIR", Group: "Secrets and state", Default: "data (/var/lib/agent-manager in the image)", Description: "Where state lives: the SQLite file, certificates and generated secrets."},

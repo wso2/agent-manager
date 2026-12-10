@@ -30,7 +30,7 @@ What it already does as a module:
 
   | Keys | What they set |
   |---|---|
-  | `DEFAULT_GATEWAY_NAME`, `_DISPLAY_NAME`, `_VHOST`, `_TYPE`, `_ORG_OU_ID`, `_TOKEN`, `_TOKEN_FILE` | The gateway registered when the module activates (Compose sets the bundled one), in the trial organization file sign-in names (`00000000-0000-0000-0000-000000000001`) unless `_ORG_OU_ID` names another. The default does not follow the core's `DEFAULT_ORG_OU_ID`: if you change the trial organization, set `_ORG_OU_ID` to the same id. An empty name registers none. |
+  | `DEFAULT_GATEWAY_NAME`, `_DISPLAY_NAME`, `_VHOST`, `_TYPE`, `_TOKEN`, `_TOKEN_FILE` | The gateway registered when the module activates (Compose sets the bundled one), in the core's default organization (`default.org_ou_id`, `DEFAULT_ORG_OU_ID`; the trial organization file sign-in names, `00000000-0000-0000-0000-000000000001`, unless set), which the module reads through `rt.Core().DefaultOrgID`. An empty name registers none. |
   | `A2A_CARD_FETCH_DIAL_ADDR` | The `host:port` platform agent-card fetches dial instead of the card URL's host. |
   | `MANIFEST_CACHE_BACKEND` (`memory` or `redis`), `MANIFEST_CACHE_REDIS_HOST`, `_PORT`, `_PASSWORD`, `_DB`, `_TLS_ENABLED` | Where gateway-reported policy manifests are cached; use `redis` with more than one replica. |
   | `WEBSOCKET_MAX_CONNECTIONS`, `WEBSOCKET_CONNECTION_TIMEOUT`, `WEBSOCKET_RATE_LIMIT_PER_MIN` | Limits on gateway controller connections. |
@@ -39,7 +39,7 @@ What it already does as a module:
   | `FAILURE_THRESHOLD_SECONDS`, `FAILURE_MAX_AGE_SECONDS`, `FAILURE_PERCENTAGE_THRESHOLD` | The platform gateway failure summary. |
   | `AGENT_CORS_ALLOWED_ORIGIN`, `_METHODS`, `_HEADERS`, `AGENT_CORS_ALLOW_CREDENTIALS` | The CORS policy agents' gateway routes get by default. |
 
-  `amp init ai-gateway DIR` reads its own keys from the same place: `CONTROLPLANE_HOST`, `ADMIN_PASSWORD`, `AMP_JWKS_URL`, `THUNDER_ISSUER`, `THUNDER_JWKS_URL`, `HOST`, `LISTENER_PORT` and `FILE_OWNER` for the controller's `config.toml`, and `DEFAULT_GATEWAY_TOKEN` as the registration token it writes (it generates and keeps one when unset). `THUNDER_ISSUER` and `THUNDER_JWKS_URL` are optional but go together: they seed the `ThunderKeyManager` key manager, which trusts the platform identity provider's tokens. Without them the gateway trusts no platform identity provider, so Agent Identity on MCP proxies is unavailable there, as on any self-hosted gateway. Give the server the same two values: it records `ThunderKeyManager` among the default gateway's identity providers when it registers it, because agent OAuth accepts only recorded issuers and a managed gateway refuses identity providers added through the API.
+  `amp init ai-gateway DIR` reads its own keys from the same place: `CONTROLPLANE_HOST`, `ADMIN_PASSWORD`, `AMP_JWKS_URL`, `THUNDER_ISSUER`, `THUNDER_JWKS_URL`, `HOST`, `LISTENER_PORT` and `FILE_OWNER` for the controller's `config.toml`, and `DEFAULT_GATEWAY_TOKEN` as the registration token it writes (it generates and keeps one when unset). `THUNDER_ISSUER` and `THUNDER_JWKS_URL` are optional but go together: they seed the `ThunderKeyManager` key manager, which trusts the platform identity provider's tokens. Without them the gateway trusts no platform identity provider, so Agent Identity on MCP proxies is unavailable there, as on any self-hosted gateway. The server does not read these two: it records `ThunderKeyManager` among the default gateway's identity providers from the core's own (`rt.Core().IdentityProvider`: the issuer `idp.issuer` resolves to, by default `thunder.base_url`, and ThunderID's key set as the API dials it, `THUNDER_RESOLVE_TO_HOST` or else the base URL, with `/oauth2/jwks`), because agent OAuth accepts only recorded issuers and a managed gateway refuses identity providers added through the API. With another identity provider in `idp.issuer` it records none.
 
   Identity providers a gateway trusts for agent OAuth live in its `config.toml` (`[[policy_configurations.jwtauth_v1.keymanagers]]`), which the gateway reads at start. The identity provider routes (`/gateways/{gatewayID}/identity-providers`) keep only the module's record of them, which agent OAuth settings are checked against; the console generates the matching `config.toml` entry, which the operator adds to the gateway before restarting it.
 
@@ -65,7 +65,7 @@ sequenceDiagram
 
     Note over API,DB: Every start, before the module's workers run
     API->>Vol: read the token (DEFAULT_GATEWAY_TOKEN_FILE)
-    API->>DB: gateway DEFAULT_GATEWAY_NAME in DEFAULT_GATEWAY_ORG_OU_ID?
+    API->>DB: gateway DEFAULT_GATEWAY_NAME in the core's default organization?
     alt not registered
         API->>DB: register it (display name, vhost, type, default environment)
     else registered
@@ -81,7 +81,7 @@ sequenceDiagram
 ```
 
 1. **The token** (`gwinit`). `amp init ai-gateway DIR` uses `DEFAULT_GATEWAY_TOKEN` when it is set, and otherwise generates a token on the first run and keeps it: a UUID, a dash and 43 base64url characters, where the UUID is the prefix the token is looked up by. It writes the token to `DIR/registration-token` and into `DIR/config.toml`, next to the control plane's address (`CONTROLPLANE_HOST`). A token set later replaces the kept one.
-2. **The registration** (`gwsvc.DefaultGatewaySeeder`, run by the module before its workers start). It reads the token from `DEFAULT_GATEWAY_TOKEN`, else from `DEFAULT_GATEWAY_TOKEN_FILE`, and resolves the default environment of the organization in `DEFAULT_GATEWAY_ORG_OU_ID` (the trial organization unless set; the module ensures that organization's default environment first). A gateway not yet registered under `DEFAULT_GATEWAY_NAME` is registered as a managed gateway with `DEFAULT_GATEWAY_DISPLAY_NAME`, `DEFAULT_GATEWAY_VHOST` and `DEFAULT_GATEWAY_TYPE`, attached to that environment. It then stores the token's salted hash as an active token of the gateway.
+2. **The registration** (`gwsvc.DefaultGatewaySeeder`, run by the module before its workers start). It reads the token from `DEFAULT_GATEWAY_TOKEN`, else from `DEFAULT_GATEWAY_TOKEN_FILE`, and resolves the default environment of the core's default organization (`default.org_ou_id`, the trial organization unless set; the module ensures that organization's default environment first). A gateway not yet registered under `DEFAULT_GATEWAY_NAME` is registered as a managed gateway with `DEFAULT_GATEWAY_DISPLAY_NAME`, `DEFAULT_GATEWAY_VHOST` and `DEFAULT_GATEWAY_TYPE`, attached to that environment. It then stores the token's salted hash as an active token of the gateway.
 3. **The connection.** The controller opens its WebSocket at `/api/internal/v1/ws/gateways/connect` on the internal port with the token in the `api-key` header. The module finds the stored token by its prefix, checks the hash, and from then on pushes the gateway everything deployed to it. A controller that connects before step 2 is done is refused and retries; a failed step 2 restarts the module's worker with backoff.
 
 Step 2 runs on every start and changes nothing that is already there:

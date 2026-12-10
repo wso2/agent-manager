@@ -540,6 +540,21 @@ type CoreAPI interface {
 	// core from its first request; a module's route that writes rows of an
 	// organization before any core route ran calls it first.
 	EnsureOrg(ctx context.Context, orgID string) (Org, error)
+	// DefaultOrgID is the core's default organization (default.org_ou_id):
+	// the trial organization file sign-in names, or the identity provider's
+	// organization a deployment sets it to.
+	DefaultOrgID(ctx context.Context) string
+	// IdentityProvider is the bundled ThunderID as the core resolves it: the
+	// issuer idp.issuer resolves to and the key set the core dials. It is the
+	// zero value when idp.issuer names another provider or there is no ThunderID.
+	IdentityProvider(ctx context.Context) IdentityProvider
+}
+
+// IdentityProvider is the platform identity provider: the issuer its tokens
+// name and the key set they are checked with, as a server dials it.
+type IdentityProvider struct {
+	Issuer  string
+	JWKSURL string
 }
 
 // OrgID is the organization of the request ctx belongs to, set on every module

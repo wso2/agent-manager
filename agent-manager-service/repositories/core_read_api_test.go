@@ -447,3 +447,28 @@ func (r *recordedAudit) RecordSync(_ context.Context, e audit.Event) error {
 }
 
 func (r *recordedAudit) Close(context.Context) error { return nil }
+
+func TestCoreIdentityProviderMatchesTheDerivedDefaults(t *testing.T) {
+	// Registered before the variables below, so it runs after they are restored.
+	t.Cleanup(func() { require.NoError(t, config.LoadUnchecked("")) })
+	for _, k := range []string{"IDP_ISSUER", "KEY_MANAGER_JWKS_URL", "AMP_CONFIG"} {
+		t.Setenv(k, "")
+	}
+	t.Setenv("AUTH_MODE", "file")
+	t.Setenv("THUNDER_BASE_URL", "http://t:8080")
+	t.Setenv("THUNDER_RESOLVE_TO_HOST", "thunder:8080")
+	t.Setenv("THUNDER_CLIENT_SECRET", "s")
+	t.Setenv("DEFAULT_ORG_OU_ID", "01900000-0000-7000-8000-0000000000aa")
+	require.NoError(t, config.LoadUnchecked(""))
+
+	api := NewCoreReadAPI(db.GetDB(), nil, nil)
+	ctx := context.Background()
+	assert.Equal(t, modkit.IdentityProvider{Issuer: "http://t:8080", JWKSURL: "http://thunder:8080/oauth2/jwks"},
+		api.IdentityProvider(ctx), "the values Compose set by hand")
+	assert.Equal(t, "01900000-0000-7000-8000-0000000000aa", api.DefaultOrgID(ctx))
+
+	t.Setenv("THUNDER_BASE_URL", "")
+	t.Setenv("THUNDER_RESOLVE_TO_HOST", "")
+	require.NoError(t, config.LoadUnchecked(""))
+	assert.Equal(t, modkit.IdentityProvider{}, api.IdentityProvider(ctx), "no ThunderID, no identity provider")
+}

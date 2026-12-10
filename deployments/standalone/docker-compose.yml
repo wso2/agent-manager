@@ -139,10 +139,6 @@ services:
       MODULE_AI_GATEWAY_DEFAULT_GATEWAY_NAME: default
       MODULE_AI_GATEWAY_DEFAULT_GATEWAY_VHOST: http://${GATEWAY_HOST:-default-default.gateway.localhost}:${GATEWAY_PORT:-19080}
       MODULE_AI_GATEWAY_DEFAULT_GATEWAY_TOKEN_FILE: /amp/gw/registration-token
-      # The platform identity provider amp-init wrote into the gateway's config.toml,
-      # recorded for the default gateway so agent OAuth accepts its issuer.
-      MODULE_AI_GATEWAY_THUNDER_ISSUER: http://${THUNDER_HOST:-thunder.amp.localhost}:${THUNDER_PORT:-8080}
-      MODULE_AI_GATEWAY_THUNDER_JWKS_URL: http://thunder:${THUNDER_PORT:-8080}/oauth2/jwks
       # The console's settings (CONSOLE_<NAME> fills $NAME in its config.js).
       # The API base URL, ThunderID URL, sign-in redirects, AUTH_MODE and the
       # sign-in scopes default from amp.yaml.

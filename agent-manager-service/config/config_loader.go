@@ -288,6 +288,7 @@ func loadSettings(strict bool) {
 		ResolveToHost:            r.readOptionalString("THUNDER_RESOLVE_TO_HOST", ""),
 		UseDefaultResourceServer: r.readOptionalBool("AMP_USE_THUNDER_DEFAULT_RESOURCE_SERVER", false),
 		SystemResourceIdentifier: r.readOptionalString("AMP_THUNDER_SYSTEM_RESOURCE_IDENTIFIER", ""),
+		JWKSURL:                  d.thunderJWKSURL,
 	}
 	if config.Thunder.BaseURL != "" && (config.Thunder.ClientID == "" || config.Thunder.ClientSecret == "") {
 		r.errors = append(r.errors, fmt.Errorf("THUNDER_BASE_URL is set but THUNDER_CLIENT_ID and/or THUNDER_CLIENT_SECRET are missing"))
@@ -772,6 +773,8 @@ const DefaultTrialOrgOUID = "00000000-0000-0000-0000-000000000001"
 // when they are not set themselves.
 type defaults struct {
 	idpIssuer, jwksURL, issuer, audience string
+	// thunderJWKSURL is the bundled ThunderID's key set as the server dials it.
+	thunderJWKSURL string
 	// bundledIdP reports that the identity provider is the bundled ThunderID:
 	// IDP_ISSUER is unset or names THUNDER_BASE_URL.
 	bundledIdP bool
@@ -803,12 +806,15 @@ func derivedDefaults(serverPort int) defaults {
 	if idpIssuer != "" {
 		d.issuer += "," + idpIssuer
 	}
+	if thunderURL != "" {
+		d.thunderJWKSURL = thunderDial + "/oauth2/jwks"
+	}
 	// Another identity provider's key set is found from its discovery
 	// document when a token is first checked (KeyManagerConfigurations.DiscoveryIssuer).
 	if strings.EqualFold(strings.TrimSpace(Value("AUTH_MODE")), AuthModeFile) {
 		d.jwksURL = fmt.Sprintf("http://127.0.0.1:%d/auth/external/jwks.json", serverPort)
 	} else if bundled && thunderURL != "" {
-		d.jwksURL = thunderDial + "/oauth2/jwks"
+		d.jwksURL = d.thunderJWKSURL
 	}
 	var audience []string
 	switch {

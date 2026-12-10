@@ -25,6 +25,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
+	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
@@ -578,4 +579,17 @@ func (c *coreReadAPI) ReadCredentialFor(ctx context.Context, module string, ref 
 		return "", fmt.Errorf("refusing to read the credential: %w", err)
 	}
 	return value, nil
+}
+
+// DefaultOrgID is the configured default organization (default.org_ou_id).
+func (c *coreReadAPI) DefaultOrgID(context.Context) string { return config.GetConfig().DefaultOrg.OUID }
+
+// IdentityProvider is the bundled ThunderID: the resolved idp.issuer and the
+// key set the core dials. Another identity provider, or none, is the zero value.
+func (c *coreReadAPI) IdentityProvider(context.Context) modkit.IdentityProvider {
+	cfg := config.GetConfig()
+	if !cfg.IdentityProvider.Bundled || cfg.IdentityProvider.Issuer == "" || cfg.Thunder.JWKSURL == "" {
+		return modkit.IdentityProvider{}
+	}
+	return modkit.IdentityProvider{Issuer: cfg.IdentityProvider.Issuer, JWKSURL: cfg.Thunder.JWKSURL}
 }
