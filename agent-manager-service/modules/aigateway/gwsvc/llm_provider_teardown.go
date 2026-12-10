@@ -119,14 +119,14 @@ func (s *LLMProviderDeploymentService) TeardownLLMProvider(ctx context.Context, 
 }
 
 // RedeployLLMProvider is the llm_provider.updated handler's work: it redeploys the provider on every gateway it is
-// placed on, each as a new deployment, so the gateways pull its new upstream. A redeploy whose render fails stays
-// owed to the worker; only failing to owe it is returned, so the event is retried.
+// placed on, each as a new deployment, so the gateways pull the provider as it now is. A redeploy whose render fails
+// stays owed to the worker; only failing to owe it is returned, so the event is retried.
 func (s *LLMProviderDeploymentService) RedeployLLMProvider(ctx context.Context, orgID, providerID string) error {
 	id, err := uuid.Parse(providerID)
 	if err != nil {
 		return fmt.Errorf("invalid LLM provider id %q: %w", providerID, err)
 	}
-	err = s.core.MarkStale(ctx, gwmodels.KindLLMProvider, orgID, id, nil, "the LLM provider's upstream changed")
+	err = s.core.MarkStale(ctx, gwmodels.KindLLMProvider, orgID, id, nil, "the LLM provider changed")
 	var failed *reconcile.RenderFailedError
 	if errors.As(err, &failed) {
 		return nil

@@ -174,3 +174,32 @@ func TestTeardownReachesEveryActiveGatewayOfTheOrg(t *testing.T) {
 	slices.Sort(want)
 	assert.Equal(t, want, addressed)
 }
+
+// queuedProviderKind is the provider kind left to the worker, so the reason a redeploy is owed stays on the row.
+type queuedProviderKind struct{ *LLMProviderKind }
+
+func (queuedProviderKind) RendersInline() bool { return false }
+
+// A provider change redeploys it with a reason that holds whatever changed, not only its upstream.
+func TestProviderChangeOwesARedeployWithItsReason(t *testing.T) {
+	f := newProviderFixture(t)
+	provider := f.newProvider(t)
+	_, err := f.providers.UpdateAndSync(context.Background(), provider.UUID.String(), f.sync.ouID, provider,
+		[]string{f.sync.gateway.String()}, f.deployment)
+	require.NoError(t, err)
+
+	gormDB := db.GetDB()
+	queued := reconcile.NewCore(gormDB, f.sync.repo, f.hub,
+		reconcile.Kinds{queuedProviderKind{NewLLMProviderKind(gormDB, f.core)}}, reconcile.Config{}, slog.New(slog.DiscardHandler))
+	redeploy := NewLLMProviderDeploymentService(NewTxRunner(gormDB), f.sync.repo, gwrepo.NewLLMProviderRepo(gormDB, f.core),
+		gwrepo.NewGatewayRepo(gormDB), nil, queued)
+	require.NoError(t, redeploy.RedeployLLMProvider(context.Background(), f.sync.ouID, provider.UUID.String()))
+
+	row, err := f.sync.repo.GetStatusRecord(context.Background(), gwmodels.Placement{
+		ArtifactRef: gwmodels.ArtifactRef{OUID: f.sync.ouID, ArtifactUUID: provider.UUID, Kind: gwmodels.KindLLMProvider},
+		GatewayUUID: f.sync.gateway,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, row)
+	assert.Equal(t, "the LLM provider changed", row.RenderReason)
+}
