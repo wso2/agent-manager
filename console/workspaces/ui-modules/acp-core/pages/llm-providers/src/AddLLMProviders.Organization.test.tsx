@@ -155,7 +155,7 @@ describe("AddLLMProvidersOrganization", () => {
     fireEvent.click(screen.getByRole("button", { name: "edit form" }));
     fireEvent.click(screen.getByRole("button", { name: "submit form" }));
 
-    await screen.findByText("at /org/acme/llm-providers/view/new-uuid");
+    await screen.findByText("at /org/acme/llm-providers/view/my-openai");
     const [args] = hoisted.create.mutateAsync.mock.calls[0];
     expect(args.params).toEqual({ orgName: "acme" });
     expect(args.body).toEqual({
@@ -199,7 +199,7 @@ describe("AddLLMProvidersOrganization", () => {
     expect(hoisted.create.mutateAsync).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    await screen.findByText("at /org/acme/llm-providers/view/new-uuid");
+    await screen.findByText("at /org/acme/llm-providers/view/my-openai");
     expect(hoisted.create.mutateAsync).toHaveBeenCalledTimes(1);
     const [first, retry] = hoisted.deploy.mutateAsync.mock.calls.map(([call]) => call);
     expect(retry).toEqual(first);
@@ -211,7 +211,7 @@ describe("AddLLMProvidersOrganization", () => {
     renderPage();
     fireEvent.click(screen.getByRole("button", { name: "submit form" }));
     fireEvent.click(await screen.findByRole("button", { name: "Open the provider" }));
-    expect(screen.getByText("at /org/acme/llm-providers/view/new-uuid")).toBeInTheDocument();
+    expect(screen.getByText("at /org/acme/llm-providers/view/my-openai")).toBeInTheDocument();
   });
 
   it("holds the form until it is known whether the AI Gateway is on", () => {
@@ -224,7 +224,7 @@ describe("AddLLMProvidersOrganization", () => {
   it("creates the core provider alone when no gateway is chosen", async () => {
     renderPage();
     fireEvent.click(screen.getByRole("button", { name: "submit without gateway" }));
-    await screen.findByText("at /org/acme/llm-providers/view/new-uuid");
+    await screen.findByText("at /org/acme/llm-providers/view/my-openai");
     expect(hoisted.create.mutateAsync).toHaveBeenCalledTimes(1);
     expect(hoisted.deploy.mutateAsync).not.toHaveBeenCalled();
   });
@@ -233,7 +233,7 @@ describe("AddLLMProvidersOrganization", () => {
     renderPage({}, false);
     expect(screen.getByText("no gateway settings")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "submit form" }));
-    await screen.findByText("at /org/acme/llm-providers/view/new-uuid");
+    await screen.findByText("at /org/acme/llm-providers/view/my-openai");
     expect(hoisted.deploy.mutateAsync).not.toHaveBeenCalled();
   });
 

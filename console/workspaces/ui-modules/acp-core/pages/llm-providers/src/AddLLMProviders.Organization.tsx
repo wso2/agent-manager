@@ -100,11 +100,12 @@ export const AddLLMProvidersOrganization: React.FC = () => {
   }, [gatewaysError, templatesError]);
 
   const openProvider = useCallback(
-    (providerUuid: string) => {
+    (handle: string) => {
       if (!orgId) return;
+      // The core addresses a provider by its handle.
       const viewPath = generatePath(
         absoluteRouteMap.children.org.children.llmProviders.children.view.path,
-        { orgId, providerId: providerUuid },
+        { orgId, providerId: handle },
       );
       allowNavigation(() => navigate(viewPath));
     },
@@ -122,7 +123,7 @@ export const AddLLMProvidersOrganization: React.FC = () => {
       );
       // A provider that was created but not deployed stays here, with a retry.
       if (outcome && (outcome.deployed || !gatewayOn || !values.gatewayIds?.length)) {
-        openProvider(outcome.provider.uuid);
+        openProvider(outcome.provider.id);
       }
     },
     [gatewayOn, openProvider, orgId, submit, templates],
@@ -130,7 +131,7 @@ export const AddLLMProvidersOrganization: React.FC = () => {
 
   const handleRetry = useCallback(async () => {
     const outcome = await retryDeploy();
-    if (outcome?.deployed) openProvider(outcome.provider.uuid);
+    if (outcome?.deployed) openProvider(outcome.provider.id);
   }, [openProvider, retryDeploy]);
 
   if (!canWrite) {
@@ -155,7 +156,7 @@ export const AddLLMProvidersOrganization: React.FC = () => {
           notDeployed={notDeployed}
           onRetry={() => void handleRetry()}
           isRetrying={isSubmitting}
-          onContinue={() => openProvider(notDeployed.provider.uuid)}
+          onContinue={() => openProvider(notDeployed.provider.id)}
         />
       ) : (
       <AddLLMProviderForm

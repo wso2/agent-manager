@@ -39,9 +39,12 @@ vi.mock("@agent-management-platform/api-client", () => ({
   }),
 }));
 
-vi.mock("./subComponents/ViewLLMProvider", () => ({
-  ViewLLMProvider: () => <div>provider details page</div>,
-}));
+vi.mock("./subComponents/ViewLLMProvider", async () => {
+  const { useParams } = await import("react-router-dom");
+  return {
+    ViewLLMProvider: () => <div>provider details page for {useParams().providerId}</div>,
+  };
+});
 vi.mock("./subComponents/EditLLMProvider", () => ({
   EditLLMProvider: () => <div>provider edit page</div>,
 }));
@@ -90,10 +93,11 @@ describe("LLMProvidersOrganization", () => {
     );
   });
 
-  it("opens a provider when its row is clicked", () => {
+  it("opens a provider by its handle when its row is clicked", () => {
     renderPage();
     fireEvent.click(screen.getByText("Provider 2"));
-    expect(screen.getByText("provider details page")).toBeInTheDocument();
+    // The core addresses a provider by its handle (metadata.name), never its uid.
+    expect(screen.getByText("provider details page for provider-2")).toBeInTheDocument();
   });
 
   it("filters providers by name or template", () => {
@@ -117,7 +121,7 @@ describe("LLMProvidersOrganization", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
 
     await waitFor(() =>
-      expect(hoisted.deleteProvider).toHaveBeenCalledWith({ orgName: "acme", providerId: "uuid-1" }),
+      expect(hoisted.deleteProvider).toHaveBeenCalledWith({ orgName: "acme", providerId: "provider-1" }),
     );
   });
 

@@ -181,7 +181,8 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
                       generatePath(
                         absoluteRouteMap.children.org.children.llmProviders
                           .children.view.path,
-                        { orgId, providerId: provider.uuid },
+                        // The core addresses a provider by its handle.
+                        { orgId, providerId: provider.id },
                       ),
                     )
                   }
@@ -253,7 +254,7 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
                                   onConfirm: () =>
                                     deleteProvider({
                                       orgName: orgId,
-                                      providerId: provider.uuid,
+                                      providerId: provider.id,
                                     }),
                                 })
                               }
