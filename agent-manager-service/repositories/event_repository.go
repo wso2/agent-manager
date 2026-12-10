@@ -165,7 +165,9 @@ type EventRepository interface {
 	PruneDeliveries(ctx context.Context, cutoff time.Time) (int64, error)
 	// FailStaleDeliveries marks as failed, with reason, the deliveries still
 	// pending and unclaimed with no activity since cutoff: their job is gone.
-	FailStaleDeliveries(ctx context.Context, cutoff time.Time, reason string) (int64, error)
+	// It returns the deliveries it failed, with only the columns the audit
+	// trail needs (no payload).
+	FailStaleDeliveries(ctx context.Context, cutoff time.Time, reason string) ([]models.EventDelivery, error)
 }
 
 type eventRepository struct {
@@ -708,14 +710,20 @@ func (r *eventRepository) ListDeliveries(ctx context.Context, f DeliveryFilter) 
 	return out, total, nil
 }
 
-func (r *eventRepository) FailStaleDeliveries(ctx context.Context, cutoff time.Time, reason string) (int64, error) {
+func (r *eventRepository) FailStaleDeliveries(
+	ctx context.Context, cutoff time.Time, reason string,
+) ([]models.EventDelivery, error) {
 	// created_at never follows updated_at, so it narrows the scan through
-	// its index.
-	res := r.db.WithContext(ctx).Exec(`
+	// its index. The rows come back for the audit trail; the payload is left
+	// out, as nothing records it.
+	var failed []models.EventDelivery
+	err := r.db.WithContext(ctx).Raw(`
   UPDATE event_deliveries SET status = ?, last_error = ?, claimed_until = NULL, updated_at = NOW()
-  WHERE status = ? AND created_at < ? AND updated_at < ? AND (claimed_until IS NULL OR claimed_until < NOW())`,
-		models.EventDeliveryFailed, reason, models.EventDeliveryPending, cutoff, cutoff)
-	return res.RowsAffected, res.Error
+  WHERE status = ? AND created_at < ? AND updated_at < ? AND (claimed_until IS NULL OR claimed_until < NOW())
+  RETURNING id, ou_id, destination_id, subscription_ids, event_id, event_type, event_scope, project_name,
+    agent_name, environment, status, attempts, response_code, monitor_alert_id, created_at, updated_at`,
+		models.EventDeliveryFailed, reason, models.EventDeliveryPending, cutoff, cutoff).Scan(&failed).Error
+	return failed, err
 }
 
 func (r *eventRepository) PruneDeliveries(ctx context.Context, cutoff time.Time) (int64, error) {

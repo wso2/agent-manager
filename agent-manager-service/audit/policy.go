@@ -364,6 +364,17 @@ var actionOverrides = map[string]Action{
 	"PUT /orgs/{orgName}/identities/users/{userID}":    "user:update",
 	"DELETE /orgs/{orgName}/identities/users/{userID}": "user:delete",
 
+	// Roles and groups under per-environment agent identities, gated by the
+	// agent-identity scopes. They are privileges, not an agent's credential,
+	// so they are named as roles and groups (identity class, and a create's
+	// response names what it made).
+	"POST /orgs/{orgName}/environments/{envName}/agent-identities/roles":              "agent-identity-role:create",
+	"PUT /orgs/{orgName}/environments/{envName}/agent-identities/roles/{roleID}":      "agent-identity-role:update",
+	"DELETE /orgs/{orgName}/environments/{envName}/agent-identities/roles/{roleID}":   "agent-identity-role:delete",
+	"POST /orgs/{orgName}/environments/{envName}/agent-identities/groups":             "agent-identity-group:create",
+	"PUT /orgs/{orgName}/environments/{envName}/agent-identities/groups/{groupID}":    "agent-identity-group:update",
+	"DELETE /orgs/{orgName}/environments/{envName}/agent-identities/groups/{groupID}": "agent-identity-group:delete",
+
 	// Per-environment agent identities, all gated by agent-identity:update.
 	"POST /orgs/{orgName}/environments/{envName}/agent-identities/groups/{groupID}/members/add":      "agent-identity:add-group-member",
 	"POST /orgs/{orgName}/environments/{envName}/agent-identities/groups/{groupID}/members/remove":   "agent-identity:remove-group-member",

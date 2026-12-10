@@ -188,8 +188,8 @@ func newDispatcherFixture(t *testing.T) *dispatcherFixture {
 		},
 		ClaimDeliveryFunc:   func(context.Context, uuid.UUID, time.Duration) (bool, error) { return true, nil },
 		PruneDeliveriesFunc: func(context.Context, time.Time) (int64, error) { return 0, nil },
-		FailStaleDeliveriesFunc: func(context.Context, time.Time, string) (int64, error) {
-			return 0, nil
+		FailStaleDeliveriesFunc: func(context.Context, time.Time, string) ([]models.EventDelivery, error) {
+			return nil, nil
 		},
 	}
 	resolver := NewEventDestinationService(f.repo, eventdestinations.NewRegistry(f.driver), testEventKey, discardSlog())
@@ -787,12 +787,12 @@ func TestEventDispatcherPruneFailsLostDeliveries(t *testing.T) {
 	now := time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC)
 	f.dispatcher.now = func() time.Time { return now }
 	var order []string
-	f.repo.FailStaleDeliveriesFunc = func(_ context.Context, cutoff time.Time, reason string) (int64, error) {
+	f.repo.FailStaleDeliveriesFunc = func(_ context.Context, cutoff time.Time, reason string) ([]models.EventDelivery, error) {
 		order = append(order, "fail")
 		assert.Equal(t, now.Add(-eventDeliveryLostAfter), cutoff)
 		assert.Greater(t, eventDeliveryLostAfter, eventRetryBackoff[len(eventRetryBackoff)-1]+eventDeliveryClaim)
 		assert.NotEmpty(t, reason)
-		return 2, nil
+		return []models.EventDelivery{{OUID: "ou-1", DestinationID: uuid.New()}, {OUID: "ou-1", DestinationID: uuid.New()}}, nil
 	}
 	f.repo.PruneDeliveriesFunc = func(_ context.Context, cutoff time.Time) (int64, error) {
 		order = append(order, "prune")
@@ -805,9 +805,9 @@ func TestEventDispatcherPruneFailsLostDeliveries(t *testing.T) {
 
 	// A failure to fail lost deliveries does not stop pruning.
 	order = nil
-	f.repo.FailStaleDeliveriesFunc = func(context.Context, time.Time, string) (int64, error) {
+	f.repo.FailStaleDeliveriesFunc = func(context.Context, time.Time, string) ([]models.EventDelivery, error) {
 		order = append(order, "fail")
-		return 0, errors.New("db down")
+		return nil, errors.New("db down")
 	}
 	f.dispatcher.prune(context.Background())
 	assert.Equal(t, []string{"fail", "prune"}, order)

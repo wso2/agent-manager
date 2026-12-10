@@ -494,6 +494,9 @@ const (
 	eventSkipUnsubscribed = "unsubscribed"
 	// The destination was deleted before the event was sent.
 	eventSkipDestinationDeleted = "destination-deleted"
+	// Not a skip: the delivery's job was lost, and prune failed it (the
+	// "reason" of a failed delivery).
+	eventDeliveryLost = "lost"
 )
 
 // recordEventDelivery records the end of a delivery: the event left the
@@ -510,7 +513,8 @@ func recordEventDelivery(
 // recordEventDeliveryEnd is recordEventDelivery with the reason a delivery was
 // skipped: the platform stopped sending an event, perhaps after failed
 // attempts, and without this record the trail showed neither the attempts nor
-// that the event was never delivered. dest may hold only its id (a deleted
+// that the event was never delivered. It is also the reason a failed delivery
+// was lost (eventDeliveryLost). dest may hold only its id (a deleted
 // destination).
 func recordEventDeliveryEnd(
 	ctx context.Context, delivery *models.EventDelivery, dest *models.EventDestination,
@@ -533,8 +537,9 @@ func recordEventDeliveryEnd(
 	if dest.Kind != "" {
 		opts = append(opts, audit.Detail("destinationKind", dest.Kind))
 	}
-	// A skipped delivery sends nothing, so it has no reply status.
-	if status != models.EventDeliverySkipped {
+	// A skipped delivery sends nothing, so it has no reply status, and a lost
+	// one has one only if an attempt got a reply.
+	if status != models.EventDeliverySkipped && (skipReason != eventDeliveryLost || statusCode != 0) {
 		opts = append(opts, audit.Detail("statusCode", statusCode))
 	}
 	if delivery.ProjectName != "" {
@@ -553,6 +558,41 @@ func recordEventDeliveryEnd(
 		opts = append(opts, audit.OutcomeOpt(audit.OutcomeFailure))
 	}
 	audit.Record(ctx, audit.ActionSystemEventDelivery, opts...)
+}
+
+// recordLostDeliveries records the end of each delivery prune failed because
+// its job was lost: without it the trail never shows how those ended. The
+// destinations are read for their names and kinds, one query per org; one that
+// cannot be read, or is gone, is known by its id alone.
+func (d *eventDispatcher) recordLostDeliveries(ctx context.Context, lost []models.EventDelivery) {
+	byOrg := map[string][]uuid.UUID{}
+	for _, delivery := range lost {
+		byOrg[delivery.OUID] = append(byOrg[delivery.OUID], delivery.DestinationID)
+	}
+	known := map[uuid.UUID]*models.EventDestination{}
+	for ouID, ids := range byOrg {
+		dests, err := d.repo.DestinationsByID(ctx, ouID, ids)
+		if err != nil {
+			d.logger.Warn("Could not read the destinations of lost event deliveries", "ouID", ouID, "error", err)
+			continue
+		}
+		for i := range dests {
+			known[dests[i].ID] = &dests[i]
+		}
+	}
+	for i := range lost {
+		delivery := &lost[i]
+		dest := known[delivery.DestinationID]
+		if dest == nil {
+			dest = &models.EventDestination{ID: delivery.DestinationID}
+		}
+		statusCode := 0
+		if delivery.ResponseCode != nil {
+			statusCode = *delivery.ResponseCode
+		}
+		recordEventDeliveryEnd(ctx, delivery, dest, models.EventDeliveryFailed, delivery.Attempts, statusCode,
+			eventDeliveryLost)
+	}
 }
 
 // recordDeliveryOfDeletedDestination records a queued delivery whose
@@ -623,10 +663,11 @@ func (d *eventDispatcher) pruneLoop(ctx context.Context) {
 // prune fails deliveries whose jobs were lost, so the log does not show
 // them in progress until they age out, and deletes history past retention.
 func (d *eventDispatcher) prune(ctx context.Context) {
-	if n, err := d.repo.FailStaleDeliveries(ctx, d.now().Add(-eventDeliveryLostAfter), eventDeliveryLostError); err != nil {
+	if lost, err := d.repo.FailStaleDeliveries(ctx, d.now().Add(-eventDeliveryLostAfter), eventDeliveryLostError); err != nil {
 		d.logger.Error("Failed to fail lost event deliveries", "error", err)
-	} else if n > 0 {
-		d.logger.Warn("Failed event deliveries whose jobs were lost", "count", n)
+	} else if len(lost) > 0 {
+		d.logger.Warn("Failed event deliveries whose jobs were lost", "count", len(lost))
+		d.recordLostDeliveries(ctx, lost)
 	}
 	days := max(d.cfg.DeliveryRetentionDays, 1)
 	cutoff := d.now().Add(-time.Duration(days) * 24 * time.Hour)

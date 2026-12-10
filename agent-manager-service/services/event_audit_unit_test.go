@@ -352,3 +352,56 @@ func TestEventDispatcher_MissingDeliveryRowAloneIsNotASkip(t *testing.T) {
 
 	assert.Empty(t, rec.events, "the destination is still there; nothing says the event was never delivered")
 }
+
+// A delivery prune fails because its job was lost is recorded as failed, with
+// reason lost: otherwise the trail never shows how it ended. The destination
+// is named when it can be read and known by its id when it is gone, and a
+// reply status is recorded only if an attempt got one.
+func TestEventDispatcher_LostDeliveriesAreRecordedWhenPruneFailsThem(t *testing.T) {
+	f := newDispatcherFixture(t)
+	dest := f.destination(models.DestinationAvailableAll)
+	gone := uuid.New()
+	alert := uuid.New()
+	replied := http.StatusBadGateway
+	f.repo.FailStaleDeliveriesFunc = func(context.Context, time.Time, string) ([]models.EventDelivery, error) {
+		return []models.EventDelivery{
+			{
+				OUID: dest.OUID, DestinationID: dest.ID, EventID: "evt-1", EventType: "agent.deployed",
+				EventScope: "agent", ProjectName: "payments", AgentName: "refund-agent", Environment: "dev",
+				SubscriptionIDs: []string{"s1"}, Attempts: 2, ResponseCode: &replied, Status: models.EventDeliveryFailed,
+			},
+			{
+				OUID: dest.OUID, DestinationID: gone, EventID: "evt-2", EventType: "monitor.alert.fired",
+				EventScope: "agent", MonitorAlertID: &alert, Status: models.EventDeliveryFailed,
+			},
+		}, nil
+	}
+	rec := &shadowAuditRecorder{}
+	f.dispatcher.prune(audit.WithRecorder(context.Background(), rec))
+
+	require.Len(t, rec.events, 2)
+	byEvent := map[string]audit.Event{}
+	for _, e := range rec.events {
+		assert.Equal(t, audit.ActionSystemEventDelivery, e.Action)
+		assert.Equal(t, audit.OutcomeFailure, e.Outcome)
+		assert.Equal(t, dest.OUID, e.OUID, "the org-scoped audit API finds it")
+		assert.Equal(t, models.EventDeliveryFailed, e.Details["status"])
+		assert.Equal(t, "lost", e.Details["reason"])
+		assertShadowRecordSafe(t, e)
+		byEvent[fmt.Sprint(e.Details["eventId"])] = e
+	}
+	named := byEvent["evt-1"]
+	assert.Equal(t, dest.ID.String(), named.ResourceID)
+	assert.Equal(t, dest.Name, named.ResourceName)
+	assert.Equal(t, dest.Kind, named.Details["destinationKind"])
+	assert.Equal(t, 2, named.Details["attempts"])
+	assert.Equal(t, http.StatusBadGateway, named.Details["statusCode"])
+	assert.Equal(t, "payments", named.ProjectName)
+	assert.Equal(t, "dev", named.Environment)
+
+	unknown := byEvent["evt-2"]
+	assert.Equal(t, gone.String(), unknown.ResourceID)
+	assert.NotContains(t, unknown.Details, "destinationKind", "a deleted destination is known by its id")
+	assert.NotContains(t, unknown.Details, "statusCode", "no attempt got a reply")
+	assert.Equal(t, true, unknown.Details["monitorAlert"])
+}

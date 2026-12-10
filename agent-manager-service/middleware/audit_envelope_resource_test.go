@@ -293,3 +293,64 @@ func TestResponseIdentityPrefersUUIDAndFallsBackToHandle(t *testing.T) {
 	assert.Empty(t, id)
 	assert.Empty(t, name)
 }
+
+func TestEnvelopeNamesTheObjectOfABareIDByItsCollection(t *testing.T) {
+	// {id} carries no noun of its own; the collection before it (llm-proxies)
+	// says it is the proxy the deployment action is on, not the deployment.
+	e := serveRouted(t, "DELETE /orgs/{orgName}/projects/{projName}/llm-proxies/{id}/deployments/{deploymentId}",
+		rbac.LLMProxyUpdate, http.MethodDelete, "/orgs/acme/projects/p1/llm-proxies/px-1/deployments/dep-9", "",
+		writeJSON(http.StatusNoContent, ""))
+
+	assert.Equal(t, audit.Action("llm-proxy:delete-deployment"), e.Action)
+	assert.Equal(t, "llm-proxy", e.ResourceType)
+	assert.Equal(t, "px-1", e.ResourceID)
+	assert.Contains(t, e.Details["pathParams"], "deploymentId=dep-9")
+}
+
+func TestEnvelopeDoesNotNameTheParentOfABareIDAsTheObject(t *testing.T) {
+	// The {id} is the provider; the action is on one of its keys, which the
+	// route does not name, so no resource is named rather than the wrong one.
+	e := serveRouted(t, "POST /orgs/{orgName}/llm-providers/{id}/api-keys", rbac.LLMProviderUpdate,
+		http.MethodPost, "/orgs/acme/llm-providers/aud-openai/api-keys", `{"name":"k1"}`,
+		writeJSON(http.StatusCreated, `{"name":"k1","apiKey":"secret-value"}`))
+
+	assert.Equal(t, audit.Action("api-key:create"), e.Action)
+	assert.Empty(t, e.ResourceID)
+	assert.Contains(t, e.Details["pathParams"], "id=aud-openai")
+}
+
+func TestBareIDNoun(t *testing.T) {
+	for _, tc := range []struct{ path, param, want string }{
+		{"/orgs/{orgName}/projects/{projName}/llm-proxies/{id}/deployments", "id", "proxy"},
+		{"/orgs/{orgName}/llm-providers/{id}/api-keys", "id", "provider"},
+		{"/orgs/{orgName}/agents/{id}", "id", "agent"},
+		{"/{id}", "id", "id"},
+		{"/orgs/{orgName}/agents/{agentName}", "agentName", "agentName"},
+	} {
+		assert.Equal(t, tc.want, bareIDNoun(tc.path, tc.param), tc.path)
+	}
+}
+
+func TestEnvelopeNamesAnAgentIdentityRoleItCreated(t *testing.T) {
+	// A role under agent identities is not an agent identity credential: its
+	// create is recorded as agent-identity-role:create and names the role.
+	e := serveRouted(t, "POST /orgs/{orgName}/environments/{envName}/agent-identities/roles", rbac.AgentIdentityCreate,
+		http.MethodPost, "/orgs/acme/environments/dev/agent-identities/roles", `{"name":"readers"}`,
+		writeJSON(http.StatusCreated, `{"id":"8a1c3e52-1f0d-4a8e-9a39-0d2b6f1c7e11","name":"readers"}`))
+
+	assert.Equal(t, audit.Action("agent-identity-role:create"), e.Action)
+	assert.Equal(t, audit.ClassIdentity, e.ActionClass)
+	assert.Equal(t, "agent-identity-role", e.ResourceType)
+	assert.Equal(t, "8a1c3e52-1f0d-4a8e-9a39-0d2b6f1c7e11", e.ResourceID)
+	assert.Equal(t, "readers", e.ResourceName)
+}
+
+func TestEnvelopeNamesAnAgentIdentityGroupOnItsRoute(t *testing.T) {
+	e := serveRouted(t, "DELETE /orgs/{orgName}/environments/{envName}/agent-identities/groups/{groupID}",
+		rbac.AgentIdentityDelete, http.MethodDelete, "/orgs/acme/environments/dev/agent-identities/groups/g-7", "",
+		writeJSON(http.StatusNoContent, ""))
+
+	assert.Equal(t, audit.Action("agent-identity-group:delete"), e.Action)
+	assert.Equal(t, "agent-identity-group", e.ResourceType)
+	assert.Equal(t, "g-7", e.ResourceID)
+}

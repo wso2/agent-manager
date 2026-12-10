@@ -256,7 +256,7 @@ func (s *shadowAgentService) CreateConnection(ctx context.Context, ouID string, 
 	}
 	// A source host or an uploaded inventory stores no secret, so creating
 	// one changes none.
-	attempt, err := audit.Begin(ctx, audit.ActionShadowConnectionCreate,
+	attempt, err := audit.BeginCreate(ctx, audit.ActionShadowConnectionCreate,
 		connectionAuditOpts(ouID, c, spec.HoldsCredential())...)
 	if err != nil {
 		return nil, err

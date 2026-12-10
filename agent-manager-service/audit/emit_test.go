@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"reflect"
 	"testing"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -82,6 +83,27 @@ func TestNewEventReadsActorFromTokenClaims(t *testing.T) {
 	}
 	if e.AuthMethod != "jwt-bearer" {
 		t.Errorf("AuthMethod = %q", e.AuthMethod)
+	}
+}
+
+// A client-credentials token (a scan or build token) is the client's own: its
+// subject is its client id. It is a service, also where a route refuses it
+// before a handler could say so. A user's token names a client too, but its
+// subject is the user.
+func TestNewEventTypesAClientCredentialsCallerAsAService(t *testing.T) {
+	svc := newEvent(jwtassertion.ContextWithTokenClaims(context.Background(), &jwtassertion.TokenClaims{
+		Sub: "amp-shadow-scan-client", ClientID: "amp-shadow-scan-client", OuId: "ou-1",
+	}), "shadow-scan:create")
+	if svc.ActorType != ActorService || svc.ActorID != "amp-shadow-scan-client" || svc.AuthMethod != "client-credentials" {
+		t.Errorf("client token actor = %q/%q/%q, want service/amp-shadow-scan-client/client-credentials",
+			svc.ActorType, svc.ActorID, svc.AuthMethod)
+	}
+
+	user := newEvent(jwtassertion.ContextWithTokenClaims(context.Background(), &jwtassertion.TokenClaims{
+		Sub: "alice@example.com", ClientID: "amp-console-client", OuId: "ou-1",
+	}), "shadow-scan:create")
+	if user.ActorType != ActorUser || user.AuthMethod != "jwt-bearer" {
+		t.Errorf("user token actor = %q/%q, want user/jwt-bearer", user.ActorType, user.AuthMethod)
 	}
 }
 
@@ -374,4 +396,62 @@ func TestCompleteOnNilAttemptIsSafe(t *testing.T) {
 	// crash the process on the deferred Complete.
 	var attempt *Attempt
 	attempt.Complete(context.Background(), nil)
+}
+
+// A create names its object by id only once the object is stored: a create
+// refused (its name taken) leaves no record naming an id that never existed.
+func TestBeginCreateRecordsTheIDOnlyOfAStoredObject(t *testing.T) {
+	ctx, sink, rec := recordingCtx(t)
+
+	failed, err := BeginCreate(ctx, "event-destination:create", ResourceNamed("event-destination", "gen-1", "hook"))
+	if err != nil {
+		t.Fatalf("BeginCreate: %v", err)
+	}
+	failed.Complete(ctx, errors.New("an event destination with this name already exists"))
+	stored, err := BeginCreate(ctx, "event-destination:create", ResourceNamed("event-destination", "gen-2", "hook-2"))
+	if err != nil {
+		t.Fatalf("BeginCreate: %v", err)
+	}
+	stored.Complete(ctx, nil)
+
+	if err := rec.Close(context.Background()); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	events := sink.Events()
+	if len(events) != 4 {
+		t.Fatalf("recorded %d events, want two intents and two outcomes", len(events))
+	}
+	// Complete is asynchronous, so the records are matched, not read in order.
+	got := map[string]string{}
+	for _, e := range events {
+		got[e.ResourceName+"/"+string(e.Outcome)] = e.ResourceID
+	}
+	want := map[string]string{
+		"hook/" + string(OutcomeUnknown): "", "hook/" + string(OutcomeFailure): "",
+		"hook-2/" + string(OutcomeUnknown): "", "hook-2/" + string(OutcomeSuccess): "gen-2",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("resource ids by name/outcome = %v, want %v", got, want)
+	}
+}
+
+// A handler's annotation does not put the generated id back on a failed create.
+func TestBeginCreateFailureIgnoresTheAnnotatedID(t *testing.T) {
+	ctx, sink, rec := recordingCtx(t)
+	ctx, _ = NewRequestScope(ctx)
+	Annotate(ctx, "event-destination", "gen-1", "hook")
+
+	attempt, err := BeginCreate(ctx, "event-destination:create", ResourceNamed("event-destination", "gen-1", "hook"))
+	if err != nil {
+		t.Fatalf("BeginCreate: %v", err)
+	}
+	attempt.Complete(ctx, errors.New("name taken"))
+	if err := rec.Close(context.Background()); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	for _, e := range sink.Events() {
+		if e.ResourceID != "" {
+			t.Errorf("%s record names id %q of an object never stored", e.Outcome, e.ResourceID)
+		}
+	}
 }

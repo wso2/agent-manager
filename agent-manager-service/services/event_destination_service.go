@@ -271,7 +271,7 @@ func (s *eventDestinationService) Create(
 		Projects:        in.Projects,
 		CreatedBy:       audit.BuildEvent(ctx, audit.ActionEventDestinationCreate).ActorID,
 	}
-	attempt, err := audit.Begin(ctx, audit.ActionEventDestinationCreate, s.auditOpts(ouID, d, driver)...)
+	attempt, err := audit.BeginCreate(ctx, audit.ActionEventDestinationCreate, s.auditOpts(ouID, d, driver)...)
 	if err != nil {
 		return nil, "", err
 	}

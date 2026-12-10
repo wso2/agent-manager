@@ -211,7 +211,8 @@ func formatPathParams(params []pathParam) []string {
 // "llm-provider:create"), the vocabulary the semantic records use, and the id
 // must name an object of that type, or the record names none:
 //   - the last path parameter that identifies the action's resource
-//     (pathParamNamesResource), which for a route on a child of it, such as
+//     (pathParamNamesResource; a bare {id} by the collection before it, see
+//     bareIDNoun), which for a route on a child of it, such as
 //     gateway:assign-environment on .../gateways/{gatewayID}/environments/{envID},
 //     is the gateway and not the environment;
 //   - for a create that succeeded, the object the response returned, when no
@@ -225,7 +226,7 @@ func formatPathParams(params []pathParam) []string {
 func envelopeResource(meta audit.RouteMeta, params []pathParam, rec *responseRecorder) (kind, id, name string) {
 	kind, verb, _ := strings.Cut(string(meta.Action), ":")
 	for i := len(params) - 1; i >= 0; i-- {
-		if pathParamNamesResource(params[i].name, kind) {
+		if pathParamNamesResource(bareIDNoun(meta.Path, params[i].name), kind) {
 			id = audit.MaskSecretShaped(params[i].value)
 			break
 		}
@@ -253,6 +254,33 @@ func envelopeResource(meta audit.RouteMeta, params []pathParam, rec *responseRec
 		return "", "", ""
 	}
 	return kind, id, name
+}
+
+// bareIDNoun returns what a parameter named just "id" stands for: the head noun
+// of the collection segment before it ("proxy" of ".../llm-proxies/{id}"). A
+// bare id has no noun of its own to match the action's resource against. Any
+// other parameter is returned as it is.
+func bareIDNoun(path, param string) string {
+	if param != "id" {
+		return param
+	}
+	i := strings.Index(path, "/{id}")
+	if i <= 0 {
+		return param
+	}
+	seg := path[strings.LastIndex(path[:i], "/")+1 : i]
+	if b, ok := strings.CutSuffix(seg, "ies"); ok {
+		seg = b + "y"
+	} else {
+		seg = strings.TrimSuffix(seg, "s")
+	}
+	if j := strings.LastIndex(seg, "-"); j >= 0 {
+		seg = seg[j+1:]
+	}
+	if seg == "" || strings.HasPrefix(seg, "{") {
+		return param
+	}
+	return seg
 }
 
 // pathParamAliases maps a parameter's base name to the resource segment it
