@@ -343,8 +343,10 @@ func TestAGRoutesMCPProxyDeleteProjectProxy(t *testing.T) {
 		agCreateMCPProxy(t, a, "orphan")
 		proxyID := agMoveProxyToProject(t, a, "orphan", uuid.NewString())
 		artifacts := agArtifactsOfProxy(t, a, proxyID)
+		rec := a.do(http.MethodGet, "/mcp-proxies/orphan", nil)
+		require.Equal(t, http.StatusInternalServerError, rec.Code, "only a delete loads a proxy without its project: %s", rec.Body.String())
 
-		rec := a.do(http.MethodDelete, "/mcp-proxies/orphan", nil)
+		rec = a.do(http.MethodDelete, "/mcp-proxies/orphan", nil)
 		require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
 		for table, n := range agRowsOfProxy(t, a, artifacts) {
 			assert.Zero(t, n, "%s keeps no row of the deleted proxy", table)

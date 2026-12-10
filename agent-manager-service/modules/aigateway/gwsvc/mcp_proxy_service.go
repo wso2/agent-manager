@@ -643,7 +643,7 @@ func (s *MCPProxyService) Delete(ctx context.Context, orgUUID, proxyID string) e
 		return httpx.ErrInvalidInput
 	}
 
-	proxy, err := s.repo.GetByHandle(ctx, handle, orgUUID)
+	proxy, err := s.repo.GetByHandle(gwmodels.LoadingToDelete(ctx), handle, orgUUID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return gwerr.ErrMCPProxyNotFound
