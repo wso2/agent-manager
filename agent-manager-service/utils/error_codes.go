@@ -47,4 +47,13 @@ const (
 	ErrCodeLLMProxyNotFound        = "LLM_PROXY_NOT_FOUND"
 	ErrCodeArtifactNotFound        = "ARTIFACT_NOT_FOUND"
 	ErrCodeAgentConfigNotFound     = "AGENT_CONFIG_NOT_FOUND"
+	ErrCodeTemplateNotFound        = "LLM_PROVIDER_TEMPLATE_NOT_FOUND"
+	ErrCodeTemplateAlreadyExists   = "LLM_PROVIDER_TEMPLATE_ALREADY_EXISTS"
+	// ErrCodeTemplateReadOnly: a built-in LLM provider template cannot be changed, deleted or shadowed.
+	ErrCodeTemplateReadOnly = "TEMPLATE_READ_ONLY"
+	// ErrCodeTemplateInUse: an LLM provider template providers use cannot be deleted.
+	ErrCodeTemplateInUse = "TEMPLATE_IN_USE"
+	// ErrCodeMCPServerNotFound and ErrCodeMCPServerAlreadyExists: no MCP server with the handle, or one already.
+	ErrCodeMCPServerNotFound      = "MCP_SERVER_NOT_FOUND"
+	ErrCodeMCPServerAlreadyExists = "MCP_SERVER_ALREADY_EXISTS"
 )

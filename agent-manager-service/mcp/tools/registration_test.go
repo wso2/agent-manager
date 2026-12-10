@@ -57,6 +57,8 @@ func TestToolPermissionsMatchSpecs(t *testing.T) {
 		ProjectToolset:     mock,
 		AgentToolset:       mock,
 		EnvironmentToolset: mock,
+		LLMProviderToolset: mock,
+		MCPServerToolset:   mock,
 	}
 	server := gomcp.NewServer(&gomcp.Implementation{Name: "t", Version: "0"}, nil)
 	reg := toolsets.register(server)

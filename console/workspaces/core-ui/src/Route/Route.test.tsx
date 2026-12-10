@@ -52,7 +52,7 @@ vi.mock("@agent-management-platform/auth", async (importOriginal) => ({
 // Stable like a real query result: a new object per render would loop the
 // manifest effect in PluginActivators.
 const uiManifest = vi.hoisted(() => ({
-  data: { pages: [] as string[] },
+  data: { modules: [] as string[] },
   isError: false,
   isPending: false,
 }));
@@ -67,7 +67,7 @@ vi.mock("@agent-management-platform/api-client", async (importOriginal) => ({
     mocks.pageViews.push(pathname);
   },
   useSessionAnalytics: () => {},
-  useUIManifest: () => uiManifest,
+  useRuntimeConfig: () => uiManifest,
 }));
 
 // The real layout has its own tests; here it only has to render the page.

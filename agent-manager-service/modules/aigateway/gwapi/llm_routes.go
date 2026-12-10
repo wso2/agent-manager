@@ -23,33 +23,23 @@ import (
 
 // RegisterLLMRoutes registers all LLM-related routes
 func RegisterLLMRoutes(rr Router, ctrl gwctl.LLMController) {
-	// LLM Provider Templates
-	rr.HandleFuncWithValidationAndAuthz("POST /llm-provider-templates", gwperm.LLMProviderTemplateCreate,
-		rr.Track("amp.connections.create-llm-provider.template", actionDims("created-provider-template"), ctrl.CreateLLMProviderTemplate))
-	rr.HandleFuncWithValidationAndAuthz("GET /llm-provider-templates", gwperm.LLMProviderTemplateRead, ctrl.ListLLMProviderTemplates)
-	rr.HandleFuncWithValidationAndAuthz("GET /llm-provider-templates/{templateId}", gwperm.LLMProviderTemplateRead, ctrl.GetLLMProviderTemplate)
-	rr.HandleFuncWithValidationAndAuthz("PUT /llm-provider-templates/{templateId}", gwperm.LLMProviderTemplateUpdate,
-		rr.Track("amp.connections.create-llm-provider.template", actionDims("updated-provider-template"), ctrl.UpdateLLMProviderTemplate))
-	rr.HandleFuncWithValidationAndAuthz("DELETE /llm-provider-templates/{templateId}", gwperm.LLMProviderTemplateDelete,
-		rr.Track("amp.connections.create-llm-provider.template", actionDims("deleted-provider-template"), ctrl.DeleteLLMProviderTemplate))
-
-	registerLLMProviderRoutes(rr, ctrl)
-	rr.HandleFuncWithValidationAndAuthz("GET /llm-providers/policies", gwperm.LLMProviderRead, ctrl.ListAvailableLLMPolicies)
-	rr.HandleFuncWithValidationAndAuthz("GET /llm-providers/{providerId}/consumers", gwperm.LLMProviderRead, ctrl.ListLLMProviderConsumers)
-
+	registerLLMProviderGatewayRoutes(rr, ctrl)
 	registerLLMProxyRoutes(rr, ctrl)
 }
 
-// registerLLMProviderRoutes mounts the provider documents. Catalog membership is spec.inCatalog on the PUT.
-func registerLLMProviderRoutes(rr Router, ctrl gwctl.LLMController) {
-	rr.HandleFuncWithValidationAndAuthz("POST /llm-providers", gwperm.LLMProviderCreate,
-		rr.Track("amp.connections.create-llm-provider", actionDims("created-llm-provider"), ctrl.CreateLLMProvider))
-	rr.HandleFuncWithValidationAndAuthz("GET /llm-providers", gwperm.LLMProviderRead, ctrl.ListLLMProviders)
-	rr.HandleFuncWithValidationAndAuthz("GET /llm-providers/{providerId}", gwperm.LLMProviderRead, ctrl.GetLLMProvider)
-	rr.HandleFuncWithValidationAndAuthz("PUT /llm-providers/{providerId}", gwperm.LLMProviderUpdate,
-		rr.Track("amp.connections.create-llm-provider", actionDims("updated-llm-provider"), ctrl.UpdateLLMProvider))
-	rr.HandleFuncWithValidationAndAuthz("DELETE /llm-providers/{providerId}", gwperm.LLMProviderDelete,
-		rr.Track("amp.connections.create-llm-provider", actionDims("deleted-llm-provider"), ctrl.DeleteLLMProvider))
+// registerLLMProviderGatewayRoutes mounts the gateway's parts of the core's LLM provider templates and providers.
+func registerLLMProviderGatewayRoutes(rr Router, ctrl gwctl.LLMController) {
+	rr.HandleFuncWithValidationAndAuthz("GET /llm-provider-templates/{templateId}/gateway-config", gwperm.LLMProviderGatewayRead,
+		ctrl.GetLLMProviderTemplateGatewayConfig)
+	rr.HandleFuncWithValidationAndAuthz("PUT /llm-provider-templates/{templateId}/gateway-config", gwperm.LLMProviderGatewayUpdate,
+		ctrl.UpdateLLMProviderTemplateGatewayConfig)
+
+	rr.HandleFuncWithValidationAndAuthz("GET /llm-providers/{providerId}/gateway-config", gwperm.LLMProviderGatewayRead,
+		ctrl.GetLLMProviderGatewayConfig)
+	rr.HandleFuncWithValidationAndAuthz("PUT /llm-providers/{providerId}/gateway-config", gwperm.LLMProviderGatewayUpdate,
+		rr.Track("amp.connections.create-llm-provider", actionDims("updated-llm-provider"), ctrl.UpdateLLMProviderGatewayConfig))
+	rr.HandleFuncWithValidationAndAuthz("GET /llm-providers/policies", gwperm.LLMProviderGatewayRead, ctrl.ListAvailableLLMPolicies)
+	rr.HandleFuncWithValidationAndAuthz("GET /llm-providers/{providerId}/consumers", gwperm.LLMProviderGatewayRead, ctrl.ListLLMProviderConsumers)
 }
 
 // registerLLMProxyRoutes mounts the proxy documents; a create takes its project from the metadata project-id annotation, the rest from ?project=.

@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 const modules = vi.hoisted(() => ({ installed: new Set(["ai-gateway"]) }));
 vi.mock("@agent-management-platform/views", () => ({
@@ -34,12 +34,15 @@ vi.mock("../apis/mcp-proxies", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   createMCPProxy: vi.fn(),
   deleteMCPProxy: vi.fn(),
-  fetchMCPProxyServerInfo: vi.fn(),
   getMCPProxy: vi.fn(),
   getProjectMCPProxy: vi.fn(),
   listMCPProxies: vi.fn(),
   updateMCPProxy: vi.fn(),
   listAvailableMCPPolicies: vi.fn(),
+}));
+vi.mock("../../acp-core/apis/mcp-servers", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  getMCPServer: vi.fn(),
 }));
 vi.mock("../apis/mcp-proxy-scopes", async (importOriginal) => ({
   // The document conversions stay real; only the requests are mocked.
@@ -52,11 +55,12 @@ vi.mock("../apis/mcp-proxy-scopes", async (importOriginal) => ({
 
 import * as proxiesApi from "../apis/mcp-proxies";
 import * as scopesApi from "../apis/mcp-proxy-scopes";
+import * as serversApi from "../../acp-core/apis/mcp-servers";
+import { cleanupHooks, flush, renderHook } from "../../test-utils/query-hooks";
 import { describeMutationHooks, describeQueryHooks } from "../../test-utils/hook-cases";
 import {
   useCreateMCPProxy,
   useDeleteMCPProxy,
-  useFetchMCPProxyServerInfo,
   useGetMCPProxy,
   useGetProjectMCPProxy,
   useListMCPProxies,
@@ -137,7 +141,6 @@ const SEEDED = {
 
 const body = { id: "orders", name: "Orders MCP", version: "v1.0", context: "/orders" };
 const scope = { ...proxy, scopeAction: "read" };
-const probe = new AbortController();
 
 describeMutationHooks("MCP proxy mutations", SEEDED, [
   {
@@ -157,11 +160,6 @@ describeMutationHooks("MCP proxy mutations", SEEDED, [
     variables: proxy, args: [proxy], invalidates: ["proxies"],
   },
   {
-    name: "useFetchMCPProxyServerInfo", use: useFetchMCPProxyServerInfo, api: m.fetchMCPProxyServerInfo,
-    variables: { params: org, body: { url: "u" }, signal: probe.signal },
-    args: [org, { url: "u" }], after: [probe.signal], invalidates: [],
-  },
-  {
     name: "useCreateMCPProxyScope posts a document named by the action", use: useCreateMCPProxyScope,
     api: s.createMCPProxyScope, variables: { params: proxy, body: { action: "read" } },
     args: [proxy, scopesApi.documentFromScopeRequest({ action: "read" } as never)],
@@ -179,3 +177,50 @@ describeMutationHooks("MCP proxy mutations", SEEDED, [
     variables: scope, args: [scope], invalidates: ["scopes"],
   },
 ]);
+
+describe("useGetMCPProxy", () => {
+  afterEach(() => cleanupHooks());
+
+  it("fills each endpoint with what its MCP server serves", async () => {
+    m.getMCPProxy.mockReset().mockResolvedValue({
+      ...doc,
+      spec: { ...doc.spec, mcpServer: "orders-server", endpoints: [{ id: "primary", gateways: ["gw"] }] },
+    } as never);
+    vi.mocked(serversApi.getMCPServer).mockReset().mockResolvedValue({
+      apiVersion: "ai-control-plane.choreolabs.com/v1",
+      kind: "McpServer",
+      metadata: { name: "orders-server" },
+      spec: { displayName: "Orders", upstream: { url: "https://mcp.example" }, tools: [{ name: "lookup" }] },
+    });
+    const { qc } = await renderHook(() => useGetMCPProxy(proxy));
+    await flush();
+    expect(serversApi.getMCPServer).toHaveBeenCalledWith(
+      { orgName: "o", mcpServerId: "orders-server" }, expect.any(Function),
+    );
+    const cached = qc.getQueryData<{ endpoints?: unknown[] }>(["mcp-proxy", proxy]);
+    const endpoint = cached?.endpoints?.[0];
+    expect(endpoint).toMatchObject({
+      id: "primary",
+      upstream: { main: { url: "https://mcp.example" } },
+      capabilities: { tools: [{ name: "lookup" }] },
+    });
+  });
+
+  it("still serves the proxy when its MCP server cannot be read, and says so", async () => {
+    m.getMCPProxy.mockReset().mockResolvedValue({
+      ...doc,
+      spec: { ...doc.spec, mcpServer: "orders-server", endpoints: [{ id: "primary", gateways: ["gw"] }] },
+    } as never);
+    // e.g. mcp_proxy:read without mcp_server:read.
+    vi.mocked(serversApi.getMCPServer).mockReset().mockRejectedValue({ status: 403 });
+    const { qc } = await renderHook(() => useGetMCPProxy(proxy));
+    await flush();
+    expect(qc.getQueryState(["mcp-proxy", proxy])?.status).toBe("success");
+    const cached = qc.getQueryData<{ mcpServerUnreadable?: boolean; endpoints?: unknown[] }>([
+      "mcp-proxy",
+      proxy,
+    ]);
+    expect(cached?.mcpServerUnreadable).toBe(true);
+    expect(cached?.endpoints?.[0]).toEqual({ id: "primary", gateways: ["gw"], placements: [] });
+  });
+});

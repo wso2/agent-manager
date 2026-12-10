@@ -106,7 +106,7 @@ comp("amapi", 300, 330, 820, 240, GREEN, "Agent Manager",
      prod_color=GREEN)
 sub("console", 318, 404, 190, 150,
     "<b>Embedded console</b><br/>served on :9000 with the API<br/>config.js from CONSOLE_* settings<br/>"
-    "pages from GET /api/v1/ui-manifest",
+    "pages follow GET /api/v1/config modules",
     GREEN, "#F2FBF7")
 reg("console", 318, 404, 190, 150)
 reg("core", 520, 404, 226, 150)

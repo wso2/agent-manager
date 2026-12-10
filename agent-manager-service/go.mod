@@ -3,7 +3,6 @@ module github.com/wso2/agent-manager/agent-manager-service
 go 1.26.10
 
 require (
-	github.com/go-gormigrate/gormigrate/v2 v2.1.5
 	github.com/golang-jwt/jwt/v5 v5.3.1
 	github.com/google/uuid v1.6.0
 	github.com/google/wire v0.7.0

@@ -14,9 +14,10 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Validates the MCP proxy lifecycle: discovering a live upstream MCP server,
-// creating a proxy from it (with a single endpoint deployed to the default
-// environment's AI gateway), reading it back by handle, listing, and deleting it.
+// Validates the MCP proxy lifecycle: discovering a live upstream MCP server and
+// registering it as a core MCP server, creating a proxy that fronts it (with a
+// single endpoint deployed to the default environment's AI gateway), reading it
+// back by handle, listing, deleting it, and then deleting the server.
 
 package mcpproxy
 
@@ -38,6 +39,7 @@ var _ = Describe("MCP Proxy Lifecycle", Label("mcp-proxy"), Ordered, func() {
 	var (
 		suffix        string
 		proxyID       string
+		serverID      string
 		gatewayUUID   string
 		gatewayHandle string
 		envUUID       string
@@ -45,7 +47,12 @@ var _ = Describe("MCP Proxy Lifecycle", Label("mcp-proxy"), Ordered, func() {
 
 	BeforeAll(func() {
 		suffix = uuid.New().String()[:8]
-		proxyID = "e2e-test-mcp-proxy-" + suffix
+		proxyID = framework.E2EMCPProxyPrefix + suffix
+		serverID = framework.E2EMCPServerPrefix + suffix
+		DeferCleanup(func(ctx SpecContext) {
+			mcpproxyop.DeleteMCPProxyBestEffort(ctx, Client, proxyID)
+			mcpproxyop.DeleteMCPServerBestEffort(ctx, Client, serverID)
+		})
 	})
 
 	It("should have a running AI gateway", func() {
@@ -54,7 +61,7 @@ var _ = Describe("MCP Proxy Lifecycle", Label("mcp-proxy"), Ordered, func() {
 		Expect(envUUID).NotTo(BeEmpty(), "expected an environment UUID for %s", Cfg.DefaultEnv)
 	})
 
-	It("should discover the upstream MCP server", func() {
+	It("should discover the upstream MCP server and register it", func() {
 		info := mcpproxyop.FetchServerInfo(Default, Client,
 			framework.MCPServerInfoFetchRequest{
 				URL: framework.TestMCPServerURL,
@@ -62,10 +69,28 @@ var _ = Describe("MCP Proxy Lifecycle", Label("mcp-proxy"), Ordered, func() {
 		Expect(len(info.Tools)).To(BeNumerically(">", 0), "expected the everything server to report tools")
 		GinkgoWriter.Printf("Discovered MCP server: %d tools, %d prompts, %d resources\n",
 			len(info.Tools), len(info.Prompts), len(info.Resources))
+
+		server := mcpproxyop.CreateTestMCPServer(Default, Client, serverID)
+		Expect(server.Kind).To(Equal(framework.MCPServerKind))
+		Expect(server.Spec.Upstream.URL).To(Equal(framework.TestMCPServerURL))
+		Expect(server.Spec.Tools).To(HaveLen(len(info.Tools)))
+		Expect(mcpproxyop.GetMCPServer(Default, Client, serverID).Metadata.Name).To(Equal(serverID))
 	})
 
-	It("should create an MCP proxy with an endpoint deployed to the gateway", func() {
-		upstreamURL := framework.TestMCPServerURL
+	It("should refuse a proxy over a server that doesn't exist", func() {
+		ctx := "/" + proxyID
+		framework.CallError(Default, Client, http.MethodPost, "/api/v1/mcp-proxies", framework.MCPProxyDocument{
+			APIVersion: framework.MCPProxyAPIVersion, Kind: framework.MCPProxyKind,
+			Metadata: framework.DocumentMetadata{Name: proxyID},
+			Spec: framework.MCPProxySpec{
+				DisplayName: "E2E MCP Proxy " + suffix, Version: "v1.0", Context: &ctx,
+				McpServer: framework.E2EMCPServerPrefix + "absent-" + suffix,
+				Endpoints: []framework.MCPProxyEndpoint{{ID: "primary", Gateways: []string{gatewayHandle}}},
+			},
+		}, http.StatusBadRequest)
+	})
+
+	It("should create an MCP proxy over the server with an endpoint deployed to the gateway", func() {
 		ctx := "/" + proxyID
 
 		proxy := mcpproxyop.CreateMCPProxy(Default, Client, proxyID,
@@ -73,12 +98,12 @@ var _ = Describe("MCP Proxy Lifecycle", Label("mcp-proxy"), Ordered, func() {
 				DisplayName: "E2E MCP Proxy " + suffix,
 				Version:     "v1.0",
 				Context:     &ctx,
-				// The proxy carries a single endpoint whose upstream + security define the
-				// deployable definition; it is deployed to DefaultEnv's gateway, named by UUID.
+				McpServer:   serverID,
+				// The proxy carries a single endpoint whose security defines the deployable
+				// definition; it is deployed to DefaultEnv's gateway, named by handle.
 				Endpoints: []framework.MCPProxyEndpoint{
 					{
-						ID:       "primary",
-						Upstream: framework.UpstreamConfig{Main: &framework.UpstreamEndpoint{URL: &upstreamURL}},
+						ID: "primary",
 						Security: &framework.SecurityConfig{
 							Enabled: true,
 							APIKey: &framework.SecurityAPIKey{
@@ -100,11 +125,9 @@ var _ = Describe("MCP Proxy Lifecycle", Label("mcp-proxy"), Ordered, func() {
 		Expect(proxy.Metadata.Name).To(Equal(proxyID))
 		Expect(proxy.Spec.DisplayName).To(Equal("E2E MCP Proxy " + suffix))
 		Expect(proxy.Spec.Endpoints).To(HaveLen(1), "expected a single endpoint")
+		Expect(proxy.Spec.McpServer).To(Equal(serverID), "expected the proxy to front its server")
 		endpoint := proxy.Spec.Endpoints[0]
 		Expect(endpoint.ID).To(Equal("primary"))
-		Expect(endpoint.Upstream.Main).NotTo(BeNil(), "expected an upstream in the endpoint")
-		Expect(endpoint.Upstream.Main.URL).NotTo(BeNil())
-		Expect(*endpoint.Upstream.Main.URL).To(Equal(framework.TestMCPServerURL))
 
 		Expect(endpoint.Gateways).To(ContainElement(gatewayHandle), "expected the endpoint deployed to %s, by handle", gatewayHandle)
 		Expect(proxy.Status).NotTo(BeNil(), "expected the placement in status")
@@ -139,7 +162,7 @@ var _ = Describe("MCP Proxy Lifecycle", Label("mcp-proxy"), Ordered, func() {
 	})
 
 	It("should manage the proxy's tool scopes", func() {
-		scopes := fmt.Sprintf("/m/ai-gateway/mcp-proxies/%s/scopes", proxyID)
+		scopes := fmt.Sprintf("/api/v1/mcp-proxies/%s/scopes", proxyID)
 		// A scope is named by metadata.name: the action. Renaming one means delete + create.
 		scopeDoc := func(action, description string, tools []string) framework.MCPProxyScopeDocument {
 			return framework.MCPProxyScopeDocument{
@@ -184,12 +207,23 @@ var _ = Describe("MCP Proxy Lifecycle", Label("mcp-proxy"), Ordered, func() {
 	})
 
 	It("should list the policies an MCP proxy can use", func() {
-		policies := framework.CallObj(Default, Client, http.MethodGet, "/m/ai-gateway/mcp-proxies/policies", nil, http.StatusOK)
+		policies := framework.CallObj(Default, Client, http.MethodGet, "/api/v1/mcp-proxies/policies", nil, http.StatusOK)
 		Expect(policies["count"]).To(BeNumerically(">", 0))
+	})
+
+	It("should refuse to delete the server while the proxy fronts it, naming the proxy", func() {
+		refused := framework.Call(Default, Client, http.MethodDelete, "/api/v1/mcp-servers/"+serverID, nil, http.StatusConflict)
+		Expect(string(refused)).To(ContainSubstring(proxyID))
+		Expect(mcpproxyop.GetMCPServer(Default, Client, serverID).Metadata.Name).To(Equal(serverID))
 	})
 
 	It("should delete the MCP proxy and then return 404", func() {
 		mcpproxyop.DeleteMCPProxy(Default, Client, proxyID)
 		mcpproxyop.GetMCPProxyExpectStatus(Default, Client, proxyID, 404)
+	})
+
+	It("should delete the server once no proxy fronts it", func() {
+		mcpproxyop.DeleteMCPServer(Default, Client, serverID)
+		framework.CallError(Default, Client, http.MethodGet, "/api/v1/mcp-servers/"+serverID, nil, http.StatusNotFound)
 	})
 })

@@ -209,10 +209,10 @@ func TestLLMRoutesAPIKeyNeedsScope(t *testing.T) {
 		opt          reqOpt
 	}{
 		{http.MethodGet, providerKeys, withScopes(scope(gwperm.LLMProxyAPIKeyManage))},
-		{http.MethodPost, providerKeys, withScopes(scope(gwperm.LLMProviderRead))},
-		{http.MethodPut, providerKeys + "/k", withScopes(scope(gwperm.LLMProviderRead))},
-		{http.MethodDelete, providerKeys + "/k", withScopes(scope(gwperm.LLMProviderRead))},
-		{http.MethodGet, proxyKeys(""), withScopes(scope(gwperm.LLMProviderAPIKeyManage))},
+		{http.MethodPost, providerKeys, withScopes(scope(gwperm.LLMProviderGatewayRead))},
+		{http.MethodPut, providerKeys + "/k", withScopes(scope(gwperm.LLMProviderGatewayRead))},
+		{http.MethodDelete, providerKeys + "/k", withScopes(scope(gwperm.LLMProviderGatewayRead))},
+		{http.MethodGet, proxyKeys(""), withScopes(scope(gwperm.LLMProviderGatewayAPIKeyManage))},
 		{http.MethodPost, proxyKeys(""), withScopes(scope(gwperm.LLMProxyRead))},
 		{http.MethodPut, proxyKeys("/k"), withScopes(scope(gwperm.LLMProxyRead))},
 		{http.MethodDelete, proxyKeys("/k"), withScopes(scope(gwperm.LLMProxyRead))},

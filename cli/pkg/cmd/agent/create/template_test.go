@@ -72,8 +72,6 @@ func TestAgentTemplate_DocumentsVariants(t *testing.T) {
 		"dockerfilePath:",
 		"external",
 		"secretRef:",
-		"ai-gateway:",
-		"modelConfig:",
 		"basePath:",
 	} {
 		if !strings.Contains(agentTemplate, want) {

@@ -44,6 +44,7 @@ var _ = Describe("MCP Proxy with External Agent and Policy Enforcement", Label("
 		suffix        string
 		agentName     string
 		proxyID       string
+		serverID      string
 		gatewayHandle string
 		envUUID       string
 
@@ -76,6 +77,12 @@ var _ = Describe("MCP Proxy with External Agent and Policy Enforcement", Label("
 		// Agent names are capped at 25 chars; keep the prefix short.
 		agentName = "e2e-mcp-agent-" + suffix
 		proxyID = "e2e-mcp-inv-proxy-" + suffix
+		serverID = framework.E2EMCPServerPrefix + "inv-" + suffix
+		// The proxy goes first: a server can't be deleted while a proxy fronts it.
+		DeferCleanup(func(ctx SpecContext) {
+			mcpproxyop.DeleteMCPProxyBestEffort(ctx, Client, proxyID)
+			mcpproxyop.DeleteMCPServerBestEffort(ctx, Client, serverID)
+		})
 		createReq = framework.NewExternalAgentRequest(agentName, "External agent for MCP proxy invocation test")
 	})
 
@@ -85,8 +92,8 @@ var _ = Describe("MCP Proxy with External Agent and Policy Enforcement", Label("
 		Expect(envUUID).NotTo(BeEmpty(), "expected an environment UUID for %s", Cfg.DefaultEnv)
 	})
 
-	It("should create an MCP proxy with api-key security deployed to the gateway", func() {
-		upstreamURL := framework.TestMCPServerURL
+	It("should create an MCP proxy over a registered server, with api-key security, deployed to the gateway", func() {
+		mcpproxyop.CreateTestMCPServer(Default, Client, serverID)
 		ctx := "/" + proxyID
 
 		proxy := mcpproxyop.CreateMCPProxy(Default, Client, proxyID,
@@ -94,13 +101,13 @@ var _ = Describe("MCP Proxy with External Agent and Policy Enforcement", Label("
 				DisplayName: "E2E MCP Inv Proxy " + suffix,
 				Version:     "v1.0",
 				Context:     &ctx,
+				McpServer:   serverID,
 				// The api-key security policy lives on the endpoint; the proxy deploys the
 				// endpoint's artifact to the env's gateway, and per-agent inbound keys are
 				// minted against it.
 				Endpoints: []framework.MCPProxyEndpoint{
 					{
-						ID:       "primary",
-						Upstream: framework.UpstreamConfig{Main: &framework.UpstreamEndpoint{URL: &upstreamURL}},
+						ID: "primary",
 						Security: &framework.SecurityConfig{
 							Enabled: true,
 							APIKey: &framework.SecurityAPIKey{

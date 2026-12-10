@@ -1,6 +1,6 @@
 # Database ER diagram
 
-Core tables of AMP Lite, rendered from [`db_migrations/schema/lite.yaml`](../db_migrations/schema/lite.yaml) by `docs/amp-lite/src/er_gen.py` (run through `docs/amp-lite/src/render.sh`). "owns" means the child is deleted with its parent.
+Core tables of AMP Lite, rendered from [`db_migrations/schema/001_baseline.yaml`](../db_migrations/schema/001_baseline.yaml) by `docs/amp-lite/src/er_gen.py` (run through `docs/amp-lite/src/render.sh`). "owns" means the child is deleted with its parent.
 
 Module tables (`mod_<module>_<table>`, such as the AI Gateway's), column rules and decisions are in the [AMP Lite database schema](../../docs/amp-lite/database-schema.md).
 
@@ -57,6 +57,50 @@ erDiagram
         text claimed_by "nullable"
         time claimed_until "nullable"
         text requested_by "nullable"
+        time created_at
+        time updated_at
+    }
+    llm_provider_templates {
+        id id PK
+        id org_id
+        text handle
+        text display_name
+        text description "nullable"
+        json metadata "nullable"
+        text created_by "nullable"
+        time created_at
+        time updated_at
+    }
+    llm_providers {
+        id id PK
+        id org_id
+        text handle
+        text display_name
+        text description "nullable"
+        text template_handle
+        json upstream
+        json model_providers "nullable"
+        longtext openapi "nullable"
+        text created_by "nullable"
+        time created_at
+        time updated_at
+    }
+    mcp_servers {
+        id id PK
+        id org_id
+        text handle
+        text display_name
+        text description "nullable"
+        text url
+        text auth_type "nullable"
+        text auth_header "nullable"
+        id secret_id "nullable"
+        json spec_versions "nullable"
+        json tools "nullable"
+        json prompts "nullable"
+        json resources "nullable"
+        json server_info "nullable"
+        text created_by "nullable"
         time created_at
         time updated_at
     }
@@ -214,23 +258,6 @@ erDiagram
         text name PK
         text owner "nullable"
         time expires_at "nullable"
-    }
-    modules {
-        text name PK
-        text version
-        text state
-        time created_at
-        time updated_at
-    }
-    module_generation {
-        int id PK
-        bigint value
-    }
-    module_migrations {
-        text module PK
-        text version PK
-        text checksum
-        time applied_at
     }
     module_events {
         id id PK

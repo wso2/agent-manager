@@ -36,9 +36,7 @@ func TestPermissionNamesMatchManifest(t *testing.T) {
 	}, names)
 }
 
-// The module ships no UI of its own (the console builds it in) and its migrations from schema/.
+// The module ships its migrations, rendered from schema/.
 func TestModuleFiles(t *testing.T) {
-	m := Module()
-	assert.Nil(t, m.UI())
-	assert.NotNil(t, m.Migrations())
+	assert.NotNil(t, Module().Migrations())
 }

@@ -71,10 +71,9 @@ type A2AAgentCardRepository interface {
 	Get(ctx context.Context, ouID, projectName, agentName, environmentName string) (*gwmodels.A2AAgentCard, error)
 	// ListForAgent returns the agent's rows across environments, ordered by environment name.
 	ListForAgent(ctx context.Context, ouID, projectName, agentName string) ([]gwmodels.A2AAgentCard, error)
-	DeleteForAgent(ctx context.Context, ouID, projectName, agentName string) error
 	DeleteForAgentEnv(ctx context.Context, ouID, projectName, agentName, environmentName string) error
-	// DeleteForAgentEnvUUID is DeleteForAgentEnv for a caller that knows the environment by its UUID.
-	DeleteForAgentEnvUUID(ctx context.Context, ouID, projectName, agentName string, environmentUUID uuid.UUID) error
+	// DeleteForDeletedAgent removes a deleted agent's row in one environment.
+	DeleteForDeletedAgent(ctx context.Context, ouID string, agentID, environmentUUID uuid.UUID) error
 	// DeletePlatformForAgentEnv drops a platform row and keeps an external one, whose URL is user config.
 	DeletePlatformForAgentEnv(ctx context.Context, ouID, projectName, agentName, environmentName string) error
 	// DeleteIfUnchanged removes the row as read; ErrA2AAgentCardSuperseded when it changed since.
@@ -100,9 +99,12 @@ func NewA2AAgentCardRepository(db *gorm.DB) A2AAgentCardRepository {
 }
 
 // agentEnvIDCond matches the named agent's rows in an environment known by id.
-func agentEnvIDCond(db *gorm.DB, ouID, projectName, agentName string, environmentUUID uuid.UUID) (string, []any) {
-	cond, args := agentCond(db, ouID, projectName, agentName)
-	return cond + " AND environment_id = ?", append(args, environmentUUID)
+func agentEnvIDCond(db *gorm.DB, ouID, projectName, agentName string, environmentUUID uuid.UUID) (string, []any, error) {
+	cond, args, err := agentCond(db, ouID, projectName, agentName)
+	if err != nil {
+		return "", nil, err
+	}
+	return cond + " AND environment_id = ?", append(args, environmentUUID), nil
 }
 
 func (r *a2aAgentCardRepository) Enqueue(ctx context.Context, card *gwmodels.A2AAgentCard) error {
@@ -152,7 +154,10 @@ func (r *a2aAgentCardRepository) Enqueue(ctx context.Context, card *gwmodels.A2A
 
 func (r *a2aAgentCardRepository) Requeue(ctx context.Context, ouID, projectName, agentName, environmentName string) error {
 	now := dbx.Now()
-	cond, args := agentEnvCond(r.db, ouID, projectName, agentName, environmentName)
+	cond, args, err := agentEnvCond(r.db.WithContext(ctx), ouID, projectName, agentName, environmentName)
+	if err != nil {
+		return err
+	}
 	result := r.db.WithContext(ctx).Model(&gwmodels.A2AAgentCard{}).Where(cond, args...).
 		Updates(map[string]interface{}{
 			"status":          gwmodels.A2AAgentCardStatusPending,
@@ -175,7 +180,10 @@ func (r *a2aAgentCardRepository) WithTx(tx *gorm.DB) A2AAgentCardRepository {
 }
 
 func (r *a2aAgentCardRepository) ClearCard(ctx context.Context, ouID, projectName, agentName string, environmentUUID uuid.UUID) error {
-	cond, args := agentEnvIDCond(r.db, ouID, projectName, agentName, environmentUUID)
+	cond, args, err := agentEnvIDCond(r.db.WithContext(ctx), ouID, projectName, agentName, environmentUUID)
+	if err != nil {
+		return err
+	}
 	result := r.db.WithContext(ctx).Model(&gwmodels.A2AAgentCard{}).Where(cond, args...).
 		Updates(map[string]interface{}{
 			"card":            nil,
@@ -199,7 +207,10 @@ func (r *a2aAgentCardRepository) ClearCard(ctx context.Context, ouID, projectNam
 func (r *a2aAgentCardRepository) FailParked(
 	ctx context.Context, ouID, projectName, agentName string, environmentUUID uuid.UUID, lastErr string,
 ) error {
-	cond, args := agentEnvIDCond(r.db, ouID, projectName, agentName, environmentUUID)
+	cond, args, err := agentEnvIDCond(r.db.WithContext(ctx), ouID, projectName, agentName, environmentUUID)
+	if err != nil {
+		return err
+	}
 	return r.db.WithContext(ctx).Model(&gwmodels.A2AAgentCard{}).
 		Where(cond+" AND status = ? AND next_attempt_at IS NULL", append(args, gwmodels.A2AAgentCardStatusPending)...).
 		Updates(map[string]interface{}{
@@ -302,8 +313,11 @@ func (r *a2aAgentCardRepository) DeleteIfUnchanged(ctx context.Context, read gwm
 
 func (r *a2aAgentCardRepository) Get(ctx context.Context, ouID, projectName, agentName, environmentName string) (*gwmodels.A2AAgentCard, error) {
 	var row gwmodels.A2AAgentCard
-	cond, args := agentEnvCond(r.db, ouID, projectName, agentName, environmentName)
-	err := r.db.WithContext(ctx).Where(cond, args...).Take(&row).Error
+	cond, args, err := agentEnvCond(r.db.WithContext(ctx), ouID, projectName, agentName, environmentName)
+	if err != nil {
+		return nil, err
+	}
+	err = r.db.WithContext(ctx).Where(cond, args...).Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, ErrA2AAgentCardNotFound
 	}
@@ -315,7 +329,10 @@ func (r *a2aAgentCardRepository) Get(ctx context.Context, ouID, projectName, age
 
 func (r *a2aAgentCardRepository) ListForAgent(ctx context.Context, ouID, projectName, agentName string) ([]gwmodels.A2AAgentCard, error) {
 	var rows []gwmodels.A2AAgentCard
-	cond, args := agentCond(r.db, ouID, projectName, agentName)
+	cond, args, err := agentCond(r.db.WithContext(ctx), ouID, projectName, agentName)
+	if err != nil {
+		return nil, err
+	}
 	if err := r.db.WithContext(ctx).Where(cond, args...).Find(&rows).Error; err != nil {
 		return nil, err
 	}
@@ -323,25 +340,24 @@ func (r *a2aAgentCardRepository) ListForAgent(ctx context.Context, ouID, project
 	return rows, nil
 }
 
-func (r *a2aAgentCardRepository) DeleteForAgent(ctx context.Context, ouID, projectName, agentName string) error {
-	cond, args := agentCond(r.db, ouID, projectName, agentName)
-	return r.db.WithContext(ctx).Where(cond, args...).Delete(&gwmodels.A2AAgentCard{}).Error
-}
-
 func (r *a2aAgentCardRepository) DeleteForAgentEnv(ctx context.Context, ouID, projectName, agentName, environmentName string) error {
-	cond, args := agentEnvCond(r.db, ouID, projectName, agentName, environmentName)
+	cond, args, err := agentEnvCond(r.db.WithContext(ctx), ouID, projectName, agentName, environmentName)
+	if err != nil {
+		return err
+	}
 	return r.db.WithContext(ctx).Where(cond, args...).Delete(&gwmodels.A2AAgentCard{}).Error
 }
 
-func (r *a2aAgentCardRepository) DeleteForAgentEnvUUID(
-	ctx context.Context, ouID, projectName, agentName string, environmentUUID uuid.UUID,
-) error {
-	cond, args := agentEnvIDCond(r.db, ouID, projectName, agentName, environmentUUID)
-	return r.db.WithContext(ctx).Where(cond, args...).Delete(&gwmodels.A2AAgentCard{}).Error
+func (r *a2aAgentCardRepository) DeleteForDeletedAgent(ctx context.Context, ouID string, agentID, environmentUUID uuid.UUID) error {
+	return r.db.WithContext(ctx).Where("org_id = ? AND agent_id = ? AND environment_id = ?", ouID, agentID, environmentUUID).
+		Delete(&gwmodels.A2AAgentCard{}).Error
 }
 
 func (r *a2aAgentCardRepository) DeletePlatformForAgentEnv(ctx context.Context, ouID, projectName, agentName, environmentName string) error {
-	cond, args := agentEnvCond(r.db, ouID, projectName, agentName, environmentName)
+	cond, args, err := agentEnvCond(r.db.WithContext(ctx), ouID, projectName, agentName, environmentName)
+	if err != nil {
+		return err
+	}
 	return r.db.WithContext(ctx).Where(cond+" AND source = ?", append(args, gwmodels.A2AAgentCardSourcePlatform)...).
 		Delete(&gwmodels.A2AAgentCard{}).Error
 }
@@ -395,8 +411,11 @@ func listForEnvironment[T agentNamed](ctx context.Context, db *gorm.DB, table, o
 // listEnvironmentUUIDs lists the distinct environment ids of the T rows in the environment named environmentName.
 func listEnvironmentUUIDs[T any](ctx context.Context, db *gorm.DB, ouID, environmentName string) ([]uuid.UUID, error) {
 	var ids []uuid.UUID
-	err := db.WithContext(ctx).Model(new(T)).
-		Where("org_id = ? AND environment_id IN (?)", ouID, gwmodels.EnvironmentIDQuery(db, ouID, environmentName)).
+	envID, err := environmentID(db.WithContext(ctx), ouID, environmentName)
+	if err != nil {
+		return nil, err
+	}
+	err = db.WithContext(ctx).Model(new(T)).Where("org_id = ? AND environment_id = ?", ouID, envID).
 		Distinct().Pluck("environment_id", &ids).Error
 	return ids, err
 }

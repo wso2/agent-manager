@@ -51,7 +51,7 @@ func TestSealStoresTheValueAndLeavesItsPath(t *testing.T) {
 
 func TestSealDeletesTheValueOfARowWithoutCredential(t *testing.T) {
 	ctx, secrets := context.Background(), gwtest.NewSecrets()
-	path := gwsecret.LLMProvider(uuid.New())
+	path := gwsecret.LLMProxy(uuid.New())
 	require.NoError(t, secrets.Put(ctx, "org-1", path, "old"))
 
 	require.NoError(t, gwsecret.Seal(ctx, secrets, "org-1", path, &gwmodels.UpstreamAuth{}))
@@ -76,10 +76,4 @@ func TestStoreRefusesUntilActivated(t *testing.T) {
 	got, err := st.Get(context.Background(), "org-1", "a")
 	require.NoError(t, err)
 	assert.Equal(t, "v", got)
-}
-
-func TestMCPEndpointPathsDifferByHandle(t *testing.T) {
-	id := uuid.New()
-	assert.NotEqual(t, gwsecret.MCPEndpoint(id, "a"), gwsecret.MCPEndpoint(id, "b"))
-	assert.NotContains(t, gwsecret.MCPEndpoint(id, "a/../b"), "..", "free-text handles are hashed")
 }

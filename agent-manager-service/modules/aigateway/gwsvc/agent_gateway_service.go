@@ -29,11 +29,9 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
-	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/llmv1"
-	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/mcpv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
@@ -44,9 +42,8 @@ const (
 	MaxResilienceTimeoutSeconds     int32 = 3600
 )
 
-// AgentGatewayService is the gateway's side of an agent: the LLM and MCP
-// bindings it asks for in its extensions.ai-gateway block, its exposure
-// through the gateway, and what the gateway holds for it when it goes (see
+// AgentGatewayService is the gateway's side of an agent: its exposure through
+// the gateway, and what the gateway holds for it when it goes (see
 // agent_bindings.go). It provides llm.proxy/v1 and mcp.proxy/v1, and serves
 // the agent routes that only exist with a gateway (deploy settings,
 // deployments, configurations).
@@ -65,11 +62,6 @@ type AgentGatewayService struct {
 	exposure                  *AgentExposurePublisher
 	logger                    *slog.Logger
 }
-
-var (
-	_ llmv1.Proxy = (*AgentGatewayService)(nil)
-	_ mcpv1.Proxy = (*AgentGatewayService)(nil)
-)
 
 // NewAgentGatewayService creates the gateway's side of agents.
 func NewAgentGatewayService(
@@ -104,22 +96,6 @@ func NewAgentGatewayService(
 	}
 }
 
-// ValidateProviders refuses LLM providers the organization's catalog does not have.
-func (s *AgentGatewayService) ValidateProviders(ctx context.Context, orgID string, providers []string) error {
-	return s.agentConfigurationService.ValidateProvidersInCatalog(ctx, orgID, providers)
-}
-
-// ValidateProxies refuses MCP proxies the project cannot use.
-func (s *AgentGatewayService) ValidateProxies(ctx context.Context, orgID, project string, proxies []string) error {
-	return s.agentConfigurationService.ValidateMCPProxiesInCatalog(ctx, orgID, project, proxies)
-}
-
-// LLM is the service as llm.proxy/v1.
-func (s *AgentGatewayService) LLM() llmv1.Proxy { return s }
-
-// MCP is the service as mcp.proxy/v1.
-func (s *AgentGatewayService) MCP() mcpv1.Proxy { return s }
-
 func (s *AgentGatewayService) requireEnvTier(ctx context.Context, ouID, envName string) (*modkit.Environment, error) {
 	return RequireEnvironmentTier(ctx, s.perms, s.platform, s.logger, ouID, envName)
 }
@@ -147,147 +123,29 @@ func resolveResilienceTimeoutSeconds(existingConfig *gwmodels.AgentConfig, reque
 	return resolved, nil
 }
 
-// createAgentLLMConfigs configures the agent's LLM providers in the pipeline's entry
-// environment only.
-//
-// Unlike an MCP connection, this deliberately does NOT span the pipeline. createLLMConfig
-// resolves the gateway the provider is deployed to per environment and rolls the whole
-// configuration back when it cannot — there is no "configure it now, bind it when the
-// environment is ready" path for an LLM proxy the way provisionUnconfiguredMCPEnv gives
-// one for MCP. Mapping every environment here would therefore make agent creation fail
-// outright whenever a higher environment has no gateway hosting the provider yet, turning
-// a promotion-time prompt to configure the target into a creation-time blocker.
-//
-// The consequence is that promoting an agent with an LLM provider still requires the
-// target environment to be configured first, and the promotion guard says so.
-func (s *AgentGatewayService) createLLMConfig(
-	ctx context.Context, ouID, projectName, agentName, firstEnv, configName string, mc gwspec.ModelConfigRequest,
-) (string, error) {
-	cfg := gwmodels.EnvProviderConfiguration{}
-	if mc.Configuration != nil {
-		cfg = convertConfiguration(*mc.Configuration)
-	}
-	resp, err := s.agentConfigurationService.Create(ctx, ouID, projectName, agentName, gwmodels.CreateAgentModelConfigRequest{
-		Name: configName,
-		Type: "llm",
-		EnvMappings: map[string]gwmodels.EnvModelConfigRequest{
-			firstEnv: {ProviderName: mc.ProviderName, Configuration: cfg},
-		},
-		EnvironmentVariables: convertEnvVars(mc.EnvironmentVariables),
-	}, "system")
+// deleteAgentAPIArtifact removes a deleted agent's per-environment API artifacts and tells the gateways holding
+// them to drop them. It returns what it could not remove, for the teardown's retry.
+func (s *AgentGatewayService) deleteAgentAPIArtifact(ctx context.Context, ouID string, agentID uuid.UUID) error {
+	err := s.cleanUpAgentAPIArtifacts(ctx, ouID, agentID)
 	if err != nil {
-		return "", err
-	}
-	return resp.UUID, nil
-}
-
-// createAgentMCPConfigs binds the agent's MCP connections across EVERY environment in the
-// project's deployment pipeline. An MCP connection is environment-agnostic — the same
-// proxy backs every environment — so there is no reason for creation to bind only the
-// entry point, and doing so left higher environments with no binding to promote into.
-//
-// Environments where the proxy has no endpoint yet are not skipped: createMCPConfig
-// records the connection there with its variables injected empty, which is the state
-// ReconcileMCPBindingsForProxy later completes once the proxy becomes deployable.
-func (s *AgentGatewayService) createMCPConfig(
-	ctx context.Context, ouID, projectName, agentName string, pipelineEnvs []string, configName string, mc gwspec.MCPConfigRequest,
-) (string, error) {
-	envMappings := make(map[string]gwmodels.EnvModelConfigRequest, len(pipelineEnvs))
-	for _, envName := range pipelineEnvs {
-		// createMCPConfig reads the MCP proxy handle from ProviderName.
-		envMappings[envName] = gwmodels.EnvModelConfigRequest{ProviderName: mc.ProxyName}
-	}
-	resp, err := s.agentConfigurationService.Create(ctx, ouID, projectName, agentName, gwmodels.CreateAgentModelConfigRequest{
-		Name:                 configName,
-		Type:                 gwmodels.AgentConfigTypeMCP,
-		EnvMappings:          envMappings,
-		EnvironmentVariables: convertEnvVars(mc.EnvironmentVariables),
-		// Every pipeline environment is configured at once, so one misconfigured higher
-		// environment must not fail the whole binding; see createMCPConfig.
-		DeferUnbindableMCPEnvs: true,
-	}, "system")
-	if err != nil {
-		return "", err
-	}
-	return resp.UUID, nil
-}
-
-// convertConfiguration maps a generated provider configuration to the model type,
-// preserving guardrail policies. Replaces the per-env conversion that convertEnvMappings did.
-func convertConfiguration(cfg gwspec.EnvProviderConfiguration) gwmodels.EnvProviderConfiguration {
-	policies := make([]gwmodels.LLMPolicy, 0, len(cfg.Policies))
-	for _, p := range cfg.Policies {
-		paths := make([]gwmodels.LLMPolicyPath, 0, len(p.Paths))
-		for _, pp := range p.Paths {
-			paths = append(paths, gwmodels.LLMPolicyPath{
-				Path:    pp.Path,
-				Methods: pp.Methods,
-				Params:  pp.Params,
-			})
-		}
-		policies = append(policies, gwmodels.LLMPolicy{
-			Name:    p.Name,
-			Version: p.Version,
-			Paths:   paths,
-		})
-	}
-	return gwmodels.EnvProviderConfiguration{
-		Policies:   policies,
-		Resilience: resilienceOf(cfg.Resilience),
-	}
-}
-
-func convertEnvVars(specVars []gwspec.EnvironmentVariableConfig) []gwmodels.EnvironmentVariableConfig {
-	result := make([]gwmodels.EnvironmentVariableConfig, 0, len(specVars))
-	for _, v := range specVars {
-		result = append(result, gwmodels.EnvironmentVariableConfig{Name: v.Name, Key: v.Key})
-	}
-	return result
-}
-
-// deleteAgentAPIArtifact removes the agent's per-environment API artifacts and
-// tells gateways holding an A2A Agent for them to drop it. It returns what it
-// could not remove; the component is already gone by then, so deleting the
-// agent again retries the rest. isA2AAgent is false for a REST or chat agent, and when the agent could not be
-// read; deployment rows then stand in for it.
-func (s *AgentGatewayService) deleteAgentAPIArtifact(ctx context.Context, ouID, projectName, agentName string, isA2AAgent bool) error {
-	err := s.cleanUpAgentAPIArtifacts(ctx, ouID, projectName, agentName, isA2AAgent)
-	if err != nil {
-		return fmt.Errorf("the agent was deleted but its A2A state was not fully removed; delete the agent again to retry: %w", err)
+		return fmt.Errorf("the agent was deleted but its A2A state was not fully removed: %w", err)
 	}
 	return nil
 }
 
 // cleanUpAgentAPIArtifacts is deleteAgentAPIArtifact's work. Each environment's artifact goes in one transaction
-// with its exposure, proxy and card rows and its delete events, so a failure leaves that environment whole for
-// the retry. The agent's rows in environments without an artifact go once every artifact is gone.
-func (s *AgentGatewayService) cleanUpAgentAPIArtifacts(ctx context.Context, ouID, projectName, agentName string, isA2AAgent bool) error {
-	// Listed by handle, not by pipeline: routing can put an artifact in any org environment.
-	prefix := agentAPIArtifactHandlePrefix(projectName, agentName)
-	artifacts, err := s.artifactRepo.ListByHandlePrefix(ctx, gwmodels.AgentArtifactKinds, prefix, ouID)
+// with the agent's exposure, proxy and card rows there and its delete events, so a failure leaves that environment
+// whole for the retry. The teardown deletes the agent's rows in environments without an artifact.
+func (s *AgentGatewayService) cleanUpAgentAPIArtifacts(ctx context.Context, ouID string, agentID uuid.UUID) error {
+	// Listed by agent, not by pipeline: routing can put an artifact in any org environment.
+	artifacts, err := s.artifactRepo.ListByAgent(ctx, gwmodels.AgentArtifactKinds, agentID, ouID)
 	if err != nil {
 		return fmt.Errorf("failed to list agent API artifacts for cleanup: %w", err)
 	}
-
 	var errs []error
 	for _, artifact := range artifacts {
-		key := agentExposureKey{OUID: ouID, ProjectName: projectName, AgentName: agentName}
-		if err := s.dropAgentArtifact(ctx, key, strings.TrimPrefix(artifact.Handle, prefix), artifact, isA2AAgent); err != nil {
+		if err := s.dropAgentArtifact(ctx, ouID, agentID, artifact); err != nil {
 			errs = append(errs, fmt.Errorf("failed to delete agent API artifact %s: %w", artifact.Handle, err))
-		}
-	}
-	if len(errs) > 0 {
-		return errors.Join(errs...)
-	}
-
-	if s.a2aPublisher != nil {
-		if err := s.a2aPublisher.DeleteForAgent(ctx, ouID, projectName, agentName); err != nil {
-			errs = append(errs, err)
-		}
-	}
-	if s.a2aCardRepo != nil {
-		if err := s.a2aCardRepo.DeleteForAgent(ctx, ouID, projectName, agentName); err != nil {
-			errs = append(errs, fmt.Errorf("failed to delete A2A agent card rows: %w", err))
 		}
 	}
 	return errors.Join(errs...)
@@ -295,46 +153,35 @@ func (s *AgentGatewayService) cleanUpAgentAPIArtifacts(ctx context.Context, ouID
 
 // dropAgentArtifact deletes one per-environment agent artifact, with the agent's A2A rows in its environment, writing
 // its delete events in the same transaction. An artifact whose handle names no environment UUID goes alone.
-func (s *AgentGatewayService) dropAgentArtifact(
-	ctx context.Context, key agentExposureKey, envID string, artifact *gwmodels.Artifact, isA2AAgent bool,
-) error {
-	if s.a2aPublisher == nil {
-		return s.artifactRepo.Delete(s.db, artifact.UUID.String())
-	}
-	envUUID, envErr := uuid.Parse(envID)
-	key.EnvironmentUUID = envUUID
+func (s *AgentGatewayService) dropAgentArtifact(ctx context.Context, ouID string, agentID uuid.UUID, artifact *gwmodels.Artifact) error {
+	envUUID, envErr := uuid.Parse(artifact.Handle[strings.LastIndex(artifact.Handle, "/")+1:])
 	return s.a2aPublisher.tx(ctx, func(tx *gorm.DB) error {
 		if envErr != nil {
 			return s.a2aPublisher.exposure.DropArtifact(ctx, tx, agentArtifactRef(artifact))
 		}
-		return s.a2aPublisher.DropAgentArtifact(ctx, tx, key, agentArtifactRef(artifact), isA2AAgent)
+		return s.a2aPublisher.DropAgentArtifact(ctx, tx, ouID, agentID, envUUID, agentArtifactRef(artifact))
 	})
 }
 
-// revokeAgentConfigurations deletes an agent's LLM and MCP configurations, revoking their proxy credentials,
+// revokeAgentConfigurations deletes a deleted agent's LLM and MCP configurations, revoking their proxy credentials,
 // and then its AI application records. Each configuration is tried once; what fails keeps its row, so a
-// retry finds it again. The agent may already be deleted: its names come from its teardown row.
-func (s *AgentGatewayService) revokeAgentConfigurations(ctx context.Context, ouID, projectName, agentName string) error {
-	listResp, err := s.agentConfigurationService.List(ctx, ouID, projectName, agentName, 1000, 0)
+// retry finds it again.
+func (s *AgentGatewayService) revokeAgentConfigurations(ctx context.Context, ouID string, agentID uuid.UUID) error {
+	configs, err := s.agentConfigurationService.ListIDsForAgent(ctx, ouID, agentID)
 	if err != nil {
 		return fmt.Errorf("list agent configurations: %w", err)
 	}
 	var errs []error
-	for _, cfg := range listResp.Configs {
-		configUUID, err := uuid.Parse(cfg.UUID)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("configuration %s: %w", cfg.UUID, err))
-			continue
-		}
+	for _, configUUID := range configs {
 		// Lite registers external agents only.
-		if err := s.agentConfigurationService.DeleteForAgentDeletion(ctx, configUUID, ouID, projectName, agentName, true); err != nil && !errors.Is(err, gwerr.ErrAgentConfigNotFound) {
-			errs = append(errs, fmt.Errorf("revoke configuration %s: %w", cfg.Name, err))
+		if err := s.agentConfigurationService.DeleteForAgentDeletion(ctx, configUUID, ouID, agentID, true); err != nil && !errors.Is(err, gwerr.ErrAgentConfigNotFound) {
+			errs = append(errs, fmt.Errorf("revoke configuration %s: %w", configUUID, err))
 		}
 	}
 	if len(errs) > 0 {
 		return errors.Join(errs...)
 	}
-	if err := s.aiApplicationService.DeleteAllByAgent(ctx, ouID, projectName, agentName); err != nil {
+	if err := s.aiApplicationService.DeleteAllByAgent(ctx, ouID, agentID); err != nil {
 		return fmt.Errorf("delete AI applications: %w", err)
 	}
 	return nil
@@ -397,7 +244,7 @@ func resolveTracingConfig(existingConfig *gwmodels.AgentConfig, enableAutoInstru
 }
 
 // resolveAPIConfig resolves CORS, API key, and OAuth security config: request > DB > env-var defaults (only if withDefaults).
-func resolveAPIConfig(existingConfig *gwmodels.AgentConfig, enableApiKeySecurity *bool, corsConfig *gwspec.CORSConfig, enableOAuthSecurity *bool, oauthConfig *gwspec.OAuthConfig, withDefaults bool) resolvedCORSConfig {
+func resolveAPIConfig(existingConfig *gwmodels.AgentConfig, enableApiKeySecurity *bool, corsConfig *apiv1.CORSConfig, enableOAuthSecurity *bool, oauthConfig *apiv1.OAuthConfig, withDefaults bool) resolvedCORSConfig {
 	var resolved resolvedCORSConfig
 	if withDefaults {
 		defaultCORS := agentCORSDefaults.Load()
@@ -569,7 +416,7 @@ func buildPolicies(cfg resolvedCORSConfig) []map[string]interface{} {
 // auto instrumentation) on an existing release binding without redeploying or promoting the
 // agent. Triggers a pod rollout so policy changes take effect immediately. Any field omitted
 // from the request keeps its current DB value.
-func (s *AgentGatewayService) UpdateAgentDeploySettings(ctx context.Context, ouID, projectName, agentName, envName string, req *gwspec.UpdateAgentDeploySettingsRequest) error {
+func (s *AgentGatewayService) UpdateAgentDeploySettings(ctx context.Context, ouID, projectName, agentName, envName string, req *apiv1.UpdateAgentDeploySettingsRequest) error {
 	s.logger.Info("Updating agent deploy settings", "agentName", agentName, "ouID", ouID, "projectName", projectName, "environment", envName)
 
 	if envName == "" {
@@ -758,7 +605,7 @@ func (s *AgentGatewayService) agentEnvArtifactFunc(
 		return nil
 	}
 	return func(tx *gorm.DB) (*gwmodels.Artifact, error) {
-		artifact, err := ensureExposedAgentEnvAPIArtifact(tx, s.artifactRepo, ouID, projectName, agentName, envUUID, shape)
+		artifact, err := ensureExposedAgentEnvAPIArtifact(tx, s.artifactRepo, ouID, agent.ID, projectName, agentName, envUUID, shape)
 		if err != nil {
 			return nil, fmt.Errorf("failed to ensure the agent's API artifact for environment %s: %w", envUUID, err)
 		}
@@ -813,12 +660,4 @@ func (s *AgentGatewayService) agentExposureKeyFor(
 		return agentExposureKey{}, false, err
 	}
 	return key, true, nil
-}
-
-// resilienceOf converts the resilience of an agent-create model config.
-func resilienceOf(r *gwspec.Resilience) *gwmodels.Resilience {
-	if r == nil {
-		return nil
-	}
-	return &gwmodels.Resilience{Timeout: r.Timeout, IdleTimeout: r.IdleTimeout}
 }

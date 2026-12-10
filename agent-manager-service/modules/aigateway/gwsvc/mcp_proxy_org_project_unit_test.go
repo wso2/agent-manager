@@ -61,7 +61,8 @@ func orgPickerProjectProxy() *gwmodels.MCPProxy {
 // orgPickerSvc serves the proxies by handle and records the filter List was called with.
 func orgPickerSvc(filter *gwrepo.MCPProxyListFilter, proxies ...*gwmodels.MCPProxy) *MCPProxyService {
 	return &MCPProxyService{
-		logger: slog.Default(),
+		coreAPI: &gwtest.Core{},
+		logger:  slog.Default(),
 		repo: &gwrepomocks.MCPProxyRepositoryMock{
 			GetByHandleFunc: func(_ context.Context, handle, _ string) (*gwmodels.MCPProxy, error) {
 				for _, p := range proxies {
@@ -153,8 +154,7 @@ func TestOrgGetOrgProxyKeepsUpstreamAndHasNoProjectName(t *testing.T) {
 	require.NoError(t, err)
 	assert.Nil(t, resp.ProjectName)
 	require.Len(t, resp.Endpoints, 1, "an org proxy still reports its endpoints")
-	require.NotNil(t, resp.Endpoints[0].Upstream.Main)
-	assert.Equal(t, orgPickerUpstream, resp.Endpoints[0].Upstream.Main.URL)
+	assert.Equal(t, "primary", resp.Endpoints[0].ID)
 }
 
 func TestOrgUpdateProjectProxy_409ProjectOwned(t *testing.T) {

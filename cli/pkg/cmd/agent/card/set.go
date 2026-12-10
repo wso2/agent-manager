@@ -22,7 +22,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
+	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 	"github.com/wso2/agent-manager/cli/pkg/cmd/agent/a2acard"
 	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
 	"github.com/wso2/agent-manager/cli/pkg/iostreams"
@@ -32,7 +32,7 @@ import (
 // SetOptions holds the dependencies and resolved inputs for card set.
 type SetOptions struct {
 	IO           *iostreams.IOStreams
-	Client       func(context.Context) (*aigateway.ClientWithResponses, error)
+	Client       func(context.Context) (*amsvc.ClientWithResponses, error)
 	ResolveScope func(*cobra.Command, bool, bool) (string, string, error)
 	ResolveAgent func([]string) (string, []string, error)
 	MakeScope    func(org, proj, agent string) render.Scope

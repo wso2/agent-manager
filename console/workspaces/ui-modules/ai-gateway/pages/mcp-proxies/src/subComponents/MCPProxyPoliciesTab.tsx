@@ -72,7 +72,7 @@ export function MCPProxyPoliciesTab({
   orgName,
   onUpdate,
 }: MCPProxyPoliciesTabProps) {
-  const { canWrite } = useResourceAccess("mcp_server");
+  const { canWrite } = useResourceAccess("mcp_proxy");
   const {
     data: catalogData,
     isLoading: isLoadingCatalog,

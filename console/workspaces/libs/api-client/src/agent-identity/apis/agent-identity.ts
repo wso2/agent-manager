@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { httpDELETE, httpGET, httpPOST, httpPUT, GATEWAY_BASE } from "../../shared/utils";
+import { httpDELETE, httpGET, httpPOST, httpPUT, SERVICE_BASE } from "../../shared/utils";
 import type {
   ThunderGroup,
   ThunderRole,
@@ -37,7 +37,7 @@ import type {
   AgentIdentityListQuery,
 } from "@agent-management-platform/types";
 
-const IDENTITIES = `${GATEWAY_BASE}/agent-identities`;
+const IDENTITIES = `${SERVICE_BASE}/agent-identities`;
 
 const toSearch = (query?: AgentIdentityListQuery) =>
   query

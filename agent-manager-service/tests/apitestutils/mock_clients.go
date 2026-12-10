@@ -18,7 +18,6 @@ package apitestutils
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 	"time"
 
@@ -85,7 +84,7 @@ func CreateMockPlatformRepository() *repomocks.PlatformRepositoryMock {
 				Provisioning: models.Provisioning{Type: "external"},
 			}, nil
 		},
-		UpdateAgentBasicInfoFunc: func(context.Context, string, string, string, string, string, *map[string]string, map[string]json.RawMessage) error {
+		UpdateAgentBasicInfoFunc: func(context.Context, string, string, string, string, string, *map[string]string) error {
 			return nil
 		},
 		CheckDeleteAgentFunc: func(context.Context, string, string, string) error { return nil },

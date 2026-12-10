@@ -15,15 +15,14 @@
 // under the License.
 
 // Package coreext is how the core's resource code reaches the active modules:
-// it checks the extension blocks of a request, runs the modules' resource
-// hooks inside the core transaction, and records core events for them. The
+// it runs the modules' delete hooks inside the core transaction and records
+// core events for them. The
 // module host installs the implementation at startup; until then, and in
 // processes that run no modules, every call is a no-op.
 package coreext
 
 import (
 	"context"
-	"encoding/json"
 	"sync/atomic"
 
 	"gorm.io/gorm"
@@ -33,9 +32,9 @@ import (
 
 // Extensions is implemented by the module host.
 type Extensions interface {
-	// Begin starts one create, update or delete of a resource. Every check,
-	// hook and event of the operation sees the same set of active modules,
-	// and its hooks share one deadline.
+	// Begin starts one change of a resource. Every hook and event of the
+	// operation sees the same set of modules, and its hooks share one
+	// deadline.
 	Begin(ctx context.Context, resource string) Operation
 	// Capability returns what an active module provides under a capability
 	// id, such as "llm.proxy/v1".
@@ -44,13 +43,11 @@ type Extensions interface {
 
 // Operation is one change to a core resource.
 type Operation interface {
-	// Check rejects extension blocks addressed to a module that is not
-	// active or takes no hooks on the resource.
-	Check(ext map[string]json.RawMessage) error
-	// Run runs the hooks of one phase, inside tx when tx is not nil. It
-	// returns the first validate or apply error, and on projects the first
-	// finalize error; other finalize errors are only logged.
-	Run(ctx context.Context, tx *gorm.DB, phase modkit.Phase, req modkit.HookRequest, ext map[string]json.RawMessage) error
+	// Run runs the delete hooks of one phase, inside tx when tx is not nil.
+	// It returns the first validate error, and on projects and LLM provider
+	// templates the first finalize error; other finalize errors are only
+	// logged.
+	Run(ctx context.Context, tx *gorm.DB, phase modkit.Phase, req modkit.HookRequest) error
 	// Emit records a core event for the modules subscribed to it, inside tx.
 	Emit(ctx context.Context, tx *gorm.DB, e modkit.Event) error
 }
@@ -68,8 +65,8 @@ func Set(x Extensions) {
 	current.Store(&holder{x})
 }
 
-// Capability returns what an active module provides under the id, or false
-// when no active module provides it (or no host is installed).
+// Capability returns what a module that is on provides under the id, or
+// false when none does (or no host is set).
 func Capability(name string) (any, bool) {
 	if h := current.Load(); h != nil {
 		return h.Capability(name)
@@ -131,31 +128,6 @@ func Start(ctx context.Context, resource string) context.Context {
 
 type none struct{}
 
-func (none) Check(ext map[string]json.RawMessage) error {
-	for name := range ext {
-		return modkit.Reject("extensions.%s: no module named %q is active", name, name)
-	}
-	return nil
-}
-
-func (none) Run(context.Context, *gorm.DB, modkit.Phase, modkit.HookRequest, map[string]json.RawMessage) error {
-	return nil
-}
+func (none) Run(context.Context, *gorm.DB, modkit.Phase, modkit.HookRequest) error { return nil }
 
 func (none) Emit(context.Context, *gorm.DB, modkit.Event) error { return nil }
-
-// Blocks converts a request's extensions object into raw blocks.
-func Blocks(ext *map[string]map[string]any) (map[string]json.RawMessage, error) {
-	if ext == nil || len(*ext) == 0 {
-		return map[string]json.RawMessage{}, nil
-	}
-	out := make(map[string]json.RawMessage, len(*ext))
-	for name, block := range *ext {
-		raw, err := json.Marshal(block)
-		if err != nil {
-			return nil, modkit.Reject("extensions.%s: %v", name, err)
-		}
-		out[name] = raw
-	}
-	return out, nil
-}

@@ -85,23 +85,18 @@ var Actions = withDetails([]modkit.AuditAction{
 	{Name: "gateway:remove_identity_provider", Class: "credential", Severity: "critical", Description: "Remove identity provider (gateways)"},
 	{Name: "gateway:set_identity_provider", Class: "credential", Severity: "critical", Description: "Set identity provider (gateways)"},
 	{Name: "gateway:update", Class: "config", Severity: "notice", Description: "Update (gateways)"},
-	{Name: "llm_provider_template:create", Class: "config", Severity: "info", Description: "Create (llm provider templates)"},
-	{Name: "llm_provider_template:delete", Class: "config", Severity: "notice", Description: "Delete (llm provider templates)"},
-	{Name: "llm_provider_template:update", Class: "config", Severity: "info", Description: "Update (llm provider templates)"},
-	{Name: "llm_provider:create", Class: "config", Severity: "info", Description: "Create (llm providers)"},
-	{Name: "llm_provider:delete", Class: "config", Severity: "notice", Description: "Delete (llm providers)"},
-	{Name: "llm_provider:read", Class: "read", Severity: "info", Description: "Read (llm providers)"},
-	{Name: "llm_provider:restore", Class: "deployment", Severity: "notice", Description: "Restore (llm providers)"},
-	{Name: "llm_provider:update", Class: "config", Severity: "info", Description: "Update (llm providers)"},
+	{Name: "llm_provider_gateway:read", Class: "read", Severity: "info", Description: "Read the gateway settings of LLM providers"},
+	{Name: "llm_provider_gateway:restore", Class: "deployment", Severity: "notice", Description: "Restore an LLM provider's earlier deployment"},
+	{Name: "llm_provider_gateway:update", Class: "config", Severity: "info", Description: "Update the gateway settings of an LLM provider"},
+	{Name: "llm_provider_gateway:update_template", Class: "config", Severity: "info", Description: "Update the gateway settings of an LLM provider template"},
 	{Name: "llm_proxy:create", Class: "config", Severity: "info", Description: "Create (llm proxies)"},
 	{Name: "llm_proxy:delete", Class: "config", Severity: "notice", Description: "Delete (llm proxies)"},
 	{Name: "llm_proxy:restore", Class: "deployment", Severity: "notice", Description: "Restore (llm proxies)"},
 	{Name: "llm_proxy:update", Class: "config", Severity: "info", Description: "Update (llm proxies)"},
-	{Name: "mcp_server:create", Class: "config", Severity: "info", Description: "Create (mcp servers)"},
-	{Name: "mcp_server:delete", Class: "config", Severity: "notice", Description: "Delete (mcp servers)"},
-	{Name: "mcp_server:fetch_server_info", Class: "read", Severity: "info", Description: "Fetch server info (mcp servers)"},
-	{Name: "mcp_server:read", Class: "read", Severity: "info", Description: "Read (mcp servers)"},
-	{Name: "mcp_server:update", Class: "config", Severity: "info", Description: "Update (mcp servers)"},
+	{Name: "mcp_proxy:create", Class: "config", Severity: "info", Description: "Create (mcp proxies)"},
+	{Name: "mcp_proxy:delete", Class: "config", Severity: "notice", Description: "Delete (mcp proxies)"},
+	{Name: "mcp_proxy:read", Class: "read", Severity: "info", Description: "Read (mcp proxies)"},
+	{Name: "mcp_proxy:update", Class: "config", Severity: "info", Description: "Update (mcp proxies)"},
 	{Name: "scope:create", Class: "identity", Severity: "critical", Description: "Create (scopes)"},
 	{Name: "scope:delete", Class: "identity", Severity: "critical", Description: "Delete (scopes)"},
 	{Name: "scope:update", Class: "identity", Severity: "critical", Description: "Update (scopes)"},
@@ -115,9 +110,9 @@ func action(name string) Action { return Action(gwperm.Namespace + ":" + name) }
 var (
 	// DeploymentRead is listing an agent's gateway deployments.
 	DeploymentRead    = action("deployment:read")
-	LLMProviderRead   = action("llm_provider:read")
-	LLMProviderUpdate = action("llm_provider:update")
-	MCPServerRead     = action("mcp_server:read")
+	LLMProviderRead   = action("llm_provider_gateway:read")
+	LLMProviderUpdate = action("llm_provider_gateway:update")
+	MCPProxyRead      = action("mcp_proxy:read")
 	// AgentConfigUpdate is a model or MCP configuration attached to an agent.
 	AgentConfigUpdate = action("agent_config:update")
 )
@@ -131,12 +126,9 @@ type Event struct {
 
 // The module's webhook event types, named ai-gateway.<type>.
 const (
-	MCPServerCreated      = "ai-gateway.mcp_server.created"
-	MCPServerUpdated      = "ai-gateway.mcp_server.updated"
-	MCPServerDeleted      = "ai-gateway.mcp_server.deleted"
-	LLMProviderCreated    = "ai-gateway.llm_provider.created"
-	LLMProviderUpdated    = "ai-gateway.llm_provider.updated"
-	LLMProviderDeleted    = "ai-gateway.llm_provider.deleted"
+	MCPProxyCreated       = "ai-gateway.mcp_proxy.created"
+	MCPProxyUpdated       = "ai-gateway.mcp_proxy.updated"
+	MCPProxyDeleted       = "ai-gateway.mcp_proxy.deleted"
 	LLMProviderDeployed   = "ai-gateway.llm_provider.deployed"
 	LLMProviderUndeployed = "ai-gateway.llm_provider.undeployed"
 	GatewayCreated        = "ai-gateway.gateway.created"
@@ -147,31 +139,6 @@ const (
 	AgentAPIKeyRotated    = "ai-gateway.agent.api_key_rotated"
 	AgentAPIKeyRevoked    = "ai-gateway.agent.api_key_revoked"
 )
-
-// AgentBindingsChanged is published when an agent update changes its
-// bindings, for the module's own handler; it is not a webhook type.
-const AgentBindingsChanged = "ai-gateway.agent.bindings_changed"
-
-// Events are the module's event types: its webhook types and the ones only
-// its own handlers receive.
-var Events = []modkit.EventType{
-	{Name: AgentBindingsChanged, Description: "An agent's LLM or MCP bindings changed."},
-	{Name: MCPServerCreated, Scope: "org", Description: "An MCP server was added."},
-	{Name: MCPServerUpdated, Scope: "org", Description: "An MCP server was updated."},
-	{Name: MCPServerDeleted, Scope: "org", Description: "An MCP server was deleted."},
-	{Name: LLMProviderCreated, Scope: "org", Description: "An LLM provider was added."},
-	{Name: LLMProviderUpdated, Scope: "org", Description: "An LLM provider was updated."},
-	{Name: LLMProviderDeleted, Scope: "org", Description: "An LLM provider was deleted."},
-	{Name: LLMProviderDeployed, Scope: "org", Description: "An LLM provider was deployed to a gateway."},
-	{Name: LLMProviderUndeployed, Scope: "org", Description: "An LLM provider was undeployed from a gateway."},
-	{Name: GatewayCreated, Scope: "org", Description: "A gateway was registered."},
-	{Name: GatewayUpdated, Scope: "org", Description: "A gateway was updated."},
-	{Name: GatewayDeleted, Scope: "org", Description: "A gateway was deleted."},
-	{Name: AgentConfigurationSet, Scope: "agent", Description: "The agent's gateway deploy settings changed."},
-	{Name: AgentAPIKeyCreated, Scope: "agent", Description: "An API key was created for the agent."},
-	{Name: AgentAPIKeyRotated, Scope: "agent", Description: "An API key was rotated."},
-	{Name: AgentAPIKeyRevoked, Scope: "agent", Description: "An API key was revoked."},
-}
 
 // withDetails gives each action the detail keys its records may carry.
 func withDetails(actions []modkit.AuditAction) []modkit.AuditAction {
@@ -219,8 +186,7 @@ func withDetails(actions []modkit.AuditAction) []modkit.AuditAction {
 			"configName": "name", "configType": "enum", "agentName": "name", "environmentCount": "count",
 		},
 		// Set when a write changes catalog membership, which v1 audited as its own update-catalog action.
-		"llm_provider:create": {"inCatalog": "flag"},
-		"llm_provider:update": {"inCatalog": "flag"},
+		"llm_provider_gateway:update": {"inCatalog": "flag"},
 
 		"agent:set_card_source": {"agentName": "name", "sourceUrl": "url"},
 		// Removing the source of a proxied environment removes the proxy too.

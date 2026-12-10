@@ -22,13 +22,12 @@ package main
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"os"
 
 	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/db"
-	dbmigrations "github.com/wso2/agent-manager/agent-manager-service/db_migrations"
-	"github.com/wso2/agent-manager/agent-manager-service/internal/modhost"
+	"github.com/wso2/agent-manager/agent-manager-service/internal/migrate"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	_ "github.com/wso2/agent-manager/agent-manager-service/modules/all" // the modules amp ships
 )
 
@@ -47,9 +46,5 @@ func run() error {
 	if driver != config.DBDriverSQLite {
 		return fmt.Errorf("only SQLite is migrated here; the %s database is created from schema.sql", driver)
 	}
-	if err := dbmigrations.Migrate(); err != nil {
-		return err
-	}
-	_, err := modhost.New(db.GetDB(), driver, slog.Default()).Migrate(context.Background())
-	return err
+	return migrate.ApplyAll(context.Background(), db.GetDB(), driver, modkit.Registered())
 }

@@ -20,8 +20,10 @@ import (
 	"context"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/wso2/agent-manager/agent-manager-service/models"
-	"github.com/wso2/agent-manager/agent-manager-service/spec"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
@@ -53,7 +55,7 @@ func (m *MockToolsetHandler) ListProjects(
 }
 
 func (m *MockToolsetHandler) CreateProject(
-	ctx context.Context, ouID string, payload spec.CreateProjectRequest,
+	ctx context.Context, ouID string, payload apiv1.CreateProjectRequest,
 ) (*models.ProjectResponse, error) {
 	m.recordCall("CreateProject", ouID, payload)
 	return &models.ProjectResponse{Name: payload.Name, CreatedAt: time.Time{}}, nil
@@ -73,9 +75,9 @@ func (m *MockToolsetHandler) ListAgents(
 func (m *MockToolsetHandler) GenerateToken(
 	ctx context.Context, ouID string, projectName string, agentName string,
 	environment string, expiresIn string,
-) (*spec.TokenResponse, error) {
+) (*apiv1.TokenResponse, error) {
 	m.recordCall("GenerateToken", ouID, projectName, agentName, environment, expiresIn)
-	return &spec.TokenResponse{
+	return &apiv1.TokenResponse{
 		Token:     "test-token",
 		ExpiresAt: 0,
 	}, nil
@@ -89,7 +91,7 @@ func (m *MockToolsetHandler) GetAgent(
 }
 
 func (m *MockToolsetHandler) CreateAgent(
-	ctx context.Context, ouID string, projectName string, req *spec.CreateAgentRequest,
+	ctx context.Context, ouID string, projectName string, req *apiv1.CreateAgentRequest,
 ) error {
 	m.recordCall("CreateAgent", ouID, projectName, req)
 	return m.createAgentErr
@@ -119,4 +121,59 @@ func (m *MockToolsetHandler) GetEnvironment(
 		return nil, utils.ErrEnvironmentNotFound
 	}
 	return &models.GatewayEnvironmentResponse{UUID: testEnvUUID, Name: testEnvName, DisplayName: "Default Env", IsProduction: false}, nil
+}
+
+// LLM Provider Toolset Handler
+
+func testLLMProvider() *models.LLMProviderResponse {
+	secretID := uuid.New()
+	return &models.LLMProviderResponse{
+		UUID: "00000000-0000-0000-0000-0000000000b1", Handle: testProviderID, DisplayName: "Test Provider", Template: testTemplateID,
+		Upstream: models.LLMProviderUpstream{Main: &models.LLMProviderEndpoint{
+			URL:  "https://api.openai.com/v1?api_key=sk-must-never-be-returned",
+			Auth: &models.LLMProviderEndpointAuth{Type: "api-key", Header: "Authorization", SecretID: &secretID},
+		}},
+		ModelProviders: []byte(`[{"id":"openai","name":"OpenAI","models":[{"id":"gpt-4o"}]}]`),
+	}
+}
+
+func (m *MockToolsetHandler) ListLLMProviders(ctx context.Context, ouID string, limit, offset int32) ([]*models.LLMProviderResponse, int32, error) {
+	m.recordCall("ListLLMProviders", ouID, limit, offset)
+	return []*models.LLMProviderResponse{testLLMProvider()}, 1, nil
+}
+
+func (m *MockToolsetHandler) GetLLMProvider(ctx context.Context, ouID, handle string) (*models.LLMProviderResponse, error) {
+	m.recordCall("GetLLMProvider", ouID, handle)
+	if handle != testProviderID {
+		return nil, utils.ErrLLMProviderNotFound
+	}
+	return testLLMProvider(), nil
+}
+
+// MCP Server Toolset Handler
+
+func testMCPServer() *models.MCPServerResponse {
+	secretID := uuid.New()
+	return &models.MCPServerResponse{
+		UUID: "00000000-0000-0000-0000-0000000000c1", Handle: testMCPServerID, DisplayName: "Weather",
+		Upstream: models.MCPServerUpstream{
+			URL:  "https://user:sk-must-never-be-returned@mcp.example.com/mcp",
+			Auth: &models.MCPServerAuth{Type: "api-key", Header: "Authorization", SecretID: &secretID},
+		},
+		SpecVersions: []string{"2025-06-18"},
+		Tools:        []byte(`[{"name":"forecast","description":"Tomorrow's weather"}]`),
+	}
+}
+
+func (m *MockToolsetHandler) ListMCPServers(ctx context.Context, ouID string, limit, offset int32) ([]*models.MCPServerResponse, int32, error) {
+	m.recordCall("ListMCPServers", ouID, limit, offset)
+	return []*models.MCPServerResponse{testMCPServer()}, 1, nil
+}
+
+func (m *MockToolsetHandler) GetMCPServer(ctx context.Context, ouID, handle string) (*models.MCPServerResponse, error) {
+	m.recordCall("GetMCPServer", ouID, handle)
+	if handle != testMCPServerID {
+		return nil, utils.ErrMCPServerNotFound
+	}
+	return testMCPServer(), nil
 }

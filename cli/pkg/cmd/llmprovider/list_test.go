@@ -23,20 +23,18 @@ import (
 	"testing"
 	"time"
 
-	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
+	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 )
 
-func sampleListResponse() aigateway.LLMProviderListResponse {
+func sampleListResponse() amsvc.LLMProviderListResponse {
 	created := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
-	gateways := []aigateway.DeploymentSummary{{GatewayName: "edge", Status: "DEPLOYED"}}
-	doc := aigateway.LlmProviderDocument{
-		ApiVersion: aigateway.LlmProviderDocumentApiVersion("ai-control-plane.choreolabs.com/v1"),
-		Kind:       aigateway.LlmProviderDocumentKindLlmProvider,
-		Metadata:   aigateway.DocumentMetadata{Name: "openai", CreationTimestamp: &created},
-		Spec:       aigateway.LlmProviderSpec{DisplayName: "OpenAI", Template: "openai"},
-		Status:     &aigateway.ResourceStatus{Gateways: &gateways},
+	doc := amsvc.LlmProviderDocument{
+		ApiVersion: amsvc.LlmProviderDocumentApiVersion("ai-control-plane.choreolabs.com/v1"),
+		Kind:       amsvc.LlmProvider,
+		Metadata:   amsvc.DocumentMetadata{Name: "openai", CreationTimestamp: &created},
+		Spec:       amsvc.LlmProviderSpec{DisplayName: "OpenAI", Template: "openai"},
 	}
-	return aigateway.LLMProviderListResponse{List: []aigateway.LlmProviderDocument{doc}}
+	return amsvc.LLMProviderListResponse{List: []amsvc.LlmProviderDocument{doc}}
 }
 
 func TestList_SuccessJSON(t *testing.T) {
@@ -97,7 +95,7 @@ func TestList_Table(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	got := out.String()
-	for _, want := range []string{"openai", "OpenAI", "edge (DEPLOYED)", "2026-11-01"} {
+	for _, want := range []string{"openai", "OpenAI", "2026-11-01"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("table output missing %q; got:\n%s", want, got)
 		}
@@ -106,7 +104,7 @@ func TestList_Table(t *testing.T) {
 
 func TestList_ServerError(t *testing.T) {
 	io, out, _ := newTestIO(true)
-	clientFn, _, closeFn := newTestClient(t, http.StatusInternalServerError, aigateway.ErrorResponse{
+	clientFn, _, closeFn := newTestClient(t, http.StatusInternalServerError, amsvc.ErrorResponse{
 		Code:    "INTERNAL",
 		Message: "boom",
 	})

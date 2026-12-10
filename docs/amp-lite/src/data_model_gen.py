@@ -12,6 +12,7 @@ W, H = 2880, 1720
 AREAS = {
     "tenancy": dict(name="Tenancy", color="#2563eb", fill="#eff6ff"),
     "agents": dict(name="Agents and identity", color="#059669", fill="#ecfdf5"),
+    "providers": dict(name="LLM providers and MCP servers", color="#be185d", fill="#fdf2f8"),
     "gateway": dict(name="Gateway module: gateways, artifacts, LLM and MCP", color="#7c3aed", fill="#f5f3ff"),
     "secrets": dict(name="Secrets", color="#dc2626", fill="#fef2f2"),
     "events": dict(name="Events and webhooks", color="#0891b2", fill="#ecfeff"),
@@ -33,6 +34,7 @@ CHIPS = {
 # Module cards get theirs in Card.
 ORG_ID = {
     "project": "org's id, no FK", "env": "org's id, no FK", "secret": "org's id, no FK",
+    "cprov": "org's id, no FK", "ctmpl": "org's id, no FK", "cmcp": "org's id, no FK",
     "dest": "org's id, no FK", "outbox": "org's id, no FK", "modev": "org's id, no FK",
     "wlcred": "org's id, optional",
     "agent": "same org as its parent", "labels": "same org as its parent",
@@ -215,7 +217,7 @@ TOP = 190
 card("project", "tenancy", 50, TOP, 230, "Project", "projects",
      "Groups an org's agents and the LLM and MCP proxies they use.",
      [("name", "URL name, immutable"), ("display_name", ""), ("description", "")],
-     rel="Can't be deleted while it has agents, LLM proxies or MCP servers.")
+     rel="Can't be deleted while it has agents, LLM proxies or MCP proxies.")
 card("org", "tenancy", 350, TOP, 240, "Organization", "",
      "Not stored: the caller's token names it. Every tenant-owned row holds its id as org_id.",
      [("id", "the token's ouId"), ("handle", "the token's ouHandle")], token=True)
@@ -256,7 +258,7 @@ card("a2a", "agents", 640, 0, 250, "A2A proxy", "a2a_proxies",
 card("mconf", "agents", 60, 0, 250, "Agent model config", "agent_model_configs",
      "A named LLM or MCP connection the agent uses.",
      [("name", "unique per agent"), ("type", "llm | mcp | agent")],
-     rel="agent_bindings tracks each binding's provisioning; agent_teardowns holds a deleted agent until cleanup.",
+     rel="agent_teardowns holds a deleted agent until cleanup.",
      chips=["gwmod"])
 card("mlinks", "agents", 60, 0, 250, "Config bindings",
      "agent_model_config_llm, _mcp, _mcp_envs, _vars",
@@ -275,6 +277,23 @@ def stack(keys, y0, gap=24):
 stack(["labels", "identity", "gwset"], AY)
 stack(["aiapp", "exposure", "acard", "a2a"], AY)
 stack(["agent", "mconf", "mlinks"], AY, gap=56)
+
+# ---------------------------------------------------------------- LLM providers and MCP servers (core)
+PY = max(cards[k].y + cards[k].h for k in cards if cards[k].area == "agents") + 22 + 30 + 58
+card("cmcp", "providers", 420, PY, 220, "MCP server", "mcp_servers",
+     "An MCP server's upstream and what it offers. Fronted by the gateway's MCP proxies.",
+     [("handle", "unique per org"), ("url", ""), ("secret_id", "its credential"), ("tools", "JSON, discovered")],
+     rel="Can't be deleted while an MCP proxy fronts it.", chips=["secret"])
+card("cprov", "providers", 670, PY, 220, "LLM provider", "llm_providers",
+     "An org-wide connection to an LLM service. Served by the gateway through its gateway config.",
+     [("handle", "unique per org"), ("template_handle", ""), ("upstream", "JSON, main and sandbox"),
+      ("model_providers", "JSON")],
+     rel="Can't be deleted while an LLM proxy uses it.", chips=["secret"])
+card("ctmpl", "providers", 670, 0, 220, "LLM provider template", "llm_provider_templates",
+     "An org's own provider template. Built-ins ship in code.",
+     [("handle", "unique per org"), ("metadata", "endpoint, auth")],
+     rel="Can't be deleted while a provider is built from it.")
+cards["ctmpl"].y = cards["cprov"].y + cards["cprov"].h + 70
 
 # ---------------------------------------------------------------- Gateway area
 GY = TOP
@@ -311,31 +330,31 @@ cards["status"].y = cards["deploy"].y + cards["deploy"].h + 22
 
 TY = cards["status"].y + cards["status"].h + 80
 TW = 210
-card("prov", "gateway", 975, TY, TW, "LLM provider", "llm_providers",
-     "An org-wide connection to an LLM service.",
-     [("template_handle", ""), ("model_list", ""), ("configuration", "JSON")],
-     chips=["secret"])
+card("prov", "gateway", 975, TY, TW, "LLM provider gateway config", "llm_providers, llm_provider_teardowns",
+     "How gateways serve a core LLM provider: its settings and placement. A deployment adds the provider's upstream when a gateway pulls it.",
+     [("provider_id", "the core provider's id"), ("context, vhost", ""), ("policies, security", "JSON")],
+     rel="A teardown holds a deleted provider until its gateways drop it.")
 card("lproxy", "gateway", 1235, TY, TW, "LLM proxy", "llm_proxies",
      "A project's governed route to a provider. What agents call.",
-     [("project_id", "owning project"), ("provider_id", "LLM provider"), ("configuration", "policies")],
+     [("project_id", "owning project"), ("provider_id", "core LLM provider"), ("configuration", "policies")],
      chips=["secret"])
 card("mproxy", "gateway", 1495, TY, TW, "MCP proxy", "mcp_proxies",
-     "Gateway front for an MCP server.",
-     [("project_id", "empty = org-level"), ("configuration", "JSON"), ("status", "")])
+     "Gateway front for a core MCP server, which gives it its upstream and tools.",
+     [("project_id", "empty = org-level"), ("mcp_server_id", "core MCP server, no FK"), ("configuration", "JSON")])
 card("mmap", "gateway", 1755, TY, TW, "MCP proxy mapping", "mcp_proxy_mappings",
      "An agent's own deployable mapping of an MCP proxy.",
      [("source_mcp_proxy_id", "the MCP proxy"), ("configuration", "JSON")])
 BY = max(cards[k].y + cards[k].h for k in ("prov", "lproxy", "mproxy", "mmap")) + 70
-card("tmpl", "gateway", 975, BY, TW, "LLM provider template", "llm_provider_templates",
-     "An org's own provider template. Built-ins ship in code.",
-     [("handle", "unique per org"), ("configuration", "JSON")])
+card("tmpl", "gateway", 975, BY, TW, "Template settings", "llm_provider_templates",
+     "The gateway settings of a core template (token extraction). Built-ins' ship in code.",
+     [("template_handle", "the core template"), ("configuration", "JSON")])
 card("scopes", "gateway", 1495, BY, TW, "MCP scope", "mcp_proxy_scopes, mcp_proxy_scope_tools",
      "Named permission on an MCP proxy, covering a set of tools.",
      [("action", "unique per proxy"), ("tool_name", "one row per tool")])
 card("endpoint", "gateway", 1755, BY, 232, "MCP endpoint", "mcp_proxy_endpoints, mcp_proxy_endpoint_environments",
-     "The upstream MCP server. One per proxy in Lite, placed in the default environment.",
-     [("configuration", "upstream, policies"), ("artifact_id", "per env")],
-     chips=["env", "secret"])
+     "Where and how the proxy's MCP server is served. One per proxy in Lite, placed in the default environment.",
+     [("configuration", "policies, security"), ("artifact_id", "per env")],
+     chips=["env"])
 
 # ---------------------------------------------------------------- Right column
 RX = 2050
@@ -387,13 +406,10 @@ card("queues", "internal", RX + 390, 0, 380, "Queue columns", "claimed_by, claim
      "Rows a worker claims carry a lease instead of a lock: agent identities, agent cards, deployment status, event outbox, event deliveries, module event deliveries.",
      [], chips=["queue"])
 
-card("modules", "modules", RX, 0, 240, "Module", "modules, module_generation",
-     "Install and enable state of each compiled-in module; no row = available (purge deletes it). Every change bumps the generation; replicas poll it.",
-     [("name", ""), ("version", ""), ("state", "active | disabled | uninstalled")])
-card("modmig", "modules", RX + 265, 0, 240, "Module migration", "module_migrations",
-     "Each module's applied migrations. Module tables are named mod_<module>_<table>.",
-     [("module, version", ""), ("checksum", "sha256")])
-card("modev", "modules", RX + 530, 0, 240, "Module event", "module_events, module_event_deliveries",
+card("modules", "modules", RX, 0, 240, "Applied migration", "schema_migrations",
+     "The core's and each module's applied migrations. Which modules are on comes from amp.yaml. Module tables are named mod_<module>_<table>.",
+     [("component, version", ""), ("checksum", "sha256")])
+card("modev", "modules", RX + 265, 0, 240, "Module event", "module_events, module_event_deliveries",
      "Events for modules, one delivery per subscribing module, retried with backoff.",
      [("type", "e.g. agent.created"), ("source", "core or a module"), ("attempts", "")], chips=["queue"])
 card("wlcred", "modules", RX, 0, 240, "Workload credential", "workload_credentials, workload_instances",
@@ -449,8 +465,10 @@ area_boxes["tenancy"] = [LEFT_X0, t_b[1], LEFT_X1, t_b[3] + 104]
 ag_b = bbox(["agent", "labels", "identity", "gwset", "aiapp", "exposure", "acard", "a2a", "mconf", "mlinks"])
 gw_b = bbox(["gwenv", "gateway", "gwkids", "apikeys", "artifact", "deploy", "status", "prov", "lproxy",
              "mproxy", "mmap", "tmpl", "scopes", "endpoint"])
-MID_BOTTOM = max(ag_b[3], gw_b[3]) + 70
-area_boxes["agents"] = [LEFT_X0, area_boxes["tenancy"][3] + 22, LEFT_X1, MID_BOTTOM]
+p_b = bbox(["cmcp", "cprov", "ctmpl"])
+MID_BOTTOM = max(p_b[3] + 70, gw_b[3]) + 70
+area_boxes["agents"] = [LEFT_X0, area_boxes["tenancy"][3] + 22, LEFT_X1, ag_b[3] + 30]
+area_boxes["providers"] = [LEFT_X0, area_boxes["agents"][3] + 22, LEFT_X1, MID_BOTTOM]
 area_boxes["gateway"] = [GW_X0, area_boxes["tenancy"][1], GW_X1, MID_BOTTOM]
 s_b = bbox(["secret"])
 area_boxes["secrets"] = [R_X0, s_b[1], R_X1, s_b[3] + 6]
@@ -464,13 +482,13 @@ for k in ("locks", "queues"):
     cards[k].y = area_boxes["audit"][3] + 22 + 58
 i_b = bbox(["locks", "queues"])
 area_boxes["internal"] = [R_X0, i_b[1], R_X1, i_b[3]]
-for k in ("modules", "modmig", "modev"):
+for k in ("modules", "modev"):
     cards[k].y = area_boxes["internal"][3] + 22 + 58
-cards["wlcred"].y = max(cards[k].y + cards[k].h for k in ("modules", "modmig", "modev")) + 24
-m_b = bbox(["modules", "modmig", "modev", "wlcred"])
+cards["wlcred"].y = max(cards[k].y + cards[k].h for k in ("modules", "modev")) + 24
+m_b = bbox(["modules", "modev", "wlcred"])
 bottom = max(m_b[3], MID_BOTTOM)
 area_boxes["modules"] = [R_X0, m_b[1], R_X1, bottom]
-area_boxes["agents"][3] = area_boxes["gateway"][3] = bottom
+area_boxes["providers"][3] = area_boxes["gateway"][3] = bottom
 MID_BOTTOM = bottom
 DY = bottom + 22 + 58
 dh = max(c.h for c in cards.values() if c.area == "deferred")
@@ -564,10 +582,10 @@ arrow([(acx, TB), (acx, art_bottom)], "each is an artifact (same id), deleted wi
 # lproxy -> prov
 ly = c["lproxy"].y + c["lproxy"].h - 40
 arrow([(c["lproxy"].x, ly), (c["prov"].x + c["prov"].w, ly)], style="ref")
-# prov -> template
-tx = c["prov"].x + c["prov"].w / 2
-arrow([(tx, c["prov"].y + c["prov"].h), (tx, c["tmpl"].y)], "built from (by handle)",
-      (tx + 8, (c["prov"].y + c["prov"].h + c["tmpl"].y) / 2 + 4, "start"), "ref")
+# core provider -> template
+tx = c["cprov"].x + c["cprov"].w / 2
+arrow([(tx, c["cprov"].y + c["cprov"].h), (tx, c["ctmpl"].y)], "built from (by handle)",
+      (tx + 8, (c["cprov"].y + c["cprov"].h + c["ctmpl"].y) / 2 + 4, "start"), "ref")
 # mmap -> mproxy
 my = c["mmap"].y + c["mmap"].h - 30
 arrow([(c["mmap"].x, my), (c["mproxy"].x + c["mproxy"].w, my)], style="ref")
@@ -623,7 +641,7 @@ def render_svg(viewbox=None, width=None):
     out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{vb[0]} {vb[1]} {vb[2]} {vb[3]}" '
            f'width="{width or "100%"}" role="img" aria-labelledby="dtitle ddesc">']
     out.append('<title id="dtitle">AMP Lite data model</title>')
-    out.append('<desc id="ddesc">Main tables of AMP Lite grouped into tenancy, agents, AI gateway, secrets, '
+    out.append('<desc id="ddesc">Main tables of AMP Lite grouped into tenancy, agents, LLM providers and MCP servers, AI gateway, secrets, '
                'events, audit, and internals, with labelled relationships.</desc>')
     out.append("""<defs>
 <filter id="shadow" x="-5%" y="-5%" width="110%" height="115%"><feDropShadow dx="0" dy="1" stdDeviation="1.4" flood-color="#0f172a" flood-opacity="0.10"/></filter>
@@ -691,11 +709,11 @@ def render_svg(viewbox=None, width=None):
     out.append(f'<text x="{ab[0] + 380}" y="{ab[1] + 30}" class="anote">No foreign keys: rows outlive what they describe.</text>')
     sc = cards["secret"]
     notes = ["Referenced by secret_id from event",
-             "destinations. Modules keep theirs by path",
-             "(the AI Gateway's LLM providers, LLM proxies,",
-             "MCP endpoints and A2A proxies, owner kind",
-             "mod:ai-gateway), deleted with the owning row",
-             "or when the module is purged.",
+             "destinations, LLM providers and MCP servers",
+             "(owner kind llm_provider, mcp_server). Modules",
+             "keep theirs by path (the AI Gateway's LLM",
+             "proxies and A2A proxies, owner kind",
+             "mod:ai-gateway), deleted with the owning row.",
              "",
              "Production can keep values in an external",
              "vault instead (provider + external_ref)."]

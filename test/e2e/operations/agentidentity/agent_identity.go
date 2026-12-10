@@ -28,7 +28,7 @@ import (
 )
 
 func rolesPath(orgName, envName string) string {
-	return "/m/ai-gateway/agent-identities/roles"
+	return "/api/v1/agent-identities/roles"
 }
 
 func CreateRole(ctx context.Context, g Gomega, client *framework.AMPClient, orgName, envName string, request framework.AgentIdentityRoleRequest) framework.AgentIdentityRoleResponse {
@@ -75,7 +75,7 @@ func GetRoleAssignments(ctx context.Context, g Gomega, client *framework.AMPClie
 }
 
 func ListAgents(ctx context.Context, g Gomega, client *framework.AMPClient, orgName, envName string) framework.AgentIdentityAgentListResponse {
-	path := "/m/ai-gateway/agent-identities/agents"
+	path := "/api/v1/agent-identities/agents"
 	response, err := client.GetWithContext(ctx, path)
 	g.Expect(err).NotTo(HaveOccurred(), "list AgentID agents request failed")
 	defer response.Body.Close()

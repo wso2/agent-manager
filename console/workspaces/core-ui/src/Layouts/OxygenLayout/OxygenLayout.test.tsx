@@ -64,14 +64,14 @@ vi.mock("@agent-management-platform/shared-component", async (importOriginal) =>
 // Stable like a real query result: a new object per render would loop the
 // manifest effect in PluginActivators.
 const uiManifest = vi.hoisted(() => ({
-  data: { pages: [] as string[] },
+  data: { modules: [] as string[] },
   isError: false,
   isPending: false,
 }));
 
 vi.mock("@agent-management-platform/api-client", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useUIManifest: () => uiManifest,
+  useRuntimeConfig: () => uiManifest,
   useRouteAgent: () => mocks.agent,
   useGetUserProfile: (_params: unknown, options?: unknown) => {
     mocks.profileOptions.push(options);

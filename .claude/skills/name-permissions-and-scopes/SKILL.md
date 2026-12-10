@@ -13,15 +13,15 @@ AMP permissions become ThunderID scopes, and ThunderID's 1.0.2 bootstrap importe
 |---|---|---|
 | Core permission | `<resource>:<action>` | `agent:token_manage` |
 | Core scope | `amp:<resource>:<action>` | `amp:agent:token_manage` |
-| Module permission (manifest name) | `<resource>:<action>` | `llm_provider:read` |
-| Module permission (full name) | `<namespace>:<resource>:<action>` | `ai_gateway:llm_provider:read` |
-| Module scope | `amp:<namespace>:<resource>:<action>` | `amp:ai_gateway:llm_provider:read` |
+| Module permission (manifest name) | `<resource>:<action>` | `llm_proxy:read` |
+| Module permission (full name) | `<namespace>:<resource>:<action>` | `ai_gateway:llm_proxy:read` |
+| Module scope | `amp:<namespace>:<resource>:<action>` | `amp:ai_gateway:llm_proxy:read` |
 | Module audit action (declared) | `<resource>:<action>`, recorded as `<namespace>:<resource>:<action>` | `api_key:rotate` → `ai_gateway:api_key:rotate` |
 
 - Every segment is snake_case: `^[a-z][a-z0-9_]*$`. Use colons only as separators. Never use `-` or `.` in a segment.
-- The namespace is the module name with `-` replaced by `_` (`ai-gateway` → `ai_gateway`, from `modkit.PermissionNamespace`). The module name itself, its URL path (`/m/ai-gateway`) and its event types (`ai-gateway.llm_provider.created`) stay as they are.
+- The namespace is the module name with `-` replaced by `_` (`ai-gateway` → `ai_gateway`, from `modkit.PermissionNamespace`). The module name itself and its event types (`ai-gateway.llm_provider.deployed`) stay as they are.
 - A resource name is singular: `llm_provider`, not `llm_providers`.
-- Modules get exactly one resource level. A thing with its own lifecycle and a unique name can be its own resource (`run:read`). A sub-resource that repeats under several parents (API keys under providers, proxies and servers) or only exists through its parent becomes an action on the parent: `llm_provider:api_key_manage`, `webhook_secret:version_delete`. Never use `llm_provider:api_key:manage`.
+- Modules get exactly one resource level. A thing with its own lifecycle and a unique name can be its own resource (`run:read`). A sub-resource that repeats under several parents (API keys under providers, proxies and servers) or only exists through its parent becomes an action on the parent: `llm_proxy:api_key_manage`, `webhook_secret:version_delete`. Never use `llm_proxy:api_key:manage`.
 - Actions are `create`, `read`, `update` and `delete` first. A read with no side effects is always `read`, never `view`, `get` or `list`.
 - Use another action only when it appears in the list below, or when you add it to the list in the same PR with a reason. Don't use it just because no CRUD action seemed to fit.
 
@@ -30,11 +30,11 @@ AMP permissions become ThunderID scopes, and ThunderID's 1.0.2 bootstrap importe
 | Action | Means | Used by |
 |---|---|---|
 | `build`, `suspend` | Lifecycle operations on an agent | `agent` |
-| `deploy` | Deploy to a gateway | `llm_provider`, `llm_proxy` |
-| `connect` | Use the resource from an agent | `llm_provider`, `mcp_server` |
-| `configure_guardrail` | Change guardrail policies | `llm_provider`, `mcp_server` |
+| `deploy` | Deploy to a gateway | `llm_provider_gateway`, `llm_proxy` |
+| `connect` | Use the resource from an agent | `llm_provider_gateway`, `mcp_proxy` |
+| `configure_guardrail` | Change guardrail policies | `llm_provider_gateway`, `mcp_proxy` |
 | `rotate` | Replace a credential's value | `webhook_secret` |
-| `token_manage`, `api_key_manage` | Issue, rotate and revoke credentials of the resource | `agent`, `gateway`, `llm_provider`, `llm_proxy`, `mcp_server` |
+| `token_manage`, `api_key_manage` | Issue, rotate and revoke credentials of the resource | `agent`, `gateway`, `llm_provider_gateway`, `llm_proxy`, `mcp_proxy` |
 | `manage` | One specific management capability, not "everything under this" | `events`, `agent_api_key` |
 | `invite_member`, `remove_member`, `assign_role`, `manage_idp`, `manage_service_account`, `modify_settings` | Organization administration | `org` |
 | `update_attributes` | Change your own profile attributes | `profile` |
@@ -77,7 +77,7 @@ ThunderID renders each scope as resource → child resource → action, under th
 4. `AUTH_SCOPES` in `console/apps/web-ui/.env.development`. A deployed console defaults `console.auth_scopes` to the active modules' scopes, so only explicit lists need editing.
 
 **A module permission:**
-1. The module's `Permissions` in its manifest, using the short name (`llm_provider:read`), and its `RoleGrants`. Keep the names as constants: a large module gets its own package (`modules/aigateway/gwperm`), a small one keeps them beside the manifest (`modules/aihub/aihub.go`).
+1. The module's `Permissions` in its manifest, using the short name (`llm_proxy:read`), and its `RoleGrants`. Keep the names as constants: a large module gets its own package (`modules/aigateway/gwperm`), a small one keeps them beside the manifest (`modules/aihub/aihub.go`).
 2. `ampinit/thunder.go` renders module scopes from the manifest, so you don't edit the bootstrap YAML.
 3. Add the scope to `AUTH_SCOPES` in the console and to the e2e `ampScopes` whenever the console or e2e tests call the route.
 
@@ -102,9 +102,10 @@ A rename breaks every issued token and every saved scope list, so treat it as an
 
 | Mistake | Fix |
 |---|---|
-| `ai-gateway:llm-providers.read` (old kebab form) | `ai_gateway:llm_provider:read` |
-| `amp:ai_gateway:llm_provider:api_key:manage` (two resource levels) | `amp:ai_gateway:llm_provider:api_key_manage` |
+| `ai-gateway:llm-proxies.read` (old kebab form) | `ai_gateway:llm_proxy:read` |
+| `amp:ai_gateway:llm_proxy:api_key:manage` (two resource levels) | `amp:ai_gateway:llm_proxy:api_key_manage` |
 | A new module resource named `agent`, `gateway` or `project` that matches a core or other-module resource | A distinct handle such as `gateway_route` |
+| A module permission on a core resource's module-owned part, named after the core resource (`ai_gateway:llm_provider:deploy` beside the core's `llm_provider`) | A resource for the module's part: `ai_gateway:llm_provider_gateway:deploy` |
 | `modkit.Audit("ai_gateway:api_key:rotate")` | `modkit.Audit("api_key:rotate")` |
 | Declaring `api-keys.rotate` | `api_key:rotate`, since `checkManifest` refuses dots and dashes |
 | `org:view`, `plan:get` or `plan:list` for a plain read | `org:read`, `plan:read` |

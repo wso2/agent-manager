@@ -22,7 +22,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
+	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 	"github.com/wso2/agent-manager/cli/pkg/clierr"
 	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
 	"github.com/wso2/agent-manager/cli/pkg/iostreams"
@@ -32,7 +32,7 @@ import (
 
 type GetOptions struct {
 	IO           *iostreams.IOStreams
-	Client       func(context.Context) (*aigateway.ClientWithResponses, error)
+	Client       func(context.Context) (*amsvc.ClientWithResponses, error)
 	ResolveScope func(*cobra.Command, bool, bool) (string, string, error)
 	MakeScope    func(org, proj, agent string) render.Scope
 	ResolveAgent func([]string) (string, []string, error)
@@ -94,7 +94,7 @@ func runGet(ctx context.Context, o *GetOptions) error {
 		return render.Error(o.IO, o.Scope, clierr.Newf(clierr.NotFound, "no LLM configuration named %q for agent %q", o.Name, o.AgentName))
 	}
 
-	resp, err := client.GetAgentModelConfigWithResponse(ctx, o.AgentName, id, &aigateway.GetAgentModelConfigParams{Project: o.Proj})
+	resp, err := client.GetAgentModelConfigWithResponse(ctx, o.AgentName, id, &amsvc.GetAgentModelConfigParams{Project: o.Proj})
 	if err != nil {
 		return render.Error(o.IO, o.Scope, clierr.Newf(clierr.Transport, "%v", err))
 	}
@@ -109,7 +109,7 @@ func runGet(ctx context.Context, o *GetOptions) error {
 	return printConfig(o.IO, resp.JSON200)
 }
 
-func printConfig(io *iostreams.IOStreams, c *aigateway.AgentModelConfigDocument) error {
+func printConfig(io *iostreams.IOStreams, c *amsvc.AgentModelConfigDocument) error {
 	cs := io.ColorScheme()
 	desc := "-"
 	if c.Spec.Description != nil && *c.Spec.Description != "" {

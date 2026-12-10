@@ -104,7 +104,7 @@ var _ = Describe("Self-hosted gateway", Label("gateway"), Ordered, func() {
 		name = "e2e-test-shgw-" + suffix
 		providerName = framework.E2ELLMProviderPrefix + "gw-" + suffix
 		DeferCleanup(func() {
-			framework.Send(Default, Client, http.MethodDelete, "/m/ai-gateway/llm-providers/"+providerName, nil)
+			framework.Send(Default, Client, http.MethodDelete, "/api/v1/llm-providers/"+providerName, nil)
 			if name != "" {
 				framework.Send(Default, Client, http.MethodDelete, gw("/%s", name), nil)
 			}
@@ -141,7 +141,7 @@ var _ = Describe("Self-hosted gateway", Label("gateway"), Ordered, func() {
 
 		framework.Call(Default, Client, http.MethodGet, gw("/%s/health", name), nil, http.StatusOK)
 		framework.CallObj(Default, Client, http.MethodGet, gw("/status"), nil, http.StatusOK)
-		framework.Call(Default, Client, http.MethodGet, "/m/ai-gateway/platform/gateways/failure-summary", nil, http.StatusOK)
+		framework.Call(Default, Client, http.MethodGet, "/api/v1/platform/gateways/failure-summary", nil, http.StatusOK)
 	})
 
 	It("issues a token the gateway can call the platform with, until it's revoked", func() {
@@ -189,16 +189,15 @@ var _ = Describe("Self-hosted gateway", Label("gateway"), Ordered, func() {
 	It("keeps a gateway that serves a deployment, and removes it, with its tokens, once that is gone", func() {
 		uid := framework.Str(meta(framework.CallObj(Default, Client, http.MethodGet, gw("/%s", name), nil, http.StatusOK)), "uid")
 		url, header, value := "https://api.openai.com/v1", "Authorization", "Bearer sk-e2e-placeholder"
-		prov := llmproviderop.CreateLLMProvider(Default, Client, providerName, framework.LLMProviderSpec{
-			DisplayName: providerName, Version: "v1.0", Context: "/" + providerName, Template: "openai",
+		prov := llmproviderop.CreateAndDeployLLMProvider(Default, Client, providerName, framework.LLMProviderSpec{
+			DisplayName: providerName, Template: "openai",
 			Upstream: framework.UpstreamConfig{Main: &framework.UpstreamEndpoint{
 				URL: &url, Auth: &framework.UpstreamAuth{Type: "api-key", Header: &header, Value: &value},
 			}},
-			Gateways: []string{name},
-		})
+		}, name)
 		deps := func() []framework.Obj {
 			return framework.CallJSON[[]framework.Obj](Default, Client, http.MethodGet,
-				"/m/ai-gateway/llm-providers/"+prov.Metadata.UID+"/deployments", nil, http.StatusOK)
+				"/api/v1/llm-providers/"+prov.Metadata.UID+"/deployments", nil, http.StatusOK)
 		}
 		var depID string
 		for _, d := range deps() {
@@ -217,7 +216,7 @@ var _ = Describe("Self-hosted gateway", Label("gateway"), Ordered, func() {
 		t := framework.CallObj(Default, Client, http.MethodPost, gw("/%s/tokens", name), framework.Obj{}, http.StatusCreated)
 		// The gateway never connected, so an undeploy would never be acknowledged;
 		// deleting the provider takes its deployments off every gateway.
-		framework.Call(Default, Client, http.MethodDelete, "/m/ai-gateway/llm-providers/"+providerName, nil, http.StatusNoContent)
+		framework.Call(Default, Client, http.MethodDelete, "/api/v1/llm-providers/"+providerName, nil, http.StatusNoContent)
 		Eventually(func(g Gomega) {
 			framework.Call(g, Client, http.MethodDelete, gw("/%s", name), nil, http.StatusNoContent)
 		}).WithPolling(2 * time.Second).Should(Succeed())
@@ -265,12 +264,5 @@ var _ = Describe("Managed gateway", Label("gateway"), Ordered, func() {
 			framework.Obj{"issuer": "https://idp.example.test", "jwksUri": "https://idp.example.test/jwks"}, http.StatusConflict)
 		idps := framework.CallObj(Default, Client, http.MethodGet, gw("/%s/identity-providers", name), nil, http.StatusOK)
 		Expect(framework.Field(framework.Items(idps, "list"), "name")).NotTo(ContainElement(idp))
-	})
-
-	It("is gone from the old organization paths", func() {
-		status, _ := framework.Send(Default, Client, http.MethodGet, framework.GW(Cfg, "/gateways"), nil)
-		Expect(status).To(Equal(http.StatusNotFound))
-		status, _ = framework.Send(Default, Client, http.MethodGet, framework.GW(Cfg, "/self-hosted-gateways"), nil)
-		Expect(status).To(Equal(http.StatusNotFound))
 	})
 })

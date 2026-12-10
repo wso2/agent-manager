@@ -23,7 +23,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
+	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 	"github.com/wso2/agent-manager/cli/pkg/clierr"
 	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
 	"github.com/wso2/agent-manager/cli/pkg/iostreams"
@@ -34,7 +34,7 @@ import (
 type DeleteOptions struct {
 	IO        *iostreams.IOStreams
 	Prompter  prompter.Prompter
-	Client    func(context.Context) (*aigateway.ClientWithResponses, error)
+	Client    func(context.Context) (*amsvc.ClientWithResponses, error)
 	MakeScope func(org, proj string) render.Scope
 
 	Scope    render.Scope
@@ -57,7 +57,7 @@ func NewDeleteCmd(f *cmdutil.Factory) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "delete <provider>",
 		Short: "Delete an LLM provider",
-		Long:  "Delete an LLM provider by its handle or UUID.",
+		Long:  "Delete an LLM provider by its handle, the id 'amctl llm-provider list' shows.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// The org comes from the token, so --org is ignored.

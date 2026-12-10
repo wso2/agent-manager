@@ -16,55 +16,33 @@
 
 package gwmodels
 
-import (
-	"time"
+import "time"
 
-	"github.com/google/uuid"
-)
-
-// LLMProviderTemplate represents an LLM provider template
-// This structure matches api_platform/platform-api/src/internal/model/llm.go:129
-type LLMProviderTemplate struct {
-	UUID          uuid.UUID `gorm:"column:id;primaryKey" json:"uuid"`
-	OUID          string    `gorm:"column:org_id" json:"organizationId"`
-	Handle        string    `gorm:"column:handle" json:"id"`
-	Name          string    `gorm:"column:name" json:"name"`
-	Description   string    `gorm:"column:description" json:"description,omitempty"`
-	CreatedBy     string    `gorm:"column:created_by" json:"createdBy,omitempty"`
-	IsSystem      bool      `gorm:"-" json:"isSystem"`
-	Configuration string    `gorm:"column:configuration" json:"-"` // TEXT field stores raw config as JSON
-	CreatedAt     time.Time `gorm:"column:created_at" json:"createdAt"`
-	UpdatedAt     time.Time `gorm:"column:updated_at" json:"updatedAt"`
-
-	// Parsed configuration fields (not stored in DB, populated from Configuration field)
-	// These match the API Platform structure exactly
-	Metadata         *LLMProviderTemplateMetadata `gorm:"-" json:"metadata,omitempty"`
-	PromptTokens     *ExtractionIdentifier        `gorm:"-" json:"promptTokens,omitempty"`
-	CompletionTokens *ExtractionIdentifier        `gorm:"-" json:"completionTokens,omitempty"`
-	TotalTokens      *ExtractionIdentifier        `gorm:"-" json:"totalTokens,omitempty"`
-	RemainingTokens  *ExtractionIdentifier        `gorm:"-" json:"remainingTokens,omitempty"`
-	RequestModel     *ExtractionIdentifier        `gorm:"-" json:"requestModel,omitempty"`
-	ResponseModel    *ExtractionIdentifier        `gorm:"-" json:"responseModel,omitempty"`
+// LLMProviderTemplateConfig is the gateway settings of an organization's own
+// LLM provider template, a core resource, keyed by its handle. Built-in
+// templates' settings ship with the module (resources.BuiltInTokenExtraction).
+type LLMProviderTemplateConfig struct {
+	OUID           string    `gorm:"column:org_id;primaryKey"`
+	TemplateHandle string    `gorm:"column:template_handle;primaryKey"`
+	Configuration  string    `gorm:"column:configuration"` // TokenExtraction as JSON
+	CreatedAt      time.Time `gorm:"column:created_at"`
+	UpdatedAt      time.Time `gorm:"column:updated_at"`
 }
 
-// TableName returns the table name for the LLMProviderTemplate model
-func (LLMProviderTemplate) TableName() string {
+// TableName returns the table name for the LLMProviderTemplateConfig model
+func (LLMProviderTemplateConfig) TableName() string {
 	return "mod_ai_gateway_llm_provider_templates"
 }
 
-// LLMProviderTemplateMetadata represents template metadata
-type LLMProviderTemplateMetadata struct {
-	EndpointURL    string                   `json:"endpointUrl,omitempty"`
-	Auth           *LLMProviderTemplateAuth `json:"auth,omitempty"`
-	LogoURL        string                   `json:"logoUrl,omitempty"`
-	OpenapiSpecURL string                   `json:"openapiSpecUrl,omitempty"`
-}
-
-// LLMProviderTemplateAuth represents template authentication configuration
-type LLMProviderTemplateAuth struct {
-	Type        string `json:"type,omitempty"`
-	Header      string `json:"header,omitempty"`
-	ValuePrefix string `json:"valuePrefix,omitempty"`
+// TokenExtraction is where the gateway finds token counts and model names in
+// the traffic of providers on a template.
+type TokenExtraction struct {
+	PromptTokens     *ExtractionIdentifier `json:"promptTokens,omitempty"`
+	CompletionTokens *ExtractionIdentifier `json:"completionTokens,omitempty"`
+	TotalTokens      *ExtractionIdentifier `json:"totalTokens,omitempty"`
+	RemainingTokens  *ExtractionIdentifier `json:"remainingTokens,omitempty"`
+	RequestModel     *ExtractionIdentifier `json:"requestModel,omitempty"`
+	ResponseModel    *ExtractionIdentifier `json:"responseModel,omitempty"`
 }
 
 // ExtractionIdentifier represents an extraction identifier for LLM metadata

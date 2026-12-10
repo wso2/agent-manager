@@ -17,7 +17,7 @@
  */
 
 import type { ReadToken } from "@agent-management-platform/types";
-import { httpPOST, moduleBase } from "../../shared/utils";
+import { httpPOST, SERVICE_BASE } from "../../shared/utils";
 
 /** The agent, and optionally its environment, whose traces a read token reads. */
 export interface TraceScope {
@@ -41,7 +41,7 @@ export async function mintReadToken(
     agent: scope.agent,
     ...(scope.environment ? { environment: scope.environment } : {}),
   };
-  const res = await httpPOST(`${moduleBase("observability")}/read-token`, body, { token });
+  const res = await httpPOST(`${SERVICE_BASE}/observability/read-token`, body, { token });
   return res.json();
 }
 

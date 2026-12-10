@@ -33,64 +33,6 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 )
 
-// A provider template is created with its token extraction settings, read back by handle and id, listed and counted
-// per organization, and deleted.
-func TestCovLLMProviderTemplateRepoLifecycle(t *testing.T) {
-	repo := NewLLMProviderTemplateRepo(db.GetDB())
-	ou := newOrg(t)
-	create := func(handle string) *gwmodels.LLMProviderTemplate {
-		tpl := &gwmodels.LLMProviderTemplate{
-			OUID: ou, Handle: handle, Name: handle,
-			Metadata:     &gwmodels.LLMProviderTemplateMetadata{EndpointURL: "https://api.example.com"},
-			PromptTokens: &gwmodels.ExtractionIdentifier{Location: "payload", Identifier: "$.usage.prompt_tokens"},
-		}
-		require.NoError(t, repo.Create(tpl))
-		return tpl
-	}
-	first := create("first")
-	create("second")
-	require.Error(t, repo.Create(&gwmodels.LLMProviderTemplate{OUID: ou, Handle: "first", Name: "dup"}),
-		"a handle is unique in an organization")
-
-	got, err := repo.GetByHandle("first", ou)
-	require.NoError(t, err)
-	assert.Equal(t, first.UUID, got.UUID)
-	require.NotNil(t, got.Metadata)
-	assert.Equal(t, "https://api.example.com", got.Metadata.EndpointURL)
-	require.NotNil(t, got.PromptTokens)
-	assert.Equal(t, "$.usage.prompt_tokens", got.PromptTokens.Identifier)
-	assert.Nil(t, got.CompletionTokens)
-	byID, err := repo.GetByUUID(first.UUID.String(), ou)
-	require.NoError(t, err)
-	assert.Equal(t, "first", byID.Handle)
-	_, err = repo.GetByHandle("first", newOrg(t))
-	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
-	_, err = repo.GetByUUID(uuid.NewString(), ou)
-	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
-
-	page, err := repo.List(ou, 1, 0)
-	require.NoError(t, err)
-	rest, err := repo.List(ou, 10, 1)
-	require.NoError(t, err)
-	require.Len(t, page, 1)
-	require.Len(t, rest, 1)
-	assert.ElementsMatch(t, []string{"first", "second"}, []string{page[0].Handle, rest[0].Handle})
-	n, err := repo.Count(ou)
-	require.NoError(t, err)
-	assert.Equal(t, 2, n)
-	exists, err := repo.Exists("second", ou)
-	require.NoError(t, err)
-	assert.True(t, exists)
-
-	require.ErrorIs(t, repo.Update(&gwmodels.LLMProviderTemplate{OUID: ou, Handle: "missing", Name: "x"}), gorm.ErrRecordNotFound)
-
-	require.NoError(t, repo.Delete("second", ou))
-	require.ErrorIs(t, repo.Delete("second", ou), gorm.ErrRecordNotFound)
-	exists, err = repo.Exists("second", ou)
-	require.NoError(t, err)
-	assert.False(t, exists)
-}
-
 // covDeploy starts deploying the artifact to gateway and returns the deployment.
 func covDeploy(t *testing.T, repo DeploymentRepository, ou string, artifact, gateway uuid.UUID, content string) *gwmodels.Deployment {
 	t.Helper()

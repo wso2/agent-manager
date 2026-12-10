@@ -33,7 +33,7 @@ func TestGatewayReadersReadEnvironments(t *testing.T) {
 	prev := rbac.Current()
 	rbac.SetCurrent(reg)
 	t.Cleanup(func() { rbac.SetCurrent(prev) })
-	readers := []rbac.Permission{gwperm.LLMProviderRead, gwperm.LLMProxyRead, gwperm.Read}
+	readers := []rbac.Permission{gwperm.LLMProviderGatewayRead, gwperm.LLMProxyRead, gwperm.Read}
 	for role := range rbac.PredefinedRolePermissions {
 		held := rbac.RoleGrants(role)
 		if !slices.ContainsFunc(readers, func(p rbac.Permission) bool { return slices.Contains(held, p) }) {

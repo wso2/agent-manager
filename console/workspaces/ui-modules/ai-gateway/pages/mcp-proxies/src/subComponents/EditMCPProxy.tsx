@@ -177,7 +177,7 @@ function EditMCPProxyForm({
 
   const errorMessage = useMemo(() => {
     if (!updateError) return null;
-    return (updateError as Error)?.message ?? "Failed to update MCP Server";
+    return (updateError as Error)?.message ?? "Failed to update the MCP proxy";
   }, [updateError]);
 
   const isValid =
@@ -214,7 +214,7 @@ function EditMCPProxyForm({
                 label="Handle"
                 value={proxy.id}
                 disabled
-                helperText="Unique, immutable identifier for the MCP Server. Cannot be changed after the server is registered."
+                helperText="Unique, immutable identifier for the MCP proxy. Cannot be changed after the proxy is created."
               />
             </Grid>
             <Grid
@@ -278,8 +278,8 @@ function EditMCPProxyForm({
             <Typography variant="subtitle1">Endpoints</Typography>
             <Typography variant="body2" color="text.secondary">
               {environments.length > 1
-                ? "Endpoints map backend MCP servers to environments. Editing an endpoint updates the upstream URL, authentication, and capabilities for the environments it serves. Environments left without an endpoint become unconfigured."
-                : "Editing an endpoint updates the upstream URL, authentication, and capabilities for this MCP Server."}
+                ? "Endpoints map the MCP server to environments. Editing an endpoint updates where and how the gateway serves it. Environments left without an endpoint become unconfigured."
+                : "Editing an endpoint updates where and how the gateway serves the MCP server."}
             </Typography>
 
             <EndpointsEditorSection
@@ -346,20 +346,20 @@ export function EditMCPProxy() {
 
   return (
     <PageLayout
-      title="Edit MCP Server"
+      title="Edit MCP Proxy"
       disableIcon
       backHref={viewHref}
-      backLabel="Back to MCP server"
+      backLabel="Back to MCP proxy"
     >
       {isLoading || isEnvironmentsLoading || isGatewaysLoading ? (
         <Skeleton variant="rounded" width="100%" height={400} />
       ) : !proxy ? (
         <LoadErrorNotice
-          entityLabel="MCP server"
+          entityLabel="MCP proxy"
           error={error}
           onRetry={() => refetch()}
           backHref={generatePath(absoluteRouteMap.children.org.children.mcpProxies.path, { orgId })}
-          backLabel="Back to MCP servers"
+          backLabel="Back to MCP proxies"
         />
       ) : (
         <EditMCPProxyForm

@@ -51,7 +51,7 @@ import (
 // tests see only their own rows.
 
 // modulePrefix is where the module host serves the gateway's public routes.
-const modulePrefix = "/m/ai-gateway"
+const modulePrefix = "/api/v1"
 
 // scopesHeader carries the scopes a test's token holds; without it the token
 // holds every scope.
@@ -257,6 +257,6 @@ func TestRouteHarnessServesTheGatewayForTheTokensOrg(t *testing.T) {
 	require.Contains(t, list, "list")
 	require.EqualValues(t, 0, list["count"], "a fresh organization has no gateways")
 
-	rec := a.do(http.MethodGet, "/gateways", nil, withScopes(scope(gwperm.LLMProviderRead)))
+	rec := a.do(http.MethodGet, "/gateways", nil, withScopes(scope(gwperm.LLMProviderGatewayRead)))
 	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
 }

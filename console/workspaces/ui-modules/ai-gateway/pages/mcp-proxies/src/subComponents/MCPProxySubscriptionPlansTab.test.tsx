@@ -293,7 +293,7 @@ describe("MCPProxySubscriptionPlansTab", () => {
     renderTab(proxy([]));
     expect(screen.getByText("No plans offered")).toBeInTheDocument();
     expect(
-      screen.getByText("This MCP server doesn't offer any subscription plans."),
+      screen.getByText("This MCP proxy doesn't offer any subscription plans."),
     ).toBeInTheDocument();
   });
 

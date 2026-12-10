@@ -57,13 +57,14 @@ func newProxyFixture(t *testing.T) *proxyFixture {
 	f := &proxyFixture{providerFixture: newProviderFixture(t)}
 	gormDB := db.GetDB()
 	gateways := gwrepo.NewGatewayRepo(gormDB)
-	f.kind = NewLLMProxyKind(gormDB, gateways, f.sync.repo)
-	core := reconcile.NewCore(gormDB, f.sync.repo, f.hub, reconcile.Kinds{NewLLMProviderKind(gormDB), f.kind},
+	f.kind = NewLLMProxyKind(gormDB, f.core, gateways, f.sync.repo)
+	core := reconcile.NewCore(gormDB, f.sync.repo, f.hub, reconcile.Kinds{NewLLMProviderKind(gormDB, f.core), f.kind},
 		reconcile.Config{Lease: time.Minute, AttemptBudget: 3}, slog.New(slog.DiscardHandler))
 	f.worker = reconcile.NewWorker(core, slog.New(slog.DiscardHandler))
 	f.proxies = NewLLMProxyDeploymentService(NewTxRunner(gormDB), f.sync.repo, gwrepo.NewLLMProxyRepo(gormDB, gwtest.NewSecrets()),
-		gwrepo.NewLLMProviderRepo(gormDB, gwtest.NewSecrets()), gateways, nil, core, f.kind)
-	created, err := f.providers.Create(context.Background(), f.sync.ouID, "me", f.newProvider(t))
+		gwrepo.NewLLMProviderRepo(gormDB, f.core), gateways, nil, core, f.kind)
+	provider := f.newProvider(t)
+	created, err := f.providers.SaveGatewayConfig(context.Background(), provider.UUID.String(), f.sync.ouID, provider)
 	require.NoError(t, err)
 	f.provider = created
 	return f
@@ -274,16 +275,16 @@ func TestAgentConfigProxyUpdateAfterAPublicUndeploySaves(t *testing.T) {
 	require.NoError(t, err)
 
 	gormDB := db.GetDB()
-	mappings := gwrepo.NewEnvAgentModelMappingRepository(gormDB, repositories.NewCoreReadAPI(gormDB))
+	mappings := gwrepo.NewEnvAgentModelMappingRepository(gormDB, repositories.NewCoreReadAPI(gormDB, nil, nil))
 	var mapping gwmodels.EnvAgentModelMapping
 	require.NoError(t, gormDB.Preload("LLMProxy").Where("llm_proxy_id = ?", proxy.UUID).First(&mapping).Error)
 	mapping.LLMProxy.Handle = proxy.Handle
 	svc := &agentConfigurationService{
 		db:                        gormDB,
 		envMappingRepo:            mappings,
-		llmProviderRepo:           gwrepo.NewLLMProviderRepo(gormDB, gwtest.NewSecrets()),
+		llmProviderRepo:           gwrepo.NewLLMProviderRepo(gormDB, f.core),
 		gatewayRepo:               gwrepo.NewGatewayRepo(gormDB),
-		llmProxyService:           NewLLMProxyService(gwrepo.NewLLMProxyRepo(gormDB, gwtest.NewSecrets()), gwrepo.NewLLMProviderRepo(gormDB, gwtest.NewSecrets())),
+		llmProxyService:           NewLLMProxyService(gwrepo.NewLLMProxyRepo(gormDB, gwtest.NewSecrets()), gwrepo.NewLLMProviderRepo(gormDB, f.core)),
 		llmProxyDeploymentService: f.proxies,
 		logger:                    slog.New(slog.DiscardHandler),
 	}
@@ -316,11 +317,11 @@ func TestPublicDeployRefusesASecondGatewayOfAPlacedEnvironment(t *testing.T) {
 		assert.ErrorIs(t, err, httpx.ErrInvalidInput)
 	})
 	t.Run("LLM provider", func(t *testing.T) {
-		_, err := f.deployment.DeployLLMProvider(f.provider.UUID.String(),
+		_, err := f.deployment.DeployLLMProvider(context.Background(), f.provider.UUID.String(),
 			&gwmodels.DeployAPIRequest{GatewayID: first.String()}, f.sync.ouID)
 		require.NoError(t, err)
 
-		_, err = f.deployment.DeployLLMProvider(f.provider.UUID.String(),
+		_, err = f.deployment.DeployLLMProvider(context.Background(), f.provider.UUID.String(),
 			&gwmodels.DeployAPIRequest{GatewayID: second.String()}, f.sync.ouID)
 
 		assert.ErrorIs(t, err, httpx.ErrInvalidInput)
@@ -371,14 +372,14 @@ func scenarioBRollback(t *testing.T, f *proxyFixture) (
 
 	svc = &agentConfigurationService{
 		db:                        gormDB,
-		llmProxyService:           NewLLMProxyService(proxies, gwrepo.NewLLMProviderRepo(gormDB, gwtest.NewSecrets())),
+		llmProxyService:           NewLLMProxyService(proxies, gwrepo.NewLLMProviderRepo(gormDB, f.core)),
 		llmProxyDeploymentService: f.proxies,
 		logger:                    slog.New(slog.DiscardHandler),
 	}
 	changed, err := proxies.GetByID(proxy.Handle, f.sync.ouID)
 	require.NoError(t, err)
 	changed.Description = "changed-" + uuid.NewString()
-	updated, err := svc.llmProxyService.Update(proxy.Handle, f.sync.ouID, changed)
+	updated, err := svc.llmProxyService.Update(context.Background(), proxy.Handle, f.sync.ouID, changed)
 	require.NoError(t, err)
 	updated.Handle = proxy.Handle
 	next, err = f.proxies.Redeploy(ctx, updated, f.sync.ouID, gateway, "scenario B update")
@@ -446,7 +447,7 @@ func TestScenarioBRollbackOfAnUnchangedDeploymentLeavesItLive(t *testing.T) {
 	require.NoError(t, err)
 	prior.Handle = proxy.Handle
 	svc := &agentConfigurationService{
-		llmProxyService:           NewLLMProxyService(proxies, gwrepo.NewLLMProviderRepo(db.GetDB(), gwtest.NewSecrets())),
+		llmProxyService:           NewLLMProxyService(proxies, gwrepo.NewLLMProviderRepo(db.GetDB(), f.core)),
 		llmProxyDeploymentService: f.proxies,
 		logger:                    slog.New(slog.DiscardHandler),
 	}
@@ -514,7 +515,7 @@ func TestScenarioBPolicyWriteFailureRollsBackWithoutUndeploying(t *testing.T) {
 	require.NoError(t, err)
 
 	gormDB := db.GetDB()
-	mappings := gwrepo.NewEnvAgentModelMappingRepository(gormDB, repositories.NewCoreReadAPI(gormDB))
+	mappings := gwrepo.NewEnvAgentModelMappingRepository(gormDB, repositories.NewCoreReadAPI(gormDB, nil, nil))
 	var mapping gwmodels.EnvAgentModelMapping
 	require.NoError(t, gormDB.Preload("LLMProxy").Where("llm_proxy_id = ?", proxy.UUID).Take(&mapping).Error)
 	mapping.LLMProxy.Handle = proxy.Handle
@@ -522,9 +523,9 @@ func TestScenarioBPolicyWriteFailureRollsBackWithoutUndeploying(t *testing.T) {
 	svc := &agentConfigurationService{
 		db:                        gormDB,
 		envMappingRepo:            mappings,
-		llmProviderRepo:           gwrepo.NewLLMProviderRepo(gormDB, gwtest.NewSecrets()),
+		llmProviderRepo:           gwrepo.NewLLMProviderRepo(gormDB, f.core),
 		gatewayRepo:               gwrepo.NewGatewayRepo(gormDB),
-		llmProxyService:           NewLLMProxyService(gwrepo.NewLLMProxyRepo(gormDB, gwtest.NewSecrets()), gwrepo.NewLLMProviderRepo(gormDB, gwtest.NewSecrets())),
+		llmProxyService:           NewLLMProxyService(gwrepo.NewLLMProxyRepo(gormDB, gwtest.NewSecrets()), gwrepo.NewLLMProviderRepo(gormDB, f.core)),
 		llmProxyDeploymentService: f.proxies,
 		logger:                    slog.New(slog.DiscardHandler),
 	}

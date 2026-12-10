@@ -1,0 +1,100 @@
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package services
+
+import (
+	"context"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/wso2/agent-manager/agent-manager-service/models"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
+	"github.com/wso2/agent-manager/agent-manager-service/repositories"
+	"github.com/wso2/agent-manager/agent-manager-service/repositories/repomocks"
+	"github.com/wso2/agent-manager/agent-manager-service/utils"
+)
+
+func handlesOf(templates []*models.LLMProviderTemplateResponse) []string {
+	out := make([]string, 0, len(templates))
+	for _, t := range templates {
+		out = append(out, t.Handle)
+	}
+	return out
+}
+
+// A page runs over the built-in templates and then the organization's, and
+// the total counts both.
+func TestLLMProviderTemplateListPagesAcrossBuiltInAndOwn(t *testing.T) {
+	repo := &repomocks.LLMProviderTemplateRepositoryMock{
+		ListFunc: func(context.Context, string) ([]*models.LLMProviderTemplateResponse, error) {
+			return []*models.LLMProviderTemplateResponse{{Handle: "mine-1"}, {Handle: "mine-2"}}, nil
+		},
+	}
+	svc := NewLLMProviderTemplateService(repo)
+	builtIn := len(models.BuiltInLLMProviderTemplates())
+
+	page, total, err := svc.List(context.Background(), "ou", 2, int32(builtIn-1))
+	require.NoError(t, err)
+	assert.EqualValues(t, builtIn+2, total)
+	assert.Equal(t, []string{"mistralai", "mine-1"}, handlesOf(page))
+	assert.True(t, page[0].BuiltIn)
+	assert.False(t, page[1].BuiltIn)
+
+	past, total, err := svc.List(context.Background(), "ou", 10, 100)
+	require.NoError(t, err)
+	assert.Empty(t, past)
+	assert.EqualValues(t, builtIn+2, total)
+}
+
+// A built-in template is served without the repository and cannot be
+// created over, changed or deleted.
+func TestLLMProviderTemplateBuiltInsAreReadOnly(t *testing.T) {
+	svc := NewLLMProviderTemplateService(&repomocks.LLMProviderTemplateRepositoryMock{})
+	ctx := context.Background()
+
+	got, err := svc.Get(ctx, "ou", "openai")
+	require.NoError(t, err)
+	assert.True(t, got.BuiltIn)
+	assert.Equal(t, "https://api.openai.com/v1", got.Metadata.EndpointURL)
+
+	in := repositories.LLMProviderTemplateInput{Handle: "openai", DisplayName: "Mine"}
+	_, err = svc.Create(ctx, "ou", in)
+	assert.ErrorIs(t, err, utils.ErrLLMProviderTemplateReadOnly)
+	_, err = svc.Update(ctx, "ou", in)
+	assert.ErrorIs(t, err, utils.ErrLLMProviderTemplateReadOnly)
+	assert.ErrorIs(t, svc.Delete(ctx, "ou", "openai"), utils.ErrLLMProviderTemplateReadOnly)
+}
+
+// A handle that is not one the API can address is refused before the repository.
+func TestLLMProviderTemplateRefusesABadHandle(t *testing.T) {
+	svc := NewLLMProviderTemplateService(&repomocks.LLMProviderTemplateRepositoryMock{})
+	_, err := svc.Create(context.Background(), "ou", repositories.LLMProviderTemplateInput{Handle: "bad handle!", DisplayName: "x"})
+	assert.ErrorIs(t, err, httpx.ErrInvalidInput)
+	_, err = svc.Get(context.Background(), "ou", "")
+	assert.ErrorIs(t, err, httpx.ErrInvalidInput)
+}
+
+// Changing a built-in template's returned value does not change the next caller's.
+func TestBuiltInLLMProviderTemplatesAreCopies(t *testing.T) {
+	first := models.BuiltInLLMProviderTemplates()
+	first[0].Metadata.Auth.Header = "tampered"
+	again, ok := models.BuiltInLLMProviderTemplate(first[0].Handle)
+	require.True(t, ok)
+	assert.Equal(t, "Authorization", again.Metadata.Auth.Header)
+}

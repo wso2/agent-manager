@@ -58,8 +58,8 @@ type PlatformAgentExposureRepository interface {
 	// DeleteForEnvironment removes every agent's row in a deleted environment.
 	DeleteForEnvironment(ctx context.Context, ouID string, environmentUUID uuid.UUID) error
 
-	// DeleteForAgent removes every environment's row for a deleted agent.
-	DeleteForAgent(ctx context.Context, ouID, projectName, agentName string) error
+	// DeleteForDeletedAgent removes a deleted agent's row in one environment.
+	DeleteForDeletedAgent(ctx context.Context, ouID string, agentID, environmentUUID uuid.UUID) error
 }
 
 type platformAgentExposureRepository struct {
@@ -105,7 +105,10 @@ func (r *platformAgentExposureRepository) Upsert(ctx context.Context, exposure *
 }
 
 func (r *platformAgentExposureRepository) Get(ctx context.Context, ouID, projectName, agentName string, environmentUUID uuid.UUID) (*gwmodels.PlatformAgentExposure, error) {
-	cond, args := agentEnvIDCond(r.db, ouID, projectName, agentName, environmentUUID)
+	cond, args, err := agentEnvIDCond(r.db.WithContext(ctx), ouID, projectName, agentName, environmentUUID)
+	if err != nil {
+		return nil, err
+	}
 	return r.first(ctx, cond, args...)
 }
 
@@ -134,7 +137,10 @@ func (r *platformAgentExposureRepository) ListEnvironmentUUIDs(ctx context.Conte
 }
 
 func (r *platformAgentExposureRepository) DeleteForAgentEnv(ctx context.Context, ouID, projectName, agentName string, environmentUUID uuid.UUID) error {
-	cond, args := agentEnvIDCond(r.db, ouID, projectName, agentName, environmentUUID)
+	cond, args, err := agentEnvIDCond(r.db.WithContext(ctx), ouID, projectName, agentName, environmentUUID)
+	if err != nil {
+		return err
+	}
 	return r.db.WithContext(ctx).Where(cond, args...).Delete(&gwmodels.PlatformAgentExposure{}).Error
 }
 
@@ -142,7 +148,7 @@ func (r *platformAgentExposureRepository) DeleteForEnvironment(ctx context.Conte
 	return deleteForEnvironment[gwmodels.PlatformAgentExposure](ctx, r.db, ouID, environmentUUID)
 }
 
-func (r *platformAgentExposureRepository) DeleteForAgent(ctx context.Context, ouID, projectName, agentName string) error {
-	cond, args := agentCond(r.db, ouID, projectName, agentName)
-	return r.db.WithContext(ctx).Where(cond, args...).Delete(&gwmodels.PlatformAgentExposure{}).Error
+func (r *platformAgentExposureRepository) DeleteForDeletedAgent(ctx context.Context, ouID string, agentID, environmentUUID uuid.UUID) error {
+	return r.db.WithContext(ctx).Where("org_id = ? AND agent_id = ? AND environment_id = ?", ouID, agentID, environmentUUID).
+		Delete(&gwmodels.PlatformAgentExposure{}).Error
 }

@@ -28,7 +28,7 @@ import {
   type PluginActivationState,
   type PluginManifest,
 } from "@agent-management-platform/types";
-import { useUIManifest } from "@agent-management-platform/api-client";
+import { useRuntimeConfig } from "@agent-management-platform/api-client";
 import { comingSoon } from "@agent-management-platform/views";
 
 const orgNav = absoluteRouteMap.children.org.children;
@@ -42,9 +42,9 @@ const observability =
  * can be on without it.
  */
 export function useObservabilityModule(): PluginActivationState {
-  const { data, isLoading } = useUIManifest();
+  const { data, isLoading } = useRuntimeConfig();
   if (isLoading) return undefined;
-  return data?.modules.some((m) => m.name === "observability") ?? false;
+  return data?.modules?.includes("observability") ?? false;
 }
 
 export const tracesPlugin: PluginManifest = {

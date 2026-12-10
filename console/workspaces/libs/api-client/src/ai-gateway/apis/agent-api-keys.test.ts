@@ -39,7 +39,7 @@ const mocks = {
 } as unknown as HttpMocks;
 
 const env = { orgName: "acme corp", projName: "p/1", agentName: "my bot", envId: "dev" };
-const KEYS = "/m/ai-gateway/agents/my%20bot/api-keys";
+const KEYS = "/api/v1/agents/my%20bot/api-keys";
 const IN_PROJECT = { project: "p/1" };
 
 describeHttpCases("agent API key API", mocks, [
