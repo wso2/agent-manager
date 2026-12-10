@@ -56,6 +56,7 @@ import {
   type PluginNavRequirement,
   type PluginRouteContribution,
   type PluginAgentTabContribution,
+  type PluginPageTabContribution,
   type PluginPanelContribution,
   type UIModuleInstallPhase,
   type UIModuleManifest,
@@ -64,6 +65,8 @@ import {
   AgentTypesProvider,
   ModuleRequiredPage,
   ExternalModuleProvider,
+  PageTabsProvider,
+  type PageTabOption,
   ResourceSummariesProvider,
   type ResourceSummaryOption,
   UIModuleStatusProvider,
@@ -254,8 +257,11 @@ function requiredPageFor(
   return component;
 }
 
-const panelCache = new WeakMap<PluginPanelContribution, ExternalComponentModule["component"]>();
-function panelComponentFor(panel: PluginPanelContribution) {
+const panelCache = new WeakMap<
+  PluginPanelContribution | PluginPageTabContribution,
+  ExternalComponentModule["component"]
+>();
+function panelComponentFor(panel: PluginPanelContribution | PluginPageTabContribution) {
   let component = panelCache.get(panel);
   if (!component) {
     const Lazy = lazyFor(panel.load) as ComponentType<Record<string, unknown>>;
@@ -610,7 +616,10 @@ export function PluginProvider({
         list.push({ key: plugin.id, useActivation: plugin.useActivation });
       }
       for (const contribution of plugin.contributions) {
-        const shown = contribution.type === "nav-item" || contribution.type === "route";
+        const shown =
+          contribution.type === "nav-item" ||
+          contribution.type === "route" ||
+          contribution.type === "page-tab";
         if (shown && contribution.useActivation) {
           list.push({
             key: contributionKey(plugin.id, contribution.id),
@@ -725,7 +734,7 @@ function PanelModules({
  */
 function PageContributions({ children }: { children: ReactNode }) {
   const contributions = useContributions();
-  const { catalog, phases } = useContext(PluginHostContext);
+  const { catalog, phases, offPlugins, states } = useContext(PluginHostContext);
   // Plugins of modules whose install detection is still running: they run
   // meanwhile (no flicker), but may turn out not installed.
   const checkingPlugins = useMemo(() => {
@@ -765,9 +774,46 @@ function PageContributions({ children }: { children: ReactNode }) {
     }
     return list.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   }, [contributions]);
+  // Tabs added to other modules' pages: open ones, and those of plugins that are off, locked,
+  // for the users their hooks would show them to.
+  const pageTabs = useMemo(() => {
+    const list: PageTabOption[] = [];
+    const add = (
+      plugin: PluginManifest,
+      tab: PluginPageTabContribution,
+      requires?: PluginNavRequirement,
+    ) => {
+      list.push({
+        type: tab.type,
+        id: tab.id,
+        page: tab.page,
+        label: tab.label,
+        order: tab.order,
+        key: contributionKey(plugin.id, tab.id),
+        pluginId: plugin.id,
+        ...(requires
+          ? { requires }
+          : {
+              Component: panelComponentFor(tab) as ComponentType<Record<string, unknown>>,
+            }),
+      });
+    };
+    for (const { plugin, contribution, state } of contributions) {
+      if (contribution.type === "page-tab" && state === true) add(plugin, contribution);
+    }
+    for (const { plugin, requires } of offPlugins) {
+      for (const contribution of plugin.contributions) {
+        if (contribution.type !== "page-tab") continue;
+        if (permitted(states, plugin, contribution) === true) add(plugin, contribution, requires);
+      }
+    }
+    return list.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  }, [contributions, offPlugins, states]);
   return (
     <AgentTypesProvider value={value}>
-      <ResourceSummariesProvider value={resourceSummaries}>{children}</ResourceSummariesProvider>
+      <ResourceSummariesProvider value={resourceSummaries}>
+        <PageTabsProvider value={pageTabs}>{children}</PageTabsProvider>
+      </ResourceSummariesProvider>
     </AgentTypesProvider>
   );
 }
