@@ -121,6 +121,9 @@ services:
     environment:
       AMP_CONFIG: /etc/amp/amp.yaml
       AMP_DATA_DIR: /var/lib/agent-manager
+      # The modules that are on, replacing amp.yaml's list when set ("none" for
+      # none); make up-observability sets it. Read once at boot.
+      AMP_MODULES: ${AMP_MODULES:-}
       DB_SSL_MODE: disable
       # The console is same-origin; this lets the dev console (Vite) call in.
       CORS_ALLOWED_ORIGIN: http://localhost:${CONSOLE_PORT:-3000}

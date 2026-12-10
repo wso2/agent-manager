@@ -43,13 +43,11 @@ func matcherSubscription(scope, project, agent string, types []string, envs ...s
 
 // moduleAgentEvent is an agent event a module sends from an environment,
 // as the AI Gateway's do.
-const moduleAgentEvent = "testmod.agent.configured"
+const moduleAgentEvent = "ai-gateway.agent.api_key_created"
 
-// withModuleAgentType declares moduleAgentEvent for the test.
+// withModuleAgentType is a module's agent-scoped type, from the spec.
 func withModuleAgentType(t *testing.T) string {
 	t.Helper()
-	events.SetModuleTypes([]events.Type{{Name: moduleAgentEvent, Scope: events.ScopeAgent, Category: "Test"}})
-	t.Cleanup(func() { events.SetModuleTypes(nil) })
 	return moduleAgentEvent
 }
 

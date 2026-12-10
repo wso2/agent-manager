@@ -27,14 +27,6 @@ vi.setConfig({ testTimeout: 60_000 });
 const hoisted = vi.hoisted(() => ({
   access: new Set<string>(),
   confirm: vi.fn(),
-  /** The pages the server's UI manifest lists; undefined while it is not read. */
-  pages: undefined as string[] | undefined,
-}));
-
-vi.mock("@agent-management-platform/api-client", () => ({
-  useUIManifest: () => ({
-    data: hoisted.pages ? { pages: hoisted.pages } : undefined,
-  }),
 }));
 
 vi.mock("@agent-management-platform/feature-management", () => ({
@@ -106,24 +98,11 @@ const renderSection = (providerName?: string) =>
 
 beforeEach(() => {
   hoisted.access = new Set(["budget_create"]);
-  hoisted.pages = ["ai-gateway/gateways", "ai-gateway/ai-cost-management"];
   // Nothing unsaved on the page: the action runs at once.
   hoisted.confirm = vi.fn((action: () => void) => action());
 });
 
 describe("LLMProviderCostSection", () => {
-  it("shows nothing while cost management is off, or the manifest is not read yet", () => {
-    hoisted.pages = ["ai-gateway/gateways"];
-    const off = renderSection("Azure OpenAI");
-    expect(screen.queryByText("Cost")).toBeNull();
-    expect(screen.queryByTestId("tiles")).toBeNull();
-    off.unmount();
-
-    hoisted.pages = undefined;
-    renderSection("Azure OpenAI");
-    expect(screen.queryByTestId("tiles")).toBeNull();
-  });
-
   it("shows the provider's tiles and its cost by model", () => {
     renderSection("Azure OpenAI");
     expect(screen.getByText("Cost")).toBeInTheDocument();

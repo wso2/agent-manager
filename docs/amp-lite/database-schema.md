@@ -191,7 +191,7 @@ One row per agent per environment, in the `ai-gateway` module (`mod_ai_gateway_a
 | version | whole number | no | |
 | created_at, updated_at | time | no | |
 
-Index (org_id, owner_kind, owner_id). Core tables reference a secret by `secret_id` (FK, no action) and the service deletes it after the owner (event destination secrets). Modules reach theirs only through `rt.Secrets()` by path: the AI Gateway keeps its LLM provider and LLM proxy upstream auth, MCP endpoint upstream auth and A2A upstream auth there, each written and deleted in its row's transaction, and the row's configuration carries the path as its `secretRef`; its rows hold no secret columns. `amp module uninstall --purge` deletes a module's secrets. Module secrets go through the same vault and jobs as core ones.
+Index (org_id, owner_kind, owner_id). Core tables reference a secret by `secret_id` (FK, no action) and the service deletes it after the owner (event destination secrets). Modules reach theirs only through `rt.Secrets()` by path: the AI Gateway keeps its LLM provider and LLM proxy upstream auth, MCP endpoint upstream auth and A2A upstream auth there, each written and deleted in its row's transaction, and the row's configuration carries the path as its `secretRef`; its rows hold no secret columns. Module secrets go through the same vault and jobs as core ones.
 
 Values go through a vault (`agent-manager-service/vault`), selected by `SECRET_VAULT_PROVIDER`. The built-in `local` vault encrypts into the row. An external vault is a Go package that implements `vault.ExternalVault` and registers itself with `vault.Register`. It reserves a version-specific reference from the promotion job ID before writing. Retrying the job writes the same value under the same reference. Destroying the reference prevents an interrupted attempt from recreating it. Rows are opened by the vault named in `provider`. The local vault stays loaded, and `SECRET_VAULT_READERS` lists previous external providers still needed for reads and cleanup. `ENCRYPTION_KEY_PREVIOUS` keeps values sealed before a key rotation readable. The standalone Compose file sets it from `AMP_ENCRYPTION_KEY_PREVIOUS`.
 
@@ -370,33 +370,20 @@ Today usage events go to Moesif (`middleware/growthanalytics`): server-side feat
 
 ## Modules
 
-Modules are compiled into the binary (`cmd/amp` links them, `cmd/amp-core` links none) and installed, enabled and disabled at runtime. The module host keeps their state in core tables. Each module keeps its schema in `modules/<name>/schema/*.yaml`, rendered per database into `modules/<name>/migrations/{sqlite,postgres}` like the core's; every table it creates must be named `mod_<module>_<table>`, and core tables may not start with `mod_`.
+Modules are compiled into the binary (`cmd/amp` links them, `cmd/amp-core` links none); which are on comes from `amp.yaml` (or `AMP_MODULES`) at boot, and nothing about it is kept in the database. Each module keeps its schema in `modules/<name>/schema/*.yaml`, rendered per database into `modules/<name>/migrations/{sqlite,postgres}` like the core's; every table it creates must be named `mod_<module>_<table>`, and core tables may not start with `mod_`. Every compiled-in module's tables exist whether it is on or off.
 
-### modules
+### schema_migrations
 
-| Column | Type | Null | Notes |
-|---|---|---|---|
-| name | short text (63) | no | PK. Module name. |
-| version | short text (64) | no | Version that was installed. |
-| state | short text (16) | no | CHECK `active`, `disabled` or `uninstalled`. |
-| created_at, updated_at | time | no | |
-
-A compiled-in module with no row is available but not installed; `amp` installs `ai-gateway` at boot while it has no row and no modules list is declared. `amp module uninstall --purge` empties the module's `mod_<name>_*` tables, deletes its rows in `secrets` (owner kind `mod:<name>`), revokes its `workload_credentials` and deletes its row, in one transaction.
-
-### module_generation
-
-One row (`id = 1`, CHECK). Every install, enable, disable or uninstall bumps `value` in the same transaction; each replica polls it and reloads its set of active modules when it changes. Module migrations lock this row so that only one instance migrates at a time.
-
-### module_migrations
+The migrations applied to the core and to each module, one row per file. The migration runner (`internal/migrate`) creates it; it is not in the YAML schema.
 
 | Column | Type | Null | Notes |
 |---|---|---|---|
-| module | short text (63) | no | PK part 1 |
-| version | short text (255) | no | PK part 2. Migration file name, e.g. `001_widgets`. |
+| component | short text (63) | no | PK part 1. `core`, or a module's name. |
+| version | short text (255) | no | PK part 2. Migration file name, e.g. `001_baseline`, `001_init`. |
 | checksum | short text (64) | no | sha256 of the statements. An applied migration that was edited is refused. |
 | applied_at | time | no | |
 
-Module migrations run after the core's, module by module in name order. Startup is refused while any compiled-in module has unrecorded migrations.
+The core's migrations run first, then each module's in name order, one transaction per component. Startup is refused while any file of the core or of a compiled-in module is unrecorded, and a database an earlier build created (with `migration_history` and no `schema_migrations`) is refused with a reset message.
 
 ### module_events and module_event_deliveries
 
@@ -442,7 +429,7 @@ The `ai-gateway` module (`modules/aigateway`) creates its tables with its own mi
 
 - `budgets`: one row per budget (PK id, unique (org_id, name) and (org_id, budget_key)). `budget_key` is what gateways count its spend under: the one a create request sends, else the name cut to 55 characters, `-` and 8 random hexadecimal characters; it never changes. `origin` is `control_plane` (kept for a later gateway-to-control-plane sync). There is a column for each field of the Budget kind: `display_name`, `description`, `status`, `limit_amount`, `limit_period`, `limit_action`, `limit_block_at`, `split_by_type`, `split_by_expression`, and the JSON columns `filters`, `exemptions`, `thresholds`, `channels` and `labels`, which are read whole and matched in code. What is not set is NULL; `thresholds` and `channels` are NULL when a budget has no warnings. A budget made on a gateway stays on that gateway and is not stored here. A budget belongs to the organization; a project is limited by a project filter in its settings. A budget created or imported in the control plane is rejected with `REFERENCE_NOT_FOUND` (400, `additionalData.field` the field path) when a filter or exemption names an LLM provider, project, agent or API key that does not exist, an API key being any permanent key, by name, of an LLM provider, LLM proxy or agent in the organization.
 - `budget_usage`: one row per budget, allowance, period and source, the spend gateways report. A source is a counter of a gateway's store (a store that lost its data is a new one); each row keeps the highest total its source reported, and the allowance's spend is the sum over its sources. A gateway that reports no source is stored as the source `-`. The spend is a decimal string in USD (a reported `spent` that is not a canonical non-negative decimal, `^(0|[1-9][0-9]*)(\.[0-9]{1,12})?$` of at most 32 characters, skips that row with a rate-limited warning). Goes with its budget; a budget's past periods are deleted by its first write in a new period. A warning threshold is crossed by the one write that takes an allowance's spend from below it to or past it, which sends the warning in that write's transaction; nothing records which warnings were sent.
-- `model_prices`: the model price catalog shown under Cost → Pricing catalog: one catalog per organization, one row per model (`(org_id, model)` is the primary key; no gateway, no foreign keys). A gateway posts its price file after it connects (`POST /api/internal/v1/gateways/{gatewayId}/pricing`); the control plane sanitizes it (keeps the provider, the input, output and cached input prices as exact USD-per-1M-token decimal strings) and puts it into the gateway's organization: models not stored yet are added and a changed price replaces the stored one, so the last push wins; a price that has not changed is not written, and models a file no longer lists are kept, so several gateways of one organization add up to the union of their files. `updated_at` is when a price was last added or changed. Read-only: `GET /m/ai-gateway/pricing` with `cost:read`.
+- `model_prices`: the model price catalog shown under Cost → Pricing catalog: one catalog per organization, one row per model (`(org_id, model)` is the primary key; no gateway, no foreign keys). A gateway posts its price file after it connects (`POST /api/internal/v1/gateways/{gatewayId}/pricing`); the control plane sanitizes it (keeps the provider, the input, output and cached input prices as exact USD-per-1M-token decimal strings) and puts it into the gateway's organization: models not stored yet are added and a changed price replaces the stored one, so the last push wins; a price that has not changed is not written, and models a file no longer lists are kept, so several gateways of one organization add up to the union of their files. `updated_at` is when a price was last added or changed. Read-only: `GET /api/v1/pricing` with `cost:read`.
 - `cost_usage`: what LLM traffic cost per organization and month, as gateways report it, with the combination it is for in one JSON column, `dimensions`, keyed `project`, `agent`, `apiKey`, `user`, `llmProvider` and `model` (a key is absent when the value is unknown; a new dimension needs no migration). The primary key is `(org_id, month, cost_key, source)`: a row is the running total one `source` (where a gateway counted it: a gateway controller's memory or its Redis; 1 to 64 printable characters) reached for the combination, and the cost of a combination is the sum over its sources. A reported total only raises the row: the cost and each count keep their higher value. A reported row whose `cost` is not a canonical non-negative decimal (same rule as `budget_usage.spent`), whose `month`, `costKey`, `source` or counters are invalid, or whose `llmProvider` is blank is skipped with a rate-limited warning. The last 3 months are kept; older months are deleted when a new month starts.
 - Cost reports: a gateway sends its running totals over its WebSocket (`cost.report`, `{"rows":[…]}`, at most 500 rows a message): the totals that changed, and all of them when it connects. Nothing is acknowledged: a total sent again, late or lower changes nothing, also after a restart or on another replica. Each replica holds the highest totals in memory and writes them every `BUDGET_USAGE_FLUSH_SECONDS`; totals the database could not take stay held for the next write, and those a crashed replica never wrote arrive again when its gateways reconnect.
 

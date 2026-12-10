@@ -33,8 +33,8 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwaudit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 )
@@ -173,13 +173,13 @@ func (c *agentConfigurationController) DeleteAgentMCPConfig(w http.ResponseWrite
 
 // Helper functions
 
-func convertToSpecPolicies(modelPolicies *[]gwmodels.LLMPolicy) []gwspec.LLMPolicy {
+func convertToSpecPolicies(modelPolicies *[]gwmodels.LLMPolicy) []apiv1.LLMPolicy {
 	if modelPolicies == nil {
 		return nil
 	}
-	policies := make([]gwspec.LLMPolicy, len(*modelPolicies))
+	policies := make([]apiv1.LLMPolicy, len(*modelPolicies))
 	for i, policy := range *modelPolicies {
-		policies[i] = gwspec.LLMPolicy{
+		policies[i] = apiv1.LLMPolicy{
 			Name:    policy.Name,
 			Version: policy.Version,
 			Paths:   convertToSpecPolicyPaths(&policy.Paths),
@@ -188,13 +188,13 @@ func convertToSpecPolicies(modelPolicies *[]gwmodels.LLMPolicy) []gwspec.LLMPoli
 	return policies
 }
 
-func convertToSpecPolicyPaths(modelPaths *[]gwmodels.LLMPolicyPath) []gwspec.LLMPolicyPath {
+func convertToSpecPolicyPaths(modelPaths *[]gwmodels.LLMPolicyPath) []apiv1.LLMPolicyPath {
 	if modelPaths == nil {
 		return nil
 	}
-	paths := make([]gwspec.LLMPolicyPath, len(*modelPaths))
+	paths := make([]apiv1.LLMPolicyPath, len(*modelPaths))
 	for i, path := range *modelPaths {
-		paths[i] = gwspec.LLMPolicyPath{
+		paths[i] = apiv1.LLMPolicyPath{
 			Path:    path.Path,
 			Methods: path.Methods,
 			Params:  path.Params,
@@ -203,7 +203,7 @@ func convertToSpecPolicyPaths(modelPaths *[]gwmodels.LLMPolicyPath) []gwspec.LLM
 	return paths
 }
 
-func convertToModelPolicies(specConfig *gwspec.EnvProviderConfiguration) []gwmodels.LLMPolicy {
+func convertToModelPolicies(specConfig *apiv1.EnvProviderConfiguration) []gwmodels.LLMPolicy {
 	if specConfig == nil {
 		return nil
 	}
@@ -218,7 +218,7 @@ func convertToModelPolicies(specConfig *gwspec.EnvProviderConfiguration) []gwmod
 	return policies
 }
 
-func convertToModelPolicyPaths(specPaths *[]gwspec.LLMPolicyPath) []gwmodels.LLMPolicyPath {
+func convertToModelPolicyPaths(specPaths *[]apiv1.LLMPolicyPath) []gwmodels.LLMPolicyPath {
 	if specPaths == nil {
 		return nil
 	}
@@ -344,7 +344,7 @@ func (c *agentConfigurationController) CreateMCPConfigAPIKey(w http.ResponseWrit
 		return
 	}
 
-	var specReq gwspec.CreateLLMAPIKeyRequest
+	var specReq apiv1.CreateLLMAPIKeyRequest
 	if err := json.NewDecoder(r.Body).Decode(&specReq); err != nil {
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
 		return
@@ -382,7 +382,7 @@ func (c *agentConfigurationController) RotateMCPConfigAPIKey(w http.ResponseWrit
 	}
 	keyName := r.PathValue("keyName")
 
-	var specReq gwspec.RotateLLMAPIKeyRequest
+	var specReq apiv1.RotateLLMAPIKeyRequest
 	// Body is optional for rotation: an empty body (io.EOF) is allowed, but any
 	// other decode error indicates a malformed request and must be rejected.
 	if err := json.NewDecoder(r.Body).Decode(&specReq); err != nil && !errors.Is(err, io.EOF) {
@@ -465,7 +465,7 @@ func (c *agentConfigurationController) CreateLLMConfigAPIKey(w http.ResponseWrit
 		return
 	}
 
-	var specReq gwspec.CreateLLMAPIKeyRequest
+	var specReq apiv1.CreateLLMAPIKeyRequest
 	if err := json.NewDecoder(r.Body).Decode(&specReq); err != nil {
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
 		return
@@ -503,7 +503,7 @@ func (c *agentConfigurationController) RotateLLMConfigAPIKey(w http.ResponseWrit
 	}
 	keyName := r.PathValue("keyName")
 
-	var specReq gwspec.RotateLLMAPIKeyRequest
+	var specReq apiv1.RotateLLMAPIKeyRequest
 	// Body is optional for rotation: an empty body (io.EOF) is allowed, but any
 	// other decode error indicates a malformed request and must be rejected.
 	if err := json.NewDecoder(r.Body).Decode(&specReq); err != nil && !errors.Is(err, io.EOF) {

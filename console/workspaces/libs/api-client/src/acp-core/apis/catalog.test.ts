@@ -49,7 +49,7 @@ describe("listCatalogLLMProviders", () => {
       ),
     ).resolves.toEqual({ entries: [{ id: "p1" }], total: 7, limit: 10, offset: 5 });
 
-    expect(http.httpGET).toHaveBeenCalledWith("/m/ai-gateway/catalog", {
+    expect(http.httpGET).toHaveBeenCalledWith("/api/v1/catalog", {
       token: "tok",
       searchParams: {
         kind: "LlmProvider",
@@ -64,7 +64,7 @@ describe("listCatalogLLMProviders", () => {
   it("sends only the kind without filters", async () => {
     http.httpGET.mockResolvedValue(json({}));
     await listCatalogLLMProviders({ orgName: "o" });
-    expect(http.httpGET).toHaveBeenCalledWith("/m/ai-gateway/catalog", {
+    expect(http.httpGET).toHaveBeenCalledWith("/api/v1/catalog", {
       token: undefined,
       searchParams: { kind: "LlmProvider" },
     });

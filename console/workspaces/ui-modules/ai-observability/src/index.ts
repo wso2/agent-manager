@@ -31,6 +31,7 @@ import { tracesPlugin } from "@agent-management-platform/traces/plugin";
 export const aiObservabilityModule: UIModuleManifest = {
   id: "ai-observability",
   name: "AI Observability",
+  serverModule: "observability",
   description: "Traces of your agents.",
   apiVersion: PLUGIN_API_VERSION,
   installation: {
@@ -49,11 +50,8 @@ export const aiObservabilityModule: UIModuleManifest = {
         ].join("\n"),
       },
       {
-        title: "Install the observability module",
-        command: [
-          "docker compose up -d --wait amp-api",
-          "docker compose exec amp-api amp module install observability",
-        ].join("\n"),
+        title: "Turn the observability module on",
+        command: "AMP_MODULES=ai-gateway,observability docker compose up -d --wait amp-api",
       },
       {
         title: "Apply the store's setup SQL",

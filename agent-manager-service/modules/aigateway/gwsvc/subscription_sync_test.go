@@ -37,8 +37,6 @@ type planList []subplanv1.Plan
 
 func (l planList) ListPlans(context.Context, string) ([]subplanv1.Plan, error) { return l, nil }
 
-func (planList) CountOffersWith(subplanv1.OfferCounter) {}
-
 func (l planList) GetPlan(_ context.Context, _ string, id string) (subplanv1.Plan, bool, error) {
 	for _, p := range l {
 		if p.ID == id {
@@ -59,8 +57,6 @@ func (planList) SubscribedPlanIDs(context.Context, string, string, []string) ([]
 func (planList) GetSubscription(context.Context, string, string) (subplanv1.Subscription, bool, error) {
 	return subplanv1.Subscription{}, false, nil
 }
-
-func (planList) SubscriptionChangeEvent() string { return "ai-hub.subscription_changed" }
 
 type sentChange struct {
 	org    string
@@ -148,11 +144,8 @@ func (f fakeDeployments) ProxyOf(_ context.Context, _, artifactID string) (strin
 	return "", "", false, nil
 }
 
-func subscriptionEvent(t *testing.T, ch subplanv1.SubscriptionChange) modkit.Event {
-	t.Helper()
-	data, err := json.Marshal(ch)
-	require.NoError(t, err)
-	return modkit.Event{Type: "ai-hub.subscription_changed", OrgID: "org-1", Data: data}
+func subscriptionEvent() modkit.Event {
+	return modkit.Event{Type: subplanv1.SubscriptionChanged.Name(), OrgID: "org-1"}
 }
 
 func TestSubscriptionChangeHandler(t *testing.T) {
@@ -173,7 +166,7 @@ func TestSubscriptionChangeHandler(t *testing.T) {
 
 	t.Run("a created subscription is sent for every deployment of the MCP proxy, with its key and plan", func(t *testing.T) {
 		rec := &subscriptionRecorder{}
-		require.NoError(t, SubscriptionChangeHandler(owner, artifacts, rec, rec)(ctx, subscriptionEvent(t, change("docs-mcp", subplanv1.Created))))
+		require.NoError(t, SubscriptionChangeHandler(owner, artifacts, rec, rec)(ctx, subscriptionEvent(), change("docs-mcp", subplanv1.Created)))
 		require.Len(t, rec.sent, 2)
 		for i, apiID := range []string{deployA, deployB} {
 			want := sub
@@ -186,7 +179,7 @@ func TestSubscriptionChangeHandler(t *testing.T) {
 	t.Run("its plan is sent first, as subscriptionPlan.created, which a gateway stores or replaces", func(t *testing.T) {
 		for _, action := range []subplanv1.Action{subplanv1.Created, subplanv1.Updated} {
 			rec := &subscriptionRecorder{}
-			require.NoError(t, SubscriptionChangeHandler(owner, artifacts, rec, rec)(ctx, subscriptionEvent(t, change("docs-mcp", action))))
+			require.NoError(t, SubscriptionChangeHandler(owner, artifacts, rec, rec)(ctx, subscriptionEvent(), change("docs-mcp", action)))
 			assert.Equal(t, []sentChange{{"org-1", subplanv1.Created, plan}}, rec.plans)
 			assert.Equal(t, []string{"plan:p-1", "sub:" + deployA, "sub:" + deployB}, rec.order)
 		}
@@ -195,14 +188,14 @@ func TestSubscriptionChangeHandler(t *testing.T) {
 	t.Run("a subscription whose plan is gone is sent without it", func(t *testing.T) {
 		rec := &subscriptionRecorder{}
 		noPlan := func() (subplanv1.Source, bool) { return subscriptionSource{sub: &sub}, true }
-		require.NoError(t, SubscriptionChangeHandler(noPlan, artifacts, rec, rec)(ctx, subscriptionEvent(t, change("docs-mcp", subplanv1.Created))))
+		require.NoError(t, SubscriptionChangeHandler(noPlan, artifacts, rec, rec)(ctx, subscriptionEvent(), change("docs-mcp", subplanv1.Created)))
 		assert.Empty(t, rec.plans)
 		assert.Len(t, rec.sent, 2)
 	})
 
 	t.Run("a deleted subscription is sent by the same per-deployment ids", func(t *testing.T) {
 		rec := &subscriptionRecorder{}
-		require.NoError(t, SubscriptionChangeHandler(owner, artifacts, rec, rec)(ctx, subscriptionEvent(t, change("docs-mcp", subplanv1.Deleted))))
+		require.NoError(t, SubscriptionChangeHandler(owner, artifacts, rec, rec)(ctx, subscriptionEvent(), change("docs-mcp", subplanv1.Deleted)))
 		require.Len(t, rec.sent, 2)
 		assert.Equal(t, GatewaySubscriptionID(sub.ID, deployA), rec.sent[0].sub.ID)
 		assert.Empty(t, rec.sent[0].sub.Token)
@@ -212,9 +205,9 @@ func TestSubscriptionChangeHandler(t *testing.T) {
 	t.Run("nothing is sent for a proxy no gateway holds, or a gone subscription", func(t *testing.T) {
 		rec := &subscriptionRecorder{}
 		h := SubscriptionChangeHandler(owner, artifacts, rec, rec)
-		require.NoError(t, h(ctx, subscriptionEvent(t, change("unknown-mcp", subplanv1.Created))))
+		require.NoError(t, h(ctx, subscriptionEvent(), change("unknown-mcp", subplanv1.Created)))
 		gone := func() (subplanv1.Source, bool) { return subscriptionSource{}, true }
-		require.NoError(t, SubscriptionChangeHandler(gone, artifacts, rec, rec)(ctx, subscriptionEvent(t, change("docs-mcp", subplanv1.Updated))))
+		require.NoError(t, SubscriptionChangeHandler(gone, artifacts, rec, rec)(ctx, subscriptionEvent(), change("docs-mcp", subplanv1.Updated)))
 		assert.Empty(t, rec.sent)
 		assert.Empty(t, rec.plans)
 	})

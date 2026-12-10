@@ -29,7 +29,7 @@ import { useSnackBar } from "@agent-management-platform/views";
 import { stripBasePath } from "@agent-management-platform/types";
 import { useEffect, useRef, useCallback} from "react";
 import { useAuthHooks } from "@agent-management-platform/auth";
-import { isRequestTooLargeError } from "./utils";
+import { isModuleDisabledError, isRequestTooLargeError } from "./utils";
 import { ConsoleAction, markSessionExpired, useTrack } from "../acp-core/hooks/telemetry";
 
 type MutationAction =
@@ -288,7 +288,9 @@ export function useApiQuery<
       return;
     }
 
-    if (silent) {
+    // An operation of a module that is off: the page shows the feature as
+    // off, so there is no error to report.
+    if (silent || isModuleDisabledError(query.error)) {
       lastErrorMessageRef.current = null;
       return;
     }
@@ -352,6 +354,20 @@ export function useApiQuery<
     silent,
   ]);
 
+  // An operation of a module that is off (501 module_disabled) is not an error
+  // to the page: it gets no data and shows its empty state, as it would for a
+  // module with nothing in it. Only a tab open across a restart that turned the
+  // module off meets this; a reload shows the module's pages locked.
+  if (query.isError && isModuleDisabledError(query.error)) {
+    return {
+      ...query,
+      data: undefined,
+      error: null,
+      isError: false,
+      isSuccess: true,
+      status: "success",
+    } as unknown as UseQueryResult<TData, TError>;
+  }
   return query;
 }
 

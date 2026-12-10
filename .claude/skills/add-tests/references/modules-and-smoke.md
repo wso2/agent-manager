@@ -17,9 +17,9 @@ The full and core stacks share ports, so stop one before starting the other, and
 
 ```bash
 make up && make smoke                       # full stack
-(cd deployments/standalone && docker compose exec amp-api /go/bin/amp module disable ai-gateway)
+(cd deployments/standalone && AMP_MODULES=none docker compose up -d --wait amp-api)   # every module off
 deployments/standalone/scripts/smoke.sh amp-off
-(cd deployments/standalone && docker compose exec amp-api /go/bin/amp module enable ai-gateway)
+(cd deployments/standalone && docker compose up -d --wait amp-api)                     # back to amp.yaml's list
 make down && make up-core && make smoke-core  # core only
 make down-core
 ```

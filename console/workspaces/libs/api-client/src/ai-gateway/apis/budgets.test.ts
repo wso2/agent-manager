@@ -48,7 +48,7 @@ vi.mock("../../shared/utils", async (importOriginal) => ({
   httpDELETE: vi.fn(),
 }));
 
-const BASE = "/m/ai-gateway";
+const BASE = "/api/v1";
 const org = { orgName: "acme corp" };
 const budget = { orgName: "acme corp", budgetName: "org-daily" };
 const kind = { apiVersion: "ai-control-plane.choreolabs.com/v1", kind: "Budget", metadata: { name: "org-daily" } };

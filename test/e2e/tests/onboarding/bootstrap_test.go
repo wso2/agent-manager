@@ -90,23 +90,14 @@ var _ = Describe("Sign-in and first-org bootstrap", Label("onboarding"), func() 
 		}
 	})
 
-	It("lists every installed module, with its pages, in the UI manifest", func() {
-		manifest := framework.CallObj(Default, Client, http.MethodGet, "/api/v1/ui-manifest", nil, http.StatusOK)
-		modules := framework.Items(manifest, "modules")
-		Expect(framework.Field(modules, "name")).To(ContainElements("core", "ai-gateway"))
-		for _, m := range modules {
-			if framework.Str(m, "name") == "ai-gateway" {
-				Expect(m["pages"]).To(ContainElement("ai-gateway/llm-providers"))
-				Expect(framework.Str(m, "version")).NotTo(BeEmpty())
-			}
-		}
-		// The top-level page list is the union of the modules' pages.
-		Expect(manifest["pages"]).To(ContainElements("ai-gateway/gateways", "acp-core/external-agent"))
-
-		resp, err := Client.GetUnauthenticated("/api/v1/ui-manifest")
+	It("lists the modules that are on in its configuration, before sign-in", func() {
+		resp, err := Client.GetUnauthenticated("/api/v1/config")
 		Expect(err).NotTo(HaveOccurred())
-		framework.ExpectUnauthorized(Default, resp, "GET /ui-manifest without a token")
-		resp.Body.Close()
+		defer resp.Body.Close()
+		config := framework.ExpectStatusAndDecode[struct {
+			Modules []string `json:"modules"`
+		}](Default, resp, http.StatusOK)
+		Expect(config.Modules).To(ContainElement("ai-gateway"))
 	})
 
 	It("serves the console's runtime configuration", func() {

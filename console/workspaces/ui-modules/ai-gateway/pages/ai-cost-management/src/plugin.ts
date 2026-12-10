@@ -25,7 +25,6 @@ import {
   Coins,
   Wallet,
 } from "@wso2/oxygen-ui-icons-react";
-import { useUIManifest } from "@agent-management-platform/api-client";
 import { useFeatureManagement } from "@agent-management-platform/feature-management";
 import {
   absoluteRouteMap,
@@ -36,21 +35,8 @@ import {
 const orgNav = absoluteRouteMap.children.org.children;
 const agentNav = orgNav.projects.children.agents.children;
 
-/** The page the server lists in its UI manifest while cost management is on. */
-const COST_PAGE = "ai-gateway/ai-cost-management";
-
-/**
- * Reading cost management (cost:read) opens the dashboard, the cost panels and budgets, while
- * the server lists the page. Switched off (COST_MANAGEMENT_ENABLED) it does not: the menu
- * items, the agent's tab and the pages are removed, not shown locked behind a dialog.
- */
-const useCostRead = () => {
-  const allowed = useFeatureManagement().hasAccess("cost_read");
-  const manifest = useUIManifest();
-  if (!allowed) return false;
-  if (manifest.isLoading) return undefined;
-  return !!manifest.data?.pages.includes(COST_PAGE);
-};
+/** Reading cost management (cost:read) opens the dashboard, the cost panels and budgets. */
+const useCostRead = () => useFeatureManagement().hasAccess("cost_read");
 
 const loadPage = () =>
   import("./AICostManagement/AICostManagement").then((m) => ({

@@ -29,6 +29,7 @@ import { subscriptionPlansPlugin } from "@agent-management-platform/subscription
 export const aihubModule: UIModuleManifest = {
   id: "ai-hub",
   name: "AI Hub",
+  serverModule: "ai-hub",
   description: "The catalog where MCP servers and agents are offered, and the subscription plans they offer.",
   apiVersion: PLUGIN_API_VERSION,
   plugins: [subscriptionPlansPlugin],

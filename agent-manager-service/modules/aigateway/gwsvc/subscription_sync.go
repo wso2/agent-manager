@@ -18,7 +18,6 @@ package gwsvc
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -163,19 +162,15 @@ type SubscriptionGateways interface {
 	SubscriptionChanged(ctx context.Context, orgID string, action subplanv1.Action, apiID string, sub subplanv1.Subscription) error
 }
 
-// SubscriptionChangeHandler pushes a committed subscription change (the event the plans module names with
-// subplanv1.Source.SubscriptionChangeEvent) to the organization's gateways. A created or updated subscription
+// SubscriptionChangeHandler pushes a committed subscription change (subplanv1.SubscriptionChanged) to the
+// organization's gateways. A created or updated subscription
 // is read back from the module that owns it, so the gateways get its current plan, status and key, and its
 // plan is sent first (planGateways), as the plan has it now, so the gateway holds the plan the subscription
 // names. A subscription to an artifact this module doesn't hold is not sent: no gateway serves it.
 func SubscriptionChangeHandler(plans func() (subplanv1.Source, bool), artifacts SubscriptionArtifacts,
 	planGateways PlanGateways, gateways SubscriptionGateways,
-) modkit.EventHandler {
-	return func(ctx context.Context, e modkit.Event) error {
-		var ch subplanv1.SubscriptionChange
-		if err := json.Unmarshal(e.Data, &ch); err != nil {
-			return fmt.Errorf("decoding %s: %w", e.Type, err)
-		}
+) func(ctx context.Context, e modkit.Event, ch subplanv1.SubscriptionChange) error {
+	return func(ctx context.Context, e modkit.Event, ch subplanv1.SubscriptionChange) error {
 		orgID := ch.OrgID
 		if orgID == "" {
 			orgID = e.OrgID

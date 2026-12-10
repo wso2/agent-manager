@@ -17,9 +17,12 @@
 package events
 
 import (
+	"regexp"
 	"slices"
 	"sort"
 	"sync/atomic"
+
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 )
 
 // Type describes one event type subscriptions can name.
@@ -28,6 +31,11 @@ type Type struct {
 	Scope       Scope  `json:"scope"`
 	Category    string `json:"category"`
 	Description string `json:"description"`
+	// Module is the module whose operations raise it, "" for the core's.
+	Module string `json:"module,omitempty"`
+	// Available is false for a module that is off: the type stays listed and
+	// subscribable, and is delivered once the module is on.
+	Available bool `json:"available"`
 }
 
 // Event types not tied to an API route.
@@ -43,100 +51,73 @@ const (
 // later.
 const AllEvents = "*"
 
-// routeEvent maps one API route to the event it emits on success.
+// routeEvent is the event an API operation emits on success.
 type routeEvent struct {
 	Type string
-	// OmitData drops the response body: the route returns a credential
-	// (an API key, a token, a client secret) that must never leave the
-	// platform in an event.
+	// OmitData drops the response body (data: none in the spec): the
+	// operation returns a credential (an API key, a token, an invite link)
+	// that must never leave the platform in an event.
 	OmitData bool
 }
 
-// routeEvents is keyed by the registrar pattern. A route not listed here
-// emits nothing. An agent event acting on an environment carries it (from
-// the path or a handler annotation) and reaches the
-// subscriptions whose environment filter selects it; one with no
-// environment, such as agent.updated, reaches them whatever their filter.
-var routeEvents = map[string]routeEvent{
-	// --- Org ------------------------------------------------------------
-	"POST /projects":                      {Type: "project.created"},
-	"DELETE /projects/{projName}":         {Type: "project.deleted"},
-	"POST /identities/users/invite":       {Type: "user.invited", OmitData: true},
-	"POST /identities/users":              {Type: "user.created", OmitData: true},
-	"DELETE /identities/users/{userID}":   {Type: "user.deleted"},
-	"POST /identities/roles":              {Type: "role.created"},
-	"PUT /identities/roles/{roleID}":      {Type: "role.updated"},
-	"DELETE /identities/roles/{roleID}":   {Type: "role.deleted"},
-	"POST /identities/groups":             {Type: "group.created"},
-	"PUT /identities/groups/{groupID}":    {Type: "group.updated"},
-	"DELETE /identities/groups/{groupID}": {Type: "group.deleted"},
+// The catalog is generated from the API spec: each type is declared once,
+// with x-amp-event on the operation that raises it, or in x-amp-events when
+// no operation does. An operation's event reaches the subscriptions of its
+// scope; an agent event acting on an environment carries it (from the path or
+// a handler annotation) and reaches the subscriptions whose environment filter
+// selects it, and one with no environment, such as agent.updated, reaches
+// them whatever their filter.
+var (
+	types       []Type
+	typesByName = map[string]Type{}
+	// routeEvents is keyed by method and path with the path parameters'
+	// names left out ("PUT /identities/groups/{}"), as the spec and the
+	// routes may name them differently.
+	routeEvents = map[string]routeEvent{}
+)
 
-	// --- Project --------------------------------------------------------
-	"PUT /projects/{projName}":   {Type: "project.updated"},
-	"POST /agents":               {Type: "agent.created"},
-	"DELETE /agents/{agentName}": {Type: "agent.deleted"},
-
-	// --- Agent ----------------------------------------------------------
-	"PUT /agents/{agentName}": {Type: "agent.updated"},
-}
-
-// types is the catalog of every event subscriptions can name.
-var types = []Type{
-	// Org
-	{"project.created", ScopeOrg, "Projects", "A project was created."},
-	{"project.deleted", ScopeOrg, "Projects", "A project was deleted."},
-	{"user.invited", ScopeOrg, "Members", "A user was invited to the organization."},
-	{"user.created", ScopeOrg, "Members", "A user was added to the organization."},
-	{"user.deleted", ScopeOrg, "Members", "A user was removed from the organization."},
-	{"role.created", ScopeOrg, "Access control", "A role was created."},
-	{"role.updated", ScopeOrg, "Access control", "A role was updated."},
-	{"role.deleted", ScopeOrg, "Access control", "A role was deleted."},
-	{"group.created", ScopeOrg, "Access control", "A group was created."},
-	{"group.updated", ScopeOrg, "Access control", "A group was updated."},
-	{"group.deleted", ScopeOrg, "Access control", "A group was deleted."},
-
-	// Project
-	{"project.updated", ScopeProject, "Project", "The project was updated."},
-	{"agent.created", ScopeProject, "Agents", "An agent was created in the project."},
-	{"agent.deleted", ScopeProject, "Agents", "An agent was deleted from the project."},
-
-	// Agent
-	{"agent.updated", ScopeAgent, "Agent", "The agent's details were updated. Sent to every environment."},
-}
-
-var typesByName = func() map[string]Type {
-	m := make(map[string]Type, len(types))
-	for _, t := range types {
-		m[t.Name] = t
-	}
-	return m
-}()
-
-// moduleTypes are the webhook event types the active modules declare. The
-// module host replaces them whenever the set of active modules changes.
-var moduleTypes atomic.Pointer[map[string]Type]
-
-// SetModuleTypes replaces the event types the active modules declare. A type
-// that clashes with a core type is ignored.
-func SetModuleTypes(ts []Type) {
-	m := make(map[string]Type, len(ts))
-	for _, t := range ts {
-		if _, core := typesByName[t.Name]; !core {
-			m[t.Name] = t
+func init() {
+	for _, e := range apiv1.EventTypes {
+		t := Type{Name: e.Type, Scope: Scope(e.Scope), Category: e.Category, Description: e.Description, Module: e.Module}
+		types = append(types, t)
+		typesByName[t.Name] = t
+		if e.Method != "" {
+			routeEvents[routeKey(e.Method+" "+e.Path)] = routeEvent{Type: e.Type, OmitData: e.NoData}
 		}
 	}
-	moduleTypes.Store(&m)
 }
 
-// all is the core catalog and the active modules' types.
-func all() []Type {
-	m := moduleTypes.Load()
-	if m == nil || len(*m) == 0 {
-		return types
+var paramName = regexp.MustCompile(`\{[^}]*\}`)
+
+func routeKey(pattern string) string { return paramName.ReplaceAllString(pattern, "{}") }
+
+// available reports whether a module is on; nil means none is.
+var available atomic.Pointer[func(module string) bool]
+
+// SetAvailable tells the catalog which modules are on, so their types are
+// marked available. The module host calls it once at boot.
+func SetAvailable(on func(module string) bool) {
+	if on == nil {
+		available.Store(nil)
+		return
 	}
-	out := slices.Clone(types)
-	for _, t := range *m {
-		out = append(out, t)
+	available.Store(&on)
+}
+
+// withAvailability fills in whether t's module is on.
+func withAvailability(t Type) Type {
+	t.Available = t.Module == ""
+	if p := available.Load(); !t.Available && p != nil {
+		t.Available = (*p)(t.Module)
+	}
+	return t
+}
+
+// all is the catalog, marked with which types are available.
+func all() []Type {
+	out := make([]Type, len(types))
+	for i, t := range types {
+		out[i] = withAvailability(t)
 	}
 	return out
 }
@@ -165,23 +146,14 @@ func Types(scope Scope) []Type {
 
 // Lookup returns the catalog entry for an event type.
 func Lookup(name string) (Type, bool) {
-	if t, ok := typesByName[name]; ok {
-		return t, true
-	}
-	if m := moduleTypes.Load(); m != nil {
-		t, ok := (*m)[name]
-		return t, ok
-	}
-	return Type{}, false
+	t, ok := typesByName[name]
+	return withAvailability(t), ok
 }
 
-// LookupModule returns an active module's event type; core types are not returned.
+// LookupModule returns a module's event type; core types are not returned.
 func LookupModule(name string) (Type, bool) {
-	if m := moduleTypes.Load(); m != nil {
-		t, ok := (*m)[name]
-		return t, ok
-	}
-	return Type{}, false
+	t, ok := Lookup(name)
+	return t, ok && t.Module != ""
 }
 
 // NarrowerThan reports whether s sits below o: an agent scope is narrower than a project or org one.
@@ -270,13 +242,15 @@ func Wants(scope Scope, eventTypes []string, name string) bool {
 	return slices.Contains(eventTypes, name)
 }
 
-// RouteEventType returns the event a route emits, if any.
+// RouteEventType returns the event a route emits, if any. pattern is the
+// route's "METHOD /path", relative to /api/v1.
 func RouteEventType(pattern string) (name string, omitData bool, ok bool) {
-	re, ok := routeEvents[pattern]
+	re, ok := routeEvents[routeKey(pattern)]
 	return re.Type, re.OmitData, ok
 }
 
-// RoutePatterns lists every route that emits an event, for tests.
+// RoutePatterns lists every route that emits an event, with its path
+// parameters unnamed ("PUT /identities/groups/{}"), for tests.
 func RoutePatterns() []string {
 	out := make([]string, 0, len(routeEvents))
 	for p := range routeEvents {

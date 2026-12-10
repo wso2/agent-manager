@@ -38,7 +38,7 @@ import {
   httpGET,
   httpPOST,
   httpPUT,
-  GATEWAY_BASE,
+  SERVICE_BASE,
 } from "../../shared/utils";
 import { readAllPages } from "../../shared/pagination";
 
@@ -55,7 +55,7 @@ export async function listBudgets(
   if (query?.limit !== undefined) searchParams.limit = String(query.limit);
   if (query?.offset !== undefined) searchParams.offset = String(query.offset);
 
-  const res = await httpGET(`${GATEWAY_BASE}/budgets`, { searchParams, token });
+  const res = await httpGET(`${SERVICE_BASE}/budgets`, { searchParams, token });
   if (!res.ok) throw await res.json();
   return res.json();
 }
@@ -78,7 +78,7 @@ export async function getBudget(
 ): Promise<Budget> {
   const name = encodeRequired(params.budgetName, "budgetName");
   const token = getToken ? await getToken() : undefined;
-  const res = await httpGET(`${GATEWAY_BASE}/budgets/${name}`, { token });
+  const res = await httpGET(`${SERVICE_BASE}/budgets/${name}`, { token });
   if (!res.ok) throw await res.json();
   return res.json();
 }
@@ -89,7 +89,7 @@ export async function createBudget(
   getToken?: () => Promise<string>,
 ): Promise<Budget> {
   const token = getToken ? await getToken() : undefined;
-  const res = await httpPOST(`${GATEWAY_BASE}/budgets`, body, { token });
+  const res = await httpPOST(`${SERVICE_BASE}/budgets`, body, { token });
   if (!res.ok) throw await res.json();
   return res.json();
 }
@@ -101,7 +101,7 @@ export async function updateBudget(
 ): Promise<Budget> {
   const name = encodeRequired(params.budgetName, "budgetName");
   const token = getToken ? await getToken() : undefined;
-  const res = await httpPUT(`${GATEWAY_BASE}/budgets/${name}`, body, { token });
+  const res = await httpPUT(`${SERVICE_BASE}/budgets/${name}`, body, { token });
   if (!res.ok) throw await res.json();
   return res.json();
 }
@@ -112,7 +112,7 @@ export async function deleteBudget(
 ): Promise<void> {
   const name = encodeRequired(params.budgetName, "budgetName");
   const token = getToken ? await getToken() : undefined;
-  const res = await httpDELETE(`${GATEWAY_BASE}/budgets/${name}`, { token });
+  const res = await httpDELETE(`${SERVICE_BASE}/budgets/${name}`, { token });
   if (!res.ok) throw await res.json();
 }
 
@@ -127,7 +127,7 @@ export async function getBudgetUsage(
   const searchParams: Record<string, string> = {};
   if (query?.limit !== undefined) searchParams.limit = String(query.limit);
   if (query?.offset !== undefined) searchParams.offset = String(query.offset);
-  const res = await httpGET(`${GATEWAY_BASE}/budgets/${name}/usage`, {
+  const res = await httpGET(`${SERVICE_BASE}/budgets/${name}/usage`, {
     searchParams,
     token,
   });
@@ -146,7 +146,7 @@ export async function getCosts(
   const searchParams: string[][] = [];
   if (query?.groupBy) searchParams.push(["groupBy", query.groupBy]);
   for (const f of [query?.filter ?? []].flat()) searchParams.push(["filter", f]);
-  const res = await httpGET(`${GATEWAY_BASE}/costs`, { searchParams, token });
+  const res = await httpGET(`${SERVICE_BASE}/costs`, { searchParams, token });
   if (!res.ok) throw await res.json();
   return res.json();
 }
@@ -170,7 +170,7 @@ export async function importBudgets(
   const headers: Record<string, string> = { "Content-Type": "text/csv" };
   if (token) headers.Authorization = `Bearer ${token}`;
   const res = await backendFetch(
-    `${globalConfig.apiBaseUrl}${GATEWAY_BASE}/budgets/import?${search.toString()}`,
+    `${globalConfig.apiBaseUrl}${SERVICE_BASE}/budgets/import?${search.toString()}`,
     { method: "POST", headers, body: csv },
   );
   let body: unknown;

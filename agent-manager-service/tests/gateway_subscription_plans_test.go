@@ -46,11 +46,12 @@ import (
 // offered, and an MCP proxy that offers one can't change its plans until it is removed. With the AI Hub off, an
 // MCP proxy can't offer plans.
 func TestGatewayTakesPlansFromTheAIHub(t *testing.T) {
-	ctx := context.Background()
-	app, host := apitestutils.MakeAppClientWithModules(t, wiring.TestClients{
+	clients := wiring.TestClients{
 		PlatformRepository: apitestutils.CreateMockPlatformRepository(),
 		SecretMgmtClient:   apitestutils.CreateMockSecretManagementClient(),
-	}, jwtassertion.NewMockMiddleware(t), aihub.Name)
+	}
+	// First the AI Gateway alone; the AI Hub is turned on below, as a restart with it listed would.
+	app, _ := apitestutils.MakeAppClientWithModules(t, clients, jwtassertion.NewMockMiddleware(t))
 	call := func(method, path string, body any) (int, []byte) {
 		var reader *bytes.Reader
 		if body == nil {
@@ -66,7 +67,7 @@ func TestGatewayTakesPlansFromTheAIHub(t *testing.T) {
 		app.ServeHTTP(rr, req)
 		return rr.Code, rr.Body.Bytes()
 	}
-	proxies := "/m/ai-gateway/mcp-proxies"
+	proxies := "/api/v1/mcp-proxies"
 	// The mocked tokens' organization exists once it has its default environment.
 	_, err := repositories.EnsureOrg(context.Background(), db.GetDB(), jwtassertion.MockOUID)
 	require.NoError(t, err)
@@ -92,16 +93,12 @@ func TestGatewayTakesPlansFromTheAIHub(t *testing.T) {
 	plan := "gw-plan-" + suffix
 
 	t.Run("without the AI Hub, an MCP proxy can't offer plans", func(t *testing.T) {
-		_ = host.Disable(ctx, aihub.Name) // fails only when it isn't active
 		code, body := call(http.MethodPost, proxies, proxy("no-hub-"+suffix, []string{plan}))
 		assert.Equal(t, http.StatusBadRequest, code, string(body))
-		assert.Contains(t, string(body), "AI Hub module is not installed")
+		assert.Contains(t, string(body), "AI Hub module is not on")
 	})
 
-	if _, err := host.Install(ctx, aihub.Name, false); err != nil {
-		require.NoError(t, host.Enable(ctx, aihub.Name), "install: %v", err)
-	}
-	t.Cleanup(func() { _ = host.Disable(context.Background(), aihub.Name) })
+	app, _ = apitestutils.MakeAppClientWithModules(t, clients, jwtassertion.NewMockMiddleware(t), aihub.Name)
 	code, body := call(http.MethodPost, plansPath, planDoc(plan, map[string]any{"displayName": "Gateway plan"}))
 	require.Equal(t, http.StatusCreated, code, string(body))
 

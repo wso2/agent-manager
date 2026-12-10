@@ -35,10 +35,10 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories/repomocks"
-	"github.com/wso2/agent-manager/agent-manager-service/spec"
 	"github.com/wso2/agent-manager/agent-manager-service/tests/apitestutils"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 	"github.com/wso2/agent-manager/agent-manager-service/wiring"
@@ -92,7 +92,7 @@ func TestCreateExternalAgent(t *testing.T) {
 		require.NoError(t, err)
 		t.Logf("response body: %s", string(b))
 
-		var payload spec.AgentDocument
+		var payload apiv1.AgentDocument
 		require.NoError(t, json.Unmarshal(b, &payload))
 
 		// Validate response fields
@@ -329,7 +329,7 @@ func TestCreateExternalAgent(t *testing.T) {
 				require.Contains(t, bodyStr, tt.wantErrMsg)
 			} else if tt.wantStatus == 202 {
 				// For success responses, validate the response structure
-				var payload spec.AgentDocument
+				var payload apiv1.AgentDocument
 				require.NoError(t, json.Unmarshal(body, &payload))
 				require.Equal(t, "external", payload.Spec.Provisioning.Type)
 			}

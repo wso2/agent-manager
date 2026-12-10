@@ -25,8 +25,8 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
-	"github.com/wso2/agent-manager/agent-manager-service/spec"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
@@ -36,8 +36,8 @@ type InfraResourceManager interface {
 	GetOrganization(ctx context.Context, ouID string) (*models.OrganizationResponse, error)
 	ListProjects(ctx context.Context, ouID string, limit int, offset int) ([]*models.ProjectResponse, int32, error)
 	GetProject(ctx context.Context, ouID string, projectName string) (*models.ProjectResponse, error)
-	CreateProject(ctx context.Context, ouID string, payload spec.CreateProjectRequest) (*models.ProjectResponse, error)
-	UpdateProject(ctx context.Context, ouID string, projectName string, payload spec.UpdateProjectRequest) (*models.ProjectResponse, error)
+	CreateProject(ctx context.Context, ouID string, payload apiv1.CreateProjectRequest) (*models.ProjectResponse, error)
+	UpdateProject(ctx context.Context, ouID string, projectName string, payload apiv1.UpdateProjectRequest) (*models.ProjectResponse, error)
 	DeleteProject(ctx context.Context, ouID string, projectName string) error
 }
 
@@ -96,7 +96,7 @@ func (s *infraResourceManager) GetOrganization(ctx context.Context, ouID string)
 
 // CreateProject creates a project. The deploymentPipeline field is accepted
 // and ignored: every project deploys to the organization's default environment.
-func (s *infraResourceManager) CreateProject(ctx context.Context, ouID string, payload spec.CreateProjectRequest) (*models.ProjectResponse, error) {
+func (s *infraResourceManager) CreateProject(ctx context.Context, ouID string, payload apiv1.CreateProjectRequest) (*models.ProjectResponse, error) {
 	in := repositories.CreateProjectInput{
 		Name:        payload.Name,
 		DisplayName: payload.DisplayName,
@@ -113,7 +113,7 @@ func (s *infraResourceManager) CreateProject(ctx context.Context, ouID string, p
 	return project, nil
 }
 
-func (s *infraResourceManager) UpdateProject(ctx context.Context, ouID string, projectName string, payload spec.UpdateProjectRequest) (*models.ProjectResponse, error) {
+func (s *infraResourceManager) UpdateProject(ctx context.Context, ouID string, projectName string, payload apiv1.UpdateProjectRequest) (*models.ProjectResponse, error) {
 	if err := s.platform.PatchProject(ctx, ouID, projectName, &payload.DisplayName, payload.Description); err != nil {
 		return nil, err
 	}

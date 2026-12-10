@@ -34,7 +34,7 @@ export class AmpApi {
 
   /** Path of one AI Gateway gateway, by name or UUID. */
   gatewayPath(ref: string): string {
-    return `/m/ai-gateway/gateways/${encodeURIComponent(ref)}`;
+    return `/api/v1/gateways/${encodeURIComponent(ref)}`;
   }
 
   async createProject(name: string, displayName = name): Promise<void> {
@@ -110,7 +110,7 @@ export class AmpApi {
 
   /** Path of the AI Gateway's budgets API. */
   get gw(): string {
-    return '/m/ai-gateway';
+    return '/api/v1';
   }
 
   /** A budget by name, as the Budget kind (404 when there is none). */
@@ -156,7 +156,7 @@ export class AmpApi {
   }
 
   /** Subscription plans (the AI Hub module): served while the module is installed. */
-  readonly plans = '/m/ai-hub/subscription-plans';
+  readonly plans = '/api/v1/subscription-plans';
 
   /** Creates a plan through the API, as a document; metadata.name is its handle. */
   async createPlan(handle: string, spec: Record<string, unknown>): Promise<void> {
@@ -178,7 +178,7 @@ export class AmpApi {
     const env = await this.get(`/api/v1/environments/${encodeURIComponent(envName)}`);
     if (env.status === 404) return undefined;
     expect(env.status, JSON.stringify(env.body)).toBe(200);
-    const gateways = await this.get('/m/ai-gateway/gateways');
+    const gateways = await this.get('/api/v1/gateways');
     expect(gateways.status, JSON.stringify(gateways.body)).toBe(200);
     const gw = (gateways.body?.list ?? []).find((g: any) => g.status?.state === 'ACTIVE');
     return gw ? { envUuid: env.body.id, gatewayId: gw.metadata.uid, gatewayHandle: gw.metadata.name } : undefined;
@@ -190,7 +190,7 @@ export class AmpApi {
     target: { envUuid: string; gatewayHandle: string },
     plans: string[],
   ): Promise<void> {
-    const res = await this.post('/m/ai-gateway/mcp-proxies', {
+    const res = await this.post('/api/v1/mcp-proxies', {
       apiVersion: 'ai-control-plane.choreolabs.com/v1',
       kind: 'McpProxy',
       metadata: { name: handle },

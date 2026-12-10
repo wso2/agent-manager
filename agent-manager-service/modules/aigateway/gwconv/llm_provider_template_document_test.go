@@ -26,26 +26,26 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 )
 
-func templateDoc(name string, spec gwspec.LlmProviderTemplateSpec) gwspec.LlmProviderTemplateDocument {
-	return gwspec.LlmProviderTemplateDocument{
+func templateDoc(name string, spec apiv1.LlmProviderTemplateSpec) apiv1.LlmProviderTemplateDocument {
+	return apiv1.LlmProviderTemplateDocument{
 		ApiVersion: GroupVersion, Kind: KindLlmProviderTemplate,
-		Metadata: gwspec.DocumentMetadata{Name: name}, Spec: spec,
+		Metadata: apiv1.GatewayDocumentMetadata{Name: name}, Spec: spec,
 	}
 }
 
 // A template document maps every field to the model and back to the document.
 func TestLLMProviderTemplateDocumentRoundTrips(t *testing.T) {
-	ei := func(id string) *gwspec.ExtractionIdentifier {
-		return &gwspec.ExtractionIdentifier{Location: "payload", Identifier: id}
+	ei := func(id string) *apiv1.ExtractionIdentifier {
+		return &apiv1.ExtractionIdentifier{Location: "payload", Identifier: id}
 	}
-	spec := gwspec.LlmProviderTemplateSpec{
+	spec := apiv1.LlmProviderTemplateSpec{
 		DisplayName: "OpenAI", Description: mapPtr("desc"),
-		Metadata: &gwspec.LLMProviderTemplateMetadata{
+		Metadata: &apiv1.LLMProviderTemplateMetadata{
 			EndpointUrl: mapPtr("https://api"), LogoUrl: mapPtr("https://logo"), OpenapiSpecUrl: mapPtr("https://spec"),
-			Auth: &gwspec.LLMProviderTemplateAuth{Type: mapPtr("apiKey"), Header: mapPtr("Authorization"), ValuePrefix: mapPtr("Bearer ")},
+			Auth: &apiv1.LLMProviderTemplateAuth{Type: mapPtr("apiKey"), Header: mapPtr("Authorization"), ValuePrefix: mapPtr("Bearer ")},
 		},
 		PromptTokens: ei("$.usage.prompt"), CompletionTokens: ei("$.usage.completion"), TotalTokens: ei("$.usage.total"),
 		RemainingTokens: ei("$.remaining"), RequestModel: ei("$.model"), ResponseModel: ei("$.resp.model"),
@@ -78,8 +78,8 @@ func TestLLMProviderTemplateDocumentRoundTrips(t *testing.T) {
 
 // A bare template has no metadata timestamps, optional blocks or extraction identifiers.
 func TestLLMProviderTemplateDocumentWithoutOptionalFields(t *testing.T) {
-	model, err := LLMProviderTemplateFromDocument(templateDoc("t", gwspec.LlmProviderTemplateSpec{
-		DisplayName: "T", Metadata: &gwspec.LLMProviderTemplateMetadata{},
+	model, err := LLMProviderTemplateFromDocument(templateDoc("t", apiv1.LlmProviderTemplateSpec{
+		DisplayName: "T", Metadata: &apiv1.LLMProviderTemplateMetadata{},
 	}), "ou")
 	require.NoError(t, err)
 	require.NotNil(t, model.Metadata)
@@ -92,7 +92,7 @@ func TestLLMProviderTemplateDocumentWithoutOptionalFields(t *testing.T) {
 	assert.Nil(t, doc.Status)
 	assert.Nil(t, doc.Metadata.CreationTimestamp)
 	assert.Nil(t, doc.Spec.Description)
-	assert.Equal(t, &gwspec.LLMProviderTemplateMetadata{}, doc.Spec.Metadata)
+	assert.Equal(t, &apiv1.LLMProviderTemplateMetadata{}, doc.Spec.Metadata)
 	assert.Nil(t, doc.Spec.PromptTokens)
 	assert.Nil(t, ConvertSpecToModelExtractionIdentifier(nil))
 	assert.Nil(t, ConvertModelToSpecExtractionIdentifier(nil))
@@ -102,15 +102,15 @@ func TestLLMProviderTemplateDocumentWithoutOptionalFields(t *testing.T) {
 
 // A document the server will not accept names the field that is wrong.
 func TestLLMProviderTemplateFromDocumentRefuses(t *testing.T) {
-	valid := templateDoc("t", gwspec.LlmProviderTemplateSpec{DisplayName: "T"})
+	valid := templateDoc("t", apiv1.LlmProviderTemplateSpec{DisplayName: "T"})
 	cases := map[string]struct {
-		mutate func(*gwspec.LlmProviderTemplateDocument)
+		mutate func(*apiv1.LlmProviderTemplateDocument)
 		want   string
 	}{
-		"apiVersion":  {func(d *gwspec.LlmProviderTemplateDocument) { d.ApiVersion = "v9" }, "apiVersion"},
-		"kind":        {func(d *gwspec.LlmProviderTemplateDocument) { d.Kind = KindLlmProvider }, "kind"},
-		"name":        {func(d *gwspec.LlmProviderTemplateDocument) { d.Metadata.Name = " " }, "metadata.name"},
-		"displayName": {func(d *gwspec.LlmProviderTemplateDocument) { d.Spec.DisplayName = "" }, "spec.displayName"},
+		"apiVersion":  {func(d *apiv1.LlmProviderTemplateDocument) { d.ApiVersion = "v9" }, "apiVersion"},
+		"kind":        {func(d *apiv1.LlmProviderTemplateDocument) { d.Kind = KindLlmProvider }, "kind"},
+		"name":        {func(d *apiv1.LlmProviderTemplateDocument) { d.Metadata.Name = " " }, "metadata.name"},
+		"displayName": {func(d *apiv1.LlmProviderTemplateDocument) { d.Spec.DisplayName = "" }, "spec.displayName"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

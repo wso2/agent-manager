@@ -38,7 +38,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 )
 
-// runtime is the modkit.Runtime a module gets for one activation.
+// runtime is the modkit.Runtime a module gets when it starts.
 type runtime struct {
 	h    *Host
 	name string
@@ -46,15 +46,12 @@ type runtime struct {
 	v    *view
 	log  *slog.Logger
 
-	// building is true while Activate runs, when v is not yet the current snapshot.
+	// building is true while Start runs, when v is not yet the current snapshot.
 	building atomic.Bool
-	// pinned runtimes resolve capabilities from v, the snapshot they were
-	// made for, rather than the current one.
-	pinned bool
 
 	mu   sync.Mutex
 	errs []error
-	// What Activate registered, added to the snapshot only if it succeeds.
+	// What Start registered, added to the snapshot only if it succeeds.
 	routes   []Route
 	internal []Route
 	hooks    []hookEntry
@@ -84,10 +81,10 @@ func (r *runtime) err() error {
 }
 
 // registering reports whether registrations are allowed now, and records an
-// error when they are not: a module registers only from Activate.
+// error when they are not: a module registers only from Start.
 func (r *runtime) registering(what string) bool {
 	if !r.building.Load() {
-		r.fail(fmt.Errorf("%s outside Activate", what))
+		r.fail(fmt.Errorf("%s outside Start", what))
 		return false
 	}
 	return true
@@ -139,13 +136,6 @@ func (r *runtime) options(rt *Route, opts []modkit.RouteOption) error {
 	}
 	rt.AuditCoalesce = o.AuditCoalesce
 	rt.AuditFailClosed = o.AuditFailClosed
-	if o.Event != "" {
-		e, ok := r.mf.Event(o.Event)
-		if !ok || e.Scope == "" {
-			return fmt.Errorf("emits %s, which the manifest does not list as an event with a scope", o.Event)
-		}
-		rt.Event, rt.EventScope, rt.EventWithoutData = o.Event, e.Scope, o.EventWithoutData
-	}
 	if (len(o.AlsoRequires) > 0 || len(o.AnyPermission) > 0 || o.PlatformAdmin) && (rt.Scope != "" || rt.At != "" || rt.Webhook) {
 		return errors.New("AlsoRequires, AnyPermission and PlatformAdmin apply to public routes only")
 	}
@@ -337,10 +327,6 @@ func (r *runtime) MCPTool(tool modkit.MCPTool, perm string, h modkit.MCPToolHand
 		r.fail(fmt.Errorf("MCPTool %s: %w", tool.Name, err))
 		return
 	}
-	if route.Event != "" {
-		r.fail(fmt.Errorf("MCPTool %s: tools emit no webhook events", tool.Name))
-		return
-	}
 	action := route.AuditAction
 	if action == "" {
 		action = string(full)
@@ -388,8 +374,8 @@ func (r *runtime) Subscribe(eventType string, h modkit.EventHandler) {
 	if !r.registering("Subscribe") {
 		return
 	}
-	if !r.h.knownEvent(eventType) {
-		r.fail(fmt.Errorf("Subscribe: no core event or module manifest declares %q", eventType))
+	if !slices.Contains(r.mf.Subscribes, eventType) {
+		r.fail(fmt.Errorf("module %q subscribes to %q without listing it in Subscribes", r.name, eventType))
 		return
 	}
 	if h == nil {
@@ -461,33 +447,34 @@ func (r *runtime) RevokeCredential(ctx context.Context, id string) error {
 }
 
 func (r *runtime) Provide(capability string, impl any) {
-	if !slices.Contains(r.mf.Provides, capability) {
-		r.fail(fmt.Errorf("provides %s, which its manifest does not list", capability))
-		return
-	}
 	if !r.registering("Provide " + capability) {
 		return
 	}
+	if isCoreCapability(capability) {
+		r.fail(fmt.Errorf("provides %s, which the core provides", capability))
+		return
+	}
 	if by, ok := r.v.capBy[capability]; ok && by != r.name {
-		r.fail(fmt.Errorf("provides %s, already provided by %s", capability, by))
+		r.fail(fmt.Errorf("capability %q is provided by both %s and %s", capability, by, r.name))
 		return
 	}
 	r.v.caps[capability] = impl
 	r.v.capBy[capability] = r.name
 }
 
-// Capability resolves against the snapshot current at the time of the call,
-// so a provider disabled since the caller activated is no longer returned.
+// Capability resolves when it is called, against the started modules. During
+// Start it finds only the core's capabilities: modules start in name order, so
+// a module's capability found there would depend on names. Look it up when it
+// is needed instead.
 func (r *runtime) Capability(name string) (any, bool) {
-	if !slices.Contains(r.mf.Requires, name) && !slices.Contains(r.mf.Optional, name) {
-		r.log.Warn("modhost:capability is not listed in Requires or Optional", "capability", name)
-		return nil, false
+	if r.building.Load() {
+		if r.v.capBy[name] != coreProvider {
+			return nil, false
+		}
+		impl, ok := r.v.caps[name]
+		return impl, ok
 	}
-	v := r.h.current()
-	if r.pinned || r.building.Load() {
-		v = r.v
-	}
-	impl, ok := v.caps[name]
+	impl, ok := r.h.current().caps[name]
 	return impl, ok
 }
 

@@ -23,7 +23,6 @@ import (
 	"net/url"
 	"strings"
 
-	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
 	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 	"github.com/wso2/agent-manager/cli/pkg/clients/observersvc"
 	"github.com/wso2/agent-manager/cli/pkg/clierr"
@@ -76,10 +75,10 @@ func FlagErrorsHeader(header string, violations []string) error {
 	return &FlagError{inner: inner}
 }
 
-// ServerError is the error body of the core's API or of a module's: the
-// same schema, generated into each client.
+// ServerError is the error body of the API, the core's operations and every
+// module's alike.
 type ServerError interface {
-	amsvc.ErrorResponse | aigateway.ErrorResponse
+	amsvc.ErrorResponse
 }
 
 // ErrorFromServer converts an oapi-codegen response and decoded ErrorResponse
@@ -94,6 +93,15 @@ func ErrorFromServer[E ServerError](httpResp *http.Response, errBody *E) clierr.
 	status := 0
 	if httpResp != nil {
 		status = httpResp.StatusCode
+	}
+	if status == http.StatusNotImplemented {
+		// 501 module_disabled: the operation's module is off on this server.
+		return clierr.CLIError{
+			Status:         status,
+			Code:           clierr.FeatureUnavailable,
+			Message:        "the module serving this operation is not on in this deployment",
+			AdditionalData: map[string]any{},
+		}
 	}
 	if body == nil {
 		if status == http.StatusUnauthorized {

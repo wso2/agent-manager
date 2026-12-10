@@ -22,7 +22,7 @@ import { getAgentSetup } from "./setup";
 
 vi.mock("../../shared/utils", () => ({
   httpGET: vi.fn(),
-  moduleBase: (module: string) => `/m/${module}`,
+  SERVICE_BASE: "/api/v1",
 }));
 
 const mockGET = vi.mocked(httpGET);
@@ -39,7 +39,7 @@ describe("getAgentSetup", () => {
     await expect(getAgentSetup(async () => "token")).resolves.toEqual({
       otlpEndpoint: "http://localhost:4318",
     });
-    expect(mockGET).toHaveBeenCalledWith("/m/observability/setup", { token: "token" });
+    expect(mockGET).toHaveBeenCalledWith("/api/v1/observability/setup", { token: "token" });
   });
 
   it("passes on httpGET's error", async () => {

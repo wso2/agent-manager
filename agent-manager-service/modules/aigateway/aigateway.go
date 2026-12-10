@@ -32,8 +32,6 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/identityv1"
-	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/llmv1"
-	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/mcpv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/subplanv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwapi"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwaudit"
@@ -62,19 +60,16 @@ func (module) Manifest() modkit.Manifest {
 	return modkit.Manifest{
 		Name:        Name,
 		DisplayName: "AI Gateway",
-		Version:     "1.0.0",
 		Description: "AI Gateway: gateways, LLM providers and proxies, MCP proxies, A2A and agent identities",
 		CoreAPI:     modkit.CoreAPIVersion,
-		// The subscriptions its gateways pull, and whose changes it pushes to them with their plans, from the
-		// module that owns them when it is active.
-		Provides:     []string{llmv1.ID, mcpv1.ID},
-		Requires:     []string{identityv1.ID},
-		Optional:     []string{subplanv1.ID},
-		Permissions:  perms,
-		RoleGrants:   gwperm.RoleGrants,
-		Events:       gwaudit.Events,
+		Permissions: perms,
+		RoleGrants:  gwperm.RoleGrants,
+		Events:      gwaudit.Events,
+		Subscribes: []string{
+			modkit.EventAgentCreated, modkit.EventAgentDeleted, gwaudit.AgentBindingsChanged,
+			subplanv1.SubscriptionChanged.Name(),
+		},
 		AuditActions: gwaudit.Actions,
-		UI:           &ui,
 		Workloads:    workloads,
 		Settings:     settings,
 	}
@@ -94,20 +89,6 @@ var workloads = []modkit.WorkloadSpec{{
 }}
 
 // ui turns on the console's AI Gateway pages and its agent identity page.
-var ui = modkit.UI{Pages: []modkit.Page{
-	{ID: "ai-gateway/gateways", Permission: "gateway:read"},
-	{ID: "ai-gateway/llm-providers", Permission: "llm_provider:read"},
-	{ID: "ai-gateway/mcp-proxies", Permission: "mcp_server:read"},
-	{ID: "ai-gateway/agent-security", Permission: gwperm.AgentRead},
-	{ID: "ai-gateway/configure-agent", Permission: gwperm.AgentRead},
-	{ID: "agent-identity/agent-identity", Permission: "agent_identity:read"},
-}}
-
-//go:embed api/openapi.yaml
-var openAPI []byte
-
-// OpenAPI is the module's API document, at /m/ai-gateway.
-func (module) OpenAPI() []byte { return openAPI }
 
 //go:embed migrations
 var migrations embed.FS
@@ -121,14 +102,6 @@ func (module) Migrations() fs.FS {
 	}
 	return sub
 }
-func (module) UI() fs.FS { return nil }
-
-// OnInstall restores the drift scan's lease row, which the module's
-// migration seeds once: a purge empties the table and runs no migration.
-func (module) OnInstall(ctx context.Context, rt modkit.Runtime) error {
-	return rt.DB().WithContext(ctx).Exec(`INSERT INTO mod_ai_gateway_locks (name)
-		SELECT 'drift_scan' WHERE NOT EXISTS (SELECT 1 FROM mod_ai_gateway_locks WHERE name = 'drift_scan')`).Error
-}
 
 // Init writes the gateway's config.toml, encryption key, listener certificate
 // and registration token at "amp init ai-gateway DIR".
@@ -141,47 +114,36 @@ func (module) Init(_ context.Context, req modkit.InitRequest) error {
 	return gwinit.WriteGateway(cfg, req.Dir)
 }
 
-// current is the gateway of the active module. Activate builds it the first
-// time and reuses it on every later activation while the module stays active,
-// so the gateway's connections and workers outlive another module's change;
-// the lifecycle worker tears it down when the module stops.
+// current is the gateway the module runs. Start builds it, unless a test set
+// one with SetCurrent first.
 var current atomic.Pointer[gwwire.Gateway]
 
-func (module) Activate(_ context.Context, rt modkit.Runtime) error {
+func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	gw := current.Load()
 	if gw == nil {
 		built, err := build(rt)
 		if err != nil {
 			return err
 		}
-		if !current.CompareAndSwap(nil, built) {
-			built.Close()
-		}
-		gw = current.Load()
+		current.Store(built)
+		gw = built
 	}
-	gw.IdentityDirectory.Use(func() (identityv1.Directory, bool) {
-		return modkit.Lookup[identityv1.Directory](rt, identityv1.ID)
-	})
+	// Capabilities of other modules and the core are looked up when they are needed: a module that is off,
+	// or starts after this one, is simply not found yet.
+	gw.IdentityDirectory.Use(func() (identityv1.Directory, bool) { return modkit.Lookup(rt, identityv1.ID) })
 	gw.Permissions.Use(rt.Can)
 	gw.Secrets.Use(rt.Secrets())
-	rt.Provide(llmv1.ID, gw.AgentGateway.LLM())
-	rt.Provide(mcpv1.ID, gw.AgentGateway.MCP())
-	gw.SubscriptionPlans.Use(func() (subplanv1.Source, bool) {
-		return modkit.Lookup[subplanv1.Source](rt, subplanv1.ID)
-	})
-	// Subscription changes are pushed while the plans module is active, on the event it names. Activate runs
-	// again whenever the set of active modules changes (providers first), so enabling that module later
-	// subscribes then; meanwhile gateways pull when they reconnect. A plan made or changed here is not pushed:
-	// plans are subscribed to in the developer portal, so a plan reaches the gateways with its subscriptions.
-	if source, ok := gw.SubscriptionPlans.Source(); ok {
-		// The plans module reports how many MCP proxies offer a plan (offering doesn't lock it): it asks this module.
-		source.CountOffersWith(gwsvc.NewPlanOffers(rt.DB()).ProxiesOffering)
-		broadcaster := gwsvc.NewSubscriptionPlanBroadcaster(gwrepo.NewGatewayRepo(rt.DB()),
-			gwsvc.NewGatewayEventsService(gw.EventHub))
-		// Each change is pushed to the organization's gateways, for the MCP proxy it is to, after its plan.
-		rt.Subscribe(source.SubscriptionChangeEvent(), gwsvc.SubscriptionChangeHandler(gw.SubscriptionPlans.Source,
-			gwsvc.NewSubscriptionArtifacts(rt.DB()), broadcaster, broadcaster))
-	}
+	gw.SubscriptionPlans.Use(func() (subplanv1.Source, bool) { return modkit.Lookup(rt, subplanv1.ID) })
+	// The plans module reports how many MCP proxies offer a plan (offering doesn't lock it): it asks this module.
+	modkit.Provide(rt, subplanv1.Offers, gwsvc.NewPlanOffers(rt.DB()).ProxiesOffering)
+	// Each subscription change is pushed to the organization's gateways, for the MCP proxy it is to, after its
+	// plan, while the plans module is on; gateways also pull when they reconnect. A plan made or changed here is
+	// not pushed: plans are subscribed to in the developer portal, so a plan reaches the gateways with its
+	// subscriptions.
+	broadcaster := gwsvc.NewSubscriptionPlanBroadcaster(gwrepo.NewGatewayRepo(rt.DB()),
+		gwsvc.NewGatewayEventsService(gw.EventHub))
+	modkit.On(rt, subplanv1.SubscriptionChanged, gwsvc.SubscriptionChangeHandler(gw.SubscriptionPlans.Source,
+		gwsvc.NewSubscriptionArtifacts(rt.DB()), broadcaster, broadcaster))
 	registerHooks(rt, gw.AgentGateway)
 	gwapi.RegisterRoutes(gwapi.NewModuleRouter(rt), gw)
 	gwapi.RegisterInternalRoutes(gwapi.NewModuleInternalRouter(rt), gw)
@@ -197,17 +159,15 @@ func (module) Activate(_ context.Context, rt modkit.Runtime) error {
 	return nil
 }
 
-// Current is the gateway of the active module, or nil.
+// Current is the gateway the module runs, or nil.
 func Current() *gwwire.Gateway { return current.Load() }
 
-// SetCurrent sets the gateway Activate mounts instead of building one, for
+// SetCurrent sets the gateway Start mounts instead of building one, for
 // tests.
 func SetCurrent(gw *gwwire.Gateway) { current.Store(gw) }
 
-// build builds the gateway on the module's runtime. It writes nothing: when a
-// module is installed, Activate runs inside the host's lifecycle transaction,
-// so a write on another connection would wait on that transaction (SQLite
-// allows one writer) and the install would fail.
+// build builds the gateway on the module's runtime. It writes nothing: the
+// gateway's writes happen in its worker (run), once every module has started.
 func build(rt modkit.Runtime) (*gwwire.Gateway, error) {
 	settings, err := gwconfig.Load(rt.Config)
 	if err != nil {
@@ -226,13 +186,11 @@ func build(rt modkit.Runtime) (*gwwire.Gateway, error) {
 }
 
 // run registers the gateway named in the module's settings, then runs the
-// gateway's workers until ctx ends, when the module is disabled or the server
-// stops (after its servers have drained), and closes the gateway's
-// connections; the next activation builds a new one. The worker starts once
-// the activation is in effect, outside any lifecycle transaction, and before
-// the server listens at boot; a controller that connects before the seed is
-// done is refused and retries. A failed seed restarts the worker with
-// backoff.
+// gateway's workers until ctx ends, when the server stops (after its servers
+// have drained), and closes the gateway's connections. The worker starts once
+// every module has started, before the server listens; a controller that
+// connects before the seed is done is refused and retries. A failed seed
+// restarts the worker with backoff.
 func run(ctx context.Context, gw *gwwire.Gateway) error {
 	seedCtx, cancel := context.WithTimeout(ctx, time.Minute)
 	err := gw.DefaultGatewaySeeder.Seed(seedCtx)

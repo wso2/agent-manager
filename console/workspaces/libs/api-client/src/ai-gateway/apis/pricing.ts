@@ -22,7 +22,7 @@ import type {
   GetPricingQuery,
   PricingResponse,
 } from "@agent-management-platform/types";
-import { httpGET, GATEWAY_BASE } from "../../shared/utils";
+import { httpGET, SERVICE_BASE } from "../../shared/utils";
 
 /** The model price catalog, filtered and paged (GET /pricing). */
 export async function getPricing(
@@ -37,7 +37,7 @@ export async function getPricing(
   if (query?.sort) searchParams.sort = query.sort;
   if (query?.limit !== undefined) searchParams.limit = String(query.limit);
   if (query?.offset !== undefined) searchParams.offset = String(query.offset);
-  const res = await httpGET(`${GATEWAY_BASE}/pricing`, { searchParams, token });
+  const res = await httpGET(`${SERVICE_BASE}/pricing`, { searchParams, token });
   if (!res.ok) throw await res.json();
   return res.json();
 }

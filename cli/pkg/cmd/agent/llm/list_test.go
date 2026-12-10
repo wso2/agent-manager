@@ -23,11 +23,11 @@ import (
 	"strings"
 	"testing"
 
-	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
+	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 	"github.com/wso2/agent-manager/cli/pkg/clierr"
 )
 
-func mixedListResponse() aigateway.AgentModelConfigListResponse {
+func mixedListResponse() amsvc.AgentModelConfigListResponse {
 	primary := llmItem("primary", "11111111-1111-1111-1111-111111111111")
 	desc := "primary openai binding"
 	primary.Spec.Description = &desc

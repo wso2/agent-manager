@@ -11,7 +11,7 @@ How to see what your agents spend on LLM calls, and how to cap it with budgets. 
 ## Before you start
 
 - The AI Gateway module is on (see [Route LLM and MCP calls through the gateway](user-guide.md#route-llm-and-mcp-calls-through-the-gateway)).
-- Agent Manager serves the budget, cost and pricing APIs; the **Cost** pages and the gateway's cost reports need them. Cost management is on by default. To turn it off, set `MODULE_AI_GATEWAY_COST_MANAGEMENT_ENABLED=false` where Agent Manager and `amp init` run (in the bundled Compose, on `amp-api` and `amp-init`); `cost_management_enabled: false` in the `config:` block of the `ai-gateway` entry under `modules:` in `amp.yaml` does the same, but a `modules:` list there is applied at every boot and disables each installed module it does not list, so list every module that should keep running. Then the **Cost** pages disappear, the budget, cost and pricing APIs answer 404, what gateways report is ignored, and gateways set up by `amp init` come with cost tracking and budgets off.
+- Agent Manager serves the budget, cost and pricing APIs; the **Cost** pages and the gateway's cost reports need them.
 - The gateway has cost tracking and budgets switched on in its configuration:
 
   ```toml
@@ -58,7 +58,7 @@ The budget's page shows this period's spend against the limit, what is left, whe
 A budget is a `Budget` document. This one caps the `ticket-triage` agent in the `customer-support` project at $50 a day, warns at 50% and 100%, and blocks at the limit:
 
 ```bash
-curl -X POST "http://localhost:9000/m/ai-gateway/budgets" \
+curl -X POST "http://localhost:9000/api/v1/budgets" \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{
   "apiVersion": "ai-control-plane.choreolabs.com/v1",
   "kind": "Budget",
@@ -72,7 +72,7 @@ curl -X POST "http://localhost:9000/m/ai-gateway/budgets" \
 }'
 ```
 
-The reply is the stored budget (201) with a `status` that includes who created it, when, and this period's spend. `GET`, `PUT` and `DELETE` on `/m/ai-gateway/budgets/{name}` read, replace and remove it, and `GET .../budgets/{name}/usage` lists the spend of each usage. Deleting returns 204.
+The reply is the stored budget (201) with a `status` that includes who created it, when, and this period's spend. `GET`, `PUT` and `DELETE` on `/api/v1/budgets/{name}` read, replace and remove it, and `GET .../budgets/{name}/usage` lists the spend of each usage. Deleting returns 204.
 
 Every budget has a key that gateways count its spend under, shown in the reply as `spec.budgetKey`. Leave it out and one is made from the name and 8 random characters, so a budget you delete and create again under the same name starts at zero. To carry on an earlier budget's spend, send its key when you create the budget. A key cannot be changed: an update sends it unchanged or leaves it out, and two budgets cannot have the same one.
 

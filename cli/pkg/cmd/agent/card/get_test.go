@@ -19,12 +19,12 @@ package card
 import (
 	"context"
 	"errors"
-	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
 	"net/http"
 	"strings"
 	"testing"
 
-	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
+	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
+
 	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 	"github.com/wso2/agent-manager/cli/pkg/clierr"
 )
@@ -46,11 +46,11 @@ func agentDoc(agentType amsvc.AgentType, provisioning amsvc.ProvisioningType) am
 
 // a2aExternal carries no subtype: an external agent is A2A wherever it registers a card URL.
 func a2aExternal() amsvc.AgentDocument {
-	return agentDoc(amsvc.AgentType{Type: "external-agent-api"}, amsvc.ProvisioningTypeExternal)
+	return agentDoc(amsvc.AgentType{Type: "external-agent-api"}, amsvc.External)
 }
-func a2aInternal() amsvc.AgentDocument { return a2aAgent(amsvc.ProvisioningTypeInternal) }
+func a2aInternal() amsvc.AgentDocument { return a2aAgent(amsvc.Internal) }
 
-func getOpts(client func(context.Context) (*aigateway.ClientWithResponses, error), jsonMode bool) (*GetOptions, func() string) {
+func getOpts(client func(context.Context) (*amsvc.ClientWithResponses, error), jsonMode bool) (*GetOptions, func() string) {
 	ios, out, _ := newTestIO(jsonMode)
 	return &GetOptions{
 			IO: ios, Client: client, AgentManager: coreClientOf(client), Scope: baseScope(),
@@ -71,7 +71,7 @@ func Test_runGet_direct(t *testing.T) {
 	o, got := getOpts(newClient(t, map[string]route{
 		agentKey: okJSON(a2aExternal()),
 		proxyKey: notFound,
-		cardKey: okJSON(aigateway.AgentCardResponse{
+		cardKey: okJSON(amsvc.AgentCardResponse{
 			Status: "fetched", SourceUrl: "https://agent.example/card",
 			Card: &map[string]interface{}{"name": "Echo"},
 		}),
@@ -90,7 +90,7 @@ func Test_runGet_directJSON(t *testing.T) {
 	o, got := getOpts(newClient(t, map[string]route{
 		agentKey: okJSON(a2aExternal()),
 		proxyKey: notFound,
-		cardKey:  okJSON(aigateway.AgentCardResponse{Status: "fetched"}),
+		cardKey:  okJSON(amsvc.AgentCardResponse{Status: "fetched"}),
 	}), true)
 	if err := runGet(context.Background(), o); err != nil {
 		t.Fatalf("runGet: %v", err)
@@ -104,8 +104,8 @@ func Test_runGet_directJSON(t *testing.T) {
 func Test_runGet_proxied(t *testing.T) {
 	o, got := getOpts(newClient(t, map[string]route{
 		agentKey: okJSON(a2aExternal()),
-		proxyKey: okJSON(aigateway.A2AProxyResponse{Status: aigateway.A2AProxyResponseStatusDEPLOYED, GatewayUrl: "https://gw.example/order-bot"}),
-		cardKey:  okJSON(aigateway.AgentCardResponse{Status: "fetched"}),
+		proxyKey: okJSON(amsvc.A2AProxyResponse{Status: amsvc.A2AProxyResponseStatusDEPLOYED, GatewayUrl: "https://gw.example/order-bot"}),
+		cardKey:  okJSON(amsvc.AgentCardResponse{Status: "fetched"}),
 	}), false)
 	if err := runGet(context.Background(), o); err != nil {
 		t.Fatalf("runGet: %v", err)
@@ -120,8 +120,8 @@ func Test_runGet_proxied(t *testing.T) {
 func Test_runGet_proxiedWithoutGateway(t *testing.T) {
 	o, got := getOpts(newClient(t, map[string]route{
 		agentKey: okJSON(a2aExternal()),
-		proxyKey: okJSON(aigateway.A2AProxyResponse{Status: aigateway.A2AProxyResponseStatusDEPLOYED}),
-		cardKey:  okJSON(aigateway.AgentCardResponse{Status: "fetched"}),
+		proxyKey: okJSON(amsvc.A2AProxyResponse{Status: amsvc.A2AProxyResponseStatusDEPLOYED}),
+		cardKey:  okJSON(amsvc.AgentCardResponse{Status: "fetched"}),
 	}), false)
 	if err := runGet(context.Background(), o); err != nil {
 		t.Fatalf("runGet: %v", err)
@@ -134,8 +134,8 @@ func Test_runGet_proxiedWithoutGateway(t *testing.T) {
 func Test_runGet_proxyFailedShowsStatusReason(t *testing.T) {
 	o, got := getOpts(newClient(t, map[string]route{
 		agentKey: okJSON(a2aExternal()),
-		proxyKey: okJSON(aigateway.A2AProxyResponse{Status: aigateway.A2AProxyResponseStatusFAILED, StatusReason: "DEPLOYMENT_TIMEOUT"}),
-		cardKey:  okJSON(aigateway.AgentCardResponse{Status: "pending"}),
+		proxyKey: okJSON(amsvc.A2AProxyResponse{Status: amsvc.A2AProxyResponseStatusFAILED, StatusReason: "DEPLOYMENT_TIMEOUT"}),
+		cardKey:  okJSON(amsvc.AgentCardResponse{Status: "pending"}),
 	}), false)
 	if err := runGet(context.Background(), o); err != nil {
 		t.Fatalf("runGet: %v", err)
@@ -148,8 +148,8 @@ func Test_runGet_proxyFailedShowsStatusReason(t *testing.T) {
 func Test_runGet_pendingWithoutCard(t *testing.T) {
 	o, got := getOpts(newClient(t, map[string]route{
 		agentKey: okJSON(a2aExternal()),
-		proxyKey: okJSON(aigateway.A2AProxyResponse{Status: aigateway.A2AProxyResponseStatusDEPLOYED}),
-		cardKey:  okJSON(aigateway.AgentCardResponse{Status: "pending", SourceUrl: "https://agent.example/card"}),
+		proxyKey: okJSON(amsvc.A2AProxyResponse{Status: amsvc.A2AProxyResponseStatusDEPLOYED}),
+		cardKey:  okJSON(amsvc.AgentCardResponse{Status: "pending", SourceUrl: "https://agent.example/card"}),
 	}), false)
 	if err := runGet(context.Background(), o); err != nil {
 		t.Fatalf("runGet: %v", err)
@@ -163,7 +163,7 @@ func Test_runGet_pendingShowsLastError(t *testing.T) {
 	o, got := getOpts(newClient(t, map[string]route{
 		agentKey: okJSON(a2aExternal()),
 		proxyKey: notFound,
-		cardKey:  okJSON(aigateway.AgentCardResponse{Status: "pending", LastError: "connection refused"}),
+		cardKey:  okJSON(amsvc.AgentCardResponse{Status: "pending", LastError: "connection refused"}),
 	}), false)
 	if err := runGet(context.Background(), o); err != nil {
 		t.Fatalf("runGet: %v", err)
@@ -176,7 +176,7 @@ func Test_runGet_pendingShowsLastError(t *testing.T) {
 func Test_runGet_internalSkipsProxy(t *testing.T) {
 	o, got := getOpts(newClient(t, map[string]route{
 		agentKey: okJSON(a2aInternal()),
-		cardKey:  okJSON(aigateway.AgentCardResponse{Status: "fetched", Card: &map[string]interface{}{"name": "Echo"}}),
+		cardKey:  okJSON(amsvc.AgentCardResponse{Status: "fetched", Card: &map[string]interface{}{"name": "Echo"}}),
 	}), false)
 	if err := runGet(context.Background(), o); err != nil {
 		t.Fatalf("runGet: %v", err)
@@ -230,7 +230,7 @@ func Test_runGet_noCardJSON(t *testing.T) {
 
 func Test_runGet_notA2A(t *testing.T) {
 	sub := "chat-api"
-	agent := agentDoc(amsvc.AgentType{Type: "agent-api", SubType: &sub}, amsvc.ProvisioningTypeInternal)
+	agent := agentDoc(amsvc.AgentType{Type: "agent-api", SubType: &sub}, amsvc.Internal)
 	o, _ := getOpts(newClient(t, map[string]route{agentKey: okJSON(agent)}), true)
 	err := runGet(context.Background(), o)
 	if err == nil {
@@ -245,7 +245,7 @@ func Test_runGet_notA2A(t *testing.T) {
 func Test_runGet_untypedCardFields(t *testing.T) {
 	o, got := getOpts(newClient(t, map[string]route{
 		agentKey: okJSON(a2aInternal()),
-		cardKey: okJSON(aigateway.AgentCardResponse{
+		cardKey: okJSON(amsvc.AgentCardResponse{
 			Status: "fetched",
 			Card:   &map[string]interface{}{"name": 42, "version": "v1.2"},
 		}),
@@ -261,7 +261,7 @@ func Test_runGet_untypedCardFields(t *testing.T) {
 func Test_runGet_stripsControlCharsFromCardText(t *testing.T) {
 	o, got := getOpts(newClient(t, map[string]route{
 		agentKey: okJSON(a2aInternal()),
-		cardKey: okJSON(aigateway.AgentCardResponse{
+		cardKey: okJSON(amsvc.AgentCardResponse{
 			Status: "fetched",
 			Card:   &map[string]interface{}{"name": "Echo", "description": "\x1b[31mred\u009b"},
 		}),
@@ -278,7 +278,7 @@ func Test_runGet_proxyForbiddenShowsCard(t *testing.T) {
 	o, got := getOpts(newClient(t, map[string]route{
 		agentKey: okJSON(a2aExternal()),
 		proxyKey: {status: http.StatusForbidden, body: map[string]any{"code": "FORBIDDEN", "message": "missing scope"}},
-		cardKey:  okJSON(aigateway.AgentCardResponse{Status: "fetched", Card: &map[string]interface{}{"name": "Echo"}}),
+		cardKey:  okJSON(amsvc.AgentCardResponse{Status: "fetched", Card: &map[string]interface{}{"name": "Echo"}}),
 	}), false)
 	if err := runGet(context.Background(), o); err != nil {
 		t.Fatalf("runGet: %v", err)
@@ -294,7 +294,7 @@ func Test_runGet_proxyForbiddenJSON(t *testing.T) {
 	o, got := getOpts(newClient(t, map[string]route{
 		agentKey: okJSON(a2aExternal()),
 		proxyKey: {status: http.StatusForbidden, body: map[string]any{"code": "FORBIDDEN", "message": "missing scope"}},
-		cardKey:  okJSON(aigateway.AgentCardResponse{Status: "fetched"}),
+		cardKey:  okJSON(amsvc.AgentCardResponse{Status: "fetched"}),
 	}), true)
 	if err := runGet(context.Background(), o); err != nil {
 		t.Fatalf("runGet: %v", err)
@@ -307,12 +307,12 @@ func Test_runGet_proxyForbiddenJSON(t *testing.T) {
 
 // coreClientOf is a core API client on the same test server as client: the
 // agent is read from the core, its card and proxy from the gateway.
-func coreClientOf(client func(context.Context) (*aigateway.ClientWithResponses, error)) func(context.Context) (*amsvc.ClientWithResponses, error) {
+func coreClientOf(client func(context.Context) (*amsvc.ClientWithResponses, error)) func(context.Context) (*amsvc.ClientWithResponses, error) {
 	return func(ctx context.Context) (*amsvc.ClientWithResponses, error) {
 		gw, err := client(ctx)
 		if err != nil {
 			return nil, err
 		}
-		return amsvc.NewClientWithResponses(gw.ClientInterface.(*aigateway.Client).Server)
+		return amsvc.NewClientWithResponses(gw.ClientInterface.(*amsvc.Client).Server)
 	}
 }

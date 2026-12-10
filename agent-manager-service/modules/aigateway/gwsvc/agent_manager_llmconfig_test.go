@@ -23,7 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 )
 
 // spyConfigService records the request passed to Create.
@@ -50,7 +50,7 @@ func TestCreateLLMConfig_KeysUnderFirstEnv(t *testing.T) {
 	s := &AgentGatewayService{agentConfigurationService: spy}
 
 	id, err := s.createLLMConfig(context.Background(), "org", "proj", "my-agent", "Development", "my-agent-llm-config-1",
-		gwspec.ModelConfigRequest{ProviderName: "openai"})
+		apiv1.ModelConfigRequest{ProviderName: "openai"})
 	require.NoError(t, err)
 	require.Equal(t, "cfg", id)
 	require.Equal(t, "my-agent-llm-config-1", spy.lastReq.Name)
@@ -68,7 +68,7 @@ func TestCreateMCPConfig_KeysUnderEveryPipelineEnvironment(t *testing.T) {
 	s := &AgentGatewayService{agentConfigurationService: spy}
 
 	_, err := s.createMCPConfig(context.Background(), "org", "proj", "my-agent",
-		[]string{"Development", "Staging"}, "my-agent-mcp-config-1", gwspec.MCPConfigRequest{ProxyName: "booking"})
+		[]string{"Development", "Staging"}, "my-agent-mcp-config-1", apiv1.MCPConfigRequest{ProxyName: "booking"})
 	require.NoError(t, err)
 
 	require.Len(t, spy.lastReq.EnvMappings, 2, "every pipeline environment must be mapped")

@@ -14,9 +14,10 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Package contracts holds the capability interfaces modules provide to each
-// other. Each capability lives in its own versioned subpackage (for example
-// contracts/llmv1 for "llm.proxy/v1") that declares its id and its Go
-// interface. A consumer resolves it with modkit.Lookup; neither side imports
-// the other module.
+// Package contracts holds the capabilities modules (and the core) provide to
+// each other. Each lives in its own versioned subpackage (for example
+// contracts/subplanv1 for "subscription.plans/v1") that declares it as a
+// typed modkit.Cap with its Go interface. A provider registers it with
+// modkit.Provide and a consumer resolves it with modkit.Lookup when it needs
+// it; neither side imports the other module.
 package contracts
