@@ -19,7 +19,6 @@ package modhost
 import (
 	"context"
 	"fmt"
-	"slices"
 	"sync"
 	"time"
 )
@@ -52,15 +51,6 @@ type moduleWorkers struct {
 func (h *Host) syncWorkers(v *view) {
 	h.workMu.Lock()
 	defer h.workMu.Unlock()
-	var stopping []*moduleWorkers
-	for name, mw := range h.running {
-		if !slices.Contains(v.active, name) {
-			stopping = append(stopping, mw)
-			delete(h.running, name)
-			h.log.Info("modhost:stopping module workers", "module", name)
-		}
-	}
-	h.drainWorkers(stopping)
 	if h.NoWorkers || h.runCtx == nil || h.runCtx.Err() != nil {
 		return
 	}
