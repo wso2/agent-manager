@@ -49,6 +49,7 @@ import {
   duplicateNameWarning,
   formFor,
   handleFor,
+  isBudgetNameTaken,
   serverFieldError,
   startQuery,
   validateBudgetForm,
@@ -153,6 +154,8 @@ export function QuickBudgetDialog({
           allowNavigation(() => navigate(viewHref(b.metadata.name)));
         },
         onError: (err) => {
+          // A name taken since the list was read: read it again, so Retry gets a free handle.
+          if (isBudgetNameTaken(err)) void budgets.refetch();
           const { field, message } = serverFieldError(err);
           // The dialog has name, amount, period, action and warnings; the rest show above.
           const shown = ["displayName", "amount", "thresholds", "channels"];

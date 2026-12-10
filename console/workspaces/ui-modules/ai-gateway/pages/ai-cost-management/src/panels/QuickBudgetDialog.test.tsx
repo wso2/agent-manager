@@ -17,6 +17,7 @@
  */
 
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -31,6 +32,7 @@ const hoisted = vi.hoisted(() => ({
   create: vi.fn(),
   navigate: vi.fn(),
   refetch: vi.fn(),
+  budgetsRefetch: vi.fn(),
   pending: false,
   dirty: false,
   allowed: 0,
@@ -45,7 +47,10 @@ const hoisted = vi.hoisted(() => ({
 vi.mock("@agent-management-platform/api-client", () => ({
   isNetworkError: (e: unknown) =>
     (e as { network?: boolean })?.network === true,
-  useListAllBudgets: () => ({ data: { budgets: hoisted.budgets } }),
+  useListAllBudgets: () => ({
+    data: { budgets: hoisted.budgets },
+    refetch: hoisted.budgetsRefetch,
+  }),
   useListEventDestinations: () => ({
     ...hoisted.destinations,
     refetch: hoisted.refetch,
@@ -117,6 +122,7 @@ beforeEach(() => {
   hoisted.create.mockClear();
   hoisted.navigate.mockClear();
   hoisted.refetch.mockClear();
+  hoisted.budgetsRefetch.mockClear();
   hoisted.pending = false;
   hoisted.dirty = false;
   hoisted.allowed = 0;
@@ -171,6 +177,24 @@ describe("QuickBudgetDialog", () => {
     expect(
       screen.getByText("Enter an amount above 0, up to 2 decimals."),
     ).toBeInTheDocument();
+  });
+
+  it("asks for the budget list again when the name is taken, so Retry gets a free handle", () => {
+    renderDialog();
+    type(/^Name/, "Finance monthly");
+    type(/^Amount/, "500");
+    create();
+    act(() =>
+      hoisted.create.mock.calls[0][1].onError({
+        status: 409,
+        body: {
+          code: "BUDGET_ALREADY_EXISTS",
+          message: "Budget already exists",
+          additionalData: { field: "metadata.name" },
+        },
+      }),
+    );
+    expect(hoisted.budgetsRefetch).toHaveBeenCalledTimes(1);
   });
 
   it("warns of a name another budget already has, and still creates it", () => {

@@ -534,6 +534,31 @@ describe("BudgetWizard input that must not be lost", () => {
     expect(screen.getByText("85%")).toBeInTheDocument();
   });
 
+  it("does not create the budget while a typed warning percentage is refused, and keeps the text", () => {
+    toLimit();
+    fireEvent.click(screen.getByText("Alerts and exemptions"));
+    const box = () => screen.getByLabelText("Warn at");
+    fireEvent.change(box(), { target: { value: "12.5" } });
+    fireEvent.blur(box());
+    fireEvent.click(screen.getByRole("button", { name: "Create budget" }));
+    expect(hoisted.create).not.toHaveBeenCalled();
+    expect(box()).toHaveValue("12.5");
+    expect(
+      screen.getByText("Enter a whole percentage from 1 to 1000."),
+    ).toBeInTheDocument();
+  });
+
+  it("creates the budget once the refused warning percentage is cleared", () => {
+    toLimit();
+    fireEvent.click(screen.getByText("Alerts and exemptions"));
+    const box = () => screen.getByLabelText("Warn at");
+    fireEvent.change(box(), { target: { value: "12.5" } });
+    fireEvent.blur(box());
+    fireEvent.change(box(), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create budget" }));
+    expect(hoisted.create).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps the exemptions when an added filter counts the same traffic", () => {
     toLimit();
     fireEvent.click(screen.getByText("Alerts and exemptions"));

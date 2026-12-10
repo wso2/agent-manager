@@ -727,10 +727,13 @@ export function Thresholds({
   value,
   onChange,
   error,
+  onRejected,
 }: {
   value: number[];
   onChange: (v: number[]) => void;
   error?: string;
+  /** Told whether text typed here is being refused, so the form does not go on without it. */
+  onRejected?: (rejected: boolean) => void;
 }) {
   const [draft, setDraft] = useState("");
   const [draftError, setDraftError] = useState("");
@@ -744,11 +747,13 @@ export function Thresholds({
       const n = Number(text);
       if (!/^\d+$/.test(text) || n < 1 || n > 1000) {
         setDraftError("Enter a whole percentage from 1 to 1000.");
+        onRejected?.(true);
         return;
       }
       next.push(n);
     }
     setDraftError("");
+    onRejected?.(false);
     setDraft("");
     onChange([...new Set(next)].sort((x, y) => x - y));
   };
@@ -783,6 +788,7 @@ export function Thresholds({
           if (reason === "input") {
             setDraft(v);
             setDraftError("");
+            onRejected?.(false);
           }
         }}
         onChange={(_, v) => accept(v as string[])}
@@ -1287,7 +1293,17 @@ export function BudgetWizard({
     setStep(n);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
+  // A warning percentage typed and refused stays in its box with the reason; nothing goes on
+  // without it, as with a refused expression.
+  const thresholdsRejected = useRef(false);
+  const blockedByThresholds = () => {
+    if (!thresholdsRejected.current) return false;
+    setStep(stepOfField("thresholds"));
+    setFailedChecks((n) => n + 1);
+    return true;
+  };
   const next = () => {
+    if (blockedByThresholds()) return;
     const current = commitDrafts();
     if (current && check([step], current)) goTo(step + 1);
   };
@@ -1308,6 +1324,7 @@ export function BudgetWizard({
   };
 
   const save = () => {
+    if (blockedByThresholds()) return;
     const current = commitDrafts();
     if (
       !current ||
@@ -1894,6 +1911,9 @@ export function BudgetWizard({
           value={form.thresholds}
           onChange={(v) => set("thresholds", v)}
           error={errors.thresholds}
+          onRejected={(r) => {
+            thresholdsRejected.current = r;
+          }}
         />
         <Channels
           value={form.channels}
