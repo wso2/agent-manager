@@ -177,6 +177,21 @@ describe("LLMProviderCostSection", () => {
     expect(screen.queryByTestId("quick")).toBeNull();
   });
 
+  it("closes the quick form, and drops its draft, when the page moves to another organization", () => {
+    const section = (orgId: string) => (
+      <ThemeProvider theme={createTheme()}>
+        <MemoryRouter>
+          <LLMProviderCostSection orgId={orgId} providerId="azure-openai" providerName="Azure OpenAI" />
+        </MemoryRouter>
+      </ThemeProvider>
+    );
+    const { rerender } = render(section("acme"));
+    fireEvent.click(screen.getByRole("button", { name: "Add budget" }));
+    expect(screen.getByTestId("quick")).toHaveTextContent("acme");
+    rerender(section("globex"));
+    expect(screen.queryByTestId("quick")).toBeNull();
+  });
+
   it("labels the budget with the handle when no name is given", () => {
     renderSection();
     fireEvent.click(screen.getByRole("button", { name: "Add budget" }));

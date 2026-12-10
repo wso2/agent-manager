@@ -441,7 +441,7 @@ describe("AICostManagement", () => {
       ),
     ).toBeVisible();
     expect(
-      screen.getByRole("link", { name: "Go to Organization level" }),
+      screen.getByRole("link", { name: "Go to organization level" }),
     ).toHaveAttribute("href", `${ORG}/pricing`);
     expect(screen.queryByTestId("pricing")).toBeNull();
   });
@@ -463,7 +463,7 @@ describe("AICostManagement", () => {
       screen.getByText("Switch to organization level to create a budget."),
     ).toBeVisible();
     expect(
-      screen.getByRole("link", { name: "Go to Organization level" }),
+      screen.getByRole("link", { name: "Go to organization level" }),
     ).toHaveAttribute("href", `${ORG}/budgets/create?project=payments`);
     expect(screen.queryByTestId("wizard")).toBeNull();
   });
@@ -474,7 +474,7 @@ describe("AICostManagement", () => {
     renderAt(`${PROJECT}/budgets/create`);
     expect(screen.getByTestId("opened-with")).toHaveTextContent("null");
 
-    fireEvent.click(screen.getByRole("link", { name: "Go to Organization level" }));
+    fireEvent.click(screen.getByRole("link", { name: "Go to organization level" }));
 
     expect(where()).toBe(`${ORG}/budgets/create?project=payments`);
     expect(screen.getByTestId("opened-with")).toHaveTextContent(
@@ -500,7 +500,7 @@ describe("AICostManagement", () => {
       screen.getByText("Switch to organization level to edit this budget."),
     ).toBeVisible();
     expect(
-      screen.getByRole("link", { name: "Go to Organization level" }),
+      screen.getByRole("link", { name: "Go to organization level" }),
     ).toHaveAttribute("href", `${ORG}/budgets/view/azure-eu-monthly/edit`);
     expect(screen.queryByTestId("wizard")).toBeNull();
   });
@@ -508,7 +508,7 @@ describe("AICostManagement", () => {
   it("opens the organization edit form without a return destination: it returns to the budget's page", () => {
     renderAt(`${PROJECT}/budgets/view/azure-eu-monthly/edit`);
 
-    fireEvent.click(screen.getByRole("link", { name: "Go to Organization level" }));
+    fireEvent.click(screen.getByRole("link", { name: "Go to organization level" }));
 
     expect(where()).toBe(`${ORG}/budgets/view/azure-eu-monthly/edit`);
     expect(screen.getByTestId("opened-with")).toHaveTextContent("null");

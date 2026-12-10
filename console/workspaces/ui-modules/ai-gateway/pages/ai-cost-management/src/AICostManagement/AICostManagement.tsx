@@ -242,7 +242,7 @@ function OrgLevelOnly({
         subtitle={subtitle}
         action={
           <Button variant="contained" component={RouterLink} to={href} state={state}>
-            Go to Organization level
+            Go to organization level
           </Button>
         }
       />

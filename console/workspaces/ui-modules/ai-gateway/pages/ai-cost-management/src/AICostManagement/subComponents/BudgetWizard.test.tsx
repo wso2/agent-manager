@@ -844,6 +844,36 @@ describe("BudgetWizard second review round", () => {
     fireEvent.keyDown(el, { key: "Enter" });
   };
 
+  it("leaves the exemption rows alone when Remove is pressed while the budget is being created", () => {
+    toLimit();
+    extras();
+    addExemption("Team");
+    enter(expressions(1), "request.Path == '/a'");
+    addExemption("User");
+    enter(expressions(2), "request.Path == '/b'");
+    fireEvent.click(screen.getByRole("button", { name: "Create budget" }));
+    change(expressions(2), "typed while saving");
+    fireEvent.click(screen.getByRole("button", { name: "Remove exemption 1" }));
+    expect(expressions(1)).toHaveValue("");
+    expect(expressions(2)).toHaveValue("typed while saving");
+  });
+
+  it("leaves the filter rows alone when Remove is pressed while the budget is being created", () => {
+    toLimit();
+    const box = (n: number) => screen.getByRole("combobox", { name: `Filter ${n} expressions` });
+    for (const n of [1, 2]) {
+      fireEvent.click(screen.getByText("Add filter"));
+      openSelect(`Filter ${n} type`);
+      fireEvent.click(screen.getByRole("option", { name: "Custom attribute" }));
+      enter(box(n), `request.Path == '/${n}'`);
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Create budget" }));
+    change(box(2), "typed while saving");
+    fireEvent.click(screen.getByRole("button", { name: "Remove filter 1" }));
+    expect(box(1)).toHaveValue("");
+    expect(box(2)).toHaveValue("typed while saving");
+  });
+
   it("does not hand a removed row's pending text to the row that takes its place", () => {
     toLimit();
     extras();
