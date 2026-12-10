@@ -200,7 +200,7 @@ func (r ApiDeleteMCPProxyRequest) Execute() (*http.Response, error) {
 /*
 DeleteMCPProxy Delete MCP proxy
 
-Deletes an MCP proxy if no agent mappings still reference it, undeploying it from its gateways. A project proxy is deleted the same way, whether or not its project still exists; its project cannot be deleted while it has one.
+Deletes an MCP proxy if no agent mappings still reference it, undeploying it from its gateways. A project proxy is deleted the same way once the agent whose MCP endpoint it exposes is gone, whether or not its project still exists; its project cannot be deleted while it has one.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param proxyId MCP proxy UUID or handle

@@ -6048,8 +6048,9 @@ paths:
       summary: Delete MCP proxy
       description: >-
         Deletes an MCP proxy if no agent mappings still reference it, undeploying it from its
-        gateways. A project proxy is deleted the same way, whether or not its project still
-        exists; its project cannot be deleted while it has one.
+        gateways. A project proxy is deleted the same way once the agent whose MCP endpoint it
+        exposes is gone, whether or not its project still exists; its project cannot be deleted
+        while it has one.
       operationId: deleteMCPProxy
       responses:
         "501":
@@ -6075,7 +6076,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: MCP proxy has agent mappings
+          description: MCP proxy has agent mappings, or it is a project proxy whose agent still exists
           content:
             application/json:
               schema:

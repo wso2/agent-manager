@@ -452,3 +452,25 @@ func TestMCPProxyDeleteRefusedInUseLeavesTheDeployment(t *testing.T) {
 	assert.NotNil(t, f.mcpRow(t, gateway), "the deployment is untouched")
 	assert.Len(t, f.hub.published, published, "no gateway is told to drop it")
 }
+
+// A row missing in a teardown step after the proxy row's delete is a failure of that step, not a missing proxy:
+// the caller gets the error, not a 404 for a proxy that still exists.
+func TestMCPProxyDeleteNotFoundInTeardownIsNotAMissingProxy(t *testing.T) {
+	f := newMCPFixture(t)
+	f.deletable()
+	f.mapGateway(t, f.env)
+	require.NoError(t, f.deploy(t))
+	f.hub.fail = func(evt eventhub.Event) error {
+		if evt.EventType == "mcpproxy.deleted" {
+			return gorm.ErrRecordNotFound
+		}
+		return nil
+	}
+
+	err := f.svc.Delete(context.Background(), f.sync.ouID, proxyHandleOf(f.proxy))
+
+	require.ErrorIs(t, err, gorm.ErrRecordNotFound, "the step's error reaches the caller")
+	assert.NotErrorIs(t, err, gwerr.ErrMCPProxyNotFound)
+	proxies, _ := f.proxyRows(t)
+	assert.EqualValues(t, 1, proxies, "the proxy stays")
+}

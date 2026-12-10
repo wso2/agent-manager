@@ -19,6 +19,7 @@ package gwsvc
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"testing"
 
@@ -216,6 +217,77 @@ func TestOrgDeleteProjectProxyInUse_409HasMappings(t *testing.T) {
 
 	err := svc.Delete(context.Background(), "org", "p1-mcp")
 	assert.ErrorIs(t, err, gwerr.ErrMCPProxyHasMappings, "an agent still using the proxy refuses the delete")
+	assert.Empty(t, deleted)
+}
+
+// sourcedProjectProxy is a project proxy published from the agent "weather" in its project.
+func sourcedProjectProxy() *gwmodels.MCPProxy {
+	proxy := orgPickerProjectProxy()
+	proxy.Configuration.Source = &gwmodels.MCPProxySource{ComponentName: "weather", EndpointName: "mcp"}
+	return proxy
+}
+
+func TestOrgDeleteProjectProxyWhileItsAgentExists_409(t *testing.T) {
+	var deleted []uuid.UUID
+	var asked []string
+	svc := deletableProjectProxySvc(sourcedProjectProxy(), nil, &deleted)
+	svc.coreAPI.(*gwtest.Core).GetAgentFunc = func(_ context.Context, _, project, name string) (*modkit.Agent, error) {
+		asked = append(asked, project+"/"+name)
+		return &modkit.Agent{Name: name}, nil
+	}
+
+	err := svc.Delete(context.Background(), "org", "p1-mcp")
+	assert.ErrorIs(t, err, gwerr.ErrMCPProxySourceAgentExists, "the agent's endpoint would be taken off the gateways")
+	assert.Equal(t, []string{"p1/weather"}, asked, "the agent is looked up in the proxy's project")
+	assert.Empty(t, deleted)
+}
+
+func TestOrgDeleteProjectProxyWhoseAgentIsGoneDeletesIt(t *testing.T) {
+	var deleted []uuid.UUID
+	proxy := sourcedProjectProxy()
+	svc := deletableProjectProxySvc(proxy, nil, &deleted)
+	svc.coreAPI.(*gwtest.Core).GetAgentFunc = func(context.Context, string, string, string) (*modkit.Agent, error) {
+		return nil, modkit.ErrNotFound
+	}
+
+	require.NoError(t, svc.Delete(context.Background(), "org", "p1-mcp"))
+	assert.Equal(t, []uuid.UUID{proxy.UUID}, deleted)
+}
+
+func TestOrgDeleteProjectProxyWhoseAgentCannotBeReadDeletesNothing(t *testing.T) {
+	var deleted []uuid.UUID
+	svc := deletableProjectProxySvc(sourcedProjectProxy(), nil, &deleted)
+	svc.coreAPI.(*gwtest.Core).GetAgentFunc = func(context.Context, string, string, string) (*modkit.Agent, error) {
+		return nil, errors.New("database unavailable")
+	}
+
+	err := svc.Delete(context.Background(), "org", "p1-mcp")
+	require.Error(t, err)
+	assert.NotErrorIs(t, err, gwerr.ErrMCPProxySourceAgentExists)
+	assert.Empty(t, deleted)
+}
+
+func TestOrgDeleteProjectProxyWhoseProjectIsGoneDoesNotLookForItsAgent(t *testing.T) {
+	var deleted []uuid.UUID
+	proxy := sourcedProjectProxy()
+	proxy.ProjectName = nil
+	svc := deletableProjectProxySvc(proxy, nil, &deleted)
+
+	require.NoError(t, svc.Delete(context.Background(), "org", "p1-mcp"), "a proxy whose project is gone has no agent left")
+	assert.Equal(t, []uuid.UUID{proxy.UUID}, deleted)
+}
+
+func TestDeleteProxyWhoseScopesCannotBeReadDeletesNothing(t *testing.T) {
+	var deleted []uuid.UUID
+	svc := deletableProjectProxySvc(orgPickerProjectProxy(), nil, &deleted)
+	svc.mcpProxyScopeRepo = &gwrepomocks.MCPProxyScopeRepositoryMock{
+		ListByProxyFunc: func(context.Context, uuid.UUID) ([]gwmodels.MCPProxyScope, error) {
+			return nil, errors.New("database unavailable")
+		},
+	}
+
+	err := svc.Delete(context.Background(), "org", "p1-mcp")
+	require.Error(t, err, "without its scopes the role permissions could not be cleaned up afterwards")
 	assert.Empty(t, deleted)
 }
 

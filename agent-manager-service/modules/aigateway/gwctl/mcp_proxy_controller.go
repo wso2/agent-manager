@@ -345,6 +345,9 @@ func (c *mcpProxyController) DeleteMCPProxy(w http.ResponseWriter, r *http.Reque
 		case errors.Is(err, gwerr.ErrMCPProxyHasMappings):
 			log.Warn("DeleteMCPProxy: MCP proxy has mappings", "ouID", ouID, "proxyID", proxyID)
 			httpx.WriteErrorResponse(w, http.StatusConflict, gwerr.ErrMCPProxyHasMappings.Error())
+		case errors.Is(err, gwerr.ErrMCPProxySourceAgentExists):
+			log.Warn("DeleteMCPProxy: MCP proxy exposes an existing agent", "ouID", ouID, "proxyID", proxyID)
+			httpx.WriteErrorResponse(w, http.StatusConflict, gwerr.ErrMCPProxySourceAgentExists.Error())
 		case errors.Is(err, httpx.ErrInvalidInput):
 			log.Error("DeleteMCPProxy: invalid request", "ouID", ouID, "proxyID", proxyID, "error", err)
 			httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid MCP proxy id")

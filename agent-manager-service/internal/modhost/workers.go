@@ -46,8 +46,8 @@ type moduleWorkers struct {
 }
 
 // startWorkers starts the workers of the modules v runs. Boot calls it once,
-// after every module has started. Workers run only on a booted, non-passive
-// host.
+// after every module has started; a module whose workers already run is left
+// alone. Workers run only on a booted, non-passive host.
 func (h *Host) startWorkers(v *view) {
 	h.workMu.Lock()
 	defer h.workMu.Unlock()
@@ -56,7 +56,7 @@ func (h *Host) startWorkers(v *view) {
 	}
 	for _, name := range v.active {
 		entries := v.workers[name]
-		if len(entries) == 0 {
+		if _, ok := h.running[name]; ok || len(entries) == 0 {
 			continue
 		}
 		ctx, cancel := context.WithCancel(h.runCtx)
