@@ -20,10 +20,12 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 
 	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 	"github.com/wso2/agent-manager/cli/pkg/clierr"
+	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
 )
 
 func TestDelete_SuccessByHandle(t *testing.T) {
@@ -55,21 +57,13 @@ func TestDelete_SuccessByHandle(t *testing.T) {
 	}
 }
 
-func TestDelete_ByUUID(t *testing.T) {
+// The core addresses an LLM provider by its handle only, so the help must
+// not offer a UUID.
+func TestDeleteCmd_HelpNamesHandleOnly(t *testing.T) {
 	io, _, _ := newTestIO(true)
-	clientFn, captured, closeFn := newTestClient(t, http.StatusNoContent, nil)
-	defer closeFn()
-
-	uuid := "11111111-1111-1111-1111-111111111111"
-	err := runDelete(context.Background(), &DeleteOptions{
-		IO: io, Prompter: &fakePrompter{}, Client: clientFn, Scope: baseScope(),
-		Provider: uuid, Yes: true,
-	})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if captured.path != "/llm-providers/"+uuid {
-		t.Errorf("path = %q, want /llm-providers/%s", captured.path, uuid)
+	cmd := NewDeleteCmd(&cmdutil.Factory{IOStreams: io})
+	if strings.Contains(strings.ToLower(cmd.Long), "uuid") || !strings.Contains(cmd.Long, "handle") {
+		t.Errorf("Long = %q, want the provider addressed by its handle only", cmd.Long)
 	}
 }
 
