@@ -106,22 +106,24 @@ check agent-update 200 "$(code "${A[@]}" -X PUT "$AGS/$AG?project=$P" -d "$(agen
 check agent-token 200 "$(code "${A[@]}" -X POST "$AGS/$AG/token?project=$P" -d '{}')"
 if jq -e '.token | type == "string" and length > 0' "$BODY" >/dev/null 2>&1; then check agent-token-issued yes yes
 else check agent-token-issued yes no; fi
-check unknown-extension 400 "$(code "${A[@]}" -X POST "$AGS" -d "$(agent_doc "x$AG" "X" ',"extensions":{"nosuch":{}}')")"
-# An LLM binding goes in the AI Gateway's extension block: amp has no provider by
-# that name, and amp-core no ai-gateway module.
-check agent-with-llm-config-refused 400 "$(code "${A[@]}" -X POST "$AGS" -d "$(agent_doc "llm$AG" "L" ',"extensions":{"ai-gateway":{"modelConfig":[{"providerName":"nosuch-provider"}]}}')")"
-check agent-llm-not-created 404 "$(code "${A[@]}" "$AGS/llm$AG?project=$P")"
 check environments 200 "$(code "${A[@]}" "$API/api/v1/environments")"
 # Smoke signs in from a file, which has no identity provider: users, groups
 # and roles answer 409 IDENTITY_PROVIDER_REQUIRED.
 check identity-roles 409 "$(code "${A[@]}" "$API/api/v1/identities/roles")"
 check events-types 200 "$(code "${A[@]}" "$API/api/v1/events/event-types")"
+# LLM providers and MCP servers are the core's; only a provider's gateway config is the AI Gateway's.
+LP=smoke-$RANDOM
+check llm-providers 200 "$(code "${A[@]}" "$API/api/v1/llm-providers")"
+check llm-provider-create 201 "$(code "${A[@]}" -X POST "$API/api/v1/llm-providers" -d "{\"apiVersion\":\"ai-control-plane.choreolabs.com/v1\",\"kind\":\"LlmProvider\",\"metadata\":{\"name\":\"$LP\"},\"spec\":{\"displayName\":\"Smoke $LP\",\"template\":\"openai\",\"upstream\":{}}}")"
+check llm-provider-gateway-config "$(pick 200 501)" "$(code "${A[@]}" "$API/api/v1/llm-providers/$LP/gateway-config")"
+check llm-provider-delete 204 "$(code "${A[@]}" -X DELETE "$API/api/v1/llm-providers/$LP")"
+check mcp-servers 200 "$(code "${A[@]}" "$API/api/v1/mcp-servers")"
 
 # --- Gateway operations: served by amp; 501 module_disabled in amp-core and amp-off ---------
 check gateways "$(pick 200 501)" "$(code "${A[@]}" "$GWR/gateways")"
 if [ "$DIST" != amp ]; then check gateways-module-disabled yes "$(has '"code":"module_disabled"')"; fi
 check gateways-module-off-needs-token 401 "$(code "$GWR/gateways")"
-check llm-providers "$(pick 200 501)" "$(code "${A[@]}" "$GWR/llm-providers")"
+check mcp-proxies "$(pick 200 501)" "$(code "${A[@]}" "$GWR/mcp-proxies")"
 check agent-deployments "$(pick 200 501)" "$(code "${A[@]}" "$GWR/agents/$AG/deployments?project=$P")"
 check agent-config "$(pick 200 501)" "$(code "${A[@]}" "$GWR/agents/$AG/configurations?project=$P")"
 check catalog "$(pick 200 501)" "$(code "${A[@]}" "$GWR/catalog")"
@@ -168,7 +170,8 @@ if [ "$CONSOLE" = yes ]; then
   check config-authmode yes "$(has "authMode: 'file'")"
   check config-apibase yes "$(has "apiBaseUrl: '$API'")"
   check config-console-env yes "$(has "gatewayVersion: 'v")"
-  check config-scopes-gateway "$(pick yes no)" "$(has 'amp:ai_gateway:gateway:read')"
+  # A compiled-in module's scopes stay registered while it is off; amp-core has no gateway.
+  check config-scopes-gateway "$([ "$DIST" = amp-core ] && echo no || echo yes)" "$(has 'amp:ai_gateway:gateway:read')"
   check config-scopes-core yes "$(has 'amp:agent:create')"
 else
   skip "console files (--no-console)"

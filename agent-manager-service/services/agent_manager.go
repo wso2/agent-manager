@@ -271,11 +271,6 @@ func (s *agentManagerService) CreateAgent(ctx context.Context, ouID string, proj
 	if req.Labels != nil {
 		in.Labels = *req.Labels
 	}
-	ext, err := coreext.Blocks(req.Extensions)
-	if err != nil {
-		return err
-	}
-	in.Extensions = ext
 	if callerClaims := jwtassertion.GetTokenClaims(ctx); callerClaims != nil {
 		in.CreatedBy = callerClaims.Sub
 	}
@@ -329,11 +324,7 @@ func (s *agentManagerService) provisionAgentIdentities(ctx context.Context, ouID
 }
 
 func (s *agentManagerService) UpdateAgentBasicInfo(ctx context.Context, ouID string, projectName string, agentName string, req *apiv1.UpdateAgentBasicInfoRequest) (*models.AgentResponse, error) {
-	ext, err := coreext.Blocks(req.Extensions)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.platform.UpdateAgentBasicInfo(ctx, ouID, projectName, agentName, req.DisplayName, req.Description, req.Labels, ext); err != nil {
+	if err := s.platform.UpdateAgentBasicInfo(ctx, ouID, projectName, agentName, req.DisplayName, req.Description, req.Labels); err != nil {
 		return nil, err
 	}
 	return s.platform.GetAgent(ctx, ouID, projectName, agentName)

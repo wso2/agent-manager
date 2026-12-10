@@ -48,7 +48,7 @@ func TestAgentVariableOwnership_SerializesAndReadsCommittedNames(t *testing.T) {
 		t.Cleanup(func() { tx.Rollback() })
 		return tx
 	}
-	repo := NewAgentEnvConfigVariableRepository(database, repositories.NewCoreReadAPI(database))
+	repo := NewAgentEnvConfigVariableRepository(database, repositories.NewCoreReadAPI(database, nil, nil))
 	first := begin()
 	rows, err := repo.LockAndListByAgent(ctx, first, ou, "checkout", "proxy-owner")
 	require.NoError(t, err)

@@ -28,13 +28,11 @@ import (
 
 func sampleListResponse() amsvc.LLMProviderListResponse {
 	created := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
-	gateways := []amsvc.DeploymentSummary{{GatewayName: "edge", Status: "DEPLOYED"}}
 	doc := amsvc.LlmProviderDocument{
 		ApiVersion: amsvc.LlmProviderDocumentApiVersion("ai-control-plane.choreolabs.com/v1"),
-		Kind:       amsvc.LlmProviderDocumentKindLlmProvider,
-		Metadata:   amsvc.GatewayDocumentMetadata{Name: "openai", CreationTimestamp: &created},
+		Kind:       amsvc.LlmProvider,
+		Metadata:   amsvc.DocumentMetadata{Name: "openai", CreationTimestamp: &created},
 		Spec:       amsvc.LlmProviderSpec{DisplayName: "OpenAI", Template: "openai"},
-		Status:     &amsvc.ResourceStatus{Gateways: &gateways},
 	}
 	return amsvc.LLMProviderListResponse{List: []amsvc.LlmProviderDocument{doc}}
 }
@@ -97,7 +95,7 @@ func TestList_Table(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	got := out.String()
-	for _, want := range []string{"openai", "OpenAI", "edge (DEPLOYED)", "2026-11-01"} {
+	for _, want := range []string{"openai", "OpenAI", "2026-11-01"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("table output missing %q; got:\n%s", want, got)
 		}

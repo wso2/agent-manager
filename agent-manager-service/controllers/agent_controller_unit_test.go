@@ -444,7 +444,6 @@ func TestAgentController_UpdateAgentBasicInfo(t *testing.T) {
 		svc := newSvc(func(req *apiv1.UpdateAgentBasicInfoRequest) {
 			assert.Equal(t, "kept", req.Description)
 			assert.Nil(t, req.Labels, "absent labels are left alone")
-			assert.Nil(t, req.Extensions, "absent extensions are left alone")
 		})
 		assert.Equal(t, http.StatusOK, put(svc, agentDoc("agent", `{"displayName":"Renamed"}`)).Code)
 	})

@@ -38,11 +38,11 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconfig"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwinit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmcp"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwwire"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/resources"
 )
 
 // Name is the module's name. It is also the resource of its permissions.
@@ -64,10 +64,9 @@ func (module) Manifest() modkit.Manifest {
 		CoreAPI:     modkit.CoreAPIVersion,
 		Permissions: perms,
 		RoleGrants:  gwperm.RoleGrants,
-		Events:      gwaudit.Events,
 		Subscribes: []string{
-			modkit.EventAgentCreated, modkit.EventAgentDeleted, gwaudit.AgentBindingsChanged,
-			subplanv1.SubscriptionChanged.Name(),
+			modkit.EventAgentDeleted, modkit.EventLLMProviderUpdated, modkit.EventLLMProviderDeleted,
+			modkit.EventMCPServerUpdated, subplanv1.SubscriptionChanged.Name(),
 		},
 		AuditActions: gwaudit.Actions,
 		Workloads:    workloads,
@@ -144,12 +143,14 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 		gwsvc.NewGatewayEventsService(gw.EventHub))
 	modkit.On(rt, subplanv1.SubscriptionChanged, gwsvc.SubscriptionChangeHandler(gw.SubscriptionPlans.Source,
 		gwsvc.NewSubscriptionArtifacts(rt.DB()), broadcaster, broadcaster))
-	registerHooks(rt, gw.AgentGateway)
+	subscribeAgentTeardown(rt, gw.AgentGateway)
+	subscribeLLMProviders(rt, gw.LLMProviderDeploymentService)
+	subscribeMCPServers(rt, gw.MCPProxyService)
 	gwapi.RegisterRoutes(gwapi.NewModuleRouter(rt), gw)
 	gwapi.RegisterInternalRoutes(gwapi.NewModuleInternalRouter(rt), gw)
 	(&gwmcp.Tools{
 		Deployments:  gwmcp.NewDeploymentHandler(gw.AgentGateway),
-		LLMProviders: gwmcp.NewLLMProviderHandler(gw.LLMProviderService, gw.LLMProviderDeploymentService, gw.PlatformGatewayService),
+		LLMProviders: gwmcp.NewLLMProviderHandler(gw.LLMProviderService, gw.LLMProviderDeploymentService),
 		MCPProxies:   gwmcp.NewMCPProxyHandler(gw.MCPProxyService),
 		AgentConfigs: gwmcp.NewAgentConfigHandler(gw.AgentConfigurationService),
 		Core:         rt.Core(),
@@ -177,12 +178,9 @@ func build(rt modkit.Runtime) (*gwwire.Gateway, error) {
 	// before anything reads them (see gwsvc.SetGatewayManifestCacheBackend).
 	gwsvc.SetGatewayManifestCacheBackend(gwwire.ProvideGatewayManifestCacheBackend(settings))
 	gwsvc.SetAgentCORSDefaults(settings.AgentCORS)
-	gw, err := gwwire.Initialize(rt.DB(), rt.Logger(), rt.Core(), settings)
-	if err != nil {
-		return nil, err
-	}
-	gw.LLMTemplateStore.Load(resources.BuiltInLLMProviderTemplates)
-	return gw, nil
+	// The rows' hooks translate between stored ids and the names services use through the core.
+	gwmodels.UseCore(rt.DB(), rt.Core())
+	return gwwire.Initialize(rt.DB(), rt.Logger(), rt.Core(), settings)
 }
 
 // run registers the gateway named in the module's settings, then runs the

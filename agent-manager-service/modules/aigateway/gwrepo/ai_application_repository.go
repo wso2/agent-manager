@@ -19,6 +19,7 @@ package gwrepo
 import (
 	"context"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
@@ -38,11 +39,11 @@ type AIApplicationRepository interface {
 	GetByAgentEnv(ctx context.Context, ouID, projectName, agentID, envName string) (*gwmodels.AIApplication, error)
 	// ListByOrg returns all AIApplication rows for the given organisation.
 	ListByOrg(ctx context.Context, ouID string) ([]gwmodels.AIApplication, error)
-	// ListByAgent returns all AIApplication rows for the given org+project+agent across all environments.
-	ListByAgent(ctx context.Context, ouID, projectName, agentID string) ([]gwmodels.AIApplication, error)
-	// DeleteByAgent removes all AIApplication rows for the given org+project+agent across all environments.
+	// ListByAgent returns all AIApplication rows of the agent across all environments.
+	ListByAgent(ctx context.Context, ouID string, agentID uuid.UUID) ([]gwmodels.AIApplication, error)
+	// DeleteByAgent removes all AIApplication rows of the agent across all environments.
 	// Used during agent deletion after all per-config resources are cleaned up.
-	DeleteByAgent(ctx context.Context, ouID, projectName, agentID string) error
+	DeleteByAgent(ctx context.Context, ouID string, agentID uuid.UUID) error
 	// DeleteByAgentEnv removes the AIApplication row for the given agent+environment. No-op if absent.
 	DeleteByAgentEnv(ctx context.Context, tx *gorm.DB, ouID, projectName, agentID, envName string) error
 }
@@ -69,11 +70,12 @@ func (r *AIApplicationRepo) Create(ctx context.Context, tx *gorm.DB, app *gwmode
 
 // GetByAgentEnv fetches the AIApplication for a specific agent+environment in an org.
 func (r *AIApplicationRepo) GetByAgentEnv(ctx context.Context, ouID, projectName, agentID, envName string) (*gwmodels.AIApplication, error) {
-	var app gwmodels.AIApplication
-	err := r.db.WithContext(ctx).
-		Where(appCond(r.db, ouID, projectName, agentID, envName)).
-		Take(&app).Error
+	cond, args, err := agentEnvCond(r.db.WithContext(ctx), ouID, projectName, agentID, envName)
 	if err != nil {
+		return nil, err
+	}
+	var app gwmodels.AIApplication
+	if err := r.db.WithContext(ctx).Where(cond, args...).Take(&app).Error; err != nil {
 		return nil, err
 	}
 	return &app, nil
@@ -88,19 +90,19 @@ func (r *AIApplicationRepo) ListByOrg(ctx context.Context, ouID string) ([]gwmod
 	return apps, err
 }
 
-// ListByAgent returns all AIApplication rows for the given org+project+agent across all environments.
-func (r *AIApplicationRepo) ListByAgent(ctx context.Context, ouID, projectName, agentID string) ([]gwmodels.AIApplication, error) {
+// ListByAgent returns all AIApplication rows of the agent across all environments.
+func (r *AIApplicationRepo) ListByAgent(ctx context.Context, ouID string, agentID uuid.UUID) ([]gwmodels.AIApplication, error) {
 	var apps []gwmodels.AIApplication
 	err := r.db.WithContext(ctx).
-		Where(appCond(r.db, ouID, projectName, agentID, "")).
+		Where("org_id = ? AND agent_id = ?", ouID, agentID).
 		Find(&apps).Error
 	return apps, err
 }
 
-// DeleteByAgent removes all AIApplication rows for the given org+project+agent across all environments.
-func (r *AIApplicationRepo) DeleteByAgent(ctx context.Context, ouID, projectName, agentID string) error {
+// DeleteByAgent removes all AIApplication rows of the agent across all environments.
+func (r *AIApplicationRepo) DeleteByAgent(ctx context.Context, ouID string, agentID uuid.UUID) error {
 	return r.db.WithContext(ctx).
-		Where(appCond(r.db, ouID, projectName, agentID, "")).
+		Where("org_id = ? AND agent_id = ?", ouID, agentID).
 		Delete(&gwmodels.AIApplication{}).Error
 }
 
@@ -110,17 +112,9 @@ func (r *AIApplicationRepo) DeleteByAgentEnv(ctx context.Context, tx *gorm.DB, o
 	if db == nil {
 		db = r.db
 	}
-	return db.WithContext(ctx).
-		Where(appCond(r.db, ouID, projectName, agentID, envName)).
-		Delete(&gwmodels.AIApplication{}).Error
-}
-
-// appCond matches the named agent's applications, in the named environment unless envName is empty.
-func appCond(db *gorm.DB, ouID, projectName, agentName, envName string) *gorm.DB {
-	q := db.Session(&gorm.Session{NewDB: true}).
-		Where("org_id = ? AND agent_id IN (?)", ouID, gwmodels.AgentIDQuery(db, ouID, projectName, agentName))
-	if envName != "" {
-		q = q.Where("environment_id IN (?)", gwmodels.EnvironmentIDQuery(db, ouID, envName))
+	cond, args, err := agentEnvCond(db.WithContext(ctx), ouID, projectName, agentID, envName)
+	if err != nil {
+		return err
 	}
-	return q
+	return db.WithContext(ctx).Where(cond, args...).Delete(&gwmodels.AIApplication{}).Error
 }

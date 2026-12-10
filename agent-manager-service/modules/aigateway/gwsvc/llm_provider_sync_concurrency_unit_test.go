@@ -51,7 +51,7 @@ func TestSyncDependentProxyAuthHeaders_SerialisesPerProvider(t *testing.T) {
 	maxInFlight := 0
 
 	providerRepo := &gwrepomocks.LLMProviderRepositoryMock{
-		GetByUUIDFunc: func(providerID, ouID string) (*gwmodels.LLMProvider, error) {
+		GetByUUIDFunc: func(_ context.Context, providerID, ouID string) (*gwmodels.LLMProvider, error) {
 			mu.Lock()
 			inFlight++
 			if inFlight > maxInFlight {

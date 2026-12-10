@@ -179,7 +179,7 @@ func TestAttachLLMProviderEchoesSavedGuardrailNames(t *testing.T) {
 	}
 }
 
-// get_mcp_proxy and get_llm_provider name environments through this map.
+// get_mcp_proxy names environments through this map.
 func TestEnvironmentNamesByUUIDNamesEveryEnvironment(t *testing.T) {
 	envs := make([]string, 150)
 	for i := range envs {
@@ -217,8 +217,8 @@ func TestAttachRejectsUndeclaredArguments(t *testing.T) {
 // Every tool's input schema refuses properties it does not declare.
 func TestEveryToolSchemaRefusesUndeclaredProperties(t *testing.T) {
 	session, _ := setupTestServer(t)
-	if len(session.tools) != 11 {
-		t.Fatalf("registered %d tools, want 11", len(session.tools))
+	if len(session.tools) != 9 {
+		t.Fatalf("registered %d tools, want 9", len(session.tools))
 	}
 	for name, tool := range session.tools {
 		var schema map[string]any

@@ -57,7 +57,7 @@ func NewDeleteCmd(f *cmdutil.Factory) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "delete <provider>",
 		Short: "Delete an LLM provider",
-		Long:  "Delete an LLM provider by its handle or UUID.",
+		Long:  "Delete an LLM provider by its handle, the id 'amctl llm-provider list' shows.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// The org comes from the token, so --org is ignored.

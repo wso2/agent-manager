@@ -31,6 +31,7 @@ import (
 	"gopkg.in/yaml.v3"
 	"gorm.io/gorm"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/reconcile"
@@ -57,7 +58,6 @@ type LLMProviderDeploymentService struct {
 	tx                   TxRunner
 	deploymentRepo       gwrepo.DeploymentRepository
 	providerRepo         gwrepo.LLMProviderRepository
-	templateRepo         gwrepo.LLMProviderTemplateRepository
 	gatewayRepo          gwrepo.GatewayRepository
 	gatewayEventsService *GatewayEventsService
 	core                 *reconcile.Core
@@ -68,7 +68,6 @@ func NewLLMProviderDeploymentService(
 	tx TxRunner,
 	deploymentRepo gwrepo.DeploymentRepository,
 	providerRepo gwrepo.LLMProviderRepository,
-	templateRepo gwrepo.LLMProviderTemplateRepository,
 	gatewayRepo gwrepo.GatewayRepository,
 	gatewayEventsService *GatewayEventsService,
 	core *reconcile.Core,
@@ -78,7 +77,6 @@ func NewLLMProviderDeploymentService(
 		tx:                   tx,
 		deploymentRepo:       deploymentRepo,
 		providerRepo:         providerRepo,
-		templateRepo:         templateRepo,
 		gatewayRepo:          gatewayRepo,
 		gatewayEventsService: gatewayEventsService,
 	}
@@ -93,13 +91,16 @@ type LLMProviderDeploymentYAML struct {
 }
 
 // LLMProviderDeploymentSpec represents the spec section
+//
+// A deployment stores the gateway config only: DisplayName, Template and Upstream are the core's, filled in from
+// the provider as it is when a gateway pulls the deployment (completeLLMProviderDeployment).
 type LLMProviderDeploymentSpec struct {
-	DisplayName   string                          `yaml:"displayName" json:"displayName"`
+	DisplayName   string                          `yaml:"displayName,omitempty" json:"displayName,omitempty"`
 	Version       string                          `yaml:"version" json:"version"`
 	Context       string                          `yaml:"context,omitempty" json:"context,omitempty"`
 	VHost         string                          `yaml:"vhost,omitempty" json:"vhost,omitempty"`
-	Template      string                          `yaml:"template" json:"template"`
-	Upstream      GatewayUpstream                 `yaml:"upstream" json:"upstream"`
+	Template      string                          `yaml:"template,omitempty" json:"template,omitempty"`
+	Upstream      *GatewayUpstream                `yaml:"upstream,omitempty" json:"upstream,omitempty"`
 	Resilience    *gwmodels.Resilience            `yaml:"resilience,omitempty" json:"resilience,omitempty"`
 	AccessControl *gwmodels.LLMAccessControl      `yaml:"accessControl,omitempty" json:"accessControl,omitempty"`
 	RateLimiting  *gwmodels.LLMRateLimitingConfig `yaml:"rateLimiting,omitempty" json:"rateLimiting,omitempty"`
@@ -115,21 +116,21 @@ type GatewayUpstream struct {
 }
 
 // resolveProvider looks up a provider by UUID or handle.
-func (s *LLMProviderDeploymentService) resolveProvider(identifier, ouID string) (*gwmodels.LLMProvider, error) {
-	return lookupLLMProvider(s.providerRepo, identifier, ouID)
+func (s *LLMProviderDeploymentService) resolveProvider(ctx context.Context, identifier, ouID string) (*gwmodels.LLMProvider, error) {
+	return lookupLLMProvider(ctx, s.providerRepo, identifier, ouID)
 }
 
 // lookupLLMProvider finds an org's provider by UUID or handle. An unknown one is
 // ErrLLMProviderNotFound.
-func lookupLLMProvider(repo gwrepo.LLMProviderRepository, identifier, ouID string) (*gwmodels.LLMProvider, error) {
+func lookupLLMProvider(ctx context.Context, repo gwrepo.LLMProviderRepository, identifier, ouID string) (*gwmodels.LLMProvider, error) {
 	var (
 		provider *gwmodels.LLMProvider
 		err      error
 	)
 	if _, parseErr := uuid.Parse(identifier); parseErr == nil {
-		provider, err = repo.GetByUUID(identifier, ouID)
+		provider, err = repo.GetByUUID(ctx, identifier, ouID)
 	} else {
-		provider, err = repo.GetByHandle(identifier, ouID)
+		provider, err = repo.GetByHandle(ctx, identifier, ouID)
 	}
 	if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && provider == nil) {
 		return nil, gwerr.ErrLLMProviderNotFound
@@ -139,7 +140,7 @@ func lookupLLMProvider(repo gwrepo.LLMProviderRepository, identifier, ouID strin
 
 // DeployLLMProvider deploys the provider's current configuration to a gateway. The deployment is named by the
 // kind; a client's name and metadata are ignored.
-func (s *LLMProviderDeploymentService) DeployLLMProvider(providerID string, req *gwmodels.DeployAPIRequest, ouID string) (*gwmodels.Deployment, error) {
+func (s *LLMProviderDeploymentService) DeployLLMProvider(ctx context.Context, providerID string, req *gwmodels.DeployAPIRequest, ouID string) (*gwmodels.Deployment, error) {
 	slog.Info("LLMProviderDeploymentService.DeployLLMProvider: starting", "providerID", providerID, "ouID", ouID,
 		"base", req.Base, "gatewayID", req.GatewayID)
 
@@ -167,7 +168,7 @@ func (s *LLMProviderDeploymentService) DeployLLMProvider(providerID string, req 
 		return nil, gwerr.ErrGatewayNotFound
 	}
 
-	provider, err := s.resolveProvider(providerID, ouID)
+	provider, err := s.resolveProvider(ctx, providerID, ouID)
 	if err != nil {
 		slog.Error("LLMProviderDeploymentService.DeployLLMProvider: failed to get provider", "providerID", providerID, "ouID", ouID, "error", err)
 		return nil, fmt.Errorf("failed to get provider: %w", err)
@@ -177,7 +178,6 @@ func (s *LLMProviderDeploymentService) DeployLLMProvider(providerID string, req 
 		return nil, gwerr.ErrLLMProviderNotFound
 	}
 
-	ctx := context.Background()
 	existing, err := s.deploymentRepo.PlacedGateways(ctx, ouID, provider.UUID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list the gateways the provider is placed on: %w", err)
@@ -277,8 +277,8 @@ func restoreAndRead(
 }
 
 // RestoreLLMProviderDeployment restores a previous deployment
-func (s *LLMProviderDeploymentService) RestoreLLMProviderDeployment(providerID, deploymentID, gatewayID, ouID string) (*gwmodels.Deployment, error) {
-	provider, err := s.resolveProvider(providerID, ouID)
+func (s *LLMProviderDeploymentService) RestoreLLMProviderDeployment(ctx context.Context, providerID, deploymentID, gatewayID, ouID string) (*gwmodels.Deployment, error) {
+	provider, err := s.resolveProvider(ctx, providerID, ouID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get provider: %w", err)
 	}
@@ -294,7 +294,6 @@ func (s *LLMProviderDeploymentService) RestoreLLMProviderDeployment(providerID, 
 		return nil, gwerr.ErrGatewayIDMismatch
 	}
 
-	ctx := context.Background()
 	placement := providerPlacement(provider, ouID, deployment.GatewayUUID)
 	current, err := s.deploymentRepo.GetStatusRecord(ctx, placement)
 	if err != nil {
@@ -344,9 +343,9 @@ func getRestorableDeployment(repo gwrepo.DeploymentRepository, deploymentID, art
 }
 
 // GetLLMProviderDeployments retrieves all deployments for a provider
-func (s *LLMProviderDeploymentService) GetLLMProviderDeployments(providerID, ouID string, gatewayID *string, status *string) ([]*gwmodels.Deployment, error) {
+func (s *LLMProviderDeploymentService) GetLLMProviderDeployments(ctx context.Context, providerID, ouID string, gatewayID *string, status *string) ([]*gwmodels.Deployment, error) {
 	// Get provider
-	provider, err := s.resolveProvider(providerID, ouID)
+	provider, err := s.resolveProvider(ctx, providerID, ouID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get provider: %w", err)
 	}
@@ -372,31 +371,12 @@ func (s *LLMProviderDeploymentService) generateLLMProviderDeploymentYAML(provide
 	return renderLLMProvider(provider)
 }
 
-// renderLLMProvider is the provider's gateway configuration.
+// renderLLMProvider is the provider's gateway config as a deployment stores it: without the core's parts, which a
+// pull fills in.
 func renderLLMProvider(provider *gwmodels.LLMProvider) (string, error) {
-	if provider == nil {
-		return "", errors.New("provider is required")
+	if provider == nil || provider.Artifact == nil {
+		return "", errors.New("a provider with a gateway config is required")
 	}
-
-	// Validate template handle exists
-	if provider.TemplateHandle == "" {
-		return "", gwerr.ErrLLMProviderTemplateNotFound
-	}
-
-	// Enhanced upstream validation (check both Upstream and Main are non-nil)
-	if provider.Configuration.Upstream == nil || provider.Configuration.Upstream.Main == nil {
-		return "", fmt.Errorf("upstream.main configuration is required: %w", httpx.ErrInvalidInput)
-	}
-
-	main := provider.Configuration.Upstream.Main
-	// Validate that either URL or Ref is provided
-	if main.URL == "" && main.Ref == "" {
-		return "", fmt.Errorf("upstream.main must have either url or ref: %w", httpx.ErrInvalidInput)
-	}
-
-	// Template handle is already stored in provider.TemplateHandle
-	// No need to fetch the template itself - handle is sufficient for gateway config
-	templateHandle := provider.TemplateHandle
 
 	// Set default context if not provided
 	contextValue := "/"
@@ -407,13 +387,6 @@ func renderLLMProvider(provider *gwmodels.LLMProvider) (string, error) {
 	vhostValue := ""
 	if provider.Configuration.VHost != nil {
 		vhostValue = *provider.Configuration.VHost
-	}
-
-	// Transform upstream from nested (main/sandbox) to flat structure expected by gateway.
-	gatewayUpstream := GatewayUpstream{
-		URL:  main.URL,
-		Ref:  main.Ref,
-		Auth: main.Auth,
 	}
 
 	// Ensure access control has a valid mode with default
@@ -848,12 +821,9 @@ func renderLLMProvider(provider *gwmodels.LLMProvider) (string, error) {
 			Name: provider.Artifact.Handle,
 		},
 		Spec: LLMProviderDeploymentSpec{
-			DisplayName:   provider.Configuration.Name,
-			Version:       provider.Configuration.Version,
+			Version:       gwmodels.LLMProviderArtifactVersion,
 			Context:       contextValue,
 			VHost:         vhostValue,
-			Template:      templateHandle,
-			Upstream:      gatewayUpstream,
 			Resilience:    provider.Configuration.Resilience,
 			AccessControl: accessControl,
 			Policies:      policies,
@@ -867,6 +837,53 @@ func renderLLMProvider(provider *gwmodels.LLMProvider) (string, error) {
 	}
 
 	return string(yamlBytes), nil
+}
+
+// completeLLMProviderDeployment fills a stored provider deployment, which holds the gateway config only, with what
+// the core keeps of the provider now: its display name, template and main upstream, whose credential is credential
+// (empty when it has none). A restored deployment so reaches the gateway with its own gateway config and the
+// current upstream.
+func completeLLMProviderDeployment(content string, cp modkit.LLMProvider, credential string) (string, error) {
+	main := cp.Main
+	if main == nil || (main.URL == "" && main.Ref == "") {
+		return "", fmt.Errorf("LLM provider %q has no main upstream", cp.Handle)
+	}
+	if cp.Template == "" {
+		return "", gwerr.ErrLLMProviderTemplateNotFound
+	}
+	var doc map[string]any
+	if err := yaml.Unmarshal([]byte(content), &doc); err != nil {
+		return "", fmt.Errorf("failed to parse the LLM provider deployment: %w", err)
+	}
+	spec, ok := doc["spec"].(map[string]any)
+	if !ok {
+		return "", errors.New("the LLM provider deployment has no spec")
+	}
+	upstream := map[string]any{}
+	if main.URL != "" {
+		upstream["url"] = main.URL
+	}
+	if main.Ref != "" {
+		upstream["ref"] = main.Ref
+	}
+	if main.AuthType != "" && main.AuthType != "none" {
+		auth := map[string]any{"type": main.AuthType}
+		if main.AuthHeader != "" {
+			auth["header"] = main.AuthHeader
+		}
+		if credential != "" {
+			auth["value"] = credential
+		}
+		upstream["auth"] = auth
+	}
+	spec["displayName"] = cp.DisplayName
+	spec["template"] = cp.Template
+	spec["upstream"] = upstream
+	out, err := yaml.Marshal(doc)
+	if err != nil {
+		return "", fmt.Errorf("failed to write the LLM provider deployment: %w", err)
+	}
+	return string(out), nil
 }
 
 // parseResourceKey splits a resource key of the form "METHOD-/path" back into its

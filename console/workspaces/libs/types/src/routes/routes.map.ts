@@ -263,6 +263,28 @@ export const rootRouteMap: AppRoute = {
                         },
                     },
                 },
+                mcpServers: {
+                    path: 'mcp-servers',
+                    index: true,
+                    children: {
+                        add: {
+                            path: 'add',
+                            index: true,
+                            children: {},
+                        },
+                        view: {
+                            path: 'view/:mcpServerId',
+                            index: true,
+                            children: {
+                                edit: {
+                                    path: 'edit',
+                                    index: true,
+                                    children: {},
+                                },
+                            },
+                        },
+                    },
+                },
                 mcpProxies: {
                     path: 'mcp-proxies',
                     index: true,

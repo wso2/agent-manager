@@ -330,6 +330,7 @@ The operations below emit a record describing what actually changed, not just th
 | Sign-in | `authn:login` (file-based login only; a refusal is fail-open, since it issues nothing) | Fail-closed |
 | Agent tokens | `agent-token:mint` | Fail-closed |
 | Module workloads | `workload-credential:issue`, `workload-token:exchange` | Fail-closed |
+| Module credential reads | `llm_provider:credential_read`, `mcp_server:credential_read` (a module reads an LLM provider's or MCP server's upstream credential through the core) | Fail-closed |
 | Module workloads | `workload-credential:revoke` | Fail-open |
 | Agent OAuth identity | `agent-identity:provision` / `:regenerate-secret` / `:revoke-secret` / `:retry-provisioning` | Fail-closed |
 | Agent OAuth identity | `system:agent-identity-provisioned` / `system:agent-identity-exhausted` (reconciler, system actor) | Fail-open |
@@ -388,6 +389,10 @@ Core actions (`audit/actions.go`, `audit/actions_domain.go`, plus the shared key
 | `event-subscription:update` | config | 2 notice | `allEvents`, `destinationId`, `enabled`, `environments`, `eventCount`, `scope` |
 | `group:add-member` | identity | 4 critical | `groupName`, `memberCount`, `memberTypes`, `members` |
 | `group:remove-member` | identity | 4 critical | `groupName`, `memberCount`, `memberTypes`, `members` |
+| `llm_provider:credential_read` | credential | 4 critical | `module`, `upstream` |
+| `llm_provider:read` | read | 1 info | — |
+| `mcp_server:credential_read` | credential | 4 critical | `module` |
+| `mcp_server:read` | read | 1 info | — |
 | `project:create` | config | 2 notice | `projectName`, `tool` |
 | `project:delete` | config | 3 warning | `projectName` |
 | `project:read` | read | 1 info | — |
@@ -407,7 +412,7 @@ Core actions (`audit/actions.go`, `audit/actions_domain.go`, plus the shared key
 | `workload-credential:revoke` | credential | 4 critical | `module` |
 | `workload-token:exchange` | credential | 4 critical | `module`, `workload`, `instance`, `credentialId`, `expiresIn`, `reason` |
 
-AI Gateway actions (`modules/aigateway/gwaudit/gwaudit.go`), all 66 the module's manifest declares. A dash means the action permits only the shared keys:
+AI Gateway actions (`modules/aigateway/gwaudit/gwaudit.go`), all 52 the module's manifest declares. A dash means the action permits only the shared keys:
 
 | Action | Class | Severity | Detail keys |
 |---|---|---|---|
@@ -447,29 +452,23 @@ AI Gateway actions (`modules/aigateway/gwaudit/gwaudit.go`), all 66 the module's
 | `ai_gateway:gateway:remove_identity_provider` | credential | 4 critical | `gatewayName`, `identityProviderName`, `issuer`, `jwksUri`, `skipTlsVerify` |
 | `ai_gateway:gateway:set_identity_provider` | credential | 4 critical | `gatewayName`, `identityProviderName`, `issuer`, `jwksUri`, `skipTlsVerify` |
 | `ai_gateway:gateway:update` | config | 2 notice | `environment`, `gatewayName`, `gatewayType`, `requestedOrgId`, `vhost` |
-| `ai_gateway:llm_provider_template:create` | config | 1 info | — |
-| `ai_gateway:llm_provider_template:delete` | config | 2 notice | — |
-| `ai_gateway:llm_provider_template:update` | config | 1 info | — |
-| `ai_gateway:llm_provider:create` | config | 1 info | — |
-| `ai_gateway:llm_provider:delete` | config | 2 notice | — |
-| `ai_gateway:llm_provider:read` | read | 1 info | — |
-| `ai_gateway:llm_provider:restore` | deployment | 2 notice | — |
-| `ai_gateway:llm_provider:update` | config | 1 info | — |
-| `ai_gateway:llm_provider:update_catalog` | config | 1 info | — |
+| `ai_gateway:llm_provider_gateway:read` | read | 1 info | — |
+| `ai_gateway:llm_provider_gateway:restore` | deployment | 2 notice | — |
+| `ai_gateway:llm_provider_gateway:update` | config | 1 info | `inCatalog` |
+| `ai_gateway:llm_provider_gateway:update_template` | config | 1 info | — |
 | `ai_gateway:llm_proxy:create` | config | 1 info | — |
 | `ai_gateway:llm_proxy:delete` | config | 2 notice | — |
 | `ai_gateway:llm_proxy:restore` | deployment | 2 notice | — |
 | `ai_gateway:llm_proxy:update` | config | 1 info | — |
-| `ai_gateway:mcp_server:create` | config | 1 info | — |
-| `ai_gateway:mcp_server:delete` | config | 2 notice | — |
-| `ai_gateway:mcp_server:fetch_server_info` | read | 1 info | — |
-| `ai_gateway:mcp_server:read` | read | 1 info | — |
-| `ai_gateway:mcp_server:update` | config | 1 info | — |
+| `ai_gateway:mcp_proxy:create` | config | 1 info | — |
+| `ai_gateway:mcp_proxy:delete` | config | 2 notice | — |
+| `ai_gateway:mcp_proxy:read` | read | 1 info | — |
+| `ai_gateway:mcp_proxy:update` | config | 1 info | — |
 | `ai_gateway:scope:create` | identity | 4 critical | — |
 | `ai_gateway:scope:delete` | identity | 4 critical | — |
 | `ai_gateway:scope:update` | identity | 4 critical | — |
 
-Core read actions (`agent:read`, `project:read`, `environment:read`) are declared so every MCP tool can name what it does; they are classified as reads and not recorded. An AI Gateway read action is recorded when a route names it with `modkit.Audit` — the API-key and gateway-token listings, the identity-provider listings, `gateway:read` on the platform failure summary and the gateway sync routes (`api_key:sync`, `deployment:sync`, `artifact:check_exists`). `deployment:read`, `llm_provider:read` and `mcp_server:read` name MCP read tools and are not recorded.
+Core read actions (`agent:read`, `project:read`, `environment:read`, `llm_provider:read`, `mcp_server:read`) are declared so every MCP tool can name what it does; they are classified as reads and not recorded. An AI Gateway read action is recorded when a route names it with `modkit.Audit` — the API-key and gateway-token listings, the identity-provider listings, `gateway:read` on the platform failure summary and the gateway sync routes (`api_key:sync`, `deployment:sync`, `artifact:check_exists`). `deployment:read`, `llm_provider_gateway:read` and `mcp_proxy:read` name MCP read tools and are not recorded.
 
 AI Hub actions (`modules/aihub/aihub.go`), all the module's manifest declares. A dash means the action permits only the shared keys:
 

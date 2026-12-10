@@ -136,7 +136,6 @@ func TestPrepare_ExternalRejectsInternalOnlyFlags(t *testing.T) {
 	opts.Port = 9000
 	opts.BasePath = "/api"
 	opts.OpenAPISpec = "/openapi.yaml"
-	opts.LLMProvider = "openai"
 
 	err := mustPrepareErr(t, opts)
 	details := mustFlagDetails(t, err)
@@ -154,7 +153,6 @@ func TestPrepare_ExternalRejectsInternalOnlyFlags(t *testing.T) {
 		"--port is not allowed for external provisioning",
 		"--base-path is not allowed for external provisioning",
 		"--openapi-spec is not allowed for external provisioning",
-		"--llm-provider is not allowed for external provisioning",
 	} {
 		assertContains(t, details, msg)
 	}
@@ -345,34 +343,6 @@ func TestPrepare_PortRange(t *testing.T) {
 	}
 }
 
-func TestPrepare_LLMEnvFlagsRequireProvider(t *testing.T) {
-	opts := validBuildpackOpts()
-	opts.LLMURLEnv = "MY_URL"
-	err := mustPrepareErr(t, opts)
-	details := mustFlagDetails(t, err)
-	assertContains(t, details, "--llm-url-env/--llm-api-key-env require --llm-provider")
-}
-
-func TestPrepare_LLMProviderValid(t *testing.T) {
-	opts := validBuildpackOpts()
-	opts.LLMProvider = "openai"
-	opts.LLMURLEnv = "MY_URL"
-	opts.LLMAPIKeyEnv = "MY_KEY"
-	if _, err := prepare(opts); err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-}
-
-func TestPrepare_ExternalRejectsLLMEnvFlags(t *testing.T) {
-	opts := validExternalOpts()
-	opts.LLMURLEnv = "MY_URL"
-	opts.LLMAPIKeyEnv = "MY_KEY"
-	err := mustPrepareErr(t, opts)
-	details := mustFlagDetails(t, err)
-	assertContains(t, details, "--llm-url-env is not allowed for external provisioning")
-	assertContains(t, details, "--llm-api-key-env is not allowed for external provisioning")
-}
-
 func TestPrepare_CustomAPIRequiresBasePathAndOpenAPISpec(t *testing.T) {
 	opts := validBuildpackOpts()
 	opts.SubType = "custom-api"
@@ -415,12 +385,12 @@ func TestPrepare_CustomAPIWithoutSlashPasses(t *testing.T) {
 // Conversion-layer and request-layer violations surface in one aggregated error.
 func TestPrepare_MergesConversionAndRequestViolations(t *testing.T) {
 	opts := validBuildpackOpts()
-	opts.DisplayName = ""     // request layer
-	opts.LLMURLEnv = "MY_URL" // flag layer
+	opts.DisplayName = ""          // request layer
+	opts.Dockerfile = "Dockerfile" // flag layer
 	err := mustPrepareErr(t, opts)
 	details := mustFlagDetails(t, err)
 	assertContains(t, details, "spec.displayName is required")
-	assertContains(t, details, "--llm-url-env/--llm-api-key-env require --llm-provider")
+	assertContains(t, details, "--build-type=buildpack conflicts with --dockerfile")
 }
 
 // --- helpers ---

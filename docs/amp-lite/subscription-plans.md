@@ -1,15 +1,15 @@
-# Subscription plans for MCP servers
+# Subscription plans for MCP proxies
 
-How an MCP server limits its agents with subscription plans, and what has to be in place for a plan to be enforced. The `ai-hub` module holds the plans and the subscriptions; the `ai-gateway` module offers plans on MCP proxies and sends both to the gateways; the gateway enforces them.
+How an MCP proxy limits its agents with subscription plans, and what has to be in place for a plan to be enforced. The `ai-hub` module holds the plans and the subscriptions; the `ai-gateway` module offers plans on MCP proxies and sends both to the gateways; the gateway enforces them.
 
 ## The pieces
 
 | Piece | Where | What it is |
 |---|---|---|
 | Plan | `ai-hub`, **Manage › Subscription Plans** or `/api/v1/subscription-plans` | A set of conditions: `tool-call-count`, `request-count` and `token-count`, each with limit windows and `onExceed` (`reject` answers 429, `allow` only logs), and `custom` conditions, each with its own id and key-value settings for a custom policy |
-| Offer | `ai-gateway`, the MCP server's **Subscription Plans** tab, or `subscriptionPlans` on the MCP proxy API | The plans an MCP server offers, for every endpoint |
-| Subscription | `ai-hub`, copied in from the developer portal | A subscriber's subscription to an MCP server on one of its plans, with a subscription key |
-| Policies | The MCP server's endpoint policies | `subscription-validation` v2 checks the key; `subscription-tool-ratelimit` v1 holds the subscriber to the plan's tool-call limits |
+| Offer | `ai-gateway`, the MCP proxy's **Subscription Plans** tab, or `subscriptionPlans` on the MCP proxy API | The plans an MCP proxy offers, for every endpoint |
+| Subscription | `ai-hub`, copied in from the developer portal | A subscriber's subscription to an MCP proxy on one of its plans, with a subscription key |
+| Policies | The MCP proxy's endpoint policies | `subscription-validation` v2 checks the key; `subscription-tool-ratelimit` v1 holds the subscriber to the plan's tool-call limits |
 
 ## A plan as a document
 
@@ -44,10 +44,10 @@ status:                      # observed by the server, ignored on input
 
 ## Changing and deprecating a plan
 
-- **In use.** A plan with subscriptions is in use: it keeps its name, conditions and expiry (`409 SUBSCRIPTION_PLAN_IN_USE`); its description and status (`ACTIVE`/`INACTIVE`) can still change, and are only saved here. Offering a plan on an MCP server doesn't put it in use. To change what subscribers get, make a new plan.
+- **In use.** A plan with subscriptions is in use: it keeps its name, conditions and expiry (`409 SUBSCRIPTION_PLAN_IN_USE`); its description and status (`ACTIVE`/`INACTIVE`) can still change, and are only saved here. Offering a plan on an MCP proxy doesn't put it in use. To change what subscribers get, make a new plan.
 - **No delete, only deprecate.** `DELETE /subscription-plans/{name}` (the console's **Deprecate**) is a soft delete, allowed in use or not, and answers with the deprecated plan. A deprecated plan stays, read only, for the subscriptions on it:
   - it can't be changed, its status included (`409 SUBSCRIPTION_PLAN_DEPRECATED`), and its handle can't be used again;
-  - it can't be offered on an MCP server. An MCP server that already offers it keeps it, but its plans can't change otherwise until it is removed (unticked); saving the server's other settings still works;
+  - it can't be offered on an MCP proxy. An MCP proxy that already offers it keeps it, but its plans can't change otherwise until it is removed (unticked); saving the proxy's other settings still works;
   - it takes no new subscriptions, and no subscription can move onto it; the developer portal's delivery is refused with `409 SUBSCRIPTION_PLAN_DEPRECATED`, which it doesn't retry. Subscriptions already on it keep working and can still change;
   - gateways still get it, with its subscriptions, and pull it when they connect.
 - **Origin.** A plan made here has the origin `ai-control-plane`; one the developer portal copies in has the portal's name, `developer-portal` unless the module's `webhook_source_name` setting (`MODULE_AI_HUB_WEBHOOK_SOURCE_NAME`) names it. The portal can't create a plan with the handle of a plan made elsewhere (`409 SUBSCRIPTION_PLAN_ORIGIN_CONFLICT`).
@@ -68,11 +68,11 @@ status:                      # observed by the server, ignored on input
 ```
 
 1. **The plan.** Make it in the ACP, or in the developer portal, which copies it in by webhook (the portal plan's `refId` is the ACP plan's handle). A plan doesn't reach the gateways when it is made or changed: it reaches them with its first subscription.
-2. **The offer.** On the MCP server, tick the plans it offers. Only an active plan that isn't deprecated can be added; the tab marks an offered plan that has since been deactivated or deprecated.
+2. **The offer.** On the MCP proxy, tick the plans it offers. Only an active plan that isn't deprecated can be added; the tab marks an offered plan that has since been deactivated or deprecated.
 3. **The policies.** Attach `subscription-validation` v2 and `subscription-tool-ratelimit` v1 to every endpoint (the tab offers to when a plan is ticked), and save to deploy them.
 4. **The portal's MCP server.** Its `referenceId` is the ACP MCP proxy's handle, and it offers the same plans (by the portal plan's id). The portal lets only one MCP server use a `referenceId`.
 5. **Subscribe** in the portal. The portal sends `subscription.created` to the ACP with the key sealed; the ACP stores it (the key in the core's secret store) and sends its plan, then the subscription, to the gateways. A subscribed plan is in use. A subscription to a deprecated plan is refused.
-6. **Call** the MCP server with the key in the `Subscription-Key` header.
+6. **Call** the MCP proxy with the key in the `Subscription-Key` header.
 
 The developer portal's webhook subscriber for the ACP must take `subscription_plan.*` and `subscription.*` events, at `https://<internal server>/m/ai-hub/webhooks/events`, signed with one of the organization's **webhook secrets**. Each delivery names its secret by `secret_hash`, and the secret decides the organization; a delivery not signed with a secret held here is refused (`401`). There is no secret shared by every organization: until an organization makes a webhook secret, no delivery reaches it.
 
@@ -87,23 +87,23 @@ So one organization can take deliveries from several portals (a secret each), ea
 
 | If… | Then… |
 |---|---|
-| The MCP server offers plans but has **no subscription policies** | Nothing is enforced: every call goes through as before. Offering a plan doesn't attach the policies; the tab warns while they are missing. |
+| The MCP proxy offers plans but has **no subscription policies** | Nothing is enforced: every call goes through as before. Offering a plan doesn't attach the policies; the tab warns while they are missing. |
 | `subscription-validation` v2 is attached | **Calls without an active subscription get 403**, existing agents included, until they subscribe. This is intended: whoever attaches the plans decides when subscriptions start to count, so there is no default plan. |
 | Only `subscription-validation` **v1** is attached | It checks the key but records no plan, so the rate-limit policy after it limits nothing. Use v2. |
 | `subscription-tool-ratelimit` is missing | Subscribers are checked but not limited. |
-| A gateway doesn't have the policies | The console doesn't offer them: the policy list (MCP server › Policies) shows only policies every gateway of the organization reports in its manifest. The gateway images from `2026.09.24` on ship both. |
-| A plan has **request** limits | They aren't enforced on MCP servers: every MCP protocol message (`initialize`, `tools/list`, pings) is a request. Only tool-call limits are. |
-| A plan has **token** conditions | Not enforced on MCP servers: MCP calls carry no LLM tokens. |
+| A gateway doesn't have the policies | The console doesn't offer them: the policy list (MCP proxy › Policies) shows only policies every gateway of the organization reports in its manifest. The gateway images from `2026.09.24` on ship both. |
+| A plan has **request** limits | They aren't enforced on MCP proxies: every MCP protocol message (`initialize`, `tools/list`, pings) is a request. Only tool-call limits are. |
+| A plan has **token** conditions | Not enforced on MCP proxies: MCP calls carry no LLM tokens. |
 | A plan has **custom** conditions | Enforced by a custom policy you provide and attach to the endpoint after `subscription-validation` v2, which puts the subscriber's plan conditions, custom ones included, in the request's metadata (`x-wso2-subscription-plan-conditions`) for the policy to read. Without such a policy, a custom condition limits nothing. |
 | The `ai-hub` module is disabled | The gateways keep what they have until they reconnect, then pull no plans and no subscriptions, and calls get 403 while `subscription-validation` is attached. |
 
-## Which MCP servers
+## Which MCP proxies
 
-MCP servers in Agent Manager are organization-level (**MCP Servers** in the console, `/api/v1/mcp-proxies`, where `spec.subscriptionPlans` lists the plans a proxy offers), and each can offer plans. An agent picks the MCP servers it uses as tools in its configuration (Agent › Configure › MCP tools); the plans the server offers apply to it there.
+An MCP server is registered in the core (**MCP Servers** in the console, `/api/v1/mcp-servers`): its upstream, its credential and its tools. It offers no plans itself. The organization-level MCP proxies that front it do (**MCP Proxies** in the console, `/api/v1/mcp-proxies`, where `spec.subscriptionPlans` lists the plans a proxy offers), so two proxies of one server can offer different plans. An agent picks the MCP proxies it uses as tools in its configuration (Agent › Configure › MCP tools); the plans the proxy offers apply to it there.
 
 ## The policy catalog
 
-The console lists an MCP server's policies from the policy hub, keeping those every gateway of the organization reports. The policy hub doesn't list `subscription-validation` or `subscription-tool-ratelimit` under MCP yet, so the console adds them, with their gateway version, while every gateway reports them. Once the policy hub lists them, its entries are used.
+The console lists an MCP proxy's policies from the policy hub, keeping those every gateway of the organization reports. The policy hub doesn't list `subscription-validation` or `subscription-tool-ratelimit` under MCP yet, so the console adds them, with their gateway version, while every gateway reports them. Once the policy hub lists them, its entries are used.
 
 ## What the gateways get
 

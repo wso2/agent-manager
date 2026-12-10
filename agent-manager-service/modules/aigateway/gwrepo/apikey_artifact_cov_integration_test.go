@@ -175,13 +175,6 @@ func TestCovArtifactRepoReadsUpdatesAndDeletes(t *testing.T) {
 	_, err = repo.GetByUUID(a1.String(), other)
 	require.ErrorIs(t, err, gwerr.ErrArtifactNotFound)
 
-	listed, err := repo.ListByHandlePrefix(context.Background(), []string{gwmodels.KindAgent, gwmodels.KindRestAPI}, prefix, ou)
-	require.NoError(t, err)
-	ids := make([]uuid.UUID, 0, len(listed))
-	for _, a := range listed {
-		ids = append(ids, a.UUID)
-	}
-	assert.ElementsMatch(t, []uuid.UUID{a1, a2}, ids)
 	n, err := repo.CountByKindAndOrg(gwmodels.KindAgent, ou)
 	require.NoError(t, err)
 	assert.Equal(t, 2, n)
@@ -243,7 +236,7 @@ func TestCovAIApplicationRepoLifecycle(t *testing.T) {
 	assert.Equal(t, devApp.UUID, got.UUID)
 	_, err = repo.GetByAgentEnv(context.Background(), ou, "shop", "cart", "staging")
 	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
-	byAgent, err := repo.ListByAgent(context.Background(), ou, "shop", "cart")
+	byAgent, err := repo.ListByAgent(context.Background(), ou, agentID)
 	require.NoError(t, err)
 	assert.Len(t, byAgent, 2)
 	byOrg, err := repo.ListByOrg(context.Background(), ou)
@@ -251,11 +244,11 @@ func TestCovAIApplicationRepoLifecycle(t *testing.T) {
 	assert.Len(t, byOrg, 2)
 
 	require.NoError(t, repo.DeleteByAgentEnv(context.Background(), nil, ou, "shop", "cart", "dev"))
-	byAgent, err = repo.ListByAgent(context.Background(), ou, "shop", "cart")
+	byAgent, err = repo.ListByAgent(context.Background(), ou, agentID)
 	require.NoError(t, err)
 	require.Len(t, byAgent, 1)
 	assert.Equal(t, prod, byAgent[0].EnvironmentUUID)
-	require.NoError(t, repo.DeleteByAgent(context.Background(), ou, "shop", "cart"))
+	require.NoError(t, repo.DeleteByAgent(context.Background(), ou, agentID))
 	byOrg, err = repo.ListByOrg(context.Background(), ou)
 	require.NoError(t, err)
 	assert.Empty(t, byOrg)

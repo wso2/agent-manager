@@ -28,6 +28,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
+	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
@@ -38,7 +39,7 @@ import (
 func TestCoreReadAPIReads(t *testing.T) {
 	ctx := context.Background()
 	gdb := db.GetDB()
-	api := NewCoreReadAPI(gdb)
+	api := NewCoreReadAPI(gdb, nil, nil)
 	ou := newOrg(t)
 	a1 := ensureAgent(t, ou, "zeta", "bravo")
 	a2 := ensureAgent(t, ou, "alpha", "alpha-agent")
@@ -94,7 +95,7 @@ func TestCoreReadAPIReads(t *testing.T) {
 func TestCoreReadAPIScoping(t *testing.T) {
 	ctx := context.Background()
 	gdb := db.GetDB()
-	api := NewCoreReadAPI(gdb)
+	api := NewCoreReadAPI(gdb, nil, nil)
 	ou, other := newOrg(t), newOrg(t)
 	agent := ensureAgent(t, ou, "p", "a")
 	var project models.Project
@@ -173,7 +174,7 @@ func TestCoreReadAPIScoping(t *testing.T) {
 
 func TestCoreReadAPIEnsureOrg(t *testing.T) {
 	ctx := context.Background()
-	api := NewCoreReadAPI(db.GetDB())
+	api := NewCoreReadAPI(db.GetDB(), nil, nil)
 	ou := uuid.Must(uuid.NewV7()).String()
 	t.Cleanup(func() { deleteOrg(t, ou) })
 
@@ -194,7 +195,7 @@ func TestCoreReadAPIEnsureOrg(t *testing.T) {
 // GetOrg is a read: an organization that never made a core request is not found, and is not created by asking.
 func TestCoreReadAPIGetOrgDoesNotCreate(t *testing.T) {
 	gdb := db.GetDB()
-	api := NewCoreReadAPI(gdb)
+	api := NewCoreReadAPI(gdb, nil, nil)
 	ou := uuid.Must(uuid.NewV7()).String()
 	t.Cleanup(func() { deleteOrg(t, ou) })
 
@@ -208,7 +209,7 @@ func TestCoreReadAPIGetOrgDoesNotCreate(t *testing.T) {
 // The handle is the request's; outside a request, the configured default organization's, else the id.
 func TestCoreReadAPIGetOrgHandle(t *testing.T) {
 	gdb := db.GetDB()
-	api := NewCoreReadAPI(gdb)
+	api := NewCoreReadAPI(gdb, nil, nil)
 	ou := newOrg(t)
 
 	inRequest := orgctx.WithResolvedOrg(context.Background(), orgctx.ResolvedOrg{OUID: ou, OuHandle: "acme"})
@@ -238,7 +239,7 @@ func TestCoreReadAPIGetOrgHandle(t *testing.T) {
 func TestCoreReadAPILockAgent(t *testing.T) {
 	ctx := context.Background()
 	gdb := db.GetDB()
-	api := NewCoreReadAPI(gdb)
+	api := NewCoreReadAPI(gdb, nil, nil)
 	ou, other := newOrg(t), newOrg(t)
 	agent := ensureAgent(t, ou, "locks", "locked")
 
@@ -262,3 +263,187 @@ func TestCoreReadAPILockAgent(t *testing.T) {
 	})
 	require.EqualError(t, err, "rollback")
 }
+
+// Modules read the built-in templates and the organization's own, and never
+// another organization's.
+func TestCoreReadAPILLMProviderTemplates(t *testing.T) {
+	ctx := context.Background()
+	api := NewCoreReadAPI(db.GetDB(), nil, nil)
+	templates := NewLLMProviderTemplateRepo(db.GetDB())
+	ou, other := newOrg(t), newOrg(t)
+	_, err := templates.Create(ctx, ou, LLMProviderTemplateInput{
+		Handle: "inhouse", DisplayName: "In-house", Description: "ours",
+		Metadata: &models.LLMProviderTemplateMetadata{
+			EndpointURL: "https://llm.internal/v1",
+			Auth:        &models.LLMProviderTemplateAuth{Type: "api-key", Header: "x-key", ValuePrefix: "Key "},
+		},
+	})
+	require.NoError(t, err)
+
+	all, err := api.ListLLMProviderTemplates(ctx, ou)
+	require.NoError(t, err)
+	builtIn := len(models.BuiltInLLMProviderTemplates())
+	require.Len(t, all, builtIn+1)
+	assert.Equal(t, "openai", all[0].Handle)
+	assert.True(t, all[0].BuiltIn)
+	assert.Equal(t, modkit.LLMProviderTemplate{
+		Handle: "inhouse", DisplayName: "In-house", Description: "ours",
+		EndpointURL: "https://llm.internal/v1", AuthType: "api-key", AuthHeader: "x-key", AuthValuePrefix: "Key ",
+	}, all[builtIn])
+
+	got, err := api.GetLLMProviderTemplate(ctx, ou, "inhouse")
+	require.NoError(t, err)
+	assert.Equal(t, all[builtIn], got)
+	openai, err := api.GetLLMProviderTemplate(ctx, other, "openai")
+	require.NoError(t, err)
+	assert.Equal(t, "Bearer ", openai.AuthValuePrefix)
+
+	_, err = api.GetLLMProviderTemplate(ctx, other, "inhouse")
+	assert.ErrorIs(t, err, modkit.ErrNotFound, "another organization's template")
+	_, err = api.GetLLMProviderTemplate(ctx, ou, "")
+	assert.ErrorIs(t, err, modkit.ErrNotFound)
+	theirs, err := api.ListLLMProviderTemplates(ctx, other)
+	require.NoError(t, err)
+	assert.Len(t, theirs, builtIn)
+	_, err = api.GetLLMProviderTemplate(modkit.WithOrgID(ctx, other), ou, "inhouse")
+	assert.ErrorIs(t, err, modkit.ErrNotFound, "a request of another organization")
+}
+
+// Modules read an organization's providers with their credentials by reference only, and read a credential through
+// the core, which records the read; another organization's provider or credential is not found.
+func TestCoreReadAPILLMProviders(t *testing.T) {
+	ctx := context.Background()
+	secrets := testSecrets(t)
+	records := &recordedAudit{}
+	api := NewCoreReadAPI(db.GetDB(), secrets, records)
+	providers := NewLLMProviderRepo(db.GetDB(), secrets)
+	ou, other := newOrg(t), newOrg(t)
+	key := "sk-main"
+	created, err := providers.Create(ctx, ou, LLMProviderInput{
+		Handle: "openai-main", DisplayName: "OpenAI", Template: "openai",
+		Upstream: models.LLMProviderUpstream{
+			Main:    &models.LLMProviderEndpoint{URL: "https://api.openai.com/v1", Auth: &models.LLMProviderEndpointAuth{Type: "api-key", Header: "Authorization", Value: &key}},
+			Sandbox: &models.LLMProviderEndpoint{URL: "https://sandbox.example.com"},
+		},
+		ModelProviders: []byte(`[{"id":"openai"}]`),
+	})
+	require.NoError(t, err)
+
+	got, err := api.GetLLMProvider(ctx, ou, "openai-main")
+	require.NoError(t, err)
+	assert.Equal(t, created.UUID, got.ID)
+	assert.Equal(t, "openai", got.Template)
+	assert.JSONEq(t, `[{"id":"openai"}]`, string(got.ModelProviders))
+	require.NotNil(t, got.Main)
+	assert.Equal(t, modkit.CredentialRef{OrgID: ou, Kind: modkit.ResourceLLMProvider, ID: created.UUID, Endpoint: "main"}, got.Main.Credential)
+	require.NotNil(t, got.Sandbox)
+	assert.True(t, got.Sandbox.Credential.IsZero(), "an endpoint without auth has no credential")
+
+	byID, err := api.GetLLMProviderByID(ctx, ou, created.UUID)
+	require.NoError(t, err)
+	assert.Equal(t, got, byID)
+	all, err := api.ListLLMProviders(ctx, ou)
+	require.NoError(t, err)
+	assert.Equal(t, []modkit.LLMProvider{got}, all)
+
+	value, err := api.ReadCredential(ctx, got.Main.Credential)
+	require.NoError(t, err)
+	assert.Equal(t, key, value)
+	require.Len(t, records.events, 1, "the read is recorded")
+	assert.Equal(t, "llm_provider:credential_read", string(records.events[0].Action))
+
+	_, err = api.ReadCredential(ctx, got.Sandbox.Credential)
+	assert.ErrorIs(t, err, modkit.ErrNotFound)
+	foreignRef := got.Main.Credential
+	foreignRef.OrgID = other
+	_, err = api.ReadCredential(ctx, foreignRef)
+	assert.ErrorIs(t, err, modkit.ErrNotFound, "the credential under another organization")
+	_, err = api.ReadCredential(modkit.WithOrgID(ctx, other), got.Main.Credential)
+	assert.ErrorIs(t, err, modkit.ErrNotFound, "a request of another organization")
+	_, err = api.GetLLMProvider(ctx, other, "openai-main")
+	assert.ErrorIs(t, err, modkit.ErrNotFound, "another organization's provider")
+	_, err = api.GetLLMProviderByID(ctx, ou, "not-a-uuid")
+	assert.ErrorIs(t, err, modkit.ErrNotFound)
+}
+
+// Modules read an organization's MCP servers with the credential by reference only, and read it through the
+// core, which records the read; another organization's server or credential is not found.
+func TestCoreReadAPIMCPServers(t *testing.T) {
+	ctx := context.Background()
+	secrets := testSecrets(t)
+	records := &recordedAudit{}
+	api := NewCoreReadAPI(db.GetDB(), secrets, records)
+	servers := NewMCPServerRepo(db.GetDB(), secrets)
+	ou, other := newOrg(t), newOrg(t)
+	key := "Bearer mcp-key"
+	created, err := servers.Create(ctx, ou, MCPServerInput{
+		Handle: "weather", DisplayName: "Weather", Description: "Forecasts",
+		Upstream:     models.MCPServerUpstream{URL: "https://mcp.example.com/mcp", Auth: &models.MCPServerAuth{Type: "api-key", Header: "Authorization", Value: &key}},
+		SpecVersions: []string{"2025-06-18"},
+		Tools:        []byte(`[{"name":"forecast"}]`),
+	})
+	require.NoError(t, err)
+	_, err = servers.Create(ctx, ou, MCPServerInput{
+		Handle: "open", DisplayName: "Open", Upstream: models.MCPServerUpstream{URL: "https://open.example.com/mcp"},
+	})
+	require.NoError(t, err)
+
+	got, err := api.GetMCPServer(ctx, ou, "weather")
+	require.NoError(t, err)
+	assert.Equal(t, created.UUID, got.ID)
+	assert.Equal(t, "Forecasts", got.Description)
+	assert.Equal(t, "https://mcp.example.com/mcp", got.Upstream.URL)
+	assert.Equal(t, "api-key", got.Upstream.AuthType)
+	assert.Equal(t, "Authorization", got.Upstream.AuthHeader)
+	assert.Equal(t, modkit.CredentialRef{OrgID: ou, Kind: modkit.ResourceMCPServer, ID: created.UUID}, got.Upstream.Credential)
+	assert.Equal(t, []string{"2025-06-18"}, got.SpecVersions)
+	assert.JSONEq(t, `[{"name":"forecast"}]`, string(got.Tools))
+
+	byID, err := api.GetMCPServerByID(ctx, ou, created.UUID)
+	require.NoError(t, err)
+	assert.Equal(t, got, byID)
+	all, err := api.ListMCPServers(ctx, ou)
+	require.NoError(t, err)
+	require.Len(t, all, 2)
+	assert.Equal(t, got, all[0])
+	assert.True(t, all[1].Upstream.Credential.IsZero(), "a server without auth has no credential")
+
+	value, err := api.ReadCredential(ctx, got.Upstream.Credential)
+	require.NoError(t, err)
+	assert.Equal(t, key, value)
+	require.Len(t, records.events, 1, "the read is recorded")
+	assert.Equal(t, "mcp_server:credential_read", string(records.events[0].Action))
+	assert.Equal(t, "weather", records.events[0].ResourceName)
+
+	_, err = api.ReadCredential(ctx, all[1].Upstream.Credential)
+	assert.ErrorIs(t, err, modkit.ErrNotFound)
+	noCredential := got.Upstream.Credential
+	noCredential.ID = all[1].ID
+	_, err = api.ReadCredential(ctx, noCredential)
+	assert.ErrorIs(t, err, modkit.ErrNotFound, "a server without a credential")
+	foreignRef := got.Upstream.Credential
+	foreignRef.OrgID = other
+	_, err = api.ReadCredential(ctx, foreignRef)
+	assert.ErrorIs(t, err, modkit.ErrNotFound, "the credential under another organization")
+	_, err = api.ReadCredential(modkit.WithOrgID(ctx, other), got.Upstream.Credential)
+	assert.ErrorIs(t, err, modkit.ErrNotFound, "a request of another organization")
+	_, err = api.GetMCPServer(ctx, other, "weather")
+	assert.ErrorIs(t, err, modkit.ErrNotFound, "another organization's server")
+	_, err = api.GetMCPServerByID(ctx, ou, "not-a-uuid")
+	assert.ErrorIs(t, err, modkit.ErrNotFound)
+	theirs, err := api.ListMCPServers(ctx, other)
+	require.NoError(t, err)
+	assert.Empty(t, theirs)
+}
+
+// recordedAudit keeps the audit records written through it.
+type recordedAudit struct{ events []audit.Event }
+
+func (r *recordedAudit) Record(_ context.Context, e audit.Event) { r.events = append(r.events, e) }
+
+func (r *recordedAudit) RecordSync(_ context.Context, e audit.Event) error {
+	r.events = append(r.events, e)
+	return nil
+}
+
+func (r *recordedAudit) Close(context.Context) error { return nil }

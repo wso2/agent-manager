@@ -28,6 +28,8 @@ type Toolsets struct {
 	ProjectToolset     ProjectToolsetHandler
 	AgentToolset       AgentToolsetHandler
 	EnvironmentToolset EnvironmentToolsetHandler
+	LLMProviderToolset LLMProviderToolsetHandler
+	MCPServerToolset   MCPServerToolsetHandler
 	// Modules lists the tools of the active modules, served beside these.
 	Modules ModuleToolSource
 }
@@ -47,4 +49,14 @@ type AgentToolsetHandler interface {
 type EnvironmentToolsetHandler interface {
 	ListEnvironments(ctx context.Context, ouID string, limit int32, offset int32) (*models.EnvironmentListResponse, error)
 	GetEnvironment(ctx context.Context, ouID string, envName string) (*models.GatewayEnvironmentResponse, error)
+}
+
+type LLMProviderToolsetHandler interface {
+	ListLLMProviders(ctx context.Context, ouID string, limit, offset int32) ([]*models.LLMProviderResponse, int32, error)
+	GetLLMProvider(ctx context.Context, ouID, handle string) (*models.LLMProviderResponse, error)
+}
+
+type MCPServerToolsetHandler interface {
+	ListMCPServers(ctx context.Context, ouID string, limit, offset int32) ([]*models.MCPServerResponse, int32, error)
+	GetMCPServer(ctx context.Context, ouID, handle string) (*models.MCPServerResponse, error)
 }

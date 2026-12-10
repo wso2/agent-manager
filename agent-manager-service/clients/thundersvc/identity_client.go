@@ -1073,7 +1073,7 @@ func (c *thunderClient) ListAMPPermissions(ctx context.Context) ([]ThunderPermis
 			}
 			for _, child := range children {
 				// Permission names leave out the amp anchor: "org:read",
-				// "ai_gateway:llm_provider:read".
+				// "ai_gateway:llm_proxy:read".
 				path := child.Handle
 				if parent.path != "" && parent.path != rbac.ResourceServer {
 					path = parent.path + ":" + child.Handle

@@ -28,8 +28,8 @@ import {
 import type { PageMetadata } from "@agent-management-platform/types";
 
 export const metaData: PageMetadata = {
-  title: "MCP Servers",
-  description: "A page component for MCP Server management",
+  title: "MCP Proxies",
+  description: "MCP proxies: MCP servers served through the AI Gateway",
   icon: MCPLogo,
   path: "/mcp-proxies",
   component: MCPProxiesOrganization,

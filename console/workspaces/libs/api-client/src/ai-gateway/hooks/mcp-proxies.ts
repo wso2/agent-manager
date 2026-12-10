@@ -21,15 +21,12 @@ import { useAuthHooks } from "@agent-management-platform/auth";
 import type {
   CreateMCPProxyPathParams,
   DeleteMCPProxyPathParams,
-  FetchMCPProxyServerInfoPathParams,
   GetMCPProxyPathParams,
   GetProjectMCPProxyPathParams,
   ListMCPProxiesPathParams,
   ListMCPProxiesQuery,
   MCPProxy,
   MCPProxyListResponse,
-  MCPServerInfoFetchRequest,
-  MCPServerInfoFetchResponse,
   ProjectMCPProxy,
   UpdateMCPProxyPathParams,
 } from "@agent-management-platform/types";
@@ -37,15 +34,16 @@ import {
   createMCPProxy,
   deleteMCPProxy,
   documentFromProxy,
-  fetchMCPProxyServerInfo,
   getMCPProxy,
   getProjectMCPProxy,
+  hydrateProxyFromServer,
   listMCPProxies,
   proxyFromDocument,
   proxyListFromDocuments,
   updateDocumentFromProxy,
   updateMCPProxy,
 } from "../apis/mcp-proxies";
+import { getMCPServer, mcpServerFromDocument } from "../../acp-core/apis/mcp-servers";
 import { useApiMutation, useApiQuery } from "../../shared/react-query-notifications";
 import { useUIModulePresent } from "../../shared/useUIModulePresent";
 
@@ -70,7 +68,7 @@ export function useCreateMCPProxy() {
     unknown,
     { params: CreateMCPProxyPathParams; body: MCPProxy }
   >({
-    action: { verb: "create", target: "mcp server" },
+    action: { verb: "create", target: "mcp proxy" },
     mutationFn: ({ params, body }) =>
       createMCPProxy(params, documentFromProxy(body), getToken).then(proxyFromDocument),
     onSuccess: () => {
@@ -79,12 +77,30 @@ export function useCreateMCPProxy() {
   });
 }
 
+/**
+ * The proxy, each endpoint carrying (read only) the upstream, capabilities and MCP versions of
+ * the MCP server it fronts.
+ */
 export function useGetMCPProxy(params: GetMCPProxyPathParams) {
   const gatewayPresent = useUIModulePresent("ai-gateway");
   const { getToken } = useAuthHooks();
   return useApiQuery<MCPProxy>({
     queryKey: ["mcp-proxy", params],
-    queryFn: () => getMCPProxy(params, getToken).then(proxyFromDocument),
+    queryFn: async () => {
+      const proxy = proxyFromDocument(await getMCPProxy(params, getToken));
+      if (!proxy.mcpServer) return proxy;
+      // The proxy is readable without its server (mcp_proxy:read alone, or a transient
+      // failure): serve it as it is, and say its server could not be read.
+      try {
+        const server = await getMCPServer(
+          { orgName: params.orgName, mcpServerId: proxy.mcpServer },
+          getToken,
+        );
+        return hydrateProxyFromServer(proxy, mcpServerFromDocument(server));
+      } catch {
+        return { ...proxy, mcpServerUnreadable: true };
+      }
+    },
     enabled: gatewayPresent && !!params.orgName && !!params.proxyId,
   });
 }
@@ -108,7 +124,7 @@ export function useUpdateMCPProxy() {
     unknown,
     { params: UpdateMCPProxyPathParams; body: MCPProxy }
   >({
-    action: { verb: "update", target: "mcp server" },
+    action: { verb: "update", target: "mcp proxy" },
     mutationFn: ({ params, body }) =>
       updateMCPProxy(params, updateDocumentFromProxy(params.proxyId, body), getToken)
         .then(proxyFromDocument),
@@ -123,28 +139,10 @@ export function useDeleteMCPProxy() {
   const { getToken } = useAuthHooks();
   const queryClient = useQueryClient();
   return useApiMutation<void, unknown, DeleteMCPProxyPathParams>({
-    action: { verb: "delete", target: "mcp server" },
+    action: { verb: "delete", target: "mcp proxy" },
     mutationFn: (params) => deleteMCPProxy(params, getToken),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["mcp-proxies"] });
     },
-  });
-}
-
-export function useFetchMCPProxyServerInfo() {
-  const { getToken } = useAuthHooks();
-  return useApiMutation<
-    MCPServerInfoFetchResponse,
-    unknown,
-    {
-      params: FetchMCPProxyServerInfoPathParams;
-      body: MCPServerInfoFetchRequest;
-      // Aborts the probe, so a superseded one frees its server-side slot.
-      signal?: AbortSignal;
-    }
-  >({
-    mutationFn: ({ params, body, signal }) =>
-      fetchMCPProxyServerInfo(params, body, getToken, signal),
-    showSuccess: false,
   });
 }

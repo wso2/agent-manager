@@ -214,8 +214,8 @@ func projectFinalizeCanRefuse(t *testing.T, d database) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var refuse atomic.Bool
-	m := &testModule{manifest: manifest("t-proj"), start: func(rt modkit.Runtime) error {
-		rt.Hook(modkit.ResourceProject, modkit.Finalize, func(_ context.Context, req modkit.HookRequest) error {
+	m := &withDeleteHooks{testModule: testModule{manifest: manifest("t-proj")}, hooks: func(h modkit.Hooks) {
+		h.OnDelete(modkit.ResourceProject, modkit.Finalize, func(_ context.Context, req modkit.HookRequest) error {
 			// A write the refusal must undo.
 			if err := req.Tx.Exec(`UPDATE schema_migrations SET checksum = checksum WHERE component = 'core'`).Error; err != nil {
 				return err
@@ -225,15 +225,14 @@ func projectFinalizeCanRefuse(t *testing.T, d database) {
 			}
 			return nil
 		})
-		return nil
 	}}
 	h, g := booted(t, ctx, d, []modkit.Module{m})
-	installAll(t, h, "t-proj")
+	installAll(t, h)
 	req := modkit.HookRequest{Action: modkit.ActionDelete, ID: uuid.NewString()}
 
 	refuse.Store(true)
 	err := inTx(g, func(tx *gorm.DB) error {
-		return h.Begin(ctx, modkit.ResourceProject).Run(ctx, tx, modkit.Finalize, req, nil)
+		return h.Begin(ctx, modkit.ResourceProject).Run(ctx, tx, modkit.Finalize, req)
 	})
 	var refused *modkit.Error
 	require.ErrorAs(t, err, &refused, "a project finalize hook's error rolls the delete back")
@@ -241,7 +240,7 @@ func projectFinalizeCanRefuse(t *testing.T, d database) {
 
 	refuse.Store(false)
 	require.NoError(t, inTx(g, func(tx *gorm.DB) error {
-		return h.Begin(ctx, modkit.ResourceProject).Run(ctx, tx, modkit.Finalize, req, nil)
+		return h.Begin(ctx, modkit.ResourceProject).Run(ctx, tx, modkit.Finalize, req)
 	}))
 }
 
@@ -411,8 +410,6 @@ func TestRegistrationsThatFailActivationG1(t *testing.T) {
 		"tool with a bad schema": func(rt modkit.Runtime) {
 			rt.MCPTool(modkit.MCPTool{Name: "t_x", Description: "x", InputSchema: json.RawMessage(`[]`)}, "p", tool)
 		},
-		"validate hook on a project": func(rt modkit.Runtime) { rt.Hook(modkit.ResourceProject, modkit.Validate, nil) },
-		"apply hook on a project":    func(rt modkit.Runtime) { rt.Hook(modkit.ResourceProject, modkit.Apply, nil) },
 		"internal-at outside the internal API": func(rt modkit.Runtime) {
 			rt.HandleInternalAt(http.MethodGet, "/api/v1/x", ok)
 		},

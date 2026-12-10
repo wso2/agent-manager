@@ -459,7 +459,7 @@ export function CreateScopeDrawer({
                 ))
               )}
               <Typography variant="caption" color="text.secondary">
-                Roles to grant this scope to, per environment this MCP Server is
+                Roles to grant this scope to, per environment this MCP proxy is
                 deployed to.
               </Typography>
             </Stack>

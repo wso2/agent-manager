@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -26,7 +26,14 @@ vi.setConfig({ testTimeout: 30000 });
 
 const hoisted = vi.hoisted(() => ({
   create: { mutateAsync: vi.fn(), isPending: false },
-  fetchInfo: { mutateAsync: vi.fn(), isPending: false },
+  servers: {
+    data: {
+      servers: [
+        { id: "github", name: "GitHub Server", upstream: { url: "https://mcp.example.com/mcp" } },
+      ],
+      total: 1,
+    },
+  },
   environments: { data: [] as unknown[] },
   gateways: { data: { gateways: [] as unknown[] }, isLoading: false, error: null },
   pushSnackBar: vi.fn(),
@@ -36,7 +43,7 @@ vi.mock("@agent-management-platform/api-client", async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
   useCreateMCPProxy: () => hoisted.create,
   useListEnvironments: () => hoisted.environments,
-  useFetchMCPProxyServerInfo: () => hoisted.fetchInfo,
+  useListMCPServers: () => hoisted.servers,
   useListGateways: () => hoisted.gateways,
 }));
 vi.mock("@agent-management-platform/feature-management", async (orig) => ({
@@ -74,24 +81,29 @@ const renderForm = () =>
     </MemoryRouter>,
   );
 
-const ENDPOINT_URL = "https://mcp.example.com/mcp";
-const serverInfo = {
-  serverInfo: { name: "GitHub Server", version: "2.0.0" },
-  tools: [{ name: "search_repos", description: "Search repositories" }],
-  resources: [],
-  prompts: [],
-  supportedVersions: ["2025-06-18"],
+const chooseServer = (name: string) => {
+  fireEvent.mouseDown(screen.getByRole("combobox"));
+  fireEvent.click(within(screen.getByRole("listbox")).getByRole("option", { name }));
 };
 
-const typeEndpointUrl = (url: string) =>
-  fireEvent.change(screen.getByLabelText("MCP Server Endpoint URL"), {
-    target: { value: url },
-  });
+const addEndpoint = async () => {
+  fireEvent.click(screen.getByRole("button", { name: "Add endpoint" }));
+  const addButton = await screen.findByRole("button", { name: "Add endpoint" });
+  await waitFor(() => expect(addButton).toBeEnabled(), { timeout: 8000 });
+  fireEvent.click(addButton);
+};
 
 beforeEach(() => {
   onCancel.mockReset();
+  hoisted.servers = {
+    data: {
+      servers: [
+        { id: "github", name: "GitHub Server", upstream: { url: "https://mcp.example.com/mcp" } },
+      ],
+      total: 1,
+    },
+  };
   hoisted.create.mutateAsync.mockReset().mockResolvedValue({});
-  hoisted.fetchInfo.mutateAsync.mockReset().mockResolvedValue(serverInfo);
   hoisted.pushSnackBar.mockReset();
   hoisted.environments = {
     data: [{ id: "env-dev", name: "dev", displayName: "Development" }],
@@ -164,176 +176,75 @@ describe("AddMCPProxyForm", () => {
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
-  it("fetches the server, adds the endpoint and creates the proxy", async () => {
+  it("creates a proxy that fronts the chosen MCP server", async () => {
     renderForm();
+    expect(screen.getByRole("button", { name: "Create" })).toBeDisabled();
 
-    fireEvent.click(screen.getByRole("button", { name: "Add endpoint" }));
-    typeEndpointUrl(ENDPOINT_URL);
-
-    await waitFor(
-      () =>
-        expect(hoisted.fetchInfo.mutateAsync).toHaveBeenCalledWith(
-          expect.objectContaining({
-            params: { orgName: "acme" },
-            body: { url: ENDPOINT_URL },
-          }),
-        ),
-      { timeout: 8000 },
-    );
-    expect(await screen.findByText("GitHub Server")).toBeInTheDocument();
-    expect(screen.getByText("v2.0.0")).toBeInTheDocument();
-
-    const addButton = screen.getByRole("button", { name: "Add endpoint" });
-    await waitFor(() => expect(addButton).toBeEnabled());
-    fireEvent.click(addButton);
-
-    // The new endpoint row, and the proxy fields seeded from the server info.
-    expect(await screen.findByText(ENDPOINT_URL)).toBeInTheDocument();
-    expect(screen.getByText("1 tools · 0 resources · 0 prompts")).toBeInTheDocument();
+    chooseServer("GitHub Server");
+    // The proxy fields are seeded from the server.
     expect(screen.getByLabelText("Name")).toHaveValue("GitHub Server");
-    expect(screen.getByLabelText("Version")).toHaveValue("2.0.0");
     expect(screen.getByLabelText("Handle")).toHaveValue("github-server");
+
+    await addEndpoint();
+    // No URL, credential or tools on an endpoint: they are the server's.
+    expect(screen.queryByLabelText("MCP Server Endpoint URL")).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText("Description (optional)"), {
       target: { value: "  Code tools  " },
     });
     fireEvent.click(screen.getByRole("button", { name: "Create" }));
 
-    await waitFor(() =>
-      expect(hoisted.create.mutateAsync).toHaveBeenCalledTimes(1),
-    );
+    await waitFor(() => expect(hoisted.create.mutateAsync).toHaveBeenCalledTimes(1));
     expect(hoisted.create.mutateAsync).toHaveBeenCalledWith({
       params: { orgName: "acme" },
       body: {
         id: "github-server",
         name: "GitHub Server",
-        version: "2.0.0",
+        version: "1.0.0",
         description: "Code tools",
         context: "/default/github-server",
+        mcpServer: "github",
         endpoints: [
-          expect.objectContaining({
-            id: "github-server",
+          {
+            id: "endpoint-1",
             name: undefined,
-            upstream: { main: { url: ENDPOINT_URL, auth: undefined } },
-            capabilities: {
-              tools: serverInfo.tools,
-              resources: [],
-              prompts: [],
-            },
-            mcpSpecVersions: ["2025-06-18"],
+            resilience: undefined,
+            policies: undefined,
             security: {
               enabled: true,
               apiKey: { enabled: true, key: "X-API-Key", in: "header" },
             },
             gateways: ["dev-gw"],
-          }),
+          },
         ],
       },
     });
-    expect(await screen.findByTestId("location")).toHaveTextContent(
-      "/org/acme/mcp-proxies",
-    );
+    expect(await screen.findByTestId("location")).toHaveTextContent("/org/acme/mcp-proxies");
+  });
+
+  it("keeps Create disabled until a server is chosen", async () => {
+    renderForm();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Docs" } });
+    await addEndpoint();
+    expect(screen.getByRole("button", { name: "Create" })).toBeDisabled();
+    chooseServer("GitHub Server");
+    expect(screen.getByRole("button", { name: "Create" })).toBeEnabled();
+  });
+
+  it("says when no MCP server is registered", () => {
+    hoisted.servers = { data: { servers: [], total: 0 } };
+    renderForm();
+    expect(screen.getByText(/No MCP servers are registered yet/)).toBeInTheDocument();
   });
 
   it("removes an added endpoint", async () => {
     renderForm();
-
-    fireEvent.click(screen.getByRole("button", { name: "Add endpoint" }));
-    typeEndpointUrl(ENDPOINT_URL);
-    const addButton = await screen.findByRole("button", { name: "Add endpoint" });
-    await waitFor(() => expect(addButton).toBeEnabled(), { timeout: 8000 });
-    fireEvent.click(addButton);
+    await addEndpoint();
 
     fireEvent.click(await screen.findByRole("button", { name: "Remove endpoint" }));
 
     expect(screen.getByText("No endpoints added yet.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Create" })).toBeDisabled();
-  });
-
-  it("rejects an invalid endpoint URL without fetching", async () => {
-    renderForm();
-
-    fireEvent.click(screen.getByRole("button", { name: "Add endpoint" }));
-    typeEndpointUrl("not a url");
-
-    expect(
-      await screen.findByText(
-        "Enter a valid MCP Server endpoint URL.",
-        undefined,
-        { timeout: 8000 },
-      ),
-    ).toBeInTheDocument();
-    expect(hoisted.fetchInfo.mutateAsync).not.toHaveBeenCalled();
-  });
-
-  it("asks for credentials when the server answers unauthorized", async () => {
-    hoisted.fetchInfo.mutateAsync.mockRejectedValue({ code: "UNAUTHORIZED" });
-    renderForm();
-
-    fireEvent.click(screen.getByRole("button", { name: "Add endpoint" }));
-    typeEndpointUrl(ENDPOINT_URL);
-
-    expect(
-      await screen.findByText(
-        "This server requires authentication. Enter the credentials above.",
-        undefined,
-        { timeout: 8000 },
-      ),
-    ).toBeInTheDocument();
-  });
-
-  it("reports other fetch failures in a snackbar", async () => {
-    hoisted.fetchInfo.mutateAsync.mockRejectedValue(new Error("upstream down"));
-    renderForm();
-
-    fireEvent.click(screen.getByRole("button", { name: "Add endpoint" }));
-    typeEndpointUrl(ENDPOINT_URL);
-
-    await waitFor(
-      () =>
-        expect(hoisted.pushSnackBar).toHaveBeenCalledWith({
-          message: "upstream down",
-          type: "error",
-        }),
-      { timeout: 8000 },
-    );
-  });
-
-  it("sends the auth header with the fetch and requires both key and value", async () => {
-    renderForm();
-
-    fireEvent.click(screen.getByRole("button", { name: "Add endpoint" }));
-    fireEvent.click(screen.getByText("Advanced Configurations"));
-    fireEvent.change(screen.getByPlaceholderText("Key"), {
-      target: { value: "Authorization" },
-    });
-    typeEndpointUrl(ENDPOINT_URL);
-
-    expect(
-      await screen.findByText(
-        "Enter both an authentication header and value.",
-        undefined,
-        { timeout: 8000 },
-      ),
-    ).toBeInTheDocument();
-    expect(hoisted.fetchInfo.mutateAsync).not.toHaveBeenCalled();
-
-    fireEvent.change(screen.getByPlaceholderText("Value"), {
-      target: { value: "Bearer abc" },
-    });
-
-    await waitFor(
-      () =>
-        expect(hoisted.fetchInfo.mutateAsync).toHaveBeenCalledWith(
-          expect.objectContaining({
-            body: {
-              url: ENDPOINT_URL,
-              auth: { type: "api-key", header: "Authorization", value: "Bearer abc" },
-            },
-          }),
-        ),
-      { timeout: 8000 },
-    );
   });
 
   it("disables Add endpoint when no environment exists", () => {

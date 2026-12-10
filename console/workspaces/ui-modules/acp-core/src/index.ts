@@ -32,13 +32,15 @@ import { addNewProjectPlugin } from "@agent-management-platform/add-new-project/
 import { addNewAgentPlugin } from "@agent-management-platform/add-new-agent/plugin";
 import { settingsPlugin } from "@agent-management-platform/settings/plugin";
 import { externalAgentPlugin } from "@agent-management-platform/external-agent/plugin";
+import { llmProvidersPlugin } from "@agent-management-platform/llm-providers/plugin";
+import { mcpServersPlugin } from "@agent-management-platform/mcp-servers/plugin";
 
 export const acpCoreModule: UIModuleManifest = {
   id: "acp-core",
   name: "ACP Core",
   description:
     "Overview, project and agent listings, create flows (including externally-hosted " +
-    "agents), settings and events.",
+    "agents), LLM providers, MCP servers, settings and events.",
   apiVersion: PLUGIN_API_VERSION,
   // Always on: the server's UI manifest gates the other modules only.
   core: true,
@@ -49,5 +51,7 @@ export const acpCoreModule: UIModuleManifest = {
     addNewAgentPlugin,
     settingsPlugin,
     externalAgentPlugin,
+    llmProvidersPlugin,
+    mcpServersPlugin,
   ],
 };

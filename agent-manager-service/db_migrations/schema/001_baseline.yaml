@@ -95,6 +95,69 @@ tables:
       - "status IN ('pending', 'in_progress', 'completed', 'failed')"
     indexes: [[status, next_retry_at]]
 
+  # --- LLM provider templates -----------------------------------------------------------------
+
+  # An organization's own templates. The built-in ones ship with the server and are not stored.
+  - name: llm_provider_templates
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: handle, type: text, size: 255}
+      - {name: display_name, type: text, size: 255}
+      - {name: description, type: text, size: 1024, nullable: true}
+      - {name: metadata, type: json, nullable: true}
+      - {name: created_by, type: text, size: 255, nullable: true}
+      - {name: created_at, type: time}
+      - {name: updated_at, type: time}
+    primary_key: [id]
+    unique: [[org_id, handle]]
+
+  # An LLM provider: its upstream endpoints (main and sandbox), whose credentials are secrets owned by the provider
+  # (owner_kind llm_provider) and named in upstream by id, and the models it serves.
+  - name: llm_providers
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: handle, type: text, size: 255}
+      - {name: display_name, type: text, size: 255}
+      - {name: description, type: text, size: 1024, nullable: true}
+      - {name: template_handle, type: text, size: 255}
+      - {name: upstream, type: json}
+      - {name: model_providers, type: json, nullable: true}
+      - {name: openapi, type: longtext, nullable: true}
+      - {name: created_by, type: text, size: 255, nullable: true}
+      - {name: created_at, type: time}
+      - {name: updated_at, type: time}
+    primary_key: [id]
+    unique: [[org_id, handle]]
+    indexes: [[org_id, template_handle]]
+
+  # --- MCP servers -------------------------------------------------------------------------
+
+  # An MCP server: its upstream URL and auth, whose credential is a secret owned by the server (owner_kind
+  # mcp_server), and what it offers, as fetch-server-info discovered it.
+  - name: mcp_servers
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: handle, type: text, size: 255}
+      - {name: display_name, type: text, size: 255}
+      - {name: description, type: text, size: 1024, nullable: true}
+      - {name: url, type: text, size: 2048}
+      - {name: auth_type, type: text, size: 32, nullable: true}
+      - {name: auth_header, type: text, size: 255, nullable: true}
+      - {name: secret_id, type: id, nullable: true}
+      - {name: spec_versions, type: json, nullable: true}
+      - {name: tools, type: json, nullable: true}
+      - {name: prompts, type: json, nullable: true}
+      - {name: resources, type: json, nullable: true}
+      - {name: server_info, type: json, nullable: true}
+      - {name: created_by, type: text, size: 255, nullable: true}
+      - {name: created_at, type: time}
+      - {name: updated_at, type: time}
+    primary_key: [id]
+    unique: [[org_id, handle]]
+
   # --- Secrets ------------------------------------------------------------------------------
 
   - name: secrets

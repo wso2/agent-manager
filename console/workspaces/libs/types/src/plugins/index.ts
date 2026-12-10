@@ -325,6 +325,38 @@ export interface PluginAgentTypeContribution extends PluginContributionBase {
 }
 
 /**
+ * A tab a module adds to a page another module owns, for example the AI Gateway's
+ * Deployment tab on an LLM provider. The page names its tab slots in PLUGIN_PAGE_TABS and
+ * decides the props each tab gets. While the tab's plugin is off (its module is not on),
+ * the tab stays on the page, locked, and says what to turn on, to the users its hooks let
+ * see it. Tabs sit after the page's own, in `order`.
+ */
+export interface PluginPageTabContribution extends PluginContributionBase {
+  type: "page-tab";
+  /** The page's tab slot, a PLUGIN_PAGE_TABS value. */
+  page: string;
+  label: string;
+  load: PluginComponentLoader;
+  /** Sort key among the page's contributed tabs; lower comes first. Defaults to 0. */
+  order?: number;
+}
+
+/** Pages that take tabs from other modules (`page-tab` contributions). */
+export const PLUGIN_PAGE_TABS = {
+  /** An LLM provider's page. Props: LLMProviderTabProps. */
+  llmProvider: "llm-provider",
+} as const;
+
+/** What an LLM provider's contributed tabs receive. */
+export interface LLMProviderTabProps {
+  orgName: string;
+  /** The provider's handle or UUID, as in the URL. */
+  providerId: string;
+  /** Opens another of the page's tabs, by its contribution id or the page's own tab id. */
+  onSelectTab?: (tabId: string) => void;
+}
+
+/**
  * Mount points a plugin's `panel` can target, besides the shell's own layout
  * slots. Pages read panels with useExternalComponentModulesByMountPoint.
  */
@@ -336,6 +368,11 @@ export const PLUGIN_MOUNT_POINTS = {
    * `width: "half"` panels pair up. Props: AgentOverviewPanelProps.
    */
   agentOverviewEnvironment: "agent-overview-environment",
+  /**
+   * An LLM provider's Overview tab, below the provider's own details: what a module adds
+   * about the provider (e.g. where the gateway serves it). Props: LLMProviderTabProps.
+   */
+  llmProviderOverview: "llm-provider-overview",
   /** The side column of a project's overview. Props: ProjectOverviewPanelProps. */
   projectOverviewSide: "project-overview-side",
   /**
@@ -352,7 +389,8 @@ export type PluginContribution =
   | PluginAgentTabContribution
   | PluginPanelContribution
   | PluginAgentTypeContribution
-  | PluginResourceSummaryContribution;
+  | PluginResourceSummaryContribution
+  | PluginPageTabContribution;
 
 export interface PluginManifest {
   /** Stable id, used in the runtime config to disable the plugin. */

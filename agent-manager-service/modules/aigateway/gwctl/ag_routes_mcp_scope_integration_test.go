@@ -29,18 +29,14 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 )
 
-// agCreateToolProxy creates an MCP proxy whose endpoint discovered tools, with
-// identity security when identity is set.
+// agCreateToolProxy creates an MCP proxy fronting an MCP server that lists tools, with identity security when
+// identity is set.
 func agCreateToolProxy(t *testing.T, a *routeAPI, handle string, identity bool, tools ...string) {
 	t.Helper()
+	agCreateServer(t, a, handle, tools...)
 	body := agMCPProxyBody(handle, agGatewayIn(t, a, a.defaultEnv().String()))
-	ep := body["spec"].(map[string]any)["endpoints"].([]any)[0].(map[string]any)
-	discovered := make([]any, 0, len(tools))
-	for _, tl := range tools {
-		discovered = append(discovered, map[string]any{"name": tl})
-	}
-	ep["capabilities"] = map[string]any{"tools": discovered}
 	if identity {
+		ep := body["spec"].(map[string]any)["endpoints"].([]any)[0].(map[string]any)
 		ep["security"] = map[string]any{"enabled": true, "identity": map[string]any{"enabled": true}}
 	}
 	expect(t, a.do(http.MethodPost, "/mcp-proxies", body), http.StatusCreated)

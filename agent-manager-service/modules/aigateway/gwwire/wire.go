@@ -23,7 +23,7 @@ import (
 
 var repositoryProviderSet = wire.NewSet(
 	ProvideGatewayRepository,
-	ProvideLLMProviderTemplateRepository,
+	gwrepo.NewLLMProviderTemplateConfigRepo,
 	ProvideLLMProviderRepository,
 	ProvideLLMProxyRepository,
 	ProvideMCPProxyRepository,
@@ -55,7 +55,7 @@ var serviceProviderSet = wire.NewSet(
 	gwsvc.NewA2AProxyService,
 	ProvideA2AProxyHooks,
 	ProvidePlatformGatewayService,
-	gwsvc.NewLLMProviderTemplateService,
+	gwsvc.NewLLMProviderTemplateConfigService,
 	gwsvc.NewLLMProviderService,
 	gwsvc.NewLLMProxyService,
 	gwsvc.NewLLMProviderDeploymentService,
@@ -80,7 +80,6 @@ var serviceProviderSet = wire.NewSet(
 	gwsvc.NewGatewayInternalAPIService,
 	gwsvc.NewCatalogService,
 	gwsvc.NewAgentConfigurationService,
-	gwsvc.NewLLMTemplateStore,
 	gwsvc.NewAIApplicationService,
 	gwsvc.NewAgentGatewayService,
 )
@@ -239,20 +238,16 @@ func ProvideGatewayRepository(db *gorm.DB) gwrepo.GatewayRepository {
 	return gwrepo.NewGatewayRepo(db)
 }
 
-func ProvideLLMProviderTemplateRepository(db *gorm.DB) gwrepo.LLMProviderTemplateRepository {
-	return gwrepo.NewLLMProviderTemplateRepo(db)
-}
-
-func ProvideLLMProviderRepository(db *gorm.DB, secrets modkit.Secrets) gwrepo.LLMProviderRepository {
-	return gwrepo.NewLLMProviderRepo(db, secrets)
+func ProvideLLMProviderRepository(db *gorm.DB, core modkit.CoreAPI) gwrepo.LLMProviderRepository {
+	return gwrepo.NewLLMProviderRepo(db, core)
 }
 
 func ProvideLLMProxyRepository(db *gorm.DB, secrets modkit.Secrets) gwrepo.LLMProxyRepository {
 	return gwrepo.NewLLMProxyRepo(db, secrets)
 }
 
-func ProvideMCPProxyRepository(db *gorm.DB, core modkit.CoreAPI, secrets modkit.Secrets) gwrepo.MCPProxyRepository {
-	return gwrepo.NewMCPProxyRepo(db, core, secrets)
+func ProvideMCPProxyRepository(db *gorm.DB, core modkit.CoreAPI) gwrepo.MCPProxyRepository {
+	return gwrepo.NewMCPProxyRepo(db, core)
 }
 
 func ProvideDeploymentRepository(db *gorm.DB) gwrepo.DeploymentRepository {

@@ -26,7 +26,7 @@ import { AddMCPProxyForm } from "./subComponents/AddMCPProxyForm";
 export const AddMCPProxyOrganization = () => {
   const { orgId } = useParams<{ orgId: string }>();
   const navigate = useNavigate();
-  const { canWrite } = useResourceAccess("mcp_server");
+  const { canWrite } = useResourceAccess("mcp_proxy");
   const backHref = useMemo(
     () =>
       generatePath(absoluteRouteMap.children.org.children.mcpProxies.path, {
@@ -41,9 +41,9 @@ export const AddMCPProxyOrganization = () => {
 
   return (
     <PageLayout
-      title="Register MCP Server"
+      title="Add MCP Proxy"
       backHref={backHref}
-      backLabel="Back to MCP server list"
+      backLabel="Back to MCP proxies"
       disableIcon
     >
       <AddMCPProxyForm onCancel={() => navigate(backHref)} />

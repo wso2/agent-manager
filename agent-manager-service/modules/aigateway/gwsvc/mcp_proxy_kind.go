@@ -27,6 +27,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/eventhub"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
@@ -64,7 +65,9 @@ func newMCPArtifact(
 // mcp_proxy_endpoint_environments and placed on the environment's egress gateway. MCP proxies are never
 // undeployed, only deleted. Gateways store each artifact under its UUID.
 type MCPProxyKind struct {
-	db             *gorm.DB
+	db *gorm.DB
+	// core reads the MCP server a proxy fronts, whose upstream decides where it may be placed.
+	core           modkit.CoreAPI
 	gatewayRepo    gwrepo.GatewayRepository
 	deploymentRepo gwrepo.DeploymentRepository
 	// plans and events send a deployment's subscriptions to its gateway once it serves it (AfterLive).
@@ -74,11 +77,11 @@ type MCPProxyKind struct {
 }
 
 // NewMCPProxyKind reads MCP proxies through the request's transaction when there is one.
-func NewMCPProxyKind(db *gorm.DB, gatewayRepo gwrepo.GatewayRepository, deploymentRepo gwrepo.DeploymentRepository,
-	plans *SubscriptionPlans, events *GatewayEventsService,
+func NewMCPProxyKind(db *gorm.DB, core modkit.CoreAPI, gatewayRepo gwrepo.GatewayRepository,
+	deploymentRepo gwrepo.DeploymentRepository, plans *SubscriptionPlans, events *GatewayEventsService,
 ) *MCPProxyKind {
 	return &MCPProxyKind{
-		db: db, gatewayRepo: gatewayRepo, deploymentRepo: deploymentRepo, plans: plans, events: events,
+		db: db, core: core, gatewayRepo: gatewayRepo, deploymentRepo: deploymentRepo, plans: plans, events: events,
 		load: func(ctx context.Context, a gwmodels.ArtifactRef) (*mcpArtifact, error) {
 			return loadMCPArtifact(ctx, gwtx.Or(ctx, db), a)
 		},
@@ -91,7 +94,7 @@ func loadMCPArtifact(ctx context.Context, tx *gorm.DB, artifact gwmodels.Artifac
 	if err := tx.Where("artifact_id = ?", artifact.ArtifactUUID).Take(&binding).Error; err != nil {
 		return nil, err
 	}
-	proxy, err := gwrepo.NewMCPProxyRepo(tx, nil, nil).GetByUUID(ctx, binding.MCPProxyUUID.String(), artifact.OUID)
+	proxy, err := gwrepo.NewMCPProxyRepo(tx, nil).GetByUUID(ctx, binding.MCPProxyUUID.String(), artifact.OUID)
 	if err != nil {
 		return nil, err
 	}
@@ -281,9 +284,10 @@ func (k *MCPProxyKind) isProjectScoped(ctx context.Context, record reconcile.Rec
 	return a.projectScoped, nil
 }
 
-// upstreamIsPublic re-runs the private-address check on the artifact's upstreams for a managed target. An
-// artifact that is gone passes: Render reports it. A project proxy's binding passes too: its upstream is the
-// in-cluster address AMS resolved from the project's own release binding, never a caller-supplied URL.
+// upstreamIsPublic re-runs the private-address check on the artifact's upstream, the MCP server's it fronts, for a
+// managed target. An artifact that is gone passes: Render reports it. A project proxy's binding passes too: its
+// upstream is the in-cluster address AMS resolved from the project's own release binding, never a caller-supplied
+// URL.
 func (k *MCPProxyKind) upstreamIsPublic(ctx context.Context, record reconcile.Record, gateway *gwmodels.Gateway) (bool, error) {
 	a, err := k.load(ctx, record.ArtifactRef)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -295,12 +299,22 @@ func (k *MCPProxyKind) upstreamIsPublic(ctx context.Context, record reconcile.Re
 	if a.projectScoped {
 		return true, nil
 	}
+	var urls []string
+	if id := a.deployable.MCPServerID; id != nil {
+		server, err := k.core.GetMCPServerByID(ctx, record.OUID, *id)
+		if err != nil {
+			return false, fmt.Errorf("read the MCP server %s the proxy fronts: %w", *id, err)
+		}
+		urls = append(urls, server.Upstream.URL)
+	}
 	upstream := a.deployable.Configuration.Upstream
 	for _, endpoint := range []*gwmodels.UpstreamEndpoint{upstream.Main, upstream.Sandbox} {
-		if endpoint == nil {
-			continue
+		if endpoint != nil {
+			urls = append(urls, endpoint.URL)
 		}
-		if err := ssrf.ValidateURL(ctx, strings.TrimSpace(endpoint.URL)); err != nil {
+	}
+	for _, url := range urls {
+		if err := ssrf.ValidateURL(ctx, strings.TrimSpace(url)); err != nil {
 			logger.GetLogger(ctx).Warn("Not placing MCP proxy on a managed gateway; its upstream is not public",
 				"ouID", record.OUID, "artifactUUID", record.ArtifactUUID, "environmentUUID", record.EnvironmentUUID,
 				"gatewayUUID", gateway.UUID, "error", err)

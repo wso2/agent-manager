@@ -207,8 +207,7 @@ type Module interface {
 	// the database, so turning a module off never skips its "in use" check or
 	// leaves its rows behind.
 	DeleteHooks(h Hooks)
-	// Start registers routes, hooks, event handlers, workers and
-	// capabilities. The core calls it once, at boot, on every replica, for a
+	// Start registers routes, event handlers, workers and capabilities. The core calls it once, at boot, on every replica, for a
 	// module that is on. It may seed small idempotent rows; work that must
 	// run once across replicas belongs in a worker (Runtime.Go) under a lease.
 	// An error stops the server.
@@ -240,46 +239,50 @@ type HealthReporter interface {
 	Health(ctx context.Context, rt Runtime) map[string]any
 }
 
-// Phase of a synchronous resource hook.
+// Phase of a delete hook.
 type Phase string
 
-// The hooks of one create, update or delete see the same set of active
-// modules and share one deadline, OperationTimeout; each hook also has at most
-// HookTimeout. Inside a transaction each hook runs in its own savepoint: if it
-// fails or runs out of time its writes are undone and the core's transaction
-// carries on. A hook that runs out of time is abandoned, not stopped: its
-// goroutine runs until it returns, but the transaction handle it was given
-// stops working.
+// The hooks of one delete see the same set of modules and share one deadline,
+// OperationTimeout; each hook also has at most HookTimeout. Inside a
+// transaction each hook runs in its own savepoint: if it fails or runs out of
+// time its writes are undone and the core's transaction carries on. A hook
+// that runs out of time is abandoned, not stopped: its goroutine runs until it
+// returns, but the transaction handle it was given stops working.
 const (
-	// Validate runs in start order and may refuse the change: an error
-	// rolls it back and fails the request (a modkit.Error carries its status
-	// and message to the caller; any other error is a 500). On create and
-	// update it runs inside the core transaction, before the write. On
-	// delete it runs before the core tears anything down, outside any
-	// transaction (Tx is nil), so it must only read: Publish and
-	// IssueCredential called with its ctx are refused.
+	// Validate runs in module name order and may refuse the delete: an error fails
+	// the request (a modkit.Error carries its status and message to the
+	// caller; any other error is a 500). It runs before the core tears
+	// anything down, outside any transaction (Tx is nil), so it must only
+	// read: Publish and IssueCredential called with its ctx are refused.
 	Validate Phase = "validate"
-	// Apply runs inside the core transaction after a create or update is
-	// written, in start order. An error rolls the change back.
-	Apply Phase = "apply"
 	// Finalize runs inside the core transaction that deletes a resource, in
-	// reverse start order, to clean up the module's own rows. On agents
+	// reverse module name order, to clean up the module's own rows. On agents
 	// and environments it cannot refuse the delete: an error is logged, and
 	// a delete is refused in Validate. On projects, which take no other hook,
 	// it is how a module refuses: an error rolls the delete back, as a
-	// foreign key from the module's rows would.
+	// foreign key from the module's rows would. On LLM provider templates,
+	// LLM providers and MCP servers an error rolls the delete back too, so a
+	// resource recreated under the handle never inherits rows the cleanup
+	// left.
 	Finalize Phase = "finalize"
 )
 
-// Resources that take hooks, and the actions they report. Projects take only
-// Finalize, on delete.
+// Resources that take delete hooks, and the action they report. Projects take
+// only Finalize.
 const (
 	ResourceAgent       = "agent"
 	ResourceEnvironment = "environment"
 	ResourceProject     = "project"
+	// ResourceLLMProviderTemplate is an organization's own LLM provider
+	// template; its ID is the template's id and Object carries its handle.
+	ResourceLLMProviderTemplate = "llm_provider_template"
+	// ResourceLLMProvider is an LLM provider; its ID is the provider's id
+	// and Object carries its handle and template.
+	ResourceLLMProvider = "llm_provider"
+	// ResourceMCPServer is an MCP server; its ID is the server's id and
+	// Object carries its handle.
+	ResourceMCPServer = "mcp_server"
 
-	ActionCreate = "create"
-	ActionUpdate = "update"
 	ActionDelete = "delete"
 )
 
@@ -291,17 +294,14 @@ const OperationTimeout = 10 * time.Second
 
 // HookRequest is passed to a hook.
 type HookRequest struct {
-	Resource string `json:"resource"` // ResourceAgent, ResourceEnvironment or ResourceProject
-	Action   string `json:"action"`   // ActionCreate, ActionUpdate or ActionDelete
+	Resource string `json:"resource"` // one of the Resource constants
+	Action   string `json:"action"`   // ActionDelete
 	OrgID    string `json:"orgId,omitempty"`
-	// ID is the resource id. It is empty in the validate phase of a create.
+	// ID is the resource id.
 	ID string `json:"id,omitempty"`
-	// Object is the resource as submitted (validate) or stored (apply, finalize).
+	// Object is the resource as stored.
 	Object map[string]any `json:"object,omitempty"`
-	// Extension is the part of the request body addressed to this module
-	// (body.extensions["<module>"]), or nil.
-	Extension json.RawMessage `json:"extension,omitempty"`
-	// Tx is the core transaction (nil in the validate phase of a delete). A
+	// Tx is the core transaction (nil in the validate phase). A
 	// hook writes its own tables through it, so its rows commit or roll back
 	// with the resource; Publish and IssueCredential called with the hook's
 	// ctx write through it too. Never use DB() inside a hook: on SQLite it
@@ -333,6 +333,15 @@ const (
 	EventAgentCreated       = "agent.created"
 	EventAgentDeleted       = "agent.deleted"
 	EventEnvironmentCreated = "environment.created"
+	// The LLM provider and MCP server events carry the resource as
+	// CoreAPI returns it (without credentials). They are raised in the
+	// transaction of the change.
+	EventLLMProviderCreated = "llm_provider.created"
+	EventLLMProviderUpdated = "llm_provider.updated"
+	EventLLMProviderDeleted = "llm_provider.deleted"
+	EventMCPServerCreated   = "mcp_server.created"
+	EventMCPServerUpdated   = "mcp_server.updated"
+	EventMCPServerDeleted   = "mcp_server.deleted"
 )
 
 // Event is an asynchronous notification.
@@ -402,6 +411,87 @@ type Environment struct {
 	CreatedAt    time.Time `json:"createdAt"`
 }
 
+// LLMProviderTemplate is an LLM provider template: one of the built-in ones
+// every organization has, or the organization's own. A provider on it starts
+// with its upstream URL and authentication.
+type LLMProviderTemplate struct {
+	Handle      string `json:"handle"`
+	DisplayName string `json:"displayName"`
+	Description string `json:"description,omitempty"`
+	// BuiltIn templates ship with the server and are read-only.
+	BuiltIn         bool   `json:"builtIn"`
+	EndpointURL     string `json:"endpointUrl,omitempty"`
+	AuthType        string `json:"authType,omitempty"`
+	AuthHeader      string `json:"authHeader,omitempty"`
+	AuthValuePrefix string `json:"authValuePrefix,omitempty"`
+	LogoURL         string `json:"logoUrl,omitempty"`
+	OpenAPISpecURL  string `json:"openapiSpecUrl,omitempty"`
+}
+
+// LLMProvider is an LLM provider: the upstream a gateway or any other module
+// sends its requests to, and the models it serves.
+type LLMProvider struct {
+	ID          string `json:"id"`
+	Handle      string `json:"handle"`
+	DisplayName string `json:"displayName"`
+	Description string `json:"description,omitempty"`
+	// Template is the handle of the provider's template.
+	Template string    `json:"template"`
+	Main     *Upstream `json:"main,omitempty"`
+	Sandbox  *Upstream `json:"sandbox,omitempty"`
+	// ModelProviders is the provider's model list, as the API documents it.
+	ModelProviders json.RawMessage `json:"modelProviders,omitempty"`
+	// OpenAPI is the provider's own OpenAPI document, if it has one.
+	OpenAPI   string    `json:"openapi,omitempty"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// MCPServer is an MCP server: the upstream a gateway or any other module
+// sends MCP requests to, and what it offers, as fetch-server-info found it.
+type MCPServer struct {
+	ID          string   `json:"id"`
+	Handle      string   `json:"handle"`
+	DisplayName string   `json:"displayName"`
+	Description string   `json:"description,omitempty"`
+	Upstream    Upstream `json:"upstream"`
+	// SpecVersions are the MCP specification versions the server supports.
+	SpecVersions []string `json:"specVersions,omitempty"`
+	// Tools, Prompts and Resources are the server's lists, as its tools/list,
+	// prompts/list and resources/list returned them.
+	Tools     json.RawMessage `json:"tools,omitempty"`
+	Prompts   json.RawMessage `json:"prompts,omitempty"`
+	Resources json.RawMessage `json:"resources,omitempty"`
+	UpdatedAt time.Time       `json:"updatedAt"`
+}
+
+// Upstream is one endpoint of a provider or server: its URL (or a reference
+// to one) and how to authenticate to it. The credential itself stays in the
+// core; CoreAPI.ReadCredential reads it.
+type Upstream struct {
+	URL        string `json:"url,omitempty"`
+	Ref        string `json:"ref,omitempty"`
+	AuthType   string `json:"authType,omitempty"`
+	AuthHeader string `json:"authHeader,omitempty"`
+	// Credential is the zero CredentialRef when the endpoint has none.
+	Credential CredentialRef `json:"credential"`
+}
+
+// CredentialRef names a credential the core keeps for one endpoint of a
+// resource.
+type CredentialRef struct {
+	OrgID string `json:"orgId,omitempty"`
+	// Kind is the resource: ResourceLLMProvider or ResourceMCPServer.
+	Kind string `json:"kind,omitempty"`
+	// ID is the resource's id.
+	ID string `json:"id,omitempty"`
+	// Endpoint is the provider's endpoint, "main" or "sandbox"; empty for an
+	// MCP server, which has one.
+	Endpoint string `json:"endpoint,omitempty"`
+}
+
+// IsZero reports whether ref names no credential.
+func (ref CredentialRef) IsZero() bool { return ref == CredentialRef{} }
+
 // CoreAPI is the read API the core offers to modules. Every call is scoped to
 // one organization, by its id; a resource of another organization is
 // reported as ErrNotFound. Called with the ctx of a request, hook or event,
@@ -425,6 +515,26 @@ type CoreAPI interface {
 	// own transaction, until tx ends, so that changes to the agent made
 	// meanwhile wait; it returns the agent, or ErrNotFound.
 	LockAgent(ctx context.Context, tx *gorm.DB, orgID, agentID string) (Agent, error)
+	// GetLLMProviderTemplate is the built-in or organization template with
+	// the handle; ListLLMProviderTemplates lists them, the built-in ones first.
+	GetLLMProviderTemplate(ctx context.Context, orgID, handle string) (LLMProviderTemplate, error)
+	ListLLMProviderTemplates(ctx context.Context, orgID string) ([]LLMProviderTemplate, error)
+	// GetLLMProvider and GetLLMProviderByID are the provider with the handle
+	// or the id; ListLLMProviders lists the organization's, oldest first.
+	GetLLMProvider(ctx context.Context, orgID, handle string) (LLMProvider, error)
+	GetLLMProviderByID(ctx context.Context, orgID, id string) (LLMProvider, error)
+	ListLLMProviders(ctx context.Context, orgID string) ([]LLMProvider, error)
+	// GetMCPServer and GetMCPServerByID are the MCP server with the handle or
+	// the id; ListMCPServers lists the organization's, oldest first.
+	GetMCPServer(ctx context.Context, orgID, handle string) (MCPServer, error)
+	GetMCPServerByID(ctx context.Context, orgID, id string) (MCPServer, error)
+	ListMCPServers(ctx context.Context, orgID string) ([]MCPServer, error)
+	// ReadCredential returns the value of a credential an Upstream names.
+	// Every read is recorded in the audit trail as a credential read by the
+	// calling module, so a module reads it only when it needs the value, and
+	// never keeps it. A zero ref, or one whose resource or endpoint has no
+	// credential, is ErrNotFound.
+	ReadCredential(ctx context.Context, ref CredentialRef) (string, error)
 	// EnsureOrg returns the organization, creating it, with its default
 	// environment, if it does not exist yet. An organization exists in the
 	// core from its first request; a module's route that writes rows of an
@@ -521,9 +631,6 @@ type Runtime interface {
 	// is on. perm is the permission a caller needs, as for Handle; the
 	// call is audited under its name unless an Audit option names the action.
 	MCPTool(tool MCPTool, perm string, h MCPToolHandler, opts ...RouteOption)
-	// Hook registers a synchronous hook on a core resource (ResourceAgent,
-	// ResourceEnvironment or ResourceProject).
-	Hook(resource string, phase Phase, h HookFunc)
 	// Subscribe registers an asynchronous event handler for an event type:
 	// a core event, or one a module declares in its manifest.
 	Subscribe(eventType string, h EventHandler)

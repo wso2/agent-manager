@@ -101,7 +101,7 @@ amp:
 | `dev:dev-password` | Developer |
 | `lead:lead-password:admin` | Agent Manager Admin |
 
-Developer covers day-to-day work: full control of projects, agents and LLM proxies. It can read and connect to MCP servers and LLM providers but not create them, and it cannot touch organization settings, identity providers, gateways, roles or groups. Admin holds everything.
+Developer covers day-to-day work: full control of projects, agents and LLM proxies. It can read LLM providers, MCP servers and MCP proxies and connect agents to them, but not create them, and it cannot touch organization settings, identity providers, gateways, roles or groups. Admin holds everything.
 
 Apply the change by regenerating the users file: `docker compose up -d --force-recreate amp-init amp-api`.
 
@@ -130,11 +130,11 @@ The [samples](../samples) folder has ready-to-run agents. Their tracing steps ne
 
 ## Route LLM and MCP calls through the gateway
 
-Add LLM providers and MCP servers in the console, then attach them to an agent. The agent calls them through the AI Gateway, which checks the agent's key, applies guardrails and token or cost limits, and keeps the provider keys out of your agent.
+Add LLM providers and MCP servers in the console, deploy them through the AI Gateway, then attach them to an agent. A provider is deployed by placing it on gateways (its **Deployment** tab, or `amctl llm-provider deploy`); an MCP server is fronted by an MCP proxy, which is placed on gateways. The agent calls them through the gateway, which checks the agent's key, applies guardrails and token or cost limits, and keeps the upstream keys out of your agent.
 
-Providers and servers you pick while registering an agent are attached in the background, so the agent appears before they are ready. The agent's **Configure** page says while they are being set up, and shows the error if setting one up fails; the gateway keeps retrying. Over the API, send them in the Agent document you `POST` to `/api/v1/agents` as `spec.extensions.ai-gateway.modelConfig` and `spec.extensions.ai-gateway.mcpConfig`, and read each one's state (`pending`, `ready` or `failed`) from `GET /api/v1/agents/{agent}/configurations?project={project}`. Deleting an agent also removes its gateway keys and routes in the background; until that is done, a new agent with the same name in the project is refused.
+Attach them on the agent's **Configure** page once the agent is registered. Over the API, `POST` them to `/api/v1/agents/{agent}/model-configs?project={project}` and `/api/v1/agents/{agent}/mcp-configs?project={project}`. Deleting an agent also removes its gateway keys and routes in the background.
 
-The gateway is the `ai-gateway` module. Its API is at `/api/v1/...` (for example `GET /api/v1/llm-providers`, which takes the org from the token), beside the core's `/api/v1`, and its permissions are the `amp:ai_gateway:<resource>:<action>` scopes, such as `amp:ai_gateway:llm_provider:read`.
+The gateway is the `ai-gateway` module. Its API is in `/api/v1` beside the core's (for example `GET /api/v1/llm-providers/{providerId}/deployments`, which takes the org from the token), and its permissions are the `amp:ai_gateway:<resource>:<action>` scopes, such as `amp:ai_gateway:llm_provider_gateway:read`. LLM providers (`/api/v1/llm-providers`, `amp:llm_provider:*`) and MCP servers (`/api/v1/mcp-servers`, `amp:mcp_server:*`) are the core's and work with the gateway off; a provider's gateway settings (`/api/v1/llm-providers/{providerId}/gateway-config`) and MCP proxies (`/api/v1/mcp-proxies`) are the gateway's. A change to a provider's or server's upstream redeploys it wherever the gateway serves it, and neither can be deleted while a gateway proxy uses it.
 
 ### Turn the gateway off
 
@@ -183,10 +183,10 @@ Releases from before permissions used snake_case colon names issued different sc
 - `amp:agent:token-manage` → `amp:agent:token_manage`
 - `amp:profile:update-attributes` → `amp:profile:update_attributes`
 
-The module scopes changed in the same way, for example `amp:ai-gateway:llm-providers.read` → `amp:ai_gateway:llm_provider:read`, `amp:ai-hub:plan-read` → `amp:ai_hub:plan:read` and `amp:observability:traces-read` → `amp:observability:trace:read`. The release notes list every rename. When upgrading past that release:
+The module scopes changed in the same way, for example `amp:ai-gateway:llm-providers.read` → `amp:llm_provider:read` (LLM providers are the core's; the gateway's parts of them are `amp:ai_gateway:llm_provider_gateway:*` and its MCP proxies `amp:ai_gateway:mcp_proxy:*`), `amp:ai-hub:plan-read` → `amp:ai_hub:plan:read` and `amp:observability:traces-read` → `amp:observability:trace:read`. The release notes list every rename. When upgrading past that release:
 
 - **Predefined roles and AMP's own clients need nothing.** The new stack's `thunder-setup` gives them the new scopes.
-- **Anything that asks for scopes by name** must ask for the new names: your own OAuth clients, scripts, `amctl` configuration, and a console scope list you set yourself: `console.auth_scopes` in `amp.yaml` or `CONSOLE_AUTH_SCOPES` (left unset, the console asks for the active modules' scopes, which are already the new ones), or `AUTH_SCOPES` in a development console's `.env`. Signing in again doesn't change a scope list written into a client.
+- **Anything that asks for scopes by name** must ask for the new names: your own OAuth clients, scripts, `amctl` configuration, and a console scope list you set yourself: `console.auth_scopes` in `amp.yaml` or `CONSOLE_AUTH_SCOPES` (left unset, the console asks for every compiled-in module's scopes, which are already the new ones), or `AUTH_SCOPES` in a development console's `.env`. Signing in again doesn't change a scope list written into a client.
 - **Roles you created yourself** in ThunderID still hold the old scopes, which no longer grant anything. Give them the new ones.
 - **Sign in again.** Tokens issued before the upgrade aren't revoked: they still pass checks on scopes that kept their names (`amp:agent:read`), but carry the old names of renamed ones, so those checks refuse them.
 - **The old permissions stay listed** next to the new ones when you edit a role, because `thunder-setup` adds to ThunderID's database and never removes from it. They grant nothing. To remove them, delete the old actions and resources with ThunderID's resource server API (`DELETE /resource-servers/{id}/resources/{resourceId}/actions/{actionId}`, then the emptied resource). Starting ThunderID with a fresh database also removes them, but loses the users and roles you created in ThunderID; the default users are created again.

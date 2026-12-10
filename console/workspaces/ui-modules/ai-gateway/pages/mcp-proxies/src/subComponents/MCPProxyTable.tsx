@@ -51,7 +51,7 @@ export function MCPProxyTable({ createAction }: MCPProxyTableProps) {
   const { data, isLoading, error } = useListMCPProxies({ orgName: orgId });
   const { mutate: deleteMCPProxy } = useDeleteMCPProxy();
   const { addConfirmation } = useConfirmationDialog();
-  const { canWrite } = useResourceAccess("mcp_server");
+  const { canWrite } = useResourceAccess("mcp_proxy");
 
   const proxies = useMemo(() => data?.list ?? [], [data]);
   const filteredProxies = useMemo(() => {
@@ -78,20 +78,20 @@ export function MCPProxyTable({ createAction }: MCPProxyTableProps) {
       contentSpacing={1}
       searchValue={searchValue}
       onSearchChange={setSearchValue}
-      searchPlaceholder="Search MCP servers"
+      searchPlaceholder="Search MCP proxies"
       error={error}
       isLoading={isLoading}
       isEmpty={!proxies.length}
       isSearchEmpty={!filteredProxies.length}
       emptyState={{
         illustration: <MCPLogo size={64} />,
-        title: "No MCP Servers Yet",
-        description: "Add an MCP Server to provide tools for agents.",
+        title: "No MCP Proxies Yet",
+        description: "Add an MCP proxy to serve a registered MCP server through the AI Gateway.",
         action: createAction,
       }}
       searchEmptyState={{
         illustration: <Plus size={64} />,
-        title: "No MCP servers match your search",
+        title: "No MCP proxies match your search",
         description: "Try a different keyword or clear the search filter.",
       }}
     >
@@ -107,7 +107,7 @@ export function MCPProxyTable({ createAction }: MCPProxyTableProps) {
         </ResourceTable.Head>
         <ResourceTable.Body>
           {filteredProxies.map((proxy: MCPProxyListItem) => {
-            const displayName = proxy.name ?? proxy.id ?? "MCP Server";
+            const displayName = proxy.name ?? proxy.id ?? "MCP Proxy";
             const proxyId = proxy.id;
             return (
               <ResourceTable.Row
@@ -148,7 +148,7 @@ export function MCPProxyTable({ createAction }: MCPProxyTableProps) {
                             event.stopPropagation();
                             addConfirmation({
                               analytics: { entity: "mcp-proxy", action: "delete" },
-                              title: "Delete MCP Server",
+                              title: "Delete MCP Proxy",
                               description: `Are you sure you want to delete ${displayName}? This action cannot be undone.`,
                               confirmButtonText: "Delete",
                               confirmButtonColor: "error",

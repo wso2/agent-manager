@@ -18,14 +18,9 @@ package gwsvc
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
@@ -57,16 +52,13 @@ func identityEnabledSecurity() *gwmodels.SecurityConfig {
 	}
 }
 
-// endpointWith builds a single-environment endpoint DTO targeting testMCPEnvUUID with the
-// given upstream URL and security.
-func endpointWith(url string, security *gwmodels.SecurityConfig) gwmodels.MCPProxyEndpointDTO {
-	var upstream gwmodels.UpstreamConfig
-	if url != "" {
-		upstream.Main = &gwmodels.UpstreamEndpoint{URL: url}
-	}
+// publicMCPUpstream is a public address the URL checks accept without a DNS lookup.
+const publicMCPUpstream = "https://93.184.216.34"
+
+// endpointWith builds a single-environment endpoint DTO targeting testMCPEnvUUID with the given security.
+func endpointWith(security *gwmodels.SecurityConfig) gwmodels.MCPProxyEndpointDTO {
 	return gwmodels.MCPProxyEndpointDTO{
 		ID:           "primary",
-		Upstream:     upstream,
 		Security:     security,
 		Environments: []gwmodels.MCPEndpointEnvironmentDTO{{EnvironmentUUID: testMCPEnvUUID}},
 	}
@@ -110,7 +102,7 @@ func TestMCPProxyCreate_RejectsNonKebabHandle(t *testing.T) {
 
 func TestValidateMCPEndpoints_RejectsBothVariantsEnabled(t *testing.T) {
 	endpoints := []gwmodels.MCPProxyEndpointDTO{
-		endpointWith("https://93.184.216.34", &gwmodels.SecurityConfig{
+		endpointWith(&gwmodels.SecurityConfig{
 			Enabled:  boolPtr(true),
 			APIKey:   &gwmodels.APIKeySecurity{Enabled: boolPtr(true)},
 			Identity: &gwmodels.IdentitySecurity{Enabled: boolPtr(true)},
@@ -121,9 +113,9 @@ func TestValidateMCPEndpoints_RejectsBothVariantsEnabled(t *testing.T) {
 }
 
 func TestValidateMCPEndpoints_RejectsDuplicateEnvironmentAcrossEndpoints(t *testing.T) {
-	first := endpointWith("https://93.184.216.34", nil)
+	first := endpointWith(nil)
 	first.ID = "primary"
-	second := endpointWith("https://93.184.216.35", nil)
+	second := endpointWith(nil)
 	second.ID = "secondary"
 	err := validateMCPEndpoints([]gwmodels.MCPProxyEndpointDTO{first, second}, false)
 	assert.ErrorIs(t, err, gwerr.ErrMCPEnvAlreadyBound)
@@ -138,7 +130,7 @@ func TestValidateMCPEndpointSecurity_IdentityNeedsGatewayPolicies(t *testing.T) 
 	}
 	svc := &MCPProxyService{gatewayRepo: gwRepo}
 	endpoints := []gwmodels.MCPProxyEndpointDTO{
-		endpointWith("https://93.184.216.34", identityEnabledSecurity()),
+		endpointWith(identityEnabledSecurity()),
 	}
 	err := svc.validateMCPEndpointSecurity(context.Background(), "org1", endpoints, nil)
 	assert.ErrorIs(t, err, httpx.ErrInvalidInput)
@@ -152,7 +144,7 @@ func TestValidateMCPEndpointSecurity_IdentityAcceptedWithGatewayPolicies(t *test
 	}
 	svc := &MCPProxyService{gatewayRepo: gwRepo}
 	endpoints := []gwmodels.MCPProxyEndpointDTO{
-		endpointWith("https://93.184.216.34", identityEnabledSecurity()),
+		endpointWith(identityEnabledSecurity()),
 	}
 	assert.NoError(t, svc.validateMCPEndpointSecurity(context.Background(), "org1", endpoints, nil))
 }
@@ -170,7 +162,7 @@ func TestValidateMCPEndpointSecurity_IdentitySkipsGatewayThatHasNotReported(t *t
 	}
 	svc := &MCPProxyService{gatewayRepo: gwRepo}
 	endpoints := []gwmodels.MCPProxyEndpointDTO{
-		endpointWith("https://93.184.216.34", identityEnabledSecurity()),
+		endpointWith(identityEnabledSecurity()),
 	}
 	assert.NoError(t, svc.validateMCPEndpointSecurity(context.Background(), "org1", endpoints, nil))
 }
@@ -187,7 +179,7 @@ func TestValidateMCPEndpointSecurity_IdentityRefusedByReportedGatewayDespiteSile
 	}
 	svc := &MCPProxyService{gatewayRepo: gwRepo}
 	endpoints := []gwmodels.MCPProxyEndpointDTO{
-		endpointWith("https://93.184.216.34", identityEnabledSecurity()),
+		endpointWith(identityEnabledSecurity()),
 	}
 	err := svc.validateMCPEndpointSecurity(context.Background(), "org1", endpoints, nil)
 	assert.ErrorIs(t, err, httpx.ErrInvalidInput)
@@ -240,7 +232,7 @@ func TestValidateMCPEndpointSecurity_IdentityAllowedWhenNoGatewayYet(t *testing.
 	}
 	svc := &MCPProxyService{gatewayRepo: gwRepo}
 	endpoints := []gwmodels.MCPProxyEndpointDTO{
-		endpointWith("https://93.184.216.34", identityEnabledSecurity()),
+		endpointWith(identityEnabledSecurity()),
 	}
 	assert.NoError(t, svc.validateMCPEndpointSecurity(context.Background(), "org1", endpoints, nil))
 }
@@ -400,7 +392,7 @@ func TestValidateMCPEndpointSecurity_TwoEgressGateways_AnchorsOnExistingDeployme
 	}
 	svc := &MCPProxyService{gatewayRepo: gwRepo, deploymentRepo: depRepo}
 	endpoints := []gwmodels.MCPProxyEndpointDTO{
-		endpointWith("https://93.184.216.34", identityEnabledSecurity()),
+		endpointWith(identityEnabledSecurity()),
 	}
 	existingArtifactByEnv := map[string]uuid.UUID{testMCPEnvUUID: artifactUUID}
 
@@ -416,7 +408,7 @@ func TestValidateMCPEndpointSecurity_AnchorsWhateverTheEnvironmentUUIDSpelling(t
 		gatewayRepo:    gatewayFixtureRepo(t, testMCPEnvUUID, []*gwmodels.Gateway{deployed, other}),
 		deploymentRepo: deployedTo(deployed.UUID.String()),
 	}
-	endpoint := endpointWith("https://93.184.216.34", identityEnabledSecurity())
+	endpoint := endpointWith(identityEnabledSecurity())
 	endpoint.Environments[0].EnvironmentUUID = strings.ToUpper(testMCPEnvUUID)
 
 	err := svc.validateMCPEndpointSecurity(context.Background(), "org1", []gwmodels.MCPProxyEndpointDTO{endpoint},
@@ -466,17 +458,17 @@ func TestValidateMCPEndpointSecurity_MovingADeployedEndpointIsInvalidInput(t *te
 // refused: the address is judged when a later update places it.
 func TestValidateMCPEndpointPlacement_UnplacedEndpointKeepsAPrivateUpstream(t *testing.T) {
 	svc := placementService(gatewayFixtureRepo(t, testMCPEnvUUID, nil), nil)
-	endpoint := endpointWith("http://10.0.0.5/mcp", nil)
+	endpoint := endpointWith(nil)
 	endpoint.Environments = nil
 
-	exempt, err := svc.validateMCPEndpointPlacement(context.Background(), "org1", uuid.New(),
+	exempt, err := svc.validateMCPEndpointPlacement(context.Background(), "org1", uuid.New(), privateMCPUpstream,
 		[]gwmodels.MCPProxyEndpointDTO{endpoint}, nil)
 
 	require.NoError(t, err)
 	assert.Empty(t, exempt)
 
 	endpoint.Environments = []gwmodels.MCPEndpointEnvironmentDTO{{EnvironmentUUID: testMCPEnvUUID}}
-	_, err = svc.validateMCPEndpointPlacement(context.Background(), "org1", uuid.New(),
+	_, err = svc.validateMCPEndpointPlacement(context.Background(), "org1", uuid.New(), privateMCPUpstream,
 		[]gwmodels.MCPProxyEndpointDTO{endpoint}, nil)
 	assert.ErrorIs(t, err, ssrf.ErrInvalidURL, "a placed endpoint's private upstream is still checked")
 }
@@ -490,7 +482,7 @@ func TestValidateMCPEndpointSecurity_TwoEgressGateways_NoDeployment_AllCandidate
 	gwRepo := gatewayFixtureRepo(t, testMCPEnvUUID, []*gwmodels.Gateway{gwA, gwB})
 	svc := &MCPProxyService{gatewayRepo: gwRepo}
 	endpoints := []gwmodels.MCPProxyEndpointDTO{
-		endpointWith("https://93.184.216.34", identityEnabledSecurity()),
+		endpointWith(identityEnabledSecurity()),
 	}
 
 	assert.NoError(t, svc.validateMCPEndpointSecurity(context.Background(), "org1", endpoints, nil))
@@ -504,7 +496,7 @@ func TestValidateMCPEndpointSecurity_TwoEgressGateways_NoDeployment_OneNonCompli
 	gwRepo := gatewayFixtureRepo(t, testMCPEnvUUID, []*gwmodels.Gateway{compliant, nonCompliant})
 	svc := &MCPProxyService{gatewayRepo: gwRepo}
 	endpoints := []gwmodels.MCPProxyEndpointDTO{
-		endpointWith("https://93.184.216.34", identityEnabledSecurity()),
+		endpointWith(identityEnabledSecurity()),
 	}
 
 	err := svc.validateMCPEndpointSecurity(context.Background(), "org1", endpoints, nil)
@@ -540,7 +532,7 @@ func TestValidateMCPEndpointSecurity_NamedNonCompliantGatewayFails(t *testing.T)
 // endpointBoundToGateway builds a single-environment endpoint DTO targeting testMCPEnvUUID
 // with the caller's gatewayId set (empty string leaves it unset).
 func endpointBoundToGateway(gatewayID string) gwmodels.MCPProxyEndpointDTO {
-	endpoint := endpointWith("https://93.184.216.34", nil)
+	endpoint := endpointWith(nil)
 	if gatewayID != "" {
 		endpoint.Environments[0].GatewayID = &gatewayID
 	}
@@ -549,7 +541,7 @@ func endpointBoundToGateway(gatewayID string) gwmodels.MCPProxyEndpointDTO {
 
 // endpointOnGateways is an endpoint as a request names it: by its gateways, no environment.
 func endpointOnGateways(gatewayIDs ...string) gwmodels.MCPProxyEndpointDTO {
-	endpoint := endpointWith("https://93.184.216.34", nil)
+	endpoint := endpointWith(nil)
 	endpoint.Environments = nil
 	endpoint.Gateways = gatewayIDs
 	return endpoint
@@ -579,7 +571,7 @@ func TestValidateMCPEndpointPlacement(t *testing.T) {
 
 	t.Run("naming an ingress-only gateway fails before any write", func(t *testing.T) {
 		svc := placementService(gatewayFixtureRepo(t, testMCPEnvUUID, []*gwmodels.Gateway{ingress, egress}), nil)
-		_, err := svc.validateMCPEndpointPlacement(context.Background(), "org1", uuid.Nil,
+		_, err := svc.validateMCPEndpointPlacement(context.Background(), "org1", uuid.Nil, publicMCPUpstream,
 			[]gwmodels.MCPProxyEndpointDTO{endpointBoundToGateway(ingress.UUID.String())}, nil)
 		assert.ErrorIs(t, err, httpx.ErrInvalidInput)
 		assert.ErrorIs(t, err, errInvalidEgressGateway)
@@ -587,7 +579,7 @@ func TestValidateMCPEndpointPlacement(t *testing.T) {
 
 	t.Run("two egress candidates and no gatewayId is ambiguous", func(t *testing.T) {
 		svc := placementService(gatewayFixtureRepo(t, testMCPEnvUUID, []*gwmodels.Gateway{both, egress}), nil)
-		_, err := svc.validateMCPEndpointPlacement(context.Background(), "org1", uuid.Nil,
+		_, err := svc.validateMCPEndpointPlacement(context.Background(), "org1", uuid.Nil, publicMCPUpstream,
 			[]gwmodels.MCPProxyEndpointDTO{endpointBoundToGateway("")}, nil)
 		assert.ErrorIs(t, err, httpx.ErrInvalidInput)
 		assert.ErrorIs(t, err, errAmbiguousEgressGateway)
@@ -595,7 +587,7 @@ func TestValidateMCPEndpointPlacement(t *testing.T) {
 
 	t.Run("naming a valid candidate passes", func(t *testing.T) {
 		svc := placementService(gatewayFixtureRepo(t, testMCPEnvUUID, []*gwmodels.Gateway{both, egress}), nil)
-		_, err := svc.validateMCPEndpointPlacement(context.Background(), "org1", uuid.Nil,
+		_, err := svc.validateMCPEndpointPlacement(context.Background(), "org1", uuid.Nil, publicMCPUpstream,
 			[]gwmodels.MCPProxyEndpointDTO{endpointBoundToGateway(egress.UUID.String())}, nil)
 		assert.NoError(t, err)
 	})
@@ -608,7 +600,7 @@ func TestValidateMCPEndpointPlacement(t *testing.T) {
 			gatewayFixtureRepo(t, testMCPEnvUUID, []*gwmodels.Gateway{both, egress}),
 			deployedTo(both.UUID.String()),
 		)
-		_, err := svc.validateMCPEndpointPlacement(context.Background(), "org1", uuid.Nil,
+		_, err := svc.validateMCPEndpointPlacement(context.Background(), "org1", uuid.Nil, publicMCPUpstream,
 			[]gwmodels.MCPProxyEndpointDTO{endpointBoundToGateway(egress.UUID.String())},
 			map[string]uuid.UUID{testMCPEnvUUID: artifactUUID})
 		assert.ErrorIs(t, err, httpx.ErrInvalidInput)
@@ -621,7 +613,7 @@ func TestValidateMCPEndpointPlacement(t *testing.T) {
 			gatewayFixtureRepo(t, testMCPEnvUUID, []*gwmodels.Gateway{both, egress}),
 			deployedTo(both.UUID.String()),
 		)
-		_, err := svc.validateMCPEndpointPlacement(context.Background(), "org1", uuid.Nil,
+		_, err := svc.validateMCPEndpointPlacement(context.Background(), "org1", uuid.Nil, publicMCPUpstream,
 			[]gwmodels.MCPProxyEndpointDTO{endpointBoundToGateway(both.UUID.String())},
 			map[string]uuid.UUID{testMCPEnvUUID: artifactUUID})
 		assert.NoError(t, err)
@@ -630,7 +622,7 @@ func TestValidateMCPEndpointPlacement(t *testing.T) {
 	t.Run("no gateway mapped to the environment is tolerated", func(t *testing.T) {
 		// Timing condition, not misconfiguration: the deploy step skips and retries later.
 		svc := placementService(gatewayFixtureRepo(t, testMCPEnvUUID, nil), nil)
-		_, err := svc.validateMCPEndpointPlacement(context.Background(), "org1", uuid.Nil,
+		_, err := svc.validateMCPEndpointPlacement(context.Background(), "org1", uuid.Nil, publicMCPUpstream,
 			[]gwmodels.MCPProxyEndpointDTO{endpointBoundToGateway("")}, nil)
 		assert.NoError(t, err)
 	})
@@ -645,7 +637,7 @@ func TestValidateMCPEndpointPlacement(t *testing.T) {
 			},
 		}
 		svc := placementService(gatewayFixtureRepo(t, testMCPEnvUUID, []*gwmodels.Gateway{both, egress}), depRepo)
-		_, err := svc.validateMCPEndpointPlacement(context.Background(), "org1", uuid.Nil,
+		_, err := svc.validateMCPEndpointPlacement(context.Background(), "org1", uuid.Nil, publicMCPUpstream,
 			[]gwmodels.MCPProxyEndpointDTO{endpointBoundToGateway("")},
 			map[string]uuid.UUID{testMCPEnvUUID: uuid.New()})
 		assert.NoError(t, err)
@@ -655,7 +647,7 @@ func TestValidateMCPEndpointPlacement(t *testing.T) {
 		svc := placementService(gatewayFixtureRepo(t, testMCPEnvUUID, []*gwmodels.Gateway{both, egress}), nil)
 		endpoint := endpointBoundToGateway("")
 		endpoint.Environments[0].EnvironmentUUID = "not-a-uuid"
-		_, err := svc.validateMCPEndpointPlacement(context.Background(), "org1", uuid.Nil, []gwmodels.MCPProxyEndpointDTO{endpoint}, nil)
+		_, err := svc.validateMCPEndpointPlacement(context.Background(), "org1", uuid.Nil, publicMCPUpstream, []gwmodels.MCPProxyEndpointDTO{endpoint}, nil)
 		assert.NoError(t, err)
 	})
 }
@@ -806,537 +798,6 @@ func TestMapMCPProxyWriteError_NonPgErrorReturnsNil(t *testing.T) {
 	assert.Nil(t, svc.mapMCPProxyWriteError(errors.New("plain error"), "some-handle", "org-uuid"))
 }
 
-// TestSanitizeMCPUpstreamAuthForResponse_StripsSecretRef pins the sanitizer to the
-// contract its caller documents. SecretRef holds the AES-256-GCM ciphertext of the
-// upstream credential and is not declared on the spec's UpstreamAuth, so leaving it
-// populated shipped that ciphertext to every caller with MCP proxy read permission.
-func TestSanitizeMCPUpstreamAuthForResponse_StripsSecretRef(t *testing.T) {
-	sanitized := sanitizeMCPUpstreamAuthForResponse(&gwmodels.UpstreamAuth{
-		Type:      strPtr("api-key"),
-		Header:    strPtr("Authorization"),
-		Value:     strPtr("plaintext-upstream-key"),
-		SecretRef: strPtr("BASE64-AES-GCM-CIPHERTEXT"),
-	})
-
-	assert.Nil(t, sanitized.Value)
-	assert.Nil(t, sanitized.SecretRef)
-	assert.Equal(t, "api-key", *sanitized.Type)
-	assert.Equal(t, "Authorization", *sanitized.Header)
-}
-
-// TestSanitizeMCPUpstreamAuthForResponse_LeavesCallerIntact guards the copy: the
-// sanitizer runs on the persisted configuration, which the write path still needs.
-func TestSanitizeMCPUpstreamAuthForResponse_LeavesCallerIntact(t *testing.T) {
-	auth := &gwmodels.UpstreamAuth{
-		Type:      strPtr("api-key"),
-		SecretRef: strPtr("BASE64-AES-GCM-CIPHERTEXT"),
-	}
-
-	sanitizeMCPUpstreamAuthForResponse(auth)
-
-	assert.NotNil(t, auth.SecretRef)
-	assert.Equal(t, "BASE64-AES-GCM-CIPHERTEXT", *auth.SecretRef)
-}
-
-// TestBuildMCPEndpointDTOsForResponse_StripsUpstreamCredentials exercises the path
-// the proxy handlers actually serialize, not just the sanitizer in isolation.
-func TestBuildMCPEndpointDTOsForResponse_StripsUpstreamCredentials(t *testing.T) {
-	dtos := buildMCPEndpointDTOsForResponse([]gwmodels.MCPProxyEndpoint{
-		{
-			Handle: "primary",
-			Name:   "Primary",
-			Configuration: gwmodels.MCPEndpointConfig{
-				Upstream: &gwmodels.UpstreamEndpoint{
-					URL: "https://upstream.example",
-					Auth: &gwmodels.UpstreamAuth{
-						Type:      strPtr("api-key"),
-						SecretRef: strPtr("BASE64-AES-GCM-CIPHERTEXT"),
-					},
-				},
-			},
-		},
-	})
-
-	assert.Len(t, dtos, 1)
-	assert.Nil(t, dtos[0].Upstream.Main.Auth.Value)
-	assert.Nil(t, dtos[0].Upstream.Main.Auth.SecretRef)
-}
-
-// mcpTestRequest is the part of a JSON-RPC request the fake MCP servers look at.
-type mcpTestRequest struct {
-	ID     int    `json:"id"`
-	Method string `json:"method"`
-	Params struct {
-		Meta map[string]interface{} `json:"_meta"`
-	} `json:"params"`
-}
-
-func decodeMCPTestRequest(r *http.Request) mcpTestRequest {
-	var req mcpTestRequest
-	_ = json.NewDecoder(r.Body).Decode(&req)
-	return req
-}
-
-// fetchFromTestMCPServer runs fetch-server-info against a fake MCP server.
-func fetchFromTestMCPServer(t *testing.T, server http.Handler) (*gwmodels.MCPServerInfoFetchResponse, error) {
-	t.Helper()
-	srv := httptest.NewServer(server)
-	t.Cleanup(srv.Close)
-	// The real client refuses localhost (SSRF guard), so use the test server's own client.
-	svc := &MCPProxyService{client: srv.Client(), logger: discardLogger()}
-	return svc.fetchMCPServerInfo(context.Background(), srv.URL, "", "")
-}
-
-// oldMCPServerForTest is a fake old MCP server (2025-xx). It refuses server/discover the way the
-// Go SDK v1.5 does, and answers initialize and tools/list. It records what it received.
-type oldMCPServerForTest struct {
-	// refuseDiscoverInJSONRPC makes it refuse server/discover with HTTP 200 and a JSON-RPC
-	// "Method not found" error, the other way an old server can refuse.
-	refuseDiscoverInJSONRPC bool
-	// discoverStatus and discoverBody, when set, make it answer server/discover with that HTTP
-	// status and body instead.
-	discoverStatus int
-	discoverBody   string
-
-	methods        []string // the JSON-RPC method of each request, in order
-	discoverHeader http.Header
-	discoverMeta   map[string]interface{}
-}
-
-func (f *oldMCPServerForTest) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	req := decodeMCPTestRequest(r)
-	f.methods = append(f.methods, req.Method)
-
-	switch req.Method {
-	case "server/discover":
-		f.discoverHeader = r.Header.Clone()
-		f.discoverMeta = req.Params.Meta
-		if f.discoverStatus != 0 {
-			w.WriteHeader(f.discoverStatus)
-			_, _ = w.Write([]byte(f.discoverBody))
-			return
-		}
-		if f.refuseDiscoverInJSONRPC {
-			_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%d,"error":{"code":-32601,"message":"Method not found"}}`, req.ID)
-			return
-		}
-		http.Error(w, "Bad Request: Unsupported protocol version", http.StatusBadRequest)
-	case "initialize":
-		w.Header().Set("Mcp-Session-Id", "session-1")
-		_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%d,"result":{"protocolVersion":"2025-06-18","serverInfo":{"name":"old-server"}}}`, req.ID)
-	case "notifications/initialized":
-		w.WriteHeader(http.StatusAccepted)
-	case "tools/list":
-		_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%d,"result":{"tools":[{"name":"greet_old"}]}}`, req.ID)
-	default:
-		_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%d,"result":{}}`, req.ID)
-	}
-}
-
-// Agent Manager asks server/discover first, in the MCP 2026-07-28 format. A server before
-// 2026-07-28 refuses it with an HTTP error, and the fetch carries on with initialize.
-func TestFetchMCPServerInfo_AsksServerDiscoverFirst(t *testing.T) {
-	fake := &oldMCPServerForTest{}
-	resp, err := fetchFromTestMCPServer(t, fake)
-
-	// The old server refused server/discover, but the fetch still works the old way.
-	assert.NoError(t, err)
-	if assert.NotNil(t, resp.Tools) {
-		assert.Equal(t, "greet_old", (*resp.Tools)[0]["name"])
-	}
-
-	// server/discover is sent first, then the old flow.
-	wantOrder := []string{
-		"server/discover",
-		"initialize", "notifications/initialized",
-		"tools/list", "prompts/list", "resources/list",
-	}
-	assert.Equal(t, wantOrder, fake.methods)
-
-	// server/discover uses the new format: headers and params._meta.
-	assert.Equal(t, "2026-07-28", fake.discoverHeader.Get("MCP-Protocol-Version"))
-	assert.Equal(t, "server/discover", fake.discoverHeader.Get("Mcp-Method"))
-	assert.Equal(t, "2026-07-28", fake.discoverMeta["io.modelcontextprotocol/protocolVersion"])
-	assert.NotNil(t, fake.discoverMeta["io.modelcontextprotocol/clientInfo"])
-	assert.NotNil(t, fake.discoverMeta["io.modelcontextprotocol/clientCapabilities"])
-}
-
-// A server before MCP 2026-07-28 can also refuse server/discover with HTTP 200 and a JSON-RPC
-// error. That still counts as a refusal, so Agent Manager connects with initialize.
-func TestFetchMCPServerInfo_OldServerRefusesDiscoverInJSONRPC(t *testing.T) {
-	fake := &oldMCPServerForTest{refuseDiscoverInJSONRPC: true}
-	resp, err := fetchFromTestMCPServer(t, fake)
-
-	assert.NoError(t, err)
-	if assert.NotNil(t, resp.Tools) {
-		assert.Equal(t, "greet_old", (*resp.Tools)[0]["name"])
-	}
-	assert.Equal(t, []string{"server/discover", "initialize"}, fake.methods[:2])
-}
-
-// newMCPServerForTest is a fake new MCP server (2026-07-28 only). It answers server/discover,
-// refuses initialize (new servers don't have it), and is strict: it refuses any request that
-// lacks the new format (params._meta and the MCP-Protocol-Version and Mcp-Method headers).
-// It records what it received.
-type newMCPServerForTest struct {
-	methods    []string // the JSON-RPC method of each request, in order
-	sessionIDs []string // the Mcp-Session-Id header of each request, in order
-}
-
-func (f *newMCPServerForTest) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	req := decodeMCPTestRequest(r)
-	f.methods = append(f.methods, req.Method)
-	f.sessionIDs = append(f.sessionIDs, r.Header.Get("Mcp-Session-Id"))
-
-	hasNewFormat := r.Header.Get("MCP-Protocol-Version") == "2026-07-28" &&
-		r.Header.Get("Mcp-Method") == req.Method &&
-		req.Params.Meta["io.modelcontextprotocol/protocolVersion"] == "2026-07-28"
-	if !hasNewFormat {
-		http.Error(w, "Bad Request: missing MCP 2026-07-28 headers or _meta", http.StatusBadRequest)
-		return
-	}
-
-	switch req.Method {
-	case "server/discover":
-		_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%d,"result":{"supportedVersions":["2026-07-28"],"capabilities":{"tools":{}},`+
-			`"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"new-server","version":"1.0.0"}}}}`, req.ID)
-	case "tools/list":
-		_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%d,"result":{"resultType":"complete","tools":[{"name":"greet_new"}]}}`, req.ID)
-	case "prompts/list", "resources/list":
-		_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%d,"result":{"resultType":"complete"}}`, req.ID)
-	default:
-		_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%d,"error":{"code":-32601,"message":"Method not found"}}`, req.ID)
-	}
-}
-
-// A server that answers server/discover speaks MCP 2026-07-28. Agent Manager never sends it
-// initialize, and lists its tools, prompts and resources in the 2026-07-28 format: params._meta
-// and the MCP-Protocol-Version and Mcp-Method headers on every request, and no session.
-func TestFetchMCPServerInfo_NewServerListsToolsTheNewWay(t *testing.T) {
-	fake := &newMCPServerForTest{}
-	resp, err := fetchFromTestMCPServer(t, fake)
-
-	assert.NoError(t, err)
-	if assert.NotNil(t, resp.Tools) {
-		assert.Equal(t, "greet_new", (*resp.Tools)[0]["name"])
-	}
-	// The server's name comes from the server/discover answer.
-	if assert.NotNil(t, resp.ServerInfo) {
-		assert.Equal(t, "new-server", (*resp.ServerInfo)["name"])
-	}
-	// No initialize, and no notifications/initialized: straight from discover to the lists.
-	assert.Equal(t, []string{"server/discover", "tools/list", "prompts/list", "resources/list"}, fake.methods)
-	// No session on any request.
-	assert.Equal(t, []string{"", "", "", ""}, fake.sessionIDs)
-}
-
-// MCP versions are dates, so the check compares dates. An empty version counts as old.
-func TestMCPVersionNeedsInitialize(t *testing.T) {
-	assert.True(t, mcpVersionNeedsInitialize("2025-06-18"))
-	assert.True(t, mcpVersionNeedsInitialize("2025-11-25"))
-	assert.False(t, mcpVersionNeedsInitialize("2026-07-28"))
-	assert.False(t, mcpVersionNeedsInitialize("2027-01-01"))
-	assert.True(t, mcpVersionNeedsInitialize(""))
-}
-
-// When server/discover fails, Agent Manager tries initialize only if the server refused the
-// method. Credential, rate-limit and server problems are reported instead: initialize would
-// fail the same way and hide the real error.
-func TestFetchMCPServerInfo_WhenToFallBackToInitialize(t *testing.T) {
-	jsonRPCError := `{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"Method not found"}}`
-	tests := []struct {
-		name           string
-		discoverStatus int
-		discoverBody   string
-		wantFallBack   bool
-		wantErrorIs    error // checked only when not falling back; nil means any error
-	}{
-		{name: "404 refuses the method", discoverStatus: 404, discoverBody: "not found", wantFallBack: true},
-		{name: "405 refuses the method", discoverStatus: 405, discoverBody: "method not allowed", wantFallBack: true},
-		{name: "500 with a JSON-RPC error refuses the method", discoverStatus: 500, discoverBody: jsonRPCError, wantFallBack: true},
-		{name: "400 with an old server's own JSON-RPC error refuses the method", discoverStatus: 400, discoverBody: `{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"Bad Request: Server not initialized"}}`, wantFallBack: true},
-		{name: "400 unsupported protocol version (-32022) is reported", discoverStatus: 400, discoverBody: `{"jsonrpc":"2.0","id":1,"error":{"code":-32022,"message":"Unsupported protocol version","data":{"supported":["2027-03-01"],"requested":"2026-07-28"}}}`},
-		{name: "400 header mismatch (-32020) is reported", discoverStatus: 400, discoverBody: `{"jsonrpc":"2.0","id":1,"error":{"code":-32020,"message":"Header mismatch"}}`},
-		{name: "401 is reported", discoverStatus: 401, discoverBody: "unauthorized", wantErrorIs: gwerr.ErrMCPServerUnauthorized},
-		{name: "403 is reported", discoverStatus: 403, discoverBody: "forbidden"},
-		{name: "429 is reported", discoverStatus: 429, discoverBody: "slow down"},
-		{name: "500 without JSON-RPC is reported", discoverStatus: 500, discoverBody: "internal error"},
-		{name: "200 that is not JSON-RPC is reported", discoverStatus: 200, discoverBody: "<html>sign in</html>"},
-		{name: "200 with Method not found (-32601) refuses the method", discoverStatus: 200, discoverBody: jsonRPCError, wantFallBack: true},
-		{name: "200 unsupported protocol version (-32022) is reported", discoverStatus: 200, discoverBody: `{"jsonrpc":"2.0","id":1,"error":{"code":-32022,"message":"Unsupported protocol version","data":{"supported":["2027-03-01"],"requested":"2026-07-28"}}}`},
-		{name: "200 header mismatch (-32020) is reported", discoverStatus: 200, discoverBody: `{"jsonrpc":"2.0","id":1,"error":{"code":-32020,"message":"Header mismatch"}}`},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			fake := &oldMCPServerForTest{discoverStatus: tt.discoverStatus, discoverBody: tt.discoverBody}
-			resp, err := fetchFromTestMCPServer(t, fake)
-
-			if tt.wantFallBack {
-				assert.NoError(t, err)
-				assert.Equal(t, []string{"server/discover", "initialize"}, fake.methods[:2])
-				if assert.NotNil(t, resp.Tools) {
-					assert.Equal(t, "greet_old", (*resp.Tools)[0]["name"])
-				}
-				return
-			}
-			assert.Error(t, err)
-			if tt.wantErrorIs != nil {
-				assert.ErrorIs(t, err, tt.wantErrorIs)
-			}
-			assert.Equal(t, []string{"server/discover"}, fake.methods, "initialize must not be sent")
-		})
-	}
-}
-
-// A server that can't be reached is reported as unreachable, without trying initialize.
-func TestFetchMCPServerInfo_UnreachableServerIsReported(t *testing.T) {
-	srv := httptest.NewServer(&oldMCPServerForTest{})
-	client := srv.Client()
-	srv.Close() // nothing listens on the URL any more
-
-	svc := &MCPProxyService{client: client, logger: discardLogger()}
-	_, err := svc.fetchMCPServerInfo(context.Background(), srv.URL, "", "")
-
-	assert.ErrorIs(t, err, gwerr.ErrURLUnreachable)
-}
-
-// slowListsMCPServerForTest answers server/discover like a new server, then holds every list
-// request until the client gives up (or two seconds pass, so the test server can always close).
-type slowListsMCPServerForTest struct{ newMCPServerForTest }
-
-func (f *slowListsMCPServerForTest) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get("Mcp-Method") != "server/discover" {
-		select {
-		case <-r.Context().Done():
-		case <-time.After(2 * time.Second):
-		}
-		return
-	}
-	f.newMCPServerForTest.ServeHTTP(w, r)
-}
-
-// A probe cut off by its deadline while listing is an error, not a partial success.
-func TestFetchMCPServerInfo_DeadlineDuringListsIsAnError(t *testing.T) {
-	srv := httptest.NewServer(&slowListsMCPServerForTest{})
-	t.Cleanup(srv.Close)
-
-	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-	defer cancel()
-	svc := &MCPProxyService{client: srv.Client(), logger: discardLogger()}
-	resp, err := svc.fetchMCPServerInfo(ctx, srv.URL, "", "")
-
-	assert.Nil(t, resp)
-	assert.ErrorIs(t, err, gwerr.ErrURLUnreachable)
-	assert.ErrorIs(t, err, context.DeadlineExceeded)
-}
-
-// A probe the caller cancels is not reported as an unreachable server.
-func TestFetchMCPServerInfo_CancelDuringListsIsNotUnreachable(t *testing.T) {
-	srv := httptest.NewServer(&slowListsMCPServerForTest{})
-	t.Cleanup(srv.Close)
-
-	ctx, cancel := context.WithCancel(context.Background())
-	time.AfterFunc(200*time.Millisecond, cancel)
-	svc := &MCPProxyService{client: srv.Client(), logger: discardLogger()}
-	resp, err := svc.fetchMCPServerInfo(ctx, srv.URL, "", "")
-
-	assert.Nil(t, resp)
-	assert.ErrorIs(t, err, context.Canceled)
-	assert.NotErrorIs(t, err, gwerr.ErrURLUnreachable)
-}
-
-// The status error keeps the text it had before it became a type.
-func TestMCPHTTPStatusError_KeepsOldText(t *testing.T) {
-	err := &mcpHTTPStatusError{StatusCode: 403, Body: "forbidden"}
-	assert.Equal(t, "request failed with status 403: forbidden", err.Error())
-}
-
-func TestChooseMCPVersion(t *testing.T) {
-	tests := []struct {
-		name           string
-		serverVersions []string
-		want           string
-	}{
-		{name: "highest shared version", serverVersions: []string{"2025-11-25", "2026-07-28"}, want: "2026-07-28"},
-		{name: "only versions before 2026-07-28", serverVersions: []string{"2025-06-18", "2025-11-25"}, want: "2025-11-25"},
-		{name: "versions Agent Manager doesn't support are skipped", serverVersions: []string{"2027-03-01", "2026-07-28"}, want: "2026-07-28"},
-		{name: "empty list: none", serverVersions: []string{}, want: ""},
-		{name: "no version in common: none", serverVersions: []string{"2027-03-01"}, want: ""},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, chooseMCPVersion(tt.serverVersions))
-		})
-	}
-}
-
-// A server can answer server/discover yet give no 2026-07-28 or later version Agent Manager
-// supports. Like the Go MCP SDK's client, Agent Manager then connects with initialize.
-func TestFetchMCPServerInfo_DiscoverAnsweredButInitializeStillNeeded(t *testing.T) {
-	tests := []struct {
-		name              string
-		supportedVersions string
-	}{
-		{name: "only versions before 2026-07-28", supportedVersions: `["2025-11-25","2025-06-18"]`},
-		{name: "empty list", supportedVersions: `[]`},
-		{name: "no version in common", supportedVersions: `["2027-03-01"]`},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			fake := &oldMCPServerForTest{
-				discoverStatus: 200,
-				discoverBody:   `{"jsonrpc":"2.0","id":1,"result":{"supportedVersions":` + tt.supportedVersions + `}}`,
-			}
-			resp, err := fetchFromTestMCPServer(t, fake)
-
-			assert.NoError(t, err)
-			if assert.NotNil(t, resp.Tools) {
-				assert.Equal(t, "greet_old", (*resp.Tools)[0]["name"])
-			}
-			assert.Equal(t, []string{"server/discover", "initialize"}, fake.methods[:2])
-		})
-	}
-}
-
-// The fetch response reports which MCP versions the server supports, so the proxy can be
-// configured with them.
-func TestFetchMCPServerInfo_ReportsSupportedVersions(t *testing.T) {
-	tests := []struct {
-		name   string
-		server http.Handler
-		want   *[]string
-	}{
-		{
-			name:   "server before 2026-07-28: the version initialize agreed on",
-			server: &oldMCPServerForTest{},
-			want:   &[]string{"2025-06-18"},
-		},
-		{
-			name:   "server on 2026-07-28: the versions server/discover reported",
-			server: &newMCPServerForTest{},
-			want:   &[]string{"2026-07-28"},
-		},
-		{
-			name: "server/discover answered with only earlier versions: that list, not just initialize's one",
-			server: &oldMCPServerForTest{
-				discoverStatus: 200,
-				discoverBody:   `{"jsonrpc":"2.0","id":1,"result":{"supportedVersions":["2025-11-25","2025-06-18"]}}`,
-			},
-			want: &[]string{"2025-11-25", "2025-06-18"},
-		},
-		{
-			name: "server/discover answered with an empty list: the version initialize agreed on",
-			server: &oldMCPServerForTest{
-				discoverStatus: 200,
-				discoverBody:   `{"jsonrpc":"2.0","id":1,"result":{"supportedVersions":[]}}`,
-			},
-			want: &[]string{"2025-06-18"},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			resp, err := fetchFromTestMCPServer(t, tt.server)
-
-			assert.NoError(t, err)
-			assert.Equal(t, tt.want, resp.SupportedVersions)
-		})
-	}
-}
-
-// Only values shaped like an MCP version (a date) are reported; none left means no field.
-func TestObtainValidMCPVersionsFromServer(t *testing.T) {
-	assert.Equal(t, &[]string{"2026-07-28", "2025-06-18"},
-		obtainValidMCPVersionsFromServer([]string{"2026-07-28", "latest", "", "2025-06-18", "2026-7-28", "2025-13-45", "2025-06-31"}))
-	assert.Nil(t, obtainValidMCPVersionsFromServer([]string{"latest"}))
-	assert.Nil(t, obtainValidMCPVersionsFromServer(nil))
-}
-
-func TestValidateMCPSpecVersionsInRequest(t *testing.T) {
-	endpointWith := func(versions *[]string) []gwmodels.MCPProxyEndpointDTO {
-		return []gwmodels.MCPProxyEndpointDTO{{ID: "dev", McpSpecVersions: versions}}
-	}
-	tests := []struct {
-		name           string
-		mcpSpecVersion *string
-		endpoints      []gwmodels.MCPProxyEndpointDTO
-		wantErr        bool
-	}{
-		{name: "nothing set"},
-		{name: "only the proxy's version", mcpSpecVersion: strPtr("2025-06-18")},
-		{name: "an endpoint's list", endpoints: endpointWith(&[]string{"2026-07-28", "2025-11-25"})},
-		{name: "the proxy's version and an endpoint's list", mcpSpecVersion: strPtr("2025-06-18"), endpoints: endpointWith(&[]string{"2026-07-28"})},
-		{name: "an endpoint's empty list", endpoints: endpointWith(&[]string{}), wantErr: true},
-		{name: "an endpoint value that isn't a date", endpoints: endpointWith(&[]string{"2026-07-28", "latest"}), wantErr: true},
-		{name: "an endpoint value that isn't a real date", endpoints: endpointWith(&[]string{"2025-06-31"}), wantErr: true},
-		{name: "a proxy version that isn't a real date", mcpSpecVersion: strPtr("2025-13-45"), wantErr: true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := validateMCPSpecVersionsInRequest(tt.mcpSpecVersion, tt.endpoints)
-			if tt.wantErr {
-				assert.ErrorIs(t, err, httpx.ErrInvalidInput)
-				return
-			}
-			assert.NoError(t, err)
-		})
-	}
-}
-
-// A gateway artifact deploys its endpoint's own list; an endpoint without one (saved before
-// endpoints had lists, or a project proxy's) deploys the proxy's single version.
-func TestObtainStoredMCPSpecVersions(t *testing.T) {
-	assert.Equal(t, &[]string{"2026-07-28", "2025-11-25"},
-		obtainStoredMCPSpecVersions(gwmodels.MCPProxyConfig{SpecVersion: "2025-06-18", SpecVersions: []string{"2026-07-28", "2025-11-25"}}))
-	assert.Equal(t, &[]string{"2025-06-18"},
-		obtainStoredMCPSpecVersions(gwmodels.MCPProxyConfig{SpecVersion: "2025-06-18"}))
-	assert.Nil(t, obtainStoredMCPSpecVersions(gwmodels.MCPProxyConfig{}))
-}
-
-// The proxy returns its single mcpSpecVersion, as before; each endpoint returns its own list.
-func TestConvertModelMCPProxy_ReturnsMCPSpecVersions(t *testing.T) {
-	proxy := &gwmodels.MCPProxy{
-		Configuration: gwmodels.MCPProxyConfig{SpecVersion: "2025-06-18"},
-		Endpoints: []gwmodels.MCPProxyEndpoint{
-			{Handle: "dev", Configuration: gwmodels.MCPEndpointConfig{SpecVersions: []string{"2026-07-28"}}},
-			{Handle: "prod"},
-		},
-	}
-
-	got := convertModelMCPProxyToSpec(proxy)
-
-	assert.Equal(t, strPtr("2025-06-18"), got.McpSpecVersion)
-	assert.Equal(t, strPtr("2025-06-18"), convertModelMCPProxyToListItem(proxy).McpSpecVersion)
-	assert.Equal(t, &[]string{"2026-07-28"}, got.Endpoints[0].McpSpecVersions)
-	assert.Nil(t, got.Endpoints[1].McpSpecVersions, "an endpoint without its own list returns none")
-}
-
-// The console edits a proxy by sending back what GET returned, with its changes. That must pass
-// the version check.
-func TestConvertModelMCPProxy_ResponseSentBackPassesVersionCheck(t *testing.T) {
-	got := convertModelMCPProxyToSpec(&gwmodels.MCPProxy{
-		Configuration: gwmodels.MCPProxyConfig{SpecVersion: "2025-06-18"},
-		Endpoints: []gwmodels.MCPProxyEndpoint{
-			{Handle: "dev", Configuration: gwmodels.MCPEndpointConfig{SpecVersions: []string{"2026-07-28"}}},
-		},
-	})
-
-	assert.NoError(t, validateMCPSpecVersionsInRequest(got.McpSpecVersion, got.Endpoints))
-}
-
-// Each endpoint's list is saved with that endpoint; an endpoint sent without one saves none.
-func TestBuildMCPEndpointsForStorage_SavesEachEndpointsVersions(t *testing.T) {
-	svc := &MCPProxyService{logger: discardLogger()}
-
-	stored, err := svc.buildMCPEndpointsForStorage([]gwmodels.MCPProxyEndpointDTO{
-		{ID: "dev", McpSpecVersions: &[]string{"2026-07-28"}},
-		{ID: "prod"},
-	}, nil)
-
-	require.NoError(t, err)
-	assert.Equal(t, []string{"2026-07-28"}, stored[0].config.SpecVersions)
-	assert.Nil(t, stored[1].config.SpecVersions)
-}
-
 const privateMCPUpstream = "http://10.0.0.5/mcp"
 
 func selfHostedGateway(t *testing.T) *gwmodels.Gateway {
@@ -1346,29 +807,14 @@ func selfHostedGateway(t *testing.T) *gwmodels.Gateway {
 	return gw
 }
 
-func privateUpstreamEndpoint(gatewayID string) gwmodels.MCPProxyEndpointDTO {
-	endpoint := endpointBoundToGateway(gatewayID)
-	endpoint.Upstream.Main.URL = privateMCPUpstream
-	return endpoint
-}
-
 func TestMCPPrivateUpstream_SelfHostedOnlyAccepted(t *testing.T) {
 	selfHosted := selfHostedGateway(t)
-	endpoints := []gwmodels.MCPProxyEndpointDTO{privateUpstreamEndpoint(selfHosted.UUID.String())}
+	endpoints := []gwmodels.MCPProxyEndpointDTO{endpointBoundToGateway(selfHosted.UUID.String())}
 	svc := placementService(gatewayFixtureRepo(t, testMCPEnvUUID, []*gwmodels.Gateway{selfHosted}), nil)
 
 	assert.NoError(t, validateMCPEndpoints(endpoints, false))
-	_, err := svc.validateMCPEndpointPlacement(context.Background(), "org1", uuid.Nil, endpoints, nil)
+	_, err := svc.validateMCPEndpointPlacement(context.Background(), "org1", uuid.Nil, privateMCPUpstream, endpoints, nil)
 	assert.NoError(t, err)
-}
-
-func TestMCPUpstream_ShapeCheckedOnSelfHosted(t *testing.T) {
-	for _, upstream := range []string{"ftp://10.0.0.5/mcp", "http://user:pw@10.0.0.5/mcp", "http:///mcp", "not a url", "http://10.0.0.5:0/mcp", "http://10.0.0.5:70000/mcp"} {
-		endpoint := privateUpstreamEndpoint("")
-		endpoint.Upstream.Main.URL = upstream
-		err := validateMCPEndpoints([]gwmodels.MCPProxyEndpointDTO{endpoint}, false)
-		assert.ErrorIs(t, err, ssrf.ErrInvalidURL, "upstream %q", upstream)
-	}
 }
 
 func TestMCPPrivateUpstream_ManagedTargetRefused(t *testing.T) {
@@ -1376,8 +822,8 @@ func TestMCPPrivateUpstream_ManagedTargetRefused(t *testing.T) {
 	managed := newGateway(t, gwmodels.GatewayRoleBoth, true)
 	svc := placementService(gatewayFixtureRepo(t, testMCPEnvUUID, []*gwmodels.Gateway{selfHosted, managed}), nil)
 
-	_, err := svc.validateMCPEndpointPlacement(context.Background(), "org1", uuid.Nil,
-		[]gwmodels.MCPProxyEndpointDTO{privateUpstreamEndpoint("")}, nil)
+	_, err := svc.validateMCPEndpointPlacement(context.Background(), "org1", uuid.Nil, privateMCPUpstream,
+		[]gwmodels.MCPProxyEndpointDTO{endpointBoundToGateway("")}, nil)
 	assert.ErrorIs(t, err, ssrf.ErrInvalidURL)
 }
 
@@ -1394,11 +840,11 @@ func TestMCPPrivateUpstream_UpdateAddingManagedRefused(t *testing.T) {
 		},
 	}
 	selfHostedID := selfHosted.UUID.String()
-	endpoint := privateUpstreamEndpoint(selfHostedID)
+	endpoint := endpointBoundToGateway(selfHostedID)
 	endpoint.Environments = append(endpoint.Environments, gwmodels.MCPEndpointEnvironmentDTO{EnvironmentUUID: otherEnv})
 	svc := placementService(repo, nil)
 
-	_, err := svc.validateMCPEndpointPlacement(context.Background(), "org1", uuid.Nil, []gwmodels.MCPProxyEndpointDTO{endpoint},
+	_, err := svc.validateMCPEndpointPlacement(context.Background(), "org1", uuid.Nil, privateMCPUpstream, []gwmodels.MCPProxyEndpointDTO{endpoint},
 		map[string]uuid.UUID{})
 	assert.ErrorIs(t, err, ssrf.ErrInvalidURL)
 }
@@ -1411,7 +857,7 @@ func TestMCPPrivateUpstream_UnresolvedTargetsFailClosed(t *testing.T) {
 
 	t.Run("no gateway mapped yet", func(t *testing.T) {
 		svc := placementService(gatewayFixtureRepo(t, testMCPEnvUUID, nil), nil)
-		_, err := svc.validateMCPEndpointPlacement(ctx, "org1", uuid.Nil, []gwmodels.MCPProxyEndpointDTO{privateUpstreamEndpoint("")}, nil)
+		_, err := svc.validateMCPEndpointPlacement(ctx, "org1", uuid.Nil, privateMCPUpstream, []gwmodels.MCPProxyEndpointDTO{endpointBoundToGateway("")}, nil)
 		assert.ErrorIs(t, err, ssrf.ErrInvalidURL)
 	})
 
@@ -1422,22 +868,22 @@ func TestMCPPrivateUpstream_UnresolvedTargetsFailClosed(t *testing.T) {
 			},
 		}
 		svc := placementService(gatewayFixtureRepo(t, testMCPEnvUUID, []*gwmodels.Gateway{selfHosted}), depRepo)
-		_, err := svc.validateMCPEndpointPlacement(ctx, "org1", uuid.Nil, []gwmodels.MCPProxyEndpointDTO{privateUpstreamEndpoint(selfHosted.UUID.String())},
+		_, err := svc.validateMCPEndpointPlacement(ctx, "org1", uuid.Nil, privateMCPUpstream, []gwmodels.MCPProxyEndpointDTO{endpointBoundToGateway(selfHosted.UUID.String())},
 			map[string]uuid.UUID{testMCPEnvUUID: uuid.New()})
 		assert.ErrorIs(t, err, ssrf.ErrInvalidURL)
 	})
 
 	t.Run("malformed environment id", func(t *testing.T) {
 		svc := placementService(gatewayFixtureRepo(t, testMCPEnvUUID, []*gwmodels.Gateway{selfHosted}), nil)
-		endpoint := privateUpstreamEndpoint("")
+		endpoint := endpointBoundToGateway("")
 		endpoint.Environments[0].EnvironmentUUID = "not-a-uuid"
-		_, err := svc.validateMCPEndpointPlacement(ctx, "org1", uuid.Nil, []gwmodels.MCPProxyEndpointDTO{endpoint}, nil)
+		_, err := svc.validateMCPEndpointPlacement(ctx, "org1", uuid.Nil, privateMCPUpstream, []gwmodels.MCPProxyEndpointDTO{endpoint}, nil)
 		assert.ErrorIs(t, err, ssrf.ErrInvalidURL)
 	})
 
 	t.Run("none named and inference is ambiguous", func(t *testing.T) {
 		svc := placementService(gatewayFixtureRepo(t, testMCPEnvUUID, []*gwmodels.Gateway{both, egress}), nil)
-		_, err := svc.validateMCPEndpointPlacement(ctx, "org1", uuid.Nil, []gwmodels.MCPProxyEndpointDTO{privateUpstreamEndpoint("")}, nil)
+		_, err := svc.validateMCPEndpointPlacement(ctx, "org1", uuid.Nil, privateMCPUpstream, []gwmodels.MCPProxyEndpointDTO{endpointBoundToGateway("")}, nil)
 		assert.Error(t, err)
 	})
 
@@ -1448,7 +894,7 @@ func TestMCPPrivateUpstream_UnresolvedTargetsFailClosed(t *testing.T) {
 			},
 		}
 		svc := placementService(repo, nil)
-		_, err := svc.validateMCPEndpointPlacement(ctx, "org1", uuid.Nil, []gwmodels.MCPProxyEndpointDTO{privateUpstreamEndpoint(selfHosted.UUID.String())}, nil)
+		_, err := svc.validateMCPEndpointPlacement(ctx, "org1", uuid.Nil, privateMCPUpstream, []gwmodels.MCPProxyEndpointDTO{endpointBoundToGateway(selfHosted.UUID.String())}, nil)
 		assert.ErrorIs(t, err, ssrf.ErrInvalidURL)
 	})
 }
@@ -1460,33 +906,33 @@ func TestValidateMCPEndpointPlacement_ReturnsExemptGateways(t *testing.T) {
 
 	t.Run("an endpoint only on a self-hosted gateway is exempt there", func(t *testing.T) {
 		svc := placementService(gatewayFixtureRepo(t, testMCPEnvUUID, []*gwmodels.Gateway{selfHosted}), nil)
-		exempt, err := svc.validateMCPEndpointPlacement(ctx, "org1", uuid.Nil,
-			[]gwmodels.MCPProxyEndpointDTO{privateUpstreamEndpoint(selfHosted.UUID.String())}, nil)
+		exempt, err := svc.validateMCPEndpointPlacement(ctx, "org1", uuid.Nil, privateMCPUpstream,
+			[]gwmodels.MCPProxyEndpointDTO{endpointBoundToGateway(selfHosted.UUID.String())}, nil)
 		assert.NoError(t, err)
 		assert.Equal(t, map[string]uuid.UUID{testMCPEnvUUID: selfHosted.UUID}, exempt)
 	})
 
 	t.Run("an endpoint on a managed gateway is not exempt", func(t *testing.T) {
 		svc := placementService(gatewayFixtureRepo(t, testMCPEnvUUID, []*gwmodels.Gateway{managed}), nil)
-		exempt, err := svc.validateMCPEndpointPlacement(ctx, "org1", uuid.Nil,
+		exempt, err := svc.validateMCPEndpointPlacement(ctx, "org1", uuid.Nil, publicMCPUpstream,
 			[]gwmodels.MCPProxyEndpointDTO{endpointBoundToGateway(managed.UUID.String())}, nil)
 		assert.NoError(t, err)
 		assert.Empty(t, exempt)
 
-		_, err = svc.validateMCPEndpointPlacement(ctx, "org1", uuid.Nil,
-			[]gwmodels.MCPProxyEndpointDTO{privateUpstreamEndpoint(managed.UUID.String())}, nil)
+		_, err = svc.validateMCPEndpointPlacement(ctx, "org1", uuid.Nil, privateMCPUpstream,
+			[]gwmodels.MCPProxyEndpointDTO{endpointBoundToGateway(managed.UUID.String())}, nil)
 		assert.ErrorIs(t, err, ssrf.ErrInvalidURL)
 	})
 
 	t.Run("an endpoint with an unresolved environment is not exempt", func(t *testing.T) {
 		svc := placementService(gatewayFixtureRepo(t, testMCPEnvUUID, nil), nil)
-		exempt, err := svc.validateMCPEndpointPlacement(ctx, "org1", uuid.Nil,
+		exempt, err := svc.validateMCPEndpointPlacement(ctx, "org1", uuid.Nil, publicMCPUpstream,
 			[]gwmodels.MCPProxyEndpointDTO{endpointBoundToGateway("")}, nil)
 		assert.NoError(t, err)
 		assert.Empty(t, exempt)
 
-		_, err = svc.validateMCPEndpointPlacement(ctx, "org1", uuid.Nil,
-			[]gwmodels.MCPProxyEndpointDTO{privateUpstreamEndpoint("")}, nil)
+		_, err = svc.validateMCPEndpointPlacement(ctx, "org1", uuid.Nil, privateMCPUpstream,
+			[]gwmodels.MCPProxyEndpointDTO{endpointBoundToGateway("")}, nil)
 		assert.ErrorIs(t, err, ssrf.ErrInvalidURL)
 	})
 }
@@ -1528,14 +974,14 @@ func TestValidateMCPEndpointPlacement_ExemptGatewaysWhateverTheEnvironmentUUIDSp
 	managed := newGateway(t, gwmodels.GatewayRoleBoth, true)
 	ctx := context.Background()
 	upperCaseEnv := func(gatewayID string) gwmodels.MCPProxyEndpointDTO {
-		endpoint := privateUpstreamEndpoint(gatewayID)
+		endpoint := endpointBoundToGateway(gatewayID)
 		endpoint.Environments[0].EnvironmentUUID = strings.ToUpper(testMCPEnvUUID)
 		return endpoint
 	}
 
 	t.Run("a named self-hosted gateway is exempt under the canonical key", func(t *testing.T) {
 		svc := placementService(gatewayFixtureRepo(t, testMCPEnvUUID, []*gwmodels.Gateway{selfHosted}), nil)
-		exempt, err := svc.validateMCPEndpointPlacement(ctx, "org1", uuid.Nil,
+		exempt, err := svc.validateMCPEndpointPlacement(ctx, "org1", uuid.Nil, privateMCPUpstream,
 			[]gwmodels.MCPProxyEndpointDTO{upperCaseEnv(selfHosted.UUID.String())}, nil)
 		require.NoError(t, err)
 		assert.Equal(t, map[string]uuid.UUID{testMCPEnvUUID: selfHosted.UUID}, exempt)
@@ -1548,7 +994,7 @@ func TestValidateMCPEndpointPlacement_ExemptGatewaysWhateverTheEnvironmentUUIDSp
 		)
 		endpoints := []gwmodels.MCPProxyEndpointDTO{upperCaseEnv("")}
 
-		exempt, err := svc.validateMCPEndpointPlacement(ctx, "org1", uuid.Nil, endpoints,
+		exempt, err := svc.validateMCPEndpointPlacement(ctx, "org1", uuid.Nil, privateMCPUpstream, endpoints,
 			map[string]uuid.UUID{testMCPEnvUUID: uuid.New()})
 		require.NoError(t, err)
 		assert.Equal(t, map[string]uuid.UUID{testMCPEnvUUID: selfHosted.UUID}, exempt)
@@ -1563,27 +1009,51 @@ func TestValidateMCPEndpointPlacement_ExemptGatewaysWhateverTheEnvironmentUUIDSp
 			gatewayFixtureRepo(t, testMCPEnvUUID, []*gwmodels.Gateway{managed, selfHosted}),
 			deployedTo(managed.UUID.String()),
 		)
-		_, err := svc.validateMCPEndpointPlacement(ctx, "org1", uuid.Nil,
+		_, err := svc.validateMCPEndpointPlacement(ctx, "org1", uuid.Nil, privateMCPUpstream,
 			[]gwmodels.MCPProxyEndpointDTO{upperCaseEnv(selfHosted.UUID.String())},
 			map[string]uuid.UUID{testMCPEnvUUID: uuid.New()})
 		assert.ErrorIs(t, err, errPlacementFixed)
 	})
 }
 
-// Validation refuses before the transaction opens, so the service needs no database.
+// Validation refuses before the transaction opens, so the service needs no database: a proxy may not place an MCP
+// server on a private address on a managed gateway.
 func TestMCPCreate_PrivateUpstreamOnManagedGatewayStillRejected(t *testing.T) {
 	managed := newGateway(t, gwmodels.GatewayRoleBoth, true)
 	managed.OUID = "org1"
 	svc := placementService(gatewayFixtureRepo(t, testMCPEnvUUID, []*gwmodels.Gateway{managed}), nil)
-	endpoint := endpointOnGateways(managed.Name)
-	endpoint.Upstream.Main.URL = privateMCPUpstream
+	svc.coreAPI = mcpServerCore(modkit.MCPServer{ID: uuid.NewString(), Handle: "weather", Upstream: modkit.Upstream{URL: privateMCPUpstream}})
 
 	_, err := svc.Create(context.Background(), "org1", "user", &gwmodels.MCPProxyDTO{
-		ID: "weather", Name: "Weather", Version: "v1.0",
-		Endpoints: []gwmodels.MCPProxyEndpointDTO{endpoint},
+		ID: "weather", Name: "Weather", Version: "v1.0", McpServer: strPtr("weather"),
+		Endpoints: []gwmodels.MCPProxyEndpointDTO{endpointOnGateways(managed.Name)},
 	})
 
 	assert.ErrorIs(t, err, ssrf.ErrInvalidURL)
+}
+
+// A proxy names the MCP server it fronts, which must exist.
+func TestMCPCreate_NeedsAKnownMCPServer(t *testing.T) {
+	managed := newGateway(t, gwmodels.GatewayRoleBoth, true)
+	managed.OUID = "org1"
+	svc := placementService(gatewayFixtureRepo(t, testMCPEnvUUID, []*gwmodels.Gateway{managed}), nil)
+	svc.coreAPI = mcpServerCore()
+	for name, server := range map[string]*string{"none": nil, "blank": strPtr(" "), "unknown": strPtr("ghost")} {
+		_, err := svc.Create(context.Background(), "org1", "user", &gwmodels.MCPProxyDTO{
+			ID: "weather", Name: "Weather", Version: "v1.0", McpServer: server,
+			Endpoints: []gwmodels.MCPProxyEndpointDTO{endpointOnGateways(managed.Name)},
+		})
+		assert.ErrorIs(t, err, httpx.ErrInvalidInput, name)
+	}
+}
+
+// mcpServerCore is a core that has the MCP servers servers and no other resource.
+func mcpServerCore(servers ...modkit.MCPServer) *gwtest.Core {
+	core := &gwtest.Core{}
+	for _, server := range servers {
+		core.AddMCPServer("org1", server, "")
+	}
+	return core
 }
 
 // A stock self-hosted gateway has no ThunderKeyManager, so an identity-mode proxy there would
@@ -1642,7 +1112,7 @@ func TestValidateMCPEndpointPlacement_RefusesIdentityOnSelfHosted(t *testing.T) 
 			}
 			svc := placementService(gatewayFixtureRepo(t, testMCPEnvUUID, tt.gateways), depRepo)
 
-			_, err := svc.validateMCPEndpointPlacement(context.Background(), "org1", tt.proxyUUID,
+			_, err := svc.validateMCPEndpointPlacement(context.Background(), "org1", tt.proxyUUID, publicMCPUpstream,
 				[]gwmodels.MCPProxyEndpointDTO{endpoint}, tt.existing)
 
 			if !tt.wantRefusal {

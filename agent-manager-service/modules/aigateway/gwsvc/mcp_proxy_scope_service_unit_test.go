@@ -18,6 +18,7 @@ package gwsvc
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"strings"
@@ -44,23 +45,26 @@ import (
 
 // stubInfraManager overrides only ListOrgEnvironments; any other call panics
 // via the nil embedded interface, which is exactly what a unit test wants.
-// scopeTestProxy builds an endpoint-era proxy: capabilities live on the endpoint's
-// MCPEndpointConfig (migration 032), not on the parent proxy config.
+// scopeTestServers are the MCP servers the scope tests' proxies front, in the organization "org-uuid".
+var scopeTestServers = &gwtest.Core{}
+
+// scopeTestProxy builds a proxy fronting an MCP server, in scopeTestServers, that lists tools.
 func scopeTestProxy(handle string, tools ...string) *gwmodels.MCPProxy {
-	endpoint := gwmodels.MCPProxyEndpoint{UUID: uuid.New(), Handle: "primary"}
-	if len(tools) > 0 {
-		toolMaps := make([]map[string]interface{}, 0, len(tools))
-		for _, tl := range tools {
-			toolMaps = append(toolMaps, map[string]interface{}{"name": tl})
-		}
-		endpoint.Configuration = gwmodels.MCPEndpointConfig{
-			Capabilities: &gwmodels.MCPProxyCapabilities{Tools: &toolMaps},
-		}
+	listed := make([]map[string]any, 0, len(tools))
+	for _, tl := range tools {
+		listed = append(listed, map[string]any{"name": tl})
 	}
+	raw, err := json.Marshal(listed)
+	if err != nil {
+		panic(err)
+	}
+	server := modkit.MCPServer{ID: uuid.NewString(), Handle: handle + "-server", Tools: raw}
+	scopeTestServers.AddMCPServer("org-uuid", server, "")
 	return &gwmodels.MCPProxy{
-		UUID:      uuid.New(),
-		Artifact:  &gwmodels.Artifact{Handle: handle},
-		Endpoints: []gwmodels.MCPProxyEndpoint{endpoint},
+		UUID:        uuid.New(),
+		Artifact:    &gwmodels.Artifact{Handle: handle},
+		MCPServerID: &server.ID,
+		Endpoints:   []gwmodels.MCPProxyEndpoint{{UUID: uuid.New(), Handle: "primary"}},
 	}
 }
 
@@ -81,7 +85,7 @@ func newScopeSvcForTest(scopeRepo gwrepo.MCPProxyScopeRepository, proxy *gwmodel
 			return nil, gorm.ErrRecordNotFound
 		},
 	}
-	return NewMCPProxyScopeService(scopeRepo, proxyRepo, nil, nil, noopRedeployer{}, slog.Default())
+	return NewMCPProxyScopeService(scopeRepo, proxyRepo, scopeTestServers, nil, noopRedeployer{}, slog.Default())
 }
 
 // newScopeSvcForTestWithRedeployer is newScopeSvcForTest with an injectable
@@ -100,7 +104,7 @@ func newScopeSvcForTestWithRedeployer(scopeRepo gwrepo.MCPProxyScopeRepository, 
 			return nil, gorm.ErrRecordNotFound
 		},
 	}
-	return NewMCPProxyScopeService(scopeRepo, proxyRepo, nil, nil, redeployer, slog.Default())
+	return NewMCPProxyScopeService(scopeRepo, proxyRepo, scopeTestServers, nil, redeployer, slog.Default())
 }
 
 // noopRedeployer is the default MCPProxyRedeployer stub for tests that don't
