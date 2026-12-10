@@ -74,6 +74,22 @@ vi.mock("@agent-management-platform/shared-component", async (importOriginal) =>
       >
         submit form
       </button>
+      <button
+        onClick={() =>
+          props.onSubmit(
+            {
+              displayName: "My OpenAI",
+              templateId: "openai",
+              upstreamUrl: "https://api.openai.com/v1",
+              apiKey: "sk-123",
+              gatewayIds: [],
+            },
+            [],
+          )
+        }
+      >
+        submit without gateway
+      </button>
       <button onClick={props.onCancel}>cancel form</button>
     </div>
   ),
@@ -83,9 +99,16 @@ import { UIModuleStatusProvider } from "@agent-management-platform/views";
 import { renderWithProviders } from "./__test__/renderWithProviders";
 import { AddLLMProvidersOrganization } from "./AddLLMProviders.Organization";
 
-const renderPage = (access: Record<string, boolean> = {}, gateway = true) =>
+const renderPage = (
+  access: Record<string, boolean> = {},
+  gateway: boolean | "checking" = true,
+) =>
   renderWithProviders(
-    <UIModuleStatusProvider value={{ "ai-gateway": gateway ? "installed" : "not-installed" }}>
+    <UIModuleStatusProvider
+      value={{
+        "ai-gateway": gateway === "checking" ? "checking" : gateway ? "installed" : "not-installed",
+      }}
+    >
       <AddLLMProvidersOrganization />
     </UIModuleStatusProvider>,
     {
@@ -189,6 +212,21 @@ describe("AddLLMProvidersOrganization", () => {
     fireEvent.click(screen.getByRole("button", { name: "submit form" }));
     fireEvent.click(await screen.findByRole("button", { name: "Open the provider" }));
     expect(screen.getByText("at /org/acme/llm-providers/view/new-uuid")).toBeInTheDocument();
+  });
+
+  it("holds the form until it is known whether the AI Gateway is on", () => {
+    renderPage({}, "checking");
+    // A submit now would skip the deploy without saying so.
+    expect(screen.queryByRole("button", { name: "submit form" })).not.toBeInTheDocument();
+    expect(hoisted.create.mutateAsync).not.toHaveBeenCalled();
+  });
+
+  it("creates the core provider alone when no gateway is chosen", async () => {
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "submit without gateway" }));
+    await screen.findByText("at /org/acme/llm-providers/view/new-uuid");
+    expect(hoisted.create.mutateAsync).toHaveBeenCalledTimes(1);
+    expect(hoisted.deploy.mutateAsync).not.toHaveBeenCalled();
   });
 
   it("creates the core provider alone while the AI Gateway is off", async () => {

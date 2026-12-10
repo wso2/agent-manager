@@ -18,6 +18,7 @@
 
 import React, { useCallback, useMemo, useState } from "react";
 import { PageLayout, useIsUIModuleInstalled } from "@agent-management-platform/views";
+import { Skeleton, Stack } from "@wso2/oxygen-ui";
 import { generatePath, Navigate, useNavigate, useParams } from "react-router-dom";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import {
@@ -69,7 +70,9 @@ export const AddLLMProvidersOrganization: React.FC = () => {
 
   // The gateway settings (context, guardrails, placement) are the AI Gateway's: asked for
   // and sent in a second call only while it is on.
-  const gatewayOn = useIsUIModuleInstalled("ai-gateway") === true;
+  // Undefined while the modules list loads: the form waits, or a submit would skip the deploy.
+  const gatewayState = useIsUIModuleInstalled("ai-gateway");
+  const gatewayOn = gatewayState === true;
   const { submit, retryDeploy, notDeployed, isSubmitting } = useCreateLLMProviderFlow(
     orgId ?? "",
   );
@@ -142,7 +145,12 @@ export const AddLLMProvidersOrganization: React.FC = () => {
       backLabel="Back to providers list"
     >
       {/* The provider exists: the form would only create it again. */}
-      {notDeployed ? (
+      {gatewayState === undefined ? (
+        <Stack spacing={2} aria-busy="true">
+          <Skeleton variant="rounded" height={56} />
+          <Skeleton variant="rounded" height={240} />
+        </Stack>
+      ) : notDeployed ? (
         <LLMProviderNotDeployedAlert
           notDeployed={notDeployed}
           onRetry={() => void handleRetry()}

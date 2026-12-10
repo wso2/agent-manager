@@ -48,6 +48,7 @@ import {
 import { ResilienceTimeoutFields } from "../ResilienceTimeoutFields";
 import { TextInput, FormGridSpacer } from "@agent-management-platform/views";
 import { useListGateways } from "@agent-management-platform/api-client";
+import { useFeatureAccess } from "@agent-management-platform/feature-management";
 import { INPUT_LIMITS } from "@agent-management-platform/types";
 
 export type TemplateCard = {
@@ -160,6 +161,10 @@ export const AddLLMProviderForm: React.FC<AddLLMProviderFormProps> = ({
 }) => {
   const [formData, setFormData] =
     useState<AddLLMProviderFormValues>(INITIAL_FORM_VALUES);
+  // Choosing gateways is optional, and only for users who may deploy: without one the
+  // provider is created undeployed.
+  const canDeploy = useFeatureAccess("llm_provider_gateway_deploy");
+  const showGatewaySelection = showGatewaySettings && canDeploy;
 
   const {
     errors,
@@ -363,7 +368,7 @@ export const AddLLMProviderForm: React.FC<AddLLMProviderFormProps> = ({
         apiKey: requiresApiKey ? (formData.apiKey?.trim() ?? "") : "",
         resilienceTimeout: formData.resilienceTimeout?.trim() ?? "",
         resilienceIdleTimeout: formData.resilienceIdleTimeout?.trim() ?? "",
-        gatewayIds: showGatewaySettings ? (formData.gatewayIds ?? []) : [],
+        gatewayIds: showGatewaySelection ? (formData.gatewayIds ?? []) : [],
       },
       guardrails,
     );
@@ -375,7 +380,7 @@ export const AddLLMProviderForm: React.FC<AddLLMProviderFormProps> = ({
     requiresApiKey,
     requiresUpstream,
     setFieldError,
-    showGatewaySettings,
+    showGatewaySelection,
   ]);
 
   const submittedErrorsList = useMemo(() => {
@@ -666,7 +671,7 @@ export const AddLLMProviderForm: React.FC<AddLLMProviderFormProps> = ({
           />
         </Collapse>
       )}
-      {showGatewaySettings && (
+      {showGatewaySelection && (
       <Collapse in={!!formData.templateId}>
         {isSingleGatewayChoice ? (
           <EnvironmentGatewaySelector
@@ -689,8 +694,8 @@ export const AddLLMProviderForm: React.FC<AddLLMProviderFormProps> = ({
                 gateways.length === 0 && (
                   <Alert severity="warning">
                     No egress-capable gateway is configured for this
-                    organization. Ask an admin to configure one before
-                    creating an LLM provider.
+                    organization. The provider can be created now and
+                    deployed once an admin configures one.
                   </Alert>
                 )}
               <EnvironmentGatewaySelector
@@ -735,10 +740,7 @@ export const AddLLMProviderForm: React.FC<AddLLMProviderFormProps> = ({
           onClick={handleSubmit}
           disabled={
             isSubmitting ||
-            (showGatewaySettings &&
-              (!formData.gatewayIds ||
-                formData.gatewayIds.length === 0 ||
-                !isGatewaySelectionValid))
+            (showGatewaySelection && !isGatewaySelectionValid)
           }
         >
           {isSubmitting ? "Creating..." : submitLabel}

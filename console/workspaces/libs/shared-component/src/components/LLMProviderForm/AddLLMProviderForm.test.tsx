@@ -78,6 +78,7 @@ vi.mock("../PolicyListSection/PolicyListSection", () => ({
   ),
 }));
 
+import { FeatureManagementProvider } from "@agent-management-platform/feature-management";
 import { AddLLMProviderForm, type TemplateCard } from "./AddLLMProviderForm";
 
 const openai: TemplateCard = {
@@ -104,11 +105,15 @@ const type = (id: string, value: string) =>
 const submitButton = (name: RegExp = /Add provider/) =>
   screen.getByRole("button", { name });
 
-function setup(props: Partial<React.ComponentProps<typeof AddLLMProviderForm>> = {}) {
+function setup(
+  props: Partial<React.ComponentProps<typeof AddLLMProviderForm>> = {},
+  access: Record<string, boolean> = {},
+) {
   const onSubmit = vi.fn();
   const onCancel = vi.fn();
   const onDirtyChange = vi.fn();
   render(
+    <FeatureManagementProvider featureAccess={access}>
     <AddLLMProviderForm
       orgId="org"
       templates={[openai, custom]}
@@ -117,7 +122,8 @@ function setup(props: Partial<React.ComponentProps<typeof AddLLMProviderForm>> =
       onCancel={onCancel}
       onDirtyChange={onDirtyChange}
       {...props}
-    />,
+    />
+    </FeatureManagementProvider>,
   );
   return { onSubmit, onCancel, onDirtyChange };
 }
@@ -175,7 +181,6 @@ describe("AddLLMProviderForm", () => {
     fireEvent.click(screen.getAllByText("edit pii")[0]);
     expect(screen.getByTestId("guardrails")).toHaveTextContent('pii@v1:{"a":2}');
 
-    expect(submitButton()).toBeDisabled(); // no gateway yet
     fireEvent.click(screen.getByText("pick gateway"));
     expect(submitButton()).toBeEnabled();
     fireEvent.click(submitButton());
@@ -332,6 +337,27 @@ describe("AddLLMProviderForm", () => {
     fireEvent.click(screen.getByText("Custom"));
     type("upstreamUrl", "https://llm.internal/v1");
     // No gateway to pick: the provider can be created without one.
+    fireEvent.click(submitButton());
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ gatewayIds: [] }), []);
+  });
+
+  it("creates without a gateway: choosing one is optional", () => {
+    const { onSubmit } = setup();
+    type("displayName", "Custom one");
+    fireEvent.click(screen.getByText("Custom"));
+    type("upstreamUrl", "https://llm.internal/v1");
+    expect(submitButton()).toBeEnabled();
+    fireEvent.click(submitButton());
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ gatewayIds: [] }), []);
+  });
+
+  it("hides the gateway selection from users who may not deploy, and still creates", () => {
+    const { onSubmit } = setup({}, { llm_provider_gateway_deploy: false });
+    expect(screen.queryByTestId("gateway-selector")).not.toBeInTheDocument();
+    expect(screen.queryByText("Deployment Configuration")).not.toBeInTheDocument();
+    type("displayName", "Custom one");
+    fireEvent.click(screen.getByText("Custom"));
+    type("upstreamUrl", "https://llm.internal/v1");
     fireEvent.click(submitButton());
     expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ gatewayIds: [] }), []);
   });
