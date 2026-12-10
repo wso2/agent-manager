@@ -199,14 +199,7 @@ A value in `amp.yaml` can be a reference: `${env:NAME}` or `${file:/path}`, opti
 | `CONSOLE_REDIRECT_URIS` | `console.redirect_uris` | `CONSOLE_URL/login` | More sign-in redirects for the console client, comma-separated; CONSOLE_URL/login is always one. |
 | `AMCTL_CLIENT_ID` | `amctl.client_id` | `amctl` | The CLI's client. |
 | `AMCTL_REDIRECT_URIS` | `amctl.redirect_uris` | `http://127.0.0.1:10325/callback` | The CLI client's redirects. |
-| `THUNDER_PORT` | `thunder.port` | `the port of THUNDER_BASE_URL` | Port ThunderID listens on. |
-| `THUNDER_CORS_ORIGINS` | `thunder.cors_origins` | `CONSOLE_URL` | More origins ThunderID accepts browser calls from; CONSOLE_URL is always one. |
-| `THUNDER_ADMIN_USERNAME` | `thunder.admin_username` | `admin` | ThunderID's admin account. |
-| `THUNDER_ADMIN_EMAIL` | `thunder.admin_email` | `admin@example.com` | Its email. |
-| `THUNDER_ADMIN_GIVEN_NAME` | `thunder.admin_given_name` | `Admin` | Its given name. |
-| `THUNDER_ADMIN_FAMILY_NAME` | `thunder.admin_family_name` | `User` | Its family name. |
 | `AMP_FILE_OWNER` | `amp.file_owner` |  | uid:gid the files Agent Manager reads are given. |
-| `THUNDER_FILE_OWNER` | `thunder.file_owner` |  | uid:gid the files ThunderID reads are given. |
 
 ## Operations
 

@@ -10,26 +10,30 @@
 # Clients such as curl pin *.localhost to loopback, so service-to-service URLs
 # never use it.
 #
-# Startup order: amp-init generates the secrets and writes the ThunderID and
-# gateway configuration, thunder-setup applies ThunderID's bootstrap, amp-api
-# registers the default gateway, and the gateway connects and receives its
-# APIs from amp-api.
+# Startup order: amp-init generates the secrets and writes Agent Manager's
+# ThunderID bootstrap resources and the gateway configuration, thunder-setup
+# applies them with ThunderID's own, amp-api registers the default gateway,
+# and the gateway connects and receives its APIs from amp-api.
 
 name: amp-lite
 
+# ThunderID's own settings; thunder/entrypoint.sh renders its configuration
+# from them. Its public URL is amp.yaml's thunder.base_url too.
 x-thunder: &thunder
   image: ${THUNDER_IMAGE:-ghcr.io/thunder-id/thunderid:1.0.2}
   environment: &thunder-env
     THUNDER_PORT: ${THUNDER_PORT:-8080}
+    THUNDER_PUBLIC_URL: http://${THUNDER_HOST:-thunder.amp.localhost}:${THUNDER_PORT:-8080}
   entrypoint: ["/bin/sh", "/amp/thunder/entrypoint.sh"]
   networks: [amp]
 
 services:
   # --- Generated configuration --------------------------------------------------
-  # Generates the secrets nothing sets, and writes ThunderID's configuration
-  # and bootstrap resources and the AI Gateway's config.toml, keys and
-  # registration token, from amp.yaml. Reruns regenerate the configuration and
-  # keep generated secrets, keys and tokens.
+  # Generates the secrets nothing sets, and writes Agent Manager's ThunderID
+  # bootstrap resources (its clients, users, roles and resource servers) and
+  # the AI Gateway's config.toml, keys and registration token, from amp.yaml.
+  # Reruns regenerate the configuration and keep generated secrets, keys and
+  # tokens.
   # The same image and binary as amp-api, run as `amp init`.
   amp-init:
     image: ${AMP_API_IMAGE:-amp-api:lite}
@@ -44,18 +48,15 @@ services:
       # The admin password, for the containers that read it.
       AMP_SHARED_SECRETS_DIR: /out/shared-secrets
       # What only Compose knows: ports and service names.
-      THUNDER_PORT: ${THUNDER_PORT:-8080}
       # The console amp-api serves (server.public_url) may always sign in; the
       # dev console (`make console`, Vite on CONSOLE_PORT) may too.
       CONSOLE_REDIRECT_URIS: http://localhost:${CONSOLE_PORT:-3000}/login
-      THUNDER_CORS_ORIGINS: http://localhost:${CONSOLE_PORT:-3000}
       MODULE_AI_GATEWAY_CONTROLPLANE_HOST: amp-api:9243
       MODULE_AI_GATEWAY_AMP_JWKS_URL: http://amp-api:8080/auth/external/jwks.json
       MODULE_AI_GATEWAY_THUNDER_ISSUER: http://${THUNDER_HOST:-thunder.amp.localhost}:${THUNDER_PORT:-8080}
       MODULE_AI_GATEWAY_THUNDER_JWKS_URL: http://thunder:${THUNDER_PORT:-8080}/oauth2/jwks
       MODULE_AI_GATEWAY_HOST: ${GATEWAY_HOST:-default-default.gateway.localhost}
       MODULE_AI_GATEWAY_FILE_OWNER: "10001:10001"
-      THUNDER_FILE_OWNER: "10001:10001"
       AMP_FILE_OWNER: "1000:1000"
     volumes:
       - ./amp.yaml:/etc/amp/amp.yaml:ro
@@ -69,10 +70,15 @@ services:
   # --- Identity ---------------------------------------------------------------
   thunder-setup:
     <<: *thunder
+    # Reads amp-init's bootstrap resources, which only root may, then runs
+    # ThunderID's setup as ThunderID's user.
+    user: "0:0"
     command: ["--setup"]
     environment:
       <<: *thunder-env
-      ADMIN_USERNAME: admin
+      # The console amp-api serves (server.public_url) and the dev console.
+      THUNDER_CORS_ORIGINS: http://localhost:${AMP_API_PORT:-9000},http://localhost:${CONSOLE_PORT:-3000}
+      THUNDER_ADMIN_USERNAME: admin
       # Agent Manager's admin password, not one of ThunderID's own: the same
       # account signs in whichever mode is configured.
       ADMIN_PASSWORD_FILE: /amp/secrets/admin-password
@@ -93,7 +99,6 @@ services:
       - "${THUNDER_PORT:-8080}:${THUNDER_PORT:-8080}"
     volumes:
       - ./thunder:/amp/thunder:ro
-      - thunder-config:/amp/thunder-config:ro
       - thunder-db:/opt/thunderid/database
       - thunder-certs:/opt/thunderid/config/certs:ro
       - thunder-secrets:/opt/thunderid/config/secrets:ro

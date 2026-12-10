@@ -17,6 +17,9 @@
 package ampinit
 
 import (
+	"bytes"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -25,6 +28,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 )
@@ -33,7 +37,6 @@ func setThunderEnv(t *testing.T) {
 	t.Helper()
 	for k, v := range map[string]string{
 		"THUNDER_BASE_URL":          "https://id.example.com",
-		"THUNDER_PORT":              "8090",
 		"SERVER_PUBLIC_URL":         "https://api.example.com/",
 		"CONSOLE_URL":               "https://console.example.com",
 		"IDP_CLIENT_SECRET":         "s1",
@@ -52,15 +55,14 @@ func TestLoadThunderConfigDerivesFromURLs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.ThunderScheme != "https" || cfg.ThunderHost != "id.example.com" || cfg.ThunderPort != 443 || cfg.ThunderListenPort != 8090 {
-		t.Errorf("thunder URL parts = %s %s %d %d", cfg.ThunderScheme, cfg.ThunderHost, cfg.ThunderPort, cfg.ThunderListenPort)
+	if cfg.ThunderPublicURL != "https://id.example.com" {
+		t.Errorf("ThunderPublicURL = %q", cfg.ThunderPublicURL)
 	}
 	if cfg.AMPPublicURL != "https://api.example.com" {
 		t.Errorf("AMPPublicURL = %q, want the trailing slash trimmed", cfg.AMPPublicURL)
 	}
-	if !slices.Equal(cfg.ConsoleRedirectURIs, []string{"https://console.example.com/login"}) ||
-		!slices.Equal(cfg.CORSOrigins, []string{"https://console.example.com"}) {
-		t.Errorf("console defaults = %v %v", cfg.ConsoleRedirectURIs, cfg.CORSOrigins)
+	if !slices.Equal(cfg.ConsoleRedirectURIs, []string{"https://console.example.com/login"}) {
+		t.Errorf("console redirects = %v", cfg.ConsoleRedirectURIs)
 	}
 	if cfg.APIClient.ID != "custom-api" || cfg.SystemClient.ID != "amp-system-client" {
 		t.Errorf("client ids = %q %q", cfg.APIClient.ID, cfg.SystemClient.ID)
@@ -148,12 +150,10 @@ func TestRenderThunderUsesConfigAndCatalog(t *testing.T) {
 	}
 
 	for name, want := range map[string]string{
-		"bootstrap/71-amp-cors-config.yaml":      `allowedOrigins: ["https://console.example.com"]`,
-		"bootstrap/60-mcp-resource-servers.yaml": `identifier: "https://api.example.com/mcp"`,
-		"deployment.yaml":                        "port: 8090",
-		"console-config.js":                      `scheme: "https"`,
-		"users/67-amp-user-ops.yaml":             `id: "amp-user-ops"`,
-		"bootstrap/65-amp-group-admins.yaml":     `id: "amp-user-ops"`,
+		"bootstrap/60-mcp-resource-servers.yaml":             `identifier: "https://api.example.com/mcp"`,
+		"bootstrap/70-fix-thunder-system-rs-identifier.yaml": `identifier: "https://id.example.com/mcp"`,
+		"users/67-amp-user-ops.yaml":                         `id: "amp-user-ops"`,
+		"bootstrap/65-amp-group-admins.yaml":                 `id: "amp-user-ops"`,
 	} {
 		if !strings.Contains(string(files[name]), want) {
 			t.Errorf("%s does not contain %q:\n%s", name, want, files[name])
@@ -165,8 +165,63 @@ func TestRenderThunderUsesConfigAndCatalog(t *testing.T) {
 	if !strings.Contains(string(files["users/67-amp-user-dev.yaml"]), "password: \"pw1\"") {
 		t.Errorf("user file lacks its credentials:\n%s", files["users/67-amp-user-dev.yaml"])
 	}
-	if strings.Contains(string(files["bootstrap/67-amp-default-users.yaml"]), "amp-user-") {
-		t.Error("additional users must not be in the always-applied bootstrap")
+	for name, content := range files {
+		if strings.HasPrefix(name, "bootstrap/") && strings.Contains(string(content), "password: \"pw1\"") {
+			t.Errorf("additional users must not be in the always-applied bootstrap (%s)", name)
+		}
+	}
+}
+
+// ThunderID's own configuration (its server file, its console and gate
+// config.js, its CORS origins and its admin account) is rendered by its own
+// deployment; amp init writes only Agent Manager's clients, users and
+// resources, and reads none of ThunderID's settings.
+func TestInitWritesNoThunderOwnSettings(t *testing.T) {
+	files, err := RenderThunder(SampleThunderConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range files {
+		if !strings.HasPrefix(name, "bootstrap/") && !strings.HasPrefix(name, "users/") {
+			t.Errorf("amp init renders %s, which is not a bootstrap document", name)
+			continue
+		}
+		dec := yaml.NewDecoder(bytes.NewReader(content))
+		for {
+			var doc struct {
+				ResourceType string `yaml:"resource_type"`
+				ID           string `yaml:"id"`
+				Name         string `yaml:"name"`
+			}
+			if err := dec.Decode(&doc); err != nil {
+				if !errors.Is(err, io.EOF) {
+					t.Fatalf("%s: %v", name, err)
+				}
+				break
+			}
+			if doc.ResourceType == "server_config" && doc.Name == "cors" {
+				t.Errorf("%s sets ThunderID's CORS origins", name)
+			}
+			// ThunderID's built-in admin: amp init may name it as a member of
+			// Agent Manager's admins group, but does not write the account.
+			if doc.ResourceType == "user" && doc.ID == "01900000-0000-7000-8000-000000000030" {
+				t.Errorf("%s writes ThunderID's own admin account", name)
+			}
+		}
+	}
+	removed := []string{
+		"THUNDER_PORT", "THUNDER_CORS_ORIGINS", "THUNDER_ADMIN_USERNAME", "THUNDER_ADMIN_EMAIL",
+		"THUNDER_ADMIN_GIVEN_NAME", "THUNDER_ADMIN_FAMILY_NAME", "THUNDER_FILE_OWNER",
+	}
+	for _, key := range removed {
+		if slices.Contains(config.KnownKeys(), key) {
+			t.Errorf("%s is still a setting amp init reads", key)
+		}
+		for _, s := range config.Settings {
+			if s.Key == key {
+				t.Errorf("%s is still documented as a setting", key)
+			}
+		}
 	}
 }
 
@@ -193,7 +248,7 @@ func TestWriteThunderStampFollowsBootstrap(t *testing.T) {
 	if again := readFile(t, filepath.Join(dir, BootstrapStamp)); again != first {
 		t.Error("the stamp changed although the configuration did not")
 	}
-	cfg.CORSOrigins = append(cfg.CORSOrigins, "http://localhost:3001")
+	cfg.ConsoleRedirectURIs = append(cfg.ConsoleRedirectURIs, "http://localhost:3001/login")
 	if err := WriteThunder(cfg, dir); err != nil {
 		t.Fatal(err)
 	}
@@ -460,22 +515,18 @@ func TestConsoleURLDefaultsToServer(t *testing.T) {
 	}
 }
 
-// Configured redirects and origins add to the console's own, so a changed
-// public URL keeps working alongside extra development entries.
+// Configured redirects add to the console's own, so a changed public URL
+// keeps working alongside extra development entries.
 func TestConsoleRedirectsKeepThePublicConsole(t *testing.T) {
 	setThunderEnv(t)
 	t.Setenv("CONSOLE_URL", "")
 	t.Setenv("CONSOLE_REDIRECT_URIS", "http://localhost:3000/login")
-	t.Setenv("THUNDER_CORS_ORIGINS", "http://localhost:3000")
 	cfg, err := LoadThunderConfig()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got, want := strings.Join(cfg.ConsoleRedirectURIs, ","), "https://api.example.com/login,http://localhost:3000/login"; got != want {
 		t.Errorf("ConsoleRedirectURIs = %q, want %q", got, want)
-	}
-	if got, want := strings.Join(cfg.CORSOrigins, ","), "https://api.example.com,http://localhost:3000"; got != want {
-		t.Errorf("CORSOrigins = %q, want %q", got, want)
 	}
 }
 
