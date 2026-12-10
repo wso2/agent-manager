@@ -34,6 +34,7 @@ import {
   Box,
   Button,
   Chip,
+  CircularProgress,
   Divider,
   Form,
   FormControlLabel,
@@ -1027,8 +1028,15 @@ export function BudgetWizard({
   };
   // Text typed into the Labels or Warn at box and refused stays there with its reason; nothing
   // goes on without it, as with a refused expression.
-  const [labelsDraft, setLabelsDraft] = useState(NO_DRAFT);
-  const [thresholdsDraft, setThresholdsDraft] = useState(NO_DRAFT);
+  const [labelsDraft, setLabelsDraftState] = useState(NO_DRAFT);
+  const [thresholdsDraft, setThresholdsDraftState] = useState(NO_DRAFT);
+  // Like the form, the boxes take no text once Create or Save is pressed.
+  const setLabelsDraft = (d: ChipDraft) => {
+    if (!savingRef.current) setLabelsDraftState(d);
+  };
+  const setThresholdsDraft = (d: ChipDraft) => {
+    if (!savingRef.current) setThresholdsDraftState(d);
+  };
   // Handles the server refused as taken, left out of the next try even while the list is stale.
   const [refusedHandles, setRefusedHandles] = useState<string[]>([]);
   const [initial, setInitial] = useState<BudgetFormState>(start);
@@ -1067,8 +1075,12 @@ export function BudgetWizard({
   // Pages whose errors are shown: those Next or Save has checked.
   const [checked, setChecked] = useState<Set<number>>(new Set());
 
+  // Text left in a chip box, refused or not, is unsaved input too.
   const isDirty =
-    hasDrafts || JSON.stringify(form) !== JSON.stringify(initial);
+    hasDrafts ||
+    labelsDraft.text !== "" ||
+    thresholdsDraft.text !== "" ||
+    JSON.stringify(form) !== JSON.stringify(initial);
   const { allowNavigation } = useUnsavedChangesGuard(isDirty);
   // A check that failed brings the first field in error into view and focuses it.
   const [failedChecks, setFailedChecks] = useState(0);
@@ -1998,6 +2010,7 @@ export function BudgetWizard({
           color="primary"
           onClick={save}
           disabled={saving}
+          startIcon={saving ? <CircularProgress size={16} color="inherit" /> : undefined}
         >
           Save changes
         </Button>
@@ -2040,6 +2053,7 @@ export function BudgetWizard({
             color="primary"
             onClick={save}
             disabled={saving}
+            startIcon={saving ? <CircularProgress size={16} color="inherit" /> : undefined}
           >
             Create budget
           </Button>

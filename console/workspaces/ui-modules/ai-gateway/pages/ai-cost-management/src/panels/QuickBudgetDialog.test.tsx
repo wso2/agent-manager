@@ -254,11 +254,39 @@ describe("QuickBudgetDialog", () => {
     expect(hoisted.create.mock.calls[1][0].body.metadata.name).not.toBe(first);
   });
 
-  it("does not mark Name and Amount with an asterisk", () => {
+  it("tells assistive technology that Name and Amount are required, without an asterisk", () => {
     renderDialog();
-    expect(screen.getByLabelText(/^Name/)).not.toBeRequired();
-    expect(screen.getByLabelText(/^Amount/)).not.toBeRequired();
+    expect(screen.getByLabelText(/^Name/)).toBeRequired();
+    expect(screen.getByLabelText(/^Amount/)).toBeRequired();
     expect(screen.queryByText("*")).toBeNull();
+  });
+
+  it("counts a refused warning percentage as unsaved input, and not once it is cleared", () => {
+    renderDialog();
+    expect(hoisted.dirty).toBe(false);
+    const box = () => screen.getByLabelText("Warn at");
+    fireEvent.change(box(), { target: { value: "12.5" } });
+    fireEvent.blur(box());
+    expect(hoisted.dirty).toBe(true);
+    fireEvent.change(box(), { target: { value: "" } });
+    expect(hoisted.dirty).toBe(false);
+  });
+
+  it("takes no text in the Warn at box while the budget is being created", () => {
+    renderDialog();
+    type(/^Name/, "Finance monthly");
+    type(/^Amount/, "500");
+    create();
+    fireEvent.change(screen.getByLabelText("Warn at"), { target: { value: "80" } });
+    expect(screen.getByLabelText("Warn at")).toHaveValue("");
+  });
+
+  it("shows progress on the Create button while the budget is being created", () => {
+    hoisted.pending = true;
+    renderDialog();
+    const button = screen.getByRole("button", { name: /Create budget/ });
+    expect(button).toBeDisabled();
+    expect(within(button).getByRole("progressbar")).toBeInTheDocument();
   });
 
   it("warns of a name another budget already has, and still creates it", () => {

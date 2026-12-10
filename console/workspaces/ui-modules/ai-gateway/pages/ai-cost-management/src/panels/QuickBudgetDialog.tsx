@@ -21,6 +21,7 @@ import {
   Alert,
   Box,
   Button,
+  CircularProgress,
   Dialog,
   DialogActions,
   DialogContent,
@@ -59,6 +60,7 @@ import {
 import {
   Channels,
   NO_DRAFT,
+  type ChipDraft,
   Segmented,
   Thresholds,
 } from "../AICostManagement/subComponents/BudgetForm";
@@ -108,7 +110,11 @@ export function QuickBudgetDialog({
   };
   // Text typed into the Warn at box and refused stays there with its reason; the form neither
   // creates the budget nor opens the full form without it.
-  const [thresholdsDraft, setThresholdsDraft] = useState(NO_DRAFT);
+  const [thresholdsDraft, setThresholdsDraftState] = useState(NO_DRAFT);
+  // Like the form, the box takes no text once Create is pressed.
+  const setThresholdsDraft = (d: ChipDraft) => {
+    if (!savingRef.current) setThresholdsDraftState(d);
+  };
   const refused = thresholdsDraft.error !== "";
   // Handles the server refused as taken, left out of the next try even while the list is stale.
   const [refusedHandles, setRefusedHandles] = useState<string[]>([]);
@@ -132,7 +138,10 @@ export function QuickBudgetDialog({
   };
   // Typed input is not thrown away by a stray click outside or Escape; Cancel and the
   // close button still close.
-  const dirty = JSON.stringify(form) !== JSON.stringify(initialForm);
+  // Text left in the Warn at box, refused or not, counts too.
+  const dirty =
+    thresholdsDraft.text !== "" ||
+    JSON.stringify(form) !== JSON.stringify(initialForm);
   // Nor by leaving the page.
   const { allowNavigation } = useUnsavedChangesGuard(dirty);
   const closeUnlessDirty = (
@@ -229,6 +238,8 @@ export function QuickBudgetDialog({
           <TextInput
             label="Name"
             fullWidth
+            // Required for assistive technology; the label carries no asterisk.
+            slotProps={{ htmlInput: { "aria-required": true } }}
             value={form.displayName}
             onChange={(e) => set("displayName", e.target.value)}
             placeholder={`e.g. ${label} monthly budget`}
@@ -253,6 +264,7 @@ export function QuickBudgetDialog({
               helperText={errors.amount}
               inputMode="decimal"
               slotProps={{
+                htmlInput: { "aria-required": true },
                 input: {
                   startAdornment: (
                     <InputAdornment position="start">$</InputAdornment>
@@ -392,7 +404,16 @@ export function QuickBudgetDialog({
         >
           Cancel
         </Button>
-        <Button variant="contained" onClick={save} disabled={create.isPending}>
+        <Button
+          variant="contained"
+          onClick={save}
+          disabled={create.isPending}
+          startIcon={
+            create.isPending ? (
+              <CircularProgress size={16} color="inherit" />
+            ) : undefined
+          }
+        >
           Create budget
         </Button>
       </DialogActions>

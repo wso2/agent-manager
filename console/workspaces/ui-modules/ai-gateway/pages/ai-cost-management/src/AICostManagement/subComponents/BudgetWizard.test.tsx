@@ -38,6 +38,7 @@ const hoisted = vi.hoisted(() => ({
   },
   create: vi.fn(),
   update: vi.fn(),
+  pending: false,
   budgetsRefetch: vi.fn(),
   budgets: [] as unknown[],
   apiKeys: { keys: [], isLoading: false } as unknown,
@@ -65,8 +66,8 @@ vi.mock("@agent-management-platform/api-client", () => ({
     refetch: vi.fn(),
   }),
   useListLLMProvidersAPIKeys: () => hoisted.apiKeys,
-  useCreateBudget: () => ({ mutate: hoisted.create, isPending: false }),
-  useUpdateBudget: () => ({ mutate: hoisted.update, isPending: false }),
+  useCreateBudget: () => ({ mutate: hoisted.create, isPending: hoisted.pending }),
+  useUpdateBudget: () => ({ mutate: hoisted.update, isPending: hoisted.pending }),
 }));
 vi.mock(
   "@agent-management-platform/shared-component",
@@ -128,6 +129,7 @@ beforeEach(() => {
   window.scrollTo = vi.fn();
   Element.prototype.scrollIntoView = vi.fn();
   hoisted.create.mockClear();
+  hoisted.pending = false;
   hoisted.update.mockClear();
   hoisted.apiKeys = { keys: [], isLoading: false };
   hoisted.providers = [
@@ -624,6 +626,45 @@ describe("BudgetWizard input that must not be lost", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create budget" }));
     expect(hoisted.create).toHaveBeenCalledTimes(2);
     expect(hoisted.create.mock.calls[1][0].body.metadata.name).not.toBe(first);
+  });
+
+  it("counts a refused label or warning percentage as unsaved input, and not once it is cleared", () => {
+    renderWizard();
+    expect(hoisted.dirty).toBe(false);
+    const labels = () => screen.getByLabelText("Labels");
+    fireEvent.change(labels(), { target: { value: "bad!" } });
+    fireEvent.blur(labels());
+    expect(hoisted.dirty).toBe(true);
+    fireEvent.change(labels(), { target: { value: "" } });
+    expect(hoisted.dirty).toBe(false);
+    type("Name", "Careful input");
+    next();
+    fireEvent.click(screen.getByText("Alerts and exemptions"));
+    const warn = () => screen.getByLabelText("Warn at");
+    fireEvent.change(warn(), { target: { value: "12.5" } });
+    fireEvent.blur(warn());
+    expect(hoisted.dirty).toBe(true);
+    fireEvent.change(warn(), { target: { value: "" } });
+    // The name typed above still counts; only the refused text went.
+    expect(hoisted.dirty).toBe(true);
+  });
+
+  it("takes no text in the Warn at box while the budget is being created", () => {
+    toLimit();
+    fireEvent.click(screen.getByText("Alerts and exemptions"));
+    fireEvent.click(screen.getByRole("button", { name: "Create budget" }));
+    fireEvent.change(screen.getByLabelText("Warn at"), { target: { value: "80" } });
+    expect(screen.getByLabelText("Warn at")).toHaveValue("");
+  });
+
+  it("shows progress on the Create button while the budget is being created", () => {
+    toLimit();
+    // The request is under way; a change makes the form read that again.
+    hoisted.pending = true;
+    type("Amount", "51");
+    const button = screen.getByRole("button", { name: /Create budget/ });
+    expect(button).toBeDisabled();
+    expect(within(button).getByRole("progressbar")).toBeInTheDocument();
   });
 
   it("shows an example in the Block at field", () => {
