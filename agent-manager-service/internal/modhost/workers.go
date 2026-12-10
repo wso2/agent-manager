@@ -46,10 +46,9 @@ type moduleWorkers struct {
 	wg     sync.WaitGroup
 }
 
-// syncWorkers starts the workers of the modules v runs that are not running
-// yet, and stops (each within the drain timeout) those of a module v does not
-// run. Boot calls it once, after every module has started. Workers run only on
-// a booted, non-passive host.
+// syncWorkers starts the workers of the modules v runs. Boot calls it once,
+// after every module has started. Workers run only on a booted, non-passive
+// host.
 func (h *Host) syncWorkers(v *view) {
 	h.workMu.Lock()
 	defer h.workMu.Unlock()

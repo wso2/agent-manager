@@ -210,9 +210,10 @@ type Module interface {
 	// leaves its rows behind.
 	DeleteHooks(h Hooks)
 	// Start registers routes, event handlers, workers and capabilities. The
-	// core calls it once, at boot, on every replica, for a module that is on. It may seed small idempotent rows; work that must
-	// run once across replicas belongs in a worker (Runtime.Go) under a lease.
-	// An error stops the server.
+	// core calls it once, at boot, on every replica, for a module that is on.
+	// It may seed small idempotent rows; work that must run once across
+	// replicas belongs in a worker (Runtime.Go) under a lease. An error stops
+	// the server.
 	Start(ctx context.Context, rt Runtime) error
 }
 
