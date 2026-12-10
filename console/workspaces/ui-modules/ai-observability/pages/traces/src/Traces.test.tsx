@@ -49,6 +49,10 @@ vi.mock("@agent-management-platform/api-client", () => ({
   ConsoleAction: { TraceOpened: "trace_opened", DownloadArtifact: "download_artifact" },
   useTrace: vi.fn(() => ({ data: undefined, isLoading: true, isTruncated: false })),
   useSpanDetail: vi.fn(() => ({ data: undefined, isLoading: false })),
+  useListMonitors: vi.fn(() => ({ data: undefined })),
+}));
+vi.mock("@agent-management-platform/feature-management", () => ({
+  useFeatureAccess: vi.fn(() => false),
 }));
 vi.mock("@agent-management-platform/shared-component", () => ({
   EnvironmentSelector: () => null,
@@ -972,7 +976,8 @@ describe("TracesComponent tool and MCP server filters", () => {
     renderPage("?timeRange=1h");
 
     expect(mockUseTraceList.mock.lastCall).toEqual([
-      "ns", "p", "a", "dev", "1h", 10, "desc", undefined, undefined, { filters: {}, paged: true },
+      "ns", "p", "a", "dev", "1h", 10, "desc", undefined, undefined,
+      { filters: {}, paged: true, includeScores: false },
     ]);
     expect(currentParams().toString()).toBe("timeRange=1h");
   });
@@ -1190,6 +1195,7 @@ describe("TracesComponent trace ID search", () => {
       "not-in-the-list",
       "2026-10-01T09:00:00Z",
       "2026-10-01T11:00:00Z",
+      false,
     ]);
     expect(lastFilters()).toEqual({});
   });
