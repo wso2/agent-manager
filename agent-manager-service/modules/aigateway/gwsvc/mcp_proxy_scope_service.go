@@ -111,8 +111,8 @@ func (s *mcpProxyScopeService) resolveProxy(ctx context.Context, ouID, proxyHand
 	return proxy, nil
 }
 
-// resolveOrgOwnedProxy is resolveProxy for mutations: a project-scoped proxy is managed
-// only through the project routes, so it yields gwerr.ErrMCPProxyProjectOwned.
+// resolveOrgOwnedProxy is resolveProxy for mutations: a project's proxy cannot be
+// changed, so it yields gwerr.ErrMCPProxyProjectOwned.
 func (s *mcpProxyScopeService) resolveOrgOwnedProxy(ctx context.Context, ouID, proxyHandle string) (*gwmodels.MCPProxy, error) {
 	proxy, err := s.resolveProxy(ctx, ouID, proxyHandle)
 	if err != nil {

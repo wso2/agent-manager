@@ -357,7 +357,7 @@ func (r ApiGetMCPProxyRequest) Execute() (*McpProxyDocument, *http.Response, err
 /*
 GetMCPProxy Get MCP proxy details
 
-Retrieve detailed information about an MCP proxy. Also returns a project's proxy (read only), with spec.projectName set and no endpoints; its per-environment data (security, deployment status) is on the project's own route.
+Retrieve detailed information about an MCP proxy. Also returns a project's proxy, which can be read or deleted but not changed, with spec.projectName set and no endpoints.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param proxyId MCP proxy UUID or handle

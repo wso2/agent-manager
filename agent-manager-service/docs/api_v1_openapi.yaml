@@ -5938,9 +5938,8 @@ paths:
         - MCP Proxies
       summary: Get MCP proxy details
       description: >-
-        Retrieve detailed information about an MCP proxy. Also returns a project's proxy (read only),
-        with spec.projectName set and no endpoints; its per-environment data (security, deployment
-        status) is on the project's own route.
+        Retrieve detailed information about an MCP proxy. Also returns a project's proxy, which can be
+        read or deleted but not changed, with spec.projectName set and no endpoints.
       operationId: getMCPProxy
       responses:
         "501":
@@ -6025,7 +6024,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: "PROJECT_OWNED. The proxy belongs to a project and is managed only through the project routes; or CONTEXT_IN_USE: its context equals, contains or sits under another artifact's context on the same vhost of a gateway it deploys to, and nothing is stored"
+          description: "PROJECT_OWNED. The proxy belongs to a project, and a project's MCP proxy cannot be changed, only read or deleted; or CONTEXT_IN_USE: its context equals, contains or sits under another artifact's context on the same vhost of a gateway it deploys to, and nothing is stored"
           content:
             application/json:
               schema:
