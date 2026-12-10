@@ -40,12 +40,12 @@ const (
 // route shares one action, so without it the trail cannot tell an agent key
 // from an LLM-provider key.
 const (
-	APIKeyOwnerAgent       = "agent"
-	APIKeyOwnerLLMProvider = "llm-provider"
-	APIKeyOwnerLLMProxy    = "llm-proxy"
-	APIKeyOwnerModelConfig = "model-config"
-	APIKeyOwnerMCPConfig   = "mcp-config"
-	APIKeyOwnerModel       = "model"
+	APIKeyOwnerAgent         = "agent"
+	APIKeyOwnerLLMProvider   = "llm-provider"
+	APIKeyOwnerLLMProxy      = "llm-proxy"
+	APIKeyOwnerModelConfig   = "model-config"
+	APIKeyOwnerMCPConfig     = "mcp-config"
+	APIKeyOwnerModelEndpoint = "model-endpoint"
 )
 
 // Actions are the module's audit actions, by their manifest names.

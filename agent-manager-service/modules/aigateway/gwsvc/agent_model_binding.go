@@ -39,12 +39,12 @@ import (
 // ModelBinder is implemented by the agent configuration service: it gives agents Models once the Model services
 // are connected.
 type ModelBinder interface {
-	SetModelBinding(models gwrepo.ModelRepository, keys *ModelAPIKeyService, endpoints *ModelService)
+	SetModelBinding(models gwrepo.ModelRepository, keys *ModelEndpointAPIKeyService, endpoints *ModelService)
 }
 
 // SetModelBinding connects the Model repository, key service and endpoint lookup that type `model`
 // configurations use.
-func (s *agentConfigurationService) SetModelBinding(models gwrepo.ModelRepository, keys *ModelAPIKeyService, endpoints *ModelService) {
+func (s *agentConfigurationService) SetModelBinding(models gwrepo.ModelRepository, keys *ModelEndpointAPIKeyService, endpoints *ModelService) {
 	s.models, s.modelKeys, s.modelEndpoints = models, keys, endpoints
 }
 
@@ -187,13 +187,13 @@ func (s *agentConfigurationService) createModelConfig(ctx context.Context, ouID,
 	}
 
 	type issued struct {
-		modelID uuid.UUID
-		key     string
+		endpoint string
+		key      string
 	}
 	var keys []issued
 	rollback := func() {
 		for _, k := range keys {
-			if err := s.modelKeys.RevokeAPIKey(context.WithoutCancel(ctx), ouID, k.modelID, k.key); err != nil {
+			if err := s.modelKeys.RevokeAPIKey(context.WithoutCancel(ctx), ouID, k.endpoint, k.key); err != nil {
 				s.logger.Warn("Failed to revoke a model key while rolling back", "error", err)
 			}
 		}
@@ -207,14 +207,15 @@ func (s *agentConfigurationService) createModelConfig(ctx context.Context, ouID,
 	}
 	for _, p := range plan {
 		keyName := modelBindingKeyName(agentID, config.Name, p.env)
-		key, err := s.modelKeys.CreateAPIKey(ctx, ouID, p.target.model.UUID, &gwmodels.CreateAPIKeyRequest{
+		// The key is on the endpoint the agent calls: clients authenticate at the endpoint.
+		key, err := s.modelKeys.CreateAPIKey(ctx, ouID, p.target.endpoint, &gwmodels.CreateAPIKeyRequest{
 			Name: keyName, DisplayName: keyName, Purpose: gwmodels.APIKeyPurposeConsoleManaged,
 		})
 		if err != nil {
 			rollback()
 			return nil, fmt.Errorf("failed to issue a model key for environment %s: %w", p.env, err)
 		}
-		keys = append(keys, issued{modelID: p.target.model.UUID, key: keyName})
+		keys = append(keys, issued{endpoint: p.target.endpoint, key: keyName})
 
 		variables := make([]gwmodels.AgentEnvConfigVariable, 0, len(templates))
 		for _, t := range templates {
@@ -281,11 +282,10 @@ func (s *agentConfigurationService) buildModelConfigResponse(ctx context.Context
 		}
 		url := ""
 		if gateway, err := s.gatewayRepo.GetByUUID(b.GatewayUUID.String()); err == nil && gateway != nil {
+			// The default endpoint is at /openai/v1 until a gateway pushes it, with any context its operator set.
 			context := gwmodels.DefaultModelEndpointContext
-			if b.EndpointHandle != gwmodels.DefaultModelEndpointHandle {
-				if e, err := s.models.GetEndpointByHandle(ctx, config.OUID, b.EndpointHandle); err == nil {
-					context = e.Configuration.Context
-				}
+			if e, err := s.models.GetEndpointByHandle(ctx, config.OUID, b.EndpointHandle); err == nil {
+				context = e.Configuration.Context
 			}
 			url = mcpProxyServingBase(gateway, nil) + context
 		}
@@ -312,8 +312,8 @@ func (s *agentConfigurationService) deleteModelConfig(ctx context.Context, confi
 		if s.modelKeys == nil {
 			break
 		}
-		if err := s.modelKeys.RevokeAPIKey(ctx, ouID, b.ModelUUID, b.KeyName); err != nil && !errors.Is(err, gwerr.ErrModelNotFound) {
-			s.logger.Warn("Failed to revoke an agent's model key", "config", config.UUID, "model", b.ModelUUID, "error", err)
+		if err := s.modelKeys.RevokeAPIKey(ctx, ouID, b.EndpointHandle, b.KeyName); err != nil && !errors.Is(err, gwerr.ErrModelEndpointNotFound) {
+			s.logger.Warn("Failed to revoke an agent's endpoint key", "config", config.UUID, "endpoint", b.EndpointHandle, "error", err)
 		}
 	}
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -422,9 +422,9 @@ func (u ModelBindingUse) boundAgentUse() gwerr.BoundAgentUse {
 }
 
 // updateModelConfig updates a type `model` configuration of an external agent. The name, description and variable
-// names change in place. Per environment, the binding can move to another endpoint of the same Model, which keeps
-// its key (a Model key works on every endpoint that serves the Model), or to another Model, which issues a key on the
-// new Model, rebinds, and then revokes the old key; the new key is returned once. A binding can't become an LLM
+// names change in place. Per environment, the binding can move to another Model on the same endpoint, which keeps
+// its key (an endpoint key works for every Model the endpoint serves), or to another endpoint, which issues a key on
+// the new endpoint, rebinds, and then revokes the old key; the new key is returned once. A binding can't become an LLM
 // provider binding, and environments the configuration doesn't bind yet are refused.
 func (s *agentConfigurationService) updateModelConfig(ctx context.Context, config *gwmodels.AgentConfiguration,
 	ouID, projectName, agentName string, req gwmodels.UpdateAgentModelConfigRequest,
@@ -491,17 +491,17 @@ func (s *agentConfigurationService) updateModelConfig(ctx context.Context, confi
 	issuedKeys := map[string]string{} // environment → new key value, returned once
 	for _, p := range plan {
 		b, t := p.binding, p.target
-		if t.model.UUID == b.ModelUUID {
-			// Same Model: its key already works on the new endpoint and gateway.
+		if t.endpoint == b.EndpointHandle {
+			// Same endpoint: the key is the endpoint's, so it already calls the new Model on the new gateway.
 			if err := s.db.WithContext(ctx).Model(&gwmodels.AgentModelBinding{}).
 				Where("config_id = ? AND environment_id = ?", b.ConfigUUID, b.EnvironmentUUID).
-				Updates(map[string]any{"endpoint_handle": t.endpoint, "gateway_id": t.gateway.UUID}).Error; err != nil {
+				Updates(map[string]any{"model_id": t.model.UUID, "gateway_id": t.gateway.UUID}).Error; err != nil {
 				return nil, fmt.Errorf("failed to update the model binding for %s: %w", p.env, err)
 			}
 			continue
 		}
-		// Another Model: issue its key first, rebind, then revoke the old key, so a failure leaves the old binding.
-		key, err := s.modelKeys.CreateAPIKey(ctx, ouID, t.model.UUID, &gwmodels.CreateAPIKeyRequest{
+		// Another endpoint: issue its key first, rebind, then revoke the old key, so a failure leaves the old binding.
+		key, err := s.modelKeys.CreateAPIKey(ctx, ouID, t.endpoint, &gwmodels.CreateAPIKeyRequest{
 			Name: b.KeyName, DisplayName: b.KeyName, Purpose: gwmodels.APIKeyPurposeConsoleManaged,
 		})
 		if err != nil {
@@ -510,13 +510,13 @@ func (s *agentConfigurationService) updateModelConfig(ctx context.Context, confi
 		if err := s.db.WithContext(ctx).Model(&gwmodels.AgentModelBinding{}).
 			Where("config_id = ? AND environment_id = ?", b.ConfigUUID, b.EnvironmentUUID).
 			Updates(map[string]any{"model_id": t.model.UUID, "endpoint_handle": t.endpoint, "gateway_id": t.gateway.UUID}).Error; err != nil {
-			if rerr := s.modelKeys.RevokeAPIKey(context.WithoutCancel(ctx), ouID, t.model.UUID, b.KeyName); rerr != nil {
+			if rerr := s.modelKeys.RevokeAPIKey(context.WithoutCancel(ctx), ouID, t.endpoint, b.KeyName); rerr != nil {
 				s.logger.Warn("Failed to revoke a model key while rolling back", "error", rerr)
 			}
 			return nil, fmt.Errorf("failed to update the model binding for %s: %w", p.env, err)
 		}
-		if err := s.modelKeys.RevokeAPIKey(ctx, ouID, b.ModelUUID, b.KeyName); err != nil && !errors.Is(err, gwerr.ErrModelNotFound) {
-			s.logger.Warn("Failed to revoke the agent's previous model key", "config", config.UUID, "model", b.ModelUUID, "error", err)
+		if err := s.modelKeys.RevokeAPIKey(ctx, ouID, b.EndpointHandle, b.KeyName); err != nil && !errors.Is(err, gwerr.ErrModelEndpointNotFound) {
+			s.logger.Warn("Failed to revoke the agent's previous endpoint key", "config", config.UUID, "endpoint", b.EndpointHandle, "error", err)
 		}
 		issuedKeys[p.env] = key.APIKey
 	}
@@ -562,9 +562,9 @@ func (s *agentConfigurationService) modelBindingForKeys(ctx context.Context, ouI
 	return &b, true, nil
 }
 
-// listModelBindingKeys lists the Model key the binding was issued.
+// listModelBindingKeys lists the endpoint key the binding was issued.
 func (s *agentConfigurationService) listModelBindingKeys(ctx context.Context, ouID string, b *gwmodels.AgentModelBinding) (*gwmodels.ListAPIKeysResponse, error) {
-	all, err := s.modelKeys.ListAPIKeys(ctx, ouID, b.ModelUUID)
+	all, err := s.modelKeys.ListAPIKeys(ctx, ouID, b.EndpointHandle)
 	if err != nil {
 		return nil, err
 	}
@@ -589,7 +589,7 @@ func (s *agentConfigurationService) reissueModelBindingKey(ctx context.Context, 
 	if req != nil {
 		issue.ExpiresAt = req.ExpiresAt
 	}
-	return s.modelKeys.CreateAPIKey(ctx, ouID, b.ModelUUID, issue)
+	return s.modelKeys.CreateAPIKey(ctx, ouID, b.EndpointHandle, issue)
 }
 
 // ModelBindingRef is a Model binding an agent create asks for: the Model's name and the endpoint, empty for openai.
@@ -646,7 +646,12 @@ func (s *agentConfigurationService) modelAndEndpoint(ctx context.Context, ouID, 
 		return nil, "", fmt.Errorf("%w: model %s is not served on endpoint %s", httpx.ErrInvalidInput, m.Configuration.Handle, endpoint)
 	}
 	context := gwmodels.DefaultModelEndpointContext
-	if endpoint != gwmodels.DefaultModelEndpointHandle {
+	if endpoint == gwmodels.DefaultModelEndpointHandle {
+		// Pushed by a gateway, it carries the context its operator set.
+		if e, err := s.models.GetEndpointByHandle(ctx, ouID, endpoint); err == nil {
+			context = e.Configuration.Context
+		}
+	} else {
 		e, err := s.models.GetEndpointByHandle(ctx, ouID, endpoint)
 		if err != nil {
 			return nil, "", fmt.Errorf("failed to get endpoint %s: %w", endpoint, err)

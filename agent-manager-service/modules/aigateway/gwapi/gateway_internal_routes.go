@@ -32,7 +32,7 @@ func RegisterGatewayInternalRoutes(rr InternalRouter, ctrl gwctl.GatewayInternal
 	rr.HandleFuncWithValidation("GET /llm-providers/api-keys", ctrl.GetLLMProviderAPIKeys)
 	rr.HandleFuncWithValidation("GET /llm-proxies/api-keys", ctrl.GetLLMProxyAPIKeys)
 	rr.HandleFuncWithValidation("GET /apis/api-keys", ctrl.GetAPIKeys)
-	rr.HandleFuncWithValidation("GET /models/api-keys", ctrl.GetModelAPIKeys)
+	rr.HandleFuncWithValidation("GET /model-endpoints/api-keys", ctrl.GetModelEndpointAPIKeys)
 
 	// Models and model endpoints: the gateway fetches each after its model.deployed or modelendpoint.deployed event
 	// and expects a ZIP holding its YAML.

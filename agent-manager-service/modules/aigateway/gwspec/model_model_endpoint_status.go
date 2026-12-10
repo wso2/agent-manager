@@ -20,7 +20,15 @@ var _ MappedNullable = &ModelEndpointStatus{}
 
 // ModelEndpointStatus ResourceStatus plus where clients call the endpoint.
 type ModelEndpointStatus struct {
-	// When the resource was last successfully placed on any gateway. Distinct from metadata.updateTimestamp, which tracks spec edits.
+	// Subject that created the resource, when known.
+	CreatedBy *string `json:"createdBy,omitempty"`
+	// When the resource last changed.
+	UpdateTimestamp *time.Time `json:"updateTimestamp,omitempty"`
+	// Where the resource was created: in Agent Manager, or on a gateway that pushed it.
+	Origin *string `json:"origin,omitempty"`
+	// True when a gateway created the resource and manages its runtime configuration.
+	ReadOnly *bool `json:"readOnly,omitempty"`
+	// When the resource was last successfully placed on any gateway. Distinct from status.updateTimestamp, which tracks spec edits.
 	DeployedAt *time.Time `json:"deployedAt,omitempty"`
 	// Per-gateway placement and state. Reuses DeploymentSummary, which is already the shape the deployments endpoints report.
 	Gateways []DeploymentSummary `json:"gateways,omitempty"`
@@ -49,6 +57,134 @@ func NewModelEndpointStatus() *ModelEndpointStatus {
 func NewModelEndpointStatusWithDefaults() *ModelEndpointStatus {
 	this := ModelEndpointStatus{}
 	return &this
+}
+
+// GetCreatedBy returns the CreatedBy field value if set, zero value otherwise.
+func (o *ModelEndpointStatus) GetCreatedBy() string {
+	if o == nil || IsNil(o.CreatedBy) {
+		var ret string
+		return ret
+	}
+	return *o.CreatedBy
+}
+
+// GetCreatedByOk returns a tuple with the CreatedBy field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *ModelEndpointStatus) GetCreatedByOk() (*string, bool) {
+	if o == nil || IsNil(o.CreatedBy) {
+		return nil, false
+	}
+	return o.CreatedBy, true
+}
+
+// HasCreatedBy returns a boolean if a field has been set.
+func (o *ModelEndpointStatus) HasCreatedBy() bool {
+	if o != nil && !IsNil(o.CreatedBy) {
+		return true
+	}
+
+	return false
+}
+
+// SetCreatedBy gets a reference to the given string and assigns it to the CreatedBy field.
+func (o *ModelEndpointStatus) SetCreatedBy(v string) {
+	o.CreatedBy = &v
+}
+
+// GetUpdateTimestamp returns the UpdateTimestamp field value if set, zero value otherwise.
+func (o *ModelEndpointStatus) GetUpdateTimestamp() time.Time {
+	if o == nil || IsNil(o.UpdateTimestamp) {
+		var ret time.Time
+		return ret
+	}
+	return *o.UpdateTimestamp
+}
+
+// GetUpdateTimestampOk returns a tuple with the UpdateTimestamp field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *ModelEndpointStatus) GetUpdateTimestampOk() (*time.Time, bool) {
+	if o == nil || IsNil(o.UpdateTimestamp) {
+		return nil, false
+	}
+	return o.UpdateTimestamp, true
+}
+
+// HasUpdateTimestamp returns a boolean if a field has been set.
+func (o *ModelEndpointStatus) HasUpdateTimestamp() bool {
+	if o != nil && !IsNil(o.UpdateTimestamp) {
+		return true
+	}
+
+	return false
+}
+
+// SetUpdateTimestamp gets a reference to the given time.Time and assigns it to the UpdateTimestamp field.
+func (o *ModelEndpointStatus) SetUpdateTimestamp(v time.Time) {
+	o.UpdateTimestamp = &v
+}
+
+// GetOrigin returns the Origin field value if set, zero value otherwise.
+func (o *ModelEndpointStatus) GetOrigin() string {
+	if o == nil || IsNil(o.Origin) {
+		var ret string
+		return ret
+	}
+	return *o.Origin
+}
+
+// GetOriginOk returns a tuple with the Origin field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *ModelEndpointStatus) GetOriginOk() (*string, bool) {
+	if o == nil || IsNil(o.Origin) {
+		return nil, false
+	}
+	return o.Origin, true
+}
+
+// HasOrigin returns a boolean if a field has been set.
+func (o *ModelEndpointStatus) HasOrigin() bool {
+	if o != nil && !IsNil(o.Origin) {
+		return true
+	}
+
+	return false
+}
+
+// SetOrigin gets a reference to the given string and assigns it to the Origin field.
+func (o *ModelEndpointStatus) SetOrigin(v string) {
+	o.Origin = &v
+}
+
+// GetReadOnly returns the ReadOnly field value if set, zero value otherwise.
+func (o *ModelEndpointStatus) GetReadOnly() bool {
+	if o == nil || IsNil(o.ReadOnly) {
+		var ret bool
+		return ret
+	}
+	return *o.ReadOnly
+}
+
+// GetReadOnlyOk returns a tuple with the ReadOnly field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *ModelEndpointStatus) GetReadOnlyOk() (*bool, bool) {
+	if o == nil || IsNil(o.ReadOnly) {
+		return nil, false
+	}
+	return o.ReadOnly, true
+}
+
+// HasReadOnly returns a boolean if a field has been set.
+func (o *ModelEndpointStatus) HasReadOnly() bool {
+	if o != nil && !IsNil(o.ReadOnly) {
+		return true
+	}
+
+	return false
+}
+
+// SetReadOnly gets a reference to the given bool and assigns it to the ReadOnly field.
+func (o *ModelEndpointStatus) SetReadOnly(v bool) {
+	o.ReadOnly = &v
 }
 
 // GetDeployedAt returns the DeployedAt field value if set, zero value otherwise.
@@ -253,6 +389,18 @@ func (o ModelEndpointStatus) MarshalJSON() ([]byte, error) {
 
 func (o ModelEndpointStatus) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
+	if !IsNil(o.CreatedBy) {
+		toSerialize["createdBy"] = o.CreatedBy
+	}
+	if !IsNil(o.UpdateTimestamp) {
+		toSerialize["updateTimestamp"] = o.UpdateTimestamp
+	}
+	if !IsNil(o.Origin) {
+		toSerialize["origin"] = o.Origin
+	}
+	if !IsNil(o.ReadOnly) {
+		toSerialize["readOnly"] = o.ReadOnly
+	}
 	if !IsNil(o.DeployedAt) {
 		toSerialize["deployedAt"] = o.DeployedAt
 	}

@@ -46,10 +46,10 @@ type ModelController interface {
 	UpdateModel(w http.ResponseWriter, r *http.Request)
 	ListModelConsumers(w http.ResponseWriter, r *http.Request)
 	DeleteModel(w http.ResponseWriter, r *http.Request)
-	ListModelAPIKeys(w http.ResponseWriter, r *http.Request)
-	CreateModelAPIKey(w http.ResponseWriter, r *http.Request)
-	RotateModelAPIKey(w http.ResponseWriter, r *http.Request)
-	RevokeModelAPIKey(w http.ResponseWriter, r *http.Request)
+	ListModelEndpointAPIKeys(w http.ResponseWriter, r *http.Request)
+	CreateModelEndpointAPIKey(w http.ResponseWriter, r *http.Request)
+	RotateModelEndpointAPIKey(w http.ResponseWriter, r *http.Request)
+	RevokeModelEndpointAPIKey(w http.ResponseWriter, r *http.Request)
 
 	ListModelEndpoints(w http.ResponseWriter, r *http.Request)
 	CreateModelEndpoint(w http.ResponseWriter, r *http.Request)
@@ -61,13 +61,13 @@ type ModelController interface {
 type modelController struct {
 	models      *gwsvc.ModelService
 	deployments *gwsvc.ModelDeploymentService
-	keys        *gwsvc.ModelAPIKeyService
+	keys        *gwsvc.ModelEndpointAPIKeyService
 	perms       *gwsvc.Permissions
 }
 
 // NewModelController creates the Model controller.
 func NewModelController(
-	models *gwsvc.ModelService, deployments *gwsvc.ModelDeploymentService, keys *gwsvc.ModelAPIKeyService,
+	models *gwsvc.ModelService, deployments *gwsvc.ModelDeploymentService, keys *gwsvc.ModelEndpointAPIKeyService,
 	perms *gwsvc.Permissions,
 ) ModelController {
 	return &modelController{models: models, deployments: deployments, keys: keys, perms: perms}
@@ -76,7 +76,7 @@ func NewModelController(
 // canDeploy refuses a create or update that places the artifact on gateways when the caller lacks model:deploy.
 // Placement rides on the document (spec.gateways), so no route can declare the permission.
 func (c *modelController) canDeploy(w http.ResponseWriter, r *http.Request) bool {
-	if c.perms == nil || c.perms.Can(r.Context(), strings.TrimPrefix(gwperm.ModelDeploy, gwperm.Module+":")) {
+	if c.perms == nil || c.perms.Can(r.Context(), strings.TrimPrefix(gwperm.ModelDeploy, gwperm.Namespace+":")) {
 		return true
 	}
 	modkit.AuditDetail(r.Context(), "reason", "missing-deploy-scope")
@@ -146,6 +146,11 @@ func affectedWarnings(ctx context.Context, uses []gwerr.BoundAgentUse) []string 
 // writeModelError maps a Model service error to its status. Messages of caller errors are the error's own text,
 // which names the field or the blocker.
 func writeModelError(w http.ResponseWriter, r *http.Request, op string, err error) {
+	// An import is the gateway's: 403 ARTIFACT_READ_ONLY for a placement change, 409 ARTIFACT_DEPLOYED for a delete
+	// while a gateway runs it.
+	if writeArtifactGuardError(w, err) {
+		return
+	}
 	var endpointModels *gwerr.EndpointModelsError
 	if errors.As(err, &endpointModels) {
 		code := "MODEL_ENDPOINT_IN_USE"
@@ -179,8 +184,8 @@ func writeModelError(w http.ResponseWriter, r *http.Request, op string, err erro
 		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", "MODEL_IN_USE")
 	case errors.Is(err, gwerr.ErrModelKeyAgentManaged):
 		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", "AGENT_MANAGED_KEY")
-	case errors.Is(err, gwerr.ErrModelKeyUncheckable):
-		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", "MODEL_KEY_UNCHECKABLE")
+	case errors.Is(err, gwerr.ErrEndpointKeyUncheckable):
+		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", "ENDPOINT_KEY_UNCHECKABLE")
 	case errors.Is(err, gwerr.ErrModelNotOnGateway):
 		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", "PREREQUISITE_NOT_DEPLOYED")
 	case errors.Is(err, gwerr.ErrModelProviderRouteClosed):
@@ -433,6 +438,15 @@ func (c *modelController) UpdateModel(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "metadata.name does not match the Model in the path", "", httpx.ErrCodeValidation)
 		return
 	}
+	// An import's placement is the gateway's: a list that moves it is refused before anything is saved, and one
+	// that echoes it changes nothing.
+	if current.Model.Imported() && d.gatewaysDeclared {
+		if _, err := c.deployments.PlaceModel(ctx, ouID, id, doc.Spec.Gateways); err != nil {
+			writeModelError(w, r, "update model", err)
+			return
+		}
+		d.gatewaysDeclared = false
+	}
 	// A placement that would be refused saves nothing: check it against the new spec first, including that it
 	// doesn't take the Model off a gateway agents are bound to it on.
 	if d.gatewaysDeclared {
@@ -539,24 +553,18 @@ func (c *modelController) ListModelConsumers(w http.ResponseWriter, r *http.Requ
 	httpx.WriteSuccessResponse(w, http.StatusOK, gwspec.ModelConsumerListResponse{Consumers: items, Total: int32(len(items))})
 }
 
-func (c *modelController) ListModelAPIKeys(w http.ResponseWriter, r *http.Request) {
-	id, ok := c.modelID(w, r, "list model API keys")
-	if !ok {
-		return
-	}
+func (c *modelController) ListModelEndpointAPIKeys(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("endpointId")
 	resp, err := c.keys.ListAPIKeys(r.Context(), modkit.OrgID(r.Context()), id)
 	if err != nil {
-		writeModelError(w, r, "list model API keys", err)
+		writeModelError(w, r, "list model endpoint API keys", err)
 		return
 	}
 	httpx.WriteSuccessResponse(w, http.StatusOK, resp)
 }
 
-func (c *modelController) CreateModelAPIKey(w http.ResponseWriter, r *http.Request) {
-	id, ok := c.modelID(w, r, "create model API key")
-	if !ok {
-		return
-	}
+func (c *modelController) CreateModelEndpointAPIKey(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("endpointId")
 	var req gwspec.CreateLLMAPIKeyRequest
 	if !decode(w, r, &req) {
 		return
@@ -569,17 +577,14 @@ func (c *modelController) CreateModelAPIKey(w http.ResponseWriter, r *http.Reque
 		Name: deref(req.Name), DisplayName: deref(req.DisplayName), ExpiresAt: req.ExpiresAt,
 	})
 	if err != nil {
-		writeModelError(w, r, "create model API key", err)
+		writeModelError(w, r, "create model endpoint API key", err)
 		return
 	}
 	httpx.WriteSuccessResponse(w, http.StatusCreated, resp)
 }
 
-func (c *modelController) RotateModelAPIKey(w http.ResponseWriter, r *http.Request) {
-	id, ok := c.modelID(w, r, "rotate model API key")
-	if !ok {
-		return
-	}
+func (c *modelController) RotateModelEndpointAPIKey(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("endpointId")
 	var req gwspec.RotateLLMAPIKeyRequest
 	if r.ContentLength != 0 && !decode(w, r, &req) {
 		return
@@ -587,19 +592,16 @@ func (c *modelController) RotateModelAPIKey(w http.ResponseWriter, r *http.Reque
 	resp, err := c.keys.RotateUserAPIKey(r.Context(), modkit.OrgID(r.Context()), id, r.PathValue("keyName"),
 		&gwmodels.RotateAPIKeyRequest{DisplayName: req.DisplayName, ExpiresAt: req.ExpiresAt})
 	if err != nil {
-		writeModelError(w, r, "rotate model API key", err)
+		writeModelError(w, r, "rotate model endpoint API key", err)
 		return
 	}
 	httpx.WriteSuccessResponse(w, http.StatusOK, resp)
 }
 
-func (c *modelController) RevokeModelAPIKey(w http.ResponseWriter, r *http.Request) {
-	id, ok := c.modelID(w, r, "revoke model API key")
-	if !ok {
-		return
-	}
+func (c *modelController) RevokeModelEndpointAPIKey(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("endpointId")
 	if err := c.keys.RevokeUserAPIKey(r.Context(), modkit.OrgID(r.Context()), id, r.PathValue("keyName")); err != nil {
-		writeModelError(w, r, "revoke model API key", err)
+		writeModelError(w, r, "revoke model endpoint API key", err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

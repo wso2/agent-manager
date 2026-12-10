@@ -113,6 +113,7 @@ type IssueTestAPIKeyResponse struct {
 type APIKeyManagedBy struct {
 	AgentName         string `json:"agentName"`
 	ConfigurationName string `json:"configurationName"`
+	ProjectName       string `json:"projectName,omitempty"`
 }
 
 type APIKeyInfo struct {

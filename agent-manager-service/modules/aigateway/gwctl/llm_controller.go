@@ -355,7 +355,7 @@ func (c *llmController) DeleteLLMProviderTemplate(w http.ResponseWriter, r *http
 // Returns true if an error was written (caller should return), false if err is nil.
 func writeCreateLLMProviderError(w http.ResponseWriter, r *http.Request, ouID, templateHandle, providerName, providerHandle string, err error) {
 	log := logger.GetLogger(r.Context())
-	if writeProviderModelRuleError(w, err) {
+	if writeArtifactGuardError(w, err) || writeProviderModelRuleError(w, err) {
 		return
 	}
 	switch {

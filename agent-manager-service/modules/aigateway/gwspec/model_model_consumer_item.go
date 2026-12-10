@@ -29,7 +29,7 @@ type ModelConsumerItem struct {
 	ConfigurationName string `json:"configurationName"`
 	// The model endpoint the agent calls
 	EndpointName string `json:"endpointName"`
-	// The Model key AMP issued the configuration (managed from the configuration)
+	// The model endpoint key AMP issued the configuration (managed from the configuration)
 	ApiKeyName *string `json:"apiKeyName,omitempty"`
 }
 

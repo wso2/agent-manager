@@ -5164,8 +5164,8 @@ paths:
       - Models
       summary: Delete a Model
       description: |
-        Undeploys the Model from every gateway, revokes its API keys and removes it. Refused with 409 MODEL_IN_USE while
-        an agent's model configuration binds it, listing them in additionalData.affectedBindings (BoundAgentBindings);
+        Undeploys the Model from every gateway and removes it. API keys belong to model endpoints and are kept.
+        Refused with 409 MODEL_IN_USE while an agent's model configuration binds it, listing them in additionalData.affectedBindings (BoundAgentBindings);
         delete those configurations, or switch them to another Model, first.
       operationId: deleteModel
       responses:
@@ -5209,9 +5209,9 @@ paths:
       summary: List the consumers of a Model
       description: |
         The agent model configurations bound to the Model (spec.modelName), one item per configuration: the agent,
-        its project, the configuration, the endpoint it calls and the Model key AMP issued it. Use it to see who a
+        its project, the configuration, the endpoint it calls and the endpoint key AMP issued it. Use it to see who a
         change affects before making it, and for "used by" views. The counterpart of an LLM provider's consumers.
-        Keys issued by hand on the Model's API keys are not consumers: AMP does not know who uses them.
+        Keys issued by hand on a model endpoint are not consumers: AMP does not know who uses them.
       operationId: listModelConsumers
       responses:
         '200':
@@ -5222,197 +5222,6 @@ paths:
                 "$ref": "#/components/schemas/ModelConsumerListResponse"
         '404':
           description: Not found
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ErrorResponse"
-        '401':
-          description: Unauthorized
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ErrorResponse"
-        '500':
-          description: Internal server error
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ErrorResponse"
-  /models/{modelId}/api-keys:
-    parameters:
-    - name: modelId
-      in: path
-      required: true
-      description: The Model's name (metadata.name) or UUID (metadata.uid)
-      schema:
-        type: string
-    get:
-      tags:
-      - Models
-      summary: List a Model's API keys
-      description: |
-        Masked values only. Needs the amp:ai_gateway:model:api_key_manage permission, as listing an LLM provider's keys
-        needs api-key-manage. Keys AMP issued to agents' model configurations are included, with `managedBy` naming
-        the agent and configuration; they are managed from that configuration
-        (/agents/{agentName}/model-configs/{configId}/api-keys), not here.
-      operationId: listModelAPIKeys
-      responses:
-        '200':
-          description: Keys
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ListAPIKeysResponse"
-        '404':
-          description: Not found
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ErrorResponse"
-        '401':
-          description: Unauthorized
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ErrorResponse"
-        '500':
-          description: Internal server error
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ErrorResponse"
-    post:
-      tags:
-      - Models
-      summary: Create a Model API key
-      description: |
-        Creates a key that calls this Model only, on every endpoint that serves it and checks API keys. amp-api stores
-        a hash and sends apikey.created to the gateways the Model is placed on; the value is returned once. A key with
-        the same name is replaced: the new value is sent as apikey.updated, which the gateways apply by name, and the
-        old value stops working.
-
-        Refused with 409 MODEL_KEY_UNCHECKABLE when none of the Model's endpoints checks API keys.
-      operationId: createModelAPIKey
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              "$ref": "#/components/schemas/CreateLLMAPIKeyRequest"
-      responses:
-        '201':
-          description: Key created
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/CreateLLMAPIKeyResponse"
-        '400':
-          description: Invalid request
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ErrorResponse"
-        '404':
-          description: Not found
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ErrorResponse"
-        '409':
-          description: >-
-            MODEL_KEY_UNCHECKABLE (no endpoint of the Model checks keys), or AGENT_MANAGED_KEY (the name is an
-            agent-managed key's; a create with an existing name replaces that key)
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ErrorResponse"
-        '401':
-          description: Unauthorized
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ErrorResponse"
-        '500':
-          description: Internal server error
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ErrorResponse"
-  /models/{modelId}/api-keys/{keyName}:
-    parameters:
-    - name: modelId
-      in: path
-      required: true
-      description: The Model's name (metadata.name) or UUID (metadata.uid)
-      schema:
-        type: string
-    - name: keyName
-      in: path
-      required: true
-      schema:
-        type: string
-    put:
-      tags:
-      - Models
-      summary: Rotate a Model API key
-      description: |
-        The new value is returned once; apikey.updated is sent to the gateways.
-      operationId: rotateModelAPIKey
-      requestBody:
-        required: false
-        content:
-          application/json:
-            schema:
-              "$ref": "#/components/schemas/RotateLLMAPIKeyRequest"
-      responses:
-        '200':
-          description: Key rotated
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/CreateLLMAPIKeyResponse"
-        '404':
-          description: Not found
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ErrorResponse"
-        '409':
-          description: "AGENT_MANAGED_KEY: the key belongs to an agent's model configuration; manage it there"
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ErrorResponse"
-        '401':
-          description: Unauthorized
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ErrorResponse"
-        '500':
-          description: Internal server error
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ErrorResponse"
-    delete:
-      tags:
-      - Models
-      summary: Revoke a Model API key
-      description: |
-        apikey.revoked is sent to the gateways.
-      operationId: revokeModelAPIKey
-      responses:
-        '204':
-          description: Revoked
-        '404':
-          description: Not found
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ErrorResponse"
-        '409':
-          description: "AGENT_MANAGED_KEY: the key belongs to an agent's model configuration; manage it there"
           content:
             application/json:
               schema:
@@ -5689,6 +5498,198 @@ paths:
                 "$ref": "#/components/schemas/ErrorResponse"
         '409':
           description: MODEL_ENDPOINT_IN_USE
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+  /model-endpoints/{endpointId}/api-keys:
+    parameters:
+    - name: endpointId
+      in: path
+      required: true
+      description: The model endpoint's name (metadata.name) or UUID (metadata.uid)
+      schema:
+        type: string
+    get:
+      tags:
+      - Model Endpoints
+      summary: List a model endpoint's API keys
+      description: |
+        Masked values only. Needs the amp:ai_gateway:model:api_key_manage permission, as listing an LLM provider's keys
+        needs api-key-manage. Keys AMP issued to agents' model configurations are included, with `managedBy` naming
+        the agent and configuration; they are managed from that configuration
+        (/agents/{agentName}/model-configs/{configId}/api-keys), not here. The reserved `openai` endpoint has keys
+        once a gateway has provisioned it; until then it is 404.
+      operationId: listModelEndpointAPIKeys
+      responses:
+        '200':
+          description: Keys
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ListAPIKeysResponse"
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+      - Model Endpoints
+      summary: Create a model endpoint API key
+      description: |
+        Clients authenticate at the model endpoint they call: a key calls every Model the endpoint serves. amp-api
+        stores a hash and sends apikey.created to the gateways the endpoint runs on; the value is returned once. A key
+        with the same name is replaced: the new value is sent as apikey.updated, which the gateways apply by name, and
+        the old value stops working. Keys can be issued on an endpoint created on a gateway, including `openai`.
+
+        Refused with 409 ENDPOINT_KEY_UNCHECKABLE when the endpoint doesn't check API keys.
+      operationId: createModelEndpointAPIKey
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/CreateLLMAPIKeyRequest"
+      responses:
+        '201':
+          description: Key created
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/CreateLLMAPIKeyResponse"
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '409':
+          description: >-
+            ENDPOINT_KEY_UNCHECKABLE (the endpoint doesn't check keys), or AGENT_MANAGED_KEY (the name is an
+            agent-managed key's; a create with an existing name replaces that key)
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+  /model-endpoints/{endpointId}/api-keys/{keyName}:
+    parameters:
+    - name: endpointId
+      in: path
+      required: true
+      description: The model endpoint's name (metadata.name) or UUID (metadata.uid)
+      schema:
+        type: string
+    - name: keyName
+      in: path
+      required: true
+      schema:
+        type: string
+    put:
+      tags:
+      - Model Endpoints
+      summary: Rotate a model endpoint API key
+      description: |
+        The new value is returned once; apikey.updated is sent to the gateways.
+      operationId: rotateModelEndpointAPIKey
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/RotateLLMAPIKeyRequest"
+      responses:
+        '200':
+          description: Key rotated
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/CreateLLMAPIKeyResponse"
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '409':
+          description: "AGENT_MANAGED_KEY: the key belongs to an agent's model configuration; manage it there"
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+    delete:
+      tags:
+      - Model Endpoints
+      summary: Revoke a model endpoint API key
+      description: |
+        apikey.revoked is sent to the gateways.
+      operationId: revokeModelEndpointAPIKey
+      responses:
+        '204':
+          description: Revoked
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '409':
+          description: "AGENT_MANAGED_KEY: the key belongs to an agent's model configuration; manage it there"
           content:
             application/json:
               schema:
@@ -6280,7 +6281,7 @@ components:
           additionalProperties: true
     ModelEndpointSecurity:
       type: object
-      description: 'On by default. When enabled the endpoint checks API keys sent as `Authorization: Bearer <key>`, what OpenAI SDKs send. Off serves the endpoint without authentication, and Models served only on open endpoints get no Model keys or agent binding.'
+      description: 'On by default. When enabled the endpoint checks API keys sent as `Authorization: Bearer <key>`, what OpenAI SDKs send. Off serves the endpoint without authentication, and Models served only on open endpoints get no agent binding, and the endpoint takes no API keys.'
       properties:
         enabled:
           type: boolean
@@ -6376,10 +6377,11 @@ components:
           type: string
           description: >-
             Name (metadata.name) of the Model this configuration binds to. The Model must be placed on a gateway the
-            agent can reach. AMP issues the agent a Model key; the agent sends the Model's spec.modelName in `model`.
+            agent can reach. AMP issues the agent an API key on the model endpoint it calls (endpointName); the agent
+            sends the Model's spec.modelName in `model`.
             An unknown Model is 404 MODEL_NOT_FOUND; a Model on no gateway is 409 MODEL_NOT_AVAILABLE.
-            On update (external agents), another endpoint of the same Model keeps the agent's key; another Model gets
-            a new key, returned once in status.authInfo, and the old key is revoked. A Model binding can't become a
+            On update (external agents), another Model on the same endpoint keeps the agent's key; another endpoint
+            gets a new key on that endpoint, returned once in status.authInfo, and the old key is revoked. A Model binding can't become a
             providerName binding, or the reverse (400): delete and create instead.
           example: chat-standard
         endpointName:
@@ -6937,14 +6939,18 @@ components:
         managedBy:
           type: object
           description: >-
-            Set on a Model key AMP issued to an agent's model configuration: the key is managed from that
-            configuration, and the Model's own key routes refuse to rotate, revoke or replace it (409 AGENT_MANAGED_KEY).
+            Set on a model endpoint key AMP issued to an agent's model configuration: the key is managed from that
+            configuration, and the endpoint's own key routes refuse to rotate, revoke or replace it (409
+            AGENT_MANAGED_KEY).
           required: [agentName, configurationName]
           properties:
             agentName:
               type: string
             configurationName:
               type: string
+            projectName:
+              type: string
+              description: The agent's project.
 
     StoredAPIKey:
       type: object
@@ -7453,7 +7459,7 @@ components:
           description: The model endpoint the agent calls
         apiKeyName:
           type: string
-          description: The Model key AMP issued the configuration (managed from the configuration)
+          description: The model endpoint key AMP issued the configuration (managed from the configuration)
     EndpointModels:
       type: object
       description: >-

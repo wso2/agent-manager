@@ -206,8 +206,10 @@ func modelEndpointDocument(v *gwsvc.ModelEndpointView) gwspec.ModelEndpointDocum
 	status.ModelCount = &count
 	enabled := true
 	if v.Endpoint == nil {
-		reserved := true
-		status.Reserved = &reserved
+		// No gateway has pushed the default endpoint yet, so it is placed nowhere: reported, and empty.
+		reserved, origin, readOnly := true, gwmodels.OriginGatewayAPI, true
+		status.Reserved, status.Origin, status.ReadOnly = &reserved, &origin, &readOnly
+		status.Gateways = []gwspec.DeploymentSummary{}
 		format := gwmodels.ModelInboundOpenAI
 		return gwspec.ModelEndpointDocument{
 			ApiVersion: gwconv.GroupVersion, Kind: kindModelEndpoint,
@@ -242,9 +244,14 @@ func modelEndpointDocument(v *gwsvc.ModelEndpointView) gwspec.ModelEndpointDocum
 			Provider: provider, Template: t.Template, Type: t.Type, Version: t.Version, Params: t.Params,
 		})
 	}
-	if rs := gwconv.ResourceStatus(v.Placement, "", time.Time{}, ""); rs != nil {
-		status.Gateways = rs.Gateways
-	} else {
+	if e.Reserved() {
+		reserved := true
+		status.Reserved = &reserved
+	}
+	rs := gwconv.ResourceStatus(v.Placement, "", time.Time{}, artifactOrigin(e.Artifact))
+	status.Origin, status.ReadOnly = rs.Origin, rs.ReadOnly
+	status.Gateways = rs.Gateways
+	if status.Gateways == nil {
 		status.Gateways = []gwspec.DeploymentSummary{}
 	}
 	return gwspec.ModelEndpointDocument{

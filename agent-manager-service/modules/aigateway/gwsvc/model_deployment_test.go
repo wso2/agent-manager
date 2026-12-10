@@ -195,14 +195,9 @@ func TestModelEndpointsAreReservedAndDeployable(t *testing.T) {
 	require.NoError(t, err)
 	assert.EqualValues(t, 2, total)
 	require.Nil(t, listed[0].Endpoint, "the reserved endpoint comes first")
-	// The reserved endpoint is on every egress gateway of the org.
-	var onThisGateway []string
-	for _, b := range listed[0].BaseURLs {
-		if b.GatewayID == gateway.UUID.String() {
-			onThisGateway = append(onThisGateway, b.URL)
-		}
-	}
-	assert.Equal(t, []string{"https://gw.example.com/openai/v1"}, onThisGateway)
+	// The reserved endpoint is in effect nowhere until a gateway pushes it (TestImportDefaultEndpointFromEachGateway).
+	assert.Empty(t, listed[0].BaseURLs)
+	assert.Empty(t, listed[0].Placement)
 	// A stored endpoint shows only the gateways it is placed on.
 	require.Len(t, listed[1].BaseURLs, 1)
 	require.Len(t, listed[1].Placement, 1)

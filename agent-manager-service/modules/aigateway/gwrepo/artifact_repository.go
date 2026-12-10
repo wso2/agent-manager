@@ -74,6 +74,9 @@ func (r *ArtifactRepo) WithTx(tx *gorm.DB) ArtifactRepository {
 
 // Create inserts a new artifact within a transaction
 func (r *ArtifactRepo) Create(tx *gorm.DB, artifact *gwmodels.Artifact) error {
+	if artifact.Handle == gwmodels.DefaultModelEndpointHandle && artifact.Kind != gwmodels.KindModelEndpoint {
+		return gwerr.ErrHandleReserved
+	}
 	now := dbx.Now()
 	artifact.CreatedAt = now
 	artifact.UpdatedAt = now

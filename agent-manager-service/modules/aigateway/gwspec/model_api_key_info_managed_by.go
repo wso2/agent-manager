@@ -17,10 +17,12 @@ import (
 // checks if the APIKeyInfoManagedBy type satisfies the MappedNullable interface at compile time
 var _ MappedNullable = &APIKeyInfoManagedBy{}
 
-// APIKeyInfoManagedBy Set on a Model key AMP issued to an agent's model configuration: the key is managed from that configuration, and the Model's own key routes refuse to rotate, revoke or replace it (409 AGENT_MANAGED_KEY).
+// APIKeyInfoManagedBy Set on a model endpoint key AMP issued to an agent's model configuration: the key is managed from that configuration, and the endpoint's own key routes refuse to rotate, revoke or replace it (409 AGENT_MANAGED_KEY).
 type APIKeyInfoManagedBy struct {
 	AgentName         string `json:"agentName"`
 	ConfigurationName string `json:"configurationName"`
+	// The agent's project.
+	ProjectName *string `json:"projectName,omitempty"`
 }
 
 // NewAPIKeyInfoManagedBy instantiates a new APIKeyInfoManagedBy object
@@ -90,6 +92,38 @@ func (o *APIKeyInfoManagedBy) SetConfigurationName(v string) {
 	o.ConfigurationName = v
 }
 
+// GetProjectName returns the ProjectName field value if set, zero value otherwise.
+func (o *APIKeyInfoManagedBy) GetProjectName() string {
+	if o == nil || IsNil(o.ProjectName) {
+		var ret string
+		return ret
+	}
+	return *o.ProjectName
+}
+
+// GetProjectNameOk returns a tuple with the ProjectName field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *APIKeyInfoManagedBy) GetProjectNameOk() (*string, bool) {
+	if o == nil || IsNil(o.ProjectName) {
+		return nil, false
+	}
+	return o.ProjectName, true
+}
+
+// HasProjectName returns a boolean if a field has been set.
+func (o *APIKeyInfoManagedBy) HasProjectName() bool {
+	if o != nil && !IsNil(o.ProjectName) {
+		return true
+	}
+
+	return false
+}
+
+// SetProjectName gets a reference to the given string and assigns it to the ProjectName field.
+func (o *APIKeyInfoManagedBy) SetProjectName(v string) {
+	o.ProjectName = &v
+}
+
 func (o APIKeyInfoManagedBy) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -102,6 +136,9 @@ func (o APIKeyInfoManagedBy) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	toSerialize["agentName"] = o.AgentName
 	toSerialize["configurationName"] = o.ConfigurationName
+	if !IsNil(o.ProjectName) {
+		toSerialize["projectName"] = o.ProjectName
+	}
 	return toSerialize, nil
 }
 

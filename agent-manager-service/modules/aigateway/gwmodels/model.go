@@ -67,6 +67,9 @@ type Model struct {
 // TableName is the Model table.
 func (Model) TableName() string { return "mod_ai_gateway_models" }
 
+// Imported reports whether a gateway created the Model and pushed it to AMP; the gateway then owns it.
+func (m *Model) Imported() bool { return m.Artifact != nil && m.Artifact.Imported() }
+
 // Handle is the Model's handle, its gateway resource name.
 func (m *Model) Handle() string { return m.Configuration.Handle }
 
@@ -152,6 +155,13 @@ type ModelEndpoint struct {
 
 // TableName is the model endpoint table.
 func (ModelEndpoint) TableName() string { return "mod_ai_gateway_model_endpoints" }
+
+// Imported reports whether a gateway created the endpoint and pushed it to AMP; the gateway then owns it. Every
+// stored default endpoint is one.
+func (e *ModelEndpoint) Imported() bool { return e.Artifact != nil && e.Artifact.Imported() }
+
+// Reserved reports whether it is the default endpoint each gateway provisions, which only a gateway changes.
+func (e *ModelEndpoint) Reserved() bool { return e.Configuration.Handle == DefaultModelEndpointHandle }
 
 // ModelEndpointConfig is a model endpoint's configuration.
 type ModelEndpointConfig struct {

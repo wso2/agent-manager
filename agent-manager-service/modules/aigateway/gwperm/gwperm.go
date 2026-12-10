@@ -153,7 +153,7 @@ var Actions = []Action{
 	{"model:update", "Update Models", "Update a model or model endpoint"},
 	{"model:delete", "Delete Models", "Delete a model or model endpoint"},
 	{"model:deploy", "Deploy Models", "Deploy and undeploy a model or model endpoint"},
-	{"model:api_key_manage", "Manage Model API Keys", "Create, rotate, and revoke model API keys"},
+	{"model:api_key_manage", "Manage Model Endpoint API Keys", "Create, rotate, and revoke model endpoint API keys"},
 	{"scope:create", "Create Scopes", "Create a scope"},
 	{"scope:read", "Read Scopes", "View scopes"},
 	{"scope:update", "Update Scopes", "Update a scope"},

@@ -142,7 +142,7 @@ var gatewayInternalRoutes = []string{
 	"GET /llm-providers/api-keys",
 	"GET /llm-proxies/api-keys",
 	"GET /apis/api-keys",
-	"GET /models/api-keys",
+	"GET /model-endpoints/api-keys",
 	"GET /models/{modelId}",
 	"GET /model-endpoints/{endpointId}",
 	"GET /apis/{apiId}",

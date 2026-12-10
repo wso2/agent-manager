@@ -97,6 +97,7 @@ var workloads = []modkit.WorkloadSpec{{
 var ui = modkit.UI{Pages: []modkit.Page{
 	{ID: "ai-gateway/gateways", Permission: "gateway:read"},
 	{ID: "ai-gateway/llm-providers", Permission: "llm_provider:read"},
+	{ID: "ai-gateway/models", Permission: "model:read"},
 	{ID: "ai-gateway/mcp-proxies", Permission: "mcp_server:read"},
 	{ID: "ai-gateway/agent-security", Permission: gwperm.AgentRead},
 	{ID: "ai-gateway/configure-agent", Permission: gwperm.AgentRead},
@@ -280,9 +281,9 @@ func connectModels(rt modkit.Runtime, gw *gwwire.Gateway) {
 	gw.ModelService.SetTargetKeys(keys)
 	gw.ModelService.SetInUseCheck(gwsvc.ModelUsers(rt.DB()))
 	gw.ModelService.SetBindingLookup(gwsvc.ModelBindingUses(rt.DB()))
-	gw.ModelAPIKeyService.SetBindingLookup(gwsvc.ModelBindingUses(rt.DB()))
+	gw.ModelEndpointAPIKeyService.SetBindingLookup(gwsvc.ModelBindingUses(rt.DB()))
 	gw.ModelDeploymentService.SetBindingCheck(gwsvc.ModelBindingsOnGateway(rt.DB()))
 	if binder, ok := gw.AgentConfigurationService.(gwsvc.ModelBinder); ok {
-		binder.SetModelBinding(models, gw.ModelAPIKeyService, gw.ModelService)
+		binder.SetModelBinding(models, gw.ModelEndpointAPIKeyService, gw.ModelService)
 	}
 }

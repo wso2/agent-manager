@@ -31,10 +31,6 @@ func RegisterModelRoutes(rr Router, ctrl gwctl.ModelController) {
 	rr.HandleFuncWithValidationAndAuthz("DELETE /models/{modelId}", gwperm.ModelDelete, ctrl.DeleteModel)
 
 	rr.HandleFuncWithValidationAndAuthz("GET /models/{modelId}/consumers", gwperm.ModelRead, ctrl.ListModelConsumers)
-	rr.HandleFuncWithValidationAndAuthz("GET /models/{modelId}/api-keys", gwperm.ModelAPIKeyManage, ctrl.ListModelAPIKeys)
-	rr.HandleFuncWithValidationAndAuthz("POST /models/{modelId}/api-keys", gwperm.ModelAPIKeyManage, ctrl.CreateModelAPIKey)
-	rr.HandleFuncWithValidationAndAuthz("PUT /models/{modelId}/api-keys/{keyName}", gwperm.ModelAPIKeyManage, ctrl.RotateModelAPIKey)
-	rr.HandleFuncWithValidationAndAuthz("DELETE /models/{modelId}/api-keys/{keyName}", gwperm.ModelAPIKeyManage, ctrl.RevokeModelAPIKey)
 
 	// Model endpoints live in the Models section and share its permissions.
 	rr.HandleFuncWithValidationAndAuthz("GET /model-endpoints", gwperm.ModelRead, ctrl.ListModelEndpoints)
@@ -42,4 +38,10 @@ func RegisterModelRoutes(rr Router, ctrl gwctl.ModelController) {
 	rr.HandleFuncWithValidationAndAuthz("GET /model-endpoints/{endpointId}", gwperm.ModelRead, ctrl.GetModelEndpoint)
 	rr.HandleFuncWithValidationAndAuthz("PUT /model-endpoints/{endpointId}", gwperm.ModelUpdate, ctrl.UpdateModelEndpoint)
 	rr.HandleFuncWithValidationAndAuthz("DELETE /model-endpoints/{endpointId}", gwperm.ModelDelete, ctrl.DeleteModelEndpoint)
+
+	// Clients authenticate at the endpoint they call, so API keys belong to endpoints, not Models.
+	rr.HandleFuncWithValidationAndAuthz("GET /model-endpoints/{endpointId}/api-keys", gwperm.ModelAPIKeyManage, ctrl.ListModelEndpointAPIKeys)
+	rr.HandleFuncWithValidationAndAuthz("POST /model-endpoints/{endpointId}/api-keys", gwperm.ModelAPIKeyManage, ctrl.CreateModelEndpointAPIKey)
+	rr.HandleFuncWithValidationAndAuthz("PUT /model-endpoints/{endpointId}/api-keys/{keyName}", gwperm.ModelAPIKeyManage, ctrl.RotateModelEndpointAPIKey)
+	rr.HandleFuncWithValidationAndAuthz("DELETE /model-endpoints/{endpointId}/api-keys/{keyName}", gwperm.ModelAPIKeyManage, ctrl.RevokeModelEndpointAPIKey)
 }

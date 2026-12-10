@@ -475,6 +475,14 @@ func (s *ModelService) UpdateModel(ctx context.Context, ouID string, modelID uui
 	if err != nil {
 		return nil, fmt.Errorf("failed to get model: %w", err)
 	}
+	if existing.Imported() {
+		// The gateway owns everything but the description, so nothing else is checked, written or redeployed.
+		existing.Description = in.Description
+		if err := s.repo.UpdateModel(ctx, existing); err != nil {
+			return nil, fmt.Errorf("failed to update model: %w", err)
+		}
+		return s.GetModel(ctx, ouID, modelID)
+	}
 	in.Handle = existing.Configuration.Handle
 	targets, _, err := s.validateModel(ctx, ouID, in, modelID)
 	if err != nil {
@@ -703,6 +711,12 @@ func (s *ModelService) DeleteModel(ctx context.Context, ouID string, modelID uui
 	if err != nil {
 		return fmt.Errorf("failed to get model: %w", err)
 	}
+	// A gateway still running an import would keep serving it: refused until the gateway removes it.
+	if m.Imported() {
+		if err := requireImportUndeployed(ctx, s.deploymentRepo, ouID, m.UUID); err != nil {
+			return err
+		}
+	}
 	// Deleting it would cut off the agents bound to it: refused, listing them, until they are deleted or switched.
 	if s.bindings != nil {
 		uses, err := s.boundUses(ctx, ouID, func(b ModelBindingUse) bool { return b.ModelID == modelID })
@@ -881,6 +895,17 @@ func (s *ModelService) UpdateModelEndpoint(ctx context.Context, ouID, endpointID
 	existing, err := s.getStoredEndpoint(ctx, ouID, endpointID)
 	if err != nil {
 		return nil, err
+	}
+	if existing.Reserved() {
+		return nil, gwerr.ErrModelEndpointReserved
+	}
+	if existing.Imported() {
+		// The gateway owns everything but the description, so nothing else is checked, written or redeployed.
+		existing.Description = in.Description
+		if err := s.repo.UpdateEndpoint(ctx, existing); err != nil {
+			return nil, fmt.Errorf("failed to update model endpoint: %w", err)
+		}
+		return s.GetModelEndpoint(ctx, ouID, existing.UUID.String())
 	}
 	in.Handle = existing.Configuration.Handle
 	if err := s.validateEndpoint(ctx, ouID, in); err != nil {
@@ -1068,16 +1093,18 @@ func (s *ModelService) endpointView(ctx context.Context, ouID string, e *gwmodel
 	return &ModelEndpointView{Endpoint: e, Providers: providers, Status: status, BaseURLs: urls, Placement: placement[e.UUID]}, nil
 }
 
-// defaultEndpoint is the reserved `openai` endpoint: on every egress gateway of the org, at /openai/v1.
+// defaultEndpoint is the reserved `openai` endpoint each gateway provisions and pushes to AMP. Once a gateway has
+// pushed it, it is the stored import, deployed where gateways report it; until then it is placed nowhere, and so in
+// effect nowhere.
 func (s *ModelService) defaultEndpoint(ctx context.Context, ouID string, env *uuid.UUID) (*ModelEndpointView, error) {
-	gateways, err := s.egressGateways(ctx, ouID, env)
-	if err != nil {
-		return nil, err
+	e, err := s.repo.GetEndpointByHandle(ctx, ouID, gwmodels.DefaultModelEndpointHandle)
+	if err == nil {
+		return s.endpointView(ctx, ouID, e, env)
 	}
-	for i := range gateways {
-		gateways[i].URL += gwmodels.DefaultModelEndpointContext
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, fmt.Errorf("failed to get the default model endpoint: %w", err)
 	}
-	return &ModelEndpointView{BaseURLs: gateways, Status: gwmodels.ModelStatusDeployed}, nil
+	return &ModelEndpointView{Status: gwmodels.ModelStatusPending, Placement: []gwmodels.DeploymentSummary{}}, nil
 }
 
 // egressGateways is each of the org's egress-capable gateways (of env, when set) with the base its routes are
@@ -1125,6 +1152,16 @@ func (s *ModelService) ListModelEndpoints(ctx context.Context, ouID string, env 
 	if err != nil {
 		return nil, 0, err
 	}
+	// The stored default endpoint is listed first, as the reserved one, and not again in its page.
+	page := stored[:0]
+	for _, e := range stored {
+		if e.Reserved() {
+			total--
+			continue
+		}
+		page = append(page, e)
+	}
+	stored = page
 	out := make([]*ModelEndpointView, 0, len(stored)+1)
 	if offset == 0 {
 		def, err := s.defaultEndpoint(ctx, ouID, env)
@@ -1154,6 +1191,14 @@ func (s *ModelService) DeleteModelEndpoint(ctx context.Context, ouID, endpointID
 	e, err := s.getStoredEndpoint(ctx, ouID, endpointID)
 	if err != nil {
 		return err
+	}
+	if e.Reserved() {
+		return gwerr.ErrModelEndpointReserved
+	}
+	if e.Imported() {
+		if err := requireImportUndeployed(ctx, s.deploymentRepo, ouID, e.UUID); err != nil {
+			return err
+		}
 	}
 	users, err := s.repo.ModelsUsingEndpoint(ctx, ouID, e.Configuration.Handle)
 	if err != nil {

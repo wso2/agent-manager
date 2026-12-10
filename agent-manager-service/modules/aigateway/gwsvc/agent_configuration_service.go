@@ -133,7 +133,7 @@ type agentConfigurationService struct {
 	logger                    *slog.Logger
 	// models, modelKeys and modelEndpoints serve type `model` configurations; set by SetModelBinding.
 	models         gwrepo.ModelRepository
-	modelKeys      *ModelAPIKeyService
+	modelKeys      *ModelEndpointAPIKeyService
 	modelEndpoints *ModelService
 }
 
@@ -746,7 +746,7 @@ func (s *agentConfigurationService) RotateLLMConfigAPIKey(
 		if keyName != b.KeyName {
 			return nil, gwerr.ErrAPIKeyNotFound
 		}
-		return s.modelKeys.RotateAPIKey(ctx, ouID, b.ModelUUID, b.KeyName, req)
+		return s.modelKeys.RotateAPIKey(ctx, ouID, b.EndpointHandle, b.KeyName, req)
 	}
 	handle, err := s.resolveLLMProxyHandleForConfig(ctx, ouID, projectName, agentName, configUUID, envName)
 	if err != nil {
@@ -772,7 +772,7 @@ func (s *agentConfigurationService) RevokeLLMConfigAPIKey(
 		if keyName != b.KeyName {
 			return gwerr.ErrAPIKeyNotFound
 		}
-		return s.modelKeys.RevokeAPIKey(ctx, ouID, b.ModelUUID, b.KeyName)
+		return s.modelKeys.RevokeAPIKey(ctx, ouID, b.EndpointHandle, b.KeyName)
 	}
 	handle, err := s.resolveLLMProxyHandleForConfig(ctx, ouID, projectName, agentName, configUUID, envName)
 	if err != nil {

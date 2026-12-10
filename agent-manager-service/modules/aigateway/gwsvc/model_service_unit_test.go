@@ -378,8 +378,36 @@ func TestEndpointUpdateReplacesTheWholeSpec(t *testing.T) {
 	}
 }
 
-func TestModelKeyRoutesRefuseAgentManagedKeys(t *testing.T) {
-	model := uuid.New()
+// endpointKeyService serves the stored endpoints given, by handle and UUID, with the keys given.
+func endpointKeyService(keys *gwrepomocks.APIKeyRepositoryMock, endpoints ...*gwmodels.ModelEndpoint) *ModelEndpointAPIKeyService {
+	repo := &gwrepomocks.ModelRepositoryMock{
+		GetEndpointByHandleFunc: func(_ context.Context, _ string, handle string) (*gwmodels.ModelEndpoint, error) {
+			for _, e := range endpoints {
+				if e.Configuration.Handle == handle {
+					return e, nil
+				}
+			}
+			return nil, gorm.ErrRecordNotFound
+		},
+		GetEndpointFunc: func(_ context.Context, _ string, id uuid.UUID) (*gwmodels.ModelEndpoint, error) {
+			for _, e := range endpoints {
+				if e.UUID == id {
+					return e, nil
+				}
+			}
+			return nil, gorm.ErrRecordNotFound
+		},
+	}
+	return &ModelEndpointAPIKeyService{repo: repo, apiKeyRepo: keys}
+}
+
+func storedEndpoint(handle string, checksKeys bool) *gwmodels.ModelEndpoint {
+	return &gwmodels.ModelEndpoint{UUID: uuid.New(), Configuration: gwmodels.ModelEndpointConfig{
+		Handle: handle, Security: gwmodels.ModelEndpointSecurity{Enabled: checksKeys},
+	}}
+}
+
+func TestEndpointKeyRoutesRefuseAgentManagedKeys(t *testing.T) {
 	keys := &gwrepomocks.APIKeyRepositoryMock{
 		GetByArtifactAndNameFunc: func(_ string, name string) (*gwmodels.StoredAPIKey, error) {
 			switch name {
@@ -391,18 +419,36 @@ func TestModelKeyRoutesRefuseAgentManagedKeys(t *testing.T) {
 			return nil, gorm.ErrRecordNotFound
 		},
 	}
-	s := &ModelAPIKeyService{apiKeyRepo: keys}
-	if err := s.refuseAgentManaged(model, "agent-support-agent-llm-default"); !errors.Is(err, gwerr.ErrModelKeyAgentManaged) {
+	e := storedEndpoint("openai", true)
+	s := endpointKeyService(keys, e)
+	if err := s.refuseAgentManaged(e, "agent-support-agent-llm-default"); !errors.Is(err, gwerr.ErrModelKeyAgentManaged) {
 		t.Fatalf("an agent's key: got %v", err)
 	}
 	for _, name := range []string{"billing-service", "new-key", ""} {
-		if err := s.refuseAgentManaged(model, name); err != nil {
+		if err := s.refuseAgentManaged(e, name); err != nil {
 			t.Fatalf("%q is not agent-managed: got %v", name, err)
 		}
 	}
-	// A create can't take over an agent key's name either.
-	if _, err := s.CreateUserAPIKey(context.Background(), "org", model, &gwmodels.CreateAPIKeyRequest{Name: "agent-support-agent-llm-default"}); !errors.Is(err, gwerr.ErrModelKeyAgentManaged) {
-		t.Fatalf("a create with an agent key's name: got %v", err)
+	// A create can't take over an agent key's name either, by handle or by UUID.
+	for _, ref := range []string{"openai", e.UUID.String()} {
+		if _, err := s.CreateUserAPIKey(context.Background(), "org", ref, &gwmodels.CreateAPIKeyRequest{Name: "agent-support-agent-llm-default"}); !errors.Is(err, gwerr.ErrModelKeyAgentManaged) {
+			t.Fatalf("a create with an agent key's name on %s: got %v", ref, err)
+		}
+	}
+}
+
+func TestEndpointKeysNeedAnEndpointThatChecksThem(t *testing.T) {
+	keys := &gwrepomocks.APIKeyRepositoryMock{
+		GetByArtifactAndNameFunc: func(string, string) (*gwmodels.StoredAPIKey, error) { return nil, gorm.ErrRecordNotFound },
+	}
+	s := endpointKeyService(keys, storedEndpoint("sandbox", false))
+	if _, err := s.CreateAPIKey(context.Background(), "org", "sandbox", &gwmodels.CreateAPIKeyRequest{Name: "k"}); !errors.Is(err, gwerr.ErrEndpointKeyUncheckable) {
+		t.Fatalf("a key on an endpoint without security: got %v", err)
+	}
+	// The default endpoint has no keys until a gateway provisions it and pushes it to AMP.
+	_, err := s.ListAPIKeys(context.Background(), "org", gwmodels.DefaultModelEndpointHandle)
+	if !errors.Is(err, gwerr.ErrModelEndpointNotFound) || !strings.Contains(err.Error(), "provisioned") {
+		t.Fatalf("an unprovisioned default endpoint: got %v", err)
 	}
 }
 

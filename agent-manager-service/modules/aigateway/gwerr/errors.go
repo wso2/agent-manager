@@ -38,6 +38,8 @@ const (
 	ErrCodeIdentityProviderUnsupported = "IDENTITY_PROVIDER_UNSUPPORTED"
 	// ErrCodeArtifactReadOnly: a runtime operation was attempted on a gateway-created artifact.
 	ErrCodeArtifactReadOnly = "ARTIFACT_READ_ONLY"
+	// ErrCodeHandleReserved: an artifact other than the default model endpoint was given its name.
+	ErrCodeHandleReserved = "HANDLE_RESERVED"
 	// ErrCodeArtifactDeployed: a gateway-created artifact is still deployed on its gateway.
 	ErrCodeArtifactDeployed = "ARTIFACT_DEPLOYED"
 )
@@ -92,6 +94,9 @@ var (
 	ErrGatewayServesEnvironment = errors.New("gateway still serves the environment's artifacts")
 	// ErrArtifactReadOnly is returned for a runtime operation on an artifact a gateway created. Maps to 403.
 	ErrArtifactReadOnly = errors.New("the artifact was created on a gateway, which manages its runtime configuration")
+	// ErrHandleReserved: names in an organization are unique across kinds, and `openai` is the default model
+	// endpoint's, which every gateway provisions.
+	ErrHandleReserved = errors.New(`the name "openai" is reserved for the default model endpoint; choose another name, such as "openai-prod"`)
 	// ErrArtifactDeployed is returned when deleting a gateway-created artifact that is still deployed. Maps to 409.
 	ErrArtifactDeployed            = errors.New("the artifact is still deployed on the gateway that created it; remove it there first")
 	ErrDeploymentNotFound          = errors.New("deployment not found")
@@ -161,9 +166,9 @@ var (
 	ErrModelNameInUse = errors.New("another model in the organization already uses this modelName")
 	// ErrModelInUse means an agent model configuration still uses the Model.
 	ErrModelInUse = errors.New("the model is used by agent model configurations")
-	// ErrModelKeyUncheckable means none of the Model's endpoints checks API keys, so a Model key would authenticate
+	// ErrEndpointKeyUncheckable means the model endpoint doesn't check API keys, so a key on it would authenticate
 	// nothing.
-	ErrModelKeyUncheckable = errors.New("none of the model's endpoints checks API keys")
+	ErrEndpointKeyUncheckable = errors.New("the model endpoint doesn't check API keys; turn on its security first")
 	// ErrModelNotOnGateway means a Model's provider or endpoint is not deployed on the gateway it is sent to.
 	ErrModelNotOnGateway = errors.New("the gateway lacks something the model needs")
 	// ErrModelProviderRouteClosed means a target provider is reached through its own route, and that route's access

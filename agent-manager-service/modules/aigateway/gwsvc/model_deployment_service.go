@@ -25,11 +25,9 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwaudit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwutil"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/reconcile"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
@@ -187,6 +185,9 @@ func (s *ModelDeploymentService) PlaceModel(ctx context.Context, ouID string, mo
 	if err != nil {
 		return nil, fmt.Errorf("failed to get model: %w", err)
 	}
+	if m.Imported() {
+		return nil, s.refuseImportPlacement(ctx, ouID, m.UUID, requested)
+	}
 	gateways, err := s.checkGateways(ouID, requested)
 	if err != nil {
 		return nil, err
@@ -213,6 +214,12 @@ func (s *ModelDeploymentService) PlaceModelEndpoint(ctx context.Context, ouID, e
 	if err != nil {
 		return nil, err
 	}
+	if e.Reserved() {
+		return nil, gwerr.ErrModelEndpointReserved
+	}
+	if e.Imported() {
+		return nil, s.refuseImportPlacement(ctx, ouID, e.UUID, requested)
+	}
 	gateways, err := s.checkGateways(ouID, requested)
 	if err != nil {
 		return nil, err
@@ -234,6 +241,19 @@ func (s *ModelDeploymentService) PlaceModelEndpoint(ctx context.Context, ouID, e
 			}
 			return s.undeployFrom(ctx, endpointPlacement(e, ouID, g))
 		})
+}
+
+// refuseImportPlacement is ErrArtifactReadOnly unless requested names exactly the gateways that run the import: its
+// placement is the gateway's, so a list that moves it is refused and one that echoes it changes nothing.
+func (s *ModelDeploymentService) refuseImportPlacement(ctx context.Context, ouID string, id uuid.UUID, requested []string) error {
+	placed, err := importPlacedGateways(ctx, s.deploymentRepo, ouID, id)
+	if err != nil {
+		return err
+	}
+	if !sameGateways(requested, placed) {
+		return gwerr.ErrArtifactReadOnly
+	}
+	return nil
 }
 
 // place runs the deploys and undeploys of a placement change. A caller error (4xx) on every requested gateway is
@@ -452,202 +472,4 @@ func (s *ModelDeploymentService) getEndpoint(ctx context.Context, ouID, endpoint
 		return nil, fmt.Errorf("failed to get model endpoint: %w", err)
 	}
 	return e, nil
-}
-
-// ModelAPIKeyService manages the keys that call one Model, on every endpoint that serves it.
-type ModelAPIKeyService struct {
-	repo        gwrepo.ModelRepository
-	apiKeyRepo  gwrepo.APIKeyRepository
-	broadcaster apiKeyBroadcaster
-	// bindings lists the organization's agent model bindings, to name the configuration that owns an agent key.
-	bindings func(ctx context.Context, ouID string) ([]ModelBindingUse, error)
-}
-
-// SetBindingLookup sets how key listings find the agent model configuration that owns each agent key.
-func (s *ModelAPIKeyService) SetBindingLookup(fn func(ctx context.Context, ouID string) ([]ModelBindingUse, error)) {
-	s.bindings = fn
-}
-
-// refuseAgentManaged refuses to change a key AMP issued to an agent's model configuration through the Model's own
-// key routes: the configuration rotates, revokes and reissues it (its key routes), and deleting the configuration
-// revokes it. A key that doesn't exist is not refused here; the operation reports it.
-func (s *ModelAPIKeyService) refuseAgentManaged(modelID uuid.UUID, keyName string) error {
-	if keyName == "" {
-		return nil
-	}
-	k, err := s.apiKeyRepo.GetByArtifactAndName(modelID.String(), keyName)
-	switch {
-	case errors.Is(err, gorm.ErrRecordNotFound):
-		return nil
-	case err != nil:
-		return fmt.Errorf("failed to look up API key %s: %w", keyName, err)
-	case k.Purpose == gwmodels.APIKeyPurposeConsoleManaged:
-		return fmt.Errorf("%w: %s; rotate, revoke or reissue it from that agent's model configuration", gwerr.ErrModelKeyAgentManaged, keyName)
-	}
-	return nil
-}
-
-// CreateUserAPIKey is a create through the Model's key routes: it can't replace an agent-managed key by its name.
-func (s *ModelAPIKeyService) CreateUserAPIKey(ctx context.Context, ouID string, modelID uuid.UUID, req *gwmodels.CreateAPIKeyRequest) (*gwmodels.CreateAPIKeyResponse, error) {
-	if err := s.refuseAgentManaged(modelID, createdKeyName(req)); err != nil {
-		return nil, err
-	}
-	return s.CreateAPIKey(ctx, ouID, modelID, req)
-}
-
-// RotateUserAPIKey is a rotate through the Model's key routes: agent-managed keys are refused.
-func (s *ModelAPIKeyService) RotateUserAPIKey(ctx context.Context, ouID string, modelID uuid.UUID, keyName string, req *gwmodels.RotateAPIKeyRequest) (*gwmodels.CreateAPIKeyResponse, error) {
-	if err := s.refuseAgentManaged(modelID, keyName); err != nil {
-		return nil, err
-	}
-	return s.RotateAPIKey(ctx, ouID, modelID, keyName, req)
-}
-
-// RevokeUserAPIKey is a revoke through the Model's key routes: agent-managed keys are refused.
-func (s *ModelAPIKeyService) RevokeUserAPIKey(ctx context.Context, ouID string, modelID uuid.UUID, keyName string) error {
-	if err := s.refuseAgentManaged(modelID, keyName); err != nil {
-		return err
-	}
-	return s.RevokeAPIKey(ctx, ouID, modelID, keyName)
-}
-
-// NewModelAPIKeyService creates the Model API key service.
-func NewModelAPIKeyService(
-	repo gwrepo.ModelRepository,
-	gatewayRepo gwrepo.GatewayRepository,
-	gatewayService *GatewayEventsService,
-	apiKeyRepo gwrepo.APIKeyRepository,
-) *ModelAPIKeyService {
-	return &ModelAPIKeyService{
-		repo: repo, apiKeyRepo: apiKeyRepo,
-		broadcaster: apiKeyBroadcaster{gatewayRepo: gatewayRepo, gatewayService: gatewayService, apiKeyRepo: apiKeyRepo},
-	}
-}
-
-func (s *ModelAPIKeyService) model(ctx context.Context, ouID string, modelID uuid.UUID) (*gwmodels.Model, error) {
-	m, err := s.repo.GetModel(ctx, ouID, modelID)
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, gwerr.ErrModelNotFound
-	}
-	if err != nil {
-		return nil, fmt.Errorf("failed to get model: %w", err)
-	}
-	return m, nil
-}
-
-func (s *ModelAPIKeyService) annotate(ctx context.Context, m *gwmodels.Model, keyName string) {
-	annotateAPIKey(ctx, apiKeyAuditTarget{
-		OwnerType: gwaudit.APIKeyOwnerModel, OwnerID: m.UUID.String(), OwnerName: m.Configuration.Name, KeyName: keyName,
-	})
-}
-
-// checkable refuses a key for a Model none of whose endpoints checks API keys: it would authenticate nothing.
-func (s *ModelAPIKeyService) checkable(ctx context.Context, ouID string, m *gwmodels.Model) error {
-	for _, handle := range m.Configuration.Endpoints {
-		if handle == gwmodels.DefaultModelEndpointHandle {
-			return nil
-		}
-		e, err := s.repo.GetEndpointByHandle(ctx, ouID, handle)
-		if err != nil {
-			continue
-		}
-		if e.Configuration.Security.Enabled {
-			return nil
-		}
-	}
-	return gwerr.ErrModelKeyUncheckable
-}
-
-// ListAPIKeys returns the Model's user-managed keys, masked.
-func (s *ModelAPIKeyService) ListAPIKeys(ctx context.Context, ouID string, modelID uuid.UUID) (*gwmodels.ListAPIKeysResponse, error) {
-	if _, err := s.model(ctx, ouID, modelID); err != nil {
-		return nil, err
-	}
-	stored, err := s.apiKeyRepo.ListByArtifact(ctx, modelID.String())
-	if err != nil {
-		return nil, fmt.Errorf("failed to list API keys: %w", err)
-	}
-	keys := gwmodels.ToModelAPIKeyInfos(stored)
-	if s.bindings != nil {
-		uses, err := s.bindings(ctx, ouID)
-		if err != nil {
-			return nil, err
-		}
-		owner := map[string]*gwmodels.APIKeyManagedBy{}
-		for _, u := range uses {
-			if u.ModelID == modelID && u.KeyName != "" {
-				owner[u.KeyName] = &gwmodels.APIKeyManagedBy{AgentName: u.AgentID, ConfigurationName: u.Config}
-			}
-		}
-		for i := range keys {
-			keys[i].ManagedBy = owner[keys[i].Name]
-		}
-	}
-	return &gwmodels.ListAPIKeysResponse{Keys: keys}, nil
-}
-
-// CreateAPIKey creates a Model key and sends it to the gateways.
-func (s *ModelAPIKeyService) CreateAPIKey(ctx context.Context, ouID string, modelID uuid.UUID, req *gwmodels.CreateAPIKeyRequest) (*gwmodels.CreateAPIKeyResponse, error) {
-	m, err := s.model(ctx, ouID, modelID)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.checkable(ctx, ouID, m); err != nil {
-		return nil, err
-	}
-	s.annotate(ctx, m, keyNameOf(req))
-	// A key with this name already exists: replace its value as a rotate does. The gateways apply the
-	// apikey.updated by name; an apikey.created would be refused there, as the name is taken by the stored key,
-	// leaving the gateway on the old value while amp-api reports the new one.
-	if name := createdKeyName(req); name != "" {
-		_, err := s.apiKeyRepo.GetByArtifactAndName(modelID.String(), name)
-		switch {
-		case err == nil:
-			rotate := &gwmodels.RotateAPIKeyRequest{ExpiresAt: req.ExpiresAt}
-			if req.DisplayName != "" {
-				displayName := req.DisplayName
-				rotate.DisplayName = &displayName
-			}
-			return s.broadcaster.broadcastRotate(ctx, ouID, modelID.String(), modelID.String(), name, rotate)
-		case !errors.Is(err, gorm.ErrRecordNotFound):
-			return nil, fmt.Errorf("failed to look up API key %s: %w", name, err)
-		}
-	}
-	return s.broadcaster.broadcastCreate(ctx, ouID, modelID.String(), modelID.String(), req)
-}
-
-// createdKeyName is the name a create gives the key: the requested one, else one generated from the display name,
-// as the create itself does. Empty when none can be made; the create then reports it.
-func createdKeyName(req *gwmodels.CreateAPIKeyRequest) string {
-	if req == nil {
-		return ""
-	}
-	if req.Name != "" {
-		return req.Name
-	}
-	name, err := gwutil.GenerateHandle(req.DisplayName)
-	if err != nil {
-		return ""
-	}
-	return name
-}
-
-// RotateAPIKey gives a Model key a new value and sends it to the gateways.
-func (s *ModelAPIKeyService) RotateAPIKey(ctx context.Context, ouID string, modelID uuid.UUID, keyName string, req *gwmodels.RotateAPIKeyRequest) (*gwmodels.CreateAPIKeyResponse, error) {
-	m, err := s.model(ctx, ouID, modelID)
-	if err != nil {
-		return nil, err
-	}
-	s.annotate(ctx, m, keyName)
-	return s.broadcaster.broadcastRotate(ctx, ouID, modelID.String(), modelID.String(), keyName, req)
-}
-
-// RevokeAPIKey revokes a Model key on the gateways.
-func (s *ModelAPIKeyService) RevokeAPIKey(ctx context.Context, ouID string, modelID uuid.UUID, keyName string) error {
-	m, err := s.model(ctx, ouID, modelID)
-	if err != nil {
-		return err
-	}
-	s.annotate(ctx, m, keyName)
-	return s.broadcaster.broadcastRevoke(ctx, ouID, modelID.String(), modelID.String(), keyName)
 }

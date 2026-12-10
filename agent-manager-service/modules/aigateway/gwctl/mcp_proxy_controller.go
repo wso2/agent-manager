@@ -103,6 +103,9 @@ func (c *mcpProxyController) CreateMCPProxy(w http.ResponseWriter, r *http.Reque
 
 	resp, err := c.mcpProxyService.Create(ctx, ouID, "system", req)
 	if err != nil {
+		if writeArtifactGuardError(w, err) {
+			return
+		}
 		switch {
 		case errors.Is(err, gwerr.ErrContextInUse):
 			log.Warn("CreateMCPProxy: context in use on the gateway", "ouID", ouID, "error", err)

@@ -348,7 +348,7 @@ The operations below emit a record describing what actually changed, not just th
 | A2A card source | `ai_gateway:agent:remove_card_source` (it removes the proxy and its stored secret too) | Fail-closed |
 | A2A proxy | `ai_gateway:agent:set_a2a_proxy` / `ai_gateway:agent:remove_a2a_proxy` | Fail-closed |
 | Per-config API keys | `ai_gateway:api_key:create` / `:rotate` / `:revoke` (model-config, mcp-config) | Fail-closed |
-| Model API keys | `ai_gateway:api_key:create` / `:rotate` / `:revoke` (owner type `model`) | Fail-closed |
+| Model endpoint API keys | `ai_gateway:api_key:create` / `:rotate` / `:revoke` (owner type `model-endpoint`) | Fail-closed |
 | Models and model endpoints | `ai_gateway:model:create` / `:update` / `:delete`, `ai_gateway:model_endpoint:create` / `:update` / `:delete` (an update forced over the agent model configurations it breaks records `forced` and `affectedBindings`) | Fail-open |
 
 Three of these carry detail worth calling out:

@@ -103,7 +103,7 @@ var serviceProviderSet = wire.NewSet(
 	gwsvc.NewAgentGatewayService,
 	gwsvc.NewModelService,
 	gwsvc.NewModelDeploymentService,
-	gwsvc.NewModelAPIKeyService,
+	gwsvc.NewModelEndpointAPIKeyService,
 )
 
 var controllerProviderSet = wire.NewSet(

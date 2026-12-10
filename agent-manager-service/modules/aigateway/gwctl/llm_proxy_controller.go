@@ -288,7 +288,7 @@ func (c *llmController) CreateLLMProxy(w http.ResponseWriter, r *http.Request) {
 	created, err := c.proxyService.Create(ctx, ouID, "system", proxy)
 	if err != nil {
 		// A Models-only provider has no route a proxy could front (409 PROVIDER_MODELS_ONLY).
-		if writeProviderModelRuleError(w, err) {
+		if writeArtifactGuardError(w, err) || writeProviderModelRuleError(w, err) {
 			return
 		}
 		switch {

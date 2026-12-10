@@ -138,7 +138,7 @@ The gateway is the `ai-gateway` module. Its API is at `/m/ai-gateway/...` (for e
 
 ### Create artifacts on the gateway
 
-You can also create LLM provider templates, LLM providers, LLM proxies and MCP servers directly on the gateway, through its management API. The gateway sends each one to Agent Manager, which shows it read-only: the gateway keeps owning it. The rules are in [Artifacts created on a gateway](amp-lite/ai-gateway.md#artifacts-created-on-a-gateway).
+You can also create LLM provider templates, LLM providers, model endpoints, Models, LLM proxies and MCP servers directly on the gateway, through its management API. The gateway sends each one to Agent Manager, which shows it read-only: the gateway keeps owning it. The rules are in [Artifacts created on a gateway](amp-lite/ai-gateway.md#artifacts-created-on-a-gateway).
 
 The management API isn't published outside the stack, and the controller's image has no `curl`, so these commands run `curl` in a throwaway container that shares the gateway controller's network. `gw` hands the admin password to that container as an environment variable, which keeps it off the command line. Run them from the `standalone` folder:
 
@@ -197,6 +197,24 @@ spec:
       version: v1
       paths:
         - {path: /*, methods: ['*'], params: {in: header, key: X-API-Key}}
+EOF
+```
+
+**A Model.** A Model gives agents one model name, served on model endpoints, that routes to targets on LLM providers. This one serves `chat-on-gw` on the `openai` endpoint the gateway provisions, through the provider above, whose upstream key it uses. It shows on the **Models** page, where you can change its description; its routing, policies and deployments stay the gateway's. The `openai` endpoint itself shows on the **Model Endpoints** tab as deployed on each gateway that has pushed it, and that is where you create API keys: clients authenticate at the endpoint they call, so a key calls every Model the endpoint serves. A Model's **API keys** tab manages the same keys, on the endpoint you pick there (the default endpoint unless you choose another). Agent Manager refuses a Model whose target names a provider it doesn't have, with `targets[0]: LLM provider "<handle>" does not exist in Agent Manager`.
+
+```bash
+gw -X POST $GWM/models --data-binary @- <<'EOF'
+apiVersion: gateway.api-platform.wso2.com/v1
+kind: Model
+metadata:
+  name: chat-on-gw
+spec:
+  displayName: Chat on GW
+  version: v1.0
+  modelName: chat-on-gw
+  endpoints: [openai]
+  targets:
+    - {name: gpt-4o-mini, provider: openai-on-gw}
 EOF
 ```
 
