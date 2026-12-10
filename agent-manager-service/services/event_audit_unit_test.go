@@ -305,6 +305,35 @@ func TestEventDispatcher_DeletedDestinationRecordsTheSkippedDelivery(t *testing.
 	assertShadowRecordSafe(t, e)
 }
 
+// The destination deleted after its delivery row was read: the row's counts
+// are recorded, the destination's kind and a reply status, which nothing
+// knows, are not.
+func TestEventDispatcher_DestinationDeletedAfterTheRowWasReadRecordsWhatTheRowKnows(t *testing.T) {
+	f := newDispatcherFixture(t)
+	dest := f.destination(models.DestinationAvailableAll)
+	f.subscription("agent", "payments", "refund-agent", dest.ID, "agent.deployed")
+	rec := &shadowAuditRecorder{}
+	ctx := audit.WithRecorder(context.Background(), rec)
+	evt := matcherEvent("agent.deployed", events.ScopeAgent, "payments", "refund-agent", "")
+	f.dispatcher.handleEvent(ctx, publish(t, evt))
+	body := f.bus.enqueued[evt.ID+":"+dest.ID.String()]
+	require.NotNil(t, body)
+
+	delete(f.destinations, dest.ID)
+	f.dispatcher.handleDelivery(ctx, &answeredMessage{data: body, attempt: 1})
+
+	e := rec.only(t, audit.ActionSystemEventDelivery)
+	assert.Equal(t, audit.OutcomeFailure, e.Outcome)
+	assert.Equal(t, dest.ID.String(), e.ResourceID)
+	assert.Equal(t, models.EventDeliverySkipped, e.Details["status"])
+	assert.Equal(t, "destination-deleted", e.Details["reason"])
+	assert.Equal(t, 0, e.Details["attempts"], "the row was read: nothing had been sent")
+	assert.Equal(t, 1, e.Details["subscriptions"])
+	assert.NotContains(t, e.Details, "destinationKind")
+	assert.NotContains(t, e.Details, "statusCode")
+	assertShadowRecordSafe(t, e)
+}
+
 // A missing delivery row whose destination still exists (a pruned row, or a
 // redelivered job already delivered) is not recorded as a skipped delivery.
 func TestEventDispatcher_MissingDeliveryRowAloneIsNotASkip(t *testing.T) {

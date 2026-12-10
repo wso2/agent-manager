@@ -216,8 +216,9 @@ func formatPathParams(params []pathParam) []string {
 //     is the gateway and not the environment;
 //   - for a create that succeeded, the object the response returned, when no
 //     path parameter identified it (the created object is the action's own):
-//     its uuid or id, or its name when it has neither, as a project, which is
-//     keyed by its name, returns.
+//     its uuid or id, or, when it has neither, its name or handle, as an
+//     object keyed by its name (a project, an agent, a deployment pipeline)
+//     returns. A response id is masked like a path id.
 //
 // Anything else names no resource; pathParams gives the context. Only the
 // identifier fields are read from a response, and only a create's.
@@ -231,15 +232,21 @@ func envelopeResource(meta audit.RouteMeta, params []pathParam, rec *responseRec
 	}
 	if verb == "create" && rec.Status() >= http.StatusOK && rec.Status() < http.StatusMultipleChoices {
 		rid, rname := responseIdentity(rec.body())
-		if id == "" {
-			id = rid
-		}
-		if id == "" {
-			// An object keyed by its name (a project) returns no id.
-			id = rname
-		}
-		if id == rid && rname != "" && rname != id {
-			name = rname
+		switch {
+		case id != "":
+			if id == rid && rname != "" && rname != rid {
+				name = rname
+			}
+		case rid != "":
+			// Masked as a path id is, so the object's later records match.
+			id = audit.MaskSecretShaped(rid)
+			if rname != "" && rname != rid {
+				name = rname
+			}
+		case rname != "":
+			// An object keyed by its name (a project, an agent, a deployment
+			// pipeline) returns no id.
+			id = audit.MaskSecretShaped(rname)
 		}
 	}
 	if id == "" {

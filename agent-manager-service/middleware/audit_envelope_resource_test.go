@@ -76,6 +76,38 @@ func TestEnvelopeNamesACreatedObjectKeyedByItsName(t *testing.T) {
 	assert.Empty(t, e.ResourceName, "the name is already the id")
 }
 
+func TestEnvelopeNamesACreatedObjectByItsNameOrHandle(t *testing.T) {
+	e := serveRouted(t, "POST /orgs/{orgName}/deployment-pipelines", rbac.DeploymentPipelineCreate, http.MethodPost,
+		"/orgs/acme/deployment-pipelines", `{"name":"release"}`,
+		writeJSON(http.StatusCreated, `{"name":"release","displayName":"Release"}`))
+	assert.Equal(t, "deployment-pipeline", e.ResourceType)
+	assert.Equal(t, "release", e.ResourceID)
+
+	e = serveRouted(t, "POST /orgs/{orgName}/deployment-pipelines", rbac.DeploymentPipelineCreate, http.MethodPost,
+		"/orgs/acme/deployment-pipelines", `{}`, writeJSON(http.StatusCreated, `{"handle":"release-h"}`))
+	assert.Equal(t, "release-h", e.ResourceID, "a handle stands in for a missing name")
+}
+
+func TestEnvelopeKeepsThePathParameterOverTheResponseName(t *testing.T) {
+	// The agent is named by its path parameter; the created config's name in
+	// the response is not the agent's.
+	e := serveRouted(t, "POST /orgs/{orgName}/projects/{projName}/agents/{agentName}/model-configs", rbac.AgentUpdate, http.MethodPost,
+		"/orgs/acme/projects/shop/agents/bot/model-configs", `{}`,
+		writeJSON(http.StatusCreated, `{"name":"bot-llm"}`))
+	assert.Equal(t, "agent", e.ResourceType)
+	assert.Equal(t, "bot", e.ResourceID)
+	assert.Empty(t, e.ResourceName)
+}
+
+func TestEnvelopeMasksAResponseIDAsItMasksAPathID(t *testing.T) {
+	long := "production-release-pipeline-for-the-payments-team"
+	created := serveRouted(t, "POST /orgs/{orgName}/deployment-pipelines", rbac.DeploymentPipelineCreate, http.MethodPost,
+		"/orgs/acme/deployment-pipelines", `{}`, writeJSON(http.StatusCreated, `{"name":"`+long+`"}`))
+	deleted := serveRouted(t, "DELETE /orgs/{orgName}/deployment-pipelines/{pipelineName}", rbac.DeploymentPipelineDelete, http.MethodDelete,
+		"/orgs/acme/deployment-pipelines/"+long, "", writeJSON(http.StatusNoContent, ""))
+	assert.Equal(t, deleted.ResourceID, created.ResourceID, "the create and the delete of one object name it alike")
+}
+
 func TestEnvelopeNamesTheTargetFromTheLastPathParameter(t *testing.T) {
 	pattern := "PUT /orgs/{orgName}/projects/{projName}/agents/{agentName}"
 	e := serveRouted(t, pattern, rbac.AgentUpdate, http.MethodPut,

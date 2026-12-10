@@ -318,8 +318,10 @@ func (d *eventDispatcher) handleDelivery(ctx context.Context, msg events.Message
 	dest, err := d.repo.GetDestination(ctx, delivery.OUID, destinationID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			// The destination was deleted: the event is never sent, and the
-			// delivery row went with the destination, so only the trail says so.
+			// The destination was deleted after its delivery row was read: the
+			// event is never sent again, and only the trail says so. The row's
+			// attempts and subscriptions are known; the destination is known
+			// only by its id.
 			recordEventDeliveryEnd(ctx, delivery, &models.EventDestination{ID: destinationID},
 				models.EventDeliverySkipped, delivery.Attempts, 0, eventSkipDestinationDeleted)
 			_ = msg.Drop()
@@ -519,15 +521,21 @@ func recordEventDeliveryEnd(
 		audit.ResourceNamed(audit.ResourceEventDestination, dest.ID.String(), dest.Name),
 		audit.Actor(audit.ActorSystem, systemActorEventDispatcher, ""),
 		audit.SurfaceOpt(audit.SurfaceSystem),
-		audit.Detail("destinationKind", dest.Kind),
 		audit.Detail("eventId", delivery.EventID),
 		audit.Detail("eventType", delivery.EventType),
 		audit.Detail("eventScope", delivery.EventScope),
 		audit.Detail("status", status),
 		audit.Detail("attempts", attempts),
-		audit.Detail("statusCode", statusCode),
 		audit.Detail("monitorAlert", delivery.MonitorAlertID != nil),
 		audit.Detail("subscriptions", len(delivery.SubscriptionIDs)),
+	}
+	// A deleted destination is known only by its id.
+	if dest.Kind != "" {
+		opts = append(opts, audit.Detail("destinationKind", dest.Kind))
+	}
+	// A skipped delivery sends nothing, so it has no reply status.
+	if status != models.EventDeliverySkipped {
+		opts = append(opts, audit.Detail("statusCode", statusCode))
 	}
 	if delivery.ProjectName != "" {
 		opts = append(opts, audit.Project(delivery.ProjectName))
