@@ -172,8 +172,10 @@ func defaultValues(r *http.Request) map[string]string {
 }
 
 // Scopes is the scope list the console asks for when it signs in: the OIDC
-// basics and the scope of every permission the core and its active modules
-// declare, so a module's pages work without a console setting naming them.
+// basics and the scope of every permission the core and its compiled-in
+// modules declare, on or off (rbac.Current() registers them all), so a
+// module's pages work without a console setting naming them and a token
+// keeps its scopes when a module is turned back on.
 func Scopes() string {
 	perms := rbac.Current().Permissions()
 	scopes := make([]string, 0, len(perms)+3)

@@ -31,43 +31,17 @@ tables:
       - {name: updated_at, type: time}
     primary_key: [agent_id, environment_id]
 
-  # The LLM providers and MCP proxies an agent asked for in its
-  # extensions.ai-gateway block. The agent's hooks write them; a handler
-  # provisions each one as an agent configuration (config_id) in the background.
-  - name: mod_ai_gateway_agent_bindings
-    columns:
-      - {name: id, type: id}
-      - {name: org_id, type: id}
-      - {name: agent_id, type: id}
-      - {name: kind, type: text, size: 8}
-      - {name: position, type: int}
-      - {name: target, type: text, size: 255}
-      - {name: request, type: json}
-      - {name: state, type: text, size: 16}
-      - {name: last_error, type: text, size: 2000, nullable: true}
-      - {name: config_id, type: id, nullable: true}
-      - {name: created_at, type: time}
-      - {name: updated_at, type: time}
-    primary_key: [id]
-    indexes: [[org_id, agent_id]]
-    checks:
-      - "kind IN ('llm', 'mcp')"
-      - "state IN ('pending', 'ready', 'failed', 'removing')"
-
-  # Deleted agents whose gateway state is still being revoked. The rows keep
-  # the agent's names so the revocation finds them after the agent is gone;
-  # an agent of the same name cannot be created until the row goes.
+  # Deleted agents whose gateway state is still being revoked. The revocation
+  # finds the agent's rows by its id, so an agent created with the same name
+  # meanwhile keeps its own.
   - name: mod_ai_gateway_agent_teardowns
     columns:
       - {name: agent_id, type: id}
       - {name: org_id, type: id}
-      - {name: project_name, type: text, size: 255}
-      - {name: agent_name, type: text, size: 255}
       - {name: last_error, type: text, size: 2000, nullable: true}
       - {name: created_at, type: time}
       - {name: updated_at, type: time}
     primary_key: [agent_id]
-    unique: [[org_id, project_name, agent_name]]
 
   # --- Gateways -----------------------------------------------------------------------------
 
@@ -198,10 +172,15 @@ tables:
       - {name: name, type: text, size: 255}
       - {name: version, type: text, size: 30}
       - {name: in_catalog, type: bool}
+      # The agent of a per-environment agent artifact, which its teardown deletes.
+      - {name: agent_id, type: id, nullable: true}
       - {name: created_at, type: time}
       - {name: updated_at, type: time}
     primary_key: [id]
-    unique: [[org_id, handle], [org_id, name, version], [org_id, id]]
+    # Handles are unique per kind: an LLM provider's artifact takes the core
+    # provider's handle, which may equal an LLM or MCP proxy's.
+    unique: [[org_id, kind, handle], [org_id, kind, name, version], [org_id, id]]
+    indexes: [[agent_id]]
     checks:
       - "kind IN ('RestApi', 'WebSubAPI', 'LlmProvider', 'LlmProxy', 'Agent', 'McpProxy', 'McpProxyMapping')"
 
@@ -252,42 +231,56 @@ tables:
 
   # --- LLM ----------------------------------------------------------------------------------
 
+  # The gateway settings of an organization's core LLM provider template (token extraction), keyed by its handle.
+  # Built-in templates' settings ship with the module.
   - name: mod_ai_gateway_llm_provider_templates
     columns:
-      - {name: id, type: id}
       - {name: org_id, type: id}
-      - {name: handle, type: text, size: 255}
-      - {name: name, type: text, size: 253}
-      - {name: description, type: longtext, nullable: true}
+      - {name: template_handle, type: text, size: 255}
       - {name: configuration, type: json}
+      - {name: created_at, type: time}
+      - {name: updated_at, type: time}
+    primary_key: [org_id, template_handle]
+
+  # The gateway config of a core LLM provider, keyed by the provider's id, which its artifact shares. The upstream,
+  # template and models stay in the core: a deployment combines this config with them when a gateway pulls it.
+  - name: mod_ai_gateway_llm_providers
+    columns:
+      - {name: provider_id, type: id}
+      - {name: org_id, type: id}
+      - {name: context, type: text, size: 255, nullable: true}
+      - {name: vhost, type: text, size: 255, nullable: true}
+      - {name: resilience, type: json, nullable: true}
+      - {name: access_control, type: json, nullable: true}
+      - {name: rate_limiting, type: json, nullable: true}
+      - {name: policies, type: json, nullable: true}
+      - {name: security, type: json, nullable: true}
       - {name: created_by, type: text, size: 255, nullable: true}
       - {name: created_at, type: time}
       - {name: updated_at, type: time}
-    primary_key: [id]
-    unique: [[org_id, handle]]
-
-  - name: mod_ai_gateway_llm_providers
-    columns:
-      - {name: id, type: id}
-      - {name: org_id, type: id}
-      - {name: description, type: longtext, nullable: true}
-      - {name: template_handle, type: text, size: 255}
-      - {name: openapi_spec, type: longtext, nullable: true}
-      - {name: model_list, type: longtext, nullable: true}
-      - {name: status, type: text, size: 20}
-      - {name: configuration, type: json}
-      - {name: created_by, type: text, size: 255, nullable: true}
-    primary_key: [id]
-    unique: [[org_id, id]]
+    primary_key: [provider_id]
+    unique: [[org_id, provider_id]]
     foreign_keys:
-      - {columns: [org_id, id], references: mod_ai_gateway_artifacts, ref_columns: [org_id, id], on_delete: cascade}
-    indexes: [[template_handle]]
+      - {columns: [org_id, provider_id], references: mod_ai_gateway_artifacts, ref_columns: [org_id, id], on_delete: cascade}
+
+  # Deleted LLM providers whose gateways still hold them: the gateways each is dropped from, until the delete events
+  # are sent.
+  - name: mod_ai_gateway_llm_provider_teardowns
+    columns:
+      - {name: provider_id, type: id}
+      - {name: org_id, type: id}
+      - {name: gateways, type: json}
+      - {name: last_error, type: text, size: 2000, nullable: true}
+      - {name: created_at, type: time}
+      - {name: updated_at, type: time}
+    primary_key: [provider_id]
 
   - name: mod_ai_gateway_llm_proxies
     columns:
       - {name: id, type: id}
       - {name: org_id, type: id}
       - {name: project_id, type: id}
+      # The core LLM provider the proxy fronts; its delete hook refuses while proxies use it.
       - {name: provider_id, type: id}
       - {name: description, type: longtext, nullable: true}
       - {name: openapi_spec, type: longtext, nullable: true}
@@ -298,16 +291,18 @@ tables:
     unique: [[org_id, id]]
     foreign_keys:
       - {columns: [org_id, id], references: mod_ai_gateway_artifacts, ref_columns: [org_id, id], on_delete: cascade}
-      - {columns: [org_id, provider_id], references: mod_ai_gateway_llm_providers, ref_columns: [org_id, id]}
     indexes: [[org_id, project_id], [provider_id]]
 
   # --- MCP proxies --------------------------------------------------------------------------
 
+  # An org proxy fronts a core MCP server (mcp_server_id, no foreign key: the server's delete hooks refuse while a
+  # proxy fronts it); a project proxy has none, its upstream is its source component's.
   - name: mod_ai_gateway_mcp_proxies
     columns:
       - {name: id, type: id}
       - {name: org_id, type: id}
       - {name: project_id, type: id, nullable: true}
+      - {name: mcp_server_id, type: id, nullable: true}
       - {name: description, type: longtext, nullable: true}
       - {name: status, type: text, size: 20}
       - {name: configuration, type: json}
@@ -316,7 +311,7 @@ tables:
     unique: [[org_id, id]]
     foreign_keys:
       - {columns: [org_id, id], references: mod_ai_gateway_artifacts, ref_columns: [org_id, id], on_delete: cascade}
-    indexes: [[org_id, project_id]]
+    indexes: [[org_id, project_id], [org_id, mcp_server_id]]
 
   - name: mod_ai_gateway_mcp_proxy_mappings
     columns:

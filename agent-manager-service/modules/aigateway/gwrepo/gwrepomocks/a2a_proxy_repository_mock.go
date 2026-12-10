@@ -22,8 +22,8 @@ import (
 //			DeleteFunc: func(ctx context.Context, ouID string, projectName string, agentName string, environmentUUID uuid.UUID) error {
 //				panic("mock out the Delete method")
 //			},
-//			DeleteForAgentFunc: func(ctx context.Context, ouID string, projectName string, agentName string) error {
-//				panic("mock out the DeleteForAgent method")
+//			DeleteForDeletedAgentFunc: func(ctx context.Context, ouID string, agentID uuid.UUID, environmentUUID uuid.UUID) error {
+//				panic("mock out the DeleteForDeletedAgent method")
 //			},
 //			DeleteForEnvironmentFunc: func(ctx context.Context, ouID string, environmentUUID uuid.UUID) error {
 //				panic("mock out the DeleteForEnvironment method")
@@ -62,8 +62,8 @@ type A2AProxyRepositoryMock struct {
 	// DeleteFunc mocks the Delete method.
 	DeleteFunc func(ctx context.Context, ouID string, projectName string, agentName string, environmentUUID uuid.UUID) error
 
-	// DeleteForAgentFunc mocks the DeleteForAgent method.
-	DeleteForAgentFunc func(ctx context.Context, ouID string, projectName string, agentName string) error
+	// DeleteForDeletedAgentFunc mocks the DeleteForDeletedAgent method.
+	DeleteForDeletedAgentFunc func(ctx context.Context, ouID string, agentID uuid.UUID, environmentUUID uuid.UUID) error
 
 	// DeleteForEnvironmentFunc mocks the DeleteForEnvironment method.
 	DeleteForEnvironmentFunc func(ctx context.Context, ouID string, environmentUUID uuid.UUID) error
@@ -107,16 +107,16 @@ type A2AProxyRepositoryMock struct {
 			// EnvironmentUUID is the environmentUUID argument value.
 			EnvironmentUUID uuid.UUID
 		}
-		// DeleteForAgent holds details about calls to the DeleteForAgent method.
-		DeleteForAgent []struct {
+		// DeleteForDeletedAgent holds details about calls to the DeleteForDeletedAgent method.
+		DeleteForDeletedAgent []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
 			// OuID is the ouID argument value.
 			OuID string
-			// ProjectName is the projectName argument value.
-			ProjectName string
-			// AgentName is the agentName argument value.
-			AgentName string
+			// AgentID is the agentID argument value.
+			AgentID uuid.UUID
+			// EnvironmentUUID is the environmentUUID argument value.
+			EnvironmentUUID uuid.UUID
 		}
 		// DeleteForEnvironment holds details about calls to the DeleteForEnvironment method.
 		DeleteForEnvironment []struct {
@@ -206,17 +206,17 @@ type A2AProxyRepositoryMock struct {
 			Tx *gorm.DB
 		}
 	}
-	lockDelete               sync.RWMutex
-	lockDeleteForAgent       sync.RWMutex
-	lockDeleteForEnvironment sync.RWMutex
-	lockGet                  sync.RWMutex
-	lockGetByArtifact        sync.RWMutex
-	lockGetByEnvUUID         sync.RWMutex
-	lockListEnvironmentUUIDs sync.RWMutex
-	lockListForEnvironment   sync.RWMutex
-	lockLockAgentEnv         sync.RWMutex
-	lockUpsert               sync.RWMutex
-	lockWithTx               sync.RWMutex
+	lockDelete                sync.RWMutex
+	lockDeleteForDeletedAgent sync.RWMutex
+	lockDeleteForEnvironment  sync.RWMutex
+	lockGet                   sync.RWMutex
+	lockGetByArtifact         sync.RWMutex
+	lockGetByEnvUUID          sync.RWMutex
+	lockListEnvironmentUUIDs  sync.RWMutex
+	lockListForEnvironment    sync.RWMutex
+	lockLockAgentEnv          sync.RWMutex
+	lockUpsert                sync.RWMutex
+	lockWithTx                sync.RWMutex
 }
 
 // Delete calls DeleteFunc.
@@ -267,47 +267,47 @@ func (mock *A2AProxyRepositoryMock) DeleteCalls() []struct {
 	return calls
 }
 
-// DeleteForAgent calls DeleteForAgentFunc.
-func (mock *A2AProxyRepositoryMock) DeleteForAgent(ctx context.Context, ouID string, projectName string, agentName string) error {
-	if mock.DeleteForAgentFunc == nil {
-		panic("A2AProxyRepositoryMock.DeleteForAgentFunc: method is nil but A2AProxyRepository.DeleteForAgent was just called")
+// DeleteForDeletedAgent calls DeleteForDeletedAgentFunc.
+func (mock *A2AProxyRepositoryMock) DeleteForDeletedAgent(ctx context.Context, ouID string, agentID uuid.UUID, environmentUUID uuid.UUID) error {
+	if mock.DeleteForDeletedAgentFunc == nil {
+		panic("A2AProxyRepositoryMock.DeleteForDeletedAgentFunc: method is nil but A2AProxyRepository.DeleteForDeletedAgent was just called")
 	}
 	callInfo := struct {
-		Ctx         context.Context
-		OuID        string
-		ProjectName string
-		AgentName   string
+		Ctx             context.Context
+		OuID            string
+		AgentID         uuid.UUID
+		EnvironmentUUID uuid.UUID
 	}{
-		Ctx:         ctx,
-		OuID:        ouID,
-		ProjectName: projectName,
-		AgentName:   agentName,
+		Ctx:             ctx,
+		OuID:            ouID,
+		AgentID:         agentID,
+		EnvironmentUUID: environmentUUID,
 	}
-	mock.lockDeleteForAgent.Lock()
-	mock.calls.DeleteForAgent = append(mock.calls.DeleteForAgent, callInfo)
-	mock.lockDeleteForAgent.Unlock()
-	return mock.DeleteForAgentFunc(ctx, ouID, projectName, agentName)
+	mock.lockDeleteForDeletedAgent.Lock()
+	mock.calls.DeleteForDeletedAgent = append(mock.calls.DeleteForDeletedAgent, callInfo)
+	mock.lockDeleteForDeletedAgent.Unlock()
+	return mock.DeleteForDeletedAgentFunc(ctx, ouID, agentID, environmentUUID)
 }
 
-// DeleteForAgentCalls gets all the calls that were made to DeleteForAgent.
+// DeleteForDeletedAgentCalls gets all the calls that were made to DeleteForDeletedAgent.
 // Check the length with:
 //
-//	len(mockedA2AProxyRepository.DeleteForAgentCalls())
-func (mock *A2AProxyRepositoryMock) DeleteForAgentCalls() []struct {
-	Ctx         context.Context
-	OuID        string
-	ProjectName string
-	AgentName   string
+//	len(mockedA2AProxyRepository.DeleteForDeletedAgentCalls())
+func (mock *A2AProxyRepositoryMock) DeleteForDeletedAgentCalls() []struct {
+	Ctx             context.Context
+	OuID            string
+	AgentID         uuid.UUID
+	EnvironmentUUID uuid.UUID
 } {
 	var calls []struct {
-		Ctx         context.Context
-		OuID        string
-		ProjectName string
-		AgentName   string
+		Ctx             context.Context
+		OuID            string
+		AgentID         uuid.UUID
+		EnvironmentUUID uuid.UUID
 	}
-	mock.lockDeleteForAgent.RLock()
-	calls = mock.calls.DeleteForAgent
-	mock.lockDeleteForAgent.RUnlock()
+	mock.lockDeleteForDeletedAgent.RLock()
+	calls = mock.calls.DeleteForDeletedAgent
+	mock.lockDeleteForDeletedAgent.RUnlock()
 	return calls
 }
 

@@ -124,23 +124,26 @@ func (s *mcpProxyScopeService) resolveOrgOwnedProxy(ctx context.Context, ouID, p
 	return proxy, nil
 }
 
-// proxyToolUnion collects every discovered tool name across the proxy's
-// endpoints. An empty map means "no capabilities stored" — validation is then
+// proxyToolUnion is the names of the tools of the MCP server the proxy fronts, read through the core. An empty map
+// means no tools are known (a project proxy fronts no server, or the server lists none): validation is then
 // permissive (strict-when-known policy).
-func proxyToolUnion(proxy *gwmodels.MCPProxy) map[string]struct{} {
+func (s *mcpProxyScopeService) proxyToolUnion(ctx context.Context, ouID string, proxy *gwmodels.MCPProxy) (map[string]struct{}, error) {
 	union := map[string]struct{}{}
-	for i := range proxy.Endpoints {
-		caps := proxy.Endpoints[i].Configuration.Capabilities
-		if caps == nil || caps.Tools == nil {
-			continue
-		}
-		for _, tool := range *caps.Tools {
-			if name, ok := tool["name"].(string); ok && name != "" {
-				union[name] = struct{}{}
-			}
-		}
+	if proxy.MCPServerID == nil {
+		return union, nil
 	}
-	return union
+	server, err := s.infraManager.GetMCPServerByID(ctx, ouID, *proxy.MCPServerID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the MCP server of proxy %q: %w", proxyHandleOf(proxy), err)
+	}
+	names, err := mcpServerToolNames(server)
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range names {
+		union[name] = struct{}{}
+	}
+	return union, nil
 }
 
 // validateScopeTools normalizes a scope's tool list and, when the proxy's
@@ -189,7 +192,10 @@ func (s *mcpProxyScopeService) Create(ctx context.Context, ouID, proxyHandle str
 		return nil, fmt.Errorf("failed to check scope existence: %w", err)
 	}
 
-	union := proxyToolUnion(proxy)
+	union, err := s.proxyToolUnion(ctx, ouID, proxy)
+	if err != nil {
+		return nil, err
+	}
 	tools, err := validateScopeTools(in.Tools, union)
 	if err != nil {
 		return nil, err
@@ -241,7 +247,10 @@ func (s *mcpProxyScopeService) Update(ctx context.Context, ouID, proxyHandle, ac
 		existing.Description = *in.Description
 	}
 	if in.Tools != nil {
-		union := proxyToolUnion(proxy)
+		union, err := s.proxyToolUnion(ctx, ouID, proxy)
+		if err != nil {
+			return nil, err
+		}
 		tools, err := validateScopeTools(in.Tools, union)
 		if err != nil {
 			return nil, err

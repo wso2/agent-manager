@@ -1,0 +1,9 @@
+# The origins browsers may call ThunderID from (THUNDER_CORS_ORIGINS): the
+# Agent Manager console's among them, or its sign-in exchanges the code for a
+# token that the browser then refuses to hand over, and the console loops back
+# to a fresh sign-in. ThunderID's static configuration has no CORS section;
+# this server_config document is the only thing that sets it.
+resource_type: server_config
+name: cors
+value:
+  allowedOrigins: @THUNDER_CORS_ORIGINS@

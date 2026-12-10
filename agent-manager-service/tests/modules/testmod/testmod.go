@@ -16,7 +16,7 @@
 
 // Package testmod holds two small modules that exercise every surface of the
 // module contract from the tests: routes and permissions, audit and webhook
-// route options, agent, environment and project hooks, events, a capability,
+// route options, agent and project delete hooks, events, a capability,
 // workload tokens, background workers, MCP tools, secrets, the core's lookups
 // and its own OpenAPI document. No binary links them; tests pass them to the
 // module host explicitly, so they do not register themselves. They import
@@ -32,7 +32,6 @@ import (
 	"net/http"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	"github.com/gorilla/websocket"
 	"gorm.io/gorm"
@@ -109,7 +108,10 @@ func (module) Manifest() modkit.Manifest {
 			{Name: "widget:write", DisplayName: "Write Widgets", Description: "Write widgets"},
 		},
 		RoleGrants: map[string][]string{"Agent Manager Admin": {"widget:read", "widget:write"}},
-		Subscribes: []string{modkit.EventAgentCreated, modkit.EventAgentDeleted, modkit.EventEnvironmentCreated, WidgetCreated},
+		Subscribes: []string{
+			modkit.EventAgentCreated, modkit.EventAgentDeleted, modkit.EventEnvironmentCreated,
+			modkit.EventLLMProviderUpdated, modkit.EventMCPServerUpdated, WidgetCreated,
+		},
 		Events: []modkit.EventType{
 			{Name: WidgetCreated, Description: "A widget was created."},
 		},
@@ -141,9 +143,26 @@ func (module) Migrations() fs.FS {
 	return sub
 }
 
-// DeleteHooks clears an agent's tags and a project's pins, whether the module
-// is on or off.
+// DeleteHooks refuses to delete an agent tagged undeletable, clears an
+// agent's tags and a project's pins, and fails a template's cleanup on
+// request, whether the module is on or off.
 func (module) DeleteHooks(h modkit.Hooks) {
+	h.OnDelete(modkit.ResourceAgent, modkit.Validate, func(ctx context.Context, req modkit.HookRequest) error {
+		// Outside the transaction: read only, through the hooks' database.
+		var tags []string
+		if err := h.DB().WithContext(ctx).Raw(`SELECT tag FROM mod_testmod_agent_tags WHERE agent_id = ?`, req.ID).
+			Scan(&tags).Error; err != nil {
+			return err
+		}
+		if len(tags) == 1 && tags[0] == "undeletable" {
+			return &modkit.Error{Status: http.StatusConflict, Message: "the agent is tagged undeletable"}
+		}
+		if rt := publisher.Load(); rt != nil && len(tags) == 1 && tags[0] == "publish-on-delete" {
+			err := (*rt).Publish(ctx, WidgetCreated, map[string]string{"name": "from-delete-validate"})
+			DeletePublishErr.Store(&err)
+		}
+		return nil
+	})
 	h.OnDelete(modkit.ResourceAgent, modkit.Finalize, func(_ context.Context, req modkit.HookRequest) error {
 		var tags []string
 		if err := req.Tx.Raw(`SELECT tag FROM mod_testmod_agent_tags WHERE agent_id = ?`, req.ID).Scan(&tags).Error; err != nil {
@@ -161,6 +180,15 @@ func (module) DeleteHooks(h modkit.Hooks) {
 			return errors.New("finalize failed on request")
 		case len(tags) == 1 && tags[0] == "finalize-hangs":
 			return slowStatement(req.Tx)
+		}
+		return nil
+	})
+
+	// A template whose handle asks for it fails to clean up, which rolls the
+	// template's delete back.
+	h.OnDelete(modkit.ResourceLLMProviderTemplate, modkit.Finalize, func(_ context.Context, req modkit.HookRequest) error {
+		if handle, _ := req.Object["handle"].(string); handle == "finalize-fails" {
+			return errors.New("finalize failed on request")
 		}
 		return nil
 	})
@@ -187,39 +215,9 @@ func (module) DeleteHooks(h modkit.Hooks) {
 // invariant test checks them against this document instead.
 func OpenAPI() []byte { return openAPI }
 
-// extension is the agent extension block Name accepts.
-type extension struct {
-	Tag    string `json:"tag"`
-	Reject bool   `json:"reject"`
-	// Stall writes a row through the transaction, then outlives every
-	// deadline and tries to write again.
-	Stall bool `json:"stall"`
-	// Announce publishes WidgetCreated from inside the apply hook.
-	Announce bool `json:"announce"`
-	// Lock locks the agent's row from the apply hook and checks it is the
-	// agent being written.
-	Lock bool `json:"lock"`
-}
-
-// StalledTag is the tag a stalling hook writes before it runs out of time.
-const StalledTag = "stalled"
-
-// AfterTimeout reports whether a stalling hook managed to write after its
-// deadline; it must never.
-var AfterTimeout atomic.Bool
-
-// Environment hook behaviours for EnvironmentMode.
-const (
-	EnvironmentOK int32 = iota
-	// EnvironmentFail writes a row tagged EnvironmentTag, then fails.
-	EnvironmentFail
-	// EnvironmentHang writes a row tagged EnvironmentTag, then runs a
-	// statement that outlasts every deadline.
-	EnvironmentHang
-)
-
-// EnvironmentMode sets what the environment apply hook does.
-var EnvironmentMode atomic.Int32
+// publisher is the runtime of the module's last start, only so its delete
+// validate hook can try to publish, which the host must refuse.
+var publisher atomic.Pointer[modkit.Runtime]
 
 // DeletePublishErr is what Publish returned when the delete validate hook
 // tried it, for an agent tagged "publish-on-delete".
@@ -234,22 +232,8 @@ func slowStatement(db *gorm.DB) error {
 	return db.Exec(`WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c LIMIT 10000000000) SELECT count(*) FROM c`).Error
 }
 
-// EnvironmentTag marks the row a failing environment hook writes.
-const EnvironmentTag = "env-hook"
-
 // flaky counts deliveries of "flaky" widget events, which fail the first time.
 var flaky sync.Map
-
-func parse(raw json.RawMessage) (extension, error) {
-	var ext extension
-	if len(raw) == 0 {
-		return ext, nil
-	}
-	if err := json.Unmarshal(raw, &ext); err != nil {
-		return ext, modkit.Reject("extensions.%s is not valid: %v", Name, err)
-	}
-	return ext, nil
-}
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
@@ -259,95 +243,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	modkit.Provide(rt, Echo, Echoer(echoer{}))
-
-	rt.Hook(modkit.ResourceAgent, modkit.Validate, func(ctx context.Context, req modkit.HookRequest) error {
-		if req.Action == modkit.ActionDelete {
-			// Outside the transaction: read only.
-			var tags []string
-			if err := rt.DB().WithContext(ctx).Raw(`SELECT tag FROM mod_testmod_agent_tags WHERE agent_id = ?`, req.ID).
-				Scan(&tags).Error; err != nil {
-				return err
-			}
-			if len(tags) == 1 && tags[0] == "undeletable" {
-				return &modkit.Error{Status: http.StatusConflict, Message: "the agent is tagged undeletable"}
-			}
-			if len(tags) == 1 && tags[0] == "publish-on-delete" {
-				err := rt.Publish(ctx, WidgetCreated, map[string]string{"name": "from-delete-validate"})
-				DeletePublishErr.Store(&err)
-			}
-			return nil
-		}
-		ext, err := parse(req.Extension)
-		if err != nil {
-			return err
-		}
-		if ext.Stall {
-			if err := req.Tx.Exec(`INSERT INTO mod_testmod_agent_tags (agent_id, org_id, tag) VALUES (?, ?, ?)`,
-				"01900000-0000-7000-8000-0000000000aa", req.OrgID, StalledTag).Error; err != nil {
-				return err
-			}
-			<-ctx.Done()
-			time.Sleep(200 * time.Millisecond)
-			if req.Tx.WithContext(context.Background()).Exec(`UPDATE mod_testmod_agent_tags SET tag = ? WHERE tag = ?`,
-				"late", StalledTag).Error == nil {
-				AfterTimeout.Store(true)
-			}
-			return ctx.Err()
-		}
-		if ext.Reject {
-			return modkit.Reject("extensions.%s: rejected on request", Name)
-		}
-		if len(ext.Tag) > 64 {
-			return modkit.Reject("extensions.%s.tag is longer than 64 characters", Name)
-		}
-		return nil
-	})
-	rt.Hook(modkit.ResourceAgent, modkit.Apply, func(ctx context.Context, req modkit.HookRequest) error {
-		ext, err := parse(req.Extension)
-		if err != nil {
-			return err
-		}
-		if ext.Announce {
-			// Publishing with the hook's ctx goes through the core transaction.
-			if err := rt.Publish(ctx, WidgetCreated, map[string]string{"name": "from-hook"}); err != nil {
-				return err
-			}
-		}
-		if ext.Lock {
-			a, err := rt.Core().LockAgent(ctx, req.Tx, req.OrgID, req.ID)
-			if err != nil {
-				return err
-			}
-			if a.Name != req.Object["name"] {
-				return errors.New("LockAgent returned another agent")
-			}
-		}
-		if ext.Tag == "" {
-			return nil
-		}
-		// Hooks get copies: this change is seen by nobody else.
-		req.Object["name"] = "changed-by-testmod"
-		if err := req.Tx.Exec(`DELETE FROM mod_testmod_agent_tags WHERE agent_id = ?`, req.ID).Error; err != nil {
-			return err
-		}
-		return req.Tx.Exec(`INSERT INTO mod_testmod_agent_tags (agent_id, org_id, tag) VALUES (?, ?, ?)`,
-			req.ID, req.OrgID, ext.Tag).Error
-	})
-	rt.Hook(modkit.ResourceEnvironment, modkit.Apply, func(_ context.Context, req modkit.HookRequest) error {
-		mode := EnvironmentMode.Load()
-		if mode == EnvironmentOK {
-			return nil
-		}
-		// Written, then undone with the hook's savepoint.
-		if err := req.Tx.Exec(`INSERT INTO mod_testmod_agent_tags (agent_id, org_id, tag) VALUES (?, ?, ?)`,
-			req.ID, req.OrgID, EnvironmentTag).Error; err != nil {
-			return err
-		}
-		if mode == EnvironmentHang {
-			return slowStatement(req.Tx)
-		}
-		return errors.New("environment hook failed on request")
-	})
+	publisher.Store(&rt)
 
 	rt.Go("ticker", func(ctx context.Context) error {
 		WorkerRuns.Add(1)
@@ -384,13 +280,20 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	record := func(ctx context.Context, e modkit.Event) error {
 		subject := e.Subject
 		if e.Type == modkit.EventAgentCreated {
-			// The name from the event data: a hook that changed its copy
-			// of the object must not have changed this.
+			// The name from the event data.
 			var a struct {
 				Name string `json:"name"`
 			}
 			_ = json.Unmarshal(e.Data, &a)
 			subject = a.Name
+		}
+		if e.Type == modkit.EventLLMProviderUpdated || e.Type == modkit.EventMCPServerUpdated {
+			// The provider's or server's id from the event data.
+			var p struct {
+				ID string `json:"id"`
+			}
+			_ = json.Unmarshal(e.Data, &p)
+			subject = p.ID
 		}
 		if e.Type == WidgetCreated {
 			var w struct {
@@ -414,7 +317,10 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 		return db.Exec(`INSERT INTO mod_testmod_received (event_id, event_type, org_id, subject) VALUES (?, ?, ?, ?)`,
 			e.ID, e.Type, e.OrgID, subject).Error
 	}
-	for _, t := range []string{modkit.EventAgentCreated, modkit.EventAgentDeleted, modkit.EventEnvironmentCreated, WidgetCreated} {
+	for _, t := range []string{
+		modkit.EventAgentCreated, modkit.EventAgentDeleted, modkit.EventEnvironmentCreated, modkit.EventLLMProviderUpdated,
+		modkit.EventMCPServerUpdated, WidgetCreated,
+	} {
 		rt.Subscribe(t, record)
 	}
 
@@ -586,6 +492,40 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 			out["environment"] = e.ID
 		}
 		writeJSON(w, http.StatusOK, out)
+	})
+	// The main credential of an LLM provider, read through the core.
+	rt.Handle(http.MethodGet, "/llm-credentials/{handle}", "widget:read", func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+		p, err := rt.Core().GetLLMProvider(ctx, modkit.OrgID(ctx), r.PathValue("handle"))
+		if err != nil {
+			writeJSON(w, http.StatusNotFound, map[string]string{"message": err.Error()})
+			return
+		}
+		if p.Main == nil {
+			writeJSON(w, http.StatusNotFound, map[string]string{"message": "no main upstream"})
+			return
+		}
+		v, err := rt.Core().ReadCredential(ctx, p.Main.Credential)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"message": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"value": v, "id": p.ID})
+	})
+	// The credential of an MCP server, read through the core.
+	rt.Handle(http.MethodGet, "/mcp-credentials/{handle}", "widget:read", func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+		s, err := rt.Core().GetMCPServer(ctx, modkit.OrgID(ctx), r.PathValue("handle"))
+		if err != nil {
+			writeJSON(w, http.StatusNotFound, map[string]string{"message": err.Error()})
+			return
+		}
+		v, err := rt.Core().ReadCredential(ctx, s.Upstream.Credential)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"message": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"value": v, "id": s.ID})
 	})
 	rt.Handle(http.MethodPost, "/org", "widget:write", func(w http.ResponseWriter, r *http.Request) {
 		o, err := rt.Core().EnsureOrg(r.Context(), modkit.OrgID(r.Context()))

@@ -145,9 +145,9 @@ func renderableProvider() *gwmodels.LLMProvider {
 
 func (f *statusPathFixture) providerService(provider *gwmodels.LLMProvider) *LLMProviderDeploymentService {
 	return NewLLMProviderDeploymentService(sentinelTx, f.repo, &gwrepomocks.LLMProviderRepositoryMock{
-		GetByUUIDFunc:   func(string, string) (*gwmodels.LLMProvider, error) { return provider, nil },
-		GetByHandleFunc: func(string, string) (*gwmodels.LLMProvider, error) { return provider, nil },
-	}, nil, f.gatewayRepo(), NewGatewayEventsService(f.hub), f.core(providerKindOf(provider)))
+		GetByUUIDFunc:   func(context.Context, string, string) (*gwmodels.LLMProvider, error) { return provider, nil },
+		GetByHandleFunc: func(context.Context, string, string) (*gwmodels.LLMProvider, error) { return provider, nil },
+	}, f.gatewayRepo(), NewGatewayEventsService(f.hub), f.core(providerKindOf(provider)))
 }
 
 // proxyKindOf renders proxy, fronting a renderable provider, whatever artifact it is asked for.
@@ -180,7 +180,7 @@ func TestDeployLLMProviderStartsDeployingAndSendsTheUUID(t *testing.T) {
 	provider := renderableProvider()
 	f := newStatusPathFixture(t, provider.UUID)
 
-	got, err := f.providerService(provider).DeployLLMProvider("provider-handle", &gwmodels.DeployAPIRequest{
+	got, err := f.providerService(provider).DeployLLMProvider(context.Background(), "provider-handle", &gwmodels.DeployAPIRequest{
 		Name: "ignored", Metadata: map[string]any{"ignored": true}, GatewayID: f.gateway.UUID.String(),
 	}, "ou-1")
 
@@ -206,7 +206,7 @@ func TestDeployLLMProviderAcceptsOnlyTheCurrentBase(t *testing.T) {
 	for _, base := range []string{"", "current"} {
 		provider := renderableProvider()
 		f := newStatusPathFixture(t, provider.UUID)
-		_, err := f.providerService(provider).DeployLLMProvider("provider-handle", &gwmodels.DeployAPIRequest{
+		_, err := f.providerService(provider).DeployLLMProvider(context.Background(), "provider-handle", &gwmodels.DeployAPIRequest{
 			Base: base, GatewayID: f.gateway.UUID.String(),
 		}, "ou-1")
 		assert.NoError(t, err, "base %q", base)
@@ -214,7 +214,7 @@ func TestDeployLLMProviderAcceptsOnlyTheCurrentBase(t *testing.T) {
 	for _, base := range []string{uuid.NewString(), "not-a-uuid"} {
 		provider := renderableProvider()
 		f := newStatusPathFixture(t, provider.UUID)
-		_, err := f.providerService(provider).DeployLLMProvider("provider-handle", &gwmodels.DeployAPIRequest{
+		_, err := f.providerService(provider).DeployLLMProvider(context.Background(), "provider-handle", &gwmodels.DeployAPIRequest{
 			Base: base, GatewayID: f.gateway.UUID.String(),
 		}, "ou-1")
 		assert.ErrorIs(t, err, gwerr.ErrDeploymentBaseNotCurrent, "base %q", base)
@@ -230,9 +230,9 @@ func TestRestoreOfAnUnknownDeploymentIsNotFound(t *testing.T) {
 	}
 	svc := f.providerService(provider)
 
-	_, err := svc.RestoreLLMProviderDeployment("provider-handle", uuid.NewString(), f.gateway.UUID.String(), "ou-1")
+	_, err := svc.RestoreLLMProviderDeployment(context.Background(), "provider-handle", uuid.NewString(), f.gateway.UUID.String(), "ou-1")
 	assert.ErrorIs(t, err, gwerr.ErrDeploymentNotFound)
-	_, err = svc.RestoreLLMProviderDeployment("provider-handle", "not-a-uuid", f.gateway.UUID.String(), "ou-1")
+	_, err = svc.RestoreLLMProviderDeployment(context.Background(), "provider-handle", "not-a-uuid", f.gateway.UUID.String(), "ou-1")
 	assert.ErrorIs(t, err, gwerr.ErrDeploymentNotFound)
 	assert.Empty(t, f.repo.StartRestoreCalls())
 }
@@ -242,7 +242,7 @@ func TestRestoreLLMProviderSendsTheUUID(t *testing.T) {
 	f := newStatusPathFixture(t, provider.UUID)
 	f.row.Status = gwmodels.DeploymentStatusFailed
 
-	got, err := f.providerService(provider).RestoreLLMProviderDeployment("provider-handle",
+	got, err := f.providerService(provider).RestoreLLMProviderDeployment(context.Background(), "provider-handle",
 		f.deployment.DeploymentID.String(), f.gateway.UUID.String(), "ou-1")
 
 	require.NoError(t, err)
@@ -263,7 +263,7 @@ func TestRestoreSendsTheCanonicalDeploymentID(t *testing.T) {
 		provider := &gwmodels.LLMProvider{UUID: uuid.New()}
 		f := newStatusPathFixture(t, provider.UUID)
 
-		_, err := f.providerService(provider).RestoreLLMProviderDeployment("provider-handle",
+		_, err := f.providerService(provider).RestoreLLMProviderDeployment(context.Background(), "provider-handle",
 			strings.ToUpper(f.deployment.DeploymentID.String()), f.gateway.UUID.String(), "ou-1")
 
 		require.NoError(t, err)
@@ -420,7 +420,7 @@ func TestRestoreOfTheCurrentDeployment(t *testing.T) {
 			f.row = tc.row
 			f.row.DeploymentID = &f.deployment.DeploymentID
 
-			_, err := f.providerService(provider).RestoreLLMProviderDeployment("provider-handle",
+			_, err := f.providerService(provider).RestoreLLMProviderDeployment(context.Background(), "provider-handle",
 				f.deployment.DeploymentID.String(), f.gateway.UUID.String(), "ou-1")
 
 			if tc.refused {

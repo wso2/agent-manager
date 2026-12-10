@@ -415,7 +415,7 @@ func (s *a2aProxyService) switchFromDirect(ctx context.Context, tx *gorm.DB, t a
 
 // ensureArtifact creates the proxied environment's agent artifact, which the gateway serves the agent and its keys under.
 func (s *a2aProxyService) ensureArtifact(tx *gorm.DB, t a2aProxyTarget) (gwmodels.ArtifactRef, error) {
-	artifact, err := ensureAgentEnvAPIArtifact(tx, s.artifactRepo, t.key.OUID, t.key.ProjectName, t.key.AgentName, t.env.ID, gwmodels.KindAgent)
+	artifact, err := ensureAgentEnvAPIArtifact(tx, s.artifactRepo, t.key.OUID, t.agent.ID, t.key.ProjectName, t.key.AgentName, t.env.ID, gwmodels.KindAgent)
 	if err != nil {
 		return gwmodels.ArtifactRef{}, fmt.Errorf("failed to ensure the agent's API artifact: %w", err)
 	}

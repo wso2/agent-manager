@@ -316,13 +316,6 @@ func TestMCPConfig_RefusesSelfHostedProxy(t *testing.T) {
 		require.ErrorContains(t, err, "self-hosted gateway in environment dev")
 	})
 
-	t.Run("create with unbindable environments deferred still refuses", func(t *testing.T) {
-		svc, f := selfHostedMCPConfigService(t)
-		_, err := svc.createMCPConfig(context.Background(), f.ouID, "proj1", "agent1",
-			gwmodels.CreateAgentModelConfigRequest{Name: "cfg1", Type: "mcp", EnvMappings: mappings, DeferUnbindableMCPEnvs: true}, "user", platformAgentPolicy)
-		require.ErrorIs(t, err, httpx.ErrInvalidInput)
-	})
-
 	t.Run("update", func(t *testing.T) {
 		svc, f := selfHostedMCPConfigService(t)
 		existing := &gwmodels.AgentConfiguration{UUID: uuid.New(), OUID: f.ouID, Name: "cfg1"}

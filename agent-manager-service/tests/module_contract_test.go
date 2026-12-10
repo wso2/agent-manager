@@ -39,6 +39,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/api"
 	"github.com/wso2/agent-manager/agent-manager-service/app"
+	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/coreext"
 	"github.com/wso2/agent-manager/agent-manager-service/db"
@@ -114,6 +115,13 @@ func (w moduleWorld) call(t *testing.T, h http.Handler, method, path string, bod
 // them on.
 func newModuleWorld(t *testing.T) moduleWorld {
 	t.Helper()
+	return newModuleWorldWith(t, nil)
+}
+
+// newModuleWorldWith is newModuleWorld with the audit records of the signed-in
+// API going to recorder, when it is not nil.
+func newModuleWorldWith(t *testing.T, recorder audit.Recorder) moduleWorld {
+	t.Helper()
 	database := db.GetDB() // not db.DB: its operation timeout would run out before a later restart
 	log := slog.New(slog.DiscardHandler)
 	mods := []modkit.Module{testmod.Module(), testmod.Consumer()}
@@ -129,6 +137,9 @@ func newModuleWorld(t *testing.T) moduleWorld {
 		p, err := wiring.InitializeTestAppParamsWithClientMocks(config.GetConfig(), database, auth,
 			wiring.TestClients{PlatformRepository: repositories.NewPlatformRepo(database)})
 		require.NoError(t, err)
+		if recorder != nil {
+			p.AuditRecorder = recorder
+		}
 		return p
 	}
 	full := params(moduleAuth(org, handle, "amp:testmod:widget:read", "amp:testmod:widget:write"))
@@ -200,16 +211,23 @@ func TestModuleContract(t *testing.T) {
 			"metadata": map[string]any{"name": name, "annotations": map[string]any{"ai-control-plane.choreolabs.com/project-id": project}}, "spec": spec,
 		}
 	}
-	agentBody := func(name string, ext map[string]any) map[string]any {
-		b := map[string]any{
+	createAgent := func(t *testing.T, name string) {
+		t.Helper()
+		code, body := w.call(t, w.full, http.MethodPost, agentsPath, agentDoc(name, map[string]any{
 			"displayName":  name,
 			"provisioning": map[string]any{"type": "external"},
 			"agentType":    map[string]any{"type": "external-agent-api"},
-		}
-		if ext != nil {
-			b["extensions"] = ext
-		}
-		return agentDoc(name, b)
+		}))
+		require.Equal(t, http.StatusAccepted, code, string(body))
+	}
+	// tagAgent gives an agent the module's tag, which its delete hooks act on.
+	tagAgent := func(t *testing.T, name, tag string) {
+		t.Helper()
+		var id string
+		require.NoError(t, db.DB(ctx).Raw(`SELECT id FROM agents WHERE org_id = ? AND name = ?`, w.org, name).Scan(&id).Error)
+		require.NotEmpty(t, id, "agent %s", name)
+		require.NoError(t, db.DB(ctx).Exec(`DELETE FROM mod_testmod_agent_tags WHERE agent_id = ?`, id).Error)
+		require.NoError(t, db.DB(ctx).Exec(`INSERT INTO mod_testmod_agent_tags (agent_id, org_id, tag) VALUES (?, ?, ?)`, id, w.org, tag).Error)
 	}
 
 	t.Run("routes of a module that is off are not found", func(t *testing.T) {
@@ -217,16 +235,8 @@ func TestModuleContract(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, code)
 	})
 
-	t.Run("an extension block for a module that is off is rejected", func(t *testing.T) {
-		code, body := w.call(t, w.full, http.MethodPost, "/api/v1/projects",
-			projectDocument(project, "Module project", nil))
-		require.Equal(t, http.StatusAccepted, code, string(body))
-		code, body = w.call(t, w.full, http.MethodPost, agentsPath, agentBody("early", map[string]any{"testmod": map[string]any{"tag": "x"}}))
-		assert.Equal(t, http.StatusBadRequest, code, string(body))
-		assert.Contains(t, string(body), "testmod")
-		code, _ = w.call(t, w.full, http.MethodPost, agentsPath, agentBody("early", map[string]any{"nosuch": map[string]any{}}))
-		assert.Equal(t, http.StatusBadRequest, code)
-	})
+	code, body := w.call(t, w.full, http.MethodPost, "/api/v1/projects", projectDocument(project, "Module project", nil))
+	require.Equal(t, http.StatusAccepted, code, string(body))
 
 	w = w.restart(testmod.Name, testmod.ConsumerName)
 
@@ -271,30 +281,9 @@ func TestModuleContract(t *testing.T) {
 		assert.NotContains(t, string(body), "orgId", "the API port serves a workload route")
 	})
 
-	t.Run("hooks validate, apply and finalize inside the core transaction", func(t *testing.T) {
-		code, body := w.call(t, w.full, http.MethodPost, agentsPath, agentBody("bad", map[string]any{"testmod": map[string]any{"reject": true}}))
-		assert.Equal(t, http.StatusBadRequest, code, string(body))
-		assert.Contains(t, string(body), "rejected on request")
-		code, _ = w.call(t, w.full, http.MethodPost, agentsPath, agentBody("bad", map[string]any{"testmod": map[string]any{"tag": 7}}))
-		assert.Equal(t, http.StatusBadRequest, code)
-		code, _ = w.call(t, w.full, http.MethodGet, agentPath("bad", ""), nil)
-		assert.Equal(t, http.StatusNotFound, code, "a rejected create leaves no agent")
-
-		// The apply hook also publishes from inside the transaction and
-		// changes its own copy of the object.
-		code, body = w.call(t, w.full, http.MethodPost, agentsPath, agentBody("tagged",
-			map[string]any{"testmod": map[string]any{"tag": "blue", "announce": true}}))
-		require.Equal(t, http.StatusAccepted, code, string(body))
-		code, body = w.call(t, w.full, http.MethodGet, "/api/v1/tags", nil)
-		require.Equal(t, http.StatusOK, code, string(body))
-		assert.JSONEq(t, `[{"agent":"tagged","tag":"blue"}]`, string(body))
-	})
-
-	t.Run("the core looks resources up by name and can lock an agent from a hook", func(t *testing.T) {
-		code, body := w.call(t, w.full, http.MethodPost, agentsPath, agentBody("locked",
-			map[string]any{"testmod": map[string]any{"tag": "green", "lock": true}}))
-		require.Equal(t, http.StatusAccepted, code, string(body))
-		code, body = w.call(t, w.full, http.MethodGet, "/api/v1/lookup?project="+project+"&agent=locked&environment=default", nil)
+	t.Run("the core looks resources up by name", func(t *testing.T) {
+		createAgent(t, "locked")
+		code, body := w.call(t, w.full, http.MethodGet, "/api/v1/lookup?project="+project+"&agent=locked&environment=default", nil)
 		require.Equal(t, http.StatusOK, code, string(body))
 		var ids map[string]string
 		require.NoError(t, json.Unmarshal(body, &ids))
@@ -339,6 +328,20 @@ func TestModuleContract(t *testing.T) {
 		require.Equal(t, http.StatusNoContent, code)
 		code, _ = w.call(t, w.full, http.MethodGet, "/api/v1/secrets/n1", nil)
 		assert.Equal(t, http.StatusNotFound, code)
+	})
+
+	t.Run("a failing template finalize hook rolls the template delete back", func(t *testing.T) {
+		templates := "/api/v1/llm-provider-templates"
+		doc := map[string]any{
+			"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "LlmProviderTemplate",
+			"metadata": map[string]any{"name": "finalize-fails"}, "spec": map[string]any{"displayName": "Fails"},
+		}
+		code, body := w.call(t, w.full, http.MethodPost, templates, doc)
+		require.Equal(t, http.StatusCreated, code, string(body))
+		code, body = w.call(t, w.full, http.MethodDelete, templates+"/finalize-fails", nil)
+		assert.Equal(t, http.StatusInternalServerError, code, string(body))
+		code, _ = w.call(t, w.full, http.MethodGet, templates+"/finalize-fails", nil)
+		assert.Equal(t, http.StatusOK, code, "the failed delete keeps the template")
 	})
 
 	t.Run("a project finalize hook can refuse a project delete", func(t *testing.T) {
@@ -392,10 +395,9 @@ func TestModuleContract(t *testing.T) {
 	})
 
 	t.Run("a module refuses a delete before anything is torn down", func(t *testing.T) {
-		code, body := w.call(t, w.full, http.MethodPut, agentPath("tagged", ""),
-			agentDoc("tagged", map[string]any{"displayName": "Tagged", "description": "", "extensions": map[string]any{"testmod": map[string]any{"tag": "undeletable"}}}))
-		require.Equal(t, http.StatusOK, code, string(body))
-		code, body = w.call(t, w.full, http.MethodDelete, agentPath("tagged", ""), nil)
+		createAgent(t, "tagged")
+		tagAgent(t, "tagged", "undeletable")
+		code, body := w.call(t, w.full, http.MethodDelete, agentPath("tagged", ""), nil)
 		assert.Equal(t, http.StatusConflict, code, string(body))
 		code, _ = w.call(t, w.full, http.MethodGet, agentPath("tagged", ""), nil)
 		assert.Equal(t, http.StatusOK, code, "a refused delete keeps the agent")
@@ -405,10 +407,8 @@ func TestModuleContract(t *testing.T) {
 	})
 
 	t.Run("a failing finalize hook cannot block a delete", func(t *testing.T) {
-		code, body := w.call(t, w.full, http.MethodPut, agentPath("tagged", ""),
-			agentDoc("tagged", map[string]any{"displayName": "Tagged", "description": "", "extensions": map[string]any{"testmod": map[string]any{"tag": "finalize-fails"}}}))
-		require.Equal(t, http.StatusOK, code, string(body))
-		code, body = w.call(t, w.full, http.MethodDelete, agentPath("tagged", ""), nil)
+		tagAgent(t, "tagged", "finalize-fails")
+		code, body := w.call(t, w.full, http.MethodDelete, agentPath("tagged", ""), nil)
 		require.Equal(t, http.StatusNoContent, code, string(body))
 		code, _ = w.call(t, w.full, http.MethodGet, agentPath("tagged", ""), nil)
 		assert.Equal(t, http.StatusNotFound, code)
@@ -418,10 +418,10 @@ func TestModuleContract(t *testing.T) {
 	})
 
 	t.Run("a finalize hook that hangs mid-statement cannot break a delete", func(t *testing.T) {
-		code, body := w.call(t, w.full, http.MethodPost, agentsPath, agentBody("hangs", map[string]any{"testmod": map[string]any{"tag": "finalize-hangs"}}))
-		require.Equal(t, http.StatusAccepted, code, string(body))
+		createAgent(t, "hangs")
+		tagAgent(t, "hangs", "finalize-hangs")
 		start := time.Now()
-		code, body = w.call(t, w.full, http.MethodDelete, agentPath("hangs", ""), nil)
+		code, body := w.call(t, w.full, http.MethodDelete, agentPath("hangs", ""), nil)
 		require.Equal(t, http.StatusNoContent, code, string(body))
 		assert.Less(t, time.Since(start), modkit.OperationTimeout+2*time.Second)
 		code, _ = w.call(t, w.full, http.MethodGet, agentPath("hangs", ""), nil)
@@ -429,29 +429,14 @@ func TestModuleContract(t *testing.T) {
 	})
 
 	t.Run("a delete's validate hook cannot publish", func(t *testing.T) {
-		code, body := w.call(t, w.full, http.MethodPost, agentsPath, agentBody("quiet", map[string]any{"testmod": map[string]any{"tag": "publish-on-delete"}}))
-		require.Equal(t, http.StatusAccepted, code, string(body))
-		code, body = w.call(t, w.full, http.MethodDelete, agentPath("quiet", ""), nil)
+		createAgent(t, "quiet")
+		tagAgent(t, "quiet", "publish-on-delete")
+		code, body := w.call(t, w.full, http.MethodDelete, agentPath("quiet", ""), nil)
 		require.Equal(t, http.StatusNoContent, code, string(body))
 		perr := testmod.DeletePublishErr.Load()
 		require.NotNil(t, perr, "the validate hook ran")
 		require.Error(t, *perr)
 		assert.Contains(t, (*perr).Error(), "cannot write")
-	})
-
-	t.Run("a hook that runs out of time leaves nothing behind", func(t *testing.T) {
-		start := time.Now()
-		code, body := w.call(t, w.full, http.MethodPost, agentsPath, agentBody("stalled", map[string]any{"testmod": map[string]any{"stall": true}}))
-		assert.Equal(t, http.StatusInternalServerError, code, string(body))
-		assert.Less(t, time.Since(start), modkit.OperationTimeout+2*time.Second)
-		code, _ = w.call(t, w.full, http.MethodGet, agentPath("stalled", ""), nil)
-		assert.Equal(t, http.StatusNotFound, code)
-		time.Sleep(500 * time.Millisecond) // let the stalled hook try its late write
-		var n int64
-		require.NoError(t, db.DB(ctx).Raw(`SELECT count(*) FROM mod_testmod_agent_tags WHERE tag IN (?, ?)`,
-			testmod.StalledTag, "late").Scan(&n).Error)
-		assert.Zero(t, n, "the hook's write rolled back with the transaction")
-		assert.False(t, testmod.AfterTimeout.Load(), "the hook could not write after its deadline")
 	})
 
 	t.Run("events reach every subscriber after commit, with retries", func(t *testing.T) {
@@ -461,7 +446,7 @@ func TestModuleContract(t *testing.T) {
 		}
 		want := map[string]bool{
 			modkit.EventAgentCreated + "/tagged": false, modkit.EventAgentDeleted + "/tagged": false,
-			testmod.WidgetCreated + "/w1": false, testmod.WidgetCreated + "/from-hook": false,
+			testmod.WidgetCreated + "/w1": false,
 			// fails its first delivery, so arrives only by retry
 			testmod.WidgetCreated + "/flaky": false,
 		}
@@ -494,26 +479,6 @@ func TestModuleContract(t *testing.T) {
 		require.NoError(t, db.DB(ctx).Raw(`SELECT count(*) FROM module_event_deliveries WHERE failed_at IS NOT NULL`).Scan(&failed).Error)
 		assert.Zero(t, failed)
 	})
-
-	for _, tc := range []struct {
-		name string
-		mode int32
-	}{{"fails", testmod.EnvironmentFail}, {"hangs mid-statement", testmod.EnvironmentHang}} {
-		t.Run("an environment hook that "+tc.name+" cannot block a new organization", func(t *testing.T) {
-			testmod.EnvironmentMode.Store(tc.mode)
-			defer testmod.EnvironmentMode.Store(testmod.EnvironmentOK)
-			fresh, _ := w.freshOrg()
-			start := time.Now()
-			code, body := w.call(t, fresh, http.MethodGet, "/api/v1/projects", nil)
-			require.Equal(t, http.StatusOK, code, string(body))
-			assert.Less(t, time.Since(start), modkit.OperationTimeout+2*time.Second)
-			code, body = w.call(t, fresh, http.MethodGet, "/api/v1/projects", nil)
-			require.Equal(t, http.StatusOK, code, string(body))
-			var n int64
-			require.NoError(t, db.DB(ctx).Raw(`SELECT count(*) FROM mod_testmod_agent_tags WHERE tag = ?`, testmod.EnvironmentTag).Scan(&n).Error)
-			assert.Zero(t, n, "the failed hook's write is undone")
-		})
-	}
 
 	t.Run("a capability resolves through the provider", func(t *testing.T) {
 		code, body := w.call(t, w.full, http.MethodGet, "/api/v1/echo?s=hi", nil)
@@ -557,8 +522,7 @@ func TestModuleContract(t *testing.T) {
 		assert.Equal(t, http.StatusForbidden, code, "a token without the route's scope")
 
 		// An agent token is signed with the same key, but is no workload token.
-		code, body = w.call(t, w.full, http.MethodPost, agentsPath, agentBody("tokened", nil))
-		require.Equal(t, http.StatusAccepted, code, string(body))
+		createAgent(t, "tokened")
 		code, body = w.call(t, w.full, http.MethodPost, agentPath("tokened", "/token"), map[string]any{})
 		require.Equal(t, http.StatusOK, code, string(body))
 		var agentToken struct {
@@ -617,8 +581,6 @@ func TestModuleContract(t *testing.T) {
 		w = w.restart()
 		code, _ = w.call(t, w.full, http.MethodGet, "/api/v1/whoami", nil)
 		assert.Equal(t, http.StatusNotFound, code)
-		code, body = w.call(t, w.full, http.MethodPost, agentsPath, agentBody("late", map[string]any{"testmod": map[string]any{"tag": "x"}}))
-		assert.Equal(t, http.StatusBadRequest, code, string(body))
 
 		code, body = w.call(t, w.internal, http.MethodGet, "/m/testmod/internal/ping", nil, "Authorization", "Bearer "+issued.Token)
 		assert.Equal(t, http.StatusUnauthorized, code, "workloads of a module that is off stand by")

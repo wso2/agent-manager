@@ -1,0 +1,51 @@
+# ThunderID's built-in "System" resource server, created by its own 01-
+# bootstrap document with the identifier https://localhost:8090/mcp whatever
+# the public URL. ThunderID's console asks for THUNDER_PUBLIC_URL/mcp
+# (console-config.js), so without this every sign-in to that console fails
+# with invalid_target and the console renders nothing. This updates the same
+# resource server (same id) with that identifier, rendered from the same
+# THUNDER_PUBLIC_URL, keeping its resources and actions, which ThunderID's
+# Administrator role depends on. It runs after the 01- document, so it
+# updates rather than fails to find it.
+resource_type: resource_server
+id: "01900000-0000-7000-8000-000000000020"
+name: System
+description: System resource server
+identifier: @THUNDER_MCP_IDENTIFIER@
+ouHandle: default
+resources:
+  - name: System
+    handle: system
+    description: System resource
+  - name: Organization Unit
+    handle: ou
+    description: Organization unit resource
+    parent: system
+    actions:
+      - name: View
+        handle: view
+        description: Read-only access to organization units
+  - name: User
+    handle: user
+    description: User resource
+    parent: system
+    actions:
+      - name: View
+        handle: view
+        description: Read-only access to users
+  - name: Group
+    handle: group
+    description: Group resource
+    parent: system
+    actions:
+      - name: View
+        handle: view
+        description: Read-only access to groups
+  - name: User Type
+    handle: usertype
+    description: User type resource
+    parent: system
+    actions:
+      - name: View
+        handle: view
+        description: Read-only access to user types

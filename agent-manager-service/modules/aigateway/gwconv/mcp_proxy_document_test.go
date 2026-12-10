@@ -32,25 +32,27 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 )
 
+func ptr(s string) *string { return &s }
+
 func mcpProxy() *gwmodels.MCPProxyDTO {
 	created := time.Date(2026, 1, 15, 10, 30, 0, 0, time.UTC)
 	updated := created.Add(time.Hour)
 	return &gwmodels.MCPProxyDTO{
-		ID:             "github-mcp",
-		Name:           "GitHub MCP",
-		Version:        "v1.0",
-		Description:    ptr("GitHub MCP server proxy"),
-		Context:        ptr("/github"),
-		Vhost:          ptr("api.example.com"),
-		McpSpecVersion: ptr("2025-03-26"),
-		InCatalog:      true,
-		CreatedBy:      ptr("chamila"),
-		CreatedAt:      &created,
-		UpdatedAt:      &updated,
+		ID:          "github-mcp",
+		Name:        "GitHub MCP",
+		Version:     "v1.0",
+		Description: ptr("GitHub MCP server proxy"),
+		Context:     ptr("/github"),
+		Vhost:       ptr("api.example.com"),
+		McpServer:   ptr("github"),
+		InCatalog:   true,
+		CreatedBy:   ptr("chamila"),
+		CreatedAt:   &created,
+		UpdatedAt:   &updated,
 		Endpoints: []gwmodels.MCPProxyEndpointDTO{{
 			ID:       "primary",
 			Name:     "Primary",
-			Upstream: gwmodels.UpstreamConfig{Main: &gwmodels.UpstreamEndpoint{URL: "https://mcp.example.com"}},
+			Policies: &[]gwmodels.MCPPolicy{{Name: "log-message", Version: "v1"}},
 			Gateways: []string{"22222222-2222-2222-2222-222222222222"},
 		}},
 		SubscriptionPlans: &[]string{"gold"},
@@ -126,8 +128,8 @@ func TestMCPProxyDocumentCarriesEverySpecKey(t *testing.T) {
 		}
 		assert.Contains(t, got, key, "the bridge dropped spec.%s", key)
 	}
-	assert.Equal(t, "https://mcp.example.com",
-		*doc.Spec.Endpoints[0].Upstream.Main.Url, "the nested endpoint survived the bridge")
+	require.Len(t, doc.Spec.Endpoints[0].Policies, 1)
+	assert.Equal(t, "log-message", doc.Spec.Endpoints[0].Policies[0].Name, "the nested endpoint survived the bridge")
 	assert.Equal(t, []string{"22222222-2222-2222-2222-222222222222"}, doc.Spec.Endpoints[0].Gateways,
 		"an endpoint lists the gateways it is placed on")
 }
@@ -173,7 +175,6 @@ func TestMCPProxyFromDocumentRefusesEnvironments(t *testing.T) {
 			"displayName": "GitHub MCP", "version": "v1.0",
 			"endpoints": []any{map[string]any{
 				"id":           "primary",
-				"upstream":     map[string]any{"main": map[string]any{"url": "https://mcp.example.com"}},
 				"environments": []any{map[string]any{"environmentUuid": "11111111-1111-1111-1111-111111111111"}},
 			}},
 		}))
@@ -187,7 +188,6 @@ func TestMCPProxyFromDocumentTakesEndpointGateways(t *testing.T) {
 			"displayName": "GitHub MCP", "version": "v1.0",
 			"endpoints": []any{map[string]any{
 				"id":       "primary",
-				"upstream": map[string]any{"main": map[string]any{"url": "https://mcp.example.com"}},
 				"gateways": []any{"22222222-2222-2222-2222-222222222222"},
 			}},
 		}))
@@ -362,7 +362,7 @@ func TestMCPProxyRoundTripThroughTheDocument(t *testing.T) {
 	assert.Equal(t, proxy.Description, back.Description)
 	assert.Equal(t, proxy.Context, back.Context)
 	assert.Equal(t, proxy.Vhost, back.Vhost)
-	assert.Equal(t, proxy.McpSpecVersion, back.McpSpecVersion)
+	assert.Equal(t, proxy.McpServer, back.McpServer)
 	assert.Equal(t, proxy.InCatalog, back.InCatalog)
 	assert.Equal(t, proxy.Endpoints, back.Endpoints)
 }

@@ -17,19 +17,15 @@ import (
 // checks if the MCPProxyEndpoint type satisfies the MappedNullable interface at compile time
 var _ MappedNullable = &MCPProxyEndpoint{}
 
-// MCPProxyEndpoint One deployable endpoint of an MCP proxy. An endpoint carries the upstream (URL + auth), policies, capabilities, and security, and is deployed to the gateways it lists. Within a proxy an endpoint's id is unique and a gateway carries at most one endpoint.
+// MCPProxyEndpoint One deployable endpoint of an MCP proxy: the gateway settings (resilience, policies, security) the proxy's MCP server is served with on the gateways it lists. Within a proxy an endpoint's id is unique and a gateway carries at most one endpoint.
 type MCPProxyEndpoint struct {
 	// Endpoint handle, unique within the parent proxy
 	Id string `json:"id"`
 	// Human-readable endpoint name
-	Name         *string               `json:"name,omitempty"`
-	Upstream     UpstreamConfig        `json:"upstream"`
-	Resilience   *Resilience           `json:"resilience,omitempty"`
-	Policies     []MCPPolicy           `json:"policies,omitempty"`
-	Capabilities *MCPProxyCapabilities `json:"capabilities,omitempty"`
-	// MCP specification versions this endpoint's upstream server supports, for example from the supportedVersions of /mcp-proxies/fetch-server-info. Each value is a date (YYYY-MM-DD). Deployed to this endpoint's gateway artifacts; when absent, the proxy's mcpSpecVersion is used.
-	McpSpecVersions []string        `json:"mcpSpecVersions,omitempty"`
-	Security        *SecurityConfig `json:"security,omitempty"`
+	Name       *string         `json:"name,omitempty"`
+	Resilience *Resilience     `json:"resilience,omitempty"`
+	Policies   []MCPPolicy     `json:"policies,omitempty"`
+	Security   *SecurityConfig `json:"security,omitempty"`
 	// Handles (metadata.name) of the egress gateways this endpoint is deployed to; a read returns handles too, and a UUID is refused. A create needs at least one. A PUT replaces the list: a gateway left out is undeployed, and an empty list keeps the endpoint undeployed. An unknown or ingress-only gateway, a gateway listed twice, one listed under two endpoints, or two gateways of one environment is refused with 400 before anything is written. Placement is fixed once deployed: to move an endpoint to another gateway of the same environment, PUT it with an empty list, then with the new gateway. The deployment state on each gateway is reported in status.gateways.
 	Gateways []string `json:"gateways,omitempty"`
 }
@@ -38,10 +34,9 @@ type MCPProxyEndpoint struct {
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewMCPProxyEndpoint(id string, upstream UpstreamConfig) *MCPProxyEndpoint {
+func NewMCPProxyEndpoint(id string) *MCPProxyEndpoint {
 	this := MCPProxyEndpoint{}
 	this.Id = id
-	this.Upstream = upstream
 	return &this
 }
 
@@ -109,30 +104,6 @@ func (o *MCPProxyEndpoint) SetName(v string) {
 	o.Name = &v
 }
 
-// GetUpstream returns the Upstream field value
-func (o *MCPProxyEndpoint) GetUpstream() UpstreamConfig {
-	if o == nil {
-		var ret UpstreamConfig
-		return ret
-	}
-
-	return o.Upstream
-}
-
-// GetUpstreamOk returns a tuple with the Upstream field value
-// and a boolean to check if the value has been set.
-func (o *MCPProxyEndpoint) GetUpstreamOk() (*UpstreamConfig, bool) {
-	if o == nil {
-		return nil, false
-	}
-	return &o.Upstream, true
-}
-
-// SetUpstream sets field value
-func (o *MCPProxyEndpoint) SetUpstream(v UpstreamConfig) {
-	o.Upstream = v
-}
-
 // GetResilience returns the Resilience field value if set, zero value otherwise.
 func (o *MCPProxyEndpoint) GetResilience() Resilience {
 	if o == nil || IsNil(o.Resilience) {
@@ -195,70 +166,6 @@ func (o *MCPProxyEndpoint) HasPolicies() bool {
 // SetPolicies gets a reference to the given []MCPPolicy and assigns it to the Policies field.
 func (o *MCPProxyEndpoint) SetPolicies(v []MCPPolicy) {
 	o.Policies = v
-}
-
-// GetCapabilities returns the Capabilities field value if set, zero value otherwise.
-func (o *MCPProxyEndpoint) GetCapabilities() MCPProxyCapabilities {
-	if o == nil || IsNil(o.Capabilities) {
-		var ret MCPProxyCapabilities
-		return ret
-	}
-	return *o.Capabilities
-}
-
-// GetCapabilitiesOk returns a tuple with the Capabilities field value if set, nil otherwise
-// and a boolean to check if the value has been set.
-func (o *MCPProxyEndpoint) GetCapabilitiesOk() (*MCPProxyCapabilities, bool) {
-	if o == nil || IsNil(o.Capabilities) {
-		return nil, false
-	}
-	return o.Capabilities, true
-}
-
-// HasCapabilities returns a boolean if a field has been set.
-func (o *MCPProxyEndpoint) HasCapabilities() bool {
-	if o != nil && !IsNil(o.Capabilities) {
-		return true
-	}
-
-	return false
-}
-
-// SetCapabilities gets a reference to the given MCPProxyCapabilities and assigns it to the Capabilities field.
-func (o *MCPProxyEndpoint) SetCapabilities(v MCPProxyCapabilities) {
-	o.Capabilities = &v
-}
-
-// GetMcpSpecVersions returns the McpSpecVersions field value if set, zero value otherwise.
-func (o *MCPProxyEndpoint) GetMcpSpecVersions() []string {
-	if o == nil || IsNil(o.McpSpecVersions) {
-		var ret []string
-		return ret
-	}
-	return o.McpSpecVersions
-}
-
-// GetMcpSpecVersionsOk returns a tuple with the McpSpecVersions field value if set, nil otherwise
-// and a boolean to check if the value has been set.
-func (o *MCPProxyEndpoint) GetMcpSpecVersionsOk() ([]string, bool) {
-	if o == nil || IsNil(o.McpSpecVersions) {
-		return nil, false
-	}
-	return o.McpSpecVersions, true
-}
-
-// HasMcpSpecVersions returns a boolean if a field has been set.
-func (o *MCPProxyEndpoint) HasMcpSpecVersions() bool {
-	if o != nil && !IsNil(o.McpSpecVersions) {
-		return true
-	}
-
-	return false
-}
-
-// SetMcpSpecVersions gets a reference to the given []string and assigns it to the McpSpecVersions field.
-func (o *MCPProxyEndpoint) SetMcpSpecVersions(v []string) {
-	o.McpSpecVersions = v
 }
 
 // GetSecurity returns the Security field value if set, zero value otherwise.
@@ -339,18 +246,11 @@ func (o MCPProxyEndpoint) ToMap() (map[string]interface{}, error) {
 	if !IsNil(o.Name) {
 		toSerialize["name"] = o.Name
 	}
-	toSerialize["upstream"] = o.Upstream
 	if !IsNil(o.Resilience) {
 		toSerialize["resilience"] = o.Resilience
 	}
 	if !IsNil(o.Policies) {
 		toSerialize["policies"] = o.Policies
-	}
-	if !IsNil(o.Capabilities) {
-		toSerialize["capabilities"] = o.Capabilities
-	}
-	if !IsNil(o.McpSpecVersions) {
-		toSerialize["mcpSpecVersions"] = o.McpSpecVersions
 	}
 	if !IsNil(o.Security) {
 		toSerialize["security"] = o.Security

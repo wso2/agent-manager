@@ -46,7 +46,9 @@ type runtime struct {
 	v    *view
 	log  *slog.Logger
 
-	// building is true while Start runs, when v is not yet the current snapshot.
+	// building is true while Start runs, when v is not yet the current
+	// snapshot: registrations are accepted only then, and a capability lookup
+	// finds only the core's.
 	building atomic.Bool
 
 	mu   sync.Mutex
@@ -54,7 +56,6 @@ type runtime struct {
 	// What Start registered, added to the snapshot only if it succeeds.
 	routes   []Route
 	internal []Route
-	hooks    []hookEntry
 	subs     []subEntry
 	workers  []workerEntry
 	at       []Route
@@ -100,9 +101,29 @@ func (r *runtime) Config(key string) string {
 
 func (r *runtime) Core() modkit.CoreAPI {
 	if d := r.h.deps(); d.Core != nil {
-		return d.Core
+		return moduleCore{CoreAPI: d.Core, module: r.name}
 	}
 	return unimplementedCore{}
+}
+
+// CredentialReader is implemented by a core read API that records which module
+// reads a credential.
+type CredentialReader interface {
+	ReadCredentialFor(ctx context.Context, module string, ref modkit.CredentialRef) (string, error)
+}
+
+// moduleCore is the core read API as one module sees it: its credential reads
+// are recorded as the module's.
+type moduleCore struct {
+	modkit.CoreAPI
+	module string
+}
+
+func (c moduleCore) ReadCredential(ctx context.Context, ref modkit.CredentialRef) (string, error) {
+	if r, ok := c.CoreAPI.(CredentialReader); ok {
+		return r.ReadCredentialFor(ctx, c.module, ref)
+	}
+	return c.CoreAPI.ReadCredential(ctx, ref)
 }
 
 var routeMethods = []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete}
@@ -343,32 +364,6 @@ func (r *runtime) MCPTool(tool modkit.MCPTool, perm string, h modkit.MCPToolHand
 }
 
 func (r *runtime) Secrets() modkit.Secrets { return moduleSecrets{h: r.h, module: r.name} }
-
-func (r *runtime) Hook(resource string, phase modkit.Phase, h modkit.HookFunc) {
-	if !r.registering("Hook") {
-		return
-	}
-	if resource != modkit.ResourceAgent && resource != modkit.ResourceEnvironment && resource != modkit.ResourceProject {
-		r.fail(fmt.Errorf("Hook: resource %q takes no hooks (want %s, %s or %s)", resource,
-			modkit.ResourceAgent, modkit.ResourceEnvironment, modkit.ResourceProject))
-		return
-	}
-	if phase != modkit.Validate && phase != modkit.Apply && phase != modkit.Finalize {
-		r.fail(fmt.Errorf("Hook: unknown phase %q", phase))
-		return
-	}
-	if resource == modkit.ResourceProject && phase != modkit.Finalize {
-		r.fail(fmt.Errorf("Hook: projects take only %s hooks", modkit.Finalize))
-		return
-	}
-	if h == nil {
-		r.fail(fmt.Errorf("Hook %s/%s: nil hook", resource, phase))
-		return
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.hooks = append(r.hooks, hookEntry{module: r.name, resource: resource, phase: phase, fn: h})
-}
 
 func (r *runtime) Subscribe(eventType string, h modkit.EventHandler) {
 	if !r.registering("Subscribe") {

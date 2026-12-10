@@ -65,13 +65,15 @@ func newTestProxyIn(t *testing.T, env, agentName string) *gwmodels.A2AProxy {
 func cleanupProxy(t *testing.T, repo A2AProxyRepository, proxy *gwmodels.A2AProxy) {
 	t.Helper()
 	t.Cleanup(func() {
-		_ = repo.DeleteForAgent(context.Background(), proxy.OUID, proxy.ProjectName, proxy.AgentName)
+		if agentID, err := gwmodels.AgentIDByNames(db.GetDB(), proxy.OUID, proxy.ProjectName, proxy.AgentName); err == nil {
+			_, _ = repo.(*a2aProxyRepository).deleteProxies(context.Background(), "org_id = ? AND agent_id = ?", proxy.OUID, agentID)
+		}
 	})
 }
 
 func TestA2AProxyUpsertCreatesAndUpdates(t *testing.T) {
 	secrets := gwtest.NewSecrets()
-	repo := NewA2AProxyRepository(db.GetDB(), repositories.NewCoreReadAPI(db.GetDB()), secrets)
+	repo := NewA2AProxyRepository(db.GetDB(), repositories.NewCoreReadAPI(db.GetDB(), nil, nil), secrets)
 	ctx := context.Background()
 	proxy := newTestProxy(t, "upsert-"+uuid.New().String()[:8])
 	cleanupProxy(t, repo, proxy)
@@ -107,7 +109,7 @@ func TestA2AProxyUpsertCreatesAndUpdates(t *testing.T) {
 }
 
 func TestA2AProxyLookupsAreOrgScopedAndReportAMissingRow(t *testing.T) {
-	repo := NewA2AProxyRepository(db.GetDB(), repositories.NewCoreReadAPI(db.GetDB()), gwtest.NewSecrets())
+	repo := NewA2AProxyRepository(db.GetDB(), repositories.NewCoreReadAPI(db.GetDB(), nil, nil), gwtest.NewSecrets())
 	ctx := context.Background()
 	proxy := newTestProxy(t, "scoped-"+uuid.New().String()[:8])
 	cleanupProxy(t, repo, proxy)
@@ -121,7 +123,7 @@ func TestA2AProxyLookupsAreOrgScopedAndReportAMissingRow(t *testing.T) {
 
 func TestA2AProxyDeleteReportsAMissingRow(t *testing.T) {
 	secrets := gwtest.NewSecrets()
-	repo := NewA2AProxyRepository(db.GetDB(), repositories.NewCoreReadAPI(db.GetDB()), secrets)
+	repo := NewA2AProxyRepository(db.GetDB(), repositories.NewCoreReadAPI(db.GetDB(), nil, nil), secrets)
 	ctx := context.Background()
 	proxy := newTestProxy(t, "delete-"+uuid.New().String()[:8])
 	cleanupProxy(t, repo, proxy)
@@ -133,7 +135,7 @@ func TestA2AProxyDeleteReportsAMissingRow(t *testing.T) {
 }
 
 func TestA2AProxyDeletesForAgentAndEnvironment(t *testing.T) {
-	repo := NewA2AProxyRepository(db.GetDB(), repositories.NewCoreReadAPI(db.GetDB()), gwtest.NewSecrets())
+	repo := NewA2AProxyRepository(db.GetDB(), repositories.NewCoreReadAPI(db.GetDB(), nil, nil), gwtest.NewSecrets())
 	ctx := context.Background()
 	dev := newTestProxy(t, "bulk-"+uuid.New().String()[:8])
 	prod := newTestProxyIn(t, "Production", dev.AgentName)
@@ -147,13 +149,15 @@ func TestA2AProxyDeletesForAgentAndEnvironment(t *testing.T) {
 	_, err = repo.GetByEnvUUID(ctx, dev.OUID, dev.ProjectName, dev.AgentName, dev.EnvironmentUUID)
 	require.NoError(t, err, "another environment's row stays")
 
-	require.NoError(t, repo.DeleteForAgent(ctx, dev.OUID, dev.ProjectName, dev.AgentName))
+	agentID, err := gwmodels.AgentIDByNames(db.GetDB(), dev.OUID, dev.ProjectName, dev.AgentName)
+	require.NoError(t, err)
+	require.NoError(t, repo.DeleteForDeletedAgent(ctx, dev.OUID, agentID, dev.EnvironmentUUID))
 	_, err = repo.GetByEnvUUID(ctx, dev.OUID, dev.ProjectName, dev.AgentName, dev.EnvironmentUUID)
 	assert.ErrorIs(t, err, ErrA2AProxyNotFound)
 }
 
 func TestA2AProxyWithTxRollsBack(t *testing.T) {
-	repo := NewA2AProxyRepository(db.GetDB(), repositories.NewCoreReadAPI(db.GetDB()), gwtest.NewSecrets())
+	repo := NewA2AProxyRepository(db.GetDB(), repositories.NewCoreReadAPI(db.GetDB(), nil, nil), gwtest.NewSecrets())
 	ctx := context.Background()
 	proxy := newTestProxy(t, "tx-"+uuid.New().String()[:8])
 	cleanupProxy(t, repo, proxy)
@@ -171,7 +175,7 @@ func TestA2AProxyWithTxRollsBack(t *testing.T) {
 // The lock holds a second transaction on the same environment until the first ends, and only that one.
 func TestA2AProxyLockAgentEnvSerialisesOneEnvironment(t *testing.T) {
 	gormDB := db.GetDB()
-	repo := NewA2AProxyRepository(gormDB, repositories.NewCoreReadAPI(gormDB), gwtest.NewSecrets())
+	repo := NewA2AProxyRepository(gormDB, repositories.NewCoreReadAPI(gormDB, nil, nil), gwtest.NewSecrets())
 	ctx := context.Background()
 	ouID := dbtest.Org(t, gormDB)
 	dbtest.Agent(t, gormDB, ouID, dbtest.Project(t, gormDB, ouID, "checkout"), "weather")
@@ -203,7 +207,7 @@ func TestA2AProxyLockAgentEnvSerialisesOneEnvironment(t *testing.T) {
 }
 
 func TestA2AProxyListsTheEnvironmentUUIDsUnderAName(t *testing.T) {
-	repo := NewA2AProxyRepository(db.GetDB(), repositories.NewCoreReadAPI(db.GetDB()), gwtest.NewSecrets())
+	repo := NewA2AProxyRepository(db.GetDB(), repositories.NewCoreReadAPI(db.GetDB(), nil, nil), gwtest.NewSecrets())
 	ctx := context.Background()
 	old := newTestProxy(t, "names-"+uuid.New().String()[:8])
 	cleanupProxy(t, repo, old)

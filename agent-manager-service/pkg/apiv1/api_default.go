@@ -2174,7 +2174,7 @@ func (r ApiGetAgentConfigurationsRequest) Execute() (*AgentConfigurationResponse
 /*
 GetAgentConfigurations Get agent configurations
 
-The agent's gateway settings in the default environment, and the provisioning state of the LLM providers and MCP proxies it asked for in its extensions.ai-gateway block (see AgentGatewayExtension)
+The agent's gateway settings in the default environment
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param agentName Unique name of the agent
@@ -4713,7 +4713,7 @@ func (r ApiUpdateAgentRequest) Execute() (*AgentDocument, *http.Response, error)
 /*
 UpdateAgent Update an agent
 
-Changes spec.displayName, spec.description, spec.labels and spec.extensions. metadata.name and the project annotation must name the agent addressed; a changed agentType or provisioning is rejected with 400. An absent labels or extensions keeps its stored value.
+Changes spec.displayName, spec.description and spec.labels. metadata.name and the project annotation must name the agent addressed; a changed agentType or provisioning is rejected with 400. An absent labels keeps its stored value.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param agentName

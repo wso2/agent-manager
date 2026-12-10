@@ -44,7 +44,6 @@ type proxyProbe struct {
 	createRan   bool
 	listRan     bool
 	policiesRan bool
-	fetchRan    bool
 }
 
 func (c *proxyProbe) CreateMCPProxy(w http.ResponseWriter, r *http.Request) {
@@ -85,12 +84,6 @@ func (c *proxyProbe) DeleteMCPProxy(w http.ResponseWriter, r *http.Request) {
 	c.gotOrg = modkit.OrgID(r.Context())
 	c.gotProxy = r.PathValue("proxyId")
 	w.WriteHeader(http.StatusNoContent)
-}
-
-func (c *proxyProbe) FetchServerInfo(w http.ResponseWriter, r *http.Request) {
-	c.ran, c.fetchRan = "fetch", true
-	c.gotOrg = modkit.OrgID(r.Context())
-	w.WriteHeader(http.StatusOK)
 }
 
 // scopeProbe is the same for the per-proxy scope routes.
@@ -146,7 +139,7 @@ func mountProxyScopes(t *testing.T, ctrl gwctl.MCPProxyScopeController) *http.Se
 // A path with no {orgName} still reaches its handler, with the org taken from the token.
 func TestMCPProxyRouteMountsWithoutOrgNameInThePath(t *testing.T) {
 	ctrl := &proxyProbe{}
-	rec := callGet(t, mountProxies(t, ctrl), "/mcp-proxies/weather", gwperm.Scope(gwperm.MCPServerRead))
+	rec := callGet(t, mountProxies(t, ctrl), "/mcp-proxies/weather", gwperm.Scope(gwperm.MCPProxyRead))
 
 	require.Equal(t, http.StatusOK, rec.Code, "the document path must reach its handler")
 	assert.Equal(t, "get", ctrl.ran)
@@ -159,7 +152,7 @@ func TestMCPProxyRouteRefusesATokenWithNoOrg(t *testing.T) {
 	ctrl := &proxyProbe{}
 	req := httptest.NewRequest(http.MethodGet, "/mcp-proxies/weather", nil)
 	req = req.WithContext(jwtassertion.ContextWithTokenClaimsAndScope(req.Context(),
-		&jwtassertion.TokenClaims{Sub: "user-a", Scope: gwperm.Scope(gwperm.MCPServerRead)}))
+		&jwtassertion.TokenClaims{Sub: "user-a", Scope: gwperm.Scope(gwperm.MCPProxyRead)}))
 	rec := httptest.NewRecorder()
 	mountProxies(t, ctrl).ServeHTTP(rec, req)
 
@@ -167,25 +160,19 @@ func TestMCPProxyRouteRefusesATokenWithNoOrg(t *testing.T) {
 	assert.Empty(t, ctrl.gotOrg, "the handler must not run without a resolved organization")
 }
 
-// The literal sub-paths sit beside /mcp-proxies/{proxyId}; neither may be swallowed by it.
-func TestMCPProxyLiteralPathsAreNotShadowed(t *testing.T) {
+// The literal sub-path sits beside /mcp-proxies/{proxyId} and may not be swallowed by it.
+func TestMCPProxyLiteralPathIsNotShadowed(t *testing.T) {
 	ctrl := &proxyProbe{}
-	rec := callGet(t, mountProxies(t, ctrl), "/mcp-proxies/policies", gwperm.Scope(gwperm.MCPServerRead))
+	rec := callGet(t, mountProxies(t, ctrl), "/mcp-proxies/policies", gwperm.Scope(gwperm.MCPProxyRead))
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.True(t, ctrl.policiesRan, "/policies reached the policy handler, not the item one")
 	assert.Empty(t, ctrl.gotProxy)
-
-	probe := &proxyProbe{}
-	rec = callPost(t, mountProxies(t, probe), "/mcp-proxies/fetch-server-info", `{}`, gwperm.Scope(gwperm.MCPServerConnect))
-	require.Equal(t, http.StatusOK, rec.Code)
-	assert.True(t, probe.fetchRan, "/fetch-server-info reached the probe handler")
-	assert.Equal(t, "01900000-0000-7000-8000-0000000000a1", probe.gotOrg)
 }
 
 // The collection route must not be shadowed by the item route beside it, and its query survives.
 func TestMCPProxyListRouteMounts(t *testing.T) {
 	ctrl := &proxyProbe{}
-	rec := callGet(t, mountProxies(t, ctrl), "/mcp-proxies?project=shop", gwperm.Scope(gwperm.MCPServerRead))
+	rec := callGet(t, mountProxies(t, ctrl), "/mcp-proxies?project=shop", gwperm.Scope(gwperm.MCPProxyRead))
 
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.True(t, ctrl.listRan, "the collection route reached the list handler, not the item one")
@@ -196,7 +183,7 @@ func TestMCPProxyListRouteMounts(t *testing.T) {
 // POST and GET share a path; each must reach its own handler.
 func TestMCPProxyCreateDoesNotCollideWithTheList(t *testing.T) {
 	ctrl := &proxyProbe{}
-	rec := callPost(t, mountProxies(t, ctrl), "/mcp-proxies", `{}`, gwperm.Scope(gwperm.MCPServerCreate))
+	rec := callPost(t, mountProxies(t, ctrl), "/mcp-proxies", `{}`, gwperm.Scope(gwperm.MCPProxyCreate))
 
 	require.Equal(t, http.StatusCreated, rec.Code)
 	assert.True(t, ctrl.createRan)
@@ -213,11 +200,10 @@ func TestMCPProxyRoutesKeepTheirPermissions(t *testing.T) {
 		refused string
 		status  int
 	}{
-		{"create", http.MethodPost, "/mcp-proxies", gwperm.MCPServerCreate, gwperm.MCPServerRead, http.StatusCreated},
-		{"update", http.MethodPut, "/mcp-proxies/p", gwperm.MCPServerUpdate, gwperm.MCPServerRead, http.StatusOK},
-		{"delete", http.MethodDelete, "/mcp-proxies/p", gwperm.MCPServerDelete, gwperm.MCPServerUpdate, http.StatusNoContent},
-		{"probe", http.MethodPost, "/mcp-proxies/fetch-server-info", gwperm.MCPServerConnect, gwperm.MCPServerRead, http.StatusOK},
-		{"list", http.MethodGet, "/mcp-proxies", gwperm.MCPServerRead, gwperm.MCPServerCreate, http.StatusOK},
+		{"create", http.MethodPost, "/mcp-proxies", gwperm.MCPProxyCreate, gwperm.MCPProxyRead, http.StatusCreated},
+		{"update", http.MethodPut, "/mcp-proxies/p", gwperm.MCPProxyUpdate, gwperm.MCPProxyRead, http.StatusOK},
+		{"delete", http.MethodDelete, "/mcp-proxies/p", gwperm.MCPProxyDelete, gwperm.MCPProxyUpdate, http.StatusNoContent},
+		{"list", http.MethodGet, "/mcp-proxies", gwperm.MCPProxyRead, gwperm.MCPProxyCreate, http.StatusOK},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

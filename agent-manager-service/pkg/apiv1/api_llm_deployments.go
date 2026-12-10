@@ -52,7 +52,7 @@ GetLLMProviderDeployments Get LLM provider deployments
 Retrieve all deployments for an LLM provider
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param providerId Provider UUID
+	@param providerId Provider handle or UUID
 	@return ApiGetLLMProviderDeploymentsRequest
 */
 func (a *LLMDeploymentsAPIService) GetLLMProviderDeployments(ctx context.Context, providerId string) ApiGetLLMProviderDeploymentsRequest {
@@ -419,7 +419,7 @@ RestoreLLMProviderDeployment Restore an LLM provider deployment
 Point the gateway back at an earlier deployment, whatever the current deployment's status. It cancels a redeploy that is still owed.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param providerId Provider UUID
+	@param providerId Provider handle or UUID
 	@return ApiRestoreLLMProviderDeploymentRequest
 */
 func (a *LLMDeploymentsAPIService) RestoreLLMProviderDeployment(ctx context.Context, providerId string) ApiRestoreLLMProviderDeploymentRequest {

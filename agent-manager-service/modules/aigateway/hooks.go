@@ -23,8 +23,9 @@ import (
 	"net/http"
 	"strings"
 
+	"gorm.io/gorm"
+
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwaudit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 )
@@ -32,58 +33,133 @@ import (
 // The module's tables reference core rows by id, without foreign keys. Its
 // delete hooks run whether the module is on or off: the agent's records the
 // teardown that revokes and undeploys it, the project's refuses to delete what
-// the module still uses, and the environment's removes the module's rows of it.
+// the module still uses, the environment's and the LLM provider template's
+// remove the module's rows of them, the LLM provider's refuse while LLM
+// proxies use it and otherwise record the teardown that drops it from its
+// gateways, and the MCP server's refuse while MCP proxies front it.
 func (module) DeleteHooks(h modkit.Hooks) {
 	h.OnDelete(modkit.ResourceAgent, modkit.Finalize, func(_ context.Context, req modkit.HookRequest) error {
 		return gwsvc.RecordAgentTeardown(req.Tx, req)
 	})
 	h.OnDelete(modkit.ResourceProject, modkit.Finalize, finalizeProject)
 	h.OnDelete(modkit.ResourceEnvironment, modkit.Finalize, finalizeEnvironment(h.Secrets()))
+	h.OnDelete(modkit.ResourceLLMProviderTemplate, modkit.Finalize, func(_ context.Context, req modkit.HookRequest) error {
+		handle, _ := req.Object["handle"].(string)
+		return gwrepo.DeleteLLMProviderTemplateConfig(req.Tx, req.OrgID, handle)
+	})
+	h.OnDelete(modkit.ResourceLLMProvider, modkit.Validate, func(ctx context.Context, req modkit.HookRequest) error {
+		return refuseProviderInUse(h.DB().WithContext(ctx), req)
+	})
+	h.OnDelete(modkit.ResourceLLMProvider, modkit.Finalize, func(ctx context.Context, req modkit.HookRequest) error {
+		// Checked again in the delete's transaction: a proxy may have been created since Validate.
+		if err := refuseProviderInUse(req.Tx, req); err != nil {
+			return err
+		}
+		return gwsvc.RecordLLMProviderTeardown(ctx, req.Tx, req.OrgID, req.ID)
+	})
+	h.OnDelete(modkit.ResourceMCPServer, modkit.Validate, func(ctx context.Context, req modkit.HookRequest) error {
+		return refuseServerInUse(h.DB().WithContext(ctx), req)
+	})
+	// Checked again in the delete's transaction: a proxy may have been created since Validate.
+	h.OnDelete(modkit.ResourceMCPServer, modkit.Finalize, func(_ context.Context, req modkit.HookRequest) error {
+		return refuseServerInUse(req.Tx, req)
+	})
 }
 
-// registerHooks registers, while the module is on, the agent hooks that
-// validate and store the extensions.ai-gateway block, and the event handlers
-// that provision and revoke what that needs on the gateways (see
-// gwsvc/agent_bindings.go).
-func registerHooks(rt modkit.Runtime, agents *gwsvc.AgentGatewayService) {
-	rt.Hook(modkit.ResourceAgent, modkit.Validate, func(ctx context.Context, req modkit.HookRequest) error {
-		if req.Action == modkit.ActionDelete {
-			return nil
-		}
-		ext, err := gwsvc.DecodeAgentExtension(req.Extension)
-		if err != nil {
-			return err
-		}
-		return agents.ValidateAgentExtension(ctx, req.Tx, req, ext)
-	})
-	rt.Hook(modkit.ResourceAgent, modkit.Apply, func(ctx context.Context, req modkit.HookRequest) error {
-		ext, err := gwsvc.DecodeAgentExtension(req.Extension)
-		if err != nil {
-			return err
-		}
-		changed, err := agents.StoreAgentExtension(ctx, req.Tx, req, ext)
-		if err != nil || !changed || req.Action != modkit.ActionUpdate {
-			return err
-		}
-		// A create is reconciled on agent.created.
-		return rt.PublishTx(ctx, req.Tx, gwaudit.AgentBindingsChanged, map[string]string{"agentId": req.ID, "orgId": req.OrgID})
-	})
+// providerProxiesNamed bounds the proxies a refused provider or MCP server delete names.
+const providerProxiesNamed = 10
 
-	reconcile := func(ctx context.Context, e modkit.Event) error {
+// refuseProviderInUse refuses, with 409, to delete an LLM provider that LLM
+// proxies front, naming them.
+func refuseProviderInUse(db *gorm.DB, req modkit.HookRequest) error {
+	proxies, total, err := gwrepo.LLMProxiesUsing(db, req.OrgID, req.ID, providerProxiesNamed)
+	if err != nil {
+		return fmt.Errorf("list the LLM proxies of LLM provider %s: %w", req.ID, err)
+	}
+	if total == 0 {
+		return nil
+	}
+	named := strings.Join(proxies, ", ")
+	if more := total - int64(len(proxies)); more > 0 {
+		named += fmt.Sprintf(" and %d more", more)
+	}
+	handle, _ := req.Object["handle"].(string)
+	return &modkit.Error{
+		Status:  http.StatusConflict,
+		Message: fmt.Sprintf("LLM provider %q is used by %d LLM proxy(ies): %s; delete them first", handle, total, named),
+	}
+}
+
+// refuseServerInUse refuses, with 409, to delete an MCP server that MCP
+// proxies front, naming them.
+func refuseServerInUse(db *gorm.DB, req modkit.HookRequest) error {
+	proxies, total, err := gwrepo.MCPProxiesFronting(db, req.OrgID, req.ID, providerProxiesNamed)
+	if err != nil {
+		return fmt.Errorf("list the MCP proxies of MCP server %s: %w", req.ID, err)
+	}
+	if total == 0 {
+		return nil
+	}
+	named := strings.Join(proxies, ", ")
+	if more := total - int64(len(proxies)); more > 0 {
+		named += fmt.Sprintf(" and %d more", more)
+	}
+	handle, _ := req.Object["handle"].(string)
+	return &modkit.Error{
+		Status:  http.StatusConflict,
+		Message: fmt.Sprintf("MCP server %q is fronted by %d MCP proxy(ies): %s; delete them first", handle, total, named),
+	}
+}
+
+// subscribeMCPServers has the mcp_server.updated handler redeploy every MCP
+// proxy that fronts the server wherever it is placed, so the gateways pull its
+// new upstream. A server is deleted only when no proxy fronts it, so its
+// deletion leaves nothing to tear down.
+func subscribeMCPServers(rt modkit.Runtime, proxies *gwsvc.MCPProxyService) {
+	rt.Subscribe(modkit.EventMCPServerUpdated, func(ctx context.Context, e modkit.Event) error {
 		var d struct {
-			ID      string `json:"id"`
-			AgentID string `json:"agentId"`
+			ID string `json:"id"`
 		}
 		if err := json.Unmarshal(e.Data, &d); err != nil {
 			return err
 		}
-		if d.AgentID == "" {
-			d.AgentID = d.ID
+		return proxies.RedeployProxiesOn(ctx, e.OrgID, d.ID)
+	})
+}
+
+// subscribeLLMProviders has the llm_provider.updated handler redeploy a
+// provider wherever it is placed, so the gateways pull its new upstream, and
+// the llm_provider.deleted handler drop a deleted provider from the gateways
+// its finalize hook recorded.
+func subscribeLLMProviders(rt modkit.Runtime, deployments *gwsvc.LLMProviderDeploymentService) {
+	providerID := func(e modkit.Event) (string, error) {
+		var d struct {
+			ID string `json:"id"`
 		}
-		return agents.ReconcileAgentBindings(ctx, e.OrgID, d.AgentID)
+		if err := json.Unmarshal(e.Data, &d); err != nil {
+			return "", err
+		}
+		return d.ID, nil
 	}
-	rt.Subscribe(modkit.EventAgentCreated, reconcile)
-	rt.Subscribe(gwaudit.AgentBindingsChanged, reconcile)
+	rt.Subscribe(modkit.EventLLMProviderUpdated, func(ctx context.Context, e modkit.Event) error {
+		id, err := providerID(e)
+		if err != nil {
+			return err
+		}
+		return deployments.RedeployLLMProvider(ctx, e.OrgID, id)
+	})
+	rt.Subscribe(modkit.EventLLMProviderDeleted, func(ctx context.Context, e modkit.Event) error {
+		id, err := providerID(e)
+		if err != nil {
+			return err
+		}
+		return deployments.TeardownLLMProvider(ctx, id)
+	})
+}
+
+// subscribeAgentTeardown has the agent.deleted handler revoke and undeploy
+// what a deleted agent held (see gwsvc/agent_bindings.go).
+func subscribeAgentTeardown(rt modkit.Runtime, agents *gwsvc.AgentGatewayService) {
 	rt.Subscribe(modkit.EventAgentDeleted, func(ctx context.Context, e modkit.Event) error {
 		var d struct {
 			ID string `json:"id"`
@@ -98,7 +174,7 @@ func registerHooks(rt modkit.Runtime, agents *gwsvc.AgentGatewayService) {
 // projectTables hold rows that belong to a project.
 var projectTables = []struct{ table, what string }{
 	{"mod_ai_gateway_llm_proxies", "LLM proxy(ies)"},
-	{"mod_ai_gateway_mcp_proxies", "MCP server(s)"},
+	{"mod_ai_gateway_mcp_proxies", "MCP proxy(ies)"},
 }
 
 func finalizeProject(_ context.Context, req modkit.HookRequest) error {

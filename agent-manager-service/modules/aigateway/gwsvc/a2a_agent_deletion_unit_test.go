@@ -20,7 +20,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -57,10 +56,9 @@ func deletedAgentID(t *testing.T, evt eventhub.Event) string {
 type agentArtifactDeletionFixture struct {
 	svc          *AgentGatewayService
 	hub          *recordingEventHub
+	agent        uuid.UUID
 	steps        []string
 	deletedUUIDs []string
-	queueDeletes int
-	cardDeletes  int
 	// failDelete makes the artifact delete of that UUID fail with the error.
 	failDelete map[string]error
 	gateways   map[string]string
@@ -83,26 +81,25 @@ func (f *agentArtifactDeletionFixture) gateway(label string) string {
 	return f.gateways[label]
 }
 
-// newAgentArtifactDeletionFixture stores an Agent artifact per environment UUID in artifacts,
-// plus an unrelated agent's artifact the prefix lookup must not pick up.
+// newAgentArtifactDeletionFixture stores an Agent artifact of f.agent per environment UUID in artifacts, plus an
+// artifact of another agent with the same project and name, which the lookup by agent must not pick up.
 func newAgentArtifactDeletionFixture(t *testing.T, artifacts map[string]uuid.UUID, deployedTo map[uuid.UUID][]string) *agentArtifactDeletionFixture {
 	t.Helper()
-	f := &agentArtifactDeletionFixture{hub: &recordingEventHub{}, gateways: map[string]string{}, envs: map[string]uuid.UUID{}}
+	f := &agentArtifactDeletionFixture{hub: &recordingEventHub{}, agent: uuid.New(), gateways: map[string]string{}, envs: map[string]uuid.UUID{}}
 	f.hub.onPublish = func() { f.steps = append(f.steps, "broadcast") }
 
-	// OpenChoreo is not consulted: the artifacts themselves say which environments to clear.
-	oc := &gwtest.Core{}
-	stored := []*gwmodels.Artifact{{UUID: uuid.New(), Handle: agentEnvAPIArtifactHandle("proj", "agent-2", "env-dev"), Kind: gwmodels.KindAgent}}
+	other := uuid.New()
+	stored := []*gwmodels.Artifact{{UUID: uuid.New(), Handle: agentEnvAPIArtifactHandle("proj", "agent", "env-dev"), Kind: gwmodels.KindAgent, AgentUUID: &other}}
 	for env, id := range artifacts {
 		handle := agentEnvAPIArtifactHandle("proj", "agent", f.env(env).String())
-		stored = append(stored, &gwmodels.Artifact{UUID: id, Handle: handle, Kind: gwmodels.KindAgent})
+		stored = append(stored, &gwmodels.Artifact{UUID: id, Handle: handle, Kind: gwmodels.KindAgent, AgentUUID: &f.agent})
 	}
 	artifactRepo := &gwrepomocks.ArtifactRepositoryMock{
-		ListByHandlePrefixFunc: func(_ context.Context, kinds []string, prefix, _ string) ([]*gwmodels.Artifact, error) {
+		ListByAgentFunc: func(_ context.Context, kinds []string, agent uuid.UUID, _ string) ([]*gwmodels.Artifact, error) {
 			require.Equal(t, gwmodels.AgentArtifactKinds, kinds)
 			var found []*gwmodels.Artifact
 			for _, a := range stored {
-				if strings.HasPrefix(a.Handle, prefix) {
+				if *a.AgentUUID == agent {
 					found = append(found, a)
 				}
 			}
@@ -125,9 +122,6 @@ func newAgentArtifactDeletionFixture(t *testing.T, artifacts map[string]uuid.UUI
 		return sent
 	}
 	deploymentRepo := &gwrepomocks.DeploymentRepositoryMock{
-		SentGatewaysFunc: func(_ context.Context, _ string, id uuid.UUID) ([]string, error) {
-			return sentTo(id), nil
-		},
 		DeleteEventGatewaysFunc: func(_ context.Context, _ string, id uuid.UUID) ([]string, error) {
 			f.steps = append(f.steps, "collect")
 			return sentTo(id), nil
@@ -139,13 +133,10 @@ func newAgentArtifactDeletionFixture(t *testing.T, artifacts map[string]uuid.UUI
 			return []*gwmodels.Gateway{}, nil
 		},
 	}
+	byAgent := func(agent uuid.UUID) { assert.Equal(t, f.agent, agent, "the rows are found by the agent's id") }
 	pubRepo := &gwrepomocks.PlatformAgentExposureRepositoryMock{
-		DeleteForAgentFunc: func(context.Context, string, string, string) error {
-			f.steps = append(f.steps, "delete-queue")
-			f.queueDeletes++
-			return nil
-		},
-		DeleteForAgentEnvFunc: func(context.Context, string, string, string, uuid.UUID) error {
+		DeleteForDeletedAgentFunc: func(_ context.Context, _ string, agent, _ uuid.UUID) error {
+			byAgent(agent)
 			f.steps = append(f.steps, "delete-exposure")
 			return nil
 		},
@@ -155,12 +146,8 @@ func newAgentArtifactDeletionFixture(t *testing.T, artifacts map[string]uuid.UUI
 		return pubRepo
 	}
 	cardRepo := &gwrepomocks.A2AAgentCardRepositoryMock{
-		DeleteForAgentFunc: func(context.Context, string, string, string) error {
-			f.steps = append(f.steps, "delete-cards")
-			f.cardDeletes++
-			return nil
-		},
-		DeleteForAgentEnvUUIDFunc: func(context.Context, string, string, string, uuid.UUID) error {
+		DeleteForDeletedAgentFunc: func(_ context.Context, _ string, agent, _ uuid.UUID) error {
+			byAgent(agent)
 			f.steps = append(f.steps, "delete-card")
 			return nil
 		},
@@ -170,13 +157,10 @@ func newAgentArtifactDeletionFixture(t *testing.T, artifacts map[string]uuid.UUI
 		return cardRepo
 	}
 	proxyRepo := &gwrepomocks.A2AProxyRepositoryMock{
-		DeleteForAgentFunc: func(context.Context, string, string, string) error {
-			f.steps = append(f.steps, "delete-proxies")
-			return nil
-		},
-		DeleteFunc: func(context.Context, string, string, string, uuid.UUID) error {
+		DeleteForDeletedAgentFunc: func(_ context.Context, _ string, agent, _ uuid.UUID) error {
+			byAgent(agent)
 			f.steps = append(f.steps, "delete-proxy")
-			return gwrepo.ErrA2AProxyNotFound
+			return nil
 		},
 	}
 	proxyRepo.WithTxFunc = func(tx *gorm.DB) gwrepo.A2AProxyRepository {
@@ -185,7 +169,7 @@ func newAgentArtifactDeletionFixture(t *testing.T, artifacts map[string]uuid.UUI
 	}
 	publisher := withA2ACore(NewA2APublisher(sentinelTx, pubRepo, proxyRepo, cardRepo, artifactRepo, deploymentRepo,
 		testLogger(), NewAgentExposurePublisher(sentinelTx, pubRepo, artifactRepo, deploymentRepo, gatewayRepo, nil, testLogger()), nil), f.hub)
-	f.svc = NewAgentGatewayService(nil, oc, nil, nil, artifactRepo, nil, gatewayRepo, publisher, cardRepo, publisher.exposure, testLogger(), tierPermissions(), gwtest.NewSecrets())
+	f.svc = NewAgentGatewayService(nil, &gwtest.Core{}, nil, nil, artifactRepo, nil, gatewayRepo, publisher, cardRepo, publisher.exposure, testLogger(), tierPermissions(), gwtest.NewSecrets())
 	return f
 }
 
@@ -197,10 +181,9 @@ func TestDeleteAgentAPIArtifactClearsEveryEnvironmentArtifact(t *testing.T) {
 		map[string]uuid.UUID{"env-dev": devID, "env-qa": qaID},
 		map[uuid.UUID][]string{devID: {"gw-dev"}, qaID: {"gw-qa"}})
 
-	require.NoError(t, f.svc.deleteAgentAPIArtifact(context.Background(), "org-1", "proj", "agent", true))
+	require.NoError(t, f.svc.deleteAgentAPIArtifact(context.Background(), "org-1", f.agent))
 
-	assert.ElementsMatch(t, []string{devID.String(), qaID.String()}, f.deletedUUIDs)
-	assert.Equal(t, 1, f.queueDeletes, "queue rows are cleared once per agent")
+	assert.ElementsMatch(t, []string{devID.String(), qaID.String()}, f.deletedUUIDs, "the same-named agent's artifact stays")
 	require.Len(t, f.hub.published, 2)
 	got := map[string]string{}
 	for _, evt := range f.hub.published {
@@ -210,48 +193,30 @@ func TestDeleteAgentAPIArtifactClearsEveryEnvironmentArtifact(t *testing.T) {
 }
 
 // Each environment's A2A rows go with its artifact, in its transaction; targets are read before the artifact
-// delete cascades the deployment rows away, and the gateway is told last. The agent's rows in environments without
-// an artifact go after.
+// delete cascades the deployment rows away, and the gateway is told last.
 func TestDeleteAgentAPIArtifactBroadcastsLast(t *testing.T) {
 	devID := uuid.New()
 	f := newAgentArtifactDeletionFixture(t,
 		map[string]uuid.UUID{"env-dev": devID},
 		map[uuid.UUID][]string{devID: {"gw-dev"}})
 
-	require.NoError(t, f.svc.deleteAgentAPIArtifact(context.Background(), "org-1", "proj", "agent", true))
+	require.NoError(t, f.svc.deleteAgentAPIArtifact(context.Background(), "org-1", f.agent))
 
-	assert.Equal(t, []string{
-		"delete-exposure", "delete-proxy", "delete-card", "collect", "delete-artifact", "broadcast",
-		"delete-queue", "delete-proxies", "delete-cards",
-	}, f.steps)
+	assert.Equal(t, []string{"delete-exposure", "delete-proxy", "delete-card", "collect", "delete-artifact", "broadcast"}, f.steps)
 }
 
-// A REST agent's artifacts never reached a gateway as an A2A Agent: no events.
-func TestDeleteAgentAPIArtifactSendsNothingForARESTAgent(t *testing.T) {
-	devID := uuid.New()
-	f := newAgentArtifactDeletionFixture(t, map[string]uuid.UUID{"env-dev": devID}, nil)
-	f.svc.gatewayRepo = &gwrepomocks.GatewayRepositoryMock{} // listing gateways would panic
-
-	require.NoError(t, f.svc.deleteAgentAPIArtifact(context.Background(), "org-1", "proj", "agent", false))
-
-	assert.Equal(t, []string{devID.String()}, f.deletedUUIDs)
-	assert.Empty(t, f.hub.published)
-}
-
-// A failed artifact lookup leaves nothing deleted or broadcast, and the rows already gone.
-// A listing failure leaves the artifacts and their gateway Agents behind, so the delete must say so:
-// the component is gone by then and only another delete reaches this cleanup again.
+// A listing failure leaves the artifacts and their gateway Agents behind, so the teardown must say so and retry.
 func TestDeleteAgentAPIArtifactReportsAListFailure(t *testing.T) {
 	devID := uuid.New()
 	f := newAgentArtifactDeletionFixture(t, map[string]uuid.UUID{"env-dev": devID}, nil)
 	repo, ok := f.svc.artifactRepo.(*gwrepomocks.ArtifactRepositoryMock)
 	require.True(t, ok)
 	boom := errors.New("db unavailable")
-	repo.ListByHandlePrefixFunc = func(context.Context, []string, string, string) ([]*gwmodels.Artifact, error) {
+	repo.ListByAgentFunc = func(context.Context, []string, uuid.UUID, string) ([]*gwmodels.Artifact, error) {
 		return nil, boom
 	}
 
-	err := f.svc.deleteAgentAPIArtifact(context.Background(), "org-1", "proj", "agent", false)
+	err := f.svc.deleteAgentAPIArtifact(context.Background(), "org-1", f.agent)
 
 	assert.ErrorIs(t, err, boom)
 	assert.Empty(t, f.deletedUUIDs)
@@ -266,22 +231,10 @@ func TestDeleteAgentAPIArtifactReportsADeleteFailureAfterTheRest(t *testing.T) {
 	boom := errors.New("db unavailable")
 	f.failDelete = map[string]error{qaID.String(): boom}
 
-	err := f.svc.deleteAgentAPIArtifact(context.Background(), "org-1", "proj", "agent", true)
+	err := f.svc.deleteAgentAPIArtifact(context.Background(), "org-1", f.agent)
 
 	assert.ErrorIs(t, err, boom)
 	assert.Equal(t, []string{devID.String()}, f.deletedUUIDs)
 	require.Len(t, f.hub.published, 1, "only the removed artifact is withdrawn; the other still exists")
 	assert.Equal(t, devID.String(), deletedAgentID(t, f.hub.published[0]))
-	assert.Zero(t, f.queueDeletes, "the agent-wide sweep waits for the retry")
-}
-
-// Card rows go with the agent, external A2A agents included, so a same-named agent starts clean.
-func TestDeleteAgentAPIArtifactClearsCardRowsOnce(t *testing.T) {
-	devID := uuid.New()
-	f := newAgentArtifactDeletionFixture(t, map[string]uuid.UUID{"env-dev": devID}, nil)
-	f.svc.gatewayRepo = &gwrepomocks.GatewayRepositoryMock{}
-
-	require.NoError(t, f.svc.deleteAgentAPIArtifact(context.Background(), "org-1", "proj", "agent", false))
-
-	assert.Equal(t, 1, f.cardDeletes)
 }

@@ -45,9 +45,6 @@ export interface EndpointsEditorSectionProps {
   editingId: string | null;
   onEditingIdChange: (id: string | null) => void;
   emptyStateText: string;
-  // Fires once, right after a brand-new endpoint is added (not on edits) — used by
-  // the create-proxy form to seed the proxy name/version from the fetched server.
-  onEndpointAdded?: (draft: Omit<EndpointDraft, "id">) => void;
   // Whether the open add/edit form holds edits not yet applied to `endpoints`.
   onEndpointFormDirtyChange?: (dirty: boolean) => void;
 }
@@ -67,7 +64,6 @@ export function EndpointsEditorSection({
   editingId,
   onEditingIdChange,
   emptyStateText,
-  onEndpointAdded,
   onEndpointFormDirtyChange,
 }: EndpointsEditorSectionProps) {
   const environmentLabels = useMemo(() => {
@@ -108,10 +104,9 @@ export function EndpointsEditorSection({
   const handleAddEndpoint = useCallback(
     (draft: Omit<EndpointDraft, "id">) => {
       onEndpointsChange([...endpoints, { ...draft, id: createDraftEndpointId() }]);
-      onEndpointAdded?.(draft);
       onAddOpenChange(false);
     },
-    [endpoints, onEndpointsChange, onEndpointAdded, onAddOpenChange],
+    [endpoints, onEndpointsChange, onAddOpenChange],
   );
 
   const handleSaveEditedEndpoint = useCallback(

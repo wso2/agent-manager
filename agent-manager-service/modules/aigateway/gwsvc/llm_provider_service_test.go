@@ -113,7 +113,7 @@ func TestLLMProviderService_ListAvailableLLMPolicies_ScopesToProviderDeployment(
 	provider := &gwmodels.LLMProvider{UUID: providerUUID}
 
 	providerRepo := &gwrepomocks.LLMProviderRepositoryMock{
-		GetByUUIDFunc: func(_ string, _ string) (*gwmodels.LLMProvider, error) {
+		GetByUUIDFunc: func(_ context.Context, _ string, _ string) (*gwmodels.LLMProvider, error) {
 			return provider, nil
 		},
 	}
@@ -143,7 +143,7 @@ func TestLLMProviderService_ListAvailableLLMPolicies_ScopesToProviderDeployment(
 
 func TestLLMProviderService_ListAvailableLLMPolicies_UnknownProviderReturnsNotFound(t *testing.T) {
 	providerRepo := &gwrepomocks.LLMProviderRepositoryMock{
-		GetByUUIDFunc: func(_ string, _ string) (*gwmodels.LLMProvider, error) {
+		GetByUUIDFunc: func(_ context.Context, _ string, _ string) (*gwmodels.LLMProvider, error) {
 			return nil, gorm.ErrRecordNotFound
 		},
 	}
@@ -155,107 +155,7 @@ func TestLLMProviderService_ListAvailableLLMPolicies_UnknownProviderReturnsNotFo
 }
 
 // -----------------------------------------------------------------------------
-// CreateAndDeploy — egress placement is validated per requested gateway before the
-// provider is created. A placement failure must hard-fail the whole request (not be
-// recorded as a per-gateway DeploymentResult and skipped): naming an invalid gateway is
-// caller error, and since this check runs before s.Create, failing fast leaves no
-// partial state. providerRepo is left nil so that a regression which reaches s.Create
-// anyway panics loudly instead of silently succeeding.
-// -----------------------------------------------------------------------------
-
-func TestLLMProviderService_CreateAndDeploy_RejectsIngressOnlyGateway(t *testing.T) {
-	ingress := newGateway(t, gwmodels.GatewayRoleIngress, true)
-	repo := &gwrepomocks.GatewayRepositoryMock{
-		GetByUUIDFunc: func(id string) (*gwmodels.Gateway, error) {
-			require.Equal(t, ingress.UUID.String(), id)
-			return ingress, nil
-		},
-	}
-	createCalled := false
-	providerRepo := &gwrepomocks.LLMProviderRepositoryMock{
-		CreateFunc: func(_ *gorm.DB, _ *gwmodels.LLMProvider, _, _, _, _ string) error {
-			createCalled = true
-			return nil
-		},
-	}
-	svc := &LLMProviderService{gatewayRepo: repo, providerRepo: providerRepo}
-
-	_, err := svc.CreateAndDeploy(context.Background(), "org", "creator",
-		&gwmodels.LLMProvider{}, []string{ingress.UUID.String()}, nil)
-
-	require.Error(t, err)
-	assert.True(t, errors.Is(err, httpx.ErrInvalidInput), "expected error to wrap httpx.ErrInvalidInput, got: %v", err)
-	assert.False(t, createCalled, "CreateAndDeploy must not create the provider when the sole named gateway fails placement")
-}
-
-func TestLLMProviderService_CreateAndDeploy_TreatsForeignOrgGatewayAsNotFound(t *testing.T) {
-	// GetByUUID is not org-scoped, so a caller naming another org's gateway UUID gets a
-	// real row back. It must be treated exactly like not-found — no placement validation,
-	// no echoing the foreign gateway's name in any error.
-	foreign := newGateway(t, gwmodels.GatewayRoleIngress, true)
-	foreign.OUID = "other-org"
-	repo := &gwrepomocks.GatewayRepositoryMock{
-		GetByUUIDFunc: func(id string) (*gwmodels.Gateway, error) {
-			require.Equal(t, foreign.UUID.String(), id)
-			return foreign, nil
-		},
-	}
-	createCalled := false
-	providerRepo := &gwrepomocks.LLMProviderRepositoryMock{
-		CreateFunc: func(_ *gorm.DB, _ *gwmodels.LLMProvider, _, _, _, _ string) error {
-			createCalled = true
-			return nil
-		},
-	}
-	svc := &LLMProviderService{gatewayRepo: repo, providerRepo: providerRepo}
-
-	_, err := svc.CreateAndDeploy(context.Background(), "org", "creator",
-		&gwmodels.LLMProvider{}, []string{foreign.UUID.String()}, nil)
-
-	require.Error(t, err, "sole requested gateway is invalid, so the request must fail")
-	assert.NotContains(t, err.Error(), foreign.Name, "foreign gateway name must not leak into the error")
-	assert.False(t, createCalled, "CreateAndDeploy must not create the provider when the sole named gateway is foreign")
-}
-
-func TestLLMProviderService_CreateAndDeploy_RejectsSameEnvironmentClashWithinRequest(t *testing.T) {
-	// Two ingress-only gateways requested in the same call: both fail on the role check
-	// alone (independent of each other). The first failure must hard-fail the whole
-	// request immediately. The same-environment-clash branch of validateEgressPlacement
-	// itself (one gateway succeeding, the next rejected as placement-fixed) is covered
-	// directly by TestValidateEgressPlacement in gateway_roles_unit_test.go.
-	first := newGateway(t, gwmodels.GatewayRoleIngress, true)
-	second := newGateway(t, gwmodels.GatewayRoleIngress, true)
-	repo := &gwrepomocks.GatewayRepositoryMock{
-		GetByUUIDFunc: func(id string) (*gwmodels.Gateway, error) {
-			switch id {
-			case first.UUID.String():
-				return first, nil
-			case second.UUID.String():
-				return second, nil
-			default:
-				return nil, gorm.ErrRecordNotFound
-			}
-		},
-	}
-	createCalled := false
-	providerRepo := &gwrepomocks.LLMProviderRepositoryMock{
-		CreateFunc: func(_ *gorm.DB, _ *gwmodels.LLMProvider, _, _, _, _ string) error {
-			createCalled = true
-			return nil
-		},
-	}
-	svc := &LLMProviderService{gatewayRepo: repo, providerRepo: providerRepo}
-
-	_, err := svc.CreateAndDeploy(context.Background(), "org", "creator",
-		&gwmodels.LLMProvider{}, []string{first.UUID.String(), second.UUID.String()}, nil)
-
-	require.Error(t, err)
-	assert.True(t, errors.Is(err, httpx.ErrInvalidInput), "expected error to wrap httpx.ErrInvalidInput, got: %v", err)
-	assert.False(t, createCalled, "CreateAndDeploy must not create the provider when a named gateway fails placement")
-}
-
-// -----------------------------------------------------------------------------
-// UpdateAndSync — same hard-fail requirement, with a sharper failure mode: the
+// UpdateAndSync — egress placement is validated before anything is deployed, with a sharp failure mode: the
 // deploy/undeploy loops derive removals from the requested gateway set, so silently
 // dropping a placement-invalid gateway (instead of hard-failing) would shrink that set
 // and undeploy every currently-working gateway not re-named in the request. This test
@@ -269,10 +169,10 @@ func TestLLMProviderService_UpdateAndSync_RejectsPlacementInvalidGatewayWithoutU
 	providerUUID := uuid.New()
 
 	outerProviderRepo := &gwrepomocks.LLMProviderRepositoryMock{
-		GetByUUIDFunc: func(id, _ string) (*gwmodels.LLMProvider, error) {
+		GetByUUIDFunc: func(_ context.Context, id, _ string) (*gwmodels.LLMProvider, error) {
 			return &gwmodels.LLMProvider{UUID: uuid.MustParse(id)}, nil
 		},
-		UpdateFunc: func(_ context.Context, _ *gwmodels.LLMProvider, _, _ string) error {
+		SaveGatewayConfigFunc: func(context.Context, *gwmodels.LLMProvider) error {
 			return nil
 		},
 	}
@@ -292,7 +192,7 @@ func TestLLMProviderService_UpdateAndSync_RejectsPlacementInvalidGatewayWithoutU
 	// short-circuits before that loop runs, i.e. gateway A is never touched.
 	undeployPathReached := false
 	deploymentProviderRepo := &gwrepomocks.LLMProviderRepositoryMock{
-		GetByUUIDFunc: func(_, _ string) (*gwmodels.LLMProvider, error) {
+		GetByUUIDFunc: func(_ context.Context, _, _ string) (*gwmodels.LLMProvider, error) {
 			undeployPathReached = true
 			return nil, errors.New("deploy/undeploy path should not be reached")
 		},
@@ -320,10 +220,10 @@ func TestLLMProviderService_UpdateAndSync_AllRedeploysFailedAfterSave(t *testing
 
 	updated := false
 	outerProviderRepo := &gwrepomocks.LLMProviderRepositoryMock{
-		GetByUUIDFunc: func(id, _ string) (*gwmodels.LLMProvider, error) {
+		GetByUUIDFunc: func(_ context.Context, id, _ string) (*gwmodels.LLMProvider, error) {
 			return &gwmodels.LLMProvider{UUID: uuid.MustParse(id)}, nil
 		},
-		UpdateFunc: func(_ context.Context, _ *gwmodels.LLMProvider, _, _ string) error {
+		SaveGatewayConfigFunc: func(context.Context, *gwmodels.LLMProvider) error {
 			updated = true
 			return nil
 		},

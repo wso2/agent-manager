@@ -54,9 +54,12 @@ func newINTSyncFixture(t *testing.T) intSyncFixture {
 	a := newINTAPI(t)
 	f := intSyncFixture{intAPI: a}
 	providerHandle, agentHandle, restHandle := unique("provider"), unique("agent"), unique("rest")
-	f.provider = a.intArtifact(gwmodels.KindLLMProvider, providerHandle)
+	// A core provider with the gateway's config of it, whose deployment the pull completes with the upstream.
+	expect(t, a.do(http.MethodPost, "/llm-providers", coreProviderDoc(providerHandle, "https://llm.example.com")), http.StatusCreated)
+	expect(t, a.do(http.MethodPut, llmProviderGatewayConfigPath(providerHandle), map[string]any{}), http.StatusOK)
+	f.provider = uuid.MustParse(*seedUID(t, a, providerHandle))
 	f.providerDep = a.intDeploy(a.gateway.UUID, f.provider, gwmodels.KindLLMProvider, providerHandle,
-		"kind: LlmProvider\nspec:\n  upstream:\n    url: https://llm.example.com\n")
+		"kind: LlmProvider\nspec:\n  context: /p\n")
 	f.agent = a.intArtifact(gwmodels.KindAgent, agentHandle)
 	f.agentDep = a.intDeploy(a.gateway.UUID, f.agent, gwmodels.KindAgent, agentHandle, "kind: Agent\nname: "+agentHandle+"\n")
 	f.rest = a.intArtifact(gwmodels.KindRestAPI, restHandle)

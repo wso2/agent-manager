@@ -268,6 +268,6 @@ func TestRouteHarnessServesTheGatewayForTheTokensOrg(t *testing.T) {
 	require.Contains(t, list, "list")
 	require.EqualValues(t, 0, list["count"], "a fresh organization has no gateways")
 
-	rec := a.do(http.MethodGet, "/gateways", nil, withScopes(scope(gwperm.LLMProviderRead)))
+	rec := a.do(http.MethodGet, "/gateways", nil, withScopes(scope(gwperm.LLMProviderGatewayRead)))
 	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
 }

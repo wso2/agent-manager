@@ -21,17 +21,17 @@ var _ MappedNullable = &LlmProviderDocument{}
 type LlmProviderDocument struct {
 	ApiVersion string `json:"apiVersion"`
 	// Must match the route; never ignored.
-	Kind     string                  `json:"kind"`
-	Metadata GatewayDocumentMetadata `json:"metadata"`
-	Spec     LlmProviderSpec         `json:"spec"`
-	Status   *ResourceStatus         `json:"status,omitempty"`
+	Kind     string           `json:"kind"`
+	Metadata DocumentMetadata `json:"metadata"`
+	Spec     LlmProviderSpec  `json:"spec"`
+	Status   *DocumentStatus  `json:"status,omitempty"`
 }
 
 // NewLlmProviderDocument instantiates a new LlmProviderDocument object
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewLlmProviderDocument(apiVersion string, kind string, metadata GatewayDocumentMetadata, spec LlmProviderSpec) *LlmProviderDocument {
+func NewLlmProviderDocument(apiVersion string, kind string, metadata DocumentMetadata, spec LlmProviderSpec) *LlmProviderDocument {
 	this := LlmProviderDocument{}
 	this.ApiVersion = apiVersion
 	this.Kind = kind
@@ -97,9 +97,9 @@ func (o *LlmProviderDocument) SetKind(v string) {
 }
 
 // GetMetadata returns the Metadata field value
-func (o *LlmProviderDocument) GetMetadata() GatewayDocumentMetadata {
+func (o *LlmProviderDocument) GetMetadata() DocumentMetadata {
 	if o == nil {
-		var ret GatewayDocumentMetadata
+		var ret DocumentMetadata
 		return ret
 	}
 
@@ -108,7 +108,7 @@ func (o *LlmProviderDocument) GetMetadata() GatewayDocumentMetadata {
 
 // GetMetadataOk returns a tuple with the Metadata field value
 // and a boolean to check if the value has been set.
-func (o *LlmProviderDocument) GetMetadataOk() (*GatewayDocumentMetadata, bool) {
+func (o *LlmProviderDocument) GetMetadataOk() (*DocumentMetadata, bool) {
 	if o == nil {
 		return nil, false
 	}
@@ -116,7 +116,7 @@ func (o *LlmProviderDocument) GetMetadataOk() (*GatewayDocumentMetadata, bool) {
 }
 
 // SetMetadata sets field value
-func (o *LlmProviderDocument) SetMetadata(v GatewayDocumentMetadata) {
+func (o *LlmProviderDocument) SetMetadata(v DocumentMetadata) {
 	o.Metadata = v
 }
 
@@ -145,9 +145,9 @@ func (o *LlmProviderDocument) SetSpec(v LlmProviderSpec) {
 }
 
 // GetStatus returns the Status field value if set, zero value otherwise.
-func (o *LlmProviderDocument) GetStatus() ResourceStatus {
+func (o *LlmProviderDocument) GetStatus() DocumentStatus {
 	if o == nil || IsNil(o.Status) {
-		var ret ResourceStatus
+		var ret DocumentStatus
 		return ret
 	}
 	return *o.Status
@@ -155,7 +155,7 @@ func (o *LlmProviderDocument) GetStatus() ResourceStatus {
 
 // GetStatusOk returns a tuple with the Status field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *LlmProviderDocument) GetStatusOk() (*ResourceStatus, bool) {
+func (o *LlmProviderDocument) GetStatusOk() (*DocumentStatus, bool) {
 	if o == nil || IsNil(o.Status) {
 		return nil, false
 	}
@@ -171,8 +171,8 @@ func (o *LlmProviderDocument) HasStatus() bool {
 	return false
 }
 
-// SetStatus gets a reference to the given ResourceStatus and assigns it to the Status field.
-func (o *LlmProviderDocument) SetStatus(v ResourceStatus) {
+// SetStatus gets a reference to the given DocumentStatus and assigns it to the Status field.
+func (o *LlmProviderDocument) SetStatus(v DocumentStatus) {
 	o.Status = &v
 }
 

@@ -258,7 +258,7 @@ export function agentDocumentFromCreateRequest(
   project: string,
   body: CreateAgentRequest,
 ): AgentDocument {
-  const { name, displayName, description, provisioning, agentType, labels, extensions } = body;
+  const { name, displayName, description, provisioning, agentType, labels } = body;
   return {
     apiVersion: API_VERSION,
     kind: KIND,
@@ -269,7 +269,6 @@ export function agentDocumentFromCreateRequest(
       provisioning: { type: provisioning.type },
       agentType: agentType ?? { type: "" },
       labels,
-      extensions,
     },
   };
 }

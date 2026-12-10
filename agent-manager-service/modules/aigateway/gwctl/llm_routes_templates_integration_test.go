@@ -24,14 +24,14 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 )
 
 const llmTemplatesPath = "/llm-provider-templates"
 
-// llmTemplateDoc is a template document with the given handle and spec.
+// llmTemplateDoc is a core template document with the given handle and spec.
 func llmTemplateDoc(handle string, spec map[string]any) map[string]any {
 	return map[string]any{
 		"apiVersion": "ai-control-plane.choreolabs.com/v1",
@@ -41,171 +41,73 @@ func llmTemplateDoc(handle string, spec map[string]any) map[string]any {
 	}
 }
 
-// A custom template is created, listed after the built-ins, read, replaced and deleted.
-func TestLLMRoutesTemplateLifecycle(t *testing.T) {
+func templateGatewayConfig(handle string) string {
+	return llmTemplatesPath + "/" + handle + "/gateway-config"
+}
+
+// A built-in template's gateway settings ship with the module and are read-only.
+func TestLLMRoutesBuiltInTemplateGatewayConfig(t *testing.T) {
+	a := newRouteAPI(t)
+
+	cfg := expectInto[apiv1.LlmProviderTemplateGatewayConfig](t, a.do(http.MethodGet, templateGatewayConfig("anthropic"), nil), http.StatusOK)
+	require.NotNil(t, cfg.PromptTokens)
+	require.Equal(t, apiv1.ExtractionIdentifier{Location: "payload", Identifier: "$.usage.input_tokens"}, *cfg.PromptTokens)
+	require.Nil(t, cfg.TotalTokens, "anthropic reports no total")
+
+	rec := a.do(http.MethodPut, templateGatewayConfig("anthropic"), map[string]any{})
+	require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
+	require.Equal(t, "TEMPLATE_READ_ONLY", expect(t, rec, http.StatusConflict)["code"])
+}
+
+// An org template's gateway settings start empty, are replaced by a PUT, and
+// go with the template: a template recreated under the handle starts empty.
+func TestLLMRoutesTemplateGatewayConfigLifecycle(t *testing.T) {
 	a := newRouteAPI(t)
 	handle := unique("custom-tpl")
+	expect(t, a.do(http.MethodPost, llmTemplatesPath, llmTemplateDoc(handle, map[string]any{"displayName": "Custom"})), http.StatusCreated)
 
-	before := expectInto[apiv1.LLMProviderTemplateListResponse](t, a.do(http.MethodGet, llmTemplatesPath, nil), http.StatusOK)
-	require.NotEmpty(t, before.List, "the built-in templates are listed")
-	require.EqualValues(t, len(before.List), *before.Count)
-	require.EqualValues(t, len(before.List), *before.Pagination.Total)
+	empty := expectInto[apiv1.LlmProviderTemplateGatewayConfig](t, a.do(http.MethodGet, templateGatewayConfig(handle), nil), http.StatusOK)
+	require.Equal(t, apiv1.LlmProviderTemplateGatewayConfig{}, empty)
 
-	created := expectInto[apiv1.LlmProviderTemplateDocument](t, a.do(http.MethodPost, llmTemplatesPath, llmTemplateDoc(handle, map[string]any{
-		"displayName": "Custom", "description": "a custom template",
-		"metadata": map[string]any{"endpointUrl": "https://llm.example.com/v1"},
-	})), http.StatusCreated)
-	require.Equal(t, "LlmProviderTemplate", created.Kind)
-	require.Equal(t, handle, created.Metadata.Name)
-	require.Equal(t, "Custom", created.Spec.DisplayName)
-	require.NotNil(t, created.Metadata.Uid)
-	require.NotNil(t, created.Spec.Metadata)
-	require.Equal(t, "https://llm.example.com/v1", *created.Spec.Metadata.EndpointUrl)
-
-	after := expectInto[apiv1.LLMProviderTemplateListResponse](t,
-		a.do(http.MethodGet, llmTemplatesPath+"?limit=500&offset=-3", nil), http.StatusOK)
-	require.EqualValues(t, *before.Pagination.Total+1, *after.Pagination.Total)
-	require.EqualValues(t, 100, *after.Pagination.Limit, "the limit is capped")
-	require.EqualValues(t, 0, *after.Pagination.Offset, "a negative offset reads from the start")
-	names := make([]string, 0, len(after.List))
-	for _, tpl := range after.List {
-		names = append(names, tpl.Metadata.Name)
+	put := map[string]any{
+		"promptTokens": map[string]any{"location": "payload", "identifier": "$.usage.in"},
+		"totalTokens":  map[string]any{"location": "header", "identifier": "x-total"},
 	}
-	require.Contains(t, names, handle)
+	expect(t, a.do(http.MethodPut, templateGatewayConfig(handle), put), http.StatusOK)
+	got := expectInto[apiv1.LlmProviderTemplateGatewayConfig](t, a.do(http.MethodGet, templateGatewayConfig(handle), nil), http.StatusOK)
+	require.NotNil(t, got.PromptTokens)
+	require.Equal(t, "$.usage.in", got.PromptTokens.Identifier)
+	require.NotNil(t, got.TotalTokens)
+	require.Equal(t, "x-total", got.TotalTokens.Identifier)
+	require.Nil(t, got.CompletionTokens)
 
-	got := expectInto[apiv1.LlmProviderTemplateDocument](t, a.do(http.MethodGet, llmTemplatesPath+"/"+handle, nil), http.StatusOK)
-	require.Equal(t, *created.Metadata.Uid, *got.Metadata.Uid)
-
-	// A PUT replaces the spec: the description it leaves out is cleared.
-	updated := expectInto[apiv1.LlmProviderTemplateDocument](t, a.do(http.MethodPut, llmTemplatesPath+"/"+handle,
-		llmTemplateDoc(handle, map[string]any{"displayName": "Renamed"})), http.StatusOK)
-	require.Equal(t, "Renamed", updated.Spec.DisplayName)
-	require.Nil(t, updated.Spec.Description)
-	require.Nil(t, updated.Spec.Metadata)
-
-	rec := a.do(http.MethodDelete, llmTemplatesPath+"/"+handle, nil)
-	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
-
-	rec = a.do(http.MethodGet, llmTemplatesPath+"/"+handle, nil)
-	require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
-	require.Equal(t, "LLM provider template not found", errorMessage(t, rec))
-}
-
-// A template an LLM provider uses is not deleted until the provider is gone.
-func TestLLMRoutesTemplateInUseIsNotDeleted(t *testing.T) {
-	a := newRouteAPI(t)
-	handle := unique("used-tpl")
-	expect(t, a.do(http.MethodPost, llmTemplatesPath, llmTemplateDoc(handle, map[string]any{
-		"displayName": "Used", "metadata": map[string]any{"endpointUrl": "https://llm.example.com/v1"},
-	})), http.StatusCreated)
-	provider := unique("on-custom")
-	doc := llmProviderDoc(provider)
-	doc["spec"].(map[string]any)["template"] = handle
-	expect(t, a.do(http.MethodPost, "/llm-providers", doc), http.StatusCreated)
-
-	rec := a.do(http.MethodDelete, llmTemplatesPath+"/"+handle, nil)
-	require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
-	require.Equal(t, gwerr.ErrLLMProviderTemplateInUse.Error(), errorMessage(t, rec))
-	expect(t, a.do(http.MethodGet, llmTemplatesPath+"/"+handle, nil), http.StatusOK)
-
-	expect(t, a.do(http.MethodDelete, "/llm-providers/"+provider, nil), http.StatusNoContent)
 	expect(t, a.do(http.MethodDelete, llmTemplatesPath+"/"+handle, nil), http.StatusNoContent)
+	rec := a.do(http.MethodGet, templateGatewayConfig(handle), nil)
+	require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
+
+	expect(t, a.do(http.MethodPost, llmTemplatesPath, llmTemplateDoc(handle, map[string]any{"displayName": "Again"})), http.StatusCreated)
+	again := expectInto[apiv1.LlmProviderTemplateGatewayConfig](t, a.do(http.MethodGet, templateGatewayConfig(handle), nil), http.StatusOK)
+	require.Equal(t, apiv1.LlmProviderTemplateGatewayConfig{}, again, "the deleted template's settings went with it")
 }
 
-// A built-in template is readable but cannot be shadowed, changed or deleted.
-func TestLLMRoutesTemplateBuiltInIsReadOnly(t *testing.T) {
+// A template the core does not have has no gateway settings.
+func TestLLMRoutesTemplateGatewayConfigOfAMissingTemplate(t *testing.T) {
 	a := newRouteAPI(t)
-
-	got := expectInto[apiv1.LlmProviderTemplateDocument](t, a.do(http.MethodGet, llmTemplatesPath+"/openai", nil), http.StatusOK)
-	require.Equal(t, "openai", got.Metadata.Name)
-
-	mine := llmTemplateDoc("openai", map[string]any{"displayName": "Mine"})
-	rec := a.do(http.MethodPost, llmTemplatesPath, mine)
-	require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
-	require.Equal(t, "Cannot use handle of built-in template", errorMessage(t, rec))
-
-	rec = a.do(http.MethodPut, llmTemplatesPath+"/openai", mine)
-	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
-	require.Equal(t, "System templates cannot be modified", errorMessage(t, rec))
-
-	rec = a.do(http.MethodDelete, llmTemplatesPath+"/openai", nil)
-	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
-	require.Equal(t, "System templates cannot be deleted", errorMessage(t, rec))
-}
-
-// Template writes refuse bad documents, duplicates and unknown handles with the matching status.
-func TestLLMRoutesTemplateErrors(t *testing.T) {
-	a := newRouteAPI(t)
-	existing := unique("dup-tpl")
-	expect(t, a.do(http.MethodPost, llmTemplatesPath, llmTemplateDoc(existing, map[string]any{"displayName": "Dup"})), http.StatusCreated)
 	missing := unique("missing-tpl")
-	wrongKind := llmTemplateDoc(unique("x"), map[string]any{"displayName": "x"})
-	wrongKind["kind"] = "LlmProvider"
-
-	tests := []struct {
-		name    string
-		method  string
-		path    string
-		body    any
-		status  int
-		message string
-	}{
-		{"create malformed body", http.MethodPost, llmTemplatesPath, "{", http.StatusBadRequest, "Invalid request body"},
-		{
-			"create without a displayName", http.MethodPost, llmTemplatesPath, llmTemplateDoc(unique("x"), map[string]any{}),
-			http.StatusBadRequest, "invalid document: spec.displayName is required",
-		},
-		{
-			"create with the wrong kind", http.MethodPost, llmTemplatesPath, wrongKind,
-			http.StatusBadRequest, `invalid document: kind must be "LlmProviderTemplate" on this route, got "LlmProvider"`,
-		},
-		{
-			"create with a bad handle", http.MethodPost, llmTemplatesPath, llmTemplateDoc("bad handle!", map[string]any{"displayName": "x"}),
-			http.StatusBadRequest, "Invalid input",
-		},
-		{
-			"create a duplicate", http.MethodPost, llmTemplatesPath, llmTemplateDoc(existing, map[string]any{"displayName": "Again"}),
-			http.StatusConflict, "LLM provider template already exists",
-		},
-		{"get a bad handle", http.MethodGet, llmTemplatesPath + "/bad%20handle", nil, http.StatusBadRequest, "Invalid template id"},
-		{"get a missing template", http.MethodGet, llmTemplatesPath + "/" + missing, nil, http.StatusNotFound, "LLM provider template not found"},
-		{"update malformed body", http.MethodPut, llmTemplatesPath + "/" + existing, "{", http.StatusBadRequest, "Invalid request body"},
-		{
-			"update without a displayName", http.MethodPut, llmTemplatesPath + "/" + existing, llmTemplateDoc(existing, map[string]any{"description": "d"}),
-			http.StatusBadRequest, "invalid document: spec.displayName is required",
-		},
-		{
-			"update another template's name", http.MethodPut, llmTemplatesPath + "/" + existing, llmTemplateDoc(missing, map[string]any{"displayName": "x"}),
-			http.StatusBadRequest, "metadata.name does not match the LLM provider template in the path",
-		},
-		{
-			"update a missing template", http.MethodPut, llmTemplatesPath + "/" + missing, llmTemplateDoc(missing, map[string]any{"displayName": "x"}),
-			http.StatusNotFound, "LLM provider template not found",
-		},
-		{"delete a bad handle", http.MethodDelete, llmTemplatesPath + "/bad%20handle", nil, http.StatusBadRequest, "Invalid template id"},
-		{"delete a missing template", http.MethodDelete, llmTemplatesPath + "/" + missing, nil, http.StatusNotFound, "LLM provider template not found"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			rec := a.do(tt.method, tt.path, tt.body)
-			require.Equal(t, tt.status, rec.Code, rec.Body.String())
-			require.Equal(t, tt.message, errorMessage(t, rec))
-		})
+	for _, method := range []string{http.MethodGet, http.MethodPut} {
+		rec := a.do(method, templateGatewayConfig(missing), map[string]any{})
+		require.Equal(t, http.StatusNotFound, rec.Code, "%s: %s", method, rec.Body.String())
+		require.Equal(t, "LLM provider template not found", errorMessage(t, rec))
 	}
 }
 
-// Each template route needs its own permission.
-func TestLLMRoutesTemplateNeedsScope(t *testing.T) {
+// The gateway settings need the gateway's own permissions, not the core template's.
+func TestLLMRoutesTemplateGatewayConfigNeedsScope(t *testing.T) {
 	a := newRouteAPI(t)
-	read := withScopes(scope(gwperm.LLMProviderRead))
-	for _, tc := range []struct{ method, path string }{
-		{http.MethodPost, llmTemplatesPath},
-		{http.MethodGet, llmTemplatesPath},
-		{http.MethodGet, llmTemplatesPath + "/openai"},
-		{http.MethodPut, llmTemplatesPath + "/x"},
-		{http.MethodDelete, llmTemplatesPath + "/x"},
-	} {
-		rec := a.do(tc.method, tc.path, llmTemplateDoc("x", map[string]any{"displayName": "x"}), read)
-		require.Equal(t, http.StatusForbidden, rec.Code, "%s %s: %s", tc.method, tc.path, rec.Body.String())
+	coreOnly := withScopes(rbac.LLMProviderTemplateRead.Scope(), rbac.LLMProviderTemplateUpdate.Scope())
+	for _, method := range []string{http.MethodGet, http.MethodPut} {
+		rec := a.do(method, templateGatewayConfig("openai"), map[string]any{}, coreOnly)
+		require.Equal(t, http.StatusForbidden, rec.Code, "%s: %s", method, rec.Body.String())
 	}
+	expect(t, a.do(http.MethodGet, templateGatewayConfig("openai"), nil, withScopes(scope(gwperm.LLMProviderGatewayRead))), http.StatusOK)
 }

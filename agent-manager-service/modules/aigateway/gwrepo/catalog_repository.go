@@ -123,8 +123,9 @@ func (r *CatalogRepo) ListAll(orgUUID string, limit, offset int) ([]gwmodels.Cat
 	return entries, total, nil
 }
 
-// ListLLMProviders lists comprehensive LLM provider catalog entries with dynamic filtering
-// Uses a single optimized query joining llm_providers, artifacts, and deployment_status tables
+// ListLLMProviders lists the LLM providers in the catalog with their gateway config, filtered. The core's parts of
+// each (display name, description, template, models) are the caller's to add. Uses a single query joining the
+// gateway configs, artifacts and deployment status tables
 func (r *CatalogRepo) ListLLMProviders(filters *gwmodels.CatalogListFilters) ([]gwmodels.CatalogLLMProviderEntry, int64, error) {
 	if filters == nil {
 		return nil, 0, fmt.Errorf("filters cannot be nil")
@@ -137,15 +138,15 @@ func (r *CatalogRepo) ListLLMProviders(filters *gwmodels.CatalogListFilters) ([]
 	var total int64
 
 	// Build base query with common joins and conditions
-	baseQuery := r.db.Model(&gwmodels.LLMProvider{}).
-		Joins("JOIN mod_ai_gateway_artifacts a ON mod_ai_gateway_llm_providers.id = a.id").
+	baseQuery := r.db.Model(&gwmodels.LLMProviderGateway{}).
+		Joins("JOIN mod_ai_gateway_artifacts a ON mod_ai_gateway_llm_providers.provider_id = a.id").
 		Where("a.org_id = ? AND a.kind = ? AND a.in_catalog = ?",
 			filters.OrganizationName, gwmodels.KindLLMProvider, true)
 
 	// Apply environment filter if provided: providers live (acked DEPLOYED) on a gateway of the environment
 	if filters.HasEnvironmentFilter() {
 		baseQuery = baseQuery.
-			Joins("JOIN mod_ai_gateway_artifact_gateway_status ds ON mod_ai_gateway_llm_providers.id = ds.artifact_id AND ds.org_id = a.org_id").
+			Joins("JOIN mod_ai_gateway_artifact_gateway_status ds ON mod_ai_gateway_llm_providers.provider_id = ds.artifact_id AND ds.org_id = a.org_id").
 			Joins("JOIN mod_ai_gateway_gateways g ON ds.gateway_id = g.id").
 			Joins("JOIN mod_ai_gateway_gateway_environments gem ON ds.gateway_id = gem.gateway_id").
 			Where("gem.environment_id = ? AND ds.status = ?",
@@ -171,18 +172,18 @@ func (r *CatalogRepo) ListLLMProviders(filters *gwmodels.CatalogListFilters) ([]
 	query := r.db.
 		Select(`
 			a.id AS uuid, a.handle, a.name, a.version, a.kind, a.in_catalog, a.created_at,
-			mod_ai_gateway_llm_providers.description, mod_ai_gateway_llm_providers.created_by, mod_ai_gateway_llm_providers.status,
-			mod_ai_gateway_llm_providers.configuration, mod_ai_gateway_llm_providers.model_list,
-			a.org_id AS organization_name
+			mod_ai_gateway_llm_providers.created_by, mod_ai_gateway_llm_providers.context, mod_ai_gateway_llm_providers.vhost,
+			mod_ai_gateway_llm_providers.security, mod_ai_gateway_llm_providers.rate_limiting,
+			mod_ai_gateway_llm_providers.policies, a.org_id AS organization_name
 		`).
 		Table("mod_ai_gateway_llm_providers").
-		Joins("JOIN mod_ai_gateway_artifacts a ON mod_ai_gateway_llm_providers.id = a.id").
+		Joins("JOIN mod_ai_gateway_artifacts a ON mod_ai_gateway_llm_providers.provider_id = a.id").
 		Where("a.org_id = ? AND a.kind = ? AND a.in_catalog = ?",
 			filters.OrganizationName, gwmodels.KindLLMProvider, true)
 
 	if filters.HasEnvironmentFilter() {
 		query = query.
-			Joins("JOIN mod_ai_gateway_artifact_gateway_status ds ON mod_ai_gateway_llm_providers.id = ds.artifact_id AND ds.org_id = a.org_id").
+			Joins("JOIN mod_ai_gateway_artifact_gateway_status ds ON mod_ai_gateway_llm_providers.provider_id = ds.artifact_id AND ds.org_id = a.org_id").
 			Joins("JOIN mod_ai_gateway_gateways g ON ds.gateway_id = g.id").
 			Joins("JOIN mod_ai_gateway_gateway_environments gem ON ds.gateway_id = gem.gateway_id").
 			Where("gem.environment_id = ? AND ds.status = ?",
@@ -214,11 +215,12 @@ func (r *CatalogRepo) ListLLMProviders(filters *gwmodels.CatalogListFilters) ([]
 		Kind             string
 		InCatalog        bool
 		CreatedAt        time.Time
-		Description      string
-		CreatedBy        string
-		Status           string
-		Configuration    string // Full JSON configuration
-		ModelList        string // Full JSON model list
+		CreatedBy        *string
+		Context          *string
+		VHost            *string `gorm:"column:vhost"`
+		Security         *string
+		RateLimiting     *string
+		Policies         *string
 		OrganizationName string
 	}
 
@@ -241,71 +243,54 @@ func (r *CatalogRepo) ListLLMProviders(filters *gwmodels.CatalogListFilters) ([]
 		}
 
 		entry := gwmodels.CatalogLLMProviderEntry{
-			UUID:        providerUUID,
-			Handle:      row.Handle,
-			Name:        row.Name,
-			Version:     row.Version,
-			Kind:        row.Kind,
-			InCatalog:   row.InCatalog,
-			CreatedAt:   row.CreatedAt,
-			Description: row.Description,
-			CreatedBy:   row.CreatedBy,
-			Status:      row.Status,
-			Policies:    make([]string, 0),
+			UUID:      providerUUID,
+			Handle:    row.Handle,
+			Name:      row.Name,
+			Version:   row.Version,
+			Kind:      row.Kind,
+			InCatalog: row.InCatalog,
+			CreatedAt: row.CreatedAt,
+			Status:    gwmodels.StatusCreated,
+			Context:   row.Context,
+			VHost:     row.VHost,
+			Policies:  make([]string, 0),
+		}
+		if row.CreatedBy != nil {
+			entry.CreatedBy = *row.CreatedBy
 		}
 
-		// Parse FULL configuration JSON and populate ALL fields
-		if row.Configuration != "" {
-			var config gwmodels.LLMProviderConfig
-			if err := json.Unmarshal([]byte(row.Configuration), &config); err == nil {
-				// Basic configuration
-				entry.Template = config.Template
-				entry.Context = config.Context
-				entry.VHost = config.VHost
-
-				// Security summary
-				if config.Security != nil {
-					enabled := config.Security.Enabled != nil && *config.Security.Enabled
-					apiKeyEnabled := config.Security.APIKey != nil && config.Security.APIKey.Enabled != nil && *config.Security.APIKey.Enabled
-					entry.Security = &gwmodels.SecuritySummary{
-						Enabled:       &enabled,
-						APIKeyEnabled: &apiKeyEnabled,
-					}
-					if config.Security.APIKey != nil && config.Security.APIKey.In != "" {
-						apiKeyIn := config.Security.APIKey.In
-						entry.Security.APIKeyIn = &apiKeyIn
-					}
-				}
-
-				// Rate limiting summary
-				if config.RateLimiting != nil {
-					entry.RateLimiting = &gwmodels.RateLimitingSummary{}
-
-					if config.RateLimiting.ProviderLevel != nil {
-						entry.RateLimiting.ProviderLevel = extractRateLimitingScopeFromConfig(config.RateLimiting.ProviderLevel)
-					}
-
-					if config.RateLimiting.ConsumerLevel != nil {
-						entry.RateLimiting.ConsumerLevel = extractRateLimitingScopeFromConfig(config.RateLimiting.ConsumerLevel)
-					}
-				}
-
-				// Policy names
-				if len(config.Policies) > 0 {
-					policyNames := make([]string, 0, len(config.Policies))
-					for _, p := range config.Policies {
-						policyNames = append(policyNames, p.Name)
-					}
-					entry.Policies = policyNames
-				}
+		// Security summary
+		var security *gwmodels.SecurityConfig
+		if row.Security != nil && json.Unmarshal([]byte(*row.Security), &security) == nil && security != nil {
+			enabled := security.Enabled != nil && *security.Enabled
+			apiKeyEnabled := security.APIKey != nil && security.APIKey.Enabled != nil && *security.APIKey.Enabled
+			entry.Security = &gwmodels.SecuritySummary{
+				Enabled:       &enabled,
+				APIKeyEnabled: &apiKeyEnabled,
+			}
+			if security.APIKey != nil && security.APIKey.In != "" {
+				apiKeyIn := security.APIKey.In
+				entry.Security.APIKeyIn = &apiKeyIn
 			}
 		}
 
-		// Parse model list JSON
-		if row.ModelList != "" {
-			var modelProviders []gwmodels.LLMModelProvider
-			if err := json.Unmarshal([]byte(row.ModelList), &modelProviders); err == nil {
-				entry.ModelProviders = modelProviders
+		// Rate limiting summary
+		var rateLimiting *gwmodels.LLMRateLimitingConfig
+		if row.RateLimiting != nil && json.Unmarshal([]byte(*row.RateLimiting), &rateLimiting) == nil && rateLimiting != nil {
+			entry.RateLimiting = &gwmodels.RateLimitingSummary{}
+			if rateLimiting.ProviderLevel != nil {
+				entry.RateLimiting.ProviderLevel = extractRateLimitingScopeFromConfig(rateLimiting.ProviderLevel)
+			}
+			if rateLimiting.ConsumerLevel != nil {
+				entry.RateLimiting.ConsumerLevel = extractRateLimitingScopeFromConfig(rateLimiting.ConsumerLevel)
+			}
+		}
+
+		// Policy names
+		var policies []gwmodels.LLMPolicy
+		if row.Policies != nil && json.Unmarshal([]byte(*row.Policies), &policies) == nil {
+			for _, p := range policies {
+				entry.Policies = append(entry.Policies, p.Name)
 			}
 		}
 

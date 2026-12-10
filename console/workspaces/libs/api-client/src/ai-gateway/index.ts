@@ -17,13 +17,15 @@
  */
 
 export * from "./apis/gateways";
-export * from "./apis/llm-providers";
+export * from "./apis/llm-provider-gateway";
+export * from "./apis/llm-proxies";
 export * from "./apis/mcp-proxies";
 export * from "./apis/mcp-proxy-scopes";
 export * from "./apis/agent-mcp-proxies";
 export * from "./apis/agent-api-keys";
 export * from "./hooks/gateways";
-export * from "./hooks/llm-providers";
+export * from "./hooks/llm-provider-gateway";
+export * from "./hooks/llm-proxies";
 export * from "./hooks/mcp-proxies";
 export * from "./hooks/mcp-proxy-scopes";
 export * from "./hooks/agent-mcp-proxies";

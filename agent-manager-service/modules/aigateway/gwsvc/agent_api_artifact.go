@@ -54,12 +54,17 @@ func agentEnvAPIArtifact(
 }
 
 // ensureAgentEnvAPIArtifact reads or creates the agent's API artifact of the given kind for the environment through
-// db, which may be the caller's transaction. An existing artifact of another kind is an error.
+// db, which may be the caller's transaction. An existing artifact of another kind is an error. A new artifact records
+// agentID, the agent's id, which its teardown finds it by.
 func ensureAgentEnvAPIArtifact(
 	db *gorm.DB,
 	artifactRepo gwrepo.ArtifactRepository,
-	ouID, projectName, agentName, environmentID, kind string,
+	ouID, agentID, projectName, agentName, environmentID, kind string,
 ) (*gwmodels.Artifact, error) {
+	agentUUID, err := uuid.Parse(agentID)
+	if err != nil {
+		return nil, fmt.Errorf("invalid agent id %q: %w", agentID, err)
+	}
 	artifactRepo = artifactRepo.WithTx(db)
 	handle := agentEnvAPIArtifactHandle(projectName, agentName, environmentID)
 	artifact, err := artifactRepo.GetByHandle(handle, ouID)
@@ -72,16 +77,30 @@ func ensureAgentEnvAPIArtifact(
 
 	artifactUUID := uuid.Must(uuid.NewV7())
 	artifact = &gwmodels.Artifact{
-		UUID:    artifactUUID,
-		Handle:  handle,
-		Name:    fmt.Sprintf("%s-%s-api-%s", agentName, environmentID, artifactUUID.String()[:8]),
-		Version: "v1.0",
-		Kind:    kind,
-		OUID:    ouID,
+		UUID:      artifactUUID,
+		Handle:    handle,
+		Name:      fmt.Sprintf("%s-%s-api-%s", agentName, environmentID, artifactUUID.String()[:8]),
+		Version:   "v1.0",
+		Kind:      kind,
+		OUID:      ouID,
+		AgentUUID: &agentUUID,
 	}
 	// A savepoint inside a caller's transaction, so losing the insert race does not abort it.
 	err = db.Transaction(func(tx *gorm.DB) error {
-		return artifactRepo.Create(tx, artifact)
+		if err := artifactRepo.Create(tx, artifact); err != nil {
+			return err
+		}
+		// Handles are unique per kind only, so an artifact of the agent's other kind under the handle, created
+		// meanwhile, is refused here: the savepoint rolls this one back and the winner is read below.
+		var others int64
+		if err := tx.Model(&gwmodels.Artifact{}).Where("org_id = ? AND handle = ? AND kind IN ? AND id <> ?",
+			ouID, handle, gwmodels.AgentArtifactKinds, artifactUUID).Count(&others).Error; err != nil {
+			return err
+		}
+		if others > 0 {
+			return fmt.Errorf("agent API artifact handle %q exists with another kind", handle)
+		}
+		return nil
 	})
 	if err != nil {
 		existing, getErr := artifactRepo.GetByHandle(handle, ouID)
@@ -98,10 +117,10 @@ func ensureAgentEnvAPIArtifact(
 func ensureExposedAgentEnvAPIArtifact(
 	db *gorm.DB,
 	artifactRepo gwrepo.ArtifactRepository,
-	ouID, projectName, agentName, environmentID string,
+	ouID, agentID, projectName, agentName, environmentID string,
 	shape agentGatewayShape,
 ) (*gwmodels.Artifact, error) {
-	return ensureAgentEnvAPIArtifact(db, artifactRepo, ouID, projectName, agentName, environmentID, shape.ArtifactKind)
+	return ensureAgentEnvAPIArtifact(db, artifactRepo, ouID, agentID, projectName, agentName, environmentID, shape.ArtifactKind)
 }
 
 func requireArtifactKind(artifact *gwmodels.Artifact, kind string) (*gwmodels.Artifact, error) {

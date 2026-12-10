@@ -59,20 +59,16 @@ var resourceDirs = []string{"bootstrap", "users"}
 // others can derive scope lists from them.
 var resourceServerTrees = []string{"60-amp-resource-server.yaml", "60-mcp-resource-servers.yaml"}
 
-// WriteThunder writes ThunderID's deployment.yaml, its gate and console config.js, the AMP bootstrap
-// resources under bootstrap/, one resource per additional user under users/, and BootstrapStamp into
-// dir. Files of an earlier run that this one did not write are removed from bootstrap/ and users/.
+// WriteThunder writes Agent Manager's bootstrap resources for ThunderID under bootstrap/, one resource per
+// additional user under users/, and BootstrapStamp into dir. Files of an earlier run that this one did not
+// write are removed from bootstrap/ and users/. ThunderID's own configuration is its deployment's.
 func WriteThunder(cfg *ThunderConfig, dir string) error {
-	o, err := parseOwner("THUNDER_FILE_OWNER")
-	if err != nil {
-		return err
-	}
 	files, err := RenderThunder(cfg)
 	if err != nil {
 		return err
 	}
 	for _, sub := range resourceDirs {
-		if err := initfiles.ChownDir(filepath.Join(dir, sub), o); err != nil {
+		if err := os.MkdirAll(filepath.Join(dir, sub), 0o755); err != nil {
 			return err
 		}
 	}
@@ -84,12 +80,8 @@ func WriteThunder(cfg *ThunderConfig, dir string) error {
 	stamp := sha256.New()
 	for _, name := range names {
 		// Bootstrap documents carry client secrets and user passwords.
-		mode := os.FileMode(0o644)
-		if path.Dir(name) != "." {
-			mode = 0o600
-			_, _ = fmt.Fprintf(stamp, "%s\n%s\n", name, files[name]) // a hash never fails to write
-		}
-		if err := initfiles.WriteFile(filepath.Join(dir, name), files[name], mode, o); err != nil {
+		_, _ = fmt.Fprintf(stamp, "%s\n%s\n", name, files[name]) // a hash never fails to write
+		if err := initfiles.WriteFile(filepath.Join(dir, name), files[name], 0o600, nil); err != nil {
 			return fmt.Errorf("write %s: %w", name, err)
 		}
 	}
@@ -106,10 +98,10 @@ func WriteThunder(cfg *ThunderConfig, dir string) error {
 			}
 		}
 	}
-	return initfiles.WriteFile(filepath.Join(dir, BootstrapStamp), []byte(hex.EncodeToString(stamp.Sum(nil))+"\n"), 0o644, o)
+	return initfiles.WriteFile(filepath.Join(dir, BootstrapStamp), []byte(hex.EncodeToString(stamp.Sum(nil))+"\n"), 0o644, nil)
 }
 
-// RenderThunder renders every ThunderID file, keyed by its path relative to the output directory.
+// RenderThunder renders every bootstrap resource, keyed by its path relative to the output directory.
 func RenderThunder(cfg *ThunderConfig) (map[string][]byte, error) {
 	r := &thunderRenderer{cfg: cfg, trees: map[string][]string{}}
 	out := map[string][]byte{}
@@ -139,11 +131,10 @@ func RenderThunder(cfg *ThunderConfig) (map[string][]byte, error) {
 		if strings.HasPrefix(rel, "users/") {
 			return nil
 		}
-		rel = strings.Replace(rel, "conf/", "", 1)
 		if _, done := out[rel]; done {
 			return nil
 		}
-		content, err := r.render(strings.TrimPrefix(p, thunderTemplates+"/"))
+		content, err := r.render(rel)
 		if err != nil {
 			return err
 		}

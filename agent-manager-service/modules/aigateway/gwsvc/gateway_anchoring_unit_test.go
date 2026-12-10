@@ -278,7 +278,7 @@ func newPinnedSaveFixture(t *testing.T, gatewaysInTx func(selfHosted, managed *g
 	}
 	withMCPCore(f.svc)
 	f.svc.kind.gatewayRepo, f.svc.kind.deploymentRepo = f.svc.gatewayRepo, f.svc.deploymentRepo
-	f.pinned = pinExemptGateways([]gwmodels.MCPProxyEndpointDTO{privateUpstreamEndpoint("")},
+	f.pinned = pinExemptGateways([]gwmodels.MCPProxyEndpointDTO{endpointBoundToGateway("")},
 		map[string]uuid.UUID{testMCPEnvUUID: f.selfHosted.UUID})
 	return f
 }
@@ -317,11 +317,11 @@ func TestMCPSave_PinnedExemptGatewayGoneIsA400WhateverTheEnvironmentUUIDSpelling
 	f := newPinnedSaveFixture(t, func(_, managed *gwmodels.Gateway) []*gwmodels.Gateway {
 		return []*gwmodels.Gateway{managed}
 	})
-	endpoint := privateUpstreamEndpoint(f.selfHosted.UUID.String())
+	endpoint := endpointBoundToGateway(f.selfHosted.UUID.String())
 	endpoint.Environments[0].EnvironmentUUID = strings.ToUpper(testMCPEnvUUID)
 	endpoints := []gwmodels.MCPProxyEndpointDTO{endpoint}
 	validation := placementService(gatewayFixtureRepo(t, testMCPEnvUUID, []*gwmodels.Gateway{f.selfHosted}), nil)
-	exempt, err := validation.validateMCPEndpointPlacement(context.Background(), "org", uuid.Nil, endpoints, nil)
+	exempt, err := validation.validateMCPEndpointPlacement(context.Background(), "org", uuid.Nil, privateMCPUpstream, endpoints, nil)
 	require.NoError(t, err)
 	f.pinned = pinExemptGateways(endpoints, exempt)
 

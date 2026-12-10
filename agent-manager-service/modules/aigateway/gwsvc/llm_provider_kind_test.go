@@ -27,8 +27,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/db"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
@@ -39,114 +41,129 @@ import (
 type providerFixture struct {
 	sync       *syncFixture
 	hub        *recordingEventHub
+	core       *gwtest.Core
 	providers  *LLMProviderService
 	deployment *LLMProviderDeploymentService
 }
 
 func newProviderFixture(t *testing.T) *providerFixture {
 	t.Helper()
-	f := &providerFixture{sync: newSyncFixture(t), hub: &recordingEventHub{}}
+	f := &providerFixture{sync: newSyncFixture(t), hub: &recordingEventHub{}, core: &gwtest.Core{}}
 	gormDB := db.GetDB()
-	core := reconcile.NewCore(gormDB, f.sync.repo, f.hub, reconcile.Kinds{NewLLMProviderKind(gormDB)}, reconcile.Config{},
+	core := reconcile.NewCore(gormDB, f.sync.repo, f.hub, reconcile.Kinds{NewLLMProviderKind(gormDB, f.core)}, reconcile.Config{},
 		slog.New(slog.DiscardHandler))
 	gateways := gwrepo.NewGatewayRepo(gormDB)
-	providerRepo := gwrepo.NewLLMProviderRepo(gormDB, gwtest.NewSecrets())
-	f.deployment = NewLLMProviderDeploymentService(NewTxRunner(gormDB), f.sync.repo, providerRepo, nil, gateways, nil, core)
-	templates := NewLLMTemplateStore()
-	templates.Load([]*gwmodels.LLMProviderTemplate{{Handle: "openai"}})
-	f.providers = NewLLMProviderService(gormDB, providerRepo, gwrepo.NewLLMProviderTemplateRepo(gormDB),
-		templates, nil, nil, gateways, f.sync.repo, nil, nil)
+	providerRepo := gwrepo.NewLLMProviderRepo(gormDB, f.core)
+	f.deployment = NewLLMProviderDeploymentService(NewTxRunner(gormDB), f.sync.repo, providerRepo, gateways, nil, core)
+	f.providers = NewLLMProviderService(gormDB, providerRepo, nil, nil, gateways, f.sync.repo, nil, nil)
 	return f
 }
 
+// newProvider gives the core a provider with the golden provider's gateway config, which the gateway keeps no config
+// of yet, and returns it as the gateway reads it.
 func (f *providerFixture) newProvider(t *testing.T) *gwmodels.LLMProvider {
 	t.Helper()
-	provider := goldenProvider()
-	provider.UUID = uuid.Nil
-	provider.Configuration.Handle = "p-" + uuid.NewString()[:8]
-	provider.Configuration.Upstream.Main.Auth = nil
+	golden := goldenProvider()
+	handle := "p-" + uuid.NewString()[:8]
+	id := uuid.Must(uuid.NewV7())
+	f.core.AddLLMProvider(f.sync.ouID, modkit.LLMProvider{
+		ID: id.String(), Handle: handle, DisplayName: "Provider " + handle, Template: "openai",
+		Main: &modkit.Upstream{URL: "https://api.openai.com/v1", AuthType: "api-key", AuthHeader: "Authorization"},
+	}, "Bearer sk-test")
 	t.Cleanup(func() {
-		db.GetDB().Exec(`DELETE FROM mod_ai_gateway_artifacts WHERE handle = ? AND org_id = ?`, provider.Configuration.Handle, f.sync.ouID)
+		db.GetDB().Exec(`DELETE FROM mod_ai_gateway_artifacts WHERE id = ?`, id)
+		db.GetDB().Exec(`DELETE FROM mod_ai_gateway_llm_provider_teardowns WHERE provider_id = ?`, id)
 	})
+	provider, err := f.providers.Get(context.Background(), id.String(), f.sync.ouID)
+	require.NoError(t, err)
+	golden.Configuration.Handle, golden.Configuration.Name = provider.Configuration.Handle, provider.Configuration.Name
+	golden.Configuration.Upstream = provider.Configuration.Upstream
+	provider.Configuration = golden.Configuration
 	return provider
 }
 
-func (f *providerFixture) artifactCount(t *testing.T, handle string) int64 {
+func (f *providerFixture) artifactCount(t *testing.T, id uuid.UUID) int64 {
 	t.Helper()
 	var n int64
-	require.NoError(t, db.GetDB().Table("mod_ai_gateway_artifacts").Where("handle = ? AND org_id = ?", handle, f.sync.ouID).Count(&n).Error)
+	require.NoError(t, db.GetDB().Table("mod_ai_gateway_artifacts").Where("id = ? AND org_id = ?", id, f.sync.ouID).Count(&n).Error)
 	return n
 }
 
-func TestCreateAndDeployCommitsTheProviderWithItsDeployment(t *testing.T) {
+// Saving a provider's gateway config with a gateway deploys it there; the deployment holds the gateway config
+// only.
+func TestGatewayConfigSaveDeploysTheProvider(t *testing.T) {
 	f := newProviderFixture(t)
 	provider := f.newProvider(t)
 
-	got, err := f.providers.CreateAndDeploy(context.Background(), f.sync.ouID, "me", provider,
+	got, err := f.providers.UpdateAndSync(context.Background(), provider.UUID.String(), f.sync.ouID, provider,
 		[]string{f.sync.gateway.String()}, f.deployment)
 
 	require.NoError(t, err)
 	require.Len(t, got.Deployments, 1)
 	assert.True(t, got.Deployments[0].Success)
+	assert.Equal(t, int64(1), f.artifactCount(t, provider.UUID))
 	p := gwmodels.Placement{
-		ArtifactRef: gwmodels.ArtifactRef{OUID: f.sync.ouID, ArtifactUUID: got.Provider.UUID, Kind: gwmodels.KindLLMProvider},
+		ArtifactRef: gwmodels.ArtifactRef{OUID: f.sync.ouID, ArtifactUUID: provider.UUID, Kind: gwmodels.KindLLMProvider},
 		GatewayUUID: f.sync.gateway,
 	}
 	row, err := f.sync.repo.GetStatusRecord(context.Background(), p)
 	require.NoError(t, err)
 	require.NotNil(t, row)
 	assert.Equal(t, gwmodels.DeploymentStatusDeploying, row.Status)
-	pulled, err := f.sync.repo.GetPullable(context.Background(), f.sync.ouID, got.Provider.UUID, f.sync.gateway.String())
+	pulled, err := f.sync.repo.GetPullable(context.Background(), f.sync.ouID, provider.UUID, f.sync.gateway.String())
 	require.NoError(t, err)
 	assert.Contains(t, string(pulled.Content), "name: "+provider.Configuration.Handle)
+	assert.NotContains(t, string(pulled.Content), "upstream:", "the deployment keeps the gateway config only")
 	require.Len(t, f.hub.published, 1)
 	assert.Equal(t, "llmprovider.deployed", string(f.hub.published[0].EventType))
 }
 
-// A provider no gateway can take is rolled back with its deployments: the transaction replaces the old
-// delete-on-total-failure.
-func TestCreateAndDeployRollsBackAProviderThatCannotRender(t *testing.T) {
+// A deleted provider's finalize hook removes its artifact and records its gateways; the teardown sends the delete
+// event there and removes itself.
+func TestProviderTeardownDropsItFromItsGateways(t *testing.T) {
 	f := newProviderFixture(t)
 	provider := f.newProvider(t)
-	provider.Configuration.RateLimiting.ProviderLevel.Global.Token.Reset.Unit = "fortnight"
-
-	_, err := f.providers.CreateAndDeploy(context.Background(), f.sync.ouID, "me", provider,
-		[]string{f.sync.gateway.String()}, f.deployment)
-
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "all 1 gateway deployments failed")
-	assert.Zero(t, f.artifactCount(t, provider.Configuration.Handle), "nothing of the provider is committed")
-	assert.Empty(t, f.hub.published)
-}
-
-func TestDeleteProviderSendsItsDeleteEventInTheDeletingTransaction(t *testing.T) {
-	f := newProviderFixture(t)
-	provider := f.newProvider(t)
-	got, err := f.providers.CreateAndDeploy(context.Background(), f.sync.ouID, "me", provider,
+	_, err := f.providers.UpdateAndSync(context.Background(), provider.UUID.String(), f.sync.ouID, provider,
 		[]string{f.sync.gateway.String()}, f.deployment)
 	require.NoError(t, err)
 
-	require.NoError(t, f.providers.Delete(context.Background(), got.Provider.UUID.String(), f.sync.ouID, f.deployment))
+	require.NoError(t, db.GetDB().Transaction(func(tx *gorm.DB) error {
+		return RecordLLMProviderTeardown(context.Background(), tx, f.sync.ouID, provider.UUID.String())
+	}))
+	assert.Zero(t, f.artifactCount(t, provider.UUID), "the finalize hook removes the artifact")
 
-	assert.Zero(t, f.artifactCount(t, provider.Configuration.Handle))
+	require.NoError(t, f.deployment.TeardownLLMProvider(context.Background(), provider.UUID.String()))
 	last := f.hub.published[len(f.hub.published)-1]
 	assert.Equal(t, "llmprovider.deleted", string(last.EventType))
 	assert.Equal(t, f.sync.gateway.String(), last.GatewayID)
-	assert.Equal(t, got.Provider.UUID.String(), last.EntityID)
+	assert.Equal(t, provider.UUID.String(), last.EntityID)
+	var left int64
+	require.NoError(t, db.GetDB().Model(&LLMProviderTeardown{}).Where("provider_id = ?", provider.UUID).Count(&left).Error)
+	assert.Zero(t, left, "a done teardown is removed")
+	require.NoError(t, f.deployment.TeardownLLMProvider(context.Background(), provider.UUID.String()), "a redelivery is a no-op")
 }
 
-// A delete reaches every active gateway of the org, not just the gateways the artifact's rows name: an artifact
-// left with no rows (a switch to direct under an older release deleted them) is still dropped everywhere. The
-// events go in gateway order.
-func TestDeleteReachesEveryActiveGatewayOfTheOrg(t *testing.T) {
+// A teardown reaches every active gateway of the org, not just the gateways the artifact's rows name. The events go
+// in gateway order. A provider the gateway kept no config of has nothing to tear down.
+func TestTeardownReachesEveryActiveGatewayOfTheOrg(t *testing.T) {
 	f := newProviderFixture(t)
 	other := f.sync.seedGateway(t, f.sync.ouID)
 	inactive := f.sync.seedGateway(t, f.sync.ouID)
 	require.NoError(t, db.GetDB().Exec(`UPDATE mod_ai_gateway_gateways SET is_active = FALSE WHERE id = ?`, inactive).Error)
-	created, err := f.providers.Create(context.Background(), f.sync.ouID, "me", f.newProvider(t))
+	provider := f.newProvider(t)
+	_, err := f.providers.SaveGatewayConfig(context.Background(), provider.UUID.String(), f.sync.ouID, provider)
 	require.NoError(t, err)
+	unconfigured := f.newProvider(t)
 
-	require.NoError(t, f.providers.Delete(context.Background(), created.UUID.String(), f.sync.ouID, f.deployment))
+	require.NoError(t, db.GetDB().Transaction(func(tx *gorm.DB) error {
+		if err := RecordLLMProviderTeardown(context.Background(), tx, f.sync.ouID, unconfigured.UUID.String()); err != nil {
+			return err
+		}
+		return RecordLLMProviderTeardown(context.Background(), tx, f.sync.ouID, provider.UUID.String())
+	}))
+	require.NoError(t, f.deployment.TeardownLLMProvider(context.Background(), unconfigured.UUID.String()))
+	assert.Empty(t, f.hub.published, "nothing to tear down")
+	require.NoError(t, f.deployment.TeardownLLMProvider(context.Background(), provider.UUID.String()))
 
 	var addressed []string
 	for _, evt := range f.hub.published {
@@ -156,4 +173,33 @@ func TestDeleteReachesEveryActiveGatewayOfTheOrg(t *testing.T) {
 	want := []string{f.sync.gateway.String(), other.String()}
 	slices.Sort(want)
 	assert.Equal(t, want, addressed)
+}
+
+// queuedProviderKind is the provider kind left to the worker, so the reason a redeploy is owed stays on the row.
+type queuedProviderKind struct{ *LLMProviderKind }
+
+func (queuedProviderKind) RendersInline() bool { return false }
+
+// A provider change redeploys it with a reason that holds whatever changed, not only its upstream.
+func TestProviderChangeOwesARedeployWithItsReason(t *testing.T) {
+	f := newProviderFixture(t)
+	provider := f.newProvider(t)
+	_, err := f.providers.UpdateAndSync(context.Background(), provider.UUID.String(), f.sync.ouID, provider,
+		[]string{f.sync.gateway.String()}, f.deployment)
+	require.NoError(t, err)
+
+	gormDB := db.GetDB()
+	queued := reconcile.NewCore(gormDB, f.sync.repo, f.hub,
+		reconcile.Kinds{queuedProviderKind{NewLLMProviderKind(gormDB, f.core)}}, reconcile.Config{}, slog.New(slog.DiscardHandler))
+	redeploy := NewLLMProviderDeploymentService(NewTxRunner(gormDB), f.sync.repo, gwrepo.NewLLMProviderRepo(gormDB, f.core),
+		gwrepo.NewGatewayRepo(gormDB), nil, queued)
+	require.NoError(t, redeploy.RedeployLLMProvider(context.Background(), f.sync.ouID, provider.UUID.String()))
+
+	row, err := f.sync.repo.GetStatusRecord(context.Background(), gwmodels.Placement{
+		ArtifactRef: gwmodels.ArtifactRef{OUID: f.sync.ouID, ArtifactUUID: provider.UUID, Kind: gwmodels.KindLLMProvider},
+		GatewayUUID: f.sync.gateway,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, row)
+	assert.Equal(t, "the LLM provider changed", row.RenderReason)
 }

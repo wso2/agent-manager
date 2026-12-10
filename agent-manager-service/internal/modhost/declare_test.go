@@ -67,7 +67,7 @@ func TestOffModuleDeclarationsAreRegistered(t *testing.T) {
 
 // A module's delete hooks run whether it is on or off: they need only the
 // database, so turning a module off never skips its "in use" check or leaves
-// its rows behind. They run for deletes only.
+// its rows behind.
 func TestDeleteHooksRunWhileModuleOff(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -86,25 +86,21 @@ func TestDeleteHooksRunWhileModuleOff(t *testing.T) {
 
 	err := g.Transaction(func(tx *gorm.DB) error {
 		return h.Begin(ctx, modkit.ResourceProject).Run(ctx, tx, modkit.Finalize,
-			modkit.HookRequest{Action: modkit.ActionDelete, ID: "p1"}, nil)
+			modkit.HookRequest{Action: modkit.ActionDelete, ID: "p1"})
 	})
 	var me *modkit.Error
 	require.True(t, errors.As(err, &me), "the off module's project hook refused: %v", err)
 	assert.Equal(t, http.StatusConflict, me.Status)
 
-	for _, action := range []string{modkit.ActionCreate, modkit.ActionDelete} {
-		require.NoError(t, g.Transaction(func(tx *gorm.DB) error {
-			return h.Begin(ctx, modkit.ResourceAgent).Run(ctx, tx, modkit.Validate,
-				modkit.HookRequest{Action: action, ID: "a1"}, nil)
-		}))
-	}
-	assert.Equal(t, []string{modkit.ActionDelete}, validated, "a delete hook runs for deletes only")
+	require.NoError(t, h.Begin(ctx, modkit.ResourceAgent).Run(ctx, nil, modkit.Validate,
+		modkit.HookRequest{Action: modkit.ActionDelete, ID: "a1"}))
+	assert.Equal(t, []string{modkit.ActionDelete}, validated, "the off module's agent hook ran")
 }
 
 func TestDeleteHooksRejectOtherPhases(t *testing.T) {
 	for name, register := range map[string]func(h modkit.Hooks){
 		"validate on a project": func(h modkit.Hooks) { h.OnDelete(modkit.ResourceProject, modkit.Validate, nopHook) },
-		"apply":                 func(h modkit.Hooks) { h.OnDelete(modkit.ResourceAgent, modkit.Apply, nopHook) },
+		"unknown phase":         func(h modkit.Hooks) { h.OnDelete(modkit.ResourceAgent, "apply", nopHook) },
 		"unknown resource":      func(h modkit.Hooks) { h.OnDelete("widget", modkit.Finalize, nopHook) },
 		"nil hook":              func(h modkit.Hooks) { h.OnDelete(modkit.ResourceAgent, modkit.Finalize, nil) },
 	} {

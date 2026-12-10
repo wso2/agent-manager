@@ -169,7 +169,7 @@ func (w *obsWorld) withAgents(t *testing.T) {
 func resolveIDs(t *testing.T, database *gorm.DB, orgID, project, agent string) (string, string) {
 	t.Helper()
 	ctx := modkit.WithOrgID(context.Background(), orgID)
-	core := repositories.NewCoreReadAPI(database)
+	core := repositories.NewCoreReadAPI(database, nil, nil)
 	p, err := core.GetProjectByName(ctx, orgID, project)
 	require.NoError(t, err)
 	a, err := core.GetAgentByName(ctx, orgID, project, agent)
@@ -304,7 +304,7 @@ func TestObservabilityReadTokens(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, code, "another organization's name in the query")
 
 	// A token for an environment reads only that environment, and names it.
-	envs, err := repositories.NewCoreReadAPI(w.db).ListEnvironments(modkit.WithOrgID(ctx, w.a.id), w.a.id)
+	envs, err := repositories.NewCoreReadAPI(w.db, nil, nil).ListEnvironments(modkit.WithOrgID(ctx, w.a.id), w.a.id)
 	require.NoError(t, err)
 	require.NotEmpty(t, envs, "an organization has an environment")
 	code, tok, _ := w.mintReadToken(t, w.a.full, map[string]string{"project": obsProject, "agent": obsAgent, "environment": envs[0].Name})

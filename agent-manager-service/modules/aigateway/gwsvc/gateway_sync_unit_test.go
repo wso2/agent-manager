@@ -23,12 +23,12 @@ import (
 	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwutil"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo/gwrepomocks"
 )
@@ -57,7 +57,7 @@ func TestListGatewayDeploymentsNamesEachArtifactAsTheGatewayStoresIt(t *testing.
 			return []gwmodels.GatewaySyncRow{provider, proxy, mapping, mcpProxy, agent, restAPI}, nil
 		},
 	}
-	svc := newGatewayInternalServiceWithDeployments(repo)
+	svc := newGatewayInternalServiceWithDeployments(t, repo)
 
 	got, err := svc.ListGatewayDeployments(context.Background(), "ou-1", "gw-1")
 	require.NoError(t, err)
@@ -106,7 +106,7 @@ func TestGatewaySyncRoutesAskTheKinds(t *testing.T) {
 			return []gwmodels.GatewaySyncRow{row}, nil
 		},
 	}
-	svc := NewGatewayInternalAPIService(nil, nil, repo, nil, nil, nil, nil, stubGatewayArtifacts{})
+	svc := NewGatewayInternalAPIService(nil, nil, nil, repo, nil, nil, nil, nil, stubGatewayArtifacts{})
 
 	got, err := svc.ListGatewayDeployments(context.Background(), "ou-1", "gw-1")
 
@@ -130,11 +130,17 @@ func TestFetchDeploymentBatch(t *testing.T) {
 	secrets := gwtest.NewSecrets()
 	require.NoError(t, secrets.Put(context.Background(), "ou-1", secretRef, "s3cret"))
 
+	// A provider's deployment holds its gateway config; the pull adds the core's upstream and credential.
 	provider := gwmodels.GatewayDeploymentContent{
 		ArtifactRef:  gwmodels.ArtifactRef{OUID: "ou-1", ArtifactUUID: uuid.New(), Kind: gwmodels.KindLLMProvider, Handle: "provider"},
 		DeploymentID: uuid.New(),
-		Content:      []byte("spec:\n  upstream:\n    auth:\n      header: X-Key\n      secretRef: " + secretRef + "\n"),
+		Content:      []byte("spec:\n  context: /p\n"),
 	}
+	core := &gwtest.Core{}
+	core.AddLLMProvider("ou-1", modkit.LLMProvider{
+		ID: provider.ArtifactUUID.String(), Handle: "provider", DisplayName: "Provider", Template: "openai",
+		Main: &modkit.Upstream{URL: "https://llm.example.com", AuthType: "api-key", AuthHeader: "X-Key"},
+	}, "provider-s3cret")
 	proxy := gwmodels.GatewayDeploymentContent{
 		ArtifactRef:  gwmodels.ArtifactRef{OUID: "ou-1", ArtifactUUID: uuid.New(), Kind: gwmodels.KindLLMProxy, Handle: "proxy-handle"},
 		DeploymentID: uuid.New(),
@@ -159,7 +165,9 @@ func TestFetchDeploymentBatch(t *testing.T) {
 			return []gwmodels.GatewayDeploymentContent{provider, proxy, mcp, restAPI}, nil
 		},
 	}
-	svc := NewGatewayInternalAPIService(nil, nil, repo, nil, nil, nil, secrets, gatewayKinds())
+	// The MCP artifact is no proxy's binding in the scratch database, so it fronts no MCP server.
+	db, _, _ := teardownDB(t)
+	svc := NewGatewayInternalAPIService(db, nil, nil, repo, nil, nil, core, secrets, gatewayKinds())
 
 	got, err := svc.FetchDeploymentBatch(context.Background(), "ou-1", "gw-1", []string{
 		strings.ToUpper(provider.DeploymentID.String()), "", proxy.DeploymentID.String(), "not-a-uuid",
@@ -168,10 +176,12 @@ func TestFetchDeploymentBatch(t *testing.T) {
 	require.NoError(t, err)
 
 	require.Len(t, got, 2, "a deployment whose secret can't be resolved, or of a kind AMS doesn't deploy, is left out")
-	assert.Equal(t, gwutil.BatchDeployment{
-		DeploymentID: provider.DeploymentID.String(), Kind: "LlmProvider", ArtifactID: provider.ArtifactUUID.String(),
-		Content: []byte("spec:\n    upstream:\n        auth:\n            header: X-Key\n            value: s3cret\n"),
-	}, got[0])
+	assert.Equal(t, provider.DeploymentID.String(), got[0].DeploymentID)
+	assert.Equal(t, "LlmProvider", got[0].Kind)
+	assert.Equal(t, provider.ArtifactUUID.String(), got[0].ArtifactID)
+	assert.Equal(t, "spec:\n    context: /p\n    displayName: Provider\n    template: openai\n    upstream:\n        auth:\n"+
+		"            header: X-Key\n            type: api-key\n            value: provider-s3cret\n        url: https://llm.example.com\n",
+		string(got[0].Content))
 	assert.Equal(t, mcp.DeploymentID.String(), got[1].DeploymentID)
 	assert.Equal(t, "Mcp", got[1].Kind)
 	assert.Contains(t, string(got[1].Content), "value: s3cret")
@@ -179,7 +189,7 @@ func TestFetchDeploymentBatch(t *testing.T) {
 }
 
 func TestFetchDeploymentBatchWithNoDeploymentIDs(t *testing.T) {
-	svc := newGatewayInternalServiceWithDeployments(&gwrepomocks.DeploymentRepositoryMock{})
+	svc := newGatewayInternalServiceWithDeployments(t, &gwrepomocks.DeploymentRepositoryMock{})
 
 	got, err := svc.FetchDeploymentBatch(context.Background(), "ou-1", "gw-1", []string{"", "x"})
 
@@ -202,7 +212,7 @@ func TestCheckArtifactsExist(t *testing.T) {
 			return []gwmodels.ArtifactRef{provider, proxy}, nil
 		},
 	}
-	svc := NewGatewayInternalAPIService(nil, nil, nil, artifacts, nil, nil, nil, gatewayKinds())
+	svc := NewGatewayInternalAPIService(nil, nil, nil, nil, artifacts, nil, nil, nil, gatewayKinds())
 
 	got, err := svc.CheckArtifactsExist(context.Background(), "ou-1", []string{
 		strings.ToUpper(provider.ArtifactUUID.String()), provider.ArtifactUUID.String(), "proxy-handle",

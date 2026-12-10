@@ -33,7 +33,7 @@ description: Use when adding, writing or choosing tests for a change in this rep
 ## Rules that catch most mistakes
 
 - **The build tag on line 1 is the tier.** No tag is a unit test and needs no database; `//go:build integration` needs one. Never mock a repository to test the repository.
-- **A new permission breaks `make test-unit`** until it is granted to a role in `rbac/`, advertised in `agent-manager-service/ampinit/templates/thunder/bootstrap/50-amp-api-client.yaml` and `60-amp-resource-server.yaml`, and requested by `ampScopes` in `test/e2e/framework/auth.go`. Fix all four in the same change.
+- **A new permission breaks `make test-unit`** until it is granted to a role in `rbac/`, declared in `agent-manager-service/ampinit/templates/thunder/bootstrap/60-amp-resource-server.yaml`, and requested by `ampScopes` in `test/e2e/framework/auth.go`. The client files (`50-amp-api-client.yaml` and the other client documents) are templated from the resource server's scopes, so don't edit them. Fix all three in the same change.
 - **e2e specs** put the raw call in `test/e2e/operations/<domain>/`, the spec in `tests/<domain>/`, and shared fixtures in `testsetup/`; names use a prefix constant from `test/e2e/framework/shared_agent.go`; shared resources go in `SynchronizedBeforeSuite`.
 - **Live security suites** live in `test/e2e/security/`, not `tests/`.
 - **A spec that needs a model provider key** skips itself when the key is empty: pull requests from forks get no secrets.

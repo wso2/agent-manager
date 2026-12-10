@@ -18,7 +18,6 @@
 
 import { type CatalogLLMProviderEntry } from "@agent-management-platform/types";
 import {
-  useCreateLLMProvider,
   useListCatalogLLMProviders,
   useGetEnvironment,
   useListLLMProviderTemplates,
@@ -26,7 +25,10 @@ import {
 import {
   AddLLMProviderForm,
   buildCreateLLMProviderRequest,
+  buildLLMProviderGatewayConfig,
+  LLMProviderNotDeployedAlert,
   mapLLMProviderTemplatesToCards,
+  useCreateLLMProviderFlow,
   type AddLLMProviderFormValues,
   type GuardrailSelection,
   formatRelativeTime,
@@ -37,6 +39,7 @@ import {
   DrawerContent,
   DrawerHeader,
   DrawerWrapper,
+  useIsUIModuleInstalled,
 } from "@agent-management-platform/views";
 import {
   Alert,
@@ -373,10 +376,15 @@ export function MonitorLLMProviderDrawer({
     setIsCreateFormDirty(false);
     setMode("list");
   }, []);
+  // The provider is created, then deployed with the gateways chosen (a second call): the judge
+  // reaches it through the AI Gateway.
+  const gatewayOn = useIsUIModuleInstalled("ai-gateway") === true;
   const {
-    mutate: createLLMProvider,
-    isPending: isCreatingProvider,
-  } = useCreateLLMProvider();
+    submit: createProvider,
+    retryDeploy,
+    notDeployed,
+    isSubmitting: isCreatingProvider,
+  } = useCreateLLMProviderFlow(orgId ?? "");
 
   const debouncedSetSearch = useMemo(
     () => debounce((value: string) => setDebouncedSearch(value), 250),
@@ -448,25 +456,28 @@ export function MonitorLLMProviderDrawer({
   );
 
   const handleCreateProvider = useCallback(
-    (values: AddLLMProviderFormValues, guardrails: GuardrailSelection[]) => {
+    async (values: AddLLMProviderFormValues, guardrails: GuardrailSelection[]) => {
       if (!orgId) return;
-      const body = buildCreateLLMProviderRequest(
-        values,
-        guardrails,
-        templateCards,
+      const outcome = await createProvider(
+        buildCreateLLMProviderRequest(values, templateCards),
+        gatewayOn ? buildLLMProviderGatewayConfig(values, guardrails) : undefined,
       );
-      createLLMProvider(
-        { params: { orgName: orgId }, body },
-        {
-          onSuccess: (data) => {
-            onProviderChange(data.id);
-            onClose();
-          },
-        },
-      );
+      // A provider that was created but not deployed stays here, with a retry.
+      if (outcome && (outcome.deployed || !gatewayOn || !values.gatewayIds?.length)) {
+        onProviderChange(outcome.provider.id);
+        onClose();
+      }
     },
-    [orgId, templateCards, createLLMProvider, onProviderChange, onClose],
+    [orgId, templateCards, createProvider, gatewayOn, onProviderChange, onClose],
   );
+
+  const handleRetryDeploy = useCallback(async () => {
+    const outcome = await retryDeploy();
+    if (outcome?.deployed) {
+      onProviderChange(outcome.provider.id);
+      onClose();
+    }
+  }, [retryDeploy, onProviderChange, onClose]);
 
   return (
     <DrawerWrapper open={open} onClose={handleDrawerClose} maxWidth={520}>
@@ -599,18 +610,27 @@ export function MonitorLLMProviderDrawer({
               {environmentLabel &&
                 ` This monitor can only use it if it's deployed to a managed gateway in ${environmentLabel}.`}
             </Typography>
-            <AddLLMProviderForm
-              orgId={orgId ?? ""}
-              templates={templateCards}
-              isLoadingTemplates={isLoadingTemplates}
-              isSubmitting={isCreatingProvider}
-              submitLabel="Create & use provider"
-              showAdvancedBasicDetails={false}
-              showGuardrails={false}
-              onCancel={cancelCreate}
-              onDirtyChange={setIsCreateFormDirty}
-              onSubmit={handleCreateProvider}
-            />
+            {notDeployed ? (
+              <LLMProviderNotDeployedAlert
+                notDeployed={notDeployed}
+                onRetry={() => void handleRetryDeploy()}
+                isRetrying={isCreatingProvider}
+              />
+            ) : (
+              <AddLLMProviderForm
+                orgId={orgId ?? ""}
+                templates={templateCards}
+                isLoadingTemplates={isLoadingTemplates}
+                isSubmitting={isCreatingProvider}
+                submitLabel="Create & use provider"
+                showAdvancedBasicDetails={false}
+                showGatewaySettings={gatewayOn}
+                showGuardrails={false}
+                onCancel={cancelCreate}
+                onDirtyChange={setIsCreateFormDirty}
+                onSubmit={(values, guardrails) => void handleCreateProvider(values, guardrails)}
+              />
+            )}
           </Stack>
         )}
       </DrawerContent>

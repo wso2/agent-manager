@@ -18,8 +18,6 @@ package llmprovider
 
 import (
 	"context"
-	"fmt"
-	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -85,13 +83,12 @@ func runList(ctx context.Context, o *ListOptions) error {
 		return render.EmptyList(o.IO, "No LLM providers found.")
 	}
 
-	tp := tableprinter.New(o.IO, "id", "name", "template", "gateways", "created")
+	tp := tableprinter.New(o.IO, "id", "name", "template", "created")
 	cs := o.IO.ColorScheme()
 	for _, p := range resp.JSON200.List {
 		tp.AddField(p.Metadata.Name, tableprinter.WithColor(cs.Bold))
 		tp.AddField(p.Spec.DisplayName)
 		tp.AddField(p.Spec.Template)
-		tp.AddField(placement(p.Status))
 		created := ""
 		if p.Metadata.CreationTimestamp != nil {
 			created = p.Metadata.CreationTimestamp.Format("2006-01-02")
@@ -100,16 +97,4 @@ func runList(ctx context.Context, o *ListOptions) error {
 		tp.EndRow()
 	}
 	return tp.Render()
-}
-
-// placement lists the gateways a provider is on with each one's state, e.g. "edge (DEPLOYED)".
-func placement(status *amsvc.ResourceStatus) string {
-	if status == nil || status.Gateways == nil || len(*status.Gateways) == 0 {
-		return "-"
-	}
-	parts := make([]string, 0, len(*status.Gateways))
-	for _, g := range *status.Gateways {
-		parts = append(parts, fmt.Sprintf("%s (%s)", g.GatewayName, g.Status))
-	}
-	return strings.Join(parts, ", ")
 }

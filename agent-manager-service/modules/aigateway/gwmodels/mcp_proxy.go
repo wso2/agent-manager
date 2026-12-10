@@ -17,6 +17,7 @@
 package gwmodels
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -36,6 +37,8 @@ type MCPProxy struct {
 	ProjectUUID *string `gorm:"column:project_id" json:"projectUuid,omitempty"`
 	// ProjectName is read from the project; it isn't stored on the proxy.
 	ProjectName *string `gorm:"-" json:"projectName,omitempty"`
+	// MCPServerID is the core MCP server an org proxy fronts; nil for a project proxy.
+	MCPServerID *string `gorm:"column:mcp_server_id" json:"mcpServerId,omitempty"`
 
 	Artifact  *Artifact          `gorm:"foreignKey:UUID;references:UUID" json:"artifact,omitempty"`
 	Endpoints []MCPProxyEndpoint `gorm:"foreignKey:MCPProxyUUID;references:UUID" json:"endpoints,omitempty"`
@@ -54,16 +57,20 @@ func (MCPProxy) TableName() string {
 	return "mod_ai_gateway_mcp_proxies"
 }
 
-// AfterFind reads the project name of a project-scoped proxy.
+// AfterFind reads the project name of a project-scoped proxy through the core.
 func (p *MCPProxy) AfterFind(tx *gorm.DB) error {
 	if p.ProjectUUID == nil || p.ProjectName != nil {
 		return nil
 	}
-	var row struct{ Name string }
-	if err := fresh(tx).Table("projects").Select("name").Where("id = ?", *p.ProjectUUID).Take(&row).Error; err != nil {
+	ctx, core, err := coreOf(tx)
+	if err != nil {
 		return err
 	}
-	p.ProjectName = &row.Name
+	project, err := core.GetProject(ctx, p.OrgID, *p.ProjectUUID)
+	if err != nil {
+		return fmt.Errorf("reading project %s of MCP proxy %s: %w", *p.ProjectUUID, p.UUID, err)
+	}
+	p.ProjectName = &project.Name
 	return nil
 }
 
@@ -88,24 +95,21 @@ func (MCPProxyMapping) TableName() string {
 // MCPProxyConfig represents the MCP proxy configuration stored in JSON.
 //
 // The config carries two shapes. On the parent org-level MCPProxy it holds shared
-// metadata only (Name/Version/Context/Vhost/SpecVersion) — per-endpoint deployable
-// config lives on the endpoint rows (MCPProxyEndpoint.Configuration). An agent-scoped
-// MCPProxyMapping is an actual gateway-deployable entity: it populates the flat
-// root-level fields (flattened from the bound endpoint's config by
-// buildAgentMCPConfigProxy). The deployment YAML builder reads only the flat
-// root-level fields.
+// metadata only (Name/Version/Context/Vhost) — per-endpoint gateway settings live on
+// the endpoint rows (MCPProxyEndpoint.Configuration). An (endpoint, environment)
+// artifact or an agent-scoped MCPProxyMapping populates the flat root-level fields
+// (flattened from the bound endpoint's config). The deployment YAML builder reads
+// only the flat root-level fields. A proxy that fronts an MCP server has no Upstream:
+// the gateway's pull adds the server's.
 type MCPProxyConfig struct {
-	Name         string                `json:"name,omitempty"`
-	Version      string                `json:"version,omitempty"`
-	Context      *string               `json:"context,omitempty"`
-	Vhost        *string               `json:"vhost,omitempty"`
-	SpecVersion  string                `json:"specVersion,omitempty"`
-	SpecVersions []string              `json:"specVersions,omitempty"`
-	Upstream     UpstreamConfig        `json:"upstream,omitempty"`
-	Resilience   *Resilience           `json:"resilience,omitempty"`
-	Policies     []MCPPolicy           `json:"policies,omitempty"`
-	Capabilities *MCPProxyCapabilities `json:"capabilities,omitempty"`
-	Security     *SecurityConfig       `json:"security,omitempty"`
+	Name       string          `json:"name,omitempty"`
+	Version    string          `json:"version,omitempty"`
+	Context    *string         `json:"context,omitempty"`
+	Vhost      *string         `json:"vhost,omitempty"`
+	Upstream   UpstreamConfig  `json:"upstream,omitempty"`
+	Resilience *Resilience     `json:"resilience,omitempty"`
+	Policies   []MCPPolicy     `json:"policies,omitempty"`
+	Security   *SecurityConfig `json:"security,omitempty"`
 	// Source records the Integration Platform component endpoint a project-scoped
 	// proxy was published from. Nil for organization-level proxies.
 	Source *MCPProxySource `json:"source,omitempty"`
@@ -184,19 +188,18 @@ func (e *MCPProxyEndpointEnvironment) BeforeCreate(tx *gorm.DB) (err error) {
 	return err
 }
 
-// MCPEndpointConfig is the deployable configuration stored on one endpoint's
-// configuration JSONB. Upstream holds the single backend endpoint (URL + auth) the
-// endpoint proxies. The stable gateway artifact identity for a given (endpoint,
-// environment) deployment no longer lives here — it is on the join row
-// (MCPProxyEndpointEnvironment.ArtifactUUID). Agent MCP configurations do not deploy
-// their own artifacts; they reference the endpoint's per-environment artifact.
+// MCPEndpointConfig is the gateway settings stored on one endpoint's configuration
+// JSON. The upstream, its credential, tools and MCP versions are the core MCP server's
+// the proxy fronts; only a project proxy's binding keeps an Upstream, the address of
+// its source component. The stable gateway artifact identity for a given (endpoint,
+// environment) deployment is on the join row (MCPProxyEndpointEnvironment.ArtifactUUID).
+// Agent MCP configurations do not deploy their own artifacts; they reference the
+// endpoint's per-environment artifact.
 type MCPEndpointConfig struct {
-	Upstream     *UpstreamEndpoint     `json:"upstream,omitempty"`
-	Resilience   *Resilience           `json:"resilience,omitempty"`
-	Policies     []MCPPolicy           `json:"policies,omitempty"`
-	Capabilities *MCPProxyCapabilities `json:"capabilities,omitempty"`
-	SpecVersions []string              `json:"specVersions,omitempty"`
-	Security     *SecurityConfig       `json:"security,omitempty"`
+	Upstream   *UpstreamEndpoint `json:"upstream,omitempty"`
+	Resilience *Resilience       `json:"resilience,omitempty"`
+	Policies   []MCPPolicy       `json:"policies,omitempty"`
+	Security   *SecurityConfig   `json:"security,omitempty"`
 	// ReleaseBindingName is the source component's release binding a project proxy binding was resolved from,
 	// when it was given one. Unset on org proxies.
 	ReleaseBindingName string `json:"releaseBindingName,omitempty"`
@@ -236,29 +239,23 @@ type MCPPolicy struct {
 	Params             map[string]interface{} `json:"params,omitempty" yaml:"params,omitempty"`
 }
 
-// MCPProxyCapabilities contains the MCP server capabilities discovered from the upstream.
-type MCPProxyCapabilities struct {
-	Prompts   *[]map[string]interface{} `json:"prompts,omitempty"`
-	Resources *[]map[string]interface{} `json:"resources,omitempty"`
-	Tools     *[]map[string]interface{} `json:"tools,omitempty"`
-}
-
 // MCPProxyDTO is the request/response body for an MCP proxy.
 type MCPProxyDTO struct {
-	Context        *string               `json:"context,omitempty"`
-	CreatedAt      *time.Time            `json:"createdAt,omitempty"`
-	CreatedBy      *string               `json:"createdBy,omitempty"`
-	Description    *string               `json:"description,omitempty"`
-	Gateways       []string              `json:"gateways,omitempty"`
-	ID             string                `json:"id"`
-	InCatalog      bool                  `json:"inCatalog"`
-	McpSpecVersion *string               `json:"mcpSpecVersion,omitempty"`
-	Name           string                `json:"name"`
-	ProjectName    *string               `json:"projectName,omitempty"`
-	Endpoints      []MCPProxyEndpointDTO `json:"endpoints,omitempty"`
-	UpdatedAt      *time.Time            `json:"updatedAt,omitempty"`
-	Version        string                `json:"version"`
-	Vhost          *string               `json:"vhost,omitempty"`
+	Context     *string    `json:"context,omitempty"`
+	CreatedAt   *time.Time `json:"createdAt,omitempty"`
+	CreatedBy   *string    `json:"createdBy,omitempty"`
+	Description *string    `json:"description,omitempty"`
+	Gateways    []string   `json:"gateways,omitempty"`
+	ID          string     `json:"id"`
+	InCatalog   bool       `json:"inCatalog"`
+	// McpServer is the handle of the core MCP server the proxy fronts; nil for a project proxy.
+	McpServer   *string               `json:"mcpServer,omitempty"`
+	Name        string                `json:"name"`
+	ProjectName *string               `json:"projectName,omitempty"`
+	Endpoints   []MCPProxyEndpointDTO `json:"endpoints,omitempty"`
+	UpdatedAt   *time.Time            `json:"updatedAt,omitempty"`
+	Version     string                `json:"version"`
+	Vhost       *string               `json:"vhost,omitempty"`
 	// SubscriptionPlans are the handles of the plans the proxy offers. On update, leaving it out keeps
 	// the stored list and an empty list offers none.
 	SubscriptionPlans *[]string `json:"subscriptionPlans,omitempty"`
@@ -278,16 +275,13 @@ type MCPGatewayPlacement struct {
 // environment and fills Environments, the stored shape. On read, Gateways lists the gateways
 // the endpoint is placed on and Environments reports each (endpoint, environment) binding.
 type MCPProxyEndpointDTO struct {
-	ID              string                      `json:"id"`
-	Name            string                      `json:"name,omitempty"`
-	Upstream        UpstreamConfig              `json:"upstream"`
-	Resilience      *Resilience                 `json:"resilience,omitempty"`
-	Policies        *[]MCPPolicy                `json:"policies,omitempty"`
-	Capabilities    *MCPProxyCapabilities       `json:"capabilities,omitempty"`
-	McpSpecVersions *[]string                   `json:"mcpSpecVersions,omitempty"`
-	Security        *SecurityConfig             `json:"security,omitempty"`
-	Gateways        []string                    `json:"gateways,omitempty"`
-	Environments    []MCPEndpointEnvironmentDTO `json:"environments,omitempty"`
+	ID           string                      `json:"id"`
+	Name         string                      `json:"name,omitempty"`
+	Resilience   *Resilience                 `json:"resilience,omitempty"`
+	Policies     *[]MCPPolicy                `json:"policies,omitempty"`
+	Security     *SecurityConfig             `json:"security,omitempty"`
+	Gateways     []string                    `json:"gateways,omitempty"`
+	Environments []MCPEndpointEnvironmentDTO `json:"environments,omitempty"`
 }
 
 // MCPEndpointEnvironmentDTO is one endpoint→environment binding. EnvironmentUUID is
@@ -316,17 +310,17 @@ type MCPPolicyAvailableItem struct {
 
 // MCPProxyListItem is the list representation for an MCP proxy.
 type MCPProxyListItem struct {
-	Context        *string    `json:"context,omitempty"`
-	CreatedAt      *time.Time `json:"createdAt,omitempty"`
-	CreatedBy      *string    `json:"createdBy,omitempty"`
-	Description    *string    `json:"description,omitempty"`
-	ID             *string    `json:"id,omitempty"`
-	McpSpecVersion *string    `json:"mcpSpecVersion,omitempty"`
-	Name           *string    `json:"name,omitempty"`
-	ProjectName    *string    `json:"projectName,omitempty"`
-	Status         *string    `json:"status,omitempty"`
-	UpdatedAt      *time.Time `json:"updatedAt,omitempty"`
-	Version        *string    `json:"version,omitempty"`
+	Context     *string    `json:"context,omitempty"`
+	CreatedAt   *time.Time `json:"createdAt,omitempty"`
+	CreatedBy   *string    `json:"createdBy,omitempty"`
+	Description *string    `json:"description,omitempty"`
+	ID          *string    `json:"id,omitempty"`
+	McpServer   *string    `json:"mcpServer,omitempty"`
+	Name        *string    `json:"name,omitempty"`
+	ProjectName *string    `json:"projectName,omitempty"`
+	Status      *string    `json:"status,omitempty"`
+	UpdatedAt   *time.Time `json:"updatedAt,omitempty"`
+	Version     *string    `json:"version,omitempty"`
 }
 
 // MCPProxyListResponse is the response body for listing MCP proxies.
@@ -334,20 +328,4 @@ type MCPProxyListResponse struct {
 	Count      int                `json:"count"`
 	List       []MCPProxyListItem `json:"list"`
 	Pagination PaginationInfo     `json:"pagination"`
-}
-
-// MCPServerInfoFetchRequest is the request body for fetching MCP server details.
-type MCPServerInfoFetchRequest struct {
-	Auth    *UpstreamAuth `json:"auth,omitempty"`
-	ProxyID *string       `json:"proxyId,omitempty"`
-	URL     *string       `json:"url,omitempty"`
-}
-
-// MCPServerInfoFetchResponse contains the MCP server metadata and capabilities.
-type MCPServerInfoFetchResponse struct {
-	Prompts           *[]map[string]interface{} `json:"prompts,omitempty"`
-	Resources         *[]map[string]interface{} `json:"resources,omitempty"`
-	ServerInfo        *map[string]interface{}   `json:"serverInfo,omitempty"`
-	SupportedVersions *[]string                 `json:"supportedVersions,omitempty"`
-	Tools             *[]map[string]interface{} `json:"tools,omitempty"`
 }

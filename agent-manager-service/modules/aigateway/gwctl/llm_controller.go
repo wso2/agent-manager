@@ -29,14 +29,12 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwaudit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwutil"
 
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtrack"
-
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwaudit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconv"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
@@ -47,20 +45,16 @@ import (
 
 // LLMController defines interface for LLM provider HTTP handlers
 type LLMController interface {
-	// Template handlers
-	CreateLLMProviderTemplate(w http.ResponseWriter, r *http.Request)
-	ListLLMProviderTemplates(w http.ResponseWriter, r *http.Request)
-	GetLLMProviderTemplate(w http.ResponseWriter, r *http.Request)
-	UpdateLLMProviderTemplate(w http.ResponseWriter, r *http.Request)
-	DeleteLLMProviderTemplate(w http.ResponseWriter, r *http.Request)
+	// The gateway settings of the core's templates
+	GetLLMProviderTemplateGatewayConfig(w http.ResponseWriter, r *http.Request)
+	UpdateLLMProviderTemplateGatewayConfig(w http.ResponseWriter, r *http.Request)
 
-	// Provider handlers, served as documents
-	CreateLLMProvider(w http.ResponseWriter, r *http.Request)
-	ListLLMProviders(w http.ResponseWriter, r *http.Request)
+	// The gateway settings and placement of the core's providers
+	GetLLMProviderGatewayConfig(w http.ResponseWriter, r *http.Request)
+	UpdateLLMProviderGatewayConfig(w http.ResponseWriter, r *http.Request)
+
+	// The gateway policies a provider can use
 	ListAvailableLLMPolicies(w http.ResponseWriter, r *http.Request)
-	GetLLMProvider(w http.ResponseWriter, r *http.Request)
-	UpdateLLMProvider(w http.ResponseWriter, r *http.Request)
-	DeleteLLMProvider(w http.ResponseWriter, r *http.Request)
 
 	// Proxy handlers
 	CreateLLMProxy(w http.ResponseWriter, r *http.Request)
@@ -74,7 +68,7 @@ type LLMController interface {
 }
 
 type llmController struct {
-	templateService   *gwsvc.LLMProviderTemplateService
+	templateConfigs   *gwsvc.LLMProviderTemplateConfigService
 	providerService   *gwsvc.LLMProviderService
 	proxyService      *gwsvc.LLMProxyService
 	deploymentService *gwsvc.LLMProviderDeploymentService
@@ -88,7 +82,7 @@ type llmController struct {
 
 // NewLLMController creates a new LLM controller
 func NewLLMController(
-	templateService *gwsvc.LLMProviderTemplateService,
+	templateConfigs *gwsvc.LLMProviderTemplateConfigService,
 	providerService *gwsvc.LLMProviderService,
 	proxyService *gwsvc.LLMProxyService,
 	deploymentService *gwsvc.LLMProviderDeploymentService,
@@ -98,7 +92,7 @@ func NewLLMController(
 	permissions *gwsvc.Permissions,
 ) LLMController {
 	return &llmController{
-		templateService:        templateService,
+		templateConfigs:        templateConfigs,
 		providerService:        providerService,
 		proxyService:           proxyService,
 		deploymentService:      deploymentService,
@@ -185,192 +179,206 @@ func (c *llmController) resolveProjectUUID(ctx context.Context, ouID, projectNam
 	return project.ID, nil
 }
 
-// ---- Template Handlers ----
+// ---- Template Gateway Settings Handlers ----
 
-// CreateLLMProviderTemplate handles POST /api/v1/llm-provider-templates.
-func (c *llmController) CreateLLMProviderTemplate(w http.ResponseWriter, r *http.Request) {
+// writeTemplateConfigError answers a template settings service error.
+func writeTemplateConfigError(w http.ResponseWriter, r *http.Request, op string, err error) {
+	switch {
+	case errors.Is(err, gwerr.ErrLLMProviderTemplateNotFound):
+		httpx.WriteErrorResponse(w, http.StatusNotFound, "LLM provider template not found")
+	case errors.Is(err, gwerr.ErrSystemTemplateImmutable):
+		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, "Built-in LLM provider templates' gateway settings cannot be changed",
+			err.Error(), gwerr.ErrCodeTemplateReadOnly)
+	default:
+		logger.GetLogger(r.Context()).Error(op+": failed", "error", err)
+		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to read or store the LLM provider template's gateway settings")
+	}
+}
+
+// GetLLMProviderTemplateGatewayConfig handles GET /api/v1/llm-provider-templates/{templateId}/gateway-config.
+func (c *llmController) GetLLMProviderTemplateGatewayConfig(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	log := logger.GetLogger(ctx)
-	ouID := modkit.OrgID(ctx)
+	cfg, err := c.templateConfigs.Get(ctx, modkit.OrgID(ctx), r.PathValue(gwutil.PathParamTemplateId))
+	if err != nil {
+		writeTemplateConfigError(w, r, "GetLLMProviderTemplateGatewayConfig", err)
+		return
+	}
+	httpx.WriteSuccessResponse(w, http.StatusOK, gwconv.LLMProviderTemplateGatewayConfig(cfg))
+}
 
-	var doc apiv1.LlmProviderTemplateDocument
-	if err := json.NewDecoder(io.LimitReader(r.Body, maxDocumentBytes)).Decode(&doc); err != nil {
-		log.Error("CreateLLMProviderTemplate: failed to decode the document", "ouID", ouID, "error", err)
+// UpdateLLMProviderTemplateGatewayConfig handles PUT /api/v1/llm-provider-templates/{templateId}/gateway-config.
+func (c *llmController) UpdateLLMProviderTemplateGatewayConfig(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	var body apiv1.LlmProviderTemplateGatewayConfig
+	if err := json.NewDecoder(io.LimitReader(r.Body, maxDocumentBytes)).Decode(&body); err != nil {
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
 		return
 	}
-	template, err := gwconv.LLMProviderTemplateFromDocument(doc, ouID)
+	cfg, err := c.templateConfigs.Put(ctx, modkit.OrgID(ctx), r.PathValue(gwutil.PathParamTemplateId), gwconv.TokenExtractionFromSpec(body))
 	if err != nil {
-		writeDocumentError(w, ctx, "CreateLLMProviderTemplate", ouID, err)
+		writeTemplateConfigError(w, r, "UpdateLLMProviderTemplateGatewayConfig", err)
 		return
 	}
-
-	created, err := c.templateService.Create(ouID, gwsvc.CallerSubject(ctx), template)
-	if err != nil {
-		switch {
-		case errors.Is(err, gwerr.ErrSystemTemplateOverride):
-			httpx.WriteErrorResponse(w, http.StatusConflict, "Cannot use handle of built-in template")
-		case errors.Is(err, gwerr.ErrLLMProviderTemplateExists):
-			httpx.WriteErrorResponse(w, http.StatusConflict, "LLM provider template already exists")
-		case errors.Is(err, httpx.ErrInvalidInput):
-			httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid input")
-		default:
-			log.Error("CreateLLMProviderTemplate: failed to create template", "error", err)
-			httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to create LLM provider template")
-		}
-		return
-	}
-
-	httpx.WriteSuccessResponse(w, http.StatusCreated, gwconv.LLMProviderTemplateDocument(created))
-}
-
-// ListLLMProviderTemplates handles GET /api/v1/llm-provider-templates.
-func (c *llmController) ListLLMProviderTemplates(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	log := logger.GetLogger(ctx)
-	ouID := modkit.OrgID(ctx)
-
-	limit, offset := listBounds(r)
-
-	templates, totalCount, err := c.templateService.List(ouID, limit, offset)
-	if err != nil {
-		log.Error("ListLLMProviderTemplates: failed to list templates", "error", err)
-		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to list LLM provider templates")
-		return
-	}
-
-	httpx.WriteSuccessResponse(w, http.StatusOK, gwconv.LLMProviderTemplateList(templates, limit, offset, totalCount))
-}
-
-// GetLLMProviderTemplate handles GET /api/v1/llm-provider-templates/{templateId}.
-func (c *llmController) GetLLMProviderTemplate(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	log := logger.GetLogger(ctx)
-	ouID := modkit.OrgID(r.Context())
-	templateID := r.PathValue(gwutil.PathParamTemplateId)
-
-	template, err := c.templateService.Get(ouID, templateID)
-	if err != nil {
-		switch {
-		case errors.Is(err, gwerr.ErrLLMProviderTemplateNotFound):
-			httpx.WriteErrorResponse(w, http.StatusNotFound, "LLM provider template not found")
-			return
-		case errors.Is(err, httpx.ErrInvalidInput):
-			httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid template id")
-			return
-		default:
-			log.Error("GetLLMProviderTemplate: failed to get template", "error", err)
-			httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to get LLM provider template")
-			return
-		}
-	}
-
-	httpx.WriteSuccessResponse(w, http.StatusOK, gwconv.LLMProviderTemplateDocument(template))
-}
-
-// UpdateLLMProviderTemplate handles PUT /api/v1/llm-provider-templates/{templateId}; the spec is replaced.
-func (c *llmController) UpdateLLMProviderTemplate(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	log := logger.GetLogger(ctx)
-	ouID := modkit.OrgID(ctx)
-	templateID := r.PathValue(gwutil.PathParamTemplateId)
-
-	var doc apiv1.LlmProviderTemplateDocument
-	if err := json.NewDecoder(io.LimitReader(r.Body, maxDocumentBytes)).Decode(&doc); err != nil {
-		log.Error("UpdateLLMProviderTemplate: failed to decode the document", "ouID", ouID, "error", err)
-		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
-		return
-	}
-	modelTemplate, err := gwconv.LLMProviderTemplateFromDocument(doc, ouID)
-	if err != nil {
-		writeDocumentError(w, ctx, "UpdateLLMProviderTemplate", ouID, err)
-		return
-	}
-	if doc.Metadata.Name != templateID {
-		log.Warn("UpdateLLMProviderTemplate: metadata.name does not match the template", "ouID", ouID,
-			"templateID", templateID, "metadataName", doc.Metadata.Name)
-		httpx.WriteErrorResponse(w, http.StatusBadRequest, "metadata.name does not match the LLM provider template in the path")
-		return
-	}
-
-	updated, err := c.templateService.Update(ouID, templateID, modelTemplate)
-	if err != nil {
-		switch {
-		case errors.Is(err, gwerr.ErrSystemTemplateImmutable):
-			httpx.WriteErrorResponse(w, http.StatusForbidden, "System templates cannot be modified")
-			return
-		case errors.Is(err, gwerr.ErrLLMProviderTemplateNotFound):
-			httpx.WriteErrorResponse(w, http.StatusNotFound, "LLM provider template not found")
-			return
-		case errors.Is(err, httpx.ErrInvalidInput):
-			httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid input")
-			return
-		default:
-			log.Error("UpdateLLMProviderTemplate: failed to update template", "error", err)
-			httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to update LLM provider template")
-			return
-		}
-	}
-
-	httpx.WriteSuccessResponse(w, http.StatusOK, gwconv.LLMProviderTemplateDocument(updated))
-}
-
-// DeleteLLMProviderTemplate handles DELETE /api/v1/llm-provider-templates/{templateId}.
-func (c *llmController) DeleteLLMProviderTemplate(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	log := logger.GetLogger(ctx)
-	ouID := modkit.OrgID(r.Context())
-	templateID := r.PathValue(gwutil.PathParamTemplateId)
-
-	if err := c.templateService.Delete(ouID, templateID); err != nil {
-		switch {
-		case errors.Is(err, gwerr.ErrSystemTemplateImmutable):
-			httpx.WriteErrorResponse(w, http.StatusForbidden, "System templates cannot be deleted")
-			return
-		case errors.Is(err, gwerr.ErrLLMProviderTemplateNotFound):
-			httpx.WriteErrorResponse(w, http.StatusNotFound, "LLM provider template not found")
-			return
-		case errors.Is(err, gwerr.ErrLLMProviderTemplateInUse):
-			httpx.WriteErrorResponse(w, http.StatusConflict, gwerr.ErrLLMProviderTemplateInUse.Error())
-			return
-		case errors.Is(err, httpx.ErrInvalidInput):
-			httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid template id")
-			return
-		default:
-			log.Error("DeleteLLMProviderTemplate: failed to delete template", "error", err)
-			httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to delete LLM provider template")
-			return
-		}
-	}
-
-	httpx.WriteSuccessResponse(w, http.StatusNoContent, struct{}{})
+	httpx.WriteSuccessResponse(w, http.StatusOK, gwconv.LLMProviderTemplateGatewayConfig(cfg))
 }
 
 // ---- Provider Handlers ----
 
-// writeCreateLLMProviderError maps service errors from Create/CreateAndDeploy to HTTP responses.
-// Returns true if an error was written (caller should return), false if err is nil.
-func writeCreateLLMProviderError(w http.ResponseWriter, r *http.Request, ouID, templateHandle, providerName, providerHandle string, err error) {
-	log := logger.GetLogger(r.Context())
+// writeGatewayConfigError answers a failed read or save of a provider's gateway settings.
+func writeGatewayConfigError(w http.ResponseWriter, ctx context.Context, op, ouID, providerID string, err error) {
+	log := logger.GetLogger(ctx)
 	switch {
-	case errors.Is(err, gwerr.ErrLLMProviderExists):
-		log.Warn("CreateLLMProvider: provider already exists", "ouID", ouID, "providerName", providerName, "providerHandle", providerHandle)
-		// The ID is auto-generated from the name and is what's actually unique (not the
-		// display name, which can be reused) — renaming a provider never changes its ID,
-		// so this collision can surface even when no provider currently shows this name.
-		httpx.WriteErrorResponse(w, http.StatusConflict, fmt.Sprintf(
-			"A provider with the ID %q already exists (auto-generated from the name). Try a different name, or rename/delete the existing provider first.",
-			providerHandle,
-		))
-	case errors.Is(err, gwerr.ErrLLMProviderTemplateNotFound):
-		log.Error("CreateLLMProvider: template not found", "ouID", ouID, "templateHandle", templateHandle, "error", err)
-		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Referenced template not found")
+	case errors.Is(err, gwerr.ErrLLMProviderNotFound):
+		httpx.WriteErrorResponse(w, http.StatusNotFound, "LLM provider not found")
 	case errors.Is(err, httpx.ErrInvalidInput):
-		log.Error("CreateLLMProvider: invalid input", "ouID", ouID, "error", err)
-		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid input")
+		log.Warn(op+": invalid input", "ouID", ouID, "providerID", providerID, "error", err)
+		httpx.WriteErrorResponse(w, http.StatusBadRequest, err.Error())
+	case errors.Is(err, gwerr.ErrContextInUse):
+		httpx.WriteErrorResponse(w, http.StatusConflict, err.Error())
+	case errors.Is(err, gwerr.ErrLLMProviderExists):
+		httpx.WriteErrorResponse(w, http.StatusConflict, "Another gateway artifact of an LLM provider already uses this handle")
 	default:
-		log.Error("CreateLLMProvider: failed to create provider", "ouID", ouID, "error", err)
-		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to create LLM provider")
+		log.Error(op+": failed", "ouID", ouID, "providerID", providerID, "error", err)
+		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to read or save the LLM provider's gateway settings")
+	}
+}
+
+// placedGatewayHandles is the handles of the gateways the provider is placed on.
+func (c *llmController) placedGatewayHandles(ctx context.Context, ouID string, provider *gwmodels.LLMProvider) ([]string, error) {
+	placement, err := c.providerService.ProviderPlacement(ctx, ouID, []uuid.UUID{provider.UUID})
+	if err != nil {
+		return nil, err
+	}
+	handles := make([]string, 0, len(placement[provider.UUID]))
+	for _, p := range placement[provider.UUID] {
+		handles = append(handles, p.GatewayName)
+	}
+	return handles, nil
+}
+
+// GetLLMProviderGatewayConfig handles GET /api/v1/llm-providers/{providerId}/gateway-config.
+func (c *llmController) GetLLMProviderGatewayConfig(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	ouID := modkit.OrgID(ctx)
+	providerID := r.PathValue(gwutil.PathParamProviderId)
+	provider, err := c.providerService.Get(ctx, providerID, ouID)
+	if err != nil {
+		writeGatewayConfigError(w, ctx, "GetLLMProviderGatewayConfig", ouID, providerID, err)
+		return
+	}
+	gateways, err := c.placedGatewayHandles(ctx, ouID, provider)
+	if err != nil {
+		writeGatewayConfigError(w, ctx, "GetLLMProviderGatewayConfig", ouID, providerID, err)
+		return
+	}
+	httpx.WriteSuccessResponse(w, http.StatusOK, gwconv.LLMProviderGatewayConfig(provider, gateways))
+}
+
+// UpdateLLMProviderGatewayConfig handles PUT /api/v1/llm-providers/{providerId}/gateway-config. The body replaces
+// the settings: an omitted or null one is cleared to its default. gateways, when given, is the placement; when
+// omitted the gateways the provider is placed on are redeployed with the new settings.
+func (c *llmController) UpdateLLMProviderGatewayConfig(w http.ResponseWriter, r *http.Request) {
+	const op = "UpdateLLMProviderGatewayConfig"
+	ctx := r.Context()
+	log := logger.GetLogger(ctx)
+	ouID := modkit.OrgID(ctx)
+	providerID := r.PathValue(gwutil.PathParamProviderId)
+
+	var body apiv1.LlmProviderGatewayConfig
+	if err := json.NewDecoder(io.LimitReader(r.Body, maxDocumentBytes)).Decode(&body); err != nil {
+		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+	existing, err := c.providerService.Get(ctx, providerID, ouID)
+	if err != nil {
+		writeGatewayConfigError(w, ctx, op, ouID, providerID, err)
+		return
+	}
+	modkit.AuditResource(ctx, "llm-provider", existing.UUID.String(), existing.Configuration.Handle)
+
+	requested, ok := c.resolveGatewayHandles(w, ctx, op, ouID, body.Gateways)
+	if !ok {
+		return
+	}
+	placed, err := c.providerService.GetProviderGatewayMapping(ctx, existing.UUID, ouID, c.deploymentService)
+	if err != nil {
+		writeGatewayConfigError(w, ctx, op, ouID, providerID, err)
+		return
+	}
+	// Only a list that differs from the placement needs the deploy permission, so a save that echoes the current
+	// gateways back does not.
+	if body.Gateways != nil && !c.requireDeployForPlacement(w, ctx, gwperm.LLMProviderGatewayDeploy, !sameGateways(requested, placed)) {
+		return
+	}
+	gateways := placed
+	if body.Gateways != nil {
+		gateways = requested
+	}
+
+	updates := *existing
+	updates.CreatedBy = modkit.PrincipalFrom(ctx).User
+	gwconv.ApplyLLMProviderGatewayConfig(&updates, body)
+	resp, err := c.providerService.UpdateAndSync(ctx, existing.UUID.String(), ouID, &updates, gateways, c.deploymentService)
+	if err != nil {
+		writeGatewayConfigError(w, ctx, op, ouID, providerID, err)
+		return
+	}
+	updated := resp.Provider
+	emitPlacementEvents(ctx, updated, resp.Deployments, resp.Undeployments)
+	warnings := gwconv.PlacementWarnings(resp.Deployments, resp.Undeployments)
+
+	// Each dependent proxy holds its own copy of the provider's api-key header, so a security change has to reach
+	// them or agents keep authenticating with the old name. Detached and best-effort: the save has succeeded.
+	if gwsvc.ProviderAuthHeadersChanged(existing, updated) {
+		syncCtx := context.WithoutCancel(ctx)
+		syncProvider := *updated
+		go func() {
+			if err := c.providerService.SyncDependentProxyAuthHeaders(
+				syncCtx, &syncProvider, ouID, c.proxyService, c.proxyDeploymentService,
+			); err != nil {
+				log.Error(op+": failed to sync dependent proxy auth headers", "ouID", ouID, "providerID", providerID, "error", err)
+			}
+		}()
+	}
+
+	// An absent inCatalog is the default every provider starts with: in the catalog.
+	inCatalog := body.InCatalog == nil || *body.InCatalog
+	if updated.InCatalog != inCatalog {
+		if _, err := c.providerService.UpdateCatalogStatus(ctx, updated.UUID.String(), ouID, inCatalog); err != nil {
+			log.Error(op+": failed to set the catalog status", "ouID", ouID, "providerID", providerID, "error", err)
+			httpx.WriteErrorResponse(w, http.StatusInternalServerError,
+				"The LLM provider's gateway settings were saved, but setting its catalog status failed; retry the update")
+			return
+		}
+		modkit.AuditDetail(ctx, "inCatalog", inCatalog)
+		updated.InCatalog = inCatalog
+	}
+
+	handles, err := c.placedGatewayHandles(ctx, ouID, updated)
+	if err != nil {
+		writeGatewayConfigError(w, ctx, op, ouID, providerID, err)
+		return
+	}
+	out := gwconv.LLMProviderGatewayConfig(updated, handles)
+	out.Warnings = warnings
+	httpx.WriteSuccessResponse(w, http.StatusOK, out)
+}
+
+// emitPlacementEvents raises a deployed event for each gateway the provider was newly placed on, and an undeployed
+// event for each gateway it was taken off, next to the route's own record.
+func emitPlacementEvents(ctx context.Context, provider *gwmodels.LLMProvider, deployed, undeployed []gwsvc.DeploymentResult) {
+	data := func(gatewayID string) map[string]any {
+		return map[string]any{"providerId": provider.UUID.String(), "gatewayId": gatewayID, "provider": provider.Configuration.Handle}
+	}
+	for _, r := range deployed {
+		if r.Success && r.Placed {
+			modkit.EmitAlso(ctx, gwaudit.LLMProviderDeployed, data(r.GatewayID))
+		}
+	}
+	for _, r := range undeployed {
+		if r.Success {
+			modkit.EmitAlso(ctx, gwaudit.LLMProviderUndeployed, data(r.GatewayID))
+		}
 	}
 }
 
@@ -399,42 +407,6 @@ func (c *llmController) ListAvailableLLMPolicies(w http.ResponseWriter, r *http.
 	httpx.WriteSuccessResponse(w, http.StatusOK, resp)
 }
 
-// preserveOmittedProviderFields copies stored values into provider for optional fields the update request left out, so a PUT doesn't wipe them.
-func preserveOmittedProviderFields(
-	provider *gwmodels.LLMProvider,
-	existing *gwmodels.LLMProvider,
-	req *apiv1.UpdateLLMProviderRequest,
-) {
-	if provider == nil || existing == nil || req == nil {
-		return
-	}
-	if req.Resilience == nil {
-		provider.Configuration.Resilience = existing.Configuration.Resilience
-	}
-	if req.Security == nil {
-		provider.Configuration.Security = existing.Configuration.Security
-	}
-	if req.AccessControl == nil {
-		provider.Configuration.AccessControl = existing.Configuration.AccessControl
-	}
-	if req.RateLimiting == nil {
-		provider.Configuration.RateLimiting = existing.Configuration.RateLimiting
-	}
-	if req.Policies == nil {
-		provider.Configuration.Policies = existing.Configuration.Policies
-	}
-	if req.ModelProviders == nil {
-		provider.ModelProviders = existing.ModelProviders
-		provider.ModelList = existing.ModelList
-	}
-	if req.Openapi == nil {
-		provider.OpenAPISpec = existing.OpenAPISpec
-	}
-	if req.Description == nil {
-		provider.Description = existing.Description
-	}
-}
-
 const (
 	defaultListLimit = 20
 	maxListLimit     = 100
@@ -442,523 +414,6 @@ const (
 	// maxDocumentBytes caps a posted document; generous because spec.openapi can be a whole spec.
 	maxDocumentBytes = 8 << 20
 )
-
-// ListLLMProviders handles GET /api/v1/llm-providers.
-func (c *llmController) ListLLMProviders(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	log := logger.GetLogger(ctx)
-	ouID := modkit.OrgID(ctx)
-
-	limit, offset := listBounds(r)
-
-	providers, total, err := c.providerService.List(ouID, limit, offset)
-	if err != nil {
-		log.Error("ListLLMProviders: failed to list providers", "ouID", ouID, "error", err)
-		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to list LLM providers")
-		return
-	}
-
-	ids := make([]uuid.UUID, 0, len(providers))
-	for _, p := range providers {
-		ids = append(ids, p.UUID)
-	}
-	placement, err := c.providerService.ProviderPlacement(ctx, ouID, ids)
-	if err != nil {
-		log.Error("ListLLMProviders: failed to read the placement", "ouID", ouID, "error", err)
-		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Error fetching deployed gateways")
-		return
-	}
-
-	resp, err := gwconv.LLMProviderList(providers, placement, limit, offset, total)
-	if err != nil {
-		log.Error("ListLLMProviders: failed to render the documents", "ouID", ouID, "error", err)
-		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to render LLM providers")
-		return
-	}
-
-	httpx.WriteSuccessResponse(w, http.StatusOK, resp)
-}
-
-// GetLLMProvider handles GET /api/v1/llm-providers/{providerId}.
-func (c *llmController) GetLLMProvider(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	ouID := modkit.OrgID(ctx)
-	providerID := r.PathValue(gwutil.PathParamProviderId)
-
-	provider, err := c.providerService.Get(providerID, ouID)
-	if err != nil {
-		writeGetLLMProviderError(w, ctx, ouID, providerID, err)
-		return
-	}
-
-	doc, ok := c.renderLLMProvider(w, r, "GetLLMProvider", provider)
-	if !ok {
-		return
-	}
-
-	modkit.AuditResource(ctx, "llm-provider", provider.UUID.String(), provider.Artifact.Handle)
-	httpx.WriteSuccessResponse(w, http.StatusOK, doc)
-}
-
-// CreateLLMProvider handles POST /api/v1/llm-providers.
-func (c *llmController) CreateLLMProvider(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	log := logger.GetLogger(ctx)
-	ouID := modkit.OrgID(ctx)
-
-	var doc apiv1.LlmProviderDocument
-	if err := json.NewDecoder(io.LimitReader(r.Body, maxDocumentBytes)).Decode(&doc); err != nil {
-		log.Error("CreateLLMProvider: failed to decode the document", "ouID", ouID, "error", err)
-		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
-		return
-	}
-
-	// No runtime schema validation, so the converter checks apiVersion, kind and metadata.
-	req, err := gwconv.LLMProviderFromDocument(doc)
-	if err != nil {
-		writeDocumentError(w, ctx, "CreateLLMProvider", ouID, err)
-		return
-	}
-
-	var ok bool
-	if req.Gateways, ok = c.resolveGatewayHandles(w, ctx, "CreateLLMProvider", ouID, req.Gateways); !ok {
-		return
-	}
-
-	gwtrack.Set(ctx, "from_template", req.Template != "")
-	if req.Template != "" {
-		gwtrack.Set(ctx, "provider_type", req.Template)
-	}
-
-	if !c.requireDeployForPlacement(w, ctx, gwperm.LLMProviderDeploy, len(req.Gateways) > 0) {
-		return
-	}
-	provider := gwconv.ConvertSpecToModelLLMProvider(&req, ouID)
-
-	// spec.gateways deploys the provider as part of the create.
-	var created *gwmodels.LLMProvider
-	var warnings []string
-	if len(req.Gateways) > 0 {
-		resp, err := c.providerService.CreateAndDeploy(ctx, ouID, gwsvc.CallerSubject(ctx), provider, req.Gateways, c.deploymentService)
-		if err != nil {
-			writeCreateLLMProviderError(w, r, ouID, req.Template, provider.Configuration.Name, provider.Configuration.Handle, err)
-			return
-		}
-		created = resp.Provider
-		for _, result := range resp.Deployments {
-			if !result.Success {
-				log.Warn("CreateLLMProvider: deployment failed for gateway",
-					"ouID", ouID, "gatewayID", result.GatewayID, "error", result.Error)
-			}
-		}
-		emitPlacementEvents(ctx, created, resp.Deployments, nil)
-		warnings = gwconv.PlacementWarnings(resp.Deployments, nil)
-	} else {
-		created, err = c.providerService.Create(ctx, ouID, gwsvc.CallerSubject(ctx), provider)
-		if err != nil {
-			writeCreateLLMProviderError(w, r, ouID, req.Template, provider.Configuration.Name, provider.Configuration.Handle, err)
-			return
-		}
-	}
-
-	// spec.inCatalog publishes the provider to the catalog.
-	created, err = c.applyCatalog(ctx, "CreateLLMProvider", ouID, created, doc.Spec.InCatalog)
-	if err != nil {
-		modkit.AuditResource(ctx, "llm-provider", created.UUID.String(), created.Artifact.Handle)
-		httpx.WriteErrorResponse(w, http.StatusInternalServerError, catalogFailedMessage)
-		return
-	}
-
-	out, ok := c.renderLLMProvider(w, r, "CreateLLMProvider", created)
-	if !ok {
-		return
-	}
-	out.Status = gwconv.WithWarnings(out.Status, warnings)
-
-	modkit.AuditResource(ctx, "llm-provider", created.UUID.String(), created.Artifact.Handle)
-	httpx.WriteSuccessResponse(w, http.StatusCreated, out)
-}
-
-// UpdateLLMProvider handles PUT /api/v1/llm-providers/{providerId}; omitted spec fields keep their stored value.
-func (c *llmController) UpdateLLMProvider(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	log := logger.GetLogger(ctx)
-	ouID := modkit.OrgID(ctx)
-	providerID := r.PathValue(gwutil.PathParamProviderId)
-
-	body, err := io.ReadAll(io.LimitReader(r.Body, maxDocumentBytes))
-	if err != nil {
-		log.Error("UpdateLLMProvider: failed to read the body", "ouID", ouID, "providerID", providerID, "error", err)
-		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
-		return
-	}
-	doc, update, err := gwconv.LLMProviderUpdateFromDocument(body)
-	if err != nil {
-		writeDocumentError(w, ctx, "UpdateLLMProvider", ouID, err)
-		return
-	}
-	req := &update
-	var ok bool
-	if req.Gateways, ok = c.resolveGatewayHandles(w, ctx, "UpdateLLMProvider", ouID, req.Gateways); !ok {
-		return
-	}
-
-	log.Info("UpdateLLMProvider: starting", "ouID", ouID, "providerID", providerID,
-		"templateHandle", gwconv.GetOrDefault(req.Template, ""),
-		"name", gwconv.GetOrDefault(req.Name, ""),
-		"version", gwconv.GetOrDefault(req.Version, ""),
-		"gatewayCount", len(req.Gateways))
-
-	// Fetch the existing provider so that fields omitted from the request are preserved
-	// (prevents CRIT-1: upstream overwritten with empty struct; CRIT-2: Version/Context reset to defaults).
-	existing, err := c.providerService.Get(providerID, ouID)
-	if err != nil {
-		switch {
-		case errors.Is(err, gwerr.ErrLLMProviderNotFound):
-			log.Warn("UpdateLLMProvider: provider not found", "ouID", ouID, "providerID", providerID)
-			httpx.WriteErrorResponse(w, http.StatusNotFound, "LLM provider not found")
-			return
-		default:
-			log.Error("UpdateLLMProvider: failed to fetch existing provider", "ouID", ouID, "providerID", providerID, "error", err)
-			httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to update LLM provider")
-			return
-		}
-	}
-	// The document must name the provider it updates; the path may be its handle or UUID.
-	if doc.Metadata.Name != existing.Artifact.Handle {
-		log.Warn("UpdateLLMProvider: metadata.name does not match the provider", "ouID", ouID,
-			"providerID", providerID, "metadataName", doc.Metadata.Name)
-		httpx.WriteErrorResponse(w, http.StatusBadRequest, "metadata.name does not match the LLM provider in the path")
-		return
-	}
-
-	// Only a list that differs from the stored placement needs the deploy permission, so a save that echoes the
-	// current gateways back does not. A caller who may deploy needs no comparison.
-	if req.Gateways != nil && !c.canDeploy(ctx, gwperm.LLMProviderDeploy) {
-		placement, err := c.providerService.ProviderPlacement(ctx, ouID, []uuid.UUID{existing.UUID})
-		if err != nil {
-			log.Error("UpdateLLMProvider: failed to read the placement", "ouID", ouID, "providerID", providerID, "error", err)
-			httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to update LLM provider")
-			return
-		}
-		placed := make([]string, 0, len(placement[existing.UUID]))
-		for _, p := range placement[existing.UUID] {
-			placed = append(placed, p.GatewayID.String())
-		}
-		if !c.requireDeployForPlacement(w, ctx, gwperm.LLMProviderDeploy, !sameGateways(req.Gateways, placed)) {
-			return
-		}
-	}
-
-	// Resolve Version: use request value if provided, otherwise preserve the stored value.
-	existingVersion := existing.Configuration.Version
-	resolvedVersion := gwconv.GetOrDefault(req.Version, existingVersion)
-
-	// Resolve Context: use request value if provided, otherwise preserve the stored value.
-	existingContext := "/"
-	if existing.Configuration.Context != nil {
-		existingContext = *existing.Configuration.Context
-	}
-	resolvedContext := gwconv.GetOrDefault(req.Context, existingContext)
-
-	// Convert spec request to model - create minimal provider with only updatable fields
-	// For update, we need to construct a CreateLLMProviderRequest with the updated fields.
-	// Id (the unique handle) is never changed on update — always taken from the existing record.
-	providerReq := &apiv1.CreateLLMProviderRequest{
-		Id:             existing.Artifact.Handle,
-		Name:           gwconv.GetOrDefault(req.Name, existing.Configuration.Name),
-		Description:    req.Description,
-		Version:        resolvedVersion,
-		Context:        resolvedContext,
-		Template:       gwconv.GetOrDefault(req.Template, existing.Configuration.Template),
-		Openapi:        req.Openapi,
-		ModelProviders: req.ModelProviders,
-	}
-
-	// Add optional fields
-	providerReq.AccessControl = req.AccessControl
-	providerReq.Policies = req.Policies
-	providerReq.RateLimiting = req.RateLimiting
-	providerReq.Security = req.Security
-	// Resilience is not part of CreateLLMProviderRequest's field set on the request struct
-	// itself (it's applied to the model after conversion) so an omitted value in the update
-	// request preserves the existing setting rather than wiping it.
-	if req.Resilience != nil {
-		providerReq.Resilience = req.Resilience
-	}
-
-	provider := gwconv.ConvertSpecToModelLLMProvider(providerReq, ouID)
-	preserveOmittedProviderFields(provider, existing, req)
-
-	// Preserve upstream directly from the stored model to avoid the spec converter
-	// masking credentials with "***REDACTED***" (H-3). If the request supplies a new
-	// upstream, convert that instead.
-	if req.Upstream != nil {
-		upstream := gwconv.ConvertSpecToModelUpstreamConfig(*req.Upstream)
-		// If the converted upstream has no new auth value (i.e. the client echoed back the
-		// redaction marker), carry the existing SecretRef forward so the stored encrypted
-		// reference is not lost.
-		if upstream.Main != nil && upstream.Main.Auth != nil && upstream.Main.Auth.Value == nil {
-			if existing.Configuration.Upstream != nil &&
-				existing.Configuration.Upstream.Main != nil &&
-				existing.Configuration.Upstream.Main.Auth != nil {
-				upstream.Main.Auth.SecretRef = existing.Configuration.Upstream.Main.Auth.SecretRef
-			}
-		}
-		if upstream.Sandbox != nil && upstream.Sandbox.Auth != nil && upstream.Sandbox.Auth.Value == nil {
-			if existing.Configuration.Upstream != nil &&
-				existing.Configuration.Upstream.Sandbox != nil &&
-				existing.Configuration.Upstream.Sandbox.Auth != nil {
-				upstream.Sandbox.Auth.SecretRef = existing.Configuration.Upstream.Sandbox.Auth.SecretRef
-			}
-		}
-		provider.Configuration.Upstream = &upstream
-	} else if existing.Configuration.Upstream != nil {
-		provider.Configuration.Upstream = existing.Configuration.Upstream
-	}
-
-	log.Info("UpdateLLMProvider: calling service layer", "ouID", ouID, "providerID", providerID)
-
-	var updated *gwmodels.LLMProvider
-	var warnings []string
-
-	// Check if gateways list is present (not nil), if so use UpdateAndSync
-	if req.Gateways != nil {
-		log.Info("UpdateLLMProvider: updating and syncing deployments to gateways", "ouID", ouID, "gatewayCount", len(req.Gateways))
-		resp, err := c.providerService.UpdateAndSync(ctx, providerID, ouID, provider, req.Gateways, c.deploymentService)
-		if err != nil {
-			switch {
-			case errors.Is(err, gwerr.ErrLLMProviderExists):
-				log.Warn("UpdateLLMProvider: provider name and version already exist", "ouID", ouID, "providerID", providerID)
-				httpx.WriteErrorResponse(w, http.StatusConflict, "Another LLM provider already uses this name and version")
-				return
-			case errors.Is(err, gwerr.ErrLLMProviderNotFound):
-				log.Warn("UpdateLLMProvider: provider not found", "ouID", ouID, "providerID", providerID)
-				httpx.WriteErrorResponse(w, http.StatusNotFound, "LLM provider not found")
-				return
-			case errors.Is(err, gwerr.ErrLLMProviderTemplateNotFound):
-				log.Error("UpdateLLMProvider: template not found", "ouID", ouID, "providerID", providerID, "error", err)
-				httpx.WriteErrorResponse(w, http.StatusBadRequest, "Referenced template not found")
-				return
-			case errors.Is(err, httpx.ErrInvalidInput):
-				log.Error("UpdateLLMProvider: invalid input", "ouID", ouID, "providerID", providerID, "error", err)
-				httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid input")
-				return
-			default:
-				log.Error("UpdateLLMProvider: failed to update provider", "ouID", ouID, "providerID", providerID, "error", err)
-				httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to update LLM provider")
-				return
-			}
-		}
-		updated = resp.Provider
-		// Log deployment/undeployment results
-		successDeployCount := 0
-		failedDeployCount := 0
-		for _, result := range resp.Deployments {
-			if result.Success {
-				successDeployCount++
-			} else {
-				failedDeployCount++
-				log.Warn("UpdateLLMProvider: deployment failed for gateway", "ouID", ouID, "gatewayID", result.GatewayID, "error", result.Error)
-			}
-		}
-		successUndeployCount := 0
-		failedUndeployCount := 0
-		for _, result := range resp.Undeployments {
-			if result.Success {
-				successUndeployCount++
-			} else {
-				failedUndeployCount++
-				log.Warn("UpdateLLMProvider: undeployment failed for gateway", "ouID", ouID, "gatewayID", result.GatewayID, "error", result.Error)
-			}
-		}
-		emitPlacementEvents(ctx, updated, resp.Deployments, resp.Undeployments)
-		warnings = gwconv.PlacementWarnings(resp.Deployments, resp.Undeployments)
-		log.Info("UpdateLLMProvider: sync results",
-			"ouID", ouID,
-			"successfulDeployments", successDeployCount,
-			"failedDeployments", failedDeployCount,
-			"successfulUndeployments", successUndeployCount,
-			"failedUndeployments", failedUndeployCount)
-	} else {
-		log.Info("UpdateLLMProvider: updating provider without deployment sync", "ouID", ouID)
-		var err error
-		updated, err = c.providerService.Update(ctx, providerID, ouID, provider)
-		if err != nil {
-			switch {
-			case errors.Is(err, gwerr.ErrLLMProviderExists):
-				log.Warn("UpdateLLMProvider: provider name and version already exist", "ouID", ouID, "providerID", providerID)
-				httpx.WriteErrorResponse(w, http.StatusConflict, "Another LLM provider already uses this name and version")
-				return
-			case errors.Is(err, gwerr.ErrLLMProviderNotFound):
-				log.Warn("UpdateLLMProvider: provider not found", "ouID", ouID, "providerID", providerID)
-				httpx.WriteErrorResponse(w, http.StatusNotFound, "LLM provider not found")
-				return
-			case errors.Is(err, gwerr.ErrLLMProviderTemplateNotFound):
-				log.Error("UpdateLLMProvider: template not found", "ouID", ouID, "providerID", providerID, "error", err)
-				httpx.WriteErrorResponse(w, http.StatusBadRequest, "Referenced template not found")
-				return
-			case errors.Is(err, httpx.ErrInvalidInput):
-				log.Error("UpdateLLMProvider: invalid input", "ouID", ouID, "providerID", providerID, "error", err)
-				httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid input")
-				return
-			default:
-				log.Error("UpdateLLMProvider: failed to update provider", "ouID", ouID, "providerID", providerID, "error", err)
-				httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to update LLM provider")
-				return
-			}
-		}
-	}
-
-	log.Info("UpdateLLMProvider: provider updated successfully", "ouID", ouID, "providerID", providerID, "providerUUID", updated.UUID)
-
-	// Each dependent proxy holds its own copy of the provider's api-key header, so a
-	// security change has to reach them or agents keep authenticating with the old name.
-	// Gated on an actual header diff: every proxy provisioned before this feature shipped
-	// still carries the old default, so an unconditional sync would redeploy the whole
-	// fleet on the next unrelated edit (name, description, policy) to any such provider.
-	// Detached and best-effort, the way MCP proxy edits refresh their dependents: the
-	// provider update has already succeeded and must not be failed by this.
-	if gwsvc.ProviderAuthHeadersChanged(existing, updated) {
-		// Detached from the request: the response is about to be written, so the request
-		// context is cancelled before the sync gets far. It keeps the request's values
-		// (trace and tenant metadata) so the minting it may do is still attributable.
-		syncCtx := context.WithoutCancel(r.Context())
-		// A copy, since applyCatalog below reassigns updated.
-		syncProvider := updated
-		go func() {
-			if err := c.providerService.SyncDependentProxyAuthHeaders(
-				syncCtx, syncProvider, ouID, c.proxyService, c.proxyDeploymentService,
-			); err != nil {
-				log.Error("UpdateLLMProvider: failed to sync dependent proxy auth headers",
-					"ouID", ouID, "providerID", providerID, "error", err)
-			}
-		}()
-	}
-
-	updated, err = c.applyCatalog(ctx, "UpdateLLMProvider", ouID, updated, doc.Spec.InCatalog)
-	if err != nil {
-		modkit.AuditResource(ctx, "llm-provider", updated.UUID.String(), updated.Artifact.Handle)
-		httpx.WriteErrorResponse(w, http.StatusInternalServerError, catalogFailedMessage)
-		return
-	}
-
-	out, ok := c.renderLLMProvider(w, r, "UpdateLLMProvider", updated)
-	if !ok {
-		return
-	}
-	out.Status = gwconv.WithWarnings(out.Status, warnings)
-
-	modkit.AuditResource(ctx, "llm-provider", updated.UUID.String(), updated.Artifact.Handle)
-	httpx.WriteSuccessResponse(w, http.StatusOK, out)
-}
-
-// DeleteLLMProvider handles DELETE /api/v1/llm-providers/{providerId}.
-func (c *llmController) DeleteLLMProvider(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	log := logger.GetLogger(ctx)
-	ouID := modkit.OrgID(ctx)
-	providerID := r.PathValue(gwutil.PathParamProviderId)
-
-	// Read first so the audit record can name what was deleted.
-	if provider, err := c.providerService.Get(providerID, ouID); err == nil {
-		modkit.AuditResource(ctx, "llm-provider", provider.UUID.String(), provider.Artifact.Handle)
-	}
-
-	if err := c.providerService.Delete(ctx, providerID, ouID, c.deploymentService); err != nil {
-		switch {
-		case errors.Is(err, gwerr.ErrLLMProviderNotFound):
-			log.Warn("DeleteLLMProvider: provider not found", "ouID", ouID, "providerID", providerID)
-			httpx.WriteErrorResponse(w, http.StatusNotFound, "LLM provider not found")
-		case errors.Is(err, httpx.ErrInvalidInput):
-			log.Error("DeleteLLMProvider: invalid provider id", "ouID", ouID, "providerID", providerID, "error", err)
-			httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid provider id")
-		case errors.Is(err, gwerr.ErrLLMProviderHasProxies):
-			log.Warn("DeleteLLMProvider: provider has associated proxies", "ouID", ouID, "providerID", providerID)
-			httpx.WriteErrorResponse(w, http.StatusConflict, gwerr.ErrLLMProviderHasProxies.Error())
-		case errors.Is(err, gwerr.ErrLLMProviderUndeployFailed):
-			log.Error("DeleteLLMProvider: undeployment failed", "ouID", ouID, "providerID", providerID, "error", err)
-			httpx.WriteErrorResponse(w, http.StatusConflict, gwerr.ErrLLMProviderUndeployFailed.Error())
-		case errors.Is(err, gwerr.ErrLLMProviderDeleteInProgress):
-			log.Warn("DeleteLLMProvider: delete already in progress", "ouID", ouID, "providerID", providerID)
-			httpx.WriteErrorResponse(w, http.StatusConflict, gwerr.ErrLLMProviderDeleteInProgress.Error())
-		default:
-			log.Error("DeleteLLMProvider: failed to delete provider", "ouID", ouID, "providerID", providerID, "error", err)
-			httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to delete LLM provider")
-		}
-		return
-	}
-
-	httpx.WriteSuccessResponse(w, http.StatusNoContent, struct{}{})
-}
-
-// renderLLMProvider builds the provider's response document, including the gateways it is deployed to; on failure it writes a 500 and returns false.
-func (c *llmController) renderLLMProvider(
-	w http.ResponseWriter, r *http.Request, op string, provider *gwmodels.LLMProvider,
-) (apiv1.LlmProviderDocument, bool) {
-	ctx := r.Context()
-	log := logger.GetLogger(ctx)
-	ouID := modkit.OrgID(ctx)
-
-	placement, err := c.providerService.ProviderPlacement(ctx, ouID, []uuid.UUID{provider.UUID})
-	if err != nil {
-		log.Error(op+": failed to read the placement", "ouID", ouID, "providerID", provider.UUID, "error", err)
-		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Error fetching deployed gateways")
-		return apiv1.LlmProviderDocument{}, false
-	}
-
-	doc, err := gwconv.LLMProviderDocument(provider, placement[provider.UUID])
-	if err != nil {
-		log.Error(op+": failed to render the document", "ouID", ouID, "providerID", provider.UUID, "error", err)
-		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to render LLM provider")
-		return apiv1.LlmProviderDocument{}, false
-	}
-	return doc, true
-}
-
-// catalogFailedMessage tells the caller the provider was written, so a retried PUT completes it.
-const catalogFailedMessage = "The LLM provider was saved, but setting its catalog status failed; retry the update"
-
-// applyCatalog reconciles spec.inCatalog after the provider is written.
-func (c *llmController) applyCatalog(
-	ctx context.Context, op, ouID string, provider *gwmodels.LLMProvider, declared *bool,
-) (*gwmodels.LLMProvider, error) {
-	if declared == nil || provider == nil || provider.Artifact == nil || provider.Artifact.InCatalog == *declared {
-		return provider, nil
-	}
-	if _, err := c.providerService.UpdateCatalogStatus(provider.UUID.String(), ouID, *declared); err != nil {
-		logger.GetLogger(ctx).Error(op+": failed to set the catalog status",
-			"ouID", ouID, "providerID", provider.UUID, "inCatalog", *declared, "error", err)
-		return provider, err
-	}
-	modkit.AuditDetail(ctx, "inCatalog", *declared)
-	// Keep the written provider: the catalog read-back lacks fields such as the parsed model providers.
-	provider.InCatalog = *declared
-	provider.Artifact.InCatalog = *declared
-	return provider, nil
-}
-
-// emitPlacementEvents raises a deployed event for each gateway the provider was newly placed on, and
-// an undeployed event for each gateway it was taken off, next to the route's own event.
-func emitPlacementEvents(ctx context.Context, provider *gwmodels.LLMProvider, deployed, undeployed []gwsvc.DeploymentResult) {
-	data := func(gatewayID string) map[string]any {
-		d := map[string]any{"providerId": provider.UUID.String(), "gatewayId": gatewayID}
-		if provider.Artifact != nil {
-			d["provider"] = provider.Artifact.Handle
-		}
-		return d
-	}
-	for _, r := range deployed {
-		if r.Success && r.Placed {
-			modkit.EmitAlso(ctx, gwaudit.LLMProviderDeployed, data(r.GatewayID))
-		}
-	}
-	for _, r := range undeployed {
-		if r.Success {
-			modkit.EmitAlso(ctx, gwaudit.LLMProviderUndeployed, data(r.GatewayID))
-		}
-	}
-}
 
 // writeDocumentError maps a refused document to 400 and anything else to 500.
 func writeDocumentError(w http.ResponseWriter, ctx context.Context, op, ouID string, err error) {
@@ -975,22 +430,6 @@ func writeDocumentError(w http.ResponseWriter, ctx context.Context, op, ouID str
 	}
 	log.Error(op+": failed to read the document", "ouID", ouID, "error", err)
 	httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to read the document")
-}
-
-// writeGetLLMProviderError maps a provider read failure to its HTTP status.
-func writeGetLLMProviderError(w http.ResponseWriter, ctx context.Context, ouID, providerID string, err error) {
-	log := logger.GetLogger(ctx)
-	switch {
-	case errors.Is(err, gwerr.ErrLLMProviderNotFound):
-		log.Warn("GetLLMProvider: provider not found", "ouID", ouID, "providerID", providerID)
-		httpx.WriteErrorResponse(w, http.StatusNotFound, "LLM provider not found")
-	case errors.Is(err, httpx.ErrInvalidInput):
-		log.Error("GetLLMProvider: invalid provider id", "ouID", ouID, "providerID", providerID, "error", err)
-		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid provider id")
-	default:
-		log.Error("GetLLMProvider: failed to get provider", "ouID", ouID, "providerID", providerID, "error", err)
-		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to get LLM provider")
-	}
 }
 
 // listBounds reads limit and offset, clamped to what the spec declares.

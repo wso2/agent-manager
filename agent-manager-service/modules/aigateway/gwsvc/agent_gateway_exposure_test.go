@@ -44,7 +44,7 @@ func TestEnsureExposedArtifactKeepsAnAgentRow(t *testing.T) {
 
 	t.Run("an A2A agent's Agent row stays", func(t *testing.T) {
 		a2a, a2aKey := f.platformAgent(t)
-		got, err := ensureExposedAgentEnvAPIArtifact(gdb, artifacts, a2aKey.OUID, a2aKey.ProjectName, a2aKey.AgentName,
+		got, err := ensureExposedAgentEnvAPIArtifact(gdb, artifacts, a2aKey.OUID, a2aKey.AgentUUID.String(), a2aKey.ProjectName, a2aKey.AgentName,
 			f.env.String(), a2aAgentShape)
 		require.NoError(t, err)
 		assert.Equal(t, a2a.ArtifactUUID, got.UUID)

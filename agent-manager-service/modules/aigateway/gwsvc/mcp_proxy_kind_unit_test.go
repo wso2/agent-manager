@@ -40,7 +40,7 @@ func goldenMCPProxy() (*gwmodels.MCPProxy, []gwmodels.MCPProxyScope) {
 		Handle:  "weather",
 		Version: "v1.0",
 		Configuration: gwmodels.MCPProxyConfig{
-			Name: "Weather", Version: "v1.0", Context: &ctxPath, Vhost: &vhost, SpecVersion: "2025-06-18",
+			Name: "Weather", Version: "v1.0", Context: &ctxPath, Vhost: &vhost,
 		},
 		Endpoints: []gwmodels.MCPProxyEndpoint{{
 			UUID:   uuid.MustParse("9c4f5d85-3a01-4f4d-8d61-3b8e9cadbecf"),

@@ -88,15 +88,15 @@ func (c *llmController) proxyInProject(
 }
 
 // providerHandle names a provider by its handle; only a provider that is gone falls back to its UUID.
-func (c *llmController) providerHandle(ouID string, providerUUID uuid.UUID, cache map[uuid.UUID]string) (string, error) {
+func (c *llmController) providerHandle(ctx context.Context, ouID string, providerUUID uuid.UUID, cache map[uuid.UUID]string) (string, error) {
 	if handle, ok := cache[providerUUID]; ok {
 		return handle, nil
 	}
 	handle := providerUUID.String()
-	provider, err := c.providerService.Get(providerUUID.String(), ouID)
+	provider, err := c.providerService.Get(ctx, providerUUID.String(), ouID)
 	switch {
-	case err == nil && provider.Artifact != nil:
-		handle = provider.Artifact.Handle
+	case err == nil:
+		handle = provider.Configuration.Handle
 	case err != nil && !errors.Is(err, gwerr.ErrLLMProviderNotFound):
 		return "", err
 	}
@@ -115,7 +115,7 @@ func (c *llmController) proxyDocument(
 		log.Error(op+": failed to read the placement", "ouID", ouID, "proxyID", proxy.UUID, "error", err)
 		return apiv1.LlmProxyDocument{}, "Error fetching deployed gateways", err
 	}
-	handle, err := c.providerHandle(ouID, proxy.ProviderUUID, map[uuid.UUID]string{})
+	handle, err := c.providerHandle(ctx, ouID, proxy.ProviderUUID, map[uuid.UUID]string{})
 	if err != nil {
 		log.Error(op+": failed to read the provider", "ouID", ouID, "proxyID", proxy.UUID, "error", err)
 		return apiv1.LlmProxyDocument{}, "Failed to render LLM proxy", err
@@ -144,7 +144,7 @@ func (c *llmController) renderLLMProxy(
 func (c *llmController) resolveProxyProvider(
 	w http.ResponseWriter, ctx context.Context, op, ouID, handle string,
 ) (string, bool) {
-	provider, err := c.providerService.Get(handle, ouID)
+	provider, err := c.providerService.Get(ctx, handle, ouID)
 	if err == nil {
 		return provider.UUID.String(), true
 	}
@@ -292,8 +292,6 @@ func (c *llmController) CreateLLMProxy(w http.ResponseWriter, r *http.Request) {
 			httpx.WriteErrorResponse(w, http.StatusConflict, "LLM proxy already exists")
 		case errors.Is(err, gwerr.ErrLLMProviderNotFound):
 			httpx.WriteErrorResponse(w, http.StatusBadRequest, "Referenced provider not found")
-		case errors.Is(err, gwerr.ErrLLMProviderBeingDeleted):
-			httpx.WriteErrorResponse(w, http.StatusConflict, gwerr.ErrLLMProviderBeingDeleted.Error())
 		case errors.Is(err, gwerr.ErrProjectNotFound):
 			httpx.WriteErrorResponse(w, http.StatusNotFound, "Project not found")
 		case errors.Is(err, httpx.ErrInvalidInput):
@@ -362,7 +360,7 @@ func (c *llmController) ListLLMProxies(w http.ResponseWriter, r *http.Request) {
 	}
 	handles := make(map[uuid.UUID]string)
 	for _, p := range proxies {
-		if _, err := c.providerHandle(ouID, p.ProviderUUID, handles); err != nil {
+		if _, err := c.providerHandle(ctx, ouID, p.ProviderUUID, handles); err != nil {
 			log.Error("ListLLMProxies: failed to read the provider", "ouID", ouID, "error", err)
 			httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to render LLM proxies")
 			return
@@ -482,7 +480,7 @@ func (c *llmController) UpdateLLMProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	updated, err := c.proxyService.Update(existing.Handle, ouID, proxy)
+	updated, err := c.proxyService.Update(ctx, existing.Handle, ouID, proxy)
 	if err != nil {
 		switch {
 		case errors.Is(err, gwerr.ErrLLMProxyNotFound):

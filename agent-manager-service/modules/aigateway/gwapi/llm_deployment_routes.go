@@ -23,7 +23,7 @@ import (
 
 // RegisterLLMDeploymentRoutes registers all LLM deployment-related routes
 func RegisterLLMDeploymentRoutes(rr Router, ctrl gwctl.LLMDeploymentController) {
-	rr.HandleFuncWithValidationAndAuthz("POST /llm-providers/{providerId}/deployments/restore", gwperm.LLMProviderDeploy,
+	rr.HandleFuncWithValidationAndAuthz("POST /llm-providers/{providerId}/deployments/restore", gwperm.LLMProviderGatewayDeploy,
 		rr.Track("amp.connections.deploy-llm-provider", actionDims("restored-llm-provider-deployment"), ctrl.RestoreLLMProviderDeployment))
-	rr.HandleFuncWithValidationAndAuthz("GET /llm-providers/{providerId}/deployments", gwperm.LLMProviderRead, ctrl.GetLLMProviderDeployments)
+	rr.HandleFuncWithValidationAndAuthz("GET /llm-providers/{providerId}/deployments", gwperm.LLMProviderGatewayRead, ctrl.GetLLMProviderDeployments)
 }

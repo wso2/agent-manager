@@ -104,7 +104,7 @@ func TestAgentConfigUpdateProxyCreationRecordsCallerSubject(t *testing.T) {
 				},
 			},
 			&gwrepomocks.LLMProviderRepositoryMock{
-				GetByUUIDFunc: func(string, string) (*gwmodels.LLMProvider, error) { return p, nil },
+				GetByUUIDFunc: func(context.Context, string, string) (*gwmodels.LLMProvider, error) { return p, nil },
 			},
 		)
 		return f, &captured

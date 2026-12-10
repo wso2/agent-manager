@@ -20,7 +20,7 @@ TOOLS_CI_PATH = @[ -z "$$GITHUB_PATH" ] || echo "$(TOOLS_BIN)" >> "$$GITHUB_PATH
 # Keep the including Makefile's default goal when this file comes first.
 _tools_saved_default_goal := $(.DEFAULT_GOAL)
 
-.PHONY: tools tools-codegen tools-lint tools-dev
+.PHONY: tools tools-codegen tools-lint tools-dev tools-api-check
 tools: tools-codegen tools-lint tools-dev
 
 # Code generation and formatting (output is committed and diffed in CI)
@@ -35,6 +35,11 @@ tools-codegen:
 tools-lint:
 	$(GO_INSTALL) github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
 	$(GO_INSTALL) honnef.co/go/tools/cmd/staticcheck@2026.1
+	$(TOOLS_CI_PATH)
+
+# API spec breaking-change check (.github/workflows/api-spec-breaking-changes.yaml)
+tools-api-check:
+	$(GO_INSTALL) github.com/oasdiff/oasdiff@v1.42.0
 	$(TOOLS_CI_PATH)
 
 tools-dev:

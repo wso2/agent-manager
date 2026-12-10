@@ -71,9 +71,10 @@ func (s *DefaultGatewaySeeder) Seed(ctx context.Context) error {
 		return fmt.Errorf("default gateway token: %w", err)
 	}
 
-	ouID := s.cfg.OrgOUID
-	// The core's default organization exists before modules activate; another
-	// organization is created, with its default environment, on first use.
+	// The gateway belongs to the core's default organization. With file sign-in
+	// it exists before modules activate; an identity provider's is created,
+	// with its default environment, on first use.
+	ouID := s.platform.DefaultOrgID(ctx)
 	env, err := LookupEnvironment(ctx, s.platform, ouID, gwmodels.DefaultEnvironmentName)
 	if err != nil {
 		return fmt.Errorf("default gateway: resolve the default environment: %w", err)
@@ -101,7 +102,7 @@ func (s *DefaultGatewaySeeder) Seed(ctx context.Context) error {
 	if err := s.ensureToken(ctx, gateway, token, prefix); err != nil {
 		return err
 	}
-	return s.ensureThunderKeyManager(gateway)
+	return s.ensureThunderKeyManager(s.platform.IdentityProvider(ctx), gateway)
 }
 
 // token is the configured token, or the content of the configured token file.
@@ -143,13 +144,13 @@ func (s *DefaultGatewaySeeder) ensureToken(ctx context.Context, gateway *gwmodel
 	return nil
 }
 
-// ensureThunderKeyManager records the platform identity provider that "amp init ai-gateway"
-// writes into the gateway's config.toml, so agent OAuth, which accepts only recorded issuers,
+// ensureThunderKeyManager records the core's identity provider, the one the deployment writes
+// into the bundled gateway's config.toml, so agent OAuth, which accepts only recorded issuers,
 // accepts the one the gateway trusts. A managed gateway refuses identity providers through the
-// API, so nothing else would record it. Without a configured issuer it does nothing, and a
+// API, so nothing else would record it. When the core has no ThunderID it does nothing, and a
 // record that already matches is left as it is.
-func (s *DefaultGatewaySeeder) ensureThunderKeyManager(gateway *gwmodels.Gateway) error {
-	if s.cfg.ThunderIssuer == "" {
+func (s *DefaultGatewaySeeder) ensureThunderKeyManager(idp modkit.IdentityProvider, gateway *gwmodels.Gateway) error {
+	if idp.Issuer == "" {
 		return nil
 	}
 	name := gwmodels.ThunderKeyManagerIdentityProviderName
@@ -159,7 +160,7 @@ func (s *DefaultGatewaySeeder) ensureThunderKeyManager(gateway *gwmodels.Gateway
 	}
 	for _, p := range existing {
 		if p.Name == name && p.Type == gwmodels.IdentityProviderTypeSystem &&
-			p.Issuer == s.cfg.ThunderIssuer && p.JWKSUri == s.cfg.ThunderJWKSURL {
+			p.Issuer == idp.Issuer && p.JWKSUri == idp.JWKSURL {
 			return nil
 		}
 	}
@@ -168,9 +169,9 @@ func (s *DefaultGatewaySeeder) ensureThunderKeyManager(gateway *gwmodels.Gateway
 		UUID:        uuid.New(),
 		GatewayUUID: gateway.UUID,
 		Name:        name,
-		Issuer:      s.cfg.ThunderIssuer,
-		JWKSUri:     s.cfg.ThunderJWKSURL,
-		Description: "The platform identity provider, from the gateway's configuration",
+		Issuer:      idp.Issuer,
+		JWKSUri:     idp.JWKSURL,
+		Description: "The platform identity provider",
 		Type:        gwmodels.IdentityProviderTypeSystem,
 		CreatedAt:   now,
 		UpdatedAt:   now,
@@ -178,6 +179,6 @@ func (s *DefaultGatewaySeeder) ensureThunderKeyManager(gateway *gwmodels.Gateway
 		return fmt.Errorf("default gateway: record its %s identity provider: %w", name, err)
 	}
 	s.logger.Info("Recorded the default gateway's platform identity provider",
-		"name", s.cfg.Name, "gatewayID", gateway.UUID, "issuer", s.cfg.ThunderIssuer)
+		"name", s.cfg.Name, "gatewayID", gateway.UUID, "issuer", idp.Issuer)
 	return nil
 }

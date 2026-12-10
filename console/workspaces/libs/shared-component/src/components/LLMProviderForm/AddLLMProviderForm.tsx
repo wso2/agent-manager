@@ -48,6 +48,7 @@ import {
 import { ResilienceTimeoutFields } from "../ResilienceTimeoutFields";
 import { TextInput, FormGridSpacer } from "@agent-management-platform/views";
 import { useListGateways } from "@agent-management-platform/api-client";
+import { useFeatureAccess } from "@agent-management-platform/feature-management";
 import { INPUT_LIMITS } from "@agent-management-platform/types";
 
 export type TemplateCard = {
@@ -92,11 +93,17 @@ interface AddLLMProviderFormProps {
   submitLabel?: string;
   /**
    * Set to false to collapse the Basic Details section to just the Name
-   * field, hiding Version / Description / Context path. Their defaults
-   * (version `v1.0`, auto-derived context, empty description) are still
-   * submitted, so the provider is created with no extra input.
+   * field, hiding Description / Context path. Their defaults (auto-derived
+   * context, empty description) are still submitted, so the provider is
+   * created with no extra input.
    */
   showAdvancedBasicDetails?: boolean;
+  /**
+   * The AI Gateway's settings: context path, timeouts, guardrails and the
+   * gateways to deploy to. Set to false while the gateway is off: the provider
+   * is then created with its connection only.
+   */
+  showGatewaySettings?: boolean;
   /**
    * Set to false to hide the Guardrails section, e.g. when the form is
    * embedded in a flow that only needs a minimal provider (name, template,
@@ -124,7 +131,6 @@ function toContextPath(name: string): string {
 const INITIAL_FORM_VALUES: AddLLMProviderFormValues = {
   templateId: "",
   displayName: "",
-  version: "v1.0",
   description: "",
   context: "",
   upstreamUrl: "",
@@ -147,6 +153,7 @@ export const AddLLMProviderForm: React.FC<AddLLMProviderFormProps> = ({
   isSubmitting,
   submitLabel = "Add provider",
   showAdvancedBasicDetails = true,
+  showGatewaySettings = true,
   showGuardrails = true,
   onCancel,
   onDirtyChange,
@@ -154,6 +161,10 @@ export const AddLLMProviderForm: React.FC<AddLLMProviderFormProps> = ({
 }) => {
   const [formData, setFormData] =
     useState<AddLLMProviderFormValues>(INITIAL_FORM_VALUES);
+  // Choosing gateways is optional, and only for users who may deploy: without one the
+  // provider is created undeployed.
+  const canDeploy = useFeatureAccess("llm_provider_gateway_deploy");
+  const showGatewaySelection = showGatewaySettings && canDeploy;
 
   const {
     errors,
@@ -215,7 +226,7 @@ export const AddLLMProviderForm: React.FC<AddLLMProviderFormProps> = ({
   const isDirty = useMemo(
     () =>
       guardrails.length > 0 ||
-      (["templateId", "displayName", "version", "description", "context",
+      (["templateId", "displayName", "description", "context",
         "apiKey", "resilienceTimeout", "resilienceIdleTimeout"] as const).some(
         (k) => (formData[k] ?? "") !== (INITIAL_FORM_VALUES[k] ?? ""),
       ),
@@ -351,14 +362,13 @@ export const AddLLMProviderForm: React.FC<AddLLMProviderFormProps> = ({
       {
         ...formData,
         displayName: formData.displayName.trim(),
-        version: formData.version.trim(),
         description: formData.description?.trim() ?? "",
         context: formData.context?.trim() ?? "",
         upstreamUrl: formData.upstreamUrl?.trim() ?? "",
         apiKey: requiresApiKey ? (formData.apiKey?.trim() ?? "") : "",
         resilienceTimeout: formData.resilienceTimeout?.trim() ?? "",
         resilienceIdleTimeout: formData.resilienceIdleTimeout?.trim() ?? "",
-        gatewayIds: formData.gatewayIds ?? [],
+        gatewayIds: showGatewaySelection ? (formData.gatewayIds ?? []) : [],
       },
       guardrails,
     );
@@ -370,6 +380,7 @@ export const AddLLMProviderForm: React.FC<AddLLMProviderFormProps> = ({
     requiresApiKey,
     requiresUpstream,
     setFieldError,
+    showGatewaySelection,
   ]);
 
   const submittedErrorsList = useMemo(() => {
@@ -406,21 +417,6 @@ export const AddLLMProviderForm: React.FC<AddLLMProviderFormProps> = ({
           </Grid>
           {showAdvancedBasicDetails && (
             <>
-              <Grid size={{ xs: 12, md: 6, xl: 4 }}>
-                <TextInput
-                  label="Version"
-                  id="version"
-                  maxLength={INPUT_LIMITS.SHORT_TEXT}
-                  hideCharacterCount={
-                    formData.version.length < INPUT_LIMITS.SHORT_TEXT
-                  }
-                  value={formData.version}
-                  onChange={(e) => handleFieldChange("version", e.target.value)}
-                  placeholder="v1.0"
-                  error={Boolean(errors.version)}
-                  helperText={errors.version}
-                />
-              </Grid>
               <FormGridSpacer />
               <Grid size={{ xs: 12, md: 12, xl: 8 }}>
                 <TextInput
@@ -442,6 +438,7 @@ export const AddLLMProviderForm: React.FC<AddLLMProviderFormProps> = ({
                   helperText={errors.description}
                 />
               </Grid>
+              {showGatewaySettings && (
               <Grid size={{ xs: 12, md: 12, xl: 8 }}>
                 <TextInput
                   label="Context path (optional)"
@@ -460,6 +457,7 @@ export const AddLLMProviderForm: React.FC<AddLLMProviderFormProps> = ({
                   }
                 />
               </Grid>
+              )}
             </>
           )}
         </Grid>
@@ -633,6 +631,7 @@ export const AddLLMProviderForm: React.FC<AddLLMProviderFormProps> = ({
                 }}
               />
             </Grid>
+            {showGatewaySettings && (
             <Grid size={{ xs: 12 }}>
               <ResilienceTimeoutFields
                 requestTimeout={formData.resilienceTimeout ?? ""}
@@ -643,11 +642,12 @@ export const AddLLMProviderForm: React.FC<AddLLMProviderFormProps> = ({
                 idleTimeoutError={errors.resilienceIdleTimeout}
               />
             </Grid>
+            )}
           </Grid>
         </Form.Stack>
       </Collapse>
       {/* Guardrails */}
-      {showGuardrails && (
+      {showGatewaySettings && showGuardrails && (
         <Collapse in={!!formData.templateId}>
           <PolicyListSection
             title="Guardrails"
@@ -671,6 +671,7 @@ export const AddLLMProviderForm: React.FC<AddLLMProviderFormProps> = ({
           />
         </Collapse>
       )}
+      {showGatewaySelection && (
       <Collapse in={!!formData.templateId}>
         {isSingleGatewayChoice ? (
           <EnvironmentGatewaySelector
@@ -693,8 +694,8 @@ export const AddLLMProviderForm: React.FC<AddLLMProviderFormProps> = ({
                 gateways.length === 0 && (
                   <Alert severity="warning">
                     No egress-capable gateway is configured for this
-                    organization. Ask an admin to configure one before
-                    creating an LLM provider.
+                    organization. The provider can be created now and
+                    deployed once an admin configures one.
                   </Alert>
                 )}
               <EnvironmentGatewaySelector
@@ -707,6 +708,7 @@ export const AddLLMProviderForm: React.FC<AddLLMProviderFormProps> = ({
           </Form.Stack>
         )}
       </Collapse>
+      )}
       {errorMessage && (
         <Alert severity="error">
           <Typography variant="body2">{errorMessage}</Typography>
@@ -738,9 +740,7 @@ export const AddLLMProviderForm: React.FC<AddLLMProviderFormProps> = ({
           onClick={handleSubmit}
           disabled={
             isSubmitting ||
-            !formData.gatewayIds ||
-            formData.gatewayIds?.length === 0 ||
-            !isGatewaySelectionValid
+            (showGatewaySelection && !isGatewaySelectionValid)
           }
         >
           {isSubmitting ? "Creating..." : submitLabel}

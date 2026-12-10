@@ -20,9 +20,19 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
+	"strings"
+
+	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 )
+
+// hookResources are the resources whose deletes run modules' hooks.
+var hookResources = []string{
+	modkit.ResourceAgent, modkit.ResourceEnvironment, modkit.ResourceProject, modkit.ResourceLLMProviderTemplate,
+	modkit.ResourceLLMProvider, modkit.ResourceMCPServer,
+}
 
 // deleteHooks collects one module's delete hooks for modkit.Module.DeleteHooks.
 type deleteHooks struct {
@@ -34,9 +44,9 @@ type deleteHooks struct {
 
 func (d *deleteHooks) OnDelete(resource string, phase modkit.Phase, fn modkit.HookFunc) {
 	switch {
-	case resource != modkit.ResourceAgent && resource != modkit.ResourceEnvironment && resource != modkit.ResourceProject:
-		d.errs = append(d.errs, fmt.Errorf("OnDelete: resource %q takes no hooks (want %s, %s or %s)", resource,
-			modkit.ResourceAgent, modkit.ResourceEnvironment, modkit.ResourceProject))
+	case !slices.Contains(hookResources, resource):
+		d.errs = append(d.errs, fmt.Errorf("OnDelete: resource %q takes no hooks (want one of %s)", resource,
+			strings.Join(hookResources, ", ")))
 	case phase != modkit.Validate && phase != modkit.Finalize:
 		d.errs = append(d.errs, fmt.Errorf("OnDelete %s: phase %q (want %s or %s)", resource, phase, modkit.Validate, modkit.Finalize))
 	case resource == modkit.ResourceProject && phase != modkit.Finalize:
@@ -44,9 +54,11 @@ func (d *deleteHooks) OnDelete(resource string, phase modkit.Phase, fn modkit.Ho
 	case fn == nil:
 		d.errs = append(d.errs, fmt.Errorf("OnDelete %s/%s: nil hook", resource, phase))
 	default:
-		d.entries = append(d.entries, hookEntry{module: d.module, resource: resource, phase: phase, fn: fn, deleteOnly: true})
+		d.entries = append(d.entries, hookEntry{module: d.module, resource: resource, phase: phase, fn: fn})
 	}
 }
+
+func (d *deleteHooks) DB() *gorm.DB { return d.h.db }
 
 func (d *deleteHooks) Secrets() modkit.Secrets { return moduleSecrets{h: d.h, module: d.module} }
 
