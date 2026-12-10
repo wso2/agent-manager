@@ -4398,6 +4398,9 @@ importers:
       '@agent-management-platform/api-client':
         specifier: workspace:*
         version: link:../../libs/api-client
+      '@agent-management-platform/eval':
+        specifier: workspace:*
+        version: link:pages/eval
       '@agent-management-platform/traces':
         specifier: workspace:*
         version: link:pages/traces
