@@ -7,6 +7,10 @@ on:
       - amp-2.x
     paths:
       - 'docs/amp-lite/**'
+      - 'agent-manager-service/db_migrations/schema/**'
+      - 'agent-manager-service/modules/*/schema/**'
+      - 'agent-manager-service/internal/migrate/migrate.go'
+      - 'agent-manager-service/docs/database-er.md'
       - '.github/workflows/docs-pr-checks.yml'
 
 permissions:
@@ -20,8 +24,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
 
-      # The generators write the diagrams; a hand edit to a generated file,
-      # or a generator change committed without re-rendering, fails here.
-      - name: Check the diagrams match their generators
+      # The generators write the diagrams and the core ER diagram; a hand
+      # edit to a generated file, a generator or schema change committed
+      # without re-rendering, or a table the data model doesn't show fails here.
+      - name: Check the diagrams match their generators and the schema
         run: docs/amp-lite/src/render.sh --check
         shell: bash
