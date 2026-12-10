@@ -57,7 +57,7 @@ func TestValidateRuntimeManaged_InternalPasses(t *testing.T) {
 		Metadata: amsvc.DocumentMetadata{Name: "my-agent", Annotations: ProjectAnnotations("proj")},
 		Spec: amsvc.AgentSpec{
 			DisplayName:  "My Agent",
-			Provisioning: amsvc.AgentProvisioning{Type: amsvc.AgentProvisioningKind(amsvc.ProvisioningTypeInternal)},
+			Provisioning: amsvc.AgentProvisioning{Type: amsvc.AgentProvisioningKind(amsvc.Internal)},
 		},
 	}
 	client := newGetAgentServer(t, agent, http.StatusOK)

@@ -30,8 +30,8 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/db/dbtest"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 )
 
 // A proxy is created in a project, listed, read, replaced and deleted.
@@ -50,21 +50,21 @@ func TestLLMRoutesProxyLifecycle(t *testing.T) {
 	require.Equal(t, provider.Metadata.Name, created.Spec.Provider, "the provider is named by its handle")
 	require.Equal(t, "proxy "+name, *created.Spec.Description)
 
-	list := expectInto[gwspec.LLMProxyListResponse](t, a.do(http.MethodGet, llmProxyURL(project, "", "limit=999&offset=-1"), nil), http.StatusOK)
+	list := expectInto[apiv1.LLMProxyListResponse](t, a.do(http.MethodGet, llmProxyURL(project, "", "limit=999&offset=-1"), nil), http.StatusOK)
 	require.EqualValues(t, 1, *list.Pagination.Total)
 	require.EqualValues(t, 100, *list.Pagination.Limit, "the limit is capped")
 	require.EqualValues(t, 0, *list.Pagination.Offset)
 	require.Equal(t, *created.Metadata.Uid, *list.List[0].Metadata.Uid)
 
-	got := expectInto[gwspec.LlmProxyDocument](t, a.do(http.MethodGet, llmProxyURL(project, "/"+name, ""), nil), http.StatusOK)
+	got := expectInto[apiv1.LlmProxyDocument](t, a.do(http.MethodGet, llmProxyURL(project, "/"+name, ""), nil), http.StatusOK)
 	require.Equal(t, *created.Metadata.Uid, *got.Metadata.Uid)
 
 	changed := llmProxyDoc(project, providerUID, name, nil)
 	changed["spec"].(map[string]any)["description"] = "changed"
-	updated := expectInto[gwspec.LlmProxyDocument](t, a.do(http.MethodPut, llmProxyURL(project, "/"+name, ""), changed), http.StatusOK)
+	updated := expectInto[apiv1.LlmProxyDocument](t, a.do(http.MethodPut, llmProxyURL(project, "/"+name, ""), changed), http.StatusOK)
 	require.Equal(t, "changed", *updated.Spec.Description)
 
-	got = expectInto[gwspec.LlmProxyDocument](t, a.do(http.MethodGet, llmProxyURL(project, "/"+name, ""), nil), http.StatusOK)
+	got = expectInto[apiv1.LlmProxyDocument](t, a.do(http.MethodGet, llmProxyURL(project, "/"+name, ""), nil), http.StatusOK)
 	require.Equal(t, "changed", *got.Spec.Description, "the update is stored")
 
 	rec := a.do(http.MethodDelete, llmProxyURL(project, "/"+name, ""), nil)
@@ -73,7 +73,7 @@ func TestLLMRoutesProxyLifecycle(t *testing.T) {
 	rec = a.do(http.MethodGet, llmProxyURL(project, "/"+name, ""), nil)
 	require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
 	require.Equal(t, "LLM proxy not found", errorMessage(t, rec))
-	list = expectInto[gwspec.LLMProxyListResponse](t, a.do(http.MethodGet, llmProxyURL(project, "", ""), nil), http.StatusOK)
+	list = expectInto[apiv1.LLMProxyListResponse](t, a.do(http.MethodGet, llmProxyURL(project, "", ""), nil), http.StatusOK)
 	require.EqualValues(t, 0, *list.Pagination.Total)
 }
 
@@ -91,7 +91,7 @@ func TestLLMRoutesProxyIsScopedToItsProject(t *testing.T) {
 		require.Equal(t, http.StatusNotFound, rec.Code, "%s: %s", method, rec.Body.String())
 		require.Equal(t, "LLM proxy not found", errorMessage(t, rec))
 	}
-	list := expectInto[gwspec.LLMProxyListResponse](t, a.do(http.MethodGet, llmProxyURL(other, "", ""), nil), http.StatusOK)
+	list := expectInto[apiv1.LLMProxyListResponse](t, a.do(http.MethodGet, llmProxyURL(other, "", ""), nil), http.StatusOK)
 	require.Empty(t, list.List)
 }
 
@@ -108,14 +108,14 @@ func TestLLMRoutesProxyPlacement(t *testing.T) {
 	require.Equal(t, []string{gw}, created.Spec.Gateways)
 	require.Len(t, created.Status.Gateways, 1)
 
-	got := expectInto[gwspec.LlmProxyDocument](t, a.do(http.MethodGet, llmProxyURL(project, "/"+name, ""), nil), http.StatusOK)
+	got := expectInto[apiv1.LlmProxyDocument](t, a.do(http.MethodGet, llmProxyURL(project, "/"+name, ""), nil), http.StatusOK)
 	require.Equal(t, []string{gw}, got.Spec.Gateways)
 
-	kept := expectInto[gwspec.LlmProxyDocument](t,
+	kept := expectInto[apiv1.LlmProxyDocument](t,
 		a.do(http.MethodPut, llmProxyURL(project, "/"+name, ""), llmProxyDoc(project, providerUID, name, nil)), http.StatusOK)
 	require.Equal(t, []string{gw}, kept.Spec.Gateways, "an absent spec.gateways keeps the placement")
 
-	cleared := expectInto[gwspec.LlmProxyDocument](t,
+	cleared := expectInto[apiv1.LlmProxyDocument](t,
 		a.do(http.MethodPut, llmProxyURL(project, "/"+name, ""), llmProxyDoc(project, providerUID, name, []string{})), http.StatusOK)
 	require.Empty(t, cleared.Spec.Gateways, "an empty list undeploys everywhere")
 
@@ -184,7 +184,7 @@ func TestLLMRoutesProxyErrors(t *testing.T) {
 		})
 	}
 
-	list := expectInto[gwspec.LLMProxyListResponse](t, a.do(http.MethodGet, llmProxyURL(project, "", ""), nil), http.StatusOK)
+	list := expectInto[apiv1.LLMProxyListResponse](t, a.do(http.MethodGet, llmProxyURL(project, "", ""), nil), http.StatusOK)
 	require.EqualValues(t, 1, *list.Pagination.Total, "no refused create is stored")
 }
 
@@ -226,7 +226,7 @@ func TestLLMRoutesProxyPlacementNeedsDeployScope(t *testing.T) {
 	rec = a.do(http.MethodPost, "/llm-proxies", llmProxyDoc(project, providerUID, unique("px"), []string{gw}), writeOnly)
 	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
 
-	got := expectInto[gwspec.LlmProxyDocument](t, a.do(http.MethodGet, url, nil), http.StatusOK)
+	got := expectInto[apiv1.LlmProxyDocument](t, a.do(http.MethodGet, url, nil), http.StatusOK)
 	require.Equal(t, []string{gw}, got.Spec.Gateways, "a refused change leaves the placement alone")
 
 	// Without spec.gateways the write needs no deploy permission.
@@ -236,7 +236,7 @@ func TestLLMRoutesProxyPlacementNeedsDeployScope(t *testing.T) {
 
 	// With it, the same change goes through.
 	withDeploy := withScopes(scope(gwperm.LLMProxyUpdate), scope(gwperm.LLMProxyRead), scope(gwperm.LLMProxyDeploy))
-	cleared := expectInto[gwspec.LlmProxyDocument](t,
+	cleared := expectInto[apiv1.LlmProxyDocument](t,
 		a.do(http.MethodPut, url, llmProxyDoc(project, providerUID, name, []string{}), withDeploy), http.StatusOK)
 	require.Empty(t, cleared.Spec.Gateways)
 }
@@ -265,7 +265,7 @@ func TestLLMRoutesProxyUnknownGatewayChangesNothing(t *testing.T) {
 	changed["spec"].(map[string]any)["description"] = "changed"
 	rec = a.do(http.MethodPut, llmProxyURL(project, "/"+name, ""), changed)
 	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
-	got := expectInto[gwspec.LlmProxyDocument](t, a.do(http.MethodGet, llmProxyURL(project, "/"+name, ""), nil), http.StatusOK)
+	got := expectInto[apiv1.LlmProxyDocument](t, a.do(http.MethodGet, llmProxyURL(project, "/"+name, ""), nil), http.StatusOK)
 	require.Equal(t, []string{gw}, got.Spec.Gateways, "the placement is unchanged")
 	require.NotEqual(t, "changed", *got.Spec.Description, "a refused update is not stored")
 }
@@ -281,7 +281,7 @@ func TestLLMRoutesProxyReplacesAGatewayInItsEnvironment(t *testing.T) {
 	name := unique("px")
 	llmCreateProxy(t, a, project, providerUID, name, first)
 
-	swapped := expectInto[gwspec.LlmProxyDocument](t,
+	swapped := expectInto[apiv1.LlmProxyDocument](t,
 		a.do(http.MethodPut, llmProxyURL(project, "/"+name, ""), llmProxyDoc(project, providerUID, name, []string{second})), http.StatusOK)
 	require.Equal(t, []string{second}, swapped.Spec.Gateways)
 	require.Empty(t, swapped.Status.Warnings)
@@ -301,7 +301,7 @@ func TestLLMRoutesProxyUpdateRerendersPlacedGateways(t *testing.T) {
 	llmCreateProxy(t, a, project, providerUID, name, gw)
 
 	deployments := func() map[string]bool {
-		list := expectInto[[]gwspec.LLMDeploymentResponse](t,
+		list := expectInto[[]apiv1.LLMDeploymentResponse](t,
 			a.do(http.MethodGet, llmProxyURL(project, "/"+name+"/deployments", ""), nil), http.StatusOK)
 		ids := map[string]bool{}
 		for _, d := range list {
@@ -316,7 +316,7 @@ func TestLLMRoutesProxyUpdateRerendersPlacedGateways(t *testing.T) {
 		prev := deployments()
 		doc := llmProxyDoc(project, providerUID, name, gateways)
 		doc["spec"].(map[string]any)["description"] = unique("edited")
-		expectInto[gwspec.LlmProxyDocument](t, a.do(http.MethodPut, llmProxyURL(project, "/"+name, ""), doc), http.StatusOK)
+		expectInto[apiv1.LlmProxyDocument](t, a.do(http.MethodPut, llmProxyURL(project, "/"+name, ""), doc), http.StatusOK)
 		require.Greater(t, len(deployments()), len(prev), "the edit is deployed to the gateway that keeps the proxy")
 	}
 }

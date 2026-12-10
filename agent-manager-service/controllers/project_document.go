@@ -23,18 +23,18 @@ import (
 	"strings"
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
-	"github.com/wso2/agent-manager/agent-manager-service/spec"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 )
 
 const kindProject = "Project"
 
 // projectDocument renders a stored project as a document.
-func projectDocument(p *models.ProjectResponse) spec.ProjectDocument {
-	doc := spec.ProjectDocument{
+func projectDocument(p *models.ProjectResponse) apiv1.ProjectDocument {
+	doc := apiv1.ProjectDocument{
 		ApiVersion: documentGroupVersion,
 		Kind:       kindProject,
-		Metadata:   spec.DocumentMetadata{Name: p.Name},
-		Spec:       spec.ProjectSpec{DisplayName: p.DisplayName},
+		Metadata:   apiv1.DocumentMetadata{Name: p.Name},
+		Spec:       apiv1.ProjectSpec{DisplayName: p.DisplayName},
 	}
 	if p.UUID != "" {
 		doc.Metadata.Uid = &p.UUID
@@ -50,23 +50,23 @@ func projectDocument(p *models.ProjectResponse) spec.ProjectDocument {
 }
 
 // projectList renders one page of projects in the list envelope.
-func projectList(projects []*models.ProjectResponse, limit, offset, total int32) spec.ProjectListResponse {
-	list := make([]spec.ProjectDocument, 0, len(projects))
+func projectList(projects []*models.ProjectResponse, limit, offset, total int32) apiv1.ProjectListResponse {
+	list := make([]apiv1.ProjectDocument, 0, len(projects))
 	for _, p := range projects {
 		if p != nil {
 			list = append(list, projectDocument(p))
 		}
 	}
-	return spec.ProjectListResponse{
+	return apiv1.ProjectListResponse{
 		Count:      int32(len(list)),
 		List:       list,
-		Pagination: spec.Pagination{Limit: &limit, Offset: &offset, Total: &total},
+		Pagination: apiv1.Pagination{Limit: &limit, Offset: &offset, Total: &total},
 	}
 }
 
 // decodeProjectDocument decodes a posted Project document and checks its envelope; it also returns the raw spec.
-func decodeProjectDocument(body []byte) (spec.ProjectDocument, map[string]json.RawMessage, error) {
-	var doc spec.ProjectDocument
+func decodeProjectDocument(body []byte) (apiv1.ProjectDocument, map[string]json.RawMessage, error) {
+	var doc apiv1.ProjectDocument
 	if err := json.Unmarshal(body, &doc); err != nil {
 		var syntax *json.SyntaxError
 		if errors.As(err, &syntax) || !json.Valid(body) {
@@ -96,12 +96,12 @@ func decodeProjectDocument(body []byte) (spec.ProjectDocument, map[string]json.R
 }
 
 // projectCreateFromDocument turns a POST body into the create request.
-func projectCreateFromDocument(body []byte) (spec.CreateProjectRequest, error) {
+func projectCreateFromDocument(body []byte) (apiv1.CreateProjectRequest, error) {
 	doc, _, err := decodeProjectDocument(body)
 	if err != nil {
-		return spec.CreateProjectRequest{}, err
+		return apiv1.CreateProjectRequest{}, err
 	}
-	return spec.CreateProjectRequest{
+	return apiv1.CreateProjectRequest{
 		Name:        doc.Metadata.Name,
 		DisplayName: doc.Spec.DisplayName,
 		Description: doc.Spec.Description,
@@ -109,15 +109,15 @@ func projectCreateFromDocument(body []byte) (spec.CreateProjectRequest, error) {
 }
 
 // projectUpdateFromDocument turns a PUT body into the update request; an omitted description stays nil so the stored one is kept.
-func projectUpdateFromDocument(body []byte, projectName string) (spec.UpdateProjectRequest, error) {
+func projectUpdateFromDocument(body []byte, projectName string) (apiv1.UpdateProjectRequest, error) {
 	doc, rawSpec, err := decodeProjectDocument(body)
 	if err != nil {
-		return spec.UpdateProjectRequest{}, err
+		return apiv1.UpdateProjectRequest{}, err
 	}
 	if doc.Metadata.Name != projectName {
-		return spec.UpdateProjectRequest{}, fmt.Errorf("%w: metadata.name does not match the project in the path", errDocument)
+		return apiv1.UpdateProjectRequest{}, fmt.Errorf("%w: metadata.name does not match the project in the path", errDocument)
 	}
-	req := spec.UpdateProjectRequest{DisplayName: doc.Spec.DisplayName}
+	req := apiv1.UpdateProjectRequest{DisplayName: doc.Spec.DisplayName}
 	if _, ok := rawSpec["description"]; ok {
 		description := doc.Spec.GetDescription()
 		req.Description = &description

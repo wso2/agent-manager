@@ -5,7 +5,7 @@ info:
   description: Routes of the test module, which exercises the module contract in the tests.
   x-amp-module: testmod
 servers:
-  - url: /m/testmod
+  - url: /api/v1
 security:
   - BearerAuth: []
 paths:

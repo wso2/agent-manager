@@ -25,7 +25,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 )
 
 // llmProviderDoc is a provider document on the built-in openai template.
@@ -54,9 +54,9 @@ func llmProviderDoc(handle string, gateways ...string) map[string]any {
 }
 
 // llmCreateProvider creates a provider through the API and returns its document.
-func llmCreateProvider(t *testing.T, a *routeAPI, handle string, gateways ...string) gwspec.LlmProviderDocument {
+func llmCreateProvider(t *testing.T, a *routeAPI, handle string, gateways ...string) apiv1.LlmProviderDocument {
 	t.Helper()
-	doc := expectInto[gwspec.LlmProviderDocument](t, a.do(http.MethodPost, "/llm-providers", llmProviderDoc(handle, gateways...)), http.StatusCreated)
+	doc := expectInto[apiv1.LlmProviderDocument](t, a.do(http.MethodPost, "/llm-providers", llmProviderDoc(handle, gateways...)), http.StatusCreated)
 	require.NotNil(t, doc.Metadata.Uid)
 	return doc
 }
@@ -85,14 +85,14 @@ func llmProxyURL(project, suffix, query string) string {
 }
 
 // llmCreateProxy creates a proxy in project through the API and returns its document.
-func llmCreateProxy(t *testing.T, a *routeAPI, project, providerUUID, name string, gateways ...string) gwspec.LlmProxyDocument {
+func llmCreateProxy(t *testing.T, a *routeAPI, project, providerUUID, name string, gateways ...string) apiv1.LlmProxyDocument {
 	t.Helper()
-	return expectInto[gwspec.LlmProxyDocument](t,
+	return expectInto[apiv1.LlmProxyDocument](t,
 		a.do(http.MethodPost, "/llm-proxies", llmProxyDoc(project, providerUUID, name, gateways)), http.StatusCreated)
 }
 
 // llmProxyUUID is the proxy's id as a UUID.
-func llmProxyUUID(t *testing.T, p gwspec.LlmProxyDocument) uuid.UUID {
+func llmProxyUUID(t *testing.T, p apiv1.LlmProxyDocument) uuid.UUID {
 	t.Helper()
 	id, err := uuid.Parse(*p.Metadata.Uid)
 	require.NoError(t, err)

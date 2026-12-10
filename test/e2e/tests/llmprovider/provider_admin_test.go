@@ -38,9 +38,9 @@ import (
 
 var _ = Describe("LLM provider administration:", Label("llm-provider", "admin"), Ordered, func() {
 	var suffix, templateID, providerName, providerID, gatewayID, gatewayHandle string
-	tpl := func(f string, a ...any) string { return fmt.Sprintf("/m/ai-gateway/llm-provider-templates"+f, a...) }
+	tpl := func(f string, a ...any) string { return fmt.Sprintf("/api/v1/llm-provider-templates"+f, a...) }
 	dep := func(f string, a ...any) string {
-		return fmt.Sprintf("/m/ai-gateway/llm-providers/%s/deployments"+f, append([]any{providerID}, a...)...)
+		return fmt.Sprintf("/api/v1/llm-providers/%s/deployments"+f, append([]any{providerID}, a...)...)
 	}
 	// place declares the provider's gateways; an empty list undeploys it everywhere.
 	place := func(gateways []string) {
@@ -49,7 +49,7 @@ var _ = Describe("LLM provider administration:", Label("llm-provider", "admin"),
 		var body framework.Obj
 		Expect(json.Unmarshal(raw, &body)).To(Succeed())
 		body["spec"].(framework.Obj)["gateways"] = gateways
-		framework.Call(Default, Client, http.MethodPut, "/m/ai-gateway/llm-providers/"+providerName, body, http.StatusOK)
+		framework.Call(Default, Client, http.MethodPut, "/api/v1/llm-providers/"+providerName, body, http.StatusOK)
 	}
 
 	BeforeAll(func() {
@@ -58,7 +58,7 @@ var _ = Describe("LLM provider administration:", Label("llm-provider", "admin"),
 		providerName = framework.E2ELLMProviderPrefix + "adm-" + suffix
 		gatewayID, gatewayHandle, _ = gateway.WaitForActiveGatewayRef(Client, Cfg.DefaultOrg, Cfg.DefaultEnv, 3*time.Minute)
 		DeferCleanup(func() {
-			framework.Send(Default, Client, http.MethodDelete, "/m/ai-gateway/llm-providers/"+providerName, nil)
+			framework.Send(Default, Client, http.MethodDelete, "/api/v1/llm-providers/"+providerName, nil)
 			framework.Send(Default, Client, http.MethodDelete, tpl("/%s", templateID), nil)
 		})
 	})
@@ -108,9 +108,9 @@ var _ = Describe("LLM provider administration:", Label("llm-provider", "admin"),
 		})
 		providerID = prov.Metadata.UID
 		Expect(clillmprovider.ListLLMProviders(Default, H, H.Org()).Ids()).To(ContainElement(providerName))
-		list := framework.CallObj(Default, Client, http.MethodGet, "/m/ai-gateway/llm-providers", nil, http.StatusOK)
+		list := framework.CallObj(Default, Client, http.MethodGet, "/api/v1/llm-providers", nil, http.StatusOK)
 		Expect(list["count"]).To(BeNumerically(">=", 1))
-		policies := framework.CallObj(Default, Client, http.MethodGet, "/m/ai-gateway/llm-providers/policies", nil, http.StatusOK)
+		policies := framework.CallObj(Default, Client, http.MethodGet, "/api/v1/llm-providers/policies", nil, http.StatusOK)
 		Expect(framework.Field(framework.Items(policies, "list"), "name")).To(ContainElement("content-length-guardrail"))
 	})
 
@@ -119,9 +119,9 @@ var _ = Describe("LLM provider administration:", Label("llm-provider", "admin"),
 		rotated := "Bearer sk-e2e-rotated-" + suffix
 		doc.Spec.Upstream.Main.Auth.Value = &rotated
 		// Updates take the provider's UUID or its handle, like GET and DELETE.
-		framework.Call(Default, Client, http.MethodPut, "/m/ai-gateway/llm-providers/"+providerID, doc, http.StatusOK)
-		framework.Call(Default, Client, http.MethodPut, "/m/ai-gateway/llm-providers/"+providerName, doc, http.StatusOK)
-		raw := framework.Call(Default, Client, http.MethodGet, "/m/ai-gateway/llm-providers/"+providerName, nil, http.StatusOK)
+		framework.Call(Default, Client, http.MethodPut, "/api/v1/llm-providers/"+providerID, doc, http.StatusOK)
+		framework.Call(Default, Client, http.MethodPut, "/api/v1/llm-providers/"+providerName, doc, http.StatusOK)
+		raw := framework.Call(Default, Client, http.MethodGet, "/api/v1/llm-providers/"+providerName, nil, http.StatusOK)
 		Expect(string(raw)).NotTo(ContainSubstring("sk-e2e-rotated-"), "the upstream key must not be returned")
 	})
 
@@ -144,7 +144,7 @@ var _ = Describe("LLM provider administration:", Label("llm-provider", "admin"),
 
 	It("deletes the provider and then the template", func() {
 		clillmprovider.DeleteLLMProvider(Default, H, H.Org(), providerName)
-		framework.CallError(Default, Client, http.MethodGet, "/m/ai-gateway/llm-providers/"+providerName, nil, http.StatusNotFound)
+		framework.CallError(Default, Client, http.MethodGet, "/api/v1/llm-providers/"+providerName, nil, http.StatusNotFound)
 		Eventually(func(g Gomega) {
 			framework.Call(g, Client, http.MethodDelete, tpl("/%s", templateID), nil, http.StatusNoContent)
 		}).WithTimeout(30 * time.Second).WithPolling(2 * time.Second).Should(Succeed())

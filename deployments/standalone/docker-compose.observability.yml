@@ -95,6 +95,9 @@ services:
     command: ["module", "credential", "observability", "observability-query", "--out", "/amp/credential/observability-query"]
     environment:
       AMP_CONFIG: /etc/amp/amp.yaml
+      # The same modules list as amp-api: the credential is only issued for a
+      # module that is on.
+      AMP_MODULES: ${AMP_MODULES:-}
       AMP_DATA_DIR: /var/lib/agent-manager
       DB_SSL_MODE: disable
     cap_drop: [ALL]

@@ -17,11 +17,11 @@
  */
 
 import type { AgentSetup } from "@agent-management-platform/types";
-import { httpGET, moduleBase } from "../../shared/utils";
+import { httpGET, SERVICE_BASE } from "../../shared/utils";
 
 /** Where agents send traces and where the console reads them, from the observability module. */
 export async function getAgentSetup(getToken?: () => Promise<string>): Promise<AgentSetup> {
   const token = getToken ? await getToken() : undefined;
-  const res = await httpGET(`${moduleBase("observability")}/setup`, { token });
+  const res = await httpGET(`${SERVICE_BASE}/observability/setup`, { token });
   return res.json();
 }

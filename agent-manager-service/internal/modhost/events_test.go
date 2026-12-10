@@ -17,7 +17,10 @@
 package modhost_test
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
+	"sync"
 	"testing"
 	"time"
 
@@ -26,7 +29,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
-	dbmigrations "github.com/wso2/agent-manager/agent-manager-service/db_migrations"
+	"github.com/wso2/agent-manager/agent-manager-service/internal/migrate"
 	"github.com/wso2/agent-manager/agent-manager-service/internal/modhost"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
@@ -34,8 +37,9 @@ import (
 
 // subscriber is a module that handles agent.created with fn.
 func subscriber(name string, fn modkit.EventHandler) *testModule {
-	mf := manifest(name, nil, nil)
-	return &testModule{manifest: mf, activate: func(rt modkit.Runtime) error {
+	mf := manifest(name)
+	mf.Subscribes = []string{modkit.EventAgentCreated}
+	return &testModule{manifest: mf, start: func(rt modkit.Runtime) error {
 		rt.Subscribe(modkit.EventAgentCreated, fn)
 		return nil
 	}}
@@ -104,7 +108,7 @@ func TestShutdownDoesNotCountAsAFailedAttempt(t *testing.T) {
 	})
 	g := d.open(t)
 	h := bootWith(t, ctx, d, g, []modkit.Module{m}, nil)
-	installAll(t, h, "t-held")
+	require.NoError(t, h.Boot(ctx, []string{"t-held"}))
 	emit(t, h, newOrg(t, g))
 	<-started
 	cancel()
@@ -123,7 +127,10 @@ func eventRetentionAndUninstallPurge(t *testing.T, d database) {
 	defer cancel()
 	never := func(context.Context, modkit.Event) error { return context.Canceled }
 	g := d.open(t)
-	h := bootWith(t, ctx, d, g, []modkit.Module{subscriber("t-keep", never), subscriber("t-gone", never)}, nil)
+	mods := []modkit.Module{subscriber("t-keep", never), subscriber("t-gone", never)}
+	require.NoError(t, migrate.ApplyAll(ctx, g, d.driver, mods))
+	var logs syncBuffer
+	h := modhost.NewWith(g, d.driver, slog.New(slog.NewTextHandler(&logs, nil)), mods)
 	installAll(t, h, "t-keep", "t-gone")
 	org := newOrg(t, g)
 	old := dbx.Now().Add(-modhost.EventRetention - time.Hour)
@@ -150,37 +157,50 @@ func eventRetentionAndUninstallPurge(t *testing.T, d database) {
 	h.ExpireEvents(ctx, "")
 	assert.EqualValues(t, 1, count(t, g, `SELECT count(*) FROM module_event_deliveries WHERE module = 't-keep'`), "the expired delivery is gone")
 	assert.EqualValues(t, 2, count(t, g, `SELECT count(*) FROM module_events`), "and so is its event")
+	// An expired delivery was work a module never did: the sweep says which.
+	assert.Contains(t, logs.String(), "module event deliveries expired unhandled")
+	assert.Contains(t, logs.String(), "module=t-keep deliveries=1")
+}
 
-	require.NoError(t, h.Uninstall(ctx, "t-gone", false))
-	assert.Zero(t, count(t, g, `SELECT count(*) FROM module_event_deliveries WHERE module = 't-gone'`), "an uninstalled module's deliveries are dropped")
-	assert.EqualValues(t, 1, count(t, g, `SELECT count(*) FROM module_events`))
+// syncBuffer is a bytes.Buffer a logger can write to from several goroutines.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }
 
 func TestModulesCannotTakeCoreResourceNames(t *testing.T) {
 	for _, name := range []string{"agent", "org", "amp", "events"} {
 		assert.Panics(t, func() {
-			modhost.NewWith(nil, "sqlite", quiet, []modkit.Module{&testModule{manifest: manifest(name, nil, nil)}})
+			modhost.NewWith(nil, "sqlite", quiet, []modkit.Module{&testModule{manifest: manifest(name)}})
 		}, name)
 	}
 	// The AI Gateway's permissions are its own, so no core resource is
 	// named after it.
 	assert.NotPanics(t, func() {
-		modhost.NewWith(nil, "sqlite", quiet, []modkit.Module{&testModule{manifest: manifest("ai-gateway", nil, nil)}})
+		modhost.NewWith(nil, "sqlite", quiet, []modkit.Module{&testModule{manifest: manifest("ai-gateway")}})
 	})
 }
 
-// bootWith migrates and boots a host for mods on g, after configure.
+// bootWith migrates g and creates a host for mods, after configure; the test boots it.
 func bootWith(t *testing.T, ctx context.Context, d database, g *gorm.DB, mods []modkit.Module, configure func(*modhost.Host)) *modhost.Host {
 	t.Helper()
-	require.NoError(t, dbmigrations.MigrateBaseline(g, d.driver))
+	require.NoError(t, migrate.ApplyAll(ctx, g, d.driver, mods))
 	h := modhost.NewWith(g, d.driver, quiet, mods)
-	h.PollInterval = 20 * time.Millisecond
 	if configure != nil {
 		configure(h)
 	}
-	_, err := h.Migrate(ctx)
-	require.NoError(t, err)
-	require.NoError(t, h.Boot(ctx))
 	return h
 }
 
@@ -215,4 +235,75 @@ func deliveryWaitsForAReplicaThatHandlesItsType(t *testing.T, d database) {
 	})
 	assert.EqualValues(t, 1, count(t, g, `SELECT count(*) FROM module_event_deliveries WHERE event_id = ? AND claimed_by IS NULL`, id),
 		"the delivery of a type the module does not handle here stays queued")
+}
+
+// An event raised while a module that handles it is off is queued for it,
+// and handled once a restart turns the module on.
+func TestDeliveriesWaitForOffModule(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	got := make(chan string, 4)
+	consumer := subscriber("t-later", func(_ context.Context, e modkit.Event) error {
+		got <- e.Subject
+		return nil
+	})
+	other := &testModule{manifest: manifest("t-other")}
+	mods := []modkit.Module{consumer, other}
+	d := databases(t)[0]
+	g := d.open(t)
+	off := bootWith(t, ctx, d, g, mods, nil)
+	installAll(t, off, "t-other")
+	org := newOrg(t, g)
+	emit(t, off, org)
+	assert.EqualValues(t, 1, count(t, g, `SELECT count(*) FROM module_event_deliveries WHERE module = 't-later'`),
+		"queued for the module while it is off")
+
+	on := modhost.NewWith(g, d.driver, quiet, mods)
+	installAll(t, on, "t-later", "t-other")
+	select {
+	case subject := <-got:
+		assert.Equal(t, "a1", subject)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the delivery was not made once the module was on")
+	}
+	waitFor(t, "the delivery to be done", func() bool {
+		return count(t, g, `SELECT count(*) FROM module_event_deliveries WHERE module = 't-later'`) == 0
+	})
+}
+
+func TestUndeclaredSubscribeFailsStart(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m := &testModule{manifest: manifest("t-undeclared"), start: func(rt modkit.Runtime) error {
+		rt.Subscribe(modkit.EventAgentDeleted, func(context.Context, modkit.Event) error { return nil })
+		return nil
+	}}
+	h := migrated(t, ctx, []modkit.Module{m})
+	err := h.Boot(ctx, []string{"t-undeclared"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `subscribes to "agent.deleted" without listing it in Subscribes`)
+}
+
+// A type listed in Subscribes must get a handler in Start: otherwise its
+// deliveries are queued and never claimed.
+func TestListedButUnsubscribedFailsStart(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	mf := manifest("t-listed")
+	mf.Subscribes = []string{modkit.EventAgentDeleted}
+	h := migrated(t, ctx, []modkit.Module{&testModule{manifest: mf}})
+	err := h.Boot(ctx, []string{"t-listed"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `lists "agent.deleted" in Subscribes but did not subscribe to it in Start`)
+}
+
+// A module's Subscribes must name event types the core, a module or a
+// capability contract declares.
+func TestSubscribesToAnUnknownEventFailsBoot(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	mf := manifest("t-unknown-sub")
+	mf.Subscribes = []string{"nobody.declares"}
+	h := migrated(t, ctx, []modkit.Module{&testModule{manifest: mf}})
+	assert.ErrorContains(t, h.Boot(ctx, nil), `"nobody.declares"`)
 }

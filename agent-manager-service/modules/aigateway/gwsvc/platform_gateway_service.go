@@ -42,7 +42,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconfig"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
@@ -161,9 +161,9 @@ type GatewayResponse struct {
 // gatewayHostingWire is the gateway's hosting as the API emits it: uppercase, like roles.
 func gatewayHostingWire(gw *gwmodels.Gateway) string {
 	if gw.IsManaged() {
-		return string(gwspec.GATEWAYHOSTING_MANAGED)
+		return string(apiv1.GATEWAYHOSTING_MANAGED)
 	}
-	return string(gwspec.GATEWAYHOSTING_SELF_HOSTED)
+	return string(apiv1.GATEWAYHOSTING_SELF_HOSTED)
 }
 
 // Identity provider modes, as the API emits them. This service never patches a

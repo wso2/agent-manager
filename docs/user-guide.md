@@ -132,21 +132,24 @@ The [samples](../samples) folder has ready-to-run agents. Their tracing steps ne
 
 Add LLM providers and MCP servers in the console, then attach them to an agent. The agent calls them through the AI Gateway, which checks the agent's key, applies guardrails and token or cost limits, and keeps the provider keys out of your agent.
 
-Providers and servers you pick while registering an agent are attached in the background, so the agent appears before they are ready. The agent's **Configure** page says while they are being set up, and shows the error if setting one up fails; the gateway keeps retrying. Over the API, send them in the Agent document you `POST` to `/api/v1/agents` as `spec.extensions.ai-gateway.modelConfig` and `spec.extensions.ai-gateway.mcpConfig`, and read each one's state (`pending`, `ready` or `failed`) from `GET /m/ai-gateway/agents/{agent}/configurations?project={project}`. Deleting an agent also removes its gateway keys and routes in the background; until that is done, a new agent with the same name in the project is refused.
+Providers and servers you pick while registering an agent are attached in the background, so the agent appears before they are ready. The agent's **Configure** page says while they are being set up, and shows the error if setting one up fails; the gateway keeps retrying. Over the API, send them in the Agent document you `POST` to `/api/v1/agents` as `spec.extensions.ai-gateway.modelConfig` and `spec.extensions.ai-gateway.mcpConfig`, and read each one's state (`pending`, `ready` or `failed`) from `GET /api/v1/agents/{agent}/configurations?project={project}`. Deleting an agent also removes its gateway keys and routes in the background; until that is done, a new agent with the same name in the project is refused.
 
-The gateway is the `ai-gateway` module. Its API is at `/m/ai-gateway/...` (for example `GET /m/ai-gateway/llm-providers`, which takes the org from the token), beside the core's `/api/v1`, and its permissions are the `amp:ai_gateway:<resource>:<action>` scopes, such as `amp:ai_gateway:llm_provider:read`.
+The gateway is the `ai-gateway` module. Its API is at `/api/v1/...` (for example `GET /api/v1/llm-providers`, which takes the org from the token), beside the core's `/api/v1`, and its permissions are the `amp:ai_gateway:<resource>:<action>` scopes, such as `amp:ai_gateway:llm_provider:read`.
 
 ### Turn the gateway off
 
-The gateway is installed when AMP first starts, and you can switch it off and on without a restart:
+The gateway is on by default. To turn it off, list the modules you want on in `amp.yaml`, leaving `ai-gateway` out, and restart:
+
+```yaml
+modules: []   # or, for example, [observability]
+```
 
 ```bash
-docker compose exec amp-api amp module disable ai-gateway
-docker compose exec amp-api amp module enable ai-gateway
+docker compose up -d --wait amp-api
 docker compose exec amp-api amp module health ai-gateway
 ```
 
-While it is off, its console pages, API and scopes are gone, an agent registered with LLM providers or MCP servers is refused, and its data is kept; your choice survives restarts. `amp module uninstall ai-gateway --purge` deletes its data. In this preview the gateway controller restarts in a loop while the gateway is off, and the gateway runtime keeps serving its last configuration; after `enable` it connects again on its next restart. `amp module health ai-gateway` lists each gateway and whether it is connected.
+While it is off, its console pages, API and scopes are gone, an agent registered with LLM providers or MCP servers is refused, and its data is kept. Listing it again and restarting turns it back on. In this preview the gateway controller restarts in a loop while the gateway is off, and the gateway runtime keeps serving its last configuration; once the gateway is on again it connects on its next restart. `amp module health ai-gateway` lists each gateway and whether it is connected.
 
 ## Command line
 

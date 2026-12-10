@@ -40,7 +40,7 @@ func TestResolveURL(t *testing.T) {
 		{"does not double-prefix api/v1", "https://x.com", "api/v1/agents", "https://x.com/api/v1/agents", false},
 		{"does not double-prefix leading-slash api/v1", "https://x.com", "/api/v1/orgs/1", "https://x.com/api/v1/orgs/1", false},
 		{"preserves existing query string", "https://x.com", "/agents?limit=2", "https://x.com/api/v1/agents?limit=2", false},
-		{"keeps a module's API root", "https://x.com", "/m/ai-gateway/orgs/acme/llm-providers", "https://x.com/m/ai-gateway/orgs/acme/llm-providers", false},
+		{"serves a module's API under api/v1 too", "https://x.com", "/llm-providers", "https://x.com/api/v1/llm-providers", false},
 		{"errors on empty base", "", "agents", "", true},
 		{"errors on empty endpoint", "https://x.com", "  ", "", true},
 	}
@@ -246,16 +246,10 @@ func TestAPIExamplesUseRealEndpoints(t *testing.T) {
 		t.Fatal("found no example endpoints to check")
 	}
 	for _, ep := range endpoints {
-		if strings.HasPrefix(ep, "/m/") {
-			if _, rest, ok := strings.Cut(strings.TrimPrefix(ep, "/m/"), "/"); !ok || rest == "" {
-				t.Errorf("module example endpoint %q must name a resource after its root", ep)
-			}
-			continue
-		}
 		root, _, _ := strings.Cut(strings.TrimPrefix(ep, "/"), "/")
 		root, _, _ = strings.Cut(root, "?")
-		if root != "organizations" && root != "projects" && root != "agents" {
-			t.Errorf("example endpoint %q must begin with /organizations, /projects or /agents", ep)
+		if root != "organizations" && root != "projects" && root != "agents" && root != "llm-providers" {
+			t.Errorf("example endpoint %q must begin with /organizations, /projects, /agents or /llm-providers", ep)
 		}
 	}
 }

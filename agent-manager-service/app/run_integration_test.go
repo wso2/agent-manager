@@ -177,23 +177,3 @@ func TestRunServesAndShutsDownOnSignal(t *testing.T) {
 	_, err = http.Get(base + "/healthz")
 	assert.Error(t, err, "the server no longer listens")
 }
-
-// The declared modules list is applied to the modules compiled in; naming one
-// that is not is refused. A host with no modules keeps the shared database's
-// module state untouched.
-func TestReconcileModulesAppliesTheDeclaredList(t *testing.T) {
-	host := modhost.NewWith(db.GetDB(), config.GetConfig().Database.Driver, slog.Default(), nil)
-	ctx := context.Background()
-
-	t.Setenv(config.ModulesEnv, "none")
-	assert.NoError(t, ReconcileModules(ctx, host, nil), "nothing to change")
-
-	t.Setenv(config.ModulesEnv, "no-such-module")
-	assert.Error(t, ReconcileModules(ctx, host, nil), "a module this binary does not have is refused")
-
-	t.Setenv(config.ModulesEnv, "Bad Name")
-	assert.Error(t, ReconcileModules(ctx, host, nil), "an invalid list is refused before anything changes")
-
-	t.Setenv(config.ModulesEnv, "")
-	assert.NoError(t, ReconcileModules(ctx, host, nil), "no list and no defaults installs nothing")
-}

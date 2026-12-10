@@ -23,7 +23,7 @@ import { mintReadToken, ReadTokenCache, tokenLifetime, type TraceScope } from ".
 
 vi.mock("../../shared/utils", () => ({
   httpPOST: vi.fn(),
-  moduleBase: (module: string) => `/m/${module}`,
+  SERVICE_BASE: "/api/v1",
 }));
 
 const mockPOST = vi.mocked(httpPOST);
@@ -46,7 +46,7 @@ describe("mintReadToken", () => {
     mockPOST.mockResolvedValue(new Response(JSON.stringify(minted)));
     await expect(mintReadToken(SCOPE, async () => "sign-in")).resolves.toEqual(minted);
     expect(mockPOST).toHaveBeenCalledWith(
-      "/m/observability/read-token",
+      "/api/v1/observability/read-token",
       { project: "proj", agent: "agent", environment: "dev" },
       { token: "sign-in" },
     );

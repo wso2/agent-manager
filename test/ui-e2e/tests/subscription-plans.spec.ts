@@ -2,8 +2,8 @@ import { McpServerPlansTab, PlanFormPage, SubscriptionPlansPage } from '../pages
 import { uniqueName } from '../support/env';
 import { expect, test } from '../support/fixtures';
 
-// Subscription plans belong to the AI Hub module, which a stack installs with
-// `amp module install ai-hub`. A plan is never removed, only deprecated: it
+// Subscription plans belong to the AI Hub module, which a stack turns on by
+// listing it in amp.yaml's modules (or AMP_MODULES). A plan is never removed, only deprecated: it
 // stays, read only, for the subscriptions on it, so these journeys leave their
 // plans behind, deprecated.
 test.describe.serial('Subscription plans', () => {
@@ -15,11 +15,11 @@ test.describe.serial('Subscription plans', () => {
 
   test.beforeAll(async ({ api }) => {
     const { status } = await api.get(api.plans);
-    test.skip(status !== 200, 'the AI Hub module is not installed');
+    test.skip(status !== 200, 'the AI Hub module is not on');
   });
 
   test.afterAll(async ({ api }) => {
-    if (proxyCreated) await api.delete(`/m/ai-gateway/mcp-proxies/${proxy}`);
+    if (proxyCreated) await api.delete(`/api/v1/mcp-proxies/${proxy}`);
     for (const handle of [plan, retired, other]) await api.delete(`${api.plans}/${handle}`);
   });
 
@@ -128,7 +128,7 @@ test.describe.serial('Subscription plans', () => {
     await expect(tab.save).toBeEnabled();
     await tab.save.click();
     await expect
-      .poll(async () => (await api.get(`/m/ai-gateway/mcp-proxies/${proxy}`)).body?.spec?.subscriptionPlans)
+      .poll(async () => (await api.get(`/api/v1/mcp-proxies/${proxy}`)).body?.spec?.subscriptionPlans)
       .toEqual([other]);
   });
 });

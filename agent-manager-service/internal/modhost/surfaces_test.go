@@ -47,8 +47,8 @@ func hooked(name string, journal *[]string, mu *sync.Mutex, fail error) *testMod
 		}
 	}
 	return &testModule{
-		manifest: manifest(name, nil, nil),
-		activate: func(rt modkit.Runtime) error {
+		manifest: manifest(name),
+		start: func(rt modkit.Runtime) error {
 			for _, p := range []modkit.Phase{modkit.Validate, modkit.Apply, modkit.Finalize} {
 				rt.Hook(modkit.ResourceAgent, p, note(p))
 			}
@@ -57,12 +57,10 @@ func hooked(name string, journal *[]string, mu *sync.Mutex, fail error) *testMod
 	}
 }
 
+// installAll boots h with the named modules on, for as long as the test runs.
 func installAll(t *testing.T, h *modhost.Host, names ...string) {
 	t.Helper()
-	for _, n := range names {
-		_, err := h.Install(context.Background(), n, false)
-		require.NoError(t, err)
-	}
+	boot(t, h, names...)
 }
 
 // inTx runs fn in a transaction on g, as the core runs hooks.
@@ -119,8 +117,8 @@ func hookFailures(t *testing.T, d database) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	slow := &testModule{
-		manifest: manifest("t-slow", nil, nil),
-		activate: func(rt modkit.Runtime) error {
+		manifest: manifest("t-slow"),
+		start: func(rt modkit.Runtime) error {
 			rt.Hook(modkit.ResourceAgent, modkit.Validate, func(ctx context.Context, _ modkit.HookRequest) error {
 				<-ctx.Done()
 				return ctx.Err()
@@ -161,7 +159,7 @@ func TestOneDeadlinePerOperation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	slow := func(name string) *testModule {
-		return &testModule{manifest: manifest(name, nil, nil), activate: func(rt modkit.Runtime) error {
+		return &testModule{manifest: manifest(name), start: func(rt modkit.Runtime) error {
 			rt.Hook(modkit.ResourceAgent, modkit.Apply, func(ctx context.Context, _ modkit.HookRequest) error {
 				select {
 				case <-ctx.Done():
@@ -195,7 +193,7 @@ func operationSnapshotCopiesAndGuard(t *testing.T, d database) {
 	var kept *gorm.DB
 	var mu sync.Mutex
 	mutator := func(name string) *testModule {
-		return &testModule{manifest: manifest(name, nil, nil), activate: func(rt modkit.Runtime) error {
+		return &testModule{manifest: manifest(name), start: func(rt modkit.Runtime) error {
 			rt.Hook(modkit.ResourceAgent, modkit.Apply, func(_ context.Context, req modkit.HookRequest) error {
 				mu.Lock()
 				defer mu.Unlock()
@@ -210,14 +208,13 @@ func operationSnapshotCopiesAndGuard(t *testing.T, d database) {
 	h, g := replica(t, ctx, d, []modkit.Module{mutator("t-m1"), mutator("t-m2")})
 	installAll(t, h, "t-m1", "t-m2")
 	op := h.Begin(ctx, modkit.ResourceAgent)
-	require.NoError(t, h.Disable(ctx, "t-m2"))
 
 	object := map[string]any{"name": "original"}
 	require.NoError(t, g.Transaction(func(tx *gorm.DB) error {
 		return op.Run(ctx, tx, modkit.Apply, modkit.HookRequest{Object: object}, nil)
 	}))
 	assert.ElementsMatch(t, []string{"t-m1=original", "t-m2=original"}, seen,
-		"both modules ran, from the operation's snapshot, and neither saw the other's change")
+		"both modules ran, and neither saw the other's change")
 	assert.Equal(t, "original", object["name"])
 	assert.Error(t, kept.Exec(`SELECT 1`).Error, "a hook's transaction handle is closed after the hook")
 }
@@ -237,13 +234,12 @@ func TestRegistrationsThatFailActivation(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			m := &testModule{manifest: manifest("t-bad", nil, nil), activate: func(rt modkit.Runtime) error {
+			m := &testModule{manifest: manifest("t-bad"), start: func(rt modkit.Runtime) error {
 				register(rt)
 				return nil
 			}}
 			h, _ := replica(t, ctx, databases(t)[0], []modkit.Module{m})
-			_, err := h.Install(ctx, "t-bad", false)
-			require.Error(t, err)
+			require.Error(t, h.Boot(ctx, []string{"t-bad"}))
 			assert.Empty(t, h.Active())
 		})
 	}
@@ -255,7 +251,7 @@ func modulePermissionsAndRoutes(t *testing.T, d database) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	defer rbac.SetCurrent(rbac.NewRegistry())
-	mf := manifest("t-perm", nil, nil)
+	mf := manifest("t-perm")
 	mf.Permissions = []modkit.Permission{{Name: "thing:read"}}
 	mf.RoleGrants = map[string][]string{rbac.RoleDeveloper: {"thing:read"}}
 	mf.Events = []modkit.EventType{{Name: "t-perm.happened"}}
@@ -263,7 +259,7 @@ func modulePermissionsAndRoutes(t *testing.T, d database) {
 	// what the callbacks record is locked.
 	var mu sync.Mutex
 	var published error
-	m := &testModule{manifest: mf, activate: func(rt modkit.Runtime) error {
+	m := &testModule{manifest: mf, start: func(rt modkit.Runtime) error {
 		rt.Handle(http.MethodGet, "/things", "thing:read", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })
 		rt.Handle(http.MethodGet, "/agents", string(rbac.AgentRead), func(http.ResponseWriter, *http.Request) {})
 		err := rt.Publish(ctx, "t-perm.undeclared", nil)
@@ -297,14 +293,8 @@ func modulePermissionsAndRoutes(t *testing.T, d database) {
 	assert.Equal(t, map[string]rbac.Permission{"/things": "t_perm:thing:read", "/agents": rbac.AgentRead}, perms)
 
 	rec := httptest.NewRecorder()
-	h.ServeAPI().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/m/t-perm/things", nil))
+	h.APIRoutes()["GET /things"].ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/things", nil))
 	assert.Equal(t, http.StatusTeapot, rec.Code)
-
-	require.NoError(t, h.Disable(ctx, "t-perm"))
-	rec = httptest.NewRecorder()
-	h.ServeAPI().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/m/t-perm/things", nil))
-	assert.Equal(t, http.StatusNotFound, rec.Code)
-	assert.NotContains(t, rbac.RoleGrants(rbac.RoleDeveloper), rbac.Permission("t_perm:thing:read"))
 }
 
 // The identity provider refuses a resource handle used twice in the amp
@@ -313,7 +303,7 @@ func modulePermissionsAndRoutes(t *testing.T, d database) {
 // when the host is built, before any module is installed or activated.
 func TestModuleResourceClashFailsAtStartup(t *testing.T) {
 	withPerms := func(name string, perms ...string) *testModule {
-		mf := manifest(name, nil, nil)
+		mf := manifest(name)
 		for _, p := range perms {
 			mf.Permissions = append(mf.Permissions, modkit.Permission{Name: p})
 		}
@@ -359,9 +349,9 @@ func TestModulesWithDistinctResourcesActivate(t *testing.T) {
 	defer rbac.SetCurrent(rbac.NewRegistry())
 	ok := func(http.ResponseWriter, *http.Request) {}
 	mod := func(name, perm string) *testModule {
-		mf := manifest(name, nil, nil)
+		mf := manifest(name)
 		mf.Permissions = []modkit.Permission{{Name: perm}}
-		return &testModule{manifest: mf, activate: func(rt modkit.Runtime) error {
+		return &testModule{manifest: mf, start: func(rt modkit.Runtime) error {
 			rt.Handle(http.MethodGet, "/x", perm, ok)
 			return nil
 		}}

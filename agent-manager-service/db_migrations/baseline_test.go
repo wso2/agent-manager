@@ -57,7 +57,7 @@ func TestFilesListsTheBaselineFirst(t *testing.T) {
 func TestEveryDialectHasTheSameMigrations(t *testing.T) {
 	var ids [][]string
 	for _, dialect := range schema.Dialects {
-		list, err := sqlMigrationsFor(dialect)
+		list, err := Files(dialect)
 		require.NoError(t, err)
 		var got []string
 		for _, m := range list {
@@ -76,17 +76,29 @@ func openMigratedSQLite(t *testing.T) *gorm.DB {
 	dsn := "file:" + filepath.Join(t.TempDir(), "amp.db") + "?_pragma=foreign_keys(1)&_txlock=immediate"
 	gormDB, err := gorm.Open(sqlitedialect.Open(dsn), &gorm.Config{Logger: logger.Discard})
 	require.NoError(t, err)
-	require.NoError(t, MigrateBaseline(gormDB, config.DBDriverSQLite))
+	applyBaseline(t, gormDB, config.DBDriverSQLite)
 	return gormDB
+}
+
+// applyBaseline runs the core's SQL files on g; internal/migrate applies them
+// (and records them) in the server.
+func applyBaseline(t *testing.T, g *gorm.DB, driver string) {
+	t.Helper()
+	files, err := Files(driver)
+	require.NoError(t, err)
+	for _, f := range files {
+		for _, stmt := range f.Statements {
+			require.NoError(t, g.Exec(stmt).Error, f.Name)
+		}
+	}
 }
 
 func TestSQLiteBaselineAppliesOnce(t *testing.T) {
 	gormDB := openMigratedSQLite(t)
-	require.NoError(t, MigrateBaseline(gormDB, config.DBDriverSQLite), "a second run must be a no-op")
 
 	var tables int64
-	require.NoError(t, gormDB.Raw("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name NOT IN ('migration_history')").Scan(&tables).Error)
-	s, err := schema.Lite()
+	require.NoError(t, gormDB.Raw("SELECT count(*) FROM sqlite_master WHERE type = 'table'").Scan(&tables).Error)
+	s, err := schema.Core()
 	require.NoError(t, err)
 	assert.EqualValues(t, len(s.Tables), tables)
 
@@ -100,11 +112,11 @@ func TestSQLiteBaselineHasNoOrganizationsTable(t *testing.T) {
 	dsn := "file:" + filepath.Join(t.TempDir(), "amp.db") + "?_pragma=foreign_keys(1)&_txlock=immediate"
 	gormDB, err := gorm.Open(sqlitedialect.Open(dsn), &gorm.Config{Logger: logger.Discard})
 	require.NoError(t, err)
-	list, err := sqlMigrationsFor(config.DBDriverSQLite)
+	list, err := Files(config.DBDriverSQLite)
 	require.NoError(t, err)
 	require.Len(t, list, 1, "the baseline is the only migration")
 
-	require.NoError(t, MigrateBaseline(gormDB, config.DBDriverSQLite))
+	applyBaseline(t, gormDB, config.DBDriverSQLite)
 	assert.False(t, gormDB.Migrator().HasTable("organizations"))
 	assert.True(t, gormDB.Migrator().HasTable("secret_jobs"))
 }
@@ -166,7 +178,7 @@ func TestHasData(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, has, "a file with no tables, such as one a crashed first start left, holds no data")
 
-	require.NoError(t, MigrateBaseline(gormDB, config.DBDriverSQLite))
+	applyBaseline(t, gormDB, config.DBDriverSQLite)
 	has, err = HasData(ctx, gormDB)
 	require.NoError(t, err)
 	assert.False(t, has, "a migrated database that has served nobody holds no data")
@@ -183,7 +195,7 @@ func TestHasDataReportsCatalogErrors(t *testing.T) {
 	dsn := "file:" + filepath.Join(t.TempDir(), "amp.db") + "?_pragma=foreign_keys(1)&_txlock=immediate"
 	gormDB, err := gorm.Open(sqlitedialect.Open(dsn), &gorm.Config{Logger: logger.Discard})
 	require.NoError(t, err)
-	require.NoError(t, MigrateBaseline(gormDB, config.DBDriverSQLite))
+	applyBaseline(t, gormDB, config.DBDriverSQLite)
 	failCatalog := func(db *gorm.DB) {
 		if strings.Contains(db.Statement.SQL.String(), "sqlite_master") {
 			_ = db.AddError(errors.New("catalog unavailable"))
@@ -198,29 +210,13 @@ func TestHasDataReportsCatalogErrors(t *testing.T) {
 	assert.Contains(t, err.Error(), "catalog unavailable")
 }
 
-func TestCheckCore(t *testing.T) {
-	ctx := context.Background()
-	dsn := "file:" + filepath.Join(t.TempDir(), "amp.db") + "?_pragma=foreign_keys(1)&_txlock=immediate"
-	empty, err := gorm.Open(sqlitedialect.Open(dsn), &gorm.Config{Logger: logger.Discard})
-	require.NoError(t, err)
-	err = CheckCore(ctx, empty, config.DBDriverSQLite)
-	require.Error(t, err, "an unmigrated database")
-	assert.Contains(t, err.Error(), SchemaHint(config.DBDriverSQLite))
-
+// Which modules are on comes from amp.yaml, and the applied migrations are in
+// schema_migrations, which the runner creates: the baseline keeps neither.
+func TestBaselineHasNoModuleStateTables(t *testing.T) {
 	g := openMigratedSQLite(t)
-	require.NoError(t, CheckCore(ctx, g, config.DBDriverSQLite))
-
-	require.NoError(t, g.Exec(`INSERT INTO migration_history (id) VALUES ('999')`).Error)
-	err = CheckCore(ctx, g, config.DBDriverSQLite)
-	require.Error(t, err, "a database newer than the binary")
-	assert.Contains(t, err.Error(), "999")
-	assert.Contains(t, err.Error(), "newer than this build")
-
-	require.NoError(t, g.Exec(`DELETE FROM migration_history`).Error)
-	err = CheckCore(ctx, g, config.DBDriverSQLite)
-	require.Error(t, err, "a database missing this build's migrations")
-	assert.Contains(t, err.Error(), "001")
-	assert.Contains(t, err.Error(), SchemaHint(config.DBDriverSQLite))
+	for _, table := range []string{"modules", "module_generation", "module_migrations", "migration_history"} {
+		assert.False(t, g.Migrator().HasTable(table), table)
+	}
 }
 
 func TestSchemaHintsByDriver(t *testing.T) {

@@ -84,7 +84,7 @@ Production builds don't use this: the console is embedded in the agent-manager-s
 binary, which renders `config.js` from the same template. There each `$NAME` comes from
 `CONSOLE_<NAME>` (environment, or `console:` in `amp.yaml`), else a default the service
 works out itself (its public URL, ThunderID, `AUTH_MODE`, the scopes of the active
-permissions). Which UI modules are on comes from the API (`GET /api/v1/ui-manifest`).
+permissions). Which UI modules run comes from the API (the `modules` of `GET /api/v1/config`).
 
 ## Available Commands
 

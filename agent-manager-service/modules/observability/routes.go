@@ -35,8 +35,8 @@ var (
 
 // controlSettings are the keys the control part reads.
 var controlSettings = []modkit.Setting{
-	{Key: "otlp-endpoint", Default: defaultOTLPEndpoint, Description: "The OTLP/HTTP base URL agents send traces to, without /v1/traces: the OTel collector's, as the Set up agent drawer shows it (GET /m/observability/setup). An http(s) URL with no login, query or fragment."},
-	{Key: "query-url", Default: defaultQueryURL, Description: "observability-query's URL as browsers and amctl reach it, where they read traces with read tokens (GET /m/observability/setup). An http(s) URL with no login, query or fragment."},
+	{Key: "otlp-endpoint", Default: defaultOTLPEndpoint, Description: "The OTLP/HTTP base URL agents send traces to, without /v1/traces: the OTel collector's, as the Set up agent drawer shows it (GET /api/v1/observability/setup). An http(s) URL with no login, query or fragment."},
+	{Key: "query-url", Default: defaultQueryURL, Description: "observability-query's URL as browsers and amctl reach it, where they read traces with read tokens (GET /api/v1/observability/setup). An http(s) URL with no login, query or fragment."},
 }
 
 // baseURL is the URL setting key holds, or def when it is unset, with no
@@ -84,12 +84,12 @@ func agentSetup(config func(string) string) (AgentSetup, error) {
 // observabilityControlRoutes mounts the module's routes for signed-in users.
 func observabilityControlRoutes(rt modkit.Runtime, setup AgentSetup) {
 	// Any signed-in user of the organization, as the Set up agent drawer needs.
-	rt.Handle(http.MethodGet, "/setup", "", setup.getSetup)
-	rt.Handle(http.MethodPost, "/read-token", PermTracesRead, readTokens{rt: rt, queryURL: setup.QueryURL}.mint,
+	rt.Handle(http.MethodGet, "/observability/setup", "", setup.getSetup)
+	rt.Handle(http.MethodPost, "/observability/read-token", PermTracesRead, readTokens{rt: rt, queryURL: setup.QueryURL}.mint,
 		modkit.Audit(auditReadToken))
 }
 
-// getSetup serves GET /setup.
+// getSetup serves GET /observability/setup.
 func (s AgentSetup) getSetup(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, s)
 }

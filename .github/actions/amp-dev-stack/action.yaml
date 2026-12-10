@@ -48,10 +48,16 @@ inputs:
       Add the observability data plane with the bundled ClickHouse
       (docker-compose.observability.yml, docker-compose.observability-build.yml
       and docker-compose.observability-clickhouse.yml), as `make
-      up-observability` runs it: amp-api starts first, the observability
-      module is installed, then the rest starts.
+      up-observability` runs it, with the observability module on.
     required: false
     default: "false"
+  modules:
+    description: >
+      The modules that are on (AMP_MODULES), replacing amp.yaml's list:
+      comma-separated names, or "none". Empty keeps the distribution's
+      defaults, or ai-gateway,observability when `observability` is true.
+    required: false
+    default: ""
 runs:
   using: composite
   steps:
@@ -70,6 +76,7 @@ runs:
         LOG_ROUTE_HITS: ${{ inputs.log_route_hits }}
         PRIVATE_EVENTS: ${{ inputs.private_events }}
         OBSERVABILITY: ${{ inputs.observability }}
+        MODULES: ${{ inputs.modules }}
       run: |
         set -euo pipefail
         cd deployments/standalone
@@ -102,6 +109,15 @@ runs:
         if [ "$OBSERVABILITY" = "true" ]; then
           COMPOSE_FILE="$COMPOSE_FILE:docker-compose.observability.yml:docker-compose.observability-build.yml:docker-compose.observability-clickhouse.yml"
           export COMPOSE_PROFILES=observability
+          MODULES="${MODULES:-ai-gateway,observability}"
+        fi
+        # amp-api reads it once at boot (docker-compose.yml passes it through).
+        export AMP_MODULES="$MODULES"
+        # The gateway's containers connect to the AI Gateway module and exit
+        # when it is off, so a list without it leaves them out, as amp-core does.
+        if [ -n "$MODULES" ] && ! printf ',%s,' "${MODULES// /}" | grep -q ',ai-gateway,'; then
+          printf 'services:\n  gateway-controller:\n    profiles: [gateway]\n  gateway-runtime:\n    profiles: [gateway]\n' > ci-no-gateway.yml
+          COMPOSE_FILE="$COMPOSE_FILE:ci-no-gateway.yml"
         fi
         # The images Compose would pull (none it builds), with retries: a
         # registry can rate limit a shared runner address or drop a pull.
@@ -119,9 +135,6 @@ runs:
         done
         if [ "$OBSERVABILITY" = "true" ]; then
           docker compose build amp-api observability-init
-          # The credential step needs the module installed.
-          up amp-api
-          docker compose exec -T amp-api amp module install observability
           up
           # observability-query connects within seconds of starting.
           healthy=false

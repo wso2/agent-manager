@@ -29,7 +29,7 @@ import (
 )
 
 // Router takes the gateway's public routes. NewModuleRouter mounts them on the
-// module runtime at /m/ai-gateway.
+// module runtime, under /api/v1.
 type Router interface {
 	HandleFuncWithValidationAndAuthz(pattern string, perm string, handler http.HandlerFunc)
 	HandleFuncWithValidationAndAllAuthz(pattern string, handler http.HandlerFunc, perms ...string)
@@ -45,7 +45,7 @@ type InternalRouter interface {
 	HandleFuncWithValidation(pattern string, handler http.HandlerFunc)
 }
 
-// NewModuleRouter mounts routes with rt.Handle, relative to /m/ai-gateway,
+// NewModuleRouter mounts routes with rt.Handle, relative to /api/v1,
 // with the audit actions and webhook events routeOptions declares.
 func NewModuleRouter(rt modkit.Runtime) Router { return moduleRouter{rt} }
 

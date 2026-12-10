@@ -21,7 +21,7 @@ import (
 	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
-	"github.com/wso2/agent-manager/agent-manager-service/spec"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
@@ -53,7 +53,7 @@ func (m *MockToolsetHandler) ListProjects(
 }
 
 func (m *MockToolsetHandler) CreateProject(
-	ctx context.Context, ouID string, payload spec.CreateProjectRequest,
+	ctx context.Context, ouID string, payload apiv1.CreateProjectRequest,
 ) (*models.ProjectResponse, error) {
 	m.recordCall("CreateProject", ouID, payload)
 	return &models.ProjectResponse{Name: payload.Name, CreatedAt: time.Time{}}, nil
@@ -73,9 +73,9 @@ func (m *MockToolsetHandler) ListAgents(
 func (m *MockToolsetHandler) GenerateToken(
 	ctx context.Context, ouID string, projectName string, agentName string,
 	environment string, expiresIn string,
-) (*spec.TokenResponse, error) {
+) (*apiv1.TokenResponse, error) {
 	m.recordCall("GenerateToken", ouID, projectName, agentName, environment, expiresIn)
-	return &spec.TokenResponse{
+	return &apiv1.TokenResponse{
 		Token:     "test-token",
 		ExpiresAt: 0,
 	}, nil
@@ -89,7 +89,7 @@ func (m *MockToolsetHandler) GetAgent(
 }
 
 func (m *MockToolsetHandler) CreateAgent(
-	ctx context.Context, ouID string, projectName string, req *spec.CreateAgentRequest,
+	ctx context.Context, ouID string, projectName string, req *apiv1.CreateAgentRequest,
 ) error {
 	m.recordCall("CreateAgent", ouID, projectName, req)
 	return m.createAgentErr

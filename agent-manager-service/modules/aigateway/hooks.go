@@ -29,11 +29,22 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 )
 
-// The module's tables reference core rows by id, without foreign keys. The
-// agent hooks validate and store the extensions.ai-gateway block and record a
-// deleted agent's teardown; the event handlers provision and revoke what that
-// needs on the gateways (see gwsvc/agent_bindings.go). The project and
-// environment finalize hooks refuse to delete what the module still uses.
+// The module's tables reference core rows by id, without foreign keys. Its
+// delete hooks run whether the module is on or off: the agent's records the
+// teardown that revokes and undeploys it, the project's refuses to delete what
+// the module still uses, and the environment's removes the module's rows of it.
+func (module) DeleteHooks(h modkit.Hooks) {
+	h.OnDelete(modkit.ResourceAgent, modkit.Finalize, func(_ context.Context, req modkit.HookRequest) error {
+		return gwsvc.RecordAgentTeardown(req.Tx, req)
+	})
+	h.OnDelete(modkit.ResourceProject, modkit.Finalize, finalizeProject)
+	h.OnDelete(modkit.ResourceEnvironment, modkit.Finalize, finalizeEnvironment(h.Secrets()))
+}
+
+// registerHooks registers, while the module is on, the agent hooks that
+// validate and store the extensions.ai-gateway block, and the event handlers
+// that provision and revoke what that needs on the gateways (see
+// gwsvc/agent_bindings.go).
 func registerHooks(rt modkit.Runtime, agents *gwsvc.AgentGatewayService) {
 	rt.Hook(modkit.ResourceAgent, modkit.Validate, func(ctx context.Context, req modkit.HookRequest) error {
 		if req.Action == modkit.ActionDelete {
@@ -57,11 +68,6 @@ func registerHooks(rt modkit.Runtime, agents *gwsvc.AgentGatewayService) {
 		// A create is reconciled on agent.created.
 		return rt.PublishTx(ctx, req.Tx, gwaudit.AgentBindingsChanged, map[string]string{"agentId": req.ID, "orgId": req.OrgID})
 	})
-	rt.Hook(modkit.ResourceAgent, modkit.Finalize, func(_ context.Context, req modkit.HookRequest) error {
-		return gwsvc.RecordAgentTeardown(req.Tx, req)
-	})
-	rt.Hook(modkit.ResourceProject, modkit.Finalize, finalizeProject)
-	rt.Hook(modkit.ResourceEnvironment, modkit.Finalize, finalizeEnvironment(rt.Secrets()))
 
 	reconcile := func(ctx context.Context, e modkit.Event) error {
 		var d struct {

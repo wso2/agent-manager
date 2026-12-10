@@ -19,7 +19,6 @@ package aigateway
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -32,8 +31,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
-	dbmigrations "github.com/wso2/agent-manager/agent-manager-service/db_migrations"
-	"github.com/wso2/agent-manager/agent-manager-service/internal/modhost"
+	"github.com/wso2/agent-manager/agent-manager-service/internal/migrate"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
@@ -52,9 +50,7 @@ func migrated(t *testing.T) *gorm.DB {
 			_ = sqlDB.Close()
 		}
 	})
-	require.NoError(t, dbmigrations.MigrateBaseline(g, "sqlite"))
-	_, err = modhost.NewWith(g, "sqlite", slog.New(slog.DiscardHandler), []modkit.Module{module{}}).Migrate(context.Background())
-	require.NoError(t, err)
+	require.NoError(t, migrate.ApplyAll(context.Background(), g, "sqlite", []modkit.Module{module{}}))
 	return g
 }
 

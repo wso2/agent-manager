@@ -54,7 +54,7 @@ func newTestClient(t *testing.T, status int, body any) (func(context.Context) (*
 				Metadata: amsvc.DocumentMetadata{Name: name, Annotations: cmdutil.ProjectAnnotations("triage")},
 				Spec: amsvc.AgentSpec{
 					DisplayName:  "Stub Agent",
-					Provisioning: amsvc.AgentProvisioning{Type: amsvc.AgentProvisioningKind(amsvc.ProvisioningTypeInternal)},
+					Provisioning: amsvc.AgentProvisioning{Type: amsvc.AgentProvisioningKind(amsvc.Internal)},
 				},
 			})
 			return

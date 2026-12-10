@@ -31,32 +31,10 @@ export interface ConfigResponse {
    * false. Absent is treated as false.
    */
   eventsEnabled?: boolean;
-}
-
-// GET /api/v1/ui-manifest: the console UI the core and its active modules
-// offer, filtered by the caller's permissions.
-export interface UIManifestNavItem {
-  label: string;
-  page: string;
-}
-
-export interface UIManifestSlot {
-  slot: string;
-  component: string;
-}
-
-export interface UIManifestModule {
-  /** "core", or the name of an active backend module. */
-  name: string;
-  version?: string;
-  /** Pages of the console's built-in UI modules, as "<console module>/<page>". */
-  pages: string[];
-  nav: UIManifestNavItem[];
-  slots: UIManifestSlot[];
-}
-
-export interface UIManifestResponse {
-  modules: UIManifestModule[];
-  /** Every page the caller may open, as "<console module>/<page>". */
-  pages: string[];
+  /**
+   * The server modules that are on, by name ("ai-gateway"). A console UI
+   * module runs its pages only while its serverModule is listed, and shows
+   * them locked otherwise. Read at boot; changes only with a restart.
+   */
+  modules?: string[];
 }
