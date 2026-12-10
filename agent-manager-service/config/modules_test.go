@@ -17,6 +17,8 @@
 package config
 
 import (
+	"bytes"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
@@ -70,6 +72,34 @@ func TestModulesOnRejectsUnknown(t *testing.T) {
 	assert.Contains(t, err.Error(), "known: ai-gateway, ai-hub, observability")
 }
 
+// captureLogs sends slog's default logger to a buffer for the test.
+func captureLogs(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	return &buf
+}
+
+// A product module this binary doesn't have (amp-core reading the full
+// distribution's amp.yaml) is skipped with a warning; a typo is still an
+// error.
+func TestModulesOnSkipsModuleNotCompiledIn(t *testing.T) {
+	logs := captureLogs(t)
+	loadModules(t, "modules: [ai-gateway, observability]\n")
+	on, err := ModulesOn(nil, nil)
+	require.NoError(t, err)
+	assert.Empty(t, on)
+	assert.Contains(t, logs.String(), "ai-gateway")
+	assert.Contains(t, logs.String(), "observability")
+
+	loadModules(t, "modules: [ai-gateway, ai-gatway]\n")
+	_, err = ModulesOn(nil, nil)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `unknown module "ai-gatway"`)
+}
+
 func TestModulesEnvOverridesFile(t *testing.T) {
 	loadModules(t, "modules: [ai-gateway]\n")
 	t.Setenv(ModulesEnv, "observability,ai-hub")
@@ -88,4 +118,124 @@ func TestModulesEnvRejectsState(t *testing.T) {
 	_, err := parseModulesEnv("ai-gateway=off")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `"ai-gateway=off"`)
+}
+
+// A module the modules list leaves off keeps its settings in amp.yaml unused:
+// the Compose stack ships one file for every distribution and AMP_MODULES.
+func TestOffModuleConfigIsIgnored(t *testing.T) {
+	reloadAfter(t)
+	loadModules(t, `modules:
+  - name: ai-gateway
+  - name: observability
+    config:
+      otlp-endpoint: http://localhost:4318
+      query-url: http://localhost:9098
+`)
+	t.Setenv(ModulesEnv, "ai-gateway")
+	on, err := ModulesOn(nil, knownModules)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"ai-gateway"}, on, "observability is off")
+	fileMu.RLock()
+	defer fileMu.RUnlock()
+	assert.Empty(t, unknownKeys(fileVars), "an off module's settings are not unknown keys")
+}
+
+// composeFile is the amp.yaml the Compose stack ships.
+const composeFile = "../../deployments/standalone/amp.yaml"
+
+// composeStack is what docker-compose.yml works out from .env for amp-api,
+// and the amp.yaml setting each one fills, with its default.
+var composeStack = []struct{ env, key, def, set string }{
+	{"STACK_THUNDER_PUBLIC_URL", "THUNDER_BASE_URL", "http://thunder.amp.localhost:8080", "http://idp.amp.localhost:8081"},
+	{"STACK_THUNDER_DIAL", "THUNDER_RESOLVE_TO_HOST", "thunder:8080", "thunder:8081"},
+	{"STACK_CONSOLE_ORIGIN", "CORS_ALLOWED_ORIGIN", "http://localhost:3000", "http://localhost:3001"},
+	{"STACK_GATEWAY_CONTROL_PLANE_URL", "CONSOLE_GATEWAY_CONTROL_PLANE_URL", "https://localhost:9243", "https://localhost:9244"},
+	{"STACK_GATEWAY_VHOST", ModuleConfigKey("ai-gateway", "default_gateway_vhost"), "http://default-default.gateway.localhost:19080", "http://gw.example.localhost:19081"},
+	{"STACK_OTLP_URL", ModuleConfigKey("observability", "otlp-endpoint"), "http://localhost:4318", "http://localhost:4319"},
+	{"STACK_QUERY_URL", ModuleConfigKey("observability", "query-url"), "http://localhost:9098", "http://localhost:9099"},
+}
+
+// loadComposeFile loads the shipped amp.yaml with stack as the STACK_*
+// variables and want's keys and AMP_MODULES unset.
+func loadComposeFile(t *testing.T, want map[string]string, stack map[string]string) {
+	t.Helper()
+	for k := range want {
+		t.Setenv(k, "")
+		require.NoError(t, os.Unsetenv(k))
+	}
+	for _, s := range composeStack {
+		t.Setenv(s.env, stack[s.env])
+		if _, ok := stack[s.env]; !ok {
+			require.NoError(t, os.Unsetenv(s.env))
+		}
+	}
+	// Generated on first start; the test has no secrets volume.
+	t.Setenv("THUNDER_CLIENT_SECRET", "x")
+	t.Setenv(FileEnv, "")
+	t.Setenv(ModulesEnv, "")
+	require.NoError(t, os.Unsetenv(ModulesEnv))
+	require.NoError(t, Load(composeFile))
+}
+
+// The Compose stack's amp-api is configured by its amp.yaml: it holds what
+// the service's environment used to set, reading what Compose works out
+// from .env from the STACK_* variables, and serves every distribution.
+func TestComposeConfigFile(t *testing.T) {
+	reloadAfter(t)
+	want := map[string]string{
+		"SERVER_PUBLIC_URL":       "http://localhost:9000",
+		"INTERNAL_SERVER_PORT":    "9243",
+		"AUTH_MODE":               "file",
+		"FILE_AUTH_USERS_PATH":    "/amp/fileauth/users.yaml",
+		"SECRET_MANAGER_PROVIDER": "unsupported",
+		"EVENTS_MODE":             "embedded",
+		"CONSOLE_GATEWAY_VERSION": "v2026.09.24",
+		"CONSOLE_FEATURE_FLAG_ENABLE_PROFILE_MANAGEMENT":          "true",
+		"CONSOLE_FEATURE_FLAG_ENABLE_USER_MANAGEMENT":             "true",
+		"CONSOLE_FEATURE_FLAG_ENABLE_SELF_HOSTED_GATEWAYS":        "true",
+		ModuleConfigKey("ai-gateway", "default_gateway_name"):     "default",
+		ModuleConfigKey("ai-gateway", "a2a_card_fetch_dial_addr"): "gateway-runtime:19080",
+	}
+	for _, s := range composeStack {
+		want[s.key] = s.def
+	}
+	loadComposeFile(t, want, nil)
+	for k, v := range want {
+		assert.Equal(t, v, Value(k), k)
+	}
+	on, err := ModulesOn(nil, knownModules)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"ai-gateway", "observability"}, on, "the file's list")
+
+	// What Compose works out from .env wins over the defaults.
+	stack := map[string]string{}
+	for _, s := range composeStack {
+		stack[s.env] = s.set
+	}
+	loadComposeFile(t, want, stack)
+	for _, s := range composeStack {
+		assert.Equal(t, stack[s.env], Value(s.key), s.key)
+	}
+
+	// docker-compose.yml turns on ai-gateway; amp-off turns everything off.
+	t.Setenv(ModulesEnv, "ai-gateway")
+	on, err = ModulesOn(nil, knownModules)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"ai-gateway"}, on, "amp")
+	t.Setenv(ModulesEnv, "none")
+	on, err = ModulesOn(nil, knownModules)
+	require.NoError(t, err)
+	assert.Empty(t, on, "amp-off")
+}
+
+// amp-core reads the same amp.yaml with no modules compiled in: it starts
+// with none on and says which listed modules it doesn't have.
+func TestComposeConfigFileOnCore(t *testing.T) {
+	reloadAfter(t)
+	logs := captureLogs(t)
+	loadComposeFile(t, nil, nil)
+	on, err := ModulesOn(nil, nil)
+	require.NoError(t, err)
+	assert.Empty(t, on)
+	assert.Contains(t, logs.String(), "ai-gateway")
 }

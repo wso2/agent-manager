@@ -77,7 +77,7 @@ DISABLE_AUTH=true pnpm dev
 ```
 
 Because the process env wins, a generic variable already exported in your shell
-(`TLS_ENABLED`, `AMP_VERSION`, `API_BASE_URL`, `BASE_PATH`, ...) also changes the dev
+(`AMP_VERSION`, `API_BASE_URL`, `BASE_PATH`, ...) also changes the dev
 config. If `config.js` shows a value you didn't expect, check `env` first.
 
 Production builds don't use this: the console is embedded in the agent-manager-service

@@ -14,11 +14,13 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Package aigateway is the AI Gateway module: gateways, LLM providers and
-// proxies, MCP proxies, A2A, agent API keys and agent identities, with their
-// routes, workers, agent hooks and the capabilities llm.proxy/v1 and
-// mcp.proxy/v1. It runs on modkit.Runtime alone; cmd/amp installs it by
-// default, and a binary that does not link it (cmd/amp-core) has no gateway.
+// Package aigateway is the AI Gateway module: gateways, the gateway config of
+// LLM providers, LLM and MCP proxies, A2A, agent API keys and agent
+// identities, with their routes, workers and delete hooks. It provides the
+// capability subscription.plan-offers/v1 and looks up subscription.plans/v1
+// and the core's identity.directory/v1. It runs on modkit.Runtime alone;
+// cmd/amp turns it on by default, and a binary that does not link it
+// (cmd/amp-core) has no gateway.
 package aigateway
 
 import (
@@ -87,8 +89,6 @@ var workloads = []modkit.WorkloadSpec{{
 	Description: "An AI Gateway controller, which syncs a gateway's configuration over a WebSocket",
 }}
 
-// ui turns on the console's AI Gateway pages and its agent identity page.
-
 //go:embed migrations
 var migrations embed.FS
 
@@ -102,8 +102,7 @@ func (module) Migrations() fs.FS {
 	return sub
 }
 
-// Init writes the gateway's config.toml, encryption key, listener certificate
-// and registration token at "amp init ai-gateway DIR".
+// Init writes the gateway's registration token at "amp init ai-gateway DIR".
 func (module) Init(_ context.Context, req modkit.InitRequest) error {
 	cfg, err := gwinit.LoadGatewayConfig(req.Config)
 	if err != nil {

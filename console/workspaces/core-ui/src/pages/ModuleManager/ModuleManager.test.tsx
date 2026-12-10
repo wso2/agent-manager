@@ -158,7 +158,7 @@ describe("ModuleManager", () => {
     expect(within(gateway).getByText("Installed")).toBeInTheDocument();
     expect(within(gateway).getByRole("button", { name: "Uninstall" })).toBeInTheDocument();
 
-    // The server manifest lists none of its pages, so the manager cannot turn it on.
+    // Its server module is off, so the manager cannot turn it on.
     const identity = card("Agent Identity");
     expect(within(identity).getByText("Turned off by admin")).toBeInTheDocument();
     expect(within(identity).queryByRole("button", { name: /install/i })).not.toBeInTheDocument();

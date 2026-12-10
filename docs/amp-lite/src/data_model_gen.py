@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Generates the AMP Lite data-model diagram (HTML with inline SVG)."""
+"""Generates the AMP Lite data-model diagram (HTML with inline SVG).
+
+Usage: python3 data_model_gen.py <out.html> [<crops dir>]
+       python3 data_model_gen.py --tables   (prints the tables the cards show, for render.sh --check)
+"""
 import html
 import os
 import sys
@@ -13,11 +17,16 @@ AREAS = {
     "tenancy": dict(name="Tenancy", color="#2563eb", fill="#eff6ff"),
     "agents": dict(name="Agents and identity", color="#059669", fill="#ecfdf5"),
     "providers": dict(name="LLM providers and MCP servers", color="#be185d", fill="#fdf2f8"),
-    "gateway": dict(name="Gateway module: gateways, artifacts, LLM and MCP", color="#7c3aed", fill="#f5f3ff"),
+    "gateway": dict(name="Gateway module: gateways, artifacts, LLM and MCP", color="#7c3aed", fill="#f5f3ff",
+                    module="ai_gateway"),
     "secrets": dict(name="Secrets", color="#dc2626", fill="#fef2f2"),
     "events": dict(name="Events and webhooks", color="#0891b2", fill="#ecfeff"),
     "audit": dict(name="Audit log and console usage", color="#b45309", fill="#fffbeb"),
     "internal": dict(name="Internals (workers)", color="#475569", fill="#f8fafc"),
+    "hub": dict(name="AI Hub module: subscription plans and portal webhooks", color="#c2410c", fill="#fff7ed",
+                module="ai_hub"),
+    "obs": dict(name="Observability module: control part", color="#4d7c0f", fill="#f7fee7",
+                module="observability"),
     "modules": dict(name="Module host", color="#0f766e", fill="#f0fdfa"),
     "deferred": dict(name="Not in AMP Lite yet, or kept outside this database", color="#64748b", fill="#ffffff"),
 }
@@ -30,8 +39,8 @@ CHIPS = {
     "gwmod": ("gateway module", "#f5f3ff", "#6d28d9"),
 }
 
-# How each core card's tables carry org_id; cards not listed have none.
-# Module cards get theirs in Card.
+# How each core card's tables carry org_id; core cards not listed have none.
+# Module cards get theirs in Card unless listed here with "".
 ORG_ID = {
     "project": "org's id, no FK", "env": "org's id, no FK", "secret": "org's id, no FK",
     "cprov": "org's id, no FK", "ctmpl": "org's id, no FK", "cmcp": "org's id, no FK",
@@ -42,6 +51,7 @@ ORG_ID = {
     "subfilt": "same org as its parent", "destproj": "same org as its parent",
     "delivery": "same org as its parent",
     "audit": "no FK, empty if none", "usage": "no FK, empty if none",
+    "obsrep": "",
 }
 
 PURPOSE_CW = 6.25
@@ -69,15 +79,18 @@ def wrap(text, width_px, cw):
 
 class Card:
     def __init__(self, key, area, x, y, w, title, table, purpose, fields=(), chips=(), rel=None,
-                 hidden=False, deferred=False, token=False):
+                 hidden=False, deferred=False, token=False, columns=False):
         self.key, self.area, self.x, self.y, self.w = key, area, x, y, w
+        # A module card shows its tables without the mod_<module>_ prefix.
+        self.module = AREAS[area].get("module") or ("ai_gateway" if "gwmod" in chips else None)
+        self.columns = columns
         self.title, self.table, self.purpose = title, table, purpose
         self.fields, self.chips, self.rel = list(fields), list(chips), rel
         org = ORG_ID.get(key)
-        if org is None and (area == "gateway" or "gwmod" in self.chips):
+        if org is None and self.module:
             # Module tables hold the org's id with no foreign key to it.
             org = "org's id, no FK"
-        if org is not None:
+        if org:
             self.fields.insert(0, ("org_id", org))
         self.hidden, self.deferred, self.token = hidden or token, deferred, token
         self.layout()
@@ -132,6 +145,15 @@ class Card:
             h += 6 + 22 * len(self.chip_rows)
         h += 10
         self.h = h
+
+    def tables(self):
+        """The schema tables this card shows, with their module prefix."""
+        if self.deferred or self.columns or not self.table:
+            return []
+        names = self.table.split(", ")
+        if self.module:
+            names = [n if n.startswith("mod_") else f"mod_{self.module}_{n}" for n in names]
+        return names
 
     def top(self, dx=None):
         return (self.x + (self.w / 2 if dx is None else dx), self.y)
@@ -255,13 +277,13 @@ card("acard", "agents", 640, 0, 250, "Agent card", "agent_cards",
 card("a2a", "agents", 640, 0, 250, "A2A proxy", "a2a_proxies",
      "Gateway route to an A2A agent's upstream.",
      [("upstream_auth_header", "")], chips=["env", "secret", "gwmod"])
-card("mconf", "agents", 60, 0, 250, "Agent model config", "agent_model_configs",
+card("mconf", "agents", 60, 0, 250, "Agent model config", "agent_model_configs, agent_teardowns",
      "A named LLM or MCP connection the agent uses.",
      [("name", "unique per agent"), ("type", "llm | mcp | agent")],
      rel="agent_teardowns holds a deleted agent until cleanup.",
      chips=["gwmod"])
 card("mlinks", "agents", 60, 0, 250, "Config bindings",
-     "agent_model_config_llm, _mcp, _mcp_envs, _vars",
+     "agent_model_config_llm, agent_model_config_mcp, agent_model_config_mcp_envs, agent_model_config_vars",
      "Which proxy each config points at, and the env-var names given to the agent.",
      [("llm_proxy_id", "+ policy settings"), ("mcp_proxy_id", "+ excluded / mapping"),
       ("variable_key", "-> variable_name")], chips=["env", "gwmod"])
@@ -329,39 +351,41 @@ card("status", "gateway", 1590, 0, 270, "Deployment status", "artifact_gateway_s
 cards["status"].y = cards["deploy"].y + cards["deploy"].h + 22
 
 TY = cards["status"].y + cards["status"].h + 80
-TW = 210
-card("prov", "gateway", 975, TY, TW, "LLM provider gateway config", "llm_providers, llm_provider_teardowns",
+TW = 215
+PW = 250  # wide enough for its title
+card("prov", "gateway", 975, TY, PW, "LLM provider gateway config", "llm_providers, llm_provider_teardowns",
      "How gateways serve a core LLM provider: its settings and placement. A deployment adds the provider's upstream when a gateway pulls it.",
      [("provider_id", "the core provider's id"), ("context, vhost", ""), ("policies, security", "JSON")],
      rel="A teardown holds a deleted provider until its gateways drop it.")
-card("lproxy", "gateway", 1235, TY, TW, "LLM proxy", "llm_proxies",
+card("lproxy", "gateway", 1255, TY, TW, "LLM proxy", "llm_proxies",
      "A project's governed route to a provider. What agents call.",
      [("project_id", "owning project"), ("provider_id", "core LLM provider"), ("configuration", "policies")],
      chips=["secret"])
-card("mproxy", "gateway", 1495, TY, TW, "MCP proxy", "mcp_proxies",
+card("mproxy", "gateway", 1500, TY, TW, "MCP proxy", "mcp_proxies",
      "Gateway front for a core MCP server, which gives it its upstream and tools.",
      [("project_id", "empty = org-level"), ("mcp_server_id", "core MCP server, no FK"), ("configuration", "JSON")])
-card("mmap", "gateway", 1755, TY, TW, "MCP proxy mapping", "mcp_proxy_mappings",
+card("mmap", "gateway", 1745, TY, TW, "MCP proxy mapping", "mcp_proxy_mappings",
      "An agent's own deployable mapping of an MCP proxy.",
      [("source_mcp_proxy_id", "the MCP proxy"), ("configuration", "JSON")])
 BY = max(cards[k].y + cards[k].h for k in ("prov", "lproxy", "mproxy", "mmap")) + 70
-card("tmpl", "gateway", 975, BY, TW, "Template settings", "llm_provider_templates",
+card("tmpl", "gateway", 975, BY, PW, "Template settings", "llm_provider_templates",
      "The gateway settings of a core template (token extraction). Built-ins' ship in code.",
      [("template_handle", "the core template"), ("configuration", "JSON")])
-card("scopes", "gateway", 1495, BY, TW, "MCP scope", "mcp_proxy_scopes, mcp_proxy_scope_tools",
+card("scopes", "gateway", 1500, BY, TW, "MCP scope", "mcp_proxy_scopes, mcp_proxy_scope_tools",
      "Named permission on an MCP proxy, covering a set of tools.",
      [("action", "unique per proxy"), ("tool_name", "one row per tool")])
-card("endpoint", "gateway", 1755, BY, 232, "MCP endpoint", "mcp_proxy_endpoints, mcp_proxy_endpoint_environments",
+card("endpoint", "gateway", 1745, BY, 232, "MCP endpoint", "mcp_proxy_endpoints, mcp_proxy_endpoint_environments",
      "Where and how the proxy's MCP server is served. One per proxy in Lite, placed in the default environment.",
      [("configuration", "policies, security"), ("artifact_id", "per env")],
      chips=["env"])
 
 # ---------------------------------------------------------------- Right column
 RX = 2050
-card("secret", "secrets", RX, TOP, 300, "Secret", "secrets",
-     "Every credential, encrypted in this database or held in an external vault.",
+card("secret", "secrets", RX, TOP, 300, "Secret", "secrets, secret_jobs",
+     "Every credential, encrypted in this database or held in an external vault, and the vault work waiting on a commit.",
      [("owner_kind, owner_id", "who uses it; mod:<module> for modules"), ("provider", "db | vault name"),
-      ("ciphertext", "AES-256-GCM"), ("key_id", "for key rotation"), ("external_ref", "vault path")])
+      ("ciphertext", "AES-256-GCM"), ("key_id", "for key rotation"), ("external_ref", "vault path"),
+      ("action", "job: promote | destroy")], chips=["queue"])
 
 EY = cards["secret"].y + cards["secret"].h + 36 + 22 + 58 + 40
 ECW, ESP = 240, 265
@@ -398,13 +422,13 @@ card("usage", "audit", RX + 390, 0, 380, "Usage event", "usage_events",
      "Console and API feature usage. Store and export only.",
      [("occurred_at", ""), ("source", "api | console"), ("feature_code", ""), ("username", ""),
       ("dimensions", "JSON")])
-card("locks", "internal", RX, 0, 360, "Lock", "locks",
+card("locks", "internal", RX, 0, 360, "Lock", "locks, mod_ai_gateway_locks",
      "A lease that lets only one instance run a singleton worker.",
      [("name", "e.g. agent_identity.reconciler"), ("owner", "empty = free"), ("expires_at", "")],
-     rel="The gateway's drift-scan lease is in its own mod_ai_gateway_locks.")
+     rel="The gateway module keeps its drift-scan lease in its own table, same columns.")
 card("queues", "internal", RX + 390, 0, 380, "Queue columns", "claimed_by, claimed_until",
-     "Rows a worker claims carry a lease instead of a lock: agent identities, agent cards, deployment status, event outbox, event deliveries, module event deliveries.",
-     [], chips=["queue"])
+     "Rows a worker claims carry a lease instead of a lock: agent identities, agent cards, deployment status, secret jobs, event outbox, event deliveries, module event deliveries, span deletes.",
+     [], chips=["queue"], columns=True)
 
 card("modules", "modules", RX, 0, 240, "Applied migration", "schema_migrations",
      "The core's and each module's applied migrations. Which modules are on comes from amp.yaml. Module tables are named mod_<module>_<table>.",
@@ -424,8 +448,8 @@ deferred = [
      "Not in Lite; returns as a module. Its credentials would live in secrets."),
     ("d_host", "Hosted-agent runtime", "builds, deployments, env vars, resources, git credentials, agent kinds",
      "Lite only connects external agents. Added if hosted agents come to Lite."),
-    ("d_pmcp", "Project MCP proxies", "",
-     "Exposing a hosted agent's own MCP endpoint. Deferred."),
+    ("d_pmcp", "Project MCP proxies", "mcp_proxies.project_id",
+     "Exposing a hosted agent's own MCP endpoint. Lite can read and delete one, but nothing creates one."),
     ("d_envs", "More environments", "environment rows, deployment pipeline, per-env Thunder",
      "Full product only. Per-environment tables already carry environment_id."),
 ]
@@ -435,8 +459,8 @@ for key, t, tb, p in deferred:
 outside = [
     ("o_thunder", "Thunder", "own database",
      "Issues agent identities. Ours stores only the IDs it returns. One Thunder per install, set in config."),
-    ("o_obs", "Traces, logs, metrics", "observability module (later)",
-     "Not stored in Lite. When observability returns as a module, they live in its own store, not this database."),
+    ("o_obs", "Traces", "observability module's trace store",
+     "Span content is in ClickHouse, written by the OTel collector and read by observability-query. Logs and metrics are not stored."),
     ("o_users", "Users and roles", "config file",
      "Console sign-in and role mapping come from a file. Tables refer to users by username."),
 ]
@@ -444,6 +468,34 @@ dx += 30
 for key, t, tb, p in outside:
     card(key, "deferred", dx, 0, DW, t, tb, p, deferred=True)
     dx += DW + 24
+
+# ---------------------------------------------------------------- AI Hub and observability modules
+# Placed in their own row, below the areas above, in the Areas section.
+HW = 300
+card("hplan", "hub", 60, 0, HW, "Subscription plan", "subscription_plans, subscription_plan_conditions",
+     "An org's plans for MCP proxies, with their conditions in order. Deprecated, never deleted.",
+     [("handle", "unique per org"), ("status", "ACTIVE | INACTIVE"), ("origin", "here or a developer portal"),
+      ("condition_type", "request, tool-call or token count | custom")])
+card("hsub", "hub", 400, 0, HW, "Subscription", "subscriptions",
+     "A subscriber's subscription to an MCP proxy on a plan, copied in from a developer portal.",
+     [("source_id", "its id at the portal"), ("artifact_handle", "the MCP proxy"), ("plan_id", "the plan"),
+      ("subscriber_id", "")], chips=["secret"])
+card("hwhs", "hub", 740, 0, HW, "Webhook secret", "webhook_secrets, webhook_secret_versions",
+     "What developer portals sign their webhook deliveries with, and the versions still accepted.",
+     [("handle", "unique per org"), ("type", "PORTAL"), ("secret_hash", "names the secret in a delivery"),
+      ("version", "a few kept per secret")], chips=["secret"])
+OW = 380
+card("obsdel", "obs", 1460, 0, OW, "Span delete", "span_deletes",
+     "A deleted agent whose spans observability-query is to delete. Queued by the agent.deleted handler.",
+     [("agent_id", "unique per org"), ("attempts", "")], chips=["queue"])
+card("obsrep", "obs", 1870, 0, OW, "Trace store health", "reports",
+     "observability-query's last report of the trace store's health, one row per instance. Aggregates only.",
+     [("instance", "PK"), ("store_reachable", ""), ("newest_span", ""), ("reported_at", "")])
+
+if OUT == "--tables":
+    for name in sorted({t for cd in cards.values() for t in cd.tables()}):
+        print(name)
+    sys.exit(0)
 
 # ---------------------------------------------------------------- Areas
 
@@ -490,7 +542,13 @@ bottom = max(m_b[3], MID_BOTTOM)
 area_boxes["modules"] = [R_X0, m_b[1], R_X1, bottom]
 area_boxes["providers"][3] = area_boxes["gateway"][3] = bottom
 MID_BOTTOM = bottom
-DY = bottom + 22 + 58
+HY = bottom + 22 + 58
+for k in ("hplan", "hsub", "hwhs", "obsdel", "obsrep"):
+    cards[k].y = HY
+h_b = bbox(["hplan", "hsub", "hwhs", "obsdel", "obsrep"])
+area_boxes["hub"] = [LEFT_X0, h_b[1], 1400, h_b[3]]
+area_boxes["obs"] = [1430, h_b[1], R_X1, h_b[3]]
+DY = h_b[3] + 22 + 58
 dh = max(c.h for c in cards.values() if c.area == "deferred")
 for c in cards.values():
     if c.area == "deferred":
@@ -623,6 +681,11 @@ ox_ = c["outbox"].x + 50
 arrow([(ox_, c["outbox"].y), (ox_, c["delivery"].y + c["delivery"].h)], "becomes",
       (ox_ + 8, (c["delivery"].y + c["delivery"].h + c["outbox"].y) / 2 + 4, "start"), "flow")
 
+# AI Hub: a subscription is on a plan (plan_id, no FK)
+hy = c["hsub"].y + 50
+arrow([(c["hsub"].x, hy), (c["hplan"].x + c["hplan"].w, hy)], "on",
+      ((c["hsub"].x + c["hplan"].x + c["hplan"].w) / 2, hy - 8, "middle"), "ref")
+
 # ---------------------------------------------------------------- Render
 STYLE = {
     "own": dict(dash="", color="#334155", marker="arrow"),
@@ -642,7 +705,7 @@ def render_svg(viewbox=None, width=None):
            f'width="{width or "100%"}" role="img" aria-labelledby="dtitle ddesc">']
     out.append('<title id="dtitle">AMP Lite data model</title>')
     out.append('<desc id="ddesc">Main tables of AMP Lite grouped into tenancy, agents, LLM providers and MCP servers, AI gateway, secrets, '
-               'events, audit, and internals, with labelled relationships.</desc>')
+               'events, audit, internals, and the AI Hub and observability modules, with labelled relationships.</desc>')
     out.append("""<defs>
 <filter id="shadow" x="-5%" y="-5%" width="110%" height="115%"><feDropShadow dx="0" dy="1" stdDeviation="1.4" flood-color="#0f172a" flood-opacity="0.10"/></filter>
 <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#334155"/></marker>
@@ -700,11 +763,20 @@ def render_svg(viewbox=None, width=None):
     for i, ln in enumerate(tnotes):
         out.append(f'<text x="{tb[0] + 290}" y="{tb[3] - 40 + i * 18}" class="anote">{esc(ln)}</text>')
     gb = area_boxes["gateway"]
-    for i, ln in enumerate(["amp installs the gateway module by default; amp-core lacks it.",
+    for i, ln in enumerate(["amp.yaml turns the gateway module on by default; amp-core lacks it.",
                             "Its tables are named mod_ai_gateway_<table>."]):
         out.append(f'<text x="{gb[0] + 30}" y="{cards["apikeys"].y - 110 + i * 18}" class="anote">{esc(ln)}</text>')
     mb = area_boxes["modules"]
     out.append(f'<text x="{mb[0] + 180}" y="{mb[1] + 30}" class="anote">Core tables; module-owned tables are mod_&lt;module&gt;_&lt;table&gt;.</text>')
+    notes = [(cards["hwhs"], area_boxes["hub"], ["Its tables are named mod_ai_hub_<table>.",
+                                                 "Subscription keys and webhook secret",
+                                                 "values are in Secrets, by path."]),
+             (cards["obsrep"], area_boxes["obs"], ["Its tables are named mod_observability_<table>.",
+                                                   "Span content is in the trace store,",
+                                                   "outside this database."])]
+    for last, box, lines in notes:
+        for i, ln in enumerate(lines):
+            out.append(f'<text x="{last.x + last.w + 40}" y="{box[1] + 90 + i * 18}" class="anote">{esc(ln)}</text>')
     ab = area_boxes["audit"]
     out.append(f'<text x="{ab[0] + 380}" y="{ab[1] + 30}" class="anote">No foreign keys: rows outlive what they describe.</text>')
     sc = cards["secret"]

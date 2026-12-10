@@ -82,7 +82,7 @@ func (s *AIApplicationService) EnsureAndBind(
 		return nil, false, fmt.Errorf("failed to create AI application: %w", err)
 	}
 
-	// ON CONFLICT DO NOTHING fired — re-fetch the existing record.
+	// The row already existed — re-fetch it.
 	if !created {
 		existing, err := s.appRepo.GetByAgentEnv(ctx, ouID, projectName, agentID, envName)
 		if err != nil {

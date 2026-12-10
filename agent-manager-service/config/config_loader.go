@@ -21,13 +21,10 @@ import (
 	"log/slog"
 	"net"
 	"net/url"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
-
-	"github.com/joho/godotenv"
 )
 
 var config *Config
@@ -61,13 +58,6 @@ func loadEnvs() { loadSettings(true) }
 func loadSettings(strict bool) {
 	config = &Config{}
 
-	envFilePath := os.Getenv("ENV_FILE_PATH")
-	if envFilePath != "" {
-		err := godotenv.Load(envFilePath)
-		if err != nil {
-			panic(err)
-		}
-	}
 	r := &configReader{}
 	config.ServerHost = r.readOptionalString("SERVER_HOST", "")
 	config.ServerPort = int(r.readOptionalInt64("SERVER_PORT", 8080))
@@ -128,11 +118,6 @@ func loadSettings(strict bool) {
 	// Database operation timeout configuration
 	config.DbOperationTimeoutSeconds = int(r.readOptionalInt64("DB_OPERATION_TIMEOUT_SECONDS", 10))
 	config.HealthCheckTimeoutSeconds = int(r.readOptionalInt64("HEALTH_CHECK_TIMEOUT_SECONDS", 5))
-
-	config.DefaultChatAPI = DefaultChatAPIConfig{
-		DefaultHTTPPort: int32(r.readOptionalInt64("DEFAULT_CHAT_API_HTTP_PORT", 8000)),
-		DefaultBasePath: r.readOptionalString("DEFAULT_CHAT_API_BASE_PATH", "/"),
-	}
 
 	// Use Version from ldflags or environment variable override
 	config.PackageVersion = r.readOptionalString("AMP_VERSION", Version)
@@ -274,11 +259,6 @@ func loadSettings(strict bool) {
 		}
 	}
 
-	// GitHub configuration for repository API access
-	config.GitHub = GitHubConfig{
-		Token: r.readOptionalString("GITHUB_TOKEN", ""),
-	}
-
 	config.OrgNamespace = r.readOptionalString("AMP_ORG_NAMESPACE", "default")
 
 	// Internal Server configuration (for WebSocket and gateway internal APIs)
@@ -308,6 +288,7 @@ func loadSettings(strict bool) {
 		ResolveToHost:            r.readOptionalString("THUNDER_RESOLVE_TO_HOST", ""),
 		UseDefaultResourceServer: r.readOptionalBool("AMP_USE_THUNDER_DEFAULT_RESOURCE_SERVER", false),
 		SystemResourceIdentifier: r.readOptionalString("AMP_THUNDER_SYSTEM_RESOURCE_IDENTIFIER", ""),
+		JWKSURL:                  d.thunderJWKSURL,
 	}
 	if config.Thunder.BaseURL != "" && (config.Thunder.ClientID == "" || config.Thunder.ClientSecret == "") {
 		r.errors = append(r.errors, fmt.Errorf("THUNDER_BASE_URL is set but THUNDER_CLIENT_ID and/or THUNDER_CLIENT_SECRET are missing"))
@@ -323,10 +304,6 @@ func loadSettings(strict bool) {
 		}
 	}
 	validateThunderConfig(config, r)
-
-	config.TLSConfig = TLSConfig{
-		EnableTLS: r.readOptionalBool("TLS_ENABLED", false),
-	}
 
 	// Cross-organization platform routes accept only the platform organization's
 	// tokens. Left unset, it is the trial organization with file sign-in (the
@@ -796,6 +773,8 @@ const DefaultTrialOrgOUID = "00000000-0000-0000-0000-000000000001"
 // when they are not set themselves.
 type defaults struct {
 	idpIssuer, jwksURL, issuer, audience string
+	// thunderJWKSURL is the bundled ThunderID's key set as the server dials it.
+	thunderJWKSURL string
 	// bundledIdP reports that the identity provider is the bundled ThunderID:
 	// IDP_ISSUER is unset or names THUNDER_BASE_URL.
 	bundledIdP bool
@@ -805,12 +784,12 @@ func derivedDefaults(serverPort int) defaults {
 	publicURL := strings.TrimRight(strings.TrimSpace(Value("SERVER_PUBLIC_URL")), "/")
 	thunderURL := strings.TrimRight(strings.TrimSpace(Value("THUNDER_BASE_URL")), "/")
 	// The server dials ThunderID by THUNDER_RESOLVE_TO_HOST when set (a
-	// container name), though its tokens name the public URL.
+	// container name), though its tokens name the public URL. That address is
+	// ThunderID's plain-HTTP listener, as the admin client dials it, whatever
+	// the public URL's scheme.
 	thunderDial := thunderURL
 	if h := strings.TrimSpace(Value("THUNDER_RESOLVE_TO_HOST")); h != "" && thunderURL != "" {
-		if u, err := url.Parse(thunderURL); err == nil {
-			thunderDial = u.Scheme + "://" + h
-		}
+		thunderDial = "http://" + h
 	}
 	// The issuer is kept as given: it is compared with the tokens' iss claim
 	// exactly, and some providers end it with a slash.
@@ -827,12 +806,15 @@ func derivedDefaults(serverPort int) defaults {
 	if idpIssuer != "" {
 		d.issuer += "," + idpIssuer
 	}
+	if thunderURL != "" {
+		d.thunderJWKSURL = thunderDial + "/oauth2/jwks"
+	}
 	// Another identity provider's key set is found from its discovery
 	// document when a token is first checked (KeyManagerConfigurations.DiscoveryIssuer).
 	if strings.EqualFold(strings.TrimSpace(Value("AUTH_MODE")), AuthModeFile) {
 		d.jwksURL = fmt.Sprintf("http://127.0.0.1:%d/auth/external/jwks.json", serverPort)
 	} else if bundled && thunderURL != "" {
-		d.jwksURL = thunderDial + "/oauth2/jwks"
+		d.jwksURL = d.thunderJWKSURL
 	}
 	var audience []string
 	switch {

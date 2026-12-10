@@ -19,6 +19,7 @@ package webconsole
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -116,5 +117,29 @@ func TestPlaceholderWithoutConsole(t *testing.T) {
 func TestJSEscape(t *testing.T) {
 	if got := jsEscape(`a'b\c</script>` + "\n"); got != `a\'b\\c\x3c/script>\n` {
 		t.Fatalf("got %s", got)
+	}
+}
+
+// Every console setting documented as CONSOLE_<NAME> is a $NAME the console's
+// config.template.js reads, so the reference never lists a setting that does
+// nothing. CONSOLE_ENABLED and CONSOLE_ANALYTICS_ENABLED are read by the
+// server itself.
+func TestConsoleSettingsMatchTemplate(t *testing.T) {
+	tmpl, err := os.ReadFile("../../console/apps/web-ui/public/config.template.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := map[string]bool{}
+	for _, m := range placeholder.FindAllSubmatch(tmpl, -1) {
+		read[string(m[1])+string(m[2])] = true
+	}
+	server := map[string]bool{"CONSOLE_ENABLED": true, "CONSOLE_ANALYTICS_ENABLED": true}
+	for _, s := range config.Settings {
+		if s.Group != "Console" || server[s.Key] || !strings.HasPrefix(s.Key, "CONSOLE_") {
+			continue
+		}
+		if name := strings.TrimPrefix(s.Key, "CONSOLE_"); !read[name] {
+			t.Errorf("%s is documented but config.template.js has no $%s", s.Key, name)
+		}
 	}
 }

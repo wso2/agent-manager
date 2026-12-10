@@ -17,6 +17,6 @@ window.__THUNDERID_RUNTIME_CONFIG__ = {
   // Defaults to the origin this app is served from. Required only when the server's
   // external URL differs.
   server: {
-    public_url: {{ q .ThunderPublicURL }},
+    public_url: @THUNDER_PUBLIC_URL@,
   },
 };

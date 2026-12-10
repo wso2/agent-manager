@@ -53,18 +53,9 @@ type DefaultGateway struct {
 	Vhost       string
 	// FunctionalityType is INGRESS, EGRESS or BOTH.
 	FunctionalityType string
-	// OrgOUID is the Thunder OU of the organization the gateway belongs to,
-	// the core's default organization unless set.
-	OrgOUID string
 	// Token is the registration token the gateway connects with, read from TokenFile when empty.
 	Token     string
 	TokenFile string
-	// ThunderIssuer and ThunderJWKSURL are the platform identity provider that
-	// "amp init ai-gateway" writes into the gateway's config.toml as its
-	// ThunderKeyManager key manager. When set, the gateway's record of its identity
-	// providers lists ThunderKeyManager too, so agent OAuth accepts that issuer.
-	ThunderIssuer  string
-	ThunderJWKSURL string
 }
 
 // ManifestCache selects the gateway-manifest cache: "memory" (one replica only) or "redis" (required with
@@ -139,12 +130,8 @@ func Load(get func(key string) string) (Settings, error) {
 			DisplayName:       r.str("DEFAULT_GATEWAY_DISPLAY_NAME", "Default AI Gateway"),
 			Vhost:             r.str("DEFAULT_GATEWAY_VHOST", ""),
 			FunctionalityType: r.str("DEFAULT_GATEWAY_TYPE", "BOTH"),
-			OrgOUID:           r.str("DEFAULT_GATEWAY_ORG_OU_ID", "00000000-0000-0000-0000-000000000001"),
 			Token:             strings.TrimSpace(r.str("DEFAULT_GATEWAY_TOKEN", "")),
 			TokenFile:         r.str("DEFAULT_GATEWAY_TOKEN_FILE", ""),
-			// The same settings "amp init ai-gateway" reads, normalized the same way.
-			ThunderIssuer:  strings.TrimRight(strings.TrimSpace(r.str("THUNDER_ISSUER", "")), "/"),
-			ThunderJWKSURL: strings.TrimSpace(r.str("THUNDER_JWKS_URL", "")),
 		},
 		A2ACardFetchDialAddr: r.str("A2A_CARD_FETCH_DIAL_ADDR", ""),
 		ManifestCache: ManifestCache{
@@ -194,9 +181,6 @@ func (s Settings) check(r *reader) {
 	if g := s.DefaultGateway; g.Name != "" && (g.Vhost == "" || (g.Token == "" && g.TokenFile == "")) {
 		r.fail("%sDEFAULT_GATEWAY_NAME needs %sDEFAULT_GATEWAY_VHOST and %sDEFAULT_GATEWAY_TOKEN or %sDEFAULT_GATEWAY_TOKEN_FILE",
 			envPrefix, envPrefix, envPrefix, envPrefix)
-	}
-	if g := s.DefaultGateway; (g.ThunderIssuer == "") != (g.ThunderJWKSURL == "") {
-		r.fail("%sTHUNDER_ISSUER and %sTHUNDER_JWKS_URL must be set together", envPrefix, envPrefix)
 	}
 	if addr := s.A2ACardFetchDialAddr; addr != "" {
 		if host, port, err := net.SplitHostPort(addr); err != nil {

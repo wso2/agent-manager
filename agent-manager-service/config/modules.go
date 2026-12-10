@@ -18,13 +18,21 @@ package config
 
 import (
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 )
 
+// ProductModules are the modules of the full distribution, by name. A
+// binary built with fewer (amp-core) reads the same amp.yaml, so a listed
+// module it doesn't have is skipped rather than refused; a name not here is
+// a typo. A test in modules/all keeps the list equal to what it links.
+var ProductModules = []string{"ai-gateway", "ai-hub", "observability"}
+
 // ModulesOn returns the modules that are on, sorted: the modules list when
 // amp.yaml or AMP_MODULES declares one, else defaults (the distribution's).
-// A name that is not in known (the compiled-in modules) is an error.
+// A listed product module that is not in known (the compiled-in modules) is
+// skipped with a warning; any other name not in known is an error.
 func ModulesOn(defaults, known []string) ([]string, error) {
 	mods, err := GetModules()
 	if err != nil {
@@ -34,15 +42,25 @@ func ModulesOn(defaults, known []string) ([]string, error) {
 	if mods.Declared {
 		names = mods.Names
 	}
-	on := slices.Clone(names)
-	slices.Sort(on)
-	on = slices.Compact(on)
-	for _, n := range on {
-		if !slices.Contains(known, n) {
+	listed := slices.Clone(names)
+	slices.Sort(listed)
+	listed = slices.Compact(listed)
+	on := make([]string, 0, len(listed))
+	var missing []string
+	for _, n := range listed {
+		switch {
+		case slices.Contains(known, n):
+			on = append(on, n)
+		case slices.Contains(ProductModules, n):
+			missing = append(missing, n)
+		default:
 			k := slices.Clone(known)
 			slices.Sort(k)
 			return nil, fmt.Errorf("unknown module %q (known: %s)", n, strings.Join(k, ", "))
 		}
+	}
+	if len(missing) > 0 {
+		slog.Warn("the modules list names modules this binary doesn't have; they stay off", "modules", missing)
 	}
 	return on, nil
 }

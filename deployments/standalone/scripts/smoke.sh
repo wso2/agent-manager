@@ -6,8 +6,8 @@
 # amp is the full stack (`make up`), amp-core the core binary without the AI
 # Gateway (`make up-core`), and amp-off the full stack with every module off
 # (AMP_MODULES=none), which must look like amp-core. The checks cover sign-in, the core API, which
-# routes each distribution serves, the console the API serves and the UI
-# manifest. --no-console skips the console files, for an
+# routes each distribution serves, the console the API serves and the
+# modules GET /api/v1/config lists. --no-console skips the console files, for an
 # image built with CONSOLE=none.
 #
 # Settings come from the environment, else from .env next to the compose
@@ -40,6 +40,7 @@ setting() { # NAME DEFAULT: the environment, else .env, else DEFAULT
 API_PORT=$(setting AMP_API_PORT 9000)
 API=http://localhost:$API_PORT
 INT=https://localhost:$(setting AMP_INTERNAL_PORT 9243)
+GW_VHOST=http://$(setting GATEWAY_HOST default-default.gateway.localhost):$(setting GATEWAY_PORT 19080)
 PASSWORD=${AMP_ADMIN_PASSWORD:-}
 if [ -z "$PASSWORD" ]; then
   # make runs amp-core as its own project; CI runs either under the file's.
@@ -137,6 +138,9 @@ if [ "$DIST" = amp ]; then
     sleep 2
   done
   check gateway-connected yes "$connected"
+  # The bundled gateway amp-api registers at startup, at the host agents reach
+  # it on.
+  check default-gateway-vhost "$GW_VHOST" "$(jq -r '[.list[]? | select(.metadata.name == "default") | .spec.endpoint] | first // "none"' "$BODY" 2>/dev/null)"
 fi
 check mcp-endpoint 401 "$(code -X POST "$API/mcp" -d '{}')"
 check ws-internal "$(pick 401 404)" "$(code -k "$INT/api/internal/v1/ws/gateways/connect")"
@@ -169,7 +173,12 @@ if [ "$CONSOLE" = yes ]; then
   check console-config 200 "$(code "$API/config.js")"
   check config-authmode yes "$(has "authMode: 'file'")"
   check config-apibase yes "$(has "apiBaseUrl: '$API'")"
-  check config-console-env yes "$(has "gatewayVersion: 'v")"
+  # The console's gateway setup instructions and the pages the stack turns on.
+  check config-gateway-version yes "$(has "gatewayVersion: 'v2026.09.24'")"
+  check config-gateway-control-plane yes "$(has "gatewayControlPlaneUrl: '$INT'")"
+  for flag in enableProfileManagement enableUserManagement enableSelfHostedGateways; do
+    check "config-$flag" yes "$(has "$flag: 'true' === 'true'")"
+  done
   # A compiled-in module's scopes stay registered while it is off; amp-core has no gateway.
   check config-scopes-gateway "$([ "$DIST" = amp-core ] && echo no || echo yes)" "$(has 'amp:ai_gateway:gateway:read')"
   check config-scopes-core yes "$(has 'amp:agent:create')"

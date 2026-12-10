@@ -57,6 +57,15 @@ func TestUsageErrors(t *testing.T) {
 	}
 }
 
+// Components are written by amp init only; flags in its place are unknown.
+func TestInitFlagsAreUnknown(t *testing.T) {
+	for _, flag := range []string{"-init-thunder", "-init-gateway", "-init-fileauth"} {
+		dir := filepath.Join(t.TempDir(), "out")
+		assert.ErrorIs(t, run("amp", []string{flag + "=" + dir}), errUsage, flag)
+		assert.NoDirExists(t, dir, flag)
+	}
+}
+
 func TestModuleArgs(t *testing.T) {
 	a, err := parseModuleArgs("credential", []string{"--subject", "default", "ai-gateway", "gateway-controller", "--out=/amp/gw/credential"})
 	assert.NoError(t, err)
@@ -134,7 +143,7 @@ func TestSecretProviderFollowsConfiguration(t *testing.T) {
 }
 
 func TestInitWritesSecrets(t *testing.T) {
-	for _, k := range []string{"IDP_CLIENT_SECRET", "AMP_API_CLIENT_SECRET", "AMP_SECRETS_DIR", "AMP_DATA_DIR"} {
+	for _, k := range []string{"IDP_CLIENT_SECRET", "AMP_SECRETS_DIR", "AMP_DATA_DIR"} {
 		t.Setenv(k, "")
 		assert.NoError(t, os.Unsetenv(k))
 	}
@@ -152,8 +161,8 @@ func TestInitThunderImpliesSecrets(t *testing.T) {
 		t.Setenv(k, v)
 	}
 	for _, k := range []string{
-		"IDP_CLIENT_SECRET", "AMP_API_CLIENT_SECRET", "AMP_CONSOLE_CLIENT_SECRET",
-		"THUNDER_CLIENT_SECRET", "AMP_SYSTEM_CLIENT_SECRET", "AMP_SECRETS_DIR",
+		"IDP_CLIENT_SECRET", "AMP_CONSOLE_CLIENT_SECRET",
+		"THUNDER_CLIENT_SECRET", "AMP_SECRETS_DIR",
 	} {
 		t.Setenv(k, "")
 		assert.NoError(t, os.Unsetenv(k))

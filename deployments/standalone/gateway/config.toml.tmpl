@@ -1,5 +1,7 @@
 # AI Gateway configuration, shared by gateway-controller and gateway-runtime.
-# Written by `amp init gateway` from its environment.
+# render.sh writes it into the gateway-config volume as config.toml: {{q NAME}}
+# is the TOML string of NAME from its environment, {{NAME}} the bare value, and
+# the lines between {{if NAME}} and {{end}} are kept only when NAME is set.
 [controller.server]
 api_port = 9090
 xds_port = 18000
@@ -32,8 +34,8 @@ build_manifest_path = "./build-manifest.yaml"
 [controller.llm]
 template_definitions_path = "./default-llm-provider-templates"
 [controller.controlplane]
-host = {{ q .ControlPlaneHost }}
-token = {{ q .RegistrationToken }}
+host = {{q GATEWAY_CONTROLPLANE_HOST}}
+token = {{q GATEWAY_REGISTRATION_TOKEN}}
 insecure_skip_verify = true
 reconnect_initial = "1s"
 reconnect_max = "5m"
@@ -61,7 +63,7 @@ version = "aesgcm256-v1"
 file = "/amp/gw/aesgcm-keys/default-aesgcm256-v1.bin"
 [router]
 gateway_host = "*"
-listener_port = {{ .ListenerPort }}
+listener_port = {{GATEWAY_LISTENER_PORT}}
 https_enabled = true
 https_port = 22894
 tracing_service_name = "router"
@@ -117,7 +119,7 @@ enabled = false
 enabled = true
 [[controller.auth.basic.users]]
 username = "admin"
-password = {{ q .AdminPassword }}
+password = {{q GATEWAY_ADMIN_PASSWORD}}
 password_hashed = false
 roles = ["admin"]
 [controller.auth.idp]
@@ -191,19 +193,19 @@ issuer = "agent-manager-service"
 name = "agent-manager-service"
 [policy_configurations.jwtauth_v1.keymanagers.jwks.remote]
 skipTlsVerify = true
-uri = {{ q .AMPJWKSURL }}
-{{- if .ThunderIssuer }}
+uri = {{q GATEWAY_AMP_JWKS_URL}}
+{{if GATEWAY_THUNDER_ISSUER}}
 [[policy_configurations.jwtauth_v1.keymanagers]]
-issuer = {{ q .ThunderIssuer }}
+issuer = {{q GATEWAY_THUNDER_ISSUER}}
 name = "ThunderKeyManager"
 [policy_configurations.jwtauth_v1.keymanagers.jwks.remote]
 skipTlsVerify = true
-uri = {{ q .ThunderJWKSURL }}
-{{- end }}
+uri = {{q GATEWAY_THUNDER_JWKS_URL}}
+{{end}}
 [policy_configurations.llm_cost_ratelimit_v1]
 cost_scale_factor = 1000000000
 [policy_configurations.mcpauth_v1]
-gatewayhost = {{ q .Host }}
+gatewayhost = {{q GATEWAY_HOST}}
 [policy_configurations.ratelimit_v1]
 algorithm = "fixed-window"
 backend = "memory"

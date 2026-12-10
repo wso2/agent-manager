@@ -36,8 +36,8 @@ type Extensions interface {
 	// operation sees the same set of modules, and its hooks share one
 	// deadline.
 	Begin(ctx context.Context, resource string) Operation
-	// Capability returns what an active module provides under a capability
-	// id, such as "llm.proxy/v1".
+	// Capability returns what a module that is on provides under a
+	// capability id, such as "subscription.plans/v1".
 	Capability(name string) (any, bool)
 }
 

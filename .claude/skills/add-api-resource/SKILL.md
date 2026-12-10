@@ -12,14 +12,14 @@ Spec-first, layered, per-route-authz workflow for the Go control plane. The requ
 ## Steps (do in order)
 
 1. **Edit the OpenAPI spec** — `agent-manager-service/docs/api_v1_openapi.yaml`. Add/modify the path, operation, and schemas. This is the source of truth for request/response shapes.
-   Path rules (the same in a module's spec):
+   Path rules (a module's operations are in the same spec, relative to `/api/v1`):
    - URL segments are kebab-case: `/destination-kinds`, `/event-types`.
    - Collections are plural nouns: `/agents`, `/environments`. An item is `/agents/{agentName}`, with a camelCase path parameter named after what it identifies (`{agentName}`, `{envID}`, `{destinationId}`).
    - An operation that isn't CRUD is a `POST` on the item, followed by a kebab-case verb: `POST /events/destinations/{destinationId}/rotate-secret`, `/test`, `/identities/retry`. Don't create a new resource just for the operation.
    - Filter and page a list with query parameters (`?project=`, `?environment=`, `?limit=`, `?offset=`), not with extra path segments or property paths.
    - Nest under a parent only when the child can't exist without it: `/projects/{projName}/agents/{agentName}/...`.
    - Existing exceptions are `/agents/{agentName}/token` (a singleton) and `/organizations/current`. Don't add more without a reason.
-2. **`make spec`** (needs Docker) — regenerates `pkg/apiv1/` from the YAML. The whole `pkg/apiv1/` dir is deleted and rebuilt, so **never** hand-edit a struct there; your edits would be lost.
+2. **`make spec`** (needs Docker) — regenerates `pkg/apiv1/` and `pkg/apiv1/operations_gen.go` from the YAML. The whole `pkg/apiv1/` dir is deleted and rebuilt, so **never** hand-edit a struct there; your edits would be lost.
 3. **Add permission(s)** in `rbac/permissions.go` — name them `resource:action` in snake_case (`:create`/`:read`/`:update`/`:delete`, or `:manage` only where peers already do); the `name-permissions-and-scopes` skill has the full naming rules and the ThunderID handle constraints. Its scope also goes in the ThunderID bootstrap (`ampinit/templates/thunder/bootstrap/60-amp-resource-server.yaml`; the client and role files are rendered from `rbac`) and in `ampScopes` in `test/e2e/framework/auth.go`; `make test-unit` fails until all of them agree.
 4. **Implement controller → service → repository** (`controllers/` → `services/` → `repositories/`):
    - Controller: HTTP only — parse/validate, map result→status, translate sentinel errors→HTTP.
@@ -29,6 +29,20 @@ Spec-first, layered, per-route-authz workflow for the Go control plane. The requ
 6. **Grant the permission to at least one role** in `rbac/predefined_roles.go` (`PredefinedRolePermissions`). An ungranted permission is unreachable.
 7. **`make codegen`** — only if you added/changed an interface (regenerates wire DI + mocks; needs `moq` on PATH). A new repo interface needs a `//go:generate moq ...` directive above its declaration — copy an existing one.
 8. **Add the tests** — use the `add-tests` skill: a service unit test (`add-service-unit-test`), an API-level integration test, and an e2e or scope-matrix spec where the route changes a user flow or guards something destructive.
+
+## A module operation
+
+A module's operations are part of the same spec and the same `make spec` run; the module contract is in `docs/amp-lite/modules.md` (API spec, Route options, Testing), so only the steps are here.
+
+1. In the spec, tag the operation `x-amp-module: <module name>` and give it `"501": $ref: "#/components/responses/ModuleDisabled"` (an off module's operations answer `501 module_disabled`). If the route raises a webhook event, add `x-amp-event` with its `type` and `scope`, as the existing operations do.
+2. `make spec` regenerates `pkg/apiv1/` and `pkg/apiv1/operations_gen.go` (every operation with its module, every event type). Commit both; `make codegenfmt-check` fails on drift.
+3. Register the route in the module with `rt.Handle(method, path, permission, handler, options...)`, not in `api/`. The permission is one of the module's own manifest permissions (the `name-permissions-and-scopes` skill).
+4. Add the module's `Test<Module>SpecMatchesRoutes` to `api/module_routes_invariant_test.go` if it has none, written like `TestAIHubSpecMatchesRoutes`: it mounts the module with `mountedModule` and passes `specOperations(<name>)` and `host.Routes(<name>)` to `checkRoutesDocumented`, which fails when a route and a tagged operation differ. `TestNoCoreRouteIsTagged` fails if you tag a core route, and `TestSpecTagsOnlyKnownModules` if the tag names an unknown module.
+5. Add a `Test<Module>RoutesAreAudited` there for a mutating route, or for a module whose routes name only manifest permissions, a `Test<Module>PermissionsGateRoutes` (see `manifestOnlyModules` in `api/permission_owner_invariant_test.go`).
+
+## Breaking changes
+
+A pull request that touches the spec is checked for breaking changes against its base branch (`.github/workflows/api-spec-breaking-changes.yaml`). Run the same check locally with `make tools-api-check` once, then `make api-check`: by default it compares with the merge base of `HEAD` and `origin/amp-2.x`, so for a pull request to another branch pass `API_BASE=<ref>` (for example `API_BASE=$(git merge-base HEAD origin/main)`). A removed operation or a newly required field fails it. A deliberate break passes when the pull request carries the label `api-breaking-change`.
 
 ## Audit logging
 
@@ -51,6 +65,8 @@ Never read a request or response body into a record; pass named fields via `audi
 - [ ] `pkg/apiv1/` regenerated (`make spec`) and committed if the YAML changed.
 - [ ] New permission exists in `rbac/permissions.go` **and** is granted in `rbac/predefined_roles.go`.
 - [ ] Route registered with an authz registrar (not plain `HandleFuncWithValidation` unless deliberate).
+- [ ] A module operation is tagged `x-amp-module` with the `ModuleDisabled` response, and its `Test<Module>SpecMatchesRoutes` passes.
+- [ ] `make api-check` is clean, or the pull request carries the `api-breaking-change` label.
 - [ ] `make codegen` run + mocks committed if an interface changed.
 - [ ] Tests added per the `add-tests` skill; `make test-unit` passes (includes `TestEveryMutatingRouteIsAudited` and the `TestSecurityInvariant*` checks).
 - [ ] Semantic audit event added if the operation is security-critical (`add-audit-event` skill).

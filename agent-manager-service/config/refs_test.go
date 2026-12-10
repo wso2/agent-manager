@@ -112,7 +112,6 @@ func TestLoadResolvesFileReferences(t *testing.T) {
 		loadEnvs()
 	})
 	dir := t.TempDir()
-	t.Setenv("ENV_FILE_PATH", "")
 	t.Setenv(FileEnv, "")
 	t.Setenv(ModulesEnv, "")
 	t.Setenv("DB_PASSWORD", "")

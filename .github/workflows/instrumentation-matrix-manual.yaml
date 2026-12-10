@@ -288,7 +288,7 @@ jobs:
         run: |
           set +e
           docker compose ps -a
-          for service in amp-api amp-observer gateway-controller gateway-runtime otel-collector opensearch; do
+          for service in amp-api amp-observer gateway-config gateway-controller gateway-runtime otel-collector opensearch; do
             echo "=== $service ==="
             docker compose logs --no-color --tail 150 "$service"
           done
