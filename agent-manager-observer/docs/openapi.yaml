@@ -1,4 +1,5 @@
 openapi: 3.0.3
+# checkov:skip=CKV_OPENAPI_5:GET /health is an anonymous liveness probe. The observability routes require a bearer token.
 info:
   title: Agent Manager Observer API
   description: |
@@ -112,8 +113,10 @@ paths:
           explode: false
           description: |
             Opt-in span-derived fields to fill on every trace, as a comma-separated
-            list. The parameter may be repeated. At most three distinct values are
-            accepted; repeated values are ignored. Unknown values return 400.
+            list. The parameter may be repeated. At most 32 entries are accepted
+            across all occurrences, including duplicates and empty entries.
+            Repeated values have the same effect as supplying them once.
+            Unknown values return 400.
 
             - `models`: read model names from the trace's span list, requested with
               inline attributes. It adds one span-list call for traces that otherwise
@@ -133,6 +136,7 @@ paths:
               spans return no `mcpServers`, at no extra cost.
           schema:
             type: array
+            maxItems: 32
             items:
               type: string
               enum: [models, tools, mcpServers]
@@ -673,8 +677,9 @@ components:
       explode: false
       description: |
         Keep traces without the named fields, as a comma-separated list. The parameter
-        may be repeated. At most one distinct value is accepted; repeated values
-        are ignored. Unknown values return 400.
+        may be repeated. Up to 16 entries are accepted across all occurrences,
+        including duplicates and empty entries. Duplicate and empty entries are
+        ignored when filtering. Unknown values return 400.
 
         - `conversationId`: keep traces with no conversation ID on the root, its first
           child or its LLM spans. A trace with an ID on its root is ruled out at the root;
@@ -685,6 +690,7 @@ components:
           (400).
       schema:
         type: array
+        maxItems: 16
         items:
           type: string
           enum: [conversationId]
@@ -843,18 +849,16 @@ components:
         status:
           $ref: "#/components/schemas/TraceStatus"
         input:
+          type: string
           nullable: true
-          oneOf:
-            - type: string
-            - type: object
-            - type: array
-              items: {}
+          description: Trace input as text. Structured input is returned as JSON encoded in the string.
         output:
           nullable: true
           oneOf:
             - type: string
             - type: object
             - type: array
+              maxItems: 1000
               items: {}
         taskId:
           type: string
@@ -880,6 +884,7 @@ components:
       properties:
         traces:
           type: array
+          maxItems: 1000
           items:
             $ref: "#/components/schemas/FullTrace"
         totalCount:
@@ -900,16 +905,22 @@ components:
           description: |
             True when the export was cut short: a filtered export reached its cap of 500 examined
             traces or 100 MCP handshake fetches, or its 10-second search budget, before the window
-            ran out, or `spansTruncated`
-            is true. With a filter set and `spansTruncated` true, it doesn't say whether the
+            ran out, or `tracesOmitted` or `spansTruncated`
+            is true. With `tracesOmitted` or `spansTruncated` true, it doesn't say whether the
             search also stopped early.
+        tracesOmitted:
+          type: boolean
+          description: |
+            Present, and true, only when the export reached its budget of 50 000 spans; selected
+            traces past it are left out of the file.
         spansTruncated:
           type: boolean
           description: |
-            True when an exported trace has more than 10 000 spans; the file holds the first
-            10 000 spans of that trace.
+            True when an exported trace has more than 1 000 spans; the file holds the first
+            1 000 spans of that trace.
         failedTraceIds:
           type: array
+          maxItems: 1000
           items:
             type: string
           description: |
@@ -964,6 +975,7 @@ components:
             - type: string
             - type: object
             - type: array
+              maxItems: 1000
               items: {}
         output:
           nullable: true
@@ -971,9 +983,11 @@ components:
             - type: string
             - type: object
             - type: array
+              maxItems: 1000
               items: {}
         models:
           type: array
+          maxItems: 1000
           description: |
             Distinct model names across the trace's LLM spans, first-seen order.
             Only present when `include=models`, or when the LLM spans were
@@ -1000,6 +1014,7 @@ components:
           example: conv-42
         tools:
           type: array
+          maxItems: 1000
           description: |
             Distinct tools the trace called, in first-call order. Only present with
             `include=tools`, for traces of at most 200 spans, and when a tool span
@@ -1014,6 +1029,7 @@ components:
           example: ["search_issues", "check_system_status"]
         failedTools:
           type: array
+          maxItems: 1000
           description: |
             The entries of `tools` with at least one span whose OTel status is error.
             Failure attributes such as `error.type` aren't read, so a tool error that
@@ -1024,6 +1040,7 @@ components:
           example: ["search_issues"]
         mcpServers:
           type: array
+          maxItems: 1000
           description: |
             Distinct MCP servers the trace connected to, in handshake order. Only present
             with `include=mcpServers`, for traces of at most 200 spans, and when an
@@ -1052,6 +1069,7 @@ components:
       properties:
         traces:
           type: array
+          maxItems: 1000
           items:
             $ref: "#/components/schemas/TraceOverview"
         totalCount:
@@ -1132,6 +1150,7 @@ components:
       properties:
         spans:
           type: array
+          maxItems: 1000
           items:
             $ref: "#/components/schemas/SpanSummary"
         totalCount:
@@ -1241,6 +1260,7 @@ components:
       properties:
         logs:
           type: array
+          maxItems: 1000
           items:
             $ref: "#/components/schemas/LogEntry"
         totalCount:
@@ -1276,26 +1296,32 @@ components:
       properties:
         cpuUsage:
           type: array
+          maxItems: 1000
           items:
             $ref: "#/components/schemas/MetricDataPoint"
         cpuRequests:
           type: array
+          maxItems: 1000
           items:
             $ref: "#/components/schemas/MetricDataPoint"
         cpuLimits:
           type: array
+          maxItems: 1000
           items:
             $ref: "#/components/schemas/MetricDataPoint"
         memory:
           type: array
+          maxItems: 1000
           items:
             $ref: "#/components/schemas/MetricDataPoint"
         memoryRequests:
           type: array
+          maxItems: 1000
           items:
             $ref: "#/components/schemas/MetricDataPoint"
         memoryLimits:
           type: array
+          maxItems: 1000
           items:
             $ref: "#/components/schemas/MetricDataPoint"
 
