@@ -42,7 +42,6 @@ console:
 modules:
   - gateway
   - name: widgets
-    enabled: false
     config:
       color: blue
       limits: {max: 3}
@@ -68,7 +67,7 @@ func TestParseConfigFile(t *testing.T) {
 	if !reflect.DeepEqual(vars, want) {
 		t.Fatalf("vars:\n got %v\nwant %v", vars, want)
 	}
-	wantMods := Modules{Declared: true, List: []ModuleSpec{{Name: "gateway", Enabled: true}, {Name: "widgets", Enabled: false}}}
+	wantMods := Modules{Declared: true, Names: []string{"gateway", "widgets"}}
 	if !reflect.DeepEqual(mods, wantMods) {
 		t.Fatalf("modules: got %+v", mods)
 	}
@@ -135,12 +134,12 @@ func TestLoadPrecedence(t *testing.T) {
 	assert.Equal(t, 10, GetConfig().ReadTimeoutSeconds)
 	mods, err := GetModules()
 	require.NoError(t, err)
-	assert.Equal(t, Modules{Declared: true, List: []ModuleSpec{{Name: "gateway", Enabled: true}}}, mods)
+	assert.Equal(t, Modules{Declared: true, Names: []string{"gateway"}}, mods)
 
-	t.Setenv(ModulesEnv, "gateway=off, widgets")
+	t.Setenv(ModulesEnv, "gateway, widgets")
 	mods, err = GetModules()
 	require.NoError(t, err)
-	assert.Equal(t, Modules{Declared: true, List: []ModuleSpec{{Name: "gateway"}, {Name: "widgets", Enabled: true}}}, mods)
+	assert.Equal(t, Modules{Declared: true, Names: []string{"gateway", "widgets"}}, mods)
 	t.Setenv(ModulesEnv, "gateway=maybe")
 	_, err = GetModules()
 	assert.Error(t, err)
@@ -170,7 +169,7 @@ func TestModulesListDeclaration(t *testing.T) {
 		"modules:\n  # - gateway\n": {},
 		"modules: [\"\"]":           {},
 		"modules: []":               {Declared: true},
-		"modules: [gateway]":        {Declared: true, List: []ModuleSpec{{Name: "gateway", Enabled: true}}},
+		"modules: [gateway]":        {Declared: true, Names: []string{"gateway"}},
 		"other: 1":                  {},
 	} {
 		_, got, err := parseConfigFile([]byte(doc))

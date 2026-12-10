@@ -27,7 +27,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 )
 
 // KindLlmProxy is the kind of an LLM proxy document.
@@ -36,19 +36,19 @@ const KindLlmProxy = "LlmProxy"
 // LLMProxyDocument renders a proxy as its document; project and provider are the handles the model only holds as UUIDs.
 func LLMProxyDocument(
 	model *gwmodels.LLMProxy, project, provider string, placement []gwmodels.DeploymentSummary,
-) (gwspec.LlmProxyDocument, error) {
+) (apiv1.LlmProxyDocument, error) {
 	if model == nil || model.Handle == "" {
-		return gwspec.LlmProxyDocument{}, errors.New("LLM proxy has no handle: cannot name the document")
+		return apiv1.LlmProxyDocument{}, errors.New("LLM proxy has no handle: cannot name the document")
 	}
 
 	// Bridged through JSON so the nested policy, security and resilience types are not mapped by hand.
 	raw, err := json.Marshal(ConvertModelToSpecLLMProxyConfig(model.Configuration))
 	if err != nil {
-		return gwspec.LlmProxyDocument{}, fmt.Errorf("marshal proxy %s: %w", model.UUID, err)
+		return apiv1.LlmProxyDocument{}, fmt.Errorf("marshal proxy %s: %w", model.UUID, err)
 	}
-	var spec gwspec.LlmProxySpec
+	var spec apiv1.LlmProxySpec
 	if err := json.Unmarshal(raw, &spec); err != nil {
-		return gwspec.LlmProxyDocument{}, fmt.Errorf("unmarshal proxy %s into its document spec: %w", model.UUID, err)
+		return apiv1.LlmProxyDocument{}, fmt.Errorf("unmarshal proxy %s into its document spec: %w", model.UUID, err)
 	}
 	spec.Provider = provider
 	if model.Description != "" {
@@ -69,7 +69,7 @@ func LLMProxyDocument(
 		spec.Gateways = gateways
 	}
 
-	meta := gwspec.DocumentMetadata{Name: model.Handle, Annotations: modkit.ProjectAnnotations(project)}
+	meta := apiv1.GatewayDocumentMetadata{Name: model.Handle, Annotations: modkit.ProjectAnnotations(project)}
 	if uid := model.UUID.String(); uid != "" {
 		meta.Uid = &uid
 	}
@@ -78,7 +78,7 @@ func LLMProxyDocument(
 		meta.CreationTimestamp = &created
 	}
 
-	return gwspec.LlmProxyDocument{
+	return apiv1.LlmProxyDocument{
 		ApiVersion: GroupVersion,
 		Kind:       KindLlmProxy,
 		Metadata:   meta,
@@ -91,12 +91,12 @@ func LLMProxyDocument(
 func LLMProxyList(
 	models []*gwmodels.LLMProxy, project string, providers map[uuid.UUID]string,
 	placement map[uuid.UUID][]gwmodels.DeploymentSummary, limit, offset, total int,
-) (gwspec.LLMProxyListResponse, error) {
-	docs := make([]gwspec.LlmProxyDocument, 0, len(models))
+) (apiv1.LLMProxyListResponse, error) {
+	docs := make([]apiv1.LlmProxyDocument, 0, len(models))
 	for _, m := range models {
 		doc, err := LLMProxyDocument(m, project, providers[m.ProviderUUID], placement[m.UUID])
 		if err != nil {
-			return gwspec.LLMProxyListResponse{}, err
+			return apiv1.LLMProxyListResponse{}, err
 		}
 		doc.Spec.Openapi = nil
 		docs = append(docs, doc)
@@ -104,47 +104,47 @@ func LLMProxyList(
 
 	count := int32(len(docs))
 	lim, off, tot := int32(limit), int32(offset), int32(total)
-	return gwspec.LLMProxyListResponse{
+	return apiv1.LLMProxyListResponse{
 		Count:      &count,
 		List:       docs,
-		Pagination: &gwspec.Pagination{Limit: &lim, Offset: &off, Total: &tot},
+		Pagination: &apiv1.Pagination{Limit: &lim, Offset: &off, Total: &tot},
 	}, nil
 }
 
 // LLMProxyFromDocument turns a posted document into the create request; spec.provider stays a handle for the caller to resolve.
-func LLMProxyFromDocument(body []byte) (gwspec.LlmProxyDocument, gwspec.CreateLLMProxyRequest, error) {
+func LLMProxyFromDocument(body []byte) (apiv1.LlmProxyDocument, apiv1.CreateLLMProxyRequest, error) {
 	doc, rawSpec, err := decodeLLMProxyDocument(body)
 	if err != nil {
-		return doc, gwspec.CreateLLMProxyRequest{}, err
+		return doc, apiv1.CreateLLMProxyRequest{}, err
 	}
 	return doc, llmProxyRequest(doc, rawSpec), nil
 }
 
 // LLMProxyUpdateFromDocument turns a PUT body into the document and the replacing request. The raw body tells an
 // absent spec.gateways, which leaves the placement alone, from an empty one, which undeploys everywhere.
-func LLMProxyUpdateFromDocument(body []byte) (gwspec.LlmProxyDocument, gwspec.CreateLLMProxyRequest, error) {
+func LLMProxyUpdateFromDocument(body []byte) (apiv1.LlmProxyDocument, apiv1.CreateLLMProxyRequest, error) {
 	doc, rawSpec, err := decodeLLMProxyDocument(body)
 	if err != nil {
-		return doc, gwspec.CreateLLMProxyRequest{}, err
+		return doc, apiv1.CreateLLMProxyRequest{}, err
 	}
 	if !declares(rawSpec, "gateways") {
 		doc.Spec.Gateways = nil
 	} else if doc.Spec.Gateways == nil {
-		return doc, gwspec.CreateLLMProxyRequest{}, fmt.Errorf(
+		return doc, apiv1.CreateLLMProxyRequest{}, fmt.Errorf(
 			"%w: spec.gateways must be an array; use [] to undeploy everywhere", ErrDocument)
 	}
 	return doc, llmProxyRequest(doc, rawSpec), nil
 }
 
 // llmProxyRequest builds the service's request from a checked document.
-func llmProxyRequest(doc gwspec.LlmProxyDocument, rawSpec json.RawMessage) gwspec.CreateLLMProxyRequest {
-	var config gwspec.LLMProxyConfig
+func llmProxyRequest(doc apiv1.LlmProxyDocument, rawSpec json.RawMessage) apiv1.CreateLLMProxyRequest {
+	var config apiv1.LLMProxyConfig
 	// The spec decoded once already, so decoding its config projection cannot fail.
 	_ = json.Unmarshal(rawSpec, &config)
 	name, version, provider := doc.Metadata.Name, doc.Spec.Version, doc.Spec.Provider
 	config.Name, config.Version, config.Provider = &name, &version, &provider
 
-	return gwspec.CreateLLMProxyRequest{
+	return apiv1.CreateLLMProxyRequest{
 		Description:   doc.Spec.Description,
 		ProviderUuid:  "",
 		Openapi:       doc.Spec.Openapi,
@@ -153,8 +153,8 @@ func llmProxyRequest(doc gwspec.LlmProxyDocument, rawSpec json.RawMessage) gwspe
 }
 
 // decodeLLMProxyDocument decodes a body and checks the parts a Go type cannot.
-func decodeLLMProxyDocument(body []byte) (gwspec.LlmProxyDocument, json.RawMessage, error) {
-	var doc gwspec.LlmProxyDocument
+func decodeLLMProxyDocument(body []byte) (apiv1.LlmProxyDocument, json.RawMessage, error) {
+	var doc apiv1.LlmProxyDocument
 	if err := json.Unmarshal(body, &doc); err != nil {
 		return doc, nil, fmt.Errorf("%w: %w", ErrDocument, err)
 	}

@@ -27,7 +27,7 @@ The diagrams are generated, so edit the generators and re-render:
 
 - `src/architecture_gen.py` writes `architecture.drawio` and `architecture.html` from one layout; logos come from `src/logos.json`.
 - `src/data_model_gen.py` writes `data-model.html`.
-- `src/er_gen.py` renders the core tables of `agent-manager-service/db_migrations/schema/lite.yaml` into the Mermaid diagram in [`agent-manager-service/docs/database-er.md`](../../agent-manager-service/docs/database-er.md).
+- `src/er_gen.py` renders the core tables of `agent-manager-service/db_migrations/schema/001_baseline.yaml` into the Mermaid diagram in [`agent-manager-service/docs/database-er.md`](../../agent-manager-service/docs/database-er.md).
 - `src/render.sh` runs all three (architecture, data model and the core ER doc) and takes the PNGs with headless Chrome (set `CHROME` if it is not at the macOS default path).
 
 ```bash

@@ -21,8 +21,6 @@ import (
 	"fmt"
 	"strings"
 
-	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
-
 	"github.com/spf13/cobra"
 
 	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
@@ -38,7 +36,7 @@ type CreateOptions struct {
 	IO     *iostreams.IOStreams
 	Client func(context.Context) (*amsvc.ClientWithResponses, error)
 	// AIGateway registers the card URL of an A2A agent.
-	AIGateway    func(context.Context) (*aigateway.ClientWithResponses, error)
+	AIGateway    func(context.Context) (*amsvc.ClientWithResponses, error)
 	Observer     func(context.Context) (*observersvc.Client, error)
 	ResolveScope func(*cobra.Command, bool, bool) (string, string, error)
 	MakeScope    func(string, string) render.Scope
@@ -206,7 +204,7 @@ func runCreate(ctx context.Context, opts *CreateOptions, req amsvc.CreateAgentRe
 
 	// Branch on the request body, not the --provisioning flag — in file mode
 	// the manifest is the only source of truth.
-	if req.Provisioning.Type != amsvc.ProvisioningTypeExternal {
+	if req.Provisioning.Type != amsvc.External {
 		if opts.IO.JSON {
 			return render.JSONSuccess(opts.IO, opts.Scope, resp.JSON202)
 		}

@@ -29,7 +29,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconv"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 )
 
 func mcpProxy() *gwmodels.MCPProxyDTO {
@@ -120,7 +120,7 @@ func TestMCPProxyDocumentCarriesEverySpecKey(t *testing.T) {
 	require.NoError(t, json.Unmarshal(raw, &got))
 
 	// projectName is absent on an org-level proxy, which this one is.
-	for _, key := range specKeysOf(gwspec.McpProxySpec{}) {
+	for _, key := range specKeysOf(apiv1.McpProxySpec{}) {
 		if key == "projectName" {
 			continue
 		}

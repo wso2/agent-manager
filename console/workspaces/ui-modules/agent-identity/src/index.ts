@@ -38,6 +38,7 @@ function useDetectAgentIdentity(): UIModuleInstallState {
 export const agentIdentityModule: UIModuleManifest = {
   id: "agent-identity",
   name: "Agent Identity",
+  serverModule: "ai-gateway",
   description: "Agent IDs and the groups and roles agents can hold.",
   apiVersion: PLUGIN_API_VERSION,
   installation: {

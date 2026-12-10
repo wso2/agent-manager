@@ -18,7 +18,6 @@ package aihub
 
 import (
 	"context"
-	"log/slog"
 	"path/filepath"
 	"sort"
 	"testing"
@@ -30,8 +29,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
-	dbmigrations "github.com/wso2/agent-manager/agent-manager-service/db_migrations"
-	"github.com/wso2/agent-manager/agent-manager-service/internal/modhost"
+	"github.com/wso2/agent-manager/agent-manager-service/internal/migrate"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/sqlitedialect"
 )
@@ -87,9 +85,7 @@ func webhookSecretsDB(t *testing.T) *gorm.DB {
 			_ = sqlDB.Close()
 		}
 	})
-	require.NoError(t, dbmigrations.MigrateBaseline(db, "sqlite"))
-	_, err = modhost.NewWith(db, "sqlite", slog.New(slog.DiscardHandler), []modkit.Module{Module()}).Migrate(context.Background())
-	require.NoError(t, err)
+	require.NoError(t, migrate.ApplyAll(context.Background(), db, "sqlite", []modkit.Module{Module()}))
 	return db
 }
 

@@ -19,8 +19,8 @@ package tools
 import (
 	"testing"
 
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
-	"github.com/wso2/agent-manager/agent-manager-service/spec"
 )
 
 // Returns the test specs for tools registered by registerAgentTools.
@@ -91,9 +91,9 @@ func agentToolSpecs() []toolTestSpec {
 				if got, want := args[1], testProjectName; got != want {
 					t.Errorf("projectName: got %v, want %q", got, want)
 				}
-				req, ok := args[2].(*spec.CreateAgentRequest)
+				req, ok := args[2].(*apiv1.CreateAgentRequest)
 				if !ok {
-					t.Fatalf("args[2] is not *spec.CreateAgentRequest: %T", args[2])
+					t.Fatalf("args[2] is not *apiv1.CreateAgentRequest: %T", args[2])
 				}
 				if got, want := req.Name, testAgentName; got != want {
 					t.Errorf("CreateAgentRequest.Name: got %q, want %q", got, want)

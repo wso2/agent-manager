@@ -23,7 +23,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
+	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 	"github.com/wso2/agent-manager/cli/pkg/clierr"
 	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
 	"github.com/wso2/agent-manager/cli/pkg/iostreams"
@@ -36,7 +36,7 @@ const defaultListLimit = 50
 
 type ListOptions struct {
 	IO        *iostreams.IOStreams
-	Client    func(context.Context) (*aigateway.ClientWithResponses, error)
+	Client    func(context.Context) (*amsvc.ClientWithResponses, error)
 	MakeScope func(org, proj string) render.Scope
 
 	Scope render.Scope
@@ -69,7 +69,7 @@ func runList(ctx context.Context, o *ListOptions) error {
 	// Request a 50-item page to match `project list`; --limit/--offset paging
 	// is not exposed yet.
 	limit := int32(defaultListLimit)
-	resp, err := client.ListLLMProvidersWithResponse(ctx, &aigateway.ListLLMProvidersParams{Limit: &limit})
+	resp, err := client.ListLLMProvidersWithResponse(ctx, &amsvc.ListLLMProvidersParams{Limit: &limit})
 	if err != nil {
 		return render.Error(o.IO, o.Scope, clierr.Newf(clierr.Transport, "%v", err))
 	}
@@ -103,7 +103,7 @@ func runList(ctx context.Context, o *ListOptions) error {
 }
 
 // placement lists the gateways a provider is on with each one's state, e.g. "edge (DEPLOYED)".
-func placement(status *aigateway.ResourceStatus) string {
+func placement(status *amsvc.ResourceStatus) string {
 	if status == nil || status.Gateways == nil || len(*status.Gateways) == 0 {
 		return "-"
 	}

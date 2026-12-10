@@ -26,8 +26,8 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
-	"github.com/wso2/agent-manager/agent-manager-service/spec"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
@@ -138,7 +138,7 @@ func createProject(handler ProjectToolsetHandler) func(context.Context, *gomcp.C
 		if displayName == "" {
 			return nil, nil, fmt.Errorf("display_name is required")
 		}
-		req := spec.CreateProjectRequest{
+		req := apiv1.CreateProjectRequest{
 			Name:        projectName,
 			DisplayName: displayName,
 			Description: normalizeOptionalString(input.Description),

@@ -20,13 +20,12 @@ import (
 	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwaudit"
 )
 
-// routeOptions are what the gateway's public routes record and emit besides
-// their permission, keyed by their pattern relative to /m/ai-gateway: the
-// audit action of every route the trail records, and the webhook event of the
-// routes that raise one. A route not listed records under its permission (a
+// routeOptions are what the gateway's public routes record besides their
+// permission, keyed by their pattern relative to /api/v1: the audit action of
+// every route the trail records. The webhook event a route raises is declared
+// on its operation in the API spec (x-amp-event). A route not listed records under its permission (a
 // change) or not at all (a read). Routes that mint, rotate or revoke
 // credentials, or change what a gateway trusts, are fail-closed: their effect
 // lands outside the database, so they refuse to run unrecorded. The routes a
@@ -34,9 +33,9 @@ import (
 // override.
 var routeOptions = map[string][]modkit.RouteOption{
 	"GET /gateways":                                          {modkit.AllowOrgOverride()},
-	"POST /gateways":                                         {modkit.Audit("gateway:create"), modkit.EmitsWithoutData(gwaudit.GatewayCreated)},
-	"PUT /gateways/{gatewayID}":                              {modkit.Audit("gateway:update"), modkit.Emits(gwaudit.GatewayUpdated)},
-	"DELETE /gateways/{gatewayID}":                           {modkit.Audit("gateway:delete"), modkit.Emits(gwaudit.GatewayDeleted), modkit.AuditFailClosed()},
+	"POST /gateways":                                         {modkit.Audit("gateway:create")},
+	"PUT /gateways/{gatewayID}":                              {modkit.Audit("gateway:update")},
+	"DELETE /gateways/{gatewayID}":                           {modkit.Audit("gateway:delete"), modkit.AuditFailClosed()},
 	"GET /gateways/{gatewayID}/tokens":                       {modkit.Audit("gateway_token:list")},
 	"POST /gateways/{gatewayID}/tokens":                      {modkit.Audit("gateway_token:rotate"), modkit.AuditFailClosed()},
 	"DELETE /gateways/{gatewayID}/tokens/{tokenID}":          {modkit.Audit("gateway_token:revoke"), modkit.AuditFailClosed()},
@@ -45,13 +44,13 @@ var routeOptions = map[string][]modkit.RouteOption{
 	"DELETE /gateways/{gatewayID}/identity-providers/{name}": {modkit.Audit("gateway:remove_identity_provider"), modkit.AuditFailClosed()},
 
 	// Document routes keep v1's audit actions and webhook events, so reports don't split across the migration.
-	"POST /llm-providers":                {modkit.Audit("llm_provider:create"), modkit.Emits(gwaudit.LLMProviderCreated)},
-	"PUT /llm-providers/{providerId}":    {modkit.Audit("llm_provider:update"), modkit.Emits(gwaudit.LLMProviderUpdated)},
-	"DELETE /llm-providers/{providerId}": {modkit.Audit("llm_provider:delete"), modkit.Emits(gwaudit.LLMProviderDeleted)},
+	"POST /llm-providers":                {modkit.Audit("llm_provider:create")},
+	"PUT /llm-providers/{providerId}":    {modkit.Audit("llm_provider:update")},
+	"DELETE /llm-providers/{providerId}": {modkit.Audit("llm_provider:delete")},
 
-	"POST /mcp-proxies":                                  {modkit.Audit("mcp_server:create"), modkit.Emits(gwaudit.MCPServerCreated)},
-	"PUT /mcp-proxies/{proxyId}":                         {modkit.Audit("mcp_server:update"), modkit.Emits(gwaudit.MCPServerUpdated)},
-	"DELETE /mcp-proxies/{proxyId}":                      {modkit.Audit("mcp_server:delete"), modkit.Emits(gwaudit.MCPServerDeleted)},
+	"POST /mcp-proxies":                                  {modkit.Audit("mcp_server:create")},
+	"PUT /mcp-proxies/{proxyId}":                         {modkit.Audit("mcp_server:update")},
+	"DELETE /mcp-proxies/{proxyId}":                      {modkit.Audit("mcp_server:delete")},
 	"POST /mcp-proxies/fetch-server-info":                {modkit.Audit("mcp_server:fetch_server_info")},
 	"POST /mcp-proxies/{proxyId}/scopes":                 {modkit.Audit("scope:create")},
 	"PUT /mcp-proxies/{proxyId}/scopes/{scopeAction}":    {modkit.Audit("scope:update")},
@@ -63,7 +62,7 @@ var routeOptions = map[string][]modkit.RouteOption{
 	"DELETE /llm-providers/{providerId}/api-keys/{keyName}":                  {modkit.Audit("api_key:revoke"), modkit.AuditFailClosed()},
 	"DELETE /agents/{agentName}/a2a-proxy":                                   {modkit.Audit("agent:remove_a2a_proxy"), modkit.AuditFailClosed()},
 	"DELETE /agents/{agentName}/agent-card/source":                           {modkit.Audit("agent:remove_card_source"), modkit.AuditFailClosed()},
-	"DELETE /agents/{agentName}/api-keys/{keyName}":                          {modkit.Audit("api_key:revoke"), modkit.Emits(gwaudit.AgentAPIKeyRevoked), modkit.AuditFailClosed()},
+	"DELETE /agents/{agentName}/api-keys/{keyName}":                          {modkit.Audit("api_key:revoke"), modkit.AuditFailClosed()},
 	"DELETE /agents/{agentName}/mcp-configs/{configId}":                      {modkit.Audit("agent_config:delete")},
 	"DELETE /agents/{agentName}/mcp-configs/{configId}/api-keys/{keyName}":   {modkit.Audit("api_key:revoke"), modkit.AuditFailClosed()},
 	"DELETE /agents/{agentName}/model-configs/{configId}":                    {modkit.Audit("agent_config:delete")},
@@ -87,7 +86,7 @@ var routeOptions = map[string][]modkit.RouteOption{
 	"POST /llm-providers/{providerId}/deployments/restore":                   {modkit.Audit("llm_provider:restore")},
 	"POST /agents/{agentName}/a2a-proxy/refresh":                             {modkit.Audit("agent:refresh_a2a_proxy")},
 	"POST /agents/{agentName}/agent-card/refresh":                            {modkit.Audit("agent:refresh_card")},
-	"POST /agents/{agentName}/api-keys":                                      {modkit.Audit("api_key:create"), modkit.EmitsWithoutData(gwaudit.AgentAPIKeyCreated), modkit.AuditFailClosed()},
+	"POST /agents/{agentName}/api-keys":                                      {modkit.Audit("api_key:create"), modkit.AuditFailClosed()},
 	"POST /agents/{agentName}/api-keys/test":                                 {modkit.Audit("api_key:issue_test")},
 	"POST /agents/{agentName}/mcp-configs":                                   {modkit.Audit("agent_config:update")},
 	"POST /agents/{agentName}/mcp-configs/{configId}/api-keys":               {modkit.Audit("api_key:create"), modkit.AuditFailClosed()},
@@ -100,10 +99,10 @@ var routeOptions = map[string][]modkit.RouteOption{
 	"PUT /agent-identities/roles/{roleID}":                                   {modkit.Audit("agent_identity:update")},
 	"PUT /llm-provider-templates/{templateId}":                               {modkit.Audit("llm_provider_template:update")},
 	"PUT /llm-providers/{providerId}/api-keys/{keyName}":                     {modkit.Audit("api_key:rotate"), modkit.AuditFailClosed()},
-	"PUT /agents/{agentName}/deploy-settings":                                {modkit.Audit("agent:update_deploy_settings"), modkit.Emits(gwaudit.AgentConfigurationSet)},
+	"PUT /agents/{agentName}/deploy-settings":                                {modkit.Audit("agent:update_deploy_settings")},
 	"PUT /agents/{agentName}/a2a-proxy":                                      {modkit.Audit("agent:set_a2a_proxy"), modkit.AuditFailClosed()},
 	"PUT /agents/{agentName}/agent-card/source":                              {modkit.Audit("agent:set_card_source")},
-	"PUT /agents/{agentName}/api-keys/{keyName}":                             {modkit.Audit("api_key:rotate"), modkit.EmitsWithoutData(gwaudit.AgentAPIKeyRotated), modkit.AuditFailClosed()},
+	"PUT /agents/{agentName}/api-keys/{keyName}":                             {modkit.Audit("api_key:rotate"), modkit.AuditFailClosed()},
 	"PUT /agents/{agentName}/mcp-configs/{configId}":                         {modkit.Audit("agent_config:update")},
 	"PUT /agents/{agentName}/mcp-configs/{configId}/api-keys/{keyName}":      {modkit.Audit("api_key:rotate"), modkit.AuditFailClosed()},
 	"PUT /agents/{agentName}/model-configs/{configId}":                       {modkit.Audit("agent_config:update")},

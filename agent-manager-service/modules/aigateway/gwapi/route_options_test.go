@@ -58,9 +58,6 @@ func TestRouteOptionsNameDeclaredActionsAndEvents(t *testing.T) {
 			if o.AuditAction != "" && !actions[o.AuditAction] {
 				t.Errorf("%s records %q, which gwaudit.Actions does not declare", pattern, o.AuditAction)
 			}
-			if o.Event != "" && !events[o.Event] {
-				t.Errorf("%s emits %q, which gwaudit.Events does not declare", pattern, o.Event)
-			}
 		}
 	}
 }

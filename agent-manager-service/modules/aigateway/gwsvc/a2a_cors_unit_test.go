@@ -23,7 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
@@ -68,14 +68,14 @@ func TestResolveCardCORSOverride(t *testing.T) {
 		assert.Nil(t, resolveCardCORSOverride(nil, nil))
 	})
 	t.Run("inherit clears stored", func(t *testing.T) {
-		assert.Nil(t, resolveCardCORSOverride(stored, &gwspec.AgentCardCORSConfig{Inherit: gwspec.PtrBool(true)}))
+		assert.Nil(t, resolveCardCORSOverride(stored, &apiv1.AgentCardCORSConfig{Inherit: apiv1.PtrBool(true)}))
 	})
 	t.Run("explicit request replaces stored", func(t *testing.T) {
-		got := resolveCardCORSOverride(stored, &gwspec.AgentCardCORSConfig{
-			Enabled:          gwspec.PtrBool(true),
+		got := resolveCardCORSOverride(stored, &apiv1.AgentCardCORSConfig{
+			Enabled:          apiv1.PtrBool(true),
 			AllowOrigin:      []string{"*"},
 			AllowHeaders:     []string{"Content-Type"},
-			AllowCredentials: gwspec.PtrBool(false),
+			AllowCredentials: apiv1.PtrBool(false),
 		})
 		assert.Equal(t, &gwmodels.CardCORS{Enabled: true, AllowOrigins: []string{"*"}, AllowHeaders: []string{"Content-Type"}}, got)
 	})
@@ -85,12 +85,12 @@ func TestValidateCardCORS(t *testing.T) {
 	enabledNoOrigins := &gwmodels.CardCORS{Enabled: true}
 	wildcardCreds := &gwmodels.CardCORS{Enabled: true, AllowOrigins: []string{"*"}, AllowCredentials: true}
 	ok := &gwmodels.CardCORS{Enabled: true, AllowOrigins: []string{"*"}}
-	req := &gwspec.AgentCardCORSConfig{Enabled: gwspec.PtrBool(true)}
+	req := &apiv1.AgentCardCORSConfig{Enabled: apiv1.PtrBool(true)}
 
 	assert.ErrorIs(t, validateCardCORS(false, req, ok), httpx.ErrInvalidInput, "non-A2A agents cannot set it")
 	assert.NoError(t, validateCardCORS(false, nil, nil), "and are untouched when they don't")
-	assert.ErrorIs(t, validateCardCORS(true, &gwspec.AgentCardCORSConfig{}, nil), httpx.ErrInvalidInput, "enabled is required unless inheriting")
-	assert.NoError(t, validateCardCORS(true, &gwspec.AgentCardCORSConfig{Inherit: gwspec.PtrBool(true)}, nil))
+	assert.ErrorIs(t, validateCardCORS(true, &apiv1.AgentCardCORSConfig{}, nil), httpx.ErrInvalidInput, "enabled is required unless inheriting")
+	assert.NoError(t, validateCardCORS(true, &apiv1.AgentCardCORSConfig{Inherit: apiv1.PtrBool(true)}, nil))
 	assert.ErrorIs(t, validateCardCORS(true, req, enabledNoOrigins), httpx.ErrInvalidInput)
 	assert.ErrorIs(t, validateCardCORS(true, req, wildcardCreds), httpx.ErrInvalidInput)
 	assert.NoError(t, validateCardCORS(true, req, ok))

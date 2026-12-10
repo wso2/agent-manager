@@ -30,8 +30,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-//go:embed lite.yaml
-var liteYAML []byte
+//go:embed 001_baseline.yaml
+var coreYAML []byte
 
 // Logical column types. Each database maps them to its own types (see the schema design's type table).
 const (
@@ -104,13 +104,13 @@ type ForeignKey struct {
 // Row is a seed row: column name to literal text value.
 type Row map[string]string
 
-// Lite loads the AMP Lite schema.
-func Lite() (*Schema, error) {
-	s, err := Parse(liteYAML)
+// Core loads the core's schema.
+func Core() (*Schema, error) {
+	s, err := Parse(coreYAML)
 	if err != nil {
 		return nil, err
 	}
-	s.source = "db_migrations/schema/lite.yaml"
+	s.source = "db_migrations/schema/001_baseline.yaml"
 	return s, nil
 }
 

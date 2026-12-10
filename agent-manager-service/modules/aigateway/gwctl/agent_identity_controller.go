@@ -35,8 +35,8 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/identityv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 )
@@ -223,7 +223,7 @@ func (c *agentIdentityController) CreateGroup(w http.ResponseWriter, r *http.Req
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
 
-	var body gwspec.AgentIdentityGroupRequest
+	var body apiv1.AgentIdentityGroupRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
 		return
@@ -279,7 +279,7 @@ func (c *agentIdentityController) UpdateGroup(w http.ResponseWriter, r *http.Req
 	log := logger.GetLogger(ctx)
 	groupID := r.PathValue(gwutil.PathParamGroupID)
 
-	var body gwspec.AgentIdentityGroupRequest
+	var body apiv1.AgentIdentityGroupRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
 		return
@@ -368,7 +368,7 @@ func (c *agentIdentityController) AddGroupMembers(w http.ResponseWriter, r *http
 	log := logger.GetLogger(ctx)
 	groupID := r.PathValue(gwutil.PathParamGroupID)
 
-	var body gwspec.AgentIdentityMembersRequest
+	var body apiv1.AgentIdentityMembersRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
 		return
@@ -403,7 +403,7 @@ func (c *agentIdentityController) RemoveGroupMembers(w http.ResponseWriter, r *h
 	log := logger.GetLogger(ctx)
 	groupID := r.PathValue(gwutil.PathParamGroupID)
 
-	var body gwspec.AgentIdentityMembersRequest
+	var body apiv1.AgentIdentityMembersRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
 		return
@@ -490,7 +490,7 @@ func (c *agentIdentityController) CreateRole(w http.ResponseWriter, r *http.Requ
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
 
-	var body gwspec.AgentIdentityRoleRequest
+	var body apiv1.AgentIdentityRoleRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
 		return
@@ -624,7 +624,7 @@ func (c *agentIdentityController) UpdateRole(w http.ResponseWriter, r *http.Requ
 	log := logger.GetLogger(ctx)
 	roleID := r.PathValue(gwutil.PathParamRoleID)
 
-	var body gwspec.AgentIdentityRoleRequest
+	var body apiv1.AgentIdentityRoleRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
 		return
@@ -895,7 +895,7 @@ func agentMemberEntries(agentIDs []string) []identityv1.Member {
 // decodeAgentIdentityAssignments converts the request payload into the Thunder
 // assignments shape, accepting only agent and group assignee types.
 func decodeAgentIdentityAssignments(r *http.Request) ([]identityv1.Member, error) {
-	var body gwspec.AgentIdentityAssignmentsRequest
+	var body apiv1.AgentIdentityAssignmentsRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		return nil, errors.New("invalid request body")
 	}

@@ -20,7 +20,6 @@ package tests
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -37,7 +36,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aihub"
 )
 
-const webhookSecretsPath = "/m/ai-hub/webhook-secrets"
+const webhookSecretsPath = "/api/v1/webhook-secrets"
 
 type webhookSecretVersionBody struct {
 	Version      int    `json:"version"`
@@ -95,9 +94,7 @@ func portalPlan(handle string) map[string]any {
 // two organizations whose portals send the same reference, rotation, and deletion.
 func TestWebhookSecrets(t *testing.T) {
 	w := newPlansWorld(t)
-	ctx := context.Background()
-	deactivatePlans(ctx, t, w)
-	installPlans(ctx, t, w)
+	w = installPlans(t, w)
 	suffix := uuid.NewString()[:6]
 	acmePortal, acmeSecond, globexPortal := "acme-portal-"+suffix, "acme-second-"+suffix, "globex-portal-"+suffix
 
@@ -281,9 +278,7 @@ func TestWebhookSecrets(t *testing.T) {
 // requests the webhook secrets API refuses.
 func TestWebhookSecretsUnhashedAndBadRequests(t *testing.T) {
 	w := newPlansWorld(t)
-	ctx := context.Background()
-	deactivatePlans(ctx, t, w)
-	installPlans(ctx, t, w)
+	w = installPlans(t, w)
 	suffix := uuid.NewString()[:6]
 
 	code, body := w.call(t, w.full, http.MethodPost, webhookSecretsPath, map[string]any{"id": "plain-" + suffix})

@@ -1,6 +1,6 @@
 # Regexes (Python re.search) for files that coverage ignores, relative
 # to the module root. Read by scripts/coverage/go_summary.py.
-^spec/
+^pkg/apiv1/
 ^modules/[^/]+/[a-z]+spec/
 mocks?/
 /repomocks/

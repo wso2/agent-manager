@@ -27,7 +27,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconv"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 )
 
 func provider() *gwmodels.LLMProvider {
@@ -281,12 +281,12 @@ func TestLLMProviderListEmptyIsAnArray(t *testing.T) {
 
 // --- POST: reading a document the client sent -------------------------------
 
-func postedDoc() gwspec.LlmProviderDocument {
-	return gwspec.LlmProviderDocument{
+func postedDoc() apiv1.LlmProviderDocument {
+	return apiv1.LlmProviderDocument{
 		ApiVersion: "ai-control-plane.choreolabs.com/v1",
 		Kind:       "LlmProvider",
-		Metadata:   gwspec.DocumentMetadata{Name: "openai-provider"},
-		Spec: gwspec.LlmProviderSpec{
+		Metadata:   apiv1.GatewayDocumentMetadata{Name: "openai-provider"},
+		Spec: apiv1.LlmProviderSpec{
 			DisplayName: "OpenAI Provider",
 			Version:     "v1.0",
 			Context:     "/openai",
@@ -331,7 +331,7 @@ func TestFromDocumentChecksApiVersionAndKind(t *testing.T) {
 		assert.Contains(t, err.Error(), "apiVersion")
 	})
 	t.Run("empty envelope", func(t *testing.T) {
-		_, err := gwconv.LLMProviderFromDocument(gwspec.LlmProviderDocument{})
+		_, err := gwconv.LLMProviderFromDocument(apiv1.LlmProviderDocument{})
 		require.ErrorIs(t, err, gwconv.ErrDocument,
 			"an empty body must not be read as a valid document")
 	})
@@ -369,7 +369,7 @@ func TestFromDocumentIgnoresServerOwnedMetadata(t *testing.T) {
 	by := "someone-else"
 	doc.Metadata.Uid = &uid
 	doc.Metadata.CreationTimestamp = &when
-	doc.Status = &gwspec.ResourceStatus{CreatedBy: &by, UpdateTimestamp: &when}
+	doc.Status = &apiv1.ResourceStatus{CreatedBy: &by, UpdateTimestamp: &when}
 
 	req, err := gwconv.LLMProviderFromDocument(doc)
 	require.NoError(t, err)

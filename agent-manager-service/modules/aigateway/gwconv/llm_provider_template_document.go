@@ -23,15 +23,15 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 )
 
 // KindLlmProviderTemplate is the kind of an LLM provider template document.
 const KindLlmProviderTemplate = "LlmProviderTemplate"
 
 // LLMProviderTemplateDocument renders a template as its document.
-func LLMProviderTemplateDocument(model *gwmodels.LLMProviderTemplate) gwspec.LlmProviderTemplateDocument {
-	meta := gwspec.DocumentMetadata{Name: model.Handle}
+func LLMProviderTemplateDocument(model *gwmodels.LLMProviderTemplate) apiv1.LlmProviderTemplateDocument {
+	meta := apiv1.GatewayDocumentMetadata{Name: model.Handle}
 	if model.UUID != uuid.Nil {
 		uid := model.UUID.String()
 		meta.Uid = &uid
@@ -40,16 +40,16 @@ func LLMProviderTemplateDocument(model *gwmodels.LLMProviderTemplate) gwspec.Llm
 		created := model.CreatedAt
 		meta.CreationTimestamp = &created
 	}
-	status := &gwspec.DocumentStatus{}
+	status := &apiv1.DocumentStatus{}
 	status.CreatedBy, status.UpdateTimestamp = auditFields(model.CreatedBy, model.UpdatedAt)
 	status.Origin, status.ReadOnly = originFields(model.Origin)
 
-	return gwspec.LlmProviderTemplateDocument{
+	return apiv1.LlmProviderTemplateDocument{
 		ApiVersion: GroupVersion,
 		Kind:       KindLlmProviderTemplate,
 		Metadata:   meta,
 		Status:     status,
-		Spec: gwspec.LlmProviderTemplateSpec{
+		Spec: apiv1.LlmProviderTemplateSpec{
 			DisplayName:      model.Name,
 			Description:      stringToPtr(model.Description),
 			Metadata:         ConvertModelToSpecLLMProviderTemplateMetadata(model.Metadata),
@@ -64,22 +64,22 @@ func LLMProviderTemplateDocument(model *gwmodels.LLMProviderTemplate) gwspec.Llm
 }
 
 // LLMProviderTemplateList renders a page of templates as the list envelope.
-func LLMProviderTemplateList(models []*gwmodels.LLMProviderTemplate, limit, offset, total int) gwspec.LLMProviderTemplateListResponse {
-	docs := make([]gwspec.LlmProviderTemplateDocument, 0, len(models))
+func LLMProviderTemplateList(models []*gwmodels.LLMProviderTemplate, limit, offset, total int) apiv1.LLMProviderTemplateListResponse {
+	docs := make([]apiv1.LlmProviderTemplateDocument, 0, len(models))
 	for _, m := range models {
 		docs = append(docs, LLMProviderTemplateDocument(m))
 	}
 	count := int32(len(docs))
 	lim, off, tot := int32(limit), int32(offset), int32(total)
-	return gwspec.LLMProviderTemplateListResponse{
+	return apiv1.LLMProviderTemplateListResponse{
 		Count:      &count,
 		List:       docs,
-		Pagination: &gwspec.Pagination{Limit: &lim, Offset: &off, Total: &tot},
+		Pagination: &apiv1.Pagination{Limit: &lim, Offset: &off, Total: &tot},
 	}
 }
 
 // LLMProviderTemplateFromDocument turns a posted or put document into the template the service stores.
-func LLMProviderTemplateFromDocument(doc gwspec.LlmProviderTemplateDocument, ouID string) (*gwmodels.LLMProviderTemplate, error) {
+func LLMProviderTemplateFromDocument(doc apiv1.LlmProviderTemplateDocument, ouID string) (*gwmodels.LLMProviderTemplate, error) {
 	if doc.ApiVersion != GroupVersion {
 		return nil, fmt.Errorf("%w: apiVersion must be %q, got %q", ErrDocument, GroupVersion, doc.ApiVersion)
 	}

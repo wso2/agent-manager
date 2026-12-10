@@ -24,10 +24,10 @@ import (
 	"strconv"
 
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
-	"github.com/wso2/agent-manager/agent-manager-service/spec"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
@@ -99,7 +99,7 @@ func (c *infraResourceController) ListOrganizations(w http.ResponseWriter, r *ht
 	}
 
 	orgList := utils.ConvertToOrganizationListResponse(orgs)
-	orgResponse := &spec.OrganizationListResponse{
+	orgResponse := &apiv1.OrganizationListResponse{
 		Organizations: orgList,
 		Total:         total,
 		Limit:         int32(limit),

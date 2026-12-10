@@ -20,6 +20,7 @@ package tests
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -30,69 +31,57 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/db"
+	"github.com/wso2/agent-manager/agent-manager-service/internal/modhost"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gatewaytoken"
 	"github.com/wso2/agent-manager/agent-manager-service/tests/apitestutils"
 	"github.com/wso2/agent-manager/agent-manager-service/wiring"
 )
 
-// The AI Gateway switches off and on at runtime: disabled, its routes answer
-// 404 and its worker closes the gateway it built; enabled, a new one is built.
-// Uninstalling and installing it again keeps its data. A purge is not tried
-// here: integration packages share one database, and emptying the gateway's
-// tables would pull rows from under the other packages' tests (the module
-// host's own tests cover purge on a database of their own).
-func TestGatewayModuleSwitchesOffAndOn(t *testing.T) {
+// The AI Gateway starts when the modules list turns it on: its routes answer, its worker registers the
+// configured default gateway, and the drift scan lease its migration seeds is there. With the module off, its
+// operations answer 501 and nothing is built.
+func TestGatewayModuleFollowsTheModulesList(t *testing.T) {
 	// The module's workers act on every organization. On PostgreSQL the
 	// packages share one database in parallel, so they would place and render
 	// other packages' rows mid-test; SQLite runs them serially.
 	if config.GetConfig().Database.Driver != "sqlite" {
 		t.Skip("runs the gateway's background workers; runs on SQLite, where packages run serially")
 	}
-	ctx := context.Background()
-	app, host := apitestutils.MakeAppClientWithWorkers(t, wiring.TestClients{
-		PlatformRepository: apitestutils.CreateMockPlatformRepository(),
-		SecretMgmtClient:   apitestutils.CreateMockSecretManagementClient(),
-	}, jwtassertion.NewMockMiddleware(t))
-	list := func() int {
-		req := httptest.NewRequest(http.MethodGet, "/m/ai-gateway/gateways", nil)
-		rr := httptest.NewRecorder()
-		app.ServeHTTP(rr, req)
-		return rr.Code
-	}
-	leases := func() int64 {
-		var n int64
-		require.NoError(t, db.GetDB().Raw(`SELECT count(*) FROM mod_ai_gateway_locks WHERE name = 'drift_scan'`).Scan(&n).Error)
-		return n
-	}
-
-	require.Equal(t, http.StatusOK, list())
-	first := aigateway.Current()
-	require.NotNil(t, first)
-
-	require.NoError(t, host.Disable(ctx, aigateway.Name))
-	assert.Equal(t, http.StatusNotFound, list())
-	assert.Nil(t, aigateway.Current(), "disabling stops the worker, which closes the gateway")
-
-	require.NoError(t, host.Enable(ctx, aigateway.Name))
-	assert.Equal(t, http.StatusOK, list())
-	assert.NotSame(t, first, aigateway.Current(), "enabling builds a new gateway")
-
-	// With a default gateway configured, installing must not write inside
-	// the install's transaction (on SQLite that waits on itself); the worker
-	// registers it once the install is in effect.
 	token, err := gatewaytoken.New()
 	require.NoError(t, err)
 	t.Setenv("MODULE_AI_GATEWAY_DEFAULT_GATEWAY_NAME", "lifecycle-gw")
 	t.Setenv("MODULE_AI_GATEWAY_DEFAULT_GATEWAY_VHOST", "http://lifecycle-gw.localhost:19080")
 	t.Setenv("MODULE_AI_GATEWAY_DEFAULT_GATEWAY_TOKEN", token)
-	require.NoError(t, host.Uninstall(ctx, aigateway.Name, false))
-	assert.Equal(t, http.StatusNotFound, list())
-	_, err = host.Install(ctx, aigateway.Name, true)
-	require.NoError(t, err)
-	assert.Equal(t, http.StatusOK, list())
-	assert.EqualValues(t, 1, leases(), "uninstalling without a purge keeps the drift scan lease")
+
+	var gw []modkit.Module
+	for _, m := range modkit.Registered() {
+		if m.Manifest().Name == aigateway.Name {
+			gw = append(gw, m)
+		}
+	}
+	off := modhost.NewWith(db.GetDB(), config.GetConfig().Database.Driver, slog.New(slog.DiscardHandler), gw)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	require.NoError(t, off.Boot(ctx, nil))
+	assert.Empty(t, off.APIRoutes(), "a module that is off serves nothing")
+
+	// Another test of this package may have left a gateway built before the settings above.
+	aigateway.SetCurrent(nil)
+
+	app, _ := apitestutils.MakeAppClientWithWorkers(t, wiring.TestClients{
+		PlatformRepository: apitestutils.CreateMockPlatformRepository(),
+		SecretMgmtClient:   apitestutils.CreateMockSecretManagementClient(),
+	}, jwtassertion.NewMockMiddleware(t))
+	rr := httptest.NewRecorder()
+	app.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/api/v1/gateways", nil))
+	assert.Equal(t, http.StatusOK, rr.Code)
+	require.NotNil(t, aigateway.Current())
+	var leases int64
+	require.NoError(t, db.GetDB().Raw(`SELECT count(*) FROM mod_ai_gateway_locks WHERE name = 'drift_scan'`).Scan(&leases).Error)
+	assert.EqualValues(t, 1, leases, "the drift scan lease the migration seeds")
 	assert.Eventually(t, func() bool {
 		var n int64
 		require.NoError(t, db.GetDB().Raw(`SELECT count(*) FROM mod_ai_gateway_gateways WHERE name = 'lifecycle-gw'`).Scan(&n).Error)

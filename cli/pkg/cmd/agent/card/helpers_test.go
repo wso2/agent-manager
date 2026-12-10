@@ -26,7 +26,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
+	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 	"github.com/wso2/agent-manager/cli/pkg/iostreams"
 	"github.com/wso2/agent-manager/cli/pkg/render"
 )
@@ -36,7 +36,7 @@ func agentGWPath(suffix string) string {
 	return "/agents/order-bot/" + suffix
 }
 
-func unreachableClient(context.Context) (*aigateway.ClientWithResponses, error) {
+func unreachableClient(context.Context) (*amsvc.ClientWithResponses, error) {
 	return nil, errors.New("client should not be constructed")
 }
 
@@ -49,7 +49,7 @@ type route struct {
 func okJSON(body any) route { return route{status: http.StatusOK, body: body} }
 
 // newClient serves routes keyed by "METHOD /path"; unrouted requests get a 500.
-func newClient(t *testing.T, routes map[string]route) func(context.Context) (*aigateway.ClientWithResponses, error) {
+func newClient(t *testing.T, routes map[string]route) func(context.Context) (*amsvc.ClientWithResponses, error) {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		key := r.Method + " " + r.URL.Path
@@ -72,11 +72,11 @@ func newClient(t *testing.T, routes map[string]route) func(context.Context) (*ai
 		}
 	}))
 	t.Cleanup(srv.Close)
-	client, err := aigateway.NewClientWithResponses(srv.URL)
+	client, err := amsvc.NewClientWithResponses(srv.URL)
 	if err != nil {
 		t.Fatalf("new client: %v", err)
 	}
-	return func(context.Context) (*aigateway.ClientWithResponses, error) { return client, nil }
+	return func(context.Context) (*amsvc.ClientWithResponses, error) { return client, nil }
 }
 
 func baseScope() render.Scope {

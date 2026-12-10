@@ -27,13 +27,8 @@ import {
 export function sleep(ms: number): Promise<void> {
     return new Promise(resolve => setTimeout(resolve, ms));
 }
+/** The API: the core's operations and every module's. */
 export const SERVICE_BASE = '/api/v1';
-
-/** Where a module's API is served, beside the core's /api/v1. */
-export const moduleBase = (module: string): string => `/m/${module}`;
-
-/** The AI Gateway module's API. */
-export const GATEWAY_BASE = moduleBase('ai-gateway');
 
 export function encodeRequired(value: string | undefined, label: string): string {
   if (!value) {
@@ -61,6 +56,15 @@ export function transitionRefetchInterval(
 
 export const isNotFoundError = (error: unknown): boolean =>
     (error as { status?: number } | null)?.status === 404;
+
+/**
+ * Reports a 501 module_disabled: the operation belongs to a module that is off
+ * in this deployment. Pages show it as a feature that is off, not an error.
+ */
+export function isModuleDisabledError(error: unknown): boolean {
+    const e = error as { status?: number; body?: { code?: unknown } } | null;
+    return e?.status === 501 && e.body?.code === 'module_disabled';
+}
 
 /** Resolves a 404 to null, for resources whose absence is a valid state. */
 export async function nullIfNotFound<T>(request: Promise<T>): Promise<T | null> {
@@ -189,6 +193,8 @@ export async function httpGET(
         if (!response.ok) {
             const err = new Error(`HTTP error! status: ${response.status}`) as HttpErrorWithStatus;
             err.status = response.status;
+            // The server's error body, such as {code: "module_disabled"}.
+            err.body = await response.json().catch(() => undefined);
             throw err;
         }
         await sleep(DEFAULT_TIMEOUT);
@@ -328,7 +334,7 @@ export async function httpPATCH(
 
 // agentGatewayPath is a path under one agent's AI Gateway routes.
 export function agentGatewayPath(params: { agentName?: string }, suffix = ""): string {
-    return `${GATEWAY_BASE}/agents/${encodeRequired(params.agentName, "agentName")}${suffix}`;
+    return `${SERVICE_BASE}/agents/${encodeRequired(params.agentName, "agentName")}${suffix}`;
 }
 
 // agentProjectQuery names the agent's project, which every agent gateway route requires.

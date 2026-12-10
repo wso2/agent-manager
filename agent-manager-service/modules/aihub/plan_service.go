@@ -24,7 +24,6 @@ import (
 	"log/slog"
 	"regexp"
 	"strings"
-	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -149,9 +148,9 @@ type planService struct {
 	publish func(ctx context.Context, tx *gorm.DB, data planChanged) error
 	// usage counts what offers or uses a plan: the MCP proxies that offer it and the subscriptions on it.
 	usage func(ctx context.Context, tx *gorm.DB, orgID, handle string) (usage, error)
-	// offers counts the MCP proxies that offer a plan, as the AI Gateway reports them
-	// (subplanv1.Source.CountOffersWith); nil without a gateway.
-	offers atomic.Pointer[subplanv1.OfferCounter]
+	// offers finds the AI Gateway's count of the MCP proxies that offer a plan (subplanv1.Offers); ok is false,
+	// or offers nil, while the gateway is off.
+	offers func() (subplanv1.OfferCounter, bool)
 	log    *slog.Logger
 	now    func() time.Time
 }
@@ -475,11 +474,12 @@ func (s *planService) update(ctx context.Context, orgID, handle, actor string, u
 			return err
 		}
 		if !u.FromWebhook && changesLockedValues(existing, u, conditions) {
-			use, err := s.usage(ctx, tx, orgID, existing.Handle)
+			// Only subscriptions lock a plan, so this doesn't ask the gateway for its offers.
+			subs, err := countOnPlan(tx, orgID, existing.Handle)
 			if err != nil {
 				return err
 			}
-			if use.inUse() {
+			if (usage{Subscriptions: subs}).inUse() {
 				return planEditInUse(existing.Name)
 			}
 		}
@@ -679,20 +679,26 @@ func nullable(s string) *string {
 	return &s
 }
 
-// proxyUsage counts what uses a plan: the subscriptions on it, and the MCP proxies that offer it, with the
-// counter the AI Gateway handed over (without one, nothing offers plans).
+// proxyUsage counts what uses a plan: the subscriptions on it, and the MCP proxies that offer it, with the AI
+// Gateway's counter (without the gateway, nothing offers plans). The offers are only shown, so a count that
+// fails is logged and shown as none.
 func (s *planService) proxyUsage(ctx context.Context, tx *gorm.DB, orgID, handle string) (usage, error) {
 	subs, err := countOnPlan(tx, orgID, handle)
 	if err != nil {
 		return usage{}, err
 	}
-	count := s.offers.Load()
-	if count == nil || *count == nil {
+	var count subplanv1.OfferCounter
+	if s.offers != nil {
+		count, _ = s.offers()
+	}
+	if count == nil {
 		return usage{Subscriptions: subs}, nil
 	}
-	n, err := (*count)(ctx, orgID, handle)
+	n, err := count(ctx, orgID, handle)
 	if err != nil {
-		return usage{}, fmt.Errorf("count MCP proxies offering plan %s: %w", handle, err)
+		s.log.Warn("could not count the MCP proxies offering a subscription plan", "orgId", orgID, "plan", handle,
+			"error", err)
+		return usage{Subscriptions: subs}, nil
 	}
 	return usage{MCPProxies: n, Subscriptions: subs}, nil
 }

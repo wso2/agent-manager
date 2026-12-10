@@ -62,7 +62,7 @@ func newTraceServers(t *testing.T) *traceServers {
 	}))
 	t.Cleanup(s.query.Close)
 	s.amp = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/m/observability/read-token" {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/observability/read-token" {
 			http.NotFound(w, r)
 			return
 		}
@@ -149,7 +149,7 @@ func TestTracesExplainsARefusedReadToken(t *testing.T) {
 		code     string
 		message  string
 	}{
-		"module not enabled": {http.StatusNotFound, `{"message":"Not found"}`, "", clierr.FeatureUnavailable, "the observability module is not enabled on this server"},
+		"module not on":      {http.StatusNotImplemented, `{"code":"module_disabled","module":"observability","message":"The observability module is not on in this deployment."}`, "", clierr.FeatureUnavailable, "the observability module is not on in this deployment"},
 		"unknown agent":      {http.StatusNotFound, `{"error":"Not Found","message":"agent not found"}`, "", clierr.NotFound, "agent not found"},
 		"no permission":      {http.StatusForbidden, `{"message":"missing permission"}`, "", clierr.Forbidden, "missing permission"},
 		"a bodiless failure": {http.StatusBadGateway, "", "", clierr.ServerError, "the observability module returned 502"},

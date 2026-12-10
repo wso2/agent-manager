@@ -37,10 +37,11 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/coreext"
 	"github.com/wso2/agent-manager/agent-manager-service/db"
-	dbmigrations "github.com/wso2/agent-manager/agent-manager-service/db_migrations"
 	"github.com/wso2/agent-manager/agent-manager-service/events"
+	"github.com/wso2/agent-manager/agent-manager-service/internal/migrate"
 	"github.com/wso2/agent-manager/agent-manager-service/internal/modhost"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/identityv1"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/server"
@@ -55,8 +56,8 @@ import (
 // Options holds the configuration options for running the application.
 // These are typically parsed from command-line flags in main.
 type Options struct {
-	// DefaultModules are installed at boot when no modules list is declared,
-	// unless they were installed before (cmd/amp: ai-gateway).
+	// DefaultModules are the modules that are on when amp.yaml and
+	// AMP_MODULES declare no modules list (cmd/amp: ai-gateway).
 	DefaultModules []string
 	// APIMiddleware wraps the authenticated API mux before dispatch.
 	APIMiddleware func(*http.ServeMux) http.Handler
@@ -118,7 +119,7 @@ func Run(secretProvider secretmanagersvc.Provider, opts Options) {
 	}
 
 	// The modules compiled into this binary. Their tables are migrated with the
-	// core's, whether or not they are installed. Built on first use, so a run
+	// core's, whether they are on or off. Built on first use, so a run
 	// that does nothing never opens the database.
 	var modules *modhost.Host
 	moduleHost := func() *modhost.Host {
@@ -132,18 +133,19 @@ func Run(secretProvider secretmanagersvc.Provider, opts Options) {
 	// PostgreSQL belongs to its operator: nothing here changes its schema, and
 	// the module host's boot refuses one that doesn't match this build.
 	if cfg.Database.Driver == config.DBDriverSQLite {
-		if err := dbmigrations.Migrate(); err != nil {
-			slog.Error("error occurred while migrating", "error", err)
+		cs, err := migrate.Components(cfg.Database.Driver, modkit.Registered())
+		if err != nil {
+			slog.Error("error occurred while reading migrations", "error", err)
 			os.Exit(1)
 		}
-		results, err := moduleHost().Migrate(context.Background())
+		results, err := migrate.Apply(context.Background(), db.GetDB(), cfg.Database.Driver, cs)
 		for _, r := range results {
 			if r.Applied > 0 {
-				slog.Info("module migrations applied", "module", r.Module, "applied", r.Applied, "total", r.Total)
+				slog.Info("migrations applied", "component", r.Component, "applied", r.Applied, "total", r.Total)
 			}
 		}
 		if err != nil {
-			slog.Error("error occurred while migrating modules", "error", err)
+			slog.Error("error occurred while migrating", "error", err)
 			os.Exit(1)
 		}
 	}
@@ -191,23 +193,23 @@ func Run(secretProvider secretmanagersvc.Provider, opts Options) {
 		os.Exit(1)
 	}
 
-	// Load the active modules and follow lifecycle changes made elsewhere. The
-	// host gets the core services modules use first, so the snapshot it
-	// builds carries their routes. The default organization is created first,
-	// so it exists when modules activate.
+	// Start the modules that are on, once. The host gets the core services
+	// modules use first, so the snapshot it builds carries their routes. The
+	// default organization is created first, so it exists when modules start.
 	modulesCtx, modulesCancel := context.WithCancel(context.Background())
 	defer modulesCancel()
 	if err := ensureDefaultOrg(audit.WithRecorder(modulesCtx, dependencies.AuditRecorder), database, cfg.AuthMode, cfg.DefaultOrg); err != nil {
 		slog.Error("failed to create the default organization", "error", err)
 		os.Exit(1)
 	}
-	stopModules, err := StartModules(modulesCtx, moduleHost(), database, dependencies)
+	on, err := config.ModulesOn(opts.DefaultModules, moduleHost().Modules())
 	if err != nil {
-		slog.Error("failed to start the module host", "error", err)
+		slog.Error("invalid modules list", "error", err)
 		os.Exit(1)
 	}
-	if err := ReconcileModules(modulesCtx, moduleHost(), opts.DefaultModules); err != nil {
-		slog.Error("failed to apply the configured modules list", "error", err)
+	stopModules, err := StartModules(modulesCtx, moduleHost(), on, database, dependencies)
+	if err != nil {
+		slog.Error("failed to start the modules", "error", err)
 		os.Exit(1)
 	}
 
@@ -354,24 +356,24 @@ func Run(secretProvider secretmanagersvc.Provider, opts Options) {
 	slog.Info("All servers shut down successfully")
 }
 
-// StartModules attaches the core services to the module host, boots it, and
-// makes the core's resource code run module hooks. The host drains module
-// events and runs module workers itself. The returned function stops the
-// workers and detaches the host from the core.
-func StartModules(ctx context.Context, host *modhost.Host, database *gorm.DB, deps *wiring.AppParams) (func(), error) {
+// StartModules attaches the core services to the module host, boots it with
+// the modules in on, and makes the core's resource code run module hooks. The
+// host drains module events and runs module workers itself. The returned
+// function stops the workers and detaches the host from the core.
+func StartModules(ctx context.Context, host *modhost.Host, on []string, database *gorm.DB, deps *wiring.AppParams) (func(), error) {
 	attach := modhost.Deps{
 		Mount:         api.ModuleMounter(deps),
 		MountInternal: api.ModuleInternalMounter(deps),
 		Core:          repositories.NewCoreReadAPI(database),
 		Secrets:       repositories.NewModuleSecretStore(database, deps.SecretStore),
 		InternalURL:   config.GetConfig().InternalServerPublicURL,
-		Capabilities:  map[string]any{identityv1.ID: identityDirectory(deps)},
+		Capabilities:  map[string]any{identityv1.ID.ID(): identityDirectory(deps)},
 	}
 	if signer, ok := deps.AgentTokenManagerService.(services.WorkloadTokenSigner); ok {
 		attach.Tokens = signer
 	}
 	host.Attach(attach)
-	if err := host.Boot(ctx); err != nil {
+	if err := host.Boot(ctx, on); err != nil {
 		return func() {}, err
 	}
 	coreext.Set(host)
@@ -379,39 +381,6 @@ func StartModules(ctx context.Context, host *modhost.Host, database *gorm.DB, de
 		host.StopWorkers()
 		coreext.Set(nil)
 	}, nil
-}
-
-// ReconcileModules applies the declarative modules list (amp.yaml `modules:`
-// or AMP_MODULES), if one is configured: listed modules are installed and
-// enabled or disabled as listed; others are disabled. With no list, it
-// installs the distribution's default modules that were never installed and
-// changes nothing else. Every replica runs it at boot; it changes nothing once
-// the database matches.
-func ReconcileModules(ctx context.Context, host *modhost.Host, defaults []string) error {
-	mods, err := config.GetModules()
-	if err != nil {
-		return err
-	}
-	if !mods.Declared {
-		steps, err := host.InstallDefaults(ctx, defaults)
-		for _, s := range steps {
-			slog.Info("default module installed", "module", s.Module, "action", s.Action)
-		}
-		return err
-	}
-	want := make([]modhost.Desired, 0, len(mods.List))
-	for _, m := range mods.List {
-		want = append(want, modhost.Desired{Name: m.Name, Enabled: m.Enabled})
-	}
-	slog.Info("applying the configured modules list", "modules", want)
-	steps, err := host.Reconcile(ctx, want)
-	for _, s := range steps {
-		slog.Info("modules list applied", "module", s.Module, "action", s.Action)
-	}
-	if err == nil && len(steps) == 0 {
-		slog.Info("modules already match the configured list")
-	}
-	return err
 }
 
 // recordStartupPosture writes the audit trail's own opening bookend. The record
