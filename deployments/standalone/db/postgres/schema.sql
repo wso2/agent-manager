@@ -8,7 +8,7 @@
 
 BEGIN;
 
--- core 001_baseline.sql
+-- core 001_baseline
 CREATE TABLE projects (
     id UUID NOT NULL,
     org_id UUID NOT NULL,
@@ -293,29 +293,6 @@ CREATE TABLE locks (
     CONSTRAINT pk_locks PRIMARY KEY (name)
 );
 INSERT INTO locks (name) VALUES ('agent_identity.reconciler');
-CREATE TABLE modules (
-    name VARCHAR(63) NOT NULL,
-    version VARCHAR(64) NOT NULL,
-    state VARCHAR(16) NOT NULL,
-    created_at TIMESTAMPTZ NOT NULL,
-    updated_at TIMESTAMPTZ NOT NULL,
-    CONSTRAINT pk_modules PRIMARY KEY (name),
-    CONSTRAINT ck_modules_1 CHECK (state IN ('active', 'disabled', 'uninstalled'))
-);
-CREATE TABLE module_generation (
-    id INTEGER NOT NULL,
-    value BIGINT NOT NULL,
-    CONSTRAINT pk_module_generation PRIMARY KEY (id),
-    CONSTRAINT ck_module_generation_1 CHECK (id = 1)
-);
-INSERT INTO module_generation (id, value) VALUES (1, 0);
-CREATE TABLE module_migrations (
-    module VARCHAR(63) NOT NULL,
-    version VARCHAR(255) NOT NULL,
-    checksum VARCHAR(64) NOT NULL,
-    applied_at TIMESTAMPTZ NOT NULL,
-    CONSTRAINT pk_module_migrations PRIMARY KEY (module, version)
-);
 CREATE TABLE module_events (
     id UUID NOT NULL,
     org_id UUID NOT NULL,
@@ -959,14 +936,17 @@ CREATE TABLE mod_observability_reports (
     CONSTRAINT pk_mod_observability_reports PRIMARY KEY (instance)
 );
 
--- migration history
-CREATE TABLE migration_history (
-    id VARCHAR(255) NOT NULL,
-    PRIMARY KEY (id)
+-- applied migrations
+CREATE TABLE IF NOT EXISTS schema_migrations (
+    component VARCHAR(63) NOT NULL,
+    version VARCHAR(255) NOT NULL,
+    checksum VARCHAR(64) NOT NULL,
+    applied_at TIMESTAMP NOT NULL,
+    PRIMARY KEY (component, version)
 );
-INSERT INTO migration_history (id) VALUES ('001');
-INSERT INTO module_migrations (module, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', '7618554c51bd42794a8f129a25b8e3b78ae9889cdec89670b7cc4844c8a8fc56', CURRENT_TIMESTAMP);
-INSERT INTO module_migrations (module, version, checksum, applied_at) VALUES ('ai-hub', '001_init', 'c8efe4448c8fbacbf0d3104fb39114d768b4a3fb38f5779d956ece8535eef9b1', CURRENT_TIMESTAMP);
-INSERT INTO module_migrations (module, version, checksum, applied_at) VALUES ('observability', '001_init', 'fb8e6b30574a217b56f01a675c2eb57408f8614ddefe4c2517a2492fa1deb649', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('core', '001_baseline', '3d838c82fd94a66535ddeb6b9aed96f328ab016e51e0c5770bcea80f58faef6c', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', '7618554c51bd42794a8f129a25b8e3b78ae9889cdec89670b7cc4844c8a8fc56', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', 'c8efe4448c8fbacbf0d3104fb39114d768b4a3fb38f5779d956ece8535eef9b1', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', 'fb8e6b30574a217b56f01a675c2eb57408f8614ddefe4c2517a2492fa1deb649', CURRENT_TIMESTAMP);
 
 COMMIT;

@@ -39,7 +39,7 @@ const mocks = {
   DELETE: vi.mocked(httpDELETE),
 } as unknown as HttpMocks;
 
-const SCOPES = "/m/ai-gateway/mcp-proxies/orders%2Fv1/scopes";
+const SCOPES = "/api/v1/mcp-proxies/orders%2Fv1/scopes";
 const proxy = { orgName: "acme corp", proxyId: "orders/v1" };
 const scope = { ...proxy, scopeAction: "read:orders" };
 const createDoc = documentFromScopeRequest({ action: "read:orders", tools: ["list"] } as never);

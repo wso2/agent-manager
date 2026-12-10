@@ -24,8 +24,8 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 )
@@ -55,13 +55,13 @@ func (c *a2aProxyController) GetA2AProxy(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	httpx.WriteSuccessResponse(w, http.StatusOK,
-		gwspec.NewA2AProxyResponse(string(status.Status), status.StatusReason, status.UpstreamAuthHeader, status.GatewayURL))
+		apiv1.NewA2AProxyResponse(string(status.Status), status.StatusReason, status.UpstreamAuthHeader, status.GatewayURL))
 }
 
 func (c *a2aProxyController) SetA2AProxy(w http.ResponseWriter, r *http.Request) {
 	ouID, projName, agentName, envName := agentCardPath(r)
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-	var req gwspec.SetA2AProxyRequest
+	var req apiv1.SetA2AProxyRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
 		return
@@ -93,7 +93,7 @@ func (c *a2aProxyController) RefreshA2AProxy(w http.ResponseWriter, r *http.Requ
 }
 
 // toA2AProxyAuthUpdate keeps the request's three cases apart: no auth, a header alone, a header and a value.
-func toA2AProxyAuthUpdate(auth *gwspec.A2AProxyUpstreamAuth) *gwmodels.A2AProxyAuthUpdate {
+func toA2AProxyAuthUpdate(auth *apiv1.A2AProxyUpstreamAuth) *gwmodels.A2AProxyAuthUpdate {
 	if auth == nil {
 		return nil
 	}

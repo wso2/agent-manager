@@ -9,7 +9,7 @@ The core (orgs, projects, environments, agents, identity, tokens, events) lives 
 | Need | Location |
 |---|---|
 | API contract (source of truth) | `docs/api_v1_openapi.yaml` |
-| Generated request/response types | `spec/` (regenerated wholesale — do not edit) |
+| Generated request/response types | `pkg/apiv1/` (regenerated wholesale — do not edit) |
 | HTTP handlers | `controllers/` |
 | Business logic | `services/` |
 | Persistence (SQL/GORM) | `repositories/` |
@@ -28,9 +28,9 @@ The core (orgs, projects, environments, agents, identity, tokens, events) lives 
 
 - **One binary, one image.** `amp serve` (which migrates SQLite on start; PostgreSQL is created from `deployments/standalone/db/postgres/schema.sql` and only checked), `amp init thunder DIR ai-gateway DIR fileauth DIR`, `amp module …`; the old `-init-*` flags still work. The published image carries it as `/go/bin/amp` (and `/go/bin/agent-manager-service`), an image built from a release archive (`deployments/standalone/image`) as `/usr/local/bin/amp`; Compose calls it by name, so any image with `amp` on its `PATH` works. Compose's `amp-init` runs `amp init` from the `amp-api` image.
 - **Settings** are environment variables, and an optional `amp.yaml` fills in what the environment leaves unset. The command line loads one file after parsing its flags: `--config`, else `$AMP_CONFIG`, else `./amp.yaml`. YAML keys are the variable names nested by `_` (`db: {driver: postgres}` is `DB_DRIVER`). A set variable always wins, even when empty (`FOO=` clears a file value). File values never enter the process environment: read settings with `config.Value`, and register keys a command reads outside the config package with `config.RegisterKeys` (keys nothing reads are logged as likely typos). Every key is listed in `../docs/amp-lite/configuration.md`.
-- **Modules list.** `modules:` in `amp.yaml` (or `AMP_MODULES=ai-gateway,widgets=off`) is reconciled at boot: listed modules are installed with their providers and enabled or disabled as listed (a module listed disabled is installed only if it never was); other installed modules are disabled unless a listed one requires them. A change another replica already made counts as done. No list (or a `modules:` key whose entries are all commented out) means no reconcile, only the distribution's defaults (`cli.Main("amp", "ai-gateway")`) are installed if they never were; an empty list needs `modules: []` or `AMP_MODULES=none`. A module's `config:` block reaches it via `Runtime.Config("key")` (env `MODULE_<NAME>_<KEY>`).
+- **Modules list.** `modules:` in `amp.yaml` (or `AMP_MODULES=ai-gateway,observability`) names the modules that are on; the server reads it once at boot, starts each, and a change takes a restart. An unknown name stops the server.
 - **Console.** The built console is embedded with `-tags console` and served at `/` on the API port (SPA fallback to `index.html`; hashed `assets/` cached a year; `index.html`, `config.js` not cached). Without the tag a placeholder page is served — no Node needed for backend work. `config.js` fills each `$NAME` of the console's `config.template.js` from `CONSOLE_<NAME>`, else a default the service derives (public URL, ThunderID, `AUTH_MODE`, instrumentation URL, sign-in scopes = every active permission). `CONSOLE_ENABLED=false` turns it off. Set `SERVER_PUBLIC_URL` behind a proxy or ingress; without it the origin comes from the request (`X-Forwarded-Proto`/`X-Forwarded-Host` when set). The image builds the console unless built with `--build-arg CONSOLE=none`. `make dev-up` still runs Vite on :3000 against the API.
-- **Which console pages show** comes from `GET /api/v1/ui-manifest` (signed-in, filtered by the caller's permissions): the core's `api.CoreUI` plus every active module's `Manifest().UI.Pages` (`"<console module>/<page>"`). A console UI module with no listed page is hidden. A module adding console pages lists them there.
+- **Which console pages show** is the console's: it reads the modules that are on from `GET /api/v1/config` (`modules`) and runs a UI module's pages while its `serverModule` is listed. A module's operations are in `docs/api_v1_openapi.yaml` tagged `x-amp-module`; an off module's answer `501 module_disabled`.
 
 ## Add a module
 
@@ -41,7 +41,7 @@ Follow [docs/amp-lite/modules.md](../docs/amp-lite/modules.md): what belongs in 
 Do these in order. Steps 1–2 are mandatory before writing any Go type for the request/response.
 
 1. **Edit `docs/api_v1_openapi.yaml`** — add/modify the path, operation, and schemas.
-2. **`make spec`** — regenerates `spec/` from the YAML (needs Docker). Never write a request/response struct by hand; the whole `spec/` dir is deleted and rebuilt, so edits there are lost.
+2. **`make spec`** — regenerates `pkg/apiv1/` from the YAML (needs Docker). Never write a request/response struct by hand; the whole `pkg/apiv1/` dir is deleted and rebuilt, so edits there are lost.
 3. **Add permission(s)** in `rbac/permissions.go` (`resource:verb`, see Permissions).
 4. **Implement controller → service → repository** (see Layering). Add a repository/service *interface* if needed.
 5. **Register routes with authz** in `api/<resource>_routes.go` (see Permissions).
@@ -77,7 +77,7 @@ rr.HandleFuncWithValidationAndAuthz(
 
 `HandleFuncWithValidationAndAuthz` composes: path-param validation → `RequirePermission` (token scope via `jwtassertion.HasAllScopes`) → `RequireOrgMatch` (when the path has `{orgName}`). Variants: `...AndAnyAuthz` (any-of), `RequireDynamicPermission` (permission depends on the request), `...AndPlatformAdminAuthz` (see below). `...AndAuthzAndOrgOverride` composes `middleware.ApplyOrgOverride` between `RequireOrgMatch` and the permission check, so a caller the deployment's `OrgOverrideResolver` trusts can act on the org named in `X-Impersonate-Org`; no core route uses it now. Module routes opt in with `modkit.AllowOrgOverride()` (the AI Gateway's gateway list and gateway identity-provider routes).
 
-**The one non-org-scoped surface: `/platform/...`.** Every other route in the table takes its org from the token. Routes under `/platform` read across *all* organizations with no `ou_id` predicate, and are registered with `HandleFuncWithValidationAndPlatformAdminAuthz`, which panics at startup on a pattern containing `{orgName}`. They are guarded by `middleware.RequirePlatformAdminOU` — a check on `claims.OuId` against `config.PlatformAdminOUID` (`PLATFORM_ADMIN_OU_ID`) that is **unconditional and fail-closed**, because the permission such a route declares is an ordinary org-level grant every tenant's admin holds, so its scope check — which always runs — cannot separate tenants. Handlers on these routes must also call `middleware.IsPlatformAdminRequest(ctx)` and refuse when false, so a route re-registered through the ordinary registrar fails closed instead of leaking cross-tenant data. No core route uses it now; the AI Gateway's `GET /m/ai-gateway/platform/gateways/failure-summary` gets the same check from `modkit.PlatformAdmin()` (its permission, `ai_gateway:gateway:read`, is again an ordinary grant).
+**The one non-org-scoped surface: `/platform/...`.** Every other route in the table takes its org from the token. Routes under `/platform` read across *all* organizations with no `ou_id` predicate, and are registered with `HandleFuncWithValidationAndPlatformAdminAuthz`, which panics at startup on a pattern containing `{orgName}`. They are guarded by `middleware.RequirePlatformAdminOU` — a check on `claims.OuId` against `config.PlatformAdminOUID` (`PLATFORM_ADMIN_OU_ID`) that is **unconditional and fail-closed**, because the permission such a route declares is an ordinary org-level grant every tenant's admin holds, so its scope check — which always runs — cannot separate tenants. Handlers on these routes must also call `middleware.IsPlatformAdminRequest(ctx)` and refuse when false, so a route re-registered through the ordinary registrar fails closed instead of leaking cross-tenant data. No core route uses it now; the AI Gateway's `GET /api/v1/platform/gateways/failure-summary` gets the same check from `modkit.PlatformAdmin()` (its permission, `ai_gateway:gateway:read`, is again an ordinary grant).
 
 Rules:
 
@@ -222,7 +222,7 @@ make test-run RUN=TestAgentKindService PKG=./services/
 - [ ] **CI lint passes** — run the exact CI command (NOT just `make lint`/`gofmt`, which use a different config):
       `golangci-lint run --config .github/linters/.golangci.yaml ./...`
 - [ ] `gofmt -l` clean on changed files.
-- [ ] Regenerated `spec/`/mocks committed if the YAML or an interface changed.
+- [ ] Regenerated `pkg/apiv1/`/mocks committed if the YAML or an interface changed.
 - [ ] `go test ./api/ -run TestEveryMutatingRouteIsAudited` passes (also runs in `make test-unit`).
 
 CI lints **test files too**, with a strict config (`.github/linters/.golangci.yaml`). Trip-ups that bite test authors:

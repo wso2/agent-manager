@@ -25,45 +25,45 @@ import (
 
 	"github.com/google/uuid"
 
-	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
+	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 )
 
-func sampleGateway(name, uid string, gwType aigateway.GatewayType) aigateway.GatewayDocument {
+func sampleGateway(name, uid string, gwType amsvc.GatewayType) amsvc.GatewayDocument {
 	id := uuid.MustParse(uid)
 	created := time.Unix(0, 0).UTC()
-	hosting := aigateway.MANAGED
+	hosting := amsvc.MANAGED
 	endpoint := name + ".example.com"
-	state := aigateway.GatewayStatus("ACTIVE")
-	return aigateway.GatewayDocument{
+	state := amsvc.GatewayStatus("ACTIVE")
+	return amsvc.GatewayDocument{
 		ApiVersion: "ai-control-plane.choreolabs.com/v1",
 		Kind:       "Gateway",
-		Metadata:   aigateway.DocumentMetadata{Name: name, Uid: &id, CreationTimestamp: &created},
-		Spec: aigateway.GatewaySpec{
+		Metadata:   amsvc.GatewayDocumentMetadata{Name: name, Uid: &id, CreationTimestamp: &created},
+		Spec: amsvc.GatewaySpec{
 			DisplayName: strings.ToUpper(name),
 			Type:        &gwType,
 			Hosting:     &hosting,
 			Endpoint:    &endpoint,
 		},
-		Status: &aigateway.GatewayDocumentStatus{State: &state},
+		Status: &amsvc.GatewayDocumentStatus{State: &state},
 	}
 }
 
-func sampleListResponse(gateways ...aigateway.GatewayDocument) aigateway.GatewayListResponse {
+func sampleListResponse(gateways ...amsvc.GatewayDocument) amsvc.GatewayListResponse {
 	count, total := int32(len(gateways)), int32(len(gateways))
 	if gateways == nil {
-		gateways = []aigateway.GatewayDocument{}
+		gateways = []amsvc.GatewayDocument{}
 	}
-	return aigateway.GatewayListResponse{
+	return amsvc.GatewayListResponse{
 		Count:      &count,
 		List:       gateways,
-		Pagination: &aigateway.Pagination{Total: &total},
+		Pagination: &amsvc.Pagination{Total: &total},
 	}
 }
 
 func TestList_SuccessJSON(t *testing.T) {
 	io, out, _ := newTestIO()
 	clientFn, captured, closeFn := newTestClient(t, http.StatusOK, sampleListResponse(
-		sampleGateway("edge", "11111111-1111-1111-1111-111111111111", aigateway.GatewayTypeBOTH),
+		sampleGateway("edge", "11111111-1111-1111-1111-111111111111", amsvc.GatewayTypeBOTH),
 	))
 	defer closeFn()
 
@@ -209,8 +209,8 @@ func TestList_EmptyStaysSilentWhenPiped(t *testing.T) {
 func TestList_TableShowsNameTypeAndHosting(t *testing.T) {
 	io, out, _ := newTextTestIO(true)
 	clientFn, _, closeFn := newTestClient(t, http.StatusOK, sampleListResponse(
-		sampleGateway("edge", "11111111-1111-1111-1111-111111111111", aigateway.GatewayTypeBOTH),
-		sampleGateway("inbound", "22222222-2222-2222-2222-222222222222", aigateway.GatewayTypeINGRESS),
+		sampleGateway("edge", "11111111-1111-1111-1111-111111111111", amsvc.GatewayTypeBOTH),
+		sampleGateway("inbound", "22222222-2222-2222-2222-222222222222", amsvc.GatewayTypeINGRESS),
 	))
 	defer closeFn()
 
@@ -288,13 +288,13 @@ func TestListCmd_RejectsOutOfRangePagination(t *testing.T) {
 func TestNormalizeGatewayType(t *testing.T) {
 	for _, tc := range []struct {
 		in      string
-		want    aigateway.GatewayTypeInput
+		want    amsvc.GatewayTypeInput
 		wantErr bool
 	}{
-		{in: "EGRESS", want: aigateway.GatewayTypeInputEGRESS},
-		{in: "egress", want: aigateway.GatewayTypeInputEGRESS},
-		{in: " both ", want: aigateway.GatewayTypeInputBOTH},
-		{in: "INGRESS", want: aigateway.GatewayTypeInputINGRESS},
+		{in: "EGRESS", want: amsvc.GatewayTypeInputEGRESS},
+		{in: "egress", want: amsvc.GatewayTypeInputEGRESS},
+		{in: " both ", want: amsvc.GatewayTypeInputBOTH},
+		{in: "INGRESS", want: amsvc.GatewayTypeInputINGRESS},
 		// Deprecated server-side aliases are deliberately not advertised.
 		{in: "REGULAR", wantErr: true},
 		{in: "AI", wantErr: true},

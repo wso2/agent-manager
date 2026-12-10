@@ -14,7 +14,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Package gwconv converts between the AI Gateway's API types (gwspec) and
+// Package gwconv converts between the AI Gateway's API types (pkg/apiv1) and
 // its models.
 package gwconv
 
@@ -26,7 +26,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 )
 
 // Helper function to convert *string to string
@@ -54,9 +54,9 @@ func GetOrDefault(ptr *string, defaultVal string) string {
 }
 
 // GetOrDefaultProxyConfig returns the value of a proxy config pointer or empty config
-func GetOrDefaultProxyConfig(cfg *gwspec.LLMProxyConfig) gwspec.LLMProxyConfig {
+func GetOrDefaultProxyConfig(cfg *apiv1.LLMProxyConfig) apiv1.LLMProxyConfig {
 	if cfg == nil {
-		return gwspec.LLMProxyConfig{}
+		return apiv1.LLMProxyConfig{}
 	}
 	return *cfg
 }
@@ -64,7 +64,7 @@ func GetOrDefaultProxyConfig(cfg *gwspec.LLMProxyConfig) gwspec.LLMProxyConfig {
 // ---- LLM Provider Template Conversions ----
 
 // ConvertSpecToModelExtractionIdentifier converts spec to model ExtractionIdentifier
-func ConvertSpecToModelExtractionIdentifier(ei *gwspec.ExtractionIdentifier) *gwmodels.ExtractionIdentifier {
+func ConvertSpecToModelExtractionIdentifier(ei *apiv1.ExtractionIdentifier) *gwmodels.ExtractionIdentifier {
 	if ei == nil {
 		return nil
 	}
@@ -75,18 +75,18 @@ func ConvertSpecToModelExtractionIdentifier(ei *gwspec.ExtractionIdentifier) *gw
 }
 
 // ConvertModelToSpecExtractionIdentifier converts model to spec ExtractionIdentifier
-func ConvertModelToSpecExtractionIdentifier(ei *gwmodels.ExtractionIdentifier) *gwspec.ExtractionIdentifier {
+func ConvertModelToSpecExtractionIdentifier(ei *gwmodels.ExtractionIdentifier) *apiv1.ExtractionIdentifier {
 	if ei == nil {
 		return nil
 	}
-	return &gwspec.ExtractionIdentifier{
+	return &apiv1.ExtractionIdentifier{
 		Location:   ei.Location,
 		Identifier: ei.Identifier,
 	}
 }
 
 // ConvertSpecToModelLLMProviderTemplateMetadata converts spec to model LLMProviderTemplateMetadata
-func ConvertSpecToModelLLMProviderTemplateMetadata(meta *gwspec.LLMProviderTemplateMetadata) *gwmodels.LLMProviderTemplateMetadata {
+func ConvertSpecToModelLLMProviderTemplateMetadata(meta *apiv1.LLMProviderTemplateMetadata) *gwmodels.LLMProviderTemplateMetadata {
 	if meta == nil {
 		return nil
 	}
@@ -106,17 +106,17 @@ func ConvertSpecToModelLLMProviderTemplateMetadata(meta *gwspec.LLMProviderTempl
 }
 
 // ConvertModelToSpecLLMProviderTemplateMetadata converts model to spec LLMProviderTemplateMetadata
-func ConvertModelToSpecLLMProviderTemplateMetadata(meta *gwmodels.LLMProviderTemplateMetadata) *gwspec.LLMProviderTemplateMetadata {
+func ConvertModelToSpecLLMProviderTemplateMetadata(meta *gwmodels.LLMProviderTemplateMetadata) *apiv1.LLMProviderTemplateMetadata {
 	if meta == nil {
 		return nil
 	}
-	metadata := &gwspec.LLMProviderTemplateMetadata{
+	metadata := &apiv1.LLMProviderTemplateMetadata{
 		EndpointUrl:    stringToPtr(meta.EndpointURL),
 		LogoUrl:        stringToPtr(meta.LogoURL),
 		OpenapiSpecUrl: stringToPtr(meta.OpenapiSpecURL),
 	}
 	if meta.Auth != nil {
-		metadata.Auth = &gwspec.LLMProviderTemplateAuth{
+		metadata.Auth = &apiv1.LLMProviderTemplateAuth{
 			Type:        stringToPtr(meta.Auth.Type),
 			Header:      stringToPtr(meta.Auth.Header),
 			ValuePrefix: stringToPtr(meta.Auth.ValuePrefix),
@@ -127,8 +127,8 @@ func ConvertModelToSpecLLMProviderTemplateMetadata(meta *gwmodels.LLMProviderTem
 
 // ---- LLM Provider Conversions ----
 
-// ConvertSpecToModelLLMProvider converts gwspec.CreateLLMProviderRequest to gwmodels.LLMProvider
-func ConvertSpecToModelLLMProvider(req *gwspec.CreateLLMProviderRequest, orgName string) *gwmodels.LLMProvider {
+// ConvertSpecToModelLLMProvider converts apiv1.CreateLLMProviderRequest to gwmodels.LLMProvider
+func ConvertSpecToModelLLMProvider(req *apiv1.CreateLLMProviderRequest, orgName string) *gwmodels.LLMProvider {
 	provider := &gwmodels.LLMProvider{
 		UUID:           uuid.New(),
 		TemplateHandle: req.Template,
@@ -148,14 +148,14 @@ func ConvertSpecToModelLLMProvider(req *gwspec.CreateLLMProviderRequest, orgName
 	return provider
 }
 
-// ConvertModelToSpecLLMProviderResponse converts gwmodels.LLMProvider to gwspec.LLMProviderResponse
-func ConvertModelToSpecLLMProviderResponse(model *gwmodels.LLMProvider) gwspec.LLMProviderResponse {
-	var upstream gwspec.UpstreamConfig
+// ConvertModelToSpecLLMProviderResponse converts gwmodels.LLMProvider to apiv1.LLMProviderResponse
+func ConvertModelToSpecLLMProviderResponse(model *gwmodels.LLMProvider) apiv1.LLMProviderResponse {
+	var upstream apiv1.UpstreamConfig
 	if model.Configuration.Upstream != nil {
 		upstream = ConvertModelToSpecUpstreamConfig(*model.Configuration.Upstream)
 	}
 
-	resp := &gwspec.LLMProviderResponse{
+	resp := &apiv1.LLMProviderResponse{
 		Uuid:        model.UUID.String(),
 		Id:          model.Artifact.Handle,
 		Name:        model.Artifact.Name,
@@ -176,7 +176,7 @@ func ConvertModelToSpecLLMProviderResponse(model *gwmodels.LLMProvider) gwspec.L
 		resp.AccessControl = &ac
 	}
 	if len(model.Configuration.Policies) > 0 {
-		resp.Policies = make([]gwspec.LLMPolicy, len(model.Configuration.Policies))
+		resp.Policies = make([]apiv1.LLMPolicy, len(model.Configuration.Policies))
 		for i, p := range model.Configuration.Policies {
 			resp.Policies[i] = ConvertModelToSpecLLMPolicy(p)
 		}
@@ -195,7 +195,7 @@ func ConvertModelToSpecLLMProviderResponse(model *gwmodels.LLMProvider) gwspec.L
 
 	// Convert model providers
 	if len(model.ModelProviders) > 0 {
-		resp.ModelProviders = make([]gwspec.LLMModelProvider, len(model.ModelProviders))
+		resp.ModelProviders = make([]apiv1.LLMModelProvider, len(model.ModelProviders))
 		for i, mp := range model.ModelProviders {
 			resp.ModelProviders[i] = ConvertModelToSpecLLMModelProvider(mp)
 		}
@@ -205,7 +205,7 @@ func ConvertModelToSpecLLMProviderResponse(model *gwmodels.LLMProvider) gwspec.L
 
 // ConvertSpecToModelLLMProviderConfigFromRequest converts spec request to model configuration
 // This is used for the new flat structure where all fields are at the top level
-func ConvertSpecToModelLLMProviderConfigFromRequest(req *gwspec.CreateLLMProviderRequest) gwmodels.LLMProviderConfig {
+func ConvertSpecToModelLLMProviderConfigFromRequest(req *apiv1.CreateLLMProviderRequest) gwmodels.LLMProviderConfig {
 	upstream := ConvertSpecToModelUpstreamConfig(req.Upstream)
 
 	modelConfig := gwmodels.LLMProviderConfig{
@@ -243,8 +243,8 @@ func ConvertSpecToModelLLMProviderConfigFromRequest(req *gwspec.CreateLLMProvide
 
 // ---- LLM Proxy Conversions ----
 
-// ConvertSpecToModelLLMProxy converts gwspec.CreateLLMProxyRequest to gwmodels.LLMProxy
-func ConvertSpecToModelLLMProxy(req *gwspec.CreateLLMProxyRequest, projectID string) (*gwmodels.LLMProxy, error) {
+// ConvertSpecToModelLLMProxy converts apiv1.CreateLLMProxyRequest to gwmodels.LLMProxy
+func ConvertSpecToModelLLMProxy(req *apiv1.CreateLLMProxyRequest, projectID string) (*gwmodels.LLMProxy, error) {
 	projectUUID, err := uuid.Parse(projectID)
 	if err != nil {
 		return nil, fmt.Errorf("invalid project UUID: %w", err)
@@ -267,9 +267,9 @@ func ConvertSpecToModelLLMProxy(req *gwspec.CreateLLMProxyRequest, projectID str
 	return proxy, nil
 }
 
-// ConvertModelToSpecLLMProxyResponse converts gwmodels.LLMProxy to gwspec.LLMProxyResponse
-func ConvertModelToSpecLLMProxyResponse(model *gwmodels.LLMProxy) gwspec.LLMProxyResponse {
-	resp := &gwspec.LLMProxyResponse{
+// ConvertModelToSpecLLMProxyResponse converts gwmodels.LLMProxy to apiv1.LLMProxyResponse
+func ConvertModelToSpecLLMProxyResponse(model *gwmodels.LLMProxy) apiv1.LLMProxyResponse {
+	resp := &apiv1.LLMProxyResponse{
 		Uuid:          model.UUID.String(),
 		ProjectId:     model.ProjectUUID.String(),
 		ProviderUuid:  model.ProviderUUID.String(),
@@ -284,7 +284,7 @@ func ConvertModelToSpecLLMProxyResponse(model *gwmodels.LLMProxy) gwspec.LLMProx
 }
 
 // ConvertSpecToModelLLMProxyConfig converts spec proxy config to model proxy config
-func ConvertSpecToModelLLMProxyConfig(config gwspec.LLMProxyConfig) gwmodels.LLMProxyConfig {
+func ConvertSpecToModelLLMProxyConfig(config apiv1.LLMProxyConfig) gwmodels.LLMProxyConfig {
 	modelConfig := gwmodels.LLMProxyConfig{
 		Name:       ptrToString(config.Name),
 		Version:    ptrToString(config.Version),
@@ -312,8 +312,8 @@ func ConvertSpecToModelLLMProxyConfig(config gwspec.LLMProxyConfig) gwmodels.LLM
 }
 
 // ConvertModelToSpecLLMProxyConfig converts model proxy config to spec proxy config
-func ConvertModelToSpecLLMProxyConfig(config gwmodels.LLMProxyConfig) gwspec.LLMProxyConfig {
-	specConfig := gwspec.LLMProxyConfig{
+func ConvertModelToSpecLLMProxyConfig(config gwmodels.LLMProxyConfig) apiv1.LLMProxyConfig {
+	specConfig := apiv1.LLMProxyConfig{
 		Name:       stringToPtr(config.Name),
 		Version:    stringToPtr(config.Version),
 		Context:    config.Context,
@@ -326,7 +326,7 @@ func ConvertModelToSpecLLMProxyConfig(config gwmodels.LLMProxyConfig) gwspec.LLM
 	// Credentials should not be exposed via API responses.
 
 	if len(config.Policies) > 0 {
-		specConfig.Policies = make([]gwspec.LLMPolicy, len(config.Policies))
+		specConfig.Policies = make([]apiv1.LLMPolicy, len(config.Policies))
 		for i, p := range config.Policies {
 			specConfig.Policies[i] = ConvertModelToSpecLLMPolicy(p)
 		}
@@ -342,7 +342,7 @@ func ConvertModelToSpecLLMProxyConfig(config gwmodels.LLMProxyConfig) gwspec.LLM
 // ---- Nested Type Conversions ----
 
 // ConvertSpecToModelLLMModelProvider converts spec to model LLMModelProvider
-func ConvertSpecToModelLLMModelProvider(specProvider gwspec.LLMModelProvider) gwmodels.LLMModelProvider {
+func ConvertSpecToModelLLMModelProvider(specProvider apiv1.LLMModelProvider) gwmodels.LLMModelProvider {
 	provider := gwmodels.LLMModelProvider{
 		ID:   specProvider.Id,
 		Name: ptrToString(specProvider.Name),
@@ -363,16 +363,16 @@ func ConvertSpecToModelLLMModelProvider(specProvider gwspec.LLMModelProvider) gw
 }
 
 // ConvertModelToSpecLLMModelProvider converts model to spec LLMModelProvider
-func ConvertModelToSpecLLMModelProvider(model gwmodels.LLMModelProvider) gwspec.LLMModelProvider {
-	provider := gwspec.LLMModelProvider{
+func ConvertModelToSpecLLMModelProvider(model gwmodels.LLMModelProvider) apiv1.LLMModelProvider {
+	provider := apiv1.LLMModelProvider{
 		Id:   model.ID,
 		Name: stringToPtr(model.Name),
 	}
 
 	if len(model.Models) > 0 {
-		provider.Models = make([]gwspec.LLMModel, len(model.Models))
+		provider.Models = make([]apiv1.LLMModel, len(model.Models))
 		for i, m := range model.Models {
-			provider.Models[i] = gwspec.LLMModel{
+			provider.Models[i] = apiv1.LLMModel{
 				Id:          m.ID,
 				Name:        stringToPtr(m.Name),
 				Description: stringToPtr(m.Description),
@@ -384,7 +384,7 @@ func ConvertModelToSpecLLMModelProvider(model gwmodels.LLMModelProvider) gwspec.
 }
 
 // ConvertSpecToModelResilience converts spec Resilience to model Resilience.
-func ConvertSpecToModelResilience(r *gwspec.Resilience) *gwmodels.Resilience {
+func ConvertSpecToModelResilience(r *apiv1.Resilience) *gwmodels.Resilience {
 	if r == nil {
 		return nil
 	}
@@ -395,11 +395,11 @@ func ConvertSpecToModelResilience(r *gwspec.Resilience) *gwmodels.Resilience {
 }
 
 // ConvertModelToSpecResilience converts model Resilience to spec Resilience.
-func ConvertModelToSpecResilience(r *gwmodels.Resilience) *gwspec.Resilience {
+func ConvertModelToSpecResilience(r *gwmodels.Resilience) *apiv1.Resilience {
 	if r == nil {
 		return nil
 	}
-	return &gwspec.Resilience{
+	return &apiv1.Resilience{
 		Timeout:     r.Timeout,
 		IdleTimeout: r.IdleTimeout,
 	}
@@ -420,7 +420,7 @@ func nonRedactedPtr(v *string) *string {
 	return v
 }
 
-func ConvertSpecToModelUpstreamConfig(config gwspec.UpstreamConfig) gwmodels.UpstreamConfig {
+func ConvertSpecToModelUpstreamConfig(config apiv1.UpstreamConfig) gwmodels.UpstreamConfig {
 	modelConfig := gwmodels.UpstreamConfig{}
 
 	if config.Main != nil {
@@ -457,11 +457,11 @@ func ConvertSpecToModelUpstreamConfig(config gwspec.UpstreamConfig) gwmodels.Ups
 }
 
 // ConvertModelToSpecUpstreamConfig converts model to spec UpstreamConfig
-func ConvertModelToSpecUpstreamConfig(config gwmodels.UpstreamConfig) gwspec.UpstreamConfig {
-	specConfig := gwspec.UpstreamConfig{}
+func ConvertModelToSpecUpstreamConfig(config gwmodels.UpstreamConfig) apiv1.UpstreamConfig {
+	specConfig := apiv1.UpstreamConfig{}
 
 	if config.Main != nil {
-		main := gwspec.UpstreamEndpoint{
+		main := apiv1.UpstreamEndpoint{
 			Url: &config.Main.URL,
 			Ref: stringToPtr(config.Main.Ref),
 		}
@@ -472,7 +472,7 @@ func ConvertModelToSpecUpstreamConfig(config gwmodels.UpstreamConfig) gwspec.Ups
 	}
 
 	if config.Sandbox != nil {
-		sandbox := gwspec.UpstreamEndpoint{
+		sandbox := apiv1.UpstreamEndpoint{
 			Url: &config.Sandbox.URL,
 			Ref: stringToPtr(config.Sandbox.Ref),
 		}
@@ -489,9 +489,9 @@ func ConvertModelToSpecUpstreamConfig(config gwmodels.UpstreamConfig) gwspec.Ups
 // the credential with a fixed mask. Both endpoints share it: the sandbox branch used
 // to read its header from config.Main.Auth, which panics for a provider that has a
 // sandbox credential and no main one.
-func maskedSpecUpstreamAuth(auth *gwmodels.UpstreamAuth) *gwspec.UpstreamAuth {
+func maskedSpecUpstreamAuth(auth *gwmodels.UpstreamAuth) *apiv1.UpstreamAuth {
 	masked := redactedMarker
-	return &gwspec.UpstreamAuth{
+	return &apiv1.UpstreamAuth{
 		Type:   gwutil.StrPointerAsStr(auth.Type, ""),
 		Header: auth.Header,
 		Value:  &masked,
@@ -499,7 +499,7 @@ func maskedSpecUpstreamAuth(auth *gwmodels.UpstreamAuth) *gwspec.UpstreamAuth {
 }
 
 // ConvertSpecToModelLLMAccessControl converts spec to model LLMAccessControl
-func ConvertSpecToModelLLMAccessControl(ac gwspec.LLMAccessControl) gwmodels.LLMAccessControl {
+func ConvertSpecToModelLLMAccessControl(ac apiv1.LLMAccessControl) gwmodels.LLMAccessControl {
 	modelAC := gwmodels.LLMAccessControl{
 		Mode: ac.Mode,
 	}
@@ -518,15 +518,15 @@ func ConvertSpecToModelLLMAccessControl(ac gwspec.LLMAccessControl) gwmodels.LLM
 }
 
 // ConvertModelToSpecLLMAccessControl converts model to spec LLMAccessControl
-func ConvertModelToSpecLLMAccessControl(ac gwmodels.LLMAccessControl) gwspec.LLMAccessControl {
-	specAC := gwspec.LLMAccessControl{
+func ConvertModelToSpecLLMAccessControl(ac gwmodels.LLMAccessControl) apiv1.LLMAccessControl {
+	specAC := apiv1.LLMAccessControl{
 		Mode: ac.Mode,
 	}
 
 	if len(ac.Exceptions) > 0 {
-		specAC.Exceptions = make([]gwspec.RouteException, len(ac.Exceptions))
+		specAC.Exceptions = make([]apiv1.RouteException, len(ac.Exceptions))
 		for i, e := range ac.Exceptions {
-			specAC.Exceptions[i] = gwspec.RouteException{
+			specAC.Exceptions[i] = apiv1.RouteException{
 				Path:    e.Path,
 				Methods: e.Methods,
 			}
@@ -537,7 +537,7 @@ func ConvertModelToSpecLLMAccessControl(ac gwmodels.LLMAccessControl) gwspec.LLM
 }
 
 // ConvertSpecToModelLLMRateLimitingConfig converts spec to model LLMRateLimitingConfig
-func ConvertSpecToModelLLMRateLimitingConfig(rl gwspec.LLMRateLimitingConfig) gwmodels.LLMRateLimitingConfig {
+func ConvertSpecToModelLLMRateLimitingConfig(rl apiv1.LLMRateLimitingConfig) gwmodels.LLMRateLimitingConfig {
 	modelRL := gwmodels.LLMRateLimitingConfig{}
 
 	if rl.ProviderLevel != nil {
@@ -553,8 +553,8 @@ func ConvertSpecToModelLLMRateLimitingConfig(rl gwspec.LLMRateLimitingConfig) gw
 }
 
 // ConvertModelToSpecLLMRateLimitingConfig converts model to spec LLMRateLimitingConfig
-func ConvertModelToSpecLLMRateLimitingConfig(rl gwmodels.LLMRateLimitingConfig) gwspec.LLMRateLimitingConfig {
-	specRL := gwspec.LLMRateLimitingConfig{}
+func ConvertModelToSpecLLMRateLimitingConfig(rl gwmodels.LLMRateLimitingConfig) apiv1.LLMRateLimitingConfig {
+	specRL := apiv1.LLMRateLimitingConfig{}
 
 	if rl.ProviderLevel != nil {
 		providerLevel := ConvertModelToSpecRateLimitingScopeConfig(*rl.ProviderLevel)
@@ -569,7 +569,7 @@ func ConvertModelToSpecLLMRateLimitingConfig(rl gwmodels.LLMRateLimitingConfig) 
 }
 
 // ConvertSpecToModelRateLimitingScopeConfig converts spec to model RateLimitingScopeConfig
-func ConvertSpecToModelRateLimitingScopeConfig(scope gwspec.RateLimitingScopeConfig) gwmodels.RateLimitingScopeConfig {
+func ConvertSpecToModelRateLimitingScopeConfig(scope apiv1.RateLimitingScopeConfig) gwmodels.RateLimitingScopeConfig {
 	modelScope := gwmodels.RateLimitingScopeConfig{}
 
 	if scope.Global != nil {
@@ -596,21 +596,21 @@ func ConvertSpecToModelRateLimitingScopeConfig(scope gwspec.RateLimitingScopeCon
 }
 
 // ConvertModelToSpecRateLimitingScopeConfig converts model to spec RateLimitingScopeConfig
-func ConvertModelToSpecRateLimitingScopeConfig(scope gwmodels.RateLimitingScopeConfig) gwspec.RateLimitingScopeConfig {
-	specScope := gwspec.RateLimitingScopeConfig{}
+func ConvertModelToSpecRateLimitingScopeConfig(scope gwmodels.RateLimitingScopeConfig) apiv1.RateLimitingScopeConfig {
+	specScope := apiv1.RateLimitingScopeConfig{}
 
 	if scope.Global != nil {
 		global := ConvertModelToSpecRateLimitingLimitConfig(*scope.Global)
 		specScope.Global = &global
 	}
 	if scope.ResourceWise != nil {
-		resourceWise := gwspec.ResourceWiseRateLimitingConfig{
+		resourceWise := apiv1.ResourceWiseRateLimitingConfig{
 			Default: ConvertModelToSpecRateLimitingLimitConfig(scope.ResourceWise.Default),
 		}
 		if len(scope.ResourceWise.Resources) > 0 {
-			resourceWise.Resources = make([]gwspec.RateLimitingResourceLimit, len(scope.ResourceWise.Resources))
+			resourceWise.Resources = make([]apiv1.RateLimitingResourceLimit, len(scope.ResourceWise.Resources))
 			for i, r := range scope.ResourceWise.Resources {
-				resourceWise.Resources[i] = gwspec.RateLimitingResourceLimit{
+				resourceWise.Resources[i] = apiv1.RateLimitingResourceLimit{
 					Resource: r.Resource,
 					Limit:    ConvertModelToSpecRateLimitingLimitConfig(r.Limit),
 				}
@@ -623,7 +623,7 @@ func ConvertModelToSpecRateLimitingScopeConfig(scope gwmodels.RateLimitingScopeC
 }
 
 // ConvertSpecToModelRateLimitingLimitConfig converts spec to model RateLimitingLimitConfig
-func ConvertSpecToModelRateLimitingLimitConfig(limit gwspec.RateLimitingLimitConfig) gwmodels.RateLimitingLimitConfig {
+func ConvertSpecToModelRateLimitingLimitConfig(limit apiv1.RateLimitingLimitConfig) gwmodels.RateLimitingLimitConfig {
 	modelLimit := gwmodels.RateLimitingLimitConfig{}
 
 	if limit.Request != nil {
@@ -661,34 +661,34 @@ func ConvertSpecToModelRateLimitingLimitConfig(limit gwspec.RateLimitingLimitCon
 }
 
 // ConvertModelToSpecRateLimitingLimitConfig converts model to spec RateLimitingLimitConfig
-func ConvertModelToSpecRateLimitingLimitConfig(limit gwmodels.RateLimitingLimitConfig) gwspec.RateLimitingLimitConfig {
-	specLimit := gwspec.RateLimitingLimitConfig{}
+func ConvertModelToSpecRateLimitingLimitConfig(limit gwmodels.RateLimitingLimitConfig) apiv1.RateLimitingLimitConfig {
+	specLimit := apiv1.RateLimitingLimitConfig{}
 
 	if limit.Request != nil {
-		specLimit.Request = &gwspec.RequestRateLimit{
+		specLimit.Request = &apiv1.RequestRateLimit{
 			Enabled: limit.Request.Enabled,
 			Count:   int32(limit.Request.Count),
-			Reset: gwspec.RateLimitResetWindow{
+			Reset: apiv1.RateLimitResetWindow{
 				Duration: int32(limit.Request.Reset.Duration),
 				Unit:     limit.Request.Reset.Unit,
 			},
 		}
 	}
 	if limit.Token != nil {
-		specLimit.Token = &gwspec.TokenRateLimit{
+		specLimit.Token = &apiv1.TokenRateLimit{
 			Enabled: limit.Token.Enabled,
 			Count:   int32(limit.Token.Count),
-			Reset: gwspec.RateLimitResetWindow{
+			Reset: apiv1.RateLimitResetWindow{
 				Duration: int32(limit.Token.Reset.Duration),
 				Unit:     limit.Token.Reset.Unit,
 			},
 		}
 	}
 	if limit.Cost != nil {
-		specLimit.Cost = &gwspec.CostRateLimit{
+		specLimit.Cost = &apiv1.CostRateLimit{
 			Enabled: limit.Cost.Enabled,
 			Amount:  limit.Cost.Amount,
-			Reset: gwspec.RateLimitResetWindow{
+			Reset: apiv1.RateLimitResetWindow{
 				Duration: int32(limit.Cost.Reset.Duration),
 				Unit:     limit.Cost.Reset.Unit,
 			},
@@ -699,7 +699,7 @@ func ConvertModelToSpecRateLimitingLimitConfig(limit gwmodels.RateLimitingLimitC
 }
 
 // ConvertSpecToModelLLMPolicy converts spec to model LLMPolicy
-func ConvertSpecToModelLLMPolicy(policy gwspec.LLMPolicy) gwmodels.LLMPolicy {
+func ConvertSpecToModelLLMPolicy(policy apiv1.LLMPolicy) gwmodels.LLMPolicy {
 	modelPolicy := gwmodels.LLMPolicy{
 		Name:    policy.Name,
 		Version: policy.Version,
@@ -720,16 +720,16 @@ func ConvertSpecToModelLLMPolicy(policy gwspec.LLMPolicy) gwmodels.LLMPolicy {
 }
 
 // ConvertModelToSpecLLMPolicy converts model to spec LLMPolicy
-func ConvertModelToSpecLLMPolicy(policy gwmodels.LLMPolicy) gwspec.LLMPolicy {
-	specPolicy := gwspec.LLMPolicy{
+func ConvertModelToSpecLLMPolicy(policy gwmodels.LLMPolicy) apiv1.LLMPolicy {
+	specPolicy := apiv1.LLMPolicy{
 		Name:    policy.Name,
 		Version: policy.Version,
 	}
 
 	if len(policy.Paths) > 0 {
-		specPolicy.Paths = make([]gwspec.LLMPolicyPath, len(policy.Paths))
+		specPolicy.Paths = make([]apiv1.LLMPolicyPath, len(policy.Paths))
 		for i, p := range policy.Paths {
-			specPolicy.Paths[i] = gwspec.LLMPolicyPath{
+			specPolicy.Paths[i] = apiv1.LLMPolicyPath{
 				Path:    p.Path,
 				Methods: p.Methods,
 				Params:  p.Params,
@@ -741,7 +741,7 @@ func ConvertModelToSpecLLMPolicy(policy gwmodels.LLMPolicy) gwspec.LLMPolicy {
 }
 
 // ConvertSpecToModelSecurityConfig converts spec to model SecurityConfig
-func ConvertSpecToModelSecurityConfig(sec gwspec.SecurityConfig) gwmodels.SecurityConfig {
+func ConvertSpecToModelSecurityConfig(sec apiv1.SecurityConfig) gwmodels.SecurityConfig {
 	modelSec := gwmodels.SecurityConfig{
 		Enabled: sec.Enabled,
 	}
@@ -758,13 +758,13 @@ func ConvertSpecToModelSecurityConfig(sec gwspec.SecurityConfig) gwmodels.Securi
 }
 
 // ConvertModelToSpecSecurityConfig converts model to spec SecurityConfig
-func ConvertModelToSpecSecurityConfig(sec gwmodels.SecurityConfig) gwspec.SecurityConfig {
-	specSec := gwspec.SecurityConfig{
+func ConvertModelToSpecSecurityConfig(sec gwmodels.SecurityConfig) apiv1.SecurityConfig {
+	specSec := apiv1.SecurityConfig{
 		Enabled: sec.Enabled,
 	}
 
 	if sec.APIKey != nil {
-		specSec.ApiKey = &gwspec.APIKeySecurity{
+		specSec.ApiKey = &apiv1.APIKeySecurity{
 			Enabled: sec.APIKey.Enabled,
 			In:      stringToPtr(sec.APIKey.In),
 			Key:     stringToPtr(sec.APIKey.Key),
@@ -777,9 +777,9 @@ func ConvertModelToSpecSecurityConfig(sec gwmodels.SecurityConfig) gwspec.Securi
 // ConvertModelToSpecLLMDeploymentResponse is an LLM provider's or proxy's deployment as the API shows it: the status
 // a user is shown for it on its gateway, where the transition is heading and why. An ARCHIVED deployment has no
 // status row, so it has neither.
-func ConvertModelToSpecLLMDeploymentResponse(d *gwmodels.Deployment) gwspec.LLMDeploymentResponse {
+func ConvertModelToSpecLLMDeploymentResponse(d *gwmodels.Deployment) apiv1.LLMDeploymentResponse {
 	shown := d.UserStatus()
-	resp := gwspec.LLMDeploymentResponse{
+	resp := apiv1.LLMDeploymentResponse{
 		DeploymentId: d.DeploymentID.String(),
 		Name:         d.Name,
 		ArtifactId:   d.ArtifactUUID.String(),
@@ -807,16 +807,16 @@ func ConvertModelToSpecLLMDeploymentResponse(d *gwmodels.Deployment) gwspec.LLMD
 }
 
 // ConvertModelToSpecLLMDeploymentResponses converts a deployments list.
-func ConvertModelToSpecLLMDeploymentResponses(deployments []*gwmodels.Deployment) []gwspec.LLMDeploymentResponse {
-	resp := make([]gwspec.LLMDeploymentResponse, 0, len(deployments))
+func ConvertModelToSpecLLMDeploymentResponses(deployments []*gwmodels.Deployment) []apiv1.LLMDeploymentResponse {
+	resp := make([]apiv1.LLMDeploymentResponse, 0, len(deployments))
 	for _, d := range deployments {
 		resp = append(resp, ConvertModelToSpecLLMDeploymentResponse(d))
 	}
 	return resp
 }
 
-func ConvertToDeploymentDetailsResponse(deploymentDetails []*gwmodels.DeploymentResponse) map[string]gwspec.DeploymentDetailsResponse {
-	result := make(map[string]gwspec.DeploymentDetailsResponse)
+func ConvertToDeploymentDetailsResponse(deploymentDetails []*gwmodels.DeploymentResponse) map[string]apiv1.DeploymentDetailsResponse {
+	result := make(map[string]apiv1.DeploymentDetailsResponse)
 
 	if len(deploymentDetails) == 0 {
 		return result
@@ -824,9 +824,9 @@ func ConvertToDeploymentDetailsResponse(deploymentDetails []*gwmodels.Deployment
 
 	for _, deployment := range deploymentDetails {
 		// Convert model endpoints to spec endpoints
-		endpoints := make([]gwspec.DeploymentEndpoint, len(deployment.Endpoints))
+		endpoints := make([]apiv1.DeploymentEndpoint, len(deployment.Endpoints))
 		for i, endpoint := range deployment.Endpoints {
-			endpoints[i] = gwspec.DeploymentEndpoint{
+			endpoints[i] = apiv1.DeploymentEndpoint{
 				Name:       endpoint.Name,
 				Visibility: endpoint.Visibility,
 				Url:        endpoint.URL,
@@ -839,7 +839,7 @@ func ConvertToDeploymentDetailsResponse(deploymentDetails []*gwmodels.Deployment
 			envDisplayName = &deployment.EnvironmentDisplayName
 		}
 
-		deploymentResponse := gwspec.DeploymentDetailsResponse{
+		deploymentResponse := apiv1.DeploymentDetailsResponse{
 			Status:                 deployment.Status,
 			Endpoints:              endpoints,
 			EnvironmentDisplayName: envDisplayName,
@@ -856,23 +856,23 @@ func ConvertToDeploymentDetailsResponse(deploymentDetails []*gwmodels.Deployment
 
 // PopulateAgentConfiguration fills the per-environment tracing, CORS and endpoint-authentication
 // fields of resp from the agent's gateway settings row. No-op when cfg is nil (none stored yet).
-func PopulateAgentConfiguration(resp *gwspec.AgentConfigurationResponse, cfg *gwmodels.AgentConfig) {
+func PopulateAgentConfiguration(resp *apiv1.AgentConfigurationResponse, cfg *gwmodels.AgentConfig) {
 	if resp == nil || cfg == nil {
 		return
 	}
-	resp.EnableAutoInstrumentation = gwspec.PtrBool(cfg.EnableAutoInstrumentation)
+	resp.EnableAutoInstrumentation = apiv1.PtrBool(cfg.EnableAutoInstrumentation)
 	resp.InstrumentationVersion = cfg.InstrumentationVersion
-	resp.EnableApiKeySecurity = gwspec.PtrBool(cfg.EnableApiKeySecurity)
-	resp.EnableOAuthSecurity = gwspec.PtrBool(cfg.EnableOAuthSecurity)
+	resp.EnableApiKeySecurity = apiv1.PtrBool(cfg.EnableApiKeySecurity)
+	resp.EnableOAuthSecurity = apiv1.PtrBool(cfg.EnableOAuthSecurity)
 	resp.ResilienceTimeoutSeconds = cfg.ResilienceTimeoutSeconds
-	resp.CorsConfig = &gwspec.CORSConfig{
-		Enabled:          gwspec.PtrBool(cfg.CORSEnabled),
+	resp.CorsConfig = &apiv1.CORSConfig{
+		Enabled:          apiv1.PtrBool(cfg.CORSEnabled),
 		AllowOrigin:      cfg.CORSAllowOrigins,
 		AllowMethods:     cfg.CORSAllowMethods,
 		AllowHeaders:     cfg.CORSAllowHeaders,
-		AllowCredentials: gwspec.PtrBool(cfg.CORSAllowCredentials),
+		AllowCredentials: apiv1.PtrBool(cfg.CORSAllowCredentials),
 	}
-	resp.OauthConfig = &gwspec.OAuthConfig{
+	resp.OauthConfig = &apiv1.OAuthConfig{
 		Issuers:          cfg.OAuthIssuers,
 		Audiences:        cfg.OAuthAudiences,
 		HeaderName:       &cfg.OAuthHeaderName,
@@ -880,11 +880,11 @@ func PopulateAgentConfiguration(resp *gwspec.AgentConfigurationResponse, cfg *gw
 		ForwardToken:     &cfg.OAuthForwardToken,
 	}
 	card := cfg.EffectiveCardCORS()
-	resp.AgentCardCorsConfig = &gwspec.AgentCardCORSConfig{
-		Inherit:          gwspec.PtrBool(card.Inherited),
-		Enabled:          gwspec.PtrBool(card.Enabled),
+	resp.AgentCardCorsConfig = &apiv1.AgentCardCORSConfig{
+		Inherit:          apiv1.PtrBool(card.Inherited),
+		Enabled:          apiv1.PtrBool(card.Enabled),
 		AllowOrigin:      card.AllowOrigins,
 		AllowHeaders:     card.AllowHeaders,
-		AllowCredentials: gwspec.PtrBool(card.AllowCredentials),
+		AllowCredentials: apiv1.PtrBool(card.AllowCredentials),
 	}
 }

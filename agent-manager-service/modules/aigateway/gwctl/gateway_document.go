@@ -22,16 +22,16 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconv"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 )
 
 // kindGateway is the kind of a gateway document.
 const kindGateway = "Gateway"
 
 // gatewayDocument renders a gateway as its document.
-func gatewayDocument(gw *gwsvc.GatewayResponse) gwspec.GatewayDocument {
-	meta := gwspec.DocumentMetadata{Name: gw.Name}
+func gatewayDocument(gw *gwsvc.GatewayResponse) apiv1.GatewayDocument {
+	meta := apiv1.GatewayDocumentMetadata{Name: gw.Name}
 	if gw.ID != "" {
 		uid := gw.ID
 		meta.Uid = &uid
@@ -41,10 +41,10 @@ func gatewayDocument(gw *gwsvc.GatewayResponse) gwspec.GatewayDocument {
 		meta.CreationTimestamp = &created
 	}
 
-	hosting := gwspec.GatewayHosting(gw.Hosting)
+	hosting := apiv1.GatewayHosting(gw.Hosting)
 	kind := canonicalGatewayType(gw.FunctionalityType)
 	critical := gw.IsCritical
-	spec := gwspec.GatewaySpec{
+	spec := apiv1.GatewaySpec{
 		DisplayName: gw.DisplayName,
 		Hosting:     &hosting,
 		Type:        &kind,
@@ -64,20 +64,20 @@ func gatewayDocument(gw *gwsvc.GatewayResponse) gwspec.GatewayDocument {
 		spec.RuntimeUrl = &runtimeURL
 	}
 
-	state := gwspec.GATEWAYSTATUS_INACTIVE
+	state := apiv1.GATEWAYSTATUS_INACTIVE
 	if gw.IsActive {
-		state = gwspec.GATEWAYSTATUS_ACTIVE
+		state = apiv1.GATEWAYSTATUS_ACTIVE
 	}
-	status := &gwspec.GatewayDocumentStatus{State: &state}
+	status := &apiv1.GatewayDocumentStatus{State: &state}
 	if !gw.UpdatedAt.IsZero() {
 		updated := gw.UpdatedAt
 		status.UpdateTimestamp = &updated
 	}
 	if gw.IdentityProviderMode != "" {
-		mode := gwspec.GatewayIdentityProviderMode(gw.IdentityProviderMode)
+		mode := apiv1.GatewayIdentityProviderMode(gw.IdentityProviderMode)
 		status.IdentityProviderMode = &mode
 	}
-	return gwspec.GatewayDocument{
+	return apiv1.GatewayDocument{
 		ApiVersion: gwconv.GroupVersion,
 		Kind:       kindGateway,
 		Metadata:   meta,
@@ -87,22 +87,22 @@ func gatewayDocument(gw *gwsvc.GatewayResponse) gwspec.GatewayDocument {
 }
 
 // gatewayList renders a page of gateways as the list envelope.
-func gatewayList(page *gwsvc.GatewayListResponse, limit, offset int) gwspec.GatewayListResponse {
-	docs := make([]gwspec.GatewayDocument, 0, len(page.List))
+func gatewayList(page *gwsvc.GatewayListResponse, limit, offset int) apiv1.GatewayListResponse {
+	docs := make([]apiv1.GatewayDocument, 0, len(page.List))
 	for i := range page.List {
 		docs = append(docs, gatewayDocument(&page.List[i]))
 	}
 	count := int32(len(docs))
 	lim, off, tot := int32(limit), int32(offset), int32(page.Pagination.Total)
-	return gwspec.GatewayListResponse{
+	return apiv1.GatewayListResponse{
 		Count:      &count,
 		List:       docs,
-		Pagination: &gwspec.Pagination{Limit: &lim, Offset: &off, Total: &tot},
+		Pagination: &apiv1.Pagination{Limit: &lim, Offset: &off, Total: &tot},
 	}
 }
 
 // checkGatewayDocument refuses a document of the wrong group or kind, or without a name or label.
-func checkGatewayDocument(doc gwspec.GatewayDocument) error {
+func checkGatewayDocument(doc apiv1.GatewayDocument) error {
 	if doc.ApiVersion != gwconv.GroupVersion {
 		return fmt.Errorf("%w: apiVersion must be %q, got %q", gwconv.ErrDocument, gwconv.GroupVersion, doc.ApiVersion)
 	}
@@ -120,19 +120,19 @@ func checkGatewayDocument(doc gwspec.GatewayDocument) error {
 
 // selfHostedFromDocument turns a posted document into a self-hosted registration in environmentID.
 // Only self-hosted egress gateways can be registered; the platform provisions managed ones.
-func selfHostedFromDocument(doc gwspec.GatewayDocument, environmentID string) (gwsvc.SelfHostedGatewayInput, error) {
+func selfHostedFromDocument(doc apiv1.GatewayDocument, environmentID string) (gwsvc.SelfHostedGatewayInput, error) {
 	if err := checkGatewayDocument(doc); err != nil {
 		return gwsvc.SelfHostedGatewayInput{}, err
 	}
 	s := doc.Spec
-	if s.Hosting != nil && *s.Hosting != gwspec.GATEWAYHOSTING_SELF_HOSTED {
+	if s.Hosting != nil && *s.Hosting != apiv1.GATEWAYHOSTING_SELF_HOSTED {
 		return gwsvc.SelfHostedGatewayInput{}, fmt.Errorf(
 			"%w: spec.hosting must be %q - managed gateways are provisioned by the platform",
-			gwconv.ErrDocument, gwspec.GATEWAYHOSTING_SELF_HOSTED)
+			gwconv.ErrDocument, apiv1.GATEWAYHOSTING_SELF_HOSTED)
 	}
-	if s.Type != nil && *s.Type != gwspec.GATEWAYTYPE_EGRESS {
+	if s.Type != nil && *s.Type != apiv1.GATEWAYTYPE_EGRESS {
 		return gwsvc.SelfHostedGatewayInput{}, fmt.Errorf("%w: spec.type of a self-hosted gateway must be %q",
-			gwconv.ErrDocument, gwspec.GATEWAYTYPE_EGRESS)
+			gwconv.ErrDocument, apiv1.GATEWAYTYPE_EGRESS)
 	}
 	if s.Endpoint == nil || strings.TrimSpace(*s.Endpoint) == "" {
 		return gwsvc.SelfHostedGatewayInput{}, fmt.Errorf("%w: spec.endpoint is required", gwconv.ErrDocument)
@@ -158,7 +158,7 @@ type gatewayUpdate struct {
 
 // gatewayUpdateFromDocument checks a put document against the stored gateway: its name, hosting, type and
 // endpoint are fixed. An absent description or properties clears the stored one.
-func gatewayUpdateFromDocument(doc gwspec.GatewayDocument, existing *gwmodels.Gateway) (gatewayUpdate, error) {
+func gatewayUpdateFromDocument(doc apiv1.GatewayDocument, existing *gwmodels.Gateway) (gatewayUpdate, error) {
 	if err := checkGatewayDocument(doc); err != nil {
 		return gatewayUpdate{}, err
 	}
@@ -166,7 +166,7 @@ func gatewayUpdateFromDocument(doc gwspec.GatewayDocument, existing *gwmodels.Ga
 		return gatewayUpdate{}, fmt.Errorf("%w: metadata.name does not match the gateway in the path", gwconv.ErrDocument)
 	}
 	s := doc.Spec
-	if s.Hosting != nil && *s.Hosting != gwspec.GATEWAYHOSTING_SELF_HOSTED {
+	if s.Hosting != nil && *s.Hosting != apiv1.GATEWAYHOSTING_SELF_HOSTED {
 		return gatewayUpdate{}, fmt.Errorf("%w: spec.hosting cannot change", gwconv.ErrDocument)
 	}
 	if s.Type != nil && *s.Type != canonicalGatewayType(existing.GatewayFunctionalityType) {

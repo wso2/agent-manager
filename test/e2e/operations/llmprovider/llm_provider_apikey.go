@@ -27,7 +27,7 @@ import (
 
 // CreateLLMProviderAPIKey creates an API key for an LLM provider.
 func CreateLLMProviderAPIKey(g Gomega, client *framework.AMPClient, providerID string, req framework.CreateLLMAPIKeyRequest) framework.CreateLLMAPIKeyResponse {
-	path := fmt.Sprintf("/m/ai-gateway/llm-providers/%s/api-keys", url.PathEscape(providerID))
+	path := fmt.Sprintf("/api/v1/llm-providers/%s/api-keys", url.PathEscape(providerID))
 
 	resp, err := client.Post(path, req)
 	g.Expect(err).NotTo(HaveOccurred(), "create LLM provider API key request failed")

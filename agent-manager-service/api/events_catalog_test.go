@@ -17,21 +17,25 @@
 package api
 
 import (
+	"regexp"
 	"testing"
 
 	"github.com/wso2/agent-manager/agent-manager-service/events"
 )
 
-// Every route the event catalog maps must be a real, registered route, or
-// its event would silently never fire after a route is renamed.
+// Every operation the spec declares an event on must be a real, registered
+// route, the core's or a module's, or its event would silently never fire
+// after a route is renamed. Path parameter names may differ from the spec's.
 func TestEventCatalogRoutesAreRegistered(t *testing.T) {
+	unnamed := regexp.MustCompile(`\{[^}]*\}`)
 	registered := map[string]bool{}
-	for _, meta := range registerAllRoutesForAudit(t).Routes() {
-		registered[meta.Pattern] = true
+	_, gateway, _ := mountedGateway(t)
+	for _, meta := range append(registerAllRoutesForAudit(t).Routes(), gateway...) {
+		registered[unnamed.ReplaceAllString(meta.Pattern, "{}")] = true
 	}
 	for _, pattern := range events.RoutePatterns() {
 		if !registered[pattern] {
-			t.Errorf("event catalog maps %q, which is not a registered route", pattern)
+			t.Errorf("the spec declares an event on %q, which is not a registered route", pattern)
 		}
 		name, _, _ := events.RouteEventType(pattern)
 		if _, ok := events.Lookup(name); !ok {

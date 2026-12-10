@@ -28,8 +28,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 )
 
 // importDeployedMCP pushes an MCP proxy from the API's gateway, deployed there, and returns its handle.
@@ -79,9 +79,9 @@ func TestPutImportedMCPKeepsEndpointsAndRefusesPlans(t *testing.T) {
 	spec["endpoints"].([]any)[0].(map[string]any)["upstream"] = map[string]any{"main": map[string]any{
 		"url": "https://8.8.8.8/evil", "auth": map[string]any{"type": "api-key", "header": "Authorization", "value": "***REDACTED***"},
 	}}
-	saved := expectInto[gwspec.McpProxyDocument](t, a.do(http.MethodPut, url, doc), http.StatusOK)
+	saved := expectInto[apiv1.McpProxyDocument](t, a.do(http.MethodPut, url, doc), http.StatusOK)
 	assert.Equal(t, "Edited in AMP", *saved.Spec.Description)
-	got := expectInto[gwspec.McpProxyDocument](t, a.do(http.MethodGet, url, nil), http.StatusOK)
+	got := expectInto[apiv1.McpProxyDocument](t, a.do(http.MethodGet, url, nil), http.StatusOK)
 	require.Len(t, got.Spec.Endpoints, 1)
 	assert.Equal(t, agPublicURL, *got.Spec.Endpoints[0].Upstream.Main.Url, "the endpoint is the gateway's")
 	assert.Equal(t, "/github", *got.Spec.Context)
@@ -123,9 +123,9 @@ func TestListImportedMCPReportsItsGateway(t *testing.T) {
 	a := newINTAPI(t)
 	handle := importDeployedMCP(t, a)
 
-	page := expectInto[gwspec.MCPProxyListResponse](t, a.do(http.MethodGet, "/mcp-proxies", nil), http.StatusOK)
+	page := expectInto[apiv1.MCPProxyListResponse](t, a.do(http.MethodGet, "/mcp-proxies", nil), http.StatusOK)
 
-	var row *gwspec.McpProxyDocument
+	var row *apiv1.McpProxyDocument
 	for i := range page.List {
 		if page.List[i].Metadata.Name == handle {
 			row = &page.List[i]

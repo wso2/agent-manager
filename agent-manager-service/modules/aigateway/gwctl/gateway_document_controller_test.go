@@ -36,9 +36,9 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo/gwrepomocks"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 )
 
 const testDefaultEnvID = "3fa85f64-5717-4562-b3fc-2c963f66afa6"
@@ -108,12 +108,12 @@ func TestRegisterGateway_SelfHostedInTheDefaultEnvironment(t *testing.T) {
 	assert.Equal(t, "https://edge.example.com", created.Vhost)
 	assert.Equal(t, testDefaultEnvID, mapped, "the gateway is mapped to the default environment")
 
-	var doc gwspec.GatewayDocument
+	var doc apiv1.GatewayDocument
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &doc))
 	assert.Equal(t, kindGateway, doc.Kind)
 	assert.Equal(t, "edge", doc.Metadata.Name)
-	assert.Equal(t, gwspec.GATEWAYHOSTING_SELF_HOSTED, *doc.Spec.Hosting)
-	assert.Equal(t, gwspec.GATEWAYTYPE_EGRESS, *doc.Spec.Type)
+	assert.Equal(t, apiv1.GATEWAYHOSTING_SELF_HOSTED, *doc.Spec.Hosting)
+	assert.Equal(t, apiv1.GATEWAYTYPE_EGRESS, *doc.Spec.Type)
 	assert.Equal(t, "https://edge.example.com", *doc.Spec.Endpoint)
 	assert.Equal(t, "rack 4", *doc.Spec.Description)
 	assert.Equal(t, map[string]interface{}{"site": "berlin"}, doc.Spec.Properties)
@@ -319,7 +319,7 @@ func TestListGateways_Documents(t *testing.T) {
 	ctrl.ListGateways(w, req)
 
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	var list gwspec.GatewayListResponse
+	var list apiv1.GatewayListResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &list))
 	assert.Equal(t, int32(2), *list.Count)
 	assert.Equal(t, int32(2), *list.Pagination.Total)
@@ -327,13 +327,13 @@ func TestListGateways_Documents(t *testing.T) {
 	first := list.List[0]
 	assert.Equal(t, "platform", first.Metadata.Name)
 	assert.Equal(t, managed.UUID.String(), *first.Metadata.Uid)
-	assert.Equal(t, gwspec.GATEWAYHOSTING_MANAGED, *first.Spec.Hosting)
-	assert.Equal(t, gwspec.GATEWAYTYPE_BOTH, *first.Spec.Type)
+	assert.Equal(t, apiv1.GATEWAYHOSTING_MANAGED, *first.Spec.Hosting)
+	assert.Equal(t, apiv1.GATEWAYTYPE_BOTH, *first.Spec.Type)
 	assert.Equal(t, "gw.example.com", *first.Spec.Endpoint)
 	assert.Equal(t, "http://gw.svc:9090", *first.Spec.RuntimeUrl)
-	assert.Equal(t, gwspec.GATEWAYSTATUS_ACTIVE, *first.Status.State)
+	assert.Equal(t, apiv1.GATEWAYSTATUS_ACTIVE, *first.Status.State)
 	assert.Nil(t, first.Spec.Description)
-	assert.Equal(t, gwspec.GATEWAYSTATUS_INACTIVE, *list.List[1].Status.State)
+	assert.Equal(t, apiv1.GATEWAYSTATUS_INACTIVE, *list.List[1].Status.State)
 	assert.Empty(t, filters.Hosting, "no hosting filter by default")
 }
 
@@ -375,7 +375,7 @@ func TestGetGateway_Document(t *testing.T) {
 	ctrl.GetGateway(w, req)
 
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	var doc gwspec.GatewayDocument
+	var doc apiv1.GatewayDocument
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &doc))
 	assert.Equal(t, "edge", doc.Metadata.Name)
 	assert.Equal(t, "old", *doc.Spec.Description)

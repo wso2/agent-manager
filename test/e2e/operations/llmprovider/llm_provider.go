@@ -47,7 +47,7 @@ func CreateLLMProvider(g Gomega, client *framework.AMPClient, name string, spec 
 		Metadata:   framework.DocumentMetadata{Name: name},
 		Spec:       spec,
 	}
-	resp, err := client.Post("/m/ai-gateway/llm-providers", doc)
+	resp, err := client.Post("/api/v1/llm-providers", doc)
 	g.Expect(err).NotTo(HaveOccurred(), "create LLM provider request failed")
 	defer resp.Body.Close()
 	framework.ExpectStatus(g, resp, 201)
@@ -57,7 +57,7 @@ func CreateLLMProvider(g Gomega, client *framework.AMPClient, name string, spec 
 
 // GetLLMProvider retrieves an LLM provider by handle or UUID.
 func GetLLMProvider(g Gomega, client *framework.AMPClient, providerID string) framework.LLMProviderDocument {
-	resp, err := client.Get(fmt.Sprintf("/m/ai-gateway/llm-providers/%s", providerID))
+	resp, err := client.Get(fmt.Sprintf("/api/v1/llm-providers/%s", providerID))
 	g.Expect(err).NotTo(HaveOccurred(), "get LLM provider request failed")
 	defer resp.Body.Close()
 	framework.ExpectStatus(g, resp, 200)
@@ -67,7 +67,7 @@ func GetLLMProvider(g Gomega, client *framework.AMPClient, providerID string) fr
 
 // DeleteLLMProvider deletes an LLM provider by handle or UUID.
 func DeleteLLMProvider(g Gomega, client *framework.AMPClient, providerID string) {
-	resp, err := client.Delete(fmt.Sprintf("/m/ai-gateway/llm-providers/%s", providerID))
+	resp, err := client.Delete(fmt.Sprintf("/api/v1/llm-providers/%s", providerID))
 	g.Expect(err).NotTo(HaveOccurred(), "delete LLM provider request failed")
 	defer resp.Body.Close()
 	framework.ExpectStatus(g, resp, 204)

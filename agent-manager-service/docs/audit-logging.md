@@ -32,7 +32,7 @@ When a semantic event describes a successful request, the coverage tier stands d
 - **Every MCP tool that changes state.** `addTool` requires an `audit.Action` alongside its permissions and panics without one, so a new mutating tool cannot ship unattributed — the same registration-time guarantee the route registrar gives REST. Read-only tools declare a read action and are not recorded.
 - **Reads only when they disclose credentials or security configuration** — API-key listings, gateway tokens, agent identities, role assignments, identity-provider configuration. Auditing every GET would multiply volume several-fold for little forensic gain.
 - One documented exemption: `POST /utils/generate-name`, which suggests a name and persists nothing.
-- **Module routes and tools follow the same rules.** A module's mutating route (`/m/<module>/...`) is recorded under its permission, or under an action its manifest declares and the route names with `modkit.Audit`; the manifest gives that action its class and severity, and `modkit.Audit` on a read records the read. `api/module_routes_invariant_test.go` checks it for the test module and the AI Gateway.
+- **Module routes and tools follow the same rules.** A module's mutating route (under `/api/v1`, like the core's) is recorded under its permission, or under an action its manifest declares and the route names with `modkit.Audit`; the manifest gives that action its class and severity, and `modkit.Audit` on a read records the read. `api/module_routes_invariant_test.go` checks it for the test module and the AI Gateway.
 
 ### Record shape
 
@@ -56,7 +56,7 @@ When a semantic event describes a successful request, the coverage tier stands d
     "userAgent": "amctl/1.2.3",
     "correlationId": "c0ffee-…",
     "requestMethod": "POST",
-    "requestPath": "/m/ai-gateway/agents/{agentName}/api-keys",
+    "requestPath": "/api/v1/agents/{agentName}/api-keys",
     "ouId": "ou-9f2",
     "orgHandle": "acme",
     "resourceType": "api-key",
@@ -251,7 +251,7 @@ Refusals are recorded on every surface, because a denied attempt is often more i
 
 Authorization is always enforced: every audited route carries the `requiredPermission` that was checked, so a record names the decision that was made rather than the one that might have been.
 
-One way past the ordinary check is recorded even when the request succeeds, alongside the route's own record: `authz:org-override`, a request switched to another organization by `X-Impersonate-Org`. It is filed under the target organization, with the caller's `clientId`, the token's `tokenOuID` and the `targetOuID`; it happens only on routes that allow it (`modkit.AllowOrgOverride`, today the AI Gateway's `GET /m/ai-gateway/gateways` and `PUT /m/ai-gateway/gateways/{gatewayID}/identity-providers/{name}`) and only when the deployment installs an `OrgOverrideResolver` (`app.Options`). The stock binary installs none, so it never emits one.
+One way past the ordinary check is recorded even when the request succeeds, alongside the route's own record: `authz:org-override`, a request switched to another organization by `X-Impersonate-Org`. It is filed under the target organization, with the caller's `clientId`, the token's `tokenOuID` and the `targetOuID`; it happens only on routes that allow it (`modkit.AllowOrgOverride`, today the AI Gateway's `GET /api/v1/gateways` and `PUT /api/v1/gateways/{gatewayID}/identity-providers/{name}`) and only when the deployment installs an `OrgOverrideResolver` (`app.Options`). The stock binary installs none, so it never emits one.
 
 `system:startup` is recorded when the service starts, which bounds any gap in the trail to a restart — a reader can tell "nothing happened" apart from "the service was not running".
 
@@ -516,7 +516,7 @@ Model configs only; MCP-config updates produce the coverage envelope alone.
     "userAgent": "amctl/1.2.3",
     "correlationId": "c0ffee-4d2a-9b1e",
     "requestMethod": "PUT",
-    "requestPath": "/m/ai-gateway/agents/{agentName}/model-configs/{configId}",
+    "requestPath": "/api/v1/agents/{agentName}/model-configs/{configId}",
     "ouId": "ou-9f2",
     "orgHandle": "acme",
     "resourceType": "agent-config",
@@ -564,7 +564,7 @@ Model configs only; MCP-config deletes produce the coverage envelope alone.
     "userAgent": "amctl/1.2.3",
     "correlationId": "c0ffee-4d2a-9b1e",
     "requestMethod": "DELETE",
-    "requestPath": "/m/ai-gateway/agents/{agentName}/model-configs/{configId}",
+    "requestPath": "/api/v1/agents/{agentName}/model-configs/{configId}",
     "ouId": "ou-9f2",
     "orgHandle": "acme",
     "resourceType": "agent-config",
@@ -907,7 +907,7 @@ Agent key. Model-config and MCP-config keys (`modules/aigateway/gwctl/agent_conf
     "userAgent": "amctl/1.2.3",
     "correlationId": "c0ffee-4d2a-9b1e",
     "requestMethod": "POST",
-    "requestPath": "/m/ai-gateway/agents/{agentName}/api-keys",
+    "requestPath": "/api/v1/agents/{agentName}/api-keys",
     "ouId": "ou-9f2",
     "orgHandle": "acme",
     "resourceType": "api-key",
@@ -954,7 +954,7 @@ Agent key. Model-config and MCP-config keys (`modules/aigateway/gwctl/agent_conf
     "userAgent": "amctl/1.2.3",
     "correlationId": "c0ffee-4d2a-9b1e",
     "requestMethod": "POST",
-    "requestPath": "/m/ai-gateway/agents/{agentName}/api-keys/test",
+    "requestPath": "/api/v1/agents/{agentName}/api-keys/test",
     "ouId": "ou-9f2",
     "orgHandle": "acme",
     "resourceType": "api-key",
@@ -1002,7 +1002,7 @@ Agent key; the other owners differ as for `ai_gateway:api_key:create`.
     "userAgent": "amctl/1.2.3",
     "correlationId": "c0ffee-4d2a-9b1e",
     "requestMethod": "DELETE",
-    "requestPath": "/m/ai-gateway/agents/{agentName}/api-keys/{keyName}",
+    "requestPath": "/api/v1/agents/{agentName}/api-keys/{keyName}",
     "ouId": "ou-9f2",
     "orgHandle": "acme",
     "resourceType": "api-key",
@@ -1050,7 +1050,7 @@ Agent key; the other owners differ as for `ai_gateway:api_key:create`.
     "userAgent": "amctl/1.2.3",
     "correlationId": "c0ffee-4d2a-9b1e",
     "requestMethod": "PUT",
-    "requestPath": "/m/ai-gateway/agents/{agentName}/api-keys/{keyName}",
+    "requestPath": "/api/v1/agents/{agentName}/api-keys/{keyName}",
     "ouId": "ou-9f2",
     "orgHandle": "acme",
     "resourceType": "api-key",
@@ -1210,7 +1210,7 @@ REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grant
     "userAgent": "amctl/1.2.3",
     "correlationId": "c0ffee-4d2a-9b1e",
     "requestMethod": "DELETE",
-    "requestPath": "/m/ai-gateway/gateways/{gatewayID}/tokens/{tokenID}",
+    "requestPath": "/api/v1/gateways/{gatewayID}/tokens/{tokenID}",
     "ouId": "ou-9f2",
     "orgHandle": "acme",
     "resourceType": "gateway",
@@ -1250,7 +1250,7 @@ REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grant
     "userAgent": "amctl/1.2.3",
     "correlationId": "c0ffee-4d2a-9b1e",
     "requestMethod": "POST",
-    "requestPath": "/m/ai-gateway/gateways/{gatewayID}/tokens",
+    "requestPath": "/api/v1/gateways/{gatewayID}/tokens",
     "ouId": "ou-9f2",
     "orgHandle": "acme",
     "resourceType": "gateway",
@@ -1290,7 +1290,7 @@ REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grant
     "userAgent": "amctl/1.2.3",
     "correlationId": "c0ffee-4d2a-9b1e",
     "requestMethod": "POST",
-    "requestPath": "/m/ai-gateway/gateways",
+    "requestPath": "/api/v1/gateways",
     "ouId": "ou-9f2",
     "orgHandle": "acme",
     "resourceType": "gateway",
@@ -1332,7 +1332,7 @@ REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grant
     "userAgent": "amctl/1.2.3",
     "correlationId": "c0ffee-4d2a-9b1e",
     "requestMethod": "DELETE",
-    "requestPath": "/m/ai-gateway/gateways/{gatewayID}",
+    "requestPath": "/api/v1/gateways/{gatewayID}",
     "ouId": "ou-9f2",
     "orgHandle": "acme",
     "resourceType": "gateway",
@@ -1406,7 +1406,7 @@ REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grant
     "userAgent": "amctl/1.2.3",
     "correlationId": "c0ffee-4d2a-9b1e",
     "requestMethod": "DELETE",
-    "requestPath": "/m/ai-gateway/gateways/{gatewayID}/identity-providers/{name}",
+    "requestPath": "/api/v1/gateways/{gatewayID}/identity-providers/{name}",
     "ouId": "ou-9f2",
     "orgHandle": "acme",
     "resourceType": "gateway",
@@ -1449,7 +1449,7 @@ REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grant
     "userAgent": "amctl/1.2.3",
     "correlationId": "c0ffee-4d2a-9b1e",
     "requestMethod": "PUT",
-    "requestPath": "/m/ai-gateway/gateways/{gatewayID}/identity-providers/{name}",
+    "requestPath": "/api/v1/gateways/{gatewayID}/identity-providers/{name}",
     "ouId": "ou-9f2",
     "orgHandle": "acme",
     "resourceType": "gateway",
@@ -1493,7 +1493,7 @@ REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grant
     "userAgent": "amctl/1.2.3",
     "correlationId": "c0ffee-4d2a-9b1e",
     "requestMethod": "PUT",
-    "requestPath": "/m/ai-gateway/gateways/{gatewayID}",
+    "requestPath": "/api/v1/gateways/{gatewayID}",
     "ouId": "ou-9f2",
     "orgHandle": "acme",
     "resourceType": "gateway",

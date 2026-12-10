@@ -1,4 +1,4 @@
--- Code generated from db_migrations/schema/lite.yaml by `make schema`. DO NOT EDIT.
+-- Code generated from db_migrations/schema/001_baseline.yaml by `make schema`. DO NOT EDIT.
 
 CREATE TABLE projects (
     id TEXT NOT NULL,
@@ -307,32 +307,6 @@ CREATE TABLE locks (
     CONSTRAINT pk_locks PRIMARY KEY (name)
 );
 INSERT INTO locks (name) VALUES ('agent_identity.reconciler');
-
-CREATE TABLE modules (
-    name TEXT NOT NULL,
-    version TEXT NOT NULL,
-    state TEXT NOT NULL,
-    created_at TIMESTAMP NOT NULL,
-    updated_at TIMESTAMP NOT NULL,
-    CONSTRAINT pk_modules PRIMARY KEY (name),
-    CONSTRAINT ck_modules_1 CHECK (state IN ('active', 'disabled', 'uninstalled'))
-);
-
-CREATE TABLE module_generation (
-    id INTEGER NOT NULL,
-    value INTEGER NOT NULL,
-    CONSTRAINT pk_module_generation PRIMARY KEY (id),
-    CONSTRAINT ck_module_generation_1 CHECK (id = 1)
-);
-INSERT INTO module_generation (id, value) VALUES (1, 0);
-
-CREATE TABLE module_migrations (
-    module TEXT NOT NULL,
-    version TEXT NOT NULL,
-    checksum TEXT NOT NULL,
-    applied_at TIMESTAMP NOT NULL,
-    CONSTRAINT pk_module_migrations PRIMARY KEY (module, version)
-);
 
 CREATE TABLE module_events (
     id TEXT NOT NULL,

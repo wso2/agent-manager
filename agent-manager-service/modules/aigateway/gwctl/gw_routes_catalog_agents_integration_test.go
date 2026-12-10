@@ -30,8 +30,8 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 )
 
 const (
@@ -64,7 +64,7 @@ func gwCreateProviderWith(t *testing.T, a *routeAPI, handle string, extra map[st
 	for k, v := range extra {
 		spec[k] = v
 	}
-	doc := expectInto[gwspec.LlmProviderDocument](t, a.do(http.MethodPost, "/llm-providers", map[string]any{
+	doc := expectInto[apiv1.LlmProviderDocument](t, a.do(http.MethodPost, "/llm-providers", map[string]any{
 		"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "LlmProvider",
 		"metadata": map[string]any{"name": handle}, "spec": spec,
 	}), http.StatusCreated)
@@ -99,18 +99,18 @@ type gwCatalog struct {
 
 // gwCatalogEntry is one catalog entry, with the LLM provider fields a kind=LlmProvider listing adds.
 type gwCatalogEntry struct {
-	UUID        string                            `json:"uuid"`
-	Handle      string                            `json:"handle"`
-	Name        string                            `json:"name"`
-	Kind        string                            `json:"kind"`
-	InCatalog   bool                              `json:"inCatalog"`
-	Template    string                            `json:"template"`
-	Context     *string                           `json:"context"`
-	Deployments []gwspec.CatalogDeploymentSummary `json:"deployments"`
+	UUID        string                           `json:"uuid"`
+	Handle      string                           `json:"handle"`
+	Name        string                           `json:"name"`
+	Kind        string                           `json:"kind"`
+	InCatalog   bool                             `json:"inCatalog"`
+	Template    string                           `json:"template"`
+	Context     *string                          `json:"context"`
+	Deployments []apiv1.CatalogDeploymentSummary `json:"deployments"`
 
-	ModelProviders []gwspec.LLMModelProvider   `json:"modelProviders"`
-	Security       *gwspec.SecuritySummary     `json:"security"`
-	RateLimiting   *gwspec.RateLimitingSummary `json:"rateLimiting"`
+	ModelProviders []apiv1.LLMModelProvider   `json:"modelProviders"`
+	Security       *apiv1.SecuritySummary     `json:"security"`
+	RateLimiting   *apiv1.RateLimitingSummary `json:"rateLimiting"`
 }
 
 // TestGWRoutesCatalog lists catalog entries, filtered by kind, name and hosting, and pages them.
@@ -256,7 +256,7 @@ func TestGWRoutesDeleteGatewayWithDeployments(t *testing.T) {
 	require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
 	require.NotEmpty(t, errorMessage(t, rec))
 
-	got := expectInto[gwspec.GatewayDocument](t, a.do(http.MethodGet, "/gateways/"+gw.UUID.String(), nil), http.StatusOK)
+	got := expectInto[apiv1.GatewayDocument](t, a.do(http.MethodGet, "/gateways/"+gw.UUID.String(), nil), http.StatusOK)
 	require.Equal(t, gw.Name, got.Metadata.Name, "the refused delete kept the gateway")
 }
 
@@ -272,7 +272,7 @@ func TestGWRoutesAgentDeploymentsAndConfigurations(t *testing.T) {
 	require.Equal(t, "active", def["status"])
 	require.Equal(t, "Default", def["environmentDisplayName"])
 
-	cfg := expectInto[gwspec.AgentConfigurationResponse](t, a.do(http.MethodGet, gwAgentPath("/configurations"), nil), http.StatusOK)
+	cfg := expectInto[apiv1.AgentConfigurationResponse](t, a.do(http.MethodGet, gwAgentPath("/configurations"), nil), http.StatusOK)
 	require.Equal(t, gwProject, cfg.ProjectName)
 	require.Equal(t, gwAgent, cfg.AgentName)
 	require.Equal(t, gwmodels.DefaultEnvironmentName, cfg.Environment)
@@ -335,7 +335,7 @@ func TestGWRoutesAgentDeploySettings(t *testing.T) {
 	})
 	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
 
-	cfg := expectInto[gwspec.AgentConfigurationResponse](t, a.do(http.MethodGet, gwAgentPath("/configurations"), nil), http.StatusOK)
+	cfg := expectInto[apiv1.AgentConfigurationResponse](t, a.do(http.MethodGet, gwAgentPath("/configurations"), nil), http.StatusOK)
 	require.NotNil(t, cfg.EnableApiKeySecurity)
 	require.True(t, *cfg.EnableApiKeySecurity)
 	require.NotNil(t, cfg.ResilienceTimeoutSeconds)
@@ -347,7 +347,7 @@ func TestGWRoutesAgentDeploySettings(t *testing.T) {
 		"oauthConfig":         map[string]any{"issuers": []string{"https://idp.example.com"}},
 	})
 	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
-	cfg = expectInto[gwspec.AgentConfigurationResponse](t, a.do(http.MethodGet, gwAgentPath("/configurations"), nil), http.StatusOK)
+	cfg = expectInto[apiv1.AgentConfigurationResponse](t, a.do(http.MethodGet, gwAgentPath("/configurations"), nil), http.StatusOK)
 	require.True(t, *cfg.EnableApiKeySecurity, "the refused save changed nothing")
 }
 

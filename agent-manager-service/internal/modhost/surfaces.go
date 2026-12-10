@@ -61,11 +61,6 @@ type Route struct {
 	// AuditFailClosed refuses the request when its intent record cannot be
 	// written.
 	AuditFailClosed bool
-	// Event, of EventScope, is the webhook event the route emits after a 2xx
-	// response.
-	Event            string
-	EventScope       string
-	EventWithoutData bool
 
 	// AlsoRequires are permissions needed besides Permission; AnyOf, on a
 	// route without one, admits a caller holding any of them. PlatformAdmin
@@ -77,8 +72,9 @@ type Route struct {
 	AllowOrgOverride bool
 }
 
-// Pattern is the route's net/http pattern: /m/<module><path> on the API port,
-// or /m/<module>/internal<path> on the internal server.
+// Pattern is the route's net/http pattern: <path> on the API port, relative to
+// /api/v1 like the core's routes, or /m/<module>/internal<path> on the
+// internal server.
 func (r Route) Pattern() string {
 	if r.At != "" {
 		return r.Method + " " + r.At
@@ -89,7 +85,7 @@ func (r Route) Pattern() string {
 	if r.Scope != "" {
 		return r.Method + " /m/" + r.Module + "/internal" + r.Path
 	}
-	return r.Method + " /m/" + r.Module + r.Path
+	return r.Method + " " + r.Path
 }
 
 type hookEntry struct {
@@ -97,6 +93,9 @@ type hookEntry struct {
 	resource string
 	phase    modkit.Phase
 	fn       modkit.HookFunc
+	// deleteOnly hooks come from Module.DeleteHooks: they run for deletes,
+	// whether the module is on or off.
+	deleteOnly bool
 }
 
 type subEntry struct {
@@ -219,7 +218,7 @@ func resourceHandles(mf modkit.Manifest) []string {
 // checkResourceClash refuses a module whose resource handles repeat its own
 // namespace, the core's, or those of a module compiled in before it. The
 // identity provider refuses a handle used twice in one resource server, and
-// its bootstrap carries every compiled-in module, installed or not. The set of compiled-in
+// its bootstrap carries every compiled-in module, on or off. The set of compiled-in
 // modules is fixed, so the host checks this once when it is built, and a
 // binary with a clash fails at startup rather than when amp init thunder
 // renders the bootstrap.
@@ -286,18 +285,20 @@ func moduleOf(path string) string {
 	return name
 }
 
-// ServeAPI serves module routes, mounted at /m/ on the API port, behind
-// sign-in. It resolves the module against the current
-// snapshot on every request, so a disabled module's routes are gone at once.
-func (h *Host) ServeAPI() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mux := h.current().public[moduleOf(r.URL.Path)]
-		if mux == nil {
-			writeNotFound(w)
-			return
+// APIRoutes maps the pattern of each route a started module registered with
+// Handle to that module's mux, for the core to mount on its /api/v1 router
+// beside its own routes.
+func (h *Host) APIRoutes() map[string]http.Handler {
+	v := h.current()
+	out := map[string]http.Handler{}
+	for _, name := range v.active {
+		for _, r := range v.routes[name] {
+			if mux := v.public[name]; mux != nil {
+				out[r.Pattern()] = mux
+			}
 		}
-		mux.ServeHTTP(w, r)
-	})
+	}
+	return out
 }
 
 // ServeInternalAt serves the routes modules mount at fixed paths with
@@ -384,7 +385,7 @@ func principalOf(c *jwtassertion.TokenClaims) modkit.Principal {
 }
 
 // mountPublic builds a module's public mux. The core middleware panics on a
-// route it cannot serve; that fails the module's activation.
+// route it cannot serve; that fails the module.s start.
 func mountPublic(mount func(*http.ServeMux, Route), routes []Route) (mux *http.ServeMux, err error) {
 	defer func() {
 		if p := recover(); p != nil {
@@ -500,62 +501,4 @@ func (h *Host) issueToken(ctx context.Context, module string, req modkit.TokenRe
 		Module: module, Subject: req.Subject, OrgID: org, Scopes: req.Scopes, Claims: req.Claims,
 	}, tokenTTL(req.TTL))
 	return tok, err
-}
-
-// ---- console UI ----
-
-// ModuleUI is an active module's console UI, with the permissions it names
-// resolved to full names.
-type ModuleUI struct {
-	Name    string
-	Version string
-	Pages   []UIEntry
-	Nav     []UIEntry
-	Slots   []UIEntry
-}
-
-// UIEntry is one page, nav item or slot contribution. Permission is empty when
-// any signed-in user may see it.
-type UIEntry struct {
-	// ID is the page id, the nav item's page, or the slot.
-	ID         string
-	Label      string
-	Component  string
-	Permission rbac.Permission
-}
-
-// UI lists the console UI of the active modules, in activation order. An
-// entry naming a permission the module cannot use is left out and logged.
-func (h *Host) UI() []ModuleUI {
-	v := h.current()
-	out := make([]ModuleUI, 0, len(v.active))
-	for _, name := range v.active {
-		mf := h.manifests[name]
-		if mf.UI == nil {
-			continue
-		}
-		m := ModuleUI{Name: name, Version: mf.Version}
-		add := func(list *[]UIEntry, e UIEntry, perm string) {
-			if perm != "" {
-				p, err := h.permission(name, perm)
-				if err != nil {
-					h.log.Warn("module UI entry left out", "module", name, "entry", e.ID, "error", err)
-					return
-				}
-				e.Permission = p
-			}
-			*list = append(*list, e)
-		}
-		for _, p := range mf.UI.Pages {
-			add(&m.Pages, UIEntry{ID: p.ID}, p.Permission)
-		}
-		for _, n := range mf.UI.Nav {
-			add(&m.Nav, UIEntry{ID: n.Page, Label: n.Label}, n.Permission)
-		}
-		for _, s := range mf.UI.Slots {
-			add(&m.Slots, UIEntry{ID: s.Slot, Component: s.Component}, s.Permission)
-		}
-		out = append(out, m)
-	}
-	return out
 }

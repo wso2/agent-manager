@@ -18,21 +18,22 @@ package mcp
 
 import (
 	"context"
-	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
 	"testing"
 
-	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
+	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
+
+	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 )
 
-func listResponse(items ...aigateway.AgentMcpConfigDocument) aigateway.AgentMcpConfigListResponse {
-	return aigateway.AgentMcpConfigListResponse{Count: int32(len(items)), List: items}
+func listResponse(items ...amsvc.AgentMcpConfigDocument) amsvc.AgentMcpConfigListResponse {
+	return amsvc.AgentMcpConfigListResponse{Count: int32(len(items)), List: items}
 }
 
-func mcpItem(name, id string) aigateway.AgentMcpConfigDocument {
+func mcpItem(name, id string) amsvc.AgentMcpConfigDocument {
 	uid := mustUUID(id)
-	return aigateway.AgentMcpConfigDocument{
-		Metadata: aigateway.DocumentMetadata{Name: name, Annotations: cmdutil.ProjectAnnotations("triage"), Uid: &uid},
-		Spec:     aigateway.AgentMcpConfigSpec{ProxyName: "bound"},
+	return amsvc.AgentMcpConfigDocument{
+		Metadata: amsvc.GatewayDocumentMetadata{Name: name, Annotations: cmdutil.ProjectAnnotations("triage"), Uid: &uid},
+		Spec:     amsvc.AgentMcpConfigSpec{ProxyName: "bound"},
 	}
 }
 

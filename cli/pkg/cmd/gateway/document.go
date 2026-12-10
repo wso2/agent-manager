@@ -17,7 +17,7 @@
 package gateway
 
 import (
-	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
+	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 )
 
 // gatewayView is the flat set of fields the human output prints from a Gateway document.
@@ -25,7 +25,7 @@ type gatewayView struct {
 	name, displayName, uid, gwType, hosting, status, endpoint string
 }
 
-func viewOf(g *aigateway.GatewayDocument) gatewayView {
+func viewOf(g *amsvc.GatewayDocument) gatewayView {
 	v := gatewayView{name: g.Metadata.Name, displayName: g.Spec.DisplayName}
 	if g.Metadata.Uid != nil {
 		v.uid = g.Metadata.Uid.String()

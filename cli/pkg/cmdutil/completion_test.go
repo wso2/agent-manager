@@ -367,7 +367,7 @@ func TestCompleteAgents_MissingProjectReturnsNil(t *testing.T) {
 func TestIsRuntimeManaged_InternalIsTrue(t *testing.T) {
 	agent := amsvc.AgentDocument{
 		Metadata: amsvc.DocumentMetadata{Name: "my-agent"},
-		Spec:     amsvc.AgentSpec{Provisioning: amsvc.AgentProvisioning{Type: amsvc.AgentProvisioningKind(amsvc.ProvisioningTypeInternal)}},
+		Spec:     amsvc.AgentSpec{Provisioning: amsvc.AgentProvisioning{Type: amsvc.AgentProvisioningKind(amsvc.Internal)}},
 	}
 	if !IsRuntimeManaged(agent) {
 		t.Error("IsRuntimeManaged = false for internal agent, want true")

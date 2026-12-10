@@ -18,7 +18,7 @@
 package modelconfig
 
 import (
-	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
+	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 )
 
 // OptionalString returns a pointer to s, or nil when s is empty.
@@ -30,13 +30,13 @@ func OptionalString(s string) *string {
 }
 
 // BuildEnvVars maps the url/apikey env-var flags to request config; nil when neither is set.
-func BuildEnvVars(urlEnv, apiKeyEnv string) *[]aigateway.EnvironmentVariableConfig {
-	var evs []aigateway.EnvironmentVariableConfig
+func BuildEnvVars(urlEnv, apiKeyEnv string) *[]amsvc.EnvironmentVariableConfig {
+	var evs []amsvc.EnvironmentVariableConfig
 	if urlEnv != "" {
-		evs = append(evs, aigateway.EnvironmentVariableConfig{Key: "url", Name: urlEnv})
+		evs = append(evs, amsvc.EnvironmentVariableConfig{Key: "url", Name: urlEnv})
 	}
 	if apiKeyEnv != "" {
-		evs = append(evs, aigateway.EnvironmentVariableConfig{Key: "apikey", Name: apiKeyEnv})
+		evs = append(evs, amsvc.EnvironmentVariableConfig{Key: "apikey", Name: apiKeyEnv})
 	}
 	if len(evs) == 0 {
 		return nil

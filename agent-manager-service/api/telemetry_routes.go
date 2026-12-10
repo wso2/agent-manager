@@ -29,9 +29,9 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/growthanalytics"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
-	"github.com/wso2/agent-manager/agent-manager-service/spec"
 )
 
 // maxConsoleActionBatchBytes caps a single telemetry flush. The console sends
@@ -194,7 +194,7 @@ func handleConsoleActions(w http.ResponseWriter, r *http.Request) {
 		// The route is behind the auth middleware, so this is an upstream bug
 		// rather than an unauthenticated caller.
 		log.Error("telemetry: no token claims on console-actions request, dropping batch")
-		httpx.WriteSuccessResponse(w, http.StatusAccepted, spec.ConsoleActionBatchResponse{
+		httpx.WriteSuccessResponse(w, http.StatusAccepted, apiv1.ConsoleActionBatchResponse{
 			Accepted: 0,
 			Dropped:  0,
 		})
@@ -234,7 +234,7 @@ func handleConsoleActions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var req spec.ConsoleActionBatchRequest
+	var req apiv1.ConsoleActionBatchRequest
 	if err := json.Unmarshal(body, &req); err != nil {
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "malformed console action batch")
 		return
@@ -254,7 +254,7 @@ func handleConsoleActions(w http.ResponseWriter, r *http.Request) {
 	if !enabled {
 		// Accepted and discarded: the client's contract is unchanged whether
 		// or not this deployment reports anything.
-		httpx.WriteSuccessResponse(w, http.StatusAccepted, spec.ConsoleActionBatchResponse{
+		httpx.WriteSuccessResponse(w, http.StatusAccepted, apiv1.ConsoleActionBatchResponse{
 			Accepted: 0,
 			Dropped:  int32(len(req.Actions)),
 		})
@@ -302,7 +302,7 @@ func handleConsoleActions(w http.ResponseWriter, r *http.Request) {
 
 	growthanalytics.ReportConsoleActions(r.Context(), ga, jwtassertion.GetJWTFromContext(r.Context()), actions)
 
-	httpx.WriteSuccessResponse(w, http.StatusAccepted, spec.ConsoleActionBatchResponse{
+	httpx.WriteSuccessResponse(w, http.StatusAccepted, apiv1.ConsoleActionBatchResponse{
 		Accepted: int32(len(actions)),
 		Dropped:  int32(dropped),
 	})

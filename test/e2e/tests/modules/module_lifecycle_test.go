@@ -25,102 +25,60 @@ package modules
 
 import (
 	"net/http"
-	"time"
+	"regexp"
 
-	"github.com/google/uuid"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
 	"github.com/wso2/agent-manager/test/e2e/framework"
-	"github.com/wso2/agent-manager/test/e2e/operations/gateway"
-	llmproviderop "github.com/wso2/agent-manager/test/e2e/operations/llmprovider"
 )
 
 const module = "ai-gateway"
 
-func manifestModules(g Gomega) []string {
-	m := framework.CallObj(g, Client, http.MethodGet, "/api/v1/ui-manifest", nil, http.StatusOK)
-	return framework.Field(framework.Items(m, "modules"), "name")
+func configModules(g Gomega) []string {
+	resp, err := Client.GetUnauthenticated("/api/v1/config")
+	g.Expect(err).NotTo(HaveOccurred())
+	defer resp.Body.Close()
+	config := framework.ExpectStatusAndDecode[struct {
+		Modules []string `json:"modules"`
+	}](g, resp, http.StatusOK)
+	return config.Modules
 }
 
-func gatewaysStatus(g Gomega) int {
-	status, _ := framework.Send(g, Client, http.MethodGet, framework.AIGW("/gateways"), nil)
-	return status
-}
+// listed parses `amp module list`: each module's name and whether it is on.
+var listed = regexp.MustCompile(`(?m)^(\S+)\s+(on|off)\s`)
 
-var _ = Describe("Module lifecycle", Label("modules"), Serial, Ordered, func() {
-	var (
-		providerName string
-		projectName  string
-	)
-
-	BeforeAll(func() {
+// The modules that are on are read from amp.yaml once, at boot; turning one on
+// or off takes a restart, which the integration tests cover. Here the running
+// server is checked against its own list.
+var _ = Describe("Modules", Label("modules"), func() {
+	BeforeEach(func() {
 		if framework.APIContainer() == "" {
 			Skip("no local amp-api container to run the amp CLI in")
 		}
-		suffix := uuid.NewString()[:8]
-		providerName = framework.E2ELLMProviderPrefix + "mod-" + suffix
-		projectName = framework.E2EProjectPrefix + "mod-" + suffix
-
-		// Whatever happens below, leave the module enabled for the other suites.
-		DeferCleanup(func() {
-			if out, err := framework.RunAMP("module", "enable", module); err != nil {
-				Expect(out).To(ContainSubstring("is active"), "re-enabling %s", module)
-			}
-			Eventually(gatewaysStatus).WithTimeout(30 * time.Second).WithPolling(time.Second).Should(Equal(http.StatusOK))
-			framework.Send(Default, Client, http.MethodDelete, "/m/ai-gateway/llm-providers/"+providerName, nil)
-			framework.Send(Default, Client, http.MethodDelete, framework.Projects("/%s", projectName), nil)
-		})
 	})
 
-	It("starts with the module active and its data in place", func() {
+	It("serves the modules amp module list reports as on, and only those", func() {
 		out, err := framework.RunAMP("module", "list")
 		Expect(err).NotTo(HaveOccurred(), out)
-		Expect(out).To(MatchRegexp(module + `\s+\S+\s+active`))
-		Expect(manifestModules(Default)).To(ContainElement(module))
+		on, off := []string{}, []string{}
+		for _, m := range listed.FindAllStringSubmatch(out, -1) {
+			if m[2] == "on" {
+				on = append(on, m[1])
+			} else {
+				off = append(off, m[1])
+			}
+		}
+		Expect(on).To(ContainElement(module), out)
 
-		_, gwHandle, _ := gateway.WaitForActiveGatewayRef(Client, Cfg.DefaultOrg, Cfg.DefaultEnv, 3*time.Minute)
-		url, header, value := "https://api.openai.com/v1", "Authorization", "Bearer sk-e2e-placeholder"
-		llmproviderop.CreateLLMProvider(Default, Client, providerName, framework.LLMProviderSpec{
-			DisplayName: providerName, Version: "v1.0", Context: "/" + providerName, Template: "openai",
-			Upstream: framework.UpstreamConfig{Main: &framework.UpstreamEndpoint{
-				URL: &url, Auth: &framework.UpstreamAuth{Type: "api-key", Header: &header, Value: &value},
-			}},
-			Gateways: []string{gwHandle},
-		})
+		listed := configModules(Default)
+		Expect(listed).To(ConsistOf(on), "GET /api/v1/config lists the modules that are on, and only those")
+		for _, name := range off {
+			Expect(listed).NotTo(ContainElement(name), "%s is off", name)
+		}
 	})
 
-	It("removes the module's routes and its manifest entry when disabled", func() {
-		out, err := framework.RunAMP("module", "disable", module)
-		Expect(err).NotTo(HaveOccurred(), out)
-
-		Eventually(gatewaysStatus).WithTimeout(30 * time.Second).WithPolling(time.Second).Should(Equal(http.StatusNotFound))
-		framework.Call(Default, Client, http.MethodGet, "/m/ai-gateway/llm-providers/"+providerName, nil, http.StatusNotFound)
-		Expect(manifestModules(Default)).To(ConsistOf("core"))
-
-		out, err = framework.RunAMP("module", "list")
-		Expect(err).NotTo(HaveOccurred(), out)
-		Expect(out).NotTo(MatchRegexp(module + `\s+\S+\s+active`))
-	})
-
-	It("keeps the core working while the module is off", func() {
-		framework.CallJSON[framework.ProjectDocument](Default, Client, http.MethodPost, framework.Projects(""),
-			framework.NewProjectDocument(projectName, "Module lifecycle", ""), http.StatusAccepted)
-		Eventually(func(g Gomega) {
-			framework.Call(g, Client, http.MethodGet, framework.Projects("/%s", projectName), nil, http.StatusOK)
-		}).WithTimeout(30 * time.Second).WithPolling(time.Second).Should(Succeed())
-		framework.Call(Default, Client, http.MethodGet, framework.API(Cfg, "/environments"), nil, http.StatusOK)
-	})
-
-	It("brings the routes back with the module's data intact when enabled", func() {
-		out, err := framework.RunAMP("module", "enable", module)
-		Expect(err).NotTo(HaveOccurred(), out)
-
-		Eventually(gatewaysStatus).WithTimeout(30 * time.Second).WithPolling(time.Second).Should(Equal(http.StatusOK))
-		Expect(manifestModules(Default)).To(ContainElement(module))
-		prov := llmproviderop.GetLLMProvider(Default, Client, providerName)
-		Expect(prov.Metadata.Name).To(Equal(providerName))
-		// The gateway reconnects and is usable again.
-		gateway.WaitForActiveGatewayForEnv(Client, Cfg.DefaultOrg, Cfg.DefaultEnv, 3*time.Minute)
+	It("serves the AI Gateway's routes", func() {
+		framework.Call(Default, Client, http.MethodGet, framework.AIGW("/gateways"), nil, http.StatusOK)
 	})
 })

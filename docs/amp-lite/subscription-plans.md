@@ -6,14 +6,14 @@ How an MCP server limits its agents with subscription plans, and what has to be 
 
 | Piece | Where | What it is |
 |---|---|---|
-| Plan | `ai-hub`, **Manage › Subscription Plans** or `/m/ai-hub/subscription-plans` | A set of conditions: `tool-call-count`, `request-count` and `token-count`, each with limit windows and `onExceed` (`reject` answers 429, `allow` only logs), and `custom` conditions, each with its own id and key-value settings for a custom policy |
+| Plan | `ai-hub`, **Manage › Subscription Plans** or `/api/v1/subscription-plans` | A set of conditions: `tool-call-count`, `request-count` and `token-count`, each with limit windows and `onExceed` (`reject` answers 429, `allow` only logs), and `custom` conditions, each with its own id and key-value settings for a custom policy |
 | Offer | `ai-gateway`, the MCP server's **Subscription Plans** tab, or `subscriptionPlans` on the MCP proxy API | The plans an MCP server offers, for every endpoint |
 | Subscription | `ai-hub`, copied in from the developer portal | A subscriber's subscription to an MCP server on one of its plans, with a subscription key |
 | Policies | The MCP server's endpoint policies | `subscription-validation` v2 checks the key; `subscription-tool-ratelimit` v1 holds the subscriber to the plan's tool-call limits |
 
 ## A plan as a document
 
-The plans API (`/m/ai-hub/subscription-plans`) serves and takes each plan as a document, the shape Kubernetes resources have, so a plan can be kept in a file and applied as well as edited in the console:
+The plans API (`/api/v1/subscription-plans`) serves and takes each plan as a document, the shape Kubernetes resources have, so a plan can be kept in a file and applied as well as edited in the console:
 
 ```yaml
 apiVersion: ai-control-plane.choreolabs.com/v1   # the document schema's version, separate from the URL's
@@ -76,12 +76,12 @@ status:                      # observed by the server, ignored on input
 
 The developer portal's webhook subscriber for the ACP must take `subscription_plan.*` and `subscription.*` events, at `https://<internal server>/m/ai-hub/webhooks/events`, signed with one of the organization's **webhook secrets**. Each delivery names its secret by `secret_hash`, and the secret decides the organization; a delivery not signed with a secret held here is refused (`401`). There is no secret shared by every organization: until an organization makes a webhook secret, no delivery reaches it.
 
-- **Make one** for each portal that sends to the organization, or each portal organization: `POST /m/ai-hub/webhook-secrets` with `id`, `name` and, optionally, `type` (at most 20 characters, stored as given; `PORTAL` when left out, and only `PORTAL` secrets verify deliveries) and `referenceId` (what the secret is for, such as the portal's id; at most 50 characters, stored and returned, never used to route a delivery) (permission `ai_hub:webhook_secret:create`). The value is returned once; set it on the portal's webhook subscriber. `GET /m/ai-hub/webhook-secrets?referenceId=<reference>` lists the secrets created with a reference; a blank `referenceId` gets 400 (permission `ai_hub:webhook_secret:read`).
+- **Make one** for each portal that sends to the organization, or each portal organization: `POST /api/v1/webhook-secrets` with `id`, `name` and, optionally, `type` (at most 20 characters, stored as given; `PORTAL` when left out, and only `PORTAL` secrets verify deliveries) and `referenceId` (what the secret is for, such as the portal's id; at most 50 characters, stored and returned, never used to route a delivery) (permission `ai_hub:webhook_secret:create`). The value is returned once; set it on the portal's webhook subscriber. `GET /api/v1/webhook-secrets?referenceId=<reference>` lists the secrets created with a reference; a blank `referenceId` gets 400 (permission `ai_hub:webhook_secret:read`).
 - **The delivery is for** the organization that made the secret: the receiver finds the secret by `secret_hash` alone and takes the organization from it. The delivery's `org.ref_id` isn't read, so a portal organization whose control plane reference is set for another control plane (such as that control plane's organization handle) can still send here. A secret never signs for another organization.
 
 So one organization can take deliveries from several portals (a secret each), each organization of one portal can send to its own organization here, and two organizations here can each take deliveries from portal organizations with the same reference, each with its own secret.
 
-**Rotate** a webhook secret with `POST /m/ai-hub/webhook-secrets/{id}/rotate`: it adds a version and returns its value once. The older versions keep verifying deliveries that name them by `secret_hash`, so the portal can switch to the new value with no refused delivery; then delete the old version (`DELETE …/{id}/versions/{version}`). A secret keeps at most `webhook_secret_max_versions` versions (3 by default, at least 2; `409 WEBHOOK_SECRET_VERSION_LIMIT` until one is deleted), and its last version can't be deleted on its own (delete the secret). The values are kept in the core's secret store; the module's tables hold only their hashes and masked forms. A delivery with no `secret_hash` is refused. Set `webhook_enabled` to `false` to refuse every delivery. A webhook setting that is set but invalid (`webhook_enabled: flase`, say) stops the module from activating, rather than leaving a default in place. Every webhook setting, with its default, is in the [configuration reference](configuration.md#module-ai-hub).
+**Rotate** a webhook secret with `POST /api/v1/webhook-secrets/{id}/rotate`: it adds a version and returns its value once. The older versions keep verifying deliveries that name them by `secret_hash`, so the portal can switch to the new value with no refused delivery; then delete the old version (`DELETE …/{id}/versions/{version}`). A secret keeps at most `webhook_secret_max_versions` versions (3 by default, at least 2; `409 WEBHOOK_SECRET_VERSION_LIMIT` until one is deleted), and its last version can't be deleted on its own (delete the secret). The values are kept in the core's secret store; the module's tables hold only their hashes and masked forms. A delivery with no `secret_hash` is refused. Set `webhook_enabled` to `false` to refuse every delivery. A webhook setting that is set but invalid (`webhook_enabled: flase`, say) stops the module from activating, rather than leaving a default in place. Every webhook setting, with its default, is in the [configuration reference](configuration.md#module-ai-hub).
 
 ## What must be in place, and what happens if it isn't
 
@@ -99,7 +99,7 @@ So one organization can take deliveries from several portals (a secret each), ea
 
 ## Which MCP servers
 
-MCP servers in Agent Manager are organization-level (**MCP Servers** in the console, `/m/ai-gateway/mcp-proxies`, where `spec.subscriptionPlans` lists the plans a proxy offers), and each can offer plans. An agent picks the MCP servers it uses as tools in its configuration (Agent › Configure › MCP tools); the plans the server offers apply to it there.
+MCP servers in Agent Manager are organization-level (**MCP Servers** in the console, `/api/v1/mcp-proxies`, where `spec.subscriptionPlans` lists the plans a proxy offers), and each can offer plans. An agent picks the MCP servers it uses as tools in its configuration (Agent › Configure › MCP tools); the plans the server offers apply to it there.
 
 ## The policy catalog
 

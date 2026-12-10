@@ -74,7 +74,7 @@ func NewMCPProxyController(
 	}
 }
 
-// CreateMCPProxy handles POST /m/ai-gateway/mcp-proxies.
+// CreateMCPProxy handles POST /api/v1/mcp-proxies.
 func (c *mcpProxyController) CreateMCPProxy(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
@@ -138,7 +138,7 @@ func (c *mcpProxyController) CreateMCPProxy(w http.ResponseWriter, r *http.Reque
 	httpx.WriteSuccessResponse(w, http.StatusCreated, doc)
 }
 
-// ListMCPProxies handles GET /m/ai-gateway/mcp-proxies.
+// ListMCPProxies handles GET /api/v1/mcp-proxies.
 func (c *mcpProxyController) ListMCPProxies(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
@@ -190,7 +190,7 @@ func (c *mcpProxyController) ListMCPProxies(w http.ResponseWriter, r *http.Reque
 	httpx.WriteSuccessResponse(w, http.StatusOK, out)
 }
 
-// ListAvailableMCPPolicies handles GET /m/ai-gateway/mcp-proxies/policies.
+// ListAvailableMCPPolicies handles GET /api/v1/mcp-proxies/policies.
 func (c *mcpProxyController) ListAvailableMCPPolicies(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
@@ -209,7 +209,7 @@ func (c *mcpProxyController) ListAvailableMCPPolicies(w http.ResponseWriter, r *
 	httpx.WriteSuccessResponse(w, http.StatusOK, resp)
 }
 
-// GetMCPProxy handles GET /m/ai-gateway/mcp-proxies/{proxyId}.
+// GetMCPProxy handles GET /api/v1/mcp-proxies/{proxyId}.
 func (c *mcpProxyController) GetMCPProxy(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
@@ -245,7 +245,7 @@ func (c *mcpProxyController) GetMCPProxy(w http.ResponseWriter, r *http.Request)
 	httpx.WriteSuccessResponse(w, http.StatusOK, doc)
 }
 
-// UpdateMCPProxy handles PUT /m/ai-gateway/mcp-proxies/{proxyId}; omitted spec fields keep their stored value.
+// UpdateMCPProxy handles PUT /api/v1/mcp-proxies/{proxyId}; omitted spec fields keep their stored value.
 func (c *mcpProxyController) UpdateMCPProxy(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
@@ -342,7 +342,7 @@ func (c *mcpProxyController) UpdateMCPProxy(w http.ResponseWriter, r *http.Reque
 	httpx.WriteSuccessResponse(w, http.StatusOK, out)
 }
 
-// DeleteMCPProxy handles DELETE /m/ai-gateway/mcp-proxies/{proxyId}.
+// DeleteMCPProxy handles DELETE /api/v1/mcp-proxies/{proxyId}.
 func (c *mcpProxyController) DeleteMCPProxy(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
@@ -380,7 +380,7 @@ func (c *mcpProxyController) DeleteMCPProxy(w http.ResponseWriter, r *http.Reque
 	httpx.WriteSuccessResponse(w, http.StatusNoContent, struct{}{})
 }
 
-// FetchServerInfo handles POST /m/ai-gateway/mcp-proxies/fetch-server-info.
+// FetchServerInfo handles POST /api/v1/mcp-proxies/fetch-server-info.
 func (c *mcpProxyController) FetchServerInfo(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)

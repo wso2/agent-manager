@@ -123,9 +123,9 @@ func guardedRoutes(org string) []guardedRoute {
 	inProject := "?project=" + absentName
 	identityBase := "/api/v1/identities"
 	eventsBase := "/api/v1/events"
-	// The AI Gateway module's API. Migrated resources take the org from the token, so
-	// their routes hang off the module base with no org segment.
-	gwBase := "/m/ai-gateway"
+	// The AI Gateway module's operations, under /api/v1 like the core's; they take
+	// the org from the token.
+	gwBase := "/api/v1"
 
 	return []guardedRoute{
 		// --- Agent lifecycle -------------------------------------------------
