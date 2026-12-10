@@ -79,7 +79,7 @@ The `ai-gateway` module adds these tools with `rt.MCPTool` while it is active. `
 | `add_llm_provider_guardrails`, `remove_llm_provider_guardrail` | Add or remove guardrails on all of a provider's routes |
 | `list_llm_guardrails` | The guardrails the organization's gateways can enforce |
 | `add_llm_provider_to_catalog` | Put a provider back in the catalog so agents can be attached to it |
-| `list_mcp_proxies`, `get_mcp_proxy` | MCP proxies that publish external MCP servers through the gateway |
+| `list_mcp_proxies`, `get_mcp_proxy` | MCP proxies that publish registered MCP servers through the gateway, and the server each fronts |
 | `attach_llm_provider_to_agent`, `attach_mcp_proxy_to_agent` | Give an agent access to an LLM provider or an MCP proxy's tools |
 | `list_deployments` | Where an agent is reached and its gateway deployment status |
 

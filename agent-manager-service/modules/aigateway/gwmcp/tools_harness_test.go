@@ -197,17 +197,11 @@ func (m *MockToolsetHandler) GetMCPProxy(
 	ctx context.Context, ouID string, proxyID string,
 ) (*gwmodels.MCPProxyDTO, error) {
 	m.recordCall("GetMCPProxy", ouID, proxyID)
-	authType, header, value := "api-key", "Authorization", testSecret
-	tools := []map[string]interface{}{{"name": "search"}}
+	server := "search-server"
 	return &gwmodels.MCPProxyDTO{
-		ID: proxyID, Name: "Test Proxy", Version: "1.0.0",
+		ID: proxyID, Name: "Test Proxy", Version: "1.0.0", McpServer: &server,
 		Endpoints: []gwmodels.MCPProxyEndpointDTO{{
-			ID: "default",
-			Upstream: gwmodels.UpstreamConfig{Main: &gwmodels.UpstreamEndpoint{
-				URL:  "https://mcp.example.com/mcp",
-				Auth: &gwmodels.UpstreamAuth{Type: &authType, Header: &header, Value: &value},
-			}},
-			Capabilities: &gwmodels.MCPProxyCapabilities{Tools: &tools},
+			ID:           "default",
 			Environments: []gwmodels.MCPEndpointEnvironmentDTO{{EnvironmentUUID: testEnvUUID, DeploymentStatus: "Deployed"}},
 		}},
 	}, nil

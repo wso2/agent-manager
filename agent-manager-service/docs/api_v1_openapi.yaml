@@ -5766,54 +5766,6 @@ paths:
   # MCP PROXY ENDPOINTS
   # ============================================
 
-  /mcp-proxies/fetch-server-info:
-    post:
-      x-amp-module: ai-gateway
-      tags:
-        - MCP Proxies
-      summary: Fetch MCP server information
-      description: Connects to an MCP server and returns discovered server metadata and capabilities.
-      operationId: fetchMCPProxyServerInfo
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/MCPServerInfoFetchRequest"
-      responses:
-        "501":
-          $ref: "#/components/responses/ModuleDisabled"
-        "200":
-          description: MCP server information fetched successfully
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/MCPServerInfoFetchResponse"
-        "400":
-          description: Invalid request or unreachable MCP server URL
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-        "401":
-          description: Unauthorized or MCP server authentication failed
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-        "429":
-          description: Too many MCP server probes are in progress for this user or on the service. Retry shortly.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-        "500":
-          description: Internal server error
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-
   /mcp-proxies/policies:
     get:
       x-amp-module: ai-gateway
@@ -5848,10 +5800,10 @@ paths:
     post:
       x-amp-module: ai-gateway
       x-amp-event:
-        type: ai-gateway.mcp_server.created
+        type: ai-gateway.mcp_proxy.created
         scope: org
         category: AI Gateway
-        description: An MCP server was added.
+        description: An MCP proxy was created.
       tags:
         - MCP Proxies
       summary: Create an MCP proxy
@@ -6027,18 +5979,17 @@ paths:
     put:
       x-amp-module: ai-gateway
       x-amp-event:
-        type: ai-gateway.mcp_server.updated
+        type: ai-gateway.mcp_proxy.updated
         scope: org
         category: AI Gateway
-        description: An MCP server was updated.
+        description: An MCP proxy was updated.
       tags:
         - MCP Proxies
       summary: Update MCP proxy
       description: >-
         Updates an MCP proxy and redeploys dependent MCP mapping artifacts. metadata.name must
         name the proxy in the path. The spec replaces the stored one, so it must carry every
-        field to keep, including at least one endpoint; an endpoint's upstream credentials are
-        the exception and survive being omitted.
+        field to keep, including spec.mcpServer and at least one endpoint.
       operationId: updateMCPProxy
       requestBody:
         required: true
@@ -6089,10 +6040,10 @@ paths:
     delete:
       x-amp-module: ai-gateway
       x-amp-event:
-        type: ai-gateway.mcp_server.deleted
+        type: ai-gateway.mcp_proxy.deleted
         scope: org
         category: AI Gateway
-        description: An MCP server was deleted.
+        description: An MCP proxy was deleted.
       tags:
         - MCP Proxies
       summary: Delete MCP proxy
@@ -12706,9 +12657,11 @@ components:
     McpProxySpec:
       type: object
       description: >-
-        Desired state of an MCP proxy. displayName, version, context, vhost and
-        mcpSpecVersion are shared metadata; the deployable configuration lives on each
-        endpoint, and the proxy itself deploys nothing to any gateway.
+        Desired state of an MCP proxy. It fronts a core MCP server (mcpServer), which gives it
+        its upstream, the upstream's credential, its tools, prompts and resources and its MCP
+        specification versions. displayName, version, context and vhost are shared metadata;
+        the gateway settings live on each endpoint, and the proxy itself deploys nothing to any
+        gateway.
       required:
         - displayName
         - version
@@ -12746,10 +12699,14 @@ components:
         vhost:
           type: string
           description: Virtual host assigned to the MCP proxy
-        mcpSpecVersion:
+        mcpServer:
           type: string
-          description: MCP specification version implemented by the upstream server
-          example: "2025-03-26"
+          description: >-
+            Handle (metadata.name) of the core MCP server the proxy fronts. Required on create and
+            update; an unknown server is refused with 400. A change to the server redeploys the proxy
+            wherever it is placed, and the server can't be deleted while a proxy fronts it. Absent for
+            a project-owned proxy, whose upstream is its source component's.
+          example: github
         inCatalog:
           type: boolean
           description: Whether the MCP proxy is available in the catalog
@@ -12815,13 +12772,11 @@ components:
     MCPProxyEndpoint:
       type: object
       description: >-
-        One deployable endpoint of an MCP proxy. An endpoint carries the upstream
-        (URL + auth), policies, capabilities, and security, and is deployed to the
-        gateways it lists. Within a proxy an endpoint's id is unique and a gateway
-        carries at most one endpoint.
+        One deployable endpoint of an MCP proxy: the gateway settings (resilience, policies,
+        security) the proxy's MCP server is served with on the gateways it lists. Within a proxy
+        an endpoint's id is unique and a gateway carries at most one endpoint.
       required:
         - id
-        - upstream
       properties:
         id:
           type: string
@@ -12830,28 +12785,12 @@ components:
         name:
           type: string
           description: Human-readable endpoint name
-        upstream:
-          $ref: "#/components/schemas/UpstreamConfig"
         resilience:
           $ref: "#/components/schemas/Resilience"
         policies:
           type: array
           items:
             $ref: "#/components/schemas/MCPPolicy"
-        capabilities:
-          $ref: "#/components/schemas/MCPProxyCapabilities"
-        mcpSpecVersions:
-          type: array
-          minItems: 1
-          description: >-
-            MCP specification versions this endpoint's upstream server supports, for example
-            from the supportedVersions of /mcp-proxies/fetch-server-info. Each value is a date
-            (YYYY-MM-DD). Deployed to this endpoint's gateway artifacts; when absent, the
-            proxy's mcpSpecVersion is used.
-          items:
-            type: string
-            pattern: '^\d{4}-\d{2}-\d{2}$'
-          example: ["2026-07-28", "2025-11-25"]
         security:
           $ref: "#/components/schemas/SecurityConfig"
         gateways:
@@ -12896,24 +12835,6 @@ components:
           type: object
           additionalProperties: true
           description: Policy-specific parameters
-    MCPProxyCapabilities:
-      type: object
-      properties:
-        prompts:
-          type: array
-          items:
-            type: object
-            additionalProperties: true
-        resources:
-          type: array
-          items:
-            type: object
-            additionalProperties: true
-        tools:
-          type: array
-          items:
-            type: object
-            additionalProperties: true
     MCPPolicyAvailabilityResponse:
       type: object
       required:
@@ -12939,18 +12860,6 @@ components:
         version:
           type: string
           description: Policy version
-    MCPServerInfoFetchRequest:
-      type: object
-      properties:
-        url:
-          type: string
-          description: MCP server endpoint URL
-          example: https://mcp.example.com/mcp
-        proxyId:
-          type: string
-          description: Existing MCP proxy ID to refresh from. Currently unsupported by the backend.
-        auth:
-          $ref: "#/components/schemas/UpstreamAuth"
     MCPServerInfoFetchResponse:
       type: object
       properties:

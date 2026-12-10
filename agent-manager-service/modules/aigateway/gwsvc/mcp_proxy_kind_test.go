@@ -32,9 +32,9 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/db/dbtest"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsecret"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/reconcile"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
@@ -57,12 +57,17 @@ func newMCPFixture(t *testing.T) *mcpFixture {
 	f := &mcpFixture{proxyFixture: newProxyFixture(t)}
 	gormDB := db.GetDB()
 	gateways := gwrepo.NewGatewayRepo(gormDB)
-	kind := NewMCPProxyKind(gormDB, gateways, f.sync.repo, nil, nil)
+	// The MCP server the proxies a test saves front, on a public address.
+	servers := &gwtest.Core{}
+	servers.AddMCPServer(f.sync.ouID, modkit.MCPServer{
+		ID: uuid.NewString(), Handle: mcpFixtureServer, Upstream: modkit.Upstream{URL: "https://1.1.1.1/mcp"},
+	}, "")
+	kind := NewMCPProxyKind(gormDB, servers, gateways, f.sync.repo, nil, nil)
 	core := reconcile.NewCore(gormDB, f.sync.repo, f.hub, reconcile.Kinds{kind},
 		reconcile.Config{Lease: time.Minute, AttemptBudget: 3}, slog.New(slog.DiscardHandler))
 	f.worker = reconcile.NewWorker(core, slog.New(slog.DiscardHandler))
 	f.svc = &MCPProxyService{
-		db: gormDB, tx: NewTxRunner(gormDB), repo: gwrepo.NewMCPProxyRepo(gormDB, repositories.NewCoreReadAPI(gormDB, nil, nil), gwtest.NewSecrets()), deploymentRepo: f.sync.repo,
+		coreAPI: servers, db: gormDB, tx: NewTxRunner(gormDB), repo: gwrepo.NewMCPProxyRepo(gormDB, repositories.NewCoreReadAPI(gormDB, nil, nil)), deploymentRepo: f.sync.repo,
 		gatewayRepo: gateways, artifactRepo: gwrepo.NewArtifactRepo(gormDB, gwtest.NewSecrets()),
 		mcpProxyScopeRepo: gwrepo.NewMCPProxyScopeRepository(gormDB), logger: slog.New(slog.DiscardHandler),
 		endpointRepo: gwrepo.NewMCPProxyEndpointRepository(gormDB), core: core, kind: kind,
@@ -80,8 +85,8 @@ func newMCPFixture(t *testing.T) *mcpFixture {
 	proxy.Endpoints[0].Environments[0].EnvironmentUUID = f.env
 	proxy.Endpoints[0].Environments[0].ArtifactUUID = f.artifact
 	proxy.Endpoints[0].Environments[0].MCPProxyUUID = proxy.UUID
-	// The stored credential lives where the proxy's endpoint keeps it.
-	ref := gwsecret.MCPEndpoint(proxy.UUID, proxy.Endpoints[0].Handle)
+	// A source-backed proxy's binding keeps its own upstream, with a credential stored as a secret.
+	ref := "mcp-proxies/" + proxy.UUID.String() + "/upstream-auth"
 	proxy.Endpoints[0].Configuration.Upstream.Auth.SecretRef = &ref
 	require.NoError(t, gormDB.Transaction(func(tx *gorm.DB) error {
 		handle := mcpProxyEnvArtifactHandle(proxy.Handle, "primary", f.env.String())
@@ -90,7 +95,7 @@ func newMCPFixture(t *testing.T) *mcpFixture {
 		}); err != nil {
 			return err
 		}
-		return gwrepo.NewMCPProxyRepo(gormDB, repositories.NewCoreReadAPI(gormDB, nil, nil), gwtest.NewSecrets()).Create(context.Background(), tx, proxy, proxy.Handle, proxy.Handle,
+		return gwrepo.NewMCPProxyRepo(gormDB, repositories.NewCoreReadAPI(gormDB, nil, nil)).Create(context.Background(), tx, proxy, proxy.Handle, proxy.Handle,
 			"v1.0", f.sync.ouID, nil, nil)
 	}))
 	loaded, err := f.svc.repo.GetByUUID(context.Background(), proxy.UUID.String(), f.sync.ouID)
@@ -233,15 +238,18 @@ func TestAgentMCPBindingTeardownDeletesInTheDeletingTransaction(t *testing.T) {
 	assert.Nil(t, f.mcpRow(t, gateway))
 }
 
+// mcpFixtureServer is the handle of the MCP server the proxies newMCPFixture's service saves front.
+const mcpFixtureServer = "fixture-server"
+
 // invalidMCPRequest is a proxy whose one endpoint, bound to env, takes its API key from a cookie: it only fails
 // when rendered.
 func invalidMCPRequest(handle string, env uuid.UUID) *gwmodels.MCPProxyDTO {
 	enabled := true
+	server := mcpFixtureServer
 	return &gwmodels.MCPProxyDTO{
-		ID: handle, Name: handle, Version: "v1.0",
+		ID: handle, Name: handle, Version: "v1.0", McpServer: &server,
 		Endpoints: []gwmodels.MCPProxyEndpointDTO{{
 			ID:           "primary",
-			Upstream:     gwmodels.UpstreamConfig{Main: &gwmodels.UpstreamEndpoint{URL: "https://1.1.1.1/mcp"}},
 			Security:     &gwmodels.SecurityConfig{Enabled: &enabled, APIKey: &gwmodels.APIKeySecurity{Enabled: &enabled, In: "cookie"}},
 			Environments: []gwmodels.MCPEndpointEnvironmentDTO{{EnvironmentUUID: env.String()}},
 		}},

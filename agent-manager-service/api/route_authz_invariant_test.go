@@ -216,6 +216,7 @@ var declaredButUnenforcedPermissions = map[string]string{
 	"gwperm.LLMProviderGatewayConfigureGuardrail": "NOT ENFORCED: the guardrail tools require LLMProviderGatewayUpdate instead",
 	"gwperm.LLMProviderGatewayConnect":            "NOT ENFORCED: no route consults it",
 	"gwperm.MCPProxyConfigureGuardrail":           "NOT ENFORCED: no route consults it",
+	"gwperm.MCPProxyConnect":                      "NOT ENFORCED: no route consults it since probing an MCP server moved to the core's fetch-server-info",
 	"gwperm.MCPProxyAPIKeyManage":                 "NOT ENFORCED: no route consults it",
 
 	// --- ENFORCED BY THE MODULE HOST ---------------------------------------

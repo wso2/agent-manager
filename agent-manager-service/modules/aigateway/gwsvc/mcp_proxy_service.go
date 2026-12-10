@@ -17,15 +17,11 @@
 package gwsvc
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"maps"
-	"net/http"
 	"regexp"
 	"slices"
 	"sort"
@@ -34,7 +30,6 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsecret"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -61,30 +56,8 @@ var mcpProxyHandleRe = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
 // with a clear, actionable error.
 const maxMCPProxyDeploymentHandleLength = 100
 
-const (
-	mcpJSONRPCVersion       = "2.0"
-	mcpSpecVersionJune2025  = "2025-06-18"
-	mcpSpecVersionJuly2026  = "2026-07-28"
-	mcpMethodServerDiscover = "server/discover"
-	mcpMethodInitialize     = "initialize"
-	mcpMethodInitialized    = "notifications/initialized"
-	mcpMethodToolsList      = "tools/list"
-	mcpMethodPromptsList    = "prompts/list"
-	mcpMethodResourcesList  = "resources/list"
-	mcpClientName           = "agent-manager-mcp-client"
-	mcpClientVersion        = "1.0.0"
-	mcpSessionHeader        = "Mcp-Session-Id"
-	mcpRequestTimeout       = 10 * time.Second
-	// mcpServerInfoDeadline bounds a whole fetch-server-info probe, which makes
-	// several upstream calls of up to mcpRequestTimeout each.
-	mcpServerInfoDeadline = 20 * time.Second
-	maxMCPResponseBody    = 10 << 20
-	// JSON-RPC error codes that MCP 2026-07-28 defines. Only servers on 2026-07-28 or later send
-	// them; earlier servers use -32000 to -32019 for their own errors.
-	mcpErrorHeaderMismatch                  = -32020
-	mcpErrorMissingRequiredClientCapability = -32021
-	mcpErrorUnsupportedProtocolVersion      = -32022
-)
+// mcpSpecVersionJune2025 is the MCP version a gateway is given for an upstream that names none.
+const mcpSpecVersionJune2025 = "2025-06-18"
 
 // MCPProxyService handles MCP proxy operations.
 type MCPProxyService struct {
@@ -101,7 +74,6 @@ type MCPProxyService struct {
 	mcpProxyScopeRepo    gwrepo.MCPProxyScopeRepository
 	gatewayEventsService *GatewayEventsService
 	apiKeyBroadcaster    apiKeyBroadcaster
-	client               *http.Client
 	// plans is how the proxy finds the subscription plans it may offer (subscription.plans/v1).
 	plans           *SubscriptionPlans
 	logger          *slog.Logger
@@ -166,7 +138,6 @@ func NewMCPProxyService(
 			gatewayService: gatewayEventsService,
 			apiKeyRepo:     apiKeyRepo,
 		},
-		client:   ssrf.NewClient(mcpRequestTimeout),
 		plans:    plans,
 		logger:   logger,
 		secrets:  secrets,
@@ -252,13 +223,14 @@ func (s *MCPProxyService) Create(ctx context.Context, orgUUID, createdBy string,
 	if len(req.Endpoints) == 0 {
 		return nil, fmt.Errorf("%w: at least one endpoint is required", httpx.ErrInvalidInput)
 	}
+	server, err := s.frontedServer(ctx, orgUUID, req.McpServer)
+	if err != nil {
+		return nil, err
+	}
 	if err := s.resolveMCPEndpointGateways(orgUUID, req.Endpoints, false); err != nil {
 		return nil, err
 	}
 	if err := validateMCPEndpoints(req.Endpoints, false); err != nil {
-		return nil, err
-	}
-	if err := validateMCPSpecVersionsInRequest(req.McpSpecVersion, req.Endpoints); err != nil {
 		return nil, err
 	}
 	if err := validateMCPProxyDeploymentHandleLengths(handle, req.Endpoints); err != nil {
@@ -267,15 +239,12 @@ func (s *MCPProxyService) Create(ctx context.Context, orgUUID, createdBy string,
 	if err := s.validateMCPEndpointSecurity(ctx, orgUUID, req.Endpoints, nil); err != nil {
 		return nil, err
 	}
-	exempt, err := s.validateMCPEndpointPlacement(ctx, orgUUID, uuid.Nil, req.Endpoints, nil)
+	exempt, err := s.validateMCPEndpointPlacement(ctx, orgUUID, uuid.Nil, server.Upstream.URL, req.Endpoints, nil)
 	if err != nil {
 		return nil, err
 	}
 	deployEndpoints := pinExemptGateways(req.Endpoints, exempt)
-	endpoints, err := s.buildMCPEndpointsForStorage(req.Endpoints, nil)
-	if err != nil {
-		return nil, err
-	}
+	endpoints := buildMCPEndpointsForStorage(req.Endpoints, nil)
 
 	plans, err := s.offeredPlans(ctx, orgUUID, req.SubscriptionPlans, nil)
 	if err != nil {
@@ -294,12 +263,12 @@ func (s *MCPProxyService) Create(ctx context.Context, orgUUID, createdBy string,
 		Description: valueOrEmpty(req.Description),
 		CreatedBy:   createdBy,
 		Status:      gwmodels.StatusCreated,
+		MCPServerID: &server.ID,
 		Configuration: gwmodels.MCPProxyConfig{
-			Name:        name,
-			Version:     version,
-			Context:     req.Context,
-			Vhost:       req.Vhost,
-			SpecVersion: valueOrEmpty(req.McpSpecVersion),
+			Name:    name,
+			Version: version,
+			Context: req.Context,
+			Vhost:   req.Vhost,
 			// Offered here; enforced at the gateway once agents subscribe.
 			SubscriptionPlans: plans,
 		},
@@ -337,6 +306,7 @@ func (s *MCPProxyService) Create(ctx context.Context, orgUUID, createdBy string,
 
 	go s.ensureResourceServersForCurrentScopes(context.WithoutCancel(ctx), orgUUID, created)
 	dto := convertModelMCPProxyToSpec(created)
+	dto.McpServer = &server.Handle
 	s.reportWrittenMCPPlacement(ctx, orgUUID, created, dto, req.Endpoints)
 	return dto, nil
 }
@@ -365,8 +335,14 @@ func (s *MCPProxyService) List(ctx context.Context, orgUUID string, projectUUID 
 			Offset: offset,
 		},
 	}
+	servers, err := s.serverHandles(ctx, orgUUID)
+	if err != nil {
+		return nil, err
+	}
 	for _, proxy := range proxies {
-		resp.List = append(resp.List, convertModelMCPProxyToListItem(proxy))
+		item := convertModelMCPProxyToListItem(proxy)
+		item.McpServer = servers.of(proxy)
+		resp.List = append(resp.List, item)
 	}
 	return resp, nil
 }
@@ -448,6 +424,13 @@ func (s *MCPProxyService) Get(ctx context.Context, orgUUID, proxyID string) (*gw
 	}
 
 	dto := convertModelMCPProxyToSpec(proxy)
+	if dto != nil && proxy.MCPServerID != nil {
+		servers, err := s.serverHandles(ctx, orgUUID)
+		if err != nil {
+			return nil, err
+		}
+		dto.McpServer = servers.of(proxy)
+	}
 	if dto != nil && proxy.ProjectUUID != nil {
 		// A project proxy is read-only here: report its owner. Its endpoint rows are its
 		// environment bindings, an internal storage shape, so they are left out below; the
@@ -497,15 +480,16 @@ func (s *MCPProxyService) Update(ctx context.Context, orgUUID, proxyID string, r
 	if len(req.Endpoints) == 0 {
 		return nil, fmt.Errorf("%w: at least one endpoint is required", httpx.ErrInvalidInput)
 	}
+	server, err := s.frontedServer(ctx, orgUUID, req.McpServer)
+	if err != nil {
+		return nil, err
+	}
 	// An update may leave an endpoint on no gateway: it is kept, undeployed, so it can be moved
 	// to another gateway of the same environment with a later update.
 	if err := s.resolveMCPEndpointGateways(orgUUID, req.Endpoints, true); err != nil {
 		return nil, err
 	}
 	if err := validateMCPEndpoints(req.Endpoints, true); err != nil {
-		return nil, err
-	}
-	if err := validateMCPSpecVersionsInRequest(req.McpSpecVersion, req.Endpoints); err != nil {
 		return nil, err
 	}
 	if err := validateMCPProxyDeploymentHandleLengths(handle, req.Endpoints); err != nil {
@@ -531,7 +515,7 @@ func (s *MCPProxyService) Update(ctx context.Context, orgUUID, proxyID string, r
 	if err := s.validateMCPEndpointSecurity(ctx, orgUUID, req.Endpoints, existingArtifactByEnv); err != nil {
 		return nil, err
 	}
-	exempt, err := s.validateMCPEndpointPlacement(ctx, orgUUID, proxyUUID, req.Endpoints, existingArtifactByEnv)
+	exempt, err := s.validateMCPEndpointPlacement(ctx, orgUUID, proxyUUID, server.Upstream.URL, req.Endpoints, existingArtifactByEnv)
 	if err != nil {
 		return nil, err
 	}
@@ -563,17 +547,13 @@ func (s *MCPProxyService) Update(ctx context.Context, orgUUID, proxyID string, r
 		}
 
 		// Index the existing graph so buildMCPEndpointsForStorage can preserve per-env
-		// artifact UUIDs (agent bindings resolve (proxy, env) -> artifact_uuid) and per-
-		// endpoint upstream secrets when the client omits credentials.
+		// artifact UUIDs (agent bindings resolve (proxy, env) -> artifact_uuid).
 		existing := indexExistingMCPEndpoints(proxy.Endpoints)
 		for env, artifactUUID := range existing.artifactByEnv {
 			previousEnvArtifacts[env] = artifactUUID
 		}
 
-		endpoints, err := s.buildMCPEndpointsForStorage(req.Endpoints, &existing)
-		if err != nil {
-			return err
-		}
+		endpoints := buildMCPEndpointsForStorage(req.Endpoints, &existing)
 
 		proxy.Description = valueOrEmpty(req.Description)
 		proxy.Name = name
@@ -582,12 +562,12 @@ func (s *MCPProxyService) Update(ctx context.Context, orgUUID, proxyID string, r
 		if req.SubscriptionPlans == nil {
 			plans = proxy.Configuration.SubscriptionPlans
 		}
+		proxy.MCPServerID = &server.ID
 		proxy.Configuration = gwmodels.MCPProxyConfig{
 			Name:              name,
 			Version:           version,
 			Context:           req.Context,
 			Vhost:             req.Vhost,
-			SpecVersion:       valueOrEmpty(req.McpSpecVersion),
 			SubscriptionPlans: plans,
 		}
 
@@ -597,18 +577,8 @@ func (s *MCPProxyService) Update(ctx context.Context, orgUUID, proxyID string, r
 
 		// Endpoint config is fully specified on each PUT, so reconcile by replacing the
 		// endpoint set: delete existing endpoints (cascade removes their join rows) and
-		// re-insert. Preserved env artifact UUIDs keep agent bindings resolving. A
-		// dropped endpoint's credential goes with it.
-		kept := make(map[string]bool, len(endpoints))
-		for _, endpoint := range endpoints {
-			kept[endpoint.handle] = true
-		}
+		// re-insert. Preserved env artifact UUIDs keep agent bindings resolving.
 		for _, endpoint := range proxy.Endpoints {
-			if !kept[endpoint.Handle] {
-				if err := s.secrets.In(tx).Delete(ctx, orgUUID, gwsecret.MCPEndpoint(proxy.UUID, endpoint.Handle)); err != nil {
-					return err
-				}
-			}
 			if err := s.endpointRepo.DeleteEndpoint(ctx, tx, endpoint.UUID); err != nil &&
 				!errors.Is(err, gorm.ErrRecordNotFound) {
 				return fmt.Errorf("failed to delete existing MCP proxy endpoint: %w", err)
@@ -667,6 +637,7 @@ func (s *MCPProxyService) Update(ctx context.Context, orgUUID, proxyID string, r
 	go s.ensureResourceServersForCurrentScopes(context.WithoutCancel(ctx), orgUUID, updated)
 
 	dto := convertModelMCPProxyToSpec(updated)
+	dto.McpServer = &server.Handle
 	s.reportWrittenMCPPlacement(ctx, orgUUID, updated, dto, req.Endpoints)
 	return dto, nil
 }
@@ -892,9 +863,6 @@ func (s *MCPProxyService) RemoveEnvironmentFromEndpoints(ctx context.Context, pr
 					if err := s.endpointRepo.DeleteEndpoint(ctx, tx, endpoint.UUID); err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 						return err
 					}
-					if err := s.secrets.In(tx).Delete(ctx, proxy.OrgID, gwsecret.MCPEndpoint(proxy.UUID, endpoint.Handle)); err != nil {
-						return err
-					}
 				}
 				return nil
 			}); err != nil {
@@ -979,77 +947,6 @@ func firstMapValue(values map[string]interface{}, keys ...string) interface{} {
 	return nil
 }
 
-func (s *MCPProxyService) prepareMCPUpstreamAuthForStorage(existing, updated *gwmodels.UpstreamAuth) (*gwmodels.UpstreamAuth, error) {
-	auth := preserveUpstreamAuthCredential(existing, updated)
-	if auth == nil {
-		return nil, nil //nolint:nilnil // A nil auth value is valid when upstream auth is omitted.
-	}
-
-	if auth.Header != nil {
-		header := strings.TrimSpace(*auth.Header)
-		auth.Header = &header
-	}
-	if auth.Value != nil && *auth.Value == "" {
-		auth.Value = nil
-	}
-	// A newly supplied plaintext value supersedes any preserved encrypted secret,
-	// keeping Value and SecretRef mutually exclusive for Validate.
-	if auth.Value != nil {
-		auth.SecretRef = nil
-	}
-
-	if err := auth.Validate(); err != nil {
-		return nil, fmt.Errorf("%w: %w", httpx.ErrInvalidInput, err)
-	}
-
-	hasHeader := auth.Header != nil && *auth.Header != ""
-	hasCredential := auth.Value != nil || auth.SecretRef != nil
-	if !hasHeader && !hasCredential {
-		return nil, nil //nolint:nilnil // Empty auth fields mean the endpoint should not store auth.
-	}
-	if hasHeader != hasCredential {
-		return nil, fmt.Errorf("%w: authentication header and value must be provided together", httpx.ErrInvalidInput)
-	}
-
-	return auth, nil
-}
-
-// FetchServerInfo fetches server information from an MCP backend. Probes are
-// capped per user and per pod, and each one has an overall deadline.
-func (s *MCPProxyService) FetchServerInfo(ctx context.Context, orgUUID, userID string, req *gwmodels.MCPServerInfoFetchRequest) (*gwmodels.MCPServerInfoFetchResponse, error) {
-	if req == nil || req.URL == nil || strings.TrimSpace(*req.URL) == "" {
-		return nil, httpx.ErrInvalidInput
-	}
-	if req.ProxyID != nil && strings.TrimSpace(*req.ProxyID) != "" {
-		return nil, fmt.Errorf("proxyId refresh is not supported yet: %w", httpx.ErrInvalidInput)
-	}
-
-	release, ok := mcpServerInfoLimiter.tryAcquire(mcpServerInfoLimiterKey(orgUUID, userID))
-	if !ok {
-		return nil, gwerr.ErrTooManyRequests
-	}
-	defer release()
-
-	ctx, cancel := context.WithTimeout(ctx, mcpServerInfoDeadline)
-	defer cancel()
-
-	// Validated inside the deadline: the check resolves DNS for the host.
-	endpointURL := strings.TrimSpace(*req.URL)
-	if err := ssrf.ValidateURL(ctx, endpointURL); err != nil {
-		return nil, fmt.Errorf("%w: %w", ssrf.ErrInvalidURL, err)
-	}
-
-	headerName, headerValue := authHeader(req.Auth)
-	return s.fetchMCPServerInfo(ctx, endpointURL, headerName, headerValue)
-}
-
-func authHeader(auth *gwmodels.UpstreamAuth) (string, string) {
-	if auth == nil || auth.Header == nil || auth.Value == nil {
-		return "", ""
-	}
-	return strings.TrimSpace(*auth.Header), *auth.Value
-}
-
 func valueOrEmpty(value *string) string {
 	if value == nil {
 		return ""
@@ -1080,29 +977,8 @@ func copyMCPPolicies(policies []gwmodels.MCPPolicy) []gwmodels.MCPPolicy {
 	return out
 }
 
-func copyMCPCapabilities(capabilities *gwmodels.MCPProxyCapabilities) *gwmodels.MCPProxyCapabilities {
-	if capabilities == nil {
-		return nil
-	}
-	return &gwmodels.MCPProxyCapabilities{
-		Prompts:   capabilities.Prompts,
-		Resources: capabilities.Resources,
-		Tools:     capabilities.Tools,
-	}
-}
-
-func sanitizeMCPUpstreamEndpointForResponse(endpoint *gwmodels.UpstreamEndpoint) *gwmodels.UpstreamEndpoint {
-	if endpoint == nil {
-		return nil
-	}
-	sanitized := *endpoint
-	sanitized.Auth = sanitizeMCPUpstreamAuthForResponse(endpoint.Auth)
-	return &sanitized
-}
-
-// buildMCPEndpointDTOsForResponse maps the proxy's endpoints to response DTOs, stripping
-// plaintext upstream credentials (and never exposing SecretRef via the sanitizer) from
-// each endpoint. Environment bindings are reported as {environmentUuid} entries; the
+// buildMCPEndpointDTOsForResponse maps the proxy's endpoints to response DTOs: their gateway
+// settings. Environment bindings are reported as {environmentUuid} entries; the
 // per-(endpoint,env) DeploymentStatus is filled in by the Get handler from the join rows.
 func buildMCPEndpointDTOsForResponse(endpoints []gwmodels.MCPProxyEndpoint) []gwmodels.MCPProxyEndpointDTO {
 	if len(endpoints) == 0 {
@@ -1112,19 +988,13 @@ func buildMCPEndpointDTOsForResponse(endpoints []gwmodels.MCPProxyEndpoint) []gw
 	for _, endpoint := range endpoints {
 		cfg := endpoint.Configuration
 		dto := gwmodels.MCPProxyEndpointDTO{
-			ID:           endpoint.Handle,
-			Name:         endpoint.Name,
-			Upstream:     gwmodels.UpstreamConfig{Main: sanitizeMCPUpstreamEndpointForResponse(cfg.Upstream)},
-			Resilience:   cfg.Resilience,
-			Capabilities: copyMCPCapabilities(cfg.Capabilities),
-			Security:     cfg.Security,
+			ID:         endpoint.Handle,
+			Name:       endpoint.Name,
+			Resilience: cfg.Resilience,
+			Security:   cfg.Security,
 		}
 		if policies := copyMCPPolicies(cfg.Policies); policies != nil {
 			dto.Policies = &policies
-		}
-		if len(cfg.SpecVersions) > 0 {
-			versions := slices.Clone(cfg.SpecVersions)
-			dto.McpSpecVersions = &versions
 		}
 		envs := make([]gwmodels.MCPEndpointEnvironmentDTO, 0, len(endpoint.Environments))
 		for _, ee := range endpoint.Environments {
@@ -1136,18 +1006,6 @@ func buildMCPEndpointDTOsForResponse(endpoints []gwmodels.MCPProxyEndpoint) []gw
 		out = append(out, dto)
 	}
 	return out
-}
-
-func sanitizeMCPUpstreamAuthForResponse(auth *gwmodels.UpstreamAuth) *gwmodels.UpstreamAuth {
-	if auth == nil {
-		return nil
-	}
-	sanitized := *auth
-	sanitized.Value = nil
-	// SecretRef is where the credential is stored and is not declared on the
-	// spec's UpstreamAuth, so it must not reach a response body.
-	sanitized.SecretRef = nil
-	return &sanitized
 }
 
 func defaultMCPProxySecurity(security *gwmodels.SecurityConfig) *gwmodels.SecurityConfig {
@@ -1224,18 +1082,17 @@ func convertModelMCPProxyToSpec(proxy *gwmodels.MCPProxy) *gwmodels.MCPProxyDTO 
 		version = proxy.Configuration.Version
 	}
 	return &gwmodels.MCPProxyDTO{
-		Context:        proxy.Configuration.Context,
-		CreatedAt:      timePtrIfNotZero(createdAt),
-		CreatedBy:      stringPtrIfNotEmpty(proxy.CreatedBy),
-		Description:    stringPtrIfNotEmpty(proxy.Description),
-		ID:             id,
-		InCatalog:      inCatalog,
-		McpSpecVersion: stringPtrIfNotEmpty(proxy.Configuration.SpecVersion),
-		Name:           name,
-		Endpoints:      buildMCPEndpointDTOsForResponse(proxy.Endpoints),
-		UpdatedAt:      timePtrIfNotZero(updatedAt),
-		Version:        version,
-		Vhost:          proxy.Configuration.Vhost,
+		Context:     proxy.Configuration.Context,
+		CreatedAt:   timePtrIfNotZero(createdAt),
+		CreatedBy:   stringPtrIfNotEmpty(proxy.CreatedBy),
+		Description: stringPtrIfNotEmpty(proxy.Description),
+		ID:          id,
+		InCatalog:   inCatalog,
+		Name:        name,
+		Endpoints:   buildMCPEndpointDTOsForResponse(proxy.Endpoints),
+		UpdatedAt:   timePtrIfNotZero(updatedAt),
+		Version:     version,
+		Vhost:       proxy.Configuration.Vhost,
 		// Project proxies are published from a component and offer no plans.
 		SubscriptionPlans: offeredPlansDTO(proxy.Configuration.SubscriptionPlans),
 	}
@@ -1264,63 +1121,17 @@ func convertModelMCPProxyToListItem(proxy *gwmodels.MCPProxy) gwmodels.MCPProxyL
 		version = proxy.Configuration.Version
 	}
 	return gwmodels.MCPProxyListItem{
-		Context:        proxy.Configuration.Context,
-		CreatedAt:      timePtrIfNotZero(createdAt),
-		CreatedBy:      stringPtrIfNotEmpty(proxy.CreatedBy),
-		Description:    stringPtrIfNotEmpty(proxy.Description),
-		ID:             stringPtrIfNotEmpty(id),
-		McpSpecVersion: stringPtrIfNotEmpty(proxy.Configuration.SpecVersion),
-		Name:           stringPtrIfNotEmpty(name),
-		ProjectName:    proxy.ProjectName,
-		Status:         stringPtrIfNotEmpty(status),
-		UpdatedAt:      timePtrIfNotZero(updatedAt),
-		Version:        stringPtrIfNotEmpty(version),
+		Context:     proxy.Configuration.Context,
+		CreatedAt:   timePtrIfNotZero(createdAt),
+		CreatedBy:   stringPtrIfNotEmpty(proxy.CreatedBy),
+		Description: stringPtrIfNotEmpty(proxy.Description),
+		ID:          stringPtrIfNotEmpty(id),
+		Name:        stringPtrIfNotEmpty(name),
+		ProjectName: proxy.ProjectName,
+		Status:      stringPtrIfNotEmpty(status),
+		UpdatedAt:   timePtrIfNotZero(updatedAt),
+		Version:     stringPtrIfNotEmpty(version),
 	}
-}
-
-// validateMCPSpecVersionsInRequest checks the MCP versions an API caller sent in a create or
-// update request, and rejects the request (400) if they're wrong, so the caller can fix them:
-//   - the proxy's mcpSpecVersion, when set, must be a real date (YYYY-MM-DD);
-//   - an endpoint's mcpSpecVersions, when set, needs at least one version, each a real date.
-//
-// The gateway rejects a deploy with any other version. The console sends versions that
-// obtainValidMCPVersionsFromServer already cleaned, but any API caller can send anything, so
-// the request is checked here too.
-func validateMCPSpecVersionsInRequest(mcpSpecVersion *string, endpoints []gwmodels.MCPProxyEndpointDTO) error {
-	if mcpSpecVersion != nil && *mcpSpecVersion != "" && !isMCPVersionDate(*mcpSpecVersion) {
-		return fmt.Errorf("%w: mcpSpecVersion: %q is not an MCP version (YYYY-MM-DD)", httpx.ErrInvalidInput, *mcpSpecVersion)
-	}
-	for _, endpoint := range endpoints {
-		if endpoint.McpSpecVersions == nil {
-			continue
-		}
-		if len(*endpoint.McpSpecVersions) == 0 {
-			return fmt.Errorf("%w: endpoint %q: mcpSpecVersions must list at least one MCP version",
-				httpx.ErrInvalidInput, endpoint.ID)
-		}
-		for _, version := range *endpoint.McpSpecVersions {
-			if !isMCPVersionDate(version) {
-				return fmt.Errorf("%w: endpoint %q: mcpSpecVersions: %q is not an MCP version (YYYY-MM-DD)",
-					httpx.ErrInvalidInput, endpoint.ID, version)
-			}
-		}
-	}
-	return nil
-}
-
-// obtainStoredMCPSpecVersions returns the MCP versions to deploy for one gateway artifact. Its
-// config carries the endpoint's own list (SpecVersions) and the proxy's single SpecVersion: the
-// list is used when set, otherwise the single version as a one-item list (older endpoints and
-// project proxies have only that). Returns nil when neither is set.
-func obtainStoredMCPSpecVersions(config gwmodels.MCPProxyConfig) *[]string {
-	if len(config.SpecVersions) > 0 {
-		versions := config.SpecVersions
-		return &versions
-	}
-	if config.SpecVersion != "" {
-		return &[]string{config.SpecVersion}
-	}
-	return nil
 }
 
 // validateMCPProxyDeploymentHandleLengths rejects a proxy whose deployed gateway artifact
@@ -1347,10 +1158,10 @@ func validateMCPProxyDeploymentHandleLengths(proxyHandle string, endpoints []gwm
 }
 
 // validateMCPEndpoints enforces the endpoint request structure: at least one endpoint,
-// each with a non-empty handle (unique within the proxy), a well-formed upstream URL, and
-// at least one valid target environment UUID. It also enforces the hard rule that an
-// environment maps to at most one endpoint within the proxy. The private-address check on
-// the upstream depends on where the proxy is placed, so it lives in validateMCPEndpointPlacement.
+// each with a non-empty handle (unique within the proxy) and at least one valid target
+// environment UUID. It also enforces the hard rule that an environment maps to at most one
+// endpoint within the proxy. The private-address check on the server's upstream depends on
+// where the proxy is placed, so it lives in validateMCPEndpointPlacement.
 //
 // unplacedAllowed lets an endpoint target no environment (an update undeploying it); a create
 // places every endpoint.
@@ -1382,12 +1193,6 @@ func validateMCPEndpoints(endpoints []gwmodels.MCPProxyEndpointDTO, unplacedAllo
 			}
 		}
 
-		if endpoint.Upstream.Main == nil || strings.TrimSpace(endpoint.Upstream.Main.URL) == "" {
-			return fmt.Errorf("%w: endpoint %q is missing an upstream url", httpx.ErrInvalidInput, handle)
-		}
-		if _, err := ssrf.ValidateURLShape(strings.TrimSpace(endpoint.Upstream.Main.URL)); err != nil {
-			return fmt.Errorf("%w: endpoint %q upstream url: %w", ssrf.ErrInvalidURL, handle, err)
-		}
 		if err := endpoint.Resilience.Validate(); err != nil {
 			return fmt.Errorf("%w: endpoint %q: %w", httpx.ErrInvalidInput, handle, err)
 		}
@@ -1547,15 +1352,16 @@ var errMCPIdentityOnSelfHostedGateway = fmt.Errorf("%w: Agent Identity isn't ava
 // it later goes through MCPProxyKind.Targets, which refuses a managed gateway for an
 // upstream that is not public.
 func (s *MCPProxyService) validateMCPEndpointPlacement(
-	ctx context.Context, orgUUID string, proxyUUID uuid.UUID, endpoints []gwmodels.MCPProxyEndpointDTO, existingArtifactByEnv map[string]uuid.UUID,
+	ctx context.Context, orgUUID string, proxyUUID uuid.UUID, upstreamURL string, endpoints []gwmodels.MCPProxyEndpointDTO,
+	existingArtifactByEnv map[string]uuid.UUID,
 ) (map[string]uuid.UUID, error) {
 	agentUse := &mcpProxyAgentUse{}
 	exempt := map[string]uuid.UUID{}
 	for _, endpoint := range endpoints {
 		handle := strings.TrimSpace(endpoint.ID)
-		// An endpoint an update leaves on no gateway is deployed nowhere, so nothing reaches its
-		// upstream and there is no gateway to judge the address against. Its URL shape was checked
-		// by validateMCPEndpoints; the address is checked when a later update places it.
+		// An endpoint an update leaves on no gateway is deployed nowhere, so nothing reaches the
+		// upstream and there is no gateway to judge the address against; the address is checked
+		// when a later update places it.
 		if len(endpoint.Environments) == 0 {
 			continue
 		}
@@ -1608,12 +1414,8 @@ func (s *MCPProxyService) validateMCPEndpointPlacement(
 			maps.Copy(exempt, resolvedByEnv)
 			continue
 		}
-		upstreamURL := ""
-		if endpoint.Upstream.Main != nil {
-			upstreamURL = strings.TrimSpace(endpoint.Upstream.Main.URL)
-		}
-		if err := ssrf.ValidateURL(ctx, upstreamURL); err != nil {
-			return nil, fmt.Errorf("%w: endpoint %q upstream url: %w", ssrf.ErrInvalidURL, handle, err)
+		if err := ssrf.ValidateURL(ctx, strings.TrimSpace(upstreamURL)); err != nil {
+			return nil, fmt.Errorf("%w: endpoint %q: the MCP server's upstream url: %w", ssrf.ErrInvalidURL, handle, err)
 		}
 	}
 	return exempt, nil
@@ -1805,24 +1607,16 @@ type storableMCPEndpoint struct {
 
 // existingMCPEndpointIndex indexes a proxy's currently-stored endpoints so an update can
 // preserve stable per-environment artifact UUIDs (agent bindings resolve (proxy, env) ->
-// artifact_uuid) and per-endpoint upstream secrets when the client omits credentials.
+// artifact_uuid).
 type existingMCPEndpointIndex struct {
-	// authByEndpointHandle carries the stored upstream auth for credential preservation.
-	authByEndpointHandle map[string]*gwmodels.UpstreamAuth
 	// artifactByEnv is keyed by environment UUID: uq_proxy_env_single guarantees one
 	// artifact per environment per proxy, so the identity survives an endpoint remap.
 	artifactByEnv map[string]uuid.UUID
 }
 
 func indexExistingMCPEndpoints(endpoints []gwmodels.MCPProxyEndpoint) existingMCPEndpointIndex {
-	idx := existingMCPEndpointIndex{
-		authByEndpointHandle: map[string]*gwmodels.UpstreamAuth{},
-		artifactByEnv:        map[string]uuid.UUID{},
-	}
+	idx := existingMCPEndpointIndex{artifactByEnv: map[string]uuid.UUID{}}
 	for _, endpoint := range endpoints {
-		if endpoint.Configuration.Upstream != nil {
-			idx.authByEndpointHandle[strings.TrimSpace(endpoint.Handle)] = endpoint.Configuration.Upstream.Auth
-		}
 		for _, ee := range endpoint.Environments {
 			if ee.ArtifactUUID != uuid.Nil {
 				idx.artifactByEnv[ee.EnvironmentUUID.String()] = ee.ArtifactUUID
@@ -1832,17 +1626,13 @@ func indexExistingMCPEndpoints(endpoints []gwmodels.MCPProxyEndpoint) existingMC
 	return idx
 }
 
-// buildMCPEndpointsForStorage normalizes incoming endpoint DTOs for persistence: it encrypts
-// each endpoint's upstream auth (preserving a previously stored secret when the client omits
-// the credential, matched by endpoint handle), applies default security, and allocates a
-// stable artifact UUID per (endpoint, environment) binding — preserving the previous one when
-// the environment stays bound. Call validateMCPEndpoints first. existing may be nil on create.
-// This performs no network I/O, so it is safe to call inside a transaction.
-func (s *MCPProxyService) buildMCPEndpointsForStorage(incoming []gwmodels.MCPProxyEndpointDTO, existing *existingMCPEndpointIndex) ([]storableMCPEndpoint, error) {
-	authByHandle := map[string]*gwmodels.UpstreamAuth{}
+// buildMCPEndpointsForStorage normalizes incoming endpoint DTOs for persistence: it applies
+// default security and allocates a stable artifact UUID per (endpoint, environment) binding,
+// preserving the previous one when the environment stays bound. Call validateMCPEndpoints
+// first. existing may be nil on create.
+func buildMCPEndpointsForStorage(incoming []gwmodels.MCPProxyEndpointDTO, existing *existingMCPEndpointIndex) []storableMCPEndpoint {
 	artifactByEnv := map[string]uuid.UUID{}
 	if existing != nil {
-		authByHandle = existing.authByEndpointHandle
 		artifactByEnv = existing.artifactByEnv
 	}
 
@@ -1850,21 +1640,9 @@ func (s *MCPProxyService) buildMCPEndpointsForStorage(incoming []gwmodels.MCPPro
 	for _, incomingEndpoint := range incoming {
 		handle := strings.TrimSpace(incomingEndpoint.ID)
 		config := gwmodels.MCPEndpointConfig{
-			Resilience:   incomingEndpoint.Resilience,
-			Policies:     copyMCPPolicies(policiesFromPtr(incomingEndpoint.Policies)),
-			Capabilities: copyMCPCapabilities(incomingEndpoint.Capabilities),
-			SpecVersions: specVersionsFromPtr(incomingEndpoint.McpSpecVersions),
-			Security:     defaultMCPProxySecurity(incomingEndpoint.Security),
-		}
-		if incomingEndpoint.Upstream.Main != nil {
-			endpoint := *incomingEndpoint.Upstream.Main
-			endpoint.URL = strings.TrimSpace(endpoint.URL)
-			auth, err := s.prepareMCPUpstreamAuthForStorage(authByHandle[handle], incomingEndpoint.Upstream.Main.Auth)
-			if err != nil {
-				return nil, err
-			}
-			endpoint.Auth = auth
-			config.Upstream = &endpoint
+			Resilience: incomingEndpoint.Resilience,
+			Policies:   copyMCPPolicies(policiesFromPtr(incomingEndpoint.Policies)),
+			Security:   defaultMCPProxySecurity(incomingEndpoint.Security),
 		}
 
 		envArtifacts := make(map[string]uuid.UUID, len(incomingEndpoint.Environments))
@@ -1887,7 +1665,7 @@ func (s *MCPProxyService) buildMCPEndpointsForStorage(incoming []gwmodels.MCPPro
 			envArtifacts: envArtifacts,
 		})
 	}
-	return out, nil
+	return out
 }
 
 // pinExemptGateways returns a copy of endpoints in which every environment in exempt that names no gatewayId names
@@ -1962,12 +1740,6 @@ func applyRequestedGatewayUUIDs(proxy *gwmodels.MCPProxy, endpoints []gwmodels.M
 func (s *MCPProxyService) persistMCPEndpoints(ctx context.Context, tx *gorm.DB, proxyUUID uuid.UUID, proxyHandle, proxyVersion string, endpoints []storableMCPEndpoint, ouID string) error {
 	now := time.Now()
 	for _, endpoint := range endpoints {
-		if endpoint.config.Upstream != nil {
-			path := gwsecret.MCPEndpoint(proxyUUID, endpoint.handle)
-			if err := gwsecret.Seal(ctx, s.secrets.In(tx), ouID, path, endpoint.config.Upstream.Auth); err != nil {
-				return err
-			}
-		}
 		endpointUUID := uuid.New()
 		row := &gwmodels.MCPProxyEndpoint{
 			UUID:          endpointUUID,
@@ -2065,533 +1837,4 @@ func policiesFromPtr(policies *[]gwmodels.MCPPolicy) []gwmodels.MCPPolicy {
 		return nil
 	}
 	return *policies
-}
-
-func specVersionsFromPtr(versions *[]string) []string {
-	if versions == nil {
-		return nil
-	}
-	return slices.Clone(*versions)
-}
-
-func (s *MCPProxyService) fetchMCPServerInfo(ctx context.Context, endpointURL string, headerName string, headerValue string) (*gwmodels.MCPServerInfoFetchResponse, error) {
-	// discover MCP server with server/discover (MCP 2026-07-28 onwards).
-	// If server answers: pick the highest MCP version both sides support. 2026-07-28 or later
-	// needs no initialize. An earlier version, or none in common, still connects with initialize.
-	// Server refuses: before MCP 2026-07-28. Connect with initialize.
-	discoverResult, serverAnsweredDiscover, err := s.discoverMCPServer(ctx, endpointURL, headerName, headerValue)
-	if err != nil {
-		return nil, fmt.Errorf("failed to discover MCP server: %w", err)
-	}
-	if serverAnsweredDiscover {
-		protocolVersion := chooseMCPVersion(discoverResult.Result.SupportedVersions)
-		if !mcpVersionNeedsInitialize(protocolVersion) {
-			return s.fetchToolsPromptsAndResources(ctx, endpointURL, "", headerName, headerValue, protocolVersion,
-				discoverResult.Result.Meta.ServerInfo, discoverResult.Result.SupportedVersions)
-		}
-		// if the shared version is before 2026-07-28, or there is none, still needs initialize.
-	}
-
-	sessionID, agreedVersion, serverInfo, err := s.initializeMCPServer(ctx, endpointURL, headerName, headerValue)
-	if err != nil {
-		return nil, fmt.Errorf("failed to initialize MCP server: %w", err)
-	}
-
-	notifyReq := mcpJSONRPCRequest{
-		JSONRPC: mcpJSONRPCVersion,
-		Method:  mcpMethodInitialized,
-	}
-	if _, err := s.postJSONRPCWithSession(ctx, endpointURL, notifyReq, sessionID, headerName, headerValue); err != nil {
-		return nil, fmt.Errorf("failed to send notification: %w", err)
-	}
-
-	// The versions the server supports: the list from server/discover if the server answered it
-	// with one (wider than the one version initialize agrees on), otherwise the version initialize
-	// agreed on.
-	serverVersions := []string{agreedVersion}
-	if serverAnsweredDiscover && len(discoverResult.Result.SupportedVersions) > 0 {
-		serverVersions = discoverResult.Result.SupportedVersions
-	}
-
-	// Server before MCP 2026-07-28: list at the version initialize asked for. Each request
-	// carries the session ID that initialize gave us. mcpSpecVersionJune2025 here only selects
-	// that session path; agreedVersion would be wrong, because a server agreeing on 2026-07-28 or
-	// later would switch the requests to the path without a session.
-	return s.fetchToolsPromptsAndResources(ctx, endpointURL, sessionID, headerName, headerValue, mcpSpecVersionJune2025,
-		serverInfo, serverVersions)
-}
-
-// isMCPVersionDate reports whether a version is a real date, YYYY-MM-DD, which is how MCP numbers
-// its versions. The gateway parses versions the same way and rejects the deploy otherwise, so a
-// shape-only check would let "2025-13-45" through to a failed deploy.
-func isMCPVersionDate(version string) bool {
-	parsed, err := time.Parse(time.DateOnly, version)
-	return err == nil && parsed.Format(time.DateOnly) == version
-}
-
-// obtainValidMCPVersionsFromServer cleans the MCP versions an upstream MCP server reported (in
-// server/discover or initialize): it keeps only values shaped like an MCP version (a date,
-// YYYY-MM-DD) and quietly drops the rest. Returns nil, which leaves the supportedVersions field out of the response, when none
-// are left.
-// Versions an API caller sends are checked by validateMCPSpecVersionsInRequest instead.
-func obtainValidMCPVersionsFromServer(versions []string) *[]string {
-	kept := make([]string, 0, len(versions))
-	for _, version := range versions {
-		if isMCPVersionDate(version) {
-			kept = append(kept, version)
-		}
-	}
-	if len(kept) == 0 {
-		return nil
-	}
-	return &kept
-}
-
-// fetchToolsPromptsAndResources asks the server for its tools, prompts and resources, and builds
-// the response with them, the server's info and the MCP versions it supports.
-// protocolVersion decides how to send each request (see postJSONRPCForVersion). A failed list is
-// left out of the response, but running out of time fails the whole fetch, so a cut-off probe
-// is not reported as complete.
-func (s *MCPProxyService) fetchToolsPromptsAndResources(ctx context.Context, endpointURL string, sessionID string, headerName string, headerValue string, protocolVersion string, serverInfo map[string]interface{}, serverVersions []string) (*gwmodels.MCPServerInfoFetchResponse, error) {
-	resp := &gwmodels.MCPServerInfoFetchResponse{}
-	if serverInfo != nil {
-		resp.ServerInfo = &serverInfo
-	}
-	resp.SupportedVersions = obtainValidMCPVersionsFromServer(serverVersions)
-
-	if tools := s.fetchTools(ctx, endpointURL, sessionID, headerName, headerValue, protocolVersion); len(tools) > 0 {
-		resp.Tools = &tools
-	}
-	if prompts := s.fetchPrompts(ctx, endpointURL, sessionID, headerName, headerValue, protocolVersion); len(prompts) > 0 {
-		resp.Prompts = &prompts
-	}
-	if resources := s.fetchResources(ctx, endpointURL, sessionID, headerName, headerValue, protocolVersion); len(resources) > 0 {
-		resp.Resources = &resources
-	}
-
-	if err := ctx.Err(); err != nil {
-		// Only the deadline says the server was too slow; a cancel means the caller left.
-		if errors.Is(err, context.DeadlineExceeded) {
-			return nil, fmt.Errorf("%w: MCP server did not answer in time: %w", gwerr.ErrURLUnreachable, err)
-		}
-		return nil, err
-	}
-
-	return resp, nil
-}
-
-// postJSONRPCForVersion sends requests based on the MCP server's expected protocol version.
-//   - Before MCP 2026-07-28: the request carries the session ID taken from initialize, in the
-//     Mcp-Session-Id header.
-//   - MCP 2026-07-28 and later: no session. Instead the request carries the version and
-//     client info in params._meta, and the version and method in HTTP headers.
-func (s *MCPProxyService) postJSONRPCForVersion(ctx context.Context, endpointURL string, req mcpJSONRPCRequest, sessionID string, headerName string, headerValue string, protocolVersion string) ([]byte, error) {
-	if mcpVersionNeedsInitialize(protocolVersion) {
-		return s.postJSONRPCWithSession(ctx, endpointURL, req, sessionID, headerName, headerValue)
-	}
-
-	req.Params = map[string]interface{}{"_meta": buildRequestMeta(protocolVersion)}
-	body, _, err := s.postJSONRPC(ctx, endpointURL, req, "", headerName, headerValue, buildRequestHeaders(protocolVersion, req.Method))
-	return body, err
-}
-
-// mcpClientSupportedSpecVersions are the MCP spec versions Agent Manager's MCP client
-// supports when communicating with an MCP server.
-var mcpClientSupportedSpecVersions = []string{mcpSpecVersionJune2025, "2025-11-25", mcpSpecVersionJuly2026}
-
-// chooseMCPVersion picks the MCP version to communicate with a server in the highest version
-// that both the server and Agent Manager support. It returns "" when there is none, e.g. the
-// server's list is empty or has only versions Agent Manager doesn't support. Same rule as the
-// Go MCP SDK's client.
-func chooseMCPVersion(serverVersions []string) string {
-	chosen := ""
-	for _, version := range serverVersions {
-		// MCP versions are dates (YYYY-MM-DD), so the larger string is the later version.
-		if slices.Contains(mcpClientSupportedSpecVersions, version) && version > chosen {
-			chosen = version
-		}
-	}
-	return chosen
-}
-
-// mcpVersionNeedsInitialize reports whether an MCP version still uses the initialize handshake and
-// a session: every version before 2026-07-28.
-func mcpVersionNeedsInitialize(protocolVersion string) bool {
-	return protocolVersion < mcpSpecVersionJuly2026
-}
-
-// buildRequestMeta builds the params._meta that MCP 2026-07-28 requires on every request.
-func buildRequestMeta(protocolVersion string) map[string]interface{} {
-	return map[string]interface{}{
-		"io.modelcontextprotocol/protocolVersion":    protocolVersion,
-		"io.modelcontextprotocol/clientInfo":         map[string]string{"name": mcpClientName, "version": mcpClientVersion},
-		"io.modelcontextprotocol/clientCapabilities": map[string]interface{}{},
-	}
-}
-
-// buildRequestHeaders builds the HTTP headers MCP 2026-07-28 requires on every request: the version
-// and the method.
-func buildRequestHeaders(protocolVersion string, method string) map[string]string {
-	return map[string]string{
-		"MCP-Protocol-Version": protocolVersion,
-		"Mcp-Method":           method,
-	}
-}
-
-// discoverMCPServer sends server/discover, the first request in MCP 2026-07-28. There are three
-// outcomes:
-//   - The server answers with the MCP versions it supports: returns true.
-//   - The server refuses the method (see isServerDiscoverRefusal), so it is prior to
-//     MCP 2026-07-28: returns false and no error.
-//   - Any other error, e.g. 401, 403, 429, 5xx, unreachable, a 2xx body that isn't JSON-RPC, or a
-//     2026-07-28 error (see isMCPJuly2026Error) with any status: returns the error.
-func (s *MCPProxyService) discoverMCPServer(ctx context.Context, endpointURL string, headerName string, headerValue string) (mcpServerDiscoverResult, bool, error) {
-	discoverReq := mcpJSONRPCRequest{JSONRPC: mcpJSONRPCVersion, ID: 1, Method: mcpMethodServerDiscover}
-
-	var discoverResult mcpServerDiscoverResult
-	body, err := s.postJSONRPCForVersion(ctx, endpointURL, discoverReq, "", headerName, headerValue, mcpSpecVersionJuly2026)
-	if err != nil {
-		if isServerDiscoverRefusal(err) {
-			return discoverResult, false, nil
-		}
-		return discoverResult, false, err
-	}
-	if err := json.Unmarshal(body, &discoverResult); err != nil {
-		return discoverResult, false, fmt.Errorf("failed to parse server/discover response: %w, body: %s", err, string(body))
-	}
-	// HTTP 200 with a 2026-07-28 error, e.g. -32022 "Unsupported protocol version", comes from a
-	// new server that refused this request: report it, as with a 4xx, instead of trying initialize.
-	if isMCPJuly2026Error(discoverResult.Error) {
-		return discoverResult, false, fmt.Errorf("server/discover failed: %s (code %d)",
-			discoverResult.Error.Message, discoverResult.Error.Code)
-	}
-	// HTTP 200 with any other JSON-RPC error, e.g. -32601 "Method not found", is a refusal.
-	serverAnswered := discoverResult.Error == nil
-	return discoverResult, serverAnswered, nil
-}
-
-// isServerDiscoverRefusal reports whether a failed server/discover means "this server doesn't
-// support the method", so Agent Manager should try initialize instead.
-//
-//	401, 403, 429                       -> no: credentials or rate limit; initialize would also fail
-//	a 2026-07-28 error in the body      -> no: the server is new, e.g. it doesn't support client
-//	                                       version (-32022) or rejected its headers (-32020)
-//	other 4xx (e.g. 400, 404, 405)      -> yes: the server refused this request
-//	5xx with a JSON-RPC error body      -> yes: the server's MCP layer refused the method
-//	other 5xx                           -> no: the server is broken
-//	unreachable, timeout, too large     -> no
-func isServerDiscoverRefusal(err error) bool {
-	var statusErr *mcpHTTPStatusError
-	if !errors.As(err, &statusErr) {
-		return false
-	}
-	rpcErr := parseJSONRPCError(statusErr.Body)
-	switch {
-	case statusErr.StatusCode == http.StatusForbidden, statusErr.StatusCode == http.StatusTooManyRequests:
-		return false
-	case isMCPJuly2026Error(rpcErr):
-		return false
-	case statusErr.StatusCode >= 400 && statusErr.StatusCode < 500:
-		return true
-	case statusErr.StatusCode >= 500:
-		return rpcErr != nil
-	default:
-		return false
-	}
-}
-
-// initializeMCPServer runs the initialize handshake (MCP before 2026-07-28). It returns the session
-// ID, the MCP version the server agreed on, and the server's info.
-func (s *MCPProxyService) initializeMCPServer(ctx context.Context, endpointURL string, headerName string, headerValue string) (string, string, map[string]interface{}, error) {
-	initReq := mcpJSONRPCRequest{
-		JSONRPC: mcpJSONRPCVersion,
-		ID:      1,
-		Method:  mcpMethodInitialize,
-		Params: map[string]interface{}{
-			"protocolVersion": mcpSpecVersionJune2025,
-			"capabilities":    map[string]interface{}{"roots": map[string]bool{"listChanged": true}},
-			"clientInfo":      map[string]string{"name": mcpClientName, "version": mcpClientVersion},
-		},
-	}
-
-	body, headers, err := s.postJSONRPC(ctx, endpointURL, initReq, "", headerName, headerValue, nil)
-	if err != nil {
-		return "", "", nil, err
-	}
-
-	var initResult mcpInitializeResult
-	if err := json.Unmarshal(body, &initResult); err != nil {
-		return "", "", nil, fmt.Errorf("failed to parse initialize response: %w, body: %s", err, string(body))
-	}
-	if initResult.Error != nil {
-		return "", "", nil, fmt.Errorf("initialize request returned an error: %s", initResult.Error.Message)
-	}
-
-	return headers.Get(mcpSessionHeader), initResult.Result.ProtocolVersion, initResult.Result.ServerInfo, nil
-}
-
-func (s *MCPProxyService) fetchTools(ctx context.Context, endpointURL string, sessionID string, headerName string, headerValue string, protocolVersion string) []map[string]interface{} {
-	req := mcpJSONRPCRequest{JSONRPC: mcpJSONRPCVersion, ID: 2, Method: mcpMethodToolsList}
-	body, err := s.postJSONRPCForVersion(ctx, endpointURL, req, sessionID, headerName, headerValue, protocolVersion)
-	if err != nil {
-		s.logger.Warn("Failed to fetch MCP tools, continuing with available info", "error", err)
-		return nil
-	}
-	var result mcpToolsResult
-	if err := json.Unmarshal(body, &result); err != nil {
-		s.logger.Warn("Failed to parse MCP tools response, continuing with available info", "error", err)
-		return nil
-	}
-	if result.Error != nil {
-		s.logger.Warn("tools/list returned an error, continuing with available info", "error", result.Error.Message)
-		return nil
-	}
-	return result.Result.Tools
-}
-
-func (s *MCPProxyService) fetchPrompts(ctx context.Context, endpointURL string, sessionID string, headerName string, headerValue string, protocolVersion string) []map[string]interface{} {
-	req := mcpJSONRPCRequest{JSONRPC: mcpJSONRPCVersion, ID: 3, Method: mcpMethodPromptsList}
-	body, err := s.postJSONRPCForVersion(ctx, endpointURL, req, sessionID, headerName, headerValue, protocolVersion)
-	if err != nil {
-		s.logger.Warn("Failed to fetch MCP prompts, continuing with available info", "error", err)
-		return nil
-	}
-	var result mcpPromptsResult
-	if err := json.Unmarshal(body, &result); err != nil {
-		s.logger.Warn("Failed to parse MCP prompts response, continuing with available info", "error", err)
-		return nil
-	}
-	if result.Error != nil {
-		s.logger.Warn("prompts/list returned an error, continuing with available info", "error", result.Error.Message)
-		return nil
-	}
-	return result.Result.Prompts
-}
-
-func (s *MCPProxyService) fetchResources(ctx context.Context, endpointURL string, sessionID string, headerName string, headerValue string, protocolVersion string) []map[string]interface{} {
-	req := mcpJSONRPCRequest{JSONRPC: mcpJSONRPCVersion, ID: 4, Method: mcpMethodResourcesList}
-	body, err := s.postJSONRPCForVersion(ctx, endpointURL, req, sessionID, headerName, headerValue, protocolVersion)
-	if err != nil {
-		s.logger.Warn("Failed to fetch MCP resources, continuing with available info", "error", err)
-		return nil
-	}
-	var result mcpResourcesResult
-	if err := json.Unmarshal(body, &result); err != nil {
-		s.logger.Warn("Failed to parse MCP resources response, continuing with available info", "error", err)
-		return nil
-	}
-	if result.Error != nil {
-		s.logger.Warn("resources/list returned an error, continuing with available info", "error", result.Error.Message)
-		return nil
-	}
-	return result.Result.Resources
-}
-
-func (s *MCPProxyService) postJSONRPCWithSession(ctx context.Context, endpointURL string, payload interface{}, sessionID string, headerName string, headerValue string) ([]byte, error) {
-	body, _, err := s.postJSONRPC(ctx, endpointURL, payload, sessionID, headerName, headerValue, nil)
-	return body, err
-}
-
-func (s *MCPProxyService) postJSONRPC(ctx context.Context, endpointURL string, payload interface{}, sessionID string, headerName string, headerValue string, extraHeaders map[string]string) ([]byte, http.Header, error) {
-	data, err := json.Marshal(payload)
-	if err != nil {
-		return nil, nil, err
-	}
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpointURL, bytes.NewBuffer(data))
-	if err != nil {
-		return nil, nil, err
-	}
-	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("Accept", "application/json, text/event-stream")
-	setSafeHeader(httpReq.Header, headerName, headerValue)
-	for name, value := range extraHeaders {
-		httpReq.Header.Set(name, value)
-	}
-	if sessionID != "" {
-		httpReq.Header.Set(mcpSessionHeader, sessionID)
-	}
-
-	resp, err := s.client.Do(httpReq)
-	if err != nil {
-		if errors.Is(err, ssrf.ErrInvalidURL) {
-			return nil, nil, err
-		}
-		return nil, nil, fmt.Errorf("%w: failed to reach MCP server: %w", gwerr.ErrURLUnreachable, err)
-	}
-	defer func() {
-		if closeErr := resp.Body.Close(); closeErr != nil {
-			s.logger.Warn("Failed to close MCP server response body", "error", closeErr)
-		}
-	}()
-
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxMCPResponseBody+1))
-	if err != nil {
-		return nil, nil, fmt.Errorf("failed to read response body: %w", err)
-	}
-	if len(body) > maxMCPResponseBody {
-		return nil, nil, fmt.Errorf("%w: response body exceeds %d bytes", gwerr.ErrMCPResponseTooLarge, maxMCPResponseBody)
-	}
-	if resp.StatusCode == http.StatusUnauthorized {
-		return nil, nil, gwerr.ErrMCPServerUnauthorized
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, nil, &mcpHTTPStatusError{StatusCode: resp.StatusCode, Body: string(body)}
-	}
-	if isMCPEventStream(resp) {
-		data, err := parseMCPEventStream(body)
-		if err != nil {
-			return nil, nil, fmt.Errorf("failed to parse event stream: %w, body: %s", err, string(body))
-		}
-		body = data
-	}
-
-	return body, resp.Header, nil
-}
-
-func setSafeHeader(headers http.Header, headerName string, headerValue string) {
-	if strings.TrimSpace(headerName) == "" {
-		return
-	}
-	switch strings.ToLower(headerName) {
-	case strings.ToLower(mcpSessionHeader), "content-type", "accept":
-		return
-	default:
-		headers.Set(headerName, headerValue)
-	}
-}
-
-func parseMCPEventStream(body []byte) ([]byte, error) {
-	lines := bytes.Split(body, []byte("\n"))
-	var eventData bytes.Buffer
-	hasData := false
-	flushEvent := func() []byte {
-		if !hasData {
-			return nil
-		}
-		data := eventData.Bytes()
-		eventData.Reset()
-		hasData = false
-		if len(data) > 0 && !bytes.Equal(data, []byte("{}")) {
-			return data
-		}
-		return nil
-	}
-
-	for _, line := range lines {
-		line = bytes.TrimSpace(line)
-		if len(line) == 0 {
-			if data := flushEvent(); data != nil {
-				return data, nil
-			}
-			continue
-		}
-		data, ok := bytes.CutPrefix(line, []byte("data:"))
-		if !ok {
-			continue
-		}
-		data = bytes.TrimSpace(data)
-		if hasData {
-			eventData.WriteByte('\n')
-		}
-		eventData.Write(data)
-		hasData = true
-	}
-	if data := flushEvent(); data != nil {
-		return data, nil
-	}
-	return nil, errors.New("no data found in event stream")
-}
-
-func isMCPEventStream(resp *http.Response) bool {
-	return strings.Contains(resp.Header.Get("Content-Type"), "text/event-stream")
-}
-
-type mcpJSONRPCRequest struct {
-	JSONRPC string      `json:"jsonrpc"`
-	ID      int         `json:"id,omitempty"`
-	Method  string      `json:"method"`
-	Params  interface{} `json:"params,omitempty"`
-}
-
-// parseJSONRPCError returns the JSON-RPC error in a response body, or nil when the body isn't a
-// JSON-RPC error response.
-func parseJSONRPCError(body string) *mcpJSONRPCError {
-	var response struct {
-		Error *mcpJSONRPCError `json:"error"`
-	}
-	if json.Unmarshal([]byte(body), &response) != nil {
-		return nil
-	}
-	return response.Error
-}
-
-// isMCPJuly2026Error reports whether a JSON-RPC error has one of the codes that only servers on
-// MCP 2026-07-28 or later send (header mismatch, missing client capability, unsupported protocol
-// version).
-func isMCPJuly2026Error(rpcErr *mcpJSONRPCError) bool {
-	if rpcErr == nil {
-		return false
-	}
-	switch rpcErr.Code {
-	case mcpErrorHeaderMismatch, mcpErrorMissingRequiredClientCapability, mcpErrorUnsupportedProtocolVersion:
-		return true
-	default:
-		return false
-	}
-}
-
-// mcpHTTPStatusError is a non-2xx answer from an MCP server, other than 401 (which is
-// gwerr.ErrMCPServerUnauthorized). It keeps the status code so callers can decide what to do with it.
-type mcpHTTPStatusError struct {
-	StatusCode int
-	Body       string
-}
-
-func (e *mcpHTTPStatusError) Error() string {
-	return fmt.Sprintf("request failed with status %d: %s", e.StatusCode, e.Body)
-}
-
-type mcpJSONRPCError struct {
-	Code    int    `json:"code"`
-	Message string `json:"message"`
-}
-
-type mcpServerDiscoverResult struct {
-	Result struct {
-		SupportedVersions []string `json:"supportedVersions"`
-		Meta              struct {
-			ServerInfo map[string]interface{} `json:"io.modelcontextprotocol/serverInfo"`
-		} `json:"_meta"`
-	} `json:"result"`
-	Error *mcpJSONRPCError `json:"error"`
-}
-
-type mcpInitializeResult struct {
-	Result struct {
-		ProtocolVersion string                 `json:"protocolVersion"`
-		ServerInfo      map[string]interface{} `json:"serverInfo"`
-		Capabilities    map[string]interface{} `json:"capabilities"`
-	} `json:"result"`
-	Error *mcpJSONRPCError `json:"error"`
-}
-
-type mcpToolsResult struct {
-	Result struct {
-		Tools []map[string]interface{} `json:"tools"`
-	} `json:"result"`
-	Error *mcpJSONRPCError `json:"error"`
-}
-
-type mcpPromptsResult struct {
-	Result struct {
-		Prompts []map[string]interface{} `json:"prompts"`
-	} `json:"result"`
-	Error *mcpJSONRPCError `json:"error"`
-}
-
-type mcpResourcesResult struct {
-	Result struct {
-		Resources []map[string]interface{} `json:"resources"`
-	} `json:"result"`
-	Error *mcpJSONRPCError `json:"error"`
 }

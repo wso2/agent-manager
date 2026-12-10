@@ -36,6 +36,8 @@ import (
 
 // GatewayInternalAPIService handles internal gateway API operations
 type GatewayInternalAPIService struct {
+	// db finds the MCP server an MCP proxy's artifact fronts.
+	db               *gorm.DB
 	providerRepo     gwrepo.LLMProviderRepository
 	proxyRepo        gwrepo.LLMProxyRepository
 	deploymentRepo   gwrepo.DeploymentRepository
@@ -67,6 +69,7 @@ type DeploymentMetadata struct {
 
 // NewGatewayInternalAPIService creates a new gateway internal API service
 func NewGatewayInternalAPIService(
+	db *gorm.DB,
 	providerRepo gwrepo.LLMProviderRepository,
 	proxyRepo gwrepo.LLMProxyRepository,
 	deploymentRepo gwrepo.DeploymentRepository,
@@ -77,6 +80,7 @@ func NewGatewayInternalAPIService(
 	artifacts GatewayArtifacts,
 ) *GatewayInternalAPIService {
 	return &GatewayInternalAPIService{
+		db:               db,
 		artifacts:        artifacts,
 		providerRepo:     providerRepo,
 		proxyRepo:        proxyRepo,

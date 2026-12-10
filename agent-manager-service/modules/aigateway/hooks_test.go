@@ -19,6 +19,7 @@ package aigateway
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -98,6 +99,9 @@ func TestFinalizeHooksCoverEveryReference(t *testing.T) {
 		if slices.Contains(columns, "provider_id") {
 			assert.Contains(t, []string{"mod_ai_gateway_llm_providers", "mod_ai_gateway_llm_provider_teardowns", "mod_ai_gateway_llm_proxies"},
 				table, "%s names an LLM provider but the provider's delete hooks neither remove nor guard its rows", table)
+		}
+		if slices.Contains(columns, "mcp_server_id") {
+			assert.Equal(t, "mod_ai_gateway_mcp_proxies", table, "%s names an MCP server but the server's delete hooks do not guard its rows", table)
 		}
 		if slices.Contains(columns, "project_id") {
 			assert.True(t, slices.ContainsFunc(projectTables, func(p struct{ table, what string }) bool { return p.table == table }),
@@ -202,4 +206,69 @@ func TestFinalizeHooks(t *testing.T) {
 		assert.Zero(t, count(`SELECT COUNT(*) FROM mod_ai_gateway_gateway_environments WHERE environment_id = ?`, env), "its mappings go")
 		assert.EqualValues(t, 1, count(`SELECT COUNT(*) FROM mod_ai_gateway_gateways WHERE id = ?`, gateway), "the gateway stays")
 	})
+}
+
+// capturedHooks keeps the delete hooks a module registers, by resource and phase.
+type capturedHooks struct {
+	db    *gorm.DB
+	hooks map[string]modkit.HookFunc
+}
+
+func captureHooks(db *gorm.DB) *capturedHooks {
+	c := &capturedHooks{db: db, hooks: map[string]modkit.HookFunc{}}
+	module{}.DeleteHooks(c)
+	return c
+}
+
+func (c *capturedHooks) OnDelete(resource string, phase modkit.Phase, h modkit.HookFunc) {
+	c.hooks[resource+"/"+string(phase)] = h
+}
+func (c *capturedHooks) DB() *gorm.DB            { return c.db }
+func (c *capturedHooks) Secrets() modkit.Secrets { return gwtest.NewSecrets() }
+func (c *capturedHooks) Logger() *slog.Logger    { return slog.Default() }
+
+// An MCP server that MCP proxies front is not deleted. Validate refuses, naming the proxies; a proxy created after
+// Validate passed is found by Finalize in the delete's transaction, whose refusal rolls the delete back.
+func TestMCPServerDeleteHooksRefuseWhileProxiesFrontIt(t *testing.T) {
+	g := migrated(t)
+	ctx := context.Background()
+	id := func() string { return uuid.Must(uuid.NewV7()).String() }
+	now := time.Now().UTC()
+	exec := func(sql string, args ...any) { require.NoError(t, g.Exec(sql, args...).Error) }
+	org, server, proxy := id(), id(), id()
+	exec(`INSERT INTO mcp_servers (id, org_id, handle, display_name, url, created_at, updated_at)
+		VALUES (?, ?, 'weather', 'Weather', 'https://mcp.example.com/mcp', ?, ?)`, server, org, now, now)
+	hooks := captureHooks(g)
+	validate := hooks.hooks[modkit.ResourceMCPServer+"/"+string(modkit.Validate)]
+	finalize := hooks.hooks[modkit.ResourceMCPServer+"/"+string(modkit.Finalize)]
+	require.NotNil(t, validate, "a Validate hook on MCP servers")
+	require.NotNil(t, finalize, "a Finalize hook on MCP servers")
+	req := modkit.HookRequest{Action: modkit.ActionDelete, OrgID: org, ID: server, Object: map[string]any{"handle": "weather"}}
+
+	require.NoError(t, validate(ctx, req), "no proxy fronts it yet")
+	// A proxy fronting the server is created before the delete's transaction.
+	exec(`INSERT INTO mod_ai_gateway_artifacts (id, org_id, kind, handle, name, version, in_catalog, created_at, updated_at)
+		VALUES (?, ?, 'McpProxy', 'weather-proxy', 'weather-proxy', 'v1.0', ?, ?, ?)`, proxy, org, true, now, now)
+	exec(`INSERT INTO mod_ai_gateway_mcp_proxies (id, org_id, mcp_server_id, status, configuration) VALUES (?, ?, ?, 'CREATED', '{}')`,
+		proxy, org, server)
+
+	err := g.Transaction(func(tx *gorm.DB) error {
+		req.Tx = tx
+		if err := finalize(ctx, req); err != nil {
+			return err
+		}
+		return tx.Exec(`DELETE FROM mcp_servers WHERE id = ?`, server).Error
+	})
+	var refused *modkit.Error
+	require.True(t, errors.As(err, &refused), "%v", err)
+	assert.Equal(t, http.StatusConflict, refused.Status)
+	assert.Contains(t, refused.Message, `MCP server "weather" is fronted by 1 MCP proxy(ies): weather-proxy`)
+	var left int64
+	require.NoError(t, g.Raw(`SELECT COUNT(*) FROM mcp_servers WHERE id = ?`, server).Scan(&left).Error)
+	assert.EqualValues(t, 1, left, "the delete is rolled back")
+
+	req.Tx = nil
+	err = validate(ctx, req)
+	require.True(t, errors.As(err, &refused), "%v", err)
+	assert.Contains(t, refused.Message, "weather-proxy")
 }

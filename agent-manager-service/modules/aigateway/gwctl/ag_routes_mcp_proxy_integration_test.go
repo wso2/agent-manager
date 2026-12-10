@@ -36,6 +36,7 @@ import (
 func TestAGRoutesMCPProxyLifecycle(t *testing.T) {
 	a, gw := agSetup(t)
 	gatewayID := agGatewayIn(t, a, a.defaultEnv().String())
+	agCreateServer(t, a, "weather")
 
 	created := expectInto[apiv1.McpProxyDocument](t,
 		a.do(http.MethodPost, "/mcp-proxies", agMCPProxyBody("weather", gatewayID)), http.StatusCreated)
@@ -46,7 +47,8 @@ func TestAGRoutesMCPProxyLifecycle(t *testing.T) {
 	require.NotNil(t, created.Spec.InCatalog)
 	assert.True(t, *created.Spec.InCatalog)
 	require.Len(t, created.Spec.Endpoints, 1)
-	assert.Equal(t, agPublicURL, *created.Spec.Endpoints[0].Upstream.Main.Url)
+	require.NotNil(t, created.Spec.McpServer)
+	assert.Equal(t, "weather", *created.Spec.McpServer, "the proxy names the server it fronts")
 	require.NotNil(t, created.Spec.Endpoints[0].Security, "the default security is applied")
 	assert.True(t, *created.Spec.Endpoints[0].Security.ApiKey.Enabled)
 
@@ -74,6 +76,7 @@ func TestAGRoutesMCPProxyLifecycle(t *testing.T) {
 	row := items[0].(map[string]any)
 	assert.Equal(t, "weather", row["metadata"].(map[string]any)["name"])
 	assert.Equal(t, "MCP weather", row["spec"].(map[string]any)["displayName"])
+	assert.Equal(t, "weather", row["spec"].(map[string]any)["mcpServer"])
 	assert.NotContains(t, row["spec"], "endpoints", "a list row leaves the heavy block out")
 
 	update := agMCPProxyBody("weather", gatewayID)
@@ -99,6 +102,7 @@ func TestAGRoutesMCPProxyMovesAnEndpointBetweenGateways(t *testing.T) {
 	first := agGatewayIn(t, a, a.defaultEnv().String())
 	secondGateway := gwtest.GatewayIn(t, a.db, a.org, gwmodels.GatewayRoleEgress, a.defaultEnv())
 	second := secondGateway.Name
+	agCreateServer(t, a, "mover")
 	expect(t, a.do(http.MethodPost, "/mcp-proxies", agMCPProxyBody("mover", first)), http.StatusCreated)
 
 	rec := a.do(http.MethodPut, "/mcp-proxies/mover", agMCPProxyBody("mover", second))
@@ -118,6 +122,7 @@ func TestAGRoutesMCPProxyMovesAnEndpointBetweenGateways(t *testing.T) {
 	require.Len(t, moved.Status.Gateways, 1)
 	assert.Equal(t, secondGateway.UUID.String(), moved.Status.Gateways[0].GatewayId)
 
+	agCreateServer(t, a, "unplaced")
 	rec = a.do(http.MethodPost, "/mcp-proxies", agMCPProxyBody("unplaced"))
 	require.Equal(t, http.StatusBadRequest, rec.Code, "a create places every endpoint: %s", rec.Body.String())
 }
@@ -128,6 +133,12 @@ func TestAGRoutesMCPProxyCreateRejectsBadRequests(t *testing.T) {
 	a, _ := agSetup(t)
 	gatewayID := agGatewayIn(t, a, a.defaultEnv().String())
 	agCreateMCPProxy(t, a, "taken")
+	agCreateServer(t, a, "fresh")
+	withSpec := func(mutate func(spec map[string]any)) map[string]any {
+		body := agMCPProxyBody("fresh", gatewayID)
+		mutate(body["spec"].(map[string]any))
+		return body
+	}
 
 	withEndpoint := func(mutate func(ep map[string]any)) map[string]any {
 		body := agMCPProxyBody("fresh", gatewayID)
@@ -148,7 +159,8 @@ func TestAGRoutesMCPProxyCreateRejectsBadRequests(t *testing.T) {
 			"metadata": map[string]any{"name": "fresh"},
 			"spec":     map[string]any{"displayName": "n", "version": "v1"},
 		}, http.StatusBadRequest, "Bad request", "at least one endpoint"},
-		{"no upstream url", withEndpoint(func(ep map[string]any) { ep["upstream"] = map[string]any{} }), http.StatusBadRequest, "Bad request", "missing an upstream url"},
+		{"no MCP server", withSpec(func(spec map[string]any) { delete(spec, "mcpServer") }), http.StatusBadRequest, "Bad request", "spec.mcpServer is required"},
+		{"unknown MCP server", withSpec(func(spec map[string]any) { spec["mcpServer"] = "ghost" }), http.StatusBadRequest, "Bad request", `MCP server "ghost" not found`},
 		{"no gateways", withEndpoint(func(ep map[string]any) { delete(ep, "gateways") }), http.StatusBadRequest, "Bad request", "at least one gateway"},
 		{
 			"gateway named by UUID", withEndpoint(func(ep map[string]any) { ep["gateways"] = []any{"6f1c2f64-3f7e-4a52-9c1d-0b7a8e2d4c99"} }),
@@ -188,6 +200,7 @@ func TestAGRoutesMCPProxyMissingAndForbidden(t *testing.T) {
 	a, _ := agSetup(t)
 	gatewayID := agGatewayIn(t, a, a.defaultEnv().String())
 
+	agCreateServer(t, a, "ghost")
 	rec := a.do(http.MethodPut, "/mcp-proxies/ghost", agMCPProxyBody("ghost", gatewayID))
 	require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
 	assert.Equal(t, "MCP proxy not found", errorMessage(t, rec))
@@ -205,7 +218,6 @@ func TestAGRoutesMCPProxyMissingAndForbidden(t *testing.T) {
 		{http.MethodPost, "/mcp-proxies"},
 		{http.MethodPut, "/mcp-proxies/ghost"},
 		{http.MethodDelete, "/mcp-proxies/ghost"},
-		{http.MethodPost, "/mcp-proxies/fetch-server-info"},
 	} {
 		rec := a.do(r.method, r.path, agMCPProxyBody("ghost", gatewayID), readOnly)
 		assert.Equal(t, http.StatusForbidden, rec.Code, "%s %s: %s", r.method, r.path, rec.Body.String())
@@ -262,31 +274,10 @@ func TestAGRoutesMCPProxyDeleteRefusedWhileBound(t *testing.T) {
 	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
 }
 
-// TestAGRoutesMCPProxyPoliciesAndProbe pins the policy listing of a gateway
-// that has reported no policies, and the probe's refusals of URLs it must not
-// call.
-func TestAGRoutesMCPProxyPoliciesAndProbe(t *testing.T) {
+// TestAGRoutesMCPProxyPolicies pins the policy listing of a gateway that has reported no policies.
+func TestAGRoutesMCPProxyPolicies(t *testing.T) {
 	a, _ := agSetup(t)
 
 	policies := expect(t, a.do(http.MethodGet, "/mcp-proxies/policies", nil), http.StatusOK)
 	assert.EqualValues(t, 0, policies["count"])
-
-	tests := []struct {
-		name    string
-		body    any
-		message string
-	}{
-		{"malformed json", "{", "Invalid request body"},
-		{"no url", map[string]any{}, "Bad request"},
-		{"refresh by proxy id", map[string]any{"url": agPublicURL, "proxyId": "p"}, "Bad request"},
-		{"loopback url", map[string]any{"url": "http://127.0.0.1:9/mcp"}, "Bad request"},
-		{"not a url", map[string]any{"url": "ftp://example"}, "Bad request"},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			rec := a.do(http.MethodPost, "/mcp-proxies/fetch-server-info", tc.body)
-			require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
-			assert.Equal(t, tc.message, errorMessage(t, rec))
-		})
-	}
 }

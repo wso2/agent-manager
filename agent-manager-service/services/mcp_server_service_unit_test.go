@@ -77,6 +77,8 @@ func TestMCPServerCreateRefusesAnInvalidServer(t *testing.T) {
 			in.Upstream.Auth.Header = ""
 		},
 		"bad spec version": func(in *repositories.MCPServerInput) { in.SpecVersions = []string{"2025-13-45"} },
+		// The credential goes with the auth block; an empty value removes nothing.
+		"api-key, empty value": func(in *repositories.MCPServerInput) { in.Upstream.Auth.Value = ptr(" ") },
 	} {
 		t.Run(name, func(t *testing.T) {
 			in := validServer()

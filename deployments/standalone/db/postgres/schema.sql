@@ -645,6 +645,7 @@ CREATE TABLE mod_ai_gateway_mcp_proxies (
     id UUID NOT NULL,
     org_id UUID NOT NULL,
     project_id UUID,
+    mcp_server_id UUID,
     description TEXT,
     status VARCHAR(20) NOT NULL,
     configuration JSONB NOT NULL,
@@ -654,6 +655,7 @@ CREATE TABLE mod_ai_gateway_mcp_proxies (
     CONSTRAINT fk_mod_ai_gateway_mcp_proxies_org_id_id FOREIGN KEY (org_id, id) REFERENCES mod_ai_gateway_artifacts (org_id, id) ON DELETE CASCADE
 );
 CREATE INDEX idx_mod_ai_gateway_mcp_proxies_org_id_project_id ON mod_ai_gateway_mcp_proxies (org_id, project_id);
+CREATE INDEX idx_mod_ai_gateway_mcp_proxies_org_id_mcp_server_id ON mod_ai_gateway_mcp_proxies (org_id, mcp_server_id);
 CREATE TABLE mod_ai_gateway_mcp_proxy_mappings (
     id UUID NOT NULL,
     org_id UUID NOT NULL,
@@ -978,7 +980,7 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
     PRIMARY KEY (component, version)
 );
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('core', '001_baseline', 'b78508db68a441eeeb278497fce5df6211516d8aa852256f805f0024ade6177b', CURRENT_TIMESTAMP);
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', 'fd75a6c0812bde6273436b8a44a917bff47b53376ca812a4216fe48d4017e903', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', '22235500434a9187e993b578d9213ba06e5322ba3b56c06aba376bb38e20b05b', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', 'c8efe4448c8fbacbf0d3104fb39114d768b4a3fb38f5779d956ece8535eef9b1', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', 'fb8e6b30574a217b56f01a675c2eb57408f8614ddefe4c2517a2492fa1deb649', CURRENT_TIMESTAMP);
 

@@ -26,6 +26,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo/gwrepomocks"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
@@ -55,6 +56,7 @@ func newAgentPlacementFixture(t *testing.T) *agentPlacementFixture {
 	}
 	f.managed.OUID, f.selfHosted.OUID = "org1", "org1"
 	f.svc = &MCPProxyService{
+		coreAPI:     mcpServerCore(modkit.MCPServer{ID: uuid.NewString(), Handle: "weather", Upstream: modkit.Upstream{URL: publicMCPUpstream}}),
 		gatewayRepo: gatewayFixtureRepo(t, testMCPEnvUUID, []*gwmodels.Gateway{f.managed, f.selfHosted}),
 		repo: &gwrepomocks.MCPProxyRepositoryMock{
 			GetByHandleFunc: func(context.Context, string, string) (*gwmodels.MCPProxy, error) { return f.proxy, nil },
@@ -117,14 +119,15 @@ func (f *agentPlacementFixture) agentReferences() {
 }
 
 func (f *agentPlacementFixture) place(gatewayID string, existing map[string]uuid.UUID) error {
-	_, err := f.svc.validateMCPEndpointPlacement(context.Background(), "org1", f.proxy.UUID,
+	_, err := f.svc.validateMCPEndpointPlacement(context.Background(), "org1", f.proxy.UUID, publicMCPUpstream,
 		[]gwmodels.MCPProxyEndpointDTO{endpointBoundToGateway(gatewayID)}, existing)
 	return err
 }
 
 func (f *agentPlacementFixture) update(gatewayID string) error {
 	_, err := f.svc.Update(context.Background(), "org1", f.proxy.Handle, &gwmodels.MCPProxyDTO{
-		Name: "Weather", Version: "v1.0", Endpoints: []gwmodels.MCPProxyEndpointDTO{endpointOnGateways(gatewayID)},
+		Name: "Weather", Version: "v1.0", McpServer: strPtr("weather"),
+		Endpoints: []gwmodels.MCPProxyEndpointDTO{endpointOnGateways(gatewayID)},
 	})
 	return err
 }
@@ -194,7 +197,7 @@ func TestValidateMCPEndpointPlacement_AgentReferences(t *testing.T) {
 		f := newAgentPlacementFixture(t)
 		f.svc.envMCPMappingRepo = nil
 		f.svc.agentConfigRepo = nil
-		_, err := f.svc.validateMCPEndpointPlacement(context.Background(), "org1", uuid.Nil,
+		_, err := f.svc.validateMCPEndpointPlacement(context.Background(), "org1", uuid.Nil, publicMCPUpstream,
 			[]gwmodels.MCPProxyEndpointDTO{endpointBoundToGateway(f.selfHosted.UUID.String())}, nil)
 		require.NoError(t, err)
 	})

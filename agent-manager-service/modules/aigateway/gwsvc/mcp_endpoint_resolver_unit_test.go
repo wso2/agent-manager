@@ -120,13 +120,13 @@ func TestMCPProxySecurityForEnv_FromEndpointBinding(t *testing.T) {
 	assert.Nil(t, mcpProxySecurityForEnv(proxy, uuid.New().String()))
 }
 
-// buildAgentMCPConfigProxy flattens the endpoint bound to the mapping's environment into
-// the flat deployable proxy; with no matching endpoint the upstream stays empty.
+// buildAgentMCPConfigProxy flattens the gateway settings of the endpoint bound to the mapping's environment into
+// the flat proxy the agent's URL is built from; it carries no upstream, which is the MCP server's.
 func TestBuildAgentMCPConfigProxy_FlattensBoundEndpoint(t *testing.T) {
 	env := uuid.New()
 	mappingArtifact := uuid.New()
-	upstream := "https://tools.example.com/mcp"
 	ctxPath := "/shared"
+	security := &gwmodels.SecurityConfig{Enabled: boolPtr(true)}
 
 	source := &gwmodels.MCPProxy{
 		UUID:   uuid.New(),
@@ -137,10 +137,8 @@ func TestBuildAgentMCPConfigProxy_FlattensBoundEndpoint(t *testing.T) {
 		},
 		Endpoints: []gwmodels.MCPProxyEndpoint{
 			{
-				Handle: "primary",
-				Configuration: gwmodels.MCPEndpointConfig{
-					Upstream: &gwmodels.UpstreamEndpoint{URL: upstream},
-				},
+				Handle:        "primary",
+				Configuration: gwmodels.MCPEndpointConfig{Security: security},
 				Environments: []gwmodels.MCPProxyEndpointEnvironment{
 					{EnvironmentUUID: env, ArtifactUUID: uuid.New()},
 				},
@@ -154,19 +152,8 @@ func TestBuildAgentMCPConfigProxy_FlattensBoundEndpoint(t *testing.T) {
 	}
 
 	out := buildAgentMCPConfigProxy(&gwmodels.AgentConfiguration{}, mapping, source, "dev", "org", "handle")
-	require.NotNil(t, out.Configuration.Upstream.Main)
-	assert.Equal(t, upstream, out.Configuration.Upstream.Main.URL)
+	assert.Same(t, security, out.Configuration.Security)
+	assert.Nil(t, out.Configuration.Upstream.Main)
 	assert.Equal(t, mappingArtifact, out.UUID)
 	assert.Equal(t, "v1.0", out.Version)
-}
-
-func TestBuildAgentMCPConfigProxy_NoEndpointLeavesUpstreamEmpty(t *testing.T) {
-	source := &gwmodels.MCPProxy{UUID: uuid.New(), Configuration: gwmodels.MCPProxyConfig{Version: "v1.0"}}
-	mapping := &gwmodels.EnvAgentMCPMapping{
-		EnvironmentUUID: uuid.New(),
-		MCPProxyUUID:    source.UUID,
-		ArtifactUUID:    uuid.New(),
-	}
-	out := buildAgentMCPConfigProxy(&gwmodels.AgentConfiguration{}, mapping, source, "dev", "org", "handle")
-	assert.Nil(t, out.Configuration.Upstream.Main)
 }

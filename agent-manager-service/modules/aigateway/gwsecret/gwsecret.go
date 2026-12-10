@@ -23,8 +23,6 @@ package gwsecret
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"sync/atomic"
@@ -39,14 +37,6 @@ import (
 // Paths of the upstream credential of each kind of row.
 func LLMProxy(id uuid.UUID) string { return "llm-proxies/" + id.String() + "/upstream-auth" }
 func A2AProxy(id uuid.UUID) string { return "a2a-proxies/" + id.String() + "/upstream-auth" }
-
-// MCPEndpoint is the path of an MCP proxy endpoint's upstream credential. An
-// update re-creates the proxy's endpoints, so the path names the endpoint by
-// its handle (hashed: handles are free text) rather than its row id.
-func MCPEndpoint(proxyID uuid.UUID, handle string) string {
-	sum := sha256.Sum256([]byte(handle))
-	return "mcp-proxies/" + proxyID.String() + "/endpoints/" + hex.EncodeToString(sum[:16]) + "/upstream-auth"
-}
 
 var errNoStore = errors.New("ai-gateway: the secret store is not available before the module is activated")
 

@@ -20,15 +20,14 @@ import (
 	"context"
 	"sync"
 
-	"gorm.io/gorm"
-
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"gorm.io/gorm"
 )
 
 // Core is a modkit.CoreAPI for unit tests. Each lookup calls its func, which
 // panics when unset; EnsureOrg succeeds unless EnsureOrgFunc is set. The LLM
-// provider reads answer from the providers AddLLMProvider gave it. The other
-// methods panic.
+// provider and MCP server reads answer from the providers AddLLMProvider and
+// the servers AddMCPServer gave it. The other methods panic.
 type Core struct {
 	GetAgentFunc         func(ctx context.Context, orgID, projectName, agentName string) (*modkit.Agent, error)
 	GetProjectFunc       func(ctx context.Context, orgID, projectName string) (*modkit.Project, error)
@@ -40,7 +39,44 @@ type Core struct {
 
 	mu          sync.Mutex
 	providers   map[string][]modkit.LLMProvider // by organization
+	servers     map[string][]modkit.MCPServer   // by organization
 	credentials map[modkit.CredentialRef]string
+}
+
+// AddMCPServer gives the core the organization's MCP server s, replacing one
+// with its id, and credential as the value of its credential when not empty.
+func (c *Core) AddMCPServer(orgID string, s modkit.MCPServer, credential string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.servers == nil {
+		c.servers = map[string][]modkit.MCPServer{}
+	}
+	if c.credentials == nil {
+		c.credentials = map[modkit.CredentialRef]string{}
+	}
+	if credential != "" {
+		s.Upstream.Credential = modkit.CredentialRef{OrgID: orgID, Kind: modkit.ResourceMCPServer, ID: s.ID}
+		c.credentials[s.Upstream.Credential] = credential
+	}
+	list := c.servers[orgID]
+	for i := range list {
+		if list[i].ID == s.ID {
+			list[i] = s
+			return
+		}
+	}
+	c.servers[orgID] = append(list, s)
+}
+
+func (c *Core) findMCPServer(orgID string, match func(modkit.MCPServer) bool) (modkit.MCPServer, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, s := range c.servers[orgID] {
+		if match(s) {
+			return s, nil
+		}
+	}
+	return modkit.MCPServer{}, modkit.ErrNotFound
 }
 
 // AddLLMProvider gives the core the organization's provider p, replacing one
@@ -51,6 +87,8 @@ func (c *Core) AddLLMProvider(orgID string, p modkit.LLMProvider, credential str
 	defer c.mu.Unlock()
 	if c.providers == nil {
 		c.providers = map[string][]modkit.LLMProvider{}
+	}
+	if c.credentials == nil {
 		c.credentials = map[modkit.CredentialRef]string{}
 	}
 	if credential != "" && p.Main != nil {
@@ -165,16 +203,18 @@ func (c *Core) ListLLMProviders(_ context.Context, orgID string) ([]modkit.LLMPr
 	return append([]modkit.LLMProvider{}, c.providers[orgID]...), nil
 }
 
-func (c *Core) GetMCPServer(context.Context, string, string) (modkit.MCPServer, error) {
-	panic("gwtest.Core: GetMCPServer")
+func (c *Core) GetMCPServer(_ context.Context, orgID, handle string) (modkit.MCPServer, error) {
+	return c.findMCPServer(orgID, func(s modkit.MCPServer) bool { return s.Handle == handle })
 }
 
-func (c *Core) GetMCPServerByID(context.Context, string, string) (modkit.MCPServer, error) {
-	panic("gwtest.Core: GetMCPServerByID")
+func (c *Core) GetMCPServerByID(_ context.Context, orgID, id string) (modkit.MCPServer, error) {
+	return c.findMCPServer(orgID, func(s modkit.MCPServer) bool { return s.ID == id })
 }
 
-func (c *Core) ListMCPServers(context.Context, string) ([]modkit.MCPServer, error) {
-	panic("gwtest.Core: ListMCPServers")
+func (c *Core) ListMCPServers(_ context.Context, orgID string) ([]modkit.MCPServer, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]modkit.MCPServer{}, c.servers[orgID]...), nil
 }
 
 func (c *Core) ReadCredential(_ context.Context, ref modkit.CredentialRef) (string, error) {
@@ -202,10 +242,11 @@ func Merge(cur modkit.CoreAPI, next *Core) *Core {
 	m := Core{
 		GetAgentFunc: next.GetAgentFunc, GetProjectFunc: next.GetProjectFunc, GetEnvironmentFunc: next.GetEnvironmentFunc,
 		ListEnvironmentsFunc: next.ListEnvironmentsFunc, EnsureOrgFunc: next.EnsureOrgFunc,
-		GetLLMProviderTemplateFunc: next.GetLLMProviderTemplateFunc, providers: next.providers, credentials: next.credentials,
+		GetLLMProviderTemplateFunc: next.GetLLMProviderTemplateFunc, providers: next.providers, servers: next.servers,
+		credentials: next.credentials,
 	}
-	if m.providers == nil {
-		m.providers, m.credentials = c.providers, c.credentials
+	if m.providers == nil && m.servers == nil {
+		m.providers, m.servers, m.credentials = c.providers, c.servers, c.credentials
 	}
 	if m.GetAgentFunc == nil {
 		m.GetAgentFunc = c.GetAgentFunc

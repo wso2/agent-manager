@@ -50,7 +50,6 @@ var routeOptions = map[string][]modkit.RouteOption{
 	"POST /mcp-proxies":                                  {modkit.Audit("mcp_proxy:create")},
 	"PUT /mcp-proxies/{proxyId}":                         {modkit.Audit("mcp_proxy:update")},
 	"DELETE /mcp-proxies/{proxyId}":                      {modkit.Audit("mcp_proxy:delete")},
-	"POST /mcp-proxies/fetch-server-info":                {modkit.Audit("mcp_proxy:fetch_server_info")},
 	"POST /mcp-proxies/{proxyId}/scopes":                 {modkit.Audit("scope:create")},
 	"PUT /mcp-proxies/{proxyId}/scopes/{scopeAction}":    {modkit.Audit("scope:update")},
 	"DELETE /mcp-proxies/{proxyId}/scopes/{scopeAction}": {modkit.Audit("scope:delete")},

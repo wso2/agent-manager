@@ -77,9 +77,3 @@ func TestStoreRefusesUntilActivated(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "v", got)
 }
-
-func TestMCPEndpointPathsDifferByHandle(t *testing.T) {
-	id := uuid.New()
-	assert.NotEqual(t, gwsecret.MCPEndpoint(id, "a"), gwsecret.MCPEndpoint(id, "b"))
-	assert.NotContains(t, gwsecret.MCPEndpoint(id, "a/../b"), "..", "free-text handles are hashed")
-}

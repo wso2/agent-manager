@@ -39,7 +39,7 @@ func Initialize(db *gorm.DB, logger *slog.Logger, coreAPI modkit.CoreAPI, settin
 	llmProxyKind := gwsvc.NewLLMProxyKind(db, coreAPI, gatewayRepository, deploymentRepository)
 	subscriptionPlans := gwsvc.NewSubscriptionPlans()
 	gatewayEventsService := gwsvc.NewGatewayEventsService(eventHub)
-	mcpProxyKind := gwsvc.NewMCPProxyKind(db, gatewayRepository, deploymentRepository, subscriptionPlans, gatewayEventsService)
+	mcpProxyKind := gwsvc.NewMCPProxyKind(db, coreAPI, gatewayRepository, deploymentRepository, subscriptionPlans, gatewayEventsService)
 	txRunner := ProvideTxRunner(db)
 	platformAgentExposureRepository := ProvidePlatformAgentExposureRepository(db)
 	platformAgentExposures := gwsvc.NewPlatformAgentExposures(platformAgentExposureRepository, gatewayRepository, coreAPI)
@@ -59,7 +59,7 @@ func Initialize(db *gorm.DB, logger *slog.Logger, coreAPI modkit.CoreAPI, settin
 	envAgentMCPMappingRepository := gwrepo.NewEnvAgentMCPMappingRepository(db)
 	agentEnvConfigVariableRepository := gwrepo.NewAgentEnvConfigVariableRepository(db, coreAPI)
 	llmProviderRepository := ProvideLLMProviderRepository(db, coreAPI)
-	mcpProxyRepository := ProvideMCPProxyRepository(db, coreAPI, store)
+	mcpProxyRepository := ProvideMCPProxyRepository(db, coreAPI)
 	llmProxyRepository := ProvideLLMProxyRepository(db, store)
 	llmProxyService := gwsvc.NewLLMProxyService(llmProxyRepository, llmProviderRepository)
 	mcpProxyEndpointRepository := gwrepo.NewMCPProxyEndpointRepository(db)
@@ -98,7 +98,7 @@ func Initialize(db *gorm.DB, logger *slog.Logger, coreAPI modkit.CoreAPI, settin
 	mcpProxyController := gwctl.NewMCPProxyController(mcpProxyService, agentConfigurationService, coreAPI)
 	deploymentAckHandler := ProvideDeploymentAckHandler(deploymentRepository, core)
 	webSocketController := ProvideWebSocketController(manager, eventHub, platformGatewayService, deploymentAckHandler, settings)
-	gatewayInternalAPIService := gwsvc.NewGatewayInternalAPIService(llmProviderRepository, llmProxyRepository, deploymentRepository, artifactRepository, gatewayRepository, coreAPI, store, core)
+	gatewayInternalAPIService := gwsvc.NewGatewayInternalAPIService(db, llmProviderRepository, llmProxyRepository, deploymentRepository, artifactRepository, gatewayRepository, coreAPI, store, core)
 	subscriptionArtifacts := gwsvc.NewSubscriptionArtifacts(db)
 	gatewayInternalController := gwctl.NewGatewayInternalController(platformGatewayService, gatewayInternalAPIService, apiKeyRepository, aiApplicationRepository, subscriptionPlans, subscriptionArtifacts)
 	catalogRepository := ProvideCatalogRepository(db)
@@ -289,8 +289,8 @@ func ProvideLLMProxyRepository(db *gorm.DB, secrets modkit.Secrets) gwrepo.LLMPr
 	return gwrepo.NewLLMProxyRepo(db, secrets)
 }
 
-func ProvideMCPProxyRepository(db *gorm.DB, core modkit.CoreAPI, secrets modkit.Secrets) gwrepo.MCPProxyRepository {
-	return gwrepo.NewMCPProxyRepo(db, core, secrets)
+func ProvideMCPProxyRepository(db *gorm.DB, core modkit.CoreAPI) gwrepo.MCPProxyRepository {
+	return gwrepo.NewMCPProxyRepo(db, core)
 }
 
 func ProvideDeploymentRepository(db *gorm.DB) gwrepo.DeploymentRepository {

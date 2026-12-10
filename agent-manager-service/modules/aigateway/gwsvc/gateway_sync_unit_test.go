@@ -57,7 +57,7 @@ func TestListGatewayDeploymentsNamesEachArtifactAsTheGatewayStoresIt(t *testing.
 			return []gwmodels.GatewaySyncRow{provider, proxy, mapping, mcpProxy, agent, restAPI}, nil
 		},
 	}
-	svc := newGatewayInternalServiceWithDeployments(repo)
+	svc := newGatewayInternalServiceWithDeployments(t, repo)
 
 	got, err := svc.ListGatewayDeployments(context.Background(), "ou-1", "gw-1")
 	require.NoError(t, err)
@@ -106,7 +106,7 @@ func TestGatewaySyncRoutesAskTheKinds(t *testing.T) {
 			return []gwmodels.GatewaySyncRow{row}, nil
 		},
 	}
-	svc := NewGatewayInternalAPIService(nil, nil, repo, nil, nil, nil, nil, stubGatewayArtifacts{})
+	svc := NewGatewayInternalAPIService(nil, nil, nil, repo, nil, nil, nil, nil, stubGatewayArtifacts{})
 
 	got, err := svc.ListGatewayDeployments(context.Background(), "ou-1", "gw-1")
 
@@ -165,7 +165,9 @@ func TestFetchDeploymentBatch(t *testing.T) {
 			return []gwmodels.GatewayDeploymentContent{provider, proxy, mcp, restAPI}, nil
 		},
 	}
-	svc := NewGatewayInternalAPIService(nil, nil, repo, nil, nil, core, secrets, gatewayKinds())
+	// The MCP artifact is no proxy's binding in the scratch database, so it fronts no MCP server.
+	db, _, _ := teardownDB(t)
+	svc := NewGatewayInternalAPIService(db, nil, nil, repo, nil, nil, core, secrets, gatewayKinds())
 
 	got, err := svc.FetchDeploymentBatch(context.Background(), "ou-1", "gw-1", []string{
 		strings.ToUpper(provider.DeploymentID.String()), "", proxy.DeploymentID.String(), "not-a-uuid",
@@ -187,7 +189,7 @@ func TestFetchDeploymentBatch(t *testing.T) {
 }
 
 func TestFetchDeploymentBatchWithNoDeploymentIDs(t *testing.T) {
-	svc := newGatewayInternalServiceWithDeployments(&gwrepomocks.DeploymentRepositoryMock{})
+	svc := newGatewayInternalServiceWithDeployments(t, &gwrepomocks.DeploymentRepositoryMock{})
 
 	got, err := svc.FetchDeploymentBatch(context.Background(), "ou-1", "gw-1", []string{"", "x"})
 
@@ -210,7 +212,7 @@ func TestCheckArtifactsExist(t *testing.T) {
 			return []gwmodels.ArtifactRef{provider, proxy}, nil
 		},
 	}
-	svc := NewGatewayInternalAPIService(nil, nil, nil, artifacts, nil, nil, nil, gatewayKinds())
+	svc := NewGatewayInternalAPIService(nil, nil, nil, nil, artifacts, nil, nil, nil, gatewayKinds())
 
 	got, err := svc.CheckArtifactsExist(context.Background(), "ou-1", []string{
 		strings.ToUpper(provider.ArtifactUUID.String()), provider.ArtifactUUID.String(), "proxy-handle",

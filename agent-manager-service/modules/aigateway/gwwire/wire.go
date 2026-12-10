@@ -246,8 +246,8 @@ func ProvideLLMProxyRepository(db *gorm.DB, secrets modkit.Secrets) gwrepo.LLMPr
 	return gwrepo.NewLLMProxyRepo(db, secrets)
 }
 
-func ProvideMCPProxyRepository(db *gorm.DB, core modkit.CoreAPI, secrets modkit.Secrets) gwrepo.MCPProxyRepository {
-	return gwrepo.NewMCPProxyRepo(db, core, secrets)
+func ProvideMCPProxyRepository(db *gorm.DB, core modkit.CoreAPI) gwrepo.MCPProxyRepository {
+	return gwrepo.NewMCPProxyRepo(db, core)
 }
 
 func ProvideDeploymentRepository(db *gorm.DB) gwrepo.DeploymentRepository {

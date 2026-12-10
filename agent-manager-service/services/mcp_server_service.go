@@ -86,6 +86,11 @@ func validateMCPServer(in *repositories.MCPServerInput) error {
 		if a.Type == upstreamAuthAPIKey && strings.TrimSpace(a.Header) == "" {
 			return httpx.NewInvalidInputError("Invalid upstream auth", "spec.upstream.auth.header is required for an api-key")
 		}
+		// Removing the credential is dropping the auth block; an empty value would do it unseen.
+		if a.Type == upstreamAuthAPIKey && a.Value != nil && strings.TrimSpace(*a.Value) == "" {
+			return httpx.NewInvalidInputError("Invalid upstream auth",
+				"spec.upstream.auth.value is empty; leave it out to keep the credential, or drop the auth block to remove it")
+		}
 	}
 	for _, v := range in.SpecVersions {
 		if !isMCPVersionDate(v) {

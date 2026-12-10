@@ -141,6 +141,7 @@ func TestSVMCPConfigAcrossEnvironments(t *testing.T) {
 	s := svSetup(t, true)
 	proxy := unique("svmcp")
 	stagingGateway := agGatewayIn(t, s.a, s.staging.String())
+	agCreateServer(t, s.a, proxy)
 	body := agMCPProxyBody(proxy, s.gateway.Name, stagingGateway)
 	expect(t, s.a.do(http.MethodPost, "/mcp-proxies", body), http.StatusCreated)
 

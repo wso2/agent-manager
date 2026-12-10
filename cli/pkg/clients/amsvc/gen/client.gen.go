@@ -664,11 +664,6 @@ type ClientInterface interface {
 
 	CreateMCPProxy(ctx context.Context, body CreateMCPProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// FetchMCPProxyServerInfoWithBody request with any body
-	FetchMCPProxyServerInfoWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	FetchMCPProxyServerInfo(ctx context.Context, body FetchMCPProxyServerInfoJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
-
 	// ListAvailableMCPPolicies request
 	ListAvailableMCPPolicies(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -3357,30 +3352,6 @@ func (c *Client) CreateMCPProxyWithBody(ctx context.Context, contentType string,
 
 func (c *Client) CreateMCPProxy(ctx context.Context, body CreateMCPProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCreateMCPProxyRequest(c.Server, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) FetchMCPProxyServerInfoWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewFetchMCPProxyServerInfoRequestWithBody(c.Server, contentType, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) FetchMCPProxyServerInfo(ctx context.Context, body FetchMCPProxyServerInfoJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewFetchMCPProxyServerInfoRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -12193,46 +12164,6 @@ func NewCreateMCPProxyRequestWithBody(server string, contentType string, body io
 	return req, nil
 }
 
-// NewFetchMCPProxyServerInfoRequest calls the generic FetchMCPProxyServerInfo builder with application/json body
-func NewFetchMCPProxyServerInfoRequest(server string, body FetchMCPProxyServerInfoJSONRequestBody) (*http.Request, error) {
-	var bodyReader io.Reader
-	buf, err := json.Marshal(body)
-	if err != nil {
-		return nil, err
-	}
-	bodyReader = bytes.NewReader(buf)
-	return NewFetchMCPProxyServerInfoRequestWithBody(server, "application/json", bodyReader)
-}
-
-// NewFetchMCPProxyServerInfoRequestWithBody generates requests for FetchMCPProxyServerInfo with any type of body
-func NewFetchMCPProxyServerInfoRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
-	var err error
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/mcp-proxies/fetch-server-info")
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest("POST", queryURL.String(), body)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Add("Content-Type", contentType)
-
-	return req, nil
-}
-
 // NewListAvailableMCPPoliciesRequest generates requests for ListAvailableMCPPolicies
 func NewListAvailableMCPPoliciesRequest(server string) (*http.Request, error) {
 	var err error
@@ -15186,11 +15117,6 @@ type ClientWithResponsesInterface interface {
 	CreateMCPProxyWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateMCPProxyResp, error)
 
 	CreateMCPProxyWithResponse(ctx context.Context, body CreateMCPProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateMCPProxyResp, error)
-
-	// FetchMCPProxyServerInfoWithBodyWithResponse request with any body
-	FetchMCPProxyServerInfoWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*FetchMCPProxyServerInfoResp, error)
-
-	FetchMCPProxyServerInfoWithResponse(ctx context.Context, body FetchMCPProxyServerInfoJSONRequestBody, reqEditors ...RequestEditorFn) (*FetchMCPProxyServerInfoResp, error)
 
 	// ListAvailableMCPPoliciesWithResponse request
 	ListAvailableMCPPoliciesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListAvailableMCPPoliciesResp, error)
@@ -19335,33 +19261,6 @@ func (r CreateMCPProxyResp) StatusCode() int {
 	return 0
 }
 
-type FetchMCPProxyServerInfoResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON200      *MCPServerInfoFetchResponse
-	JSON400      *ErrorResponse
-	JSON401      *ErrorResponse
-	JSON429      *ErrorResponse
-	JSON500      *ErrorResponse
-	JSON501      *ModuleDisabled
-}
-
-// Status returns HTTPResponse.Status
-func (r FetchMCPProxyServerInfoResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r FetchMCPProxyServerInfoResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
 type ListAvailableMCPPoliciesResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -22435,23 +22334,6 @@ func (c *ClientWithResponses) CreateMCPProxyWithResponse(ctx context.Context, bo
 		return nil, err
 	}
 	return ParseCreateMCPProxyResp(rsp)
-}
-
-// FetchMCPProxyServerInfoWithBodyWithResponse request with arbitrary body returning *FetchMCPProxyServerInfoResp
-func (c *ClientWithResponses) FetchMCPProxyServerInfoWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*FetchMCPProxyServerInfoResp, error) {
-	rsp, err := c.FetchMCPProxyServerInfoWithBody(ctx, contentType, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseFetchMCPProxyServerInfoResp(rsp)
-}
-
-func (c *ClientWithResponses) FetchMCPProxyServerInfoWithResponse(ctx context.Context, body FetchMCPProxyServerInfoJSONRequestBody, reqEditors ...RequestEditorFn) (*FetchMCPProxyServerInfoResp, error) {
-	rsp, err := c.FetchMCPProxyServerInfo(ctx, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseFetchMCPProxyServerInfoResp(rsp)
 }
 
 // ListAvailableMCPPoliciesWithResponse request returning *ListAvailableMCPPoliciesResp
@@ -30984,67 +30866,6 @@ func ParseCreateMCPProxyResp(rsp *http.Response) (*CreateMCPProxyResp, error) {
 			return nil, err
 		}
 		response.JSON409 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON500 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
-		var dest ModuleDisabled
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON501 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseFetchMCPProxyServerInfoResp parses an HTTP response from a FetchMCPProxyServerInfoWithResponse call
-func ParseFetchMCPProxyServerInfoResp(rsp *http.Response) (*FetchMCPProxyServerInfoResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &FetchMCPProxyServerInfoResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest MCPServerInfoFetchResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON401 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON429 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ErrorResponse

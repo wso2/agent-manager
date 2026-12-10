@@ -26,7 +26,9 @@ import (
 	"net/http/httptest"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -260,4 +262,32 @@ func TestMCPServerUpdateWithoutAuthRemovesTheCredential(t *testing.T) {
 	assert.Nil(t, got.Spec.Upstream.Auth)
 	assert.Zero(t, mcpServerSecrets(t, org), "the secret is released")
 	assert.Empty(t, storedMCPServerSecretID(t, org, "drop-auth"))
+}
+
+// seedMCPProxy writes the gateway's rows of an org MCP proxy with the handle that fronts the server, as the gateway
+// would: its tables exist, and its delete hooks run, whether it is on or off.
+func seedMCPProxy(t *testing.T, org, serverID, handle string) {
+	t.Helper()
+	gdb := db.GetDB()
+	id := uuid.Must(uuid.NewV7())
+	now := time.Now().UTC()
+	require.NoError(t, gdb.Exec(`INSERT INTO mod_ai_gateway_artifacts (id, org_id, kind, handle, name, version, in_catalog,
+		created_at, updated_at) VALUES (?, ?, 'McpProxy', ?, ?, 'v1.0', ?, ?, ?)`, id, org, handle, handle, true, now, now).Error)
+	require.NoError(t, gdb.Exec(`INSERT INTO mod_ai_gateway_mcp_proxies (id, org_id, mcp_server_id, status, configuration)
+		VALUES (?, ?, ?, 'CREATED', '{}')`, id, org, serverID).Error)
+}
+
+// With the gateway off, an MCP server an MCP proxy fronts cannot be deleted: the gateway's delete hooks run whether
+// it is on or off, and the refusal names the proxy.
+func TestServerInUseRefusesDeleteWhenGatewayOff(t *testing.T) {
+	app, org := mcpServersApp(t, "")
+	created := decodeAs[mcpServerDoc](t, mustCall(t, app, http.StatusCreated, http.MethodPost, mcpServersPath(""),
+		mcpServerDocument("in-use", "In use", "https://mcp.example.com/mcp", apiKeyAuth("Bearer x"))))
+	seedMCPProxy(t, org, created.Metadata.UID, "fronting-mcp-proxy")
+
+	status, body := call(t, app, http.MethodDelete, mcpServersPath("/in-use"), nil)
+	require.Equal(t, http.StatusConflict, status, string(body))
+	assert.Contains(t, string(body), "fronting-mcp-proxy")
+	mustCall(t, app, http.StatusOK, http.MethodGet, mcpServersPath("/in-use"), nil)
+	assert.EqualValues(t, 1, mcpServerSecrets(t, org), "the server keeps its credential")
 }

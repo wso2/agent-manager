@@ -35,9 +35,9 @@ import (
 // mcpServerSecretOwner is the owner_kind of an MCP server's credential.
 const mcpServerSecretOwner = modkit.ResourceMCPServer
 
-// MCPServerInput is what a create or update stores of an MCP server. The auth Value is a new credential; a nil
-// Value keeps the one the server has, and an empty one removes it. Tools, Prompts, Resources and ServerInfo are
-// stored as given, or not at all when nil.
+// MCPServerInput is what a create or update stores of an MCP server. The auth Value is a new credential and a nil
+// Value keeps the one the server has; an auth block left out removes it. Tools, Prompts, Resources and ServerInfo
+// are stored as given, or not at all when nil.
 type MCPServerInput struct {
 	Handle       string
 	DisplayName  string

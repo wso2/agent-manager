@@ -462,7 +462,6 @@ AI Gateway actions (`modules/aigateway/gwaudit/gwaudit.go`), all 52 the module's
 | `ai_gateway:llm_proxy:update` | config | 1 info | — |
 | `ai_gateway:mcp_proxy:create` | config | 1 info | — |
 | `ai_gateway:mcp_proxy:delete` | config | 2 notice | — |
-| `ai_gateway:mcp_proxy:fetch_server_info` | read | 1 info | — |
 | `ai_gateway:mcp_proxy:read` | read | 1 info | — |
 | `ai_gateway:mcp_proxy:update` | config | 1 info | — |
 | `ai_gateway:scope:create` | identity | 4 critical | — |

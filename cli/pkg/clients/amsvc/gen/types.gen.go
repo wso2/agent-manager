@@ -4048,25 +4048,13 @@ type MCPPolicyAvailableItem struct {
 	Version string `json:"version"`
 }
 
-// MCPProxyCapabilities defines model for MCPProxyCapabilities.
-type MCPProxyCapabilities struct {
-	Prompts   *[]map[string]interface{} `json:"prompts,omitempty"`
-	Resources *[]map[string]interface{} `json:"resources,omitempty"`
-	Tools     *[]map[string]interface{} `json:"tools,omitempty"`
-}
-
-// MCPProxyEndpoint One deployable endpoint of an MCP proxy. An endpoint carries the upstream (URL + auth), policies, capabilities, and security, and is deployed to the gateways it lists. Within a proxy an endpoint's id is unique and a gateway carries at most one endpoint.
+// MCPProxyEndpoint One deployable endpoint of an MCP proxy: the gateway settings (resilience, policies, security) the proxy's MCP server is served with on the gateways it lists. Within a proxy an endpoint's id is unique and a gateway carries at most one endpoint.
 type MCPProxyEndpoint struct {
-	Capabilities *MCPProxyCapabilities `json:"capabilities,omitempty"`
-
 	// Gateways Handles (metadata.name) of the egress gateways this endpoint is deployed to; a read returns handles too, and a UUID is refused. A create needs at least one. A PUT replaces the list: a gateway left out is undeployed, and an empty list keeps the endpoint undeployed. An unknown or ingress-only gateway, a gateway listed twice, one listed under two endpoints, or two gateways of one environment is refused with 400 before anything is written. Placement is fixed once deployed: to move an endpoint to another gateway of the same environment, PUT it with an empty list, then with the new gateway. The deployment state on each gateway is reported in status.gateways.
 	Gateways *[]string `json:"gateways,omitempty"`
 
 	// Id Endpoint handle, unique within the parent proxy
 	Id string `json:"id"`
-
-	// McpSpecVersions MCP specification versions this endpoint's upstream server supports, for example from the supportedVersions of /mcp-proxies/fetch-server-info. Each value is a date (YYYY-MM-DD). Deployed to this endpoint's gateway artifacts; when absent, the proxy's mcpSpecVersion is used.
-	McpSpecVersions *[]string `json:"mcpSpecVersions,omitempty"`
 
 	// Name Human-readable endpoint name
 	Name     *string      `json:"name,omitempty"`
@@ -4077,7 +4065,6 @@ type MCPProxyEndpoint struct {
 
 	// Security Security configuration. Exactly one variant is active: apiKey or identity (both omitted / enabled=false means no security).
 	Security *SecurityConfig `json:"security,omitempty"`
-	Upstream UpstreamConfig  `json:"upstream"`
 }
 
 // MCPProxyListResponse defines model for MCPProxyListResponse.
@@ -4095,17 +4082,6 @@ type MCPProxyScopeListResponse struct {
 	// Count Number of items in this page.
 	Count *int32                  `json:"count,omitempty"`
 	List  []McpProxyScopeDocument `json:"list"`
-}
-
-// MCPServerInfoFetchRequest defines model for MCPServerInfoFetchRequest.
-type MCPServerInfoFetchRequest struct {
-	Auth *UpstreamAuth `json:"auth,omitempty"`
-
-	// ProxyId Existing MCP proxy ID to refresh from. Currently unsupported by the backend.
-	ProxyId *string `json:"proxyId,omitempty"`
-
-	// Url MCP server endpoint URL
-	Url *string `json:"url,omitempty"`
 }
 
 // MCPServerInfoFetchResponse defines model for MCPServerInfoFetchResponse.
@@ -4139,7 +4115,7 @@ type McpProxyDocument struct {
 	Kind     McpProxyDocumentKind    `json:"kind"`
 	Metadata GatewayDocumentMetadata `json:"metadata"`
 
-	// Spec Desired state of an MCP proxy. displayName, version, context, vhost and mcpSpecVersion are shared metadata; the deployable configuration lives on each endpoint, and the proxy itself deploys nothing to any gateway.
+	// Spec Desired state of an MCP proxy. It fronts a core MCP server (mcpServer), which gives it its upstream, the upstream's credential, its tools, prompts and resources and its MCP specification versions. displayName, version, context and vhost are shared metadata; the gateway settings live on each endpoint, and the proxy itself deploys nothing to any gateway.
 	Spec McpProxySpec `json:"spec"`
 
 	// Status Observed state. Server-populated and ignored on input.
@@ -4186,7 +4162,7 @@ type McpProxyScopeSpec struct {
 	Tools *[]string `json:"tools,omitempty"`
 }
 
-// McpProxySpec Desired state of an MCP proxy. displayName, version, context, vhost and mcpSpecVersion are shared metadata; the deployable configuration lives on each endpoint, and the proxy itself deploys nothing to any gateway.
+// McpProxySpec Desired state of an MCP proxy. It fronts a core MCP server (mcpServer), which gives it its upstream, the upstream's credential, its tools, prompts and resources and its MCP specification versions. displayName, version, context and vhost are shared metadata; the gateway settings live on each endpoint, and the proxy itself deploys nothing to any gateway.
 type McpProxySpec struct {
 	// Context MCP proxy context path
 	Context *string `json:"context,omitempty"`
@@ -4203,8 +4179,8 @@ type McpProxySpec struct {
 	// InCatalog Whether the MCP proxy is available in the catalog
 	InCatalog *bool `json:"inCatalog,omitempty"`
 
-	// McpSpecVersion MCP specification version implemented by the upstream server
-	McpSpecVersion *string `json:"mcpSpecVersion,omitempty"`
+	// McpServer Handle (metadata.name) of the core MCP server the proxy fronts. Required on create and update; an unknown server is refused with 400. A change to the server redeploys the proxy wherever it is placed, and the server can't be deleted while a proxy fronts it. Absent for a project-owned proxy, whose upstream is its source component's.
+	McpServer *string `json:"mcpServer,omitempty"`
 
 	// ProjectName Set for a project-owned proxy, which these routes serve read only; absent for an org-level one.
 	ProjectName *string `json:"projectName,omitempty"`
@@ -6015,9 +5991,6 @@ type RotateLLMProxyAPIKeyJSONRequestBody = RotateLLMAPIKeyRequest
 
 // CreateMCPProxyJSONRequestBody defines body for CreateMCPProxy for application/json ContentType.
 type CreateMCPProxyJSONRequestBody = McpProxyDocument
-
-// FetchMCPProxyServerInfoJSONRequestBody defines body for FetchMCPProxyServerInfo for application/json ContentType.
-type FetchMCPProxyServerInfoJSONRequestBody = MCPServerInfoFetchRequest
 
 // UpdateMCPProxyJSONRequestBody defines body for UpdateMCPProxy for application/json ContentType.
 type UpdateMCPProxyJSONRequestBody = McpProxyDocument

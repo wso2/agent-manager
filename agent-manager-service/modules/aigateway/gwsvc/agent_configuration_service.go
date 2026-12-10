@@ -52,7 +52,6 @@ type AgentConfigurationService interface {
 	// provider: those where the provider is placed on a gateway this kind of agent may use. It is the
 	// check Create makes per environment, so a create mapped to these environments passes it.
 	ProviderEnvironments(ctx context.Context, ouID, projectName, agentID, providerHandle string) ([]string, error)
-	ValidateMCPProxiesInCatalog(ctx context.Context, ouID, projectName string, proxyHandles []string) error
 	Get(ctx context.Context, configUUID uuid.UUID, ouID, projectName, agentName string) (*gwmodels.AgentModelConfigResponse, error)
 	GetMCP(ctx context.Context, configUUID uuid.UUID, ouID, projectName, agentName string) (*gwmodels.AgentModelConfigResponse, error)
 	List(ctx context.Context, ouID, projectName, agentName string, limit, offset int) (*gwmodels.AgentModelConfigListResponse, error)
@@ -845,40 +844,6 @@ func (s *agentConfigurationService) ValidateProvidersInCatalog(
 	return nil
 }
 
-// ValidateMCPProxiesInCatalog verifies each handle resolves to an existing MCP proxy
-// that is published in the catalog. Mirrors ValidateProvidersInCatalog and is used by the
-// MCP auto-wiring preflight so a bad proxy fails fast before the component is created.
-func (s *agentConfigurationService) ValidateMCPProxiesInCatalog(
-	ctx context.Context, ouID, projectName string, proxyHandles []string,
-) error {
-	if s.mcpProxyRepo == nil {
-		return fmt.Errorf("MCP configuration service is not fully configured")
-	}
-	seen := make(map[string]struct{}, len(proxyHandles))
-	for _, handle := range proxyHandles {
-		handle = strings.TrimSpace(handle)
-		if handle == "" {
-			return fmt.Errorf("%w: MCP proxy name is required", httpx.ErrInvalidInput)
-		}
-		if _, dup := seen[handle]; dup {
-			continue
-		}
-		seen[handle] = struct{}{}
-
-		proxy, err := s.mcpProxyRepo.GetByHandle(ctx, handle, ouID)
-		if err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return fmt.Errorf("MCP proxy %s not found: %w", handle, gwerr.ErrMCPProxyNotFound)
-			}
-			return fmt.Errorf("failed to validate MCP proxy %s: %w", handle, err)
-		}
-		if err := s.requireMCPProxyBindable(ctx, proxy, ouID, projectName); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // Create creates a new agent model configuration
 func (s *agentConfigurationService) Create(ctx context.Context, ouID, projectName, agentID string,
 	req gwmodels.CreateAgentModelConfigRequest, createdBy string,
@@ -1291,27 +1256,15 @@ func (s *agentConfigurationService) createMCPConfig(ctx context.Context, ouID, p
 		// env vars.
 		gateway, gwErr := gateways[envName].gateway, gateways[envName].err
 		if gwErr != nil {
-			// A connection now spans the whole pipeline at creation, so a misconfigured or
-			// flaky higher environment (no egress-designated gateway, an ambiguous one, a
-			// transient lookup failure) must not fail the create — which, from the agent
-			// wizard, rolls back the entire agent. It degrades to "configured, not yet bound",
-			// exactly what a not-yet-deployable environment gets, and the reconcile or the
-			// next promotion binds it once the gateway is sorted out; deployableMCPEnvs treats
-			// the same errors the same way. The entry environment stays strict: the agent
-			// deploys there immediately, so a binding that cannot be made is a real failure.
-			//
-			// Only agent creation opts into this (DeferUnbindableMCPEnvs). A direct create
-			// names the environments it wants, so it stays strict everywhere: deferring there
+			// A create names the environments it wants, so a gateway it cannot use (no
+			// egress-designated gateway, an ambiguous one, a failed lookup) fails it: deferring
 			// would answer "success" with a connection that cannot bind until the gateway is
-			// fixed, and an external agent would get no credentials for it at all.
-			strict := !req.DeferUnbindableMCPEnvs || (firstEnvName != "" && envName == firstEnvName)
-			if !errors.Is(gwErr, errMCPEnvNotDeployable) && strict {
+			// fixed, and an external agent would get no credentials for it at all. Only a
+			// not-yet-deployable environment is recorded configured but unbound, for the
+			// reconcile or the next promotion to bind.
+			if !errors.Is(gwErr, errMCPEnvNotDeployable) {
 				s.cleanupMCPConfig(ctx, config.UUID, ouID)
 				return nil, fmt.Errorf("failed to resolve gateway for MCP environment %s: %w", envName, gwErr)
-			}
-			if !errors.Is(gwErr, errMCPEnvNotDeployable) {
-				s.logger.Warn("Gateway lookup failed for a non-entry MCP environment; recording it unbound for the reconcile to bind later",
-					"configName", config.Name, "agentName", agentID, "environment", envName, "error", gwErr)
 			}
 			if err := s.provisionUnconfiguredMCPEnv(ctx, config, envUUID, envName, ouID, projectName, agentID,
 				envTemplates, policy, firstEnvName, envCredentials); err != nil {
@@ -3697,28 +3650,17 @@ func buildAgentMCPConfigProxy(
 	}
 
 	// The source proxy groups one or more endpoints; each endpoint is bound to at most
-	// one environment (uq_proxy_env_single). Flatten the endpoint bound to this mapping's
-	// environment into the flat, single-environment config that the deployment YAML
-	// builder consumes. If no endpoint is bound to this environment the upstream stays
-	// empty and deployment fails clearly ("upstream URL is required").
+	// one environment (uq_proxy_env_single). Flatten the gateway settings of the endpoint
+	// bound to this mapping's environment into the flat, single-environment config.
 	endpoint, _ := resolveMCPEndpointForEnv(source, mapping.EnvironmentUUID.String())
-	var upstream gwmodels.UpstreamConfig
 	var resilience *gwmodels.Resilience
 	var policies []gwmodels.MCPPolicy
-	var capabilities *gwmodels.MCPProxyCapabilities
 	var security *gwmodels.SecurityConfig
-	var specVersions []string
 	if endpoint != nil {
 		cfg := endpoint.Configuration
-		if cfg.Upstream != nil {
-			upstreamEndpoint := *cfg.Upstream
-			upstream.Main = &upstreamEndpoint
-		}
 		resilience = cfg.Resilience
 		policies = cfg.Policies
-		capabilities = cfg.Capabilities
 		security = cfg.Security
-		specVersions = cfg.SpecVersions
 	}
 
 	return &gwmodels.MCPProxy{
@@ -3726,17 +3668,13 @@ func buildAgentMCPConfigProxy(
 		Description: config.Description,
 		Status:      source.Status,
 		Configuration: gwmodels.MCPProxyConfig{
-			Name:         name,
-			Version:      version,
-			Context:      &context,
-			Vhost:        source.Configuration.Vhost,
-			SpecVersion:  source.Configuration.SpecVersion,
-			SpecVersions: specVersions,
-			Upstream:     upstream,
-			Resilience:   resilience,
-			Policies:     policies,
-			Capabilities: capabilities,
-			Security:     security,
+			Name:       name,
+			Version:    version,
+			Context:    &context,
+			Vhost:      source.Configuration.Vhost,
+			Resilience: resilience,
+			Policies:   policies,
+			Security:   security,
 		},
 		OrganizationName: ouID,
 		ID:               handle,
@@ -4566,7 +4504,7 @@ func mcpProxyBindableFromProject(proxy *gwmodels.MCPProxy, agentProjectUUID stri
 
 // requireProjectProxyInProject enforces only the project-proxy rule for createMCPConfig/updateMCPConfig: a
 // project proxy must belong to the agent's project (else not found). An org proxy is not checked here, as
-// before; the catalog requirement for org proxies lives in ValidateMCPProxiesInCatalog.
+// before.
 func (s *agentConfigurationService) requireProjectProxyInProject(
 	ctx context.Context, proxy *gwmodels.MCPProxy, ouID, projectName string,
 ) error {

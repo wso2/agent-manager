@@ -268,6 +268,7 @@ CREATE TABLE mod_ai_gateway_mcp_proxies (
     id UUID NOT NULL,
     org_id UUID NOT NULL,
     project_id UUID,
+    mcp_server_id UUID,
     description TEXT,
     status VARCHAR(20) NOT NULL,
     configuration JSONB NOT NULL,
@@ -277,6 +278,7 @@ CREATE TABLE mod_ai_gateway_mcp_proxies (
     CONSTRAINT fk_mod_ai_gateway_mcp_proxies_org_id_id FOREIGN KEY (org_id, id) REFERENCES mod_ai_gateway_artifacts (org_id, id) ON DELETE CASCADE
 );
 CREATE INDEX idx_mod_ai_gateway_mcp_proxies_org_id_project_id ON mod_ai_gateway_mcp_proxies (org_id, project_id);
+CREATE INDEX idx_mod_ai_gateway_mcp_proxies_org_id_mcp_server_id ON mod_ai_gateway_mcp_proxies (org_id, mcp_server_id);
 
 CREATE TABLE mod_ai_gateway_mcp_proxy_mappings (
     id UUID NOT NULL,

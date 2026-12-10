@@ -34,9 +34,9 @@ import (
 // delete hooks run whether the module is on or off: the agent's records the
 // teardown that revokes and undeploys it, the project's refuses to delete what
 // the module still uses, the environment's and the LLM provider template's
-// remove the module's rows of them, and the LLM provider's refuse while LLM
+// remove the module's rows of them, the LLM provider's refuse while LLM
 // proxies use it and otherwise record the teardown that drops it from its
-// gateways.
+// gateways, and the MCP server's refuse while MCP proxies front it.
 func (module) DeleteHooks(h modkit.Hooks) {
 	h.OnDelete(modkit.ResourceAgent, modkit.Finalize, func(_ context.Context, req modkit.HookRequest) error {
 		return gwsvc.RecordAgentTeardown(req.Tx, req)
@@ -57,9 +57,16 @@ func (module) DeleteHooks(h modkit.Hooks) {
 		}
 		return gwsvc.RecordLLMProviderTeardown(ctx, req.Tx, req.OrgID, req.ID)
 	})
+	h.OnDelete(modkit.ResourceMCPServer, modkit.Validate, func(ctx context.Context, req modkit.HookRequest) error {
+		return refuseServerInUse(h.DB().WithContext(ctx), req)
+	})
+	// Checked again in the delete's transaction: a proxy may have been created since Validate.
+	h.OnDelete(modkit.ResourceMCPServer, modkit.Finalize, func(_ context.Context, req modkit.HookRequest) error {
+		return refuseServerInUse(req.Tx, req)
+	})
 }
 
-// providerProxiesNamed bounds the LLM proxies a refused provider delete names.
+// providerProxiesNamed bounds the proxies a refused provider or MCP server delete names.
 const providerProxiesNamed = 10
 
 // refuseProviderInUse refuses, with 409, to delete an LLM provider that LLM
@@ -81,6 +88,43 @@ func refuseProviderInUse(db *gorm.DB, req modkit.HookRequest) error {
 		Status:  http.StatusConflict,
 		Message: fmt.Sprintf("LLM provider %q is used by %d LLM proxy(ies): %s; delete them first", handle, total, named),
 	}
+}
+
+// refuseServerInUse refuses, with 409, to delete an MCP server that MCP
+// proxies front, naming them.
+func refuseServerInUse(db *gorm.DB, req modkit.HookRequest) error {
+	proxies, total, err := gwrepo.MCPProxiesFronting(db, req.OrgID, req.ID, providerProxiesNamed)
+	if err != nil {
+		return fmt.Errorf("list the MCP proxies of MCP server %s: %w", req.ID, err)
+	}
+	if total == 0 {
+		return nil
+	}
+	named := strings.Join(proxies, ", ")
+	if more := total - int64(len(proxies)); more > 0 {
+		named += fmt.Sprintf(" and %d more", more)
+	}
+	handle, _ := req.Object["handle"].(string)
+	return &modkit.Error{
+		Status:  http.StatusConflict,
+		Message: fmt.Sprintf("MCP server %q is fronted by %d MCP proxy(ies): %s; delete them first", handle, total, named),
+	}
+}
+
+// subscribeMCPServers has the mcp_server.updated handler redeploy every MCP
+// proxy that fronts the server wherever it is placed, so the gateways pull its
+// new upstream. A server is deleted only when no proxy fronts it, so its
+// deletion leaves nothing to tear down.
+func subscribeMCPServers(rt modkit.Runtime, proxies *gwsvc.MCPProxyService) {
+	rt.Subscribe(modkit.EventMCPServerUpdated, func(ctx context.Context, e modkit.Event) error {
+		var d struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(e.Data, &d); err != nil {
+			return err
+		}
+		return proxies.RedeployProxiesOn(ctx, e.OrgID, d.ID)
+	})
 }
 
 // subscribeLLMProviders has the llm_provider.updated handler redeploy a
@@ -130,7 +174,7 @@ func subscribeAgentTeardown(rt modkit.Runtime, agents *gwsvc.AgentGatewayService
 // projectTables hold rows that belong to a project.
 var projectTables = []struct{ table, what string }{
 	{"mod_ai_gateway_llm_proxies", "LLM proxy(ies)"},
-	{"mod_ai_gateway_mcp_proxies", "MCP server(s)"},
+	{"mod_ai_gateway_mcp_proxies", "MCP proxy(ies)"},
 }
 
 func finalizeProject(_ context.Context, req modkit.HookRequest) error {

@@ -23,8 +23,6 @@ import (
 
 // RegisterMCPProxyRoutes mounts the MCP proxy documents.
 func RegisterMCPProxyRoutes(rr Router, ctrl gwctl.MCPProxyController) {
-	rr.HandleFuncWithValidationAndAuthz("POST /mcp-proxies/fetch-server-info", gwperm.MCPProxyConnect,
-		rr.Track("amp.connections.create-mcp-proxy", actionDims("probed-mcp-server"), ctrl.FetchServerInfo))
 	rr.HandleFuncWithValidationAndAuthz("GET /mcp-proxies/policies", gwperm.MCPProxyRead, ctrl.ListAvailableMCPPolicies)
 	rr.HandleFuncWithValidationAndAuthz("POST /mcp-proxies", gwperm.MCPProxyCreate,
 		rr.Track("amp.connections.create-mcp-proxy", actionDims("created-mcp-proxy"), ctrl.CreateMCPProxy))

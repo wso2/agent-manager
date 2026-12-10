@@ -298,6 +298,7 @@ CREATE TABLE mod_ai_gateway_mcp_proxies (
     id TEXT NOT NULL,
     org_id TEXT NOT NULL,
     project_id TEXT,
+    mcp_server_id TEXT,
     description TEXT,
     status TEXT NOT NULL,
     configuration TEXT NOT NULL,
@@ -308,6 +309,7 @@ CREATE TABLE mod_ai_gateway_mcp_proxies (
     CONSTRAINT ck_mod_ai_gateway_mcp_proxies_1 CHECK (json_valid(configuration))
 );
 CREATE INDEX idx_mod_ai_gateway_mcp_proxies_org_id_project_id ON mod_ai_gateway_mcp_proxies (org_id, project_id);
+CREATE INDEX idx_mod_ai_gateway_mcp_proxies_org_id_mcp_server_id ON mod_ai_gateway_mcp_proxies (org_id, mcp_server_id);
 
 CREATE TABLE mod_ai_gateway_mcp_proxy_mappings (
     id TEXT NOT NULL,

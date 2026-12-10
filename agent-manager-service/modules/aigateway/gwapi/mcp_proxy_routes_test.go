@@ -44,7 +44,6 @@ type proxyProbe struct {
 	createRan   bool
 	listRan     bool
 	policiesRan bool
-	fetchRan    bool
 }
 
 func (c *proxyProbe) CreateMCPProxy(w http.ResponseWriter, r *http.Request) {
@@ -85,12 +84,6 @@ func (c *proxyProbe) DeleteMCPProxy(w http.ResponseWriter, r *http.Request) {
 	c.gotOrg = modkit.OrgID(r.Context())
 	c.gotProxy = r.PathValue("proxyId")
 	w.WriteHeader(http.StatusNoContent)
-}
-
-func (c *proxyProbe) FetchServerInfo(w http.ResponseWriter, r *http.Request) {
-	c.ran, c.fetchRan = "fetch", true
-	c.gotOrg = modkit.OrgID(r.Context())
-	w.WriteHeader(http.StatusOK)
 }
 
 // scopeProbe is the same for the per-proxy scope routes.
@@ -167,19 +160,13 @@ func TestMCPProxyRouteRefusesATokenWithNoOrg(t *testing.T) {
 	assert.Empty(t, ctrl.gotOrg, "the handler must not run without a resolved organization")
 }
 
-// The literal sub-paths sit beside /mcp-proxies/{proxyId}; neither may be swallowed by it.
-func TestMCPProxyLiteralPathsAreNotShadowed(t *testing.T) {
+// The literal sub-path sits beside /mcp-proxies/{proxyId} and may not be swallowed by it.
+func TestMCPProxyLiteralPathIsNotShadowed(t *testing.T) {
 	ctrl := &proxyProbe{}
 	rec := callGet(t, mountProxies(t, ctrl), "/mcp-proxies/policies", gwperm.Scope(gwperm.MCPProxyRead))
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.True(t, ctrl.policiesRan, "/policies reached the policy handler, not the item one")
 	assert.Empty(t, ctrl.gotProxy)
-
-	probe := &proxyProbe{}
-	rec = callPost(t, mountProxies(t, probe), "/mcp-proxies/fetch-server-info", `{}`, gwperm.Scope(gwperm.MCPProxyConnect))
-	require.Equal(t, http.StatusOK, rec.Code)
-	assert.True(t, probe.fetchRan, "/fetch-server-info reached the probe handler")
-	assert.Equal(t, "01900000-0000-7000-8000-0000000000a1", probe.gotOrg)
 }
 
 // The collection route must not be shadowed by the item route beside it, and its query survives.
@@ -216,7 +203,6 @@ func TestMCPProxyRoutesKeepTheirPermissions(t *testing.T) {
 		{"create", http.MethodPost, "/mcp-proxies", gwperm.MCPProxyCreate, gwperm.MCPProxyRead, http.StatusCreated},
 		{"update", http.MethodPut, "/mcp-proxies/p", gwperm.MCPProxyUpdate, gwperm.MCPProxyRead, http.StatusOK},
 		{"delete", http.MethodDelete, "/mcp-proxies/p", gwperm.MCPProxyDelete, gwperm.MCPProxyUpdate, http.StatusNoContent},
-		{"probe", http.MethodPost, "/mcp-proxies/fetch-server-info", gwperm.MCPProxyConnect, gwperm.MCPProxyRead, http.StatusOK},
 		{"list", http.MethodGet, "/mcp-proxies", gwperm.MCPProxyRead, gwperm.MCPProxyCreate, http.StatusOK},
 	}
 	for _, tc := range tests {

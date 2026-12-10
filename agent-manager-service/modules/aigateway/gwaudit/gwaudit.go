@@ -95,7 +95,6 @@ var Actions = withDetails([]modkit.AuditAction{
 	{Name: "llm_proxy:update", Class: "config", Severity: "info", Description: "Update (llm proxies)"},
 	{Name: "mcp_proxy:create", Class: "config", Severity: "info", Description: "Create (mcp proxies)"},
 	{Name: "mcp_proxy:delete", Class: "config", Severity: "notice", Description: "Delete (mcp proxies)"},
-	{Name: "mcp_proxy:fetch_server_info", Class: "read", Severity: "info", Description: "Fetch server info (mcp proxies)"},
 	{Name: "mcp_proxy:read", Class: "read", Severity: "info", Description: "Read (mcp proxies)"},
 	{Name: "mcp_proxy:update", Class: "config", Severity: "info", Description: "Update (mcp proxies)"},
 	{Name: "scope:create", Class: "identity", Severity: "critical", Description: "Create (scopes)"},
@@ -127,9 +126,9 @@ type Event struct {
 
 // The module's webhook event types, named ai-gateway.<type>.
 const (
-	MCPServerCreated      = "ai-gateway.mcp_server.created"
-	MCPServerUpdated      = "ai-gateway.mcp_server.updated"
-	MCPServerDeleted      = "ai-gateway.mcp_server.deleted"
+	MCPProxyCreated       = "ai-gateway.mcp_proxy.created"
+	MCPProxyUpdated       = "ai-gateway.mcp_proxy.updated"
+	MCPProxyDeleted       = "ai-gateway.mcp_proxy.deleted"
 	LLMProviderDeployed   = "ai-gateway.llm_provider.deployed"
 	LLMProviderUndeployed = "ai-gateway.llm_provider.undeployed"
 	GatewayCreated        = "ai-gateway.gateway.created"

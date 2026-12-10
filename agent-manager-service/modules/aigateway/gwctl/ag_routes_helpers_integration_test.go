@@ -82,7 +82,25 @@ func agCreateProvider(t *testing.T, a *routeAPI, handle string, gateway *gwmodel
 	return *seedProvider(t, a, doc).Metadata.Uid
 }
 
-// agMCPProxyBody is an MCP proxy document with one endpoint placed on gateways.
+// agCreateServer registers the core MCP server with the handle, on agPublicURL, listing tools.
+func agCreateServer(t *testing.T, a *routeAPI, handle string, tools ...string) {
+	t.Helper()
+	listed := make([]any, 0, len(tools))
+	for _, tl := range tools {
+		listed = append(listed, map[string]any{"name": tl})
+	}
+	expect(t, a.do(http.MethodPost, "/mcp-servers", map[string]any{
+		"apiVersion": "ai-control-plane.choreolabs.com/v1",
+		"kind":       "McpServer",
+		"metadata":   map[string]any{"name": handle},
+		"spec": map[string]any{
+			"displayName": "Server " + handle, "upstream": map[string]any{"url": agPublicURL}, "tools": listed,
+		},
+	}), http.StatusCreated)
+}
+
+// agMCPProxyBody is an MCP proxy document fronting the MCP server with its handle, with one endpoint placed on
+// gateways.
 func agMCPProxyBody(handle string, gateways ...string) map[string]any {
 	return map[string]any{
 		"apiVersion": "ai-control-plane.choreolabs.com/v1",
@@ -90,19 +108,17 @@ func agMCPProxyBody(handle string, gateways ...string) map[string]any {
 		"metadata":   map[string]any{"name": handle},
 		"spec": map[string]any{
 			"displayName": "MCP " + handle, "version": "v1.0", "context": "/" + handle,
-			"description": "proxy " + handle,
-			"endpoints": []any{map[string]any{
-				"id":       "primary",
-				"upstream": map[string]any{"main": map[string]any{"url": agPublicURL}},
-				"gateways": gateways,
-			}},
+			"description": "proxy " + handle, "mcpServer": handle,
+			"endpoints": []any{map[string]any{"id": "primary", "gateways": gateways}},
 		},
 	}
 }
 
-// agCreateMCPProxy creates an org-level MCP proxy placed on the default environment's gateway.
+// agCreateMCPProxy registers an MCP server and creates the org-level MCP proxy fronting it, both with the handle,
+// placed on the default environment's gateway.
 func agCreateMCPProxy(t *testing.T, a *routeAPI, handle string) {
 	t.Helper()
+	agCreateServer(t, a, handle)
 	expect(t, a.do(http.MethodPost, "/mcp-proxies", agMCPProxyBody(handle, agGatewayIn(t, a, a.defaultEnv().String()))), http.StatusCreated)
 }
 

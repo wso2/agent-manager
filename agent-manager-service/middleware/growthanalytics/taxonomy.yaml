@@ -692,7 +692,7 @@ features:
 
   - code: "amp.connections.create-mcp-proxy"
     name: "MCP Proxy Management"
-    description: "Register, update, or delete an MCP (Model Context Protocol) server as a governed proxy resource, or probe a server via fetch-server-info first."
+    description: "Create, update, or delete an MCP proxy, which publishes a registered MCP (Model Context Protocol) server through the AI gateway."
     category: "connections"
     tier: "core"
     status: "stable"
@@ -705,12 +705,8 @@ features:
       dimensions:
         - name: "action"
           type: "enum"
-          values: ["created-mcp-proxy", "updated-mcp-proxy", "deleted-mcp-proxy", "probed-mcp-server"]
+          values: ["created-mcp-proxy", "updated-mcp-proxy", "deleted-mcp-proxy"]
           required: true
-        - name: "probed_first"
-          type: "boolean"
-          required: false
-          description: "True when an endpoint includes capabilities from a prior probe, false otherwise; set only on creation."
       aggregations:
         - type: "count"
           label: "MCP Proxy Changes"

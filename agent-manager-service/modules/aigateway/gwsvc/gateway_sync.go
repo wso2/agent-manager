@@ -29,6 +29,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 )
 
 // ListGatewayDeployments is the gateway's startup sync list: what it should hold, as it stored it. It only reads.
@@ -122,9 +123,35 @@ func (s *GatewayInternalAPIService) resolveSecretsFor(
 		return s.completeLLMProvider(ctx, ouID, artifactUUID, content)
 	case gwmodels.KindLLMProxy:
 		return s.resolveSecretsInYAML(ctx, ouID, content, "provider.auth")
+	case kindMCPProxy:
+		return s.completeMCPProxy(ctx, ouID, artifactUUID, content)
 	default:
 		return s.resolveAllSecretsInYAML(ctx, ouID, content)
 	}
+}
+
+// completeMCPProxy fills the deployment of an MCP proxy that fronts an MCP server with the server's current
+// upstream and credential, read from the core; the core records the credential read. A project proxy's binding
+// fronts no server: its deployment carries its own upstream.
+func (s *GatewayInternalAPIService) completeMCPProxy(ctx context.Context, ouID string, artifactUUID uuid.UUID, content string) (string, error) {
+	serverID, err := gwrepo.MCPServerOfArtifact(ctx, s.db, ouID, artifactUUID)
+	if err != nil {
+		return "", fmt.Errorf("failed to find the MCP server of MCP proxy artifact %s: %w", artifactUUID, err)
+	}
+	if serverID == "" {
+		return s.resolveAllSecretsInYAML(ctx, ouID, content)
+	}
+	server, err := s.infraResourceMgr.GetMCPServerByID(ctx, ouID, serverID)
+	if err != nil {
+		return "", fmt.Errorf("failed to read MCP server %s: %w", serverID, err)
+	}
+	credential := ""
+	if !server.Upstream.Credential.IsZero() {
+		if credential, err = s.infraResourceMgr.ReadCredential(ctx, server.Upstream.Credential); err != nil {
+			return "", fmt.Errorf("failed to read the credential of MCP server %s: %w", serverID, err)
+		}
+	}
+	return completeMCPProxyDeployment(content, server, credential)
 }
 
 // completeLLMProvider fills an LLM provider's deployment with the provider's current upstream and credential, read

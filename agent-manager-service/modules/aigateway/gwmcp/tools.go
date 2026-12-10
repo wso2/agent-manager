@@ -23,7 +23,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"net/url"
 	"strings"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
@@ -234,37 +233,4 @@ func wrapToolError(toolName string, err error) error {
 		}
 	}
 	return fmt.Errorf("%s: %w", toolName, err)
-}
-
-// credentialQueryHints are substrings of query parameter names that carry
-// secrets, such as key, api-key, access_token, client_secret or sig.
-var credentialQueryHints = []string{"key", "token", "secret", "pass", "auth", "sig", "credential"}
-
-// redactURL drops what in a URL could be a credential before it reaches a
-// model: userinfo, credential-named query parameters and the fragment. A URL
-// that does not parse is dropped whole, since it cannot be redacted safely.
-func redactURL(raw string) string {
-	if raw == "" {
-		return ""
-	}
-	u, err := url.Parse(raw)
-	if err != nil {
-		return ""
-	}
-	u.User = nil
-	u.Fragment, u.RawFragment = "", ""
-	if u.RawQuery != "" {
-		q := u.Query()
-		for name := range q {
-			lower := strings.ToLower(name)
-			for _, hint := range credentialQueryHints {
-				if strings.Contains(lower, hint) {
-					q.Del(name)
-					break
-				}
-			}
-		}
-		u.RawQuery = q.Encode()
-	}
-	return u.String()
 }
