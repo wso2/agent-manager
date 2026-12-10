@@ -106,6 +106,8 @@ function EditMCPServerForm({
 }) {
   const fetchInfo = useFetchMCPServerInfo();
   const update = useUpdateMCPServer();
+  // fetch-server-info is part of registering a server: it needs mcp_server:create.
+  const canFetch = useFeatureAccess("mcp_server_create");
   const storedAuth = server.upstream.auth;
 
   const [name, setName] = useState(server.name);
@@ -243,15 +245,20 @@ function EditMCPServerForm({
           />
         </Grid>
       </Grid>
-      <Stack direction="row">
+      <Stack direction="row" spacing={1.5} alignItems="center">
         <Button
           variant="outlined"
           onClick={() => void handleFetch()}
-          disabled={!url.trim() || fetchInfo.isPending}
+          disabled={!canFetch || !url.trim() || fetchInfo.isPending}
           startIcon={fetchInfo.isPending ? <CircularProgress size={16} /> : undefined}
         >
           Fetch tools again
         </Button>
+        {!canFetch && (
+          <Typography variant="caption" color="text.secondary">
+            Fetching the tools needs the permission to create MCP servers.
+          </Typography>
+        )}
       </Stack>
       {fetchError && <Alert severity="error">{fetchError}</Alert>}
       <Card variant="outlined">

@@ -29,7 +29,7 @@ import {
   type UpstreamAuth,
 } from "@agent-management-platform/types";
 import { PageLayout, TextInput } from "@agent-management-platform/views";
-import { useResourceAccess } from "@agent-management-platform/feature-management";
+import { useFeatureAccess } from "@agent-management-platform/feature-management";
 import {
   getErrorMessage,
   useUnsavedChangesGuard,
@@ -66,7 +66,8 @@ export function toHandle(value: string): string {
 export function RegisterMCPServer() {
   const { orgId = "" } = useParams<{ orgId: string }>();
   const navigate = useNavigate();
-  const { canWrite } = useResourceAccess("mcp_server");
+  // Registering, and the fetch-server-info it starts with, need mcp_server:create.
+  const canWrite = useFeatureAccess("mcp_server_create");
   const fetchInfo = useFetchMCPServerInfo();
   const create = useCreateMCPServer();
 

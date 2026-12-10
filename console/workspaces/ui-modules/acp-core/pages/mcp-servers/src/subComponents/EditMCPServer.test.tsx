@@ -149,4 +149,20 @@ describe("EditMCPServer", () => {
     renderPage({ mcp_server_update: false });
     expect(screen.getByText("at /org/acme/mcp-servers/view/orders")).toBeInTheDocument();
   });
+
+  it("lets a user who may update but not create servers save, but not fetch tools", async () => {
+    // fetch-server-info needs mcp_server:create.
+    renderPage({ mcp_server_create: false });
+    expect(screen.getByRole("button", { name: "Fetch tools again" })).toBeDisabled();
+    expect(
+      screen.getByText("Fetching the tools needs the permission to create MCP servers."),
+    ).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Description (optional)"), {
+      target: { value: "all order tools" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(hoisted.update.mutateAsync).toHaveBeenCalled());
+    expect(hoisted.update.mutateAsync.mock.calls[0][0].body.description).toBe("all order tools");
+    expect(hoisted.fetchInfo.mutateAsync).not.toHaveBeenCalled();
+  });
 });

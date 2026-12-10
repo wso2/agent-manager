@@ -124,7 +124,7 @@ describe("RegisterMCPServer", () => {
   });
 
   it("sends users without write access back to the list", () => {
-    renderPage({ mcp_server_write: false });
+    renderPage({ mcp_server_create: false });
     expect(screen.getByText("at /org/acme/mcp-servers")).toBeInTheDocument();
   });
 });
