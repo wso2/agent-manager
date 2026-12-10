@@ -7,11 +7,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -555,8 +557,10 @@ func newMCPProxyServer(t *testing.T, expectedOrg, expectedProj string, status in
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
 		if status == http.StatusOK {
-			items := make([]amsvc.MCPProxyListItem, 0, len(handles))
-			for _, h := range handles {
+			offset, limit := pageParams(t, r)
+			page := pageOf(handles, offset, limit)
+			items := make([]amsvc.MCPProxyListItem, 0, len(page))
+			for _, h := range page {
 				// Name is the display label; the handle lives in Id, so a fixture
 				// that set both would hide a regression that completes the label.
 				item := amsvc.MCPProxyListItem{Name: strPtr("Display " + derefOr(h, "nil"))}
@@ -564,7 +568,9 @@ func newMCPProxyServer(t *testing.T, expectedOrg, expectedProj string, status in
 				items = append(items, item)
 			}
 			_ = json.NewEncoder(w).Encode(amsvc.MCPProxyListResponse{
-				Count: int32(len(items)), List: items,
+				Count:      int32(len(items)),
+				List:       items,
+				Pagination: amsvc.PaginationInfo{Count: len(items), Limit: limit, Offset: offset},
 			})
 		}
 	}))
@@ -586,6 +592,30 @@ func newMCPProxyServer(t *testing.T, expectedOrg, expectedProj string, status in
 		},
 	}
 	return f, server.Close
+}
+
+// pageParams reads the limit and offset a completion sent, failing when the
+// page size is the API default (20) rather than the one that avoids truncation.
+func pageParams(t *testing.T, r *http.Request) (offset, limit int) {
+	t.Helper()
+	offset, _ = strconv.Atoi(r.URL.Query().Get("offset"))
+	limit, err := strconv.Atoi(r.URL.Query().Get("limit"))
+	if err != nil || limit != completionPageLimit {
+		t.Errorf("limit = %q, want %d", r.URL.Query().Get("limit"), completionPageLimit)
+	}
+	return offset, limit
+}
+
+// pageOf returns the slice of handles a paged request should see.
+func pageOf[T any](items []T, offset, limit int) []T {
+	if offset >= len(items) {
+		return nil
+	}
+	end := offset + limit
+	if end > len(items) {
+		end = len(items)
+	}
+	return items[offset:end]
 }
 
 func newProjectCmd(t *testing.T, org, project string) *cobra.Command {
@@ -670,15 +700,23 @@ func TestCompleteEnvironments_ReturnsSortedNames(t *testing.T) {
 	}
 }
 
-func newModelConfigServer(t *testing.T, expectedAgent string, configs []amsvc.AgentModelConfigListItem) (*Factory, func()) {
+func newModelConfigServer(t *testing.T, wantPath, expectedAgent string, configs []amsvc.AgentModelConfigListItem) (*Factory, func()) {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.Contains(r.URL.Path, expectedAgent) {
 			t.Errorf("path = %q, want to contain agent %q", r.URL.Path, expectedAgent)
 		}
+		if !strings.HasSuffix(r.URL.Path, wantPath) {
+			t.Errorf("path = %q, want suffix %q", r.URL.Path, wantPath)
+		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
-		_ = json.NewEncoder(w).Encode(amsvc.AgentModelConfigListResponse{Configs: configs})
+		offset, limit := pageParams(t, r)
+		page := pageOf(configs, offset, limit)
+		_ = json.NewEncoder(w).Encode(amsvc.AgentModelConfigListResponse{
+			Configs:    page,
+			Pagination: amsvc.PaginationInfo{Count: len(page), Limit: limit, Offset: offset},
+		})
 	}))
 	client, err := amsvc.NewClientWithResponses(server.URL)
 	if err != nil {
@@ -695,7 +733,7 @@ func newModelConfigServer(t *testing.T, expectedAgent string, configs []amsvc.Ag
 }
 
 func TestCompleteAgentMCPConfigs_ReturnsMCPConfigNames(t *testing.T) {
-	f, cleanup := newModelConfigServer(t, "order-bot", []amsvc.AgentModelConfigListItem{
+	f, cleanup := newModelConfigServer(t, "/mcp-configs", "order-bot", []amsvc.AgentModelConfigListItem{
 		{Name: "z-mcp", Type: "mcp"},
 		{Name: "a-mcp", Type: "mcp"},
 		{Name: "llm-only", Type: "llm"},
@@ -710,7 +748,7 @@ func TestCompleteAgentMCPConfigs_ReturnsMCPConfigNames(t *testing.T) {
 }
 
 func TestCompleteAgentLLMConfigs_ReturnsLLMConfigNames(t *testing.T) {
-	f, cleanup := newModelConfigServer(t, "order-bot", []amsvc.AgentModelConfigListItem{
+	f, cleanup := newModelConfigServer(t, "/model-configs", "order-bot", []amsvc.AgentModelConfigListItem{
 		{Name: "primary", Type: "llm"},
 		{Name: "backup", Type: "llm"},
 	})
@@ -724,11 +762,45 @@ func TestCompleteAgentLLMConfigs_ReturnsLLMConfigNames(t *testing.T) {
 }
 
 func TestCompleteAgentMCPConfigs_NoAgentReturnsNil(t *testing.T) {
-	f, cleanup := newModelConfigServer(t, "order-bot", nil)
+	f, cleanup := newModelConfigServer(t, "/mcp-configs", "order-bot", nil)
 	defer cleanup()
 
 	if got := CompleteAgentMCPConfigs(newProjectCmd(t, "acme", "triage"), f, nil); got != nil {
 		t.Errorf("CompleteAgentMCPConfigs without an agent = %v, want nil", got)
+	}
+}
+
+func TestCompleteAgentMCPConfigs_CollectsEveryPage(t *testing.T) {
+	configs := make([]amsvc.AgentModelConfigListItem, 0, 150)
+	for i := 0; i < 150; i++ {
+		configs = append(configs, amsvc.AgentModelConfigListItem{
+			Name: fmt.Sprintf("config-%03d", i),
+			Type: "mcp",
+		})
+	}
+	f, cleanup := newModelConfigServer(t, "/mcp-configs", "order-bot", configs)
+	defer cleanup()
+
+	got := CompleteAgentMCPConfigs(newProjectCmd(t, "acme", "triage"), f, []string{"order-bot"})
+	if len(got) != len(configs) {
+		t.Fatalf("CompleteAgentMCPConfigs returned %d names, want %d (only the first page?)", len(got), len(configs))
+	}
+	if got[0] != "config-000" || got[len(got)-1] != "config-149" {
+		t.Errorf("names not complete: first %q last %q", got[0], got[len(got)-1])
+	}
+}
+
+func TestCompleteMCPProxies_CollectsEveryPage(t *testing.T) {
+	handles := make([]*string, 0, 120)
+	for i := 0; i < 120; i++ {
+		handles = append(handles, strPtr(fmt.Sprintf("proxy-%03d", i)))
+	}
+	f, cleanup := newMCPProxyServer(t, "acme", "triage", http.StatusOK, handles)
+	defer cleanup()
+
+	got := CompleteMCPProxies(newProjectCmd(t, "", "triage"), f)
+	if len(got) != len(handles) {
+		t.Fatalf("CompleteMCPProxies returned %d handles, want %d (only the first page?)", len(got), len(handles))
 	}
 }
 
