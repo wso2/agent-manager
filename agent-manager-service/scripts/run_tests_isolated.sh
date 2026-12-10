@@ -44,9 +44,8 @@ if [ ! -f "$ENV_TEST_FILE" ]; then
 fi
 
 # Load test database credentials from .env.test
-set -a
-source "$ENV_TEST_FILE"
-set +a
+. "$PROJECT_ROOT/scripts/dotenv.sh"
+load_dotenv "$ENV_TEST_FILE"
 
 # Test database credentials from .env.test. That user is the admin: it
 # creates the database and the two roles below.
