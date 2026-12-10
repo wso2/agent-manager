@@ -126,6 +126,10 @@ var (
 	// ErrMCPProxyProjectOwned means an update or scope change targeted a project's proxy
 	// (409 PROJECT_OWNED). A project's proxy can be read, listed and deleted, but not changed.
 	ErrMCPProxyProjectOwned = errors.New("a project's MCP proxy cannot be changed, only read or deleted")
+	// ErrMCPProxySourceAgentExists means a delete targeted a project's proxy while the agent whose
+	// MCP endpoint it exposes still exists (409): deleting it would take the agent's endpoint off
+	// the gateways, and nothing would put it back.
+	ErrMCPProxySourceAgentExists = errors.New("cannot delete the MCP proxy: it exposes the MCP endpoint of an agent that still exists. Delete the agent first")
 	// ErrContextInUse means an artifact's gateway context, of any kind, equals, contains or sits under another
 	// artifact's context on the same vhost of the gateway (409 CONTEXT_IN_USE).
 	ErrContextInUse = errors.New("the context is already in use on the gateway")

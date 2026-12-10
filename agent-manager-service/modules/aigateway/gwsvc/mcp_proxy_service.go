@@ -635,8 +635,8 @@ func (s *MCPProxyService) Update(ctx context.Context, orgUUID, proxyID string, r
 
 // Delete removes an MCP proxy by handle. MCP proxy mappings are deployable artifacts
 // derived from an MCP proxy, so the source proxy cannot be deleted while mappings exist.
-// A project proxy is deleted the same way, whether or not its project still exists: its
-// project cannot be deleted while it has one.
+// A project proxy is deleted the same way once the agent it exposes is gone, whether or
+// not its project still exists: its project cannot be deleted while it has one.
 func (s *MCPProxyService) Delete(ctx context.Context, orgUUID, proxyID string) error {
 	handle := strings.TrimSpace(proxyID)
 	if handle == "" {
@@ -653,7 +653,32 @@ func (s *MCPProxyService) Delete(ctx context.Context, orgUUID, proxyID string) e
 	if err := s.ensureMCPProxyNotInUse(ctx, orgUUID, proxy); err != nil {
 		return err
 	}
+	if err := s.ensureSourceAgentGone(ctx, orgUUID, proxy); err != nil {
+		return err
+	}
 	return s.deleteLoadedMCPProxy(ctx, orgUUID, proxy)
+}
+
+// ensureSourceAgentGone refuses (gwerr.ErrMCPProxySourceAgentExists) to delete a project
+// proxy while the agent whose MCP endpoint it exposes, its source component, still exists:
+// the delete would take that endpoint off the gateways and nothing would put it back. A
+// proxy whose project is gone has no agent left.
+func (s *MCPProxyService) ensureSourceAgentGone(ctx context.Context, orgUUID string, proxy *gwmodels.MCPProxy) error {
+	source := proxy.Configuration.Source
+	if proxy.ProjectName == nil || source == nil || source.ComponentName == "" {
+		return nil
+	}
+	agent, err := s.coreAPI.GetAgentByName(ctx, orgUUID, *proxy.ProjectName, source.ComponentName)
+	if errors.Is(err, modkit.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("failed to read the source agent of MCP proxy %s: %w", proxy.UUID, err)
+	}
+	if agent.ProjectName != *proxy.ProjectName {
+		return nil
+	}
+	return gwerr.ErrMCPProxySourceAgentExists
 }
 
 // ensureMCPProxyNotInUse refuses (gwerr.ErrMCPProxyHasMappings) while an agent still

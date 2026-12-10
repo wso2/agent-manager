@@ -19,6 +19,7 @@
 package gwctl_test
 
 import (
+	"encoding/json"
 	"net/http"
 	"testing"
 	"time"
@@ -268,6 +269,19 @@ func agMoveProxyToProject(t *testing.T, a *routeAPI, handle, projectID string) s
 	return proxyID
 }
 
+// agSetProxySource records the agent the proxy was published from.
+func agSetProxySource(t *testing.T, a *routeAPI, proxyID, agentName string) {
+	t.Helper()
+	var raw string
+	require.NoError(t, a.db.Raw(`SELECT configuration FROM mod_ai_gateway_mcp_proxies WHERE id = ?`, proxyID).Scan(&raw).Error)
+	config := map[string]any{}
+	require.NoError(t, json.Unmarshal([]byte(raw), &config))
+	config["source"] = map[string]any{"componentName": agentName, "endpointName": "mcp"}
+	updated, err := json.Marshal(config)
+	require.NoError(t, err)
+	require.NoError(t, a.db.Exec(`UPDATE mod_ai_gateway_mcp_proxies SET configuration = ? WHERE id = ?`, string(updated), proxyID).Error)
+}
+
 // agArtifactsOfProxy is the proxy's artifact and the per-environment artifacts it deployed.
 func agArtifactsOfProxy(t *testing.T, a *routeAPI, proxyID string) []string {
 	t.Helper()
@@ -351,6 +365,23 @@ func TestAGRoutesMCPProxyDeleteProjectProxy(t *testing.T) {
 		for table, n := range agRowsOfProxy(t, a, artifacts) {
 			assert.Zero(t, n, "%s keeps no row of the deleted proxy", table)
 		}
+	})
+
+	t.Run("its agent exists", func(t *testing.T) {
+		a, _ := agSetup(t)
+		agCreateMCPProxy(t, a, "published")
+		var projectID string
+		require.NoError(t, a.db.Raw(`SELECT id FROM projects WHERE org_id = ? AND name = ?`, a.org, agProject).Scan(&projectID).Error)
+		proxyID := agMoveProxyToProject(t, a, "published", projectID)
+		agSetProxySource(t, a, proxyID, agAgent)
+
+		rec := a.do(http.MethodDelete, "/mcp-proxies/published", nil)
+		require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
+		assert.Contains(t, errorMessage(t, rec), "Delete the agent first")
+
+		agSetProxySource(t, a, proxyID, "deleted-agent")
+		rec = a.do(http.MethodDelete, "/mcp-proxies/published", nil)
+		require.Equal(t, http.StatusNoContent, rec.Code, "with its agent gone the proxy is deleted: %s", rec.Body.String())
 	})
 
 	t.Run("still used by an agent", func(t *testing.T) {
