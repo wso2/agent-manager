@@ -433,12 +433,8 @@ function useBuildNavEntries(): NavEntry[] {
         label: "Pricing catalog",
         icon: <Coins size={20} />,
         section: "cost-management",
-        // The model price catalog is organization-wide. In a project the entry opens a page
-        // that says so and links to the catalog, instead of jumping to organization level.
-        routes: {
-          ...when(canSeeCosts, "org", route(cost.children.pricing.path)),
-          ...when(canSeeCosts, "project", route(projectCost.children.pricing.path)),
-        },
+        // The model price catalog is organization-wide.
+        routes: when(canSeeCosts, "org", route(cost.children.pricing.path)),
       },
       {
         id: "events",

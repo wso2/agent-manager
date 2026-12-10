@@ -31,9 +31,9 @@ import {
 import { Button } from "@wso2/oxygen-ui";
 import { Building2 } from "@wso2/oxygen-ui-icons-react";
 import {
-  NoDataFound,
   PageLayout,
   returnToState,
+  StateNotice,
   useReturnTo,
 } from "@agent-management-platform/views";
 import { useEntityNames } from "./useEntityNames";
@@ -261,13 +261,13 @@ function OrgLevelOnly({
 }) {
   return (
     <PageLayout title={title} disableIcon>
-      <NoDataFound
-        iconElement={Building2}
-        message={message}
-        subtitle={subtitle}
-        action={
+      <StateNotice
+        icon={Building2}
+        title={message}
+        description={subtitle}
+        actions={
           <Button variant="contained" component={RouterLink} to={href} state={state}>
-            Go to Organization level
+            Go to organization level
           </Button>
         }
       />

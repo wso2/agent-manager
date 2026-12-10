@@ -1560,6 +1560,8 @@ export function BudgetWizard({
         <IconButton
           aria-label={`Remove filter ${i + 1}`}
           onClick={() => {
+            // A form being saved takes no edit, so the ids stay with their rows.
+            if (savingRef.current) return;
             // The row's id goes with it, so its typed text does not pass to the next row.
             rowIds.current.f.splice(i, 1);
             setFilters(form.filters.filter((_, j) => j !== i));
@@ -1760,6 +1762,7 @@ export function BudgetWizard({
             <IconButton
               aria-label={`Remove exemption ${i + 1}`}
               onClick={() => {
+                if (savingRef.current) return;
                 rowIds.current.e.splice(i, 1);
                 set(
                   "exemptions",

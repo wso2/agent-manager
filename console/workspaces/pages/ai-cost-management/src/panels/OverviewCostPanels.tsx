@@ -18,7 +18,7 @@
 
 // The cost section the LLM provider page shows; it opens the Dashboard picked to
 // that provider.
-import React, { useState, type ReactNode } from "react";
+import React, { useEffect, useState, type ReactNode } from "react";
 import { Box, Button, Stack, Typography } from "@wso2/oxygen-ui";
 import { ChevronRight, Plus } from "@wso2/oxygen-ui-icons-react";
 import { useFeatureManagement } from "@agent-management-platform/feature-management";
@@ -39,6 +39,8 @@ type AddBudgetProps = Omit<QuickBudgetDialogProps, "onClose">;
 function AddBudget(props: AddBudgetProps): ReactNode {
   const canWrite = useFeatureManagement().hasAccess("cost_write");
   const [open, setOpen] = useState(false);
+  // The draft belongs to the organization it was opened in.
+  useEffect(() => setOpen(false), [props.orgName]);
   // The form can leave the page; changes not saved there are asked about first.
   const confirmIfUnsaved = useConfirmIfUnsaved();
   if (!canWrite) return null;
