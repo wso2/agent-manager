@@ -178,10 +178,13 @@ func (rr *RouteRegistrar) HandleFuncWithValidationAndAuthz(pattern string, perm 
 // path validation → handler, all inside the audit wrapper.
 //
 // It exists for routes a deployment's control plane drives on a tenant's
-// behalf; no route uses it today. Every other route keeps the token as the
-// sole source of org identity, so do not reach for this without that
-// reason. The pattern must be org-scoped, since the override rewrites the
-// org RequireOrgMatch resolved.
+// behalf; no core route uses it today. Module routes reach the same
+// override through ModuleRoutePolicy.OrgOverride when they declare
+// modkit.AllowOrgOverride (the AI gateway's GET /gateways and
+// PUT /gateways/{gatewayID}/identity-providers/{name}). Every other route
+// keeps the token as the sole source of org identity, so do not reach for
+// this without that reason. The pattern must be org-scoped, since the
+// override rewrites the org RequireOrgMatch resolved.
 func (rr *RouteRegistrar) HandleFuncWithValidationAndAuthzAndOrgOverride(
 	pattern string,
 	perm rbac.Permission,

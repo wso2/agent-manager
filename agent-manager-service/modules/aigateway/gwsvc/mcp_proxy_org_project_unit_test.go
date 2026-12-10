@@ -178,15 +178,17 @@ func deletableProjectProxySvc(proxy *gwmodels.MCPProxy, mappings []gwmodels.EnvA
 		GetProjectFunc: func(_ context.Context, _, name string) (*modkit.Project, error) {
 			return &modkit.Project{ID: *proxy.ProjectUUID, Name: name}, nil
 		},
-		ListEnvironmentsFunc: func(context.Context, string) ([]*modkit.Environment, error) { return nil, nil },
+		ListEnvironmentsFunc: func(context.Context, string) ([]*modkit.Environment, error) { return []*modkit.Environment{}, nil },
 	}
 	svc.endpointRepo = &gwrepomocks.MCPProxyEndpointRepositoryMock{
 		ListEndpointEnvironmentsByProxyFunc: func(context.Context, uuid.UUID) ([]gwmodels.MCPProxyEndpointEnvironment, error) {
-			return nil, nil
+			return []gwmodels.MCPProxyEndpointEnvironment{}, nil
 		},
 	}
 	svc.mcpProxyScopeRepo = &gwrepomocks.MCPProxyScopeRepositoryMock{
-		ListByProxyFunc: func(context.Context, uuid.UUID) ([]gwmodels.MCPProxyScope, error) { return nil, nil },
+		ListByProxyFunc: func(context.Context, uuid.UUID) ([]gwmodels.MCPProxyScope, error) {
+			return []gwmodels.MCPProxyScope{}, nil
+		},
 	}
 	svc.envMCPMappingRepo = &gwrepomocks.EnvAgentMCPMappingRepositoryMock{
 		ListByMCPProxyFunc: func(context.Context, uuid.UUID) ([]gwmodels.EnvAgentMCPMapping, error) {
