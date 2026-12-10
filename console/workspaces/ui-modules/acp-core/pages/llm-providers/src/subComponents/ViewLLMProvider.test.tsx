@@ -66,7 +66,25 @@ vi.mock("./LLMProviderOverviewTab", () => ({
   ),
 }));
 vi.mock("./LLMProviderConnectionTab", () => ({
-  LLMProviderConnectionTab: (p: TabProps) => <div>{`connection tab prefix=[${p.valuePrefix}]`}</div>,
+  LLMProviderConnectionTab: (p: TabProps) => (
+    <div>
+      <div>{`connection tab prefix=[${p.valuePrefix}]`}</div>
+      <button
+        onClick={() =>
+          void p.onUpdate?.({
+            upstream: {
+              main: {
+                url: "https://llm.example.com",
+                auth: { type: "api-key", header: "Authorization", value: "Bearer new" },
+              },
+            },
+          })
+        }
+      >
+        connection update
+      </button>
+    </div>
+  ),
 }));
 import { PageTabsProvider, type PageTabOption } from "@agent-management-platform/views";
 import { makeProvider, renderWithProviders } from "../__test__/renderWithProviders";
@@ -205,6 +223,35 @@ describe("ViewLLMProvider", () => {
       expect(hoisted.update.mutateAsync).toHaveBeenCalledWith({
         params: { orgName: "acme", providerId: "p-1" },
         body: { ...provider, openapi: "https://new.example.com/spec.json" },
+      }),
+    );
+  });
+
+  it("keeps the sandbox endpoint and its credential when the connection tab saves the main one", async () => {
+    const sandbox = {
+      url: "https://sandbox.example.com",
+      auth: { type: "api-key" as const, header: "Authorization", value: "***REDACTED***" },
+    };
+    const withSandbox = makeProvider({
+      upstream: { ...makeProvider().upstream, sandbox },
+    });
+    hoisted.provider = { data: withSandbox, isLoading: false, error: null };
+    renderPage();
+    fireEvent.click(screen.getByRole("tab", { name: "Connection" }));
+    fireEvent.click(screen.getByRole("button", { name: "connection update" }));
+    await waitFor(() =>
+      expect(hoisted.update.mutateAsync).toHaveBeenCalledWith({
+        params: { orgName: "acme", providerId: "p-1" },
+        body: {
+          ...withSandbox,
+          upstream: {
+            main: {
+              url: "https://llm.example.com",
+              auth: { type: "api-key", header: "Authorization", value: "Bearer new" },
+            },
+            sandbox,
+          },
+        },
       }),
     );
   });
