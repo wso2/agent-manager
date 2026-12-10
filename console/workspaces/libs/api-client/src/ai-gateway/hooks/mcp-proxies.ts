@@ -89,11 +89,17 @@ export function useGetMCPProxy(params: GetMCPProxyPathParams) {
     queryFn: async () => {
       const proxy = proxyFromDocument(await getMCPProxy(params, getToken));
       if (!proxy.mcpServer) return proxy;
-      const server = await getMCPServer(
-        { orgName: params.orgName, mcpServerId: proxy.mcpServer },
-        getToken,
-      );
-      return hydrateProxyFromServer(proxy, mcpServerFromDocument(server));
+      // The proxy is readable without its server (mcp_proxy:read alone, or a transient
+      // failure): serve it as it is, and say its server could not be read.
+      try {
+        const server = await getMCPServer(
+          { orgName: params.orgName, mcpServerId: proxy.mcpServer },
+          getToken,
+        );
+        return hydrateProxyFromServer(proxy, mcpServerFromDocument(server));
+      } catch {
+        return { ...proxy, mcpServerUnreadable: true };
+      }
     },
     enabled: gatewayPresent && !!params.orgName && !!params.proxyId,
   });

@@ -607,6 +607,7 @@ export function ViewMCPProxy() {
                     <MCPProxyConnectionTab
                       config={selectedConfig}
                       mcpServer={proxy?.mcpServer}
+                      mcpServerUnreadable={proxy?.mcpServerUnreadable}
                       selectedEndpointId={selectedEndpointId}
                       isLoading={isTabContentLoading}
                       onUpdate={updateSelectedEndpointConfig}

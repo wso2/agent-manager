@@ -205,4 +205,22 @@ describe("useGetMCPProxy", () => {
       capabilities: { tools: [{ name: "lookup" }] },
     });
   });
+
+  it("still serves the proxy when its MCP server cannot be read, and says so", async () => {
+    m.getMCPProxy.mockReset().mockResolvedValue({
+      ...doc,
+      spec: { ...doc.spec, mcpServer: "orders-server", endpoints: [{ id: "primary", gateways: ["gw"] }] },
+    } as never);
+    // e.g. mcp_proxy:read without mcp_server:read.
+    vi.mocked(serversApi.getMCPServer).mockReset().mockRejectedValue({ status: 403 });
+    const { qc } = await renderHook(() => useGetMCPProxy(proxy));
+    await flush();
+    expect(qc.getQueryState(["mcp-proxy", proxy])?.status).toBe("success");
+    const cached = qc.getQueryData<{ mcpServerUnreadable?: boolean; endpoints?: unknown[] }>([
+      "mcp-proxy",
+      proxy,
+    ]);
+    expect(cached?.mcpServerUnreadable).toBe(true);
+    expect(cached?.endpoints?.[0]).toEqual({ id: "primary", gateways: ["gw"], placements: [] });
+  });
 });

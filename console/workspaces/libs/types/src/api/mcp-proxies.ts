@@ -135,6 +135,11 @@ export interface MCPProxy {
    */
   mcpServer?: string;
   /**
+   * Set by the console when the proxy's MCP server could not be read (no access, or a
+   * failure): the endpoints then lack the server's upstream and tools. Never sent.
+   */
+  mcpServerUnreadable?: boolean;
+  /**
    * Absent on a project-owned proxy (projectName set): its per-environment data is on the
    * project route, see ProjectMCPProxy.
    */
@@ -213,7 +218,7 @@ export interface MCPProxyListItem {
  */
 export type MCPProxySpec = Omit<
   MCPProxy,
-  "id" | "name" | "createdBy" | "createdAt" | "updatedAt" | "endpoints"
+  "id" | "name" | "createdBy" | "createdAt" | "updatedAt" | "endpoints" | "mcpServerUnreadable"
 > & {
   displayName: string;
   endpoints?: MCPProxyEndpointSpec[];

@@ -47,7 +47,11 @@ const config = {
   resilience: { timeout: "10s" },
 } as unknown as MCPEndpointConfig;
 
-const renderTab = (tabConfig: MCPEndpointConfig | undefined, isLoading = false) =>
+const renderTab = (
+  tabConfig: MCPEndpointConfig | undefined,
+  isLoading = false,
+  mcpServerUnreadable = false,
+) =>
   render(
     <MemoryRouter
       initialEntries={["/org/acme/mcp-proxies/view/github"]}
@@ -60,6 +64,7 @@ const renderTab = (tabConfig: MCPEndpointConfig | undefined, isLoading = false) 
             <MCPProxyConnectionTab
               config={tabConfig}
               mcpServer="github"
+              mcpServerUnreadable={mcpServerUnreadable}
               selectedEndpointId="primary"
               isLoading={isLoading}
               onUpdate={onUpdate}
@@ -86,6 +91,13 @@ describe("MCPProxyConnectionTab", () => {
       "/org/acme/mcp-servers/view/github",
     );
     expect(screen.queryByRole("textbox", { name: /URL/ })).not.toBeInTheDocument();
+  });
+
+  it("says when the MCP server could not be read, and still edits the timeouts", () => {
+    renderTab({ resilience: { timeout: "10s" } } as MCPEndpointConfig, false, true);
+    expect(screen.getByText(/The MCP server github could not be read/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "github" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
   });
 
   it("saves the endpoint's timeouts", async () => {

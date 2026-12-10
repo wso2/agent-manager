@@ -50,6 +50,8 @@ export type MCPProxyConnectionTabProps = {
   config: MCPEndpointConfig | undefined;
   /** Handle of the MCP server the proxy fronts. */
   mcpServer?: string;
+  /** The MCP server could not be read (no access to it, or a failure). */
+  mcpServerUnreadable?: boolean;
   selectedEndpointId: string;
   isLoading?: boolean;
   onUpdate: (fields: Partial<MCPEndpointConfig>) => Promise<MCPProxy>;
@@ -63,6 +65,7 @@ export type MCPProxyConnectionTabProps = {
 export function MCPProxyConnectionTab({
   config,
   mcpServer,
+  mcpServerUnreadable = false,
   selectedEndpointId,
   isLoading = false,
   onUpdate,
@@ -115,6 +118,12 @@ export function MCPProxyConnectionTab({
   const upstream = config.upstream?.main;
   return (
     <Stack spacing={2.5}>
+      {mcpServerUnreadable && (
+        <Alert severity="warning">
+          The MCP server {mcpServer} could not be read, so its URL and credential are not shown.
+          You may not have access to MCP servers.
+        </Alert>
+      )}
       <Card variant="outlined">
         <CardContent>
           <Grid container spacing={2}>
