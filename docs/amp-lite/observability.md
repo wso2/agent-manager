@@ -23,7 +23,7 @@ make up-observability       # make up, plus the observability data plane
 make dev-up-observability   # make dev-up, plus the same
 ```
 
-Both add [`docker-compose.observability.yml`](../../deployments/standalone/docker-compose.observability.yml) and the bundled ClickHouse, [`docker-compose.observability-clickhouse.yml`](../../deployments/standalone/docker-compose.observability-clickhouse.yml), in the `observability` profile. They start the stack with the observability module on: `AMP_MODULES` is `ai-gateway,observability` unless `.env` or the environment sets it. When `MODULE_OBSERVABILITY_CLICKHOUSE_URL` is set in `deployments/standalone/.env` or the environment, they leave the bundled ClickHouse out and use that one, as in [Real installs](#real-installs) (step 3); `STORE=own` refuses to start without it, and `STORE=bundled` refuses to start with it.
+Both add [`docker-compose.observability.yml`](../../deployments/standalone/docker-compose.observability.yml) and the bundled ClickHouse, [`docker-compose.observability-clickhouse.yml`](../../deployments/standalone/docker-compose.observability-clickhouse.yml), in the `observability` profile. They start the stack with the observability module on: `AMP_MODULES` is `ai-gateway,observability` unless `.env` or the environment sets it. One that leaves `observability` out keeps the module off, and a stack whose query credential was never minted then stops at `observability-credential`. When `MODULE_OBSERVABILITY_CLICKHOUSE_URL` is set in `deployments/standalone/.env` or the environment, they leave the bundled ClickHouse out and use that one, as in [Real installs](#real-installs) (step 3); `STORE=own` refuses to start without it, and `STORE=bundled` refuses to start with it.
 
 | Service | What it does |
 |---|---|
@@ -53,7 +53,7 @@ Run the release bundle against your own ClickHouse. The bundle ships `docker-com
 
    `MODULE_OBSERVABILITY_CLICKHOUSE_DATABASE` (`otel` unless set) and `MODULE_OBSERVABILITY_CLICKHOUSE_TTL_DAYS` (30 unless set) can go there too. No password goes in `.env`: `observability-init` generates the store's.
 
-2. Start `amp-api`. The overlay turns the module on (`AMP_MODULES` is `ai-gateway,observability` unless `.env` sets it), and `amp.yaml` already carries its settings:
+2. Start `amp-api`. The overlay turns the module on (`AMP_MODULES` is `ai-gateway,observability` unless `.env` or the environment sets it), and `amp.yaml` already carries its settings:
 
    ```bash
    docker compose up -d --wait amp-api
@@ -244,7 +244,7 @@ The store is ClickHouse. Its users are defined in [`store/clickhouse/users.xml`]
 
 ## Turn it off
 
-To stop the data plane, run `make down`, then `make up` (or `make dev-up`). That also turns the module off, since `AMP_MODULES` is then `ai-gateway` unless `.env` sets it. With `AMP_MODULES` in `.env` still listing `observability`, the module stays on, degraded, with no observability-query connected, and `make up` says so; deletes wait in its queue.
+To stop the data plane, run `make down`, then `make up` (or `make dev-up`). That also turns the module off: `make up` leaves the observability overlay out, so `AMP_MODULES` is `docker-compose.yml`'s `ai-gateway` unless `.env` or the environment sets it, as `make up-observability`'s is the overlay's `ai-gateway,observability`. With `AMP_MODULES` in `.env` still listing `observability`, the module stays on, degraded, with no observability-query connected, and `make up` says so; deletes wait in its queue.
 
 In a real install, remove `docker-compose.observability.yml` from `COMPOSE_FILE` and `observability` from `COMPOSE_PROFILES`, then run `docker compose up -d --wait --remove-orphans`; that turns the module off as well, unless `.env` sets `AMP_MODULES`.
 
