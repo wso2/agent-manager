@@ -23,7 +23,7 @@ import (
 )
 
 // NewLLMProviderCmd builds the `llm-provider` command group. The server takes the org from
-// the token, so --org only picks the org that create looks up --gateways names in.
+// the token, so --org is ignored.
 func NewLLMProviderCmd(f *cmdutil.Factory) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "llm-provider",
@@ -32,6 +32,7 @@ func NewLLMProviderCmd(f *cmdutil.Factory) *cobra.Command {
 	}
 	cmd.AddCommand(NewListCmd(f))
 	cmd.AddCommand(NewCreateCmd(f))
+	cmd.AddCommand(NewDeployCmd(f))
 	cmd.AddCommand(NewDeleteCmd(f))
 	return cmd
 }

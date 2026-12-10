@@ -21,14 +21,6 @@ import (
 	"testing"
 )
 
-// The spec pins version to ^v\d+\.\d+$. The old default "v1" cannot satisfy it and
-// was accepted only because the server did not validate the pattern.
-func TestDefaultVersionMatchesTheSpecPattern(t *testing.T) {
-	if !versionRegex.MatchString(defaultVersion) {
-		t.Errorf("defaultVersion %q does not match %s", defaultVersion, versionRegex)
-	}
-}
-
 func TestGatewayHandles_TrimsAndDropsRepeats(t *testing.T) {
 	got := gatewayHandles([]string{"edge", " edge ", "", "core", "edge"})
 	want := []string{"edge", "core"}

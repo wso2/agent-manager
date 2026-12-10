@@ -147,3 +147,40 @@ func testLLMProviderCmd(t *testing.T, ios *iostreams.IOStreams, clientFn func(co
 	root.AddCommand(NewLLMProviderCmd(f))
 	return root
 }
+
+type sequencedCall struct {
+	method string
+	path   string
+	body   []byte
+}
+
+// newSequenceClient answers each request with the next of replies (status, body) in order and records every call.
+func newSequenceClient(t *testing.T, replies ...struct {
+	Status int
+	Body   any
+},
+) (func(context.Context) (*amsvc.ClientWithResponses, error), *[]sequencedCall, func()) {
+	t.Helper()
+	calls := &[]sequencedCall{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		n := len(*calls)
+		*calls = append(*calls, sequencedCall{method: r.Method, path: r.URL.Path, body: raw})
+		if n >= len(replies) {
+			t.Errorf("unexpected call %d: %s %s", n+1, r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(replies[n].Status)
+		if replies[n].Body != nil {
+			_ = json.NewEncoder(w).Encode(replies[n].Body)
+		}
+	}))
+	client, err := amsvc.NewClientWithResponses(server.URL)
+	if err != nil {
+		server.Close()
+		t.Fatalf("new client: %v", err)
+	}
+	return func(context.Context) (*amsvc.ClientWithResponses, error) { return client, nil }, calls, server.Close
+}

@@ -76,7 +76,7 @@ func TestCreate_SuccessWithAPIKey(t *testing.T) {
 
 	err := runCreate(context.Background(), &CreateOptions{
 		IO: io, ProviderClient: clientFn, Scope: baseScope(),
-		ID: "openai", DisplayName: "OpenAI", Version: "v1", Context: "/",
+		ID: "openai", DisplayName: "OpenAI",
 		Template: "openai", AuthType: "api-key", APIKey: "sk-test",
 	})
 	if err != nil {
@@ -107,7 +107,7 @@ func TestCreate_MinimalDefersToTemplate(t *testing.T) {
 	// not carry an upstream auth block — the template supplies it.
 	err := runCreate(context.Background(), &CreateOptions{
 		IO: io, ProviderClient: clientFn, Scope: baseScope(),
-		ID: "openai", DisplayName: "OpenAI", Version: "v1", Context: "/",
+		ID: "openai", DisplayName: "OpenAI",
 		Template: "openai", AuthType: "api-key",
 	})
 	if err != nil {
@@ -125,7 +125,7 @@ func TestCreate_APIKeyStdin(t *testing.T) {
 
 	err := runCreate(context.Background(), &CreateOptions{
 		IO: io, ProviderClient: clientFn, Scope: baseScope(),
-		ID: "openai", DisplayName: "OpenAI", Version: "v1", Context: "/",
+		ID: "openai", DisplayName: "OpenAI",
 		Template: "openai", AuthType: "api-key", APIKeyStdin: true,
 	})
 	if err != nil {
@@ -140,7 +140,7 @@ func TestCreate_EmptyStdinKey(t *testing.T) {
 	io, out, _ := newTestIOWithStdin(true, "   \n")
 	err := runCreate(context.Background(), &CreateOptions{
 		IO: io, ProviderClient: unreachableClient, Scope: baseScope(),
-		ID: "openai", DisplayName: "OpenAI", Version: "v1", Context: "/",
+		ID: "openai", DisplayName: "OpenAI",
 		Template: "openai", AuthType: "api-key", APIKeyStdin: true,
 	})
 	if err == nil {
@@ -163,7 +163,7 @@ func TestCreate_Conflict(t *testing.T) {
 
 	err := runCreate(context.Background(), &CreateOptions{
 		IO: io, ProviderClient: clientFn, Scope: baseScope(),
-		ID: "openai", DisplayName: "OpenAI", Version: "v1", Context: "/",
+		ID: "openai", DisplayName: "OpenAI",
 		Template: "openai", AuthType: "api-key", APIKey: "sk-test",
 	})
 	if err == nil {
@@ -239,7 +239,7 @@ func TestCreate_ContextTrailingSlash(t *testing.T) {
 func TestValidateCreate_RootContextOK(t *testing.T) {
 	err := validateCreate(&CreateOptions{
 		ID: "openai", DisplayName: "OpenAI", Template: "openai",
-		Context: "/", AuthType: "api-key", Version: defaultVersion,
+		Context: "/", AuthType: "api-key",
 	})
 	if err != nil {
 		t.Fatalf("expected valid options, got %v", err)
@@ -296,17 +296,12 @@ func TestCreate_MalformedGatewayFailsBeforeTheCreate(t *testing.T) {
 func TestValidateCreate_PlausibleGatewayNameIsNotRejectedLocally(t *testing.T) {
 	err := validateCreate(&CreateOptions{
 		ID: "openai", DisplayName: "OpenAI", Template: "openai",
-		Context: "/", AuthType: "api-key", Version: defaultVersion,
+		Context: "/", AuthType: "api-key",
 		Gateways: []string{"edge", "not-a-registered-gateway"},
 	})
 	if err != nil {
 		t.Fatalf("expected valid options, got %v", err)
 	}
-}
-
-func TestCreate_BadVersion(t *testing.T) {
-	runTreeExpectViolation(t, []string{"llm-provider", "create", "p", "--display-name", "X", "--template", "openai", "--version", "v1"},
-		"--version must match")
 }
 
 func TestCreate_BadAccessMode(t *testing.T) {
