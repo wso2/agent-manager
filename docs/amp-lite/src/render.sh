@@ -2,10 +2,33 @@
 # Regenerates the AMP Lite diagrams (draw.io, HTML and PNG) in docs/amp-lite, and the core
 # ER diagram in agent-manager-service/docs/database-er.md from the schema's 001_baseline.yaml.
 # Needs python3 and Google Chrome (set CHROME to its binary on non-macOS hosts).
+#
+# render.sh --check needs only python3: it regenerates architecture.drawio and
+# architecture.html into a temporary directory and fails when they differ from
+# the committed files. The PNG is a screenshot and is not compared.
 set -euo pipefail
 
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 OUT="$(dirname "$SRC")"
+
+if [ "${1:-}" = "--check" ]; then
+  TMP="$(mktemp -d)"
+  trap 'rm -rf "$TMP"' EXIT
+  python3 "$SRC/architecture_gen.py" "$TMP" >/dev/null
+  stale=0
+  for f in architecture.drawio architecture.html; do
+    if ! cmp -s "$TMP/$f" "$OUT/$f"; then
+      echo "docs/amp-lite/$f is not what src/architecture_gen.py writes" >&2
+      stale=1
+    fi
+  done
+  if [ "$stale" -ne 0 ]; then
+    echo "Run docs/amp-lite/src/render.sh and commit the result." >&2
+    exit 1
+  fi
+  echo "The architecture diagram matches its generator"
+  exit 0
+fi
 CHROME="${CHROME:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}"
 PROFILE="$(mktemp -d)"
 trap 'rm -rf "$PROFILE"' EXIT
@@ -17,7 +40,7 @@ shot() { # <html> <png> <width> <height> <scale>
 }
 
 python3 "$SRC/architecture_gen.py" "$OUT"
-shot "$OUT/architecture.html" "$OUT/architecture.png" 2330 1090 2
+shot "$OUT/architecture.html" "$OUT/architecture.png" 2330 1410 2
 
 size="$(python3 "$SRC/data_model_gen.py" "$OUT/data-model.html" | head -1)"
 shot "$OUT/data-model.html" "$OUT/data-model.png" "${size%x*}" "${size#*x}" 1

@@ -1,0 +1,27 @@
+name: Docs PR Checks
+
+on:
+  pull_request:
+    branches:
+      - main
+      - amp-2.x
+    paths:
+      - 'docs/amp-lite/**'
+      - '.github/workflows/docs-pr-checks.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  diagrams:
+    name: AMP Lite Diagrams
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # The generators write the diagrams; a hand edit to a generated file,
+      # or a generator change committed without re-rendering, fails here.
+      - name: Check the diagrams match their generators
+        run: docs/amp-lite/src/render.sh --check
+        shell: bash

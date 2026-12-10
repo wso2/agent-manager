@@ -29,9 +29,10 @@ The diagrams are generated, so edit the generators and re-render:
 - `src/data_model_gen.py` writes `data-model.html`.
 - `src/er_gen.py` renders the core tables of `agent-manager-service/db_migrations/schema/001_baseline.yaml` into the Mermaid diagram in [`agent-manager-service/docs/database-er.md`](../../agent-manager-service/docs/database-er.md).
 - `src/render.sh` runs all three (architecture, data model and the core ER doc) and takes the PNGs with headless Chrome (set `CHROME` if it is not at the macOS default path).
+- `src/render.sh --check` needs only python3: it fails when `architecture.drawio` or `architecture.html` differs from what the generator writes. The Docs PR Checks workflow runs it on every pull request that touches `docs/amp-lite`.
 
 ```bash
 docs/amp-lite/src/render.sh
 ```
 
-A quick change can also be made in `architecture.drawio` directly, but the next `render.sh` run overwrites it, so carry the change into the generator too.
+A quick change can also be made in `architecture.drawio` directly, but the next `render.sh` run overwrites it and `render.sh --check` fails until the generator carries the change too.
