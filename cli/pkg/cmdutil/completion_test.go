@@ -542,3 +542,183 @@ func TestCompleteBuildableAgents_AllExternalReturnsEmpty(t *testing.T) {
 		t.Errorf("CompleteBuildableAgents = %v, want empty", got)
 	}
 }
+
+func newMCPProxyServer(t *testing.T, expectedOrg, expectedProj string, status int, handles []*string) (*Factory, func()) {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.Contains(r.URL.Path, expectedOrg) {
+			t.Errorf("path = %q, want to contain org %q", r.URL.Path, expectedOrg)
+		}
+		if got := r.URL.Query().Get("project"); got != expectedProj {
+			t.Errorf("project query = %q, want %q", got, expectedProj)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		if status == http.StatusOK {
+			items := make([]amsvc.MCPProxyListItem, 0, len(handles))
+			for _, h := range handles {
+				items = append(items, amsvc.MCPProxyListItem{Name: h})
+			}
+			_ = json.NewEncoder(w).Encode(amsvc.MCPProxyListResponse{
+				Count: int32(len(items)), List: items,
+			})
+		}
+	}))
+	client, err := amsvc.NewClientWithResponses(server.URL)
+	if err != nil {
+		server.Close()
+		t.Fatalf("new client: %v", err)
+	}
+	cfg := &config.Config{
+		CurrentInstance: "default",
+		Instances: map[string]config.Instance{
+			"default": {URL: server.URL, CurrentOrg: expectedOrg},
+		},
+	}
+	f := &Factory{
+		Config: func() (*config.Config, error) { return cfg, nil },
+		AgentManager: func(context.Context) (*amsvc.ClientWithResponses, error) {
+			return client, nil
+		},
+	}
+	return f, server.Close
+}
+
+func newProjectCmd(t *testing.T, org, project string) *cobra.Command {
+	t.Helper()
+	cmd := newCmdWithCtx(context.Background())
+	cmd.Flags().String("org", "", "")
+	cmd.Flags().String("project", "", "")
+	for name, value := range map[string]string{"org": org, "project": project} {
+		if value == "" {
+			continue
+		}
+		if err := cmd.Flags().Set(name, value); err != nil {
+			t.Fatalf("set %s flag: %v", name, err)
+		}
+	}
+	return cmd
+}
+
+func strPtr(s string) *string { return &s }
+
+func TestCompleteMCPProxies_ReturnsSortedHandles(t *testing.T) {
+	f, cleanup := newMCPProxyServer(t, "acme", "triage", http.StatusOK,
+		[]*string{strPtr("orders-proxy"), strPtr("billing-proxy"), strPtr(""), nil})
+	defer cleanup()
+
+	got := CompleteMCPProxies(newProjectCmd(t, "", "triage"), f)
+	want := []string{"billing-proxy", "orders-proxy"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("CompleteMCPProxies = %v, want %v", got, want)
+	}
+}
+
+func TestCompleteMCPProxies_ServerErrorReturnsNil(t *testing.T) {
+	f, cleanup := newMCPProxyServer(t, "acme", "triage", http.StatusInternalServerError, nil)
+	defer cleanup()
+
+	if got := CompleteMCPProxies(newProjectCmd(t, "", "triage"), f); got != nil {
+		t.Errorf("CompleteMCPProxies on 500 = %v, want nil", got)
+	}
+}
+
+func TestCompleteMCPProxies_MissingProjectReturnsNil(t *testing.T) {
+	f, cleanup := newMCPProxyServer(t, "acme", "triage", http.StatusOK, []*string{strPtr("x")})
+	defer cleanup()
+
+	if got := CompleteMCPProxies(newProjectCmd(t, "", ""), f); got != nil {
+		t.Errorf("CompleteMCPProxies without project = %v, want nil", got)
+	}
+}
+
+func TestCompleteEnvironments_ReturnsSortedNames(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_ = json.NewEncoder(w).Encode(amsvc.EnvironmentListResponse{
+			{Name: "production"}, {Name: "development"}, {Name: ""},
+		})
+	}))
+	defer server.Close()
+	client, err := amsvc.NewClientWithResponses(server.URL)
+	if err != nil {
+		t.Fatalf("new client: %v", err)
+	}
+	f := &Factory{
+		Config: func() (*config.Config, error) { return &config.Config{}, nil },
+		AgentManager: func(context.Context) (*amsvc.ClientWithResponses, error) {
+			return client, nil
+		},
+	}
+
+	got := CompleteEnvironments(newProjectCmd(t, "acme", ""), f)
+	want := []string{"development", "production"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("CompleteEnvironments = %v, want %v", got, want)
+	}
+}
+
+func newModelConfigServer(t *testing.T, expectedAgent string, configs []amsvc.AgentModelConfigListItem) (*Factory, func()) {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.Contains(r.URL.Path, expectedAgent) {
+			t.Errorf("path = %q, want to contain agent %q", r.URL.Path, expectedAgent)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_ = json.NewEncoder(w).Encode(amsvc.AgentModelConfigListResponse{Configs: configs})
+	}))
+	client, err := amsvc.NewClientWithResponses(server.URL)
+	if err != nil {
+		server.Close()
+		t.Fatalf("new client: %v", err)
+	}
+	f := &Factory{
+		Config: func() (*config.Config, error) { return &config.Config{}, nil },
+		AgentManager: func(context.Context) (*amsvc.ClientWithResponses, error) {
+			return client, nil
+		},
+	}
+	return f, server.Close
+}
+
+func TestCompleteAgentModelConfigs_FiltersByType(t *testing.T) {
+	f, cleanup := newModelConfigServer(t, "order-bot", []amsvc.AgentModelConfigListItem{
+		{Name: "z-mcp", Type: "mcp"},
+		{Name: "a-mcp", Type: "mcp"},
+		{Name: "llm-only", Type: "llm"},
+	})
+	defer cleanup()
+
+	got := CompleteAgentModelConfigs(newProjectCmd(t, "acme", "triage"), f, []string{"order-bot"}, "mcp")
+	want := []string{"a-mcp", "z-mcp"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("CompleteAgentModelConfigs = %v, want %v", got, want)
+	}
+}
+
+func TestCompleteAgentModelConfigs_NoAgentReturnsNil(t *testing.T) {
+	f, cleanup := newModelConfigServer(t, "order-bot", nil)
+	defer cleanup()
+
+	if got := CompleteAgentModelConfigs(newProjectCmd(t, "acme", "triage"), f, nil, "mcp"); got != nil {
+		t.Errorf("CompleteAgentModelConfigs without an agent = %v, want nil", got)
+	}
+}
+
+func TestCompleteAgentArg_StopsAfterFirstArg(t *testing.T) {
+	f, cleanup := newAgentServer(t, "acme", "triage", http.StatusOK, []string{"order-bot"})
+	defer cleanup()
+	cmd := newProjectCmd(t, "", "triage")
+
+	fn := CompleteAgentArg(f)
+	got, directive := fn(cmd, nil, "")
+	if !reflect.DeepEqual(got, []string{"order-bot"}) || directive != cobra.ShellCompDirectiveNoFileComp {
+		t.Errorf("CompleteAgentArg on empty args = %v, %v", got, directive)
+	}
+	got, directive = fn(cmd, []string{"order-bot"}, "")
+	if got != nil || directive != cobra.ShellCompDirectiveNoFileComp {
+		t.Errorf("CompleteAgentArg with an agent already typed = %v, %v", got, directive)
+	}
+}

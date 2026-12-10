@@ -89,6 +89,13 @@ func NewSetCmd(f *cmdutil.Factory) *cobra.Command {
 	_ = cmd.MarkFlagRequired("name")
 	_ = cmd.MarkFlagRequired("env")
 	_ = cmd.MarkFlagRequired("proxy")
+	cmd.ValidArgsFunction = cmdutil.CompleteAgentArg(f)
+	_ = cmd.RegisterFlagCompletionFunc("env", func(cmd *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
+		return cmdutil.CompleteEnvironments(cmd, f), cobra.ShellCompDirectiveNoFileComp
+	})
+	_ = cmd.RegisterFlagCompletionFunc("proxy", func(cmd *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
+		return cmdutil.CompleteMCPProxies(cmd, f), cobra.ShellCompDirectiveNoFileComp
+	})
 	return cmd
 }
 

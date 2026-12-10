@@ -381,3 +381,137 @@ func CompleteOrgs(cmd *cobra.Command, f *Factory) []string {
 	sort.Strings(out)
 	return out
 }
+
+// CompleteAgentArg completes an optional [agent] positional with the project's
+// agents. Once an agent has been typed it suggests nothing, so the completion
+// does not repeat itself for the arguments that follow.
+func CompleteAgentArg(f *Factory) func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
+	return func(cmd *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
+		if len(args) > 0 {
+			return nil, cobra.ShellCompDirectiveNoFileComp
+		}
+		return CompleteAgents(cmd, f), cobra.ShellCompDirectiveNoFileComp
+	}
+}
+
+// CompleteMCPProxies returns sorted MCP proxy handles available in the resolved
+// (org, project), including the project's own read-only proxies, matching what
+// the proxy binding commands accept. Returns nil if the scope cannot be
+// resolved or on any API error.
+func CompleteMCPProxies(cmd *cobra.Command, f *Factory) []string {
+	const op = "CompleteMCPProxies"
+	org, proj, err := f.ResolveOrgProject(cmd, true, true)
+	if err != nil {
+		logCompletionErr(op, nil, err)
+		return nil
+	}
+
+	ctx, cancel := context.WithTimeout(cmd.Context(), completionTimeout)
+	defer cancel()
+
+	client, err := f.AgentManager(ctx)
+	if err != nil {
+		logCompletionErr(op, map[string]string{"org": org, "project": proj}, err)
+		return nil
+	}
+	resp, err := client.ListMCPProxiesWithResponse(ctx, org, &amsvc.ListMCPProxiesParams{Project: &proj})
+	if err != nil {
+		logCompletionErr(op, map[string]string{"org": org, "project": proj}, err)
+		return nil
+	}
+	if resp.JSON200 == nil {
+		logCompletionErr(op, map[string]string{"org": org, "project": proj}, fmt.Errorf("status %d", resp.StatusCode()))
+		return nil
+	}
+	out := make([]string, 0, len(resp.JSON200.List))
+	for _, p := range resp.JSON200.List {
+		if p.Name != nil && *p.Name != "" {
+			out = append(out, *p.Name)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// CompleteEnvironments returns sorted environment names in the resolved org.
+// Returns nil if the org cannot be resolved or on any API error.
+func CompleteEnvironments(cmd *cobra.Command, f *Factory) []string {
+	const op = "CompleteEnvironments"
+	org, _, err := f.ResolveOrgProject(cmd, true, false)
+	if err != nil {
+		logCompletionErr(op, nil, err)
+		return nil
+	}
+
+	ctx, cancel := context.WithTimeout(cmd.Context(), completionTimeout)
+	defer cancel()
+
+	client, err := f.AgentManager(ctx)
+	if err != nil {
+		logCompletionErr(op, map[string]string{"org": org}, err)
+		return nil
+	}
+	resp, err := client.ListEnvironmentsWithResponse(ctx, org, &amsvc.ListEnvironmentsParams{})
+	if err != nil {
+		logCompletionErr(op, map[string]string{"org": org}, err)
+		return nil
+	}
+	if resp.JSON200 == nil {
+		logCompletionErr(op, map[string]string{"org": org}, fmt.Errorf("status %d", resp.StatusCode()))
+		return nil
+	}
+	envs := *resp.JSON200
+	out := make([]string, 0, len(envs))
+	for _, e := range envs {
+		if e.Name != "" {
+			out = append(out, e.Name)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// CompleteAgentModelConfigs returns sorted names of the resolved agent's
+// configurations of the given type (for example "mcp" or "llm"). The agent
+// comes from args[0] when present, otherwise from the linked context, matching
+// the commands that take an optional [agent] positional. Returns nil if the
+// agent cannot be resolved or on any API error.
+func CompleteAgentModelConfigs(cmd *cobra.Command, f *Factory, args []string, configType string) []string {
+	const op = "CompleteAgentModelConfigs"
+	org, proj, err := f.ResolveOrgProject(cmd, true, true)
+	if err != nil {
+		logCompletionErr(op, nil, err)
+		return nil
+	}
+	agent, _, err := f.ResolveAgent(args)
+	if err != nil {
+		logCompletionErr(op, map[string]string{"org": org, "project": proj}, err)
+		return nil
+	}
+
+	ctx, cancel := context.WithTimeout(cmd.Context(), completionTimeout)
+	defer cancel()
+
+	client, err := f.AgentManager(ctx)
+	if err != nil {
+		logCompletionErr(op, map[string]string{"org": org, "project": proj, "agent": agent}, err)
+		return nil
+	}
+	resp, err := client.ListAgentModelConfigsWithResponse(ctx, org, proj, agent, &amsvc.ListAgentModelConfigsParams{})
+	if err != nil {
+		logCompletionErr(op, map[string]string{"org": org, "project": proj, "agent": agent}, err)
+		return nil
+	}
+	if resp.JSON200 == nil {
+		logCompletionErr(op, map[string]string{"org": org, "project": proj, "agent": agent}, fmt.Errorf("status %d", resp.StatusCode()))
+		return nil
+	}
+	out := make([]string, 0, len(resp.JSON200.Configs))
+	for _, c := range resp.JSON200.Configs {
+		if c.Type == configType && c.Name != "" {
+			out = append(out, c.Name)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
