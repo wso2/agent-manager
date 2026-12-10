@@ -258,6 +258,52 @@ func TestMCPProxyListEnvelope(t *testing.T) {
 	assert.Equal(t, "GitHub MCP", row.Spec.DisplayName, "a list row carries the required label")
 	assert.Equal(t, "v1.0", row.Spec.Version, "a list row carries the required version")
 	assert.Nil(t, row.Spec.Endpoints, "a list row leaves the heavy block out")
+	require.NotNil(t, row.Status)
+	assert.Nil(t, row.Status.Gateways, "a placement that was not read is left out")
+}
+
+// listRowPlacedOn is a list row whose placement was read; each placement names its endpoint.
+func listRowPlacedOn(placement []gwmodels.MCPGatewayPlacement) *gwmodels.MCPProxyListResponse {
+	return &gwmodels.MCPProxyListResponse{
+		Count: 1,
+		List: []gwmodels.MCPProxyListItem{{
+			ID: ptr("github-mcp"), Name: ptr("GitHub MCP"), Version: ptr("v1.0"), Placement: placement,
+		}},
+		Pagination: gwmodels.PaginationInfo{Count: 1, Limit: 20},
+	}
+}
+
+func TestMCPProxyListReportsPlacementInStatus(t *testing.T) {
+	out, err := gwconv.MCPProxyList(listRowPlacedOn([]gwmodels.MCPGatewayPlacement{{
+		Endpoint: "primary",
+		DeploymentSummary: gwmodels.DeploymentSummary{
+			GatewayID:   uuid.MustParse("22222222-2222-2222-2222-222222222222"),
+			GatewayName: "egress-gw",
+			Status:      gwmodels.DeploymentStatusDeployed,
+		},
+	}}))
+	require.NoError(t, err)
+
+	require.Len(t, out.List, 1)
+	require.NotNil(t, out.List[0].Status)
+	require.Len(t, out.List[0].Status.Gateways, 1)
+	placed := out.List[0].Status.Gateways[0]
+	assert.Equal(t, "22222222-2222-2222-2222-222222222222", placed.GatewayId)
+	assert.Equal(t, "egress-gw", placed.GatewayName)
+	assert.Equal(t, "DEPLOYED", placed.Status)
+	require.NotNil(t, placed.Endpoint)
+	assert.Equal(t, "primary", *placed.Endpoint)
+}
+
+// A list row placed nowhere says so with an empty list.
+func TestMCPProxyListReportsNoPlacementAsAnEmptyList(t *testing.T) {
+	out, err := gwconv.MCPProxyList(listRowPlacedOn([]gwmodels.MCPGatewayPlacement{}))
+	require.NoError(t, err)
+
+	require.Len(t, out.List, 1)
+	require.NotNil(t, out.List[0].Status)
+	require.NotNil(t, out.List[0].Status.Gateways)
+	assert.Empty(t, out.List[0].Status.Gateways)
 }
 
 func TestMCPProxyListEmptyIsAnArray(t *testing.T) {
@@ -385,4 +431,39 @@ func TestMCPProxyFromDocumentRejectsASpecTheBodyCannotTake(t *testing.T) {
 	_, _, err := gwconv.MCPProxyFromDocument(mcpProxyDocJSON(t, gwconv.GroupVersion, "McpProxy", "github-mcp",
 		map[string]any{"displayName": "GitHub MCP", "version": "v1.0", "gateways": "not-a-list"}))
 	require.ErrorIs(t, err, gwconv.ErrDocument)
+}
+
+func TestMCPProxyDocumentOrigin(t *testing.T) {
+	for name, tc := range map[string]struct {
+		origin   string
+		want     string
+		readOnly bool
+	}{
+		"gateway":       {gwmodels.OriginGatewayAPI, "gateway_api", true},
+		"control plane": {gwmodels.OriginControlPlane, "control_plane", false},
+		"unset":         {"", "control_plane", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dto := mcpProxy()
+			dto.Origin = tc.origin
+			doc, err := gwconv.MCPProxyDocument(dto)
+			require.NoError(t, err)
+			require.NotNil(t, doc.Status)
+			require.NotNil(t, doc.Status.Origin)
+			assert.Equal(t, tc.want, *doc.Status.Origin)
+			require.NotNil(t, doc.Status.ReadOnly)
+			assert.Equal(t, tc.readOnly, *doc.Status.ReadOnly)
+
+			out, err := gwconv.MCPProxyList(&gwmodels.MCPProxyListResponse{
+				List: []gwmodels.MCPProxyListItem{{ID: ptr("github-mcp"), Name: ptr("GitHub MCP"), Origin: tc.origin}},
+			})
+			require.NoError(t, err)
+			row := out.List[0].Status
+			require.NotNil(t, row)
+			require.NotNil(t, row.Origin)
+			assert.Equal(t, tc.want, *row.Origin)
+			require.NotNil(t, row.ReadOnly)
+			assert.Equal(t, tc.readOnly, *row.ReadOnly)
+		})
+	}
 }

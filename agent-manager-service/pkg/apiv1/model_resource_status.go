@@ -24,6 +24,10 @@ type ResourceStatus struct {
 	CreatedBy *string `json:"createdBy,omitempty"`
 	// When the resource last changed.
 	UpdateTimestamp *time.Time `json:"updateTimestamp,omitempty"`
+	// Where the resource was created: in Agent Manager, or on a gateway that pushed it.
+	Origin *string `json:"origin,omitempty"`
+	// True when a gateway created the resource and manages its runtime configuration.
+	ReadOnly *bool `json:"readOnly,omitempty"`
 	// When the resource was last successfully placed on any gateway. Distinct from status.updateTimestamp, which tracks spec edits.
 	DeployedAt *time.Time `json:"deployedAt,omitempty"`
 	// Per-gateway placement and state. Reuses DeploymentSummary, which is already the shape the deployments endpoints report.
@@ -114,6 +118,70 @@ func (o *ResourceStatus) HasUpdateTimestamp() bool {
 // SetUpdateTimestamp gets a reference to the given time.Time and assigns it to the UpdateTimestamp field.
 func (o *ResourceStatus) SetUpdateTimestamp(v time.Time) {
 	o.UpdateTimestamp = &v
+}
+
+// GetOrigin returns the Origin field value if set, zero value otherwise.
+func (o *ResourceStatus) GetOrigin() string {
+	if o == nil || IsNil(o.Origin) {
+		var ret string
+		return ret
+	}
+	return *o.Origin
+}
+
+// GetOriginOk returns a tuple with the Origin field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *ResourceStatus) GetOriginOk() (*string, bool) {
+	if o == nil || IsNil(o.Origin) {
+		return nil, false
+	}
+	return o.Origin, true
+}
+
+// HasOrigin returns a boolean if a field has been set.
+func (o *ResourceStatus) HasOrigin() bool {
+	if o != nil && !IsNil(o.Origin) {
+		return true
+	}
+
+	return false
+}
+
+// SetOrigin gets a reference to the given string and assigns it to the Origin field.
+func (o *ResourceStatus) SetOrigin(v string) {
+	o.Origin = &v
+}
+
+// GetReadOnly returns the ReadOnly field value if set, zero value otherwise.
+func (o *ResourceStatus) GetReadOnly() bool {
+	if o == nil || IsNil(o.ReadOnly) {
+		var ret bool
+		return ret
+	}
+	return *o.ReadOnly
+}
+
+// GetReadOnlyOk returns a tuple with the ReadOnly field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *ResourceStatus) GetReadOnlyOk() (*bool, bool) {
+	if o == nil || IsNil(o.ReadOnly) {
+		return nil, false
+	}
+	return o.ReadOnly, true
+}
+
+// HasReadOnly returns a boolean if a field has been set.
+func (o *ResourceStatus) HasReadOnly() bool {
+	if o != nil && !IsNil(o.ReadOnly) {
+		return true
+	}
+
+	return false
+}
+
+// SetReadOnly gets a reference to the given bool and assigns it to the ReadOnly field.
+func (o *ResourceStatus) SetReadOnly(v bool) {
+	o.ReadOnly = &v
 }
 
 // GetDeployedAt returns the DeployedAt field value if set, zero value otherwise.
@@ -228,6 +296,12 @@ func (o ResourceStatus) ToMap() (map[string]interface{}, error) {
 	if !IsNil(o.UpdateTimestamp) {
 		toSerialize["updateTimestamp"] = o.UpdateTimestamp
 	}
+	if !IsNil(o.Origin) {
+		toSerialize["origin"] = o.Origin
+	}
+	if !IsNil(o.ReadOnly) {
+		toSerialize["readOnly"] = o.ReadOnly
+	}
 	if !IsNil(o.DeployedAt) {
 		toSerialize["deployedAt"] = o.DeployedAt
 	}
@@ -257,6 +331,8 @@ func (o *ResourceStatus) UnmarshalJSON(bytes []byte) (err error) {
 	if err = json.Unmarshal(bytes, &additionalProperties); err == nil {
 		delete(additionalProperties, "createdBy")
 		delete(additionalProperties, "updateTimestamp")
+		delete(additionalProperties, "origin")
+		delete(additionalProperties, "readOnly")
 		delete(additionalProperties, "deployedAt")
 		delete(additionalProperties, "gateways")
 		delete(additionalProperties, "warnings")

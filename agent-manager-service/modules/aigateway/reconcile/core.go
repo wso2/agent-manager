@@ -210,6 +210,9 @@ func (c *Core) ServesEnvironment(ctx context.Context, tx *gorm.DB, env, gateway 
 // deployTo renders an inline kind in tx and sends it, or leaves the render to the worker. A render whose context
 // clashes with another artifact's on the gateway is refused (gwerr.ErrContextInUse) with nothing written.
 func (c *Core) deployTo(ctx context.Context, tx *gorm.DB, kind Kind, p gwmodels.Placement) (*Applied, error) {
+	if err := c.refuseImport(ctx, tx, p.ArtifactRef); err != nil {
+		return nil, err
+	}
 	if err := c.lockGateway(tx, p.GatewayUUID); err != nil {
 		return nil, err
 	}
@@ -236,6 +239,19 @@ func (c *Core) deployTo(ctx context.Context, tx *gorm.DB, kind Kind, p gwmodels.
 	return &Applied{Placement: p, DeploymentID: deployment.DeploymentID, Deployment: deployment}, nil
 }
 
+// refuseImport is the last line of defence for explicit calls: the gateway owns an artifact it created, so AMP never
+// deploys, undeploys or restores it.
+func (c *Core) refuseImport(ctx context.Context, tx *gorm.DB, ref gwmodels.ArtifactRef) error {
+	imported, err := c.repo.IsImported(ctx, tx, ref.OUID, ref.ArtifactUUID)
+	if err != nil {
+		return err
+	}
+	if imported {
+		return gwerr.ErrArtifactReadOnly
+	}
+	return nil
+}
+
 // owe leaves the render to the worker: a new PENDING row, or the queue due on the existing one.
 func (c *Core) owe(ctx context.Context, tx *gorm.DB, p gwmodels.Placement, reason string) (*Applied, error) {
 	inserted, err := c.repo.InsertPending(ctx, tx, p, reason)
@@ -257,6 +273,9 @@ func (c *Core) Undeploy(ctx context.Context, tx *gorm.DB, p gwmodels.Placement) 
 	if err != nil {
 		return err
 	}
+	if err := c.refuseImport(ctx, tx, p.ArtifactRef); err != nil {
+		return err
+	}
 	sendEvent, err := c.repo.BeginUndeploy(ctx, tx, p)
 	if err != nil || !sendEvent {
 		return err
@@ -270,6 +289,9 @@ func (c *Core) Undeploy(ctx context.Context, tx *gorm.DB, p gwmodels.Placement) 
 func (c *Core) Restore(ctx context.Context, tx *gorm.DB, p gwmodels.Placement, deploymentID uuid.UUID) error {
 	kind, err := c.kindOf(p.Kind)
 	if err != nil {
+		return err
+	}
+	if err := c.refuseImport(ctx, tx, p.ArtifactRef); err != nil {
 		return err
 	}
 	if err := c.lockGateway(tx, p.GatewayUUID); err != nil {
@@ -341,6 +363,14 @@ func (c *Core) PrepareDelete(ctx context.Context, tx *gorm.DB, ref gwmodels.Arti
 	kind, err := c.kindOf(ref.Kind)
 	if err != nil {
 		return DeleteEvents{}, err
+	}
+	imported, err := c.repo.IsImported(ctx, tx, ref.OUID, ref.ArtifactUUID)
+	if err != nil {
+		return DeleteEvents{}, err
+	}
+	if imported {
+		// The gateway owns it, so it is told nothing; the caller still deletes the rows.
+		return DeleteEvents{core: c}, nil
 	}
 	gateways, err := c.repo.WithTx(tx).DeleteEventGateways(ctx, ref.OUID, ref.ArtifactUUID)
 	if err != nil {

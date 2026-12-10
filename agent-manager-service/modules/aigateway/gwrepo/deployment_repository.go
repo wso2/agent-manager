@@ -47,11 +47,24 @@ type DeploymentRepository interface {
 	GetDeploymentsWithState(artifactUUID, orgUUID string, gatewayID *string, status *string, maxPerAPIGW int) ([]*gwmodels.Deployment, error)
 	Delete(deploymentID, artifactUUID, orgUUID string) error
 
-	// Transition starters: StartDeploy, StartRestore and BeginUndeploy are the only writers that reset the
-	// render queue. tx is the caller's transaction; the gateway event goes last in it.
+	// Transition starters: StartDeploy, StartRestore and BeginUndeploy reset the render queue for AMP's own
+	// transitions (RecordImported and RecordImportRemoved do for imports). tx is the caller's transaction; the gateway event goes last in it.
 	StartDeploy(ctx context.Context, tx *gorm.DB, placement gwmodels.Placement, deployment *gwmodels.Deployment) error
 	StartRestore(ctx context.Context, tx *gorm.DB, placement gwmodels.Placement, deploymentID uuid.UUID) error
 	BeginUndeploy(ctx context.Context, tx *gorm.DB, placement gwmodels.Placement) (sendEvent bool, err error)
+	// IsImported reports whether a gateway created the artifact; false when the artifact is gone.
+	IsImported(ctx context.Context, tx *gorm.DB, ouID string, artifactUUID uuid.UUID) (bool, error)
+	// RecordImported records the config a gateway pushed as a deployment plus the placement's status row (status,
+	// desired DEPLOYED), with nothing queued. deployment.CreatedAt is the push's time. It writes nothing and returns
+	// false when the row was written by AMP (it only touches an absent row or one on a gateway-import deployment),
+	// when the push is older than the row's deployment or its removal, or when the row already holds the same non-empty
+	// revision in status.
+	RecordImported(ctx context.Context, tx *gorm.DB, placement gwmodels.Placement, deployment *gwmodels.Deployment, status gwmodels.DeploymentStatus, revision string) (recorded bool, err error)
+	// RecordImportRemoved marks the placement's row UNDEPLOYED at performedAt, keeping its deployment. It leaves alone
+	// an absent row, one AMP wrote, one whose deployment is newer, and one already removed no earlier than performedAt.
+	RecordImportRemoved(ctx context.Context, tx *gorm.DB, placement gwmodels.Placement, performedAt time.Time) error
+	// LatestDeploymentTime is the newest deployment's created_at across all gateways, or nil when there is none.
+	LatestDeploymentTime(ctx context.Context, tx *gorm.DB, ouID string, artifactUUID uuid.UUID) (*time.Time, error)
 	LockStatusRows(ctx context.Context, tx *gorm.DB, ouID string, artifactUUIDs []uuid.UUID) error
 	// LockEnvironmentMapping holds the gateway's mapping to the environment FOR SHARE until tx commits, so a
 	// placement on the gateway and the mapping's removal serialise; mapped is false when there is no mapping.
@@ -108,14 +121,18 @@ func NewDeploymentRepo(db *gorm.DB) DeploymentRepository {
 
 // CreateWithLimitEnforcement records an immutable deployment, first pruning the oldest archived deployments of the
 // artifact on the gateway once it has hardLimit of them. It writes no status: StartDeploy points the status row at
-// the new deployment.
+// the new deployment. A non-zero CreatedAt is kept (normalised to UTC microseconds); a zero one becomes now.
 func (r *DeploymentRepo) CreateWithLimitEnforcement(deployment *gwmodels.Deployment, hardLimit int) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		// Generate UUID for deployment if not already set
 		if deployment.DeploymentID == uuid.Nil {
 			deployment.DeploymentID = uuid.Must(uuid.NewV7())
 		}
-		deployment.CreatedAt = dbx.Now()
+		if deployment.CreatedAt.IsZero() {
+			deployment.CreatedAt = dbx.Now()
+		} else {
+			deployment.CreatedAt = deployment.CreatedAt.UTC().Truncate(time.Microsecond)
+		}
 
 		// Count total deployments for this artifact+Gateway
 		var count int64

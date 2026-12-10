@@ -43,6 +43,12 @@ import (
 //			ListExistingFunc: func(ctx context.Context, ouID string, uuids []uuid.UUID, llmProxyHandles []string) ([]gwmodels.ArtifactRef, error) {
 //				panic("mock out the ListExisting method")
 //			},
+//			MarkImportedFunc: func(tx *gorm.DB, ouID string, ids ...uuid.UUID) error {
+//				panic("mock out the MarkImported method")
+//			},
+//			NameVersionTakenFunc: func(ouID string, name string, version string, except *uuid.UUID) (bool, error) {
+//				panic("mock out the NameVersionTaken method")
+//			},
 //			UpdateFunc: func(tx *gorm.DB, artifact *gwmodels.Artifact) error {
 //				panic("mock out the Update method")
 //			},
@@ -82,6 +88,12 @@ type ArtifactRepositoryMock struct {
 
 	// ListExistingFunc mocks the ListExisting method.
 	ListExistingFunc func(ctx context.Context, ouID string, uuids []uuid.UUID, llmProxyHandles []string) ([]gwmodels.ArtifactRef, error)
+
+	// MarkImportedFunc mocks the MarkImported method.
+	MarkImportedFunc func(tx *gorm.DB, ouID string, ids ...uuid.UUID) error
+
+	// NameVersionTakenFunc mocks the NameVersionTaken method.
+	NameVersionTakenFunc func(ouID string, name string, version string, except *uuid.UUID) (bool, error)
 
 	// UpdateFunc mocks the Update method.
 	UpdateFunc func(tx *gorm.DB, artifact *gwmodels.Artifact) error
@@ -160,6 +172,26 @@ type ArtifactRepositoryMock struct {
 			// LlmProxyHandles is the llmProxyHandles argument value.
 			LlmProxyHandles []string
 		}
+		// MarkImported holds details about calls to the MarkImported method.
+		MarkImported []struct {
+			// Tx is the tx argument value.
+			Tx *gorm.DB
+			// OuID is the ouID argument value.
+			OuID string
+			// Ids is the ids argument value.
+			Ids []uuid.UUID
+		}
+		// NameVersionTaken holds details about calls to the NameVersionTaken method.
+		NameVersionTaken []struct {
+			// OuID is the ouID argument value.
+			OuID string
+			// Name is the name argument value.
+			Name string
+			// Version is the version argument value.
+			Version string
+			// Except is the except argument value.
+			Except *uuid.UUID
+		}
 		// Update holds details about calls to the Update method.
 		Update []struct {
 			// Tx is the tx argument value.
@@ -192,6 +224,8 @@ type ArtifactRepositoryMock struct {
 	lockGetByUUID           sync.RWMutex
 	lockListByHandlePrefix  sync.RWMutex
 	lockListExisting        sync.RWMutex
+	lockMarkImported        sync.RWMutex
+	lockNameVersionTaken    sync.RWMutex
 	lockUpdate              sync.RWMutex
 	lockUpdateCatalogStatus sync.RWMutex
 	lockWithTx              sync.RWMutex
@@ -502,6 +536,90 @@ func (mock *ArtifactRepositoryMock) ListExistingCalls() []struct {
 	mock.lockListExisting.RLock()
 	calls = mock.calls.ListExisting
 	mock.lockListExisting.RUnlock()
+	return calls
+}
+
+// MarkImported calls MarkImportedFunc.
+func (mock *ArtifactRepositoryMock) MarkImported(tx *gorm.DB, ouID string, ids ...uuid.UUID) error {
+	if mock.MarkImportedFunc == nil {
+		panic("ArtifactRepositoryMock.MarkImportedFunc: method is nil but ArtifactRepository.MarkImported was just called")
+	}
+	callInfo := struct {
+		Tx   *gorm.DB
+		OuID string
+		Ids  []uuid.UUID
+	}{
+		Tx:   tx,
+		OuID: ouID,
+		Ids:  ids,
+	}
+	mock.lockMarkImported.Lock()
+	mock.calls.MarkImported = append(mock.calls.MarkImported, callInfo)
+	mock.lockMarkImported.Unlock()
+	return mock.MarkImportedFunc(tx, ouID, ids...)
+}
+
+// MarkImportedCalls gets all the calls that were made to MarkImported.
+// Check the length with:
+//
+//	len(mockedArtifactRepository.MarkImportedCalls())
+func (mock *ArtifactRepositoryMock) MarkImportedCalls() []struct {
+	Tx   *gorm.DB
+	OuID string
+	Ids  []uuid.UUID
+} {
+	var calls []struct {
+		Tx   *gorm.DB
+		OuID string
+		Ids  []uuid.UUID
+	}
+	mock.lockMarkImported.RLock()
+	calls = mock.calls.MarkImported
+	mock.lockMarkImported.RUnlock()
+	return calls
+}
+
+// NameVersionTaken calls NameVersionTakenFunc.
+func (mock *ArtifactRepositoryMock) NameVersionTaken(ouID string, name string, version string, except *uuid.UUID) (bool, error) {
+	if mock.NameVersionTakenFunc == nil {
+		panic("ArtifactRepositoryMock.NameVersionTakenFunc: method is nil but ArtifactRepository.NameVersionTaken was just called")
+	}
+	callInfo := struct {
+		OuID    string
+		Name    string
+		Version string
+		Except  *uuid.UUID
+	}{
+		OuID:    ouID,
+		Name:    name,
+		Version: version,
+		Except:  except,
+	}
+	mock.lockNameVersionTaken.Lock()
+	mock.calls.NameVersionTaken = append(mock.calls.NameVersionTaken, callInfo)
+	mock.lockNameVersionTaken.Unlock()
+	return mock.NameVersionTakenFunc(ouID, name, version, except)
+}
+
+// NameVersionTakenCalls gets all the calls that were made to NameVersionTaken.
+// Check the length with:
+//
+//	len(mockedArtifactRepository.NameVersionTakenCalls())
+func (mock *ArtifactRepositoryMock) NameVersionTakenCalls() []struct {
+	OuID    string
+	Name    string
+	Version string
+	Except  *uuid.UUID
+} {
+	var calls []struct {
+		OuID    string
+		Name    string
+		Version string
+		Except  *uuid.UUID
+	}
+	mock.lockNameVersionTaken.RLock()
+	calls = mock.calls.NameVersionTaken
+	mock.lockNameVersionTaken.RUnlock()
 	return calls
 }
 

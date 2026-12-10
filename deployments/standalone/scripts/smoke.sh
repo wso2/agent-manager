@@ -138,6 +138,8 @@ if [ "$DIST" = amp ]; then
 fi
 check mcp-endpoint 401 "$(code -X POST "$API/mcp" -d '{}')"
 check ws-internal "$(pick 401 404)" "$(code -k "$INT/api/internal/v1/ws/gateways/connect")"
+# Where a gateway pushes the artifacts it created itself; it needs the gateway's api-key.
+check gateway-import "$(pick 401 404)" "$(code -k -X POST "$INT/api/internal/v1/artifacts/import-gateway-artifacts")"
 # Trace content is served by observability-query, outside amp: amp-api has no
 # trace routes, whether or not the observability module is on.
 OBS=$API/api/v1/observability/traces

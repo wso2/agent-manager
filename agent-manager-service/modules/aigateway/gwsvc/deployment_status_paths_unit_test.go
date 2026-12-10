@@ -68,6 +68,7 @@ func newStatusPathFixture(t *testing.T, artifactUUID uuid.UUID) *statusPathFixtu
 		GetWithStateCtxFunc: func(context.Context, string, string, string) (*gwmodels.Deployment, error) {
 			return f.deployment, nil
 		},
+		IsImportedFunc: notImported,
 		StartDeployFunc: func(_ context.Context, tx *gorm.DB, _ gwmodels.Placement, d *gwmodels.Deployment) error {
 			assert.Same(t, txSentinel, tx)
 			deploying := gwmodels.DeploymentStatusDeploying
@@ -433,3 +434,6 @@ func TestRestoreOfTheCurrentDeployment(t *testing.T) {
 		})
 	}
 }
+
+// notImported stubs a repository whose artifacts were all created by AMP.
+func notImported(context.Context, *gorm.DB, string, uuid.UUID) (bool, error) { return false, nil }
