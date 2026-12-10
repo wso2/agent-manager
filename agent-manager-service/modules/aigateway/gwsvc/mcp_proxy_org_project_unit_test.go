@@ -19,6 +19,7 @@ package gwsvc
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"testing"
 
@@ -125,6 +126,56 @@ func TestOrgListWithProjectIncludesBoth(t *testing.T) {
 	assert.Nil(t, byID["org-mcp"].ProjectName)
 	require.NotNil(t, byID["p1-mcp"].ProjectName)
 	assert.Equal(t, "p1", *byID["p1-mcp"].ProjectName)
+}
+
+// boundOrgProxy is the org proxy with its endpoint bound to one environment through artifact.
+func boundOrgProxy(artifact uuid.UUID) *gwmodels.MCPProxy {
+	p := orgPickerOrgProxy()
+	p.Endpoints = []gwmodels.MCPProxyEndpoint{{
+		UUID:         uuid.New(),
+		Handle:       "primary",
+		Environments: []gwmodels.MCPProxyEndpointEnvironment{{EnvironmentUUID: uuid.New(), ArtifactUUID: artifact}},
+	}}
+	return p
+}
+
+func TestOrgListReportsPlacementOnRows(t *testing.T) {
+	artifact := uuid.New()
+	gw := orgGateway(t, gwmodels.GatewayRoleEgress)
+	svc := orgPickerSvc(nil, boundOrgProxy(artifact))
+	svc.gatewayRepo = gatewaysInEnvs(map[*gwmodels.Gateway][]string{gw: nil})
+	svc.deploymentRepo = &gwrepomocks.DeploymentRepositoryMock{
+		StatusRecordsForFunc: func(context.Context, string, []uuid.UUID) ([]gwmodels.DeploymentStatusRecord, error) {
+			return []gwmodels.DeploymentStatusRecord{{
+				ArtifactUUID: artifact, GatewayUUID: gw.UUID,
+				Status: gwmodels.DeploymentStatusDeployed, StatusDesired: gwmodels.DeploymentStatusDeployed,
+			}}, nil
+		},
+	}
+
+	resp, err := svc.List(context.Background(), "org", nil, 20, 0)
+
+	require.NoError(t, err)
+	require.Len(t, resp.List, 1)
+	require.Len(t, resp.List[0].Placement, 1)
+	assert.Equal(t, gw.UUID, resp.List[0].Placement[0].GatewayID)
+	assert.Equal(t, "primary", resp.List[0].Placement[0].Endpoint)
+}
+
+func TestOrgListFailsWhenPlacementCannotBeRead(t *testing.T) {
+	readFailed := errors.New("database unavailable")
+	svc := orgPickerSvc(nil, boundOrgProxy(uuid.New()))
+	svc.gatewayRepo = gatewaysInEnvs(map[*gwmodels.Gateway][]string{})
+	svc.deploymentRepo = &gwrepomocks.DeploymentRepositoryMock{
+		StatusRecordsForFunc: func(context.Context, string, []uuid.UUID) ([]gwmodels.DeploymentStatusRecord, error) {
+			return nil, readFailed
+		},
+	}
+
+	resp, err := svc.List(context.Background(), "org", nil, 20, 0)
+
+	require.ErrorIs(t, err, readFailed)
+	assert.Nil(t, resp)
 }
 
 func TestOrgGetProjectProxyIsReadOnlyNoEndpoints(t *testing.T) {

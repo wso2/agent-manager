@@ -61,7 +61,8 @@ type MCPProxyRepository interface {
 	// deleted predecessor left. A proxy already on toProjectUUID is left as is.
 	// gwerr.ErrMCPProxyNotFound when no such proxy is in the organization.
 	ReassignProject(ctx context.Context, tx *gorm.DB, proxyUUID uuid.UUID, orgUUID, projectName, fromProjectUUID, toProjectUUID string) error
-	Delete(ctx context.Context, handle, orgUUID string) error
+	// Delete removes an MCP proxy and its artifact row in tx, which may be a transaction the caller holds.
+	Delete(ctx context.Context, tx *gorm.DB, handle, orgUUID string) error
 	Count(ctx context.Context, orgUUID string) (int, error)
 	Exists(ctx context.Context, handle, orgUUID string) (bool, error)
 }
@@ -342,8 +343,8 @@ func (r *MCPProxyRepo) ReassignProject(
 }
 
 // Delete removes an MCP proxy and its artifact row.
-func (r *MCPProxyRepo) Delete(ctx context.Context, handle, orgUUID string) error {
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+func (r *MCPProxyRepo) Delete(ctx context.Context, tx *gorm.DB, handle, orgUUID string) error {
+	return tx.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var proxy gwmodels.MCPProxy
 		err := tx.
 			Joins("JOIN mod_ai_gateway_artifacts a ON mod_ai_gateway_mcp_proxies.id = a.id").

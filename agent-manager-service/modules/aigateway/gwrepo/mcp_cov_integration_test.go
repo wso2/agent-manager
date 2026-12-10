@@ -120,12 +120,12 @@ func TestCovMCPProxyRepoLifecycle(t *testing.T) {
 		OrgID: ou, MCPProxyUUID: projProxy.UUID, Handle: "main", Status: gwmodels.StatusCreated,
 	}))
 	require.NoError(t, secrets.Put(context.Background(), ou, gwsecret.MCPEndpoint(projProxy.UUID, "main"), "token"))
-	require.NoError(t, repo.Delete(context.Background(), projHandle, ou))
+	require.NoError(t, repo.Delete(context.Background(), db.GetDB(), projHandle, ou))
 	assert.Zero(t, secrets.Len())
 	exists, err = repo.Exists(context.Background(), projHandle, ou)
 	require.NoError(t, err)
 	assert.False(t, exists)
-	require.ErrorIs(t, repo.Delete(context.Background(), projHandle, ou), gorm.ErrRecordNotFound)
+	require.ErrorIs(t, repo.Delete(context.Background(), db.GetDB(), projHandle, ou), gorm.ErrRecordNotFound)
 }
 
 // An endpoint is created, updated, bound to environments, resolved per proxy and environment, and deleted.
@@ -323,7 +323,7 @@ func TestCovMCPConfigurationMappings(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, inProd, "an exclusion is not listed as a mapping")
 
-	require.ErrorIs(t, proxies.Delete(context.Background(), proxyHandle, ou), gwerr.ErrMCPProxyHasMappings)
+	require.ErrorIs(t, proxies.Delete(context.Background(), db.GetDB(), proxyHandle, ou), gwerr.ErrMCPProxyHasMappings)
 
 	listed, err := mappings.ListByConfig(context.Background(), cfg.UUID)
 	require.NoError(t, err)

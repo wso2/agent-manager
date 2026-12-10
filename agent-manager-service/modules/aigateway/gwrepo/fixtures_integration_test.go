@@ -105,7 +105,7 @@ func newArtifact(t *testing.T, ou, kind, handle string) uuid.UUID {
 	t.Helper()
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	a := gwmodels.Artifact{
-		UUID: uuid.Must(uuid.NewV7()), Handle: handle, Name: handle, Version: "v1.0", Kind: kind, OUID: ou,
+		UUID: uuid.Must(uuid.NewV7()), Handle: handle, Name: handle, Version: "v1.0", Kind: kind, OUID: ou, Origin: gwmodels.OriginControlPlane,
 		CreatedAt: now, UpdatedAt: now,
 	}
 	require.NoError(t, db.GetDB().Create(&a).Error)

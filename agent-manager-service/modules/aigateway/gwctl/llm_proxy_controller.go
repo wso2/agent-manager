@@ -448,9 +448,21 @@ func (c *llmController) UpdateLLMProxy(w http.ResponseWriter, r *http.Request) {
 		writeUserManagedProxyError(w, log, "UpdateLLMProxy", proxyID, err)
 		return
 	}
+	// An import's placement is the gateway's: a list that moves it is refused, and one that echoes it changes nothing.
+	imported := existing.Imported()
+	if imported && doc.Spec.Gateways != nil {
+		if err := c.proxyDeploymentService.RequireImportPlacement(ctx, ouID, existing, doc.Spec.Gateways); err != nil {
+			if writeArtifactGuardError(w, err) {
+				return
+			}
+			log.Error("UpdateLLMProxy: failed to read the placement", "ouID", ouID, "proxyID", proxyID, "error", err)
+			httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to update LLM proxy")
+			return
+		}
+	}
 	// Only a list that differs from the stored placement needs the deploy permission; a caller who may deploy needs
 	// no comparison.
-	if doc.Spec.Gateways != nil && !c.canDeploy(ctx, gwperm.LLMProxyDeploy) {
+	if !imported && doc.Spec.Gateways != nil && !c.canDeploy(ctx, gwperm.LLMProxyDeploy) {
 		placed, err := c.proxyDeploymentService.PlacedGatewaysOfProxy(ctx, existing.Handle, ouID)
 		if err != nil {
 			log.Error("UpdateLLMProxy: failed to read the placement", "ouID", ouID, "proxyID", proxyID, "error", err)
@@ -461,7 +473,7 @@ func (c *llmController) UpdateLLMProxy(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if doc.Spec.Gateways != nil && !c.validateProxyPlacement(w, ctx, "UpdateLLMProxy", ouID, existing.Handle, doc.Spec.Gateways) {
+	if !imported && doc.Spec.Gateways != nil && !c.validateProxyPlacement(w, ctx, "UpdateLLMProxy", ouID, existing.Handle, doc.Spec.Gateways) {
 		return
 	}
 	providerUUID, ok := c.resolveProxyProvider(w, ctx, "UpdateLLMProxy", ouID, doc.Spec.Provider)
@@ -484,6 +496,9 @@ func (c *llmController) UpdateLLMProxy(w http.ResponseWriter, r *http.Request) {
 
 	updated, err := c.proxyService.Update(existing.Handle, ouID, proxy)
 	if err != nil {
+		if writeArtifactGuardError(w, err) {
+			return
+		}
 		switch {
 		case errors.Is(err, gwerr.ErrLLMProxyNotFound):
 			httpx.WriteErrorResponse(w, http.StatusNotFound, "LLM proxy not found")
@@ -501,11 +516,11 @@ func (c *llmController) UpdateLLMProxy(w http.ResponseWriter, r *http.Request) {
 	// The gateways that keep the proxy are re-rendered, since only a new deployment carries the edit to them. A list
 	// that empties the placement has none to re-render.
 	var warnings []string
-	if doc.Spec.Gateways == nil || len(doc.Spec.Gateways) > 0 {
+	if !imported && (doc.Spec.Gateways == nil || len(doc.Spec.Gateways) > 0) {
 		warnings = c.redeployProxy(ctx, ouID, updated)
 	}
 	// An absent spec.gateways leaves the placement alone; a declared list is the new placement.
-	if doc.Spec.Gateways != nil {
+	if !imported && doc.Spec.Gateways != nil {
 		placementWarnings, ok := c.syncProxyPlacement(w, ctx, "UpdateLLMProxy", ouID, updated.Handle, "", doc.Spec.Gateways)
 		if !ok {
 			return
@@ -549,6 +564,9 @@ func (c *llmController) DeleteLLMProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := c.proxyService.DeleteInProject(ctx, proxy.Handle, ouID, projectUUID, c.proxyDeploymentService); err != nil {
+		if writeArtifactGuardError(w, err) {
+			return
+		}
 		switch {
 		case errors.Is(err, gwerr.ErrLLMProxyNotFound):
 			httpx.WriteErrorResponse(w, http.StatusNotFound, "LLM proxy not found")

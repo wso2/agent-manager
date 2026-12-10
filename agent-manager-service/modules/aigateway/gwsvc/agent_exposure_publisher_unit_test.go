@@ -64,6 +64,7 @@ func TestAgentExposurePublisherTeardownEnvUndeploysThePlacedRows(t *testing.T) {
 	m.txDeployments.GetStatusRecordFunc = func(context.Context, gwmodels.Placement) (*gwmodels.DeploymentStatusRecord, error) {
 		return &gwmodels.DeploymentStatusRecord{PerformedAt: gwmodels.NewPerformedAt(time.Now())}, nil
 	}
+	m.deployments.IsImportedFunc = notImported
 	m.deployments.BeginUndeployFunc = func(_ context.Context, tx *gorm.DB, p gwmodels.Placement) (bool, error) {
 		assert.Same(t, txSentinel, tx)
 		assert.Equal(t, gateway, p.GatewayUUID)

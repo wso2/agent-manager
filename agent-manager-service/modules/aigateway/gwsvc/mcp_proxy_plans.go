@@ -116,6 +116,29 @@ func sameHandles(a, b []string) bool {
 	return true
 }
 
+// samePlanSet reports whether both lists name the same plans, in any order and ignoring blanks and repeats.
+func samePlanSet(requested, stored []string) bool {
+	set := func(handles []string) map[string]struct{} {
+		out := make(map[string]struct{}, len(handles))
+		for _, h := range handles {
+			if h = strings.TrimSpace(h); h != "" {
+				out[h] = struct{}{}
+			}
+		}
+		return out
+	}
+	want, got := set(stored), set(requested)
+	if len(want) != len(got) {
+		return false
+	}
+	for h := range got {
+		if _, ok := want[h]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
 // offeredPlansDTO is the list a response shows: never nil, so a proxy that offers no plan shows [].
 func offeredPlansDTO(handles []string) *[]string {
 	out := append([]string{}, handles...)

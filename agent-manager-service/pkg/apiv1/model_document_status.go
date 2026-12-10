@@ -24,6 +24,10 @@ type DocumentStatus struct {
 	CreatedBy *string `json:"createdBy,omitempty"`
 	// When the resource last changed.
 	UpdateTimestamp *time.Time `json:"updateTimestamp,omitempty"`
+	// Where the resource was created: in Agent Manager, or on a gateway that pushed it.
+	Origin *string `json:"origin,omitempty"`
+	// True when a gateway created the resource and manages its runtime configuration.
+	ReadOnly *bool `json:"readOnly,omitempty"`
 }
 
 // NewDocumentStatus instantiates a new DocumentStatus object
@@ -107,6 +111,70 @@ func (o *DocumentStatus) SetUpdateTimestamp(v time.Time) {
 	o.UpdateTimestamp = &v
 }
 
+// GetOrigin returns the Origin field value if set, zero value otherwise.
+func (o *DocumentStatus) GetOrigin() string {
+	if o == nil || IsNil(o.Origin) {
+		var ret string
+		return ret
+	}
+	return *o.Origin
+}
+
+// GetOriginOk returns a tuple with the Origin field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *DocumentStatus) GetOriginOk() (*string, bool) {
+	if o == nil || IsNil(o.Origin) {
+		return nil, false
+	}
+	return o.Origin, true
+}
+
+// HasOrigin returns a boolean if a field has been set.
+func (o *DocumentStatus) HasOrigin() bool {
+	if o != nil && !IsNil(o.Origin) {
+		return true
+	}
+
+	return false
+}
+
+// SetOrigin gets a reference to the given string and assigns it to the Origin field.
+func (o *DocumentStatus) SetOrigin(v string) {
+	o.Origin = &v
+}
+
+// GetReadOnly returns the ReadOnly field value if set, zero value otherwise.
+func (o *DocumentStatus) GetReadOnly() bool {
+	if o == nil || IsNil(o.ReadOnly) {
+		var ret bool
+		return ret
+	}
+	return *o.ReadOnly
+}
+
+// GetReadOnlyOk returns a tuple with the ReadOnly field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *DocumentStatus) GetReadOnlyOk() (*bool, bool) {
+	if o == nil || IsNil(o.ReadOnly) {
+		return nil, false
+	}
+	return o.ReadOnly, true
+}
+
+// HasReadOnly returns a boolean if a field has been set.
+func (o *DocumentStatus) HasReadOnly() bool {
+	if o != nil && !IsNil(o.ReadOnly) {
+		return true
+	}
+
+	return false
+}
+
+// SetReadOnly gets a reference to the given bool and assigns it to the ReadOnly field.
+func (o *DocumentStatus) SetReadOnly(v bool) {
+	o.ReadOnly = &v
+}
+
 func (o DocumentStatus) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -122,6 +190,12 @@ func (o DocumentStatus) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.UpdateTimestamp) {
 		toSerialize["updateTimestamp"] = o.UpdateTimestamp
+	}
+	if !IsNil(o.Origin) {
+		toSerialize["origin"] = o.Origin
+	}
+	if !IsNil(o.ReadOnly) {
+		toSerialize["readOnly"] = o.ReadOnly
 	}
 	return toSerialize, nil
 }

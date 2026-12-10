@@ -39,9 +39,15 @@ type LLMProxy struct {
 	ID               string    `gorm:"-" json:"id,omitempty"`
 	Name             string    `gorm:"-" json:"name,omitempty"`
 	Handle           string    `gorm:"-" json:"handle,omitempty"`
+	Origin           string    `gorm:"-" json:"-"`
 	Version          string    `gorm:"-" json:"version,omitempty"`
 	CreatedAt        time.Time `gorm:"-" json:"createdAt,omitempty"`
 	UpdatedAt        time.Time `gorm:"-" json:"updatedAt,omitempty"`
+}
+
+// Imported reports whether the proxy was created by a gateway rather than in Agent Manager.
+func (p *LLMProxy) Imported() bool {
+	return p.Origin == OriginGatewayAPI
 }
 
 // TableName returns the table name for the LLMProxy model

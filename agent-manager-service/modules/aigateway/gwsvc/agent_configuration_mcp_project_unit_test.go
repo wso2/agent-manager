@@ -103,6 +103,30 @@ func TestAgentMCPURL_ProjectProxyIncludesProjectPrefix(t *testing.T) {
 	require.Equal(t, "/weather", *proxy.Configuration.Context, "the stored proxy is not mutated")
 }
 
+// An imported project proxy is served where the gateway put it, so its URL has no project prefix.
+func TestAgentMCPURL_ImportedProjectProxyKeepsGatewayContext(t *testing.T) {
+	ctxPath := "/weather"
+	proxy := projectScopedProxy("p-1", "p1")
+	proxy.Artifact = &gwmodels.Artifact{Origin: gwmodels.OriginGatewayAPI}
+	proxy.Configuration = gwmodels.MCPProxyConfig{Name: "weather", Context: &ctxPath}
+	require.Equal(t, "https://gw.example.com/weather/mcp", agentMCPURL(proxy))
+}
+
+func TestMCPEnvArtifact_ImportedProjectProxyHasNoProjectName(t *testing.T) {
+	ctxPath := "/weather"
+	proxy := projectScopedProxy("p-1", "p1")
+	proxy.Artifact = &gwmodels.Artifact{Handle: "weather", Origin: gwmodels.OriginGatewayAPI}
+	proxy.Configuration = gwmodels.MCPProxyConfig{Name: "weather", Version: "v1.0", Context: &ctxPath}
+	endpoint := &gwmodels.MCPProxyEndpoint{Handle: "default"}
+	ee := &gwmodels.MCPProxyEndpointEnvironment{EnvironmentUUID: uuid.New(), ArtifactUUID: uuid.New()}
+
+	got := buildMCPProxyEnvArtifact(proxy, endpoint, ee)
+
+	require.Nil(t, got.Artifact, "an import keeps the gateway's display name")
+	require.NotNil(t, got.Configuration.Context)
+	require.Equal(t, "/weather", *got.Configuration.Context)
+}
+
 func TestAgentMCPURL_OrgProxyUnchanged(t *testing.T) {
 	ctxPath := "/weather"
 	proxy := &gwmodels.MCPProxy{

@@ -53,16 +53,15 @@ func MCPProxyDocument(dto *gwmodels.MCPProxyDTO) (apiv1.McpProxyDocument, error)
 		Kind:       KindMcpProxy,
 		Metadata:   meta,
 		Spec:       spec,
-		Status:     mcpProxyStatus(dto.CreatedBy, dto.UpdatedAt, dto.Placement),
+		Status:     mcpProxyStatus(dto.CreatedBy, dto.UpdatedAt, dto.Origin, dto.Placement),
 	}, nil
 }
 
-// mcpProxyStatus reports who created a proxy, when it last changed and, when placement was read, one
-// entry per gateway with the endpoint it carries. Nothing is reported when none of it is known.
-func mcpProxyStatus(createdBy *string, updated *time.Time, placement []gwmodels.MCPGatewayPlacement) *apiv1.ResourceStatus {
-	if createdBy == nil && updated == nil && placement == nil {
-		return nil
-	}
+// mcpProxyStatus reports who created a proxy, when it last changed, where it was created and, when
+// placement was read, one entry per gateway with the endpoint it carries.
+func mcpProxyStatus(
+	createdBy *string, updated *time.Time, origin string, placement []gwmodels.MCPGatewayPlacement,
+) *apiv1.ResourceStatus {
 	var by string
 	if createdBy != nil {
 		by = *createdBy
@@ -78,10 +77,7 @@ func mcpProxyStatus(createdBy *string, updated *time.Time, placement []gwmodels.
 			summaries = append(summaries, p.DeploymentSummary)
 		}
 	}
-	status := resourceStatus(summaries, by, at)
-	if status == nil {
-		return nil
-	}
+	status := resourceStatus(summaries, by, at, origin)
 	for i := range status.Gateways {
 		if endpoint := placement[i].Endpoint; endpoint != "" {
 			status.Gateways[i].Endpoint = &endpoint
@@ -154,7 +150,7 @@ func mcpProxyListItemDocument(item gwmodels.MCPProxyListItem) (apiv1.McpProxyDoc
 		Kind:       KindMcpProxy,
 		Metadata:   meta,
 		Spec:       spec,
-		Status:     mcpProxyStatus(item.CreatedBy, item.UpdatedAt, nil),
+		Status:     mcpProxyStatus(item.CreatedBy, item.UpdatedAt, item.Origin, item.Placement),
 	}, nil
 }
 

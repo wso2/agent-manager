@@ -81,12 +81,13 @@ func (r *DeploymentRepo) InsertPending(ctx context.Context, tx *gorm.DB, p gwmod
 }
 
 // QueueRender marks a deploy owed on the artifact's rows in scope, on gateways or, when empty, on every gateway. It
-// changes no status column: the gateway still holds what it was last sent.
+// changes no status column: the gateway still holds what it was last sent. An import's rows are never queued.
 func (r *DeploymentRepo) QueueRender(
 	ctx context.Context, tx *gorm.DB, ouID string, artifactUUID uuid.UUID, gateways []uuid.UUID, reason string, scope QueueScope,
 ) (int64, error) {
 	query := r.on(ctx, tx).Model(&gwmodels.DeploymentStatusRecord{}).
-		Where("artifact_id = ? AND org_id = ?", artifactUUID, ouID)
+		Where("artifact_id = ? AND org_id = ?", artifactUUID, ouID).
+		Where(NotImported(gwmodels.DeploymentStatusRecord{}.TableName() + ".artifact_id"))
 	if len(gateways) > 0 {
 		query = query.Where("gateway_id IN ?", gateways)
 	}
@@ -237,7 +238,7 @@ func DriftKey(p gwmodels.Placement) string {
 
 // ListDeployedForDrift pages through the DEPLOYED rows of an artifact kind with no render owed, after afterKey
 // (DriftKey) in key order. Agent rows are only platform-hosted agents: drift is a moved release binding, which
-// external agents don't have.
+// external agents don't have. Imports are left out: their gateway owns what they run.
 func (r *DeploymentRepo) ListDeployedForDrift(ctx context.Context, kind string, afterKey string, limit int) ([]gwmodels.Placement, error) {
 	query := r.db.WithContext(ctx).Table("mod_ai_gateway_artifact_gateway_status s").
 		Select("s.artifact_id, s.org_id, s.gateway_id, a.kind, a.handle").
@@ -245,7 +246,8 @@ func (r *DeploymentRepo) ListDeployedForDrift(ctx context.Context, kind string, 
 	if slices.Contains(gwmodels.AgentArtifactKinds, kind) {
 		query = query.Joins("INNER JOIN mod_ai_gateway_agent_exposures e ON e.artifact_id = s.artifact_id")
 	}
-	query = query.Where("a.kind = ? AND s.status = ? AND s.next_attempt_at IS NULL", kind, gwmodels.DeploymentStatusDeployed)
+	query = query.Where("a.kind = ? AND s.status = ? AND s.next_attempt_at IS NULL AND a.origin <> ?",
+		kind, gwmodels.DeploymentStatusDeployed, gwmodels.OriginGatewayAPI)
 	if artifact, gateway, ok := strings.Cut(afterKey, "/"); ok {
 		query = dbx.After(query, []string{"s.artifact_id", "s.gateway_id"}, []any{artifact, gateway})
 	}

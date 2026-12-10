@@ -136,6 +136,122 @@ Providers and servers you pick while registering an agent are attached in the ba
 
 The gateway is the `ai-gateway` module. Its API is at `/api/v1/...` (for example `GET /api/v1/llm-providers`, which takes the org from the token), beside the core's `/api/v1`, and its permissions are the `amp:ai_gateway:<resource>:<action>` scopes, such as `amp:ai_gateway:llm_provider:read`.
 
+### Create artifacts on the gateway
+
+You can also create LLM provider templates, LLM providers, LLM proxies and MCP servers directly on the gateway, through its management API. The gateway sends each one to Agent Manager, which shows it read-only: the gateway keeps owning it. The rules are in [Artifacts created on a gateway](amp-lite/ai-gateway.md#artifacts-created-on-a-gateway).
+
+The management API isn't published outside the stack, and the controller's image has no `curl`, so these commands run `curl` in a throwaway container that shares the gateway controller's network. `gw` hands the admin password to that container as an environment variable, which keeps it off the command line. Run them from the `standalone` folder:
+
+```bash
+export GW_PASS=$(docker compose exec -T amp-api amp secret show gateway-admin-password | tr -d '\r\n')
+gw() { docker run --rm -i -e GW_PASS --network container:$(docker compose ps -q gateway-controller) curlimages/curl:8.23.0 -s --variable %GW_PASS --expand-user 'admin:{{GW_PASS}}' -H 'Content-Type: application/yaml' "$@"; }
+GWM=http://localhost:9090/api/management/v1
+```
+
+**An LLM provider template.** The gateway holds only the fields that read the model and the token counts from a call, so that is all Agent Manager gets: the template's OpenAPI definition and logo can't be set from the gateway yet. It appears among the templates when you add an LLM provider.
+
+```bash
+gw -X POST $GWM/llm-provider-templates --data-binary @- <<'EOF'
+apiVersion: gateway.api-platform.wso2.com/v1
+kind: LlmProviderTemplate
+metadata:
+  name: custom-template
+spec:
+  displayName: Custom Template
+  version: v1.0
+  requestModel: {location: payload, identifier: $.model}
+  responseModel: {location: payload, identifier: $.model}
+  promptTokens: {location: payload, identifier: $.usage.prompt_tokens}
+  completionTokens: {location: payload, identifier: $.usage.completion_tokens}
+  totalTokens: {location: payload, identifier: $.usage.total_tokens}
+  remainingTokens: {location: header, identifier: x-ratelimit-remaining-tokens}
+EOF
+```
+
+**An LLM provider.** Put your own OpenAI key in `upstream.auth`. The `api-key-auth` policy becomes the provider's API-key security in Agent Manager, so the keys you create on its **API Keys** tab work on the gateway, in the `X-API-Key` header. It shows on the **LLM Providers** page within a few seconds.
+
+```bash
+gw -X POST $GWM/llm-providers --data-binary @- <<'EOF'
+apiVersion: gateway.api-platform.wso2.com/v1
+kind: LlmProvider
+metadata:
+  name: openai-on-gw
+spec:
+  displayName: OpenAI on GW
+  version: v1.0
+  template: openai
+  context: /openai-on-gw
+  upstream:
+    url: https://api.openai.com/v1
+    auth:
+      type: api-key
+      header: Authorization
+      value: Bearer <your OpenAI key>
+  accessControl:
+    mode: deny_all
+    exceptions:
+      - {path: /chat/completions, methods: [POST]}
+      - {path: /models, methods: [GET]}
+  policies:
+    - name: api-key-auth
+      version: v1
+      paths:
+        - {path: /*, methods: ['*'], params: {in: header, key: X-API-Key}}
+EOF
+```
+
+**An LLM proxy.** A proxy belongs to a project: its `gateway.api-platform.wso2.com/project-id` annotation names an Agent Manager project, by name or ID: replace `my-project` with one of yours. It calls the provider above with one of the provider's API keys. Its `api-key-auth` policy works as the provider's does: callers send a key in `X-API-Key`, and you create those keys with `POST /m/ai-gateway/llm-proxies/openai-proxy-on-gw/api-keys?project={project}` and a body such as `{"name": "my-key"}`. Without the policy, anyone who can reach the gateway can call the proxy on the provider's key. Agent Manager refuses it with `project "<name>" does not exist in Agent Manager` when the project is missing, and with `LLM provider "<id>" does not exist in Agent Manager` when the provider is. The console has no page for LLM proxies yet; `GET /m/ai-gateway/llm-proxies?project={project}` lists a project's proxies, by the project's name, along with the ones Agent Manager made for the project's agents.
+
+```bash
+gw -X POST $GWM/llm-proxies --data-binary @- <<'EOF'
+apiVersion: gateway.api-platform.wso2.com/v1
+kind: LlmProxy
+metadata:
+  name: openai-proxy-on-gw
+  annotations:
+    gateway.api-platform.wso2.com/project-id: my-project
+spec:
+  displayName: OpenAI Proxy on GW
+  version: v1.0
+  context: /openai-proxy-on-gw
+  provider:
+    id: openai-on-gw
+    auth:
+      type: api-key
+      header: X-API-Key
+      value: <an API key of openai-on-gw>
+  policies:
+    - name: api-key-auth
+      version: v1
+      paths:
+        - {path: /*, methods: ['*'], params: {in: header, key: X-API-Key}}
+EOF
+```
+
+**An MCP server.** This gateway release sends an MCP server only when its `gateway.api-platform.wso2.com/project-id` annotation names a project, by name or ID: replace `my-project` with one of yours. Without the annotation, the gateway serves the server but never sends it. Agent Manager imports it into the named project, so it doesn't show on the **MCP Servers** page, which lists the organization's servers. The console has no project page for MCP servers yet: agents in the project add it from their **Tools**, and `GET /m/ai-gateway/mcp-proxies?project={project}` lists it with the organization's servers. Agent Manager refuses it with `project "<name>" does not exist in Agent Manager` when the project is missing. A later push that names another project is refused with `MCP proxy "<handle>" belongs to another project`, and the server stays in its first project. The sample has no `api-key-auth` policy, so anyone who can reach the gateway can call it.
+
+```bash
+gw -X POST $GWM/mcp-proxies --data-binary @- <<'EOF'
+apiVersion: gateway.api-platform.wso2.com/v1
+kind: Mcp
+metadata:
+  name: deepwiki-mcp
+  annotations:
+    gateway.api-platform.wso2.com/project-id: my-project
+spec:
+  displayName: DeepWiki
+  version: v1.0
+  context: /deepwiki
+  specVersions: ["2025-06-18"]
+  upstream:
+    url: https://mcp.deepwiki.com/mcp
+EOF
+```
+
+**If the gateway controller or Agent Manager refuses an item,** the gateway still reports it as deployed and serves it, and the console shows nothing. The reason is in the gateway controller's log, in a `DP->CP artifact push attempt failed` line's `error` field: `docker compose logs gateway-controller | grep 'DP->CP artifact push'` shows it.
+
+To remove an LLM provider, LLM proxy or MCP server, delete it on the gateway first, for example `gw -X DELETE $GWM/mcp-proxies/deepwiki-mcp`, and remove a proxy before the provider it uses. Agent Manager then shows it as no longer deployed and you can delete it there too; until then its **Delete** button is disabled, and the API refuses the delete with 409. An LLM proxy and a project's MCP server have no console page, so delete them with `DELETE /m/ai-gateway/llm-proxies/{proxy}?project={project}` and `DELETE /m/ai-gateway/mcp-proxies/{server}`. A template stays in Agent Manager when the gateway removes it, and you can delete it there at any time.
+
 ### Turn the gateway off
 
 The gateway is on by default. To turn it off, list the modules you want on in `amp.yaml`, leaving `ai-gateway` out, and restart:

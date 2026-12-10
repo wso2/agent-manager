@@ -183,20 +183,87 @@ func (s *MCPProxyService) reportMCPPlacement(ctx context.Context, orgUUID string
 		// spec.endpoints[].gateways reads back as handles, the form a document writes.
 		endpointDTO.Gateways = append(endpointDTO.Gateways, gateway.Name)
 		gateways = append(gateways, gateway.Name)
-		updatedAt := row.UpdatedAt
-		placement = append(placement, gwmodels.MCPGatewayPlacement{
-			Endpoint: endpointDTO.ID,
-			DeploymentSummary: gwmodels.DeploymentSummary{
-				GatewayID:   row.GatewayUUID,
-				GatewayName: gateway.Name,
-				Status:      shown.Status,
-				DeployedAt:  &updatedAt,
-				VHost:       gateway.Vhost,
-			},
-		})
+		placement = append(placement, mcpPlacementOf(*row, gateway, endpointDTO.ID))
 	}
 	dto.Placement, dto.Gateways = placement, gateways
 	return nil
+}
+
+// mcpPlacementOf is one placed binding as status.gateways reports it.
+func mcpPlacementOf(row gwmodels.DeploymentStatusRecord, gateway *gwmodels.Gateway, endpoint string) gwmodels.MCPGatewayPlacement {
+	updatedAt := row.UpdatedAt
+	return gwmodels.MCPGatewayPlacement{
+		Endpoint: endpoint,
+		DeploymentSummary: gwmodels.DeploymentSummary{
+			GatewayID:   row.GatewayUUID,
+			GatewayName: gateway.Name,
+			Status:      gwmodels.UserStatusOf(row).Status,
+			DeployedAt:  &updatedAt,
+			VHost:       gateway.Vhost,
+		},
+	}
+}
+
+// listMCPPlacement reports, per proxy, the gateways its bindings are placed on, reading the whole page's
+// status rows in one query. Every proxy gets an entry, empty when it is placed nowhere.
+func (s *MCPProxyService) listMCPPlacement(
+	ctx context.Context, orgUUID string, proxies []*gwmodels.MCPProxy,
+) (map[uuid.UUID][]gwmodels.MCPGatewayPlacement, error) {
+	out := make(map[uuid.UUID][]gwmodels.MCPGatewayPlacement, len(proxies))
+	if s.deploymentRepo == nil {
+		return out, nil
+	}
+	type binding struct {
+		proxy    uuid.UUID
+		endpoint string
+	}
+	bindingOf := map[uuid.UUID]binding{}
+	artifacts := []uuid.UUID{}
+	for _, proxy := range proxies {
+		out[proxy.UUID] = []gwmodels.MCPGatewayPlacement{}
+		for i := range proxy.Endpoints {
+			for _, ee := range proxy.Endpoints[i].Environments {
+				if ee.ArtifactUUID == uuid.Nil {
+					continue
+				}
+				bindingOf[ee.ArtifactUUID] = binding{proxy: proxy.UUID, endpoint: proxy.Endpoints[i].Handle}
+				artifacts = append(artifacts, ee.ArtifactUUID)
+			}
+		}
+	}
+	if len(artifacts) == 0 {
+		return out, nil
+	}
+
+	rows, err := s.deploymentRepo.StatusRecordsFor(ctx, orgUUID, artifacts)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the placement of the MCP proxies: %w", err)
+	}
+	known, err := s.gatewayRepo.GetByOrganizationID(ctx, orgUUID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the organization's gateways: %w", err)
+	}
+	byGateway := make(map[uuid.UUID]*gwmodels.Gateway, len(known))
+	for _, g := range known {
+		byGateway[g.UUID] = g
+	}
+	rowsByArtifact := map[uuid.UUID][]gwmodels.DeploymentStatusRecord{}
+	for _, row := range rows {
+		rowsByArtifact[row.ArtifactUUID] = append(rowsByArtifact[row.ArtifactUUID], row)
+	}
+	for _, artifactUUID := range artifacts {
+		row := gwmodels.ShownStatusRecord(rowsByArtifact[artifactUUID])
+		if row == nil || row.StatusDesired != gwmodels.DeploymentStatusDeployed {
+			continue
+		}
+		gateway, ok := byGateway[row.GatewayUUID]
+		if !ok {
+			continue
+		}
+		at := bindingOf[artifactUUID]
+		out[at.proxy] = append(out[at.proxy], mcpPlacementOf(*row, gateway, at.endpoint))
+	}
+	return out, nil
 }
 
 // reportWrittenMCPPlacement reports the placement of a proxy the request has just saved. The write

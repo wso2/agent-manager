@@ -151,8 +151,8 @@ func TestFinalizeHooks(t *testing.T) {
 		exec(`INSERT INTO mod_ai_gateway_gateways (id, org_id, name, display_name, functionality_type, hosting, vhost, is_critical, is_active,
 			properties, created_at, updated_at) VALUES (?, ?, 'gw', 'GW', 'both', 'managed', 'h', ?, ?, '{}', ?, ?)`, gateway, org, false, true, now, now)
 		exec(`INSERT INTO mod_ai_gateway_gateway_environments (gateway_id, environment_id, org_id, created_at) VALUES (?, ?, ?, ?)`, gateway, env, org, now)
-		exec(`INSERT INTO mod_ai_gateway_artifacts (id, org_id, kind, handle, name, version, in_catalog, created_at, updated_at)
-			VALUES (?, ?, 'LlmProvider', 'h', 'n', 'v1', ?, ?, ?)`, artifact, org, false, now, now)
+		exec(`INSERT INTO mod_ai_gateway_artifacts (id, org_id, kind, handle, name, version, in_catalog, origin, created_at, updated_at)
+			VALUES (?, ?, 'LlmProvider', 'h', 'n', 'v1', ?, 'control_plane', ?, ?)`, artifact, org, false, now, now)
 		exec(`INSERT INTO mod_ai_gateway_artifact_gateway_status (artifact_id, gateway_id, org_id, status, status_desired, performed_at, attempt_count, updated_at)
 			VALUES (?, ?, ?, 'PENDING', 'DEPLOYED', ?, 0, ?)`, artifact, gateway, org, now, now)
 		req := modkit.HookRequest{OrgID: org, ID: env, Object: map[string]any{"name": "e"}}
