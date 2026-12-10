@@ -193,3 +193,21 @@ func TestDeleteProjectProxyDoesNotReadTheCore(t *testing.T) {
 	assert.Zero(t, left)
 	assert.ErrorIs(t, repo.Delete(context.Background(), "doomed-proxy", ou), gorm.ErrRecordNotFound)
 }
+
+// A delete names the proxy the caller loaded by its id: a proxy created since under the
+// same handle is another proxy and must survive.
+func TestDeleteTxSparesAReplacementUnderTheSameHandle(t *testing.T) {
+	ou := uuid.NewString()
+	repo := NewMCPProxyRepo(db.GetDB(), repositories.NewCoreReadAPI(db.GetDB(), nil, nil))
+	first := createMCPProxyForTest(t, repo, ou, "reused-handle", nil, nil, nil)
+	require.NoError(t, repo.Delete(context.Background(), "reused-handle", ou))
+	second := createMCPProxyForTest(t, repo, ou, "reused-handle", nil, nil, nil)
+	require.NotEqual(t, first.UUID, second.UUID)
+
+	err := repo.DeleteTx(context.Background(), db.GetDB(), first.UUID, ou)
+
+	assert.ErrorIs(t, err, gorm.ErrRecordNotFound)
+	var left int64
+	require.NoError(t, db.GetDB().Model(&gwmodels.Artifact{}).Where("id = ?", second.UUID).Count(&left).Error)
+	assert.Equal(t, int64(1), left, "the replacement proxy must not be deleted")
+}

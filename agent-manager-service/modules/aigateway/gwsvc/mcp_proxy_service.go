@@ -731,7 +731,7 @@ func (s *MCPProxyService) deleteLoadedMCPProxy(ctx context.Context, orgUUID, han
 		if err != nil {
 			return err
 		}
-		if err := s.repo.DeleteTx(ctx, tx, handle, orgUUID); err != nil {
+		if err := s.repo.DeleteTx(ctx, tx, proxy.UUID, orgUUID); err != nil {
 			return err
 		}
 		for _, artifactUUID := range artifactUUIDs {

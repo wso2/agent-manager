@@ -167,12 +167,12 @@ func TestOrgUpdateProjectProxy_409ProjectOwned(t *testing.T) {
 
 // deletableProjectProxySvc serves proxy for a delete: its project exists, no environment
 // binds it, and mappings are the agent mappings that reference it. deleted records the
-// handles the repository deleted.
-func deletableProjectProxySvc(proxy *gwmodels.MCPProxy, mappings []gwmodels.EnvAgentMCPMapping, deleted *[]string) *MCPProxyService {
+// ids of the proxies the repository deleted.
+func deletableProjectProxySvc(proxy *gwmodels.MCPProxy, mappings []gwmodels.EnvAgentMCPMapping, deleted *[]uuid.UUID) *MCPProxyService {
 	svc := orgPickerSvc(nil, proxy)
 	repo := svc.repo.(*gwrepomocks.MCPProxyRepositoryMock)
-	repo.DeleteTxFunc = func(_ context.Context, _ *gorm.DB, handle, _ string) error {
-		*deleted = append(*deleted, handle)
+	repo.DeleteTxFunc = func(_ context.Context, _ *gorm.DB, proxyID uuid.UUID, _ string) error {
+		*deleted = append(*deleted, proxyID)
 		return nil
 	}
 	svc.tx = inlineTx
@@ -201,16 +201,17 @@ func deletableProjectProxySvc(proxy *gwmodels.MCPProxy, mappings []gwmodels.EnvA
 }
 
 func TestOrgDeleteProjectProxyDeletesIt(t *testing.T) {
-	var deleted []string
-	svc := deletableProjectProxySvc(orgPickerProjectProxy(), nil, &deleted)
+	var deleted []uuid.UUID
+	proxy := orgPickerProjectProxy()
+	svc := deletableProjectProxySvc(proxy, nil, &deleted)
 
 	require.NoError(t, svc.Delete(context.Background(), "org", "p1-mcp"),
 		"a project proxy is deleted directly, while its project still exists")
-	assert.Equal(t, []string{"p1-mcp"}, deleted)
+	assert.Equal(t, []uuid.UUID{proxy.UUID}, deleted, "the proxy it loaded is the one deleted")
 }
 
 func TestOrgDeleteProjectProxyInUse_409HasMappings(t *testing.T) {
-	var deleted []string
+	var deleted []uuid.UUID
 	svc := deletableProjectProxySvc(orgPickerProjectProxy(), []gwmodels.EnvAgentMCPMapping{{}}, &deleted)
 
 	err := svc.Delete(context.Background(), "org", "p1-mcp")

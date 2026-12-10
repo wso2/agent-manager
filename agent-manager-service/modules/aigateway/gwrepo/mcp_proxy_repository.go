@@ -61,8 +61,8 @@ type MCPProxyRepository interface {
 	// gwerr.ErrMCPProxyNotFound when no such proxy is in the organization.
 	ReassignProject(ctx context.Context, tx *gorm.DB, proxyUUID uuid.UUID, orgUUID, projectName, fromProjectUUID, toProjectUUID string) error
 	Delete(ctx context.Context, handle, orgUUID string) error
-	// DeleteTx is Delete in the caller's transaction.
-	DeleteTx(ctx context.Context, tx *gorm.DB, handle, orgUUID string) error
+	// DeleteTx removes the proxy with the id in the caller's transaction.
+	DeleteTx(ctx context.Context, tx *gorm.DB, proxyID uuid.UUID, orgUUID string) error
 	Count(ctx context.Context, orgUUID string) (int, error)
 	Exists(ctx context.Context, handle, orgUUID string) (bool, error)
 }
@@ -340,25 +340,33 @@ func (r *MCPProxyRepo) ReassignProject(
 	return nil
 }
 
-// Delete removes an MCP proxy and its artifact row.
+// Delete removes the MCP proxy with the handle and its artifact row.
 func (r *MCPProxyRepo) Delete(ctx context.Context, handle, orgUUID string) error {
-	return r.DeleteTx(ctx, r.db, handle, orgUUID)
+	// Only the id is needed: loading the proxy would read its project through the core.
+	var found struct{ ID uuid.UUID }
+	if err := r.db.WithContext(ctx).Model(&gwmodels.Artifact{}).
+		Where("handle = ? AND org_id = ? AND kind = ?", handle, orgUUID, gwmodels.KindMCPProxy).
+		Select("id").Take(&found).Error; err != nil {
+		return err
+	}
+	return r.DeleteTx(ctx, r.db, found.ID, orgUUID)
 }
 
-// DeleteTx is Delete in the caller's transaction. An agent configuration still
-// referencing the proxy refuses it with gwerr.ErrMCPProxyHasMappings.
-func (r *MCPProxyRepo) DeleteTx(ctx context.Context, tx *gorm.DB, handle, orgUUID string) error {
+// DeleteTx removes the MCP proxy with the id, and its artifact row, in the
+// caller's transaction: the proxy the caller loaded, never another one since
+// created under its handle. gorm.ErrRecordNotFound when the organization has no
+// MCP proxy with the id; an agent configuration still referencing the proxy
+// refuses it with gwerr.ErrMCPProxyHasMappings.
+func (r *MCPProxyRepo) DeleteTx(ctx context.Context, tx *gorm.DB, proxyID uuid.UUID, orgUUID string) error {
 	return tx.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// Only the id is needed: loading the proxy would read its project through the core, a second connection
-		// while this transaction holds one.
+		// An identity check only: loading the proxy would read its project through the core,
+		// a second connection while this transaction holds one.
 		var found struct{ ID uuid.UUID }
-		err := tx.Model(&gwmodels.Artifact{}).
-			Where("handle = ? AND org_id = ? AND kind = ?", handle, orgUUID, gwmodels.KindMCPProxy).
-			Select("id").Take(&found).Error
-		if err != nil {
+		if err := tx.Model(&gwmodels.Artifact{}).
+			Where("id = ? AND org_id = ? AND kind = ?", proxyID, orgUUID, gwmodels.KindMCPProxy).
+			Select("id").Take(&found).Error; err != nil {
 			return err
 		}
-		proxyID := found.ID
 
 		if err := tx.Where("artifact_id = ? AND org_id = ?", proxyID, orgUUID).
 			Delete(&gwmodels.DeploymentStatusRecord{}).Error; err != nil {
