@@ -16,406 +16,190 @@
  * under the License.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { TextInput } from "@agent-management-platform/views";
+import { useEffect, useState } from "react";
+import { generatePath, Link as RouterLink, useParams } from "react-router-dom";
 import {
+  absoluteRouteMap,
   type MCPEndpointConfig,
   type MCPProxy,
-  INPUT_LIMITS,
 } from "@agent-management-platform/types";
 import {
-  Accordion,
-  AccordionDetails,
-  AccordionSummary,
   Alert,
   Button,
+  Card,
+  CardContent,
   Collapse,
   Grid,
+  Link,
   Skeleton,
   Stack,
-  Tooltip,
   Typography,
-  useTheme,
 } from "@wso2/oxygen-ui";
-import { ChevronDown, HelpCircle } from "@wso2/oxygen-ui-icons-react";
 import {
   ResilienceTimeoutFields,
   useUnsavedChangesGuard,
-  validateEndpointUrl,
 } from "@agent-management-platform/shared-component";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
-import { AuthHeaderRow } from "./AuthHeaderRow";
 
-const MASKED_CREDENTIAL_VALUE = "••••••••••••";
 const DURATION_PATTERN = /^\d+(\.\d+)?(ms|s|m|h)$/;
+const DURATION_ERROR = "Enter a duration like 5s, 500ms, or 1m";
+const durationError = (value: string) =>
+  value.trim() && !DURATION_PATTERN.test(value.trim()) ? DURATION_ERROR : null;
 
 export type MCPProxyConnectionTabProps = {
   config: MCPEndpointConfig | undefined;
+  /** Handle of the MCP server the proxy fronts. */
+  mcpServer?: string;
   selectedEndpointId: string;
   isLoading?: boolean;
   onUpdate: (fields: Partial<MCPEndpointConfig>) => Promise<MCPProxy>;
   isUpdating: boolean;
 };
 
+/**
+ * Where the proxy reaches its MCP server (the server's, changed on its own page) and the
+ * selected endpoint's timeouts.
+ */
 export function MCPProxyConnectionTab({
   config,
+  mcpServer,
   selectedEndpointId,
   isLoading = false,
   onUpdate,
   isUpdating,
 }: MCPProxyConnectionTabProps) {
-  const { canWrite } = useResourceAccess("mcp_server");
-  const theme = useTheme();
-  const initializedEnvIdRef = useRef<string | null>(null);
-
-  const [endpoint, setEndpoint] = useState("");
-  const [authHeader, setAuthHeader] = useState("");
-  // Mirrors Postman's per-header checkbox: unchecking excludes the header from
-  // save without losing the typed key/value.
-  const [authEnabled, setAuthEnabled] = useState(true);
-  const [credentialValue, setCredentialValue] = useState("");
-  const [isCredentialMasked, setIsCredentialMasked] = useState(false);
-  const [isCredentialEdited, setIsCredentialEdited] = useState(false);
-  const [showCredential, setShowCredential] = useState(false);
-  const [resilienceTimeout, setResilienceTimeout] = useState("");
-  const [resilienceIdleTimeout, setResilienceIdleTimeout] = useState("");
-  const [endpointError, setEndpointError] = useState<string | null>(null);
-  const [resilienceTimeoutError, setResilienceTimeoutError] = useState<string | null>(
-    null,
-  );
-  const [resilienceIdleTimeoutError, setResilienceIdleTimeoutError] = useState<
-    string | null
-  >(null);
+  const { orgId = "" } = useParams<{ orgId: string }>();
+  const { canWrite } = useResourceAccess("mcp_proxy");
+  const savedTimeout = config?.resilience?.timeout ?? "";
+  const savedIdle = config?.resilience?.idleTimeout ?? "";
+  const [timeout, setTimeoutValue] = useState(savedTimeout);
+  const [idleTimeout, setIdleTimeout] = useState(savedIdle);
   const [status, setStatus] = useState<{
     message: string;
     severity: "success" | "error";
   } | null>(null);
 
-  // Header and credential are stored together, so an existing header implies a
-  // stored credential (the value itself is never returned by the backend).
-  const hasStoredCredential = useMemo(
-    () => Boolean(config?.upstream?.main?.auth?.header),
-    [config?.upstream?.main?.auth?.header],
-  );
-
-  const resetFromConfig = useCallback(() => {
-    setEndpoint(config?.upstream?.main?.url ?? "");
-    setAuthHeader(config?.upstream?.main?.auth?.header ?? "");
-    setAuthEnabled(true);
-    const hasCredential = Boolean(config?.upstream?.main?.auth?.header);
-    setCredentialValue(hasCredential ? MASKED_CREDENTIAL_VALUE : "");
-    setIsCredentialMasked(hasCredential);
-    setIsCredentialEdited(false);
-    setShowCredential(false);
-    setResilienceTimeout(config?.resilience?.timeout ?? "");
-    setResilienceIdleTimeout(config?.resilience?.idleTimeout ?? "");
-    setEndpointError(null);
-    setResilienceTimeoutError(null);
-    setResilienceIdleTimeoutError(null);
-  }, [config]);
-
   useEffect(() => {
-    // Wait for config too, or the form seeds empty and reads as dirty.
-    if (!selectedEndpointId || !config) return;
-    if (initializedEnvIdRef.current === selectedEndpointId) return;
-    initializedEnvIdRef.current = selectedEndpointId;
-    resetFromConfig();
-  }, [selectedEndpointId, config, resetFromConfig]);
-
-  const validateEndpoint = useCallback((value: string): string | null => {
-    const err = validateEndpointUrl(value, {
-      requiredMessage: "MCP Server Endpoint URL is required",
-    });
-    setEndpointError(err);
-    return err;
-  }, []);
-
-  const validateResilienceTimeout = useCallback((value: string): string | null => {
-    const trimmed = value.trim();
-    const err =
-      trimmed && !DURATION_PATTERN.test(trimmed)
-        ? "Enter a duration like 5s, 500ms, or 1m"
-        : null;
-    setResilienceTimeoutError(err);
-    return err;
-  }, []);
-
-  const validateResilienceIdleTimeout = useCallback((value: string): string | null => {
-    const trimmed = value.trim();
-    const err =
-      trimmed && !DURATION_PATTERN.test(trimmed)
-        ? "Enter a duration like 5s, 500ms, or 1m"
-        : null;
-    setResilienceIdleTimeoutError(err);
-    return err;
-  }, []);
-
-  // An empty field only differs from what's saved when a credential is stored.
-  const typedCredential = credentialValue.trim();
-  const credentialChanged =
-    authEnabled &&
-    isCredentialEdited &&
-    typedCredential !== MASKED_CREDENTIAL_VALUE &&
-    (typedCredential !== "" || hasStoredCredential);
-  const effectiveAuthHeader = authEnabled ? authHeader.trim() : "";
-
-  const isDirty = useMemo(() => {
-    if (!config) return false;
-    const savedUrl = (config.upstream?.main?.url ?? "").trim();
-    const savedHeader = (config.upstream?.main?.auth?.header ?? "").trim();
-    const savedResilienceTimeout = (config.resilience?.timeout ?? "").trim();
-    const savedResilienceIdleTimeout = (config.resilience?.idleTimeout ?? "").trim();
-    if (endpoint.trim() !== savedUrl) return true;
-    if (effectiveAuthHeader !== savedHeader) return true;
-    if (resilienceTimeout.trim() !== savedResilienceTimeout) return true;
-    if (resilienceIdleTimeout.trim() !== savedResilienceIdleTimeout) return true;
-    if (credentialChanged) return true;
-    return false;
-  }, [
-    config,
-    endpoint,
-    effectiveAuthHeader,
-    resilienceTimeout,
-    resilienceIdleTimeout,
-    credentialChanged,
-  ]);
-
-  // Read-only users have no Save/Discard, so their edits must never trap navigation.
-  useUnsavedChangesGuard(canWrite && isDirty);
-  const handleDiscard = useCallback(() => {
-    resetFromConfig();
+    setTimeoutValue(savedTimeout);
+    setIdleTimeout(savedIdle);
     setStatus(null);
-  }, [resetFromConfig]);
+  }, [savedTimeout, savedIdle, selectedEndpointId]);
 
-  const handleSave = useCallback(async () => {
-    if (!config) return;
+  const timeoutError = durationError(timeout);
+  const idleError = durationError(idleTimeout);
+  const isDirty = timeout.trim() !== savedTimeout || idleTimeout.trim() !== savedIdle;
+  useUnsavedChangesGuard(canWrite && isDirty);
 
-    const endpointValidationError = validateEndpoint(endpoint);
-    if (endpointValidationError) {
-      setStatus({ message: endpointValidationError, severity: "error" });
-      return;
-    }
-
-    const resilienceTimeoutValidationError = validateResilienceTimeout(resilienceTimeout);
-    if (resilienceTimeoutValidationError) {
-      setStatus({ message: resilienceTimeoutValidationError, severity: "error" });
-      return;
-    }
-
-    const resilienceIdleTimeoutValidationError =
-      validateResilienceIdleTimeout(resilienceIdleTimeout);
-    if (resilienceIdleTimeoutValidationError) {
-      setStatus({ message: resilienceIdleTimeoutValidationError, severity: "error" });
-      return;
-    }
-    const existingAuth = config.upstream?.main?.auth;
-    // Preserve any existing auth (including its type); only override header,
-    // and value when the user typed a new one — otherwise the backend keeps
-    // the stored credential. Unchecking the header excludes it entirely.
-    const auth = effectiveAuthHeader
-      ? {
-          type: "api-key" as const,
-          ...existingAuth,
-          header: effectiveAuthHeader,
-          ...(credentialChanged ? { value: typedCredential } : {}),
-        }
-      : undefined;
-
-    const trimmedResilienceTimeout = resilienceTimeout.trim();
-    const trimmedResilienceIdleTimeout = resilienceIdleTimeout.trim();
-
+  const handleSave = async () => {
+    const t = timeout.trim();
+    const i = idleTimeout.trim();
     try {
       await onUpdate({
-        upstream: {
-          ...config.upstream,
-          main: {
-            ...config.upstream?.main,
-            url: endpoint.trim(),
-            auth,
-          },
-        },
-        resilience:
-          trimmedResilienceTimeout || trimmedResilienceIdleTimeout
-            ? {
-                timeout: trimmedResilienceTimeout || undefined,
-                idleTimeout: trimmedResilienceIdleTimeout || undefined,
-              }
-            : undefined,
+        resilience: t || i ? { timeout: t || undefined, idleTimeout: i || undefined } : undefined,
       });
-      setStatus({
-        message: "Connection updated successfully.",
-        severity: "success",
-      });
-      if (credentialChanged) {
-        setCredentialValue(MASKED_CREDENTIAL_VALUE);
-        setIsCredentialMasked(true);
-        setIsCredentialEdited(false);
-      }
+      setStatus({ message: "Timeouts updated successfully.", severity: "success" });
     } catch {
-      setStatus({ message: "Failed to update connection.", severity: "error" });
+      setStatus({ message: "Failed to update the timeouts.", severity: "error" });
     }
-  }, [
-    config,
-    endpoint,
-    effectiveAuthHeader,
-    resilienceTimeout,
-    resilienceIdleTimeout,
-    credentialChanged,
-    typedCredential,
-    onUpdate,
-    validateEndpoint,
-    validateResilienceTimeout,
-    validateResilienceIdleTimeout,
-  ]);
+  };
 
-  if (isLoading) {
+  if (isLoading || !config) {
     return (
       <Stack spacing={2}>
-        {[1, 2, 3].map((i) => (
-          <Stack key={i} spacing={0.5}>
-            <Skeleton variant="text" width={160} height={16} />
-            <Skeleton variant="rounded" height={40} />
-          </Stack>
-        ))}
+        <Skeleton variant="rounded" height={96} />
+        <Skeleton variant="rounded" height={56} />
       </Stack>
     );
   }
 
-  if (!config) {
-    return null;
-  }
-
+  const upstream = config.upstream?.main;
   return (
-    <Stack spacing={2}>
-      <Grid container spacing={2}>
-        <Grid size={{ xs: 12, md: 12, xl: 8 }}>
-          <TextInput
-            label="MCP Server Endpoint URL"
-            disabled={!canWrite}
-            maxLength={INPUT_LIMITS.URL}
-            hideCharacterCount={(endpoint?.length ?? 0) < INPUT_LIMITS.URL}
-            size="small"
-            value={endpoint}
-            onChange={(e) => {
-              setEndpoint(e.target.value);
-              if (endpointError) validateEndpoint(e.target.value);
-            }}
-            onBlur={() => validateEndpoint(endpoint)}
-            error={!!endpointError}
-            helperText={endpointError}
-            placeholder="Enter URL of your MCP Server"
-            sx={{
-              "& .MuiInputBase-input": {
-                fontFamily: "monospace",
-                fontSize: theme.typography.body2?.fontSize,
-              },
-            }}
-          />
-        </Grid>
+    <Stack spacing={2.5}>
+      <Card variant="outlined">
+        <CardContent>
+          <Grid container spacing={2}>
+            <Grid size={{ xs: 12, md: 4 }}>
+              <Typography variant="caption" color="text.secondary">
+                MCP server
+              </Typography>
+              <Typography variant="body2">
+                {mcpServer ? (
+                  <Link
+                    component={RouterLink}
+                    to={generatePath(
+                      absoluteRouteMap.children.org.children.mcpServers.children.view.path,
+                      { orgId, mcpServerId: mcpServer },
+                    )}
+                  >
+                    {mcpServer}
+                  </Link>
+                ) : (
+                  "—"
+                )}
+              </Typography>
+            </Grid>
+            <Grid size={{ xs: 12, md: 5 }}>
+              <Typography variant="caption" color="text.secondary">
+                URL
+              </Typography>
+              <Typography variant="body2" sx={{ fontFamily: "monospace", wordBreak: "break-all" }}>
+                {upstream?.url ?? "—"}
+              </Typography>
+            </Grid>
+            <Grid size={{ xs: 12, md: 3 }}>
+              <Typography variant="caption" color="text.secondary">
+                Authentication
+              </Typography>
+              <Typography variant="body2">
+                {upstream?.auth?.header ? `Header ${upstream.auth.header}` : "None"}
+              </Typography>
+            </Grid>
+          </Grid>
+          <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1 }}>
+            The URL, credential and tools are the MCP server&apos;s; change them on its page.
+          </Typography>
+        </CardContent>
+      </Card>
 
-        <Grid size={{ xs: 12 }}>
-          <Accordion defaultExpanded disableGutters variant="outlined">
-            <AccordionSummary expandIcon={<ChevronDown size={18} />}>
-              <Stack direction="row" alignItems="center" spacing={1}>
-                <Typography variant="subtitle2" fontWeight={600}>
-                  Advanced Configurations
-                </Typography>
-                <Tooltip title="Configure an optional authentication header sent to the MCP Server endpoint.">
-                  <HelpCircle size={16} />
-                </Tooltip>
-              </Stack>
-            </AccordionSummary>
-            <AccordionDetails>
-              <AuthHeaderRow
-                enabled={authEnabled}
-                onEnabledChange={setAuthEnabled}
-                headerValue={authHeader}
-                onHeaderChange={setAuthHeader}
-                valueValue={credentialValue}
-                onValueFocus={() => {
-                  if (isCredentialMasked) {
-                    setCredentialValue("");
-                    setIsCredentialMasked(false);
-                  }
-                }}
-                onValueChange={(value) => {
-                  setCredentialValue(value);
-                  setIsCredentialEdited(true);
-                }}
-                showValue={showCredential}
-                onToggleShowValue={() => setShowCredential((p) => !p)}
-                caption={
-                  hasStoredCredential
-                    ? "The stored value is hidden. Leave it unchanged to keep the current credential, or enter a new value to replace it."
-                    : null
-                }
-                monospaceValue
-                iconButtonSize="small"
-              />
-            </AccordionDetails>
-          </Accordion>
-        </Grid>
+      <ResilienceTimeoutFields
+        disabled={!canWrite}
+        requestTimeout={timeout}
+        onRequestTimeoutChange={setTimeoutValue}
+        requestTimeoutError={timeoutError}
+        idleTimeout={idleTimeout}
+        onIdleTimeoutChange={setIdleTimeout}
+        idleTimeoutError={idleError}
+      />
 
-        <Grid size={{ xs: 12 }}>
-          <ResilienceTimeoutFields
-            disabled={!canWrite}
-            requestTimeout={resilienceTimeout}
-            onRequestTimeoutChange={(value) => {
-              setResilienceTimeout(value);
-              if (resilienceTimeoutError) validateResilienceTimeout(value);
-            }}
-            onRequestTimeoutBlur={() => validateResilienceTimeout(resilienceTimeout)}
-            requestTimeoutError={resilienceTimeoutError}
-            idleTimeout={resilienceIdleTimeout}
-            onIdleTimeoutChange={(value) => {
-              setResilienceIdleTimeout(value);
-              if (resilienceIdleTimeoutError) validateResilienceIdleTimeout(value);
-            }}
-            onIdleTimeoutBlur={() => validateResilienceIdleTimeout(resilienceIdleTimeout)}
-            idleTimeoutError={resilienceIdleTimeoutError}
-          />
-        </Grid>
+      <Collapse in={!!status} timeout={300}>
+        {status && (
+          <Alert severity={status.severity} onClose={() => setStatus(null)}>
+            {status.message}
+          </Alert>
+        )}
+      </Collapse>
 
-        <Grid size={{ xs: 12 }}>
-          <Stack spacing={1.5} width="100%">
-            <Collapse in={!!status} timeout={300}>
-              {status && (
-                <Alert
-                  severity={status.severity}
-                  onClose={() => setStatus(null)}
-                  sx={{ width: "100%" }}
-                >
-                  {status.message}
-                </Alert>
-              )}
-            </Collapse>
-            {canWrite && (
-            <Stack direction="row" spacing={1.5} justifyContent="flex-end">
-              <Button
-                variant="outlined"
-                onClick={handleDiscard}
-                disabled={!isDirty || isUpdating}
-              >
-                Discard
-              </Button>
-              <Button
-                variant="contained"
-                onClick={() => void handleSave()}
-                disabled={
-                  isUpdating ||
-                  !isDirty ||
-                  !!endpointError ||
-                  !!resilienceTimeoutError ||
-                  !!resilienceIdleTimeoutError
-                }
-              >
-                {isUpdating ? "Saving..." : "Save"}
-              </Button>
-            </Stack>
-            )}
-          </Stack>
-        </Grid>
-      </Grid>
+      {canWrite && (
+        <Stack direction="row" spacing={1.5} justifyContent="flex-end">
+          <Button
+            variant="outlined"
+            onClick={() => {
+              setTimeoutValue(savedTimeout);
+              setIdleTimeout(savedIdle);
+            }}
+            disabled={!isDirty || isUpdating}
+          >
+            Discard
+          </Button>
+          <Button
+            variant="contained"
+            onClick={() => void handleSave()}
+            disabled={!isDirty || isUpdating || !!timeoutError || !!idleError}
+          >
+            {isUpdating ? "Saving..." : "Save"}
+          </Button>
+        </Stack>
+      )}
     </Stack>
   );
 }

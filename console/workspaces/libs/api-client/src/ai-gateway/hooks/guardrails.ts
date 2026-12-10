@@ -21,7 +21,7 @@ import {
   globalConfig,
   type GuardrailCapabilities,
 } from "@agent-management-platform/types";
-import { listAvailableLLMPolicies } from "../apis/llm-providers";
+import { listAvailableLLMPolicies } from "../apis/llm-provider-gateway";
 import { useApiQuery } from "../../shared/react-query-notifications";
 import { useUIModulePresent } from "../../shared/useUIModulePresent";
 

@@ -17,12 +17,12 @@
  */
 
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { MCPEndpointConfig } from "@agent-management-platform/types";
 
 // These pages render real MUI forms, which can be slow on a busy CI runner.
 vi.setConfig({ testTimeout: 30000 });
-import type { MCPEndpointConfig } from "@agent-management-platform/types";
 
 const hoisted = vi.hoisted(() => ({ canWrite: true }));
 
@@ -38,34 +38,38 @@ import { MCPProxyConnectionTab } from "./MCPProxyConnectionTab";
 
 const onUpdate = vi.fn();
 
+// What the proxy's endpoint carries once read: its own timeouts, and (read only) its server's
+// upstream.
 const config = {
-  id: "primary",
   upstream: {
-    main: {
-      url: "https://mcp.example.com/mcp",
-      auth: { type: "api-key", header: "Authorization" },
-    },
+    main: { url: "https://mcp.example.com/mcp", auth: { type: "api-key", header: "Authorization" } },
   },
   resilience: { timeout: "10s" },
 } as unknown as MCPEndpointConfig;
 
-const renderTab = (
-  tabConfig: MCPEndpointConfig | undefined,
-  isLoading = false,
-) =>
+const renderTab = (tabConfig: MCPEndpointConfig | undefined, isLoading = false) =>
   render(
-    <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-      <MCPProxyConnectionTab
-        config={tabConfig}
-        selectedEndpointId="primary"
-        isLoading={isLoading}
-        onUpdate={onUpdate}
-        isUpdating={false}
-      />
+    <MemoryRouter
+      initialEntries={["/org/acme/mcp-proxies/view/github"]}
+      future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+    >
+      <Routes>
+        <Route
+          path="/org/:orgId/mcp-proxies/view/:proxyId"
+          element={
+            <MCPProxyConnectionTab
+              config={tabConfig}
+              mcpServer="github"
+              selectedEndpointId="primary"
+              isLoading={isLoading}
+              onUpdate={onUpdate}
+              isUpdating={false}
+            />
+          }
+        />
+      </Routes>
     </MemoryRouter>,
   );
-
-const urlField = () => screen.getByLabelText("MCP Server Endpoint URL");
 
 beforeEach(() => {
   hoisted.canWrite = true;
@@ -73,124 +77,43 @@ beforeEach(() => {
 });
 
 describe("MCPProxyConnectionTab", () => {
-  it("shows the saved connection with the credential masked", () => {
+  it("shows the MCP server the proxy fronts, read only, with a link to it", () => {
     renderTab(config);
-
-    expect(urlField()).toHaveValue("https://mcp.example.com/mcp");
-    expect(screen.getByPlaceholderText("Key")).toHaveValue("Authorization");
-    expect(screen.getByPlaceholderText("Value")).toHaveValue("••••••••••••");
-    expect(screen.getByLabelText("Request Timeout")).toHaveValue("10s");
-    expect(screen.getByText(/The stored value is hidden/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Discard" })).toBeDisabled();
-  });
-
-  it("saves a new URL and keeps the stored credential", async () => {
-    renderTab(config);
-
-    fireEvent.change(urlField(), { target: { value: " https://mcp.example.com/v2 " } });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-
-    await waitFor(() =>
-      expect(onUpdate).toHaveBeenCalledWith({
-        upstream: {
-          main: {
-            url: "https://mcp.example.com/v2",
-            auth: { type: "api-key", header: "Authorization" },
-          },
-        },
-        resilience: { timeout: "10s", idleTimeout: undefined },
-      }),
+    expect(screen.getByText("https://mcp.example.com/mcp")).toBeInTheDocument();
+    expect(screen.getByText("Header Authorization")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "github" })).toHaveAttribute(
+      "href",
+      "/org/acme/mcp-servers/view/github",
     );
-    expect(await screen.findByText("Connection updated successfully.")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: /URL/ })).not.toBeInTheDocument();
   });
 
-  it("replaces the credential once a new value is typed", async () => {
+  it("saves the endpoint's timeouts", async () => {
     renderTab(config);
-
-    const valueField = screen.getByPlaceholderText("Value");
-    fireEvent.focus(valueField);
-    expect(valueField).toHaveValue("");
-    fireEvent.change(valueField, { target: { value: "Bearer new" } });
-    fireEvent.click(screen.getByRole("button", { name: "Show header value" }));
-    expect(valueField).toHaveAttribute("type", "text");
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-
-    await waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(1));
-    expect(onUpdate.mock.calls[0][0].upstream.main.auth).toEqual({
-      type: "api-key",
-      header: "Authorization",
-      value: "Bearer new",
-    });
-    // The saved credential is masked again.
-    await waitFor(() => expect(valueField).toHaveValue("••••••••••••"));
-  });
-
-  it("drops the auth header when it is unchecked", async () => {
-    renderTab(config);
-
-    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByText("Resilience"));
     fireEvent.change(screen.getByLabelText("Idle Timeout"), { target: { value: "30s" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-
-    await waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(1));
-    expect(onUpdate.mock.calls[0][0]).toEqual({
-      upstream: { main: { url: "https://mcp.example.com/mcp", auth: undefined } },
-      resilience: { timeout: "10s", idleTimeout: "30s" },
-    });
+    await waitFor(() =>
+      expect(onUpdate).toHaveBeenCalledWith({ resilience: { timeout: "10s", idleTimeout: "30s" } }),
+    );
   });
 
-  it("validates the URL and timeouts", () => {
+  it("refuses a timeout that is not a duration", () => {
     renderTab(config);
-
-    fireEvent.change(urlField(), { target: { value: "" } });
-    fireEvent.blur(urlField());
-    expect(screen.getByText("MCP Server Endpoint URL is required")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
-
-    fireEvent.change(urlField(), { target: { value: "https://ok.example.com" } });
-    expect(screen.queryByText("MCP Server Endpoint URL is required")).not.toBeInTheDocument();
-
-    const timeout = screen.getByLabelText("Request Timeout");
-    fireEvent.change(timeout, { target: { value: "ten" } });
-    fireEvent.blur(timeout);
+    fireEvent.click(screen.getByText("Resilience"));
+    fireEvent.change(screen.getByLabelText("Request Timeout"), { target: { value: "soon" } });
     expect(screen.getByText("Enter a duration like 5s, 500ms, or 1m")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
   });
 
-  it("reports a failed save", async () => {
-    onUpdate.mockRejectedValue(new Error("boom"));
-    renderTab(config);
-
-    fireEvent.change(urlField(), { target: { value: "https://mcp.example.com/v2" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-
-    expect(await screen.findByText("Failed to update connection.")).toBeInTheDocument();
-  });
-
-  it("discards edits", () => {
-    renderTab(config);
-
-    fireEvent.change(urlField(), { target: { value: "https://other.example.com" } });
-    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
-
-    expect(urlField()).toHaveValue("https://mcp.example.com/mcp");
-  });
-
-  it("is read-only without write access", () => {
+  it("hides Save without write access", () => {
     hoisted.canWrite = false;
     renderTab(config);
-
-    expect(urlField()).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
   });
 
-  it("renders no form while loading or without a config", () => {
-    const { unmount } = renderTab(config, true);
-    expect(screen.queryByLabelText("MCP Server Endpoint URL")).not.toBeInTheDocument();
-    unmount();
-
-    renderTab(undefined);
-    expect(screen.queryByLabelText("MCP Server Endpoint URL")).not.toBeInTheDocument();
+  it("shows placeholders while loading", () => {
+    renderTab(undefined, true);
+    expect(screen.queryByText("https://mcp.example.com/mcp")).not.toBeInTheDocument();
   });
 });

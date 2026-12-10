@@ -267,7 +267,7 @@ export function ViewMCPProxy() {
     orgName: orgId ?? "",
   });
   const updateMCPProxy = useUpdateMCPProxy();
-  const { canWrite } = useResourceAccess("mcp_server");
+  const { canWrite } = useResourceAccess("mcp_proxy");
 
   const endpoints = useMemo<MCPProxyEndpoint[]>(
     () => proxy?.endpoints ?? [],
@@ -299,12 +299,11 @@ export function ViewMCPProxy() {
     [endpoints, selectedEndpointId],
   );
 
-  // The selected endpoint's own MCP versions; an endpoint saved without them uses the proxy's
-  // mcpSpecVersion, as the gateway does.
-  const selectedEndpointSpecVersions = useMemo<string[]>(() => {
-    if (selectedEndpoint?.mcpSpecVersions?.length) return selectedEndpoint.mcpSpecVersions;
-    return proxy?.mcpSpecVersion ? [proxy.mcpSpecVersion] : [];
-  }, [selectedEndpoint, proxy?.mcpSpecVersion]);
+  // The MCP versions the proxy's server supports (copied onto each endpoint when read).
+  const selectedEndpointSpecVersions = useMemo<string[]>(
+    () => selectedEndpoint?.mcpSpecVersions ?? [],
+    [selectedEndpoint],
+  );
 
   // Tools of the proxy's other endpoints. A scope covers the tools of every endpoint, so the
   // security tab needs them to keep them when it saves the selected endpoint's assignments.
@@ -391,7 +390,7 @@ export function ViewMCPProxy() {
     [orgId, proxy, updateMCPProxy],
   );
 
-  const displayName = proxy?.name ?? proxy?.id ?? proxyId ?? "MCP Server";
+  const displayName = proxy?.name ?? proxy?.id ?? proxyId ?? "MCP Proxy";
   const hasEndpoints = endpoints.length > 0;
   // The proxy fetch's own isLoading flips to false as soon as `proxy` arrives,
   // but selecting the first endpoint (when the URL doesn't already name one)
@@ -413,7 +412,7 @@ export function ViewMCPProxy() {
       <PageLayout
         title={displayName}
         backHref={backHref}
-        backLabel="Back to MCP servers"
+        backLabel="Back to MCP proxies"
         isLoading={isLoading}
         titleTail={
           proxy?.version ? (
@@ -451,7 +450,7 @@ export function ViewMCPProxy() {
                 )
               }
             >
-              Edit MCP server
+              Edit MCP proxy
             </Button>
           ) : undefined
         }
@@ -467,7 +466,7 @@ export function ViewMCPProxy() {
           <Alert severity="error" icon={<AlertTriangle size={18} />}>
             {error instanceof Error
               ? error.message
-              : "Failed to load MCP Server. Please try again."}
+              : "Failed to load the MCP proxy. Please try again."}
           </Alert>
         ) : null}
 
@@ -607,6 +606,7 @@ export function ViewMCPProxy() {
                   {activeTabSlug === "connection" && (
                     <MCPProxyConnectionTab
                       config={selectedConfig}
+                      mcpServer={proxy?.mcpServer}
                       selectedEndpointId={selectedEndpointId}
                       isLoading={isTabContentLoading}
                       onUpdate={updateSelectedEndpointConfig}
@@ -670,7 +670,7 @@ export function ViewMCPProxy() {
             ) : (
               <Card variant="outlined" sx={{ p: 3 }}>
                 <Alert severity="info">
-                  This MCP Server has no endpoints configured. Use &quot;Edit MCP
+                  This MCP proxy has no endpoints configured. Use &quot;Edit MCP
                   Server&quot; above to add one.
                 </Alert>
               </Card>

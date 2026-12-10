@@ -25,7 +25,7 @@ import {
   Tooltip,
   Typography,
 } from "@wso2/oxygen-ui";
-import { Edit, Lock, Trash2 } from "@wso2/oxygen-ui-icons-react";
+import { Edit, Trash2 } from "@wso2/oxygen-ui-icons-react";
 import type { EndpointDraft } from "./EndpointFormFields";
 
 interface EndpointRowProps {
@@ -41,10 +41,10 @@ export function EndpointRow({
   onRemove,
   onEdit,
 }: EndpointRowProps) {
-  const toolCount = endpoint.fetchedInfo.tools?.length ?? 0;
-  const resourceCount = endpoint.fetchedInfo.resources?.length ?? 0;
-  const promptCount = endpoint.fetchedInfo.prompts?.length ?? 0;
-  const hasAuth = Boolean(endpoint.authHeader);
+  const timeouts = [
+    endpoint.resilienceTimeout && `request timeout ${endpoint.resilienceTimeout}`,
+    endpoint.resilienceIdleTimeout && `idle timeout ${endpoint.resilienceIdleTimeout}`,
+  ].filter(Boolean);
 
   return (
     <Box
@@ -85,39 +85,16 @@ export function EndpointRow({
                 variant="outlined"
               />
             ))}
-            {hasAuth ? (
-              <Tooltip title={`Authenticated via ${endpoint.authHeader}`}>
-                <Chip
-                  icon={<Lock size={12} />}
-                  label="Auth"
-                  size="small"
-                  variant="outlined"
-                />
-              </Tooltip>
-            ) : null}
           </Stack>
 
-          <Typography
-            variant="body2"
-            sx={{ wordBreak: "break-all", fontFamily: "monospace" }}
-          >
-            {endpoint.url}
-          </Typography>
-
-          <Divider flexItem />
-
-          <Stack direction="row" spacing={2} alignItems="center">
-            {endpoint.serverName ? (
+          {timeouts.length > 0 && (
+            <>
+              <Divider flexItem />
               <Typography variant="caption" color="text.secondary">
-                {endpoint.serverName}
-                {endpoint.serverVersion ? ` · ${endpoint.serverVersion}` : ""}
+                {timeouts.join(" · ")}
               </Typography>
-            ) : null}
-            <Typography variant="caption" color="text.secondary">
-              {toolCount} tools · {resourceCount} resources · {promptCount}{" "}
-              prompts
-            </Typography>
-          </Stack>
+            </>
+          )}
         </Stack>
 
         <Stack direction="row" spacing={0.5}>

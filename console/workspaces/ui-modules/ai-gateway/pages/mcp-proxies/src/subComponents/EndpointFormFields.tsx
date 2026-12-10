@@ -17,57 +17,37 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { debounce } from "lodash";
-import {
-  useFetchMCPProxyServerInfo,
-  useListGateways,
-} from "@agent-management-platform/api-client";
+import { useListGateways } from "@agent-management-platform/api-client";
 import {
   type Environment,
   type GatewayResponse,
-  type MCPServerInfoFetchResponse,
   INPUT_LIMITS,
   inferredEgressGateway,
 } from "@agent-management-platform/types";
 import {
-  Accordion,
-  AccordionDetails,
-  AccordionSummary,
   Alert,
   Box,
   Button,
-  Chip,
-  CircularProgress,
-  Collapse,
-  Divider,
   Form,
   FormControl,
-  Stack,
   Grid,
-  Tooltip,
   Typography,
 } from "@wso2/oxygen-ui";
-import { ChevronDown, HelpCircle } from "@wso2/oxygen-ui-icons-react";
-import { TextInput, useSnackBar } from "@agent-management-platform/views";
+import { TextInput } from "@agent-management-platform/views";
 import {
   EnvironmentGatewaySelectorView,
   getErrorMessage,
   ResilienceTimeoutFields,
-  validateEndpointUrl,
 } from "@agent-management-platform/shared-component";
-import { MCPCapabilitiesView } from "../components/MCPCapabilitiesView";
-import { AuthHeaderRow } from "./AuthHeaderRow";
 
-// EndpointDraft is a single endpoint captured in the form. Its `id` maps to the backend
-// endpoint handle (unique within the parent proxy); a fresh draft carries a temporary
-// client id that the save path replaces with a handle derived from `name`/URL.
+// EndpointDraft is a single endpoint captured in the form: where the proxy's MCP server is
+// served and with which timeouts. Its `id` maps to the backend endpoint handle (unique within
+// the parent proxy); a fresh draft carries a temporary client id that the save path replaces
+// with a handle derived from `name`. The upstream, credential and tools are the MCP server's.
 export interface EndpointDraft {
   id: string;
   // Human-readable endpoint name; the backend handle is derived from it when empty.
   name: string;
-  url: string;
-  authHeader: string;
-  authValue: string;
   // Route-level request/idle timeouts (e.g. "15s", "500ms") for this endpoint.
   resilienceTimeout: string;
   resilienceIdleTimeout: string;
@@ -81,18 +61,7 @@ export interface EndpointDraft {
   // Gateways the endpoint is on that the form cannot show (no environment of theirs is
   // known); saved unchanged, since the user cannot have removed them.
   hiddenGateways?: string[];
-  fetchedInfo: MCPServerInfoFetchResponse;
-  serverName?: string;
-  serverVersion?: string;
 }
-
-// Sentinel shown in place of a stored auth value (never returned by the API). While
-// this is present untouched, the endpoint keeps its existing credential.
-const MASKED_CREDENTIAL_VALUE = "••••••••••••";
-
-// How long to wait after the last URL/auth edit before auto-fetching server info,
-// so a fetch isn't fired on every keystroke.
-const FETCH_DEBOUNCE_MS = 600;
 
 const DURATION_PATTERN = /^\d+(\.\d+)?(ms|s|m|h)$/;
 
@@ -103,8 +72,7 @@ export interface EndpointFormFieldsProps {
   availableEnvironments: Environment[];
   onAdd: (endpoint: Omit<EndpointDraft, "id">) => void;
   onCancel: () => void;
-  // When provided, the form edits an existing endpoint: fields are pre-filled and
-  // its stored (unreadable) credential is masked until the user replaces it.
+  // When provided, the form edits an existing endpoint: fields are pre-filled.
   initialDraft?: EndpointDraft;
   // Reports whether the form holds edits not yet applied with Add/Update.
   onDirtyChange?: (dirty: boolean) => void;
@@ -118,25 +86,9 @@ export function EndpointFormFields({
   initialDraft,
   onDirtyChange,
 }: EndpointFormFieldsProps) {
-  const fetchServerInfo = useFetchMCPProxyServerInfo();
-  const { pushSnackBar } = useSnackBar();
-
   const isEditing = Boolean(initialDraft);
-  const hasStoredCredential = Boolean(initialDraft?.authHeader);
 
   const [name, setName] = useState(initialDraft?.name ?? "");
-  const [url, setUrl] = useState(initialDraft?.url ?? "");
-  const [authHeader, setAuthHeader] = useState(initialDraft?.authHeader ?? "");
-  const [authValue, setAuthValue] = useState(
-    hasStoredCredential ? MASKED_CREDENTIAL_VALUE : "",
-  );
-  const [isCredentialMasked, setIsCredentialMasked] =
-    useState(hasStoredCredential);
-  const [showAuthValue, setShowAuthValue] = useState(false);
-  const [advancedOpen, setAdvancedOpen] = useState(hasStoredCredential);
-  // Mirrors Postman's per-header checkbox: unchecking excludes the header from the
-  // fetch/save without losing the typed key/value.
-  const [authEnabled, setAuthEnabled] = useState(true);
   // Gateway handles currently selected — the single source of truth handed to/from
   // EnvironmentGatewaySelectorView. Environment assignment and the per-environment
   // gateway map (below) are both derived from this.
@@ -153,18 +105,12 @@ export function EndpointFormFields({
     () => Object.values(initialDraft?.gatewayByEnv ?? {}),
     [initialDraft],
   );
-  const [fetchedInfo, setFetchedInfo] =
-    useState<MCPServerInfoFetchResponse | null>(
-      initialDraft?.fetchedInfo ?? null,
-    );
   const [resilienceTimeout, setResilienceTimeout] = useState(
     initialDraft?.resilienceTimeout ?? "",
   );
   const [resilienceIdleTimeout, setResilienceIdleTimeout] = useState(
     initialDraft?.resilienceIdleTimeout ?? "",
   );
-  const [urlError, setUrlError] = useState<string | null>(null);
-  const [authError, setAuthError] = useState<string | null>(null);
   const [resilienceTimeoutError, setResilienceTimeoutError] = useState<string | null>(
     null,
   );
@@ -234,10 +180,6 @@ export function EndpointFormFields({
 
   const isDirty =
     name !== (initialDraft?.name ?? "") ||
-    url !== (initialDraft?.url ?? "") ||
-    authHeader !== (initialDraft?.authHeader ?? "") ||
-    authValue !== (hasStoredCredential ? MASKED_CREDENTIAL_VALUE : "") ||
-    !authEnabled ||
     resilienceTimeout !== (initialDraft?.resilienceTimeout ?? "") ||
     resilienceIdleTimeout !== (initialDraft?.resilienceIdleTimeout ?? "") ||
     (initialGatewayIds !== null &&
@@ -272,37 +214,19 @@ export function EndpointFormFields({
     return map;
   }, [gatewayIds, envIdOfGateway]);
 
-  const trimmedUrl = url.trim();
-  const isFetched = Boolean(fetchedInfo);
-  const isFetching = fetchServerInfo.isPending;
   // An edited endpoint may be on gateways the form cannot show (hiddenGateways); they are saved
   // unchanged, so they count as its placement and its other fields stay editable.
   const hasPlacement =
     selectedEnvIds.length > 0 || (initialDraft?.hiddenGateways?.length ?? 0) > 0;
-  const canAdd = isFetched && hasPlacement;
-  // Unchecking the header excludes it from the fetch/save entirely, same as leaving
-  // it blank. An untouched masked credential means "keep the stored value", so it
-  // resolves to empty (omitted) rather than replaying the sentinel to the backend.
-  const effectiveAuthHeader = authEnabled ? authHeader.trim() : "";
-  const effectiveAuthValue = authEnabled ? authValue.trim() : "";
-  const resolvedAuthValue = isCredentialMasked ? "" : effectiveAuthValue;
   // In edit mode, Save stays disabled until the user actually changes something; a
-  // brand-new endpoint (no initialDraft) is always a change. The credential counts as
-  // changed only once the masked stored value has been replaced, and a re-fetch counts
-  // when it returns different capabilities (e.g. newly added tools).
+  // brand-new endpoint (no initialDraft) is always a change.
   const hasChanges =
     !initialDraft ||
     name.trim() !== initialDraft.name ||
-    trimmedUrl !== initialDraft.url ||
-    effectiveAuthHeader !== initialDraft.authHeader ||
-    Boolean(resolvedAuthValue) ||
-    authHeader.trim() !== initialDraft.authHeader ||
-    (!isCredentialMasked && authValue.trim().length > 0) ||
     resilienceTimeout.trim() !== (initialDraft.resilienceTimeout ?? "") ||
     resilienceIdleTimeout.trim() !== (initialDraft.resilienceIdleTimeout ?? "") ||
     !sameIdSet(selectedEnvIds, initialDraft.environments) ||
-    !sameGatewayMap(effectiveGatewayByEnv, normalizedInitialGatewayByEnv) ||
-    capabilitiesChanged(fetchedInfo, initialDraft.fetchedInfo);
+    !sameGatewayMap(effectiveGatewayByEnv, normalizedInitialGatewayByEnv);
 
   // False while any checked ambiguous environment lacks a resolved gateway —
   // reported by EnvironmentGatewaySelectorView itself.
@@ -312,195 +236,32 @@ export function EndpointFormFields({
   const [isSingleGatewayChoice, setIsSingleGatewayChoice] = useState(false);
 
   const canSave =
-    canAdd &&
+    hasPlacement &&
     hasChanges &&
     isGatewaySelectionValid &&
     !resilienceTimeoutError &&
     !resilienceIdleTimeoutError;
 
-  // Identifies the latest performFetch call whose network request should be allowed
-  // to update state. A slow request can still be in flight when the debounced URL/auth
-  // change fires the next one; without this, whichever resolves last wins, which isn't
-  // necessarily the latest input.
-  const fetchGenerationRef = useRef(0);
-  // The in-flight probe. A newer probe aborts it, so it stops holding one of the
-  // limited server-side probe slots for a result that would be dropped anyway.
-  const fetchAbortRef = useRef<AbortController | null>(null);
-  useEffect(() => () => fetchAbortRef.current?.abort(), []);
-
-  // A field edit makes any in-flight probe stale: abort it and retire its
-  // generation, so its result can't restore info for the old endpoint.
-  const clearFetched = useCallback(() => {
-    fetchGenerationRef.current++;
-    fetchAbortRef.current?.abort();
-    fetchAbortRef.current = null;
-    setFetchedInfo(null);
-  }, []);
-
-
-  const performFetch = useCallback(async () => {
-    const urlValidationError = validateEndpointUrl(trimmedUrl, {
-      requiredMessage: "Enter a valid MCP Server endpoint URL.",
-      invalidMessage: "Enter a valid MCP Server endpoint URL.",
-      protocolMessage: "Enter a valid MCP Server endpoint URL.",
-    });
-    if (urlValidationError) {
-      setUrlError(urlValidationError);
-      return;
-    }
-    setUrlError(null);
-
-    // The stored credential is never returned, so it can't be replayed to the
-    // live fetch — ask the user to re-enter it before re-fetching.
-    if (effectiveAuthHeader && isCredentialMasked) {
-      setIsCredentialMasked(false);
-      setAuthValue("");
-      setAdvancedOpen(true);
-      setAuthError(
-        "Re-enter the authentication value to re-fetch server info.",
-      );
-      return;
-    }
-    if (Boolean(effectiveAuthHeader) !== Boolean(effectiveAuthValue)) {
-      setAdvancedOpen(true);
-      setAuthError("Enter both an authentication header and value.");
-      return;
-    }
-    setAuthError(null);
-
-    const body =
-      effectiveAuthHeader && effectiveAuthValue
-        ? {
-            url: trimmedUrl,
-            auth: {
-              type: "api-key" as const,
-              header: effectiveAuthHeader,
-              value: effectiveAuthValue,
-            },
-          }
-        : { url: trimmedUrl };
-
-    const generation = ++fetchGenerationRef.current;
-    fetchAbortRef.current?.abort();
-    const controller = new AbortController();
-    fetchAbortRef.current = controller;
-    try {
-      const result = await fetchServerInfo.mutateAsync({
-        params: { orgName: orgId },
-        body,
-        signal: controller.signal,
-      });
-      // A newer fetch was started while this one was in flight — its result (or
-      // the newer one still pending) takes precedence, so drop this stale one.
-      if (generation !== fetchGenerationRef.current) return;
-      setFetchedInfo(result);
-    } catch (err: unknown) {
-      if (generation !== fetchGenerationRef.current || controller.signal.aborted) {
-        return;
-      }
-      setFetchedInfo(null);
-      if (
-        typeof err === "object" &&
-        err !== null &&
-        (err as { code?: string }).code === "UNAUTHORIZED"
-      ) {
-        setAdvancedOpen(true);
-        setAuthError(
-          "This server requires authentication. Enter the credentials above.",
-        );
-      } else {
-        const message =
-          err instanceof Error
-            ? err.message
-            : "Failed to fetch MCP server info. Please check the URL and try again.";
-        pushSnackBar({ message, type: "error" });
-      }
-    }
-  }, [
-    effectiveAuthHeader,
-    effectiveAuthValue,
-    isCredentialMasked,
-    fetchServerInfo,
-    orgId,
-    pushSnackBar,
-    trimmedUrl,
-  ]);
-
-  // Auto-fetch server info shortly after the URL or auth fields settle, instead of
-  // requiring an explicit "Fetch" click. `performFetch` is re-created on every render
-  // in which `fetchServerInfo` (the mutation object) changes identity — which react-query
-  // does on its own pending/success/error transitions, not just when the form's inputs
-  // change. Triggering off `performFetch` directly would re-schedule the debounce after
-  // every fetch completes, causing a fetch loop. A ref sidesteps that: the effect that
-  // schedules the debounce only depends on the actual field values, while the debounced
-  // call always reads the latest `performFetch` out of the ref.
-  const performFetchRef = useRef(performFetch);
-  useEffect(() => {
-    performFetchRef.current = performFetch;
-  }, [performFetch]);
-
-  const debouncedFetch = useMemo(
-    () => debounce(() => void performFetchRef.current(), FETCH_DEBOUNCE_MS),
-    [],
-  );
-  useEffect(() => () => debouncedFetch.cancel(), [debouncedFetch]);
-
-  // Skip the very first run: on mount, an edited endpoint's fields are seeded from
-  // `initialDraft` along with its already-fetched `fetchedInfo`, so re-fetching would
-  // just repeat a request that already has a correct answer. Only field edits made
-  // after mount should schedule a re-fetch.
-  const skippedInitialFetchTrigger = useRef(false);
-  useEffect(() => {
-    if (!skippedInitialFetchTrigger.current) {
-      skippedInitialFetchTrigger.current = true;
-      return;
-    }
-    if (!trimmedUrl) return;
-    debouncedFetch();
-    // Keyed on the raw `url`: a whitespace-only edit also clears the fetched info.
-  }, [url, trimmedUrl, authHeader, authValue, authEnabled, debouncedFetch]);
-
   const handleAdd = useCallback(() => {
-    if (!fetchedInfo || !hasPlacement) return;
+    if (!hasPlacement) return;
     onAdd({
       name: name.trim(),
-      url: trimmedUrl,
-      authHeader: effectiveAuthHeader,
-      authValue: resolvedAuthValue,
       resilienceTimeout: resilienceTimeout.trim(),
       resilienceIdleTimeout: resilienceIdleTimeout.trim(),
       environments: selectedEnvIds,
       gatewayByEnv: effectiveGatewayByEnv,
       hiddenGateways: initialDraft?.hiddenGateways,
-      fetchedInfo,
-      serverName:
-        getServerInfoValue(fetchedInfo.serverInfo, "name") ??
-        initialDraft?.serverName,
-      serverVersion:
-        getServerInfoValue(fetchedInfo.serverInfo, "version") ??
-        initialDraft?.serverVersion,
     });
   }, [
-    effectiveAuthHeader,
-    resolvedAuthValue,
     effectiveGatewayByEnv,
     resilienceTimeout,
     resilienceIdleTimeout,
-    fetchedInfo,
     hasPlacement,
     initialDraft,
     name,
     onAdd,
     selectedEnvIds,
-    trimmedUrl,
   ]);
-
-  const serverName = fetchedInfo
-    ? getServerInfoValue(fetchedInfo.serverInfo, "name")
-    : undefined;
-  const serverVersion = fetchedInfo
-    ? getServerInfoValue(fetchedInfo.serverInfo, "version")
-    : undefined;
 
   return (
     <Form.Stack spacing={2.5}>
@@ -513,86 +274,10 @@ export function EndpointFormFields({
             value={name}
             onChange={(event) => setName(event.target.value)}
             placeholder="Primary"
-            helperText="A handle is derived from the name (or URL) when left blank."
-          />
-        </Grid>
-        <Grid size={{ xs: 12, md: 12, xl: 8 }}>
-          <TextInput
-            label="MCP Server Endpoint URL"
-            maxLength={INPUT_LIMITS.URL}
-            hideCharacterCount={(url?.length ?? 0) < INPUT_LIMITS.URL}
-            value={url}
-            onChange={(event) => {
-              setUrl(event.target.value);
-              clearFetched();
-              setUrlError(null);
-            }}
-            placeholder="Enter URL of your MCP Server"
-            error={Boolean(urlError)}
-            helperText={urlError}
+            helperText="A handle is derived from the name when left blank."
           />
         </Grid>
       </Grid>
-
-      <Accordion
-        expanded={advancedOpen}
-        onChange={(_, expanded) => setAdvancedOpen(expanded)}
-        disableGutters
-        variant="outlined"
-      >
-        <AccordionSummary expandIcon={<ChevronDown size={18} />}>
-          <Stack direction="row" alignItems="center" spacing={1}>
-            <Typography variant="subtitle2" fontWeight={600}>
-              Advanced Configurations
-            </Typography>
-            <Tooltip title="Configure an optional authentication header sent to the MCP server.">
-              <HelpCircle size={16} />
-            </Tooltip>
-          </Stack>
-        </AccordionSummary>
-        <AccordionDetails>
-          <AuthHeaderRow
-            enabled={authEnabled}
-            onEnabledChange={(enabled) => {
-              setAuthEnabled(enabled);
-              clearFetched();
-              setAuthError(null);
-            }}
-            headerValue={authHeader}
-            onHeaderChange={(value) => {
-              setAuthHeader(value);
-              clearFetched();
-              setAuthError(null);
-            }}
-            valueValue={authValue}
-            onValueFocus={() => {
-              // Reveal a blank field so the user replaces the hidden
-              // stored credential rather than editing the mask.
-              if (isCredentialMasked) {
-                setAuthValue("");
-                setIsCredentialMasked(false);
-                clearFetched();
-              }
-            }}
-            onValueChange={(value) => {
-              setAuthValue(value);
-              setIsCredentialMasked(false);
-              clearFetched();
-              setAuthError(null);
-            }}
-            showValue={showAuthValue}
-            onToggleShowValue={() => setShowAuthValue((prev) => !prev)}
-            error={Boolean(authError)}
-            caption={
-              authError ??
-              (isCredentialMasked
-                ? "Leave unchanged to keep the stored value."
-                : null)
-            }
-            captionColor={authError ? "error" : "text.secondary"}
-          />
-        </AccordionDetails>
-      </Accordion>
 
       <ResilienceTimeoutFields
         requestTimeout={resilienceTimeout}
@@ -667,69 +352,16 @@ export function EndpointFormFields({
         </FormControl>
       )}
 
-      <Collapse in={isFetching || isFetched} timeout="auto" unmountOnExit>
-        <Stack spacing={2}>
-          <Divider />
-          {isFetching ? (
-            <Stack direction="row" spacing={1.5} alignItems="center">
-              <CircularProgress size={18} />
-              <Typography variant="body2" color="text.secondary">
-                Fetching server info...
-              </Typography>
-            </Stack>
-          ) : fetchedInfo ? (
-            <Stack spacing={2}>
-              <Stack direction="row" spacing={1} alignItems="center">
-                <Typography variant="h6" fontWeight={600}>
-                  {serverName || "MCP Server"}
-                </Typography>
-                {serverVersion ? (
-                  <Chip
-                    label={
-                      serverVersion.startsWith("v")
-                        ? serverVersion
-                        : `v${serverVersion}`
-                    }
-                    size="small"
-                    variant="outlined"
-                  />
-                ) : null}
-              </Stack>
-              <MCPCapabilitiesView
-                tools={fetchedInfo.tools}
-                resources={fetchedInfo.resources}
-                prompts={fetchedInfo.prompts}
-              />
-            </Stack>
-          ) : null}
-        </Stack>
-      </Collapse>
-
       <Box display="flex" justifyContent="flex-end" gap={1}>
-        <Button variant="outlined" onClick={onCancel} disabled={isFetching}>
+        <Button variant="outlined" onClick={onCancel}>
           Cancel
         </Button>
-        {/* Add/Update requires a completed fetch (canAdd depends on isFetched), so
-            any field change that clears the fetch disables it until the debounced
-            re-fetch completes. */}
-        <Button
-          variant="contained"
-          onClick={handleAdd}
-          disabled={!canSave || isFetching}
-        >
+        <Button variant="contained" onClick={handleAdd} disabled={!canSave}>
           {isEditing ? "Update endpoint" : "Add endpoint"}
         </Button>
       </Box>
     </Form.Stack>
   );
-}
-
-function getServerInfoValue(
-  serverInfo: Record<string, unknown> | undefined,
-  key: string,
-): string | undefined {
-  const value = serverInfo?.[key];
-  return typeof value === "string" ? value : undefined;
 }
 
 // Order-insensitive equality for the selected environment IDs.
@@ -748,21 +380,4 @@ function sameGatewayMap(
   const bKeys = Object.keys(b);
   if (aKeys.length !== bKeys.length) return false;
   return aKeys.every((key) => a[key] === b[key]);
-}
-
-// Whether a re-fetch produced capabilities that differ from the stored ones. Only the
-// tool/resource/prompt lists are compared, since those are what gets persisted.
-function capabilitiesChanged(
-  current: MCPServerInfoFetchResponse | null,
-  original: MCPServerInfoFetchResponse,
-): boolean {
-  if (!current) return false;
-  return (
-    JSON.stringify(current.tools ?? []) !==
-      JSON.stringify(original.tools ?? []) ||
-    JSON.stringify(current.resources ?? []) !==
-      JSON.stringify(original.resources ?? []) ||
-    JSON.stringify(current.prompts ?? []) !==
-      JSON.stringify(original.prompts ?? [])
-  );
 }

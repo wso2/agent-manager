@@ -16,20 +16,8 @@
  * under the License.
  */
 
-import type {
-  MCPProxyCapabilities,
-  MCPProxyEndpoint,
-  MCPProxyPolicy,
-  MCPServerInfoFetchResponse,
-  UpstreamAuth,
-} from "@agent-management-platform/types";
+import type { MCPProxyEndpoint } from "@agent-management-platform/types";
 import type { EndpointDraft } from "./EndpointFormFields";
-import {
-  CAPABILITY_SECTION_KEY,
-  getCapabilityId,
-  type CapabilityKind,
-} from "@agent-management-platform/shared-component";
-import { ACL_POLICY_NAME, REWRITE_POLICY_NAME } from "../constants";
 
 // Default for a brand-new endpoint (no prior config) — matches upstream's
 // long-standing default (AddMCPProxyForm on main hardcodes the same shape):
@@ -61,50 +49,10 @@ export {
   type AuthenticationType,
 } from "@agent-management-platform/shared-component";
 
-function collectCapabilityIds(
-  kind: CapabilityKind,
-  entries: Record<string, unknown>[] | undefined,
-): Set<string> {
-  const ids = new Set<string>();
-  (entries ?? []).forEach((raw) => {
-    const id = getCapabilityId(kind, raw);
-    if (id) ids.add(id);
-  });
-  return ids;
-}
-
-// The backend identifier a Rewrite policy entry targets (its explicit `target`,
-// falling back to the client-facing name/uri).
-function rewriteEntryId(
-  kind: CapabilityKind,
-  entry: Record<string, unknown>,
-): string | null {
-  const target =
-    typeof entry.target === "string" && entry.target.trim()
-      ? entry.target.trim()
-      : null;
-  if (target) return target;
-  return getCapabilityId(kind, entry);
-}
-
-// Converts stored per-environment capabilities into the shape returned by the
-// fetch-server-info API, so an already-configured endpoint can be rendered and
-// edited with the same components as a freshly fetched one.
-export function capabilitiesToFetchedInfo(
-  capabilities: MCPProxyCapabilities | undefined,
-): MCPServerInfoFetchResponse {
-  return {
-    tools: capabilities?.tools ?? [],
-    resources: capabilities?.resources ?? [],
-    prompts: capabilities?.prompts ?? [],
-  };
-}
-
 /**
  * Converts a native backend endpoint into the form's editable draft (1:1). The draft's
  * client `id` carries the endpoint handle so the save path can preserve the endpoint's
- * identity. Auth values are never returned by the API, so the draft carries an empty
- * `authValue` (treated as "keep existing").
+ * identity.
  *
  * The endpoint names gateways by handle; the form works per environment, so `envOfGateway`
  * (from the organization's gateway list) places each gateway in its environment. A gateway it
@@ -125,129 +73,12 @@ export function endpointToDraft(
   return {
     id: endpoint.id,
     name: endpoint.name ?? "",
-    url: endpoint.upstream?.main?.url ?? "",
-    authHeader: endpoint.upstream?.main?.auth?.header ?? "",
-    authValue: "",
     resilienceTimeout: endpoint.resilience?.timeout ?? "",
     resilienceIdleTimeout: endpoint.resilience?.idleTimeout ?? "",
     environments: Object.keys(gatewayByEnv),
     gatewayByEnv,
     hiddenGateways,
-    // The saved versions ride along with the saved capabilities until the endpoint is
-    // fetched again, so saving it unchanged keeps them.
-    fetchedInfo: {
-      ...capabilitiesToFetchedInfo(endpoint.capabilities),
-      supportedVersions: endpoint.mcpSpecVersions,
-    },
   };
-}
-
-function buildUpstreamAuth(endpoint: EndpointDraft): UpstreamAuth | undefined {
-  const header = endpoint.authHeader.trim();
-  if (!header) return undefined;
-  const value = endpoint.authValue.trim();
-  // Omit the value when the user left the masked credential untouched, mirroring
-  // the Connection tab: the backend keeps the stored value when none is supplied.
-  return value
-    ? { type: "api-key", header, value }
-    : { type: "api-key", header };
-}
-
-/**
- * Removes Rewrite and Manage Tools policy entries that reference tools, resources
- * or prompts absent from `capabilities`. Other policy entries and policies are left
- * untouched. Returns `undefined` when no policies remain.
- */
-export function prunePoliciesForCapabilities(
-  policies: MCPProxyPolicy[] | undefined,
-  capabilities: MCPProxyCapabilities | undefined,
-): MCPProxyPolicy[] | undefined {
-  if (!policies || policies.length === 0) return policies;
-
-  const validIds: Record<CapabilityKind, Set<string>> = {
-    tool: collectCapabilityIds("tool", capabilities?.tools),
-    resource: collectCapabilityIds("resource", capabilities?.resources),
-    prompt: collectCapabilityIds("prompt", capabilities?.prompts),
-  };
-  const kinds: CapabilityKind[] = ["tool", "resource", "prompt"];
-
-  const next: MCPProxyPolicy[] = [];
-  for (const policy of policies) {
-    if (policy.name === REWRITE_POLICY_NAME) {
-      const pruned = pruneRewritePolicy(policy, validIds, CAPABILITY_SECTION_KEY, kinds);
-      if (pruned) next.push(pruned);
-    } else if (policy.name === ACL_POLICY_NAME) {
-      const pruned = pruneAclPolicy(policy, validIds, CAPABILITY_SECTION_KEY, kinds);
-      if (pruned) next.push(pruned);
-    } else {
-      next.push(policy);
-    }
-  }
-
-  return next.length > 0 ? next : undefined;
-}
-
-function pruneRewritePolicy(
-  policy: MCPProxyPolicy,
-  validIds: Record<CapabilityKind, Set<string>>,
-  sectionKey: Record<CapabilityKind, string>,
-  kinds: CapabilityKind[],
-): MCPProxyPolicy | null {
-  const params = (policy.params ?? {}) as Record<string, unknown>;
-  const nextParams: Record<string, unknown> = { ...params };
-  let hasAny = false;
-
-  for (const kind of kinds) {
-    const entries = params[sectionKey[kind]];
-    if (!Array.isArray(entries)) continue;
-    const kept = (entries as Record<string, unknown>[]).filter((entry) => {
-      const id = rewriteEntryId(kind, entry);
-      return id != null && validIds[kind].has(id);
-    });
-    if (kept.length > 0) {
-      nextParams[sectionKey[kind]] = kept;
-      hasAny = true;
-    } else {
-      delete nextParams[sectionKey[kind]];
-    }
-  }
-
-  if (!hasAny) return null;
-  return { ...policy, params: nextParams };
-}
-
-function pruneAclPolicy(
-  policy: MCPProxyPolicy,
-  validIds: Record<CapabilityKind, Set<string>>,
-  sectionKey: Record<CapabilityKind, string>,
-  kinds: CapabilityKind[],
-): MCPProxyPolicy | null {
-  const params = (policy.params ?? {}) as Record<string, unknown>;
-  const nextParams: Record<string, unknown> = { ...params };
-  let hasAny = false;
-
-  for (const kind of kinds) {
-    const section = params[sectionKey[kind]] as
-      | Record<string, unknown>
-      | undefined;
-    if (!section) continue;
-    // Drop the whole section when the new capabilities have nothing of this kind.
-    if (validIds[kind].size === 0) {
-      delete nextParams[sectionKey[kind]];
-      continue;
-    }
-    const exceptions = Array.isArray(section.exceptions)
-      ? (section.exceptions as unknown[]).filter(
-          (entry): entry is string =>
-            typeof entry === "string" && validIds[kind].has(entry.trim()),
-        )
-      : [];
-    nextParams[sectionKey[kind]] = { ...section, exceptions };
-    hasAny = true;
-  }
-
-  if (!hasAny) return null;
-  return { ...policy, params: nextParams };
 }
 
 /**
@@ -262,28 +93,23 @@ function pruneAclPolicy(
 const MAX_DERIVED_ENDPOINT_HANDLE_LENGTH = 30;
 
 /**
- * Derives an endpoint handle (id) from its name, then the fetched server name, then the URL
- * host, and finally a positional `endpoint-N`. The result is slugified to the `[a-z0-9-]`
- * handle charset and bounded to MAX_DERIVED_ENDPOINT_HANDLE_LENGTH so the backend's composite
- * artifact handle stays within the gateway's length limit.
+ * Derives an endpoint handle (id) from its name, and failing that a positional `endpoint-N`.
+ * The result is slugified to the `[a-z0-9-]` handle charset and bounded to
+ * MAX_DERIVED_ENDPOINT_HANDLE_LENGTH so the backend's composite artifact handle stays within
+ * the gateway's length limit.
  *
  * When `usedHandles` is supplied, the derived handle is de-duplicated against it (two new
- * endpoints sharing a name or URL host would otherwise collide, which the backend rejects
+ * endpoints sharing a name would otherwise collide, which the backend rejects
  * via UNIQUE(mcp_proxy_uuid, handle)): a numeric suffix is appended until unique, and the
  * chosen handle is added to the set so subsequent calls see it.
  */
 export function deriveEndpointHandle(
-  draft: Pick<EndpointDraft, "name" | "url" | "serverName">,
+  draft: Pick<EndpointDraft, "name">,
   index: number,
   usedHandles?: Set<string>,
 ): string {
   const positional = `endpoint-${index + 1}`;
-  const base =
-    boundHandle(
-      slugify(draft.name ?? "") ||
-        slugify(draft.serverName ?? "") ||
-        slugify(hostFromUrl(draft.url)),
-    ) || positional;
+  const base = boundHandle(slugify(draft.name ?? "")) || positional;
 
   if (!usedHandles) return base;
 
@@ -317,10 +143,9 @@ export function draftGateways(draft: EndpointDraft): string[] {
 
 /**
  * Converts an edited draft into a native backend endpoint (1:1). When an `existing`
- * endpoint is supplied (edit path), its policies, security and tool-scope bindings are
- * preserved — policies pruned to the endpoint's surviving capabilities — and its handle is
- * reused. Capabilities follow the draft's fetched info. The endpoint's gateways are the
- * ones picked in the form, plus any the form could not show (see draftGateways).
+ * endpoint is supplied (edit path), its policies and security are preserved and its handle
+ * is reused. The endpoint's gateways are the ones picked in the form, plus any the form could
+ * not show (see draftGateways). The upstream and capabilities are the MCP server's.
  */
 export function draftToEndpoint(
   draft: EndpointDraft,
@@ -328,12 +153,6 @@ export function draftToEndpoint(
   existing?: MCPProxyEndpoint,
   usedHandles?: Set<string>,
 ): MCPProxyEndpoint {
-  const auth = buildUpstreamAuth(draft);
-  const capabilities: MCPProxyCapabilities = {
-    tools: draft.fetchedInfo.tools,
-    resources: draft.fetchedInfo.resources,
-    prompts: draft.fetchedInfo.prompts,
-  };
   const name = (draft.name ?? "").trim();
 
   // An edited endpoint keeps its handle; register it so freshly-derived handles for
@@ -352,13 +171,6 @@ export function draftToEndpoint(
   return {
     id,
     name: name || undefined,
-    upstream: {
-      ...existing?.upstream,
-      main: {
-        url: draft.url,
-        auth,
-      },
-    },
     resilience:
       trimmedResilienceTimeout || trimmedResilienceIdleTimeout
         ? {
@@ -366,13 +178,7 @@ export function draftToEndpoint(
             idleTimeout: trimmedResilienceIdleTimeout || undefined,
           }
         : undefined,
-    capabilities,
-    // The MCP versions this endpoint's server reported; left out when it reported none,
-    // so the proxy's mcpSpecVersion applies.
-    mcpSpecVersions: draft.fetchedInfo.supportedVersions?.length
-      ? draft.fetchedInfo.supportedVersions
-      : undefined,
-    policies: prunePoliciesForCapabilities(existing?.policies, capabilities),
+    policies: existing?.policies,
     security: existing?.security ?? DEFAULT_ENDPOINT_SECURITY,
     gateways: draftGateways(draft),
   };
@@ -396,14 +202,6 @@ function boundHandle(
 ): string {
   if (handle.length <= max) return handle;
   return handle.slice(0, max).replace(/-+$/g, "");
-}
-
-function hostFromUrl(url: string): string {
-  try {
-    return new URL(url).hostname;
-  } catch {
-    return "";
-  }
 }
 
 /** A gateway placement's state as the chips show it: DEPLOYING reads "Deploying". */

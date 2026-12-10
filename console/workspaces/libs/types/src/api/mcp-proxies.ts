@@ -22,7 +22,6 @@ import type {
   GatewayPlacement,
   Resilience,
   SecurityConfig,
-  UpstreamAuth,
   UpstreamConfig,
 } from "./llm-providers";
 
@@ -51,20 +50,22 @@ export interface MCPPolicyAvailabilityResponse {
 }
 
 /**
- * MCPEndpointConfig is the deployable configuration of a single MCP proxy endpoint:
- * upstream (URL + auth), policies, capabilities and security. It is the flat config
- * carried on each MCPProxyEndpoint. Environment binding and per-environment deployment
- * status live on MCPEndpointEnvironment, not here. Scopes gating individual tools are
- * managed separately, at the proxy level (see MCPProxyScopeResponse).
+ * MCPEndpointConfig is the configuration of a single MCP proxy endpoint: the gateway settings
+ * (resilience, policies, security) the proxy's MCP server is served with. The upstream, the
+ * capabilities and the MCP versions are the MCP server's: the console copies them onto each
+ * endpoint of a proxy it reads, read only, and never sends them. Scopes gating individual
+ * tools are managed separately, at the proxy level (see MCPProxyScopeResponse).
  */
 export interface MCPEndpointConfig {
-  upstream?: UpstreamConfig;
   resilience?: Resilience;
   policies?: MCPProxyPolicy[];
-  capabilities?: MCPProxyCapabilities;
-  /** MCP versions this endpoint's server supports, from its fetch-server-info answer. */
-  mcpSpecVersions?: string[];
   security?: SecurityConfig;
+  /** The MCP server's upstream (read only, credential redacted). */
+  upstream?: UpstreamConfig;
+  /** The MCP server's tools, resources and prompts (read only). */
+  capabilities?: MCPProxyCapabilities;
+  /** The MCP versions the MCP server supports (read only). */
+  mcpSpecVersions?: string[];
 }
 
 /**
@@ -109,10 +110,13 @@ export interface MCPProxyEndpoint extends MCPEndpointConfig {
 }
 
 /** An endpoint as the API document carries it. */
-export type MCPProxyEndpointSpec = Omit<MCPProxyEndpoint, "placements" | "environments">;
+export type MCPProxyEndpointSpec = Omit<
+  MCPProxyEndpoint,
+  "placements" | "environments" | "upstream" | "capabilities" | "mcpSpecVersions"
+>;
 
 /**
- * MCPProxy is an org-level grouping. Name/version/context/vhost/mcpSpecVersion are shared
+ * MCPProxy is an org-level grouping. Name/version/context/vhost are shared
  * metadata; the deployable config lives on each endpoint in endpoints. The proxy itself
  * deploys nothing to any gateway.
  */
@@ -125,7 +129,11 @@ export interface MCPProxy {
   createdBy?: string;
   context?: string;
   vhost?: string;
-  mcpSpecVersion?: string;
+  /**
+   * Handle of the core MCP server the proxy fronts, which gives it its upstream, credential,
+   * capabilities and MCP versions. Required on writes; absent for a project-owned proxy.
+   */
+  mcpServer?: string;
   /**
    * Absent on a project-owned proxy (projectName set): its per-environment data is on the
    * project route, see ProjectMCPProxy.
@@ -191,7 +199,8 @@ export interface MCPProxyListItem {
   createdBy?: string;
   context?: string;
   status?: "pending" | "deployed" | "failed";
-  mcpSpecVersion?: string;
+  /** Handle of the MCP server the proxy fronts. */
+  mcpServer?: string;
   /** Set for a project-scoped proxy: the project that owns it. Absent for an org proxy. */
   projectName?: string;
   createdAt?: string;
@@ -240,20 +249,6 @@ export interface MCPProxyListResponse {
   pagination: MCPProxyPagination;
 }
 
-export interface MCPServerInfoFetchRequest {
-  url?: string;
-  proxyId?: string;
-  auth?: UpstreamAuth;
-}
-
-export interface MCPServerInfoFetchResponse {
-  serverInfo?: Record<string, unknown>;
-  tools?: Record<string, unknown>[];
-  resources?: Record<string, unknown>[];
-  prompts?: Record<string, unknown>[];
-  supportedVersions?: string[];
-}
-
 export type CreateMCPProxyPathParams = OrgPathParams;
 export type DeleteMCPProxyPathParams = OrgPathParams & { proxyId: string };
 export type GetMCPProxyPathParams = OrgPathParams & { proxyId: string };
@@ -268,4 +263,3 @@ export type ListMCPProxiesQuery = ListQuery & {
    */
   project?: string;
 };
-export type FetchMCPProxyServerInfoPathParams = OrgPathParams;

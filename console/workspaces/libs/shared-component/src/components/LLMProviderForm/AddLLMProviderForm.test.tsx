@@ -150,12 +150,10 @@ describe("AddLLMProviderForm", () => {
     expect(field("context").value).toBe("/third");
   });
 
-  it("shows inline validation for bad version, context and timeouts", () => {
+  it("shows inline validation for a bad name and context", () => {
     setup();
     type("displayName", "a");
     expect(screen.getByText("Display name must be at least 2 characters")).toBeInTheDocument();
-    type("version", "1.0");
-    expect(screen.getByText(/Version must match v<major>.<minor>/)).toBeInTheDocument();
     type("context", "/trailing/");
     expect(screen.getByText(/Context must start with \//)).toBeInTheDocument();
   });
@@ -186,7 +184,6 @@ describe("AddLLMProviderForm", () => {
       {
         templateId: "openai",
         displayName: "Prod OpenAI",
-        version: "v1.0",
         description: "main",
         context: "/prod-openai",
         upstreamUrl: "https://api.openai.com/v1",
@@ -314,7 +311,7 @@ describe("AddLLMProviderForm", () => {
     expect(screen.getByText("No provider templates available for this organization.")).toBeInTheDocument();
     expect(screen.getByText("Create failed")).toBeInTheDocument();
     expect(screen.getByText("Missing org")).toBeInTheDocument();
-    expect(field("version")).toBeNull();
+    expect(field("context")).toBeNull();
     expect(screen.queryByTestId("guardrails")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
@@ -324,5 +321,18 @@ describe("AddLLMProviderForm", () => {
   it("does not show the empty-template message while templates load", () => {
     setup({ templates: [], isLoadingTemplates: true });
     expect(screen.queryByText(/No provider templates available/)).not.toBeInTheDocument();
+  });
+
+  it("asks for the connection only while the AI Gateway is off", () => {
+    const { onSubmit } = setup({ showGatewaySettings: false });
+    expect(field("context")).toBeNull();
+    expect(screen.queryByTestId("guardrails")).not.toBeInTheDocument();
+    expect(screen.queryByText("Deployment Configuration")).not.toBeInTheDocument();
+    type("displayName", "Custom one");
+    fireEvent.click(screen.getByText("Custom"));
+    type("upstreamUrl", "https://llm.internal/v1");
+    // No gateway to pick: the provider can be created without one.
+    fireEvent.click(submitButton());
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ gatewayIds: [] }), []);
   });
 });
