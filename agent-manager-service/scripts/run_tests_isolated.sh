@@ -22,7 +22,6 @@ if [ "${DB_DRIVER:-sqlite}" = "sqlite" ]; then
     export ENCRYPTION_KEY="${ENCRYPTION_KEY:-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}"
     export JWT_SIGNING_PRIVATE_KEY_PATH="$PROJECT_ROOT/keys/private.pem"
     export JWT_SIGNING_PUBLIC_KEYS_CONFIG="$PROJECT_ROOT/keys/public-keys-config.json"
-    unset ENV_FILE_PATH
     rm -f "$DB_PATH" "$DB_PATH-wal" "$DB_PATH-shm"
     echo "Running integration tests on SQLite ($DB_PATH)"
     bash scripts/gen_keys.sh
@@ -45,9 +44,8 @@ if [ ! -f "$ENV_TEST_FILE" ]; then
 fi
 
 # Load test database credentials from .env.test
-set -a
-source "$ENV_TEST_FILE"
-set +a
+. "$PROJECT_ROOT/scripts/dotenv.sh"
+load_dotenv "$ENV_TEST_FILE"
 
 # Test database credentials from .env.test. That user is the admin: it
 # creates the database and the two roles below.
@@ -208,7 +206,6 @@ fi
 echo "✓ Schema applied"
 echo ""
 
-export ENV_FILE_PATH="$ENV_TEST_FILE"
 # .env.test intentionally omits JWT_SIGNING_PRIVATE_KEY_PATH/JWT_SIGNING_PUBLIC_KEYS_CONFIG
 # and falls back to config_loader.go's relative defaults ("keys/private.pem", etc.), which
 # only resolve from the repo root. `go test ./...` runs each package's test binary with its

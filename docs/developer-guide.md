@@ -63,7 +63,7 @@ Other ways to run it:
 | Shell in the API container | `make service-shell` |
 | Open the database | `make db-connect` (SQLite) |
 | Restart the console | `make console` (`BACKGROUND=true` to detach) |
-| Get an API token | `curl -X POST http://thunder.amp.localhost:8080/oauth2/token -u amp-api-client:<AMP_API_CLIENT_SECRET> -d grant_type=client_credentials -d "scope=<the amp:* scopes you need>"`. ThunderID only puts requested scopes in the token |
+| Get an API token | `curl -X POST http://thunder.amp.localhost:8080/oauth2/token -u amp-api-client:<IDP_CLIENT_SECRET> -d grant_type=client_credentials -d "scope=<the amp:* scopes you need>"`. ThunderID only puts requested scopes in the token |
 
 If the API looks up but serves old code, check `make service-logs`: air keeps the container running even when the build or the process fails.
 
@@ -86,11 +86,11 @@ CI fails if generated code is out of date (`make codegenfmt-check`). Commit the 
 
 Every route needs an RBAC permission, and operations on credentials, permissions or deletions need an audit event. The [database schema](amp-lite/database-schema.md) explains the tables and the rules they follow.
 
-Settings come from the environment, with an optional `amp.yaml` for the rest; the [configuration reference](amp-lite/configuration.md) lists every key. The Compose stack reads [`deployments/standalone/amp.yaml`](../deployments/standalone/amp.yaml) and generates its secrets into the `amp-secrets` volume; the console admin's password is `admin` unless `amp.admin_password` is set. A stack created before secrets were generated needs `make reset` once.
+Agent Manager's settings are in one file, `amp.yaml`; an environment variable of a setting's name overrides it, which is how secrets and Kubernetes set them. The [configuration reference](amp-lite/configuration.md) lists every key and says which settings belong to ThunderID, the gateway and the observability data plane instead. The Compose stack reads [`deployments/standalone/amp.yaml`](../deployments/standalone/amp.yaml), passes `amp-api` only `AMP_CONFIG`, `AMP_DATA_DIR`, `AMP_MODULES` and the `STACK_*` values that file reads, and generates its secrets into the `amp-secrets` volume; the console admin's password is `admin` unless `amp.admin_password` is set. A stack created before secrets were generated needs `make reset` once.
 
 ### Modules
 
-The core (organizations, projects, agents, identities, tokens, events, RBAC and audit) imports no module; everything else, including the AI Gateway, is a module under `agent-manager-service/modules/`. [Writing a module](amp-lite/modules.md) covers the split, the contract, testing and operation; to add one, follow [Add a module, step by step](amp-lite/modules.md#add-a-module-step-by-step). A module imports only `modkit`, the domain-free libraries under `agent-manager-service/pkg/` and its own packages; [Module boundaries](amp-lite/modules.md#module-boundaries) gives the rules, and core code that both sides need goes to `pkg/` only when it has no core imports, no global state and no domain. Run `make up-core` and `make smoke-core` as well as `make up` when a change touches the line between the core and a module.
+The core (organizations, projects, agents, identities, tokens, events, RBAC and audit) imports no module; everything else, including the AI Gateway, is a module under `agent-manager-service/modules/`. [Writing a module](amp-lite/modules.md) covers the split, the contract, testing and operation; to add one, follow [Add a module, step by step](amp-lite/modules.md#add-a-module-step-by-step). A module imports only `modkit`, the domain-free libraries under `agent-manager-service/pkg/` and its own packages; [Module boundaries](amp-lite/modules.md#module-boundaries) gives the rules, and core code that both sides need goes to `pkg/` only when it has no core imports, no global state and no domain. A module reads its settings only through `rt.Config`, declares every one in its manifest, and never declares a setting of a workload it runs beside the server, such as the gateway's. Run `make up-core` and `make smoke-core` as well as `make up` when a change touches the line between the core and a module.
 
 ### Console
 

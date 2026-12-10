@@ -102,8 +102,7 @@ func (module) Migrations() fs.FS {
 	return sub
 }
 
-// Init writes the gateway's config.toml, encryption key, listener certificate
-// and registration token at "amp init ai-gateway DIR".
+// Init writes the gateway's registration token at "amp init ai-gateway DIR".
 func (module) Init(_ context.Context, req modkit.InitRequest) error {
 	cfg, err := gwinit.LoadGatewayConfig(req.Config)
 	if err != nil {

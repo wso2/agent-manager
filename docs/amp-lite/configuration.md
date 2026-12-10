@@ -7,18 +7,29 @@ Agent Manager reads each setting from, first found:
 1. the environment variable of its name (even an empty one, except for a generated secret);
 2. `<NAME>_FILE` in the environment, a file holding the value;
 3. `amp.yaml` (`--config`, else `$AMP_CONFIG`, else `./amp.yaml`), where the name is nested by `_`: `DB_HOST` is `db: {host: ...}`, and `<key>_file` names a file;
-4. its older name, where it has one;
-5. for a generated secret, its file in the secrets directory (`amp secret list`);
-6. its default.
+4. for a generated secret, its file in the secrets directory (`amp secret list`);
+5. its default.
 
 A value in `amp.yaml` can be a reference: `${env:NAME}` or `${file:/path}`, optionally with a default (`${env:NAME:-default}`). A reference that does not resolve stops startup when `amp.yaml`'s value is the one used, or when nothing reads that setting; a setting the environment overrides may hold one. `amp serve` generates the secrets marked _generated_ on first run when nothing sets them, and keeps them; `amp init` generates them all except `ENCRYPTION_KEY`, which only `amp serve` creates because it first checks that the database holds no data. For these secrets, an empty value or an empty file counts as unset. A generated secret's file that exists but cannot be read stops startup and is never replaced.
+
+## What goes in amp.yaml, and what doesn't
+
+`amp.yaml` configures Agent Manager's server and its modules. The workloads that run beside it keep their own settings:
+
+- **ThunderID**: the `thunder` and `thunder-setup` services' environment in Compose (`THUNDER_PORT`, `THUNDER_PUBLIC_URL`, `THUNDER_CORS_ORIGINS`, `THUNDER_ADMIN_*`), which `deployments/standalone/thunder/entrypoint.sh` renders into its configuration.
+- **The gateway controller and runtime**: the `gateway-config` service's environment (`GATEWAY_*`), which `deployments/standalone/gateway/render.sh` renders into the gateway's `config.toml`.
+- **The observability data plane** (collector, query service, store, ClickHouse): its own settings file, and `MODULE_OBSERVABILITY_*` on its services in `docker-compose.observability.yml`. Only `otlp-endpoint` and `query-url` of the observability module are in `amp.yaml`.
+
+An environment variable of the same name overrides any key, which is how secrets are set and how Kubernetes configures the server. Under the Compose stack, the server's environment carries only `AMP_CONFIG`, `AMP_DATA_DIR`, `AMP_MODULES` and the `STACK_*` values that `amp.yaml` reads with `${env:...}`, so set everything else in `amp.yaml`.
+
+Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile and failure intervals); most deployments keep their defaults.
 
 ## Public URLs
 
 | Setting | amp.yaml | Default | Description |
 |---|---|---|---|
-| `SERVER_PUBLIC_URL` | `server.public_url` |  | Where browsers and clients reach the API and the console. Several defaults are worked out from it. Also read as `AMP_PUBLIC_URL`. |
-| `THUNDER_BASE_URL` | `thunder.base_url` |  | The bundled ThunderID as browsers see it; the issuer of its tokens, and the identity provider when IDP_ISSUER is unset. Also read as `THUNDER_PUBLIC_URL`. |
+| `SERVER_PUBLIC_URL` | `server.public_url` |  | Where browsers and clients reach the API and the console. Several defaults are worked out from it. |
+| `THUNDER_BASE_URL` | `thunder.base_url` |  | The bundled ThunderID as browsers see it; the issuer of its tokens, and the identity provider when IDP_ISSUER is unset. |
 | `INTERNAL_SERVER_PUBLIC_URL` | `internal.server_public_url` |  | The origin module workloads reach the internal server at; empty means each request's own origin. |
 | `CORS_ALLOWED_ORIGIN` | `cors.allowed_origin` | `http://localhost:3000` | Origin allowed to call the API from a browser (the dev console). |
 
@@ -32,16 +43,15 @@ A value in `amp.yaml` can be a reference: `${env:NAME}` or `${file:/path}`, opti
 | `INTERNAL_SERVER_PORT` | `internal.server_port` | `9243` | Port of the internal server. |
 | `INTERNAL_SERVER_TLS_ENABLED` | `internal.server_tls_enabled` | `true` | Serve the internal server over TLS, with a certificate generated into INTERNAL_SERVER_CERT_DIR. |
 | `INTERNAL_SERVER_CERT_DIR` | `internal.server_cert_dir` | `<data dir>/certs` | Where the internal server's certificate is kept. |
-| `INTERNAL_SERVER_READ_TIMEOUT_SECONDS` | `internal.server_read_timeout_seconds` | `10` | Internal server read timeout. |
-| `INTERNAL_SERVER_WRITE_TIMEOUT_SECONDS` | `internal.server_write_timeout_seconds` | `90` | Internal server write timeout. |
-| `INTERNAL_SERVER_IDLE_TIMEOUT_SECONDS` | `internal.server_idle_timeout_seconds` | `60` | Internal server idle timeout. |
-| `INTERNAL_SERVER_MAX_HEADER_BYTES` | `internal.server_max_header_bytes` | `65536` | Largest request header the internal server accepts. |
-| `HTTP_READ_TIMEOUT_SECONDS` | `http.read_timeout_seconds` | `10` | API read timeout. |
-| `HTTP_WRITE_TIMEOUT_SECONDS` | `http.write_timeout_seconds` | `90` | API write timeout. |
-| `HTTP_IDLE_TIMEOUT_SECONDS` | `http.idle_timeout_seconds` | `60` | API idle timeout. |
-| `HTTP_MAX_HEADER_BYTES` | `http.max_header_bytes` | `65536` | Largest request header the API accepts. |
-| `HEALTH_CHECK_TIMEOUT_SECONDS` | `health.check_timeout_seconds` | `5` | How long /healthz waits on its checks. |
-| `TLS_ENABLED` | `tls.enabled` | `false` | Read but not used by the server; the internal server has INTERNAL_SERVER_TLS_ENABLED. |
+| `INTERNAL_SERVER_READ_TIMEOUT_SECONDS` | `internal.server_read_timeout_seconds` | `10` | Internal server read timeout. **Advanced.** |
+| `INTERNAL_SERVER_WRITE_TIMEOUT_SECONDS` | `internal.server_write_timeout_seconds` | `90` | Internal server write timeout. **Advanced.** |
+| `INTERNAL_SERVER_IDLE_TIMEOUT_SECONDS` | `internal.server_idle_timeout_seconds` | `60` | Internal server idle timeout. **Advanced.** |
+| `INTERNAL_SERVER_MAX_HEADER_BYTES` | `internal.server_max_header_bytes` | `65536` | Largest request header the internal server accepts. **Advanced.** |
+| `HTTP_READ_TIMEOUT_SECONDS` | `http.read_timeout_seconds` | `10` | API read timeout. **Advanced.** |
+| `HTTP_WRITE_TIMEOUT_SECONDS` | `http.write_timeout_seconds` | `90` | API write timeout. **Advanced.** |
+| `HTTP_IDLE_TIMEOUT_SECONDS` | `http.idle_timeout_seconds` | `60` | API idle timeout. **Advanced.** |
+| `HTTP_MAX_HEADER_BYTES` | `http.max_header_bytes` | `65536` | Largest request header the API accepts. **Advanced.** |
+| `HEALTH_CHECK_TIMEOUT_SECONDS` | `health.check_timeout_seconds` | `5` | How long /healthz waits on its checks. **Advanced.** |
 
 ## Database
 
@@ -56,13 +66,13 @@ A value in `amp.yaml` can be a reference: `${env:NAME}` or `${file:/path}`, opti
 | `DB_NAME` | `db.name` |  | PostgreSQL database. |
 | `DB_SSL_MODE` | `db.ssl_mode` |  | PostgreSQL sslmode (disable, require, verify-full, ...); empty leaves the driver default. |
 | `DB_SSL_ROOT_CERT` | `db.ssl_root_cert` |  | PostgreSQL sslrootcert: a CA bundle path, or "system". |
-| `DB_MAX_IDLE_COUNT` | `db.max_idle_count` | `2` | Idle connections kept open; negative keeps none. |
-| `DB_MAX_OPEN_COUNT` | `db.max_open_count` | `unlimited` | Most open connections. |
-| `DB_MAX_IDLE_TIME_SECONDS` | `db.max_idle_time_seconds` |  | How long a connection may stay idle. |
-| `DB_MAX_LIFETIME_SECONDS` | `db.max_lifetime_seconds` |  | How long a connection may be reused. |
+| `DB_MAX_IDLE_COUNT` | `db.max_idle_count` | `2` | Idle connections kept open; negative keeps none. **Advanced.** |
+| `DB_MAX_OPEN_COUNT` | `db.max_open_count` | `unlimited` | Most open connections. **Advanced.** |
+| `DB_MAX_IDLE_TIME_SECONDS` | `db.max_idle_time_seconds` |  | How long a connection may stay idle. **Advanced.** |
+| `DB_MAX_LIFETIME_SECONDS` | `db.max_lifetime_seconds` |  | How long a connection may be reused. **Advanced.** |
 | `DB_OPERATION_TIMEOUT_SECONDS` | `db.operation_timeout_seconds` | `10` | Timeout of one database operation. |
-| `GORM_SKIP_DEFAULT_TRANSACTION` | `gorm.skip_default_transaction` | `true` | Skip the transaction GORM wraps single writes in. |
-| `GORM_SLOW_THRESHOLD_MILLISECONDS` | `gorm.slow_threshold_milliseconds` | `200` | Queries slower than this are logged. |
+| `GORM_SKIP_DEFAULT_TRANSACTION` | `gorm.skip_default_transaction` | `true` | Skip the transaction GORM wraps single writes in. **Advanced.** |
+| `GORM_SLOW_THRESHOLD_MILLISECONDS` | `gorm.slow_threshold_milliseconds` | `200` | Queries slower than this are logged. **Advanced.** |
 
 ## Sign-in and tokens
 
@@ -85,7 +95,7 @@ A value in `amp.yaml` can be a reference: `${env:NAME}` or `${file:/path}`, opti
 | `JWT_SIGNING_DEFAULT_EXPIRY` | `jwt.signing_default_expiry` | `2160h` | Lifetime of an agent token. |
 | `JWT_SIGNING_ISSUER` | `jwt.signing_issuer` | `agent-manager-service` | Issuer of agent tokens. |
 | `JWT_SIGNING_DEFAULT_ENVIRONMENT` | `jwt.signing_default_environment` | `default` | Environment an agent token names when none is given. |
-| `DEFAULT_ORG_OU_ID` | `default.org_ou_id` | `00000000-0000-0000-0000-000000000001` | The trial organization file sign-in tokens name. Connecting an identity provider starts in its own organization. Change it together with the AI Gateway's default_gateway_org_ou_id. |
+| `DEFAULT_ORG_OU_ID` | `default.org_ou_id` | `00000000-0000-0000-0000-000000000001` | The trial organization file sign-in tokens name, and the organization the AI Gateway registers its default gateway in. Connecting an identity provider starts in its own organization: set this to it (its tokens' ouId) for the default gateway to be there. |
 | `DEFAULT_ORG_HANDLE` | `default.org_handle` | `default` | The trial organization's handle. Do not change it once in use: traces are found by it. |
 
 ## Identity provider
@@ -101,10 +111,10 @@ A value in `amp.yaml` can be a reference: `${env:NAME}` or `${file:/path}`, opti
 | Setting | amp.yaml | Default | Description |
 |---|---|---|---|
 | `THUNDER_RESOLVE_TO_HOST` | `thunder.resolve_to_host` |  | host:port the API dials ThunderID at (a container name), while THUNDER_BASE_URL stays the issuer. |
-| `THUNDER_CLIENT_ID` | `thunder.client_id` | `amp-system-client` | ThunderID client the API administers it with. Also read as `AMP_SYSTEM_CLIENT_ID`. |
-| `THUNDER_CLIENT_SECRET` | `thunder.client_secret` | `generated` | Its secret. Also read as `AMP_SYSTEM_CLIENT_SECRET`. **Secret.** |
-| `IDP_CLIENT_ID` | `idp.client_id` | `amp-api-client` | The client amp init registers for API automation (client credentials). Also read as `AMP_API_CLIENT_ID`. |
-| `IDP_CLIENT_SECRET` | `idp.client_secret` | `generated` | Its secret. Also read as `AMP_API_CLIENT_SECRET`. **Secret.** |
+| `THUNDER_CLIENT_ID` | `thunder.client_id` | `amp-system-client` | ThunderID client the API administers it with. |
+| `THUNDER_CLIENT_SECRET` | `thunder.client_secret` | `generated` | Its secret. **Secret.** |
+| `IDP_CLIENT_ID` | `idp.client_id` | `amp-api-client` | The client amp init registers for API automation (client credentials). |
+| `IDP_CLIENT_SECRET` | `idp.client_secret` | `generated` | Its secret. **Secret.** |
 | `AMP_CONSOLE_CLIENT_ID` | `amp.console_client_id` | `amp-console-client` | The console client amp init registers. |
 | `AMP_CONSOLE_CLIENT_SECRET` | `amp.console_client_secret` | `generated` | Its secret. **Secret.** |
 | `AMP_USE_THUNDER_DEFAULT_RESOURCE_SERVER` | `amp.use_thunder_default_resource_server` | `false` | Request administrative tokens for ThunderID's default resource server. |
@@ -124,7 +134,6 @@ A value in `amp.yaml` can be a reference: `${env:NAME}` or `${file:/path}`, opti
 | `SECRET_VAULT_PROVIDER` | `secret.vault_provider` | `local` | The vault that seals stored secrets. |
 | `SECRET_VAULT_READERS` | `secret.vault_readers` |  | Other vaults kept for reading and cleanup, comma-separated. |
 | `SECRET_VAULT_BIND_LOCAL_ROWS` | `secret.vault_bind_local_rows` | `false` | Bind each locally sealed secret to its row. |
-| `GITHUB_TOKEN` | `github.token` |  | GitHub token for repository API calls. **Secret.** |
 
 ## Events
 
@@ -174,7 +183,6 @@ A value in `amp.yaml` can be a reference: `${env:NAME}` or `${file:/path}`, opti
 | `CONSOLE_CLOCK_TOLERANCE` | `console.clock_tolerance` |  | Clock skew allowed when checking tokens. |
 | `CONSOLE_VALIDATE_ID_TOKEN` | `console.validate_id_token` |  | Validate ID tokens in the console. |
 | `CONSOLE_DISABLE_AUTH` | `console.disable_auth` |  | Turn sign-in off (development only). |
-| `CONSOLE_TLS_ENABLED` | `console.tls_enabled` |  | Whether the console is served over TLS. |
 | `CONSOLE_MAX_REQUEST_BODY_BYTES` | `console.max_request_body_bytes` |  | Largest request the console sends. |
 | `CONSOLE_ENABLE_UI_MARKETPLACE` | `console.enable_ui_marketplace` |  | Show the UI module marketplace. |
 | `CONSOLE_PROMPTS_BASE_URL` | `console.prompts_base_url` |  | Prompt catalog URL. |
@@ -201,14 +209,7 @@ A value in `amp.yaml` can be a reference: `${env:NAME}` or `${file:/path}`, opti
 | `CONSOLE_REDIRECT_URIS` | `console.redirect_uris` | `CONSOLE_URL/login` | More sign-in redirects for the console client, comma-separated; CONSOLE_URL/login is always one. |
 | `AMCTL_CLIENT_ID` | `amctl.client_id` | `amctl` | The CLI's client. |
 | `AMCTL_REDIRECT_URIS` | `amctl.redirect_uris` | `http://127.0.0.1:10325/callback` | The CLI client's redirects. |
-| `THUNDER_PORT` | `thunder.port` | `the port of THUNDER_BASE_URL` | Port ThunderID listens on. |
-| `THUNDER_CORS_ORIGINS` | `thunder.cors_origins` | `CONSOLE_URL` | More origins ThunderID accepts browser calls from; CONSOLE_URL is always one. |
-| `THUNDER_ADMIN_USERNAME` | `thunder.admin_username` | `admin` | ThunderID's admin account. |
-| `THUNDER_ADMIN_EMAIL` | `thunder.admin_email` | `admin@example.com` | Its email. |
-| `THUNDER_ADMIN_GIVEN_NAME` | `thunder.admin_given_name` | `Admin` | Its given name. |
-| `THUNDER_ADMIN_FAMILY_NAME` | `thunder.admin_family_name` | `User` | Its family name. |
 | `AMP_FILE_OWNER` | `amp.file_owner` |  | uid:gid the files Agent Manager reads are given. |
-| `THUNDER_FILE_OWNER` | `thunder.file_owner` |  | uid:gid the files ThunderID reads are given. |
 
 ## Operations
 
@@ -226,12 +227,10 @@ A value in `amp.yaml` can be a reference: `${env:NAME}` or `${file:/path}`, opti
 | `MOESIF_COLLECTOR_BASE_URL` | `moesif.collector_base_url` |  | Usage collector URL. |
 | `MOESIF_COLLECTOR_HOST_HEADER` | `moesif.collector_host_header` |  | Host header for the usage collector. |
 | `MOESIF_APPLICATION_ID` | `moesif.application_id` |  | Usage tracking application id. **Secret.** |
-| `DEFAULT_CHAT_API_HTTP_PORT` | `default.chat_api_http_port` | `8000` | Port a chat agent listens on unless it says otherwise. |
-| `DEFAULT_CHAT_API_BASE_PATH` | `default.chat_api_base_path` | `/` | Base path of a chat agent unless it says otherwise. |
 
 ## Module: ai-gateway
 
-Set as `MODULE_AI_GATEWAY_<KEY>`, or under `config:` in the module's `modules:` entry in `amp.yaml`:
+Set under `config:` in the module's `modules:` entry in `amp.yaml`; `MODULE_AI_GATEWAY_<KEY>` in the server's environment overrides it:
 
 ```yaml
 modules:
@@ -242,11 +241,10 @@ modules:
 
 | Key | Variable | Default | Description |
 |---|---|---|---|
-| `default_gateway_name` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_NAME` |  | Registers a gateway with this name at startup, so a bundled gateway connects with no manual step; empty registers none. |
+| `default_gateway_name` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_NAME` |  | Registers a gateway with this name at startup, in the core's default organization (default.org_ou_id), so a bundled gateway connects with no manual step; empty registers none. |
 | `default_gateway_display_name` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_DISPLAY_NAME` | `Default AI Gateway` | The registered gateway's display name. |
 | `default_gateway_vhost` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_VHOST` |  | The registered gateway's virtual host, the URL agents reach it at. |
 | `default_gateway_type` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_TYPE` | `BOTH` | What the registered gateway handles: INGRESS, EGRESS or BOTH. |
-| `default_gateway_org_ou_id` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_ORG_OU_ID` | `00000000-0000-0000-0000-000000000001` | The organization the registered gateway belongs to: by default the trial organization file sign-in names. Change it together with the core's default.org_ou_id; with an identity provider, set it to that provider's organization (its tokens' ouId). |
 | `default_gateway_token` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_TOKEN` |  | The registered gateway's registration token; generated and kept by amp init when unset. **Secret.** |
 | `default_gateway_token_file` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_TOKEN_FILE` |  | A file holding the registration token, read when DEFAULT_GATEWAY_TOKEN is unset. |
 | `a2a_card_fetch_dial_addr` | `MODULE_AI_GATEWAY_A2A_CARD_FETCH_DIAL_ADDR` |  | host:port every A2A agent card fetch dials instead of the card URL's host. |
@@ -256,35 +254,27 @@ modules:
 | `manifest_cache_redis_password` | `MODULE_AI_GATEWAY_MANIFEST_CACHE_REDIS_PASSWORD` |  | Redis password for the manifest cache. **Secret.** |
 | `manifest_cache_redis_db` | `MODULE_AI_GATEWAY_MANIFEST_CACHE_REDIS_DB` | `0` | Redis database number for the manifest cache. |
 | `manifest_cache_redis_tls_enabled` | `MODULE_AI_GATEWAY_MANIFEST_CACHE_REDIS_TLS_ENABLED` | `false` | Connect to Redis over TLS. |
-| `websocket_max_connections` | `MODULE_AI_GATEWAY_WEBSOCKET_MAX_CONNECTIONS` | `1000` | Most gateway connections the control plane accepts. |
-| `websocket_connection_timeout` | `MODULE_AI_GATEWAY_WEBSOCKET_CONNECTION_TIMEOUT` | `30` | Seconds a gateway connection may stay silent before it is dropped. |
-| `websocket_rate_limit_per_min` | `MODULE_AI_GATEWAY_WEBSOCKET_RATE_LIMIT_PER_MIN` | `10` | Connection attempts one gateway may make per minute. |
-| `deployment_timeout_sweep_interval_seconds` | `MODULE_AI_GATEWAY_DEPLOYMENT_TIMEOUT_SWEEP_INTERVAL_SECONDS` | `60` | How often deployments that never completed are looked for. |
-| `deployment_timeout_seconds` | `MODULE_AI_GATEWAY_DEPLOYMENT_TIMEOUT_SECONDS` | `300` | How long a deployment may stay in progress before it is marked failed. |
-| `reconcile_render_interval_seconds` | `MODULE_AI_GATEWAY_RECONCILE_RENDER_INTERVAL_SECONDS` | `5` | How often due renders are claimed; a save also starts one. |
-| `reconcile_place_interval_seconds` | `MODULE_AI_GATEWAY_RECONCILE_PLACE_INTERVAL_SECONDS` | `600` | How often the fleet-wide placement pass runs. |
-| `reconcile_drift_interval_seconds` | `MODULE_AI_GATEWAY_RECONCILE_DRIFT_INTERVAL_SECONDS` | `300` | How often deployed artifacts are checked for drift. |
-| `reconcile_render_lease_seconds` | `MODULE_AI_GATEWAY_RECONCILE_RENDER_LEASE_SECONDS` | `120` | How long a claimed render is held before another replica may claim it. |
-| `reconcile_render_attempt_budget` | `MODULE_AI_GATEWAY_RECONCILE_RENDER_ATTEMPT_BUDGET` | `30` | Failed renders that give up a deploy; waiting for an input never counts. |
-| `failure_threshold_seconds` | `MODULE_AI_GATEWAY_FAILURE_THRESHOLD_SECONDS` | `300` | A gateway disconnected for longer than this counts as failed. |
-| `failure_max_age_seconds` | `MODULE_AI_GATEWAY_FAILURE_MAX_AGE_SECONDS` | `604800` | A gateway disconnected for longer than this no longer counts as failed. |
-| `failure_percentage_threshold` | `MODULE_AI_GATEWAY_FAILURE_PERCENTAGE_THRESHOLD` | `10` | Percentage of failed gateways at which the fleet is reported unhealthy. |
+| `websocket_max_connections` | `MODULE_AI_GATEWAY_WEBSOCKET_MAX_CONNECTIONS` | `1000` | Most gateway connections the control plane accepts. **Advanced.** |
+| `websocket_connection_timeout` | `MODULE_AI_GATEWAY_WEBSOCKET_CONNECTION_TIMEOUT` | `30` | Seconds a gateway connection may stay silent before it is dropped. **Advanced.** |
+| `websocket_rate_limit_per_min` | `MODULE_AI_GATEWAY_WEBSOCKET_RATE_LIMIT_PER_MIN` | `10` | Connection attempts one gateway may make per minute. **Advanced.** |
+| `deployment_timeout_sweep_interval_seconds` | `MODULE_AI_GATEWAY_DEPLOYMENT_TIMEOUT_SWEEP_INTERVAL_SECONDS` | `60` | How often deployments that never completed are looked for. **Advanced.** |
+| `deployment_timeout_seconds` | `MODULE_AI_GATEWAY_DEPLOYMENT_TIMEOUT_SECONDS` | `300` | How long a deployment may stay in progress before it is marked failed. **Advanced.** |
+| `reconcile_render_interval_seconds` | `MODULE_AI_GATEWAY_RECONCILE_RENDER_INTERVAL_SECONDS` | `5` | How often due renders are claimed; a save also starts one. **Advanced.** |
+| `reconcile_place_interval_seconds` | `MODULE_AI_GATEWAY_RECONCILE_PLACE_INTERVAL_SECONDS` | `600` | How often the fleet-wide placement pass runs. **Advanced.** |
+| `reconcile_drift_interval_seconds` | `MODULE_AI_GATEWAY_RECONCILE_DRIFT_INTERVAL_SECONDS` | `300` | How often deployed artifacts are checked for drift. **Advanced.** |
+| `reconcile_render_lease_seconds` | `MODULE_AI_GATEWAY_RECONCILE_RENDER_LEASE_SECONDS` | `120` | How long a claimed render is held before another replica may claim it. **Advanced.** |
+| `reconcile_render_attempt_budget` | `MODULE_AI_GATEWAY_RECONCILE_RENDER_ATTEMPT_BUDGET` | `30` | Failed renders that give up a deploy; waiting for an input never counts. **Advanced.** |
+| `failure_threshold_seconds` | `MODULE_AI_GATEWAY_FAILURE_THRESHOLD_SECONDS` | `300` | A gateway disconnected for longer than this counts as failed. **Advanced.** |
+| `failure_max_age_seconds` | `MODULE_AI_GATEWAY_FAILURE_MAX_AGE_SECONDS` | `604800` | A gateway disconnected for longer than this no longer counts as failed. **Advanced.** |
+| `failure_percentage_threshold` | `MODULE_AI_GATEWAY_FAILURE_PERCENTAGE_THRESHOLD` | `10` | Percentage of failed gateways at which the fleet is reported unhealthy. **Advanced.** |
 | `agent_cors_allowed_origin` | `MODULE_AI_GATEWAY_AGENT_CORS_ALLOWED_ORIGIN` | `*` | CORS origins an agent's gateway route allows unless its settings say otherwise. |
 | `agent_cors_allowed_methods` | `MODULE_AI_GATEWAY_AGENT_CORS_ALLOWED_METHODS` | `GET,POST,PUT,DELETE,PATCH,OPTIONS` | CORS methods an agent's gateway route allows. |
 | `agent_cors_allowed_headers` | `MODULE_AI_GATEWAY_AGENT_CORS_ALLOWED_HEADERS` | `authorization,Content-Type,Origin,X-API-Key` | CORS headers an agent's gateway route allows. |
 | `agent_cors_allow_credentials` | `MODULE_AI_GATEWAY_AGENT_CORS_ALLOW_CREDENTIALS` | `false` | Whether an agent's gateway route allows credentials. |
-| `controlplane_host` | `MODULE_AI_GATEWAY_CONTROLPLANE_HOST` |  | amp init: host:port of Agent Manager's gateway listener, written into the gateway's config.toml. |
-| `admin_password` | `MODULE_AI_GATEWAY_ADMIN_PASSWORD` |  | amp init: the gateway's admin password; generated and kept when unset. **Secret.** |
-| `amp_jwks_url` | `MODULE_AI_GATEWAY_AMP_JWKS_URL` |  | amp init: Agent Manager's key set, which the gateway validates agent tokens with. |
-| `thunder_issuer` | `MODULE_AI_GATEWAY_THUNDER_ISSUER` |  | amp init: the platform identity provider's token issuer, seeded as the gateway's ThunderKeyManager; optional, set together with THUNDER_JWKS_URL. Give the server the same value: it records ThunderKeyManager for the default gateway, so agent OAuth accepts the issuer. |
-| `thunder_jwks_url` | `MODULE_AI_GATEWAY_THUNDER_JWKS_URL` |  | amp init: that identity provider's key set URL, as the gateway dials it. The server records it with ThunderKeyManager. |
-| `host` | `MODULE_AI_GATEWAY_HOST` |  | amp init: the gateway's public host name, for MCP auth metadata and its listener certificate. |
-| `listener_port` | `MODULE_AI_GATEWAY_LISTENER_PORT` | `19080` | amp init: the gateway's listener port. |
-| `file_owner` | `MODULE_AI_GATEWAY_FILE_OWNER` |  | amp init: uid:gid the gateway's files are given. |
 
 ## Module: ai-hub
 
-Set as `MODULE_AI_HUB_<KEY>`, or under `config:` in the module's `modules:` entry in `amp.yaml`:
+Set under `config:` in the module's `modules:` entry in `amp.yaml`; `MODULE_AI_HUB_<KEY>` in the server's environment overrides it:
 
 ```yaml
 modules:
@@ -304,7 +294,7 @@ modules:
 
 ## Module: observability
 
-Set as `MODULE_OBSERVABILITY_<KEY>`, or under `config:` in the module's `modules:` entry in `amp.yaml`:
+Set under `config:` in the module's `modules:` entry in `amp.yaml`; `MODULE_OBSERVABILITY_<KEY>` in the server's environment overrides it:
 
 ```yaml
 modules:

@@ -134,7 +134,7 @@ func TestSecretProviderFollowsConfiguration(t *testing.T) {
 }
 
 func TestInitWritesSecrets(t *testing.T) {
-	for _, k := range []string{"IDP_CLIENT_SECRET", "AMP_API_CLIENT_SECRET", "AMP_SECRETS_DIR", "AMP_DATA_DIR"} {
+	for _, k := range []string{"IDP_CLIENT_SECRET", "AMP_SECRETS_DIR", "AMP_DATA_DIR"} {
 		t.Setenv(k, "")
 		assert.NoError(t, os.Unsetenv(k))
 	}
@@ -152,8 +152,8 @@ func TestInitThunderImpliesSecrets(t *testing.T) {
 		t.Setenv(k, v)
 	}
 	for _, k := range []string{
-		"IDP_CLIENT_SECRET", "AMP_API_CLIENT_SECRET", "AMP_CONSOLE_CLIENT_SECRET",
-		"THUNDER_CLIENT_SECRET", "AMP_SYSTEM_CLIENT_SECRET", "AMP_SECRETS_DIR",
+		"IDP_CLIENT_SECRET", "AMP_CONSOLE_CLIENT_SECRET",
+		"THUNDER_CLIENT_SECRET", "AMP_SECRETS_DIR",
 	} {
 		t.Setenv(k, "")
 		assert.NoError(t, os.Unsetenv(k))

@@ -105,6 +105,8 @@ type Setting struct {
 	Default     string `json:"default,omitempty"`
 	Description string `json:"description"`
 	Secret      bool   `json:"secret,omitempty"`
+	// Advanced marks settings most deployments leave at their default.
+	Advanced bool `json:"advanced,omitempty"`
 }
 
 // WorkloadKind says how a workload runs.
@@ -540,6 +542,22 @@ type CoreAPI interface {
 	// core from its first request; a module's route that writes rows of an
 	// organization before any core route ran calls it first.
 	EnsureOrg(ctx context.Context, orgID string) (Org, error)
+	// DefaultOrgID is the core's default organization (default.org_ou_id):
+	// the trial organization file sign-in names, or the identity provider's
+	// organization a deployment sets it to.
+	DefaultOrgID(ctx context.Context) string
+	// IdentityProvider is the platform ThunderID, where agent identities
+	// live, whichever provider operators sign in through: thunder.base_url
+	// as the issuer and the key set the core dials. It is the zero value
+	// when there is no ThunderID.
+	IdentityProvider(ctx context.Context) IdentityProvider
+}
+
+// IdentityProvider is the platform ThunderID: the issuer its tokens name and
+// the key set they are checked with, as a server dials it.
+type IdentityProvider struct {
+	Issuer  string
+	JWKSURL string
 }
 
 // OrgID is the organization of the request ctx belongs to, set on every module

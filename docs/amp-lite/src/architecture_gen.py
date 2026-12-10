@@ -129,8 +129,10 @@ comp("thunder", 300, 600, 820, 135, RED, "ThunderID",
      logos=[IMG["thunder_logo0"]], logo_size=22, prod="one per install", prod_color=RED)
 
 sub("init", 300, 745, 820, 62,
-    "<b>amp-init</b> (one-shot, same image, <i>amp init</i>): generates the ThunderID config and bootstrap, "
-    "and on amp the gateway's config.toml, encryption key, TLS certificate and registration token; set from .env or amp.yaml",
+    "<b>amp-init</b> (one-shot, same image, <i>amp init</i>): writes AMP's ThunderID bootstrap resources "
+    "(ThunderID's own config is rendered by its entrypoint) and generates the gateway's registration token, "
+    "which amp.yaml reads from the shared file; gateway-config then writes the gateway's "
+    "config.toml, encryption key and TLS certificate",
     SLATE, "#F1F5F9")
 
 # ---------------------------------------------------------------- data plane

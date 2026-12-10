@@ -20,11 +20,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
+	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
@@ -578,4 +580,19 @@ func (c *coreReadAPI) ReadCredentialFor(ctx context.Context, module string, ref 
 		return "", fmt.Errorf("refusing to read the credential: %w", err)
 	}
 	return value, nil
+}
+
+// DefaultOrgID is the configured default organization (default.org_ou_id).
+func (c *coreReadAPI) DefaultOrgID(context.Context) string { return config.GetConfig().DefaultOrg.OUID }
+
+// IdentityProvider is the platform ThunderID, where agent identities live,
+// whichever provider operators sign in through: its base URL as the issuer and
+// the key set the core dials. Without a ThunderID it is the zero value.
+func (c *coreReadAPI) IdentityProvider(context.Context) modkit.IdentityProvider {
+	cfg := config.GetConfig()
+	issuer := strings.TrimRight(strings.TrimSpace(cfg.Thunder.BaseURL), "/")
+	if issuer == "" || cfg.Thunder.JWKSURL == "" {
+		return modkit.IdentityProvider{}
+	}
+	return modkit.IdentityProvider{Issuer: issuer, JWKSURL: cfg.Thunder.JWKSURL}
 }

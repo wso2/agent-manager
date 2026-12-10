@@ -361,3 +361,9 @@ func (unimplementedCore) ReadCredential(context.Context, modkit.CredentialRef) (
 func (unimplementedCore) EnsureOrg(context.Context, string) (modkit.Org, error) {
 	return modkit.Org{}, modkit.ErrNotImplemented
 }
+
+func (unimplementedCore) DefaultOrgID(context.Context) string { return "" }
+
+func (unimplementedCore) IdentityProvider(context.Context) modkit.IdentityProvider {
+	return modkit.IdentityProvider{}
+}

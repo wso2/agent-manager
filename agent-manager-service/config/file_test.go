@@ -200,7 +200,6 @@ func reloadAfter(t *testing.T) {
 
 func loadWith(t *testing.T, yaml string) error {
 	t.Helper()
-	t.Setenv("ENV_FILE_PATH", "")
 	t.Setenv(FileEnv, "")
 	t.Setenv(ModulesEnv, "")
 	p := filepath.Join(t.TempDir(), "amp.yaml")
@@ -280,4 +279,15 @@ func TestFileSuffixMissingFileForRegisteredKey(t *testing.T) {
 	err := loadWith(t, "log_level: INFO\n")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "AMP_TEST_REGISTERED_PORT_FILE")
+}
+
+func TestEnvFilePathIsNotRead(t *testing.T) {
+	reloadAfter(t)
+	p := filepath.Join(t.TempDir(), "dev.env")
+	require.NoError(t, os.WriteFile(p, []byte("LOG_LEVEL=DEBUG\n"), 0o600))
+	t.Setenv("ENV_FILE_PATH", p)
+	t.Setenv("LOG_LEVEL", "")
+	require.NoError(t, os.Unsetenv("LOG_LEVEL"))
+	require.NoError(t, loadWith(t, "{}\n"))
+	assert.Equal(t, "INFO", GetConfig().LogLevel)
 }

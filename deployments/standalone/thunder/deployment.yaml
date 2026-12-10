@@ -3,9 +3,9 @@
 
 server:
   hostname: "0.0.0.0"
-  port: {{ .ThunderListenPort }}
+  port: @THUNDER_PORT@
   http_only: true
-  public_url: {{ q .ThunderPublicURL }}
+  public_url: @THUNDER_PUBLIC_URL@
   security:
     # The setup job generates the secret into config/secrets/direct_auth_secret on a shared volume;
     # the server reads it from there at load time via this file:// reference.
@@ -13,9 +13,9 @@ server:
 
 gate_client:
   # hostname/port/scheme default to the server's public URL. Required only when Gate is hosted separately.
-  hostname: {{ q .ThunderHost }}
-  port: {{ .ThunderPort }}
-  scheme: {{ q .ThunderScheme }}
+  hostname: @THUNDER_PUBLIC_HOST@
+  port: @THUNDER_PUBLIC_PORT@
+  scheme: @THUNDER_PUBLIC_SCHEME@
   path: "/gate"
 
 tls:
@@ -107,7 +107,7 @@ cache:
   cleanup_interval: 300
 
 jwt:
-  issuer: {{ q .ThunderPublicURL }}
+  issuer: @THUNDER_PUBLIC_URL@
   validity_period: 3600
   audience: "application"
   preferred_key_id: "default-key"

@@ -115,10 +115,11 @@ DEV_AMP_CLI := su-exec 1000:1000 ./tmp/agent-manager-service
 # name its overlays, so they stop the observability data plane too.
 ALL_PROFILES := --profile observability
 
-# Starts the stack with the observability module on (AMP_MODULES, unless
-# set), so the credential step finds it on. $(1) is the compose command.
+# Starts the stack with the observability data plane. The overlay turns the
+# module on unless the environment or .env sets AMP_MODULES. $(1) is the
+# compose command.
 define up-observability
-	@AMP_MODULES=$${AMP_MODULES:-ai-gateway,observability} $(1) up -d --build --wait --remove-orphans
+	@$(1) up -d --build --wait --remove-orphans
 endef
 
 # Prints one line when the observability module is on but no

@@ -23,7 +23,7 @@ make up-observability       # make up, plus the observability data plane
 make dev-up-observability   # make dev-up, plus the same
 ```
 
-Both add [`docker-compose.observability.yml`](../../deployments/standalone/docker-compose.observability.yml) and the bundled ClickHouse, [`docker-compose.observability-clickhouse.yml`](../../deployments/standalone/docker-compose.observability-clickhouse.yml), in the `observability` profile. They start `amp-api` first, install the observability module if it was never installed (one you disabled or uninstalled stays so), then start the rest. When `MODULE_OBSERVABILITY_CLICKHOUSE_URL` is set in `deployments/standalone/.env` or the environment, they leave the bundled ClickHouse out and use that one, as in [Real installs](#real-installs) (step 3); `STORE=own` refuses to start without it, and `STORE=bundled` refuses to start with it.
+Both add [`docker-compose.observability.yml`](../../deployments/standalone/docker-compose.observability.yml) and the bundled ClickHouse, [`docker-compose.observability-clickhouse.yml`](../../deployments/standalone/docker-compose.observability-clickhouse.yml), in the `observability` profile. They start the stack with the observability module on: `AMP_MODULES` is `ai-gateway,observability` unless `.env` or the environment sets it. One that leaves `observability` out keeps the module off, and a stack whose query credential was never minted then stops at `observability-credential`. When `MODULE_OBSERVABILITY_CLICKHOUSE_URL` is set in `deployments/standalone/.env` or the environment, they leave the bundled ClickHouse out and use that one, as in [Real installs](#real-installs) (step 3); `STORE=own` refuses to start without it, and `STORE=bundled` refuses to start with it.
 
 | Service | What it does |
 |---|---|
@@ -53,7 +53,7 @@ Run the release bundle against your own ClickHouse. The bundle ships `docker-com
 
    `MODULE_OBSERVABILITY_CLICKHOUSE_DATABASE` (`otel` unless set) and `MODULE_OBSERVABILITY_CLICKHOUSE_TTL_DAYS` (30 unless set) can go there too. No password goes in `.env`: `observability-init` generates the store's.
 
-2. Turn the module on: list it under `modules:` in `amp.yaml` beside `ai-gateway` (or set `AMP_MODULES=ai-gateway,observability`), and start `amp-api`:
+2. Start `amp-api`. The overlay turns the module on (`AMP_MODULES` is `ai-gateway,observability` unless `.env` or the environment sets it), and `amp.yaml` already carries its settings:
 
    ```bash
    docker compose up -d --wait amp-api
@@ -90,7 +90,7 @@ The data plane can run apart from Agent Manager. Give it:
 - `query.credential-file`: a credential minted on Agent Manager's side with `amp module credential observability observability-query --out FILE`, copied as a `0600` file owned by observability-query's user;
 - a real certificate on `amp-api`'s internal port, one the data plane trusts for `<amp-host>`, with `query.core-insecure-skip-verify` left off ([TLS to amp-api's internal port](#tls-to-amp-apis-internal-port)).
 
-Set `otlp-endpoint` and `query-url` in the observability module's config in `amp.yaml` to the collector's and observability-query's addresses as agents and browsers reach them.
+Set `otlp-endpoint` and `query-url` under `config:` in the observability module's entry in `amp.yaml` to the collector's and observability-query's addresses as agents and browsers reach them.
 
 ## Data-plane settings
 
@@ -120,7 +120,7 @@ Set `otlp-endpoint` and `query-url` in the observability module's config in `amp
 | `query.credential-file` | `MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE` |  | serve: the file holding observability-query's workload credential (amp module credential observability observability-query --out). |
 | `query.core-insecure-skip-verify` | `MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY` | `false` | serve: true or false. true skips checking the core's internal certificate and logs a warning at start: only for a core whose certificate is self-signed, as in the Compose stack. false checks it against the system's trust store and the heartbeat URL's host. |
 
-The control part's own settings, `otlp-endpoint` and `query-url`, are in the [configuration reference](configuration.md#module-observability).
+Only the control part's own settings, `otlp-endpoint` and `query-url`, go in `amp.yaml`, under `config:` in the module's `modules:` entry; the [configuration reference](configuration.md#module-observability) lists them. In the Compose stack they follow `AMP_OTLP_PORT` and `AMP_QUERY_PORT` in `.env`, which the overlay passes to `amp-api`. The data plane's settings above never go there: `amp-api` doesn't read them.
 
 ## Send traces
 
@@ -244,10 +244,10 @@ The store is ClickHouse. Its users are defined in [`store/clickhouse/users.xml`]
 
 ## Turn it off
 
-To stop the data plane, run `make down`, then `make up` (or `make dev-up`). The module stays installed, degraded, with no observability-query connected, and `make up` says so; deletes wait in its queue.
+To stop the data plane, run `make down`, then `make up` (or `make dev-up`). That also turns the module off: `make up` leaves the observability overlay out, so `AMP_MODULES` is `docker-compose.yml`'s `ai-gateway` unless `.env` or the environment sets it, as `make up-observability`'s is the overlay's `ai-gateway,observability`. With `AMP_MODULES` in `.env` still listing `observability`, the module stays on, degraded, with no observability-query connected, and `make up` says so; deletes wait in its queue.
 
-In a real install, remove `docker-compose.observability.yml` from `COMPOSE_FILE` and `observability` from `COMPOSE_PROFILES`, then run `docker compose up -d --wait --remove-orphans`.
+In a real install, remove `docker-compose.observability.yml` from `COMPOSE_FILE` and `observability` from `COMPOSE_PROFILES`, then run `docker compose up -d --wait --remove-orphans`; that turns the module off as well, unless `.env` sets `AMP_MODULES`.
 
-To turn the module off, which removes its routes, the console's traces page and the Setup Agent panel's tracing steps, leave it out of `amp.yaml`'s `modules:` list (or `AMP_MODULES`) and restart `amp-api` (`make up` does, from `deployments/standalone`).
+Turning the module off removes its routes, the console's traces page and the Setup Agent panel's tracing steps. In the Compose stack, stopping the data plane as above does it; elsewhere, leave it out of `amp.yaml`'s `modules:` list (or `AMP_MODULES`) and restart `amp-api`.
 
 observability-query then stands by: `amp-api` refuses its heartbeats until the module is on again. The collector keeps storing spans sent with valid agent keys until you stop the data plane, as above. The module's queued deletes and observability-query's credential stay while it is off. Spans stay in ClickHouse until the span TTL (`clickhouse.ttl-days`, 30 days) removes them; `make reset` deletes them with the rest of the stack's data (the bundled ClickHouse's only).
