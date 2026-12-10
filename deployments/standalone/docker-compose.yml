@@ -1,6 +1,6 @@
 # AMP Lite without Kubernetes: `docker compose up` from this directory.
 # Agent Manager's settings are in amp.yaml; .env is optional and only changes
-# images, host ports and ThunderID's network name. Secrets are generated on
+# images, host ports and ThunderID's own settings. Secrets are generated on
 # first start and kept in the amp-secrets volume; the one other containers
 # read (the admin password) is copied to amp-shared-secrets, the only secrets
 # volume those containers mount. Each service publishes its
@@ -18,12 +18,12 @@
 name: amp-lite
 
 # ThunderID's own settings; thunder/entrypoint.sh renders its configuration
-# from them. Its public URL is amp.yaml's thunder.base_url too.
+# from them. Its public URL must be amp.yaml's thunder.base_url.
 x-thunder: &thunder
   image: ${THUNDER_IMAGE:-ghcr.io/thunder-id/thunderid:1.0.2}
   environment: &thunder-env
     THUNDER_PORT: ${THUNDER_PORT:-8080}
-    THUNDER_PUBLIC_URL: http://${THUNDER_HOST:-thunder.amp.localhost}:${THUNDER_PORT:-8080}
+    THUNDER_PUBLIC_URL: ${THUNDER_PUBLIC_URL:-http://${THUNDER_HOST:-thunder.amp.localhost}:${THUNDER_PORT:-8080}}
   entrypoint: ["/bin/sh", "/amp/thunder/entrypoint.sh"]
   networks: [amp]
 
@@ -77,7 +77,7 @@ services:
     environment:
       <<: *thunder-env
       # The console amp-api serves (server.public_url) and the dev console.
-      THUNDER_CORS_ORIGINS: http://localhost:${AMP_API_PORT:-9000},http://localhost:${CONSOLE_PORT:-3000}
+      THUNDER_CORS_ORIGINS: ${THUNDER_CORS_ORIGINS:-http://localhost:${AMP_API_PORT:-9000},http://localhost:${CONSOLE_PORT:-3000}}
       THUNDER_ADMIN_USERNAME: admin
       # Agent Manager's admin password, not one of ThunderID's own: the same
       # account signs in whichever mode is configured.

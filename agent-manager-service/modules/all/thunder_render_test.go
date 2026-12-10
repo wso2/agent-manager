@@ -33,7 +33,6 @@ import (
 // declares issued as amp:<namespace>:<resource>:<action>.
 func TestRenderThunderWithTheShippedModules(t *testing.T) {
 	for k, v := range map[string]string{
-		"THUNDER_BASE_URL":          "https://id.example.com",
 		"SERVER_PUBLIC_URL":         "https://api.example.com/",
 		"IDP_CLIENT_SECRET":         "s1",
 		"AMP_CONSOLE_CLIENT_SECRET": "s2",

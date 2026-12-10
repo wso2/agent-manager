@@ -31,14 +31,16 @@ THUNDER_ADMIN_GIVEN_NAME=${THUNDER_ADMIN_GIVEN_NAME:-Admin}
 THUNDER_ADMIN_FAMILY_NAME=${THUNDER_ADMIN_FAMILY_NAME:-User}
 
 # amp-init's bootstrap resources carry secrets, so only their owner may read
-# them. Started as root, the setup takes a copy ThunderID's user owns and
-# continues as that user.
+# them. Started as root, the setup takes a copy ThunderID's user owns,
+# continues as that user, and removes the copy when it ends.
 if [ "${1:-}" = "--setup" ] && [ "$(id -u)" = 0 ]; then
     stage=$(mktemp -d)
+    trap 'rm -rf "$stage"' EXIT
     cp -R "$CONF"/. "$stage"/
     chown -R thunderid:thunderid "$stage"
     export AMP_THUNDER_CONFIG="$stage"
-    exec su -p -s /bin/sh thunderid -c "exec /bin/sh '$0' --setup"
+    su -p -s /bin/sh thunderid -c "exec /bin/sh '$0' --setup"
+    exit
 fi
 
 fail() {
@@ -112,6 +114,7 @@ export BACKEND_PORT="$THUNDER_PORT"
 
 if [ "${1:-}" = "--setup" ]; then
     own=$(mktemp -d)
+    trap 'rm -rf "$own"' EXIT
     for f in "$HERE"/bootstrap/*.yaml; do
         render "$f" "$own/$(basename "$f")"
     done

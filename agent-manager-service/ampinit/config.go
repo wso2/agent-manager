@@ -26,7 +26,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -55,9 +54,6 @@ type User struct {
 
 // ThunderConfig is everything Agent Manager's ThunderID bootstrap resources depend on.
 type ThunderConfig struct {
-	// ThunderPublicURL is the URL browsers and tokens use (the issuer).
-	ThunderPublicURL string
-
 	AMPPublicURL string
 	ConsoleURL   string
 
@@ -124,19 +120,6 @@ func withFirst(first string, list []string) []string {
 	return append([]string{first}, list...)
 }
 
-func (r *envReader) url(key string) *url.URL {
-	v := strings.TrimRight(r.required(key), "/")
-	if v == "" {
-		return nil
-	}
-	u, err := url.Parse(v)
-	if err != nil || u.Scheme == "" || u.Host == "" {
-		r.errs = append(r.errs, fmt.Errorf("%s: %q is not an absolute URL", key, v))
-		return nil
-	}
-	return u
-}
-
 func (r *envReader) err() error { return errors.Join(r.errs...) }
 
 // LoadThunderConfig reads the ThunderID inputs from the environment.
@@ -161,9 +144,6 @@ func LoadThunderConfig() (*ThunderConfig, error) {
 			ID:           r.str("AMCTL_CLIENT_ID", "amctl"),
 			RedirectURIs: r.list("AMCTL_REDIRECT_URIS", []string{"http://127.0.0.1:10325/callback"}),
 		},
-	}
-	if u := r.url("THUNDER_BASE_URL"); u != nil {
-		cfg.ThunderPublicURL = u.String()
 	}
 	cfg.ConsoleRedirectURIs = withFirst(cfg.ConsoleURL+"/login", r.list("CONSOLE_REDIRECT_URIS", nil))
 	users, err := parseUsers(r.str("AMP_DEFAULT_USERS", ""))
@@ -253,7 +233,6 @@ func LoadFileAuthConfig() (*FileAuthConfig, error) {
 // values, for checks that read the rendered resources.
 func SampleThunderConfig() *ThunderConfig {
 	return &ThunderConfig{
-		ThunderPublicURL:    "http://thunder.amp.localhost:8080",
 		AMPPublicURL:        "http://localhost:9000",
 		ConsoleURL:          "http://localhost:3000",
 		ConsoleRedirectURIs: []string{"http://localhost:3000/login"},

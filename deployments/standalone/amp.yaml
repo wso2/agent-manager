@@ -2,7 +2,7 @@
 # amp-api. Every key is a setting's variable name as nested YAML; the
 # configuration reference lists them all.
 #
-# Images, host ports and ThunderID's network name are Compose's, in .env
+# Images, host ports and ThunderID's own settings are Compose's, in .env
 # (optional). The API port and ThunderID's host and port appear in both
 # files: change them together.
 #

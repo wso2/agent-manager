@@ -36,7 +36,6 @@ import (
 func setThunderEnv(t *testing.T) {
 	t.Helper()
 	for k, v := range map[string]string{
-		"THUNDER_BASE_URL":          "https://id.example.com",
 		"SERVER_PUBLIC_URL":         "https://api.example.com/",
 		"CONSOLE_URL":               "https://console.example.com",
 		"IDP_CLIENT_SECRET":         "s1",
@@ -55,9 +54,6 @@ func TestLoadThunderConfigDerivesFromURLs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.ThunderPublicURL != "https://id.example.com" {
-		t.Errorf("ThunderPublicURL = %q", cfg.ThunderPublicURL)
-	}
 	if cfg.AMPPublicURL != "https://api.example.com" {
 		t.Errorf("AMPPublicURL = %q, want the trailing slash trimmed", cfg.AMPPublicURL)
 	}
@@ -73,12 +69,11 @@ func TestLoadThunderConfigDerivesFromURLs(t *testing.T) {
 }
 
 func TestLoadThunderConfigReportsEveryMissingValue(t *testing.T) {
-	t.Setenv("THUNDER_BASE_URL", "not a url")
 	_, err := LoadThunderConfig()
 	if err == nil {
 		t.Fatal("want an error")
 	}
-	for _, want := range []string{"THUNDER_BASE_URL", "SERVER_PUBLIC_URL", "THUNDER_CLIENT_SECRET"} {
+	for _, want := range []string{"SERVER_PUBLIC_URL", "IDP_CLIENT_SECRET", "THUNDER_CLIENT_SECRET"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q does not name %s", err, want)
 		}
@@ -150,10 +145,9 @@ func TestRenderThunderUsesConfigAndCatalog(t *testing.T) {
 	}
 
 	for name, want := range map[string]string{
-		"bootstrap/60-mcp-resource-servers.yaml":             `identifier: "https://api.example.com/mcp"`,
-		"bootstrap/70-fix-thunder-system-rs-identifier.yaml": `identifier: "https://id.example.com/mcp"`,
-		"users/67-amp-user-ops.yaml":                         `id: "amp-user-ops"`,
-		"bootstrap/65-amp-group-admins.yaml":                 `id: "amp-user-ops"`,
+		"bootstrap/60-mcp-resource-servers.yaml": `identifier: "https://api.example.com/mcp"`,
+		"users/67-amp-user-ops.yaml":             `id: "amp-user-ops"`,
+		"bootstrap/65-amp-group-admins.yaml":     `id: "amp-user-ops"`,
 	} {
 		if !strings.Contains(string(files[name]), want) {
 			t.Errorf("%s does not contain %q:\n%s", name, want, files[name])
@@ -206,6 +200,11 @@ func TestInitWritesNoThunderOwnSettings(t *testing.T) {
 			// Agent Manager's admins group, but does not write the account.
 			if doc.ResourceType == "user" && doc.ID == "01900000-0000-7000-8000-000000000030" {
 				t.Errorf("%s writes ThunderID's own admin account", name)
+			}
+			// ThunderID's System resource server, whose identifier must match
+			// the resource_identifier its own console is rendered with.
+			if doc.ResourceType == "resource_server" && doc.ID == "01900000-0000-7000-8000-000000000020" {
+				t.Errorf("%s rewrites ThunderID's own System resource server", name)
 			}
 		}
 	}
@@ -480,7 +479,6 @@ func TestRenderThunderRefusesARepeatedResourceHandle(t *testing.T) {
 // one amp.yaml configures both.
 func TestLoadThunderConfigReadsCanonicalNames(t *testing.T) {
 	for k, v := range map[string]string{
-		"THUNDER_BASE_URL":          "https://id.example.com",
 		"SERVER_PUBLIC_URL":         "https://api.example.com",
 		"CONSOLE_URL":               "https://console.example.com",
 		"IDP_CLIENT_ID":             "my-api",
@@ -494,8 +492,8 @@ func TestLoadThunderConfigReadsCanonicalNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.ThunderPublicURL != "https://id.example.com" || cfg.AMPPublicURL != "https://api.example.com" {
-		t.Errorf("URLs = %q, %q", cfg.ThunderPublicURL, cfg.AMPPublicURL)
+	if cfg.AMPPublicURL != "https://api.example.com" {
+		t.Errorf("AMPPublicURL = %q", cfg.AMPPublicURL)
 	}
 	if cfg.APIClient.ID != "my-api" || cfg.APIClient.Secret != "s1" || cfg.SystemClient.Secret != "s4" {
 		t.Errorf("clients = %+v, %+v", cfg.APIClient, cfg.SystemClient)
