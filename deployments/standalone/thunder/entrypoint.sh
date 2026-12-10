@@ -58,9 +58,14 @@ esac
 public_scheme=${THUNDER_PUBLIC_URL%%://*}
 public_hostport=${THUNDER_PUBLIC_URL#*://}
 public_hostport=${public_hostport%%/*}
-public_host=${public_hostport%:*}
-public_port=${public_hostport##*:}
-if [ "$public_host" = "$public_hostport" ]; then
+# An IPv6 host keeps its brackets; only a colon after them starts the port.
+case $public_hostport in
+    \[*\]:*) public_host=${public_hostport%%]*}] public_port=${public_hostport##*]:} ;;
+    \[*\]) public_host=$public_hostport public_port= ;;
+    *:*) public_host=${public_hostport%:*} public_port=${public_hostport##*:} ;;
+    *) public_host=$public_hostport public_port= ;;
+esac
+if [ -z "$public_port" ]; then
     public_port=80
     [ "$public_scheme" = https ] && public_port=443
 fi
