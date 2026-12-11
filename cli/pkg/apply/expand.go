@@ -28,7 +28,15 @@ import (
 // are removed from the body, which is all the server's resource API sees.
 // It runs after Resolve and before Validate, copies rather than mutates its
 // input, and reports every problem together.
-func Expand(docs []Doc) ([]Doc, error) {
+func Expand(docs []Doc) ([]Doc, error) { return expand(docs, false) }
+
+// ExpandIdentity expands docs for delete, which reads only each document's
+// kind, name and project. Spec problems that Expand refuses (a null or
+// malformed config list, an unnamed config, a null gatewayConfig) are skipped
+// instead, while every config the Agent names is still produced.
+func ExpandIdentity(docs []Doc) ([]Doc, error) { return expand(docs, true) }
+
+func expand(docs []Doc, identity bool) ([]Doc, error) {
 	var out []Doc
 	var errs []error
 	for _, d := range docs {
@@ -36,9 +44,9 @@ func Expand(docs []Doc) ([]Doc, error) {
 		var err error
 		switch d.Kind {
 		case KindAgent:
-			expanded, err = expandAgent(d)
+			expanded, err = expandAgent(d, identity)
 		case KindLlmProvider:
-			expanded, err = expandProvider(d)
+			expanded, err = expandProvider(d, identity)
 		default:
 			out = append(out, d)
 			continue
@@ -59,7 +67,7 @@ func Expand(docs []Doc) ([]Doc, error) {
 // agent API never sees them.
 var gatewayKeys = map[string]bool{"settings": true, "modelConfigs": true, "mcpConfigs": true, "a2a": true}
 
-func expandAgent(d Doc) ([]Doc, error) {
+func expandAgent(d Doc, identity bool) ([]Doc, error) {
 	spec, _ := d.Body["spec"].(map[string]any)
 	// The stripped Agent is a shallow copy with a copied spec, so the input
 	// document's Body keeps its gateway keys.
@@ -91,6 +99,9 @@ func expandAgent(d Doc) ([]Doc, error) {
 		if !ok {
 			continue
 		}
+		if _, isList := raw.([]any); identity && !isList {
+			continue
+		}
 		if raw == nil {
 			return nil, fmt.Errorf("%s: Agent %q: spec.%s is empty (null); write [] to remove every config, or leave the key out", d.File, d.Name, list.key)
 		}
@@ -103,6 +114,9 @@ func expandAgent(d Doc) ([]Doc, error) {
 			m, _ := it.(map[string]any)
 			meta, _ := m["metadata"].(map[string]any)
 			name, _ := meta["name"].(string)
+			if name == "" && identity {
+				continue
+			}
 			if name == "" {
 				return nil, fmt.Errorf("%s: Agent %q: %s[%d] has no metadata.name", d.File, d.Name, list.key, i)
 			}
@@ -124,10 +138,10 @@ func expandAgent(d Doc) ([]Doc, error) {
 // internal document, because the server serves it from a separate route.
 // Absent leaves the provider's gateway settings alone; null or a non-mapping
 // is refused so a typo cannot silently skip or wipe them.
-func expandProvider(d Doc) ([]Doc, error) {
+func expandProvider(d Doc, identity bool) ([]Doc, error) {
 	spec, _ := d.Body["spec"].(map[string]any)
 	raw, ok := spec["gatewayConfig"]
-	if !ok {
+	if _, isMap := raw.(map[string]any); !ok || (identity && !isMap) {
 		return []Doc{d}, nil
 	}
 	if raw == nil {

@@ -130,3 +130,67 @@ func TestResolveNoSubstituteLeavesReferences(t *testing.T) {
 		t.Fatalf("got %+v", docs[0])
 	}
 }
+
+func TestResolveCopiesSubstitutedIdentity(t *testing.T) {
+	env := envOf(map[string]string{"CHOREO_AM_NAME": "triage-bot", "CHOREO_AM_PROJECT": "triage"})
+	docs := []Doc{
+		{Kind: KindAgent, Name: "${env:CHOREO_AM_NAME}", Project: "${env:CHOREO_AM_PROJECT}", Body: map[string]any{
+			"metadata": map[string]any{"name": "${env:CHOREO_AM_NAME}",
+				"annotations": map[string]any{AnnotationProject: "${env:CHOREO_AM_PROJECT}"}}}},
+		{Kind: KindAgent, Name: "${env:CHOREO_AM_NAME}", Body: map[string]any{
+			"metadata": map[string]any{"name": "${env:CHOREO_AM_NAME}"}}},
+	}
+	if err := Resolve(docs, ResolveOptions{Env: env, DefaultProject: "fallback"}); err != nil {
+		t.Fatal(err)
+	}
+	if docs[0].Name != "triage-bot" || docs[0].Project != "triage" {
+		t.Errorf("doc 0 = %q / %q", docs[0].Name, docs[0].Project)
+	}
+	if docs[1].Name != "triage-bot" || docs[1].Project != "fallback" {
+		t.Errorf("doc 1 = %q / %q", docs[1].Name, docs[1].Project)
+	}
+}
+
+// Delete resolves only the identity: a reference in metadata is substituted,
+// one in spec is left alone and never blocks.
+func TestResolveIdentityOnlySubstitutesMetadata(t *testing.T) {
+	env := envOf(map[string]string{"CHOREO_AM_NAME": "triage-bot"})
+	docs := []Doc{{Kind: KindAgent, Name: "${env:CHOREO_AM_NAME}", Body: map[string]any{
+		"metadata": map[string]any{"name": "${env:CHOREO_AM_NAME}"},
+		"spec":     map[string]any{"description": "${env:CHOREO_AM_UNSET}"}}}}
+	if err := Resolve(docs, ResolveOptions{Env: env, DefaultProject: "triage", NoSubstitute: true}); err != nil {
+		t.Fatal(err)
+	}
+	if docs[0].Name != "triage-bot" || docs[0].Project != "triage" {
+		t.Errorf("doc = %q / %q", docs[0].Name, docs[0].Project)
+	}
+	if got := docs[0].Body["spec"].(map[string]any)["description"]; got != "${env:CHOREO_AM_UNSET}" {
+		t.Errorf("spec was substituted: %v", got)
+	}
+}
+
+func TestResolveScopeOwnerFollowsSubstitutedProxyName(t *testing.T) {
+	env := envOf(map[string]string{"CHOREO_AM_PROXY": "github-mcp"})
+	docs := []Doc{
+		{Kind: KindMcpProxy, Name: "${env:CHOREO_AM_PROXY}", Body: map[string]any{"metadata": map[string]any{"name": "${env:CHOREO_AM_PROXY}"}}},
+		{Kind: KindMcpProxyScope, Name: "read", Owner: "${env:CHOREO_AM_PROXY}", Body: map[string]any{"metadata": map[string]any{"name": "read"}}},
+	}
+	if err := Resolve(docs, ResolveOptions{Env: env}); err != nil {
+		t.Fatal(err)
+	}
+	if docs[1].Owner != "github-mcp" {
+		t.Errorf("scope owner = %q", docs[1].Owner)
+	}
+}
+
+func TestResolveRecordsShortSecrets(t *testing.T) {
+	docs := []Doc{{Body: map[string]any{"a": "${env:CHOREO_AM_FIVE}", "b": "${env:CHOREO_AM_FOUR}", "c": "${env:CHOREO_AM_THREE}"}}}
+	err := Resolve(docs, ResolveOptions{Env: envOf(map[string]string{"CHOREO_AM_FIVE": "a9X!2", "CHOREO_AM_FOUR": "k3y!", "CHOREO_AM_THREE": "abc"})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(docs[0].Secrets, ",")
+	if !strings.Contains(got, "a9X!2") || !strings.Contains(got, "k3y!") || strings.Contains(got, "abc") {
+		t.Fatalf("secrets = %v", docs[0].Secrets)
+	}
+}

@@ -65,7 +65,9 @@ func asValidation(err error) error {
 
 // loadDocs runs the read, resolve, expand and validate stages shared by apply
 // and delete. Nothing here makes a request, so a bad file fails the whole run
-// before the server is touched.
+// before the server is touched. With ro.NoSubstitute (delete) only identities
+// are prepared: the spec checks apply needs are skipped. Errors are scrubbed
+// of substituted values, since a message may quote a substituted name.
 func loadDocs(files []string, ro applypkg.ResolveOptions) ([]applypkg.Doc, error) {
 	docs, err := applypkg.Read(files)
 	if err != nil {
@@ -76,16 +78,20 @@ func loadDocs(files []string, ro applypkg.ResolveOptions) ([]applypkg.Doc, error
 	}
 	ro.Roots = files
 	if err := applypkg.Resolve(docs, ro); err != nil {
-		return nil, asValidation(err)
+		return nil, asValidation(applypkg.ScrubError(err, docs))
 	}
-	docs, err = applypkg.Expand(docs)
+	expand, validate := applypkg.Expand, applypkg.Validate
+	if ro.NoSubstitute {
+		expand, validate = applypkg.ExpandIdentity, applypkg.ValidateIdentity
+	}
+	expanded, err := expand(docs)
 	if err != nil {
-		return nil, asValidation(err)
+		return nil, asValidation(applypkg.ScrubError(err, docs))
 	}
-	if err := applypkg.Validate(docs); err != nil {
-		return nil, asValidation(err)
+	if err := validate(expanded); err != nil {
+		return nil, asValidation(applypkg.ScrubError(err, docs))
 	}
-	return docs, nil
+	return expanded, nil
 }
 
 // firstFailure returns the error of the first failed row, so the exit status

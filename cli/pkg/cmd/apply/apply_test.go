@@ -517,3 +517,48 @@ func TestApplyRefusesSeparateGatewayConfigFile(t *testing.T) {
 		t.Fatalf("err = %v, requests = %d", err, api.total())
 	}
 }
+
+const dupConfigAgent = `apiVersion: ai-control-plane.choreolabs.com/v1
+kind: Agent
+metadata:
+  name: triage-bot
+  annotations:
+    ai-control-plane.choreolabs.com/project-id: triage
+spec:
+  displayName: Triage Bot
+  provisioning:
+    type: external
+  agentType:
+    type: external-agent-api
+  modelConfigs:
+    - metadata:
+        name: ${env:CHOREO_AM_KEY}
+      spec: {}
+    - metadata:
+        name: ${env:CHOREO_AM_KEY}
+      spec: {}
+`
+
+func TestApplyPreparationErrorDoesNotEchoSecrets(t *testing.T) {
+	const secret = "s3cret-name"
+	for _, asJSON := range []bool{false, true} {
+		client, api := newAPI(t, nothingExists())
+		opts, ios, out, errOut := testOpts(t, client, writeFile(t, dupConfigAgent))
+		ios.JSON = asJSON
+		opts.Env = func(n string) (string, bool) { return secret, n == "CHOREO_AM_KEY" }
+		err := runApply(context.Background(), opts, "triage")
+		if err == nil {
+			t.Fatal("want a duplicate error")
+		}
+		all := out() + errOut() + err.Error()
+		if strings.Contains(all, secret) {
+			t.Fatalf("json=%v: secret leaked: %q", asJSON, all)
+		}
+		if !strings.Contains(all, "duplicate") {
+			t.Fatalf("json=%v: diagnostic lost: %q", asJSON, all)
+		}
+		if api.total() != 0 {
+			t.Errorf("server saw %d requests", api.total())
+		}
+	}
+}

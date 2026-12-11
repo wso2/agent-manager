@@ -30,9 +30,11 @@ import (
 const envPrefix = "CHOREO_AM_"
 
 // minSecretLen is the shortest substituted value scrubbed from error text.
-// Shorter values ("true", "1") occur in ordinary messages, and scrubbing them
-// would garble the message without protecting anything.
-const minSecretLen = 6
+// Short credentials exist (a five-character key is still a key), so the bar
+// is low; but a one- to three-character value ("1", "on", "yes") occurs in
+// ordinary words and numbers, and replacing it everywhere would garble
+// unrelated output without protecting anything.
+const minSecretLen = 4
 
 var refPattern = regexp.MustCompile(`\$\{(env|file):([^}]*)\}`)
 
@@ -46,16 +48,18 @@ type ResolveOptions struct {
 	// them (a file root counts as its directory); with none, inside the
 	// referencing document's own directory.
 	Roots []string
-	// NoSubstitute fills placement defaults but leaves ${env:} and ${file:}
-	// references untouched, for callers (delete) that read only kind, name
-	// and project, so a missing secret never blocks them.
+	// NoSubstitute substitutes references in metadata only (the document's
+	// name and annotations) and leaves the rest untouched, for callers
+	// (delete) that read only kind, name and project, so a missing secret in
+	// the spec never blocks them.
 	NoSubstitute bool
 }
 
-// Resolve fills each agent document's missing project from DefaultProject
-// and substitutes ${env:} and ${file:} references in every string of Body in
-// place. Every reference problem is collected into one error so a user can
-// fix them all in one pass, before any request is sent.
+// Resolve substitutes ${env:} and ${file:} references in every string of
+// Body in place, copies the substituted name and annotations back to the
+// document's identity, and fills each agent document's missing project from
+// DefaultProject. Every reference problem is collected into one error so a
+// user can fix them all in one pass, before any request is sent.
 func Resolve(docs []Doc, o ResolveOptions) error {
 	roots := make([]string, 0, len(o.Roots))
 	for _, r := range o.Roots {
@@ -66,24 +70,54 @@ func Resolve(docs []Doc, o ResolveOptions) error {
 	}
 
 	var errs []error
+	renamed := map[string]string{} // McpProxy name as written -> substituted
 	for i := range docs {
 		d := &docs[i]
-		if d.Project == "" && (d.Kind == KindAgent || AgentOwned(d.Kind)) {
-			d.Project = o.DefaultProject
-		}
-		if o.NoSubstitute {
-			continue
-		}
 		r := &resolver{doc: d, env: o.Env, roots: roots}
 		for k, v := range d.Body {
+			if o.NoSubstitute && k != "metadata" {
+				continue
+			}
 			d.Body[k] = r.walk(v)
 		}
 		d.Secrets = append(d.Secrets, r.secrets...)
 		for _, e := range r.errs {
 			errs = append(errs, fmt.Errorf("%s (%s %q): %w", d.File, d.Kind, d.Name, e))
 		}
+		before := d.Name
+		identityFromBody(d)
+		if d.Kind == KindMcpProxy && d.Name != before {
+			renamed[before] = d.Name
+		}
+		if d.Project == "" && (d.Kind == KindAgent || AgentOwned(d.Kind)) {
+			d.Project = o.DefaultProject
+		}
+	}
+	// A scope's owner is the name of the proxy beside it, as written.
+	for i := range docs {
+		if n, ok := renamed[docs[i].Owner]; ok && docs[i].Kind == KindMcpProxyScope {
+			docs[i].Owner = n
+		}
 	}
 	return errors.Join(errs...)
+}
+
+// identityFromBody copies metadata.name and the project and agent annotations
+// from the (now substituted) body to the document, so lookups use the values
+// and not the ${...} text Read saw. A missing annotation keeps what the
+// document already has.
+func identityFromBody(d *Doc) {
+	meta, _ := d.Body["metadata"].(map[string]any)
+	if name, ok := meta["name"].(string); ok {
+		d.Name = name
+	}
+	ann, _ := meta["annotations"].(map[string]any)
+	if p, _ := ann[AnnotationProject].(string); p != "" {
+		d.Project = p
+	}
+	if o, _ := ann[AnnotationAgent].(string); o != "" && d.Kind != KindMcpProxyScope {
+		d.Owner = o
+	}
 }
 
 type resolver struct {

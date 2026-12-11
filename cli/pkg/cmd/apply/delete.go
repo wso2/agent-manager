@@ -19,6 +19,7 @@ package apply
 import (
 	"context"
 	"fmt"
+	"os"
 
 	"github.com/spf13/cobra"
 
@@ -40,6 +41,9 @@ type DeleteOptions struct {
 	ResolveScope func(*cobra.Command, bool, bool) (string, string, error)
 	MakeScope    func(string, string) render.Scope
 	Scope        render.Scope
+	// Env resolves ${env:} references in names and annotations;
+	// os.LookupEnv in production.
+	Env applypkg.Lookup
 
 	Files []string
 	Yes   bool
@@ -54,12 +58,13 @@ func NewDeleteCmd(f *cmdutil.Factory) *cobra.Command {
 		Client:       f.AIGateway,
 		ResolveScope: f.ResolveOrgProject,
 		MakeScope:    f.Scope,
+		Env:          os.LookupEnv,
 	}
 	cmd := &cobra.Command{
 		Use:   "delete -f <file|dir>...",
 		Short: "Delete the resources described by documents",
 		Long: "Delete the resources described by amp-2.x documents, dependents first.\n\n" +
-			"Only each document's kind, name and project are read; ${env:} and ${file:} references are not resolved.\n" +
+			"Only each document's kind, name and project are read; ${env:} and ${file:} references are resolved there and nowhere else.\n" +
 			"With --json the data holds rows, plus \"failed\": true when any deletion failed; the exit status is then non-zero.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -91,7 +96,7 @@ var userFacing = map[string]bool{
 }
 
 func runDelete(ctx context.Context, opts *DeleteOptions, defaultProject string) error {
-	docs, err := loadDocs(opts.Files, applypkg.ResolveOptions{NoSubstitute: true, DefaultProject: defaultProject})
+	docs, err := loadDocs(opts.Files, applypkg.ResolveOptions{Env: opts.Env, NoSubstitute: true, DefaultProject: defaultProject})
 	if err != nil {
 		return render.Error(opts.IO, opts.Scope, err)
 	}

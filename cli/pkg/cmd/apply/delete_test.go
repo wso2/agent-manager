@@ -219,3 +219,31 @@ func TestDeleteProviderKeepsGatewayConfigAndPromptsOnce(t *testing.T) {
 		t.Errorf("gateway config row should be kept: %q", out())
 	}
 }
+
+func TestDeleteIgnoresApplyOnlySpecChecks(t *testing.T) {
+	routes := nothingToDelete()
+	routes["GET /agents/triage-bot/mcp-configs"] = emptyList()
+	opts, api, _, out := deleteOpts(t, routes, true)
+	body := strings.Replace(envAgent, "%s", "CHOREO_AM_UNSET", 1)
+	body += "  modelConfigs:\n  mcpConfigs:\n    - metadata:\n        name: gh\n"
+	opts.Files = []string{writeFile(t, body)}
+	if err := runDelete(context.Background(), opts, "triage"); err != nil {
+		t.Fatalf("runDelete: %v\n%s", err, out())
+	}
+	if !strings.Contains(out(), "AgentMcpConfig") {
+		t.Errorf("the named MCP config was not looked up: %s (requests %v)", out(), api.writes())
+	}
+}
+
+func TestDeleteResolvesReferencesInTheName(t *testing.T) {
+	opts, api, _, out := deleteOpts(t, nothingToDelete(), true)
+	opts.Files = []string{writeFile(t, strings.Replace(strings.Replace(envAgent, "%s", "CHOREO_AM_UNSET", 1),
+		"name: triage-bot", "name: ${env:CHOREO_AM_AGENT}", 1))}
+	opts.Env = func(n string) (string, bool) { return "triage-bot", n == "CHOREO_AM_AGENT" }
+	if err := runDelete(context.Background(), opts, "triage"); err != nil {
+		t.Fatalf("runDelete: %v\n%s", err, out())
+	}
+	if !strings.Contains(strings.Join(api.writes(), ","), "DELETE /agents/triage-bot") {
+		t.Errorf("writes = %v", api.writes())
+	}
+}

@@ -323,7 +323,7 @@ func TestEngineScrubsResolvedSecrets(t *testing.T) {
 
 func TestResolveRecordsSecretsAndSkipsShortValues(t *testing.T) {
 	docs := []Doc{{Body: map[string]any{"a": "${env:CHOREO_AM_LONG}", "b": "${env:CHOREO_AM_SHORT}"}}}
-	err := Resolve(docs, ResolveOptions{Env: envOf(map[string]string{"CHOREO_AM_LONG": "long-secret-value", "CHOREO_AM_SHORT": "true"})})
+	err := Resolve(docs, ResolveOptions{Env: envOf(map[string]string{"CHOREO_AM_LONG": "long-secret-value", "CHOREO_AM_SHORT": "yes"})})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -228,6 +228,13 @@ func secretsOf(docs []Doc) []string {
 	return out
 }
 
+// ScrubError replaces every value substituted into docs with *** in err, for
+// errors raised outside the engine (expanding and validating the documents),
+// which may quote a substituted name.
+func ScrubError(err error, docs []Doc) error {
+	return redact(err, secretsOf(docs))
+}
+
 func handlerFor(reg Registry, d Doc) (Handler, error) {
 	h, ok := reg[d.Kind]
 	if !ok || h == nil {

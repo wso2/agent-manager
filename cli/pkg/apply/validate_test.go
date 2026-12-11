@@ -125,3 +125,34 @@ func TestValidateMcpProxyEmptyEndpoints(t *testing.T) {
 		t.Fatalf("no endpoints key: %v", err)
 	}
 }
+
+// Org-level resources are addressed by name alone, so a project annotation
+// does not make two of them different resources.
+func TestValidateOrgLevelDuplicateIgnoresProject(t *testing.T) {
+	for _, kind := range []string{KindLlmProvider, KindMcpServer, KindMcpProxy, KindLlmProviderGatewayConfig} {
+		err := validateIdentity([]Doc{
+			{Kind: kind, Name: "x", Project: "p1", File: "/a/1.yaml"},
+			{Kind: kind, Name: "x", Project: "p2", File: "/a/2.yaml"},
+		}, false)
+		if err == nil || !strings.Contains(err.Error(), "duplicate") {
+			t.Errorf("%s: err = %v", kind, err)
+		}
+	}
+	wantValidateErr(t, []Doc{
+		{Kind: KindMcpProxyScope, Name: "read", Project: "p1", Owner: "m", File: "/a/1.yaml"},
+		{Kind: KindMcpProxyScope, Name: "read", Project: "p2", Owner: "m", File: "/a/2.yaml"},
+	}, "duplicate")
+	if err := Validate([]Doc{
+		{Kind: KindAgent, Name: "bot", Project: "p1", File: "/a/1.yaml"},
+		{Kind: KindAgent, Name: "bot", Project: "p2", File: "/a/2.yaml"},
+	}); err != nil {
+		t.Fatalf("agents in two projects: %v", err)
+	}
+}
+
+func TestValidateIdentitySkipsSpecChecks(t *testing.T) {
+	d := []Doc{{Kind: KindMcpProxy, Name: "github-mcp", Body: map[string]any{"spec": map[string]any{"endpoints": []any{}}}}}
+	if err := ValidateIdentity(d); err != nil {
+		t.Fatal(err)
+	}
+}

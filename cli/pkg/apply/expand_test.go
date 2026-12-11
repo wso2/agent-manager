@@ -268,3 +268,31 @@ func TestExpandProviderEmptyGatewayConfig(t *testing.T) {
 		t.Fatalf("spec = %#v", out[1].Body["spec"])
 	}
 }
+
+// Delete reads only identities: spec problems that apply refuses must not
+// block it, and the configs an Agent names are still found.
+func TestExpandIdentityIgnoresSpecProblems(t *testing.T) {
+	agent := Doc{Kind: KindAgent, Name: "bot", Project: "p", Body: map[string]any{"spec": map[string]any{
+		"modelConfigs": nil,
+		"mcpConfigs": []any{
+			map[string]any{"metadata": map[string]any{"name": "gh"}},
+			map[string]any{"spec": map[string]any{}},
+		},
+	}}}
+	provider := Doc{Kind: KindLlmProvider, Name: "openai", Body: map[string]any{"spec": map[string]any{"gatewayConfig": nil}}}
+	if _, err := Expand([]Doc{agent}); err == nil {
+		t.Fatal("apply must still refuse a null list")
+	}
+	out, err := ExpandIdentity([]Doc{agent, provider})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kinds []string
+	for _, d := range out {
+		kinds = append(kinds, d.Kind+"/"+d.Name)
+	}
+	got := strings.Join(kinds, ",")
+	if got != "Agent/bot,AgentMcpConfig/gh,AgentMcpConfigSet/bot,LlmProvider/openai" {
+		t.Fatalf("docs = %s", got)
+	}
+}

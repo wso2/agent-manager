@@ -80,7 +80,24 @@ func Sort(docs []Doc) []Doc {
 // Validate checks every document before any request is made, so a bad file
 // fails the whole apply instead of leaving a half-applied set. All problems
 // are reported together.
-func Validate(docs []Doc) error {
+func Validate(docs []Doc) error { return validateIdentity(docs, true) }
+
+// ValidateIdentity is Validate without the spec checks, for delete, which
+// reads only each document's kind, name and project.
+func ValidateIdentity(docs []Doc) error { return validateIdentity(docs, false) }
+
+// orgLevel reports whether kind is addressed by name alone, with no project:
+// two documents of such a kind with one name are the same resource whatever
+// project annotation they carry.
+func orgLevel(kind string) bool {
+	switch kind {
+	case KindLlmProvider, KindLlmProviderGatewayConfig, KindMcpServer, KindMcpProxy, KindMcpProxyScope:
+		return true
+	}
+	return false
+}
+
+func validateIdentity(docs []Doc, spec bool) error {
 	var errs []error
 	seen := map[string]Doc{}
 	for _, d := range docs {
@@ -95,7 +112,7 @@ func Validate(docs []Doc) error {
 		if d.Kind == KindMcpProxy && d.Project != "" {
 			errs = append(errs, fmt.Errorf("%s: McpProxy %q has a project annotation; project-level MCP proxies are not supported", d.File, d.Name))
 		}
-		if d.Kind == KindMcpProxy && emptyEndpoints(d) {
+		if spec && d.Kind == KindMcpProxy && emptyEndpoints(d) {
 			// The server refuses a proxy with no endpoints on create and update.
 			errs = append(errs, fmt.Errorf("%s: McpProxy %q: spec.endpoints needs at least one endpoint; to undeploy an endpoint, set its gateways to []", d.File, d.Name))
 		}
@@ -112,7 +129,11 @@ func Validate(docs []Doc) error {
 		if AgentOwned(d.Kind) || d.Kind == KindMcpProxyScope {
 			owner = d.Owner
 		}
-		key := d.Kind + "\x00" + d.Project + "\x00" + owner + "\x00" + d.Name
+		project := d.Project
+		if orgLevel(d.Kind) {
+			project = ""
+		}
+		key := d.Kind + "\x00" + project + "\x00" + owner + "\x00" + d.Name
 		if prev, ok := seen[key]; ok {
 			errs = append(errs, fmt.Errorf("duplicate %s %q in %s and %s", d.Kind, d.Name, prev.File, d.File))
 			continue
