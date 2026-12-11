@@ -62,9 +62,13 @@ type APIClient struct {
 
 	AgentKindsAPI *AgentKindsAPIService
 
+	BudgetsAPI *BudgetsAPIService
+
 	CatalogAPI *CatalogAPIService
 
 	ConfigAPI *ConfigAPIService
+
+	CostsAPI *CostsAPIService
 
 	DefaultAPI *DefaultAPIService
 
@@ -146,8 +150,10 @@ func NewAPIClient(cfg *Configuration) *APIClient {
 	c.AgentIdentitiesAPI = (*AgentIdentitiesAPIService)(&c.common)
 	c.AgentIdentityAPI = (*AgentIdentityAPIService)(&c.common)
 	c.AgentKindsAPI = (*AgentKindsAPIService)(&c.common)
+	c.BudgetsAPI = (*BudgetsAPIService)(&c.common)
 	c.CatalogAPI = (*CatalogAPIService)(&c.common)
 	c.ConfigAPI = (*ConfigAPIService)(&c.common)
+	c.CostsAPI = (*CostsAPIService)(&c.common)
 	c.DefaultAPI = (*DefaultAPIService)(&c.common)
 	c.EnvironmentsAPI = (*EnvironmentsAPIService)(&c.common)
 	c.EvaluatorsAPI = (*EvaluatorsAPIService)(&c.common)

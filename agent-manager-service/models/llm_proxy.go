@@ -60,6 +60,9 @@ type LLMProxyConfig struct {
 	Policies     []LLMPolicy     `json:"policies,omitempty"`
 	Security     *SecurityConfig `json:"security,omitempty"`
 
+	// Annotations are set on the proxy's gateway deployment. A proxy carries its project; an agent's proxy also carries its agent and environment.
+	Annotations map[string]string `json:"annotations,omitempty"`
+
 	// AuthRolloutPendingGateways names gateways for which no deployment of the config
 	// above was recorded. A gateway that is merely unreachable is not one of them:
 	// DeployLLMProxy persists the deployment and publishes a durable event, which the

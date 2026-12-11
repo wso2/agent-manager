@@ -221,6 +221,11 @@ type Config struct {
 	// 4 dead gateways out of 400 before anything is reported wrong.
 	GatewayFailurePercentageThreshold float64
 
+	// BudgetUsageFlushSeconds is how often the spend totals gateways report
+	// are written to the database. Reports arrive on every change and are coalesced
+	// between writes, keeping the higher total. BUDGET_USAGE_FLUSH_SECONDS.
+	BudgetUsageFlushSeconds int
+
 	// TLS Configurations
 	TLSConfig TLSConfig
 
