@@ -49,6 +49,11 @@ export interface FeatureAccessConfig {
   gateway_write: boolean;
   /** Create and revoke self-hosted gateway registration tokens. */
   gateway_token_write: boolean;
+  /** Identity providers have separate create, update and delete permissions, so no `_write`. */
+  identity_provider_read: boolean;
+  identity_provider_create: boolean;
+  identity_provider_update: boolean;
+  identity_provider_delete: boolean;
   llm_provider_read: boolean;
   llm_provider_write: boolean;
   /** Delete an LLM provider; also needed to release one a module manages. */

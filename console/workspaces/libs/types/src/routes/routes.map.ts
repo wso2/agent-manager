@@ -75,11 +75,6 @@ export const rootRouteMap: AppRoute = {
                     index: true,
                     children: {},
                 },
-                tokenIdentityProviderConfigs: {
-                    path: 'token-idp-configs',
-                    index: true,
-                    children: {},
-                },
                 budgets: {
                     path: 'budgets',
                     index: true,
@@ -183,6 +178,28 @@ export const rootRouteMap: AppRoute = {
                             path: 'edit/:planId',
                             index: true,
                             children: {},
+                        },
+                    },
+                },
+                idps: {
+                    path: 'identity-providers',
+                    index: true,
+                    children: {
+                        add: {
+                            path: 'add',
+                            index: true,
+                            children: {},
+                        },
+                        view: {
+                            path: 'view/:identityProviderId',
+                            index: true,
+                            children: {
+                                edit: {
+                                    path: 'edit',
+                                    index: true,
+                                    children: {},
+                                },
+                            },
                         },
                     },
                 },

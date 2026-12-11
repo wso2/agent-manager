@@ -132,7 +132,7 @@ A module's actions carry its namespace, the module name in snake_case. Every mod
 
 ### Severity 4 — the events worth alerting on
 
-`authz:org-override`, and everything in `actionClass: credential` or `identity` with a mutating verb — notably `authn:login`, `role:*`, `group:*`, `user:*`, `agent-identity:*`, `agent-token:mint`, `workload-credential:*`, `workload-token:exchange`, `event-destination:create` / `:update` / `:delete` / `:rotate-secret`, `ai_gateway:api_key:create` / `:rotate` / `:revoke`, `ai_gateway:gateway_token:rotate` / `:revoke`, `ai_gateway:agent:set_a2a_proxy` / `:remove_a2a_proxy`, `ai_gateway:agent_identity:*`, and `ai_gateway:scope:*`. `ai_gateway:api_key:issue_test` is the deliberate exception: console Try-It keys are short-lived, so they rank as a notice.
+`authz:org-override`, and everything in `actionClass: credential` or `identity` with a mutating verb — notably `authn:login`, `role:*`, `group:*`, `user:*`, `agent-identity:*`, `agent-token:mint`, `workload-credential:*`, `workload-token:exchange`, `event-destination:create` / `:update` / `:delete` / `:rotate-secret`, `identity_provider:*`, `ai_gateway:api_key:create` / `:rotate` / `:revoke`, `ai_gateway:gateway_token:rotate` / `:revoke`, `ai_gateway:agent:set_a2a_proxy` / `:remove_a2a_proxy`, `ai_gateway:agent_identity:*`, and `ai_gateway:scope:*`. `ai_gateway:api_key:issue_test` is the deliberate exception: console Try-It keys are short-lived, so they rank as a notice.
 
 ## What is never recorded
 
@@ -329,6 +329,7 @@ The operations below emit a record describing what actually changed, not just th
 | Gateway tokens | `ai_gateway:gateway_token:rotate` / `:revoke` | Fail-closed |
 | Sign-in | `authn:login` (file-based login only; a refusal is fail-open, since it issues nothing) | Fail-closed |
 | Agent tokens | `agent-token:mint` | Fail-closed |
+| Identity providers | `identity_provider:create` / `:update` / `:delete` (stores or removes the client registration credential) | Fail-closed |
 | Module workloads | `workload-credential:issue`, `workload-token:exchange` | Fail-closed |
 | Module credential reads | `llm_provider:credential_read`, `mcp_server:credential_read` (a module reads an LLM provider's or MCP server's upstream credential through the core) | Fail-closed |
 | Managed resource writes | `llm_provider_template:create`, `llm_provider_template:update`, `llm_provider:create`, `llm_provider:update`, `mcp_server:create`, `mcp_server:update` (a module writes a core resource it manages; the route's own actions, with the module named) and `managed_resource:release` (a module ends its management of a row) | Fail-open, written after the unit of work commits, as ancillary records so the request's own record stays |
@@ -391,6 +392,9 @@ Core actions (`audit/actions.go`, `audit/actions_domain.go`, plus the shared key
 | `event-subscription:update` | config | 2 notice | `allEvents`, `destinationId`, `enabled`, `environments`, `eventCount`, `scope` |
 | `group:add-member` | identity | 4 critical | `groupName`, `memberCount`, `memberTypes`, `members` |
 | `group:remove-member` | identity | 4 critical | `groupName`, `memberCount`, `memberTypes`, `members` |
+| `identity_provider:create` | credential | 4 critical | `authMethod`, `displayName`, `identityProviderHandle`, `issuer`, `jwksSkipTlsVerify`, `jwksUri`, `registrationEndpoint`, `secretChanged`, `tokenEndpoint`, `type` |
+| `identity_provider:delete` | credential | 4 critical | `authMethod`, `displayName`, `identityProviderHandle`, `issuer`, `jwksSkipTlsVerify`, `jwksUri`, `registrationEndpoint`, `secretChanged`, `tokenEndpoint`, `type` |
+| `identity_provider:update` | credential | 4 critical | `authMethod`, `displayName`, `identityProviderHandle`, `issuer`, `jwksSkipTlsVerify`, `jwksUri`, `registrationEndpoint`, `secretChanged`, `tokenEndpoint`, `type` |
 | `llm_provider:credential_read` | credential | 4 critical | `module`, `upstream` |
 | `llm_provider:read` | read | 1 info | — |
 | `mcp_server:credential_read` | credential | 4 critical | `module` |

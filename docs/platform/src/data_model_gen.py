@@ -19,7 +19,7 @@ AREAS = {
     "providers": dict(name="LLM providers and MCP servers", color="#be185d", fill="#fdf2f8"),
     "gateway": dict(name="Gateway module: gateways, artifacts, LLM, MCP, budgets and cost", color="#7c3aed", fill="#f5f3ff",
                     module="ai_gateway"),
-    "secrets": dict(name="Secrets", color="#dc2626", fill="#fef2f2"),
+    "secrets": dict(name="Secrets and identity providers", color="#dc2626", fill="#fef2f2"),
     "events": dict(name="Events and webhooks", color="#0891b2", fill="#ecfeff"),
     "audit": dict(name="Audit log and console usage", color="#b45309", fill="#fffbeb"),
     "internal": dict(name="Internals (workers)", color="#475569", fill="#f8fafc"),
@@ -45,7 +45,7 @@ ORG_ID = {
     "project": "org's id, no FK", "env": "org's id, no FK", "secret": "org's id, no FK",
     "cprov": "org's id, no FK", "ctmpl": "org's id, no FK", "cmcp": "org's id, no FK",
     "dest": "org's id, no FK", "outbox": "org's id, no FK", "modev": "org's id, no FK",
-    "wlcred": "org's id, optional",
+    "wlcred": "org's id, optional", "idp": "org's id, no FK",
     "agent": "same org as its parent", "labels": "same org as its parent",
     "identity": "same org as its parent", "sub": "same org as its parent",
     "subfilt": "same org as its parent", "destproj": "same org as its parent",
@@ -409,8 +409,14 @@ card("secret", "secrets", RX, TOP, 300, "Secret", "secrets, secret_jobs",
      [("owner_kind, owner_id", "who uses it; mod:<module> for modules"), ("provider", "db | vault name"),
       ("ciphertext", "AES-256-GCM"), ("key_id", "for key rotation"), ("external_ref", "vault path"),
       ("action", "job: promote | destroy")], chips=["queue"])
+SY2 = cards["secret"].y + cards["secret"].h + 40
+card("idp", "secrets", RX, SY2, 300, "Identity provider", "identity_providers",
+     "An OAuth2 server that issues the org's tokens. The platform registers clients on it, or records ones made there.",
+     [("name", "unique per org"), ("type", "fixed once created"), ("config", "JSON: endpoints, issuer, JWKS URI"),
+      ("credential_ref", "its provisioning credential's secret")], chips=["secret"])
+SECRET_CARDS = ["secret", "idp"]
 
-EY = cards["secret"].y + cards["secret"].h + 36 + 22 + 58 + 40
+EY = max(cards[k].y + cards[k].h for k in SECRET_CARDS) + 36 + 22 + 58 + 40
 ECW, ESP = 240, 265
 card("sub", "events", RX, EY, ECW, "Event subscription", "event_subscriptions",
      "Which events to send where, for the org, a project or an agent.",
@@ -552,7 +558,7 @@ MID_BOTTOM = max(p_b[3] + 70, gw_b[3]) + 70
 area_boxes["agents"] = [LEFT_X0, area_boxes["tenancy"][3] + 22, LEFT_X1, ag_b[3] + 30]
 area_boxes["providers"] = [LEFT_X0, area_boxes["agents"][3] + 22, LEFT_X1, MID_BOTTOM]
 area_boxes["gateway"] = [GW_X0, area_boxes["tenancy"][1], GW_X1, MID_BOTTOM]
-s_b = bbox(["secret"])
+s_b = bbox(SECRET_CARDS)
 area_boxes["secrets"] = [R_X0, s_b[1], R_X1, s_b[3] + 6]
 e_b = bbox(["sub", "dest", "delivery", "subfilt", "destproj", "outbox"])
 area_boxes["events"] = [R_X0, area_boxes["secrets"][3] + 22, R_X1, e_b[3]]

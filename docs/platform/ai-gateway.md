@@ -54,7 +54,7 @@ What it already does as a module:
 
   `gateway-config` also generates the gateway's encryption key and listener certificate on the first run and keeps them. Agent Manager hands the gateway one thing, its registration token: `amp init ai-gateway DIR` writes it to `DIR/registration-token`, from `default_gateway_token`, or generated on the first run and kept when unset, and `gateway-config` renders it into `config.toml`. The server reads none of the gateway's settings.
 
-  Identity providers a gateway trusts for agent OAuth live in its `config.toml` (`[[policy_configurations.jwtauth_v1.keymanagers]]`), which the gateway reads at start. An agent's OAuth settings name the issuers it accepts, each the name or the issuer of one of those key managers.
+  Identity providers a gateway trusts for agent OAuth live in its `config.toml` (`[[policy_configurations.jwtauth_v1.keymanagers]]`), which the gateway reads at start. An agent's OAuth settings name the issuers it accepts, those of the organization's identity providers; the gateway trusts each through the key manager with that issuer.
 
 Its write routes call `rt.Core().EnsureOrg` before the handler, so an organization's first gateway rows never precede the organization. Its test helpers (`gwtest`) use the core's test database, as module tests may.
 

@@ -16,7 +16,8 @@
  * under the License.
  */
 
-import { useGetAgent } from "@agent-management-platform/api-client";
+import { useGetAgent, useListIdentityProviders } from "@agent-management-platform/api-client";
+import { useIdentityProviderFeatures } from "@agent-management-platform/feature-management";
 import {
   type ConfigurationResponse,
   type UpdateAgentDeploySettingsRequest,
@@ -42,6 +43,7 @@ import {
   Radio,
   RadioGroup,
   Select,
+  Stack,
   Switch,
   TextField,
   Tooltip,
@@ -52,8 +54,10 @@ import { isExternalAgent, servesA2A } from "@agent-management-platform/views";
 import { ConfigSection } from "../ConfigSection";
 import {
   forwardRef,
+  useCallback,
   useEffect,
   useImperativeHandle,
+  useMemo,
   useState,
 } from "react";
 import {
@@ -129,8 +133,27 @@ export const SecurityConfigSections = forwardRef<SecurityConfigHandle, SecurityC
     // A proxied external agent is a third-party origin, so it never receives our IdP's tokens.
     const canForwardToken = !isExternalAgent(agent);
 
-    const identityProviderOptions: string[] = [];
+    // The issuers an agent can trust are those of the organization's identity providers: the
+    // gateway trusts each through the key manager in its configuration with that issuer.
+    const { canView: canViewIdentityProviders } = useIdentityProviderFeatures();
+    const { data: idps } = useListIdentityProviders(
+      { orgName },
+      { enabled: open && hasGatewayPolicies && canViewIdentityProviders, silent: true },
+    );
+    const issuerNames = useMemo(() => {
+      const names = new Map<string, string>();
+      for (const idp of idps?.list ?? []) {
+        if (idp.issuer && !names.has(idp.issuer)) names.set(idp.issuer, idp.displayName);
+      }
+      return names;
+    }, [idps]);
+    const identityProviderOptions = useMemo(() => [...issuerNames.keys()], [issuerNames]);
     const hasIdentityProviders = identityProviderOptions.length > 0;
+    // An issuer no identity provider has any more is shown as itself.
+    const issuerLabel = useCallback(
+      (issuer: string) => issuerNames.get(issuer) ?? issuer,
+      [issuerNames],
+    );
 
     const [authMode, setAuthMode] = useState<"none" | "apikey" | "oauth">("apikey");
     const [oauthIssuers, setOauthIssuers] = useState<string[]>([]);
@@ -338,7 +361,7 @@ export const SecurityConfigSections = forwardRef<SecurityConfigHandle, SecurityC
                   label={
                     hasIdentityProviders
                       ? "OAuth"
-                      : "OAuth — configure an identity provider first"
+                      : "OAuth — add an identity provider with an issuer first"
                   }
                 />
               </RadioGroup>
@@ -365,8 +388,10 @@ export const SecurityConfigSections = forwardRef<SecurityConfigHandle, SecurityC
                 {!hasIdentityProviders && (
                   <Alert severity="warning">
                     <Typography variant="caption">
-                      No identity providers yet. Add one under Security &rarr;
-                      Identity Providers first.
+                      {canViewIdentityProviders
+                        ? "No identity providers have an issuer yet. Add one, or an issuer to one, " +
+                          "under Infrastructure \u2192 Identity providers first."
+                        : "You don't have access to identity providers, so you can't choose one."}
                     </Typography>
                   </Alert>
                 )}
@@ -378,13 +403,25 @@ export const SecurityConfigSections = forwardRef<SecurityConfigHandle, SecurityC
                     value={oauthIssuers}
                     onChange={(_, v) => setOauthIssuers(v as string[])}
                     disabled={disabled || !hasIdentityProviders}
+                    getOptionLabel={issuerLabel}
+                    renderOption={(props, issuer) => (
+                      <li {...props} key={issuer}>
+                        <Stack>
+                          <Typography variant="body2">{issuerLabel(issuer)}</Typography>
+                          <Typography variant="caption" color="text.secondary">
+                            {issuer}
+                          </Typography>
+                        </Stack>
+                      </li>
+                    )}
                     renderTags={(vals, getTagProps) =>
-                      vals.map((opt, i) => (
+                      vals.map((issuer, i) => (
                         <Chip
-                          label={opt as string}
+                          label={issuerLabel(issuer)}
+                          title={issuer}
                           size="small"
                           {...getTagProps({ index: i })}
-                          key={opt as string}
+                          key={issuer}
                         />
                       ))
                     }

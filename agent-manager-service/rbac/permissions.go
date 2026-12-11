@@ -89,6 +89,14 @@ const (
 	EnvironmentDelete Permission = "environment:delete"
 )
 
+// Identity provider permissions: the OAuth2 authorization servers registered for an organization.
+const (
+	IdentityProviderCreate Permission = "identity_provider:create"
+	IdentityProviderRead   Permission = "identity_provider:read"
+	IdentityProviderUpdate Permission = "identity_provider:update"
+	IdentityProviderDelete Permission = "identity_provider:delete"
+)
+
 // Agent permissions
 const (
 	AgentCreate      Permission = "agent:create"

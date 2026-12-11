@@ -53,12 +53,14 @@ type AppParams struct {
 	OUHandleLookup middleware.OUHandleLookup
 
 	// Controllers
-	AgentController         controllers.AgentController
-	InfraResourceController controllers.InfraResourceController
-	AgentTokenController    controllers.AgentTokenController
-	EnvironmentController   controllers.EnvironmentController
-	IdentityController      controllers.IdentityController
-	EventsController        controllers.EventsController
+	AgentController            controllers.AgentController
+	InfraResourceController    controllers.InfraResourceController
+	AgentTokenController       controllers.AgentTokenController
+	EnvironmentController      controllers.EnvironmentController
+	IdentityProviderController controllers.IdentityProviderController
+	SettingsController         controllers.SettingsController
+	IdentityController         controllers.IdentityController
+	EventsController           controllers.EventsController
 	// LLMProviderTemplateController serves the LLM provider templates.
 	LLMProviderTemplateController controllers.LLMProviderTemplateController
 	// LLMProviderController serves the LLM providers.

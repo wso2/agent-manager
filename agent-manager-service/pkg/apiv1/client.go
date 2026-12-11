@@ -78,6 +78,8 @@ type APIClient struct {
 
 	IdentityGroupsAPI *IdentityGroupsAPIService
 
+	IdentityProvidersAPI *IdentityProvidersAPIService
+
 	IdentityRolesAPI *IdentityRolesAPIService
 
 	IdentityUsersAPI *IdentityUsersAPIService
@@ -99,6 +101,8 @@ type APIClient struct {
 	MCPProxyScopesAPI *MCPProxyScopesAPIService
 
 	MCPServersAPI *MCPServersAPIService
+
+	SettingsAPI *SettingsAPIService
 
 	SetupAPI *SetupAPIService
 
@@ -136,6 +140,7 @@ func NewAPIClient(cfg *Configuration) *APIClient {
 	c.GatewaysAPI = (*GatewaysAPIService)(&c.common)
 	c.HealthAPI = (*HealthAPIService)(&c.common)
 	c.IdentityGroupsAPI = (*IdentityGroupsAPIService)(&c.common)
+	c.IdentityProvidersAPI = (*IdentityProvidersAPIService)(&c.common)
 	c.IdentityRolesAPI = (*IdentityRolesAPIService)(&c.common)
 	c.IdentityUsersAPI = (*IdentityUsersAPIService)(&c.common)
 	c.LLMAPIKeysAPI = (*LLMAPIKeysAPIService)(&c.common)
@@ -147,6 +152,7 @@ func NewAPIClient(cfg *Configuration) *APIClient {
 	c.MCPProxiesAPI = (*MCPProxiesAPIService)(&c.common)
 	c.MCPProxyScopesAPI = (*MCPProxyScopesAPIService)(&c.common)
 	c.MCPServersAPI = (*MCPServersAPIService)(&c.common)
+	c.SettingsAPI = (*SettingsAPIService)(&c.common)
 	c.SetupAPI = (*SetupAPIService)(&c.common)
 	c.TelemetryAPI = (*TelemetryAPIService)(&c.common)
 

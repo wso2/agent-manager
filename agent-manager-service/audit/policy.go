@@ -215,6 +215,8 @@ var coalesceWindows = map[string]time.Duration{}
 var sensitiveReadPaths = map[string]bool{
 	// Credential material.
 	"/agents/{agentName}/identities": true,
+	// Reading a key can rotate or clear its stored registration access token.
+	"/oauth2-keys/{keyName}": true,
 
 	// Security configuration — who holds which privilege.
 	"/identities/permissions":                true,
@@ -240,6 +242,9 @@ var actionOverrides = map[string]Action{
 	"POST /llm-provider-templates/{templateId}/release": ActionManagedResourceRelease,
 	"POST /llm-providers/{providerId}/release":          ActionManagedResourceRelease,
 	"POST /mcp-servers/{mcpServerId}/release":           ActionManagedResourceRelease,
+	// Discovery is gated by identity-provider create or update, since it fills the form for either; it only
+	// reads a document and stores nothing.
+	"POST /identity-providers/discover": "identity_provider:discover",
 	// Event destinations and subscriptions are gated by the permission of
 	// the scope they belong to (events, project or agent), which says nothing
 	// about the operation.

@@ -56,11 +56,6 @@ export const generatedRouteMap =  {
           "wildPath": "/org/:orgId/monitors/*",
           "children": {}
         },
-        "tokenIdentityProviderConfigs": {
-          "path": "/org/:orgId/token-idp-configs",
-          "wildPath": "/org/:orgId/token-idp-configs/*",
-          "children": {}
-        },
         "budgets": {
           "path": "/org/:orgId/budgets",
           "wildPath": "/org/:orgId/budgets/*",
@@ -164,6 +159,28 @@ export const generatedRouteMap =  {
               "path": "/org/:orgId/subscription-plans/edit/:planId",
               "wildPath": "/org/:orgId/subscription-plans/edit/:planId/*",
               "children": {}
+            }
+          }
+        },
+        "idps": {
+          "path": "/org/:orgId/identity-providers",
+          "wildPath": "/org/:orgId/identity-providers/*",
+          "children": {
+            "add": {
+              "path": "/org/:orgId/identity-providers/add",
+              "wildPath": "/org/:orgId/identity-providers/add/*",
+              "children": {}
+            },
+            "view": {
+              "path": "/org/:orgId/identity-providers/view/:identityProviderId",
+              "wildPath": "/org/:orgId/identity-providers/view/:identityProviderId/*",
+              "children": {
+                "edit": {
+                  "path": "/org/:orgId/identity-providers/view/:identityProviderId/edit",
+                  "wildPath": "/org/:orgId/identity-providers/view/:identityProviderId/edit/*",
+                  "children": {}
+                }
+              }
             }
           }
         },
