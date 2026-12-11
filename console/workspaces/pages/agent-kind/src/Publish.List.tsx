@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Box,
   Button,
@@ -113,6 +113,10 @@ export const PublishedList: React.FC = () => {
   const [kindDisplayName, setKindDisplayName] = useState("");
   const [kindDescription, setKindDescription] = useState("");
   const [kindLabels, setKindLabels] = useState<Record<string, string>>({});
+  // A label row with an error is left out of the labels, so it blocks saving. The key
+  // remounts the labels editor when the form resets, clearing rows it never reported.
+  const [kindLabelsHaveErrors, setKindLabelsHaveErrors] = useState(false);
+  const [kindLabelsKey, setKindLabelsKey] = useState(0);
   const [createRows, setCreateRows] = useState<RuntimeConfigRow[]>([createRuntimeConfigRow()]);
 
   const { addConfirmation } = useConfirmationDialog();
@@ -132,10 +136,16 @@ export const PublishedList: React.FC = () => {
   const [editDisplayName, setEditDisplayName] = useState("");
   const [editDescription, setEditDescription] = useState("");
   const [editLabels, setEditLabels] = useState<Record<string, string>>({});
+  const [editLabelsHaveErrors, setEditLabelsHaveErrors] = useState(false);
+  const [editLabelsKey, setEditLabelsKey] = useState(0);
+  // Whether this opening of the drawer has filled the labels editor yet. Only that first
+  // fill remounts it; a background refetch must not throw away a draft in progress.
+  const editLabelsFilled = useRef(false);
 
   const { mutateAsync: updateKind, isPending: isSavingKind } = useUpdateAgentKind();
 
   const isEditKindDirty =
+    editLabelsHaveErrors ||
     editDisplayName !== (existingKind?.displayName ?? "") ||
     editDescription !== (existingKind?.description ?? "") ||
     !labelsEqual(editLabels, existingKind?.labels ?? {});
@@ -150,6 +160,7 @@ export const PublishedList: React.FC = () => {
       kindDisplayName !== (prefillSource?.displayName ?? "") ||
       kindDescription !== (prefillSource?.description ?? "") ||
       Object.keys(kindLabels).length > 0 ||
+      kindLabelsHaveErrors ||
       createRows.some((r) => r.key.trim() !== ""));
   const { allowNavigation } = useUnsavedChangesGuard(
     isCreateDirty || (isEditKindOpen && isEditKindDirty),
@@ -192,10 +203,16 @@ export const PublishedList: React.FC = () => {
       setKindDisplayName(agent.displayName ?? "");
       setKindDescription(agent.description ?? "");
     }
-    if (isEditKindOpen && existingKind) {
+    if (!isEditKindOpen) {
+      editLabelsFilled.current = false;
+    } else if (existingKind) {
       setEditDisplayName(existingKind.displayName ?? "");
       setEditDescription(existingKind.description ?? "");
       setEditLabels(existingKind.labels ?? {});
+      if (!editLabelsFilled.current) {
+        editLabelsFilled.current = true;
+        setEditLabelsKey((k) => k + 1);
+      }
     }
   }, [isCreateOpen, isEditKindOpen, existingKind, agent, hasUnpublished]);
 
@@ -219,6 +236,7 @@ export const PublishedList: React.FC = () => {
     setKindDisplayName("");
     setKindDescription("");
     setKindLabels({});
+    setKindLabelsKey((k) => k + 1);
     setCreateRows([createRuntimeConfigRow()]);
   }, []);
 
@@ -481,14 +499,14 @@ export const PublishedList: React.FC = () => {
                     value={kindDescription}
                     onChange={setKindDescription}
                   />
-                  <Form.ElementWrapper label="Labels (optional)" name="kindLabels">
-                    <LabelsEditor
-                      hideTitle
-                      description="Attach key/value labels to organize and filter kinds."
-                      value={kindLabels}
-                      onChange={setKindLabels}
-                    />
-                  </Form.ElementWrapper>
+                  <LabelsEditor
+                    key={kindLabelsKey}
+                    name="kindLabels"
+                    description="Attach key/value labels to organize and filter kinds."
+                    value={kindLabels}
+                    onChange={setKindLabels}
+                    onValidityChange={setKindLabelsHaveErrors}
+                  />
                 </Form.Stack>
               </Form.Section>
             )}
@@ -564,7 +582,9 @@ export const PublishedList: React.FC = () => {
                 variant="contained"
                 color="primary"
                 onClick={handleCreate}
-                disabled={isCreating || !versionName.trim() || !selectedBuildName}
+                disabled={
+                  isCreating || !versionName.trim() || !selectedBuildName || kindLabelsHaveErrors
+                }
               >
                 {isCreating ? "Creating..." : "Create version"}
               </Button>
@@ -601,15 +621,15 @@ export const PublishedList: React.FC = () => {
                   value={editDescription}
                   onChange={setEditDescription}
                 />
-                <Form.ElementWrapper label="Labels (optional)" name="editLabels">
-                  <LabelsEditor
-                    hideTitle
-                    description="Attach key/value labels to organize and filter kinds."
-                    value={editLabels}
-                    onChange={setEditLabels}
-                    disabled={isSavingKind}
-                  />
-                </Form.ElementWrapper>
+                <LabelsEditor
+                  key={editLabelsKey}
+                  name="editLabels"
+                  description="Attach key/value labels to organize and filter kinds."
+                  value={editLabels}
+                  onChange={setEditLabels}
+                  onValidityChange={setEditLabelsHaveErrors}
+                  disabled={isSavingKind}
+                />
               </Form.Stack>
             </Form.Section>
 
@@ -621,7 +641,7 @@ export const PublishedList: React.FC = () => {
                 variant="contained"
                 color="primary"
                 onClick={handleSaveEditKind}
-                disabled={isSavingKind || !editDisplayName.trim()}
+                disabled={isSavingKind || !editDisplayName.trim() || editLabelsHaveErrors}
               >
                 {isSavingKind ? "Saving..." : "Save changes"}
               </Button>
