@@ -784,6 +784,13 @@ func (c *openChoreoClient) EnsureReleaseAndBinding(
 	}
 	namespaceName := c.NamespaceFor(ouID)
 
+	// The environment's cell namespace exists only once the project has a
+	// ProjectReleaseBinding there; a project created outside Agent Manager may
+	// not have one yet. See PublishBuildWorkload.
+	if err := c.EnsureProjectReleaseBinding(ctx, ouID, projectName, environment); err != nil {
+		return fmt.Errorf("failed to prepare environment %q of project %q: %w", environment, projectName, err)
+	}
+
 	// Step 1: cut the release from the component's current state. The name is left to the
 	// API server to generate; the response carries it back for the binding to pin.
 	releaseResp, err := c.ocClient.GenerateReleaseWithResponse(ctx, namespaceName, componentName,

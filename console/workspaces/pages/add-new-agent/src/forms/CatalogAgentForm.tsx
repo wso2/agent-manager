@@ -40,6 +40,8 @@ interface CatalogAgentFormProps {
     value: unknown,
     fullData?: CreateAgentFormValues
   ) => string | undefined;
+  /** Whether a label row shows an error, which keeps it out of `formData.labels`. */
+  onLabelsValidityChange: (hasErrors: boolean) => void;
 }
 
 export const CatalogAgentForm = ({
@@ -48,6 +50,7 @@ export const CatalogAgentForm = ({
   errors,
   setFieldError,
   validateField,
+  onLabelsValidityChange,
 }: CatalogAgentFormProps) => {
   const { orgId, projectId } = useParams<{ orgId: string; projectId: string }>();
 
@@ -163,14 +166,12 @@ export const CatalogAgentForm = ({
           </Form.ElementWrapper>
         </Grid>
         <Grid size={{ xs: 12, md: 12, xl: 8 }}>
-          <Form.ElementWrapper label="Labels (optional)" name="labels">
-            <LabelsEditor
-              hideTitle
-              description="Attach key/value labels to organize and filter agents."
-              value={formData.labels ?? {}}
-              onChange={(labels) => handleFieldChange("labels", labels)}
-            />
-          </Form.ElementWrapper>
+          <LabelsEditor
+            description="Attach key/value labels to organize and filter agents."
+            value={formData.labels ?? {}}
+            onChange={(labels) => handleFieldChange("labels", labels)}
+            onValidityChange={onLabelsValidityChange}
+          />
         </Grid>
       </Grid>
     </Form.Stack>

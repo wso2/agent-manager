@@ -175,6 +175,9 @@ func handleCommonErrors(w http.ResponseWriter, err error, fallbackMsg string) {
 			"Source agent not found", utils.PublicReason(err), utils.ErrCodeNotFound)
 
 	// Conflict errors
+	case errors.Is(err, services.ErrGitHubAuthRequired):
+		utils.WriteErrorResponseWithReason(w, http.StatusConflict,
+			"GitHub authorization expired; reconnect GitHub and retry", "", utils.ErrCodeGitHubAuthRequired)
 	case errors.Is(err, utils.ErrAgentAlreadyExists):
 		utils.WriteErrorResponseWithReason(w, http.StatusConflict,
 			"Agent already exists", utils.PublicReason(err), utils.ErrCodeAgentAlreadyExists)

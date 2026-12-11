@@ -31,7 +31,10 @@ import {
   Typography,
 } from "@wso2/oxygen-ui";
 import { PageLayout, useFormValidation } from "@agent-management-platform/views";
-import { useUnsavedChangesGuard } from "@agent-management-platform/shared-component";
+import {
+  LABELS_HAVE_ERRORS,
+  useUnsavedChangesGuard,
+} from "@agent-management-platform/shared-component";
 import { generatePath, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useAgentWizardReturn, useTrackAgentWizardExit } from "../utils/useAgentWizardReturn";
 import { absoluteRouteMap, type AgentKindVersionResponse, OrgProjPathParams } from "@agent-management-platform/types";
@@ -175,14 +178,18 @@ export const CatalogAgentFlow: React.FC = () => {
 
   // env is reseeded from the selected version's schema, so compare it against
   // that seed rather than the empty initial list.
+  // A label row with an error is left out of formData.labels, so it blocks creating.
+  const [labelsHaveErrors, setLabelsHaveErrors] = useState(false);
   const isDirty = useMemo(
     () =>
+      labelsHaveErrors ||
       selectedVersion !== "" ||
       llmProviders.length > 0 ||
       mcpProxies.length > 0 ||
       JSON.stringify(formData) !==
         JSON.stringify({ ...initialFormData, env: catalogEnvSeed.env }),
-    [selectedVersion, llmProviders, mcpProxies, formData, initialFormData, catalogEnvSeed.env],
+    [selectedVersion, llmProviders, mcpProxies, formData, initialFormData, catalogEnvSeed.env,
+      labelsHaveErrors],
   );
   const { allowNavigation } = useUnsavedChangesGuard(isDirty);
   const { returnTo, wizardState } = useAgentWizardReturn();
@@ -240,8 +247,12 @@ export const CatalogAgentFlow: React.FC = () => {
   >({});
 
   const handleDeploy = useCallback(() => {
-    if (!validateForm(formData)) {
-      setLastSubmittedValidationErrors(errors);
+    // validateForm runs first so the schema's errors show too.
+    if (!validateForm(formData) || labelsHaveErrors) {
+      setLastSubmittedValidationErrors({
+        ...errors,
+        labels: labelsHaveErrors ? LABELS_HAVE_ERRORS : undefined,
+      });
       return;
     } else {
       setLastSubmittedValidationErrors({});
@@ -284,6 +295,7 @@ export const CatalogAgentFlow: React.FC = () => {
       },
     });
   }, [validateForm, formData, createAgent, navigate, allowNavigation, params, errors,
+    labelsHaveErrors,
     llmProviders, kindId,
     mcpProxies, effectiveVersion, initialEnvironmentName]);
 
@@ -319,6 +331,7 @@ export const CatalogAgentFlow: React.FC = () => {
           errors={errors}
           setFieldError={setFieldError}
           validateField={validateField}
+          onLabelsValidityChange={setLabelsHaveErrors}
         />
 
         {sortedVersions.length > 0 && (

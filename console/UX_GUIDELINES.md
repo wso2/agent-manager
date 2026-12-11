@@ -88,7 +88,7 @@ Use `StateNotice` (`@agent-management-platform/views`) for any state that blocks
 
 - Give a title that names the state ("Build your agent first"), one sentence of explanation, and **one** action that fixes it ("Go to Build").
 - Don't repeat the same action in two places on one page. If two cards are both empty for the same reason, only one carries the button.
-- Avoid step indicators ("1 Build, 2 Deploy, 3 Try it") in small cards; they crowd the layout.
+- Avoid step indicators ("1 Build, 2 Deploy, 3 Try it") in small cards; they crowd the layout. The exception is an order that *is* the content, such as a deployment pipeline's promotion order: number those steps.
 - Use `compact` inside cards and `contained` when the notice needs its own panel.
 - Errors say what failed and what to do next; they don't apologise.
 
