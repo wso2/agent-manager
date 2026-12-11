@@ -139,7 +139,7 @@ describe("PolicySelectorDrawer", () => {
       expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
     });
 
-    it("add mode: disables Add when the selected policy turns not_installed", () => {
+    it("add mode: disables Add when the selected policy is removed from the catalog", () => {
       const props = {
         open: true,
         onClose: vi.fn(),
@@ -152,18 +152,85 @@ describe("PolicySelectorDrawer", () => {
       fireEvent.click(screen.getByText("PII Masking"));
       expect(screen.getByRole("button", { name: "Add" })).toBeEnabled();
 
-      rerender(
-        <PolicySelectorDrawer
-          {...props}
-          catalogData={catalogOf(policy({ status: "not_installed", parameters: undefined }))}
-        />,
-      );
+      rerender(<PolicySelectorDrawer {...props} catalogData={catalogOf()} />);
       expect(screen.getByText(WARNING)).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
 
       rerender(<PolicySelectorDrawer {...props} catalogData={catalogOf(policy())} />);
       expect(screen.queryByText(WARNING)).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Add" })).toBeEnabled();
+    });
+  });
+
+  describe("not-installed policies", () => {
+    const catalogOf = (...data: ReturnType<typeof policy>[]) => ({
+      count: data.length,
+      hubAvailable: true,
+      availabilityScope: "deployed" as const,
+      availabilityKnown: true,
+      data,
+    });
+    const notInstalled = (extra = {}) =>
+      policy({ status: "not_installed", parameters: undefined, ...extra });
+
+    it("lists them as selectable, with the missing gateways only in the opened form", () => {
+      renderWithProviders(
+        <PolicySelectorDrawer
+          open
+          onClose={vi.fn()}
+          onSubmit={vi.fn()}
+          filterPolicies={(items) => items}
+          catalogData={catalogOf(
+            notInstalled({ missingOn: [{ id: "g1", name: "gw-a" }] }),
+          )}
+        />,
+      );
+      expect(screen.queryByText(/Not installed on/)).not.toBeInTheDocument();
+      const row = screen.getByRole("button", { name: /PII Masking/ });
+      expect(row).not.toHaveAttribute("aria-disabled", "true");
+      fireEvent.click(row);
+      expect(screen.getByRole("alert")).toHaveTextContent(/^Not installed on gw-a\. /);
+    });
+
+    it("adds one with no settings after warning that deploying will fail", () => {
+      const onSubmit = vi.fn();
+      renderWithProviders(
+        <PolicySelectorDrawer
+          open
+          onClose={vi.fn()}
+          onSubmit={onSubmit}
+          filterPolicies={(items) => items}
+          catalogData={catalogOf(notInstalled())}
+        />,
+      );
+      fireEvent.click(screen.getByText("PII Masking"));
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        /Not installed on this gateway\. You can add this policy, but deploying will fail/,
+      );
+      const add = screen.getByRole("button", { name: "Add" });
+      expect(add).toBeEnabled();
+      fireEvent.click(add);
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({ name: "pii-masking", status: "not_installed" }),
+        {},
+      );
+    });
+
+    it("keeps an already-added one marked added and unselectable", () => {
+      renderWithProviders(
+        <PolicySelectorDrawer
+          open
+          onClose={vi.fn()}
+          onSubmit={vi.fn()}
+          filterPolicies={(items) => items}
+          isAdded={(item) => item.name === "pii-masking"}
+          catalogData={catalogOf(notInstalled())}
+        />,
+      );
+      expect(screen.getByRole("button", { name: /PII Masking/ })).toHaveAttribute(
+        "aria-disabled",
+        "true",
+      );
     });
   });
 
@@ -179,7 +246,7 @@ describe("PolicySelectorDrawer", () => {
     const notInstalled = (extra = {}) =>
       policy({ status: "not_installed", parameters: undefined, ...extra });
 
-    it("shows the note at the top of the list and keeps not-installed rows disabled", () => {
+    it("shows the note at the top of the list and leaves not-installed rows selectable without a warning", () => {
       renderWithProviders(
         <PolicySelectorDrawer
           open
@@ -191,7 +258,11 @@ describe("PolicySelectorDrawer", () => {
       );
       expect(screen.getByText(UNKNOWN)).toBeInTheDocument();
       expect(screen.getByText("Availability not known yet")).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: /PII Masking/ })).toHaveAttribute("aria-disabled", "true");
+      expect(screen.getByRole("button", { name: /PII Masking/ })).not.toHaveAttribute(
+        "aria-disabled",
+        "true",
+      );
+      expect(screen.queryByText(/Deploying will fail/)).not.toBeInTheDocument();
     });
 
     it("edit mode: keeps Save enabled for a not-installed entry that carries a schema", () => {
