@@ -74,6 +74,11 @@ func TestReadRefusesAgentOwnedKinds(t *testing.T) {
 		"put model configs under the Agent's spec.modelConfigs")
 }
 
+func TestReadRefusesSeparateGatewayConfig(t *testing.T) {
+	wantErr(t, td("gwconfig"), "gateway-config.yaml", "LlmProviderGatewayConfig",
+		"put the gateway config under the LlmProvider's spec.gatewayConfig")
+}
+
 func TestReadScopeOwnerIsFolderProxy(t *testing.T) {
 	scopes := 0
 	for _, d := range mustRead(t, td("scope")) {

@@ -193,3 +193,28 @@ func TestDeletePrompterErrorRefuses(t *testing.T) {
 		t.Fatalf("err = %v, requests = %d", err, api.total())
 	}
 }
+
+func TestDeleteProviderKeepsGatewayConfigAndPromptsOnce(t *testing.T) {
+	routes := map[string]stub{
+		"GET /llm-providers/openai-main":    {status: 200, body: map[string]any{}},
+		"DELETE /llm-providers/openai-main": {status: 200, body: map[string]any{}},
+	}
+	opts, api, ios, out := deleteOpts(t, routes, false)
+	opts.Files = []string{writeFile(t, providerWithGatewayConfig)}
+	ios.SetTerminal(true, true, true)
+	in := ios.In.(interface{ WriteString(string) (int, error) })
+	_, _ = in.WriteString("y\n")
+	if err := runDelete(context.Background(), opts, "triage"); err != nil {
+		t.Fatal(err)
+	}
+	errOut := ios.ErrOut.(interface{ String() string }).String()
+	if !strings.Contains(errOut, "LlmProvider openai-main") || strings.Contains(errOut, "GatewayConfig") || !strings.Contains(errOut, "Delete these 1 resources?") {
+		t.Fatalf("prompt = %q", errOut)
+	}
+	if got := strings.Join(api.writes(), ","); got != "DELETE /llm-providers/openai-main" {
+		t.Fatalf("writes = %s", got)
+	}
+	if !strings.Contains(out(), "kept") {
+		t.Errorf("gateway config row should be kept: %q", out())
+	}
+}

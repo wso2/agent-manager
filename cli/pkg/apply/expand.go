@@ -22,20 +22,27 @@ import (
 )
 
 // Expand turns each Agent document's spec.settings, spec.modelConfigs,
-// spec.mcpConfigs and spec.a2a into the internal documents the per-kind
-// handlers serve, so an agent stays one document for the user. The four keys
-// are removed from the Agent body, which is all the server's agent API sees.
+// spec.mcpConfigs and spec.a2a, and each LlmProvider document's
+// spec.gatewayConfig, into the internal documents the per-kind handlers
+// serve, so an agent or provider stays one document for the user. Those keys
+// are removed from the body, which is all the server's resource API sees.
 // It runs after Resolve and before Validate, copies rather than mutates its
 // input, and reports every problem together.
 func Expand(docs []Doc) ([]Doc, error) {
 	var out []Doc
 	var errs []error
 	for _, d := range docs {
-		if d.Kind != KindAgent {
+		var expanded []Doc
+		var err error
+		switch d.Kind {
+		case KindAgent:
+			expanded, err = expandAgent(d)
+		case KindLlmProvider:
+			expanded, err = expandProvider(d)
+		default:
 			out = append(out, d)
 			continue
 		}
-		expanded, err := expandAgent(d)
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -111,6 +118,43 @@ func expandAgent(d Doc) ([]Doc, error) {
 		out = append(out, child(KindAgentA2A, d.Name, map[string]any{"spec": deepCopy(v)}))
 	}
 	return out, nil
+}
+
+// expandProvider moves spec.gatewayConfig out of an LlmProvider into its own
+// internal document, because the server serves it from a separate route.
+// Absent leaves the provider's gateway settings alone; null or a non-mapping
+// is refused so a typo cannot silently skip or wipe them.
+func expandProvider(d Doc) ([]Doc, error) {
+	spec, _ := d.Body["spec"].(map[string]any)
+	raw, ok := spec["gatewayConfig"]
+	if !ok {
+		return []Doc{d}, nil
+	}
+	if raw == nil {
+		return nil, fmt.Errorf("%s: LlmProvider %q: spec.gatewayConfig is empty (null); give its settings, or leave the key out", d.File, d.Name)
+	}
+	cfg, ok := raw.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("%s: LlmProvider %q: spec.gatewayConfig must be a mapping", d.File, d.Name)
+	}
+	strippedSpec := make(map[string]any, len(spec))
+	for k, v := range spec {
+		if k != "gatewayConfig" {
+			strippedSpec[k] = v
+		}
+	}
+	stripped := d
+	stripped.Body = make(map[string]any, len(d.Body))
+	for k, v := range d.Body {
+		stripped.Body[k] = v
+	}
+	stripped.Body["spec"] = strippedSpec
+	gc := Doc{Kind: KindLlmProviderGatewayConfig, Name: d.Name, Project: d.Project, File: d.File, Index: d.Index,
+		Body: map[string]any{
+			"apiVersion": APIVersion, "kind": KindLlmProviderGatewayConfig,
+			"metadata": map[string]any{"name": d.Name}, "spec": deepCopy(cfg),
+		}}
+	return []Doc{stripped, gc}, nil
 }
 
 // deepCopy copies nested maps and lists so expanded bodies never alias the

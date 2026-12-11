@@ -67,7 +67,7 @@ func newAPI(t *testing.T, routes map[string]stub) (func(context.Context) (*amsvc
 		f.bodies[key] = string(raw)
 		f.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
-		if r.Method != http.MethodPost && r.URL.Query().Get("project") != "triage" {
+		if strings.HasPrefix(r.URL.Path, "/agents") && r.Method != http.MethodPost && r.URL.Query().Get("project") != "triage" {
 			w.WriteHeader(http.StatusBadRequest)
 			_ = json.NewEncoder(w).Encode(map[string]any{"code": "NO_PROJECT", "message": "missing project"})
 			return
@@ -458,5 +458,57 @@ func TestApplyFailureDoesNotEchoSecretsFromAnyHandler(t *testing.T) {
 		if !strings.Contains(out()+errOut(), "invalid description") {
 			t.Fatalf("json=%v: message lost: out=%q err=%q", asJSON, out(), errOut())
 		}
+	}
+}
+
+const providerWithGatewayConfig = `apiVersion: ai-control-plane.choreolabs.com/v1
+kind: LlmProvider
+metadata:
+  name: openai-main
+spec:
+  displayName: OpenAI main
+  template: openai
+  upstream:
+    main:
+      url: https://api.openai.com
+      auth:
+        type: api-key
+        header: Authorization
+        value: sk-test
+  gatewayConfig:
+    context: /openai
+    gateways: [default]
+`
+
+func TestApplyProviderWithGatewayConfig(t *testing.T) {
+	client, api := newAPI(t, map[string]stub{
+		"GET /llm-providers/openai-main":                notFound,
+		"POST /llm-providers":                           {status: 201, body: map[string]any{}},
+		"GET /llm-providers/openai-main/gateway-config": notFound,
+		"PUT /llm-providers/openai-main/gateway-config": {status: 200, body: map[string]any{"context": "/openai", "gateways": []any{"default"}}},
+	})
+	opts, _, _, _ := testOpts(t, client, writeFile(t, providerWithGatewayConfig))
+	if err := runApply(context.Background(), opts, "triage"); err != nil {
+		t.Fatalf("runApply: %v", err)
+	}
+	if got := strings.Join(api.writes(), ","); got != "POST /llm-providers,PUT /llm-providers/openai-main/gateway-config" {
+		t.Fatalf("writes = %s", got)
+	}
+	if strings.Contains(api.bodies["POST /llm-providers"], "gatewayConfig") {
+		t.Errorf("provider body carries gatewayConfig: %s", api.bodies["POST /llm-providers"])
+	}
+	put := api.bodies["PUT /llm-providers/openai-main/gateway-config"]
+	if !strings.Contains(put, `"context":"/openai"`) || !strings.Contains(put, "default") {
+		t.Errorf("gateway-config body = %s", put)
+	}
+}
+
+func TestApplyRefusesSeparateGatewayConfigFile(t *testing.T) {
+	client, api := newAPI(t, nil)
+	opts, _, _, _ := testOpts(t, client, writeFile(t, "apiVersion: ai-control-plane.choreolabs.com/v1\nkind: LlmProviderGatewayConfig\nmetadata:\n  name: openai-main\nspec:\n  context: /x\n"))
+	err := runApply(context.Background(), opts, "triage")
+	var ce clierr.CLIError
+	if !errors.As(err, &ce) || ce.Code != clierr.Validation || !strings.Contains(err.Error(), "spec.gatewayConfig") || api.total() != 0 {
+		t.Fatalf("err = %v, requests = %d", err, api.total())
 	}
 }

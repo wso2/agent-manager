@@ -65,6 +65,7 @@ func NewApplyCmd(f *cmdutil.Factory) *cobra.Command {
 		Long: "Create or update resources from amp-2.x documents.\n\n" +
 			"Documents are applied in dependency order. Secrets may be referenced as ${env:CHOREO_AM_NAME} " +
 			"or ${file:path}; API keys the server returns on create are printed once.\n\n" +
+			"An Agent's gateway parts go in its spec (settings, modelConfigs, mcpConfigs, a2a) and an LlmProvider's in spec.gatewayConfig.\n\n" +
 			"With --json the data holds rows and keys, plus \"failed\": true when any document failed; the exit status is then non-zero.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {

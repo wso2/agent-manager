@@ -114,7 +114,23 @@ func readFile(path string) ([]Doc, error) {
 			Body: body, File: path, Index: i,
 		})
 	}
-	return docs, refuseAgentOwned(path, docs)
+	if err := refuseAgentOwned(path, docs); err != nil {
+		return docs, err
+	}
+	return docs, refuseProviderGatewayConfig(path, docs)
+}
+
+// refuseProviderGatewayConfig rejects a provider's gateway config written as
+// its own file: an LLM provider is one LlmProvider document whose gateway
+// config lives in its spec.
+func refuseProviderGatewayConfig(path string, docs []Doc) error {
+	for _, d := range docs {
+		if d.Kind == KindLlmProviderGatewayConfig {
+			return fmt.Errorf("%s: %s %q cannot be a separate document; put the gateway config under the LlmProvider's spec.gatewayConfig",
+				path, d.Kind, d.Name)
+		}
+	}
+	return nil
 }
 
 // extensionKeys maps each agent-owned kind to the Agent spec key that

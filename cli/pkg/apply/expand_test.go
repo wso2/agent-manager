@@ -168,7 +168,7 @@ func TestExpandLeavesExtensionsAlone(t *testing.T) {
 }
 
 func TestExpandPassesThroughOtherDocs(t *testing.T) {
-	plain := Doc{Kind: KindLlmProvider, Name: "p", File: "/a/p.yaml"}
+	plain := Doc{Kind: KindMcpServer, Name: "p", File: "/a/p.yaml"}
 	out, err := Expand([]Doc{plain, agentDoc(nil)})
 	if err != nil || len(out) != 2 || out[0].Name != "p" || out[1].Kind != KindAgent {
 		t.Fatalf("got %+v, %v", out, err)
@@ -178,6 +178,76 @@ func TestExpandPassesThroughOtherDocs(t *testing.T) {
 func TestExpandNullListIsAnError(t *testing.T) {
 	_, err := Expand([]Doc{agentDoc(gw(map[string]any{"modelConfigs": nil}))})
 	if err == nil || !strings.Contains(err.Error(), "/a/bot.yaml") || !strings.Contains(err.Error(), "modelConfigs") || !strings.Contains(err.Error(), "null") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func providerDoc(spec map[string]any) Doc {
+	return Doc{
+		Kind: KindLlmProvider, Name: "openai-main", File: "/a/openai.yaml", Index: 2,
+		Body: map[string]any{"apiVersion": APIVersion, "kind": KindLlmProvider,
+			"metadata": map[string]any{"name": "openai-main"}, "spec": spec},
+	}
+}
+
+func TestExpandProviderGatewayConfig(t *testing.T) {
+	gc := map[string]any{"context": "/openai", "gateways": []any{"default"}}
+	in := providerDoc(map[string]any{"template": "openai", "gatewayConfig": gc})
+	out, err := Expand([]Doc{in})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out) != 2 || out[0].Kind != KindLlmProvider || out[1].Kind != KindLlmProviderGatewayConfig {
+		t.Fatalf("got %+v", out)
+	}
+	if _, ok := out[0].Body["spec"].(map[string]any)["gatewayConfig"]; ok {
+		t.Error("expanded provider still has gatewayConfig")
+	}
+	if out[0].Body["spec"].(map[string]any)["template"] != "openai" {
+		t.Error("expanded provider lost its other spec fields")
+	}
+	if _, ok := in.Body["spec"].(map[string]any)["gatewayConfig"]; !ok {
+		t.Error("input Doc was mutated")
+	}
+	c := out[1]
+	if c.Name != "openai-main" || c.File != "/a/openai.yaml" || c.Index != 2 {
+		t.Errorf("config doc placement: %+v", c)
+	}
+	want := map[string]any{"apiVersion": APIVersion, "kind": KindLlmProviderGatewayConfig,
+		"metadata": map[string]any{"name": "openai-main"}, "spec": gc}
+	if !reflect.DeepEqual(c.Body, want) {
+		t.Errorf("body = %+v", c.Body)
+	}
+	// The config must not alias the input.
+	c.Body["spec"].(map[string]any)["context"] = "/changed"
+	if gc["context"] != "/openai" {
+		t.Error("config doc aliases the input")
+	}
+}
+
+func TestExpandProviderWithoutGatewayConfig(t *testing.T) {
+	out, err := Expand([]Doc{providerDoc(map[string]any{"template": "openai"})})
+	if err != nil || len(out) != 1 || out[0].Kind != KindLlmProvider {
+		t.Fatalf("got %+v, %v", out, err)
+	}
+}
+
+func TestExpandProviderGatewayConfigErrors(t *testing.T) {
+	for name, v := range map[string]any{"null": nil, "list": []any{"x"}, "string": "x"} {
+		_, err := Expand([]Doc{providerDoc(map[string]any{"gatewayConfig": v})})
+		if err == nil || !strings.Contains(err.Error(), "/a/openai.yaml") || !strings.Contains(err.Error(), "spec.gatewayConfig") {
+			t.Errorf("%s: got %v", name, err)
+		}
+	}
+	_, err := Expand([]Doc{providerDoc(map[string]any{"gatewayConfig": nil})})
+	if !strings.Contains(err.Error(), "null") {
+		t.Errorf("null error should say null: %v", err)
+	}
+}
+
+func TestExpandAgentListMustBeList(t *testing.T) {
+	_, err := Expand([]Doc{agentDoc(gw(map[string]any{"mcpConfigs": "x"}))})
+	if err == nil || !strings.Contains(err.Error(), "must be a list") {
 		t.Fatalf("got %v", err)
 	}
 }

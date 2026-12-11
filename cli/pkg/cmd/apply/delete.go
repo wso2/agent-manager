@@ -79,16 +79,16 @@ func NewDeleteCmd(f *cmdutil.Factory) *cobra.Command {
 
 // anyValue answers every ${env:} lookup, because deleting never sends a
 // document's body, so an unset secret must not block removing the resource.
-// userFacing are the kinds a user writes. The documents an Agent expands into
-// (its configs, settings and config sets) are internal, and a config set is
-// only ever kept, so listing them would overstate what the prompt deletes.
+// userFacing are the kinds a user writes. The documents an Agent or provider
+// expands into (configs, settings, config sets, gateway config) are internal,
+// and some are only ever kept, so listing them would overstate what the
+// prompt deletes.
 var userFacing = map[string]bool{
-	applypkg.KindAgent:                    true,
-	applypkg.KindLlmProvider:              true,
-	applypkg.KindLlmProviderGatewayConfig: true,
-	applypkg.KindMcpServer:                true,
-	applypkg.KindMcpProxy:                 true,
-	applypkg.KindMcpProxyScope:            true,
+	applypkg.KindAgent:         true,
+	applypkg.KindLlmProvider:   true,
+	applypkg.KindMcpServer:     true,
+	applypkg.KindMcpProxy:      true,
+	applypkg.KindMcpProxyScope: true,
 }
 
 func runDelete(ctx context.Context, opts *DeleteOptions, defaultProject string) error {
@@ -108,12 +108,17 @@ func runDelete(ctx context.Context, opts *DeleteOptions, defaultProject string) 
 			shown++
 			fmt.Fprintf(opts.IO.ErrOut, "  %s %s\n", d.Kind, d.Name)
 		}
-		ok, err := opts.Prompter.Confirm(fmt.Sprintf("Delete these %d resources?", shown))
-		if err != nil {
-			return render.Error(opts.IO, opts.Scope, clierr.Newf(clierr.ConfirmationRequired, "%v", err))
-		}
-		if !ok {
-			return render.Error(opts.IO, opts.Scope, clierr.New(clierr.ConfirmationRequired, "deletion cancelled"))
+		// Read refuses internal kinds, so every file yields a user-facing
+		// document and shown is never 0 today. If that changes, nothing the
+		// user can see is deleted, so there is nothing to confirm.
+		if shown > 0 {
+			ok, err := opts.Prompter.Confirm(fmt.Sprintf("Delete these %d resources?", shown))
+			if err != nil {
+				return render.Error(opts.IO, opts.Scope, clierr.Newf(clierr.ConfirmationRequired, "%v", err))
+			}
+			if !ok {
+				return render.Error(opts.IO, opts.Scope, clierr.New(clierr.ConfirmationRequired, "deletion cancelled"))
+			}
 		}
 	}
 	client, err := opts.Client(ctx)

@@ -41,9 +41,11 @@ const (
 	// KindAgentModelConfigSet and KindAgentMcpConfigSet are internal kinds made
 	// by Expand: they carry the full list of config names an Agent document
 	// declares, so apply can delete configs the document no longer lists.
-	KindAgentModelConfigSet      = "AgentModelConfigSet"
-	KindAgentMcpConfigSet        = "AgentMcpConfigSet"
-	KindLlmProvider              = "LlmProvider"
+	KindAgentModelConfigSet = "AgentModelConfigSet"
+	KindAgentMcpConfigSet   = "AgentMcpConfigSet"
+	KindLlmProvider         = "LlmProvider"
+	// KindLlmProviderGatewayConfig is internal, made by Expand from an
+	// LlmProvider's spec.gatewayConfig; a file may not contain it.
 	KindLlmProviderGatewayConfig = "LlmProviderGatewayConfig"
 	KindMcpServer                = "McpServer"
 	KindMcpProxy                 = "McpProxy"
