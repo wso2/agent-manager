@@ -60,7 +60,8 @@ export const aiObservabilityModule: UIModuleManifest = {
           "docker compose run --rm --entrypoint cat observability-init /out/store/setup.sql > observability-setup.sql",
           "clickhouse-client --host clickhouse.example.com --secure --user <admin> --ask-password " +
             "--multiquery < observability-setup.sql",
-          "docker compose up -d --wait --remove-orphans",
+          "docker compose down",
+          "docker compose up -d --wait",
         ].join("\n"),
       },
     ],

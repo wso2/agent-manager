@@ -38,8 +38,9 @@ const orgNav = absoluteRouteMap.children.org.children;
 const agentNav = orgNav.projects.children.agents.children;
 
 /**
- * Settings is shown only when an identity provider holds the users, groups and
- * roles, and then only if RBAC grants access to at least one of them.
+ * Settings (its menu item and its pages) is there only when an identity
+ * provider holds the users, groups and roles, and then only if RBAC grants
+ * access to at least one of them.
  */
 const useSettingsNav = () => {
   const { hasAccess } = useFeatureManagement();
@@ -75,6 +76,9 @@ export const settingsPlugin: PluginManifest = {
       id: "settings-page",
       level: "org",
       path: orgNav.settings.path + "/*",
+      // Its users, groups and roles pages, by URL too, only with an identity
+      // provider to hold them.
+      useActivation: useSettingsNav,
       load: () =>
         import("./index").then((m) => ({
           default: m.metaData.levels!.organization as ComponentType,
