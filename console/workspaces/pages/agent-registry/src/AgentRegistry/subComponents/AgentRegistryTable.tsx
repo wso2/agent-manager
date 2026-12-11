@@ -39,7 +39,7 @@ import type {
   AgentRegistryEntry,
   AgentRegistryManagement,
 } from "@agent-management-platform/types";
-import { lastDeployedAt } from "../agentRegistryFilters";
+import { isDeployedByAgentManager, lastDeployedAt, NOT_APPLICABLE } from "../agentRegistryFilters";
 import { agentTypeText, shadowSourceText, useOpenAgent } from "./agentRow";
 import { UnknownOwnerLabel } from "./UnknownOwnerLabel";
 import { deleteAgentConfirmation } from "../../UnmanagedAgent/deleteConfirmation";
@@ -93,8 +93,8 @@ function TimeText({ value, empty }: { value: string | null | undefined; empty: s
   );
 }
 
-/** Managed agents: name, project, owner (the creator), and when it was last deployed (or, for
- * external agents, when it became managed). */
+/** Managed agents: name, project, owner (the creator), and when it was last deployed (N/A for
+ * external agents, which Agent Manager never deploys). */
 function ManagedRows({ orgId, agents }: { orgId: string; agents: AgentRegistryEntry[] }) {
   const openAgent = useOpenAgent(orgId);
   return (
@@ -130,15 +130,11 @@ function ManagedRows({ orgId, agents }: { orgId: string; agents: AgentRegistryEn
               </Typography>
             </ListingTable.Cell>
             <ListingTable.Cell align="right">
-              {/* External agents are never deployed by Agent Manager, so the cell says
-                  when they became managed instead, with its own caption. */}
-              {agent.hosting === "external" ? (
-                <Typography variant="body2" color="text.secondary" noWrap>
-                  Managed since {formatRelativeTime(agent.createdAt)}
-                </Typography>
-              ) : (
-                <TimeText value={lastDeployedAt(agent)} empty="Never" />
-              )}
+              {/* External agents are never deployed by Agent Manager. */}
+              <TimeText
+                value={lastDeployedAt(agent)}
+                empty={isDeployedByAgentManager(agent) ? "Never" : NOT_APPLICABLE}
+              />
             </ListingTable.Cell>
           </ListingTable.Row>
         ))}
@@ -208,7 +204,7 @@ function UnmanagedRows({
           <ListingTable.Cell>Agent</ListingTable.Cell>
           <ListingTable.Cell>Source</ListingTable.Cell>
           <ListingTable.Cell>Connector</ListingTable.Cell>
-          <ListingTable.Cell align="right">Last seen</ListingTable.Cell>
+          <ListingTable.Cell align="right">Last scanned</ListingTable.Cell>
           {canDelete && <ListingTable.Cell align="right" aria-label="Actions" />}
         </ListingTable.Row>
       </ListingTable.Head>

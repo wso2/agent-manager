@@ -34,6 +34,7 @@ import {
   SidebarHeading,
   TimeAgo,
 } from "../AgentPage/AgentPageParts";
+import { isDeployedByAgentManager, NOT_APPLICABLE } from "../AgentRegistry/agentRegistryFilters";
 import { agentTypeText } from "../AgentRegistry/subComponents/agentRow";
 import { DeploymentStatusChip } from "../AgentRegistry/subComponents/DeploymentStatusChip";
 import { UnknownOwnerLabel } from "../AgentRegistry/subComponents/UnknownOwnerLabel";
@@ -111,12 +112,12 @@ function Sidebar({
               <DeploymentStatusChip status={env.deploymentStatus} />
             </Property>
             <Property label="Last deployed">
-              {env.lastDeployedAt ? (
+              {/* External agents are never deployed by Agent Manager. */}
+              {isDeployedByAgentManager(agent) && env.lastDeployedAt ? (
                 <TimeAgo iso={env.lastDeployedAt} />
               ) : (
-                // External agents are never deployed by Agent Manager.
                 <Typography variant="body2" color="text.secondary" component="span">
-                  {agent.hosting === "external" ? "Not deployed by Agent Manager" : "Never"}
+                  {isDeployedByAgentManager(agent) ? "Never" : NOT_APPLICABLE}
                 </Typography>
               )}
             </Property>

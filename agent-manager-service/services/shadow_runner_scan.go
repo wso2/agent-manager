@@ -208,6 +208,13 @@ func (s *shadowAgentService) CreateRunnerScan(
 		return nil, fmt.Errorf("%w: only source code repository connections (GitHub) have a scan command",
 			utils.ErrInvalidInput)
 	}
+	if sa.SelfHostedGitHub(c.Config) {
+		// Saved with a self-hosted server's URL before they were removed: the
+		// command would scan another account on github.com, so none is issued.
+		return nil, fmt.Errorf("%w: self-hosted GitHub servers (GitHub Enterprise Server and GHE.com) are no longer "+
+			"supported. Edit and save the source to scan the organization on github.com, or delete it",
+			utils.ErrInvalidInput)
+	}
 	if !s.runner.Enabled || s.runner.Issuer == nil || s.runner.AMPURL == "" || s.runner.Image == "" {
 		err := utils.ErrShadowScanCommandUnavailable
 		if s.runner.unavailable != "" {

@@ -453,7 +453,6 @@ func TestScanAssumeRole(t *testing.T) {
 	h := newHarness(t)
 	conn := h.conn()
 	conn.Config.RoleARN = "arn:aws:iam::123456789012:role/AmpShadowDiscovery"
-	conn.Config.ExternalID = "ext-123"
 	res := h.scan(t, conn)
 	assert.Equal(t, models.ShadowCallOK, call(res, callListRuntimes).Outcome)
 	ar := h.fake.requests("AssumeRole")
@@ -463,7 +462,8 @@ func TestScanAssumeRole(t *testing.T) {
 	assert.Equal(t, "AssumeRole", form.Get("Action"))
 	assert.Equal(t, "2011-06-15", form.Get("Version"))
 	assert.Equal(t, conn.Config.RoleARN, form.Get("RoleArn"))
-	assert.Equal(t, "ext-123", form.Get("ExternalId"))
+	// No external ID is sent: the form no longer collects one.
+	assert.False(t, form.Has("ExternalId"))
 	assert.Equal(t, "wso2-agent-manager-shadow-discovery", form.Get("RoleSessionName"))
 	assert.Contains(t, ar[0].header.Get("Content-Type"), "application/x-www-form-urlencoded")
 	assert.Contains(t, ar[0].header.Get("Authorization"), "Credential="+testKeyID+"/")

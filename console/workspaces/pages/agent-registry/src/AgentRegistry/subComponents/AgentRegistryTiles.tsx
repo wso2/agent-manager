@@ -21,7 +21,7 @@ import { Box, ListingCard, Stack, TablePagination, Typography } from "@wso2/oxyg
 import { Bot } from "@wso2/oxygen-ui-icons-react";
 import { formatRelativeTime } from "@agent-management-platform/shared-component";
 import type { AgentRegistryEntry } from "@agent-management-platform/types";
-import { lastDeployedAt } from "../agentRegistryFilters";
+import { isDeployedByAgentManager, lastDeployedAt, NOT_APPLICABLE } from "../agentRegistryFilters";
 import { agentTypeText, shadowSourceText, useOpenAgent } from "./agentRow";
 import { UnknownOwnerLabel } from "./UnknownOwnerLabel";
 
@@ -54,7 +54,6 @@ function TileLines({ first, second }: { first: React.ReactNode; second: string }
 function ManagedTile({ orgId, agent }: { orgId: string; agent: AgentRegistryEntry }) {
   const openAgent = useOpenAgent(orgId);
   const deployedAt = lastDeployedAt(agent);
-  const external = agent.hosting === "external";
   return (
     <ListingCard
       title={agent.displayName}
@@ -70,16 +69,16 @@ function ManagedTile({ orgId, agent }: { orgId: string; agent: AgentRegistryEntr
         />
       }
       icon={<Bot size={20} />}
-      // External agents are never deployed by Agent Manager, so show when they became managed.
-      updatedLabel={external ? "Managed since" : "Last deployed"}
+      updatedLabel="Last deployed"
+      // External agents are never deployed by Agent Manager.
       updatedTime={
-        external
-          ? formatRelativeTime(agent.createdAt)
-          : deployedAt
-            ? formatRelativeTime(deployedAt)
-            : "never"
+        deployedAt
+          ? formatRelativeTime(deployedAt)
+          : isDeployedByAgentManager(agent)
+            ? "never"
+            : NOT_APPLICABLE
       }
-      updatedDateTime={external ? agent.createdAt : (deployedAt ?? undefined)}
+      updatedDateTime={deployedAt ?? undefined}
       onClick={() => openAgent(agent)}
     />
   );
@@ -101,7 +100,7 @@ function UnmanagedTile({ orgId, agent }: { orgId: string; agent: AgentRegistryEn
         ) : undefined
       }
       icon={<Bot size={20} />}
-      updatedLabel="Last seen"
+      updatedLabel="Last scanned"
       updatedTime={discovery ? formatRelativeTime(discovery.lastSeenAt) : "—"}
       updatedDateTime={discovery?.lastSeenAt}
       onClick={() => openAgent(agent)}

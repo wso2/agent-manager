@@ -85,6 +85,12 @@ export interface ShadowFieldSpec {
   required: boolean;
   placeholder?: string;
   help?: string;
+  /**
+   * Docs site path of the guide section that says where to find the value and
+   * the permissions it needs, such as "/guides/shadow-agent-discovery/#openai";
+   * append it to docsUrl.
+   */
+  docsPath?: string;
   defaultBool?: boolean;
   option?: string;
   /** Optional but recommended. */
@@ -210,6 +216,21 @@ export interface ShadowConnectionRequest {
   endpoints?: Record<string, string>;
   settings: Record<string, ShadowSettingValue>;
   /** On update: optional secret fields whose stored value is removed. */
+  removeSecrets?: string[];
+}
+
+/**
+ * A connection form to test before it is saved: a new connection, or the
+ * unsaved changes to a saved one (connectionId), whose stored secrets fill the
+ * empty secret fields. Nothing is stored.
+ */
+export interface ShadowConnectionTestRequest {
+  connectionId?: string;
+  name?: string;
+  provider: ShadowProvider;
+  endpoints?: Record<string, string>;
+  settings: Record<string, ShadowSettingValue>;
+  /** With connectionId: optional secret fields whose stored value is not used. */
   removeSecrets?: string[];
 }
 
