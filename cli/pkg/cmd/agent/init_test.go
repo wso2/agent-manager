@@ -18,7 +18,9 @@ package agent
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/wso2/agent-manager/cli/pkg/apply"
@@ -80,6 +82,25 @@ func TestRunInit_NameRules(t *testing.T) {
 		err := runInit(&InitOptions{IO: io, Name: c.name, Project: c.project, Dir: dir, LlmProviders: c.llm, McpProxies: c.proxy})
 		if (err == nil) != c.ok {
 			t.Errorf("%+v: err = %v", c, err)
+		}
+	}
+}
+
+func TestRunInit_RefusesRepeatedBindings(t *testing.T) {
+	for _, o := range []InitOptions{
+		{LlmProviders: []string{"openai-main", "openai-main"}},
+		{McpProxies: []string{"github-mcp", "other", "github-mcp"}},
+	} {
+		io, _, _, _ := iostreams.Test()
+		dir := filepath.Join(t.TempDir(), "bot")
+		o.IO, o.Name, o.Project, o.Dir = io, "bot", "support", dir
+		err := runInit(&o)
+		var ce clierr.CLIError
+		if !errors.As(err, &ce) || ce.Code != clierr.Validation || !strings.Contains(ce.Message, "more than once") {
+			t.Fatalf("err = %v", err)
+		}
+		if _, serr := os.Stat(dir); serr == nil {
+			t.Error("the folder was created")
 		}
 	}
 }

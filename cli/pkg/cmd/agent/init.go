@@ -86,5 +86,24 @@ func runInit(o *InitOptions) error {
 			return render.Error(o.IO, o.Scope, err)
 		}
 	}
+	// A handle given twice would write two configs with one name, which
+	// apply refuses as duplicates.
+	for flag, list := range map[string][]string{"--llm-provider": o.LlmProviders, "--mcp-proxy": o.McpProxies} {
+		if dup := firstRepeat(list); dup != "" {
+			return render.Error(o.IO, o.Scope, clierr.Newf(clierr.Validation, "%s %q is given more than once", flag, dup))
+		}
+	}
 	return cmdutil.RunInit(o.IO, o.Scope, o.Name, o.Dir, scaffold.Agent(o.Name, o.Project, o.LlmProviders, o.McpProxies))
+}
+
+// firstRepeat returns the first value that occurs twice in list, or "".
+func firstRepeat(list []string) string {
+	seen := map[string]bool{}
+	for _, v := range list {
+		if seen[v] {
+			return v
+		}
+		seen[v] = true
+	}
+	return ""
 }
