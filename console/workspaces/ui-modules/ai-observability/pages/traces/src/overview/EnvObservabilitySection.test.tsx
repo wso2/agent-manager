@@ -31,7 +31,12 @@ vi.mock("@agent-management-platform/shared-component", () => ({
   DonutIcon: () => null,
   getDonutColorForPercent: () => "success",
   useAgentSetupState: vi.fn(() => ({ status: "done", isA2A: false })),
-  SectionHeader: ({ title }: { title: string }) => <h2>{title}</h2>,
+  SectionHeader: ({ title, viewAllHref }: { title?: string; viewAllHref?: string }) => (
+    <div>
+      {title && <h2>{title}</h2>}
+      {viewAllHref && <a href={viewAllHref}>View all</a>}
+    </div>
+  ),
 }));
 vi.mock("@wso2/oxygen-ui-charts-react", () => ({ AreaChart: () => null }));
 
@@ -83,7 +88,7 @@ describe("EnvObservabilitySection success rate", () => {
 });
 
 describe("EnvObservabilitySection without traces", () => {
-  it("waits for the first request instead of showing empty metrics", () => {
+  it("says the last 24 hours are empty instead of showing empty metrics", () => {
     vi.mocked(useTraceList).mockReturnValue({
       traceList: { traces: [], totalCount: 0 },
       isLoading: false,
@@ -93,8 +98,24 @@ describe("EnvObservabilitySection without traces", () => {
         <EnvObservabilitySection orgId="o" projectId="p" agentId="a" envId="dev" external />
       </ThemeProvider>,
     );
-    expect(screen.getByText("Waiting for the first request")).toBeInTheDocument();
+    expect(screen.getByText("No traces in the last 24 hours")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "View all" })).toBeInTheDocument();
     expect(screen.queryByText("Success rate")).not.toBeInTheDocument();
+  });
+
+  it("shows a load error, not an empty window, when the traces fail to load", () => {
+    vi.mocked(useTraceList).mockReturnValue({
+      traceList: undefined,
+      isLoading: false,
+      isError: true,
+    } as unknown as ReturnType<typeof useTraceList>);
+    render(
+      <ThemeProvider theme={createTheme()}>
+        <EnvObservabilitySection orgId="o" projectId="p" agentId="a" envId="dev" external />
+      </ThemeProvider>,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn't load traces");
+    expect(screen.queryByText("No traces in the last 24 hours")).not.toBeInTheDocument();
   });
 
   it("shows nothing while the agent's setup checklist is up", () => {

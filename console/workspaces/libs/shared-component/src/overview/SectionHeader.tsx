@@ -31,7 +31,8 @@ export const UppercaseCaptionLabel: React.FC<UppercaseCaptionLabelProps> = ({ ch
     variant="caption"
     color="text.secondary"
     fontWeight={600}
-    sx={{ textTransform: "uppercase", letterSpacing: "0.05em", ...sx }}
+    // An sx array, not a spread, so callback and array forms of sx reach Typography too.
+    sx={[{ textTransform: "uppercase", letterSpacing: "0.05em" }, ...(Array.isArray(sx) ? sx : [sx])]}
   >
     {children}
   </Typography>
