@@ -169,14 +169,14 @@ export interface AgentModelConfigListResponse {
 export type AgentConfigKind = "AgentModelConfig" | "AgentMcpConfig";
 
 /**
- * Spec of a config document. A model config binds a provider (providerName) or
- * a Model (modelName + endpointName); an MCP one binds proxyName.
+ * Spec of a config document. A model config binds a provider (provider) or
+ * a Model (model + endpoint); an MCP one binds proxyName.
  */
 export interface AgentConfigSpec {
   description?: string;
-  providerName?: string;
-  modelName?: string;
-  endpointName?: string;
+  provider?: string;
+  model?: string;
+  endpoint?: string;
   proxyName?: string;
   configuration?: EnvProviderConfiguration;
   environmentVariables?: EnvironmentVariableConfig[];

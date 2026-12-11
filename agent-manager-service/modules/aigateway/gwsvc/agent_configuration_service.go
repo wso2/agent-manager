@@ -2577,7 +2577,7 @@ func (s *agentConfigurationService) Update(ctx context.Context, configUUID uuid.
 	// An LLM provider configuration can't become a Model one: they are backed by different resources.
 	for envName, m := range req.EnvMappings {
 		if m.ModelID != "" {
-			return nil, fmt.Errorf("%w: environment %s: this configuration binds an LLM provider; to bind a Model, delete it and create a new configuration with spec.modelName", httpx.ErrInvalidInput, envName)
+			return nil, fmt.Errorf("%w: environment %s: this configuration binds an LLM provider; to bind a Model, delete it and create a new configuration with spec.model", httpx.ErrInvalidInput, envName)
 		}
 	}
 

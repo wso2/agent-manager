@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -126,11 +127,13 @@ func (s *ModelDeploymentService) placementGateway(ref string) (*gwmodels.Gateway
 }
 
 // checkGateways validates a requested placement before anything changes: every gateway must exist in the org and
-// be egress-capable, and the artifact keeps one gateway per environment (the same rule LLM providers follow).
-func (s *ModelDeploymentService) checkGateways(ouID string, requested []string) ([]*gwmodels.Gateway, error) {
+// be egress-capable, and the artifact keeps one gateway per environment. As for LLM providers, the gateway is fixed
+// while the artifact is placed in that environment: current (where it is placed now) counts, so moving it to
+// another gateway of the same environment takes an undeploy first.
+func (s *ModelDeploymentService) checkGateways(ouID string, requested, current []string) ([]*gwmodels.Gateway, error) {
 	out := make([]*gwmodels.Gateway, 0, len(requested))
 	seen := map[string]bool{}
-	var accepted []string
+	accepted := append([]string{}, current...)
 	for _, ref := range requested {
 		if seen[ref] {
 			continue
@@ -144,12 +147,47 @@ func (s *ModelDeploymentService) checkGateways(ouID string, requested []string) 
 			return nil, fmt.Errorf("%w: %s", gwerr.ErrGatewayNotFound, ref)
 		}
 		if err := validateEgressPlacement(s.gatewayRepo, gateway, accepted); err != nil {
+			if held := s.sameEnvironmentGateway(gateway, current); held != "" {
+				err = refinedError{kind: errPlacementFixed, msg: fmt.Sprintf(
+					"already deployed on gateway %s, in the same environment as gateway %s; "+
+						"undeploy it from %s first, then deploy it to %s", held, gateway.Name, held, gateway.Name)}
+			}
 			return nil, placementError(err)
 		}
-		accepted = append(accepted, gateway.UUID.String())
+		if !slices.Contains(accepted, gateway.UUID.String()) {
+			accepted = append(accepted, gateway.UUID.String())
+		}
 		out = append(out, gateway)
 	}
 	return out, nil
+}
+
+// sameEnvironmentGateway is the handle of the gateway in current, other than gateway, that shares an environment
+// with it; empty when none does or the mappings can't be read (the caller then reports the plain error).
+func (s *ModelDeploymentService) sameEnvironmentGateway(gateway *gwmodels.Gateway, current []string) string {
+	target, err := s.gatewayRepo.GetEnvironmentMappingsByGatewayID(gateway.UUID.String())
+	if err != nil {
+		return ""
+	}
+	envs := make(map[uuid.UUID]bool, len(target))
+	for _, m := range target {
+		envs[m.EnvironmentUUID] = true
+	}
+	for _, id := range current {
+		if id == gateway.UUID.String() {
+			continue
+		}
+		mappings, err := s.gatewayRepo.GetEnvironmentMappingsByGatewayID(id)
+		if err != nil {
+			continue
+		}
+		for _, m := range mappings {
+			if envs[m.EnvironmentUUID] {
+				return s.gatewayLabel(id)
+			}
+		}
+	}
+	return ""
 }
 
 // placementError makes a gateway-selection failure a 409 that names its cause.
@@ -188,13 +226,13 @@ func (s *ModelDeploymentService) PlaceModel(ctx context.Context, ouID string, mo
 	if m.Imported() {
 		return nil, s.refuseImportPlacement(ctx, ouID, m.UUID, requested)
 	}
-	gateways, err := s.checkGateways(ouID, requested)
-	if err != nil {
-		return nil, err
-	}
 	current, err := s.deploymentRepo.PlacedGateways(ctx, ouID, m.UUID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list placed gateways: %w", err)
+	}
+	gateways, err := s.checkGateways(ouID, requested, current)
+	if err != nil {
+		return nil, err
 	}
 	if err := s.refuseBoundRemoval(ctx, ouID, m.UUID, current, gateways); err != nil {
 		return nil, err
@@ -220,13 +258,13 @@ func (s *ModelDeploymentService) PlaceModelEndpoint(ctx context.Context, ouID, e
 	if e.Imported() {
 		return nil, s.refuseImportPlacement(ctx, ouID, e.UUID, requested)
 	}
-	gateways, err := s.checkGateways(ouID, requested)
-	if err != nil {
-		return nil, err
-	}
 	current, err := s.deploymentRepo.PlacedGateways(ctx, ouID, e.UUID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list placed gateways: %w", err)
+	}
+	gateways, err := s.checkGateways(ouID, requested, current)
+	if err != nil {
+		return nil, err
 	}
 	return s.place(ctx, current, gateways,
 		func(g *gwmodels.Gateway) error {
@@ -311,7 +349,8 @@ func (s *ModelDeploymentService) place(
 func (s *ModelDeploymentService) CheckModelPlacement(
 	ctx context.Context, ouID string, endpoints []string, providerIDs []uuid.UUID, requested []string,
 ) error {
-	gateways, err := s.checkGateways(ouID, requested)
+	// Where the Model is placed now is CheckModelRemoval's to weigh, on an update.
+	gateways, err := s.checkGateways(ouID, requested, nil)
 	if err != nil || len(gateways) == 0 {
 		return err
 	}
@@ -326,16 +365,30 @@ func (s *ModelDeploymentService) CheckModelPlacement(
 	return firstErr
 }
 
+// CheckModelEndpointPlacement checks, without changing anything, that an endpoint could be placed on the requested
+// gateways: each must be valid, and a gateway of an environment it is placed in can't be swapped for another. An
+// update runs it before saving, so a refused placement saves nothing.
+func (s *ModelDeploymentService) CheckModelEndpointPlacement(
+	ctx context.Context, ouID string, endpointID uuid.UUID, requested []string,
+) error {
+	current, err := s.deploymentRepo.PlacedGateways(ctx, ouID, endpointID)
+	if err != nil {
+		return fmt.Errorf("failed to list placed gateways: %w", err)
+	}
+	_, err = s.checkGateways(ouID, requested, current)
+	return err
+}
+
 // CheckModelRemoval refuses, without changing anything, a placement that would take a Model off a gateway agents
 // reach it on. An update runs it before saving.
 func (s *ModelDeploymentService) CheckModelRemoval(ctx context.Context, ouID string, modelID uuid.UUID, requested []string) error {
-	gateways, err := s.checkGateways(ouID, requested)
-	if err != nil {
-		return err
-	}
 	current, err := s.deploymentRepo.PlacedGateways(ctx, ouID, modelID)
 	if err != nil {
 		return fmt.Errorf("failed to list placed gateways: %w", err)
+	}
+	gateways, err := s.checkGateways(ouID, requested, current)
+	if err != nil {
+		return err
 	}
 	return s.refuseBoundRemoval(ctx, ouID, modelID, current, gateways)
 }

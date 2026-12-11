@@ -32,7 +32,7 @@ func llmItem(name, id string) aigateway.AgentModelConfigDocument {
 	uid := mustUUID(id)
 	return aigateway.AgentModelConfigDocument{
 		Metadata: aigateway.DocumentMetadata{Name: name, Annotations: cmdutil.ProjectAnnotations("triage"), Uid: &uid},
-		Spec:     aigateway.AgentModelConfigSpec{ProviderName: "bound"},
+		Spec:     aigateway.AgentModelConfigSpec{Provider: "bound"},
 	}
 }
 

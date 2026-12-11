@@ -910,7 +910,7 @@ paths:
                 $ref: "#/components/schemas/AgentModelConfigDocument"
         "400":
           description: >-
-            Invalid request. Also a non-empty spec.configuration together with spec.modelName: per-agent
+            Invalid request. Also a non-empty spec.configuration together with spec.model: per-agent
             policies and resilience apply to LLM provider bindings only.
           content:
             application/json:
@@ -1086,7 +1086,7 @@ paths:
         "400":
           description: >-
             Invalid request or configuration ID. Also a non-empty spec.configuration together with
-            spec.modelName, or switching between spec.providerName and spec.modelName (delete the configuration
+            spec.model, or switching between spec.provider and spec.model (delete the configuration
             and create a new one instead).
           content:
             application/json:
@@ -5208,7 +5208,7 @@ paths:
       - Models
       summary: List the consumers of a Model
       description: |
-        The agent model configurations bound to the Model (spec.modelName), one item per configuration: the agent,
+        The agent model configurations bound to the Model (spec.model), one item per configuration: the agent,
         its project, the configuration, the endpoint it calls and the endpoint key AMP issued it. Use it to see who a
         change affects before making it, and for "used by" views. The counterpart of an LLM provider's consumers.
         Keys issued by hand on a model endpoint are not consumers: AMP does not know who uses them.
@@ -6084,6 +6084,9 @@ components:
           description: >-
             Handles (metadata.name) of the gateways the Model is placed on; a read returns handles too, and a UUID
             is refused. An unknown gateway, or one listed twice, is refused with 400 before anything is written.
+            One gateway per environment, as for LLM providers: two gateways of one environment are refused with
+            409, and so is another gateway of an environment the Model is placed in. To move it there, PUT it
+            without that environment's gateway first, then with the new one.
             Absent on update keeps the current placement; [] undeploys it. Reported back on read so a
             read-edit-write round trip keeps it.
           uniqueItems: true
@@ -6253,7 +6256,7 @@ components:
             "$ref": "#/components/schemas/GatewayPolicy"
         gateways:
           type: array
-          description: Handles (metadata.name) of the gateways the endpoint is placed on; works as on a Model.
+          description: Handles (metadata.name) of the gateways the endpoint is placed on; works as on a Model, one gateway per environment.
           uniqueItems: true
           items:
             type: string
@@ -6366,41 +6369,41 @@ components:
           $ref: "#/components/schemas/AgentConfigStatus"
     AgentModelConfigSpec:
       type: object
-      description: Binds either an LLM provider (providerName) or a Model (modelName); exactly one.
+      description: Binds either an LLM provider (provider) or a Model (model); exactly one.
       oneOf:
         - title: Provider binding
           required:
-            - providerName
+            - provider
         - title: Model binding
           required:
-            - modelName
+            - model
       properties:
         description:
           type: string
           description: Description of the configuration.
-        providerName:
+        provider:
           type: string
           description: Handle of the LLM provider this configuration binds to.
           example: openai-gpt4
-        modelName:
+        model:
           type: string
           description: >-
             Name (metadata.name) of the Model this configuration binds to. The Model must be placed on a gateway the
-            agent can reach. AMP issues the agent an API key on the model endpoint it calls (endpointName); the agent
-            sends the Model's spec.modelName in `model`.
+            agent can reach. AMP issues the agent an API key on the model endpoint it calls (endpoint); the agent
+            sends the Model document's spec.modelName in the request body's `model`.
             An unknown Model is 404 MODEL_NOT_FOUND; a Model on no gateway is 409 MODEL_NOT_AVAILABLE.
             On update (external agents), another Model on the same endpoint keeps the agent's key; another endpoint
             gets a new key on that endpoint, returned once in status.authInfo, and the old key is revoked. A Model binding can't become a
-            providerName binding, or the reverse (400): delete and create instead.
+            provider binding, or the reverse (400): delete and create instead.
           example: chat-standard
-        endpointName:
+        endpoint:
           type: string
-          description: With modelName, the model endpoint the agent calls. Defaults to openai.
+          description: With model, the model endpoint the agent calls. Defaults to openai.
           example: openai
         configuration:
           description: >-
-            Per-agent policies and resilience, set on the agent's own LLM proxy. Provider bindings (providerName)
-            only: a Model binding has no per-agent route, so a non-empty configuration with modelName is refused
+            Per-agent policies and resilience, set on the agent's own LLM proxy. Provider bindings (provider)
+            only: a Model binding has no per-agent route, so a non-empty configuration with model is refused
             with 400 before anything is created. Set limits on the Model or its endpoint instead.
           allOf:
           - $ref: "#/components/schemas/EnvProviderConfiguration"
@@ -6570,7 +6573,7 @@ components:
       description: >-
         One LLM binding the agent gets when it is created: an LLM provider (providerName) or a Model (modelName,
         with endpointName); exactly one. A Model binding is what POST /agents/{agentName}/model-configs creates with
-        spec.modelName: AMP issues the agent a key for the Model, valid on the endpoint it names. An unknown Model, or
+        spec.model: AMP issues the agent a key for the Model, valid on the endpoint it names. An unknown Model, or
         an endpoint the Model is not served on (or that checks no API keys), refuses the agent create with 400.
       properties:
         providerName:

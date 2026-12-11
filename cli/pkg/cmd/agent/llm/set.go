@@ -121,7 +121,7 @@ func runSet(ctx context.Context, o *SetOptions) error {
 			Kind:       aigateway.AgentModelConfig,
 			Metadata:   aigateway.DocumentMetadata{Name: o.Name, Annotations: cmdutil.AgentAnnotations(o.Proj, o.AgentName)},
 			Spec: aigateway.AgentModelConfigSpec{
-				ProviderName:         o.Provider,
+				Provider:             o.Provider,
 				EnvironmentVariables: envVars,
 				Description:          modelconfig.OptionalString(o.Description),
 			},
@@ -148,7 +148,7 @@ func runSet(ctx context.Context, o *SetOptions) error {
 		body := *current.JSON200
 		body.Status = nil
 		body.Metadata.Annotations = cmdutil.AgentAnnotations(o.Proj, o.AgentName)
-		body.Spec.ProviderName = o.Provider
+		body.Spec.Provider = o.Provider
 		if envVars != nil {
 			body.Spec.EnvironmentVariables = envVars
 		}
