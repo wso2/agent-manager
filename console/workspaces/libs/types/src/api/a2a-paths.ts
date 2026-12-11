@@ -31,12 +31,14 @@ export const a2aTransportPaths = (basePath?: string): A2ATransportPaths => {
 };
 
 /**
- * The gateway matches the normalized request path, so it refuses a route prefix that is not canonical: no
- * trailing "/" (except "/" itself), no empty segments and no "." or ".." segments. Empty means no base path.
+ * The gateway matches the normalized request path, so it refuses a route prefix that is not
+ * canonical: no trailing "/" (except "/" itself), no empty segments and no "." or ".." segments.
+ * Empty means no base path.
  */
 export const isCanonicalA2ABasePath = (value: string): boolean => {
   if (value === "" || value === "/") return true;
-  return value.startsWith("/") && value.slice(1).split("/").every((s) => s !== "" && s !== "." && s !== "..");
+  const segments = value.slice(1).split("/");
+  return value.startsWith("/") && segments.every((s) => s !== "" && s !== "." && s !== "..");
 };
 
 export const A2A_BASE_PATH_MESSAGE = "Base path must not end with / or contain empty or '.' segments";
