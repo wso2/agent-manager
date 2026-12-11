@@ -77,11 +77,11 @@ export const tracesPlugin: PluginManifest = {
       locked: true,
     },
     {
-      // Agent overview, per environment: recent traces and latency.
+      // Agent overview, per environment: recent traces and latency, above the agent map (20).
       type: "panel",
       id: "overview-observability",
       mountPoint: PLUGIN_MOUNT_POINTS.agentOverviewEnvironment,
-      order: 70,
+      order: 15,
       useActivation: useObservabilityModule,
       load: () => import("./index").then((m) => ({ default: m.EnvObservabilitySection as ComponentType })),
     },

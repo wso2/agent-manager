@@ -48,6 +48,10 @@ interface SectionHeaderProps {
    */
   viewAllHref?: string;
   viewAllLabel?: string;
+  /** Overrides the caption's style, e.g. a larger title on a card header. */
+  titleSx?: SxProps<Theme>;
+  /** Extra style for the "View all" button, e.g. tighter padding on a card header. */
+  viewAllSx?: Record<string, unknown>;
   mb?: number;
   mt?: number;
 }
@@ -58,12 +62,12 @@ interface SectionHeaderProps {
  * Recent Traces, System Metrics) that links out to its own full listing page.
  */
 export const SectionHeader: React.FC<SectionHeaderProps> = ({
-  title, titleInfo, viewAllHref, viewAllLabel = "View all", mb = 0.5, mt = 2,
+  title, titleInfo, viewAllHref, viewAllLabel = "View all", titleSx, viewAllSx, mb = 0.5, mt = 2,
 }) => (
   <Box display="flex" justifyContent={title ? "space-between" : "flex-end"} alignItems="center" mt={mt} mb={mb}>
     {title && (
       <Box display="flex" alignItems="center" gap={0.5}>
-        <UppercaseCaptionLabel>{title}</UppercaseCaptionLabel>
+        <UppercaseCaptionLabel sx={titleSx}>{title}</UppercaseCaptionLabel>
         {titleInfo && (
           <Tooltip title={titleInfo}>
             {/* A button, not a bare icon, so the tooltip is reachable by keyboard. */}
@@ -85,7 +89,7 @@ export const SectionHeader: React.FC<SectionHeaderProps> = ({
         endIcon={<ChevronRight size={14} />}
         component={Link}
         to={viewAllHref}
-        sx={{ minWidth: 0, fontSize: "0.75rem" }}
+        sx={{ minWidth: 0, fontSize: "0.75rem", ...viewAllSx }}
       >
         {viewAllLabel}
       </Button>

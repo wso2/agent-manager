@@ -25,8 +25,8 @@ import {
   returnToState,
   SecondaryText,
 } from "@agent-management-platform/views";
+import { useAgentSetupState } from "@agent-management-platform/shared-component";
 import { buildAddLLMProviderHref } from "./configureTabLink";
-import { useAgentSetupState } from "./useAgentSetupState";
 import { ViewApiKeyButton } from "./ViewApiKeyButton";
 
 interface AgentSetupChecklistProps {
