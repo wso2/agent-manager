@@ -80,13 +80,13 @@ func NewMcpConfig(c *amsvc.ClientWithResponses) apply.Handler {
 
 func (h *configHandler) Kind() string { return h.ops.kind }
 
-// emptyConfigFields are the optional spec fields both kinds share. Sending them
-// empty on update stops the server keeping a value the file no longer sets.
+// emptyConfigFields are the optional spec fields both kinds share that an
+// empty value clears. environmentVariables is left out on purpose: the API
+// merges entries by key on update, so an empty list clears nothing.
 func emptyConfigFields() map[string]func() any {
 	return map[string]func() any{
-		"description":          func() any { return "" },
-		"configuration":        func() any { return map[string]any{} },
-		"environmentVariables": func() any { return []any{} },
+		"description":   func() any { return "" },
+		"configuration": func() any { return map[string]any{} },
 	}
 }
 
@@ -128,7 +128,18 @@ func (h *configHandler) Plan(ctx context.Context, d apply.Doc, resend bool) (app
 	if have == nil {
 		return apply.Change{Action: apply.Created}, nil
 	}
-	fields := apply.Diff(map[string]any{"spec": specOf(d)}, map[string]any{"spec": have.spec})
+	spec := specOf(d)
+	fields := apply.Diff(map[string]any{"spec": spec}, map[string]any{"spec": have.spec})
+	// Diff ignores keys only the server has, so a field removed from the file
+	// must be spotted here: the server still holds a non-empty value for it.
+	for k := range h.ops.emptySpec {
+		if _, ok := spec[k]; ok {
+			continue
+		}
+		if !emptyValue(have.spec[k]) {
+			fields = append(fields, "spec."+k)
+		}
+	}
 	sort.Strings(fields)
 	switch {
 	case len(fields) > 0:
@@ -137,6 +148,20 @@ func (h *configHandler) Plan(ctx context.Context, d apply.Doc, resend bool) (app
 		return apply.Change{Action: apply.Updated, State: have.uid}, nil
 	}
 	return apply.Change{Action: apply.Unchanged, State: have.uid}, nil
+}
+
+func emptyValue(v any) bool {
+	switch t := v.(type) {
+	case nil:
+		return true
+	case string:
+		return t == ""
+	case map[string]any:
+		return len(t) == 0
+	case []any:
+		return len(t) == 0
+	}
+	return false
 }
 
 // Apply creates the config, or updates it with every spec field present so a

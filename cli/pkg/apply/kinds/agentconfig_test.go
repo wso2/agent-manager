@@ -154,8 +154,8 @@ func TestModelConfigUpdateSendsEveryField(t *testing.T) {
 	if cfg, ok := spec["configuration"].(map[string]any); !ok || len(cfg) != 0 {
 		t.Fatalf("configuration = %#v", spec["configuration"])
 	}
-	if ev, ok := spec["environmentVariables"].([]any); !ok || len(ev) != 0 {
-		t.Fatalf("environmentVariables = %#v", spec["environmentVariables"])
+	if _, ok := spec["environmentVariables"]; ok {
+		t.Fatalf("environmentVariables must be omitted when the file omits it: %#v", spec["environmentVariables"])
 	}
 }
 
@@ -295,5 +295,27 @@ func TestMcpConfigSettleReadsProxyByName(t *testing.T) {
 	st, err := NewMcpConfig(c).Settle(context.Background(), d)
 	if err != nil || !st.Done || st.Failed || s.count("GET /mcp-proxies/docs-mcp") != 1 {
 		t.Fatalf("settle = %+v, %v", st, err)
+	}
+}
+
+func TestModelConfigRemovedDescriptionIsCleared(t *testing.T) {
+	var put map[string]any
+	c, _ := newServer(t, map[string]route{
+		"GET /agents/triage-bot/model-configs": {status: 200, body: cfgList(cfgItem("primary-llm", cfgUID,
+			map[string]any{"providerName": "openai", "description": "old", "configuration": map[string]any{}}, nil))},
+		"PUT /agents/triage-bot/model-configs/" + cfgUID: {status: 200, capture: &put, body: cfgItem("primary-llm", cfgUID, map[string]any{"providerName": "openai"}, nil)},
+	})
+	h := NewModelConfig(c)
+	d := modelDoc(map[string]any{"providerName": "openai"})
+	ch, err := h.Plan(context.Background(), d, false)
+	if err != nil || ch.Action != apply.Updated || !reflect.DeepEqual(ch.Fields, []string{"spec.description"}) {
+		t.Fatalf("plan = %+v, %v", ch, err)
+	}
+	if _, err := h.Apply(context.Background(), d, ch); err != nil {
+		t.Fatal(err)
+	}
+	spec, _ := put["spec"].(map[string]any)
+	if spec["description"] != "" {
+		t.Fatalf("spec = %v", spec)
 	}
 }
