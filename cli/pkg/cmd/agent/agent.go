@@ -37,6 +37,7 @@ func NewAgentCmd(f *cmdutil.Factory) *cobra.Command {
 	cmd.AddCommand(NewGetCmd(f))
 	cmd.AddCommand(NewDeleteCmd(f))
 	cmd.AddCommand(NewInitCmd(f))
+	cmd.AddCommand(NewExportCmd(f))
 	cmd.AddCommand(NewStatusCmd(f))
 	cmd.AddCommand(create.NewCreateCmd(f))
 	cmd.AddCommand(llm.NewLLMCmd(f))
