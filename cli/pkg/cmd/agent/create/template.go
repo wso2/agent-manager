@@ -60,9 +60,11 @@ spec:
     # schema:
     #   path: /<openapi.yaml>          # must start with /
     # --- a2a-agent only ---
-    # An A2A agent needs only a port: it serves its own agent card, so there is
-    # no OpenAPI document to point at.
+    # An A2A agent needs a port; it serves its own agent card, so there is no
+    # OpenAPI document to point at. basePath is optional: where the agent serves
+    # both A2A bindings. Leave it out for /rpc (JSON-RPC) and /rest (HTTP+JSON).
     # port: 9099
+    # basePath: </v1>
   # healthChecks:                       # internal only; anything left out uses the defaults
   #   readiness:
   #     type: HTTP                      # or TCP (the default)

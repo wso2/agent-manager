@@ -223,9 +223,9 @@ func internalRequestViolations(req amsvc.CreateAgentRequest) []string {
 			v = append(v, "spec.inputInterface.port is required for subtype custom-api")
 		}
 	case subTypeA2A:
-		// No schema and no base path: an a2a agent serves its own agent card at a
-		// well-known path, and the gateway derives its upstream from the endpoint
-		// this port declares.
+		// No schema: an a2a agent serves its own agent card at a well-known path, and
+		// the gateway derives its upstream from the endpoint this port declares. Its
+		// base path is optional (both A2A bindings are served there).
 		if req.InputInterface == nil || req.InputInterface.Port == nil {
 			v = append(v, "spec.inputInterface.port is required for subtype a2a-agent")
 		}
