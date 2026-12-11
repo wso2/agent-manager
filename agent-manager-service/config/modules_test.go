@@ -149,7 +149,8 @@ var composeStack = []struct{ env, key, def, set string }{
 	{"STACK_THUNDER_PUBLIC_URL", "THUNDER_BASE_URL", "http://thunder.amp.localhost:8080", "http://idp.amp.localhost:8081"},
 	{"STACK_THUNDER_DIAL", "THUNDER_RESOLVE_TO_HOST", "thunder:8080", "thunder:8081"},
 	{"STACK_CONSOLE_ORIGIN", "CORS_ALLOWED_ORIGIN", "http://localhost:3000", "http://localhost:3001"},
-	{"STACK_GATEWAY_CONTROL_PLANE_URL", "CONSOLE_GATEWAY_CONTROL_PLANE_URL", "https://localhost:9243", "https://localhost:9244"},
+	{"STACK_INTERNAL_URL", "CONSOLE_GATEWAY_CONTROL_PLANE_URL", "https://localhost:9243", "https://localhost:9244"},
+	{"STACK_INTERNAL_URL", "CONSOLE_PORTAL_CONTROL_PLANE_URL", "https://localhost:9243", "https://localhost:9244"},
 	{"STACK_GATEWAY_VHOST", ModuleConfigKey("ai-gateway", "default_gateway_vhost"), "http://default-default.gateway.localhost:19080", "http://gw.example.localhost:19081"},
 	{"STACK_OTLP_URL", ModuleConfigKey("observability", "otlp-endpoint"), "http://localhost:4318", "http://localhost:4319"},
 	{"STACK_QUERY_URL", ModuleConfigKey("observability", "query-url"), "http://localhost:9098", "http://localhost:9099"},
@@ -183,12 +184,11 @@ func loadComposeFile(t *testing.T, want map[string]string, stack map[string]stri
 func TestComposeConfigFile(t *testing.T) {
 	reloadAfter(t)
 	want := map[string]string{
-		"SERVER_PUBLIC_URL":       "http://localhost:9000",
-		"INTERNAL_SERVER_PORT":    "9243",
-		"AUTH_MODE":               "file",
-		"FILE_AUTH_USERS_PATH":    "/amp/fileauth/users.yaml",
-		"EVENTS_MODE":             "embedded",
-		"CONSOLE_GATEWAY_VERSION": "v2026.09.24",
+		"SERVER_PUBLIC_URL":    "http://localhost:9000",
+		"INTERNAL_SERVER_PORT": "9243",
+		"AUTH_MODE":            "file",
+		"FILE_AUTH_USERS_PATH": "/amp/fileauth/users.yaml",
+		"EVENTS_MODE":          "embedded",
 		ModuleConfigKey("ai-gateway", "default_gateway_name"):     "default",
 		ModuleConfigKey("ai-gateway", "a2a_card_fetch_dial_addr"): "gateway-runtime:19080",
 	}
@@ -201,7 +201,7 @@ func TestComposeConfigFile(t *testing.T) {
 	}
 	on, err := ModulesOn(nil, knownModules)
 	require.NoError(t, err)
-	assert.Equal(t, []string{"ai-gateway", "observability"}, on, "the file's list")
+	assert.Equal(t, []string{"ai-gateway", "ai-hub", "observability"}, on, "the file's list")
 
 	// What Compose works out from .env wins over the defaults.
 	stack := map[string]string{}
@@ -213,11 +213,17 @@ func TestComposeConfigFile(t *testing.T) {
 		assert.Equal(t, stack[s.env], Value(s.key), s.key)
 	}
 
-	// docker-compose.yml turns on ai-gateway; amp-off turns everything off.
-	t.Setenv(ModulesEnv, "ai-gateway")
+	// docker-compose.yml turns on ai-gateway and the modules COMPOSE_PROFILES
+	// names, a trailing comma when it names none; AMP_MODULES=none turns
+	// everything off.
+	t.Setenv(ModulesEnv, "ai-gateway,")
 	on, err = ModulesOn(nil, knownModules)
 	require.NoError(t, err)
-	assert.Equal(t, []string{"ai-gateway"}, on, "amp")
+	assert.Equal(t, []string{"ai-gateway"}, on, "no profiles")
+	t.Setenv(ModulesEnv, "ai-gateway,observability,ai-hub")
+	on, err = ModulesOn(nil, knownModules)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"ai-gateway", "ai-hub", "observability"}, on, "both profiles")
 	t.Setenv(ModulesEnv, "none")
 	on, err = ModulesOn(nil, knownModules)
 	require.NoError(t, err)

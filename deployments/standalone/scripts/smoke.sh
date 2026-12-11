@@ -174,7 +174,8 @@ if [ "$CONSOLE" = yes ]; then
   check config-authmode yes "$(has "authMode: 'file'")"
   check config-apibase yes "$(has "apiBaseUrl: '$API'")"
   # The console's gateway setup instructions.
-  check config-gateway-version yes "$(has "gatewayVersion: 'v2026.09.24'")"
+  # amp.yaml leaves the gateway version to the console's own default.
+  check config-gateway-version yes "$(has "gatewayVersion: ''")"
   check config-gateway-control-plane yes "$(has "gatewayControlPlaneUrl: '$INT'")"
   # A compiled-in module's scopes stay registered while it is off; amp-core has no gateway.
   check config-scopes-gateway "$([ "$DIST" = amp-core ] && echo no || echo yes)" "$(has 'amp:ai_gateway:gateway:read')"

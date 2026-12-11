@@ -1,6 +1,19 @@
 # AMP Lite without Kubernetes: `docker compose up` from this directory.
-# Agent Manager's settings are in amp.yaml; .env is optional and only changes
-# images, host ports and ThunderID's own settings. Secrets are generated on
+#
+# Each file configures one thing:
+# - amp.yaml: Agent Manager (the control plane) and each module's settings.
+# - .env (optional): what Compose runs. COMPOSE_PROFILES names the optional
+#   modules (observability, ai-hub; the AI Gateway is always on), which both
+#   starts their containers and turns the modules on. BUNDLED_GATEWAY and
+#   BUNDLED_CLICKHOUSE set to 0 leave out the bundled gateway and ClickHouse
+#   when you bring your own. Also images, host ports, host names and
+#   ThunderID's own settings.
+# - observability.yaml: the observability data plane (its trace store, and
+#   who may read traces).
+# - gateway/ and thunder/: the bundled gateway's and ThunderID's own
+#   configuration templates.
+#
+# Secrets are generated on
 # first start and kept in the amp-secrets volume; the one other containers
 # read (the admin password) is copied to amp-shared-secrets, the only secrets
 # volume those containers mount. Each service publishes its
@@ -14,13 +27,28 @@
 # ThunderID bootstrap resources and the gateway's registration token,
 # thunder-setup applies them with ThunderID's own, amp-api registers the
 # default gateway, gateway-config writes the gateway's configuration with that
-# token, and the gateway connects and receives its APIs from amp-api.
+# token, and the gateway connects and receives its APIs from amp-api. The
+# observability data plane's own order is described with its services below.
 
 name: amp-lite
 
 # ThunderID's own settings; thunder/entrypoint.sh renders its configuration
 # from them. amp-api (amp.yaml's thunder.base_url) and gateway-config are
 # given the same public URL.
+# The modules that are on: the AI Gateway and the optional modules
+# COMPOSE_PROFILES names. AMP_MODULES in .env or the environment replaces the
+# whole list ("none" for none). Read once at boot.
+x-modules: &modules ${AMP_MODULES:-ai-gateway,${COMPOSE_PROFILES:-}}
+
+# The bundled gateway, left out with BUNDLED_GATEWAY=0 once your own gateways
+# connect (the AI Gateway module stays on).
+x-bundled-gateway: &bundled-gateway
+  replicas: ${BUNDLED_GATEWAY:-1}
+
+x-observability-image: &observability-image
+  image: ${AMP_OBSERVABILITY_IMAGE:-amp-observability:lite}
+  profiles: [observability]
+
 x-thunder: &thunder
   image: ${THUNDER_IMAGE:-ghcr.io/thunder-id/thunderid:1.0.2}
   environment: &thunder-env
@@ -108,6 +136,8 @@ services:
     networks:
       amp:
         aliases: ["${THUNDER_HOST:-thunder.amp.localhost}"]
+      # Where observability-query reaches it, for its public keys.
+      observability-core: {}
     restart: unless-stopped
 
   # --- Agent Manager ------------------------------------------------------------
@@ -122,17 +152,18 @@ services:
     environment:
       AMP_CONFIG: /etc/amp/amp.yaml
       AMP_DATA_DIR: /var/lib/agent-manager
-      # The modules that are on, replacing amp.yaml's list ("none" for none):
-      # the AI Gateway, unless .env or the environment says otherwise
-      # (docker-compose.observability.yml adds observability). Read once at
-      # boot.
-      AMP_MODULES: ${AMP_MODULES:-ai-gateway}
+      # Replaces amp.yaml's list (see x-modules).
+      AMP_MODULES: *modules
       # What amp.yaml reads of .env (${env:STACK_...}).
       STACK_THUNDER_PUBLIC_URL: ${THUNDER_PUBLIC_URL:-http://${THUNDER_HOST:-thunder.amp.localhost}:${THUNDER_PORT:-8080}}
       STACK_THUNDER_DIAL: thunder:${THUNDER_PORT:-8080}
       STACK_CONSOLE_ORIGIN: http://localhost:${CONSOLE_PORT:-3000}
       STACK_GATEWAY_VHOST: http://${GATEWAY_HOST:-default-default.gateway.localhost}:${GATEWAY_PORT:-19080}
-      STACK_GATEWAY_CONTROL_PLANE_URL: https://localhost:${AMP_INTERNAL_PORT:-9243}
+      # The internal server as self-hosted gateways and API portals reach it.
+      STACK_INTERNAL_URL: https://localhost:${AMP_INTERNAL_PORT:-9243}
+      # Where agents send spans, and where observability-query serves traces.
+      STACK_OTLP_URL: http://localhost:${AMP_OTLP_PORT:-4318}
+      STACK_QUERY_URL: http://localhost:${AMP_QUERY_PORT:-9098}
     volumes:
       - ./amp.yaml:/etc/amp/amp.yaml:ro
       - amp-data:/var/lib/agent-manager
@@ -147,10 +178,12 @@ services:
       test: ["CMD", "amp", "health"]
       interval: 3s
       retries: 60
-    networks: [amp]
+    # observability-core: where observability-query reaches its internal port.
+    networks: [amp, observability-core]
     restart: unless-stopped
 
   # --- AI Gateway -----------------------------------------------------------------
+  # The bundled gateway, registered as the AI Gateway module's default gateway.
   # Writes the gateway's own files into the gateway-config volume (gateway/
   # render.sh): its admin password, encryption key and listener certificate,
   # generated on the first run and kept, and config.toml, rendered from
@@ -162,6 +195,7 @@ services:
     # gives each file to the gateway's user.
     user: "0:0"
     entrypoint: ["/bin/sh", "/amp/gateway/render.sh"]
+    deploy: *bundled-gateway
     environment:
       # amp-api's internal server (internal.server_port in amp.yaml) and its
       # API's key set, on the API's port in the container (8080): change them
@@ -188,6 +222,7 @@ services:
   gateway-controller:
     image: ${GATEWAY_CONTROLLER_IMAGE:-ghcr.io/wso2/api-platform/gateway-controller:2026.09.24}
     command: ["-config", "/amp/gw/config.toml"]
+    deploy: *bundled-gateway
     environment:
       GATEWAY_CONTROLLER_HOST: gateway-controller
     volumes:
@@ -208,6 +243,7 @@ services:
   gateway-runtime:
     image: ${GATEWAY_RUNTIME_IMAGE:-ghcr.io/wso2/api-platform/gateway-runtime:2026.09.24}
     command: ["--pol.config", "/amp/gw/config.toml"]
+    deploy: *bundled-gateway
     ports:
       - "${GATEWAY_PORT:-19080}:19080"
     environment:
@@ -228,6 +264,197 @@ services:
         aliases: ["${GATEWAY_HOST:-default-default.gateway.localhost}"]
     restart: unless-stopped
 
+  # --- Observability data plane (profile: observability) -------------------------
+  # The OTel collector receives agents' spans and writes them to the trace
+  # store, and observability-query serves them to signed-in users. amp-api
+  # keeps only the control part: it tells agents where to send spans and
+  # queues a deleted agent's span deletes, and never opens the trace store.
+  # Its settings are in observability.yaml; the bundled ClickHouse runs unless
+  # BUNDLED_CLICKHOUSE=0, for your own ClickHouse.
+  #
+  # observability-init runs `amp-observability init`, which writes each
+  # reader's files into a folder of its own; each folder is a volume that only
+  # its reader mounts, so no container gets another's password. amp-api and
+  # amp-init mount none of them and hold no store setting.
+  #
+  # Startup order: observability-init writes the files; ClickHouse starts with
+  # its users file and observability-migrate applies the trace store's schema;
+  # once amp-api is healthy (with the observability module on, which the same
+  # profile turns on), observability-credential mints observability-query's
+  # workload credential; then observability-query starts and downloads
+  # amp-api's public keys into the keys file. The collector starts after it,
+  # and restarts until that file is there. observability-query reaches
+  # amp-api's internal port over TLS.
+
+  # Writes the data plane's files from observability.yaml and the settings
+  # below. Runs as root, to give each folder to its reader's user; it reaches
+  # nothing.
+  observability-init:
+    <<: *observability-image
+    user: "0:0"
+    command: ["init", "/out", "--config", "/etc/amp/observability.yaml"]
+    environment:
+      # Who reads each folder, and where amp-api is: what only Compose knows.
+      MODULE_OBSERVABILITY_QUERY_FILE_OWNER: &query-user "1000:1000"
+      MODULE_OBSERVABILITY_MIGRATE_FILE_OWNER: &migrate-user "65532:65532"
+      MODULE_OBSERVABILITY_COLLECTOR_FILE_OWNER: "10001:10001"
+      MODULE_OBSERVABILITY_STORE_FILE_OWNER: "101:101"
+      MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL: https://amp-api:9243/api/internal/v1/workloads/heartbeat
+      MODULE_OBSERVABILITY_QUERY_KEYS_URL: http://amp-api:8080/auth/external/jwks.json
+      MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE: /amp/credential/observability-query
+    volumes:
+      - ./observability.yaml:/etc/amp/observability.yaml:ro
+      - observability-query-files:/out/query
+      - observability-migrate-files:/out/migrate
+      - observability-store-files:/out/store
+      - observability-collector-files:/out/collector
+      # Owned by observability-query's user, who alone writes in it; the
+      # collector reads the keys file.
+      - observability-keys:/out/keys
+    network_mode: none
+
+  # The bundled trace store, left out with BUNDLED_CLICKHOUSE=0. It starts
+  # with the users file observability-init writes, with password hashes, and
+  # is reachable only on internal networks: from the schema step and
+  # observability-query on one, and from the collector on another. amp-api
+  # reaches neither.
+  clickhouse:
+    image: ${CLICKHOUSE_IMAGE:-clickhouse/clickhouse-server:25.8.33.6}
+    profiles: [observability]
+    deploy:
+      replicas: ${BUNDLED_CLICKHOUSE:-1}
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+      # The users file observability-init writes, as one file: the image
+      # writes its own default-user.xml into users.d at start.
+      - type: volume
+        source: observability-store-files
+        target: /etc/clickhouse-server/users.d/amp-observability.xml
+        read_only: true
+        volume:
+          subpath: users.xml
+    depends_on:
+      observability-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8123/ping >/dev/null"]
+      interval: 3s
+      retries: 60
+    networks: [observability-store, observability-collector]
+    restart: unless-stopped
+
+  # Applies the trace store's schema as the migrator login, which nothing
+  # else holds. It reads only its own folder.
+  observability-migrate:
+    <<: *observability-image
+    user: *migrate-user
+    command: ["migrate", "--config", "/amp/migrate/settings.yaml"]
+    environment:
+      MODULE_OBSERVABILITY_CLICKHOUSE_MIGRATOR_PASSWORD_FILE: /amp/migrate/migrator-password
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    volumes:
+      - observability-migrate-files:/amp/migrate:ro
+    depends_on:
+      observability-init:
+        condition: service_completed_successfully
+      clickhouse:
+        condition: service_healthy
+        required: false
+    networks: [observability-migrate, observability-store]
+
+  # Mints observability-query's workload credential into a volume only
+  # observability-query reads, 0600 and owned by 1000, the user both run as.
+  # The amp image as amp-api's user, with amp-api's database: it must stay
+  # that user to write the SQLite database. A credential already in the
+  # volume is kept, so it runs on every start.
+  observability-credential:
+    image: ${AMP_API_IMAGE:-amp-api:lite}
+    profiles: [observability]
+    user: "1000:1000"
+    entrypoint: ["amp"]
+    command: ["module", "credential", "observability", "observability-query", "--out", "/amp/credential/observability-query"]
+    environment:
+      AMP_CONFIG: /etc/amp/amp.yaml
+      # The same modules list as amp-api: the credential is only issued for a
+      # module that is on.
+      AMP_MODULES: *modules
+      AMP_DATA_DIR: /var/lib/agent-manager
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    volumes:
+      - ./amp.yaml:/etc/amp/amp.yaml:ro
+      - amp-data:/var/lib/agent-manager
+      - amp-secrets:/var/lib/agent-manager/secrets
+      - observability-query-credential:/amp/credential
+    depends_on:
+      amp-api:
+        condition: service_healthy
+    networks: [amp]
+
+  # Serves traces to signed-in users on 127.0.0.1 only (AMP_QUERY_PORT, 9098
+  # by default). Heartbeats to amp-api's internal port with its credential,
+  # and downloads amp-api's public keys into the keys file, which only it
+  # writes; it serves at once from a keys file it wrote before, and with none
+  # it waits for amp-api's keys before it listens. It also leases span deletes
+  # and reports the store's health. The only holder of the store's reader and
+  # cleaner logins; it never mounts amp-api's data.
+  observability-query:
+    <<: *observability-image
+    user: *query-user
+    command: ["serve", "--config", "/amp/query/settings.yaml"]
+    environment:
+      MODULE_OBSERVABILITY_CLICKHOUSE_PASSWORD_FILE: /amp/query/reader-password
+      MODULE_OBSERVABILITY_CLICKHOUSE_CLEANER_PASSWORD_FILE: /amp/query/cleaner-password
+    ports:
+      - "127.0.0.1:${AMP_QUERY_PORT:-9098}:8080"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    volumes:
+      - observability-query-files:/amp/query:ro
+      - observability-keys:/amp/keys
+      - observability-query-credential:/amp/credential:ro
+    depends_on:
+      observability-migrate:
+        condition: service_completed_successfully
+      observability-credential:
+        condition: service_completed_successfully
+      clickhouse:
+        condition: service_healthy
+        required: false
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null"]
+      interval: 3s
+      retries: 40
+    networks: [observability-core, observability-query, observability-store]
+    restart: unless-stopped
+
+  # Checks each agent key against the keys file observability-query keeps,
+  # and writes spans as the writer login; its config and password are in its
+  # own folder. Agents send spans to its OTLP/HTTP port, on 127.0.0.1 only
+  # (AMP_OTLP_PORT, 4318 by default).
+  otel-collector:
+    image: ${OTEL_COLLECTOR_IMAGE:-otel/opentelemetry-collector-contrib:0.166.0}
+    profiles: [observability]
+    ports:
+      - "127.0.0.1:${AMP_OTLP_PORT:-4318}:4318"
+    volumes:
+      - observability-collector-files:/etc/otelcol-contrib:ro
+      - observability-keys:/amp/keys:ro
+    depends_on:
+      observability-query:
+        condition: service_started
+      observability-migrate:
+        condition: service_completed_successfully
+      clickhouse:
+        condition: service_healthy
+        required: false
+    networks: [observability-otlp, observability-collector]
+    restart: unless-stopped
+
 volumes:
   thunder-config:
   thunder-db:
@@ -239,6 +466,33 @@ volumes:
   gateway-config:
   gateway-data:
   fileauth-config:
+  observability-query-credential:
+  observability-query-files:
+  observability-migrate-files:
+  observability-store-files:
+  observability-collector-files:
+  observability-keys:
+  clickhouse-data:
 
 networks:
   amp:
+  # observability-query with amp-api, for its heartbeats, work and public keys,
+  # and with ThunderID, for its public keys. Internal.
+  observability-core:
+    internal: true
+  # observability-query alone, for its published port and its route out to
+  # your own ClickHouse: Docker publishes no port of a container that is only
+  # on internal networks.
+  observability-query: {}
+  # The schema step alone, for its route out to your own ClickHouse.
+  observability-migrate: {}
+  # The collector alone, for its published port and its route out to your own
+  # ClickHouse.
+  observability-otlp: {}
+  # The bundled ClickHouse, the schema step and observability-query. Internal:
+  # no route out.
+  observability-store:
+    internal: true
+  # The collector and the bundled ClickHouse only. Internal.
+  observability-collector:
+    internal: true

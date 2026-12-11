@@ -14,13 +14,14 @@ A value in `amp.yaml` can be a reference: `${env:NAME}` or `${file:/path}`, opti
 
 ## What goes in amp.yaml, and what doesn't
 
-`amp.yaml` configures Agent Manager's server and its modules. The workloads that run beside it keep their own settings:
+`amp.yaml` configures Agent Manager's server and its modules. In the Compose stack (`deployments/standalone`) the other files each configure one thing:
 
-- **ThunderID**: the `thunder` and `thunder-setup` services' environment in Compose (`THUNDER_PORT`, `THUNDER_PUBLIC_URL`, `THUNDER_CORS_ORIGINS`, `THUNDER_ADMIN_*`), which `deployments/standalone/thunder/entrypoint.sh` renders into its configuration.
-- **The gateway controller and runtime**: the `gateway-config` service's environment (`GATEWAY_*`), which `deployments/standalone/gateway/render.sh` renders into the gateway's `config.toml`.
-- **The observability data plane** (collector, query service, store, ClickHouse): its own settings file, and `MODULE_OBSERVABILITY_*` on its services in `docker-compose.observability.yml`. Only `otlp-endpoint` and `query-url` of the observability module are in `amp.yaml`.
+- **`.env`** (optional): what Compose runs. `COMPOSE_PROFILES` names the optional modules (`observability`, `ai-hub`), which both starts their containers and turns them on; the AI Gateway is always on. `BUNDLED_GATEWAY=0` and `BUNDLED_CLICKHOUSE=0` leave out the bundled gateway and ClickHouse when you bring your own. Also images, host ports and host names.
+- **`observability.yaml`**: the observability data plane (collector, query service, trace store), read by `observability-init`. Only `otlp-endpoint` and `query-url` of the observability module are in `amp.yaml`.
+- **ThunderID**: the `thunder` and `thunder-setup` services' environment (`THUNDER_PORT`, `THUNDER_PUBLIC_URL`, `THUNDER_CORS_ORIGINS`, `THUNDER_ADMIN_*`), which `thunder/entrypoint.sh` renders into its configuration.
+- **The bundled gateway**: the `gateway-config` service's environment (`GATEWAY_*`), which `gateway/render.sh` renders into its `config.toml` from `gateway/config.toml.tmpl`.
 
-An environment variable of the same name overrides any key, which is how secrets are set and how Kubernetes configures the server. Under the Compose stack, the server's environment carries only `AMP_CONFIG`, `AMP_DATA_DIR`, `AMP_MODULES` and the `STACK_*` values that `amp.yaml` reads with `${env:...}`, so set everything else in `amp.yaml`.
+An environment variable of the same name overrides any key, which is how secrets are set and how Kubernetes configures the server. Under the Compose stack, the server's environment carries only `AMP_CONFIG`, `AMP_DATA_DIR`, `AMP_MODULES` (from `COMPOSE_PROFILES`) and the `STACK_*` values that `amp.yaml` reads with `${env:...}`, so set everything else in `amp.yaml`.
 
 Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile and failure intervals); most deployments keep their defaults.
 

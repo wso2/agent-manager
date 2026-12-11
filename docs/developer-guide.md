@@ -48,7 +48,7 @@ Other ways to run it:
 | `make up` | Builds every image from this checkout and runs the stack as a release would, with the console served by the API on :9000 |
 | `make up-core` | The same with the `amp-core` binary: no modules, no AI Gateway (`down-core`, `reset-core` to stop it) |
 | `make smoke` / `make smoke-core` | Smoke-tests the running stack (`deployments/standalone/scripts/smoke.sh`); `smoke.sh amp-off` checks a stack started with `AMP_MODULES=none` |
-| `make up-observability` / `make smoke-observability` | Starts the stack with the observability overlay, then smoke-tests it (`scripts/smoke-observability.sh`) |
+| `COMPOSE_PROFILES=observability make up` / `make smoke-observability` | Starts the stack with the observability module and its data plane, then smoke-tests it (`scripts/smoke-observability.sh`) |
 | `make dev-down` / `make down` | Stops the stack and keeps its data |
 | `make reset` / `make teardown` | Stops the stack and deletes all its data |
 | `make dev-rebuild` | Rebuilds the images and restarts |
