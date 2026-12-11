@@ -78,8 +78,15 @@ func TestValidateA2ANameIsAgent(t *testing.T) {
 	wantValidateErr(t, []Doc{{Kind: KindAgentA2A, Name: "x", Project: "p", Owner: "triage-bot", File: "/a/x.yaml"}}, "triage-bot")
 }
 
+func TestValidateSetNameIsAgent(t *testing.T) {
+	wantValidateErr(t, []Doc{{Kind: KindAgentModelConfigSet, Name: "x", Project: "p", Owner: "triage-bot", File: "/a/x.yaml"}}, "triage-bot")
+	if err := Validate([]Doc{{Kind: KindAgentMcpConfigSet, Name: "bot", Project: "p", Owner: "bot", File: "/a/x.yaml"}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestSortOrder(t *testing.T) {
-	kinds := []string{KindAgentMcpConfig, KindAgentA2A, KindMcpProxyScope, KindAgent, KindMcpServer,
+	kinds := []string{KindAgentMcpConfigSet, KindAgentMcpConfig, KindAgentA2A, KindAgentModelConfigSet, KindMcpProxyScope, KindAgent, KindMcpServer,
 		KindLlmProviderGatewayConfig, KindAgentModelConfig, KindMcpProxy, KindAgentGatewaySettings, KindLlmProvider}
 	var docs []Doc
 	for _, k := range kinds {
@@ -87,20 +94,25 @@ func TestSortOrder(t *testing.T) {
 	}
 	got := Sort(docs)
 	want := []string{KindMcpServer, KindLlmProvider, KindMcpProxy, KindMcpProxyScope, KindLlmProviderGatewayConfig,
-		KindAgent, KindAgentGatewaySettings, KindAgentA2A, KindAgentMcpConfig, KindAgentModelConfig}
+		KindAgent, KindAgentGatewaySettings, KindAgentA2A}
 	for i, d := range got {
-		// Model and MCP configs share a rank, so they keep input order.
-		if i >= 8 {
+		switch {
+		case i < 8:
+			if d.Kind != want[i] {
+				t.Fatalf("pos %d: got %s want %s", i, d.Kind, want[i])
+			}
+		case i < 10:
+			// Model and MCP configs share a rank, so they keep input order.
 			if d.Kind != KindAgentMcpConfig && d.Kind != KindAgentModelConfig {
 				t.Fatalf("pos %d: %s", i, d.Kind)
 			}
-			continue
-		}
-		if d.Kind != want[i] {
-			t.Fatalf("pos %d: got %s want %s", i, d.Kind, want[i])
+		default:
+			if d.Kind != KindAgentModelConfigSet && d.Kind != KindAgentMcpConfigSet {
+				t.Fatalf("pos %d: %s", i, d.Kind)
+			}
 		}
 	}
-	if docs[0].Kind != KindAgentMcpConfig {
+	if docs[0].Kind != KindAgentMcpConfigSet {
 		t.Fatal("Sort mutated its input")
 	}
 }

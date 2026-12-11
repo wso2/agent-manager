@@ -33,11 +33,16 @@ const (
 
 // Document kinds understood by apply.
 const (
-	KindAgent                    = "Agent"
-	KindAgentModelConfig         = "AgentModelConfig"
-	KindAgentMcpConfig           = "AgentMcpConfig"
-	KindAgentA2A                 = "AgentA2A"
-	KindAgentGatewaySettings     = "AgentGatewaySettings"
+	KindAgent                = "Agent"
+	KindAgentModelConfig     = "AgentModelConfig"
+	KindAgentMcpConfig       = "AgentMcpConfig"
+	KindAgentA2A             = "AgentA2A"
+	KindAgentGatewaySettings = "AgentGatewaySettings"
+	// KindAgentModelConfigSet and KindAgentMcpConfigSet are internal kinds made
+	// by Expand: they carry the full list of config names an Agent document
+	// declares, so apply can delete configs the document no longer lists.
+	KindAgentModelConfigSet      = "AgentModelConfigSet"
+	KindAgentMcpConfigSet        = "AgentMcpConfigSet"
 	KindLlmProvider              = "LlmProvider"
 	KindLlmProviderGatewayConfig = "LlmProviderGatewayConfig"
 	KindMcpServer                = "McpServer"
@@ -51,8 +56,8 @@ type Doc struct {
 	Kind string
 	// Name is metadata.name.
 	Name string
-	// Project is the project annotation, inherited from the file's Agent for
-	// agent-owned documents that omit it.
+	// Project is the project annotation, or the default project; expanded
+	// agent-owned documents copy it from their Agent.
 	Project string
 	// Owner is the agent name for agent-owned kinds and the proxy handle for
 	// McpProxyScope; empty for every other kind.
@@ -69,7 +74,8 @@ type Doc struct {
 // know it needs an agent annotation and a project query on every request.
 func AgentOwned(kind string) bool {
 	switch kind {
-	case KindAgentModelConfig, KindAgentMcpConfig, KindAgentA2A, KindAgentGatewaySettings:
+	case KindAgentModelConfig, KindAgentMcpConfig, KindAgentA2A, KindAgentGatewaySettings,
+		KindAgentModelConfigSet, KindAgentMcpConfigSet:
 		return true
 	}
 	return false

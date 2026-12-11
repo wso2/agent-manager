@@ -80,7 +80,7 @@ func isYAMLFile(path string) bool {
 	return false
 }
 
-// readFile decodes every document in one file and resolves agent ownership.
+// readFile decodes every document in one file.
 func readFile(path string) ([]Doc, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -110,50 +110,37 @@ func readFile(path string) ([]Doc, error) {
 			Body: body, File: path, Index: i,
 		})
 	}
-	return docs, resolveAgentOwned(path, docs)
+	return docs, refuseAgentOwned(path, docs)
 }
 
-// resolveAgentOwned fills Owner and Project of agent-owned documents from the
-// single Agent in the same file, and rejects annotations that contradict it.
-func resolveAgentOwned(path string, docs []Doc) error {
-	var agent *Doc
-	owned := false
-	agents := 0
-	for i := range docs {
-		if AgentOwned(docs[i].Kind) {
-			owned = true
-		}
-		if docs[i].Kind == KindAgent {
-			agents++
-			if agent == nil {
-				agent = &docs[i]
-			}
-		}
-	}
-	if owned && agents > 1 {
-		return fmt.Errorf("%s: more than one Agent in a file with agent-owned documents; split them into separate files", path)
-	}
-	for i := range docs {
-		d := &docs[i]
+// extensionKeys maps each agent-owned kind to the Agent extension key that
+// replaces it, so the refusal tells the user where the document belongs.
+var extensionKeys = map[string]string{
+	KindAgentModelConfig:     "modelConfigs",
+	KindAgentMcpConfig:       "mcpConfigs",
+	KindAgentA2A:             "a2a",
+	KindAgentGatewaySettings: "settings",
+	KindAgentModelConfigSet:  "modelConfigs",
+	KindAgentMcpConfigSet:    "mcpConfigs",
+}
+
+var extensionNouns = map[string]string{
+	"modelConfigs": "model configs",
+	"mcpConfigs":   "MCP configs",
+	"a2a":          "A2A settings",
+	"settings":     "gateway settings",
+}
+
+// refuseAgentOwned rejects agent-owned kinds written as files: an agent is one
+// Agent document whose AI Gateway parts live under its extension.
+func refuseAgentOwned(path string, docs []Doc) error {
+	for _, d := range docs {
 		if !AgentOwned(d.Kind) {
 			continue
 		}
-		if agent == nil {
-			if d.Owner == "" {
-				return fmt.Errorf("%s: %s %q has no %s annotation and the file has no Agent to inherit from", path, d.Kind, d.Name, AnnotationAgent)
-			}
-			continue
-		}
-		if d.Owner != "" && d.Owner != agent.Name {
-			return fmt.Errorf("%s: %s %q is annotated for agent %q but the Agent in this file is %q", path, d.Kind, d.Name, d.Owner, agent.Name)
-		}
-		if d.Project != "" && agent.Project != "" && d.Project != agent.Project {
-			return fmt.Errorf("%s: %s %q is annotated for project %q but the Agent in this file is in project %q", path, d.Kind, d.Name, d.Project, agent.Project)
-		}
-		d.Owner = agent.Name
-		if d.Project == "" {
-			d.Project = agent.Project
-		}
+		key := extensionKeys[d.Kind]
+		return fmt.Errorf("%s: %s %q cannot be a separate document; put %s under the Agent's spec.extensions.%s.%s",
+			path, d.Kind, d.Name, extensionNouns[key], ExtensionKey, key)
 	}
 	return nil
 }

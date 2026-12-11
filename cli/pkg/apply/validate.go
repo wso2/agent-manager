@@ -34,14 +34,20 @@ var kindOrder = []string{
 	KindAgentA2A,
 	KindAgentModelConfig,
 	KindAgentMcpConfig,
+	KindAgentModelConfigSet,
+	KindAgentMcpConfigSet,
 }
 
 // Order returns the apply position of kind, or -1 for an unknown kind. The
-// two agent config kinds share a rank because neither depends on the other.
+// two agent config kinds share a rank, as do the two set kinds, because
+// neither of a pair depends on the other. The sets rank last so they prune
+// configs only after the declared ones exist, and first on delete.
 func Order(kind string) int {
 	switch kind {
-	case KindAgentModelConfig, KindAgentMcpConfig:
-		return len(kindOrder) - 2
+	case KindAgentMcpConfig:
+		kind = KindAgentModelConfig
+	case KindAgentMcpConfigSet:
+		kind = KindAgentModelConfigSet
 	}
 	for i, k := range kindOrder {
 		if k == kind {
@@ -95,7 +101,7 @@ func Validate(docs []Doc) error {
 		if AgentOwned(d.Kind) && d.Project == "" {
 			errs = append(errs, fmt.Errorf("%s: %s %q has no project; add the project annotation or pass --project", d.File, d.Kind, d.Name))
 		}
-		if (d.Kind == KindAgentA2A || d.Kind == KindAgentGatewaySettings) && d.Name != d.Owner {
+		if (d.Kind == KindAgentA2A || d.Kind == KindAgentGatewaySettings || d.Kind == KindAgentModelConfigSet || d.Kind == KindAgentMcpConfigSet) && d.Name != d.Owner {
 			errs = append(errs, fmt.Errorf("%s: %s name %q must equal its agent %q", d.File, d.Kind, d.Name, d.Owner))
 		}
 		owner := ""

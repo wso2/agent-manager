@@ -56,11 +56,11 @@ func TestReadSkipsOtherAPIVersions(t *testing.T) {
 }
 
 func TestReadMultiDocFile(t *testing.T) {
-	docs := mustRead(t, td("multi", "agent.yaml"))
-	if len(docs) != 3 {
+	docs := mustRead(t, td("multi", "providers.yaml"))
+	if len(docs) != 2 {
 		t.Fatalf("got %d docs", len(docs))
 	}
-	kinds := []string{KindAgent, KindAgentModelConfig, KindAgentA2A}
+	kinds := []string{KindLlmProvider, KindMcpServer}
 	for i, d := range docs {
 		if d.Index != i || d.Kind != kinds[i] {
 			t.Errorf("doc %d: got index %d kind %s", i, d.Index, d.Kind)
@@ -68,22 +68,9 @@ func TestReadMultiDocFile(t *testing.T) {
 	}
 }
 
-func TestReadInheritsFromAgentInFile(t *testing.T) {
-	docs := mustRead(t, td("inherit"))
-	if len(docs) != 2 {
-		t.Fatalf("got %d docs", len(docs))
-	}
-	if docs[1].Owner != "triage-bot" || docs[1].Project != "support" {
-		t.Errorf("got owner %q project %q", docs[1].Owner, docs[1].Project)
-	}
-}
-
-func TestReadOwnAnnotationConflicts(t *testing.T) {
-	wantErr(t, td("conflict"), "agent.yaml", "other-bot")
-}
-
-func TestReadAgentOwnedWithoutAgent(t *testing.T) {
-	wantErr(t, td("noagent"), "model.yaml")
+func TestReadRefusesAgentOwnedKinds(t *testing.T) {
+	wantErr(t, td("owned"), "model.yaml", "AgentModelConfig",
+		"put model configs under the Agent's spec.extensions.ai-gateway.modelConfigs")
 }
 
 func TestReadScopeOwnerIsFolderProxy(t *testing.T) {
@@ -106,9 +93,4 @@ func TestReadWalksDirectoriesRecursively(t *testing.T) {
 	if len(docs) != 2 || docs[0].Name != "openai-main" || docs[1].Name != "triage-bot" {
 		t.Fatalf("got %+v", docs)
 	}
-}
-
-func TestReadSecondAgentIsAnErrorInAnyOrder(t *testing.T) {
-	wantErr(t, td("twoagents-a"), "agent.yaml", "Agent")
-	wantErr(t, td("twoagents-b"), "agent.yaml", "Agent")
 }
