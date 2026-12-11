@@ -1360,6 +1360,10 @@ export function BudgetWizard({
     const current = commitDrafts();
     if (current && check([step], current)) goTo(step + 1);
   };
+  // Typed expressions leave with their step: add them first, and stay while one is refused.
+  const previous = () => {
+    if (commitDrafts()) goTo(step - 1);
+  };
 
   const onSaveError = (err: unknown, sent: BudgetFormState, name: string) => {
     savingRef.current = false;
@@ -2115,7 +2119,7 @@ export function BudgetWizard({
             variant="outlined"
             color="primary"
             startIcon={<ArrowLeft size={20} />}
-            onClick={() => goTo(step - 1)}
+            onClick={previous}
             disabled={saving}
           >
             Previous
