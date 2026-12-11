@@ -191,6 +191,8 @@ const MAX_EXEMPTION_ENTRIES = 100;
 
 export interface BudgetFormState {
   displayName: string;
+  /** The handle typed for a new budget; unset or empty, it is generated from the name. */
+  handle?: string;
   description: string;
   /** metadata.labels: one-word labels, as typed (blank rows are dropped when sent). */
   labels: string[];
@@ -236,6 +238,11 @@ export const newExemption = (type: ExemptionRow["type"]): ExemptionRow => ({
   type,
   values: [],
 });
+
+export const MAX_HANDLE_LENGTH = 63;
+
+/** A handle the server takes. */
+const HANDLE_PATTERN = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
 /**
  * The budget's handle from its name: lowercase letters, digits and hyphens, at most 50
@@ -672,6 +679,10 @@ function rowError(
 export function validateBudgetForm(form: BudgetFormState): BudgetFormErrors {
   const errors: BudgetFormErrors = {};
   if (!form.displayName.trim()) errors.displayName = "Enter a name.";
+  if (form.handle && !HANDLE_PATTERN.test(form.handle)) {
+    errors.handle =
+      "Use lowercase letters, digits and hyphens, starting and ending with a letter or digit.";
+  }
   if ([...form.description.trim()].length > MAX_DESCRIPTION)
     errors.description = `Use at most ${MAX_DESCRIPTION} characters.`;
   if (!form.amount.trim()) {

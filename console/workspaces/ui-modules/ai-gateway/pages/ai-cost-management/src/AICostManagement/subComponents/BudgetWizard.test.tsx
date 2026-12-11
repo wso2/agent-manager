@@ -217,6 +217,50 @@ describe("BudgetWizard (create)", () => {
     expect(onSaved).toHaveBeenCalledWith("ui-test-budget");
   });
 
+  it("takes the handle from the name until one is typed", () => {
+    renderWizard();
+    type("Name", "UI test budget");
+    expect(screen.getByLabelText("Handle (Optional)")).toHaveValue("ui-test-budget");
+    expect(screen.getByLabelText("Handle (Optional)")).toHaveAttribute("readonly");
+    fireEvent.click(screen.getByRole("button", { name: "Edit handle" }));
+    type("Handle (Optional)", "Team Spend");
+    type("Name", "Renamed budget");
+    expect(screen.getByLabelText("Handle (Optional)")).toHaveValue("team-spend");
+    next();
+    type("Amount", "50");
+    fireEvent.click(screen.getByRole("button", { name: "Create budget" }));
+    const { body } = hoisted.create.mock.calls[0][0];
+    expect(body.metadata.name).toBe("team-spend");
+    expect(body.spec.displayName).toBe("Renamed budget");
+  });
+
+  it("generates the handle again when a typed one is cleared", () => {
+    renderWizard();
+    type("Name", "UI test budget");
+    fireEvent.click(screen.getByRole("button", { name: "Edit handle" }));
+    type("Handle (Optional)", "");
+    expect(screen.getByLabelText("Handle (Optional)")).toHaveValue("");
+    next();
+    type("Amount", "50");
+    fireEvent.click(screen.getByRole("button", { name: "Create budget" }));
+    expect(hoisted.create.mock.calls[0][0].body.metadata.name).toBe(
+      "ui-test-budget",
+    );
+  });
+
+  it("does not go on with a handle the server would refuse", () => {
+    renderWizard();
+    type("Name", "UI test budget");
+    fireEvent.click(screen.getByRole("button", { name: "Edit handle" }));
+    type("Handle (Optional)", "team-");
+    next();
+    expect(screen.getByLabelText("Handle (Optional)")).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+    expect(screen.queryByLabelText("Amount")).not.toBeInTheDocument();
+  });
+
   it("says when each reset period resets", () => {
     renderWizard();
     type("Name", "Periods");
@@ -387,6 +431,16 @@ describe("BudgetWizard (edit)", () => {
     expect(screen.getByLabelText("Description (optional)")).toHaveValue(
       "Keeps spend within the allocation",
     );
+  });
+
+  it("shows the handle, which cannot be changed", async () => {
+    hoisted.existing.data = stored;
+    renderWizard({ budgetName: "org-monthly" });
+    expect(await screen.findByLabelText("Handle")).toHaveValue("org-monthly");
+    expect(screen.getByLabelText("Handle")).toBeDisabled();
+    expect(
+      screen.queryByRole("button", { name: "Edit handle" }),
+    ).not.toBeInTheDocument();
   });
 
   it("still says when the period resets, and that it is fixed", async () => {
