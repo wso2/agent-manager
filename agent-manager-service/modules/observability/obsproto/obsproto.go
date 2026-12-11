@@ -94,9 +94,10 @@ type Report struct {
 	// NewestSpan is the start of the newest span of the last day, if the
 	// store reports it and has one.
 	NewestSpan *time.Time `json:"newestSpan,omitempty"`
-	// KeysFileAgeSeconds is how long ago the keys file's key set was last
-	// fetched from the core and found current; before the first good fetch,
-	// how long ago observability-query started.
+	// KeysFileAgeSeconds is how long ago the older of amp-api's keys and the
+	// identity provider's, when one is set, was last fetched and found
+	// current; before a set's first good fetch, how long ago
+	// observability-query started.
 	KeysFileAgeSeconds int64 `json:"keysFileAgeSeconds"`
 	// Error is a code when the store didn't answer: ErrorUnreachable or
 	// ErrorTimeout. Never the store's own text.

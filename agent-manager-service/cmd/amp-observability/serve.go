@@ -110,8 +110,10 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 		return nil
 	}
 	users.Keys = keys
+	var idpKeys *query.Keys
 	if idpKeysURL != "" {
-		users.Keys = query.StartUserKeys(ctx, idpKeysURL, log)
+		idpKeys = query.StartUserKeys(ctx, idpKeysURL, log)
+		users.Keys = idpKeys
 	}
 	srv := &http.Server{
 		Addr:              cmp.Or(config("query.listen"), defaultListen),
@@ -128,7 +130,7 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 	}
 	// The core shows a session as connected, so it starts once reads get in.
 	go session.Run(ctx)
-	go query.NewReporter(session, b.Name, traces, keys, log).Run(ctx)
+	go query.NewReporter(session, b.Name, traces, keys, idpKeys, log).Run(ctx)
 	if cleaner != nil {
 		go query.NewDeleter(session, cleaner, log).Run(ctx)
 	} else {

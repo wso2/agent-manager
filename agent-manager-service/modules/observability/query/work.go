@@ -129,20 +129,22 @@ func (d *Deleter) run(ctx context.Context, task obsproto.DeleteTask) bool {
 }
 
 // Reporter reports the store's health to the core: whether it answers, its
-// newest span of the last day, and how long ago the keys were last loaded or
-// fetched good.
+// newest span of the last day, and how long ago the older of amp-api's keys
+// and the identity provider's were last loaded or fetched good.
 type Reporter struct {
-	session *Session
-	name    string
-	traces  store.TraceStore
-	keys    *Keys
-	log     *slog.Logger
-	now     func() time.Time
+	session  *Session
+	name     string
+	traces   store.TraceStore
+	keys     *Keys
+	userKeys *Keys
+	log      *slog.Logger
+	now      func() time.Time
 }
 
-// NewReporter reports the health of the store named name.
-func NewReporter(session *Session, name string, traces store.TraceStore, keys *Keys, log *slog.Logger) *Reporter {
-	return &Reporter{session: session, name: name, traces: traces, keys: keys, log: log, now: time.Now}
+// NewReporter reports the health of the store named name. userKeys are the
+// identity provider's keys, nil when none is set.
+func NewReporter(session *Session, name string, traces store.TraceStore, keys, userKeys *Keys, log *slog.Logger) *Reporter {
+	return &Reporter{session: session, name: name, traces: traces, keys: keys, userKeys: userKeys, log: log, now: time.Now}
 }
 
 // Run reports every reportInterval until ctx ends. While the session has
@@ -166,11 +168,17 @@ func (r *Reporter) Run(ctx context.Context) {
 }
 
 // report is the store's health now. A store error is reported as a code,
-// never its text. The keys' age is from their last good fetch, or from start
-// before one.
+// never its text. The keys' age is the older of amp-api's keys and the
+// identity provider's, each from its last good fetch, or from start before one.
 func (r *Reporter) report(ctx context.Context) obsproto.Report {
 	now := r.now()
-	rep := obsproto.Report{Store: r.name, KeysFileAgeSeconds: max(int64(now.Sub(r.keys.checkedAt()).Seconds()), 0)}
+	checked := r.keys.checkedAt()
+	if r.userKeys != nil {
+		if c := r.userKeys.checkedAt(); c.Before(checked) {
+			checked = c
+		}
+	}
+	rep := obsproto.Report{Store: r.name, KeysFileAgeSeconds: max(int64(now.Sub(checked).Seconds()), 0)}
 	reader, ok := r.traces.(store.NewestSpanReader)
 	if !ok {
 		return rep

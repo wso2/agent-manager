@@ -50,7 +50,7 @@ const (
 const (
 	noReport      = "observability-query has not reported yet"
 	reportIsStale = "observability-query has not reported in the last 90 seconds"
-	keysAreStale  = "observability-query has not fetched amp-api's public keys in the last 10 minutes: a key added or removed may not reach the collector"
+	keysAreStale  = "observability-query has not fetched the older of amp-api's keys and the identity provider's in the last 10 minutes: a key added or removed may not be in use yet"
 	noRecentSpans = "no spans in the last day: the collector may be down, or no agent is sending"
 )
 
@@ -127,10 +127,11 @@ func (h reports) report(w http.ResponseWriter, r *http.Request) {
 }
 
 // health is the newest report: the store, whether it answered, its newest
-// span of the last day, how long ago the keys were last loaded or fetched
-// good, a line each for the collector and the keys, and notes for what looks
-// wrong. The core adds the workload registry: the module is degraded while no
-// observability-query instance is connected.
+// span of the last day, how long ago the older of amp-api's keys and the
+// identity provider's were last loaded or fetched good, a line each for the
+// collector and the keys, and notes for what looks wrong. The core adds the
+// workload registry: the module is degraded while no observability-query
+// instance is connected.
 func (h reports) health(ctx context.Context, now time.Time) map[string]any {
 	var r healthReport
 	err := h.db().WithContext(ctx).Order("reported_at DESC").Take(&r).Error
