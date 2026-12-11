@@ -145,6 +145,8 @@ Set `COMPOSE_PROFILES=observability` in `.env` (or run `COMPOSE_PROFILES=observa
 
 To use your own ClickHouse, set its URL as `clickhouse.url` in `observability.yaml`, set `BUNDLED_CLICKHOUSE=0` in `.env`, and apply the setup SQL `make observability-store-setup` prints once. [Traces](../../docs/amp-lite/observability.md) has the steps, and covers reading traces, how the collector checks keys, rotating the signing key and turning it off.
 
+For production, run the data plane on its own from [`observability/`](observability/), on your own ClickHouse, apart from Agent Manager: set `AMP_MODULES=ai-gateway,observability` here, leave `observability` out of `COMPOSE_PROFILES`, and give `amp.yaml` the data plane's two addresses. [The data plane on its own](../../docs/amp-lite/observability.md#the-data-plane-on-its-own) has the steps.
+
 ### PostgreSQL
 
 SQLite is the default database, and `amp-api` migrates it on start. The stack bundles no PostgreSQL: to use your own, create its tables from [`db/postgres/schema.sql`](db/postgres/schema.sql) and set the `db:` block in `amp.yaml` to a login that only reads and writes data. [db/postgres/README.md](db/postgres/README.md) has the steps. Agent Manager never changes a PostgreSQL schema, and refuses to start against one that doesn't match its build. Switching does not copy data between the two.
@@ -169,6 +171,7 @@ make down / make reset     # the same, whatever COMPOSE_PROFILES says now
 - `amp.yaml` — Agent Manager's settings, read by `amp-init` and `amp-api`.
 - `.env.example` — what Compose runs, images, ports and host names; copy to `.env` to change them.
 - `observability.yaml` — the observability data plane's settings, read by `observability-init`.
+- `observability/` — the observability data plane on its own, apart from Agent Manager, for production: its `docker-compose.yml` and `.env.example`.
 - `docker-compose.build.yml` — builds the Agent Manager and observability images from the checkout (`make up`). Not in the release bundle.
 - `docker-compose.dev.yml` — runs the API from source under air (`make dev-up`). Not in the release bundle.
 - `docker-compose.core.yml` — the amp-core binary, without the gateway (`make up-core`). Not in the release bundle.

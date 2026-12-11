@@ -1,5 +1,6 @@
 # The observability data plane's settings, read by observability-init when
-# COMPOSE_PROFILES in .env names observability. Agent Manager's side of the
+# COMPOSE_PROFILES in .env names observability, and by the data plane on its
+# own in the observability folder. Agent Manager's side of the
 # module (where agents send spans, where traces are read) is in amp.yaml.
 # No password goes here: observability-init generates each store login's
 # password on its first run and keeps it. For your own ClickHouse, create the
@@ -20,6 +21,11 @@ query.allowed-origins: http://localhost:9000,http://localhost:3000
 # amp-api's internal certificate is self-signed for localhost in this stack.
 # Set false once it has a real certificate.
 query.core-insecure-skip-verify: true
+
+# Where the data plane on its own reaches Agent Manager: amp-api's internal
+# port and its public keys. docker-compose.yml sets them beside amp-api.
+#query.heartbeat-url: https://amp.example.com:9243/api/internal/v1/workloads/heartbeat
+#query.keys-url: https://amp.example.com/auth/external/jwks.json
 
 # Users who sign in through an identity provider rather than file sign-in:
 # the same issuer and audience as amp.yaml's identity provider. The keys are
