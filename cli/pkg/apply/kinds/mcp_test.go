@@ -210,36 +210,58 @@ func mkGw(name, status string) map[string]any {
 }
 
 func TestMcpProxySettle(t *testing.T) {
+	spec := mcpProxySpec()
+	spec["endpoints"] = []any{
+		map[string]any{"id": "main", "gateways": []any{"blue"}},
+		map[string]any{"id": "alt", "gateways": []any{"green"}},
+	}
 	cases := []struct {
-		name    string
-		gws     []map[string]any
-		done    bool
-		failed  bool
-		detail  string
-		endpoin bool
+		name   string
+		gws    []map[string]any
+		done   bool
+		failed bool
+		detail string
 	}{
-		{"all deployed", []map[string]any{gw("blue", "DEPLOYED")}, true, false, "", true},
-		{"deploying", []map[string]any{gw("blue", "DEPLOYING")}, false, false, "", true},
-		{"empty while file names gateways", nil, false, false, "", true},
-		{"failed", []map[string]any{gw("blue", "FAILED"), gw("green", "DEPLOYED")}, true, true, "blue", true},
-		{"mixed pending", []map[string]any{gw("blue", "FAILED"), gw("green", "DEPLOYING")}, false, false, "", true},
+		{"only one of two reported", []map[string]any{mkGw("blue", "DEPLOYED")}, false, false, ""},
+		{"none reported", nil, false, false, ""},
+		{"both deployed", []map[string]any{mkGw("blue", "DEPLOYED"), mkGw("green", "DEPLOYED")}, true, false, ""},
+		{"green failed", []map[string]any{mkGw("blue", "DEPLOYED"), mkGw("green", "FAILED")}, true, true, "green"},
+		{"still deploying", []map[string]any{mkGw("blue", "DEPLOYED"), mkGw("green", "DEPLOYING")}, false, false, ""},
+		{"unnamed gateway ignored", []map[string]any{mkGw("blue", "DEPLOYED"), mkGw("green", "DEPLOYED"), mkGw("red", "FAILED")}, true, false, ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			c, _ := newServer(t, map[string]route{mcpPxGet: {status: 200, body: mcpProxyBody(mcpProxySpec(), tc.gws...), noProject: true}})
-			st, err := NewMcpProxy(c).Settle(context.Background(), mcpProxyDoc(mcpProxySpec()))
+			c, _ := newServer(t, map[string]route{mcpPxGet: {status: 200, body: mcpProxyBody(spec, tc.gws...), noProject: true}})
+			st, err := NewMcpProxy(c).Settle(context.Background(), mcpProxyDoc(spec))
 			if err != nil || st.Done != tc.done || st.Failed != tc.failed || !strings.Contains(st.Detail, tc.detail) {
 				t.Fatalf("settle = %+v, err = %v", st, err)
+			}
+			if tc.failed && strings.Contains(st.Detail, "blue") {
+				t.Errorf("detail names a healthy gateway: %q", st.Detail)
 			}
 		})
 	}
 	// A file naming no gateways has nothing to wait for.
-	spec := mcpProxySpec()
-	spec["endpoints"] = []any{map[string]any{"id": "main"}}
-	c, _ := newServer(t, map[string]route{mcpPxGet: {status: 200, body: mcpProxyBody(spec), noProject: true}})
-	st, err := NewMcpProxy(c).Settle(context.Background(), mcpProxyDoc(spec))
+	none := mcpProxySpec()
+	none["endpoints"] = []any{map[string]any{"id": "main"}}
+	c, _ := newServer(t, map[string]route{mcpPxGet: {status: 200, body: mcpProxyBody(none), noProject: true}})
+	st, err := NewMcpProxy(c).Settle(context.Background(), mcpProxyDoc(none))
 	if err != nil || !st.Done || st.Failed {
 		t.Fatalf("no gateways: settle = %+v, err = %v", st, err)
+	}
+}
+
+func TestMcpProxyEndpointNeedsID(t *testing.T) {
+	c, s := newServer(t, map[string]route{})
+	spec := mcpProxySpec()
+	spec["endpoints"] = []any{map[string]any{"gateways": []any{"blue"}}}
+	_, err := NewMcpProxy(c).Plan(context.Background(), mcpProxyDoc(spec), false)
+	var ce clierr.CLIError
+	if !asCLI(err, &ce) || ce.Code != clierr.Validation || !strings.Contains(ce.Message, "github-mcp") {
+		t.Fatalf("err = %v", err)
+	}
+	if s.count(mcpPxGet) != 0 {
+		t.Errorf("a request was sent")
 	}
 }
 

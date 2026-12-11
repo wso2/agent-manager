@@ -18,6 +18,7 @@ package kinds
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"strings"
 
@@ -142,25 +143,24 @@ func (h *mcpProxyHandler) Kind() string { return apply.KindMcpProxy }
 // so without this a reordered list, or a default the server adds to an
 // endpoint the file left alone, would look like drift. The second result
 // lists the ids so a removed endpoint can still be noticed.
-func endpointsByID(spec map[string]any) (map[string]any, []string) {
+var errNoEndpointID = errors.New("endpoint without id")
+
+func endpointsByID(spec map[string]any) (map[string]any, []string, error) {
 	out := make(map[string]any, len(spec))
 	for k, v := range spec {
 		out[k] = v
 	}
 	list, ok := spec["endpoints"].([]any)
 	if !ok {
-		return out, nil
+		return out, nil, nil
 	}
 	byID := make(map[string]any, len(list))
 	var ids []string
 	for _, e := range list {
 		em, ok := e.(map[string]any)
-		if !ok {
-			continue
-		}
 		id, _ := em["id"].(string)
-		if id == "" {
-			continue
+		if !ok || id == "" {
+			return nil, nil, errNoEndpointID
 		}
 		cp := make(map[string]any, len(em))
 		for k, v := range em {
@@ -179,7 +179,7 @@ func endpointsByID(spec map[string]any) (map[string]any, []string) {
 	}
 	sort.Strings(ids)
 	out["endpoints"] = byID
-	return out, ids
+	return out, ids, nil
 }
 
 func (h *mcpProxyHandler) Plan(ctx context.Context, d apply.Doc, resend bool) (apply.Change, error) {
@@ -187,6 +187,10 @@ func (h *mcpProxyHandler) Plan(ctx context.Context, d apply.Doc, resend bool) (a
 	if s, _ := want["mcpServer"].(string); s == "" {
 		return apply.Change{}, clierr.Newf(clierr.Validation,
 			"McpProxy %q must set spec.mcpServer to the handle of the McpServer it fronts", d.Name)
+	}
+	w, wantIDs, err := endpointsByID(want)
+	if err != nil {
+		return apply.Change{}, clierr.Newf(clierr.Validation, "McpProxy %q: every endpoint needs a non-empty id", d.Name)
 	}
 	resp, err := h.c.GetMCPProxyWithResponse(ctx, d.Name)
 	if err != nil {
@@ -202,8 +206,7 @@ func (h *mcpProxyHandler) Plan(ctx context.Context, d apply.Doc, resend bool) (a
 	if err != nil {
 		return apply.Change{}, err
 	}
-	w, wantIDs := endpointsByID(want)
-	hv, haveIDs := endpointsByID(have)
+	hv, haveIDs, _ := endpointsByID(have)
 	ch := planSpec(w, hv, resend)
 	if !sameStrings(wantIDs, haveIDs) && wantIDs != nil {
 		// An endpoint the file dropped (or added) is a change to the list.
@@ -303,10 +306,15 @@ func fileGateways(spec map[string]any) []string {
 	return out
 }
 
-// Settle waits until each placement in status.gateways is DEPLOYED or FAILED,
-// and fails if any FAILED. When the file names gateways, an empty placement
-// list means the deploy has not started yet, so it is not done.
+// Settle waits until every gateway the file names has an entry in
+// status.gateways (matched on its gatewayName, the gateway handle) that is
+// DEPLOYED or FAILED, and fails if any of those FAILED. Placements for gateways
+// the file does not name are ignored.
 func (h *mcpProxyHandler) Settle(ctx context.Context, d apply.Doc) (apply.Settled, error) {
+	named := fileGateways(specOf(d))
+	if len(named) == 0 {
+		return apply.Settled{Done: true}, nil
+	}
 	resp, err := h.c.GetMCPProxyWithResponse(ctx, d.Name)
 	if err != nil {
 		return apply.Settled{}, err
@@ -314,22 +322,18 @@ func (h *mcpProxyHandler) Settle(ctx context.Context, d apply.Doc) (apply.Settle
 	if resp.JSON200 == nil {
 		return apply.Settled{}, serverErr(resp.HTTPResponse, firstErr(resp.JSON400, resp.JSON401, resp.JSON404, resp.JSON500))
 	}
-	var placed []amsvc.DeploymentSummary
+	byName := map[string]amsvc.DeploymentSummaryStatus{}
 	if st := resp.JSON200.Status; st != nil && st.Gateways != nil {
-		placed = *st.Gateways
-	}
-	if len(placed) == 0 {
-		if len(fileGateways(specOf(d))) > 0 {
-			return apply.Settled{}, nil
+		for _, p := range *st.Gateways {
+			byName[p.GatewayName] = p.Status
 		}
-		return apply.Settled{Done: true}, nil
 	}
 	var failed []string
-	for _, p := range placed {
-		switch p.Status {
+	for _, name := range named {
+		switch byName[name] {
 		case amsvc.DeploymentSummaryStatusDEPLOYED:
 		case amsvc.DeploymentSummaryStatusFAILED:
-			failed = append(failed, p.GatewayName)
+			failed = append(failed, name)
 		default:
 			return apply.Settled{}, nil
 		}
