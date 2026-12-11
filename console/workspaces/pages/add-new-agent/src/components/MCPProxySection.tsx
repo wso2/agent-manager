@@ -267,7 +267,7 @@ const EntryCard: React.FC<EntryCardProps> = ({
       >
         <Stack direction="row" alignItems="center" justifyContent="space-between" flexGrow={1} pr={1}>
           <Typography variant="subtitle2">{displayName}</Typography>
-          <IconButton size="small" aria-label="Remove MCP Server" onClick={handleRemoveClick}>
+          <IconButton size="small" color="error" aria-label="Remove MCP Server" onClick={handleRemoveClick}>
             <Trash2 size={16} />
           </IconButton>
         </Stack>
