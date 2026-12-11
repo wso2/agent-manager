@@ -31,6 +31,10 @@ const Module = "observability"
 // doesn't hold: unknown, revoked, or for a workload no longer declared.
 const CredentialRefused = "invalid_credential"
 
+// ModuleInactive is the core's heartbeat and internal-route error while the
+// module is off.
+const ModuleInactive = "module_inactive"
+
 // UserTracesScope is the scope a user token needs to read traces.
 const UserTracesScope = "amp:" + Module + ":trace:read"
 

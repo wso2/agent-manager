@@ -61,6 +61,7 @@ const (
 // serve runs observability-query until ctx ends. It refuses to start while
 // the store's schema is behind this build. It serves at once from a good keys
 // file; without one it listens only once the core's keys are downloaded.
+// While the module is off, agent keys and reads are refused.
 func serve(ctx context.Context, config func(string) string, log *slog.Logger) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -105,7 +106,7 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 			return err
 		}
 	}
-	keys, ok := query.StartKeys(ctx, keysURL, cmp.Or(config("query.keys-file"), obsinit.KeysFile), log)
+	keys, ok := query.StartKeys(ctx, keysURL, cmp.Or(config("query.keys-file"), obsinit.KeysFile), session, log)
 	if !ok {
 		return nil
 	}
@@ -117,7 +118,7 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 	}
 	srv := &http.Server{
 		Addr:              cmp.Or(config("query.listen"), defaultListen),
-		Handler:           query.NewServer(traces, users, origins, log).Handler(),
+		Handler:           query.NewServer(traces, users, origins, log).RefuseWhileOff(session).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      90 * time.Second,
