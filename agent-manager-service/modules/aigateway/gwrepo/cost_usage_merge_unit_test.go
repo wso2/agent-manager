@@ -34,12 +34,12 @@ func TestHighestCostTotals_ComparesAmountsAsNumbers(t *testing.T) {
 	month := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 	got, err := highestCostTotals("org", []gwmodels.CostUsage{
 		{CostKey: key, Month: month, Source: "s", Cost: "9.9", MissingPriceRequests: 2},
-		{CostKey: key, Month: month, Source: "s", Cost: "100.000000000001"},
-		{CostKey: key, Month: month, Source: "s", Cost: "100", UsageUnavailableRequests: 3},
+		{CostKey: key, Month: month, Source: "s", Cost: "100000", UsageUnavailableRequests: 3},
+		{CostKey: key, Month: month, Source: "s", Cost: "100000.000000000001"},
 	}, time.Now())
 	require.NoError(t, err)
 	require.Len(t, got, 1)
-	assert.Equal(t, "100.000000000001", got[0].Cost, "a float would not tell the two apart")
+	assert.Equal(t, "100000.000000000001", got[0].Cost, "a float would not tell the two apart")
 	assert.EqualValues(t, 2, got[0].MissingPriceRequests)
 	assert.EqualValues(t, 3, got[0].UsageUnavailableRequests)
 	assert.Equal(t, "org", got[0].OUID, "the organization is the batch's, whatever the rows say")

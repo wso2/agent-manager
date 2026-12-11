@@ -350,7 +350,7 @@ func TestCostUsageRepository_SinceAndDeleteBeforeAreScopedToTheOrganization(t *t
 	acme, globex := dbtest.Org(t, gdb), dbtest.Org(t, gdb)
 	october := november.AddDate(0, -1, 0)
 	gpt, claude := uuid.New(), uuid.New()
-	record(t, repo, globex, total(globex, november, claude, "4", 0, 0))
+	record(t, repo, globex, total(globex, november, claude, "4", 0, 0), total(globex, october, claude, "5", 0, 0))
 	// Out of key order, across months, in one batch.
 	record(t, repo, acme,
 		total(acme, november, gpt, "2", 0, 0), total(acme, october, claude, "3", 0, 0), total(acme, november, claude, "1", 0, 0))
@@ -364,5 +364,5 @@ func TestCostUsageRepository_SinceAndDeleteBeforeAreScopedToTheOrganization(t *t
 	assert.EqualValues(t, 1, deleted)
 	other, err := repo.Since(ctx, globex, october)
 	require.NoError(t, err)
-	assert.Len(t, other, 1)
+	assert.Len(t, other, 2, "the other organization's older row stays")
 }

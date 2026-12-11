@@ -488,10 +488,16 @@ func TestBudgetRepository_ImportUpdatesLockBudgetsInKeyOrder(t *testing.T) {
 	defer holder.Rollback()
 	_, err = dbx.LockRows(holder, budgetRow{}.TableName(), "updated_at", "id = ?", first.ID)
 	require.NoError(t, err)
+	var holderPID int
+	require.NoError(t, holder.Raw("SELECT pg_backend_pid()").Scan(&holderPID).Error)
 
 	done := make(chan error, 1)
 	go func() { done <- repo.CreateManyForControlPlane(ctx, nil, nil, []*gwmodels.Budget{second, first}) }()
-	time.Sleep(700 * time.Millisecond) // the import is waiting for the held budget by now
+	require.Eventually(t, func() bool {
+		var waiting int
+		err := gdb.Raw("SELECT COUNT(*) FROM pg_stat_activity WHERE ? = ANY(pg_blocking_pids(pid))", holderPID).Scan(&waiting).Error
+		return err == nil && waiting > 0
+	}, 10*time.Second, 20*time.Millisecond, "the import never waited for the held budget")
 
 	probe := gdb.Begin()
 	require.NoError(t, probe.Error)
