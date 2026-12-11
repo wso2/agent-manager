@@ -316,7 +316,7 @@ func TestEngineScrubsResolvedSecrets(t *testing.T) {
 	if !errors.As(rep.Rows[0].Err, &got) || got.Code != "BAD" || strings.Contains(*got.Reason, secret) || got.AdditionalData["echo"] != "***" || got.AdditionalData["n"] != 1 {
 		t.Fatalf("clierr not preserved: %+v", got)
 	}
-	if rep.Rows[0].Detail != "rejected ***" || rep.Rows[1].Detail != "plain ***" {
+	if rep.Rows[0].Detail != "rejected ***: because ***" || rep.Rows[1].Detail != "plain ***" {
 		t.Fatalf("details %q %q", rep.Rows[0].Detail, rep.Rows[1].Detail)
 	}
 }
@@ -477,5 +477,28 @@ func TestApplyWaitTimeoutKeepsWhatItWaitedFor(t *testing.T) {
 		Options{Wait: true, Poll: time.Millisecond, WaitTimeout: 5 * time.Millisecond})
 	if rep.Rows[0].Action != Failed || rep.Rows[0].Detail != "timed out waiting to settle: proxy \"p\" not found yet" {
 		t.Fatalf("row %+v", rep.Rows[0])
+	}
+}
+
+func TestFailRowShowsServerReason(t *testing.T) {
+	var applied []string
+	h := newFake(KindLlmProvider, &applied)
+	reason := `invalid URL: endpoint "main": host could not be resolved: secret-host-value`
+	ce := clierr.New("BAD_REQUEST", "Bad request")
+	ce.Reason = &reason
+	h.failOn = map[string]error{"a": ce}
+	ds := docs(KindLlmProvider, "a")
+	ds[0].Secrets = []string{"secret-host-value"}
+	rep := Apply(context.Background(), ds, Registry{KindLlmProvider: h}, Options{})
+	want := `Bad request: invalid URL: endpoint "main": host could not be resolved: ***`
+	if rep.Rows[0].Detail != want {
+		t.Fatalf("detail = %q", rep.Rows[0].Detail)
+	}
+	same := clierr.New("X", "boom")
+	r2 := "boom"
+	same.Reason = &r2
+	h.failOn = map[string]error{"a": same}
+	if rep := Apply(context.Background(), docs(KindLlmProvider, "a"), Registry{KindLlmProvider: h}, Options{}); rep.Rows[0].Detail != "boom" {
+		t.Fatalf("a reason equal to the message is not repeated: %q", rep.Rows[0].Detail)
 	}
 }

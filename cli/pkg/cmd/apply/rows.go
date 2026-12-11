@@ -103,6 +103,13 @@ func firstFailure(rep applypkg.Report) error {
 			continue
 		}
 		if r.Err != nil {
+			// The renderer prints only Message; the reason often holds the
+			// cause, so it is shown too, as in the row.
+			var ce clierr.CLIError
+			if errors.As(r.Err, &ce) {
+				ce.Message = applypkg.MessageWithReason(ce)
+				return ce
+			}
 			return r.Err
 		}
 		return clierr.Newf(clierr.Internal, "%s %s: %s", r.Kind, r.Name, r.Detail)

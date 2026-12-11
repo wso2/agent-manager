@@ -160,13 +160,26 @@ func failRow(d Doc, err error, secrets []string) (Row, bool) {
 	row.Detail = err.Error()
 	var ce clierr.CLIError
 	if errors.As(err, &ce) {
-		row.Detail = ce.Message
+		row.Detail = MessageWithReason(ce)
 		if ce.Code == clierr.FeatureUnavailable {
 			row.Detail = gatewayDisabled
 			return row, true
 		}
 	}
 	return row, false
+}
+
+// MessageWithReason is the server's message followed by its reason, which
+// often holds the actual cause ("Bad request: invalid URL: ..."). A reason
+// that is empty or already in the message is not repeated.
+func MessageWithReason(ce clierr.CLIError) string {
+	if ce.Reason == nil || *ce.Reason == "" || strings.Contains(ce.Message, *ce.Reason) {
+		return ce.Message
+	}
+	if ce.Message == "" {
+		return *ce.Reason
+	}
+	return ce.Message + ": " + *ce.Reason
 }
 
 // scrub is what a secret is replaced with in reported errors.

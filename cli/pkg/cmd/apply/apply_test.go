@@ -562,3 +562,17 @@ func TestApplyPreparationErrorDoesNotEchoSecrets(t *testing.T) {
 		}
 	}
 }
+
+func TestApplyFailureShowsServerReason(t *testing.T) {
+	routes := nothingExists()
+	routes["POST /agents"] = stub{status: 400, body: map[string]any{"code": "BAD", "message": "Bad request", "reason": "invalid URL: host could not be resolved"}}
+	client, _ := newAPI(t, routes)
+	opts, _, out, errOut := testOpts(t, client, fixture)
+	if err := runApply(context.Background(), opts, "triage"); err == nil {
+		t.Fatal("want a failure")
+	}
+	want := "Bad request: invalid URL: host could not be resolved"
+	if !strings.Contains(out(), want) || !strings.Contains(errOut(), want) {
+		t.Fatalf("out=%q err=%q", out(), errOut())
+	}
+}
