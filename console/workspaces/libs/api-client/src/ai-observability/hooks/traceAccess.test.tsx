@@ -155,6 +155,22 @@ describe("useTraceReader", () => {
     expect(mockProject).toHaveBeenCalledTimes(1);
   });
 
+  it("looks the project and the agent up again once 8 seconds old, but not the query URL", async () => {
+    render(SCOPE);
+    await reader();
+    mockAgent.mockResolvedValue({ ...AGENT, metadata: { name: "bot", uid: "a-2" } });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(Date.now() + 9000);
+      await expect(reader()).resolves.toMatchObject({ projectId: "p-1", agentId: "a-2" });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(mockProject).toHaveBeenCalledTimes(2);
+    expect(mockAgent).toHaveBeenCalledTimes(2);
+    expect(mockSetup).toHaveBeenCalledTimes(1);
+  });
+
   it("fails with a lookup's error and looks it up again next time", async () => {
     const err = new Error("HTTP error! status: 500");
     mockAgent.mockRejectedValueOnce(err);

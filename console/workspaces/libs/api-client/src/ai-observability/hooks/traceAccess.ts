@@ -24,8 +24,8 @@ import { getProject } from "../../acp-core/apis/projects";
 import { getAgentSetup } from "../apis/setup";
 import type { TraceReader, TraceScope } from "../apis/traceAccess";
 
-/** Cached data is used whatever its age, and the query reading the traces retries. */
-const CACHED = { staleTime: Infinity, retry: false } as const;
+/** IDs are looked up again once 8 seconds old, as the app's queries are; the query reading the traces retries. */
+const CACHED = { staleTime: 8000, retry: false } as const;
 
 /** Readers of agents' traces, with the signed-in user's token. */
 export function useTraceReaders(): (scope: TraceScope) => TraceReader {
@@ -51,6 +51,7 @@ export function useTraceReaders(): (scope: TraceScope) => TraceReader {
           queryKey: ["observability-setup"],
           queryFn: () => getAgentSetup(getToken),
           ...CACHED,
+          staleTime: Infinity,
         }),
       ]);
       const projectId = project.metadata.uid;
