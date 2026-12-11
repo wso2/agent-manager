@@ -62,3 +62,48 @@ func TestDiffTreatsRedactedAsEqual(t *testing.T) {
 		t.Fatalf("got %v", got)
 	}
 }
+
+func TestDiffEqualValueTypes(t *testing.T) {
+	cases := []struct {
+		name       string
+		want, have any
+		differs    bool
+	}{
+		{"int vs float", 3, 3.0, false},
+		{"int64 vs float", int64(3), 3.0, false},
+		{"float32 vs float", float32(1.5), 1.5, false},
+		{"uint64 vs float", uint64(7), 7.0, false},
+		{"number vs string", 3, "3", true},
+		{"number vs different number", 3, 4.0, true},
+		{"nested list of maps", []any{map[string]any{"a": 1}}, []any{map[string]any{"a": 1.0}}, false},
+		{"list element differs", []any{1, 2}, []any{1, 3}, true},
+		{"list length differs", []any{1}, []any{1, 2}, true},
+		{"list vs scalar", []any{1}, "x", true},
+		{"map inside list differs", []any{map[string]any{"a": 1}}, []any{map[string]any{"a": 2}}, true},
+		{"map inside list lacks key", []any{map[string]any{"a": 1}}, []any{map[string]any{"b": 1}}, true},
+		{"map inside list extra key", []any{map[string]any{"a": 1}}, []any{map[string]any{"a": 1, "b": 2}}, true},
+		{"map vs scalar inside list", []any{map[string]any{"a": 1}}, []any{"x"}, true},
+		{"equal strings", "a", "a", false},
+		{"equal bools", true, true, false},
+		{"bool differs", true, false, true},
+		{"nil equal", nil, nil, false},
+	}
+	for _, tc := range cases {
+		got := Diff(map[string]any{"k": tc.want}, map[string]any{"k": tc.have})
+		if (len(got) > 0) != tc.differs {
+			t.Errorf("%s: Diff = %v, differs want %v", tc.name, got, tc.differs)
+		}
+	}
+}
+
+func TestDiffRootAndMissing(t *testing.T) {
+	if got := Diff(map[string]any{"a": 1}, "not a map"); !reflect.DeepEqual(got, []string{"(root)"}) {
+		t.Fatalf("got %v", got)
+	}
+	if got := Diff(map[string]any{"a": map[string]any{"b": 1}}, map[string]any{"a": "scalar"}); !reflect.DeepEqual(got, []string{"a"}) {
+		t.Fatalf("got %v", got)
+	}
+	if got := Diff(map[string]any{"a": 1}, map[string]any{}); !reflect.DeepEqual(got, []string{"a"}) {
+		t.Fatalf("missing key: got %v", got)
+	}
+}
