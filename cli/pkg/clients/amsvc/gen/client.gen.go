@@ -718,11 +718,6 @@ type ClientInterface interface {
 
 	UpdateMCPServer(ctx context.Context, mcpServerId string, body UpdateMCPServerJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// MintReadTokenWithBody request with any body
-	MintReadTokenWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	MintReadToken(ctx context.Context, body MintReadTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
-
 	// GetAgentSetup request
 	GetAgentSetup(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -3592,30 +3587,6 @@ func (c *Client) UpdateMCPServerWithBody(ctx context.Context, mcpServerId string
 
 func (c *Client) UpdateMCPServer(ctx context.Context, mcpServerId string, body UpdateMCPServerJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewUpdateMCPServerRequest(c.Server, mcpServerId, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) MintReadTokenWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewMintReadTokenRequestWithBody(c.Server, contentType, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) MintReadToken(ctx context.Context, body MintReadTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewMintReadTokenRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -12742,46 +12713,6 @@ func NewUpdateMCPServerRequestWithBody(server string, mcpServerId string, conten
 	return req, nil
 }
 
-// NewMintReadTokenRequest calls the generic MintReadToken builder with application/json body
-func NewMintReadTokenRequest(server string, body MintReadTokenJSONRequestBody) (*http.Request, error) {
-	var bodyReader io.Reader
-	buf, err := json.Marshal(body)
-	if err != nil {
-		return nil, err
-	}
-	bodyReader = bytes.NewReader(buf)
-	return NewMintReadTokenRequestWithBody(server, "application/json", bodyReader)
-}
-
-// NewMintReadTokenRequestWithBody generates requests for MintReadToken with any type of body
-func NewMintReadTokenRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
-	var err error
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/observability/read-token")
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest("POST", queryURL.String(), body)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Add("Content-Type", contentType)
-
-	return req, nil
-}
-
 // NewGetAgentSetupRequest generates requests for GetAgentSetup
 func NewGetAgentSetupRequest(server string) (*http.Request, error) {
 	var err error
@@ -15171,11 +15102,6 @@ type ClientWithResponsesInterface interface {
 	UpdateMCPServerWithBodyWithResponse(ctx context.Context, mcpServerId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateMCPServerResp, error)
 
 	UpdateMCPServerWithResponse(ctx context.Context, mcpServerId string, body UpdateMCPServerJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateMCPServerResp, error)
-
-	// MintReadTokenWithBodyWithResponse request with any body
-	MintReadTokenWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*MintReadTokenResp, error)
-
-	MintReadTokenWithResponse(ctx context.Context, body MintReadTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*MintReadTokenResp, error)
 
 	// GetAgentSetupWithResponse request
 	GetAgentSetupWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetAgentSetupResp, error)
@@ -19621,33 +19547,6 @@ func (r UpdateMCPServerResp) StatusCode() int {
 	return 0
 }
 
-type MintReadTokenResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON200      *ReadToken
-	JSON400      *ObservabilityErrorResponse
-	JSON401      *ObservabilityUnauthorized
-	JSON403      *ObservabilityErrorResponse
-	JSON404      *ObservabilityErrorResponse
-	JSON501      *ModuleDisabled
-}
-
-// Status returns HTTPResponse.Status
-func (r MintReadTokenResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r MintReadTokenResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
 type GetAgentSetupResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -22508,23 +22407,6 @@ func (c *ClientWithResponses) UpdateMCPServerWithResponse(ctx context.Context, m
 		return nil, err
 	}
 	return ParseUpdateMCPServerResp(rsp)
-}
-
-// MintReadTokenWithBodyWithResponse request with arbitrary body returning *MintReadTokenResp
-func (c *ClientWithResponses) MintReadTokenWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*MintReadTokenResp, error) {
-	rsp, err := c.MintReadTokenWithBody(ctx, contentType, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseMintReadTokenResp(rsp)
-}
-
-func (c *ClientWithResponses) MintReadTokenWithResponse(ctx context.Context, body MintReadTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*MintReadTokenResp, error) {
-	rsp, err := c.MintReadToken(ctx, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseMintReadTokenResp(rsp)
 }
 
 // GetAgentSetupWithResponse request returning *GetAgentSetupResp
@@ -31608,67 +31490,6 @@ func ParseUpdateMCPServerResp(rsp *http.Response) (*UpdateMCPServerResp, error) 
 			return nil, err
 		}
 		response.JSON500 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseMintReadTokenResp parses an HTTP response from a MintReadTokenWithResponse call
-func ParseMintReadTokenResp(rsp *http.Response) (*MintReadTokenResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &MintReadTokenResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest ReadToken
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ObservabilityErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ObservabilityUnauthorized
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON401 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest ObservabilityErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ObservabilityErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
-		var dest ModuleDisabled
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON501 = &dest
 
 	}
 

@@ -50,8 +50,8 @@ type Factory struct {
 	// AIGateway is the API client for the AI Gateway module's operations,
 	// under /api/v1 like the core's.
 	AIGateway func(ctx context.Context) (*amsvc.ClientWithResponses, error)
-	// Traces is observability-query's client for one agent's traces, with a
-	// read token minted for this command.
+	// Traces is observability-query's client for one agent's traces, with the
+	// signed-in user's token.
 	Traces   func(ctx context.Context, project, agent string) (*observersvc.Client, error)
 	Observer func(ctx context.Context) (*observersvc.Client, error)
 	Token    func(ctx context.Context) (string, error)

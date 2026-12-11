@@ -138,13 +138,10 @@ type SpanListResponse struct {
 }
 
 type ListTracesParams struct {
-	Organization string
-	Project      string
-	Agent        string
-	StartTime    time.Time
-	EndTime      time.Time
-	Limit        *int
-	SortOrder    *string
+	StartTime time.Time
+	EndTime   time.Time
+	Limit     *int
+	SortOrder *string
 
 	// Filters run server-side and AND together. Min* are pointers so an
 	// explicit 0 still filters.
@@ -169,13 +166,10 @@ type ListTracesParams struct {
 type ExportTracesParams = ListTracesParams
 
 type GetTraceSpansParams struct {
-	Organization string
-	Project      *string
-	Agent        *string
-	StartTime    time.Time
-	EndTime      time.Time
-	Limit        *int
-	SortOrder    *string
+	StartTime time.Time
+	EndTime   time.Time
+	Limit     *int
+	SortOrder *string
 }
 
 // RuntimeLogsParams are the query params for GET /api/v1/logs.
