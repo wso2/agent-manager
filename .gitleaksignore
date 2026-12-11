@@ -21,3 +21,8 @@ f789e53ae813057ab0c8fa8bfa1b488ccafd9158:agent-manager-service/internal/cli/firs
 45de7d1f0a10951f7168b697473fb91750a5c4f2:console/workspaces/ui-modules/ai-gateway/pages/configure-agent/src/ViewMCPServer.Guide.test.tsx:curl-auth-header:323
 # Base64-encoded Choreo Labs SVG logo for the AMP Lite architecture diagram; the key name amapi_logo0 trips the rule, not a credential.
 56ea571b09bec8506a85775d1f1a5ed87a32cd4e:docs/amp-lite/src/logos.json:generic-api-key:2
+# Budget key "eng.2026_q1-a" in a test of key uniqueness, the field named Key trips the rule, not a credential.
+9336a45706d6d59d4076b912333e6f2d96fc6bdc:agent-manager-service/modules/aigateway/gwrepo/budget_repository_test.go:generic-api-key:397
+9336a45706d6d59d4076b912333e6f2d96fc6bdc:agent-manager-service/modules/aigateway/gwrepo/budget_repository_test.go:generic-api-key:402
+9336a45706d6d59d4076b912333e6f2d96fc6bdc:agent-manager-service/modules/aigateway/gwrepo/budget_repository_test.go:generic-api-key:412
+9336a45706d6d59d4076b912333e6f2d96fc6bdc:agent-manager-service/modules/aigateway/gwrepo/budget_repository_test.go:generic-api-key:418
