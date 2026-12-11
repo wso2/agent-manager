@@ -28,7 +28,7 @@ import (
 )
 
 // a2aHandler applies AgentA2A documents, the internal kind Expand makes from
-// an Agent's ai-gateway a2a extension. The document spans two routes: the
+// an Agent's spec.a2a. The document spans two routes: the
 // agent card source and the optional A2A gateway proxy.
 type a2aHandler struct{ c *amsvc.ClientWithResponses }
 

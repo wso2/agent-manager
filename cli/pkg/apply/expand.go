@@ -19,16 +19,12 @@ package apply
 import (
 	"errors"
 	"fmt"
-	"sort"
 )
 
-// ExtensionKey is the key under an Agent's spec.extensions that holds its AI
-// Gateway parts. The server never sees extensions; Expand removes them.
-const ExtensionKey = "ai-gateway"
-
-// Expand turns each Agent document's spec.extensions.ai-gateway into the
-// internal documents the per-kind handlers serve, so an agent stays one
-// document for the user. It runs after Resolve and before Validate, copies
+// Expand turns each Agent document's spec.settings, spec.modelConfigs,
+// spec.mcpConfigs and spec.a2a into the internal documents the per-kind
+// handlers serve, so an agent stays one document for the user. The four keys
+// are removed from the Agent body, which is all the server's agent API sees. It runs after Resolve and before Validate, copies
 // rather than mutates its input, and reports every problem together.
 func Expand(docs []Doc) ([]Doc, error) {
 	var out []Doc
@@ -51,38 +47,17 @@ func Expand(docs []Doc) ([]Doc, error) {
 	return out, nil
 }
 
+// gatewayKeys are the Agent spec keys apply handles itself; the server's
+// agent API never sees them.
+var gatewayKeys = map[string]bool{"settings": true, "modelConfigs": true, "mcpConfigs": true, "a2a": true}
+
 func expandAgent(d Doc) ([]Doc, error) {
 	spec, _ := d.Body["spec"].(map[string]any)
-	rawExt, present := spec["extensions"]
-	if !present {
-		return []Doc{d}, nil
-	}
-	ext, ok := rawExt.(map[string]any)
-	if !ok {
-		return nil, fmt.Errorf("%s: Agent %q: spec.extensions must be a map", d.File, d.Name)
-	}
-	for _, k := range sortedKeys(ext) {
-		if k != ExtensionKey {
-			return nil, fmt.Errorf("%s: Agent %q: unknown extension %q under spec.extensions; only %q is supported", d.File, d.Name, k, ExtensionKey)
-		}
-	}
-	gw, ok := ext[ExtensionKey].(map[string]any)
-	if !ok && ext[ExtensionKey] != nil {
-		return nil, fmt.Errorf("%s: Agent %q: spec.extensions.%s must be a map", d.File, d.Name, ExtensionKey)
-	}
-	for _, k := range sortedKeys(gw) {
-		switch k {
-		case "settings", "modelConfigs", "mcpConfigs", "a2a":
-		default:
-			return nil, fmt.Errorf("%s: Agent %q: unknown key %q under spec.extensions.%s; expected settings, modelConfigs, mcpConfigs or a2a", d.File, d.Name, k, ExtensionKey)
-		}
-	}
-
 	// The stripped Agent is a shallow copy with a copied spec, so the input
-	// document's Body keeps its extensions.
+	// document's Body keeps its gateway keys.
 	strippedSpec := make(map[string]any, len(spec))
 	for k, v := range spec {
-		if k != "extensions" {
+		if !gatewayKeys[k] {
 			strippedSpec[k] = v
 		}
 	}
@@ -97,19 +72,19 @@ func expandAgent(d Doc) ([]Doc, error) {
 		return Doc{Kind: kind, Name: name, Project: d.Project, Owner: d.Name, Body: body, File: d.File, Index: d.Index}
 	}
 	out := []Doc{stripped}
-	if v, ok := gw["settings"]; ok {
+	if v, ok := spec["settings"]; ok {
 		out = append(out, child(KindAgentGatewaySettings, d.Name, map[string]any{"spec": deepCopy(v)}))
 	}
 	for _, list := range []struct{ key, kind, setKind string }{
 		{"modelConfigs", KindAgentModelConfig, KindAgentModelConfigSet},
 		{"mcpConfigs", KindAgentMcpConfig, KindAgentMcpConfigSet},
 	} {
-		raw, ok := gw[list.key]
+		raw, ok := spec[list.key]
 		if !ok {
 			continue
 		}
 		if raw == nil {
-			return nil, fmt.Errorf("%s: Agent %q: spec.extensions.%s.%s is empty (null); write [] to remove every config, or leave the key out", d.File, d.Name, ExtensionKey, list.key)
+			return nil, fmt.Errorf("%s: Agent %q: spec.%s is empty (null); write [] to remove every config, or leave the key out", d.File, d.Name, list.key)
 		}
 		items, ok := raw.([]any)
 		if !ok {
@@ -131,19 +106,10 @@ func expandAgent(d Doc) ([]Doc, error) {
 		}
 		out = append(out, child(list.setKind, d.Name, map[string]any{"spec": map[string]any{"names": names}}))
 	}
-	if v, ok := gw["a2a"]; ok {
+	if v, ok := spec["a2a"]; ok {
 		out = append(out, child(KindAgentA2A, d.Name, map[string]any{"spec": deepCopy(v)}))
 	}
 	return out, nil
-}
-
-func sortedKeys(m map[string]any) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }
 
 // deepCopy copies nested maps and lists so expanded bodies never alias the

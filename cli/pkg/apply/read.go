@@ -113,7 +113,7 @@ func readFile(path string) ([]Doc, error) {
 	return docs, refuseAgentOwned(path, docs)
 }
 
-// extensionKeys maps each agent-owned kind to the Agent extension key that
+// extensionKeys maps each agent-owned kind to the Agent spec key that
 // replaces it, so the refusal tells the user where the document belongs.
 var extensionKeys = map[string]string{
 	KindAgentModelConfig:     "modelConfigs",
@@ -132,15 +132,15 @@ var extensionNouns = map[string]string{
 }
 
 // refuseAgentOwned rejects agent-owned kinds written as files: an agent is one
-// Agent document whose AI Gateway parts live under its extension.
+// Agent document whose AI Gateway parts live directly in its spec.
 func refuseAgentOwned(path string, docs []Doc) error {
 	for _, d := range docs {
 		if !AgentOwned(d.Kind) {
 			continue
 		}
 		key := extensionKeys[d.Kind]
-		return fmt.Errorf("%s: %s %q cannot be a separate document; put %s under the Agent's spec.extensions.%s.%s",
-			path, d.Kind, d.Name, extensionNouns[key], ExtensionKey, key)
+		return fmt.Errorf("%s: %s %q cannot be a separate document; put %s under the Agent's spec.%s",
+			path, d.Kind, d.Name, extensionNouns[key], key)
 	}
 	return nil
 }

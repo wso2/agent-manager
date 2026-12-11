@@ -22,10 +22,10 @@ import (
 	"testing"
 )
 
-func agentDoc(ext map[string]any) Doc {
+func agentDoc(gwKeys map[string]any) Doc {
 	spec := map[string]any{"provisioning": map[string]any{"type": "external"}}
-	if ext != nil {
-		spec["extensions"] = ext
+	for k, v := range gwKeys {
+		spec[k] = v
 	}
 	return Doc{
 		Kind: KindAgent, Name: "bot", Project: "support", File: "/a/bot.yaml", Index: 3,
@@ -38,7 +38,7 @@ func item(name string) map[string]any {
 	return map[string]any{"metadata": map[string]any{"name": name}, "spec": map[string]any{"x": name}}
 }
 
-func gw(m map[string]any) map[string]any { return map[string]any{ExtensionKey: m} }
+func gw(m map[string]any) map[string]any { return m }
 
 func TestExpandFullAgent(t *testing.T) {
 	in := agentDoc(gw(map[string]any{
@@ -95,7 +95,7 @@ func TestExpandFullAgent(t *testing.T) {
 	}
 }
 
-func TestExpandStripsExtensions(t *testing.T) {
+func TestExpandStripsGatewayKeys(t *testing.T) {
 	in := agentDoc(gw(map[string]any{"settings": map[string]any{"enabled": true}}))
 	out, err := Expand([]Doc{in})
 	if err != nil {
@@ -108,13 +108,13 @@ func TestExpandStripsExtensions(t *testing.T) {
 		}
 	}
 	spec := agent.Body["spec"].(map[string]any)
-	if _, ok := spec["extensions"]; ok {
-		t.Error("expanded Agent still has extensions")
+	if _, ok := spec["settings"]; ok {
+		t.Error("expanded Agent still has settings")
 	}
 	if spec["provisioning"] == nil {
 		t.Error("expanded Agent lost its other spec fields")
 	}
-	if _, ok := in.Body["spec"].(map[string]any)["extensions"]; !ok {
+	if _, ok := in.Body["spec"].(map[string]any)["settings"]; !ok {
 		t.Error("input Doc was mutated")
 	}
 }
@@ -157,17 +157,13 @@ func TestExpandItemWithoutName(t *testing.T) {
 	}
 }
 
-func TestExpandUnknownKey(t *testing.T) {
-	_, err := Expand([]Doc{agentDoc(gw(map[string]any{"bindings": []any{}}))})
-	if err == nil || !strings.Contains(err.Error(), "/a/bot.yaml") || !strings.Contains(err.Error(), "bindings") {
-		t.Fatalf("got %v", err)
+func TestExpandLeavesExtensionsAlone(t *testing.T) {
+	out, err := Expand([]Doc{agentDoc(map[string]any{"extensions": map[string]any{"other": 1}})})
+	if err != nil || len(out) != 1 {
+		t.Fatalf("got %+v, %v", out, err)
 	}
-}
-
-func TestExpandUnknownExtension(t *testing.T) {
-	_, err := Expand([]Doc{agentDoc(map[string]any{"other": map[string]any{}})})
-	if err == nil || !strings.Contains(err.Error(), "/a/bot.yaml") || !strings.Contains(err.Error(), "other") {
-		t.Fatalf("got %v", err)
+	if _, ok := out[0].Body["spec"].(map[string]any)["extensions"]; !ok {
+		t.Error("extensions must stay in the Agent body untouched")
 	}
 }
 

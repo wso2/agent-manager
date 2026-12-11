@@ -70,7 +70,7 @@ func TestReadMultiDocFile(t *testing.T) {
 
 func TestReadRefusesAgentOwnedKinds(t *testing.T) {
 	wantErr(t, td("owned"), "model.yaml", "AgentModelConfig",
-		"put model configs under the Agent's spec.extensions.ai-gateway.modelConfigs")
+		"put model configs under the Agent's spec.modelConfigs")
 }
 
 func TestReadScopeOwnerIsFolderProxy(t *testing.T) {
