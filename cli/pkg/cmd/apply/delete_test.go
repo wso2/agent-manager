@@ -17,6 +17,7 @@ package apply
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -40,7 +41,6 @@ func deleteOpts(t *testing.T, routes map[string]stub, yes bool) (*DeleteOptions,
 		ResolveScope: func(*cobra.Command, bool, bool) (string, string, error) { return "acme", "triage", nil },
 		MakeScope:    func(org, proj string) render.Scope { return render.Scope{Instance: "test", Org: org, Project: proj} },
 		Scope:        render.Scope{Instance: "test", Org: "acme", Project: "triage"},
-		Env:          func(string) (string, bool) { return "", false },
 		Files:        []string{fixture},
 		Yes:          yes,
 	}, api, ios, out.String
@@ -127,5 +127,69 @@ func TestDeleteMissingEnvDoesNotBlock(t *testing.T) {
 	opts.Files = []string{writeFile(t, strings.Replace(envAgent, "%s", "CHOREO_AM_UNSET", 1))}
 	if err := runDelete(context.Background(), opts, "triage"); err != nil {
 		t.Fatalf("runDelete: %v\n%s", err, out())
+	}
+}
+
+func TestDeleteDoesNotResolveReferences(t *testing.T) {
+	opts, _, _, out := deleteOpts(t, nothingToDelete(), true)
+	body := strings.Replace(envAgent, "%s", "CHOREO_AM_NEVER_SET", 1)
+	body = strings.Replace(body, "  displayName: Triage Bot\n", "  displayName: Triage Bot\n  description: ${file:missing.txt}\n", 1)
+	opts.Files = []string{writeFile(t, body)}
+	if err := runDelete(context.Background(), opts, "triage"); err != nil {
+		t.Fatalf("a missing secret must not block delete: %v\n%s", err, out())
+	}
+}
+
+func TestDeleteJSONMarksFailure(t *testing.T) {
+	routes := nothingToDelete()
+	routes["DELETE /agents/triage-bot"] = stub{status: 500, body: map[string]any{"code": "BOOM", "message": "boom"}}
+	opts, _, ios, out := deleteOpts(t, routes, true)
+	ios.JSON = true
+	_ = runDelete(context.Background(), opts, "triage")
+	var env struct {
+		Data struct {
+			Failed bool `json:"failed"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(out()), &env); err != nil || !env.Data.Failed {
+		t.Fatalf("data.failed missing: %v %q", err, out())
+	}
+	opts, _, ios, out = deleteOpts(t, nothingToDelete(), true)
+	ios.JSON = true
+	if err := runDelete(context.Background(), opts, "triage"); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out(), "\"failed\":true") {
+		t.Fatalf("a clean run must not be marked failed: %q", out())
+	}
+}
+
+func TestDeletePromptListsOnlyUserFacingDocuments(t *testing.T) {
+	opts, _, ios, _ := deleteOpts(t, nothingToDelete(), false)
+	ios.SetTerminal(true, true, true)
+	in := ios.In.(interface{ WriteString(string) (int, error) })
+	_, _ = in.WriteString("n\n")
+	_ = runDelete(context.Background(), opts, "triage")
+	errOut := ios.ErrOut.(interface{ String() string }).String()
+	if !strings.Contains(errOut, "Agent triage-bot") || strings.Contains(errOut, "ConfigSet") || strings.Contains(errOut, "AgentA2A") {
+		t.Fatalf("prompt = %q", errOut)
+	}
+	if !strings.Contains(errOut, "Delete these 1 resources?") {
+		t.Fatalf("count wrong: %q", errOut)
+	}
+}
+
+type failingPrompter struct{ prompter.Prompter }
+
+func (failingPrompter) Confirm(string) (bool, error) { return false, errors.New("no tty") }
+
+func TestDeletePrompterErrorRefuses(t *testing.T) {
+	opts, api, ios, _ := deleteOpts(t, nothingToDelete(), false)
+	ios.SetTerminal(true, true, true)
+	opts.Prompter = failingPrompter{}
+	err := runDelete(context.Background(), opts, "triage")
+	var ce clierr.CLIError
+	if !errors.As(err, &ce) || ce.Code != clierr.ConfirmationRequired || api.total() != 0 {
+		t.Fatalf("err = %v, requests = %d", err, api.total())
 	}
 }

@@ -68,6 +68,10 @@ type Doc struct {
 	File string
 	// Index is the document's position within File.
 	Index int
+	// Secrets are the values Resolve substituted for ${env:} and ${file:}
+	// references. The engine scrubs them from every error it reports, since a
+	// server may echo a submitted value back in a message.
+	Secrets []string
 }
 
 // AgentOwned reports whether kind is a sub-resource of an agent, so callers

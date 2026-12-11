@@ -17,6 +17,7 @@
 package apply
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -93,4 +94,23 @@ func TestReadWalksDirectoriesRecursively(t *testing.T) {
 	if len(docs) != 2 || docs[0].Name != "openai-main" || docs[1].Name != "triage-bot" {
 		t.Fatalf("got %+v", docs)
 	}
+}
+
+func TestReadSkipsNonMappingDocuments(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("a-list.yaml", "- one\n- two\n")
+	write("b-scalar.yaml", "just a string\n")
+	write("c-mixed.yaml", "- x\n---\napiVersion: "+APIVersion+"\nkind: McpServer\nmetadata:\n  name: m\n")
+	docs := mustRead(t, dir)
+	if len(docs) != 1 || docs[0].Name != "m" {
+		t.Fatalf("got %+v", docs)
+	}
+	write("d-bad.yaml", "key: [unclosed\n")
+	wantErr(t, dir, "d-bad.yaml", "document 0")
 }

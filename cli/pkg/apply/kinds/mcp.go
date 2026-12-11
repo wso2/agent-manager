@@ -155,7 +155,9 @@ func endpointsByID(spec map[string]any) (map[string]any, []string, error) {
 		return out, nil, nil
 	}
 	byID := make(map[string]any, len(list))
-	var ids []string
+	// Non-nil even when empty: an explicit `endpoints: []` is a request to
+	// remove every endpoint, which Plan must tell apart from no key at all.
+	ids := []string{}
 	for _, e := range list {
 		em, ok := e.(map[string]any)
 		id, _ := em["id"].(string)
@@ -206,7 +208,14 @@ func (h *mcpProxyHandler) Plan(ctx context.Context, d apply.Doc, resend bool) (a
 	if err != nil {
 		return apply.Change{}, err
 	}
-	hv, haveIDs, _ := endpointsByID(have)
+	hv, haveIDs, herr := endpointsByID(have)
+	if herr != nil {
+		// A stored endpoint without an id cannot be keyed; compare the
+		// server's list whole, which differs from the keyed file side.
+		hv, haveIDs = have, nil
+	} else if _, stored := have["endpoints"]; !stored && wantIDs != nil && len(wantIDs) == 0 {
+		hv["endpoints"] = map[string]any{}
+	}
 	ch := planSpec(w, hv, resend)
 	if !sameStrings(wantIDs, haveIDs) && wantIDs != nil {
 		// An endpoint the file dropped (or added) is a change to the list.

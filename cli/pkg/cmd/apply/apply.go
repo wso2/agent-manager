@@ -44,7 +44,7 @@ type ApplyOptions struct {
 	Scope render.Scope
 
 	Files                                 []string
-	Project, EnvFile                      string
+	EnvFile                               string
 	DryRun, Wait, ContinueOnError, Resend bool
 	WaitTimeout                           time.Duration
 }
@@ -64,7 +64,8 @@ func NewApplyCmd(f *cmdutil.Factory) *cobra.Command {
 		Short: "Create or update resources from documents",
 		Long: "Create or update resources from amp-2.x documents.\n\n" +
 			"Documents are applied in dependency order. Secrets may be referenced as ${env:CHOREO_AM_NAME} " +
-			"or ${file:path}; API keys the server returns on create are printed once.",
+			"or ${file:path}; API keys the server returns on create are printed once.\n\n" +
+			"With --json the data holds rows and keys, plus \"failed\": true when any document failed; the exit status is then non-zero.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			org, project, err := opts.ResolveScope(cmd, true, false)
@@ -77,7 +78,7 @@ func NewApplyCmd(f *cmdutil.Factory) *cobra.Command {
 	}
 	cmd.Flags().StringArrayVarP(&opts.Files, "file", "f", nil, "File or directory of documents (repeatable)")
 	_ = cmd.MarkFlagRequired("file")
-	cmd.Flags().StringVar(&opts.Project, "project", "", "Project for documents that name none")
+	cmd.Flags().String("project", "", "Project for documents that name none")
 	cmd.Flags().BoolVar(&opts.DryRun, "dry-run", false, "Show what would change without writing")
 	cmd.Flags().BoolVar(&opts.Wait, "wait", false, "Wait for written resources to settle")
 	cmd.Flags().DurationVar(&opts.WaitTimeout, "wait-timeout", 5*time.Minute, "How long --wait polls before failing")

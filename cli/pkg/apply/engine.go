@@ -125,7 +125,8 @@ type Options struct {
 	Poll time.Duration
 }
 
-// Report is the outcome of a run, in document order.
+// Report is the outcome of a run. Rows follow the apply order (dependencies
+// first, see Sort), or its reverse for a delete; not the order in the files.
 type Report struct {
 	Rows []Row
 	Keys []KeyOut
@@ -149,7 +150,8 @@ func baseRow(d Doc) Row {
 
 // failRow builds the Failed row for err and reports whether the run must stop
 // regardless of ContinueOnError (the gateway module is off).
-func failRow(d Doc, err error) (Row, bool) {
+func failRow(d Doc, err error, secrets []string) (Row, bool) {
+	err = redact(err, secrets)
 	row := baseRow(d)
 	row.Action = Failed
 	row.Err = err
@@ -165,6 +167,58 @@ func failRow(d Doc, err error) (Row, bool) {
 	return row, false
 }
 
+// scrub is what a secret is replaced with in reported errors.
+const scrub = "***"
+
+// redact returns err with every secret replaced, so a server that echoes a
+// submitted credential back in its message cannot put it in the report. A
+// clierr.CLIError keeps its type and code, which the engine and the command
+// still branch on.
+func redact(err error, secrets []string) error {
+	if err == nil || len(secrets) == 0 {
+		return err
+	}
+	clean := func(s string) string {
+		for _, sec := range secrets {
+			s = strings.ReplaceAll(s, sec, scrub)
+		}
+		return s
+	}
+	var ce clierr.CLIError
+	if errors.As(err, &ce) {
+		ce.Message = clean(ce.Message)
+		if ce.Reason != nil {
+			r := clean(*ce.Reason)
+			ce.Reason = &r
+		}
+		if len(ce.AdditionalData) > 0 {
+			data := make(map[string]any, len(ce.AdditionalData))
+			for k, v := range ce.AdditionalData {
+				if str, ok := v.(string); ok {
+					v = clean(str)
+				}
+				data[k] = v
+			}
+			ce.AdditionalData = data
+		}
+		return ce
+	}
+	if msg := err.Error(); clean(msg) != msg {
+		return errors.New(clean(msg))
+	}
+	return err
+}
+
+// secretsOf collects every substituted value across docs. An Agent's expanded
+// documents carry none of their own, so the union covers them.
+func secretsOf(docs []Doc) []string {
+	var out []string
+	for _, d := range docs {
+		out = append(out, d.Secrets...)
+	}
+	return out
+}
+
 func handlerFor(reg Registry, d Doc) (Handler, error) {
 	h, ok := reg[d.Kind]
 	if !ok || h == nil {
@@ -178,27 +232,28 @@ func handlerFor(reg Registry, d Doc) (Handler, error) {
 func Apply(ctx context.Context, docs []Doc, reg Registry, o Options) Report {
 	var rep Report
 	written := map[int]Doc{} // row index -> doc, for Wait
+	secrets := secretsOf(docs)
 	for _, d := range Sort(docs) {
-		row, stop := applyOne(ctx, d, reg, o, &rep, len(rep.Rows), written)
+		row, stop := applyOne(ctx, d, reg, o, &rep, len(rep.Rows), written, secrets)
 		rep.Rows = append(rep.Rows, row)
 		if row.Action == Failed && (stop || !o.ContinueOnError) {
 			break
 		}
 	}
 	if o.Wait && !o.DryRun && len(written) > 0 {
-		waitSettled(ctx, reg, o, &rep, written)
+		waitSettled(ctx, reg, o, &rep, written, secrets)
 	}
 	return rep
 }
 
-func applyOne(ctx context.Context, d Doc, reg Registry, o Options, rep *Report, idx int, written map[int]Doc) (Row, bool) {
+func applyOne(ctx context.Context, d Doc, reg Registry, o Options, rep *Report, idx int, written map[int]Doc, secrets []string) (Row, bool) {
 	h, err := handlerFor(reg, d)
 	if err != nil {
-		return failRow(d, err)
+		return failRow(d, err, secrets)
 	}
 	c, err := h.Plan(ctx, d, o.Resend)
 	if err != nil {
-		return failRow(d, err)
+		return failRow(d, err, secrets)
 	}
 	row := baseRow(d)
 	row.Action = c.Action
@@ -216,7 +271,7 @@ func applyOne(ctx context.Context, d Doc, reg Registry, o Options, rep *Report, 
 	}
 	res, err := h.Apply(ctx, d, c)
 	if err != nil {
-		return failRow(d, err)
+		return failRow(d, err, secrets)
 	}
 	if res.Detail != "" {
 		row.Detail = res.Detail
@@ -228,7 +283,7 @@ func applyOne(ctx context.Context, d Doc, reg Registry, o Options, rep *Report, 
 	return row, false
 }
 
-func waitSettled(ctx context.Context, reg Registry, o Options, rep *Report, pending map[int]Doc) {
+func waitSettled(ctx context.Context, reg Registry, o Options, rep *Report, pending map[int]Doc, secrets []string) {
 	poll := o.Poll
 	if poll <= 0 {
 		poll = 2 * time.Second
@@ -245,14 +300,14 @@ func waitSettled(ctx context.Context, reg Registry, o Options, rep *Report, pend
 		for idx, d := range pending {
 			h, err := handlerFor(reg, d)
 			if err != nil {
-				markFailed(rep, idx, err.Error(), err)
+				failSettled(rep, idx, d, err, secrets)
 				delete(pending, idx)
 				continue
 			}
 			s, err := h.Settle(ctx, d)
 			switch {
 			case err != nil:
-				markFailed(rep, idx, err.Error(), err)
+				failSettled(rep, idx, d, err, secrets)
 				delete(pending, idx)
 			case s.Failed:
 				markFailed(rep, idx, s.Detail, nil)
@@ -279,6 +334,13 @@ func waitSettled(ctx context.Context, reg Registry, o Options, rep *Report, pend
 	}
 }
 
+// failSettled marks a row failed from a Settle error the way a failed write
+// is reported, so a disabled gateway reads the same in both.
+func failSettled(rep *Report, idx int, d Doc, err error, secrets []string) {
+	row, _ := failRow(d, err, secrets)
+	markFailed(rep, idx, row.Detail, row.Err)
+}
+
 func markFailed(rep *Report, idx int, detail string, err error) {
 	rep.Rows[idx].Action = Failed
 	rep.Rows[idx].Detail = detail
@@ -296,6 +358,7 @@ func failPending(rep *Report, pending map[int]Doc, detail string) {
 func Delete(ctx context.Context, docs []Doc, reg Registry, o Options) Report {
 	var rep Report
 	sorted := Sort(docs)
+	secrets := secretsOf(docs)
 	for i := len(sorted) - 1; i >= 0; i-- {
 		d := sorted[i]
 		h, err := handlerFor(reg, d)
@@ -304,7 +367,7 @@ func Delete(ctx context.Context, docs []Doc, reg Registry, o Options) Report {
 			act, err = h.Delete(ctx, d, o.DryRun)
 		}
 		if err != nil {
-			row, stop := failRow(d, err)
+			row, stop := failRow(d, err, secrets)
 			rep.Rows = append(rep.Rows, row)
 			if stop || !o.ContinueOnError {
 				break

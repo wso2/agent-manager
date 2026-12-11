@@ -257,3 +257,14 @@ func TestGatewayConfigSettleNoGateways(t *testing.T) {
 		t.Fatalf("st = %+v, err = %v", st, err)
 	}
 }
+
+func TestGatewayConfigSettleUnknownGatewayFailsAtOnce(t *testing.T) {
+	c, _ := newServer(t, map[string]route{
+		gwBlue:   {status: 404, noProject: true, body: nf()},
+		provDeps: {status: 200, noProject: true, body: []any{}},
+	})
+	st, err := NewLlmProviderGatewayConfig(c).Settle(context.Background(), gwConfigDoc(map[string]any{"gateways": []any{"blue"}}))
+	if err != nil || !st.Done || !st.Failed || !strings.Contains(st.Detail, `"blue"`) {
+		t.Fatalf("st = %+v, err = %v", st, err)
+	}
+}

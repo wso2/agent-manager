@@ -428,3 +428,46 @@ func TestConfigSetWithoutNamesFailsClosed(t *testing.T) {
 		t.Fatal("deleted")
 	}
 }
+
+func envVars(entries ...map[string]any) []any {
+	out := make([]any, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, e)
+	}
+	return out
+}
+
+func TestModelConfigEnvironmentVariablesComparedByKey(t *testing.T) {
+	server := envVars(
+		map[string]any{"key": "url", "name": "OPENAI_URL"},
+		map[string]any{"key": "apikey", "name": "OPENAI_KEY"},
+		map[string]any{"key": "extra", "name": "SERVER_ONLY"},
+	)
+	c, _ := newServer(t, map[string]route{
+		"GET /agents/triage-bot/model-configs": {status: 200, body: cfgList(cfgItem("primary-llm", cfgUID,
+			map[string]any{"providerName": "openai", "environmentVariables": server}, nil))},
+	})
+	h := NewModelConfig(c)
+	same := modelDoc(map[string]any{"providerName": "openai", "environmentVariables": envVars(
+		map[string]any{"key": "apikey", "name": "OPENAI_KEY"},
+		map[string]any{"key": "url", "name": "OPENAI_URL"},
+	)})
+	ch, err := h.Plan(context.Background(), same, false)
+	if err != nil || ch.Action != apply.Unchanged {
+		t.Fatalf("reordered list with an extra server key must be unchanged: %+v, %v", ch, err)
+	}
+	renamed := modelDoc(map[string]any{"providerName": "openai", "environmentVariables": envVars(
+		map[string]any{"key": "apikey", "name": "RENAMED"},
+	)})
+	ch, err = h.Plan(context.Background(), renamed, false)
+	if err != nil || ch.Action != apply.Updated || len(ch.Fields) != 1 || !strings.HasPrefix(ch.Fields[0], "spec.environmentVariables") {
+		t.Fatalf("renamed name must update: %+v, %v", ch, err)
+	}
+	missing := modelDoc(map[string]any{"providerName": "openai", "environmentVariables": envVars(
+		map[string]any{"key": "newkey", "name": "NEW"},
+	)})
+	ch, err = h.Plan(context.Background(), missing, false)
+	if err != nil || ch.Action != apply.Updated {
+		t.Fatalf("a key the server lacks must update: %+v, %v", ch, err)
+	}
+}

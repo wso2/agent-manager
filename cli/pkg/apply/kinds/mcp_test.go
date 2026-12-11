@@ -366,3 +366,42 @@ func TestMcpScopeDelete(t *testing.T) {
 		t.Errorf("settle = %+v, err = %v", st, err)
 	}
 }
+
+func TestMcpProxyEmptyEndpointsRemovesThem(t *testing.T) {
+	have := mcpProxySpec()
+	have["endpoints"] = []any{map[string]any{"id": "main", "gateways": []any{"blue"}}}
+	c, _ := newServer(t, map[string]route{mcpPxGet: {status: 200, body: mcpProxyBody(have), noProject: true}})
+	want := mcpProxySpec()
+	want["endpoints"] = []any{}
+	ch, err := NewMcpProxy(c).Plan(context.Background(), mcpProxyDoc(want), false)
+	if err != nil || ch.Action != apply.Updated || !contains(ch.Fields, "spec.endpoints") {
+		t.Fatalf("explicit empty endpoints must remove the server's: %+v, %v", ch, err)
+	}
+
+	// Already empty (stored as empty or not at all) is unchanged.
+	for name, stored := range map[string]any{"empty list": []any{}, "absent": nil} {
+		haveEmpty := mcpProxySpec()
+		if stored != nil {
+			haveEmpty["endpoints"] = stored
+		} else {
+			delete(haveEmpty, "endpoints")
+		}
+		c, _ := newServer(t, map[string]route{mcpPxGet: {status: 200, body: mcpProxyBody(haveEmpty), noProject: true}})
+		ch, err = NewMcpProxy(c).Plan(context.Background(), mcpProxyDoc(want), false)
+		if err != nil || ch.Action != apply.Unchanged {
+			t.Fatalf("%s: %+v, %v", name, ch, err)
+		}
+	}
+}
+
+func TestMcpProxyServerEndpointWithoutIDFallsBackToWholeCompare(t *testing.T) {
+	have := mcpProxySpec()
+	have["endpoints"] = []any{map[string]any{"gateways": []any{"blue"}}}
+	c, _ := newServer(t, map[string]route{mcpPxGet: {status: 200, body: mcpProxyBody(have), noProject: true}})
+	want := mcpProxySpec()
+	want["endpoints"] = []any{map[string]any{"id": "main", "gateways": []any{"blue"}}}
+	ch, err := NewMcpProxy(c).Plan(context.Background(), mcpProxyDoc(want), false)
+	if err != nil || ch.Action != apply.Updated || !contains(ch.Fields, "spec.endpoints") {
+		t.Fatalf("a keyless server endpoint must show as a change: %+v, %v", ch, err)
+	}
+}

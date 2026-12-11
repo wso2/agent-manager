@@ -24,8 +24,9 @@ import (
 // Expand turns each Agent document's spec.settings, spec.modelConfigs,
 // spec.mcpConfigs and spec.a2a into the internal documents the per-kind
 // handlers serve, so an agent stays one document for the user. The four keys
-// are removed from the Agent body, which is all the server's agent API sees. It runs after Resolve and before Validate, copies
-// rather than mutates its input, and reports every problem together.
+// are removed from the Agent body, which is all the server's agent API sees.
+// It runs after Resolve and before Validate, copies rather than mutates its
+// input, and reports every problem together.
 func Expand(docs []Doc) ([]Doc, error) {
 	var out []Doc
 	var errs []error

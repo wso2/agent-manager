@@ -95,6 +95,12 @@ func (h *agentHandler) Plan(ctx context.Context, d apply.Doc, resend bool) (appl
 			d.Name, strings.Join(bad, ", "))
 	}
 	fields := apply.Diff(map[string]any{"spec": pick(spec, mutableAgentFields)}, haveMap)
+	// Diff ignores labels only the server has, so a label removed from the
+	// file would never be sent; once the file sets labels, they are compared
+	// as a whole.
+	if want, ok := spec["labels"]; ok && !labelsEqual(want, haveMap) {
+		fields = appendUnique(fields, "spec.labels")
+	}
 	sort.Strings(fields)
 	switch {
 	case len(fields) > 0:
@@ -103,6 +109,29 @@ func (h *agentHandler) Plan(ctx context.Context, d apply.Doc, resend bool) (appl
 		return apply.Change{Action: apply.Updated}, nil
 	}
 	return apply.Change{Action: apply.Unchanged}, nil
+}
+
+// labelsEqual reports whether the file's labels match the server's exactly.
+// A missing server map counts as empty.
+func labelsEqual(want any, haveMap map[string]any) bool {
+	spec, _ := haveMap["spec"].(map[string]any)
+	have := spec["labels"]
+	if have == nil {
+		have = map[string]any{}
+	}
+	if want == nil {
+		want = map[string]any{}
+	}
+	return len(apply.Diff(want, have)) == 0 && len(apply.Diff(have, want)) == 0
+}
+
+func appendUnique(list []string, s string) []string {
+	for _, x := range list {
+		if x == s || strings.HasPrefix(x, s+".") {
+			return list
+		}
+	}
+	return append(list, s)
 }
 
 // Apply creates or updates the agent with the whole document.

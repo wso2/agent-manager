@@ -29,6 +29,11 @@ import (
 // document cannot exfiltrate unrelated secrets such as cloud credentials.
 const envPrefix = "CHOREO_AM_"
 
+// minSecretLen is the shortest substituted value scrubbed from error text.
+// Shorter values ("true", "1") occur in ordinary messages, and scrubbing them
+// would garble the message without protecting anything.
+const minSecretLen = 6
+
 var refPattern = regexp.MustCompile(`\$\{(env|file):([^}]*)\}`)
 
 // ResolveOptions configures reference substitution and placement defaults.
@@ -41,6 +46,10 @@ type ResolveOptions struct {
 	// them (a file root counts as its directory); with none, inside the
 	// referencing document's own directory.
 	Roots []string
+	// NoSubstitute fills placement defaults but leaves ${env:} and ${file:}
+	// references untouched, for callers (delete) that read only kind, name
+	// and project, so a missing secret never blocks them.
+	NoSubstitute bool
 }
 
 // Resolve fills each agent document's missing project from DefaultProject
@@ -62,10 +71,14 @@ func Resolve(docs []Doc, o ResolveOptions) error {
 		if d.Project == "" && (d.Kind == KindAgent || AgentOwned(d.Kind)) {
 			d.Project = o.DefaultProject
 		}
+		if o.NoSubstitute {
+			continue
+		}
 		r := &resolver{doc: d, env: o.Env, roots: roots}
 		for k, v := range d.Body {
 			d.Body[k] = r.walk(v)
 		}
+		d.Secrets = append(d.Secrets, r.secrets...)
 		for _, e := range r.errs {
 			errs = append(errs, fmt.Errorf("%s (%s %q): %w", d.File, d.Kind, d.Name, e))
 		}
@@ -78,6 +91,8 @@ type resolver struct {
 	env   Lookup
 	roots []string
 	errs  []error
+	// secrets are the substituted values worth scrubbing from errors.
+	secrets []string
 }
 
 func (r *resolver) walk(v any) any {
@@ -111,6 +126,9 @@ func (r *resolver) expand(s string) string {
 		if err != nil {
 			r.errs = append(r.errs, err)
 			return m
+		}
+		if len(out) >= minSecretLen {
+			r.secrets = append(r.secrets, out)
 		}
 		return out
 	})
@@ -153,7 +171,13 @@ func (r *resolver) readFile(ref string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("${file:%s}: %w", ref, err)
 	}
-	return string(b), nil
+	// Editors and `echo` end a secret file with a newline that is not part
+	// of the secret; keep everything else.
+	out := string(b)
+	if strings.HasSuffix(out, "\r\n") {
+		return strings.TrimSuffix(out, "\r\n"), nil
+	}
+	return strings.TrimSuffix(out, "\n"), nil
 }
 
 // canonical resolves symlinks where possible so a link cannot be used to

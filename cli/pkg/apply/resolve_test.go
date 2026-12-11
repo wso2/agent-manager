@@ -96,3 +96,37 @@ func TestResolveDefaultProjectOnlyForAgentKinds(t *testing.T) {
 		}
 	}
 }
+
+func TestResolveFileTrimsOneTrailingNewline(t *testing.T) {
+	dir := t.TempDir()
+	for name, c := range map[string]struct{ content, want string }{
+		"lf":     {"secret\n", "secret"},
+		"crlf":   {"secret\r\n", "secret"},
+		"two":    {"secret\n\n", "secret\n"},
+		"none":   {"secret", "secret"},
+		"inside": {"a\nb\n", "a\nb"},
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name+".txt"), []byte(c.content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		docs := []Doc{{File: filepath.Join(dir, "d.yaml"), Body: map[string]any{"v": "${file:" + name + ".txt}"}}}
+		if err := Resolve(docs, ResolveOptions{Roots: []string{dir}}); err != nil {
+			t.Fatal(err)
+		}
+		if docs[0].Body["v"] != c.want {
+			t.Errorf("%s: got %q, want %q", name, docs[0].Body["v"], c.want)
+		}
+	}
+}
+
+func TestResolveNoSubstituteLeavesReferences(t *testing.T) {
+	docs := []Doc{{Kind: KindAgent, File: "/a/d.yaml", Body: map[string]any{
+		"a": "${env:CHOREO_AM_UNSET}", "b": "${file:missing.txt}",
+	}}}
+	if err := Resolve(docs, ResolveOptions{NoSubstitute: true, DefaultProject: "p"}); err != nil {
+		t.Fatalf("unresolved references must not fail: %v", err)
+	}
+	if docs[0].Project != "p" || docs[0].Body["a"] != "${env:CHOREO_AM_UNSET}" {
+		t.Fatalf("got %+v", docs[0])
+	}
+}

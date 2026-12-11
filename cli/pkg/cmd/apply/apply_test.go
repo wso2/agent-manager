@@ -396,3 +396,67 @@ func testFactory(t *testing.T) *cmdutil.Factory {
 	cfg := &config.Config{Path: filepath.Join(t.TempDir(), "config.yaml"), Instances: map[string]config.Instance{}}
 	return cmdutil.NewFactory(cfg, ios)
 }
+
+func TestApplyFailureDoesNotEchoSecrets(t *testing.T) {
+	const secret = "upstream-secret-value"
+	for _, asJSON := range []bool{false, true} {
+		routes := createRoutes()
+		routes["PUT /agents/triage-bot/a2a-proxy"] = stub{status: 400, body: map[string]any{"code": "BAD", "message": "rejected header value " + secret}}
+		routes["GET /agents/triage-bot/model-configs"] = emptyList()
+		client, _ := newAPI(t, routes)
+		file := writeFile(t, strings.Replace(envAgent, "%s", "CHOREO_AM_KEY", 1))
+		opts, ios, out, errOut := testOpts(t, client, file)
+		ios.JSON = asJSON
+		opts.Env = func(n string) (string, bool) { return secret, n == "CHOREO_AM_KEY" }
+		if err := runApply(context.Background(), opts, "triage"); err == nil {
+			t.Fatal("want a failure")
+		}
+		if strings.Contains(out(), secret) || strings.Contains(errOut(), secret) {
+			t.Fatalf("json=%v: secret leaked: out=%q err=%q", asJSON, out(), errOut())
+		}
+		t.Logf("OUT %s ERR %s", out(), errOut())
+		if !strings.Contains(out()+errOut(), "rejected header value") {
+			t.Fatalf("json=%v: the rest of the message must survive: out=%q err=%q", asJSON, out(), errOut())
+		}
+	}
+}
+
+func TestApplyJSONMarksFailure(t *testing.T) {
+	routes := nothingExists()
+	routes["POST /agents"] = stub{status: 400, body: map[string]any{"code": "BAD", "message": "bad agent"}}
+	client, _ := newAPI(t, routes)
+	opts, ios, out, _ := testOpts(t, client, fixture)
+	ios.JSON = true
+	_ = runApply(context.Background(), opts, "triage")
+	var env struct {
+		Data struct {
+			Failed bool `json:"failed"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(out()), &env); err != nil || !env.Data.Failed {
+		t.Fatalf("data.failed missing: %v %q", err, out())
+	}
+}
+
+func TestApplyFailureDoesNotEchoSecretsFromAnyHandler(t *testing.T) {
+	const secret = "agent-desc-secret-9"
+	body := strings.Replace(envAgent, "  displayName: Triage Bot\n", "  displayName: Triage Bot\n  description: ${env:CHOREO_AM_DESC}\n", 1)
+	body = strings.Replace(body, "${env:%s}", "plain-upstream", 1)
+	for _, asJSON := range []bool{false, true} {
+		routes := nothingExists()
+		routes["POST /agents"] = stub{status: 400, body: map[string]any{"code": "BAD", "message": "invalid description " + secret}}
+		client, _ := newAPI(t, routes)
+		opts, ios, out, errOut := testOpts(t, client, writeFile(t, body))
+		ios.JSON = asJSON
+		opts.Env = func(n string) (string, bool) { return secret, n == "CHOREO_AM_DESC" }
+		if err := runApply(context.Background(), opts, "triage"); err == nil {
+			t.Fatal("want a failure")
+		}
+		if strings.Contains(out(), secret) || strings.Contains(errOut(), secret) {
+			t.Fatalf("json=%v: secret leaked: out=%q err=%q", asJSON, out(), errOut())
+		}
+		if !strings.Contains(out()+errOut(), "invalid description") {
+			t.Fatalf("json=%v: message lost: out=%q err=%q", asJSON, out(), errOut())
+		}
+	}
+}

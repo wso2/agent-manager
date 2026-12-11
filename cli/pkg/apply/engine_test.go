@@ -37,6 +37,7 @@ type fakeHandler struct {
 	settles  map[string]int
 	delAct   Action
 	planErrs map[string]error
+	delErrs  map[string]error
 }
 
 func (f *fakeHandler) Kind() string { return f.kind }
@@ -58,6 +59,9 @@ func (f *fakeHandler) Apply(_ context.Context, d Doc, _ Change) (Result, error) 
 }
 func (f *fakeHandler) Delete(_ context.Context, d Doc, dryRun bool) (Action, error) {
 	*f.deleted = append(*f.deleted, d.Kind+"/"+d.Name)
+	if err := f.delErrs[d.Name]; err != nil {
+		return "", err
+	}
 	if dryRun {
 		return WouldDelete, nil
 	}
@@ -212,5 +216,114 @@ func TestDeleteReverseOrder(t *testing.T) {
 	}
 	if rep.Rows[0].Action != Deleted || rep.Failed() {
 		t.Fatalf("rows %+v", rep.Rows)
+	}
+}
+
+func TestApplySettleErrorUsesFailRowMapping(t *testing.T) {
+	var applied []string
+	h := newFake(KindLlmProvider, &applied)
+	h.settle = func(string, int) (Settled, error) {
+		return Settled{}, clierr.New(clierr.FeatureUnavailable, "501")
+	}
+	rep := Apply(context.Background(), docs(KindLlmProvider, "a"), Registry{KindLlmProvider: h},
+		Options{Wait: true, Poll: time.Millisecond, WaitTimeout: time.Second})
+	if rep.Rows[0].Action != Failed || rep.Rows[0].Detail != "AI Gateway is disabled" || rep.Rows[0].Err == nil {
+		t.Fatalf("row %+v", rep.Rows[0])
+	}
+}
+
+func TestApplySettlePlainErrorKeepsMessage(t *testing.T) {
+	var applied []string
+	h := newFake(KindLlmProvider, &applied)
+	h.settle = func(string, int) (Settled, error) { return Settled{}, errors.New("poll broke") }
+	rep := Apply(context.Background(), docs(KindLlmProvider, "a"), Registry{KindLlmProvider: h},
+		Options{Wait: true, Poll: time.Millisecond, WaitTimeout: time.Second})
+	if rep.Rows[0].Action != Failed || rep.Rows[0].Detail != "poll broke" {
+		t.Fatalf("row %+v", rep.Rows[0])
+	}
+}
+
+func TestApplyMissingHandlerFailsRow(t *testing.T) {
+	rep := Apply(context.Background(), docs(KindLlmProvider, "a"), Registry{}, Options{})
+	if len(rep.Rows) != 1 || rep.Rows[0].Action != Failed || !strings.Contains(rep.Rows[0].Detail, "no handler for kind LlmProvider") {
+		t.Fatalf("rows %+v", rep.Rows)
+	}
+	rep = Delete(context.Background(), docs(KindLlmProvider, "a"), Registry{KindLlmProvider: nil}, Options{})
+	if len(rep.Rows) != 1 || rep.Rows[0].Action != Failed {
+		t.Fatalf("delete rows %+v", rep.Rows)
+	}
+}
+
+func TestApplyPlanErrorFailsRow(t *testing.T) {
+	var applied []string
+	h := newFake(KindLlmProvider, &applied)
+	h.planErrs = map[string]error{"a": errors.New("cannot read")}
+	rep := Apply(context.Background(), docs(KindLlmProvider, "a", "b"), Registry{KindLlmProvider: h}, Options{})
+	if len(rep.Rows) != 1 || rep.Rows[0].Detail != "cannot read" || len(applied) != 0 {
+		t.Fatalf("rows %+v applied %v", rep.Rows, applied)
+	}
+}
+
+func TestDeleteStopsAtErrorUnlessContinue(t *testing.T) {
+	var applied, deleted []string
+	h := newFake(KindLlmProvider, &applied)
+	h.deleted = &deleted
+	h.delErrs = map[string]error{"b": errors.New("in use")}
+	ds := docs(KindLlmProvider, "a", "b", "c") // deleted c, b, a
+	rep := Delete(context.Background(), ds, Registry{KindLlmProvider: h}, Options{})
+	if len(rep.Rows) != 2 || rep.Rows[1].Action != Failed || !rep.Failed() {
+		t.Fatalf("rows %+v", rep.Rows)
+	}
+	deleted = nil
+	rep = Delete(context.Background(), ds, Registry{KindLlmProvider: h}, Options{ContinueOnError: true})
+	if len(rep.Rows) != 3 || rep.Rows[1].Action != Failed || rep.Rows[2].Action != Deleted {
+		t.Fatalf("continue rows %+v", rep.Rows)
+	}
+}
+
+func TestDeleteStopsOnFeatureUnavailableEvenWithContinue(t *testing.T) {
+	var applied []string
+	h := newFake(KindLlmProvider, &applied)
+	h.delErrs = map[string]error{"b": clierr.New(clierr.FeatureUnavailable, "501")}
+	rep := Delete(context.Background(), docs(KindLlmProvider, "a", "b", "c"), Registry{KindLlmProvider: h}, Options{ContinueOnError: true})
+	if len(rep.Rows) != 2 || rep.Rows[1].Detail != "AI Gateway is disabled" {
+		t.Fatalf("rows %+v", rep.Rows)
+	}
+}
+
+func TestEngineScrubsResolvedSecrets(t *testing.T) {
+	const secret = "sk-live-0123456789"
+	var applied []string
+	h := newFake(KindLlmProvider, &applied)
+	ce := clierr.New("BAD", "rejected "+secret)
+	reason := "because " + secret
+	ce.Reason = &reason
+	ce.AdditionalData = map[string]any{"echo": secret, "n": 1}
+	h.failOn = map[string]error{"a": ce, "b": errors.New("plain " + secret)}
+	ds := docs(KindLlmProvider, "a", "b")
+	ds[0].Secrets = []string{secret}
+	rep := Apply(context.Background(), ds, Registry{KindLlmProvider: h}, Options{ContinueOnError: true})
+	for _, r := range rep.Rows {
+		if strings.Contains(r.Detail, secret) || strings.Contains(r.Err.Error(), secret) {
+			t.Fatalf("leaked in %+v", r)
+		}
+	}
+	var got clierr.CLIError
+	if !errors.As(rep.Rows[0].Err, &got) || got.Code != "BAD" || strings.Contains(*got.Reason, secret) || got.AdditionalData["echo"] != "***" || got.AdditionalData["n"] != 1 {
+		t.Fatalf("clierr not preserved: %+v", got)
+	}
+	if rep.Rows[0].Detail != "rejected ***" || rep.Rows[1].Detail != "plain ***" {
+		t.Fatalf("details %q %q", rep.Rows[0].Detail, rep.Rows[1].Detail)
+	}
+}
+
+func TestResolveRecordsSecretsAndSkipsShortValues(t *testing.T) {
+	docs := []Doc{{Body: map[string]any{"a": "${env:CHOREO_AM_LONG}", "b": "${env:CHOREO_AM_SHORT}"}}}
+	err := Resolve(docs, ResolveOptions{Env: envOf(map[string]string{"CHOREO_AM_LONG": "long-secret-value", "CHOREO_AM_SHORT": "true"})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(docs[0].Secrets) != 1 || docs[0].Secrets[0] != "long-secret-value" {
+		t.Fatalf("secrets = %v", docs[0].Secrets)
 	}
 }

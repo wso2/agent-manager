@@ -18,7 +18,6 @@ package apply
 import (
 	"context"
 	"fmt"
-	"os"
 
 	"github.com/spf13/cobra"
 
@@ -39,12 +38,10 @@ type DeleteOptions struct {
 	Client       func(context.Context) (*amsvc.ClientWithResponses, error)
 	ResolveScope func(*cobra.Command, bool, bool) (string, string, error)
 	MakeScope    func(string, string) render.Scope
-	Env          applypkg.Lookup
 	Scope        render.Scope
 
-	Files   []string
-	Project string
-	Yes     bool
+	Files []string
+	Yes   bool
 }
 
 // NewDeleteCmd builds "amctl delete -f", which removes the resources the
@@ -56,12 +53,14 @@ func NewDeleteCmd(f *cmdutil.Factory) *cobra.Command {
 		Client:       f.AIGateway,
 		ResolveScope: f.ResolveOrgProject,
 		MakeScope:    f.Scope,
-		Env:          os.LookupEnv,
 	}
 	cmd := &cobra.Command{
 		Use:   "delete -f <file|dir>...",
 		Short: "Delete the resources described by documents",
-		Args:  cobra.NoArgs,
+		Long: "Delete the resources described by amp-2.x documents, dependents first.\n\n" +
+			"Only each document's kind, name and project are read; ${env:} and ${file:} references are not resolved.\n" +
+			"With --json the data holds rows, plus \"failed\": true when any deletion failed; the exit status is then non-zero.",
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			org, project, err := opts.ResolveScope(cmd, true, false)
 			opts.Scope = opts.MakeScope(org, project)
@@ -73,26 +72,27 @@ func NewDeleteCmd(f *cmdutil.Factory) *cobra.Command {
 	}
 	cmd.Flags().StringArrayVarP(&opts.Files, "file", "f", nil, "File or directory of documents (repeatable)")
 	_ = cmd.MarkFlagRequired("file")
-	cmd.Flags().StringVar(&opts.Project, "project", "", "Project for documents that name none")
+	cmd.Flags().String("project", "", "Project for documents that name none")
 	cmd.Flags().BoolVarP(&opts.Yes, "yes", "y", false, "Skip confirmation prompt")
 	return cmd
 }
 
 // anyValue answers every ${env:} lookup, because deleting never sends a
 // document's body, so an unset secret must not block removing the resource.
-func anyValue(env applypkg.Lookup) applypkg.Lookup {
-	return func(name string) (string, bool) {
-		if env != nil {
-			if v, ok := env(name); ok {
-				return v, true
-			}
-		}
-		return "", true
-	}
+// userFacing are the kinds a user writes. The documents an Agent expands into
+// (its configs, settings and config sets) are internal, and a config set is
+// only ever kept, so listing them would overstate what the prompt deletes.
+var userFacing = map[string]bool{
+	applypkg.KindAgent:                    true,
+	applypkg.KindLlmProvider:              true,
+	applypkg.KindLlmProviderGatewayConfig: true,
+	applypkg.KindMcpServer:                true,
+	applypkg.KindMcpProxy:                 true,
+	applypkg.KindMcpProxyScope:            true,
 }
 
 func runDelete(ctx context.Context, opts *DeleteOptions, defaultProject string) error {
-	docs, err := loadDocs(opts.Files, applypkg.ResolveOptions{Env: anyValue(opts.Env), DefaultProject: defaultProject})
+	docs, err := loadDocs(opts.Files, applypkg.ResolveOptions{NoSubstitute: true, DefaultProject: defaultProject})
 	if err != nil {
 		return render.Error(opts.IO, opts.Scope, err)
 	}
@@ -100,10 +100,15 @@ func runDelete(ctx context.Context, opts *DeleteOptions, defaultProject string) 
 		if !opts.IO.CanPrompt() {
 			return render.Error(opts.IO, opts.Scope, clierr.New(clierr.ConfirmationRequired, "deletion requires --yes when stdin is not a terminal"))
 		}
+		shown := 0
 		for _, d := range applypkg.Sort(docs) {
+			if !userFacing[d.Kind] {
+				continue
+			}
+			shown++
 			fmt.Fprintf(opts.IO.ErrOut, "  %s %s\n", d.Kind, d.Name)
 		}
-		ok, err := opts.Prompter.Confirm(fmt.Sprintf("Delete these %d resources?", len(docs)))
+		ok, err := opts.Prompter.Confirm(fmt.Sprintf("Delete these %d resources?", shown))
 		if err != nil {
 			return render.Error(opts.IO, opts.Scope, clierr.Newf(clierr.ConfirmationRequired, "%v", err))
 		}

@@ -131,7 +131,8 @@ func (h *configHandler) Plan(ctx context.Context, d apply.Doc, resend bool) (app
 		return apply.Change{Action: apply.Created}, nil
 	}
 	spec := specOf(d)
-	fields := apply.Diff(map[string]any{"spec": spec}, map[string]any{"spec": have.spec})
+	wantSpec, haveSpec := envVarsByKey(spec, have.spec)
+	fields := apply.Diff(map[string]any{"spec": wantSpec}, map[string]any{"spec": haveSpec})
 	// Diff ignores keys only the server has, so a field removed from the file
 	// must be spotted here: the server still holds a non-empty value for it.
 	for k := range h.ops.emptySpec {
@@ -150,6 +151,61 @@ func (h *configHandler) Plan(ctx context.Context, d apply.Doc, resend bool) (app
 		return apply.Change{Action: apply.Updated, State: have.uid}, nil
 	}
 	return apply.Change{Action: apply.Unchanged, State: have.uid}, nil
+}
+
+// envVarsByKey returns copies of the file's and the server's specs with
+// environmentVariables turned into maps keyed by `key`, the server's keeping
+// only the keys the file names. The server merges the list by key and returns
+// every stored key in its own order, so comparing the lists whole would show
+// a change on every run. Entries without a string key stay in a list.
+func envVarsByKey(want, have map[string]any) (map[string]any, map[string]any) {
+	wl, ok := want["environmentVariables"].([]any)
+	if !ok {
+		return want, have
+	}
+	wantByKey := map[string]any{}
+	var wantRest []any
+	for _, e := range wl {
+		if k := entryKey(e); k != "" {
+			wantByKey[k] = e
+		} else {
+			wantRest = append(wantRest, e)
+		}
+	}
+	haveByKey := map[string]any{}
+	if hl, ok := have["environmentVariables"].([]any); ok {
+		for _, e := range hl {
+			if k := entryKey(e); k != "" {
+				if _, named := wantByKey[k]; named {
+					haveByKey[k] = e
+				}
+			}
+		}
+	}
+	w := copySpec(want)
+	h := copySpec(have)
+	if len(wantRest) > 0 {
+		// Unkeyed entries cannot be matched by key; compare them as a list.
+		w["environmentVariables"] = wl
+		return w, h
+	}
+	w["environmentVariables"] = wantByKey
+	h["environmentVariables"] = haveByKey
+	return w, h
+}
+
+func entryKey(e any) string {
+	m, _ := e.(map[string]any)
+	k, _ := m["key"].(string)
+	return k
+}
+
+func copySpec(m map[string]any) map[string]any {
+	out := make(map[string]any, len(m))
+	for k, v := range m {
+		out[k] = v
+	}
+	return out
 }
 
 func emptyValue(v any) bool {

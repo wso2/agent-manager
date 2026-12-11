@@ -169,3 +169,25 @@ func TestAgentDeleteDryRun(t *testing.T) {
 		t.Fatalf("delete = %v, %v", act, err)
 	}
 }
+
+func TestAgentRemovedLabelIsUpdate(t *testing.T) {
+	c, _ := newServer(t, map[string]route{
+		"GET /agents/triage-bot": {status: 200, body: agentDoc(agentSpec(map[string]any{"team": "a", "tier": "gold"}))},
+	})
+	h := NewAgent(c)
+	ch, err := h.Plan(context.Background(), agentDocFor(agentSpec(map[string]any{"team": "a"})), false)
+	if err != nil || ch.Action != apply.Updated || !reflect.DeepEqual(ch.Fields, []string{"spec.labels"}) {
+		t.Fatalf("a label only the server has must update: %+v, %v", ch, err)
+	}
+	ch, err = h.Plan(context.Background(), agentDocFor(agentSpec(map[string]any{})), false)
+	if err != nil || ch.Action != apply.Updated {
+		t.Fatalf("empty labels must clear server labels: %+v, %v", ch, err)
+	}
+	// A file that does not mention labels leaves them alone.
+	spec := agentSpec(nil)
+	delete(spec, "labels")
+	ch, err = h.Plan(context.Background(), agentDocFor(spec), false)
+	if err != nil || ch.Action != apply.Unchanged {
+		t.Fatalf("no labels in the file must be unchanged: %+v, %v", ch, err)
+	}
+}

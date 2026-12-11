@@ -285,7 +285,9 @@ func (h *gatewayConfigHandler) Settle(ctx context.Context, d apply.Doc) (apply.S
 			return apply.Settled{}, err
 		}
 		if isNotFound(gw.HTTPResponse) {
-			return apply.Settled{}, nil
+			// The gateway is a prerequisite the file names; polling cannot
+			// make it appear, so fail now instead of waiting out the timeout.
+			return apply.Settled{Done: true, Failed: true, Detail: fmt.Sprintf("gateway %q not found", name)}, nil
 		}
 		if gw.JSON200 == nil {
 			return apply.Settled{}, serverErr(gw.HTTPResponse, firstErr(gw.JSON401, gw.JSON500))

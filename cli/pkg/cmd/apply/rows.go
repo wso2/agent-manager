@@ -46,6 +46,9 @@ type keyJSON struct {
 type reportJSON struct {
 	Rows []rowJSON `json:"rows"`
 	Keys []keyJSON `json:"keys"`
+	// Failed is set when any row failed, so a script reading only the JSON
+	// does not mistake a partial run for success.
+	Failed bool `json:"failed,omitempty"`
 }
 
 // asValidation tags a document-loading failure (bad YAML, unset variable,
@@ -107,7 +110,7 @@ func firstFailure(rep applypkg.Report) error {
 func renderReport(ios *iostreams.IOStreams, scope render.Scope, rep applypkg.Report) error {
 	failure := firstFailure(rep)
 	if ios.JSON {
-		out := reportJSON{Rows: []rowJSON{}, Keys: []keyJSON{}}
+		out := reportJSON{Rows: []rowJSON{}, Keys: []keyJSON{}, Failed: failure != nil}
 		for _, r := range rep.Rows {
 			j := rowJSON{Kind: r.Kind, Name: r.Name, Project: r.Project, Owner: r.Owner, Action: string(r.Action), Detail: r.Detail}
 			if r.Err != nil {

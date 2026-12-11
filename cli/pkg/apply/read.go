@@ -89,14 +89,18 @@ func readFile(path string) ([]Doc, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	var docs []Doc
 	for i := 0; ; i++ {
-		var body map[string]any
-		if err := dec.Decode(&body); err != nil {
+		// Decode into any so a file that holds a list or a scalar (a
+		// values file, a CI config) is skipped like any non-amp document;
+		// only malformed YAML is an error.
+		var raw any
+		if err := dec.Decode(&raw); err != nil {
 			if errors.Is(err, io.EOF) {
 				break
 			}
 			return nil, fmt.Errorf("%s: document %d: %w", path, i, err)
 		}
-		if body == nil || body["apiVersion"] != APIVersion {
+		body, ok := raw.(map[string]any)
+		if !ok || body["apiVersion"] != APIVersion {
 			continue
 		}
 		kind, _ := body["kind"].(string)
