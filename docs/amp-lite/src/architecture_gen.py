@@ -133,7 +133,7 @@ sub("modhost", 870, 404, 432, 356,
 reg("modhost", 870, 404, 432, 356)
 MODS = (
     ("mod_gw", 476, "<b>ai-gateway</b> · on by default<br/>"
-     "gateways, LLM and MCP proxies, A2A, agent API keys and identities; keeps each LLM provider's "
+     "gateways, LLM and MCP proxies, A2A, agent API keys and identities, gateway keys for spans; keeps each LLM provider's "
      "gateway configuration; its MCP proxies front the core's MCP servers<br/>"
      "<i>provides subscription.plan-offers/v1 · uses subscription.plans/v1, identity.directory/v1</i>"),
     ("mod_hub", 588, "<b>ai-hub</b> · on when AMP_MODULES names it<br/>"
@@ -164,7 +164,9 @@ comp("gw", 1400, 330, 580, 180, INDIGO, "AI Gateway",
      "• outbound: LLM and MCP proxies, guardrails, token and cost limits<br/>"
      "• gateway-controller connects to amp-api's internal port (:9243) with the registration token "
      "and receives its APIs over a WebSocket<br/>"
-     "• gateway-runtime (Envoy) serves the traffic on :19080",
+     "• gateway-runtime (Envoy) serves the traffic on :19080<br/>"
+     "• with observability on, gateway-runtime reads gateway-runtime.toml (tracing on) and sends each LLM call's "
+     "span, with the gateway key amp-api writes, to the collector",
      logos=[IMG["gw_logo0"]],
      prod="the ai-gateway module registers the default gateway at startup · more per org",
      prod_color=INDIGO)
@@ -175,13 +177,15 @@ text("obs_lbl", 1400, 598, 580, 20, "OBSERVABILITY OVERLAY", size=13, color=ORAN
 text("obs_sub", 1400, 620, 580, 18,
      "docker-compose.observability.yml · profile observability · adds observability to AMP_MODULES", size=11)
 sub("o_query", 1400, 650, 280, 120,
-    "<b>observability-query</b> · :9098<br/>serves traces to read tokens (the console reads here); "
+    "<b>observability-query</b> · :9098<br/>serves traces to read tokens (the console reads here), with the "
+    "AI Gateway's spans joined in by trace ID; "
     "heartbeats to amp-api's internal port, leases span deletes, reports the store's health",
     ORANGE, "#FFFFFF")
 reg("o_query", 1400, 650, 280, 120)
 sub("o_coll", 1700, 650, 280, 120,
     "<b>otel-collector</b> · :4318 OTLP/HTTP<br/>checks each agent key against amp-api's public keys, "
-    "then writes the spans",
+    "then writes the spans<br/><br/>"
+    ":4319 OTLP/gRPC, internal: takes only gateway keys, checked against the keys file the ai-gateway module writes",
     ORANGE, "#FFFFFF")
 reg("o_coll", 1700, 650, 280, 120)
 comp("o_ch", 1400, 800, 580, 74, BLUE, "ClickHouse · trace store",
@@ -212,7 +216,7 @@ chip("s_init", 300, 1040, 260, 140,
 chip("s_tsetup", 600, 1040, 260, 66,
      "<b>thunder-setup</b> · one-shot<br/>renders ThunderID's own configuration and applies the bootstrap")
 chip("s_gwcfg", 600, 1114, 260, 66,
-     "<b>gateway-config</b> · one-shot<br/>renders the gateway's config.toml, keys and certificate, with the token")
+     "<b>gateway-config</b> · one-shot<br/>renders the gateway's two settings files, keys and certificate, with the token")
 chip("s_thunder", 900, 1040, 230, 66, "<b>thunder</b><br/>ThunderID, :8080")
 chip("s_api", 1170, 1040, 230, 66, "<b>amp-api</b><br/>API, console and modules; registers the default gateway")
 chip("s_ctl", 1440, 1040, 250, 66, "<b>gateway-controller</b><br/>connects with the registration token")
@@ -257,6 +261,8 @@ label("l_llm", 1344, 256, 90, "LLM, MCP,<br/>to agents", INDIGO, align="right", 
 edge("f_ext_obs", [(2020, 190), (2020, 221)], ORANGE, "a_ext", "lb_obs")
 edge("f_obs_coll", [(2020, 239), (2020, 710), (1980, 710)], ORANGE, "lb_obs", "o_coll")
 label("l_spans", 1880, 256, 132, "spans (OTLP)", ORANGE, align="right")
+edge("f_gw_coll", [(1930, 510), (1930, 650)], ORANGE, "gw", "o_coll")
+label("l_gwspans", 1814, 546, 108, "gateway spans<br/>internal :4319", ORANGE, align="right", h=28)
 
 # control plane
 edge("f_core_mod", [(810, 560), (870, 560)], GREEN, "core", "modhost")
