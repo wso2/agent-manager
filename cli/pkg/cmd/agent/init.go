@@ -67,22 +67,22 @@ func NewInitCmd(f *cmdutil.Factory) *cobra.Command {
 }
 
 func runInit(o *InitOptions) error {
-	if err := cmdutil.ValidateHandle("name", o.Name); err != nil {
+	if err := cmdutil.ValidateResourceName("name", o.Name); err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}
 	if o.Project == "" {
 		return render.Error(o.IO, o.Scope, clierr.New(clierr.Validation, "no project (set --project or run `amctl link`)"))
 	}
-	if err := cmdutil.ValidateHandle("project", o.Project); err != nil {
+	if err := cmdutil.ValidateResourceName("--project", o.Project); err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}
 	for _, p := range o.LlmProviders {
-		if err := cmdutil.ValidateHandle("--llm-provider", p); err != nil {
+		if err := cmdutil.ValidateServerHandle("--llm-provider", p); err != nil {
 			return render.Error(o.IO, o.Scope, err)
 		}
 	}
 	for _, p := range o.McpProxies {
-		if err := cmdutil.ValidateHandle("--mcp-proxy", p); err != nil {
+		if err := cmdutil.ValidateProxyHandle("--mcp-proxy", p); err != nil {
 			return render.Error(o.IO, o.Scope, err)
 		}
 	}

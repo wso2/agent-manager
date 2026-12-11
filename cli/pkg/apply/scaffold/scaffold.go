@@ -219,6 +219,9 @@ spec:
 // and is not empty, before writing anything, because an init that merged into
 // existing files could overwrite the user's work.
 func Write(dir string, f Files) error {
+	if info, serr := os.Stat(dir); serr == nil && !info.IsDir() {
+		return clierr.Newf(clierr.Validation, "%s exists and is not a folder", dir)
+	}
 	entries, err := os.ReadDir(dir)
 	switch {
 	case err == nil:

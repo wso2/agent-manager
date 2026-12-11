@@ -28,14 +28,46 @@ import (
 	"github.com/wso2/agent-manager/cli/pkg/render"
 )
 
-var handleRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
+// maxResourceNameLength mirrors utils.MaxResourceNameLength in the service.
+const maxResourceNameLength = 25
 
-// ValidateHandle checks a resource handle given to an init command. Handles
-// become folder names, URL contexts and variable names, so they are held to
-// lowercase letters, digits and "-" before anything is written.
-func ValidateHandle(label, value string) error {
-	if !handleRE.MatchString(value) {
-		return clierr.Newf(clierr.Validation, "%s %q must be lowercase letters, digits and '-', starting and ending with a letter or digit", label, value)
+var (
+	serverHandleRE = regexp.MustCompile(`^[A-Za-z0-9_-]{1,255}$`)
+	resourceNameRE = regexp.MustCompile(`^[a-z][a-z0-9-]*[a-z0-9]$|^[a-z]$`)
+	proxyHandleRE  = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
+)
+
+func badName(label, value, rule string) error {
+	return clierr.Newf(clierr.Validation, "%s %q is not valid: %s", label, value, rule)
+}
+
+// ValidateServerHandle checks the handle rule the service applies to LLM
+// providers, templates and MCP servers, so init refuses what the server would.
+func ValidateServerHandle(label, value string) error {
+	if !serverHandleRE.MatchString(value) {
+		return badName(label, value, "use letters, digits, '_' and '-' (1 to 255 characters)")
+	}
+	return nil
+}
+
+// ValidateResourceName checks the rule for agent and project names
+// (utils.ValidateResourceName in the service): lowercase letters, digits and
+// '-', starting with a letter, ending with a letter or digit, at most 25 characters.
+func ValidateResourceName(label, value string) error {
+	if len(value) > maxResourceNameLength {
+		return badName(label, value, fmt.Sprintf("at most %d characters", maxResourceNameLength))
+	}
+	if !resourceNameRE.MatchString(value) {
+		return badName(label, value, "lowercase letters, digits and '-', starting with a letter and ending with a letter or digit")
+	}
+	return nil
+}
+
+// ValidateProxyHandle checks the MCP proxy handle rule: lowercase
+// alphanumeric words joined by single '-'.
+func ValidateProxyHandle(label, value string) error {
+	if !proxyHandleRE.MatchString(value) {
+		return badName(label, value, "lowercase letters and digits, words joined by single '-'")
 	}
 	return nil
 }

@@ -55,10 +55,10 @@ func NewInitCmd(f *cmdutil.Factory) *cobra.Command {
 }
 
 func runInit(o *InitOptions) error {
-	if err := cmdutil.ValidateHandle("name", o.Name); err != nil {
+	if err := cmdutil.ValidateServerHandle("name", o.Name); err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}
-	if err := cmdutil.ValidateHandle("--template", o.Template); err != nil {
+	if err := cmdutil.ValidateServerHandle("--template", o.Template); err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}
 	return cmdutil.RunInit(o.IO, o.Scope, o.Name, o.Dir, scaffold.LlmProvider(o.Name, o.Template))

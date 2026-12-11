@@ -38,6 +38,13 @@ func TestRunInit_WritesAgentFolder(t *testing.T) {
 	if err != nil || len(docs) != 1 || docs[0].Project != "support" {
 		t.Fatalf("docs = %+v, err = %v", docs, err)
 	}
+	expanded, err := apply.Expand(docs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := apply.Validate(expanded); err != nil {
+		t.Fatalf("Validate: %v", err)
+	}
 }
 
 func TestRunInit_NoProjectIsValidationError(t *testing.T) {
@@ -50,5 +57,29 @@ func TestRunInit_NoProjectIsValidationError(t *testing.T) {
 	}
 	if _, serr := apply.Read([]string{dir}); serr == nil {
 		t.Error("nothing may be written")
+	}
+}
+
+func TestRunInit_NameRules(t *testing.T) {
+	cases := []struct {
+		name, project string
+		llm, proxy    []string
+		ok            bool
+	}{
+		{"bot", "support", []string{"my_provider", "OpenAI"}, []string{"gh-mcp"}, true},
+		{"1bot", "support", nil, nil, false},
+		{"-x", "support", nil, nil, false},
+		{"aaaaaaaaaaaaaaaaaaaaaaaaaa", "support", nil, nil, false},
+		{"bot", "1proj", nil, nil, false},
+		{"bot", "support", []string{"bad name"}, nil, false},
+		{"bot", "support", nil, []string{"My_Proxy"}, false},
+	}
+	for _, c := range cases {
+		io, _, _, _ := iostreams.Test()
+		dir := filepath.Join(t.TempDir(), "d")
+		err := runInit(&InitOptions{IO: io, Name: c.name, Project: c.project, Dir: dir, LlmProviders: c.llm, McpProxies: c.proxy})
+		if (err == nil) != c.ok {
+			t.Errorf("%+v: err = %v", c, err)
+		}
 	}
 }

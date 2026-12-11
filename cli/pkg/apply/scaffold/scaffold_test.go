@@ -208,3 +208,18 @@ func TestEnvName(t *testing.T) {
 		t.Errorf("envName = %q", got)
 	}
 }
+
+func TestWriteRefusesFilePath(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "f")
+	if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := Write(p, McpServer("github"))
+	var ce clierr.CLIError
+	if !errors.As(err, &ce) || ce.Code != clierr.Validation || !strings.Contains(err.Error(), "exists and is not a folder") {
+		t.Fatalf("err = %v", err)
+	}
+	if b, _ := os.ReadFile(p); string(b) != "x" {
+		t.Error("file was modified")
+	}
+}
