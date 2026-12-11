@@ -132,8 +132,12 @@ func (r *budgetRepository) CreateForControlPlane(ctx context.Context, budget *mo
 }
 
 func (r *budgetRepository) CreateManyForControlPlane(ctx context.Context, creates []*models.Budget, updates []*models.Budget) error {
+	// In name order, so two bulk creates of the same new names cannot each hold one the other waits for.
+	inNameOrder := slices.SortedFunc(slices.Values(creates), func(a, b *models.Budget) int {
+		return strings.Compare(a.Name, b.Name)
+	})
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		for _, b := range creates {
+		for _, b := range inNameOrder {
 			if err := createBudget(tx, b); err != nil {
 				return err
 			}
