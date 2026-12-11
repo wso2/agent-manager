@@ -207,39 +207,27 @@ func TestGenerateProxiedA2AAgentYAMLCarriesTheSecretOnlyAsARef(t *testing.T) {
 	assert.NotContains(t, transports[1], "pathPrefix", "the gateway rejects an explicit empty prefix")
 }
 
-// A hosted agent's base path reaches AMS as the path of its service URL. The
-// gateway upstream is the URL without it, so the card is still found at the
-// service root, and the path becomes where both bindings are published.
-func TestA2APlatformRoutes(t *testing.T) {
-	const origin = "http://h.ns.svc.cluster.local:9099"
-	cases := []struct{ serviceURL, prefix string }{
-		{origin, ""},
-		{origin + "/", "/"},
-		{origin + "/v1", "/v1"},
-		{origin + "/v1/", "/v1"},
-		{origin + "/a2a/v1", "/a2a/v1"},
+// The gateway upstream is the agent's origin: the card is read from the service root, and a path on the service URL
+// (OpenChoreo copies the endpoint's base path there, "/" for every A2A agent created without one) is never routing.
+func TestA2AUpstreamOrigin(t *testing.T) {
+	for _, serviceURL := range []string{"http://h:9099", "http://h:9099/", "http://h:9099/v1/"} {
+		origin, err := a2aUpstreamOrigin(serviceURL)
+		require.NoError(t, err, serviceURL)
+		assert.Equal(t, "http://h:9099", origin, serviceURL)
 	}
-	for _, tc := range cases {
-		t.Run(tc.serviceURL, func(t *testing.T) {
-			upstream, transports, err := a2aPlatformRoutes(tc.serviceURL)
-
-			require.NoError(t, err)
-			assert.Equal(t, origin, upstream)
-			if tc.prefix == "" {
-				assert.Equal(t, a2aDefaultTransports(), transports)
-				return
-			}
-			assert.Equal(t, []A2ATransport{
-				{ProtocolBinding: "JSONRPC", PathPrefix: tc.prefix},
-				{ProtocolBinding: "HTTP+JSON", PathPrefix: tc.prefix},
-			}, transports)
-		})
+	for _, serviceURL := range []string{"", "://bad", "/v1"} {
+		_, err := a2aUpstreamOrigin(serviceURL)
+		assert.Error(t, err, serviceURL)
 	}
 }
 
-func TestA2APlatformRoutesRefusesAnUnusableServiceURL(t *testing.T) {
-	for _, serviceURL := range []string{"", "://bad", "/v1"} {
-		_, _, err := a2aPlatformRoutes(serviceURL)
-		assert.Error(t, err, serviceURL)
+// Both bindings are published at the base path; none keeps the platform's /rpc and /rest.
+func TestA2ATransportsFor(t *testing.T) {
+	assert.Equal(t, a2aDefaultTransports(), a2aTransportsFor(""))
+	for basePath, prefix := range map[string]string{"/": "/", "/v1": "/v1", "/v1/": "/v1", "/a2a/v1": "/a2a/v1"} {
+		assert.Equal(t, []A2ATransport{
+			{ProtocolBinding: "JSONRPC", PathPrefix: prefix},
+			{ProtocolBinding: "HTTP+JSON", PathPrefix: prefix},
+		}, a2aTransportsFor(basePath), basePath)
 	}
 }

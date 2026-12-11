@@ -137,10 +137,11 @@ func (k *A2AAgentKind) renderPlatform(
 	if err != nil {
 		return reconcile.Rendered{}, err
 	}
-	upstreamURL, transports, err := a2aPlatformRoutes(serviceURL)
+	upstreamURL, err := a2aUpstreamOrigin(serviceURL)
 	if err != nil {
 		return reconcile.Rendered{}, err
 	}
+	transports := a2aTransportsFor("")
 	return k.render(ctx, artifact, exposureEnv(exposure), resolvedUpstream{url: upstreamURL, transports: transports}, false)
 }
 
@@ -378,10 +379,11 @@ func (k *A2AAgentKind) Drifted(ctx context.Context, p models.Placement) (string,
 		return "", false, err
 	}
 	if rollout.ServiceURL != "" {
-		upstreamURL, transports, err := a2aPlatformRoutes(rollout.ServiceURL)
+		upstreamURL, err := a2aUpstreamOrigin(rollout.ServiceURL)
 		if err != nil {
 			return "", false, err
 		}
+		transports := a2aTransportsFor("")
 		if upstreamURL != deployed.upstreamURL || !slices.Equal(transports, deployed.transports) {
 			return endpointChangedReason, true, nil
 		}

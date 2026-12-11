@@ -55,26 +55,29 @@ func a2aDefaultTransports() []A2ATransport {
 	}
 }
 
-// a2aPlatformRoutes splits a hosted agent's service URL. OpenChoreo reports the agent's base path as the URL's
-// path; the gateway forwards a transport's prefix upstream and fetches the card from the upstream root, so the
-// path belongs in the transports and the upstream is the origin alone.
-func a2aPlatformRoutes(serviceURL string) (upstreamURL string, transports []A2ATransport, err error) {
+// a2aUpstreamOrigin is the gateway upstream for a hosted agent: its service URL's scheme and host, never its path.
+// OpenChoreo copies the endpoint's base path into the service URL, "/" for every A2A agent created without one, and the
+// gateway fetches the card from the upstream root; where the bindings live is the agent's A2A base path instead.
+func a2aUpstreamOrigin(serviceURL string) (string, error) {
 	parsed, err := url.Parse(serviceURL)
 	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
-		return "", nil, fmt.Errorf("the agent's service URL %q is not an absolute URL", serviceURL)
+		return "", fmt.Errorf("the agent's service URL %q is not an absolute URL", serviceURL)
 	}
-	upstreamURL = parsed.Scheme + "://" + parsed.Host
-	basePath := parsed.Path
+	return parsed.Scheme + "://" + parsed.Host, nil
+}
+
+// a2aTransportsFor publishes both bindings at a hosted agent's A2A base path; none keeps /rpc and /rest.
+func a2aTransportsFor(basePath string) []A2ATransport {
 	if basePath == "" {
-		return upstreamURL, a2aDefaultTransports(), nil
+		return a2aDefaultTransports()
 	}
 	if basePath != "/" {
 		basePath = strings.TrimSuffix(basePath, "/")
 	}
-	return upstreamURL, []A2ATransport{
+	return []A2ATransport{
 		{ProtocolBinding: a2aTransportJSONRPC, PathPrefix: basePath},
 		{ProtocolBinding: a2aTransportHTTPJSON, PathPrefix: basePath},
-	}, nil
+	}
 }
 
 // A2AAgentDeploymentYAML is the kind: Agent resource agent-manager publishes to

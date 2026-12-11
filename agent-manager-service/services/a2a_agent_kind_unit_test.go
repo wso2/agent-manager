@@ -141,18 +141,14 @@ func TestA2AAgentKindRendersTodaysYAMLForAPlatformAgent(t *testing.T) {
 	assert.Regexp(t, `^trip-planner-[0-9a-f]{8}$`, rendered.Name)
 }
 
-func TestA2AAgentKindPublishesAPlatformAgentAtItsBasePath(t *testing.T) {
-	rendered, err := goldenA2AKindAt(t, nil, nil, goldenA2APlatformURL+"/v1").
+// Every A2A agent created without a base path has "/" on its endpoint, so its service URL ends in "/". That is
+// not a base path: it renders exactly as before.
+func TestA2AAgentKindRendersTodaysYAMLForALegacyRootEndpoint(t *testing.T) {
+	rendered, err := goldenA2AKindAt(t, nil, nil, goldenA2APlatformURL+"/").
 		Render(context.Background(), goldenA2AArtifact())
-	require.NoError(t, err)
 
-	var published A2AAgentDeploymentYAML
-	require.NoError(t, yaml.Unmarshal(rendered.Content, &published))
-	assert.Equal(t, goldenA2APlatformURL, published.Spec.Upstream.URL)
-	assert.Equal(t, []A2ATransport{
-		{ProtocolBinding: "JSONRPC", PathPrefix: "/v1"},
-		{ProtocolBinding: "HTTP+JSON", PathPrefix: "/v1"},
-	}, published.Spec.A2A.OperationConfigs.Transports)
+	require.NoError(t, err)
+	assert.Equal(t, readGolden(t, "a2a_agent_platform.yaml"), string(rendered.Content))
 }
 
 func TestA2AAgentKindRendersTodaysYAMLForAnExternalAgent(t *testing.T) {
@@ -236,25 +232,21 @@ func a2aDeployedAt(upstream string, transports []A2ATransport) A2AAgentDeploymen
 
 func TestA2AAgentDrifted(t *testing.T) {
 	placement := models.Placement{ArtifactRef: goldenA2AArtifact(), GatewayUUID: uuid.New()}
-	atV1 := []A2ATransport{{ProtocolBinding: "JSONRPC", PathPrefix: "/v1"}, {ProtocolBinding: "HTTP+JSON", PathPrefix: "/v1"}}
+	deployed := a2aDeployedAt(goldenA2APlatformURL, a2aDefaultTransports())
 
 	cases := []struct {
 		name       string
 		serviceURL string
-		deployed   A2AAgentDeploymentYAML
 		drifted    bool
 	}{
-		{"the same base path is not", goldenA2APlatformURL + "/v1", a2aDeployedAt(goldenA2APlatformURL, atV1), false},
-		{"no base path is not", goldenA2APlatformURL, a2aDeployedAt(goldenA2APlatformURL, a2aDefaultTransports()), false},
-		{"another base path is", goldenA2APlatformURL + "/v2", a2aDeployedAt(goldenA2APlatformURL, atV1), true},
-		{"a base path added is", goldenA2APlatformURL + "/v1",
-			a2aDeployedAt(goldenA2APlatformURL, a2aDefaultTransports()), true},
-		{"another host is", "http://elsewhere.dp-default:9099/v1", a2aDeployedAt(goldenA2APlatformURL, atV1), true},
-		{"an endpoint not ready is not", "", a2aDeployedAt(goldenA2APlatformURL, atV1), false},
+		{"the same endpoint is not", goldenA2APlatformURL, false},
+		{"a legacy root endpoint is not", goldenA2APlatformURL + "/", false},
+		{"another host is", "http://elsewhere.dp-default:9099", true},
+		{"an endpoint not ready is not", "", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			reason, drifted, err := a2aDriftKind(t, tc.serviceURL, tc.deployed).Drifted(context.Background(), placement)
+			reason, drifted, err := a2aDriftKind(t, tc.serviceURL, deployed).Drifted(context.Background(), placement)
 
 			require.NoError(t, err)
 			assert.Equal(t, tc.drifted, drifted)
