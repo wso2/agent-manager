@@ -138,7 +138,7 @@ export function MCPProxyManageToolsTab({
   onUpdate,
   isUpdating,
 }: MCPProxyManageToolsTabProps) {
-  const { canWrite } = useResourceAccess("mcp_server");
+  const { canWrite } = useResourceAccess("mcp_proxy");
   const lastSavedRef = useRef<{
     mode: AccessControlMode;
     exceptionKeys: string[];
@@ -303,7 +303,7 @@ export function MCPProxyManageToolsTab({
           No Capabilities Available
         </Typography>
         <Typography variant="body2" color="text.secondary">
-          This MCP Server has no tools, resources, or prompts. Access control
+          This MCP proxy&apos;s server has no tools, resources, or prompts. Access control
           rules require at least one capability.
         </Typography>
       </Stack>

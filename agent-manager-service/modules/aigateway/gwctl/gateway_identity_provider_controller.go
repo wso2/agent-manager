@@ -26,20 +26,20 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwaudit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/ssrf"
 )
 
 // toSpecIdentityProvider maps a mirror row to the API representation.
-func toSpecIdentityProvider(p gwmodels.GatewayIdentityProvider) gwspec.IdentityProvider {
+func toSpecIdentityProvider(p gwmodels.GatewayIdentityProvider) apiv1.IdentityProvider {
 	issuer := p.Issuer
 	jwksURI := p.JWKSUri
 	skip := p.JWKSSkipTLSVerify
 	providerType := p.Type
-	out := gwspec.IdentityProvider{
+	out := apiv1.IdentityProvider{
 		Name:          p.Name,
 		Issuer:        &issuer,
 		JwksUri:       &jwksURI,
@@ -54,8 +54,8 @@ func toSpecIdentityProvider(p gwmodels.GatewayIdentityProvider) gwspec.IdentityP
 }
 
 // identityProviderListResponse wraps a slice of providers in the list envelope.
-func identityProviderListResponse(providers []gwspec.IdentityProvider) gwspec.IdentityProviderListResponse {
-	return gwspec.IdentityProviderListResponse{
+func identityProviderListResponse(providers []apiv1.IdentityProvider) apiv1.IdentityProviderListResponse {
+	return apiv1.IdentityProviderListResponse{
 		Count: int32(len(providers)),
 		List:  providers,
 	}
@@ -87,7 +87,7 @@ func (c *gatewayController) ListIdentityProviders(w http.ResponseWriter, r *http
 		log.Warn("ListIdentityProviders: failed to list environments", "error", envErr)
 	}
 
-	providers := make([]gwspec.IdentityProvider, 0, len(rows))
+	providers := make([]apiv1.IdentityProvider, 0, len(rows))
 	for _, row := range rows {
 		providers = append(providers, enrichSpecIdentityProvider(row, envNames))
 	}
@@ -95,7 +95,7 @@ func (c *gatewayController) ListIdentityProviders(w http.ResponseWriter, r *http
 }
 
 // enrichSpecIdentityProvider maps an org-wide row, attaching gateway/env context.
-func enrichSpecIdentityProvider(row gwrepo.IdentityProviderWithContext, envNames map[string]string) gwspec.IdentityProvider {
+func enrichSpecIdentityProvider(row gwrepo.IdentityProviderWithContext, envNames map[string]string) apiv1.IdentityProvider {
 	out := toSpecIdentityProvider(row.GatewayIdentityProvider)
 	gatewayID := row.GatewayUUID.String()
 	out.GatewayId = &gatewayID
@@ -124,7 +124,7 @@ func (c *gatewayController) ListGatewayIdentityProviders(w http.ResponseWriter, 
 		return
 	}
 
-	specProviders := make([]gwspec.IdentityProvider, 0, len(providers))
+	specProviders := make([]apiv1.IdentityProvider, 0, len(providers))
 	for _, p := range providers {
 		specProviders = append(specProviders, toSpecIdentityProvider(p))
 	}
@@ -144,7 +144,7 @@ func (c *gatewayController) UpsertGatewayIdentityProvider(w http.ResponseWriter,
 	gatewayID := strings.TrimSpace(r.PathValue("gatewayID"))
 	name := strings.TrimSpace(r.PathValue("name"))
 
-	var req gwspec.UpsertIdentityProviderRequest
+	var req apiv1.UpsertIdentityProviderRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		log.Error("UpsertGatewayIdentityProvider: failed to decode request", "error", err)
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
@@ -220,7 +220,7 @@ func (c *gatewayController) DiscoverOidcConfiguration(w http.ResponseWriter, r *
 		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to discover OIDC configuration")
 		return
 	}
-	httpx.WriteSuccessResponse(w, http.StatusOK, gwspec.OidcDiscoveryResponse{Issuer: issuer, JwksUri: jwksURI})
+	httpx.WriteSuccessResponse(w, http.StatusOK, apiv1.OidcDiscoveryResponse{Issuer: issuer, JwksUri: jwksURI})
 }
 
 func derefString(s *string) string {

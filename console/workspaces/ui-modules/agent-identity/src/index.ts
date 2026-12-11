@@ -17,8 +17,8 @@
  */
 
 // Agent Identity UI module. Lists the module's page plugins; the console registers
-// modules, and the server turns a whole module or a single page on or
-// off (GET /api/v1/ui-manifest).
+// modules and runs a module's pages while its server module is on
+// (GET /api/v1/config lists the modules that are on).
 //
 // Import only each page package's `/plugin` entry: the package root pulls in
 // its page components and would put them in the shell's main chunk.
@@ -38,6 +38,7 @@ function useDetectAgentIdentity(): UIModuleInstallState {
 export const agentIdentityModule: UIModuleManifest = {
   id: "agent-identity",
   name: "Agent Identity",
+  serverModule: "ai-gateway",
   description: "Agent IDs and the groups and roles agents can hold.",
   apiVersion: PLUGIN_API_VERSION,
   installation: {

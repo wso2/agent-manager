@@ -9,7 +9,7 @@ info:
     messages; the list pages with `cursor`.
 
     Every trace route needs a read token from Agent Manager's
-    `POST /m/observability/read-token`, sent as `Authorization: Bearer`. The token names
+    `POST /api/v1/observability/read-token`, sent as `Authorization: Bearer`. The token names
     one organization, project and agent, and optionally an environment; a route reads
     only those, and the environment's traces only when the token names one. The
     `organization`, `project`, `agent` and `environment` query parameters may be left
@@ -21,7 +21,7 @@ info:
 
 servers:
   - url: http://localhost:9098
-    description: The query URL, as Agent Manager's `GET /m/observability/setup` gives it
+    description: The query URL, as Agent Manager's `GET /api/v1/observability/setup` gives it
 
 security:
   - bearerAuth: []
@@ -225,7 +225,7 @@ components:
       scheme: bearer
       bearerFormat: JWT
       description: |
-        A read token from Agent Manager's `POST /m/observability/read-token`: its workload
+        A read token from Agent Manager's `POST /api/v1/observability/read-token`: its workload
         token for the observability module, with the scope `traces.read`. It is checked
         against Agent Manager's public keys; a sign-in token or an agent key is refused.
 

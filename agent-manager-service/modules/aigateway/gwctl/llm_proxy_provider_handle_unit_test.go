@@ -17,6 +17,7 @@
 package gwctl
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -41,7 +42,7 @@ func TestProviderHandleOnlyFallsBackWhenTheProviderIsGone(t *testing.T) {
 		{
 			name: "found",
 			get: func() (*gwmodels.LLMProvider, error) {
-				return &gwmodels.LLMProvider{Artifact: &gwmodels.Artifact{Handle: "openai"}}, nil
+				return &gwmodels.LLMProvider{Configuration: gwmodels.LLMProviderConfig{Handle: "openai"}}, nil
 			},
 			expected: "openai",
 		},
@@ -51,12 +52,12 @@ func TestProviderHandleOnlyFallsBackWhenTheProviderIsGone(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := &gwrepomocks.LLMProviderRepositoryMock{
-				GetByUUIDFunc: func(string, string) (*gwmodels.LLMProvider, error) { return tt.get() },
+				GetByUUIDFunc: func(context.Context, string, string) (*gwmodels.LLMProvider, error) { return tt.get() },
 			}
-			ctrl := &llmController{providerService: gwsvc.NewLLMProviderService(nil, repo, nil, nil, nil, nil, nil, nil, nil, nil)}
+			ctrl := &llmController{providerService: gwsvc.NewLLMProviderService(nil, repo, nil, nil, nil, nil, nil, nil)}
 			cache := map[uuid.UUID]string{}
 
-			handle, err := ctrl.providerHandle("ou", providerUUID, cache)
+			handle, err := ctrl.providerHandle(context.Background(), "ou", providerUUID, cache)
 
 			if tt.wantErr {
 				require.Error(t, err)

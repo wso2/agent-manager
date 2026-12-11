@@ -110,7 +110,7 @@ func (t *Tools) registerAgentConfigTools(reg Registrar) {
 		Name: "attach_llm_provider_to_agent",
 		Description: "Give an agent access to an LLM provider through the AI gateway, optionally with guardrails that apply to this agent only. " +
 			"The platform creates a per-agent proxy and injects its URL and key into the agent as environment variables. " +
-			"Call list_llm_providers for `provider_id` and list_llm_guardrails for `guardrails`. The provider must be in the catalog (`in_catalog` true) and already deployed to a gateway.",
+			"Call list_llm_providers for `provider_id` and list_llm_guardrails for `guardrails`. The provider must be in the catalog (add_llm_provider_to_catalog puts one back) and already deployed to a gateway.",
 		InputSchema: createSchema(map[string]any{
 			"project_name": stringProperty("Required. Project the agent belongs to."),
 			"agent_name":   stringProperty("Required. Name of the agent."),
@@ -390,7 +390,7 @@ func defaultProviderEnvironments(ctx context.Context, toolName string, handler A
 	}
 	if len(names) == 0 {
 		return nil, fmt.Errorf("%s: LLM provider %q is not deployed to a gateway agent %q can use in any environment. "+
-			"Deploy it from the LLM provider's Deployment tab, then retry; get_llm_provider shows where it is deployed", toolName, provider, agentName)
+			"Deploy it from the LLM provider's Deployment tab, then retry", toolName, provider, agentName)
 	}
 	return names, nil
 }

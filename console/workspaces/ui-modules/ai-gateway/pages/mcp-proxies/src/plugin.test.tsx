@@ -20,22 +20,12 @@ import type { ReactNode } from "react";
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ResourceSummaryState } from "@agent-management-platform/types";
 
 vi.setConfig({ testTimeout: 30000 });
 
-const hoisted = vi.hoisted(() => ({
-  canWrite: true,
-  access: new Set<string>(),
-  list: { data: undefined as unknown, isLoading: false },
-}));
+const hoisted = vi.hoisted(() => ({ access: new Set<string>() }));
 
-vi.mock("@agent-management-platform/api-client", async (orig) => ({
-  ...(await orig<Record<string, unknown>>()),
-  useListMCPProxies: () => hoisted.list,
-}));
 vi.mock("@agent-management-platform/feature-management", () => ({
-  useResourceAccess: () => ({ canRead: true, canWrite: hoisted.canWrite }),
   useFeatureManagement: () => ({ hasAccess: (key: string) => hoisted.access.has(key) }),
 }));
 
@@ -43,18 +33,8 @@ import { mcpProxiesPlugin } from "./plugin";
 
 const contribution = (type: string) =>
   mcpProxiesPlugin.contributions.find((c) => c.type === type) as unknown as {
-    useSummary?: () => ResourceSummaryState;
     useActivation?: () => boolean;
   };
-
-const Summary = () => {
-  const summary = contribution("resource-summary").useSummary!();
-  return (
-    <div>
-      {`count=${summary.count} loading=${summary.isLoading} label=${summary.actionLabel} to=${summary.to}`}
-    </div>
-  );
-};
 
 const Activation = () => (
   <div>{`active=${contribution("nav-item").useActivation!()}`}</div>
@@ -73,40 +53,21 @@ const renderAtOrg = (element: ReactNode) =>
   );
 
 beforeEach(() => {
-  hoisted.canWrite = true;
   hoisted.access = new Set();
-  hoisted.list = { data: { list: [], count: 3, pagination: { count: 12 } }, isLoading: false };
 });
 
 describe("mcpProxiesPlugin", () => {
-  it("summarises the org-wide server count and links writers to register one", () => {
-    renderAtOrg(<Summary />);
-
-    expect(
-      screen.getByText(
-        "count=12 loading=false label=Register an MCP server to=/org/acme/mcp-proxies/add",
-      ),
-    ).toBeInTheDocument();
+  it("leaves the MCP Servers overview card to the core", () => {
+    expect(mcpProxiesPlugin.contributions.some((c) => c.type === "resource-summary")).toBe(false);
   });
 
-  it("links readers to the server list and falls back to the page count", () => {
-    hoisted.canWrite = false;
-    hoisted.list = { data: { list: [], count: 3 }, isLoading: true };
-    renderAtOrg(<Summary />);
-
-    expect(
-      screen.getByText(
-        "count=3 loading=true label=View MCP servers to=/org/acme/mcp-proxies",
-      ),
-    ).toBeInTheDocument();
-  });
-
-  it("shows the Resources nav when any of its resources is readable", () => {
+  it("shows the MCP proxies item to users who can read proxies, not just servers", () => {
+    hoisted.access = new Set(["mcp_server_read"]);
     const { unmount } = renderAtOrg(<Activation />);
     expect(screen.getByText("active=false")).toBeInTheDocument();
     unmount();
 
-    hoisted.access = new Set(["mcp_server_read"]);
+    hoisted.access = new Set(["mcp_proxy_read"]);
     renderAtOrg(<Activation />);
     expect(screen.getByText("active=true")).toBeInTheDocument();
   });

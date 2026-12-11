@@ -35,7 +35,7 @@ func CreateScope(ctx context.Context, g Gomega, client *framework.AMPClient, pro
 		Metadata:   framework.DocumentMetadata{Name: action},
 		Spec:       spec,
 	}
-	path := fmt.Sprintf("/m/ai-gateway/mcp-proxies/%s/scopes", proxyID)
+	path := fmt.Sprintf("/api/v1/mcp-proxies/%s/scopes", proxyID)
 	response, err := client.PostWithContext(ctx, path, doc)
 	g.Expect(err).NotTo(HaveOccurred(), "create MCP scope request failed")
 	defer response.Body.Close()

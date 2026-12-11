@@ -95,11 +95,11 @@ func roleProbes() []roleProbe {
 	fixedPath := func(path string) func(*framework.Config) string {
 		return func(*framework.Config) string { return path }
 	}
-	// The AI Gateway module's API. Migrated resources take the org from the token, so
-	// their routes hang off the module base with no org segment.
+	// The AI Gateway module's operations, under /api/v1 like the core's; they take
+	// the org from the token.
 	gwPath := func(suffix string) func(*framework.Config) string {
 		return func(*framework.Config) string {
-			return "/m/ai-gateway" + suffix
+			return "/api/v1" + suffix
 		}
 	}
 	return []roleProbe{
@@ -109,7 +109,7 @@ func roleProbes() []roleProbe {
 		{"developer", "amp:role:update", false, http.MethodPut, fixedPath("/api/v1/identities/roles/" + absentResourceName)},
 
 		// AI Lead: owns AI providers, not project/platform administration.
-		{"ai-lead", "amp:ai_gateway:llm_provider:create", true, http.MethodPost, gwPath("/llm-providers")},
+		{"ai-lead", "amp:llm_provider:create", true, http.MethodPost, fixedPath("/api/v1/llm-providers")},
 		{"ai-lead", "amp:project:create", false, http.MethodPost, fixedPath("/api/v1/projects")},
 		{"ai-lead", "amp:ai_gateway:gateway:create", false, http.MethodPost, gwPath("/gateways")},
 

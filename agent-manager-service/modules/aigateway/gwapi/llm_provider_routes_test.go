@@ -17,7 +17,6 @@
 package gwapi
 
 import (
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -34,121 +33,69 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 )
 
-// These cover the provider ROUTES: mounting, permissions and org resolution. gwconv covers the documents.
+// These cover the gateway's routes on the core's LLM providers and templates: mounting, permissions and org
+// resolution.
 
 // providerProbe records which handler ran and for which org; any other method panics on the nil embed.
 type providerProbe struct {
 	gwctl.LLMController
-	gotOrg    string
-	gotPath   string
-	gotLimit  string
-	listRan   bool
-	createRan bool
-	updateRan bool
-	deleteRan bool
+	gotOrg      string
+	gotPath     string
+	consumers   bool
+	policies    bool
+	templateGet bool
+	templatePut bool
+	configGet   bool
+	configPut   bool
 }
 
-func (c *providerProbe) UpdateLLMProvider(w http.ResponseWriter, r *http.Request) {
-	c.updateRan = true
+func (c *providerProbe) GetLLMProviderGatewayConfig(w http.ResponseWriter, r *http.Request) {
+	c.configGet = true
+	c.gotPath = r.PathValue("providerId")
+	w.WriteHeader(http.StatusOK)
+}
+
+func (c *providerProbe) UpdateLLMProviderGatewayConfig(w http.ResponseWriter, r *http.Request) {
+	c.configPut = true
+	c.gotPath = r.PathValue("providerId")
+	w.WriteHeader(http.StatusOK)
+}
+
+func (c *providerProbe) ListLLMProviderConsumers(w http.ResponseWriter, r *http.Request) {
+	c.consumers = true
 	c.gotOrg = modkit.OrgID(r.Context())
 	c.gotPath = r.PathValue("providerId")
 	w.WriteHeader(http.StatusOK)
 }
 
-func (c *providerProbe) DeleteLLMProvider(w http.ResponseWriter, r *http.Request) {
-	c.deleteRan = true
+func (c *providerProbe) ListAvailableLLMPolicies(w http.ResponseWriter, r *http.Request) {
+	c.policies = true
 	c.gotOrg = modkit.OrgID(r.Context())
-	c.gotPath = r.PathValue("providerId")
-	w.WriteHeader(http.StatusNoContent)
-}
-
-func (c *providerProbe) CreateLLMProvider(w http.ResponseWriter, r *http.Request) {
-	c.createRan = true
-	c.gotOrg = modkit.OrgID(r.Context())
-	w.WriteHeader(http.StatusCreated)
-}
-
-func (c *providerProbe) ListLLMProviders(w http.ResponseWriter, r *http.Request) {
-	c.listRan = true
-	c.gotOrg = modkit.OrgID(r.Context())
-	c.gotLimit = r.URL.Query().Get("limit")
 	w.WriteHeader(http.StatusOK)
 }
 
-func (c *providerProbe) GetLLMProvider(w http.ResponseWriter, r *http.Request) {
-	c.gotOrg = modkit.OrgID(r.Context())
-	c.gotPath = r.PathValue("providerId")
-	w.Header().Set("Content-Type", "application/json")
+func (c *providerProbe) GetLLMProviderTemplateGatewayConfig(w http.ResponseWriter, r *http.Request) {
+	c.templateGet = true
+	c.gotPath = r.PathValue("templateId")
 	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(map[string]string{"ok": "true"})
+}
+
+func (c *providerProbe) UpdateLLMProviderTemplateGatewayConfig(w http.ResponseWriter, r *http.Request) {
+	c.templatePut = true
+	c.gotPath = r.PathValue("templateId")
+	w.WriteHeader(http.StatusOK)
 }
 
 func mountProviders(t *testing.T, ctrl gwctl.LLMController) *http.ServeMux {
 	t.Helper()
 	mux := http.NewServeMux()
-	registerLLMProviderRoutes(moduleRoute{coreRouter{middleware.NewRouteRegistrar(mux, nil, audit.NewNoopRecorder())}}, ctrl)
+	registerLLMProviderGatewayRoutes(moduleRoute{coreRouter{middleware.NewRouteRegistrar(mux, nil, audit.NewNoopRecorder())}}, ctrl)
 	return mux
 }
 
 func callGet(t *testing.T, mux *http.ServeMux, target string, scope string) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodGet, target, nil)
-	req = req.WithContext(jwtassertion.ContextWithTokenClaimsAndScope(req.Context(),
-		&jwtassertion.TokenClaims{Sub: "user-a", OuId: "01900000-0000-7000-8000-0000000000a1", OuHandle: "handle-a", Scope: scope}))
-	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, req)
-	return rec
-}
-
-// A path with no {orgName} still reaches its handler, with the org taken from the token.
-func TestProviderRouteMountsWithoutOrgNameInThePath(t *testing.T) {
-	ctrl := &providerProbe{}
-	rec := callGet(t, mountProviders(t, ctrl), "/llm-providers/openai-provider", gwperm.Scope(gwperm.LLMProviderRead))
-
-	require.Equal(t, http.StatusOK, rec.Code, "the v2 path must reach its handler")
-	assert.Equal(t, "01900000-0000-7000-8000-0000000000a1", ctrl.gotOrg, "the organization comes from the token, not the path")
-	assert.Equal(t, "openai-provider", ctrl.gotPath, "the path parameter still binds")
-}
-
-// The routes keep the permissions v1 used, so no operator has to re-grant roles.
-func TestProviderRouteKeepsItsPermission(t *testing.T) {
-	ctrl := &providerProbe{}
-	mux := mountProviders(t, ctrl)
-
-	rec := callGet(t, mux, "/llm-providers/p", gwperm.Scope(gwperm.LLMProviderRead))
-	assert.Equal(t, http.StatusOK, rec.Code, "the read permission admits the route")
-
-	ctrl2 := &providerProbe{}
-	rec = callGet(t, mountProviders(t, ctrl2), "/llm-providers/p", gwperm.Scope(gwperm.LLMProviderDelete))
-	assert.Equal(t, http.StatusForbidden, rec.Code, "an unrelated permission does not")
-	assert.Empty(t, ctrl2.gotOrg, "the handler must not run for a refused request")
-}
-
-// Dropping {orgName} must not drop the tenancy guard: a token with no org is refused.
-func TestProviderRouteRefusesATokenWithNoOrg(t *testing.T) {
-	ctrl := &providerProbe{}
-	mux := mountProviders(t, ctrl)
-
-	req := httptest.NewRequest(http.MethodGet, "/llm-providers/p", nil)
-	req = req.WithContext(jwtassertion.ContextWithTokenClaimsAndScope(req.Context(),
-		&jwtassertion.TokenClaims{Sub: "user-a", Scope: gwperm.Scope(gwperm.LLMProviderRead)}))
-	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, req)
-
-	assert.Equal(t, http.StatusForbidden, rec.Code)
-	assert.Empty(t, ctrl.gotOrg, "the handler must not run without a resolved organization")
-}
-
-// The collection route must not be shadowed by the item route beside it.
-func TestProviderListRouteMounts(t *testing.T) {
-	ctrl := &providerProbe{}
-	rec := callGet(t, mountProviders(t, ctrl), "/llm-providers?limit=5", gwperm.Scope(gwperm.LLMProviderRead))
-
-	require.Equal(t, http.StatusOK, rec.Code)
-	assert.True(t, ctrl.listRan, "the collection route reached the list handler, not the item one")
-	assert.Equal(t, "01900000-0000-7000-8000-0000000000a1", ctrl.gotOrg, "the organization comes from the token")
-	assert.Equal(t, "5", ctrl.gotLimit, "query parameters survive the chain")
-	assert.Empty(t, ctrl.gotPath, "the item handler must not have run")
+	return callMethod(t, mux, http.MethodGet, target, scope)
 }
 
 // callPost drives a write route.
@@ -163,29 +110,6 @@ func callPost(t *testing.T, mux *http.ServeMux, target, body, scope string) *htt
 	return rec
 }
 
-// Create is gated on create, not read; a copy-pasted read permission would let any viewer create.
-func TestProviderCreateRouteNeedsTheCreatePermission(t *testing.T) {
-	ctrl := &providerProbe{}
-	rec := callPost(t, mountProviders(t, ctrl), "/llm-providers", `{}`, gwperm.Scope(gwperm.LLMProviderCreate))
-	require.Equal(t, http.StatusCreated, rec.Code)
-	assert.True(t, ctrl.createRan)
-	assert.Equal(t, "01900000-0000-7000-8000-0000000000a1", ctrl.gotOrg)
-
-	readOnly := &providerProbe{}
-	rec = callPost(t, mountProviders(t, readOnly), "/llm-providers", `{}`, gwperm.Scope(gwperm.LLMProviderRead))
-	assert.Equal(t, http.StatusForbidden, rec.Code, "read must not admit a create")
-	assert.False(t, readOnly.createRan, "the handler must not run for a refused request")
-}
-
-// POST and GET share a path; each must reach its own handler.
-func TestProviderCreateDoesNotCollideWithTheList(t *testing.T) {
-	ctrl := &providerProbe{}
-	rec := callPost(t, mountProviders(t, ctrl), "/llm-providers", `{}`, gwperm.Scope(gwperm.LLMProviderCreate))
-	require.Equal(t, http.StatusCreated, rec.Code)
-	assert.True(t, ctrl.createRan)
-	assert.False(t, ctrl.listRan, "a POST must not reach the list handler")
-}
-
 // callMethod issues a request with no body on the given method.
 func callMethod(t *testing.T, mux *http.ServeMux, method, target, scope string) *httptest.ResponseRecorder {
 	t.Helper()
@@ -197,51 +121,79 @@ func callMethod(t *testing.T, mux *http.ServeMux, method, target, scope string) 
 	return rec
 }
 
-func TestProviderUpdateRouteNeedsTheUpdatePermission(t *testing.T) {
+// The provider's consumers are the gateway's to read, with the org from the token.
+func TestProviderConsumersRouteNeedsTheGatewayRead(t *testing.T) {
 	ctrl := &providerProbe{}
-	rec := callMethod(t, mountProviders(t, ctrl), http.MethodPut, "/llm-providers/openai", gwperm.Scope(gwperm.LLMProviderUpdate))
+	rec := callGet(t, mountProviders(t, ctrl), "/llm-providers/openai/consumers", gwperm.Scope(gwperm.LLMProviderGatewayRead))
 	require.Equal(t, http.StatusOK, rec.Code)
-	assert.True(t, ctrl.updateRan)
-	assert.Equal(t, "01900000-0000-7000-8000-0000000000a1", ctrl.gotOrg)
+	assert.True(t, ctrl.consumers)
+	assert.Equal(t, "01900000-0000-7000-8000-0000000000a1", ctrl.gotOrg, "the organization comes from the token, not the path")
 	assert.Equal(t, "openai", ctrl.gotPath)
 
-	readOnly := &providerProbe{}
-	rec = callMethod(t, mountProviders(t, readOnly), http.MethodPut, "/llm-providers/openai", gwperm.Scope(gwperm.LLMProviderRead))
+	refused := &providerProbe{}
+	rec = callGet(t, mountProviders(t, refused), "/llm-providers/openai/consumers", gwperm.Scope(gwperm.LLMProviderGatewayUpdate))
+	assert.Equal(t, http.StatusForbidden, rec.Code, "an unrelated permission does not admit the route")
+	assert.False(t, refused.consumers, "the handler must not run for a refused request")
+}
+
+// The policies route is not shadowed by the consumers route beside it.
+func TestProviderPoliciesRouteMounts(t *testing.T) {
+	ctrl := &providerProbe{}
+	rec := callGet(t, mountProviders(t, ctrl), "/llm-providers/policies", gwperm.Scope(gwperm.LLMProviderGatewayRead))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.True(t, ctrl.policies)
+	assert.False(t, ctrl.consumers)
+}
+
+// A template's gateway settings are read and changed under their own permissions.
+func TestTemplateGatewayConfigRoutesNeedTheirPermissions(t *testing.T) {
+	ctrl := &providerProbe{}
+	mux := mountProviders(t, ctrl)
+	require.Equal(t, http.StatusOK, callGet(t, mux, "/llm-provider-templates/openai/gateway-config",
+		gwperm.Scope(gwperm.LLMProviderGatewayRead)).Code)
+	assert.True(t, ctrl.templateGet)
+	assert.Equal(t, "openai", ctrl.gotPath)
+
+	rec := callMethod(t, mux, http.MethodPut, "/llm-provider-templates/openai/gateway-config", gwperm.Scope(gwperm.LLMProviderGatewayRead))
 	assert.Equal(t, http.StatusForbidden, rec.Code, "read must not admit an update")
-	assert.False(t, readOnly.updateRan)
+	assert.False(t, ctrl.templatePut)
+
+	rec = callMethod(t, mux, http.MethodPut, "/llm-provider-templates/openai/gateway-config", gwperm.Scope(gwperm.LLMProviderGatewayUpdate))
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.True(t, ctrl.templatePut)
 }
 
-func TestProviderDeleteRouteNeedsTheDeletePermission(t *testing.T) {
+// A token with no org is refused before any handler runs.
+func TestProviderRouteRefusesATokenWithNoOrg(t *testing.T) {
 	ctrl := &providerProbe{}
-	rec := callMethod(t, mountProviders(t, ctrl), http.MethodDelete, "/llm-providers/openai", gwperm.Scope(gwperm.LLMProviderDelete))
-	require.Equal(t, http.StatusNoContent, rec.Code)
-	assert.True(t, ctrl.deleteRan)
+	req := httptest.NewRequest(http.MethodGet, "/llm-providers/p/consumers", nil)
+	req = req.WithContext(jwtassertion.ContextWithTokenClaimsAndScope(req.Context(),
+		&jwtassertion.TokenClaims{Sub: "user-a", Scope: gwperm.Scope(gwperm.LLMProviderGatewayRead)}))
+	rec := httptest.NewRecorder()
+	mountProviders(t, ctrl).ServeHTTP(rec, req)
+
+	assert.Equal(t, http.StatusForbidden, rec.Code)
+	assert.Empty(t, ctrl.gotOrg, "the handler must not run without a resolved organization")
+}
+
+// A provider's gateway settings are read with the gateway's read permission and written with its update
+// permission; the core's provider permissions don't reach them.
+func TestProviderGatewayConfigRoutesNeedTheGatewayPermissions(t *testing.T) {
+	ctrl := &providerProbe{}
+	mux := mountProviders(t, ctrl)
+	rec := callGet(t, mux, "/llm-providers/openai/gateway-config", gwperm.Scope(gwperm.LLMProviderGatewayRead))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.True(t, ctrl.configGet)
 	assert.Equal(t, "openai", ctrl.gotPath)
+	rec = callMethod(t, mux, http.MethodPut, "/llm-providers/openai/gateway-config", gwperm.Scope(gwperm.LLMProviderGatewayUpdate))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.True(t, ctrl.configPut)
 
-	updateOnly := &providerProbe{}
-	rec = callMethod(t, mountProviders(t, updateOnly), http.MethodDelete, "/llm-providers/openai", gwperm.Scope(gwperm.LLMProviderUpdate))
-	assert.Equal(t, http.StatusForbidden, rec.Code, "update must not admit a delete")
-	assert.False(t, updateOnly.deleteRan)
-}
-
-// The five provider routes share two paths; each method must reach its own handler.
-func TestProviderMethodsDoNotCollide(t *testing.T) {
-	all := gwperm.Scope(gwperm.LLMProviderRead) + " " + gwperm.Scope(gwperm.LLMProviderUpdate) +
-		" " + gwperm.Scope(gwperm.LLMProviderDelete)
-
-	ctrl := &providerProbe{}
-	require.Equal(t, http.StatusOK, callMethod(t, mountProviders(t, ctrl), http.MethodPut, "/llm-providers/p", all).Code)
-	assert.True(t, ctrl.updateRan)
-	assert.False(t, ctrl.deleteRan)
-	assert.False(t, ctrl.createRan)
-
-	ctrl2 := &providerProbe{}
-	require.Equal(t, http.StatusNoContent, callMethod(t, mountProviders(t, ctrl2), http.MethodDelete, "/llm-providers/p", all).Code)
-	assert.True(t, ctrl2.deleteRan)
-	assert.False(t, ctrl2.updateRan)
-
-	ctrl3 := &providerProbe{}
-	require.Equal(t, http.StatusOK, callGet(t, mountProviders(t, ctrl3), "/llm-providers/p", all).Code)
-	assert.False(t, ctrl3.updateRan, "a GET must not reach the update handler")
-	assert.False(t, ctrl3.deleteRan)
+	refused := &providerProbe{}
+	mux = mountProviders(t, refused)
+	rec = callMethod(t, mux, http.MethodPut, "/llm-providers/openai/gateway-config", gwperm.Scope(gwperm.LLMProviderGatewayRead))
+	assert.Equal(t, http.StatusForbidden, rec.Code)
+	rec = callGet(t, mux, "/llm-providers/openai/gateway-config", "amp:llm_provider:read amp:llm_provider:update")
+	assert.Equal(t, http.StatusForbidden, rec.Code)
+	assert.False(t, refused.configGet || refused.configPut)
 }

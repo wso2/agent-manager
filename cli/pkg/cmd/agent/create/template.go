@@ -73,13 +73,4 @@ spec:
   #     type: TCP
   #   startup:
   #     enabled: false                  # turns a check off
-  # extensions:
-  #   ai-gateway:                       # needs the AI Gateway module
-  #     modelConfig:                    # attach a configured LLM provider
-  #       - providerName: <provider-handle>
-  #         environmentVariables:
-  #           - key: url
-  #             name: <ENV_VAR_FOR_URL>
-  #           - key: apikey
-  #             name: <ENV_VAR_FOR_API_KEY>
 `

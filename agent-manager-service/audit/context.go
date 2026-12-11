@@ -71,6 +71,12 @@ func FromContext(ctx context.Context) Recorder {
 	return uninstalled
 }
 
+// HasRecorder reports whether a recorder is installed on ctx.
+func HasRecorder(ctx context.Context) bool {
+	r, ok := ctx.Value(recorderKey{}).(Recorder)
+	return ok && r != nil
+}
+
 // WithSource returns ctx carrying the request's source description.
 func WithSource(ctx context.Context, s Source) context.Context {
 	return context.WithValue(ctx, sourceKey{}, s)

@@ -20,8 +20,8 @@ test.describe.serial('LLM providers and proxies', () => {
     await expect
       .poll(
         async () => {
-          await api.delete(`/m/ai-gateway/llm-providers/${providerId}`);
-          return (await api.get(`/m/ai-gateway/llm-providers/${providerId}`)).status;
+          await api.delete(`/api/v1/llm-providers/${providerId}`);
+          return (await api.get(`/api/v1/llm-providers/${providerId}`)).status;
         },
         { timeout: 60_000, intervals: [1_000, 2_000, 5_000] },
       )
@@ -79,7 +79,7 @@ test.describe.serial('LLM providers and proxies', () => {
       await configure.goto(workerProject, agent);
       await expect(configure.config(configName)).toBeVisible();
       const got = await api.get(
-        `/m/ai-gateway/agents/${encodeURIComponent(agent)}/model-configs?project=${encodeURIComponent(workerProject)}`,
+        `/api/v1/agents/${encodeURIComponent(agent)}/model-configs?project=${encodeURIComponent(workerProject)}`,
       );
       expect(got.status).toBe(200);
       expect(JSON.stringify(got.body)).toContain(configName);

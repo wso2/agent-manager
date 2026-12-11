@@ -159,7 +159,7 @@ export function MCPProxySecurityTab({
   isUpdating,
   onDirtyChange,
 }: MCPProxySecurityTabProps) {
-  const { canWrite } = useResourceAccess("mcp_server");
+  const { canWrite } = useResourceAccess("mcp_proxy");
   // OAuth (AgentID) security issues tokens through Agent Identity. Only a
   // module known to be off blocks it; while it is still being detected the
   // option stays as it was.
@@ -609,7 +609,7 @@ export function MCPProxySecurityTab({
                 <ListingTable.EmptyState
                   illustration={<ShieldX size={64} />}
                   title="No Tools Available"
-                  description="This MCP Server has no tools to bind scopes to. Scopes can still be created and granted to roles."
+                  description="This MCP proxy's server has no tools to bind scopes to. Scopes can still be created and granted to roles."
                 />
               </ListingTable.Container>
             ) : (

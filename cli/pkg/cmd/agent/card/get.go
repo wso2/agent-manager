@@ -27,7 +27,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
 	"github.com/wso2/agent-manager/cli/pkg/clierr"
 	"github.com/wso2/agent-manager/cli/pkg/cmd/agent/a2acard"
 	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
@@ -43,7 +42,7 @@ const (
 // GetOptions holds the dependencies and resolved inputs for card get.
 type GetOptions struct {
 	IO           *iostreams.IOStreams
-	Client       func(context.Context) (*aigateway.ClientWithResponses, error)
+	Client       func(context.Context) (*amsvc.ClientWithResponses, error)
 	AgentManager func(context.Context) (*amsvc.ClientWithResponses, error)
 	ResolveScope func(*cobra.Command, bool, bool) (string, string, error)
 	ResolveAgent func([]string) (string, []string, error)
@@ -57,9 +56,9 @@ type GetOptions struct {
 
 // CardStatus is the --json payload of card get.
 type CardStatus struct {
-	Card           *aigateway.AgentCardResponse `json:"card"`                     // nil when no card row exists
-	Proxy          *aigateway.A2AProxyResponse  `json:"proxy"`                    // nil when direct, internal or unknown
-	RoutingUnknown bool                         `json:"routingUnknown,omitempty"` // caller may not read the routing
+	Card           *amsvc.AgentCardResponse `json:"card"`                     // nil when no card row exists
+	Proxy          *amsvc.A2AProxyResponse  `json:"proxy"`                    // nil when direct, internal or unknown
+	RoutingUnknown bool                     `json:"routingUnknown,omitempty"` // caller may not read the routing
 }
 
 // NewGetCmd returns the "agent card get" command.
@@ -141,8 +140,8 @@ func runGet(ctx context.Context, o *GetOptions) error {
 }
 
 // fetchProxy returns nil when the card is direct, and unknown when the caller may not read the routing.
-func fetchProxy(ctx context.Context, client *aigateway.ClientWithResponses, o *GetOptions) (proxy *aigateway.A2AProxyResponse, unknown bool, err error) {
-	resp, err := client.GetA2AProxyWithResponse(ctx, o.AgentName, &aigateway.GetA2AProxyParams{Project: o.Proj})
+func fetchProxy(ctx context.Context, client *amsvc.ClientWithResponses, o *GetOptions) (proxy *amsvc.A2AProxyResponse, unknown bool, err error) {
+	resp, err := client.GetA2AProxyWithResponse(ctx, o.AgentName, &amsvc.GetA2AProxyParams{Project: o.Proj})
 	if err != nil {
 		return nil, false, clierr.Newf(clierr.Transport, "%v", err)
 	}
@@ -159,8 +158,8 @@ func fetchProxy(ctx context.Context, client *aigateway.ClientWithResponses, o *G
 }
 
 // fetchCard returns nil when no card row exists.
-func fetchCard(ctx context.Context, client *aigateway.ClientWithResponses, o *GetOptions) (*aigateway.AgentCardResponse, error) {
-	resp, err := client.GetAgentCardWithResponse(ctx, o.AgentName, &aigateway.GetAgentCardParams{Project: o.Proj})
+func fetchCard(ctx context.Context, client *amsvc.ClientWithResponses, o *GetOptions) (*amsvc.AgentCardResponse, error) {
+	resp, err := client.GetAgentCardWithResponse(ctx, o.AgentName, &amsvc.GetAgentCardParams{Project: o.Proj})
 	if err != nil {
 		return nil, clierr.Newf(clierr.Transport, "%v", err)
 	}
@@ -199,7 +198,7 @@ func printCardStatus(ios *iostreams.IOStreams, o *GetOptions, external bool, s C
 	fmt.Fprintf(w, "Card: %s\n", cardSummary(s.Card.Card))
 }
 
-func printRouting(w io.Writer, proxy *aigateway.A2AProxyResponse, unknown bool) {
+func printRouting(w io.Writer, proxy *amsvc.A2AProxyResponse, unknown bool) {
 	if unknown {
 		fmt.Fprintln(w, "Routing: unknown (no permission to read gateway routing)")
 		return

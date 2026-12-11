@@ -18,12 +18,10 @@ package llmprovider
 
 import (
 	"context"
-	"fmt"
-	"strings"
 
 	"github.com/spf13/cobra"
 
-	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
+	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 	"github.com/wso2/agent-manager/cli/pkg/clierr"
 	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
 	"github.com/wso2/agent-manager/cli/pkg/iostreams"
@@ -36,7 +34,7 @@ const defaultListLimit = 50
 
 type ListOptions struct {
 	IO        *iostreams.IOStreams
-	Client    func(context.Context) (*aigateway.ClientWithResponses, error)
+	Client    func(context.Context) (*amsvc.ClientWithResponses, error)
 	MakeScope func(org, proj string) render.Scope
 
 	Scope render.Scope
@@ -69,7 +67,7 @@ func runList(ctx context.Context, o *ListOptions) error {
 	// Request a 50-item page to match `project list`; --limit/--offset paging
 	// is not exposed yet.
 	limit := int32(defaultListLimit)
-	resp, err := client.ListLLMProvidersWithResponse(ctx, &aigateway.ListLLMProvidersParams{Limit: &limit})
+	resp, err := client.ListLLMProvidersWithResponse(ctx, &amsvc.ListLLMProvidersParams{Limit: &limit})
 	if err != nil {
 		return render.Error(o.IO, o.Scope, clierr.Newf(clierr.Transport, "%v", err))
 	}
@@ -85,13 +83,12 @@ func runList(ctx context.Context, o *ListOptions) error {
 		return render.EmptyList(o.IO, "No LLM providers found.")
 	}
 
-	tp := tableprinter.New(o.IO, "id", "name", "template", "gateways", "created")
+	tp := tableprinter.New(o.IO, "id", "name", "template", "created")
 	cs := o.IO.ColorScheme()
 	for _, p := range resp.JSON200.List {
 		tp.AddField(p.Metadata.Name, tableprinter.WithColor(cs.Bold))
 		tp.AddField(p.Spec.DisplayName)
 		tp.AddField(p.Spec.Template)
-		tp.AddField(placement(p.Status))
 		created := ""
 		if p.Metadata.CreationTimestamp != nil {
 			created = p.Metadata.CreationTimestamp.Format("2006-01-02")
@@ -100,16 +97,4 @@ func runList(ctx context.Context, o *ListOptions) error {
 		tp.EndRow()
 	}
 	return tp.Render()
-}
-
-// placement lists the gateways a provider is on with each one's state, e.g. "edge (DEPLOYED)".
-func placement(status *aigateway.ResourceStatus) string {
-	if status == nil || status.Gateways == nil || len(*status.Gateways) == 0 {
-		return "-"
-	}
-	parts := make([]string, 0, len(*status.Gateways))
-	for _, g := range *status.Gateways {
-		parts = append(parts, fmt.Sprintf("%s (%s)", g.GatewayName, g.Status))
-	}
-	return strings.Join(parts, ", ")
 }

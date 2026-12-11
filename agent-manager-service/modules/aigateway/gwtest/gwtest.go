@@ -84,3 +84,18 @@ func LLMConfig(t *testing.T, db *gorm.DB, orgID string, agentID, env, proxy uuid
 	}).Error)
 	return cfg.UUID
 }
+
+// LLMProvider writes the gateway's rows of a core LLM provider with the handle in the organization, its artifact
+// and an empty gateway config, and returns its id. The core's provider itself is the caller's to give, as a Core
+// does with AddLLMProvider.
+func LLMProvider(t *testing.T, db *gorm.DB, orgID, handle string) uuid.UUID {
+	t.Helper()
+	ts := now()
+	id := uuid.Must(uuid.NewV7())
+	require.NoError(t, db.Create(&gwmodels.Artifact{
+		UUID: id, Handle: handle, Name: handle, Version: gwmodels.LLMProviderArtifactVersion, Kind: gwmodels.KindLLMProvider,
+		OUID: orgID, InCatalog: true, CreatedAt: ts, UpdatedAt: ts,
+	}).Error)
+	require.NoError(t, db.Create(&gwmodels.LLMProviderGateway{ProviderID: id, OrgID: orgID, CreatedAt: ts, UpdatedAt: ts}).Error)
+	return id
+}

@@ -21,7 +21,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -42,12 +41,16 @@ import (
 // overruns the deadline is abandoned, not stopped: it may still be running
 // when the retry starts, here or on another replica, so handlers must
 // tolerate running concurrently and more than once. Deliveries expire after
-// EventRetention, handled or not, and an uninstalled module's are dropped.
+// EventRetention, handled or not.
 //
 // Times are each replica's clock (dbx.Now), as everywhere else in the
 // schema; replicas are expected to keep their clocks in sync.
 
-var coreEvents = []string{modkit.EventAgentCreated, modkit.EventAgentDeleted, modkit.EventEnvironmentCreated}
+var coreEvents = []string{
+	modkit.EventAgentCreated, modkit.EventAgentDeleted, modkit.EventEnvironmentCreated,
+	modkit.EventLLMProviderCreated, modkit.EventLLMProviderUpdated, modkit.EventLLMProviderDeleted,
+	modkit.EventMCPServerCreated, modkit.EventMCPServerUpdated, modkit.EventMCPServerDeleted,
+}
 
 const (
 	// DefaultEventDeliveryTimeout bounds one delivery to one module, all its
@@ -73,7 +76,7 @@ const (
 // knownEvent reports whether the core or a compiled-in module's manifest
 // declares an event type.
 func (h *Host) knownEvent(t string) bool {
-	if slices.Contains(coreEvents, t) {
+	if slices.Contains(coreEvents, t) || modkit.IsContractTopic(t) {
 		return true
 	}
 	for _, mf := range h.manifests {
@@ -84,15 +87,15 @@ func (h *Host) knownEvent(t string) bool {
 	return false
 }
 
-// subscribers lists the modules of v that handle an event type, sorted.
-func (v *view) subscribers(eventType string) []string {
+// subscribers lists the compiled-in modules that handle an event type, on or
+// off, sorted: a module that is off gets its deliveries once it is on.
+func (h *Host) subscribers(eventType string) []string {
 	var out []string
-	for _, s := range v.subs[eventType] {
-		if !slices.Contains(out, s.module) {
-			out = append(out, s.module)
+	for _, name := range h.names() {
+		if slices.Contains(h.manifests[name].Subscribes, eventType) {
+			out = append(out, name)
 		}
 	}
-	sort.Strings(out)
 	return out
 }
 
@@ -143,7 +146,7 @@ func (op *operation) Emit(ctx context.Context, tx *gorm.DB, e modkit.Event) erro
 	if db == nil {
 		db = op.h.db
 	}
-	return record(db.WithContext(ctx), e, op.v.subscribers(e.Type))
+	return record(db.WithContext(ctx), e, op.h.subscribers(e.Type))
 }
 
 func (h *Host) publish(ctx context.Context, tx *gorm.DB, module, eventType string, data any) error {
@@ -173,7 +176,7 @@ func (h *Host) publish(ctx context.Context, tx *gorm.DB, module, eventType strin
 		tx = h.db
 	}
 	return record(tx.WithContext(ctx), modkit.Event{Type: eventType, Source: module, OrgID: org, Data: raw},
-		h.current().subscribers(eventType))
+		h.subscribers(eventType))
 }
 
 type deliveryRow struct {
@@ -343,30 +346,32 @@ func (h *Host) runHandlers(ctx context.Context, handlers []modkit.EventHandler, 
 
 // ExpireEvents drops deliveries older than EventRetention, pending or failed,
 // for one module or (module "") all, and the events no delivery needs.
+// Each module's expired deliveries are logged first: work it never did, such
+// as cleanup for an agent deleted while the module was off.
 func (h *Host) ExpireEvents(ctx context.Context, module string) {
-	if err := dropDeliveries(h.db.WithContext(ctx), module, dbx.Now().Add(-EventRetention)); err != nil && ctx.Err() == nil {
-		h.log.Error("modhost:expiring module event deliveries failed", "error", err)
-	}
-}
-
-// dropDeliveries deletes the deliveries of events created before cutoff (all
-// of them when cutoff is zero), for one module or all, then orphaned events.
-func dropDeliveries(db *gorm.DB, module string, cutoff time.Time) error {
-	q := `DELETE FROM module_event_deliveries WHERE 1 = 1`
-	var args []any
+	db := h.db.WithContext(ctx)
+	cutoff := dbx.Now().Add(-EventRetention)
+	q := `SELECT module, COUNT(*) AS n FROM module_event_deliveries
+		WHERE event_id IN (SELECT id FROM module_events WHERE created_at < ?)`
+	args := []any{cutoff}
 	if module != "" {
 		q += ` AND module = ?`
 		args = append(args, module)
 	}
-	if !cutoff.IsZero() {
-		q += ` AND event_id IN (SELECT id FROM module_events WHERE created_at < ?)`
-		args = append(args, cutoff)
+	var expired []struct {
+		Module string
+		N      int
 	}
-	if err := db.Exec(q, args...).Error; err != nil {
-		return err
+	if err := db.Raw(q+` GROUP BY module ORDER BY module`, args...).Scan(&expired).Error; err != nil && ctx.Err() == nil {
+		h.log.Error("modhost:counting expired module event deliveries failed", "error", err)
 	}
-	return db.Exec(`DELETE FROM module_events WHERE NOT EXISTS
-		(SELECT 1 FROM module_event_deliveries WHERE module_event_deliveries.event_id = module_events.id)`).Error
+	for _, e := range expired {
+		h.log.Warn("modhost:module event deliveries expired unhandled", "module", e.Module, "deliveries", e.N,
+			"retention", EventRetention)
+	}
+	if err := dropDeliveries(db, module, cutoff); err != nil && ctx.Err() == nil {
+		h.log.Error("modhost:expiring module event deliveries failed", "error", err)
+	}
 }
 
 func (h *Host) retryBase() time.Duration {
@@ -409,4 +414,24 @@ func (h *Host) finish(db *gorm.DB, d deliveryRow, lease string, failure error) {
 	h.log.Warn("modhost:module event delivery failed; retrying", "eventId", d.EventID, "module", d.Module, "attempts", attempts, "retryIn", delay, "error", failure)
 	_ = db.Exec(`UPDATE module_event_deliveries SET attempts = ?, last_error = ?, available_at = ?, claimed_by = NULL
 		WHERE event_id = ? AND module = ? AND claimed_by = ?`, attempts, msg, now.Add(delay), d.EventID, d.Module, lease).Error
+}
+
+// dropDeliveries deletes the deliveries of events created before cutoff (all
+// of them when cutoff is zero), for one module or all, then orphaned events.
+func dropDeliveries(db *gorm.DB, module string, cutoff time.Time) error {
+	q := `DELETE FROM module_event_deliveries WHERE 1 = 1`
+	var args []any
+	if module != "" {
+		q += ` AND module = ?`
+		args = append(args, module)
+	}
+	if !cutoff.IsZero() {
+		q += ` AND event_id IN (SELECT id FROM module_events WHERE created_at < ?)`
+		args = append(args, cutoff)
+	}
+	if err := db.Exec(q, args...).Error; err != nil {
+		return err
+	}
+	return db.Exec(`DELETE FROM module_events WHERE NOT EXISTS
+		(SELECT 1 FROM module_event_deliveries WHERE module_event_deliveries.event_id = module_events.id)`).Error
 }

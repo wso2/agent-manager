@@ -33,8 +33,8 @@ vi.mock("@agent-management-platform/types", async (importOriginal) => ({
 }));
 
 import {
+  agentGatewayPath,
   encodeRequired,
-  GATEWAY_BASE,
   httpDELETE,
   httpGET,
   httpGETObserver,
@@ -42,8 +42,8 @@ import {
   httpPOST,
   httpPUT,
   isObserverConfigured,
+  isModuleDisabledError,
   isRequestTooLargeError,
-  moduleBase,
   REQUEST_TOO_LARGE_CODE,
   serializeRequestBody,
   setObserverBaseUrl,
@@ -77,9 +77,8 @@ afterEach(() => {
 });
 
 describe("path helpers", () => {
-  it("serves modules beside the core API", () => {
-    expect(moduleBase("agent-runtime")).toBe("/m/agent-runtime");
-    expect(GATEWAY_BASE).toBe("/m/ai-gateway");
+  it("serves module operations under /api/v1, beside the core's", () => {
+    expect(agentGatewayPath({ agentName: "a b" }, "/model-configs")).toBe("/api/v1/agents/a%20b/model-configs");
   });
 
   it("encodes a required path parameter and refuses a missing one", () => {
@@ -150,6 +149,17 @@ describe("httpGET", () => {
       message: "HTTP error! status: 403",
       status: 403,
     });
+  });
+
+  it("carries the server's error body, so a disabled module can be told apart", async () => {
+    auth.backendFetch.mockResolvedValue(
+      json({ code: "module_disabled", module: "ai-gateway", message: "The ai-gateway module is not on in this deployment." }, 501),
+    );
+
+    const error = await settle(httpGET("/api/v1/gateways", {})).catch((e: unknown) => e);
+    expect(error).toMatchObject({ status: 501, body: { code: "module_disabled", module: "ai-gateway" } });
+    expect(isModuleDisabledError(error)).toBe(true);
+    expect(isModuleDisabledError(Object.assign(new Error("x"), { status: 501 }))).toBe(false);
   });
 });
 

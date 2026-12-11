@@ -123,9 +123,9 @@ func guardedRoutes(org string) []guardedRoute {
 	inProject := "?project=" + absentName
 	identityBase := "/api/v1/identities"
 	eventsBase := "/api/v1/events"
-	// The AI Gateway module's API. Migrated resources take the org from the token, so
-	// their routes hang off the module base with no org segment.
-	gwBase := "/m/ai-gateway"
+	// The AI Gateway module's operations, under /api/v1 like the core's; they take
+	// the org from the token.
+	gwBase := "/api/v1"
 
 	return []guardedRoute{
 		// --- Agent lifecycle -------------------------------------------------
@@ -167,10 +167,12 @@ func guardedRoutes(org string) []guardedRoute {
 		{http.MethodDelete, eventsBase + "/subscriptions/" + absentName, []string{"amp:events:manage"}},
 
 		// --- LLM and MCP catalog: removal and key revocation ------------------
-		{http.MethodDelete, gwBase + "/llm-provider-templates/" + absentName, []string{"amp:ai_gateway:llm_provider_template:delete"}},
-		{http.MethodDelete, gwBase + "/llm-providers/" + absentName + "/api-keys/" + absentName, []string{"amp:ai_gateway:llm_provider:api_key_manage"}},
+		{http.MethodDelete, "/api/v1/llm-provider-templates/" + absentName, []string{"amp:llm_provider_template:delete"}},
+		{http.MethodDelete, "/api/v1/llm-providers/" + absentName, []string{"amp:llm_provider:delete"}},
+		{http.MethodDelete, "/api/v1/mcp-servers/" + absentName, []string{"amp:mcp_server:delete"}},
+		{http.MethodDelete, gwBase + "/llm-providers/" + absentName + "/api-keys/" + absentName, []string{"amp:ai_gateway:llm_provider_gateway:api_key_manage"}},
 		{http.MethodDelete, gwBase + "/llm-proxies/" + absentName + inProject, []string{"amp:ai_gateway:llm_proxy:delete"}},
-		{http.MethodDelete, gwBase + "/mcp-proxies/" + absentName, []string{"amp:ai_gateway:mcp_server:delete"}},
+		{http.MethodDelete, gwBase + "/mcp-proxies/" + absentName, []string{"amp:ai_gateway:mcp_proxy:delete"}},
 
 		// --- Agent identity roles ---------------------------------------------
 		{http.MethodDelete, gwBase + "/agent-identities/roles/" + absentName, []string{"amp:ai_gateway:agent_identity:delete"}},

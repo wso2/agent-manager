@@ -25,9 +25,8 @@ import { aihubModule } from "@agent-management-platform/ui-module-ai-hub";
 
 /**
  * UI modules that ship with the console, in the order the Module manager lists
- * them. Each lives in workspaces/ui-modules/<id>. The server says which modules and
- * pages are on (GET /api/v1/ui-manifest); extra modules
- * can be passed to CoreUI.
+ * them. Each lives in workspaces/ui-modules/<id>. The server says which of its modules
+ * are on (`modules` in GET /api/v1/config); extra modules can be passed to CoreUI.
  */
 export const builtinModules: UIModuleManifest[] = [
   acpCoreModule,

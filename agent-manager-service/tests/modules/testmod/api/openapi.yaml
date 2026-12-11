@@ -5,7 +5,7 @@ info:
   description: Routes of the test module, which exercises the module contract in the tests.
   x-amp-module: testmod
 servers:
-  - url: /m/testmod
+  - url: /api/v1
 security:
   - BearerAuth: []
 paths:
@@ -238,6 +238,52 @@ paths:
     get:
       operationId: lookup
       summary: Look core resources up by name
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /llm-credentials/{handle}:
+    parameters:
+      - name: handle
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: readLLMCredential
+      summary: An LLM provider's main credential, read through the core
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /mcp-credentials/{handle}:
+    parameters:
+      - name: handle
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: readMCPCredential
+      summary: An MCP server's credential, read through the core
       responses:
         "200":
           description: OK

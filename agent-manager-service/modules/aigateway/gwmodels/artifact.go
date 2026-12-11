@@ -31,8 +31,11 @@ type Artifact struct {
 	Kind      string    `gorm:"column:kind" json:"kind"`
 	OUID      string    `gorm:"column:org_id" json:"-"`
 	InCatalog bool      `gorm:"column:in_catalog" json:"inCatalog"`
-	CreatedAt time.Time `gorm:"column:created_at" json:"created_at"`
-	UpdatedAt time.Time `gorm:"column:updated_at" json:"updated_at"`
+	// AgentUUID is the agent a per-environment agent artifact belongs to, so its teardown finds it by the agent's id;
+	// nil for every other artifact.
+	AgentUUID *uuid.UUID `gorm:"column:agent_id" json:"-"`
+	CreatedAt time.Time  `gorm:"column:created_at" json:"created_at"`
+	UpdatedAt time.Time  `gorm:"column:updated_at" json:"updated_at"`
 }
 
 // TableName returns the table name for the Artifact model

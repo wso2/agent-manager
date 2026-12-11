@@ -23,11 +23,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 )
 
 func TestPopulateConfigurationResponseReportsInheritedCardCORS(t *testing.T) {
-	resp := &gwspec.AgentConfigurationResponse{}
+	resp := &apiv1.AgentConfigurationResponse{}
 	PopulateAgentConfiguration(resp, &gwmodels.AgentConfig{CORSEnabled: true, CORSAllowOrigins: []string{"*"}})
 	require.NotNil(t, resp.AgentCardCorsConfig)
 	assert.True(t, resp.AgentCardCorsConfig.GetInherit())

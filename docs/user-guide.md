@@ -57,7 +57,7 @@ Every image in the bundle can be replaced from `.env`, for example with images b
 
 ## Settings
 
-AMP's settings are in `amp.yaml`, in the `standalone` folder. The [configuration reference](amp-lite/configuration.md) lists every key. Environment variables override the file. Restart AMP after a change: `docker compose restart amp-api` (a mounted file's change doesn't make `docker compose up -d` recreate the container), and for settings `amp-init` writes into ThunderID's or the gateway's configuration, such as users and public URLs, `docker compose up -d --force-recreate amp-init amp-api`.
+AMP's settings are in one file, `amp.yaml`, in the `standalone` folder, including each module's. The [configuration reference](amp-lite/configuration.md) lists every key, and says what goes elsewhere: ThunderID, the gateway and the observability data plane are configured on their own services, from `.env`, and `AMP_MODULES` in `.env` chooses which modules run. After changing `amp.yaml`, restart AMP: `docker compose restart amp-api` (a mounted file's change doesn't make `docker compose up -d` recreate the container). After changing `.env`, such as `AMP_MODULES`, run `docker compose up -d`, which recreates the containers whose settings changed; `restart` keeps a container's old environment. For settings `amp-init` writes into ThunderID, such as users and public URLs, `docker compose up -d --force-recreate amp-init amp-api`.
 
 The admin password defaults to `admin`; other passwords, client secrets and the encryption key are generated on the first start and kept: you don't set them. To choose one yourself, set it in `amp.yaml` (for example `amp: {admin_password: ...}`) before the first start; a value you set always wins.
 
@@ -101,7 +101,7 @@ amp:
 | `dev:dev-password` | Developer |
 | `lead:lead-password:admin` | Agent Manager Admin |
 
-Developer covers day-to-day work: full control of projects, agents and LLM proxies. It can read and connect to MCP servers and LLM providers but not create them, and it cannot touch organization settings, identity providers, gateways, roles or groups. Admin holds everything.
+Developer covers day-to-day work: full control of projects, agents and LLM proxies. It can read LLM providers, MCP servers and MCP proxies and connect agents to them, but not create them, and it cannot touch organization settings, identity providers, gateways, roles or groups. Admin holds everything.
 
 Apply the change by regenerating the users file: `docker compose up -d --force-recreate amp-init amp-api`.
 
@@ -117,7 +117,7 @@ amctl login --url http://localhost:9000 --name local --username admin
 
 It asks for the password; in scripts, pipe it in with `--password-stdin`. File-based login issues no refresh token, so when the session ends (8 hours by default) run `amctl login` again; it remembers the instance and the username.
 
-To sign the API, `amctl` and MCP clients in through another OpenID Connect provider, set `idp.issuer` and `idp.audience`; its tokens must carry `ouId` and `ouHandle`. See [Connecting another identity provider](../deployments/standalone/README.md#connecting-another-identity-provider).
+To sign the API, `amctl` and MCP clients in through another OpenID Connect provider, set `idp.issuer` and `idp.audience`; its tokens must carry `ouId` and `ouHandle`. Permissions are scopes: `amp:<resource>:<action>` for the core's and `amp:<module>:<resource>:<action>` (or `amp:<module>:<action>` for a permission with no resource) for a module's, every part snake_case, with `<module>` the module name with `-` replaced by `_`. See [Connecting another identity provider](../deployments/standalone/README.md#connecting-another-identity-provider).
 
 ## Register an agent
 
@@ -126,27 +126,30 @@ To sign the API, `amctl` and MCP clients in through another OpenID Connect provi
 
 You can also get a key with `POST /api/v1/agents/{agent}/token?project={project}`, or with the `create_external_agent` tool on the MCP server, which registers the agent and returns its key in one step.
 
-The [samples](../samples) folder has ready-to-run agents. Their tracing steps need a trace store, which this preview does not run.
+The [samples](../samples) folder has ready-to-run agents. Their traces need the observability module's data plane; see [Traces](amp-lite/observability.md).
 
 ## Route LLM and MCP calls through the gateway
 
-Add LLM providers and MCP servers in the console, then attach them to an agent. The agent calls them through the AI Gateway, which checks the agent's key, applies guardrails and token or cost limits, and keeps the provider keys out of your agent.
+Add LLM providers and MCP servers in the console, deploy them through the AI Gateway, then attach them to an agent. A provider is deployed by placing it on gateways (its **Deployment** tab, or `amctl llm-provider deploy`); an MCP server is fronted by an MCP proxy, which is placed on gateways. The agent calls them through the gateway, which checks the agent's key, applies guardrails and token or cost limits, and keeps the upstream keys out of your agent.
 
-Providers and servers you pick while registering an agent are attached in the background, so the agent appears before they are ready. The agent's **Configure** page says while they are being set up, and shows the error if setting one up fails; the gateway keeps retrying. Over the API, send them in the Agent document you `POST` to `/api/v1/agents` as `spec.extensions.ai-gateway.modelConfig` and `spec.extensions.ai-gateway.mcpConfig`, and read each one's state (`pending`, `ready` or `failed`) from `GET /m/ai-gateway/agents/{agent}/configurations?project={project}`. Deleting an agent also removes its gateway keys and routes in the background; until that is done, a new agent with the same name in the project is refused.
+Attach them on the agent's **Configure** page once the agent is registered. Over the API, `POST` them to `/api/v1/agents/{agent}/model-configs?project={project}` and `/api/v1/agents/{agent}/mcp-configs?project={project}`. Deleting an agent also removes its gateway keys and routes in the background.
 
-The gateway is the `ai-gateway` module. Its API is at `/m/ai-gateway/...` (for example `GET /m/ai-gateway/llm-providers`, which takes the org from the token), beside the core's `/api/v1`, and its permissions are the `amp:ai_gateway:<resource>:<action>` scopes, such as `amp:ai_gateway:llm_provider:read`.
+The gateway is the `ai-gateway` module. Its API is in `/api/v1` beside the core's (for example `GET /api/v1/llm-providers/{providerId}/deployments`, which takes the org from the token), and its permissions are the `amp:ai_gateway:<resource>:<action>` scopes, such as `amp:ai_gateway:llm_provider_gateway:read`. LLM providers (`/api/v1/llm-providers`, `amp:llm_provider:*`) and MCP servers (`/api/v1/mcp-servers`, `amp:mcp_server:*`) are the core's and work with the gateway off; a provider's gateway settings (`/api/v1/llm-providers/{providerId}/gateway-config`) and MCP proxies (`/api/v1/mcp-proxies`) are the gateway's. A change to a provider's or server's upstream redeploys it wherever the gateway serves it, and neither can be deleted while a gateway proxy uses it.
 
 ### Turn the gateway off
 
-The gateway is installed when AMP first starts, and you can switch it off and on without a restart:
+The gateway is on by default. To turn it off, set the modules you want on in `.env`, leaving `ai-gateway` out, and restart:
 
 ```bash
-docker compose exec amp-api amp module disable ai-gateway
-docker compose exec amp-api amp module enable ai-gateway
+AMP_MODULES=none   # or, for example, observability
+```
+
+```bash
+docker compose up -d --wait amp-api
 docker compose exec amp-api amp module health ai-gateway
 ```
 
-While it is off, its console pages, API and scopes are gone, an agent registered with LLM providers or MCP servers is refused, and its data is kept; your choice survives restarts. `amp module uninstall ai-gateway --purge` deletes its data. In this preview the gateway controller restarts in a loop while the gateway is off, and the gateway runtime keeps serving its last configuration; after `enable` it connects again on its next restart. `amp module health ai-gateway` lists each gateway and whether it is connected.
+While it is off, its operations (gateways, a provider's gateway settings, MCP proxies, an agent's LLM and MCP configurations) answer `501 module_disabled`, its console pages show locked, and its data is kept. LLM providers and MCP servers are the core's and still work, and one a gateway proxy uses still can't be deleted. Its scopes stay registered, so roles keep them. Listing it again and restarting turns it back on. In this preview the gateway controller restarts in a loop while the gateway is off, and the gateway runtime keeps serving its last configuration; once the gateway is on again it connects on its next restart. `amp module health ai-gateway` lists each gateway and whether it is connected.
 
 ## Command line
 
@@ -167,30 +170,6 @@ Run these from the `standalone` folder:
 ### Upgrade
 
 Download and unpack the new bundle in a new folder, and copy your `amp.yaml` changes into it. Make its `.env` from the new bundle's `.env.example`, which pins the new release's images, and carry over only the settings you changed yourself, such as ports or `COMPOSE_PROJECT_NAME`; copying the old `.env` whole would keep the old images. Then stop the old stack and start the new one with `docker compose up -d --wait`. Keep the same `COMPOSE_PROJECT_NAME`, so the new stack uses the same data volumes, including the generated secrets. The API migrates SQLite on start. On PostgreSQL, apply the schema changes the release notes list before starting the new stack.
-
-Releases from before permissions used snake_case colon names issued different scope names. Today a core scope is `amp:<resource>:<action>`. A module's is `amp:<module>:<resource>:<action>`, or `amp:<module>:<action>` for a module permission with no resource part. Every part is snake_case. The renamed core scopes are:
-
-- `amp:org:view` → `amp:org:read`
-- `amp:org:modify-settings` → `amp:org:modify_settings`
-- `amp:org:invite-member` → `amp:org:invite_member`
-- `amp:org:remove-member` → `amp:org:remove_member`
-- `amp:org:assign-role` → `amp:org:assign_role`
-- `amp:org:manage-idp` → `amp:org:manage_idp`
-- `amp:org:manage-service-account` → `amp:org:manage_service_account`
-- `amp:agent:token-manage` → `amp:agent:token_manage`
-- `amp:profile:update-attributes` → `amp:profile:update_attributes`
-
-The module scopes changed in the same way, for example `amp:ai-gateway:llm-providers.read` → `amp:ai_gateway:llm_provider:read`, `amp:ai-hub:plan-read` → `amp:ai_hub:plan:read` and `amp:observability:traces-read` → `amp:observability:trace:read`. The release notes list every rename. When upgrading past that release:
-
-- **Predefined roles and AMP's own clients need nothing.** The new stack's `thunder-setup` gives them the new scopes.
-- **Anything that asks for scopes by name** must ask for the new names: your own OAuth clients, scripts, `amctl` configuration, and a console scope list you set yourself: `console.auth_scopes` in `amp.yaml` or `CONSOLE_AUTH_SCOPES` (left unset, the console asks for the active modules' scopes, which are already the new ones), or `AUTH_SCOPES` in a development console's `.env`. Signing in again doesn't change a scope list written into a client.
-- **Roles you created yourself** in ThunderID still hold the old scopes, which no longer grant anything. Give them the new ones.
-- **Sign in again.** Tokens issued before the upgrade aren't revoked: they still pass checks on scopes that kept their names (`amp:agent:read`), but carry the old names of renamed ones, so those checks refuse them.
-- **The old permissions stay listed** next to the new ones when you edit a role, because `thunder-setup` adds to ThunderID's database and never removes from it. They grant nothing. To remove them, delete the old actions and resources with ThunderID's resource server API (`DELETE /resource-servers/{id}/resources/{resourceId}/actions/{actionId}`, then the emptied resource). Starting ThunderID with a fresh database also removes them, but loses the users and roles you created in ThunderID; the default users are created again.
-
-Releases that stored traces also ran OpenSearch. Its data volume, `<COMPOSE_PROJECT_NAME>_opensearch-data` (by default `amp-lite_opensearch-data`), is no longer part of the stack, so `docker compose down -v` leaves it behind. Back it up if you want the old traces, then remove it with `docker volume rm amp-lite_opensearch-data`.
-
-A Compose stack created before the stack moved its settings to `amp.yaml` (it kept fixed secrets in `.env`) can't read its stored secrets with the generated key. Before its first start on this release, set the encryption key from its old `.env` (`AMP_ENCRYPTION_KEY`) as `encryption.key` in `amp.yaml`. If AMP then refuses the database because an earlier build created it with an `organizations` table, the data can't be carried over: `docker compose down -v` deletes it and starts fresh.
 
 ### Rotate the encryption key
 
@@ -225,7 +204,7 @@ Stop AMP before copying its data, and keep the generated secrets with it: withou
 
 ## Limits of this preview
 
-- Only external agents are supported. Hosted agents (builds and deployments) are not available; they have no API routes. Evaluation (evaluators, monitors, scores and alerts) is not part of Lite and has no API routes. No traces are stored.
+- Only external agents are supported. Hosted agents (builds and deployments) are not available; they have no API routes. Evaluation (evaluators, monitors, scores and alerts) is not part of Lite and has no API routes. Traces are stored only while the observability module's data plane runs ([Traces](amp-lite/observability.md)).
 - Each organization has one internal environment, which the console doesn't show.
 - It is not production-ready: there is no high availability, and TLS is up to you.
 - Sign-in is file-based by default, which suits local and single-operator installs. Use `auth.mode: idp` for anything shared; see [How sign-in works](#how-sign-in-works).

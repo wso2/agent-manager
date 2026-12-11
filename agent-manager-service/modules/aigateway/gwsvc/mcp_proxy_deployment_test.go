@@ -23,8 +23,10 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 )
 
@@ -141,18 +143,17 @@ func TestGenerateMCPProxyDeploymentYAML_WithResilience(t *testing.T) {
 }
 
 // TestGenerateMCPProxyDeploymentYAML_WithContextAndVhost verifies an explicit
-// context, vhost and spec version flow through to the spec.
+// context and vhost flow through to the spec, with the default MCP version.
 func TestGenerateMCPProxyDeploymentYAML_WithContextAndVhost(t *testing.T) {
 	service := &MCPProxyService{}
 
 	proxy := &gwmodels.MCPProxy{
 		Handle: "ctx-proxy",
 		Configuration: gwmodels.MCPProxyConfig{
-			Name:        "Ctx Proxy",
-			Version:     "v2",
-			Context:     strPtr("/custom-context"),
-			Vhost:       strPtr("mcp.example.com"),
-			SpecVersion: "2024-11-05",
+			Name:    "Ctx Proxy",
+			Version: "v2",
+			Context: strPtr("/custom-context"),
+			Vhost:   strPtr("mcp.example.com"),
 			Upstream: gwmodels.UpstreamConfig{
 				Main: &gwmodels.UpstreamEndpoint{URL: "https://mcp.example.com"},
 			},
@@ -175,8 +176,8 @@ func TestGenerateMCPProxyDeploymentYAML_WithContextAndVhost(t *testing.T) {
 	if deployment.Spec.Vhost == nil || *deployment.Spec.Vhost != "mcp.example.com" {
 		t.Errorf("expected vhost mcp.example.com, got %v", deployment.Spec.Vhost)
 	}
-	if !slices.Equal(deployment.Spec.SpecVersions, []string{"2024-11-05"}) {
-		t.Errorf("expected specVersions [2024-11-05], got %v", deployment.Spec.SpecVersions)
+	if !slices.Equal(deployment.Spec.SpecVersions, []string{mcpSpecVersionJune2025}) {
+		t.Errorf("expected specVersions [%s], got %v", mcpSpecVersionJune2025, deployment.Spec.SpecVersions)
 	}
 }
 
@@ -847,65 +848,61 @@ func TestAppendMCPIdentityAuthPolicies_ScopeWithNoToolsEmitsAuthOnly(t *testing.
 	assert.Equal(t, []string{"gh-proxy:read"}, out[0].Params["requiredScopes"])
 }
 
-// The gateway always gets the MCP versions as the specVersions list, never the deprecated
-// single specVersion.
-func TestGenerateMCPProxyDeploymentYAML_SpecVersions(t *testing.T) {
-	tests := []struct {
-		name             string
-		config           gwmodels.MCPProxyConfig
-		wantSpecVersions []string
-	}{
-		{
-			name:             "list saved: the list",
-			config:           gwmodels.MCPProxyConfig{SpecVersions: []string{"2026-07-28", "2025-11-25"}},
-			wantSpecVersions: []string{"2026-07-28", "2025-11-25"},
-		},
-		{
-			name:             "saved before the list existed: the single version as a one-item list",
-			config:           gwmodels.MCPProxyConfig{SpecVersion: "2025-11-25"},
-			wantSpecVersions: []string{"2025-11-25"},
-		},
-		{
-			name:             "neither: the default version",
-			config:           gwmodels.MCPProxyConfig{},
-			wantSpecVersions: []string{mcpSpecVersionJune2025},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			tt.config.Upstream = gwmodels.UpstreamConfig{Main: &gwmodels.UpstreamEndpoint{URL: "https://mcp.example.com"}}
-			proxy := &gwmodels.MCPProxy{Handle: "spec-versions-proxy", Configuration: tt.config}
+// A proxy that fronts an MCP server renders its gateway settings only, with no upstream: the pull adds the server's.
+func TestGenerateMCPProxyDeploymentYAML_FrontingAServerRendersNoUpstream(t *testing.T) {
+	server := uuid.NewString()
+	proxy := &gwmodels.MCPProxy{Handle: "fronting", MCPServerID: &server, Configuration: gwmodels.MCPProxyConfig{
+		Policies: []gwmodels.MCPPolicy{{Name: "log-message", Version: "v1"}},
+	}}
 
-			yamlStr, err := (&MCPProxyService{}).generateMCPProxyDeploymentYAML(proxy, "x", nil)
-			if err != nil {
-				t.Fatalf("expected no error, got: %v", err)
-			}
-			var deployment MCPProxyDeploymentYAML
-			if err := yaml.Unmarshal([]byte(yamlStr), &deployment); err != nil {
-				t.Fatalf("failed to unmarshal YAML: %v", err)
-			}
+	yamlStr, err := (&MCPProxyService{}).generateMCPProxyDeploymentYAML(proxy, "x", nil)
+	require.NoError(t, err)
+	var deployment MCPProxyDeploymentYAML
+	require.NoError(t, yaml.Unmarshal([]byte(yamlStr), &deployment))
+	assert.Empty(t, deployment.Spec.Upstream.URL)
+	assert.Equal(t, []string{mcpSpecVersionJune2025}, deployment.Spec.SpecVersions)
 
-			if !slices.Equal(deployment.Spec.SpecVersions, tt.wantSpecVersions) {
-				t.Errorf("specVersions: want %v, got %v", tt.wantSpecVersions, deployment.Spec.SpecVersions)
-			}
-			if strings.Contains(yamlStr, "specVersion:") {
-				t.Errorf("the deprecated specVersion must not be sent:\n%s", yamlStr)
-			}
-		})
-	}
+	_, err = (&MCPProxyService{}).generateMCPProxyDeploymentYAML(&gwmodels.MCPProxy{Handle: "neither"}, "x", nil)
+	assert.ErrorContains(t, err, "upstream URL or ref is required", "a proxy fronting no server needs its own upstream")
 }
 
-// Each endpoint's gateway artifact carries that endpoint's own list, next to the proxy's single
-// version, so the deploy uses the endpoint's list and falls back to the proxy's version.
-func TestBuildMCPProxyEnvArtifact_CarriesTheEndpointsVersions(t *testing.T) {
-	source := &gwmodels.MCPProxy{Handle: "helpdesk", Configuration: gwmodels.MCPProxyConfig{SpecVersion: "2025-06-18"}}
-	dev := &gwmodels.MCPProxyEndpoint{Handle: "dev", Configuration: gwmodels.MCPEndpointConfig{SpecVersions: []string{"2026-07-28"}}}
-	prod := &gwmodels.MCPProxyEndpoint{Handle: "prod"}
-	env := &gwmodels.MCPProxyEndpointEnvironment{EnvironmentUUID: uuid.New(), ArtifactUUID: uuid.New()}
+// The pull gives a stored deployment the server's current upstream and MCP versions, and its credential as a header
+// merged into the proxy's own set-headers policy.
+func TestCompleteMCPProxyDeploymentAddsTheServersUpstream(t *testing.T) {
+	stored := MCPProxyDeploymentYAML{
+		ApiVersion: apiVersionMCPProxy, Kind: kindMCPProxy, Metadata: DeploymentMetadata{Name: "weather"},
+		Spec: MCPProxyDeploymentSpec{
+			DisplayName: "Weather", Version: "v1.0", Context: "/weather", SpecVersions: []string{mcpSpecVersionJune2025},
+			Policies: []gwmodels.MCPPolicy{{Name: mcpSetHeadersPolicyName, Version: "v1", Params: map[string]interface{}{
+				"request": map[string]interface{}{"headers": []interface{}{map[string]interface{}{"name": "X-Trace", "value": "on"}}},
+			}}},
+		},
+	}
+	content, err := yaml.Marshal(stored)
+	require.NoError(t, err)
+	server := modkit.MCPServer{
+		Handle: "weather", SpecVersions: []string{"2025-11-25"},
+		Upstream: modkit.Upstream{URL: "https://mcp.example.com/mcp", AuthType: "api-key", AuthHeader: "X-Key"},
+	}
 
-	devArtifact := buildMCPProxyEnvArtifact(source, dev, env)
-	prodArtifact := buildMCPProxyEnvArtifact(source, prod, env)
+	out, err := completeMCPProxyDeployment(string(content), server, "secret-1")
+	require.NoError(t, err)
+	var got MCPProxyDeploymentYAML
+	require.NoError(t, yaml.Unmarshal([]byte(out), &got))
+	assert.Equal(t, "/weather", got.Spec.Context, "the proxy's own settings stay")
+	assert.Equal(t, "https://mcp.example.com/mcp", got.Spec.Upstream.URL)
+	assert.Equal(t, []string{"2025-11-25"}, got.Spec.SpecVersions)
+	require.Len(t, got.Spec.Policies, 1, "the credential header joins the proxy's set-headers policy")
+	headers := got.Spec.Policies[0].Params["request"].(map[string]interface{})["headers"].([]interface{})
+	assert.Len(t, headers, 2)
+	assert.Contains(t, out, "secret-1")
 
-	assert.Equal(t, &[]string{"2026-07-28"}, obtainStoredMCPSpecVersions(devArtifact.Configuration))
-	assert.Equal(t, &[]string{"2025-06-18"}, obtainStoredMCPSpecVersions(prodArtifact.Configuration))
+	server.Upstream.AuthType, server.SpecVersions = "none", nil
+	out, err = completeMCPProxyDeployment(string(content), server, "")
+	require.NoError(t, err)
+	assert.NotContains(t, out, "X-Key", "a server with no credential adds no header")
+	assert.Contains(t, out, mcpSpecVersionJune2025, "a server with no versions keeps the default")
+
+	_, err = completeMCPProxyDeployment(string(content), modkit.MCPServer{Handle: "empty"}, "")
+	assert.ErrorContains(t, err, "has no upstream")
 }

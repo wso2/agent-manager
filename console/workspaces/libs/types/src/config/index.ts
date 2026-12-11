@@ -106,13 +106,6 @@ export interface AppConfig {
    * generated add-environment.sh command, and to build the handle preview.
    */
   idpHostBaseDomain?: string;
-  /**
-   * Whether this deployment serves env-Thunder over TLS. Mirrors the
-   * backend's TLS_ENABLED. Piped into the Create Environment drawer's
-   * generated command so the chained add-environment-thunder.sh script
-   * provisions the matching scheme.
-   */
-  tlsEnabled?: boolean;
   guardrailsCatalogUrl: string;
   guardrailsDefinitionBaseUrl: string;
   /**
@@ -153,12 +146,6 @@ export interface AppConfig {
      * preview that deploys nothing.
      */
     marketplace?: boolean;
-    /**
-     * UI modules ("ai-observability") or pages ("ai-observability/traces") the
-     * deployment turns on besides what the server's UI manifest lists, from
-     * CONSOLE_UI_MODULES_ENABLE (comma- or space-separated).
-     */
-    enable?: string[];
   };
 }
 

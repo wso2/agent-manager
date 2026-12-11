@@ -22,21 +22,11 @@ import { subscriptionPlansPlugin } from "./plugin";
 import IndexDefault, { metaData, PlanConditionChips, SubscriptionPlansOrganization } from "./index";
 
 const access = vi.hoisted(() => ({ keys: [] as string[], canReadPlans: true }));
-const manifest = vi.hoisted(() => ({
-  isLoading: false,
-  data: { modules: [{ name: "core" }, { name: "ai-hub" }] } as
-    | { modules: Array<{ name: string }> }
-    | undefined,
-}));
-
 vi.mock("@agent-management-platform/feature-management", () => ({
   useFeatureAccess: (key: string) => {
     access.keys.push(key);
     return key === "subscription_plan_read" && access.canReadPlans;
   },
-}));
-vi.mock("@agent-management-platform/api-client", () => ({
-  useUIManifest: () => manifest,
 }));
 vi.mock("./SubscriptionPlans.Organization", () => ({
   SubscriptionPlansOrganization: () => null,
@@ -70,46 +60,19 @@ describe("subscriptionPlansPlugin", () => {
       route: unknown;
       useActivation: () => boolean | undefined;
     };
-  const setUp = (installed: boolean | "loading" | "unreadable", canReadPlans: boolean) => {
-    access.canReadPlans = canReadPlans;
-    manifest.isLoading = installed === "loading";
-    manifest.data =
-      installed === "loading" || installed === "unreadable"
-        ? undefined
-        : { modules: installed ? [{ name: "core" }, { name: "ai-hub" }] : [{ name: "core" }] };
-  };
-
-  it("shows the nav item, once AI Hub is installed, to users who can read plans", () => {
-    setUp(true, true);
+  // The server registers AI Hub's permissions whether the module is on or off, so the item
+  // follows the permission alone; the shell locks it while the module is off.
+  it("shows the nav item to users who can read plans", () => {
+    access.canReadPlans = true;
     expect(nav()).toMatchObject({ label: "Subscription Plans", section: "manage" });
     expect(nav().route).toBe(absoluteRouteMap.children.org.children.subscriptionPlans);
     expect(nav().useActivation()).toBe(true);
     expect(access.keys).toContain("subscription_plan_read");
   });
 
-  it("hides the nav item, once AI Hub is installed, from users who can't read plans", () => {
-    setUp(true, false);
+  it("hides the nav item from users who can't read plans", () => {
+    access.canReadPlans = false;
     expect(nav().useActivation()).toBe(false);
-  });
-
-  it("shows the nav item (locked by the shell) to everyone while AI Hub isn't installed", () => {
-    // No role holds the plan-read permission before the module grants it on install.
-    setUp(false, false);
-    expect(nav().useActivation()).toBe(true);
-  });
-
-  it("hides the nav item when the UI manifest can't be read", () => {
-    // A failed request isn't an absent module, nor a sign the module is installed: the item is
-    // hidden whatever the user may read.
-    for (const canReadPlans of [false, true]) {
-      setUp("unreadable", canReadPlans);
-      expect(nav().useActivation()).toBe(false);
-    }
-  });
-
-  it("decides nothing while the UI manifest loads", () => {
-    setUp("loading", true);
-    expect(nav().useActivation()).toBeUndefined();
   });
 });
 

@@ -48,18 +48,11 @@ func TestRouteOptionsNameDeclaredActionsAndEvents(t *testing.T) {
 	for _, a := range gwaudit.Actions {
 		actions[a.Name] = true
 	}
-	events := map[string]bool{}
-	for _, e := range gwaudit.Events {
-		events[e.Name] = true
-	}
 	for _, table := range []map[string][]modkit.RouteOption{routeOptions, internalRouteOptions} {
 		for pattern, opts := range table {
 			o := modkit.Options(opts)
 			if o.AuditAction != "" && !actions[o.AuditAction] {
 				t.Errorf("%s records %q, which gwaudit.Actions does not declare", pattern, o.AuditAction)
-			}
-			if o.Event != "" && !events[o.Event] {
-				t.Errorf("%s emits %q, which gwaudit.Events does not declare", pattern, o.Event)
 			}
 		}
 	}

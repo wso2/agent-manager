@@ -6,8 +6,8 @@ How to run AMP Lite from source, change it and test it. To install and use a rel
 
 | Folder | What it holds |
 |---|---|
-| [agent-manager-service](../agent-manager-service) | Agent Manager API, MCP server, module host and embedded console (Go). Builds `amp` (core and modules) and `amp-core` (core only); `amp init` generates the ThunderID and gateway configuration |
-| [agent-manager-observer](../agent-manager-observer) | Trace query API over OpenSearch (Go); not part of the Lite stack until traces return as a module |
+| [agent-manager-service](../agent-manager-service) | Agent Manager API, MCP server, module host and embedded console (Go). Builds `amp` (core and modules) and `amp-core` (core only); `amp init` generates the secrets, Agent Manager's ThunderID bootstrap resources and the gateway's registration token (ThunderID and the gateway render their own configuration in Compose) |
+| [agent-manager-observer](../agent-manager-observer) | Trace query API over OpenSearch (Go); not part of the Lite stack, where the observability module's query service serves traces. The instrumentation matrix's contract is generated from it |
 | [console](../console) | Web console (React, TypeScript, pnpm workspace) |
 | [cli](../cli) | `amctl`, the command-line client (Go) |
 | [libs/amp-instrumentation](../libs/amp-instrumentation) | Python auto-instrumentation for agents |
@@ -39,7 +39,7 @@ make dev-up    # every day after that
 - The console runs as a Vite dev server on http://localhost:3000.
 - Everything else (ThunderID, gateway) runs from images.
 
-Sign in at http://localhost:3000 as `admin` with the password `admin` (set `amp.admin_password` in `deployments/standalone/amp.yaml` before the first start to change it). A stack started before this default keeps its generated password: `docker compose -f deployments/standalone/docker-compose.yml exec amp-api cat /var/lib/agent-manager/secrets/admin-password` prints it, or `make reset` (which deletes the stack's data) then `make dev-up` starts over. Settings are in `deployments/standalone/amp.yaml`; `.env` there is optional.
+Sign in at http://localhost:3000 as `admin` with the password `admin` (set `amp.admin_password` in `deployments/standalone/amp.yaml` before the first start to change it). Settings are in `deployments/standalone/amp.yaml`; `.env` there is optional.
 
 Other ways to run it:
 
@@ -47,7 +47,8 @@ Other ways to run it:
 |---|---|
 | `make up` | Builds every image from this checkout and runs the stack as a release would, with the console served by the API on :9000 |
 | `make up-core` | The same with the `amp-core` binary: no modules, no AI Gateway (`down-core`, `reset-core` to stop it) |
-| `make smoke` / `make smoke-core` | Smoke-tests the running stack (`deployments/standalone/scripts/smoke.sh`) |
+| `make smoke` / `make smoke-core` | Smoke-tests the running stack (`deployments/standalone/scripts/smoke.sh`); `smoke.sh amp-off` checks a stack started with `AMP_MODULES=none` |
+| `make up-observability` / `make smoke-observability` | Starts the stack with the observability overlay, then smoke-tests it (`scripts/smoke-observability.sh`) |
 | `make dev-down` / `make down` | Stops the stack and keeps its data |
 | `make reset` / `make teardown` | Stops the stack and deletes all its data |
 | `make dev-rebuild` | Rebuilds the images and restarts |
@@ -63,7 +64,7 @@ Other ways to run it:
 | Shell in the API container | `make service-shell` |
 | Open the database | `make db-connect` (SQLite) |
 | Restart the console | `make console` (`BACKGROUND=true` to detach) |
-| Get an API token | `curl -X POST http://thunder.amp.localhost:8080/oauth2/token -u amp-api-client:<AMP_API_CLIENT_SECRET> -d grant_type=client_credentials -d "scope=<the amp:* scopes you need>"`. ThunderID only puts requested scopes in the token |
+| Get an API token | `curl -X POST http://thunder.amp.localhost:8080/oauth2/token -u amp-api-client:<IDP_CLIENT_SECRET> -d grant_type=client_credentials -d "scope=<the amp:* scopes you need>"`. ThunderID only puts requested scopes in the token |
 
 If the API looks up but serves old code, check `make service-logs`: air keeps the container running even when the build or the process fails.
 
@@ -79,18 +80,20 @@ Run these in `agent-manager-service`:
 | The OpenAPI spec | `make spec` |
 | Wiring in `wiring/wire.go` or `modules/aigateway/gwwire/wire.go` | `make wire` (regenerates both) |
 | A repository or client interface | `make mocks` (needs moq v0.5.3 from `make tools`) |
-| The database schema in `db_migrations/schema/lite.yaml`, or a module's in `modules/<dir>/schema/` (the module name without dashes) | `make schema`, which regenerates the SQLite and PostgreSQL migrations |
+| The database schema in `db_migrations/schema/001_baseline.yaml`, or a module's in `modules/<dir>/schema/` (the module name without dashes) | `make schema`, which regenerates the SQLite and PostgreSQL migrations |
 | Anything you want to run outside Compose | `make build` (`bin/amp`, `bin/amp-core`; run `make console-embed` first to include the console) |
 
 CI fails if generated code is out of date (`make codegenfmt-check`). Commit the generated files with your change.
 
+A pull request that changes the OpenAPI spec is also compared with the target branch's spec as GitHub merged the pull request onto it, the first parent of the pull request's merge commit (`oasdiff breaking`, version pinned in `tools.mk`). CI fails on ERR-level changes: a removed operation or path, a newly required request field or parameter, a type change, a removed required response property, a removed request enum value. WARN-level changes, such as a removed optional response property, are listed but do not fail. The job summary lists them all. A deliberate break passes when the pull request has the `api-breaking-change` label. Before the comparison CI validates the pull request's spec (`oasdiff validate`); a spec that fails to load or validate fails the check whatever the label, as does any oasdiff failure other than a breaking change. A base spec that does not load is not compared, so it cannot block the pull request that repairs it. To run the check locally, install oasdiff with `make tools-api-check`, then `make api-check`, which validates the spec and compares it with the merge base of `HEAD` and `origin/amp-2.x` (pass `API_BASE=<ref>` to use another ref).
+
 Every route needs an RBAC permission, and operations on credentials, permissions or deletions need an audit event. The [database schema](amp-lite/database-schema.md) explains the tables and the rules they follow.
 
-Settings come from the environment, with an optional `amp.yaml` for the rest; the [configuration reference](amp-lite/configuration.md) lists every key. The Compose stack reads [`deployments/standalone/amp.yaml`](../deployments/standalone/amp.yaml) and generates its secrets into the `amp-secrets` volume; the console admin's password is `admin` unless `amp.admin_password` is set. A stack created before secrets were generated needs `make reset` once.
+Agent Manager's settings are in one file, `amp.yaml`; an environment variable of a setting's name overrides it, which is how secrets and Kubernetes set them. The [configuration reference](amp-lite/configuration.md) lists every key and says which settings belong to ThunderID, the gateway and the observability data plane instead. The Compose stack reads [`deployments/standalone/amp.yaml`](../deployments/standalone/amp.yaml), passes `amp-api` only `AMP_CONFIG`, `AMP_DATA_DIR`, `AMP_MODULES` and the `STACK_*` values that file reads, and generates its secrets into the `amp-secrets` volume; the console admin's password is `admin` unless `amp.admin_password` is set.
 
 ### Modules
 
-The core (organizations, projects, agents, identities, tokens, events, RBAC and audit) imports no module; everything else, including the AI Gateway, is a module under `agent-manager-service/modules/`. [Writing a module](amp-lite/modules.md) covers the split, the contract, testing and operation; to add one, follow [Add a module, step by step](amp-lite/modules.md#add-a-module-step-by-step). A module imports only `modkit`, the domain-free libraries under `agent-manager-service/pkg/` and its own packages; [Module boundaries](amp-lite/modules.md#module-boundaries) gives the rules, and core code that both sides need goes to `pkg/` only when it has no core imports, no global state and no domain. Run `make up-core` and `make smoke-core` as well as `make up` when a change touches the line between the core and a module.
+The core (organizations, projects, agents, identities, tokens, LLM providers and their templates, MCP servers, events, RBAC and audit) imports no module; everything else, including the AI Gateway, is a module under `agent-manager-service/modules/`. [Writing a module](amp-lite/modules.md) covers the split, the contract, testing and operation; to add one, follow [Add a module, step by step](amp-lite/modules.md#add-a-module-step-by-step). A module imports only `modkit`, the domain-free libraries under `agent-manager-service/pkg/` and its own packages; [Module boundaries](amp-lite/modules.md#module-boundaries) gives the rules, and core code that both sides need goes to `pkg/` only when it has no core imports, no global state and no domain. A module reads its settings only through `rt.Config`, declares every one in its manifest, and never declares a setting of a workload it runs beside the server, such as the gateway's. Run `make smoke-core` on `make up-core` and `smoke.sh amp-off` on a stack with `AMP_MODULES=none`, as well as `make smoke` on `make up`, when a change touches the line between the core and a module.
 
 ### Console
 
@@ -102,7 +105,7 @@ pnpm lint
 pnpm build
 ```
 
-[console/UX_GUIDELINES.md](../console/UX_GUIDELINES.md) covers page layout and wording. Components come from Oxygen UI. Pages belong to UI modules; which ones show is decided by the API (`GET /api/v1/ui-manifest`), so a new page is also listed in its backend module's manifest ([console/AGENTS.md](../console/AGENTS.md)).
+[console/UX_GUIDELINES.md](../console/UX_GUIDELINES.md) covers page layout and wording. Components come from Oxygen UI. Pages belong to UI modules; which ones run follows the modules that are on (`GET /api/v1/config`'s `modules`), so a new page needs only its UI module's `serverModule` ([console/AGENTS.md](../console/AGENTS.md)).
 
 ### Observer and CLI
 
@@ -110,7 +113,7 @@ Both are plain Go modules. Run `go build ./... && go test ./...` in `agent-manag
 
 ### Diagrams
 
-The architecture and data-model diagrams are generated. Edit the generators in [docs/amp-lite/src](amp-lite/src) and run `docs/amp-lite/src/render.sh` (it needs Python 3 and Google Chrome). It also regenerates the ER diagram in `agent-manager-service/docs/database-er.md` from `lite.yaml`, so run it after a schema change.
+The architecture and data-model diagrams are generated. Edit the generators in [docs/amp-lite/src](amp-lite/src) and run `docs/amp-lite/src/render.sh` (it needs Python 3 and Google Chrome). It also regenerates the ER diagram in `agent-manager-service/docs/database-er.md` from `001_baseline.yaml`, so run it after a schema change.
 
 ## Tests
 

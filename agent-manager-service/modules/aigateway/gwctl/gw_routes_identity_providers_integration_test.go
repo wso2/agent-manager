@@ -26,8 +26,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 )
 
 // gwIdPBody is an upsert request for an identity provider at issuer.
@@ -38,7 +38,7 @@ func gwIdPBody(issuer string) map[string]any {
 }
 
 // gwIdPNames is the names of a listed set of identity providers.
-func gwIdPNames(list gwspec.IdentityProviderListResponse) []string {
+func gwIdPNames(list apiv1.IdentityProviderListResponse) []string {
 	out := make([]string, 0, len(list.List))
 	for _, p := range list.List {
 		out = append(out, p.Name)
@@ -54,7 +54,7 @@ func TestGWRoutesGatewayIdentityProviders(t *testing.T) {
 	gwUID := gw.Metadata.GetUid()
 	base := "/gateways/" + gwUID + "/identity-providers"
 
-	p := expectInto[gwspec.IdentityProvider](t, a.do(http.MethodPut, base+"/corp-idp", gwIdPBody("https://idp.example.com")), http.StatusOK)
+	p := expectInto[apiv1.IdentityProvider](t, a.do(http.MethodPut, base+"/corp-idp", gwIdPBody("https://idp.example.com")), http.StatusOK)
 	require.Equal(t, "corp-idp", p.Name)
 	require.Equal(t, "https://idp.example.com", *p.Issuer)
 	require.Equal(t, "https://idp.example.com/jwks", *p.JwksUri)
@@ -63,17 +63,17 @@ func TestGWRoutesGatewayIdentityProviders(t *testing.T) {
 	require.Equal(t, "idp at https://idp.example.com", *p.Description)
 
 	// Upserting again replaces it; the gateway can be named instead of its id.
-	p = expectInto[gwspec.IdentityProvider](t, a.do(http.MethodPut, "/gateways/"+gw.Metadata.Name+"/identity-providers/corp-idp",
+	p = expectInto[apiv1.IdentityProvider](t, a.do(http.MethodPut, "/gateways/"+gw.Metadata.Name+"/identity-providers/corp-idp",
 		map[string]any{"issuer": "https://idp2.example.com", "jwksUri": "https://idp2.example.com/keys"}), http.StatusOK)
 	require.Equal(t, "https://idp2.example.com", *p.Issuer)
 	require.False(t, *p.SkipTlsVerify)
 	require.Nil(t, p.Description)
 
 	// A well-known name is a system provider.
-	sys := expectInto[gwspec.IdentityProvider](t, a.do(http.MethodPut, base+"/ThunderKeyManager", gwIdPBody("https://thunder.example.com")), http.StatusOK)
+	sys := expectInto[apiv1.IdentityProvider](t, a.do(http.MethodPut, base+"/ThunderKeyManager", gwIdPBody("https://thunder.example.com")), http.StatusOK)
 	require.Equal(t, gwmodels.IdentityProviderTypeSystem, *sys.Type)
 
-	list := expectInto[gwspec.IdentityProviderListResponse](t, a.do(http.MethodGet, base, nil), http.StatusOK)
+	list := expectInto[apiv1.IdentityProviderListResponse](t, a.do(http.MethodGet, base, nil), http.StatusOK)
 	require.EqualValues(t, 2, list.Count)
 	require.ElementsMatch(t, []string{"corp-idp", "ThunderKeyManager"}, gwIdPNames(list))
 	for _, item := range list.List {
@@ -83,7 +83,7 @@ func TestGWRoutesGatewayIdentityProviders(t *testing.T) {
 	}
 
 	// The organization-wide list names the gateway and the environment.
-	org := expectInto[gwspec.IdentityProviderListResponse](t, a.do(http.MethodGet, "/identity-providers", nil), http.StatusOK)
+	org := expectInto[apiv1.IdentityProviderListResponse](t, a.do(http.MethodGet, "/identity-providers", nil), http.StatusOK)
 	require.EqualValues(t, 2, org.Count)
 	for _, item := range org.List {
 		require.Equal(t, gwUID, *item.GatewayId)
@@ -101,7 +101,7 @@ func TestGWRoutesGatewayIdentityProviders(t *testing.T) {
 
 	rec = a.do(http.MethodDelete, base+"/corp-idp", nil)
 	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
-	list = expectInto[gwspec.IdentityProviderListResponse](t, a.do(http.MethodGet, base, nil), http.StatusOK)
+	list = expectInto[apiv1.IdentityProviderListResponse](t, a.do(http.MethodGet, base, nil), http.StatusOK)
 	require.Equal(t, []string{"ThunderKeyManager"}, gwIdPNames(list))
 
 	// Deleting it again finds nothing.
@@ -147,16 +147,16 @@ func TestGWRoutesIdentityProviderRejections(t *testing.T) {
 		require.Equal(t, http.StatusConflict, rec.Code, "%s: %s", id, rec.Body.String())
 		require.Contains(t, errorMessage(t, rec), "managed outside Agent Manager")
 	}
-	list := expectInto[gwspec.IdentityProviderListResponse](t, a.do(http.MethodGet, base, nil), http.StatusOK)
+	list := expectInto[apiv1.IdentityProviderListResponse](t, a.do(http.MethodGet, base, nil), http.StatusOK)
 	require.EqualValues(t, 0, list.Count)
 
 	// An organization with no providers lists none.
-	org := expectInto[gwspec.IdentityProviderListResponse](t, a.do(http.MethodGet, "/identity-providers", nil), http.StatusOK)
+	org := expectInto[apiv1.IdentityProviderListResponse](t, a.do(http.MethodGet, "/identity-providers", nil), http.StatusOK)
 	require.EqualValues(t, 0, org.Count)
 	require.Empty(t, org.List)
 
 	// A system provider is configured with the platform, so it is still recorded.
-	sys := expectInto[gwspec.IdentityProvider](t, a.do(http.MethodPut, base+"/ThunderKeyManager", gwIdPBody("https://thunder.example.com")), http.StatusOK)
+	sys := expectInto[apiv1.IdentityProvider](t, a.do(http.MethodPut, base+"/ThunderKeyManager", gwIdPBody("https://thunder.example.com")), http.StatusOK)
 	require.Equal(t, gwmodels.IdentityProviderTypeSystem, *sys.Type)
 }
 

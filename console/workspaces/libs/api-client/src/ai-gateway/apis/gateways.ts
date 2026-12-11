@@ -43,10 +43,10 @@ import type {
   UpsertIdentityProviderPathParams,
   UpsertIdentityProviderRequest,
 } from "@agent-management-platform/types";
-import { encodeRequired, httpDELETE, httpGET, httpPOST, httpPUT, GATEWAY_BASE } from "../../shared/utils";
+import { encodeRequired, httpDELETE, httpGET, httpPOST, httpPUT, SERVICE_BASE } from "../../shared/utils";
 
 const API_VERSION = "ai-control-plane.choreolabs.com/v1";
-const GATEWAYS = `${GATEWAY_BASE}/gateways`;
+const GATEWAYS = `${SERVICE_BASE}/gateways`;
 
 /** A core environment in the shape a gateway response lists it. */
 export function gatewayEnvironment(env: Environment): GatewayEnvironmentResponse {
@@ -261,7 +261,7 @@ export async function listIdentityProviders(
 ): Promise<IdentityProviderListResponse> {
   const token = getToken ? await getToken() : undefined;
 
-  const res = await httpGET(`${GATEWAY_BASE}/identity-providers`, { token });
+  const res = await httpGET(`${SERVICE_BASE}/identity-providers`, { token });
   if (!res.ok) throw await res.json();
   return res.json();
 }
@@ -273,7 +273,7 @@ export async function discoverOidc(
 ): Promise<OidcDiscoveryResponse> {
   const token = getToken ? await getToken() : undefined;
 
-  const res = await httpGET(`${GATEWAY_BASE}/identity-providers/discover`, {
+  const res = await httpGET(`${SERVICE_BASE}/identity-providers/discover`, {
     token,
     searchParams: { url: query.url },
   });

@@ -1,4 +1,4 @@
--- Code generated from db_migrations/schema/lite.yaml by `make schema`. DO NOT EDIT.
+-- Code generated from db_migrations/schema/001_baseline.yaml by `make schema`. DO NOT EDIT.
 
 CREATE TABLE projects (
     id TEXT NOT NULL,
@@ -80,6 +80,68 @@ CREATE TABLE agent_identities (
     CONSTRAINT ck_agent_identities_1 CHECK (status IN ('pending', 'in_progress', 'completed', 'failed'))
 );
 CREATE INDEX idx_agent_identities_status_next_retry_at ON agent_identities (status, next_retry_at);
+
+CREATE TABLE llm_provider_templates (
+    id TEXT NOT NULL,
+    org_id TEXT NOT NULL,
+    handle TEXT NOT NULL,
+    display_name TEXT NOT NULL,
+    description TEXT,
+    metadata TEXT,
+    created_by TEXT,
+    created_at TIMESTAMP NOT NULL,
+    updated_at TIMESTAMP NOT NULL,
+    CONSTRAINT pk_llm_provider_templates PRIMARY KEY (id),
+    CONSTRAINT uq_llm_provider_templates_org_id_handle UNIQUE (org_id, handle),
+    CONSTRAINT ck_llm_provider_templates_1 CHECK (metadata IS NULL OR json_valid(metadata))
+);
+
+CREATE TABLE llm_providers (
+    id TEXT NOT NULL,
+    org_id TEXT NOT NULL,
+    handle TEXT NOT NULL,
+    display_name TEXT NOT NULL,
+    description TEXT,
+    template_handle TEXT NOT NULL,
+    upstream TEXT NOT NULL,
+    model_providers TEXT,
+    openapi TEXT,
+    created_by TEXT,
+    created_at TIMESTAMP NOT NULL,
+    updated_at TIMESTAMP NOT NULL,
+    CONSTRAINT pk_llm_providers PRIMARY KEY (id),
+    CONSTRAINT uq_llm_providers_org_id_handle UNIQUE (org_id, handle),
+    CONSTRAINT ck_llm_providers_1 CHECK (json_valid(upstream)),
+    CONSTRAINT ck_llm_providers_2 CHECK (model_providers IS NULL OR json_valid(model_providers))
+);
+CREATE INDEX idx_llm_providers_org_id_template_handle ON llm_providers (org_id, template_handle);
+
+CREATE TABLE mcp_servers (
+    id TEXT NOT NULL,
+    org_id TEXT NOT NULL,
+    handle TEXT NOT NULL,
+    display_name TEXT NOT NULL,
+    description TEXT,
+    url TEXT NOT NULL,
+    auth_type TEXT,
+    auth_header TEXT,
+    secret_id TEXT,
+    spec_versions TEXT,
+    tools TEXT,
+    prompts TEXT,
+    resources TEXT,
+    server_info TEXT,
+    created_by TEXT,
+    created_at TIMESTAMP NOT NULL,
+    updated_at TIMESTAMP NOT NULL,
+    CONSTRAINT pk_mcp_servers PRIMARY KEY (id),
+    CONSTRAINT uq_mcp_servers_org_id_handle UNIQUE (org_id, handle),
+    CONSTRAINT ck_mcp_servers_1 CHECK (spec_versions IS NULL OR json_valid(spec_versions)),
+    CONSTRAINT ck_mcp_servers_2 CHECK (tools IS NULL OR json_valid(tools)),
+    CONSTRAINT ck_mcp_servers_3 CHECK (prompts IS NULL OR json_valid(prompts)),
+    CONSTRAINT ck_mcp_servers_4 CHECK (resources IS NULL OR json_valid(resources)),
+    CONSTRAINT ck_mcp_servers_5 CHECK (server_info IS NULL OR json_valid(server_info))
+);
 
 CREATE TABLE secrets (
     id TEXT NOT NULL,
@@ -307,32 +369,6 @@ CREATE TABLE locks (
     CONSTRAINT pk_locks PRIMARY KEY (name)
 );
 INSERT INTO locks (name) VALUES ('agent_identity.reconciler');
-
-CREATE TABLE modules (
-    name TEXT NOT NULL,
-    version TEXT NOT NULL,
-    state TEXT NOT NULL,
-    created_at TIMESTAMP NOT NULL,
-    updated_at TIMESTAMP NOT NULL,
-    CONSTRAINT pk_modules PRIMARY KEY (name),
-    CONSTRAINT ck_modules_1 CHECK (state IN ('active', 'disabled', 'uninstalled'))
-);
-
-CREATE TABLE module_generation (
-    id INTEGER NOT NULL,
-    value INTEGER NOT NULL,
-    CONSTRAINT pk_module_generation PRIMARY KEY (id),
-    CONSTRAINT ck_module_generation_1 CHECK (id = 1)
-);
-INSERT INTO module_generation (id, value) VALUES (1, 0);
-
-CREATE TABLE module_migrations (
-    module TEXT NOT NULL,
-    version TEXT NOT NULL,
-    checksum TEXT NOT NULL,
-    applied_at TIMESTAMP NOT NULL,
-    CONSTRAINT pk_module_migrations PRIMARY KEY (module, version)
-);
 
 CREATE TABLE module_events (
     id TEXT NOT NULL,

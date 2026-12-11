@@ -35,11 +35,11 @@ func TestEnvironmentTierScopes(t *testing.T) {
 	}
 }
 
-// TestActions checks the module's 42 permissions: <resource>:<action> in snake_case, unique,
+// TestActions checks the module's 36 permissions: <resource>:<action> in snake_case, unique,
 // and every role grant names one of them.
 func TestActions(t *testing.T) {
-	if len(Actions) != 42 {
-		t.Errorf("%d permissions, want 42", len(Actions))
+	if len(Actions) != 36 {
+		t.Errorf("%d permissions, want 36", len(Actions))
 	}
 	name := regexp.MustCompile(`^[a-z][a-z0-9_]*:[a-z][a-z0-9_]*$`)
 	var names []string
@@ -74,6 +74,16 @@ func TestEveryTierGrantSitsAboveTheFloor(t *testing.T) {
 	for role, granted := range RoleGrants {
 		if slices.Contains(granted, "deploy:production") && !slices.Contains(granted, "deploy:non_production") {
 			t.Errorf("role %q holds deploy:production without deploy:non_production", role)
+		}
+	}
+}
+
+// TestEveryRoleReadsTheGatewayPartsOfProviders keeps the read every predefined
+// role held of providers in the gateway, now that providers are the core's.
+func TestEveryRoleReadsTheGatewayPartsOfProviders(t *testing.T) {
+	for _, role := range []string{RoleAdmin, RoleDeveloper, RoleAILead, RolePlatformEngineer} {
+		if !slices.Contains(RoleGrants[role], "llm_provider_gateway:read") {
+			t.Errorf("%s does not hold llm_provider_gateway:read", role)
 		}
 	}
 }

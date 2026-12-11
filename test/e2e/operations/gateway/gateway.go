@@ -18,6 +18,9 @@ package gateway
 
 import (
 	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/onsi/ginkgo/v2"
@@ -90,4 +93,16 @@ func WaitForActiveGatewayRef(client *framework.AMPClient, orgName, envName strin
 	}).WithTimeout(timeout).WithPolling(10 * time.Second).Should(Succeed())
 
 	return gatewayUUID, gatewayHandle, envUUID
+}
+
+// BaseURL is the address a gateway serves its APIs on: its endpoint, https when the endpoint names a host only.
+// A provider or proxy deployed to it answers at BaseURL + its context.
+func BaseURL(g Gomega, client *framework.AMPClient, handle string) string {
+	doc := framework.CallObj(g, client, http.MethodGet, framework.AIGW("/gateways/%s", url.PathEscape(handle)), nil, http.StatusOK)
+	endpoint := framework.Str(doc, "spec", "endpoint")
+	g.Expect(endpoint).NotTo(BeEmpty(), "gateway %s has no endpoint", handle)
+	if !strings.Contains(endpoint, "://") {
+		endpoint = "https://" + endpoint
+	}
+	return strings.TrimRight(endpoint, "/")
 }

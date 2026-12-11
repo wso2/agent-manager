@@ -31,14 +31,14 @@ import { countLabel, listingFor, marketplaceState } from "./moduleUi";
 // Stable like a real query result: a new object per render would loop the
 // manifest effect in PluginActivators.
 const uiManifest = vi.hoisted(() => ({
-  data: { pages: ["ai-gateway/gw-pages"] },
+  data: { modules: ["ai-gateway"] },
   isError: false,
   isPending: false,
 }));
 
 vi.mock("@agent-management-platform/api-client", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useUIManifest: () => uiManifest,
+  useRuntimeConfig: () => uiManifest,
 }));
 
 const Icon = () => <svg />;
@@ -139,6 +139,7 @@ function card(name: string) {
 
 beforeEach(() => {
   delete runtimeConfig.uiModules;
+  uiManifest.data = { modules: ["ai-gateway"] };
   delete runtimeConfig.ampChartRegistry;
   delete runtimeConfig.chartVersion;
 });
@@ -157,7 +158,7 @@ describe("ModuleManager", () => {
     expect(within(gateway).getByText("Installed")).toBeInTheDocument();
     expect(within(gateway).getByRole("button", { name: "Uninstall" })).toBeInTheDocument();
 
-    // The server manifest lists none of its pages, so the manager cannot turn it on.
+    // Its server module is off, so the manager cannot turn it on.
     const identity = card("Agent Identity");
     expect(within(identity).getByText("Turned off by admin")).toBeInTheDocument();
     expect(within(identity).queryByRole("button", { name: /install/i })).not.toBeInTheDocument();
@@ -222,8 +223,8 @@ describe("ModuleManager", () => {
   });
 
   it("shows a checking state while a module's detection runs", () => {
-    // Turned on by the operator, so only detection decides.
-    runtimeConfig.uiModules = { enable: ["third-party"] };
+    // On on the server, so only detection decides.
+    uiManifest.data = { modules: ["third-party"] };
     renderAt("/org/acme/ui-modules", [
       {
         id: "third-party",

@@ -1,0 +1,105 @@
+/**
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+ *
+ * Choreo Labs LLC licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+import type { DocumentAudit, DocumentMetadata, ListQuery, OrgPathParams } from "./common";
+import type { UpstreamAuth } from "./llm-providers";
+
+// -----------------------------------------------------------------------------
+// MCP servers: a core resource (/api/v1/mcp-servers)
+// -----------------------------------------------------------------------------
+
+/** Where the MCP server is reached; the credential is redacted on reads. */
+export interface MCPServerUpstream {
+  url: string;
+  auth?: UpstreamAuth;
+}
+
+/** The flat MCP server the console works on; the API serves it as a document. */
+export interface MCPServer {
+  /** Handle (metadata.name). */
+  id: string;
+  name: string;
+  description?: string;
+  upstream: MCPServerUpstream;
+  /** MCP specification versions the server supports (YYYY-MM-DD). */
+  mcpSpecVersions?: string[];
+  tools?: Record<string, unknown>[];
+  prompts?: Record<string, unknown>[];
+  resources?: Record<string, unknown>[];
+  serverInfo?: Record<string, unknown>;
+  createdBy?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface MCPServerSpec {
+  displayName: string;
+  description?: string;
+  upstream: MCPServerUpstream;
+  mcpSpecVersions?: string[];
+  tools?: Record<string, unknown>[];
+  prompts?: Record<string, unknown>[];
+  resources?: Record<string, unknown>[];
+  serverInfo?: Record<string, unknown>;
+}
+
+export interface MCPServerDocument {
+  apiVersion: "ai-control-plane.choreolabs.com/v1";
+  kind: "McpServer";
+  metadata: DocumentMetadata;
+  spec: MCPServerSpec;
+  status?: DocumentAudit;
+}
+
+export interface MCPServerDocumentList {
+  count?: number;
+  list: MCPServerDocument[];
+  pagination?: { limit?: number; offset?: number; total?: number };
+}
+
+export interface MCPServerListResponse {
+  servers: MCPServer[];
+  total: number;
+}
+
+/** POST /mcp-servers/fetch-server-info: probes a server before it is registered. */
+export interface MCPServerInfoFetchRequest {
+  url: string;
+  auth?: UpstreamAuth;
+}
+
+export interface MCPServerInfoFetchResponse {
+  serverInfo?: Record<string, unknown>;
+  tools?: Record<string, unknown>[];
+  resources?: Record<string, unknown>[];
+  prompts?: Record<string, unknown>[];
+  supportedVersions?: string[];
+}
+
+export type ListMCPServersPathParams = OrgPathParams;
+export type ListMCPServersQuery = ListQuery;
+export type CreateMCPServerPathParams = OrgPathParams;
+export type FetchMCPServerInfoPathParams = OrgPathParams;
+
+export interface MCPServerPathParams extends OrgPathParams {
+  mcpServerId: string | undefined;
+}
+
+export type GetMCPServerPathParams = MCPServerPathParams;
+export type UpdateMCPServerPathParams = MCPServerPathParams;
+export type DeleteMCPServerPathParams = MCPServerPathParams;

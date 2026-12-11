@@ -19,6 +19,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildCreateLLMProviderRequest,
+  buildLLMProviderGatewayConfig,
   mapLLMProviderTemplatesToCards,
   toProviderId,
 } from "./llmProviderPayload";
@@ -29,7 +30,6 @@ import type { LLMProviderTemplateResponse } from "@agent-management-platform/typ
 const baseValues: AddLLMProviderFormValues = {
   templateId: "openai",
   displayName: " Prod OpenAI ",
-  version: " v1.0 ",
   description: "",
   context: "",
   upstreamUrl: " https://api.openai.com/v1 ",
@@ -104,74 +104,72 @@ describe("mapLLMProviderTemplatesToCards", () => {
 });
 
 describe("buildCreateLLMProviderRequest", () => {
-  it("builds a minimal request without auth, security, resilience or policies", () => {
-    expect(buildCreateLLMProviderRequest(baseValues, [], [bearerTemplate])).toEqual({
+  it("builds the core provider: name, template and connection", () => {
+    expect(buildCreateLLMProviderRequest(baseValues, [bearerTemplate])).toEqual({
       id: "prod-openai",
       name: "Prod OpenAI",
-      version: "v1.0",
-      context: "",
       template: "openai-handle",
       upstream: { main: { url: "https://api.openai.com/v1", auth: undefined } },
-      resilience: undefined,
       description: undefined,
-      security: undefined,
-      policies: undefined,
-      gateways: undefined,
-      accessControl: { exceptions: [], mode: "allow_all" },
     });
   });
 
-  it("prefixes the API key, enables key security and carries guardrails, timeouts and gateways", () => {
+  it("prefixes the API key and leaves every gateway setting out", () => {
     const req = buildCreateLLMProviderRequest(
-      {
-        ...baseValues,
-        apiKey: " sk-1 ",
-        context: " /prod ",
-        description: " main ",
-        resilienceTimeout: "5s",
-        gatewayIds: ["gw-1"],
-      },
-      [
-        { name: "pii", version: "v1", settings: { mask: true } },
-        { name: "len", version: "v2" },
-      ] as never,
+      { ...baseValues, apiKey: " sk-1 ", context: " /prod ", description: " main ", gatewayIds: ["gw-1"] },
       [bearerTemplate],
     );
     expect(req.upstream.main?.auth).toEqual({ type: "api-key", header: "X-Key", value: "Bearer sk-1" });
-    expect(req.security).toEqual({ enabled: true, apiKey: { enabled: true, in: "header" } });
-    expect(req.resilience).toEqual({ timeout: "5s", idleTimeout: undefined });
-    expect(req.context).toBe("/prod");
     expect(req.description).toBe("main");
-    expect(req.gateways).toEqual(["gw-1"]);
-    expect(req.policies).toEqual([
-      { name: "pii", version: "v1", paths: [{ path: "/*", methods: ["*"], params: { mask: true } }] },
-      { name: "len", version: "v2", paths: [{ path: "/*", methods: ["*"], params: {} }] },
-    ]);
+    for (const key of ["context", "gateways", "security", "policies", "resilience", "accessControl"]) {
+      expect(req, key).not.toHaveProperty(key);
+    }
   });
 
   it("falls back to defaults when the template is unknown or the name is unusable", () => {
-    const req = buildCreateLLMProviderRequest(
-      { ...baseValues, displayName: "!!!", apiKey: "raw", resilienceIdleTimeout: "1m" },
-      [],
-      [],
-    );
+    const req = buildCreateLLMProviderRequest({ ...baseValues, displayName: "!!!", apiKey: "raw" }, []);
     expect(req.id).toBe("llm-provider");
     expect(req.name).toBe("!!!");
     expect(req.template).toBe("openai");
     expect(req.upstream.main?.auth).toEqual({ type: "api-key", header: "Authorization", value: "raw" });
-    expect(req.resilience).toEqual({ timeout: undefined, idleTimeout: "1m" });
   });
 
   it("uses the template name when it has no handle", () => {
-    const req = buildCreateLLMProviderRequest(baseValues, [], [
-      { ...bearerTemplate, handle: "" },
-    ]);
+    const req = buildCreateLLMProviderRequest(baseValues, [{ ...bearerTemplate, handle: "" }]);
     expect(req.template).toBe("OpenAI");
   });
 });
 
+describe("buildLLMProviderGatewayConfig", () => {
+  it("is undefined when no gateway was chosen, so the provider stays undeployed", () => {
+    expect(buildLLMProviderGatewayConfig(baseValues, [])).toBeUndefined();
+  });
+
+  it("carries the whole config the user chose: placement, context, timeouts, guardrails, access", () => {
+    const config = buildLLMProviderGatewayConfig(
+      { ...baseValues, apiKey: "sk-1", context: " /prod ", resilienceTimeout: "5s", gatewayIds: ["gw-1"] },
+      [
+        { name: "pii", version: "v1", settings: { mask: true } },
+        { name: "len", version: "v2" },
+      ] as never,
+    );
+    expect(config).toEqual({
+      context: "/prod",
+      resilience: { timeout: "5s", idleTimeout: undefined },
+      security: { enabled: true, apiKey: { enabled: true, in: "header" } },
+      policies: [
+        { name: "pii", version: "v1", paths: [{ path: "/*", methods: ["*"], params: { mask: true } }] },
+        { name: "len", version: "v2", paths: [{ path: "/*", methods: ["*"], params: {} }] },
+      ],
+      // The server's default for an unset config is deny_all; the form's choice is allow_all.
+      accessControl: { exceptions: [], mode: "allow_all" },
+      gateways: ["gw-1"],
+    });
+  });
+});
+
 describe("addLLMProviderSchema", () => {
-  const valid = { ...baseValues, displayName: "Prod", version: "v1.0", upstreamUrl: "https://x.io" };
+  const valid = { ...baseValues, displayName: "Prod", upstreamUrl: "https://x.io" };
   const firstError = (values: Partial<AddLLMProviderFormValues>) => {
     const res = addLLMProviderSchema.safeParse({ ...valid, ...values });
     return res.success ? undefined : res.error.issues[0].message;
@@ -186,8 +184,6 @@ describe("addLLMProviderSchema", () => {
     [{ templateId: " " }, "Select a provider template"],
     [{ displayName: "" }, "Display name is required"],
     [{ displayName: "x".repeat(121) }, "Display name must be at most 120 characters"],
-    [{ version: "" }, "Version is required"],
-    [{ version: "1" }, "Version must match v<major>.<minor> (e.g., v1.0)"],
     [{ description: "x".repeat(513) }, "Description cannot exceed 512 characters"],
     [{ context: "/" }, expect.stringContaining("root path (/) is invalid")],
     [{ context: "no-slash" }, expect.stringContaining("Context must start with /")],

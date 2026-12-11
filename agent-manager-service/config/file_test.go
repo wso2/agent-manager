@@ -42,7 +42,6 @@ console:
 modules:
   - gateway
   - name: widgets
-    enabled: false
     config:
       color: blue
       limits: {max: 3}
@@ -68,7 +67,7 @@ func TestParseConfigFile(t *testing.T) {
 	if !reflect.DeepEqual(vars, want) {
 		t.Fatalf("vars:\n got %v\nwant %v", vars, want)
 	}
-	wantMods := Modules{Declared: true, List: []ModuleSpec{{Name: "gateway", Enabled: true}, {Name: "widgets", Enabled: false}}}
+	wantMods := Modules{Declared: true, Names: []string{"gateway", "widgets"}}
 	if !reflect.DeepEqual(mods, wantMods) {
 		t.Fatalf("modules: got %+v", mods)
 	}
@@ -135,12 +134,12 @@ func TestLoadPrecedence(t *testing.T) {
 	assert.Equal(t, 10, GetConfig().ReadTimeoutSeconds)
 	mods, err := GetModules()
 	require.NoError(t, err)
-	assert.Equal(t, Modules{Declared: true, List: []ModuleSpec{{Name: "gateway", Enabled: true}}}, mods)
+	assert.Equal(t, Modules{Declared: true, Names: []string{"gateway"}}, mods)
 
-	t.Setenv(ModulesEnv, "gateway=off, widgets")
+	t.Setenv(ModulesEnv, "gateway, widgets")
 	mods, err = GetModules()
 	require.NoError(t, err)
-	assert.Equal(t, Modules{Declared: true, List: []ModuleSpec{{Name: "gateway"}, {Name: "widgets", Enabled: true}}}, mods)
+	assert.Equal(t, Modules{Declared: true, Names: []string{"gateway", "widgets"}}, mods)
 	t.Setenv(ModulesEnv, "gateway=maybe")
 	_, err = GetModules()
 	assert.Error(t, err)
@@ -170,7 +169,7 @@ func TestModulesListDeclaration(t *testing.T) {
 		"modules:\n  # - gateway\n": {},
 		"modules: [\"\"]":           {},
 		"modules: []":               {Declared: true},
-		"modules: [gateway]":        {Declared: true, List: []ModuleSpec{{Name: "gateway", Enabled: true}}},
+		"modules: [gateway]":        {Declared: true, Names: []string{"gateway"}},
 		"other: 1":                  {},
 	} {
 		_, got, err := parseConfigFile([]byte(doc))
@@ -201,7 +200,6 @@ func reloadAfter(t *testing.T) {
 
 func loadWith(t *testing.T, yaml string) error {
 	t.Helper()
-	t.Setenv("ENV_FILE_PATH", "")
 	t.Setenv(FileEnv, "")
 	t.Setenv(ModulesEnv, "")
 	p := filepath.Join(t.TempDir(), "amp.yaml")
@@ -281,4 +279,15 @@ func TestFileSuffixMissingFileForRegisteredKey(t *testing.T) {
 	err := loadWith(t, "log_level: INFO\n")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "AMP_TEST_REGISTERED_PORT_FILE")
+}
+
+func TestEnvFilePathIsNotRead(t *testing.T) {
+	reloadAfter(t)
+	p := filepath.Join(t.TempDir(), "dev.env")
+	require.NoError(t, os.WriteFile(p, []byte("LOG_LEVEL=DEBUG\n"), 0o600))
+	t.Setenv("ENV_FILE_PATH", p)
+	t.Setenv("LOG_LEVEL", "")
+	require.NoError(t, os.Unsetenv("LOG_LEVEL"))
+	require.NoError(t, loadWith(t, "{}\n"))
+	assert.Equal(t, "INFO", GetConfig().LogLevel)
 }

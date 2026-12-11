@@ -184,7 +184,7 @@ func shouldAudit(method, path string) bool {
 // nonMutatingWritePaths are POST routes that change no state. They are excluded
 // to keep the trail signal-dense.
 //
-// Deliberately narrow: mcp-proxies/fetch-server-info is also technically a
+// Deliberately narrow: mcp-servers/fetch-server-info is also technically a
 // read, but it makes outbound calls with caller-supplied credentials, so it
 // stays audited.
 var nonMutatingWritePaths = map[string]bool{
@@ -278,6 +278,10 @@ var actionOverrides = map[string]Action{
 	"POST /identities/users":            "user:create",
 	"PUT /identities/users/{userID}":    "user:update",
 	"DELETE /identities/users/{userID}": "user:delete",
+
+	// An outbound probe with the caller's credential, gated by mcp_server:create
+	// because it is the first step of registering a server.
+	"POST /mcp-servers/fetch-server-info": "mcp_server:fetch_server_info",
 
 	// Sensitive reads.
 	"GET /agents/{agentName}/identities":         "agent-identity:read",

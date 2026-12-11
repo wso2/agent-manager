@@ -91,27 +91,27 @@ var _ = Describe("Audit trail", Label("identity", "audit"), func() {
 	It("records an API key's revocation without the key", func() {
 		_, gwHandle, _ := gateway.WaitForActiveGatewayRef(Client, Cfg.DefaultOrg, Cfg.DefaultEnv, 3*time.Minute)
 		providerName := framework.E2ELLMProviderPrefix + "audit-" + uuid.NewString()[:8]
-		prov := llmproviderop.CreateLLMProvider(Default, Client, providerName, openAIProviderSpec(providerName, gwHandle))
+		prov := llmproviderop.CreateAndDeployLLMProvider(Default, Client, providerName, openAIProviderSpec(providerName), gwHandle)
 		providerID := prov.Metadata.UID
 		DeferCleanup(func() {
-			framework.Send(Default, Client, http.MethodDelete, "/m/ai-gateway/llm-providers/"+providerName, nil)
+			framework.Send(Default, Client, http.MethodDelete, "/api/v1/llm-providers/"+providerName, nil)
 		})
 
 		keyName := "e2e-audit-key"
-		key := framework.CallObj(Default, Client, http.MethodPost, "/m/ai-gateway/llm-providers/"+providerID+"/api-keys",
+		key := framework.CallObj(Default, Client, http.MethodPost, "/api/v1/llm-providers/"+providerID+"/api-keys",
 			framework.Obj{"name": keyName, "displayName": keyName}, http.StatusCreated)
 		secret := framework.Str(key, "apiKey")
 		Expect(secret).NotTo(BeEmpty())
 
-		rotated := framework.CallObj(Default, Client, http.MethodPut, fmt.Sprintf("/m/ai-gateway/llm-providers/%s/api-keys/%s", providerID, keyName),
+		rotated := framework.CallObj(Default, Client, http.MethodPut, fmt.Sprintf("/api/v1/llm-providers/%s/api-keys/%s", providerID, keyName),
 			framework.Obj{}, http.StatusOK)
 		Expect(framework.Str(rotated, "apiKey")).NotTo(BeEmpty())
 		Expect(framework.Str(rotated, "apiKey")).NotTo(Equal(secret))
 		secret = framework.Str(rotated, "apiKey")
 
 		start := time.Now()
-		framework.Call(Default, Client, http.MethodDelete, fmt.Sprintf("/m/ai-gateway/llm-providers/%s/api-keys/%s", providerID, keyName), nil, http.StatusNoContent)
-		keys := framework.CallObj(Default, Client, http.MethodGet, "/m/ai-gateway/llm-providers/"+providerID+"/api-keys", nil, http.StatusOK)
+		framework.Call(Default, Client, http.MethodDelete, fmt.Sprintf("/api/v1/llm-providers/%s/api-keys/%s", providerID, keyName), nil, http.StatusNoContent)
+		keys := framework.CallObj(Default, Client, http.MethodGet, "/api/v1/llm-providers/"+providerID+"/api-keys", nil, http.StatusOK)
 		Expect(framework.Field(framework.Items(keys, "keys"), "name")).NotTo(ContainElement(keyName))
 
 		rec := awaitAudit(start, func(r framework.AuditRecord) bool {
@@ -123,19 +123,16 @@ var _ = Describe("Audit trail", Label("identity", "audit"), func() {
 	})
 })
 
-// openAIProviderSpec is an OpenAI provider on the gateway, with a placeholder
-// upstream key: these journeys only need it to exist.
-func openAIProviderSpec(name, gatewayHandle string) framework.LLMProviderSpec {
+// openAIProviderSpec is an OpenAI provider with a placeholder upstream key:
+// these journeys only need it to exist.
+func openAIProviderSpec(name string) framework.LLMProviderSpec {
 	url, header, value := "https://api.openai.com/v1", "Authorization", "Bearer sk-e2e-placeholder"
 	return framework.LLMProviderSpec{
 		DisplayName: name,
-		Version:     "v1.0",
-		Context:     "/" + name,
 		Template:    "openai",
 		Upstream: framework.UpstreamConfig{Main: &framework.UpstreamEndpoint{
 			URL:  &url,
 			Auth: &framework.UpstreamAuth{Type: "api-key", Header: &header, Value: &value},
 		}},
-		Gateways: []string{gatewayHandle},
 	}
 }

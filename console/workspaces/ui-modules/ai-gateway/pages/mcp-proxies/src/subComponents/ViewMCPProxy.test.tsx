@@ -146,7 +146,7 @@ const proxy = {
   version: "1.0.0",
   context: "/default/github",
   description: "Repository tools",
-  mcpSpecVersion: "2025-03-26",
+  mcpServer: "github",
   endpoints: [
     {
       id: "primary",
@@ -215,11 +215,9 @@ describe("ViewMCPProxy", () => {
     renderPage();
 
     expect(
-      screen.getByText(/This MCP Server has no endpoints configured/),
+      screen.getByText(/This MCP proxy has no endpoints configured/),
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Copy Context" })).not.toBeInTheDocument();
-    // No endpoint of its own, so the proxy's spec version applies.
-    expect(screen.getByText("2025-03-26")).toBeInTheDocument();
   });
 
   it("shows the proxy details and the first endpoint's overview", async () => {
@@ -244,8 +242,6 @@ describe("ViewMCPProxy", () => {
 
     expect(await screen.findByText(/overview of secondary/)).toBeInTheDocument();
     expect(screen.getByTestId("location")).toHaveTextContent("endpoint=secondary");
-    // Secondary reports no versions of its own, so the proxy's applies.
-    expect(screen.getByText("2025-03-26")).toBeInTheDocument();
   });
 
   it("opens the tab named in the URL and switches tabs", async () => {
@@ -316,7 +312,7 @@ describe("ViewMCPProxy", () => {
   it("opens the edit page", () => {
     renderPage();
 
-    fireEvent.click(screen.getByRole("button", { name: "Edit MCP server" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit MCP proxy" }));
 
     expect(screen.getByTestId("location")).toHaveTextContent(
       "/org/acme/mcp-proxies/view/github/edit",
@@ -328,7 +324,7 @@ describe("ViewMCPProxy", () => {
     renderPage();
 
     expect(
-      screen.queryByRole("button", { name: "Edit MCP server" }),
+      screen.queryByRole("button", { name: "Edit MCP proxy" }),
     ).not.toBeInTheDocument();
   });
 

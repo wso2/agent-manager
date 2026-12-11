@@ -31,7 +31,6 @@ import (
 
 	"github.com/wso2/agent-manager/cli/pkg/auth"
 	"github.com/wso2/agent-manager/cli/pkg/clients"
-	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
 	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 	"github.com/wso2/agent-manager/cli/pkg/clients/observersvc"
 	"github.com/wso2/agent-manager/cli/pkg/clierr"
@@ -48,8 +47,9 @@ type Factory struct {
 	Prompter     prompter.Prompter
 	HTTPClient   func() *http.Client
 	AgentManager func(ctx context.Context) (*amsvc.ClientWithResponses, error)
-	// AIGateway is the AI Gateway module's API client, at /m/ai-gateway.
-	AIGateway func(ctx context.Context) (*aigateway.ClientWithResponses, error)
+	// AIGateway is the API client for the AI Gateway module's operations,
+	// under /api/v1 like the core's.
+	AIGateway func(ctx context.Context) (*amsvc.ClientWithResponses, error)
 	// Traces is observability-query's client for one agent's traces, with a
 	// read token minted for this command.
 	Traces   func(ctx context.Context, project, agent string) (*observersvc.Client, error)
@@ -72,7 +72,7 @@ func NewFactory(cfg *config.Config, io *iostreams.IOStreams) *Factory {
 	f.AgentManager = func(ctx context.Context) (*amsvc.ClientWithResponses, error) {
 		return f.agentManager(ctx)
 	}
-	f.AIGateway = func(ctx context.Context) (*aigateway.ClientWithResponses, error) {
+	f.AIGateway = func(ctx context.Context) (*amsvc.ClientWithResponses, error) {
 		return f.aiGateway(ctx)
 	}
 	f.Token = func(ctx context.Context) (string, error) {
@@ -184,16 +184,11 @@ func (f *Factory) agentManager(ctx context.Context) (*amsvc.ClientWithResponses,
 	return amsvc.NewClientWithResponses(serverURL, amsvc.WithHTTPClient(f.HTTPClient()), amsvc.WithRequestEditorFn(edit))
 }
 
-func (f *Factory) aiGateway(ctx context.Context) (*aigateway.ClientWithResponses, error) {
-	serverURL, edit, err := f.apiBase(ctx, ModuleBase("ai-gateway"))
-	if err != nil {
-		return nil, err
-	}
-	return aigateway.NewClientWithResponses(serverURL, aigateway.WithHTTPClient(f.HTTPClient()), aigateway.WithRequestEditorFn(edit))
+// aiGateway is the client for the AI Gateway module's operations: they are
+// part of the one API, under /api/v1.
+func (f *Factory) aiGateway(ctx context.Context) (*amsvc.ClientWithResponses, error) {
+	return f.agentManager(ctx)
 }
-
-// ModuleBase is where a module's API is served, relative to the instance.
-func ModuleBase(module string) string { return "/m/" + module }
 
 // apiBase is the current instance's URL with base appended, and a request
 // editor that signs requests in with a fresh token.

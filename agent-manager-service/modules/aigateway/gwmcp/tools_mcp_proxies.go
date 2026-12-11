@@ -48,9 +48,6 @@ type listMCPProxiesOutput struct {
 }
 type mcpProxyEndpointItem struct {
 	ID           string                    `json:"id"`
-	UpstreamURL  string                    `json:"upstream_url"`
-	UpstreamAuth bool                      `json:"upstream_auth_configured"`
-	Tools        []string                  `json:"tools"`
 	Guardrails   []string                  `json:"guardrails,omitempty"`
 	Environments []mcpProxyEnvironmentItem `json:"environments"`
 }
@@ -59,33 +56,35 @@ type mcpProxyEnvironmentItem struct {
 	DeploymentStatus string `json:"deployment_status,omitempty"`
 }
 type getMCPProxyOutput struct {
-	ID          string                 `json:"id"`
-	Name        string                 `json:"name"`
-	Description string                 `json:"description,omitempty"`
-	Version     string                 `json:"version"`
-	Endpoints   []mcpProxyEndpointItem `json:"endpoints"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Version     string `json:"version"`
+	// MCPServer is the handle of the core MCP server the proxy fronts, which get_mcp_server reads.
+	MCPServer string                 `json:"mcp_server,omitempty"`
+	Endpoints []mcpProxyEndpointItem `json:"endpoints"`
 }
 
 func (t *Tools) registerMCPProxyTools(reg Registrar) {
 	addTool(reg, toolDef{
 		Name: "list_mcp_proxies",
-		Description: "List the MCP proxies in your organization. An MCP proxy publishes an external MCP server through the AI gateway " +
+		Description: "List the MCP proxies in your organization. An MCP proxy publishes a registered MCP server through the AI gateway " +
 			"so agents can call its tools with a gateway-issued key. Use a proxy's `id` as the `proxy_id` argument of attach_mcp_proxy_to_agent.",
 		InputSchema: createSchema(map[string]any{
 			"limit":  intProperty(fmt.Sprintf("Optional. Max proxies to return (default %d, min %d, max %d).", gwutil.DefaultLimit, gwutil.MinLimit, gwutil.MaxLimit)),
 			"offset": intProperty(fmt.Sprintf("Optional. Pagination offset (default %d, min %d).", gwutil.DefaultOffset, gwutil.MinOffset)),
 		}, nil),
-	}, gwaudit.MCPServerRead, listMCPProxies(t.MCPProxies), gwperm.MCPServerRead)
+	}, gwaudit.MCPProxyRead, listMCPProxies(t.MCPProxies), gwperm.MCPProxyRead)
 
 	addTool(reg, toolDef{
 		Name: "get_mcp_proxy",
-		Description: "Get one MCP proxy's details: the upstream MCP server URL, the tools it exposes, its guardrails, " +
-			"and the environments it is deployed to with each deployment's status. " +
-			"Use it to see which environments an agent attached with attach_mcp_proxy_to_agent can reach the proxy in. Credentials are never returned.",
+		Description: "Get one MCP proxy's details: the MCP server it fronts (read its upstream and tools with get_mcp_server), " +
+			"its guardrails, and the environments it is deployed to with each deployment's status. " +
+			"Use it to see which environments an agent attached with attach_mcp_proxy_to_agent can reach the proxy in.",
 		InputSchema: createSchema(map[string]any{
 			"proxy_id": stringProperty("Required. MCP proxy id from list_mcp_proxies."),
 		}, []string{"proxy_id"}),
-	}, gwaudit.MCPServerRead, getMCPProxy(t.MCPProxies, t.Core), gwperm.MCPServerRead)
+	}, gwaudit.MCPProxyRead, getMCPProxy(t.MCPProxies, t.Core), gwperm.MCPProxyRead)
 }
 
 func listMCPProxies(handler MCPProxyToolsetHandler) func(context.Context, listMCPProxiesInput) (any, error) {
@@ -135,19 +134,11 @@ func getMCPProxy(handler MCPProxyToolsetHandler, core CoreReader) func(context.C
 			Name:        proxy.Name,
 			Description: gwutil.StrPointerAsStr(proxy.Description, ""),
 			Version:     proxy.Version,
+			MCPServer:   gwutil.StrPointerAsStr(proxy.McpServer, ""),
 			Endpoints:   []mcpProxyEndpointItem{},
 		}
 		for _, ep := range proxy.Endpoints {
-			item := mcpProxyEndpointItem{ID: ep.ID, Tools: []string{}, Environments: []mcpProxyEnvironmentItem{}}
-			// Only the redacted URL and whether auth is set: the auth value is the
-			// upstream credential, and a URL can carry credentials of its own.
-			if ep.Upstream.Main != nil {
-				item.UpstreamURL = redactURL(ep.Upstream.Main.URL)
-				item.UpstreamAuth = ep.Upstream.Main.Auth != nil
-			}
-			if ep.Capabilities != nil {
-				item.Tools = toolNames(ep.Capabilities.Tools)
-			}
+			item := mcpProxyEndpointItem{ID: ep.ID, Environments: []mcpProxyEnvironmentItem{}}
 			if ep.Policies != nil {
 				for _, p := range *ep.Policies {
 					item.Guardrails = append(item.Guardrails, p.Name)
@@ -180,19 +171,6 @@ func environmentNamesByUUID(ctx context.Context, core CoreReader, ouID string) m
 	}
 	for _, env := range envs {
 		names[env.ID] = env.Name
-	}
-	return names
-}
-
-func toolNames(tools *[]map[string]interface{}) []string {
-	names := []string{}
-	if tools == nil {
-		return names
-	}
-	for _, tool := range *tools {
-		if n, ok := tool["name"].(string); ok && n != "" {
-			names = append(names, n)
-		}
 	}
 	return names
 }

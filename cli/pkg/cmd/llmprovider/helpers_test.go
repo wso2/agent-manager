@@ -28,7 +28,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
+	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
 	"github.com/wso2/agent-manager/cli/pkg/config"
 	"github.com/wso2/agent-manager/cli/pkg/iostreams"
@@ -44,7 +44,7 @@ type capturedRequest struct {
 	body        []byte
 }
 
-func newTestClient(t *testing.T, status int, body any) (func(context.Context) (*aigateway.ClientWithResponses, error), *capturedRequest, func()) {
+func newTestClient(t *testing.T, status int, body any) (func(context.Context) (*amsvc.ClientWithResponses, error), *capturedRequest, func()) {
 	t.Helper()
 	captured := &capturedRequest{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -69,15 +69,15 @@ func newTestClient(t *testing.T, status int, body any) (func(context.Context) (*
 			}
 		}
 	}))
-	client, err := aigateway.NewClientWithResponses(server.URL)
+	client, err := amsvc.NewClientWithResponses(server.URL)
 	if err != nil {
 		server.Close()
 		t.Fatalf("new client: %v", err)
 	}
-	return func(context.Context) (*aigateway.ClientWithResponses, error) { return client, nil }, captured, server.Close
+	return func(context.Context) (*amsvc.ClientWithResponses, error) { return client, nil }, captured, server.Close
 }
 
-func unreachableClient(context.Context) (*aigateway.ClientWithResponses, error) {
+func unreachableClient(context.Context) (*amsvc.ClientWithResponses, error) {
 	return nil, errors.New("client should not be constructed")
 }
 
@@ -127,7 +127,7 @@ func baseScope() render.Scope {
 
 // testLLMProviderCmd builds a root → llm-provider cobra tree for integration
 // tests that exercise flag parsing and validation via the RunE path.
-func testLLMProviderCmd(t *testing.T, ios *iostreams.IOStreams, clientFn func(context.Context) (*aigateway.ClientWithResponses, error)) *cobra.Command {
+func testLLMProviderCmd(t *testing.T, ios *iostreams.IOStreams, clientFn func(context.Context) (*amsvc.ClientWithResponses, error)) *cobra.Command {
 	t.Helper()
 	f := &cmdutil.Factory{
 		IOStreams: ios,
@@ -146,4 +146,41 @@ func testLLMProviderCmd(t *testing.T, ios *iostreams.IOStreams, clientFn func(co
 	cmdutil.EnableOrgOverride(root, f)
 	root.AddCommand(NewLLMProviderCmd(f))
 	return root
+}
+
+type sequencedCall struct {
+	method string
+	path   string
+	body   []byte
+}
+
+// newSequenceClient answers each request with the next of replies (status, body) in order and records every call.
+func newSequenceClient(t *testing.T, replies ...struct {
+	Status int
+	Body   any
+},
+) (func(context.Context) (*amsvc.ClientWithResponses, error), *[]sequencedCall, func()) {
+	t.Helper()
+	calls := &[]sequencedCall{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		n := len(*calls)
+		*calls = append(*calls, sequencedCall{method: r.Method, path: r.URL.Path, body: raw})
+		if n >= len(replies) {
+			t.Errorf("unexpected call %d: %s %s", n+1, r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(replies[n].Status)
+		if replies[n].Body != nil {
+			_ = json.NewEncoder(w).Encode(replies[n].Body)
+		}
+	}))
+	client, err := amsvc.NewClientWithResponses(server.URL)
+	if err != nil {
+		server.Close()
+		t.Fatalf("new client: %v", err)
+	}
+	return func(context.Context) (*amsvc.ClientWithResponses, error) { return client, nil }, calls, server.Close
 }
