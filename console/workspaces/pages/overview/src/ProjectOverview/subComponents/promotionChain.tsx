@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -94,30 +94,35 @@ export function PromotionChainChips({
 }
 
 /**
- * The pipeline's environments by stage: a stage is the environments that are the same
- * number of promotions from the start, so a branch's environments share one. Any left
- * unreached (a loop with no start) come last, one stage each.
+ * The pipeline's environments by stage, each one stage after the last of its sources, so
+ * a shortcut (dev → prod beside dev → staging → prod) can't skip a step. Environments
+ * caught in a loop come last, one stage each.
  */
 export function buildPromotionStages(paths: PromotionPath[]): string[][] {
   // A source may appear in more than one path, so its targets are merged.
-  const targets = new Map<string, string[]>();
+  const targets = new Map<string, Set<string>>();
   for (const p of paths) {
-    const names = p.targetEnvironmentRefs.map((t) => t.name);
-    targets.set(p.sourceEnvironmentRef, [...(targets.get(p.sourceEnvironmentRef) ?? []), ...names]);
+    const names = targets.get(p.sourceEnvironmentRef) ?? new Set<string>();
+    p.targetEnvironmentRefs.forEach((t) => names.add(t.name));
+    targets.set(p.sourceEnvironmentRef, names);
   }
-  const allTargets = new Set([...targets.values()].flat());
-  const all = [...new Set([...targets.keys(), ...allTargets])];
+  const all = [...new Set([...targets.keys(), ...[...targets.values()].flatMap((t) => [...t])])];
+  // How many of each environment's sources are still unplaced.
+  const waiting = new Map(all.map((env) => [env, 0]));
+  targets.forEach((names) => names.forEach((env) => waiting.set(env, waiting.get(env)! + 1)));
+
   const stages: string[][] = [];
-  const seen = new Set<string>();
-  let stage = all.filter((env) => !allTargets.has(env));
+  const placed = new Set<string>();
+  let stage = all.filter((env) => waiting.get(env) === 0);
   while (stage.length) {
-    stage.forEach((env) => seen.add(env));
     stages.push(stage);
-    stage = [...new Set(stage.flatMap((env) => targets.get(env) ?? []))].filter(
-      (env) => !seen.has(env),
-    );
+    stage.forEach((env) => placed.add(env));
+    for (const env of stage) {
+      targets.get(env)?.forEach((next) => waiting.set(next, waiting.get(next)! - 1));
+    }
+    stage = all.filter((env) => !placed.has(env) && waiting.get(env) === 0);
   }
-  all.filter((env) => !seen.has(env)).forEach((env) => stages.push([env]));
+  all.filter((env) => !placed.has(env)).forEach((env) => stages.push([env]));
   return stages;
 }
 
