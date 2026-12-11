@@ -158,6 +158,18 @@ data:
   {{- end }}
   # Public policy hub URL; an explicit "" disables the hub.
   POLICY_HUB_BASE_URL: {{ .Values.agentManagerService.config.policyHub.baseUrl | quote }}
+  # Org audit trail read API. Credentials come from a Secret (deployment.yaml).
+  {{- $auditQuery := dig "auditQuery" dict .Values.agentManagerService.config }}
+  AUDIT_QUERY_ENABLED: {{ dig "enabled" false $auditQuery | quote }}
+  AUDIT_OPENSEARCH_URL: {{ dig "openSearchUrl" "https://opensearch.openchoreo-observability-plane.svc.cluster.local:9200" $auditQuery | quote }}
+  AUDIT_OPENSEARCH_INSECURE_SKIP_VERIFY: {{ dig "insecureSkipVerify" false $auditQuery | quote }}
+  {{- if include "agent-management-platform.auditQueryCAVolume" . }}
+  AUDIT_OPENSEARCH_CA_FILE: {{ printf "/etc/amp-audit-opensearch-ca/%s" (dig "ca" "key" "ca.crt" $auditQuery) | quote }}
+  {{- end }}
+  AUDIT_INDEX_PATTERN: {{ dig "indexPattern" "amp-audit-*" $auditQuery | quote }}
+  AUDIT_OPENSEARCH_TIMEOUT_SECONDS: {{ dig "timeoutSeconds" 15 $auditQuery | int | quote }}
+  AUDIT_QUERY_RATE_LIMIT_PER_MINUTE: {{ dig "rateLimitPerMinute" 60 $auditQuery | int | quote }}
+  AUDIT_GATEWAY_NAMESPACE_FALLBACK: {{ dig "gatewayNamespaceFallback" false $auditQuery | quote }}
   # Gateway manifest cache backend. Must be "redis" whenever replicaCount > 1 — see
   # the gatewayManifestCache note in values.yaml.
   GATEWAY_MANIFEST_CACHE_BACKEND: {{ .Values.agentManagerService.config.gatewayManifestCache.backend | default "memory" | quote }}

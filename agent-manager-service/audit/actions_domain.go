@@ -128,6 +128,11 @@ const (
 	// agent:update alone, so that is the action they derive.
 	ActionAgentUpdate Action = "agent:update"
 
+	// ActionAuditRead is a search of the org's audit trail. Unlike the other
+	// reads it is recorded (the route is a sensitive read), with what was
+	// searched for and how many records came back.
+	ActionAuditRead Action = "audit:read"
+
 	// Agent lifecycle.
 	ActionAgentCreate                Action = "agent:create"
 	ActionProjectCreate              Action = "project:create"
@@ -187,6 +192,26 @@ const (
 	// System-initiated work. Recorded when it changes state, not on every tick.
 	ActionSystemAgentIdentityProvisioned Action = "system:agent-identity-provisioned"
 	ActionSystemAgentIdentityExhausted   Action = "system:agent-identity-exhausted"
+	// ActionSystemShadowScanFinished records a cloud scan of Shadow Agent
+	// Discovery that the background scanner ran to an end: it read the
+	// providers with the stored platform credentials of the scan's
+	// connections, so the trail says which scan did, for whom, and how it
+	// ended. The outcome is a failure when every connection failed.
+	ActionSystemShadowScanFinished Action = "system:shadow-scan-finished"
+	// ActionSystemEventDelivery records the end of one event's delivery to an
+	// event destination: the event left the platform (success), every attempt
+	// failed (failure), or the platform stopped sending it because nothing
+	// wants it any more or its destination was deleted (failure, status
+	// "skipped", with the reason). Retries in between are not recorded; the
+	// delivery log keeps them.
+	ActionSystemEventDelivery Action = "system:event-delivery"
+	// ActionSystemMonitorAlertFired records a monitor alert that a monitor
+	// run triggered: its notifications were queued for delivery.
+	ActionSystemMonitorAlertFired Action = "system:monitor-alert-fired"
+	// ActionSystemThunderSync records the Thunder sync Job of an install or
+	// upgrade: the scopes, Admin role permissions, application scopes and
+	// clients it added to the platform's ThunderID, or that it failed.
+	ActionSystemThunderSync Action = "system:thunder-sync"
 )
 
 // APIKeyOwner names the kind of resource an API key belongs to. Every API-key
@@ -220,6 +245,8 @@ const (
 	ResourceEventSubscription = "event-subscription"
 	ResourceShadowConnection  = "shadow-connection"
 	ResourceShadowFinding     = "shadow-finding"
+	ResourceShadowScan        = "shadow-scan"
+	ResourceMonitorAlert      = "monitor-alert"
 	ResourceBuildToken        = "build-token"
 )
 
@@ -338,7 +365,52 @@ func init() {
 	// A test send changes nothing, but it does send a request to the
 	// configured destination, so it is recorded above info.
 	Register(ActionEventDestinationTest, ClassConfig, SeverityNotice)
-	RegisterDetailSchema(ActionEventDestinationTest, nil)
+	RegisterDetailSchema(ActionEventDestinationTest, map[string]FieldKind{
+		"kind":         KindEnum,
+		"destination":  KindURL,
+		"availability": KindEnum,
+		"projects":     KindNameList,
+		"delivered":    KindFlag,
+		"statusCode":   KindCount,
+	})
+	// A delivery is recorded by destination, event and attempts. The event's
+	// body, the destination's URL and the destination's error text never
+	// reach the record: a URL path or a reply can carry a credential.
+	Register(ActionSystemEventDelivery, ClassConfig, SeverityNotice)
+	RegisterDetailSchema(ActionSystemEventDelivery, map[string]FieldKind{
+		"destinationKind": KindEnum,
+		"eventId":         KindEventID,
+		"eventType":       KindName,
+		"eventScope":      KindEnum,
+		"status":          KindEnum,
+		"reason":          KindEnum,
+		"attempts":        KindCount,
+		"statusCode":      KindCount,
+		"monitorAlert":    KindFlag,
+		"subscriptions":   KindCount,
+		// The agent an agent-scoped event is about, for the agent filter.
+		"agentName": KindName,
+	})
+	// What the sync added, as it reports it: resource, scope, role and client
+	// names, never a secret. Critical, like every change of who holds which
+	// permission.
+	registerIdentity(ActionSystemThunderSync, map[string]FieldKind{
+		"changes": KindNameList,
+		"changed": KindCount,
+	})
+	Register(ActionSystemMonitorAlertFired, ClassConfig, SeverityNotice)
+	RegisterDetailSchema(ActionSystemMonitorAlertFired, map[string]FieldKind{
+		"alertId":       KindIdentifier,
+		"monitorId":     KindIdentifier,
+		"monitorName":   KindName,
+		"eventId":       KindEventID,
+		"notifications": KindCount,
+		// Deliveries queued: one per notification and destination.
+		"deliveries":         KindCount,
+		"breachedThresholds": KindNameList,
+		"runFailed":          KindFlag,
+		"agentName":          KindName,
+	})
 
 	// A connection is recorded by provider and the scheme and host of its
 	// main endpoint; the credential never reaches the record.
@@ -353,25 +425,67 @@ func init() {
 	registerCredential(ActionShadowConnectionCreate, shadowConnectionFields)
 	registerCredential(ActionShadowConnectionUpdate, shadowConnectionFields)
 	registerCredential(ActionShadowConnectionDelete, shadowConnectionFields)
-	// A test reads the provider with the stored credential.
+	// A test reads the provider with the stored credential. Recorded by the
+	// connection and the number of checks that passed and failed; a check's
+	// message comes from the provider and never reaches the record.
 	Register(ActionShadowConnectionTest, ClassConfig, SeverityNotice)
-	RegisterDetailSchema(ActionShadowConnectionTest, nil)
+	RegisterDetailSchema(ActionShadowConnectionTest, map[string]FieldKind{
+		"provider":     KindEnum,
+		"ok":           KindFlag,
+		"checks":       KindCount,
+		"failedChecks": KindCount,
+	})
+	// Scans and reviews change no credential. Scans are recorded by id,
+	// provider and counts; discovered agents are counted, never named, and
+	// a finding is recorded by its id only.
 	Register(ActionShadowScanCreate, ClassConfig, SeverityNotice)
-	RegisterDetailSchema(ActionShadowScanCreate, nil)
+	RegisterDetailSchema(ActionShadowScanCreate, map[string]FieldKind{
+		"scanId":      KindIdentifier,
+		"connections": KindCount,
+		"providers":   KindNameList,
+	})
 	Register(ActionShadowScanClear, ClassConfig, SeverityNotice)
-	RegisterDetailSchema(ActionShadowScanClear, nil)
+	RegisterDetailSchema(ActionShadowScanClear, map[string]FieldKind{
+		"deleted": KindCount,
+	})
 	Register(ActionShadowScanCancel, ClassConfig, SeverityNotice)
-	RegisterDetailSchema(ActionShadowScanCancel, nil)
+	RegisterDetailSchema(ActionShadowScanCancel, map[string]FieldKind{
+		"scanId":         KindIdentifier,
+		"previousStatus": KindEnum,
+	})
 	Register(ActionShadowScanDelete, ClassConfig, SeverityNotice)
-	RegisterDetailSchema(ActionShadowScanDelete, nil)
+	RegisterDetailSchema(ActionShadowScanDelete, map[string]FieldKind{
+		"scanId": KindIdentifier,
+	})
+	// Onboarding links a finding to an agent registered in Agent Manager:
+	// the project and agent are Agent Manager names, not discovered ones.
 	Register(ActionShadowFindingOnboard, ClassConfig, SeverityNotice)
-	RegisterDetailSchema(ActionShadowFindingOnboard, nil)
+	RegisterDetailSchema(ActionShadowFindingOnboard, map[string]FieldKind{
+		"projectName": KindName,
+		"agentName":   KindName,
+	})
 	Register(ActionShadowFindingHide, ClassConfig, SeverityNotice)
-	RegisterDetailSchema(ActionShadowFindingHide, nil)
+	RegisterDetailSchema(ActionShadowFindingHide, map[string]FieldKind{
+		"hidden": KindFlag,
+	})
 	Register(ActionShadowFindingDelete, ClassConfig, SeverityNotice)
 	RegisterDetailSchema(ActionShadowFindingDelete, nil)
 	Register(ActionShadowFindingClear, ClassConfig, SeverityNotice)
-	RegisterDetailSchema(ActionShadowFindingClear, nil)
+	RegisterDetailSchema(ActionShadowFindingClear, map[string]FieldKind{
+		"deleted": KindCount,
+	})
+	// A background cloud scan that ran to an end. Counted, never named.
+	Register(ActionSystemShadowScanFinished, ClassConfig, SeverityNotice)
+	RegisterDetailSchema(ActionSystemShadowScanFinished, map[string]FieldKind{
+		"scanId":            KindIdentifier,
+		"status":            KindEnum,
+		"connections":       KindCount,
+		"failedConnections": KindCount,
+		"agents":            KindCount,
+		"providers":         KindNameList,
+		"attempts":          KindCount,
+		"gaveUp":            KindFlag,
+	})
 	// A scan token is recorded by the connection it scans, the scan it
 	// publishes to and the client it was issued to; the token never reaches
 	// the record.
@@ -499,6 +613,33 @@ func init() {
 	RegisterDetailSchema(ActionProjectRead, nil)
 	Register(ActionEnvironmentRead, ClassRead, SeverityInfo)
 	RegisterDetailSchema(ActionEnvironmentRead, nil)
+
+	// Searching the audit trail. "Who searched for agent X's records" needs
+	// the filters, not just the route. The search text is caller-supplied, so
+	// it is truncated at the emit site and passes the secret-shaped masker
+	// like every other detail; the cursor is an opaque position, so only its
+	// presence is recorded.
+	Register(ActionAuditRead, ClassRead, SeverityNotice)
+	RegisterDetailSchema(ActionAuditRead, map[string]FieldKind{
+		"startTime":       KindIdentifier,
+		"endTime":         KindIdentifier,
+		"categories":      KindNameList,
+		"agents":          KindNameList,
+		"project":         KindName,
+		"environment":     KindName,
+		"outcomes":        KindNameList,
+		"actor":           KindName,
+		"search":          KindName,
+		"searchTruncated": KindFlag,
+		"limit":           KindCount,
+		"sort":            KindEnum,
+		"cursorUsed":      KindFlag,
+		"resultCount":     KindCount,
+		"totalMatched":    KindCount,
+		// The request parameter the controller could not parse (a name, never
+		// the value sent).
+		"rejectedParameter": KindEnum,
+	})
 
 	Register(ActionAgentCreate, ClassConfig, SeverityNotice)
 	RegisterDetailSchema(ActionAgentCreate, map[string]FieldKind{

@@ -34,6 +34,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
+	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
@@ -669,4 +670,29 @@ func decodeJSON[T any](t *testing.T, b []byte) T {
 	var v T
 	require.NoError(t, json.Unmarshal(b, &v), string(b))
 	return v
+}
+
+// A refused publish is recorded as the scan client on the publisher surface,
+// as the semantic record of an accepted one is: not as a user calling the API.
+func TestShadowPublishScanResults_EnvelopeNamesTheScanClient(t *testing.T) {
+	rec := &capturingRecorder{}
+	ctx := jwtassertion.ContextWithTokenClaims(context.Background(),
+		&jwtassertion.TokenClaims{Sub: "amp-shadow-scan-client", ClientID: "amp-shadow-scan-client", OuId: "ou-1"})
+	ctx = audit.WithRecorder(ctx, rec)
+	ctx = audit.WithSource(ctx, audit.Source{Surface: audit.SurfaceAPI})
+	ctx, _ = audit.NewRequestScope(ctx)
+
+	scanID := uuid.NewString()
+	r := httptest.NewRequest(http.MethodPost, "/shadow-agent-publisher/scans/"+scanID+"/results",
+		strings.NewReader(`{"complete":true}`)).WithContext(ctx)
+	r.SetPathValue(PathParamShadowScanID, scanID)
+	w := httptest.NewRecorder()
+	NewShadowAgentController(&publishScanService{err: utils.ErrShadowScanTokenNotForScan}).PublishScanResults(w, r)
+	require.Equal(t, http.StatusForbidden, w.Code)
+
+	e := audit.BuildEvent(r.Context(), "shadow-scan:publish", audit.Detail("envelope", true))
+	assert.Equal(t, audit.ActorService, e.ActorType)
+	assert.Equal(t, "amp-shadow-scan-client", e.ActorID)
+	assert.Equal(t, "shadow-scan-token", e.AuthMethod)
+	assert.Equal(t, audit.SurfacePublisher, e.Surface)
 }

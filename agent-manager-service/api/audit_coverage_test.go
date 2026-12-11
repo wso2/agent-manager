@@ -71,6 +71,7 @@ var controllerConstructors = []any{
 	controllers.NewEventsController,
 	controllers.NewShadowAgentController,
 	controllers.NewMonitorAlertController,
+	controllers.NewAuditController,
 	// Registered on the internal server rather than by registerAPIRoutes, but
 	// still needed here: its routes go through a registrar too.
 	controllers.NewGatewayInternalController,

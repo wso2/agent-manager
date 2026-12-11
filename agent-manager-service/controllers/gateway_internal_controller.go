@@ -21,11 +21,13 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
+	"github.com/wso2/agent-manager/agent-manager-service/middleware"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/logger"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
@@ -49,6 +51,7 @@ type GatewayInternalController interface {
 	CheckArtifactsExist(w http.ResponseWriter, r *http.Request)
 	GetApplications(w http.ResponseWriter, r *http.Request)
 	PushGatewayManifest(w http.ResponseWriter, r *http.Request)
+	IngestTrafficLogs(w http.ResponseWriter, r *http.Request)
 }
 
 type gatewayInternalController struct {
@@ -56,6 +59,9 @@ type gatewayInternalController struct {
 	gatewayInternalService *services.GatewayInternalAPIService
 	apiKeyRepo             repositories.APIKeyRepository
 	aiApplicationRepo      repositories.AIApplicationRepository
+	orgHandles             *orgHandleCache
+	trafficLogLimits       *trafficLogRelayLimits
+	trafficLogOut          *trafficLogRelayWriter
 }
 
 // NewGatewayInternalController creates a new gateway internal controller
@@ -64,12 +70,16 @@ func NewGatewayInternalController(
 	gatewayInternalService *services.GatewayInternalAPIService,
 	apiKeyRepo repositories.APIKeyRepository,
 	aiApplicationRepo repositories.AIApplicationRepository,
+	ouHandleLookup middleware.OUHandleLookup,
 ) GatewayInternalController {
 	return &gatewayInternalController{
 		gatewayService:         gatewayService,
 		gatewayInternalService: gatewayInternalService,
 		apiKeyRepo:             apiKeyRepo,
 		aiApplicationRepo:      aiApplicationRepo,
+		orgHandles:             newOrgHandleCache(ouHandleLookup),
+		trafficLogLimits:       newTrafficLogRelayLimits(),
+		trafficLogOut:          newTrafficLogRelayWriter(os.Stdout),
 	}
 }
 

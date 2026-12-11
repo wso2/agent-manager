@@ -48,6 +48,7 @@ import {
   LazyAddLLMProvidersOrg,
   LazyViewMCPServerComponent,
   LazyGatewaysOrg,
+  LazyAuditLogsOrg,
   LazyShadowAgentDiscoveryOrg,
   LazyThunderInstancesOrg,
   LazySettingsOrg,
@@ -260,6 +261,7 @@ export function RootRouter() {
   const externalOrgPageModules = useExternalPageModules();
   // Keep the Agent ID pages unreachable by URL too, not just hidden in the nav.
   const agentIdEnabled = useFeatureFlag("enableAgentIdentity");
+  const auditLogsEnabled = useFeatureFlag("enableAuditLogs");
   const { canView: canViewEnvironments } = useEnvironmentFeatures();
   const { canView: canViewGateways } = useGatewayFeatures();
   const { canView: canViewPipelines } = usePipelineFeatures();
@@ -357,6 +359,16 @@ export function RootRouter() {
               <Route
                 path={relativeRouteMap.children.org.children.gateways.path + "/*"}
                 element={<LazyGatewaysOrg />}
+              />
+            )}
+            {auditLogsEnabled && (
+              <Route
+                path={relativeRouteMap.children.org.children.audit.path + "/*"}
+                element={
+                  <Suspense fallback={<LoadingFallback />}>
+                    <LazyAuditLogsOrg />
+                  </Suspense>
+                }
               />
             )}
             <Route

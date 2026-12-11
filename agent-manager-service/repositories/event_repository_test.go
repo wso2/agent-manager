@@ -150,7 +150,7 @@ func TestEventDeliveryFailStaleDeliveries(t *testing.T) {
 	old := time.Now().Add(-7 * time.Hour)
 	queue := func(status string, at time.Time, claimedUntil *time.Time) string {
 		row := &models.EventDelivery{
-			OUID: d.OUID, DestinationID: d.ID, SubscriptionIDs: []string{}, EventID: "evt-" + uuid.NewString(),
+			OUID: d.OUID, DestinationID: d.ID, SubscriptionIDs: []string{"s1", "s2"}, EventID: "evt-" + uuid.NewString(),
 			EventType: "agent.deployed", Status: status, CreatedAt: at,
 		}
 		require.NoError(t, repo.RecordQueuedDelivery(ctx, row))
@@ -164,9 +164,16 @@ func TestEventDeliveryFailStaleDeliveries(t *testing.T) {
 	sending := queue(models.EventDeliveryPending, old, &inFuture)
 	delivered := queue(models.EventDeliveryDelivered, old, nil)
 
-	n, err := repo.FailStaleDeliveries(ctx, time.Now().Add(-6*time.Hour), "job lost")
+	failed, err := repo.FailStaleDeliveries(ctx, time.Now().Add(-6*time.Hour), "job lost")
 	require.NoError(t, err)
-	assert.EqualValues(t, 1, n)
+	require.Len(t, failed, 1)
+	assert.Equal(t, lost, failed[0].EventID, "the failed delivery comes back for the audit trail")
+	assert.Equal(t, d.OUID, failed[0].OUID)
+	assert.Equal(t, d.ID, failed[0].DestinationID)
+	assert.Equal(t, models.EventDeliveryFailed, failed[0].Status)
+	assert.Equal(t, []string{"s1", "s2"}, failed[0].SubscriptionIDs, "the jsonb column scans back")
+	assert.Equal(t, "agent.deployed", failed[0].EventType)
+	assert.Empty(t, failed[0].Payload, "the payload is not read back")
 	for id, want := range map[string]string{
 		lost: models.EventDeliveryFailed, fresh: models.EventDeliveryPending,
 		sending: models.EventDeliveryPending, delivered: models.EventDeliveryDelivered,

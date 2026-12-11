@@ -42,6 +42,7 @@ func TestDomainActionsMatchRouteDerivedActions(t *testing.T) {
 		perms   []rbac.Permission
 		action  Action
 	}{
+		{"GET /orgs/{orgName}/audit/events", []rbac.Permission{rbac.AuditRead}, ActionAuditRead},
 		{"POST /orgs/{orgName}/git-secrets", []rbac.Permission{rbac.GitSecretCreate}, ActionGitSecretCreate},
 		{"POST /build-publisher/builds/{buildName}/workload", nil, ActionBuildWorkloadPublish},
 		{"DELETE /orgs/{orgName}/git-secrets/{secretName}", []rbac.Permission{rbac.GitSecretDelete}, ActionGitSecretDelete},

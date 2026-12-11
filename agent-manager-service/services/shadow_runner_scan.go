@@ -226,9 +226,14 @@ func (s *shadowAgentService) CreateRunnerScan(
 		if err != nil {
 			return nil, err
 		}
+		// The same shape as a cloud scan's record: the scan, its connection
+		// count and provider.
 		audit.Record(ctx, audit.ActionShadowScanCreate,
 			audit.Org(ouID),
-			audit.ResourceNamed(audit.ResourceShadowConnection, c.ID.String(), c.Name))
+			audit.Resource(audit.ResourceShadowScan, scanID.String()),
+			audit.Detail("scanId", scanID.String()),
+			audit.Detail("connections", 1),
+			audit.Detail("providers", []string{c.Provider}))
 		return out, nil
 	}
 	// Handing out a live token for the organization: record the intent first
@@ -311,14 +316,25 @@ func (s *shadowAgentService) CancelRunnerScan(ctx context.Context, ouID string, 
 	if err != nil {
 		return nil, err
 	}
-	switch scan.Status {
+	previous := scan.Status
+	var cancelled *models.ShadowScan
+	switch previous {
 	case models.ShadowScanPending:
-		return s.cancelPendingScan(ctx, ouID, scanID)
+		cancelled, err = s.cancelPendingScan(ctx, ouID, scanID)
 	case models.ShadowScanQueued, models.ShadowScanRunning:
-		return s.cancelActiveScan(ctx, ouID, scanID)
+		cancelled, err = s.cancelActiveScan(ctx, ouID, scanID)
 	default:
 		return nil, shadowScanFinishedError(scan)
 	}
+	if err != nil {
+		return nil, err
+	}
+	audit.Record(ctx, audit.ActionShadowScanCancel,
+		audit.Org(ouID),
+		audit.Resource(audit.ResourceShadowScan, scanID.String()),
+		audit.Detail("scanId", scanID.String()),
+		audit.Detail("previousStatus", previous))
+	return cancelled, nil
 }
 
 func (s *shadowAgentService) cancelPendingScan(ctx context.Context, ouID string, scanID uuid.UUID) (*models.ShadowScan, error) {

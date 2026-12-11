@@ -18,7 +18,9 @@ package middleware
 
 import (
 	"context"
+	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
 )
@@ -107,4 +109,48 @@ func TestIdentifyActorOutsideARequestIsANoop(t *testing.T) {
 		}
 	}()
 	audit.IdentifyActor(context.Background(), audit.ActorGateway, "gateway-a", "api-key")
+}
+
+type coalesceCountingRecorder struct{ statuses []int }
+
+func (r *coalesceCountingRecorder) Record(_ context.Context, e audit.Event) {
+	r.statuses = append(r.statuses, e.StatusCode)
+}
+
+func (r *coalesceCountingRecorder) RecordSync(ctx context.Context, e audit.Event) error {
+	r.Record(ctx, e)
+	return nil
+}
+func (r *coalesceCountingRecorder) Close(context.Context) error { return nil }
+
+// A failure of a coalesced route is recorded even when a success of the same
+// caller was recorded earlier in the window, and the other way round; repeats
+// of the same status class are still coalesced.
+func TestCoalescedEnvelopeKeepsFailuresApartFromSuccesses(t *testing.T) {
+	rec := &coalesceCountingRecorder{}
+	meta := audit.NewRouteMetaForSurface("POST /gateways/traffic-logs", nil, nil, audit.SurfaceInternal)
+	if meta.Coalesce == 0 {
+		t.Fatal("the relay route is expected to be coalesced")
+	}
+	caller := "gateway-" + t.Name()
+	emit := func(status int) {
+		ctx := audit.WithSource(context.Background(), audit.Source{Surface: audit.SurfaceInternal, IP: "10.0.0.9"})
+		ctx, scope := audit.NewRequestScope(ctx)
+		audit.IdentifyActor(ctx, audit.ActorGateway, caller, "api-key")
+		w := newResponseRecorder(httptest.NewRecorder())
+		w.WriteHeader(status)
+		emitEnvelope(ctx, rec, meta, w, scope, time.Now(), nil)
+	}
+	for _, s := range []int{202, 202, 413, 413, 503, 202} {
+		emit(s)
+	}
+	want := []int{202, 413, 503}
+	if len(rec.statuses) != len(want) {
+		t.Fatalf("recorded statuses %v, want %v", rec.statuses, want)
+	}
+	for i := range want {
+		if rec.statuses[i] != want[i] {
+			t.Fatalf("recorded statuses %v, want %v", rec.statuses, want)
+		}
+	}
 }

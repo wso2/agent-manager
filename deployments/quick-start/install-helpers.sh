@@ -285,6 +285,141 @@ install_agent_management_platform() {
     return 0
 }
 
+# --- AMP audit logs --------------------------------------------------------------
+# Gateway traffic records and Agent Manager audit records are copied into
+# amp-audit-* indices by the logs module's Fluent Bit (amp-fluent-bit ConfigMap,
+# shipped by the observability extension) and read back by the Agent Manager
+# audit query API. See deployments/AUDIT_LOGS.md.
+#
+# The names below must match the chart defaults:
+# wso2-agent-manager agentManagerService.config.auditQuery.existingSecret and
+# the observability extension's audit.reader.username / audit.fluentBit.configMapName.
+AUDIT_READER_SECRET="${AUDIT_READER_SECRET:-amp-audit-opensearch-reader}"
+AUDIT_READER_USERNAME="amp_audit_reader"
+AUDIT_FLUENT_BIT_CONFIGMAP="amp-fluent-bit"
+# The token fingerprint key the default environment's gateway protects API-key
+# fingerprints with (traffic_logging.token_fingerprint_key), shared with Agent
+# Manager so it can join an API-key call back to the key and its agent. Each
+# side's chart would otherwise generate a key of its own (or none), and no
+# API-key call could be attributed.
+AUDIT_FINGERPRINT_SECRET="${AUDIT_FINGERPRINT_SECRET:-amp-audit-token-fingerprint}"
+# The default environment's gateway namespace (install_gateway_extension), and
+# the fingerprint Secret its chart generates when given none (release
+# "api-platform-default-default").
+AUDIT_DEFAULT_GATEWAY_NS="default-default"
+AUDIT_DEFAULT_GATEWAY_CHART_SECRET="api-platform-default-default-traffic-log-fingerprint"
+AUDIT_LOGS_PREPARED=false
+
+# prepare_audit_logs creates the read-only OpenSearch identity's Secret in both
+# the observability namespace (where the extension's setup Job creates the
+# OpenSearch user from it) and Agent Manager's namespace (where the API reads
+# it), and turns the audit query API and the console page on. Run it before
+# Agent Manager is installed. Idempotent: an existing password is reused, so a
+# re-run never changes the credentials under a running install.
+prepare_audit_logs() {
+    local ns password=""
+    for ns in "${OBSERVABILITY_NS}" "${AMP_NS}"; do
+        password="$(kubectl get secret "${AUDIT_READER_SECRET}" -n "${ns}" \
+            -o jsonpath='{.data.password}' 2>/dev/null | base64 -d 2>/dev/null || true)"
+        [[ -n "${password}" ]] && break
+    done
+    if [[ -z "${password}" ]]; then
+        password="$(openssl rand -hex 24)" || return 1
+    fi
+    for ns in "${OBSERVABILITY_NS}" "${AMP_NS}"; do
+        kubectl create namespace "${ns}" --dry-run=client -o yaml | kubectl apply -f - >/dev/null || return 1
+        # The password goes through stdin, never the process arguments.
+        printf '%s' "${password}" | kubectl create secret generic "${AUDIT_READER_SECRET}" -n "${ns}" \
+            --from-literal=username="${AUDIT_READER_USERNAME}" \
+            --from-file=password=/dev/stdin \
+            --dry-run=client -o yaml | kubectl apply -f - >/dev/null || return 1
+    done
+    # Before any chart argument turns audit on: a failure here must leave
+    # every chart as it was, not the API and console on without collection.
+    prepare_audit_fingerprint_key || return 1
+    AMP_HELM_ARGS+=(
+        --set agentManagerService.config.auditQuery.enabled=true
+        --set agentManagerService.config.auditQuery.existingSecret="${AUDIT_READER_SECRET}"
+        # WARNING: local quick-start only. The bundled OpenSearch serves a
+        # self-signed certificate with no CA that Agent Manager could trust, so
+        # verification is skipped here, explicitly. Never copy this to a shared
+        # or production cluster: give agentManagerService.config.auditQuery.ca
+        # the store's CA bundle instead (deployments/AUDIT_LOGS.md).
+        --set agentManagerService.config.auditQuery.insecureSkipVerify=true
+        --set console.config.featureFlags.enableAuditLogs=true
+    )
+    # Both pipeline pieces are off by default in their charts and opted in
+    # here, only when the logs module is installed.
+    OBSERVABILITY_HELM_ARGS+=(
+        --set audit.enabled=true
+        --set audit.reader.existingSecret="${AUDIT_READER_SECRET}"
+        --set audit.sources.controlPlane.namespace="${AMP_NS}"
+    )
+    GATEWAY_HELM_ARGS+=(
+        --set audit.trafficLogging.enabled=true
+    )
+    AUDIT_LOGS_PREPARED=true
+}
+
+# prepare_audit_fingerprint_key puts one token fingerprint key in Agent
+# Manager's namespace and in the default gateway's, and points both charts at
+# it. Idempotent: an existing key is reused, so a re-run never changes it (a new
+# key would make earlier fingerprints unmatchable). The key goes through stdin,
+# never the process arguments.
+prepare_audit_fingerprint_key() {
+    local ns key=""
+    for ns in "${AMP_NS}" "${AUDIT_DEFAULT_GATEWAY_NS}"; do
+        key="$(kubectl get secret "${AUDIT_FINGERPRINT_SECRET}" -n "${ns}" \
+            -o jsonpath='{.data.fingerprint-key}' 2>/dev/null | base64 -d 2>/dev/null || true)"
+        [[ -n "${key}" ]] && break
+    done
+    if [[ -z "${key}" ]]; then
+        # An install from before this shared key: keep the key the gateway
+        # chart generated for itself, so fingerprints recorded before the
+        # upgrade still match the ones recorded after it.
+        key="$(kubectl get secret "${AUDIT_DEFAULT_GATEWAY_CHART_SECRET}" -n "${AUDIT_DEFAULT_GATEWAY_NS}" \
+            -o jsonpath='{.data.fingerprint-key}' 2>/dev/null | base64 -d 2>/dev/null || true)"
+    fi
+    if [[ -z "${key}" ]]; then
+        key="$(openssl rand -hex 32)" || return 1
+    fi
+    for ns in "${AMP_NS}" "${AUDIT_DEFAULT_GATEWAY_NS}"; do
+        kubectl create namespace "${ns}" --dry-run=client -o yaml | kubectl apply -f - >/dev/null || return 1
+        printf '%s' "${key}" | kubectl create secret generic "${AUDIT_FINGERPRINT_SECRET}" -n "${ns}" \
+            --from-file=fingerprint-key=/dev/stdin \
+            --dry-run=client -o yaml | kubectl apply -f - >/dev/null || return 1
+    done
+    AMP_HELM_ARGS+=(
+        --set agentManagerService.config.auditQuery.fingerprintKeySecret.name="${AUDIT_FINGERPRINT_SECRET}"
+    )
+    GATEWAY_HELM_ARGS+=(
+        --set audit.trafficLogging.fingerprintKeySecret.name="${AUDIT_FINGERPRINT_SECRET}"
+    )
+}
+
+# enable_audit_log_collection switches the logs module's Fluent Bit to the
+# amp-fluent-bit configuration. Run it after the observability extension is
+# installed: the ConfigMap must exist before the DaemonSet mounts it, and the
+# extension's setup Job must have created the amp-audit index template before
+# the first audit record is shipped.
+enable_audit_log_collection() {
+    if ! kubectl get configmap "${AUDIT_FLUENT_BIT_CONFIGMAP}" -n "${OBSERVABILITY_NS}" &>/dev/null; then
+        echo "ConfigMap ${AUDIT_FLUENT_BIT_CONFIGMAP} not found in ${OBSERVABILITY_NS}"
+        return 1
+    fi
+    helm upgrade observability-logs-opensearch \
+        oci://ghcr.io/openchoreo/helm-charts/observability-logs-opensearch \
+        --namespace "${OBSERVABILITY_NS}" \
+        --version "${OBSERVABILITY_LOGS_OPENSEARCH_VERSION}" \
+        --reuse-values \
+        --set fluent-bit.existingConfigMap="${AUDIT_FLUENT_BIT_CONFIGMAP}" \
+        --timeout 10m || return 1
+    # The chart's checksum/config annotation does not cover an external
+    # ConfigMap, so the pods only pick it up on a restart.
+    kubectl rollout restart daemonset/fluent-bit -n "${OBSERVABILITY_NS}" || return 1
+    kubectl rollout status daemonset/fluent-bit -n "${OBSERVABILITY_NS}" --timeout="${TIMEOUT_DEPLOYMENT}s"
+}
+
 # Install Observability Extension
 install_observability_extension() {
     local chart_ref="oci://${HELM_CHART_REGISTRY}/${OBSERVABILITY_CHART_NAME}"
@@ -520,7 +655,7 @@ install_gateway_extension() {
     local idp_skip_tls_verify="${IDP_SKIP_TLS_VERIFY:-true}"
     # Per-org-env namespace isolation: the default env's gateway stack lives in
     # its own "<org>-<env>" namespace, mirroring add-environment.sh.
-    local gateway_namespace="default-default"
+    local gateway_namespace="${AUDIT_DEFAULT_GATEWAY_NS}"
     local otel_restapi="${release_name}-otel-restapi"
     # gateway-operator's own child Helm release inserts a "-gw-" infix between
     # the APIGateway release name and each of its component names 

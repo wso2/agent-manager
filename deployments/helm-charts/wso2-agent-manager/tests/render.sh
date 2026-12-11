@@ -553,6 +553,71 @@ CM_TEMPLATE=$CONSOLE_CM assert_cm "console.config.registry wins over global.ampI
 CM_TEMPLATE=$CONSOLE_CM assert_cm "the console gets the installed chart version" CHART_VERSION \
   "$(awk '/^version:/ {print $2; exit}' "$CHART_DIR/Chart.yaml")"
 
+# --- Audit query API -----------------------------------------------------------
+# Off by default: a release without the logs module must not need its Secret.
+assert_cm "the audit query API is off by default" AUDIT_QUERY_ENABLED "false"
+assert_cm "the audit query API can be turned on" AUDIT_QUERY_ENABLED "true" \
+  --set agentManagerService.config.auditQuery.enabled=true
+assert_cm "the audit index pattern defaults to amp-audit-*" AUDIT_INDEX_PATTERN "amp-audit-*"
+CM_TEMPLATE=$CONSOLE_CM assert_cm "the Audit Logs page is hidden by default" FEATURE_FLAG_ENABLE_AUDIT_LOGS "false"
+CM_TEMPLATE=$CONSOLE_CM assert_cm "the Audit Logs page can be shown" FEATURE_FLAG_ENABLE_AUDIT_LOGS "true" \
+  --set console.config.featureFlags.enableAuditLogs=true
+
+# The OpenSearch credentials come from a Secret, never a literal, and only when
+# the API is on.
+# pipefail would fail the pipe on the expected render error; report output only.
+audit_render() { helm template test-release "$CHART_DIR" --show-only "$API_TMPL" "$@" 2>&1 || true; }
+if audit_render | grep -q AUDIT_OPENSEARCH_PASSWORD; then
+  printf 'FAIL - audit credentials are wired while the API is off\n'; FAILURES=$((FAILURES + 1))
+else
+  printf 'ok   - audit credentials are not wired while the API is off\n'
+fi
+if audit_render --set agentManagerService.config.auditQuery.enabled=true |
+  awk '/name: AUDIT_OPENSEARCH_PASSWORD/ {f=1} f && /secretKeyRef/ {ok=1} f && /name: amp-audit-opensearch-reader/ && ok {print "yes"; exit}' | grep -q yes; then
+  printf 'ok   - the audit password comes from the reader Secret\n'
+else
+  printf 'FAIL - the audit password does not come from the reader Secret\n'; FAILURES=$((FAILURES + 1))
+fi
+if audit_render --set agentManagerService.config.auditQuery.enabled=true \
+  --set agentManagerService.config.auditQuery.existingSecret= | grep -q "existingSecret is required"; then
+  printf 'ok   - enabling the audit query API without a Secret fails the render\n'
+else
+  printf 'FAIL - enabling the audit query API without a Secret rendered\n'; FAILURES=$((FAILURES + 1))
+fi
+
+assert_cm "audit searches are rate limited per org by default" AUDIT_QUERY_RATE_LIMIT_PER_MINUTE "60"
+assert_cm "the audit rate limit can be turned off" AUDIT_QUERY_RATE_LIMIT_PER_MINUTE "0" \
+  --set agentManagerService.config.auditQuery.rateLimitPerMinute=0
+
+# TLS to OpenSearch is verified unless an operator opts out; a CA bundle keeps
+# verification on and is mounted read-only.
+assert_cm "TLS verification of OpenSearch is on by default" AUDIT_OPENSEARCH_INSECURE_SKIP_VERIFY "false" \
+  --set agentManagerService.config.auditQuery.enabled=true
+assert_cm "a CA Secret sets the CA file" AUDIT_OPENSEARCH_CA_FILE "/etc/amp-audit-opensearch-ca/ca.crt" \
+  --set agentManagerService.config.auditQuery.enabled=true --set agentManagerService.config.auditQuery.ca.secretName=os-ca
+assert_cm "a CA ConfigMap with a custom key sets the CA file" AUDIT_OPENSEARCH_CA_FILE "/etc/amp-audit-opensearch-ca/root.pem" \
+  --set agentManagerService.config.auditQuery.enabled=true --set agentManagerService.config.auditQuery.ca.configMapName=os-ca \
+  --set agentManagerService.config.auditQuery.ca.key=root.pem
+assert_cm "no CA means no CA file" AUDIT_OPENSEARCH_CA_FILE "" \
+  --set agentManagerService.config.auditQuery.enabled=true
+if audit_render --set agentManagerService.config.auditQuery.enabled=true --set agentManagerService.config.auditQuery.ca.secretName=os-ca |
+  awk '/- name: audit-opensearch-ca/ {f=1} f && /secretName: os-ca/ {print "yes"; exit}' | grep -q yes; then
+  printf 'ok   - the CA Secret is mounted\n'
+else
+  printf 'FAIL - the CA Secret is not mounted\n'; FAILURES=$((FAILURES + 1))
+fi
+if audit_render --set agentManagerService.config.auditQuery.enabled=true --set agentManagerService.config.auditQuery.ca.secretName=os-ca \
+  --set agentManagerService.config.auditQuery.insecureSkipVerify=true | grep -q "mutually exclusive"; then
+  printf 'ok   - a CA with skip-verify fails the render\n'
+else
+  printf 'FAIL - a CA with skip-verify rendered\n'; FAILURES=$((FAILURES + 1))
+fi
+if audit_render | grep -q audit-opensearch-ca; then
+  printf 'FAIL - a CA volume is rendered while the API is off\n'; FAILURES=$((FAILURES + 1))
+else
+  printf 'ok   - no CA volume while the API is off\n'
+fi
+
 # Events require explicit opt-in; quick start uses embedded mode with one replica.
 assert_cm "events are disabled by default" EVENTS_MODE "off"
 assert_cm "a NATS URL alone does not enable events" EVENTS_MODE "off" \
@@ -691,7 +756,9 @@ assert_rendered "the Thunder sync Job renders by default" yes "  name: amp-thund
 assert_rendered "the Thunder sync Job runs after install and upgrade" yes \
   '    "helm.sh/hook": post-install,post-upgrade'
 assert_rendered "a new Thunder sync Job replaces the last one" yes \
-  '    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded'
+  '    "helm.sh/hook-delete-policy": before-hook-creation'
+# Kept long enough for the log pipeline to read the Job's audit record.
+assert_rendered "a finished Thunder sync Job is kept for a while" yes "  ttlSecondsAfterFinished: 600"
 assert_rendered "the Thunder sync Job runs the sync mode" yes "            - -thunder-sync"
 assert_rendered "the Thunder sync Job retries a few times" yes "  backoffLimit: 3"
 assert_rendered "the Thunder sync Job's deadline covers every retry" yes "  activeDeadlineSeconds: 285"
@@ -721,6 +788,11 @@ assert_secret_ref "the scan client secret reaches the sync" "$SYNC_TMPL" \
   AMP_SHADOW_RUNNER_CLIENT_SECRET key "AMP_SHADOW_SCAN_CLIENT_SECRET"
 assert_secret_ref "the sync runs without the scan client secret" "$SYNC_TMPL" \
   AMP_SHADOW_RUNNER_CLIENT_SECRET optional "true"
+
+# The Thunder sync Job writes one audit record of what it changed.
+assert_rendered "the sync Job writes its audit record" yes "            - name: AUDIT_ENABLED"
+assert_rendered "no sync Job, no sync audit setting" no "            - name: AUDIT_ENABLED" \
+  --set thunderSync.enabled=false
 
 if ((FAILURES > 0)); then
   printf '\n%d assertion(s) failed\n' "$FAILURES"

@@ -251,3 +251,30 @@ func TestDetailKeysAreCapped(t *testing.T) {
 		t.Errorf("details grew past the cap: %d keys", len(e.Details))
 	}
 }
+
+// A platform event id is long enough for the high-entropy mask, and is the key
+// that ties a delivery or alert record to its event: an exact event id is kept.
+// Any other value in an event-id field is scrubbed as usual.
+func TestEventIDDetailsKeepTheEventID(t *testing.T) {
+	const u1, u2 = "1b4e28ba-2fa1-11d2-883f-0016d3cca427", "6f1c3a52-0d7e-4d7b-9a51-2c4e1f0b7a10"
+	for _, id := range []string{
+		"evt_" + u1,
+		"evt_monrun_" + u1,
+		"evt_monstart_" + u1 + "_29481234",
+		"evt_monrun_" + u1 + ":" + u2 + ":score_breached",
+	} {
+		for _, action := range []Action{ActionSystemEventDelivery, ActionSystemMonitorAlertFired} {
+			e := Event{Action: action, Details: map[string]any{"eventId": id}}
+			redact(&e)
+			if e.Details["eventId"] != id {
+				t.Errorf("%s: eventId %q became %v", action, id, e.Details["eventId"])
+			}
+		}
+	}
+	secretish := "evt_" + strings.Repeat("A1b2", 12)
+	e := Event{Action: ActionSystemEventDelivery, Details: map[string]any{"eventId": secretish}}
+	redact(&e)
+	if e.Details["eventId"] == secretish {
+		t.Error("a value that is not an event id is still scrubbed")
+	}
+}

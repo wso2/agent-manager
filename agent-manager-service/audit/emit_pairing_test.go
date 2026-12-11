@@ -123,7 +123,7 @@ func countAttemptCalls(body *ast.BlockStmt) (begins, completes int, guardedOnly 
 			}
 			switch fun := call.Fun.(type) {
 			case *ast.SelectorExpr:
-				if fun.Sel.Name == "Begin" && isAuditPkg(fun.X) {
+				if (fun.Sel.Name == "Begin" || fun.Sel.Name == "BeginCreate") && isAuditPkg(fun.X) {
 					begins++
 				}
 				if fun.Sel.Name == "Complete" {

@@ -89,6 +89,30 @@ func TestMutatingToolsHaveGrowthAnalytics(t *testing.T) {
 	}
 }
 
+// A tool's read-only hint and its audit action must agree: withToolAudit
+// skips read actions, so a tool that changes state but is registered with a
+// read action would leave no audit record, and a read-only tool with a
+// mutating action would write records for reads.
+func TestToolReadOnlyHintMatchesAuditAction(t *testing.T) {
+	clientSession, _ := setupTestServer(t)
+	toolsResult, err := clientSession.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("ListTools failed: %v", err)
+	}
+	reg := registerMockToolsets()
+	for _, tool := range toolsResult.Tools {
+		action, ok := reg.actions[tool.Name]
+		if !ok {
+			t.Errorf("tool %q has no audit action", tool.Name)
+			continue
+		}
+		readOnly := tool.Annotations != nil && tool.Annotations.ReadOnlyHint
+		if readOnly != (action.Class() == audit.ClassRead) {
+			t.Errorf("tool %q: readOnlyHint %t but audit action %s has class %s", tool.Name, readOnly, action, action.Class())
+		}
+	}
+}
+
 // Verify the metadata the tools actually submit, including the deployment
 // actions computed at runtime.
 func TestToolTelemetryMatchesTaxonomy(t *testing.T) {

@@ -86,6 +86,7 @@ type AppParams struct {
 	EventsController                 controllers.EventsController
 	ShadowAgentController            controllers.ShadowAgentController
 	MonitorAlertController           controllers.MonitorAlertController
+	AuditController                  controllers.AuditController
 	MonitorScheduler                 services.MonitorSchedulerService
 	AgentThunderReconciler           services.AgentThunderReconcilerService
 	A2ACardReconciler                services.A2ACardReconcilerService

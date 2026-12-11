@@ -271,7 +271,7 @@ func (s *eventDestinationService) Create(
 		Projects:        in.Projects,
 		CreatedBy:       audit.BuildEvent(ctx, audit.ActionEventDestinationCreate).ActorID,
 	}
-	attempt, err := audit.Begin(ctx, audit.ActionEventDestinationCreate, s.auditOpts(ouID, d, driver)...)
+	attempt, err := audit.BeginCreate(ctx, audit.ActionEventDestinationCreate, s.auditOpts(ouID, d, driver)...)
 	if err != nil {
 		return nil, "", err
 	}
@@ -427,6 +427,15 @@ func (s *eventDestinationService) Test(ctx context.Context, ouID string, id uuid
 		return nil, fmt.Errorf("failed to encode test event: %w", err)
 	}
 	res := driver.Deliver(ctx, dest, eventdestinations.Message{ID: evt.ID, Type: evt.Type, Body: body})
+	// The test reached out to the destination. Its reply and error text stay
+	// out of the record.
+	opts := append(s.auditOpts(ouID, d, driver),
+		audit.Detail("delivered", res.Err == nil),
+		audit.Detail("statusCode", res.StatusCode))
+	if res.Err != nil {
+		opts = append(opts, audit.OutcomeOpt(audit.OutcomeFailure))
+	}
+	audit.Record(ctx, audit.ActionEventDestinationTest, opts...)
 	out := &DestinationTestResult{Delivered: res.Err == nil, StatusCode: res.StatusCode}
 	if res.Err != nil {
 		out.Error = res.Err.Error()

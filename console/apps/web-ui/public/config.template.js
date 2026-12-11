@@ -98,6 +98,7 @@ window.__RUNTIME_CONFIG__ = {
     externallyManagedEnv: '$FEATURE_FLAG_EXTERNALLY_MANAGED_ENV' === 'true',
     externallyManagedGateway: '$FEATURE_FLAG_EXTERNALLY_MANAGED_GATEWAY' === 'true',
     externallyManagedPipeline: '$FEATURE_FLAG_EXTERNALLY_MANAGED_PIPELINE' === 'true',
+    enableAuditLogs: '$FEATURE_FLAG_ENABLE_AUDIT_LOGS' === 'true',
   },
   maxRequestBodyBytes: '$MAX_REQUEST_BODY_BYTES',
   fileMountMaxFileBytes: '$FILE_MOUNT_MAX_FILE_BYTES',

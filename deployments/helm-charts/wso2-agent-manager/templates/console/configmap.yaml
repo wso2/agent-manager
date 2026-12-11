@@ -77,4 +77,5 @@ data:
   FEATURE_FLAG_EXTERNALLY_MANAGED_ENV: {{ dig "featureFlags" "externallyManagedEnv" false .Values.console.config | quote }}
   FEATURE_FLAG_EXTERNALLY_MANAGED_GATEWAY: {{ dig "featureFlags" "externallyManagedGateway" false .Values.console.config | quote }}
   FEATURE_FLAG_EXTERNALLY_MANAGED_PIPELINE: {{ dig "featureFlags" "externallyManagedPipeline" false .Values.console.config | quote }}
+  FEATURE_FLAG_ENABLE_AUDIT_LOGS: {{ dig "featureFlags" "enableAuditLogs" false .Values.console.config | quote }}
 {{- end }}

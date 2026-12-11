@@ -27,7 +27,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
+	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories/repomocks"
@@ -121,4 +123,31 @@ func TestUpdateMCPProxyScope_OmittedToolsKeepsBindings(t *testing.T) {
 	require.NotNil(t, persisted)
 	assert.Equal(t, []string{"ask_question"}, persisted.Tools)
 	assert.Equal(t, "write access", persisted.Description)
+}
+
+// A created scope's response has no id or name the audit envelope can read, so
+// the handler names it: by its action, the key of its update and delete
+// routes, and its token scope string.
+func TestCreateMCPProxyScope_NamesTheScopeForTheAuditRecord(t *testing.T) {
+	scopeRepo := &repomocks.MCPProxyScopeRepositoryMock{
+		GetFunc: func(context.Context, uuid.UUID, string) (*models.MCPProxyScope, error) {
+			return nil, gorm.ErrRecordNotFound
+		},
+		CreateFunc: func(context.Context, *models.MCPProxyScope) error { return nil },
+	}
+	ctrl := scopeUpdateTestController(scopeRepo)
+	req := httptest.NewRequest(http.MethodPost, "/orgs/default/mcp-proxies/t4-deepwiki/scopes",
+		strings.NewReader(`{"action":"read-only"}`))
+	req.SetPathValue(utils.PathParamOrgName, "default")
+	req.SetPathValue(utils.PathParamProxyId, "t4-deepwiki")
+	ctx, _ := audit.NewRequestScope(middleware.WithResolvedOrg(req.Context(), middleware.ResolvedOrg{OUID: "ou-org"}))
+
+	w := httptest.NewRecorder()
+	ctrl.CreateMCPProxyScope(w, req.WithContext(ctx))
+
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	e := audit.BuildEvent(ctx, "scope:create")
+	assert.Equal(t, "scope", e.ResourceType)
+	assert.Equal(t, "read-only", e.ResourceID)
+	assert.Equal(t, "t4-deepwiki:read-only", e.ResourceName)
 }

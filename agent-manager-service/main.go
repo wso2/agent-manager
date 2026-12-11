@@ -32,11 +32,13 @@ import (
 	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/app"
+	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	ocauth "github.com/wso2/agent-manager/agent-manager-service/clients/openchoreosvc/auth"
 	"github.com/wso2/agent-manager/agent-manager-service/clients/secretmanagersvc/providers/openchoreo"
 	"github.com/wso2/agent-manager/agent-manager-service/clients/thundersvc"
 	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
+	"github.com/wso2/agent-manager/agent-manager-service/wiring"
 )
 
 func main() {
@@ -135,6 +137,7 @@ func runThunderSync(cfg *config.Config) error {
 	for _, a := range added {
 		slog.Info("Thunder sync: added " + a)
 	}
+	recordThunderSync(wiring.ProvideAuditRecorder(*cfg, slog.Default()), added, err)
 	if err != nil {
 		return fmt.Errorf("thunder sync failed: %w", err)
 	}
@@ -142,6 +145,33 @@ func runThunderSync(cfg *config.Config) error {
 		slog.Info("Thunder sync: nothing to change")
 	}
 	return nil
+}
+
+// recordThunderSync writes the sync's audit record and flushes it before the
+// Job exits: what it added to the platform's ThunderID (names only, as the
+// sync reports them; never a secret), or that it failed. The changes are
+// made in the organization unit the Agent Manager bootstrap set up, so the
+// record belongs to that organization.
+func recordThunderSync(recorder audit.Recorder, added []string, syncErr error) {
+	ctx := audit.WithRecorder(context.Background(), recorder)
+	opts := []audit.Option{
+		audit.Org(thundersvc.PlatformSyncOUID),
+		audit.Actor(audit.ActorSystem, "system:thunder-sync", ""),
+		audit.SurfaceOpt(audit.SurfaceSystem),
+		audit.Detail("changes", append([]string{}, added...)),
+		audit.Detail("changed", len(added)),
+	}
+	if syncErr != nil {
+		opts = append(opts, audit.OutcomeOpt(audit.OutcomeFailure))
+	}
+	if err := audit.RecordSync(ctx, audit.ActionSystemThunderSync, opts...); err != nil {
+		slog.Error("Thunder sync: could not write the audit record", "error", err)
+	}
+	closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := recorder.Close(closeCtx); err != nil {
+		slog.Error("Thunder sync: could not flush the audit trail", "error", err)
+	}
 }
 
 // healthProbeIPs returns loopback literals for the configured listener. A

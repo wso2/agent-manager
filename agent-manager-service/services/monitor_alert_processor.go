@@ -22,6 +22,9 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/google/uuid"
+
+	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/events"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
@@ -120,16 +123,40 @@ func (n *monitorAlertProcessor) handleEvent(ctx context.Context, msg events.Mess
 		if w.OUID != run.OrgID {
 			continue
 		}
+		var fired *alertOutcome
+		queued := 0
 		err := n.repo.WithAlert(ctx, w.ID, func(current *models.MonitorAlert, txRepo repositories.MonitorAlertRepository) error {
+			fired, queued = nil, 0
 			if current.OUID != run.OrgID {
 				return nil
 			}
 			outcome := evaluateAlert(current, run)
+			// Counted under the alert's lock, before and after: a redelivered
+			// run event re-evaluates the alert, but QueueAlerts queues each
+			// delivery once, so only deliveries new to this pass are a firing.
+			before := 0
+			if len(outcome.Notifications) > 0 {
+				var err error
+				if before, err = alertDeliveryCount(ctx, txRepo, e.ID, current.ID); err != nil {
+					return err
+				}
+			}
 			if err := txRepo.QueueAlerts(ctx, current, outcome.Notifications, e); err != nil {
 				return err
 			}
 			if outcome.Evaluated {
-				return txRepo.UpdateAlertBreached(ctx, current.ID, outcome.Breached, run.Time)
+				if err := txRepo.UpdateAlertBreached(ctx, current.ID, outcome.Breached, run.Time); err != nil {
+					return err
+				}
+			}
+			if len(outcome.Notifications) > 0 {
+				after, err := alertDeliveryCount(ctx, txRepo, e.ID, current.ID)
+				if err != nil {
+					return err
+				}
+				if after > before {
+					fired, queued = &outcome, after-before
+				}
 			}
 			return nil
 		})
@@ -137,6 +164,9 @@ func (n *monitorAlertProcessor) handleEvent(ctx context.Context, msg events.Mess
 			log.Error("Failed to evaluate monitor alert; will retry", "alertId", w.ID, "error", err)
 			n.retry(msg, log)
 			return
+		}
+		if fired != nil {
+			recordMonitorAlertFired(ctx, w, run, fired, queued)
 		}
 	}
 	deliveries, err := n.repo.AlertDeliveries(ctx, e.ID)
@@ -159,6 +189,57 @@ func (n *monitorAlertProcessor) handleEvent(ctx context.Context, msg events.Mess
 		}
 	}
 	_ = msg.Ack()
+}
+
+// systemActorMonitorAlerts is the audit actor of monitor alerting.
+const systemActorMonitorAlerts = "system:monitor-alerts"
+
+// alertDeliveryCount is the number of deliveries queued for one alert from one
+// run event.
+func alertDeliveryCount(ctx context.Context, repo repositories.MonitorAlertRepository, sourceEventID string, alertID uuid.UUID) (int, error) {
+	deliveries, err := repo.AlertDeliveries(ctx, sourceEventID)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for i := range deliveries {
+		if id := deliveries[i].MonitorAlertID; id != nil && *id == alertID {
+			n++
+		}
+	}
+	return n, nil
+}
+
+// recordMonitorAlertFired records an alert a monitor run triggered, after its
+// new deliveries were committed to the queue: queued is how many (one per
+// notification and destination). Each delivery is then recorded by the event
+// dispatcher (system:event-delivery). A redelivered run event queues nothing
+// new and records nothing.
+func recordMonitorAlertFired(ctx context.Context, w *models.MonitorAlert, run monitorRunEvent, outcome *alertOutcome, queued int) {
+	opts := []audit.Option{
+		audit.Org(run.OrgID),
+		audit.Resource(audit.ResourceMonitorAlert, w.ID.String()),
+		audit.Actor(audit.ActorSystem, systemActorMonitorAlerts, ""),
+		audit.SurfaceOpt(audit.SurfaceSystem),
+		audit.Detail("alertId", w.ID.String()),
+		audit.Detail("monitorId", run.MonitorID.String()),
+		audit.Detail("monitorName", run.Monitor.Name),
+		audit.Detail("eventId", run.EventID),
+		audit.Detail("notifications", len(outcome.Notifications)),
+		audit.Detail("deliveries", queued),
+		audit.Detail("breachedThresholds", append([]string{}, outcome.Breached...)),
+		audit.Detail("runFailed", run.Failed),
+	}
+	if run.Project != "" {
+		opts = append(opts, audit.Project(run.Project))
+	}
+	if run.Agent != "" {
+		opts = append(opts, audit.Detail("agentName", run.Agent))
+	}
+	if run.Environment != "" {
+		opts = append(opts, audit.Environment(run.Environment))
+	}
+	audit.Record(ctx, audit.ActionSystemMonitorAlertFired, opts...)
 }
 
 // retry hands msg back for another evaluation, waiting longer each time as

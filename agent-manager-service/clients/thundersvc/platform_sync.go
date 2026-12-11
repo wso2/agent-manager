@@ -39,6 +39,9 @@ const (
 	// syncDefaultOUID is Thunder's built-in default organization unit, the
 	// ouId every bootstrap application document sets.
 	syncDefaultOUID = "01900000-0000-7000-8000-000000000001"
+	// PlatformSyncOUID is the organization unit the sync changes are made in:
+	// the one the Agent Manager bootstrap created (syncDefaultOUID).
+	PlatformSyncOUID = syncDefaultOUID
 	// syncAnchorResourceHandle is the top-level resource every AMP resource
 	// sits under (60-amp-resource-server.yaml).
 	syncAnchorResourceHandle = "amp"
@@ -86,6 +89,16 @@ var syncResources = []syncResource{
 		},
 	},
 	{
+		// As the bootstrap declares it (amp-thunder-bootstrap.yaml): separate
+		// from observability:log-read, so reading the audit trail is granted
+		// on its own.
+		Name: "Audit", Handle: "audit",
+		Description: "Organization audit trail",
+		Actions: []syncAction{
+			{"Read", "read", "Read the organization audit trail"},
+		},
+	},
+	{
 		Name: "Events", Handle: "events",
 		Description: "Event destinations, organization event subscriptions and the delivery log",
 		Actions: []syncAction{
@@ -104,6 +117,7 @@ var syncScopes = []string{
 	"amp:agent-registry:read",
 	"amp:events:read",
 	"amp:events:manage",
+	"amp:audit:read",
 }
 
 // syncApp is a bootstrap application that requests the AMP scopes. It is
