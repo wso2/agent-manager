@@ -93,7 +93,7 @@ function MetricTile({
             {label}
           </Typography>
           {loading ? (
-            <LoadingBox label="Loading cost" height={36} />
+            <LoadingBox label="Loading cost" height={36} size={24} />
           ) : (
             <Typography
               variant="h5"

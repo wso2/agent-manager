@@ -16,29 +16,39 @@
  * under the License.
  */
 
-import { Skeleton, Stack } from "@wso2/oxygen-ui";
+import { Box, CircularProgress } from "@wso2/oxygen-ui";
 
-/** The rows a list shows while it loads, as the console's other lists show placeholder rows. */
+/** The rows a list shows while it loads; the spinner takes the room they would. */
 export const LIST_ROWS = [52, 52, 52, 52, 52, 52];
 
+/** The space between the blocks of a page, in px (the console's spacing of 2). */
+const BLOCK_GAP = 16;
+
 /**
- * A grey placeholder where something is loading, as tall as what it replaces so the layout
- * does not jump (a skeleton, as the console's other pages use, not a spinner). Several heights
- * stack into one placeholder, announced once.
+ * A centred spinner as tall as what it replaces, so the layout does not jump. Several
+ * heights are the blocks of one page: the spinner takes their total height, once.
  */
 export function LoadingBox({
   label,
   height,
+  size,
 }: {
   label: string;
   height: number | number[];
+  size?: number;
 }) {
   const heights = Array.isArray(height) ? height : [height];
+  const total = heights.reduce((sum, h) => sum + h, 0) + BLOCK_GAP * (heights.length - 1);
   return (
-    <Stack spacing={2} role="status" aria-label={label} aria-busy="true">
-      {heights.map((h, i) => (
-        <Skeleton key={i} variant="rounded" height={h} />
-      ))}
-    </Stack>
+    <Box
+      sx={{
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        height: total,
+      }}
+    >
+      <CircularProgress aria-label={label} size={size} />
+    </Box>
   );
 }
