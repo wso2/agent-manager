@@ -319,3 +319,88 @@ func TestModelConfigRemovedDescriptionIsCleared(t *testing.T) {
 		t.Fatalf("spec = %v", spec)
 	}
 }
+
+func setDoc(kind string, names any) apply.Doc {
+	return apply.Doc{Kind: kind, Name: "triage-bot", Owner: "triage-bot", Project: "triage",
+		Body: map[string]any{"spec": map[string]any{"names": names}}}
+}
+
+func TestModelConfigSetDeletesUnlisted(t *testing.T) {
+	c, s := newServer(t, map[string]route{
+		"GET /agents/triage-bot/model-configs": {status: 200, body: cfgList(
+			cfgItem("keep", cfgUID, map[string]any{}, nil),
+			cfgItem("old-llm", "22222222-2222-2222-2222-222222222222", map[string]any{}, nil))},
+		"DELETE /agents/triage-bot/model-configs/22222222-2222-2222-2222-222222222222": {status: 204},
+	})
+	h := NewModelConfigSet(c)
+	d := setDoc(apply.KindAgentModelConfigSet, []string{"keep"})
+	ch, err := h.Plan(context.Background(), d, false)
+	if err != nil || ch.Action != apply.Updated || !reflect.DeepEqual(ch.Fields, []string{"delete old-llm"}) {
+		t.Fatalf("plan = %+v, %v", ch, err)
+	}
+	if s.count("DELETE /agents/triage-bot/model-configs/22222222-2222-2222-2222-222222222222") != 0 {
+		t.Fatal("plan deleted")
+	}
+	if _, err := h.Apply(context.Background(), d, ch); err != nil {
+		t.Fatal(err)
+	}
+	if s.count("DELETE /agents/triage-bot/model-configs/22222222-2222-2222-2222-222222222222") != 1 ||
+		s.count("DELETE /agents/triage-bot/model-configs/"+cfgUID) != 0 {
+		t.Fatal("wrong deletes")
+	}
+	// []any names are accepted too.
+	ch, err = h.Plan(context.Background(), setDoc(apply.KindAgentModelConfigSet, []any{"keep", "old-llm"}), false)
+	if err != nil || ch.Action != apply.Unchanged {
+		t.Fatalf("plan = %+v, %v", ch, err)
+	}
+	act, err := h.Delete(context.Background(), d, false)
+	if err != nil || act != apply.Kept {
+		t.Fatalf("delete = %v, %v", act, err)
+	}
+	st, err := h.Settle(context.Background(), d)
+	if err != nil || !st.Done {
+		t.Fatalf("settle = %+v, %v", st, err)
+	}
+}
+
+func TestModelConfigSetUnchanged(t *testing.T) {
+	c, _ := newServer(t, map[string]route{
+		"GET /agents/triage-bot/model-configs": {status: 200, body: cfgList(cfgItem("a", cfgUID, map[string]any{}, nil))},
+	})
+	ch, err := NewModelConfigSet(c).Plan(context.Background(), setDoc(apply.KindAgentModelConfigSet, []string{"a", "b"}), true)
+	if err != nil || ch.Action != apply.Unchanged {
+		t.Fatalf("plan = %+v, %v", ch, err)
+	}
+}
+
+func TestModelConfigSetAgentMissing(t *testing.T) {
+	c, _ := newServer(t, map[string]route{
+		"GET /agents/triage-bot/model-configs": {status: 404, body: map[string]any{"message": "agent not found"}},
+	})
+	ch, err := NewModelConfigSet(c).Plan(context.Background(), setDoc(apply.KindAgentModelConfigSet, []string{}), false)
+	if err != nil || ch.Action != apply.Unchanged {
+		t.Fatalf("plan = %+v, %v", ch, err)
+	}
+}
+
+func TestMcpConfigSetUsesMcpRoutes(t *testing.T) {
+	c, s := newServer(t, map[string]route{
+		"GET /agents/triage-bot/mcp-configs":              {status: 200, body: cfgList(cfgItem("gone", cfgUID, map[string]any{}, nil))},
+		"DELETE /agents/triage-bot/mcp-configs/" + cfgUID: {status: 204},
+	})
+	h := NewMcpConfigSet(c)
+	if h.Kind() != apply.KindAgentMcpConfigSet {
+		t.Fatalf("kind = %s", h.Kind())
+	}
+	d := setDoc(apply.KindAgentMcpConfigSet, []string{})
+	ch, err := h.Plan(context.Background(), d, false)
+	if err != nil || ch.Action != apply.Updated {
+		t.Fatalf("plan = %+v, %v", ch, err)
+	}
+	if _, err := h.Apply(context.Background(), d, ch); err != nil {
+		t.Fatal(err)
+	}
+	if s.count("DELETE /agents/triage-bot/mcp-configs/"+cfgUID) != 1 {
+		t.Fatal("not deleted")
+	}
+}

@@ -108,8 +108,11 @@ func expandAgent(d Doc) ([]Doc, error) {
 		if !ok {
 			continue
 		}
+		if raw == nil {
+			return nil, fmt.Errorf("%s: Agent %q: spec.extensions.%s.%s is empty (null); write [] to remove every config, or leave the key out", d.File, d.Name, ExtensionKey, list.key)
+		}
 		items, ok := raw.([]any)
-		if !ok && raw != nil {
+		if !ok {
 			return nil, fmt.Errorf("%s: Agent %q: %s must be a list", d.File, d.Name, list.key)
 		}
 		names := []string{}

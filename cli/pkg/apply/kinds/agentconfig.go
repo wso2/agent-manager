@@ -18,7 +18,9 @@ package kinds
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"sort"
 	"strings"
 
@@ -280,6 +282,21 @@ func (h *configHandler) Settle(ctx context.Context, d apply.Doc) (apply.Settled,
 	return apply.Settled{Done: true}, nil
 }
 
+// listNotFound marks a list failure caused by a 404, which for the agent's
+// config routes means the agent does not exist.
+type listNotFound struct{ err error }
+
+func (e listNotFound) Error() string { return e.err.Error() }
+func (e listNotFound) Unwrap() error { return e.err }
+
+func listErr[E amsvc.ErrorResponse](resp *http.Response, detail *E) error {
+	err := serverErr(resp, detail)
+	if isNotFound(resp) {
+		return listNotFound{err}
+	}
+	return err
+}
+
 func derefStr(s *string) string {
 	if s == nil {
 		return ""
@@ -325,7 +342,7 @@ func modelConfigOps() configOps {
 				return nil, err
 			}
 			if resp.JSON200 == nil {
-				return nil, serverErr(resp.HTTPResponse, firstErr(resp.JSON500))
+				return nil, listErr(resp.HTTPResponse, firstErr(resp.JSON500))
 			}
 			out := make([]configItem, 0, len(resp.JSON200.List))
 			for _, doc := range resp.JSON200.List {
@@ -424,7 +441,7 @@ func mcpConfigOps() configOps {
 				return nil, err
 			}
 			if resp.JSON200 == nil {
-				return nil, serverErr(resp.HTTPResponse, firstErr(resp.JSON500))
+				return nil, listErr(resp.HTTPResponse, firstErr(resp.JSON500))
 			}
 			out := make([]configItem, 0, len(resp.JSON200.List))
 			for _, doc := range resp.JSON200.List {
@@ -515,4 +532,125 @@ func mcpConfigOps() configOps {
 			return gatewaysOf(resp.JSON200.Status), true, nil
 		},
 	}
+}
+
+// configSetHandler applies AgentModelConfigSet and AgentMcpConfigSet, the
+// documents an Agent document's modelConfigs / mcpConfigs list expands into.
+// The list is the agent's full set of configs, so every server config whose
+// name is not in it is deleted. Creating and updating the listed configs is
+// the config documents' job.
+type configSetHandler struct {
+	kind string
+	cfg  *configHandler
+}
+
+// NewModelConfigSet returns the handler for AgentModelConfigSet documents.
+func NewModelConfigSet(c *amsvc.ClientWithResponses) apply.Handler {
+	return &configSetHandler{kind: apply.KindAgentModelConfigSet, cfg: &configHandler{c: c, ops: modelConfigOps()}}
+}
+
+// NewMcpConfigSet returns the handler for AgentMcpConfigSet documents.
+func NewMcpConfigSet(c *amsvc.ClientWithResponses) apply.Handler {
+	return &configSetHandler{kind: apply.KindAgentMcpConfigSet, cfg: &configHandler{c: c, ops: mcpConfigOps()}}
+}
+
+func (h *configSetHandler) Kind() string { return h.kind }
+
+// listed returns the names the document keeps.
+func (h *configSetHandler) listed(d apply.Doc) (map[string]bool, error) {
+	var raw any
+	if spec, ok := d.Body["spec"].(map[string]any); ok {
+		raw = spec["names"]
+	}
+	keep := map[string]bool{}
+	switch t := raw.(type) {
+	case []string:
+		for _, n := range t {
+			keep[n] = true
+		}
+	case []any:
+		for _, n := range t {
+			s, ok := n.(string)
+			if !ok {
+				return nil, fmt.Errorf("%s %q: spec.names must be a list of strings", h.kind, d.Name)
+			}
+			keep[s] = true
+		}
+	case nil:
+	default:
+		return nil, fmt.Errorf("%s %q: spec.names must be a list of strings", h.kind, d.Name)
+	}
+	return keep, nil
+}
+
+// stale lists the agent's configs that are not in the document, in name order.
+// A missing agent has no configs.
+func (h *configSetHandler) stale(ctx context.Context, d apply.Doc) ([]configItem, error) {
+	keep, err := h.listed(d)
+	if err != nil {
+		return nil, err
+	}
+	var out []configItem
+	for offset := 0; ; offset += configPageSize {
+		items, err := h.cfg.ops.list(ctx, h.cfg.c, d, offset)
+		if err != nil {
+			var nf listNotFound
+			if errors.As(err, &nf) {
+				return nil, nil
+			}
+			return nil, err
+		}
+		for _, it := range items {
+			if !keep[it.name] {
+				out = append(out, it)
+			}
+		}
+		if len(items) < configPageSize {
+			break
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].name < out[j].name })
+	return out, nil
+}
+
+func (h *configSetHandler) Plan(ctx context.Context, d apply.Doc, _ bool) (apply.Change, error) {
+	gone, err := h.stale(ctx, d)
+	if err != nil {
+		return apply.Change{}, err
+	}
+	if len(gone) == 0 {
+		return apply.Change{Action: apply.Unchanged}, nil
+	}
+	fields := make([]string, len(gone))
+	for i, it := range gone {
+		fields[i] = "delete " + it.name
+	}
+	return apply.Change{Action: apply.Updated, Fields: fields}, nil
+}
+
+// Apply re-lists so it deletes what is stale now, not what was at plan time.
+func (h *configSetHandler) Apply(ctx context.Context, d apply.Doc, _ apply.Change) (apply.Result, error) {
+	gone, err := h.stale(ctx, d)
+	if err != nil {
+		return apply.Result{}, err
+	}
+	for _, it := range gone {
+		u, err := parseUID(it.uid)
+		if err != nil {
+			return apply.Result{}, err
+		}
+		if _, err := h.cfg.ops.remove(ctx, h.cfg.c, d, u); err != nil {
+			return apply.Result{}, err
+		}
+	}
+	return apply.Result{}, nil
+}
+
+// Delete keeps everything: the configs' own documents delete them.
+func (h *configSetHandler) Delete(context.Context, apply.Doc, bool) (apply.Action, error) {
+	return apply.Kept, nil
+}
+
+func (h *configSetHandler) Settle(context.Context, apply.Doc) (apply.Settled, error) {
+	return apply.Settled{Done: true}, nil
 }

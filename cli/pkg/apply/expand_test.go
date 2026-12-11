@@ -178,3 +178,10 @@ func TestExpandPassesThroughOtherDocs(t *testing.T) {
 		t.Fatalf("got %+v, %v", out, err)
 	}
 }
+
+func TestExpandNullListIsAnError(t *testing.T) {
+	_, err := Expand([]Doc{agentDoc(gw(map[string]any{"modelConfigs": nil}))})
+	if err == nil || !strings.Contains(err.Error(), "/a/bot.yaml") || !strings.Contains(err.Error(), "modelConfigs") || !strings.Contains(err.Error(), "null") {
+		t.Fatalf("got %v", err)
+	}
+}
