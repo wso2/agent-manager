@@ -16,13 +16,31 @@
  * under the License.
  */
 
-import { useLayoutEffect, useRef, useState } from "react";
+import React, { useLayoutEffect, useRef, useState } from "react";
 import { Box, Chip, Stack, Tooltip, Typography } from "@wso2/oxygen-ui";
 
 interface LabelChipsProps {
   labels?: Record<string, string>;
   size?: "small" | "medium";
+  /**
+   * The chips sit inside a clickable control, such as a listing card. The "+N" chip then
+   * can't be a tab stop of its own, so it names the hidden labels for screen readers
+   * instead, and keyboard users see them by opening the item.
+   */
+  insideControl?: boolean;
 }
+
+// Read by screen readers, not shown.
+const visuallyHiddenSx = {
+  position: "absolute",
+  width: 1,
+  height: 1,
+  overflow: "hidden",
+  clip: "rect(0 0 0 0)",
+  whiteSpace: "nowrap",
+} as const;
+
+const chipLabel = ([key, value]: [string, string]) => (value ? `${key}: ${value}` : key);
 
 const CHIP_GAP_PX = 4;
 // Approximate width of a "+N" overflow chip (its digit count barely moves
@@ -30,11 +48,14 @@ const CHIP_GAP_PX = 4;
 // out of view by the overflow chip appearing after it.
 const OVERFLOW_CHIP_WIDTH_PX = 46;
 
-export const LabelChips = ({ labels, size = "small" }: LabelChipsProps) => {
+export const LabelChips = ({ labels, size = "small", insideControl = false }: LabelChipsProps) => {
   const entries = Object.entries(labels ?? {});
   const containerRef = useRef<HTMLElement | null>(null);
   const measureRefs = useRef<(HTMLElement | null)[]>([]);
   const [visibleCount, setVisibleCount] = useState(entries.length);
+  // The "+N" tooltip, opened by hover and focus as usual, and also by click, tap, Enter
+  // or Space, so touch screens and keyboards can see the hidden labels.
+  const [overflowOpen, setOverflowOpen] = useState(false);
 
   useLayoutEffect(() => {
     const container = containerRef.current;
@@ -77,6 +98,9 @@ export const LabelChips = ({ labels, size = "small" }: LabelChipsProps) => {
 
   const visible = entries.slice(0, visibleCount);
   const hidden = entries.slice(visibleCount);
+  const hiddenText = `${hidden.length} more ${hidden.length === 1 ? "label" : "labels"}: ${hidden
+    .map(chipLabel)
+    .join(", ")}`;
 
   return (
     // Spans, not divs, so the chips can sit inside text such as a card's description.
@@ -120,19 +144,21 @@ export const LabelChips = ({ labels, size = "small" }: LabelChipsProps) => {
               measureRefs.current[i] = el;
             }}
           >
-            <Chip component="span" label={value ? `${key}: ${value}` : key} size={size} variant="outlined" />
+            <Chip component="span" label={chipLabel([key, value])} size={size} variant="outlined" />
           </Box>
         ))}
       </Box>
 
-      {visible.map(([key, value]) => (
+      {/* The shown chips may shrink and end in "…", so a long first label never pushes
+          the "+N" chip out of view; short labels keep their natural width. */}
+      {visible.map((entry) => (
         <Chip
           component="span"
-          key={key}
-          label={value ? `${key}: ${value}` : key}
+          key={entry[0]}
+          label={chipLabel(entry)}
           size={size}
           variant="outlined"
-          sx={{ flexShrink: 0 }}
+          sx={{ minWidth: 0 }}
         />
       ))}
       {hidden.length > 0 && (
@@ -141,14 +167,63 @@ export const LabelChips = ({ labels, size = "small" }: LabelChipsProps) => {
             <Stack spacing={0.25}>
               {hidden.map(([key, value]) => (
                 <Typography key={key} variant="caption">
-                  {value ? `${key}: ${value}` : key}
+                  {chipLabel([key, value])}
                 </Typography>
               ))}
             </Stack>
           }
           placement="top"
+          {...(insideControl
+            ? {}
+            : {
+                open: overflowOpen,
+                onOpen: () => setOverflowOpen(true),
+                onClose: () => setOverflowOpen(false),
+              })}
         >
-          <Chip component="span" label={`+${hidden.length}`} size={size} variant="outlined" sx={{ flexShrink: 0 }} />
+          {insideControl ? (
+            <Chip
+              component="span"
+              label={
+                <>
+                  <span aria-hidden>{`+${hidden.length}`}</span>
+                  <Box component="span" sx={visuallyHiddenSx}>
+                    {hiddenText}
+                  </Box>
+                </>
+              }
+              size={size}
+              variant="outlined"
+              sx={{ flexShrink: 0 }}
+            />
+          ) : (
+            // Its own control: the click stays here instead of reaching a clickable row
+            // or card behind it.
+            <Box
+              component="span"
+              role="button"
+              tabIndex={0}
+              aria-label={hiddenText}
+              onClick={(event: React.MouseEvent) => {
+                event.stopPropagation();
+                setOverflowOpen(true);
+              }}
+              onKeyDown={(event: React.KeyboardEvent) => {
+                if (event.key !== "Enter" && event.key !== " ") return;
+                event.preventDefault();
+                event.stopPropagation();
+                setOverflowOpen(true);
+              }}
+              sx={{ display: "inline-flex", flexShrink: 0, cursor: "pointer", borderRadius: 4 }}
+            >
+              <Chip
+                component="span"
+                label={`+${hidden.length}`}
+                size={size}
+                variant="outlined"
+              />
+            </Box>
+          )}
         </Tooltip>
       )}
     </Box>

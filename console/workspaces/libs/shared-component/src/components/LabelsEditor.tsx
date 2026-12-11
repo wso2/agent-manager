@@ -180,7 +180,7 @@ export const LabelsEditor = ({
                 size="small"
                 value={row.key}
                 onChange={(e) => handleChange(row.id, "key", e.target.value)}
-                placeholder="Key, e.g. env"
+                placeholder="Key, e.g. Framework"
                 autoFocus={row.id === focusRowId}
                 error={!!errors[i].key}
                 helperText={errors[i].key}
@@ -195,7 +195,7 @@ export const LabelsEditor = ({
                 size="small"
                 value={row.value}
                 onChange={(e) => handleChange(row.id, "value", e.target.value)}
-                placeholder="Value, e.g. production"
+                placeholder="Value, e.g. LangGraph"
                 error={!!errors[i].value}
                 helperText={errors[i].value}
                 disabled={disabled}

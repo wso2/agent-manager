@@ -42,6 +42,13 @@ describe("buildPromotionStages", () => {
     ]);
   });
 
+  it("keeps every target of a source listed in more than one path", () => {
+    expect(buildPromotionStages([path("dev", "staging"), path("dev", "prod")])).toEqual([
+      ["dev"],
+      ["staging", "prod"],
+    ]);
+  });
+
   it("still lists environments in a loop with no start", () => {
     expect(buildPromotionStages([path("a", "b"), path("b", "a")])).toEqual([["a"], ["b"]]);
   });

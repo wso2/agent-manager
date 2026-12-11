@@ -330,7 +330,8 @@ export const AgentList: React.FC<AgentListProps> = ({ showCreateAction = false }
                         agent.kindName ? kindDisplayNameMap[agent.kindName] : undefined
                       }
                     />
-                    <LabelChips labels={agent.labels} />
+                    {/* Inside the card's button, so the "+N" can't be its own tab stop. */}
+                    <LabelChips labels={agent.labels} insideControl />
                   </Box>
                 }
                 icon={<Bot size={20} />}

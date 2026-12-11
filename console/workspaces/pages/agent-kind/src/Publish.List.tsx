@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Box,
   Button,
@@ -138,6 +138,9 @@ export const PublishedList: React.FC = () => {
   const [editLabels, setEditLabels] = useState<Record<string, string>>({});
   const [editLabelsHaveErrors, setEditLabelsHaveErrors] = useState(false);
   const [editLabelsKey, setEditLabelsKey] = useState(0);
+  // Whether this opening of the drawer has filled the labels editor yet. Only that first
+  // fill remounts it; a background refetch must not throw away a draft in progress.
+  const editLabelsFilled = useRef(false);
 
   const { mutateAsync: updateKind, isPending: isSavingKind } = useUpdateAgentKind();
 
@@ -200,11 +203,16 @@ export const PublishedList: React.FC = () => {
       setKindDisplayName(agent.displayName ?? "");
       setKindDescription(agent.description ?? "");
     }
-    if (isEditKindOpen && existingKind) {
+    if (!isEditKindOpen) {
+      editLabelsFilled.current = false;
+    } else if (existingKind) {
       setEditDisplayName(existingKind.displayName ?? "");
       setEditDescription(existingKind.description ?? "");
       setEditLabels(existingKind.labels ?? {});
-      setEditLabelsKey((k) => k + 1);
+      if (!editLabelsFilled.current) {
+        editLabelsFilled.current = true;
+        setEditLabelsKey((k) => k + 1);
+      }
     }
   }, [isCreateOpen, isEditKindOpen, existingKind, agent, hasUnpublished]);
 

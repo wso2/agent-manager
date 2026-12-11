@@ -99,9 +99,12 @@ export function PromotionChainChips({
  * unreached (a loop with no start) come last, one stage each.
  */
 export function buildPromotionStages(paths: PromotionPath[]): string[][] {
-  const targets = new Map(
-    paths.map((p) => [p.sourceEnvironmentRef, p.targetEnvironmentRefs.map((t) => t.name)]),
-  );
+  // A source may appear in more than one path, so its targets are merged.
+  const targets = new Map<string, string[]>();
+  for (const p of paths) {
+    const names = p.targetEnvironmentRefs.map((t) => t.name);
+    targets.set(p.sourceEnvironmentRef, [...(targets.get(p.sourceEnvironmentRef) ?? []), ...names]);
+  }
   const allTargets = new Set([...targets.values()].flat());
   const all = [...new Set([...targets.keys(), ...allTargets])];
   const stages: string[][] = [];
