@@ -162,6 +162,10 @@ func (b *apiKeyBroadcaster) createToGateways(
 			if err := persist(repo, storedKey); err != nil {
 				return fmt.Errorf("failed to persist API key: %w", err)
 			}
+			// A name the artifact already had keeps its stored UUID. The event must carry that UUID: a gateway
+			// told a different one holds the key under an ID bulk sync never lists, and revokes it on its next
+			// sync.
+			event.UUID = storedKey.UUID.String()
 			return nil
 		},
 		func(tx *gorm.DB, gatewayID string) error {
