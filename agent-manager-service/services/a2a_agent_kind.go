@@ -137,12 +137,52 @@ func (k *A2AAgentKind) renderPlatform(
 	if err != nil {
 		return reconcile.Rendered{}, err
 	}
-	upstreamURL, err := a2aUpstreamOrigin(serviceURL)
+	rollout, err := k.ocClient.GetReleaseBindingRollout(ctx, exposure.OUID, exposure.AgentName, exposure.EnvironmentName)
+	if err != nil {
+		return reconcile.Rendered{}, fmt.Errorf("failed to read the agent's release: %w", err)
+	}
+	upstreamURL, transports, err := k.platformRoutes(ctx, exposure, serviceURL, rollout.ReleaseName)
 	if err != nil {
 		return reconcile.Rendered{}, err
 	}
-	transports := a2aTransportsFor("")
 	return k.render(ctx, artifact, exposureEnv(exposure), resolvedUpstream{url: upstreamURL, transports: transports}, false)
+}
+
+// platformRoutes is where the gateway sends a hosted agent's A2A traffic: its service's origin, and both bindings at
+// the base path of the build its bound release came from, so the routes change only with the image. A release that is
+// not a build (a kind agent) or whose build is gone uses the agent's saved base path.
+func (k *A2AAgentKind) platformRoutes(
+	ctx context.Context, exposure *models.PlatformAgentExposure, serviceURL, releaseName string,
+) (upstreamURL string, transports []A2ATransport, err error) {
+	upstreamURL, err = a2aUpstreamOrigin(serviceURL)
+	if err != nil {
+		return "", nil, err
+	}
+	basePath, err := k.releaseBasePath(ctx, exposure, releaseName)
+	if err != nil {
+		return "", nil, err
+	}
+	return upstreamURL, a2aTransportsFor(basePath), nil
+}
+
+func (k *A2AAgentKind) releaseBasePath(ctx context.Context, exposure *models.PlatformAgentExposure, releaseName string) (string, error) {
+	if releaseName != "" {
+		build, err := k.ocClient.GetBuildByName(ctx, exposure.OUID, releaseName)
+		switch {
+		case err == nil:
+			return build.A2ABasePath, nil
+		case !errors.Is(err, utils.ErrNotFound):
+			return "", fmt.Errorf("failed to read the build of release %q: %w", releaseName, err)
+		}
+	}
+	agent, err := k.ocClient.GetComponent(ctx, exposure.OUID, exposure.ProjectName, exposure.AgentName)
+	if err != nil {
+		return "", fmt.Errorf("failed to read the agent's base path: %w", err)
+	}
+	if agent == nil {
+		return "", nil
+	}
+	return agent.A2ABasePath, nil
 }
 
 func (k *A2AAgentKind) renderExternal(ctx context.Context, artifact models.ArtifactRef, proxy *models.A2AProxy) (reconcile.Rendered, error) {
@@ -379,11 +419,10 @@ func (k *A2AAgentKind) Drifted(ctx context.Context, p models.Placement) (string,
 		return "", false, err
 	}
 	if rollout.ServiceURL != "" {
-		upstreamURL, err := a2aUpstreamOrigin(rollout.ServiceURL)
+		upstreamURL, transports, err := k.platformRoutes(ctx, exposure, rollout.ServiceURL, rollout.ReleaseName)
 		if err != nil {
 			return "", false, err
 		}
-		transports := a2aTransportsFor("")
 		if upstreamURL != deployed.upstreamURL || !slices.Equal(transports, deployed.transports) {
 			return endpointChangedReason, true, nil
 		}
@@ -395,7 +434,7 @@ func (k *A2AAgentKind) Drifted(ctx context.Context, p models.Placement) (string,
 // endpointChangedReason is why a placement is re-rendered when its release binding serves another URL.
 const endpointChangedReason = "the agent's endpoint changed"
 
-// a2aPublishedRoutes is the part of a deployed Agent its release binding's service URL decides.
+// a2aPublishedRoutes is the part of a deployed Agent its bound release decides.
 type a2aPublishedRoutes struct {
 	upstreamURL string
 	transports  []A2ATransport

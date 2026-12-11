@@ -33,6 +33,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/clients/clientmocks"
+	"github.com/wso2/agent-manager/agent-manager-service/clients/openchoreosvc/client"
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/eventhub"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
@@ -76,6 +77,10 @@ func newA2AFixture(t *testing.T) *a2aFixture {
 	oc := &clientmocks.OpenChoreoClientMock{
 		GetReleaseBindingServiceURLFunc: func(context.Context, string, string, string) (string, error) {
 			return f.url.Load().(string), nil
+		},
+		// No release name: the agent's base path is read from the component.
+		GetReleaseBindingRolloutFunc: func(context.Context, string, string, string) (client.ReleaseBindingRollout, error) {
+			return client.ReleaseBindingRollout{ServiceURL: f.url.Load().(string)}, nil
 		},
 		GetComponentFunc: func(context.Context, string, string, string) (*models.AgentResponse, error) {
 			return f.external, nil
