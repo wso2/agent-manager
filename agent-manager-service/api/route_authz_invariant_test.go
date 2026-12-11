@@ -34,6 +34,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/ampinit"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	_ "github.com/wso2/agent-manager/agent-manager-service/modules/aigateway"     // the full distribution's routes
+	_ "github.com/wso2/agent-manager/agent-manager-service/modules/aihub"         // the full distribution's routes
 	_ "github.com/wso2/agent-manager/agent-manager-service/modules/observability" // the full distribution's routes
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 )

@@ -50,6 +50,8 @@ type APIClient struct {
 
 	A2AProxyAPI *A2AProxyAPIService
 
+	APIPortalsAPI *APIPortalsAPIService
+
 	AgentAPIKeysAPI *AgentAPIKeysAPIService
 
 	AgentCardAPI *AgentCardAPIService
@@ -122,6 +124,7 @@ func NewAPIClient(cfg *Configuration) *APIClient {
 
 	// API Services
 	c.A2AProxyAPI = (*A2AProxyAPIService)(&c.common)
+	c.APIPortalsAPI = (*APIPortalsAPIService)(&c.common)
 	c.AgentAPIKeysAPI = (*AgentAPIKeysAPIService)(&c.common)
 	c.AgentCardAPI = (*AgentCardAPIService)(&c.common)
 	c.AgentIdentitiesAPI = (*AgentIdentitiesAPIService)(&c.common)

@@ -165,7 +165,7 @@ func (in *webhookSecretInput) normalize() error {
 	case len(in.Handle) > maxHandleChars || !handlePattern.MatchString(in.Handle):
 		return invalid("id must be at most %d lowercase letters, digits and hyphens, starting and ending with a "+
 			"letter or digit", maxHandleChars)
-	case len(in.DisplayName) > maxWebhookSecretNameChars:
+	case utf8.RuneCountInString(in.DisplayName) > maxWebhookSecretNameChars:
 		return invalid("name must be at most %d characters", maxWebhookSecretNameChars)
 	case utf8.RuneCountInString(in.Type) > maxWebhookSecretTypeChars:
 		return invalid("type must be at most %d characters", maxWebhookSecretTypeChars)

@@ -49,6 +49,12 @@ export interface AppConfig {
   configDiscoveryBaseUrl?: string;
   /** Gateway control plane URL (default: http://localhost:9243). Used for gateway setup commands. */
   gatewayControlPlaneUrl?: string;
+  /**
+   * The internal server as an API portal reaches it, for the AI Hub's webhook target URL.
+   * Unset: the URL shows a placeholder (the gateways' address is not used: a portal may
+   * reach the control plane differently).
+   */
+  portalControlPlaneUrl?: string;
   /** Gateway version used in setup commands (default: v2026.09.24). */
   gatewayVersion?: string;
   /**

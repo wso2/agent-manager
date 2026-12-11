@@ -1,7 +1,7 @@
 {
   "name": "@agent-management-platform/ui-module-ai-hub",
   "version": "1.0.0",
-  "description": "AI Hub UI module: subscription plans that MCP proxies offer and agents subscribe to.",
+  "description": "AI Hub UI module: subscription plans, and the API portals an organization publishes to.",
   "type": "module",
   "types": "dist/index.d.ts",
   "exports": {
@@ -21,7 +21,8 @@
   },
   "dependencies": {
     "@agent-management-platform/types": "workspace:*",
-    "@agent-management-platform/subscription-plans": "workspace:*"
+    "@agent-management-platform/subscription-plans": "workspace:*",
+    "@agent-management-platform/api-portals": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "24.6.0",

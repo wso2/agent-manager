@@ -18,8 +18,10 @@ package aihub
 
 import (
 	"context"
+	"log/slog"
 	"path/filepath"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -39,6 +41,7 @@ import (
 func TestEverySettingIsDocumented(t *testing.T) {
 	read := map[string]bool{}
 	_, _ = webhookConfigFrom(func(key string) string { read[key] = true; return "" })
+	_, _ = loadSettings(func(key string) string { read[key] = true; return "" })
 
 	documented := map[string]bool{}
 	for _, s := range Module().Manifest().Settings {
@@ -72,6 +75,11 @@ func TestEverySettingIsDocumented(t *testing.T) {
 	unset, err := webhookConfigFrom(func(string) string { return "" })
 	require.NoError(t, err)
 	assert.Equal(t, unset, fromDefaults)
+	pubDefaults, err := loadSettings(func(key string) string { return defaults[key] })
+	require.NoError(t, err)
+	pubUnset, err := loadSettings(func(string) string { return "" })
+	require.NoError(t, err)
+	assert.Equal(t, pubUnset, pubDefaults)
 }
 
 // webhookSecretsDB is a SQLite database with the core's baseline and the module's tables.
@@ -87,6 +95,49 @@ func webhookSecretsDB(t *testing.T) *gorm.DB {
 	})
 	require.NoError(t, migrate.ApplyAll(context.Background(), db, "sqlite", []modkit.Module{Module()}))
 	return db
+}
+
+// A portal without a webhook secret deletes cleanly: no secret is not an error.
+func TestDeletePortalSecretsWithoutASecret(t *testing.T) {
+	db := webhookSecretsDB(t)
+	s := &webhookSecretService{db: func() *gorm.DB { return db }, now: time.Now, log: slog.New(slog.DiscardHandler)}
+	require.NoError(t, portalWebhookSecrets{s}.deletePortalSecrets(context.Background(), uuid.NewString(), uuid.NewString()))
+}
+
+// A deleted portal takes only the secrets created with its id as their reference: not one that merely has
+// the portal's handle as its id, and not another portal's.
+func TestDeletePortalSecretsRemovesOnlyThePortals(t *testing.T) {
+	db := webhookSecretsDB(t)
+	s := &webhookSecretService{db: func() *gorm.DB { return db }, now: time.Now, log: slog.New(slog.DiscardHandler)}
+	org, portalID, otherPortal := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	now := time.Now().UTC()
+	insert := func(handle string, ref any) {
+		require.NoError(t, db.Exec(`INSERT INTO mod_ai_hub_webhook_secrets (`+webhookSecretColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			uuid.NewString(), org, handle, handle, webhookSecretTypePortal, ref, 1, nil, now, now).Error)
+	}
+	insert("partners", portalID)
+	insert("partners-events", portalID)
+	insert("plan-sync", nil)
+	insert("acme", otherPortal)
+
+	require.NoError(t, portalWebhookSecrets{s}.deletePortalSecrets(context.Background(), org, portalID))
+
+	left, err := s.list(context.Background(), org, "")
+	require.NoError(t, err)
+	handles := make([]string, 0, len(left))
+	for _, l := range left {
+		handles = append(handles, l.Handle)
+	}
+	assert.Equal(t, []string{"acme", "plan-sync"}, handles)
+}
+
+// A secret's name counts characters, as the portal names it is made from do.
+func TestWebhookSecretNameCountsCharacters(t *testing.T) {
+	in := webhookSecretInput{Handle: "partners", DisplayName: strings.Repeat("ශ", maxWebhookSecretNameChars)}
+	require.NoError(t, in.normalize(), "255 Sinhala characters are 765 bytes, and allowed")
+	in = webhookSecretInput{Handle: "partners", DisplayName: strings.Repeat("ශ", maxWebhookSecretNameChars+1)}
+	var verr *validationError
+	assert.ErrorAs(t, in.normalize(), &verr)
 }
 
 // A secret deleted between being read and being changed is not found, as if it had been gone already: a rotation

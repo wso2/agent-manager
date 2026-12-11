@@ -71,11 +71,6 @@ export const generatedRouteMap =  {
           "wildPath": "/org/:orgId/price-catalog/*",
           "children": {}
         },
-        "apiPortal": {
-          "path": "/org/:orgId/api-portal",
-          "wildPath": "/org/:orgId/api-portal/*",
-          "children": {}
-        },
         "profile": {
           "path": "/org/:orgId/profile",
           "wildPath": "/org/:orgId/profile/*",
@@ -263,6 +258,27 @@ export const generatedRouteMap =  {
                   "children": {}
                 }
               }
+            }
+          }
+        },
+        "apiPortals": {
+          "path": "/org/:orgId/api-portals",
+          "wildPath": "/org/:orgId/api-portals/*",
+          "children": {
+            "create": {
+              "path": "/org/:orgId/api-portals/create",
+              "wildPath": "/org/:orgId/api-portals/create/*",
+              "children": {}
+            },
+            "view": {
+              "path": "/org/:orgId/api-portals/:portalHandle",
+              "wildPath": "/org/:orgId/api-portals/:portalHandle/*",
+              "children": {}
+            },
+            "edit": {
+              "path": "/org/:orgId/api-portals/:portalHandle/edit",
+              "wildPath": "/org/:orgId/api-portals/:portalHandle/edit/*",
+              "children": {}
             }
           }
         },

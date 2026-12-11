@@ -175,6 +175,7 @@ Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile a
 | `CONSOLE_BASE_PATH` | `console.base_path` | `/` | Path the console is served under. |
 | `CONSOLE_DOCS_URL` | `console.docs_url` | `https://choreolabs.com/agent-platform/docs/next` | Documentation the console links to. |
 | `CONSOLE_GATEWAY_CONTROL_PLANE_URL` | `console.gateway_control_plane_url` |  | The internal server URL a gateway is told to connect to. |
+| `CONSOLE_PORTAL_CONTROL_PLANE_URL` | `console.portal_control_plane_url` |  | The internal server URL an API portal sends its events to, as the portal reaches it (the AI Hub's webhook target URL); unset shows a placeholder. |
 | `CONSOLE_GATEWAY_VERSION` | `console.gateway_version` |  | Gateway version shown in setup instructions. |
 | `CONSOLE_AGENT_MANAGER_INTERNAL_BASE_URL` | `console.agent_manager_internal_base_url` |  | The internal server, as the console shows it. |
 | `CONSOLE_AGENT_MANAGER_INTERNAL_CP_HOST` | `console.agent_manager_internal_cp_host` |  | The internal server host, as the console shows it. |
@@ -291,6 +292,9 @@ modules:
 | `webhook_signature_tolerance` | `MODULE_AI_HUB_WEBHOOK_SIGNATURE_TOLERANCE` | `5m` | How far a delivery's signature time may be from the server's clock (replay protection). |
 | `webhook_max_body_size` | `MODULE_AI_HUB_WEBHOOK_MAX_BODY_SIZE` | `1048576` | The largest delivery body accepted, in bytes. |
 | `webhook_source_name` | `MODULE_AI_HUB_WEBHOOK_SOURCE_NAME` | `developer-portal` | The origin recorded on plans the developer portal copies in. |
+| `allow_private_addresses` | `MODULE_AI_HUB_ALLOW_PRIVATE_ADDRESSES` | `false` | Let API portals resolve to private, loopback or link-local addresses (an on-premises portal on an internal network). Off, a portal URL must reach a public address. |
+| `ca_cert_path` | `MODULE_AI_HUB_CA_CERT_PATH` |  | A PEM bundle trusted besides the system roots when calling API portals (a portal with a certificate from a private CA). |
+| `request_timeout_seconds` | `MODULE_AI_HUB_REQUEST_TIMEOUT_SECONDS` | `30` | How long each call to an API portal may take, in seconds (1 to 300). A connection check, with its retries, stops after 60 seconds. |
 
 ## Module: observability
 
