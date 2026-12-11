@@ -1,0 +1,113 @@
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package apply
+
+import (
+	"errors"
+	"fmt"
+)
+
+// kindOrder lists kinds in apply order: referenced resources before the
+// resources that reference them. Delete walks it in reverse.
+var kindOrder = []string{
+	KindMcpServer,
+	KindLlmProvider,
+	KindMcpProxy,
+	KindMcpProxyScope,
+	KindLlmProviderGatewayConfig,
+	KindAgent,
+	KindAgentGatewaySettings,
+	KindAgentA2A,
+	KindAgentModelConfig,
+	KindAgentMcpConfig,
+}
+
+// Order returns the apply position of kind, or -1 for an unknown kind. The
+// two agent config kinds share a rank because neither depends on the other.
+func Order(kind string) int {
+	switch kind {
+	case KindAgentModelConfig, KindAgentMcpConfig:
+		return len(kindOrder) - 2
+	}
+	for i, k := range kindOrder {
+		if k == kind {
+			return i
+		}
+	}
+	return -1
+}
+
+// Sort returns docs ordered by Order, keeping the given (file) order within a
+// kind, so dependencies exist before their dependents. The input is not changed.
+func Sort(docs []Doc) []Doc {
+	out := make([]Doc, 0, len(docs))
+	for rank := 0; rank < len(kindOrder); rank++ {
+		for _, d := range docs {
+			if Order(d.Kind) == rank {
+				out = append(out, d)
+			}
+		}
+	}
+	// Unknown kinds are rejected by Validate; keep them rather than drop them.
+	for _, d := range docs {
+		if Order(d.Kind) < 0 {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// Validate checks every document before any request is made, so a bad file
+// fails the whole apply instead of leaving a half-applied set. All problems
+// are reported together.
+func Validate(docs []Doc) error {
+	var errs []error
+	seen := map[string]Doc{}
+	for _, d := range docs {
+		if Order(d.Kind) < 0 {
+			errs = append(errs, fmt.Errorf("%s: unknown kind %q", d.File, d.Kind))
+			continue
+		}
+		if d.Name == "" {
+			errs = append(errs, fmt.Errorf("%s: %s has no metadata.name", d.File, d.Kind))
+			continue
+		}
+		if d.Kind == KindMcpProxy && d.Project != "" {
+			errs = append(errs, fmt.Errorf("%s: McpProxy %q has a project annotation; project-level MCP proxies are not supported", d.File, d.Name))
+		}
+		if d.Kind == KindAgent && d.Project == "" {
+			errs = append(errs, fmt.Errorf("%s: Agent %q has no project; add the project annotation or pass --project", d.File, d.Name))
+		}
+		if AgentOwned(d.Kind) && d.Project == "" {
+			errs = append(errs, fmt.Errorf("%s: %s %q has no project; add the project annotation or pass --project", d.File, d.Kind, d.Name))
+		}
+		if (d.Kind == KindAgentA2A || d.Kind == KindAgentGatewaySettings) && d.Name != d.Owner {
+			errs = append(errs, fmt.Errorf("%s: %s name %q must equal its agent %q", d.File, d.Kind, d.Name, d.Owner))
+		}
+		owner := ""
+		if AgentOwned(d.Kind) || d.Kind == KindMcpProxyScope {
+			owner = d.Owner
+		}
+		key := d.Kind + "\x00" + d.Project + "\x00" + owner + "\x00" + d.Name
+		if prev, ok := seen[key]; ok {
+			errs = append(errs, fmt.Errorf("duplicate %s %q in %s and %s", d.Kind, d.Name, prev.File, d.File))
+			continue
+		}
+		seen[key] = d
+	}
+	return errors.Join(errs...)
+}
