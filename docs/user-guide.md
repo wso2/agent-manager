@@ -150,7 +150,7 @@ docker compose up -d --wait        # also stops the bundled gateway's containers
 docker compose exec amp-api amp module health ai-gateway
 ```
 
-While it is off, its operations (gateways, a provider's gateway settings, MCP proxies, an agent's LLM and MCP configurations) answer `501 module_disabled`, its console pages show locked, and its data is kept. LLM providers and MCP servers are the core's and still work, and one a gateway proxy uses still can't be deleted. Its scopes stay registered, so roles keep them. Listing it again and restarting turns it back on. In this preview the gateway controller restarts in a loop while the gateway is off, and the gateway runtime keeps serving its last configuration; once the gateway is on again it connects on its next restart. `amp module health ai-gateway` lists each gateway and whether it is connected.
+While it is off, its operations (gateways, a provider's gateway settings, MCP proxies, an agent's LLM and MCP configurations) answer `501 module_disabled`, its console pages show locked, and its data is kept. LLM providers and MCP servers are the core's and still work, and one a gateway proxy uses still can't be deleted. Its scopes stay registered, so roles keep them. To turn it back on, remove both lines from `.env` (or list `ai-gateway` in `AMP_MODULES` and set `BUNDLED_GATEWAY=1`) and run `docker compose up -d --wait`: the bundled gateway starts again, connects and receives its configuration. Without `BUNDLED_GATEWAY=0` the bundled gateway's controller restarts in a loop while the module is off, and the runtime keeps serving its last configuration. `amp module health ai-gateway` lists each gateway and whether it is connected.
 
 ## Command line
 
