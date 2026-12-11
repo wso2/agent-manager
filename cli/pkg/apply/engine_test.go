@@ -32,6 +32,7 @@ type fakeHandler struct {
 	failOn   map[string]error
 	key      *KeyOut
 	settle   func(name string, call int) (Settled, error)
+	settleCx func(ctx context.Context, name string) (Settled, error)
 	applied  *[]string
 	deleted  *[]string
 	settles  map[string]int
@@ -70,11 +71,14 @@ func (f *fakeHandler) Delete(_ context.Context, d Doc, dryRun bool) (Action, err
 	}
 	return Deleted, nil
 }
-func (f *fakeHandler) Settle(_ context.Context, d Doc) (Settled, error) {
+func (f *fakeHandler) Settle(ctx context.Context, d Doc) (Settled, error) {
 	if f.settles == nil {
 		f.settles = map[string]int{}
 	}
 	f.settles[d.Name]++
+	if f.settleCx != nil {
+		return f.settleCx(ctx, d.Name)
+	}
 	if f.settle == nil {
 		return Settled{Done: true}, nil
 	}
@@ -355,5 +359,112 @@ func TestApplyWaitFailedSettleScrubsSecrets(t *testing.T) {
 	r := rep.Rows[0]
 	if r.Action != Failed || r.Detail != "gateway rejected key ***" {
 		t.Fatalf("row %+v", r)
+	}
+}
+
+func totalSettles(h *fakeHandler) int {
+	n := 0
+	for _, c := range h.settles {
+		n += c
+	}
+	return n
+}
+
+func TestApplyWriteStopOnDisabledGatewaySkipsWait(t *testing.T) {
+	var applied []string
+	h := newFake(KindLlmProvider, &applied)
+	h.failOn = map[string]error{"b": clierr.New(clierr.FeatureUnavailable, "501")}
+	rep := Apply(context.Background(), docs(KindLlmProvider, "a", "b", "c"), Registry{KindLlmProvider: h},
+		Options{Wait: true, ContinueOnError: true, Poll: time.Millisecond, WaitTimeout: time.Second})
+	if n := totalSettles(h); n != 0 {
+		t.Fatalf("polled %d times after a disabled gateway", n)
+	}
+	if len(rep.Rows) != 2 || rep.Rows[0].Action != Created || rep.Rows[1].Action != Failed {
+		t.Fatalf("rows %+v", rep.Rows)
+	}
+}
+
+func TestApplySettleStopOnDisabledGatewayStopsPolling(t *testing.T) {
+	var applied []string
+	h := newFake(KindLlmProvider, &applied)
+	h.settle = func(string, int) (Settled, error) {
+		return Settled{}, clierr.New(clierr.FeatureUnavailable, "501")
+	}
+	rep := Apply(context.Background(), docs(KindLlmProvider, "a", "b", "c"), Registry{KindLlmProvider: h},
+		Options{Wait: true, Poll: time.Millisecond, WaitTimeout: time.Second})
+	if n := totalSettles(h); n != 1 {
+		t.Fatalf("polled %d times, want 1", n)
+	}
+	failed := 0
+	for _, r := range rep.Rows {
+		if r.Action == Failed {
+			failed++
+			if r.Detail != gatewayDisabled {
+				t.Fatalf("row %+v", r)
+			}
+		} else if r.Action != Created {
+			t.Fatalf("row %+v", r)
+		}
+	}
+	if failed != 1 || len(rep.Rows) != 3 {
+		t.Fatalf("rows %+v", rep.Rows)
+	}
+}
+
+func TestApplyWaitPassesDeadlineToSettle(t *testing.T) {
+	var applied []string
+	h := newFake(KindLlmProvider, &applied)
+	h.settleCx = func(ctx context.Context, _ string) (Settled, error) {
+		if _, ok := ctx.Deadline(); !ok {
+			t.Error("Settle got no deadline")
+		}
+		select {
+		case <-ctx.Done():
+			return Settled{}, ctx.Err()
+		case <-time.After(500 * time.Millisecond):
+			return Settled{}, nil
+		}
+	}
+	start := time.Now()
+	rep := Apply(context.Background(), docs(KindLlmProvider, "a"), Registry{KindLlmProvider: h},
+		Options{Wait: true, Poll: time.Millisecond, WaitTimeout: 20 * time.Millisecond})
+	if time.Since(start) > 400*time.Millisecond {
+		t.Fatalf("wait overran its timeout")
+	}
+	if rep.Rows[0].Action != Failed || !strings.Contains(rep.Rows[0].Detail, "timed out") {
+		t.Fatalf("row %+v", rep.Rows[0])
+	}
+}
+
+func TestApplyWaitChecksDeadlineBetweenSettles(t *testing.T) {
+	var applied []string
+	h := newFake(KindLlmProvider, &applied)
+	h.settleCx = func(context.Context, string) (Settled, error) {
+		time.Sleep(30 * time.Millisecond)
+		return Settled{}, nil
+	}
+	rep := Apply(context.Background(), docs(KindLlmProvider, "a", "b"), Registry{KindLlmProvider: h},
+		Options{Wait: true, Poll: time.Millisecond, WaitTimeout: 10 * time.Millisecond})
+	if n := totalSettles(h); n != 1 {
+		t.Fatalf("polled %d times after the deadline, want 1", n)
+	}
+	for _, r := range rep.Rows {
+		if r.Action != Failed || !strings.Contains(r.Detail, "timed out") {
+			t.Fatalf("row %+v", r)
+		}
+	}
+}
+
+func TestApplyWaitKeepsSettleDoneAtDeadline(t *testing.T) {
+	var applied []string
+	h := newFake(KindLlmProvider, &applied)
+	h.settleCx = func(context.Context, string) (Settled, error) {
+		time.Sleep(20 * time.Millisecond)
+		return Settled{Done: true, Detail: "deployed"}, nil
+	}
+	rep := Apply(context.Background(), docs(KindLlmProvider, "a"), Registry{KindLlmProvider: h},
+		Options{Wait: true, Poll: time.Millisecond, WaitTimeout: 5 * time.Millisecond})
+	if rep.Rows[0].Action != Created || rep.Rows[0].Detail != "deployed" {
+		t.Fatalf("row %+v", rep.Rows[0])
 	}
 }

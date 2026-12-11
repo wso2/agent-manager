@@ -238,18 +238,22 @@ func handlerFor(reg Registry, d Doc) (Handler, error) {
 
 // Apply plans and writes docs in dependency order. It stops at the first
 // failure unless ContinueOnError is set. Documents after a stop get no row.
+// A disabled AI Gateway also skips the wait: every poll would fail the same
+// way, so the rows already written keep what their write reported.
 func Apply(ctx context.Context, docs []Doc, reg Registry, o Options) Report {
 	var rep Report
 	written := map[int]Doc{} // row index -> doc, for Wait
 	secrets := secretsOf(docs)
+	halted := false
 	for _, d := range Sort(docs) {
 		row, stop := applyOne(ctx, d, reg, o, &rep, len(rep.Rows), written, secrets)
 		rep.Rows = append(rep.Rows, row)
 		if row.Action == Failed && (stop || !o.ContinueOnError) {
+			halted = stop
 			break
 		}
 	}
-	if o.Wait && !o.DryRun && len(written) > 0 {
+	if o.Wait && !o.DryRun && !halted && len(written) > 0 {
 		waitSettled(ctx, reg, o, &rep, written, secrets)
 	}
 	return rep
@@ -292,32 +296,48 @@ func applyOne(ctx context.Context, d Doc, reg Registry, o Options, rep *Report, 
 	return row, false
 }
 
+// waitSettled polls Settle for each written document until all settle, the
+// wait times out, ctx ends, or the AI Gateway turns out to be disabled. The
+// timeout is a deadline on the context passed to Settle, so one stalled
+// request cannot outlast it, and it is checked before each call. A Settle
+// that reports Done is kept even if the deadline passed while it ran.
 func waitSettled(ctx context.Context, reg Registry, o Options, rep *Report, pending map[int]Doc, secrets []string) {
 	poll := o.Poll
 	if poll <= 0 {
 		poll = 2 * time.Second
 	}
-	var timeout <-chan time.Time
+	waitCtx := ctx
 	if o.WaitTimeout > 0 {
-		timer := time.NewTimer(o.WaitTimeout)
-		defer timer.Stop()
-		timeout = timer.C
+		var cancel context.CancelFunc
+		waitCtx, cancel = context.WithTimeout(ctx, o.WaitTimeout)
+		defer cancel()
 	}
 	ticker := time.NewTicker(poll)
 	defer ticker.Stop()
 	for {
-		for idx, d := range pending {
+		for _, idx := range pendingOrder(pending) {
+			if waitCtx.Err() != nil {
+				failWaitEnded(ctx, rep, pending)
+				return
+			}
+			d := pending[idx]
 			h, err := handlerFor(reg, d)
 			if err != nil {
 				failSettled(rep, idx, d, err, secrets)
 				delete(pending, idx)
 				continue
 			}
-			s, err := h.Settle(ctx, d)
+			s, err := h.Settle(waitCtx, d)
 			switch {
+			case err != nil && waitCtx.Err() != nil:
+				failWaitEnded(ctx, rep, pending)
+				return
 			case err != nil:
-				failSettled(rep, idx, d, err, secrets)
+				stop := failSettled(rep, idx, d, err, secrets)
 				delete(pending, idx)
+				if stop {
+					return
+				}
 			case s.Failed:
 				markFailed(rep, idx, scrubText(s.Detail, secrets), nil)
 				delete(pending, idx)
@@ -333,21 +353,41 @@ func waitSettled(ctx context.Context, reg Registry, o Options, rep *Report, pend
 		}
 		select {
 		case <-ticker.C:
-		case <-timeout:
-			failPending(rep, pending, "timed out waiting to settle")
-			return
-		case <-ctx.Done():
-			failPending(rep, pending, "stopped waiting to settle: "+ctx.Err().Error())
+		case <-waitCtx.Done():
+			failWaitEnded(ctx, rep, pending)
 			return
 		}
 	}
 }
 
+// pendingOrder lists the pending row indexes in report order, so polling is
+// deterministic.
+func pendingOrder(pending map[int]Doc) []int {
+	out := make([]int, 0, len(pending))
+	for idx := range pending {
+		out = append(out, idx)
+	}
+	sort.Ints(out)
+	return out
+}
+
+// failWaitEnded fails every pending row once the wait is over: the caller's
+// ctx ended, or else the wait timeout passed.
+func failWaitEnded(ctx context.Context, rep *Report, pending map[int]Doc) {
+	if err := ctx.Err(); err != nil {
+		failPending(rep, pending, "stopped waiting to settle: "+err.Error())
+		return
+	}
+	failPending(rep, pending, "timed out waiting to settle")
+}
+
 // failSettled marks a row failed from a Settle error the way a failed write
-// is reported, so a disabled gateway reads the same in both.
-func failSettled(rep *Report, idx int, d Doc, err error, secrets []string) {
-	row, _ := failRow(d, err, secrets)
+// is reported, so a disabled gateway reads the same in both. It reports
+// whether polling must stop (the gateway module is off).
+func failSettled(rep *Report, idx int, d Doc, err error, secrets []string) bool {
+	row, stop := failRow(d, err, secrets)
 	markFailed(rep, idx, row.Detail, row.Err)
+	return stop
 }
 
 func markFailed(rep *Report, idx int, detail string, err error) {
