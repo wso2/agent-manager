@@ -19,113 +19,29 @@
 package kinds
 
 import (
-	"encoding/json"
-	"fmt"
 	"net/http"
 
 	"github.com/wso2/agent-manager/cli/pkg/apply"
+	"github.com/wso2/agent-manager/cli/pkg/apply/internal/apiutil"
 	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 	"github.com/wso2/agent-manager/cli/pkg/clierr"
 )
 
-// decodeInto converts a decoded YAML document (or a part of one) into the
-// generated request type by a JSON round trip, so the API's own field names
-// and validation tags apply.
-func decodeInto[T any](body map[string]any, out *T) error {
-	raw, err := json.Marshal(body)
-	if err != nil {
-		return fmt.Errorf("encode document: %w", err)
-	}
-	if err := json.Unmarshal(raw, out); err != nil {
-		return clierr.Newf(clierr.Validation, "document does not match the API schema: %v", err)
-	}
-	return nil
-}
+// decodeInto, toMap, serverErr, firstErr, is2xx and isNotFound delegate to
+// apiutil, which the exporter shares so both map the server the same way.
+func decodeInto[T any](body map[string]any, out *T) error { return apiutil.DecodeInto(body, out) }
 
-// toMap converts an API response into the generic map form documents use, so
-// apply.Diff can compare a file against what the server returned.
-func toMap(v any) (map[string]any, error) {
-	raw, err := json.Marshal(v)
-	if err != nil {
-		return nil, fmt.Errorf("encode response: %w", err)
-	}
-	out := map[string]any{}
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return nil, fmt.Errorf("decode response: %w", err)
-	}
-	return out, nil
-}
+func toMap(v any) (map[string]any, error) { return apiutil.ToMap(v) }
 
-// serverErr maps an error response to a clierr.CLIError the same way
-// cmdutil.ErrorFromServer does. It is copied here because pkg/apply must not
-// import cmdutil. A 501 becomes FeatureUnavailable so the engine can stop.
 func serverErr[E amsvc.ErrorResponse](resp *http.Response, errBody *E) clierr.CLIError {
-	var body *amsvc.ErrorResponse
-	if errBody != nil {
-		b := amsvc.ErrorResponse(*errBody)
-		body = &b
-	}
-	status := 0
-	if resp != nil {
-		status = resp.StatusCode
-	}
-	if status == http.StatusNotImplemented {
-		return clierr.CLIError{
-			Status:         status,
-			Code:           clierr.FeatureUnavailable,
-			Message:        "the module serving this operation is not on in this deployment",
-			AdditionalData: map[string]any{},
-		}
-	}
-	if body == nil {
-		if status == http.StatusUnauthorized {
-			return clierr.CLIError{
-				Status:         status,
-				Code:           clierr.Unauthorized,
-				Message:        "authentication required, try: amctl login",
-				AdditionalData: map[string]any{},
-			}
-		}
-		return clierr.CLIError{
-			Status:         status,
-			Code:           clierr.ServerInvalid,
-			Message:        fmt.Sprintf("server returned %d with no JSON body", status),
-			AdditionalData: map[string]any{},
-		}
-	}
-	additional := map[string]any{}
-	if body.AdditionalData != nil {
-		additional = *body.AdditionalData
-	}
-	return clierr.CLIError{
-		Status:         status,
-		Code:           body.Code,
-		Message:        body.Message,
-		Reason:         body.Reason,
-		AdditionalData: additional,
-	}
+	return apiutil.ServerErr(resp, errBody)
 }
 
-// firstErr returns the first non-nil error body, since oapi-codegen fills only
-// the field matching the response status.
-func firstErr(errs ...*amsvc.ErrorResponse) *amsvc.ErrorResponse {
-	for _, e := range errs {
-		if e != nil {
-			return e
-		}
-	}
-	return nil
-}
+func firstErr(errs ...*amsvc.ErrorResponse) *amsvc.ErrorResponse { return apiutil.FirstErr(errs...) }
 
-// is2xx reports whether resp is a success status.
-func is2xx(resp *http.Response) bool {
-	return resp != nil && resp.StatusCode >= 200 && resp.StatusCode < 300
-}
+func is2xx(resp *http.Response) bool { return apiutil.Is2xx(resp) }
 
-// isNotFound reports whether resp is a 404.
-func isNotFound(resp *http.Response) bool {
-	return resp != nil && resp.StatusCode == http.StatusNotFound
-}
+func isNotFound(resp *http.Response) bool { return apiutil.IsNotFound(resp) }
 
 // documentBody returns a copy of the document body with its placement written
 // into metadata.annotations: the project, and for agent-owned kinds the agent.
