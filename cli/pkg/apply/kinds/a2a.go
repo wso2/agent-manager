@@ -18,11 +18,13 @@ package kinds
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/wso2/agent-manager/cli/pkg/apply"
 	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
+	"github.com/wso2/agent-manager/cli/pkg/clierr"
 )
 
 // a2aHandler applies AgentA2A documents, the internal kind Expand makes from
@@ -165,21 +167,9 @@ func (h *a2aHandler) applyProxy(ctx context.Context, d apply.Doc, st *a2aState) 
 	switch {
 	case st.writeProxy:
 		proxy, _ := proxyOf(d)
-		body := map[string]any{}
-		if ua, ok := proxy["upstreamAuth"]; ok {
-			body["upstreamAuth"] = ua
-		}
-		var req amsvc.SetA2AProxyRequest
-		if err := decodeInto(body, &req); err != nil {
-			return err
-		}
-		resp, err := h.c.SetA2AProxyWithResponse(ctx, d.Owner, &amsvc.SetA2AProxyParams{Project: d.Project}, req)
-		if err != nil {
-			return err
-		}
-		if !is2xx(resp.HTTPResponse) {
-			return serverErr(resp.HTTPResponse, firstErr(resp.JSON400, resp.JSON403, resp.JSON404, resp.JSON409, resp.JSON500, resp.JSON503))
-		}
+		ua, _ := proxy["upstreamAuth"].(map[string]any)
+		secret, _ := ua["value"].(string)
+		return redactSecret(h.putProxy(ctx, d, proxy), secret)
 	case st.deleteProxy:
 		resp, err := h.c.DeleteA2AProxyWithResponse(ctx, d.Owner, &amsvc.DeleteA2AProxyParams{Project: d.Project})
 		if err != nil {
@@ -192,18 +182,63 @@ func (h *a2aHandler) applyProxy(ctx context.Context, d apply.Doc, st *a2aState) 
 	return nil
 }
 
-// partialA2AFailure prefixes err so the user knows the card URL is already
-// stored. It is copied from the agent a2a-card command, which pkg/apply must
-// not import. The error is kept as the wrapped cause.
-func partialA2AFailure(err error) error {
-	return fmt.Errorf("card URL saved, but %s: %w", strings.TrimSpace(lowerFirst(err.Error())), err)
+// putProxy sends the file's upstreamAuth exactly as written (absent clears it).
+func (h *a2aHandler) putProxy(ctx context.Context, d apply.Doc, proxy map[string]any) error {
+	body := map[string]any{}
+	if ua, ok := proxy["upstreamAuth"]; ok {
+		body["upstreamAuth"] = ua
+	}
+	var req amsvc.SetA2AProxyRequest
+	if err := decodeInto(body, &req); err != nil {
+		return err
+	}
+	resp, err := h.c.SetA2AProxyWithResponse(ctx, d.Owner, &amsvc.SetA2AProxyParams{Project: d.Project}, req)
+	if err != nil {
+		return err
+	}
+	if !is2xx(resp.HTTPResponse) {
+		return serverErr(resp.HTTPResponse, firstErr(resp.JSON400, resp.JSON403, resp.JSON404, resp.JSON409, resp.JSON500, resp.JSON503))
+	}
+	return nil
 }
 
-func lowerFirst(s string) string {
-	if s == "" {
-		return s
+// partialA2AFailure marks err as a failure after the card URL was saved. A
+// CLIError keeps its code and status and carries the prefix in Message, which
+// is what the renderer prints; any other error is wrapped.
+func partialA2AFailure(err error) error {
+	var ce clierr.CLIError
+	if !errors.As(err, &ce) {
+		return fmt.Errorf("card URL saved, but %w", err)
 	}
-	return strings.ToLower(s[:1]) + s[1:]
+	data := make(map[string]any, len(ce.AdditionalData)+1)
+	for k, v := range ce.AdditionalData {
+		data[k] = v
+	}
+	data["urlSaved"] = true
+	ce.AdditionalData = data
+	ce.Message = "card URL saved, but " + ce.Message
+	return ce
+}
+
+// redactSecret replaces the upstream auth value in err's text with ***, in case
+// the server echoes the submitted header value back in an error.
+func redactSecret(err error, secret string) error {
+	if err == nil || secret == "" {
+		return err
+	}
+	var ce clierr.CLIError
+	if errors.As(err, &ce) {
+		ce.Message = strings.ReplaceAll(ce.Message, secret, "***")
+		if ce.Reason != nil {
+			r := strings.ReplaceAll(*ce.Reason, secret, "***")
+			ce.Reason = &r
+		}
+		return ce
+	}
+	if strings.Contains(err.Error(), secret) {
+		return errors.New(strings.ReplaceAll(err.Error(), secret, "***"))
+	}
+	return err
 }
 
 // Delete removes the proxy (when there is one) and then the card source. A

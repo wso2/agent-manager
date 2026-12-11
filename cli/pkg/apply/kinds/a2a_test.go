@@ -18,11 +18,13 @@ package kinds
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/wso2/agent-manager/cli/pkg/apply"
+	"github.com/wso2/agent-manager/cli/pkg/clierr"
 )
 
 const a2aURL = "https://agent.example.com/card.json"
@@ -202,8 +204,12 @@ func TestA2AProxyFailsAfterCardSaved(t *testing.T) {
 	})
 	d := a2aDoc(map[string]any{"cardUrl": a2aURL, "proxy": map[string]any{"upstreamAuth": map[string]any{"header": "Host", "value": "s3cret"}}})
 	_, res, err := planApply(t, NewA2A(c), d, false)
-	if err == nil || !strings.HasPrefix(err.Error(), "card URL saved, but") {
+	var ce clierr.CLIError
+	if !errors.As(err, &ce) || !strings.HasPrefix(ce.Message, "card URL saved, but ") {
 		t.Fatalf("err = %v", err)
+	}
+	if strings.Count(err.Error(), "header not allowed") != 1 || ce.Code != "BAD" || ce.AdditionalData["urlSaved"] != true {
+		t.Errorf("error = %+v", ce)
 	}
 	if strings.Contains(err.Error(), "s3cret") {
 		t.Error("secret in error")
@@ -280,5 +286,43 @@ func TestA2ASettle(t *testing.T) {
 				t.Errorf("settled = %+v, %v; want %+v", got, err, tc.want)
 			}
 		})
+	}
+}
+
+func TestA2AProxyErrorRedactsSecret(t *testing.T) {
+	c, _ := newServer(t, map[string]route{
+		cardKey:  {status: 200, body: cardBody(a2aURL, "fetched", "")},
+		proxyGet: {status: 404, body: map[string]any{"code": "X", "message": "none"}},
+		proxyPut: {status: 400, body: map[string]any{"code": "BAD", "message": "invalid value s3cret-value for header", "reason": "got s3cret-value"}},
+	})
+	d := a2aDoc(map[string]any{"cardUrl": a2aURL, "proxy": map[string]any{"upstreamAuth": map[string]any{"header": "X-K", "value": "s3cret-value"}}})
+	_, _, err := planApply(t, NewA2A(c), d, false)
+	if err == nil {
+		t.Fatal("want error")
+	}
+	var ce clierr.CLIError
+	if !errors.As(err, &ce) || strings.Contains(ce.Message, "s3cret-value") || strings.Contains(err.Error(), "s3cret-value") ||
+		(ce.Reason != nil && strings.Contains(*ce.Reason, "s3cret-value")) {
+		t.Errorf("secret leaked: %+v", ce)
+	}
+	if !strings.Contains(ce.Message, "***") {
+		t.Errorf("message = %q", ce.Message)
+	}
+}
+
+func TestA2AHeaderWithoutValueOmitsValue(t *testing.T) {
+	var put map[string]any
+	c, _ := newServer(t, map[string]route{
+		cardKey:  {status: 200, body: cardBody(a2aURL, "fetched", "")},
+		proxyGet: {status: 404, body: map[string]any{"code": "X", "message": "none"}},
+		proxyPut: {status: 202, capture: &put},
+	})
+	d := a2aDoc(map[string]any{"cardUrl": a2aURL, "proxy": map[string]any{"upstreamAuth": map[string]any{"header": "X-Agent-Key"}}})
+	if _, _, err := planApply(t, NewA2A(c), d, false); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{"upstreamAuth": map[string]any{"header": "X-Agent-Key"}}
+	if !reflect.DeepEqual(put, want) {
+		t.Errorf("body = %v, want %v", put, want)
 	}
 }
