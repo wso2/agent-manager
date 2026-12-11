@@ -278,8 +278,11 @@ type Registration struct {
 type Key struct {
 	ConsumerKey    string
 	ConsumerSecret string
-	Properties     map[string]any
-	Registration   Registration
+	// ConsumerSecretExpiresAt is when the consumer secret expires, in seconds since the epoch, from
+	// RFC 7591's client_secret_expires_at; 0 when it never expires or the key manager does not say.
+	ConsumerSecretExpiresAt int64
+	Properties              map[string]any
+	Registration            Registration
 }
 
 // Token is an access token minted with a key's own credentials.
@@ -872,9 +875,10 @@ func ToDcrBody(properties map[string]any) map[string]any {
 // registration_access_token are the RFC 7592 follow-up credentials for this client.
 func (b *Base) ToKey(properties, dcr map[string]any) *Key {
 	return &Key{
-		ConsumerKey:    stringOf(dcr["client_id"]),
-		ConsumerSecret: stringOf(dcr["client_secret"]),
-		Properties:     properties,
+		ConsumerKey:             stringOf(dcr["client_id"]),
+		ConsumerSecret:          stringOf(dcr["client_secret"]),
+		ConsumerSecretExpiresAt: epochSeconds(dcr["client_secret_expires_at"]),
+		Properties:              properties,
 		Registration: Registration{
 			ClientURI:   stringOf(dcr["registration_client_uri"]),
 			AccessToken: stringOf(dcr["registration_access_token"]),
@@ -922,6 +926,30 @@ func orDefault(s, fallback string) string {
 		return fallback
 	}
 	return s
+}
+
+// lastEpochSecond is the last second of year 9999: a later expiry is not a time anyone means.
+const lastEpochSecond = 253402300799
+
+// epochSeconds reads a time in seconds since the epoch that a key manager may send as a number or a
+// string. 0, which RFC 7591 uses for a secret that never expires, and anything unreadable or out of
+// range are 0.
+func epochSeconds(v any) int64 {
+	var n float64
+	switch t := v.(type) {
+	case float64:
+		n = t
+	case string:
+		parsed, err := strconv.ParseFloat(strings.TrimSpace(t), 64)
+		if err != nil {
+			return 0
+		}
+		n = parsed
+	}
+	if n >= 1 && n <= lastEpochSecond {
+		return int64(n)
+	}
+	return 0
 }
 
 // positiveSeconds reads a lifetime that a key manager may send as a number or a string. One that is

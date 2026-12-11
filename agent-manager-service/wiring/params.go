@@ -59,6 +59,7 @@ type AppParams struct {
 	EnvironmentController      controllers.EnvironmentController
 	IdentityProviderController controllers.IdentityProviderController
 	SettingsController         controllers.SettingsController
+	OAuth2KeyController        controllers.OAuth2KeyController
 	IdentityController         controllers.IdentityController
 	EventsController           controllers.EventsController
 	// LLMProviderTemplateController serves the LLM provider templates.

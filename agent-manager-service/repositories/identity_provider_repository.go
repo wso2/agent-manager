@@ -182,6 +182,18 @@ func (r *identityProviderRepository) Update(ctx context.Context, idp *models.Ide
 		if !locked.UpdatedAt.Equal(idp.UpdatedAt) {
 			return fmt.Errorf("%w: identity provider changed; reload it before saving", httpx.ErrConflict)
 		}
+		// Most drivers address a key's client through the registration endpoint, so moving it would
+		// send existing keys' reads, updates and deletes to another server. Checked under the row lock,
+		// with the keys that exist now.
+		if locked.Config.RegistrationEndpoint != idp.Config.RegistrationEndpoint {
+			var keys int64
+			if err := tx.Model(&models.OAuth2Key{}).Where("identity_provider_id = ?", idp.ID).Count(&keys).Error; err != nil {
+				return err
+			}
+			if keys > 0 {
+				return utils.ErrIdentityProviderRegistrationInUse
+			}
+		}
 		idp.CredentialRef = locked.CredentialRef
 		if idp.Credential != "" {
 			secretID, err := r.secrets.Put(tx, idp.OUID, identityProviderSecretOwner, idp.ID, locked.CredentialRef, idp.Credential)
@@ -216,8 +228,16 @@ func (r *identityProviderRepository) Delete(ctx context.Context, ouID string, id
 		if err != nil {
 			return err
 		}
-		if err := tx.Where("org_id = ? AND id = ?", ouID, id).Delete(&models.IdentityProvider{}).Error; err != nil {
+		deleted := tx.Where("org_id = ? AND id = ?", ouID, id).Delete(&models.IdentityProvider{})
+		if err := deleted.Error; err != nil {
+			if dberr.IsForeignKeyViolation(err) {
+				return utils.ErrIdentityProviderHasOAuth2Keys
+			}
 			return err
+		}
+		// Another request deleted it after the read above.
+		if deleted.RowsAffected == 0 {
+			return utils.ErrIdentityProviderNotFound
 		}
 		// After the row: the identity provider's foreign key refers to the secret.
 		return ReleaseSecret(tx, idp.CredentialRef)

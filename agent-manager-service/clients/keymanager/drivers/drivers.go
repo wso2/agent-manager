@@ -50,6 +50,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/wso2/agent-manager/agent-manager-service/clients/keymanager"
 )
@@ -76,6 +77,21 @@ func requiredWhen(property string, anyOf ...string) *keymanager.RequiredWhen {
 // leaves the credential in doubt, so the probe's own failure is returned rather than a client being
 // reported gone while it may still be live.
 func confirmClientGone(ctx context.Context, b *keymanager.Base, err error) error {
+	return settleClientGone(ctx, b, err, false)
+}
+
+// confirmWSO2ClientGone is confirmClientGone for WSO2 Identity Server and Asgardeo. Their DCR API
+// authenticates a request before it checks it, and refuses a list of the collection without
+// client_name as invalid_client_metadata (400). That answer comes from the DCR API itself, after the
+// credential was accepted, so it confirms the credential and the client is gone. A refused credential
+// gets 401 there instead. Seen on WSO2 Identity Server 7.1; Asgardeo runs the same DCR API.
+func confirmWSO2ClientGone(ctx context.Context, b *keymanager.Base, err error) error {
+	return settleClientGone(ctx, b, err, true)
+}
+
+// settleClientGone is confirmClientGone. dcrRefusalAuthenticates takes the DCR API's own 400
+// (invalid_client_metadata) at the collection as proof that the credential was accepted.
+func settleClientGone(ctx context.Context, b *keymanager.Base, err error, dcrRefusalAuthenticates bool) error {
 	var callErr *keymanager.CallError
 	// A 401 from fetching the platform's own token means the request about the client was never
 	// sent: there is nothing to settle, and a probe would only fetch the token again.
@@ -90,6 +106,10 @@ func confirmClientGone(ctx context.Context, b *keymanager.Base, err error) error
 	// the credential or the client: the original call is reported as unconfirmed, not as the probe's
 	// own answer, which would describe a request the caller never made.
 	var probe *keymanager.CallError
+	if dcrRefusalAuthenticates && errors.As(probeErr, &probe) && !probe.CredentialFetch &&
+		probe.UpstreamStatus == http.StatusBadRequest && strings.HasPrefix(probe.Message, "invalid_client_metadata") {
+		return err
+	}
 	if errors.As(probeErr, &probe) && !probe.CredentialFetch && slices.Contains(
 		[]int{http.StatusBadRequest, http.StatusNotFound, http.StatusMethodNotAllowed}, probe.UpstreamStatus) {
 		return unconfirmed(callErr)

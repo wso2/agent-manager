@@ -157,11 +157,11 @@ func (d *asgardeo) CreateKey(ctx context.Context, properties map[string]any) (*k
 }
 
 // GetKey reads the client. A 401 is confirmed before it is reported as a client that is gone: an
-// expired or revoked provisioning credential gets the same answer (see confirmClientGone).
+// expired or revoked provisioning credential gets the same answer (see confirmWSO2ClientGone).
 func (d *asgardeo) GetKey(ctx context.Context, consumerKey string, _ *keymanager.Registration) (*keymanager.Key, error) {
 	dcr, err := d.Call(ctx, http.MethodGet, d.clientURL(consumerKey), nil, []int{200}, nil)
 	if err != nil {
-		return nil, confirmClientGone(ctx, &d.Base, err)
+		return nil, confirmWSO2ClientGone(ctx, &d.Base, err)
 	}
 	return d.ToKey(d.propertiesFromDcr(dcr), dcr), nil
 }
@@ -181,7 +181,7 @@ func (d *asgardeo) UpdateKey(ctx context.Context, consumerKey string, properties
 	if len(missing) > 0 {
 		current, err := d.Call(ctx, http.MethodGet, d.clientURL(consumerKey), nil, []int{200}, nil)
 		if err != nil {
-			return nil, confirmClientGone(ctx, &d.Base, err)
+			return nil, confirmWSO2ClientGone(ctx, &d.Base, err)
 		}
 		for _, member := range missing {
 			if v, ok := current[member]; ok {
@@ -192,16 +192,16 @@ func (d *asgardeo) UpdateKey(ctx context.Context, consumerKey string, properties
 	d.defaultTokenType(body)
 	dcr, err := d.Call(ctx, http.MethodPut, d.clientURL(consumerKey), body, []int{200}, nil)
 	if err != nil {
-		return nil, confirmClientGone(ctx, &d.Base, err)
+		return nil, confirmWSO2ClientGone(ctx, &d.Base, err)
 	}
 	return d.ToKey(properties, dcr), nil
 }
 
 // DeleteKey deletes the client. A 401 is confirmed before it is reported as a client already gone:
-// see classifyStatus and confirmClientGone.
+// see classifyStatus and confirmWSO2ClientGone.
 func (d *asgardeo) DeleteKey(ctx context.Context, consumerKey string, _ *keymanager.Registration) error {
 	_, err := d.Call(ctx, http.MethodDelete, d.clientURL(consumerKey), nil, []int{200, 202, 204}, nil)
-	return confirmClientGone(ctx, &d.Base, err)
+	return confirmWSO2ClientGone(ctx, &d.Base, err)
 }
 
 // clientURL is the client configuration endpoint. Always constructed, never read from the

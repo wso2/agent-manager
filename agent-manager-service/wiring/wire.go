@@ -87,6 +87,7 @@ var serviceProviderSet = wire.NewSet(
 	ProvideDestinationDrivers,
 	services.NewEventDestinationService,
 	services.NewIdentityProviderService,
+	services.NewOAuth2KeyService,
 	services.NewEventSubscriptionService,
 	wire.Bind(new(services.EventsCleaner), new(services.EventSubscriptionService)),
 	wire.Bind(new(services.DestinationResolver), new(services.EventDestinationService)),
@@ -107,6 +108,7 @@ var controllerProviderSet = wire.NewSet(
 	controllers.NewEnvironmentController,
 	controllers.NewIdentityProviderController,
 	controllers.NewSettingsController,
+	controllers.NewOAuth2KeyController,
 	controllers.NewIdentityController,
 	controllers.NewEventsController,
 	controllers.NewLLMProviderTemplateController,
@@ -178,6 +180,7 @@ var repositoryProviderSet = wire.NewSet(
 	repositories.NewLLMProviderRepo,
 	repositories.NewMCPServerRepo,
 	repositories.NewIdentityProviderRepository,
+	repositories.NewOAuth2KeyRepository,
 )
 
 // Test client providers

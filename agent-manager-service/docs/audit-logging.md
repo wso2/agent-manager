@@ -132,7 +132,7 @@ A module's actions carry its namespace, the module name in snake_case. Every mod
 
 ### Severity 4 — the events worth alerting on
 
-`authz:org-override`, and everything in `actionClass: credential` or `identity` with a mutating verb — notably `authn:login`, `role:*`, `group:*`, `user:*`, `agent-identity:*`, `agent-token:mint`, `workload-credential:*`, `workload-token:exchange`, `event-destination:create` / `:update` / `:delete` / `:rotate-secret`, `identity_provider:*`, `ai_gateway:api_key:create` / `:rotate` / `:revoke`, `ai_gateway:gateway_token:rotate` / `:revoke`, `ai_gateway:agent:set_a2a_proxy` / `:remove_a2a_proxy`, `ai_gateway:agent_identity:*`, and `ai_gateway:scope:*`. `ai_gateway:api_key:issue_test` is the deliberate exception: console Try-It keys are short-lived, so they rank as a notice.
+`authz:org-override`, and everything in `actionClass: credential` or `identity` with a mutating verb — notably `authn:login`, `role:*`, `group:*`, `user:*`, `agent-identity:*`, `agent-token:mint`, `workload-credential:*`, `workload-token:exchange`, `event-destination:create` / `:update` / `:delete` / `:rotate-secret`, `identity_provider:*`, `oauth2_key:*`, `ai_gateway:api_key:create` / `:rotate` / `:revoke`, `ai_gateway:gateway_token:rotate` / `:revoke`, `ai_gateway:agent:set_a2a_proxy` / `:remove_a2a_proxy`, `ai_gateway:agent_identity:*`, and `ai_gateway:scope:*`. `ai_gateway:api_key:issue_test` is the deliberate exception: console Try-It keys are short-lived, so they rank as a notice.
 
 ## What is never recorded
 
@@ -145,7 +145,7 @@ On top of that, anything a caller attaches by hand passes an **allow-list keyed 
 
 Where a secret must be referenced, `audit.SecretRef` stores a SHA-256 prefix plus the last four characters — enough to correlate "the key that was rotated" with "the key later used", never enough to use.
 
-**URLs are reduced to scheme, host and path.** A URL is the one declared value that can hold a credential in its own syntax — RFC 3986 userinfo (`https://user:pass@idp.example/jwks`) or a token in the query. A detail declared `KindURL` has its userinfo, query and fragment removed before the record is written, and a `[redacted-components]` marker says something was there. This is enforced at redaction, not at the emit site, so it cannot be forgotten by the next caller; a test fails if a URL-valued detail is declared as anything else.
+**URLs are reduced to scheme, host and path.** A URL is the one declared value that can hold a credential in its own syntax — RFC 3986 userinfo (`https://user:pass@idp.example/jwks`) or a token in the query. A detail declared `KindURL` has its userinfo, query and fragment removed before the record is written, and a `[redacted-components]` marker says something was there. This is enforced at redaction, not at the emit site, so it cannot be forgotten by the next caller; a test fails if a URL-valued detail is declared as anything else. A list of URIs declared `KindURIList`, such as an access token request's resource indicators, has each entry reduced the same way; a URI with no host, such as a URN, keeps its scheme and opaque part and loses its query and fragment.
 
 **The free-form attribute summary never records attribute values.** The user-creation API takes a free-form attribute map that is known to carry passwords. For `user:create`, `username` is copied explicitly into `details.username` and used as the resource id and name; the rest of the attribute map is represented only by its key names (`attributeKeys`), a count (`attributeCount`), and a flag when a key looks credential-shaped (`containsSensitiveKey`) — see `audit.AttributeKeySummary`.
 
@@ -330,6 +330,8 @@ The operations below emit a record describing what actually changed, not just th
 | Sign-in | `authn:login` (file-based login only; a refusal is fail-open, since it issues nothing) | Fail-closed |
 | Agent tokens | `agent-token:mint` | Fail-closed |
 | Identity providers | `identity_provider:create` / `:update` / `:delete` (stores or removes the client registration credential) | Fail-closed |
+| OAuth2 keys | `oauth2_key:create` / `:update` / `:delete` / `:generate_token` (registers, changes or deletes a client at an identity provider, or issues an access token with one) | Fail-closed |
+| OAuth2 keys | `oauth2_key:rotate_registration_token` (reading a key made its identity provider rotate its stored registration token, or drop one it rejected; recorded alongside the read) | Fail-open |
 | Module workloads | `workload-credential:issue`, `workload-token:exchange` | Fail-closed |
 | Module credential reads | `llm_provider:credential_read`, `mcp_server:credential_read` (a module reads an LLM provider's or MCP server's upstream credential through the core) | Fail-closed |
 | Managed resource writes | `llm_provider_template:create`, `llm_provider_template:update`, `llm_provider:create`, `llm_provider:update`, `mcp_server:create`, `mcp_server:update` (a module writes a core resource it manages; the route's own actions, with the module named) and `managed_resource:release` (a module ends its management of a row) | Fail-open, written after the unit of work commits, as ancillary records so the request's own record stays |
@@ -401,6 +403,11 @@ Core actions (`audit/actions.go`, `audit/actions_domain.go`, plus the shared key
 | `llm_provider_template:create`, `llm_provider_template:update`, `llm_provider:create`, `llm_provider:update`, `mcp_server:create`, `mcp_server:update` | as derived | as derived | `module`, `managed`, `sourceLabel` |
 | `managed_resource:release` | config | 2 notice | `module`, `kind` |
 | `mcp_server:read` | read | 1 info | — |
+| `oauth2_key:create` | credential | 4 critical | `consumerKey`, `displayName`, `identityProviderHandle`, `keyHandle` |
+| `oauth2_key:delete` | credential | 4 critical | `clientKept`, `consumerKey`, `displayName`, `identityProviderHandle`, `keyHandle` |
+| `oauth2_key:generate_token` | credential | 4 critical | `consumerKey`, `displayName`, `identityProviderHandle`, `keyHandle`, `resources` (each URI without userinfo, query or fragment), `scopes` |
+| `oauth2_key:rotate_registration_token` | credential | 4 critical | `change` (`rotated` or `cleared`), `consumerKey`, `displayName`, `identityProviderHandle`, `keyHandle` |
+| `oauth2_key:update` | credential | 4 critical | `appliedDisplayName` (the saved name, on success), `consumerKey`, `displayName`, `identityProviderHandle`, `keyHandle` |
 | `project:create` | config | 2 notice | `projectName`, `tool` |
 | `project:delete` | config | 3 warning | `projectName` |
 | `project:read` | read | 1 info | — |

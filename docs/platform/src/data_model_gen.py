@@ -45,7 +45,7 @@ ORG_ID = {
     "project": "org's id, no FK", "env": "org's id, no FK", "secret": "org's id, no FK",
     "cprov": "org's id, no FK", "ctmpl": "org's id, no FK", "cmcp": "org's id, no FK",
     "dest": "org's id, no FK", "outbox": "org's id, no FK", "modev": "org's id, no FK",
-    "wlcred": "org's id, optional", "idp": "org's id, no FK",
+    "wlcred": "org's id, optional", "idp": "org's id, no FK", "okey": "org's id, no FK",
     "agent": "same org as its parent", "labels": "same org as its parent",
     "identity": "same org as its parent", "sub": "same org as its parent",
     "subfilt": "same org as its parent", "destproj": "same org as its parent",
@@ -414,7 +414,12 @@ card("idp", "secrets", RX, SY2, 300, "Identity provider", "identity_providers",
      "An OAuth2 server that issues the org's tokens. The platform registers clients on it, or records ones made there.",
      [("name", "unique per org"), ("type", "fixed once created"), ("config", "JSON: endpoints, issuer, JWKS URI"),
       ("credential_ref", "its provisioning credential's secret")], chips=["secret"])
-SECRET_CARDS = ["secret", "idp"]
+card("okey", "secrets", RX + 400, SY2, 300, "OAuth2 key", "oauth2_keys",
+     "An OAuth2 client on an identity provider. Its consumer secret is never stored.",
+     [("name", "unique per org"), ("consumer_key", "unique per identity provider"),
+      ("registration_token_ref", "its RFC 7592 token's secret")],
+     rel="Its identity provider can't be deleted while it has keys.", chips=["secret"])
+SECRET_CARDS = ["secret", "idp", "okey"]
 
 EY = max(cards[k].y + cards[k].h for k in SECRET_CARDS) + 36 + 22 + 58 + 40
 ECW, ESP = 240, 265
@@ -726,6 +731,12 @@ arrow([(ox_, c["outbox"].y), (ox_, c["delivery"].y + c["delivery"].h)], "becomes
 px = c["hportal"].x + 50
 arrow([(px, c["hportal"].y + c["hportal"].h), (px, c["hpub"].y)], "lists",
       (px + 8, (c["hportal"].y + c["hportal"].h + c["hpub"].y) / 2 + 4, "start"), "ref")
+
+# OAuth2 key -> its identity provider
+ky = c["okey"].y + 60
+arrow([(c["okey"].x, ky), (c["idp"].x + c["idp"].w, ky)], "on",
+      ((c["okey"].x + c["idp"].x + c["idp"].w) / 2, ky - 8, "middle"), "ref")
+
 # AI Hub: a subscription is on a plan (plan_id, no FK)
 hy = c["hsub"].y + 50
 arrow([(c["hsub"].x, hy), (c["hplan"].x + c["hplan"].w, hy)], "on",

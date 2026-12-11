@@ -45,6 +45,7 @@ const ampScopes = "amp:agent:build amp:agent:create amp:agent:delete amp:agent:r
 	"amp:agent:token_manage amp:agent:update " +
 	"amp:environment:create amp:environment:delete amp:environment:read amp:environment:update " +
 	"amp:identity_provider:create amp:identity_provider:delete amp:identity_provider:read amp:identity_provider:update " +
+	"amp:oauth2_key:create amp:oauth2_key:delete amp:oauth2_key:read amp:oauth2_key:token_manage amp:oauth2_key:update " +
 	"amp:group:create amp:group:delete amp:group:read amp:group:update " +
 	"amp:events:read amp:events:manage " +
 	"amp:llm_provider_template:create amp:llm_provider_template:delete amp:llm_provider_template:read amp:llm_provider_template:update " +

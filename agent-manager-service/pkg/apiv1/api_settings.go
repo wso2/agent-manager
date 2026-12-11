@@ -36,7 +36,8 @@ GetSettings Get settings
 Returns the platform's settings: the static configuration forms and options the console
 builds its pages from, the way the API Portal's admin settings do. `identityProviderConfiguration`
 lists the identity provider types the platform registers applications on, with the grants
-each offers.
+each offers. It holds nothing about the organization's resources, so any member may read it
+(`org:read`).
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@return ApiGetSettingsRequest

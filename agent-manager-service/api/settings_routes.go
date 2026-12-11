@@ -22,8 +22,10 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 )
 
-// registerSettingsRoutes registers the platform's settings route. Its only section is the identity
-// provider catalog, so it takes that feature's read permission.
+// registerSettingsRoutes registers the platform's settings route: static configuration the console
+// builds its forms from, such as the identity provider types. It holds nothing about the
+// organization's resources, so every member may read it (org:read); a section that needs more
+// belongs on its own route, with its own permission.
 func registerSettingsRoutes(rr *middleware.RouteRegistrar, ctrl controllers.SettingsController) {
-	rr.HandleFuncWithValidationAndAuthz("GET /settings", rbac.IdentityProviderRead, ctrl.GetSettings)
+	rr.HandleFuncWithValidationAndAuthz("GET /settings", rbac.OrgRead, ctrl.GetSettings)
 }

@@ -45,11 +45,6 @@ export const rootRouteMap: AppRoute = {
                     index: true,
                     children: {},
                 },
-                credentials: {
-                    path: 'credentials',
-                    index: true,
-                    children: {},
-                },
                 analytics: {
                     path: 'analytics',
                     index: true,
@@ -196,6 +191,33 @@ export const rootRouteMap: AppRoute = {
                             children: {
                                 edit: {
                                     path: 'edit',
+                                    index: true,
+                                    children: {},
+                                },
+                            },
+                        },
+                    },
+                },
+                credentials: {
+                    path: 'credentials',
+                    index: true,
+                    children: {
+                        oauth2Keys: {
+                            path: 'oauth2-keys',
+                            index: true,
+                            children: {
+                                add: {
+                                    path: 'add',
+                                    index: true,
+                                    children: {},
+                                },
+                                import: {
+                                    path: 'import',
+                                    index: true,
+                                    children: {},
+                                },
+                                edit: {
+                                    path: 'edit/:keyId',
                                     index: true,
                                     children: {},
                                 },

@@ -97,6 +97,16 @@ const (
 	IdentityProviderDelete Permission = "identity_provider:delete"
 )
 
+// OAuth2 key permissions: OAuth2 clients on the organization's identity providers. Token manage gets an
+// access token with a client, which also takes its consumer secret.
+const (
+	OAuth2KeyCreate      Permission = "oauth2_key:create"
+	OAuth2KeyRead        Permission = "oauth2_key:read"
+	OAuth2KeyUpdate      Permission = "oauth2_key:update"
+	OAuth2KeyDelete      Permission = "oauth2_key:delete"
+	OAuth2KeyTokenManage Permission = "oauth2_key:token_manage"
+)
+
 // Agent permissions
 const (
 	AgentCreate      Permission = "agent:create"
