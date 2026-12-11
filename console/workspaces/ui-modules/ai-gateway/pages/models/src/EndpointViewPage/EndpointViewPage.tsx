@@ -191,6 +191,7 @@ export function EndpointViewPage() {
           endpoint={endpoint}
           gateways={placement.gateways}
           reserved={reserved}
+          current={current}
           onAction={!reserved && !gatewayManaged && canDeploy ? onPlacementAction : undefined}
           isPending={updating}
           refusal={
@@ -201,7 +202,7 @@ export function EndpointViewPage() {
                 displayNames={displayNames}
                 footer={
                   placementRefusal.refusal.kind === "models"
-                    ? `Undeploy or move them, or remove ${metadata.name} from their endpoints, first.`
+                    ? `Undeploy them from that gateway, or remove ${metadata.name} from their endpoints, first.`
                     : undefined
                 }
                 onClose={() => setPlacementRefusal(undefined)}

@@ -24,7 +24,7 @@ import { usePlacementGateways } from "../../hooks/useModelsData";
 import { currentGatewayIds, gatewayHandles } from "../../utils/deploymentStatus";
 import { refusalFromError, refusalTitle, type Refusal } from "../../utils/refusals";
 
-export type PlacementAction = "deploy" | "redeploy" | "move" | "undeploy";
+export type PlacementAction = "deploy" | "redeploy" | "undeploy";
 
 export interface PlacementRefusal {
   title: string;
@@ -32,7 +32,8 @@ export interface PlacementRefusal {
 }
 
 /**
- * Deploy, move and undeploy a Model by PUTting it with a new spec.gateways.
+ * Deploy and undeploy a Model by PUTting it with a new spec.gateways: a deploy adds a gateway
+ * and keeps the others, as it may run in several environments, on one gateway in each.
  * A refusal (bound agents, a prerequisite missing on the gateway, a closed
  * provider route) is kept for the page to show; it is never forced.
  */
@@ -47,11 +48,9 @@ export function usePlacementActions(orgId: string, model: ModelDocument | undefi
 
   const titleFor = (action: PlacementAction, gatewayName: string, r: Refusal) => {
     if (r.kind === "bindings") {
-      return action === "move"
-        ? `Can't move ${name} to ${gatewayName}`
-        : action === "undeploy"
-          ? `Can't undeploy ${name} from ${gatewayName}`
-          : `Can't deploy ${name} to ${gatewayName}`;
+      return action === "undeploy"
+        ? `Can't undeploy ${name} from ${gatewayName}`
+        : `Can't deploy ${name} to ${gatewayName}`;
     }
     if (r.code === "PREREQUISITE_NOT_DEPLOYED") {
       return `Deploy what ${name} needs to ${gatewayName} first`;
@@ -67,7 +66,9 @@ export function usePlacementActions(orgId: string, model: ModelDocument | undefi
   const apply = async (action: PlacementAction, gatewayId: string, gatewayName: string) => {
     if (!model) return;
     const gateways =
-      action === "undeploy" ? current.filter((id) => id !== gatewayId) : [gatewayId];
+      action === "undeploy"
+        ? current.filter((id) => id !== gatewayId)
+        : [...new Set([...current, gatewayId])];
     setRefusal(undefined);
     try {
       await updateModel({
@@ -93,19 +94,6 @@ export function usePlacementActions(orgId: string, model: ModelDocument | undefi
           "not found\". Undeploying is refused while agents' model configurations use it.",
         confirmButtonText: "Undeploy",
         confirmButtonColor: "error",
-        onConfirm: () => void apply(action, gatewayId, gatewayName),
-      });
-      return;
-    }
-    if (action === "move") {
-      addConfirmation({
-        analytics: { entity: "model", action: "move" },
-        title: `Move ${name} to ${gatewayName}?`,
-        description:
-          "A model runs on one gateway at a time: it is removed from its current gateway and " +
-          `deployed to ${gatewayName}. Models-only providers it uses go with it; a provider ` +
-          `with its own route and any custom endpoint it uses must already be on ${gatewayName}.`,
-        confirmButtonText: "Move",
         onConfirm: () => void apply(action, gatewayId, gatewayName),
       });
       return;

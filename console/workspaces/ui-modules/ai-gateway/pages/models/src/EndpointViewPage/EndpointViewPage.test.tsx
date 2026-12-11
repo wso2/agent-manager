@@ -129,7 +129,8 @@ describe("EndpointViewPage", () => {
     expect(screen.getByText("Deployed · not served here")).toBeInTheDocument();
     expect(screen.getByText("route denies it")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Undeploy" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Deploy" })).toBeInTheDocument();
+    // edge-eu shares default's environment, so it waits for an undeploy there.
+    expect(screen.queryByRole("button", { name: "Deploy" })).not.toBeInTheDocument();
     // No line under the title, and no identifier under the model's name.
     expect(screen.queryByText(/OpenAI format/)).not.toBeInTheDocument();
     expect(screen.queryByText("Models that name this endpoint.")).not.toBeInTheDocument();
@@ -138,7 +139,55 @@ describe("EndpointViewPage", () => {
     expect(screen.queryByRole("button", { name: "Delete endpoint" })).not.toBeInTheDocument();
   });
 
-  it("deploys to another gateway by adding its handle to spec.gateways", async () => {
+  it("shows the base URLs in a gateways table per environment", () => {
+    api.gateways = query({
+      gateways: [
+        makeGateway(),
+        {
+          ...makeGateway("gw-2", "edge-eu"),
+          environments: [{ id: "env-2", name: "prod", displayName: "Production" }],
+        },
+      ],
+    }) as never;
+    api.endpoint = query(
+      makeEndpoint("partners", { context: "/partners/v1", gateways: ["default"] }, {
+        gateways: [{ gatewayId: "gw-1", gatewayName: "default", status: "DEPLOYED" }],
+        baseUrls: [{ gatewayId: "gw-1", url: "http://default/partners/v1" }],
+      }),
+    ) as never;
+    renderView("partners");
+    const dflt = screen.getByRole("region", { name: "Environment: default" });
+    expect(within(dflt).getByText("http://default/partners/v1")).toBeInTheDocument();
+    const prod = screen.getByRole("region", { name: "Environment: Production" });
+    expect(within(prod).getByText("edge-eu")).toBeInTheDocument();
+    expect(within(prod).getByRole("button", { name: "Deploy" })).toBeInTheDocument();
+  });
+
+  it("holds an environment's other gateways until the endpoint is undeployed there", () => {
+    api.endpoint = query(
+      makeEndpoint("partners", { context: "/partners/v1", gateways: ["default"] }, {
+        gateways: [{ gatewayId: "gw-1", gatewayName: "default", status: "DEPLOYED" }],
+        baseUrls: [{ gatewayId: "gw-1", url: "http://default/partners/v1" }],
+      }),
+    ) as never;
+    renderView("partners");
+    const edge = screen.getByText("edge-eu").closest("tr") as HTMLElement;
+    expect(
+      within(edge).getByText(/Undeploy it there first to use this gateway/),
+    ).toBeInTheDocument();
+    expect(within(edge).queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("deploys to another environment's gateway by adding its handle to spec.gateways", async () => {
+    api.gateways = query({
+      gateways: [
+        makeGateway(),
+        {
+          ...makeGateway("gw-2", "edge-eu"),
+          environments: [{ id: "env-2", name: "prod", displayName: "Production" }],
+        },
+      ],
+    }) as never;
     api.endpoint = query(
       makeEndpoint("partners", { context: "/partners/v1", gateways: ["default"] }, {
         gateways: [{ gatewayId: "gw-1", gatewayName: "default", status: "DEPLOYED" }],

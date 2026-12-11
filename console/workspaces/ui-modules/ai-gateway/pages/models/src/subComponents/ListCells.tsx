@@ -19,9 +19,7 @@
 // Compact cells for the Models and Endpoints lists: long names and many values
 // stay on one line, with the rest in a tooltip.
 
-import { Box, Chip, Stack, Tooltip, Typography } from "@wso2/oxygen-ui";
-import type { ModelResourceStatus } from "@agent-management-platform/types";
-import { deploymentSummary, placementViews } from "../utils/deploymentStatus";
+import { Chip, Stack, Tooltip, Typography } from "@wso2/oxygen-ui";
 
 const ellipsis = {
   overflow: "hidden",
@@ -62,35 +60,6 @@ export function CodeCell({ value, maxWidth = 220 }: { value: string; maxWidth?: 
       <Typography variant="body2" component="code" sx={{ ...ellipsis, display: "block", maxWidth }}>
         {value}
       </Typography>
-    </Tooltip>
-  );
-}
-
-/** One status chip per row; each gateway's state on hover. */
-export function DeploymentStatusCell({ status }: { status: ModelResourceStatus | undefined }) {
-  const summary = deploymentSummary(placementViews(status));
-  const chip = (
-    <Chip
-      size="small"
-      variant="outlined"
-      color={summary.color}
-      label={summary.label}
-      sx={{ maxWidth: 240 }}
-    />
-  );
-  if (!summary.perGateway.length) return chip;
-  return (
-    <Tooltip
-      placement="top"
-      title={
-        <Box>
-          {summary.perGateway.map((line) => (
-            <div key={line}>{line}</div>
-          ))}
-        </Box>
-      }
-    >
-      {chip}
     </Tooltip>
   );
 }

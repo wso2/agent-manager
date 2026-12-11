@@ -245,7 +245,8 @@ describe("ModelViewPage · deployments", () => {
     expect(screen.getByText(/refused this definition/)).toBeInTheDocument();
     expect(screen.getByText("MODEL_VALIDATION_FAILED: spec.endpoints[1]: no transformer")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Deploy again" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Move here" })).toBeInTheDocument();
+    // edge-eu shares default's environment, which still has the Model.
+    expect(screen.queryByRole("button", { name: "Deploy" })).not.toBeInTheDocument();
   });
 
   it("gives a curl for the endpoint on the model's gateway", () => {
@@ -270,13 +271,63 @@ describe("ModelViewPage · deployments", () => {
     expect(screen.queryByRole("button", { name: "Change anyway" })).not.toBeInTheDocument();
   });
 
-  it("moves the model by putting the gateway's handle in spec.gateways", async () => {
+  it("shows a gateways table per environment", () => {
+    api.gateways = query({
+      gateways: [
+        makeGateway(),
+        {
+          ...makeGateway("gw-2", "edge-eu"),
+          environments: [{ id: "env-2", name: "prod", displayName: "Production" }],
+        },
+        { ...makeGateway("gw-3", "loose"), environments: [] },
+      ],
+    }) as never;
     api.model = query(deployed()) as never;
     renderTab("deployments");
-    fireEvent.click(screen.getByRole("button", { name: "Move here" }));
-    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Move" }));
+    const sections = screen.getAllByRole("region").map((r) => r.getAttribute("aria-label"));
+    expect(sections).toEqual(["Environment: default", "Environment: Production", "No environment"]);
+    const dflt = screen.getByRole("region", { name: "Environment: default" });
+    expect(within(dflt).getByText("Deployed")).toBeInTheDocument();
+    expect(within(dflt).queryByText("edge-eu")).not.toBeInTheDocument();
+    const prod = screen.getByRole("region", { name: "Environment: Production" });
+    expect(within(prod).getByText("edge-eu")).toBeInTheDocument();
+    expect(within(prod).getByRole("button", { name: "Deploy" })).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("region", { name: "No environment" })).getByText("loose"),
+    ).toBeInTheDocument();
+  });
+
+  it("holds an environment's other gateways until the model is undeployed there", () => {
+    api.model = query(deployed()) as never;
+    renderTab("deployments");
+    const edge = screen.getByText("edge-eu").closest("tr") as HTMLElement;
+    expect(
+      within(edge).getByText(
+        "Deployed on default in this environment. Undeploy it there first to use this gateway.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(edge).queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("deploys to another environment's gateway by adding its handle to spec.gateways", async () => {
+    api.gateways = query({
+      gateways: [
+        makeGateway(),
+        {
+          ...makeGateway("gw-2", "edge-eu"),
+          environments: [{ id: "env-2", name: "prod", displayName: "Production" }],
+        },
+      ],
+    }) as never;
+    api.model = query(deployed()) as never;
+    renderTab("deployments");
+    const prod = screen.getByRole("region", { name: "Environment: Production" });
+    fireEvent.click(within(prod).getByRole("button", { name: "Deploy" }));
     await waitFor(() => expect(api.updateModel.mutateAsync).toHaveBeenCalledTimes(1));
-    expect(api.updateModel.mutateAsync.mock.calls[0][0].body.spec.gateways).toEqual(["edge-eu"]);
+    expect(api.updateModel.mutateAsync.mock.calls[0][0].body.spec.gateways).toEqual([
+      "default",
+      "edge-eu",
+    ]);
   });
 });
 

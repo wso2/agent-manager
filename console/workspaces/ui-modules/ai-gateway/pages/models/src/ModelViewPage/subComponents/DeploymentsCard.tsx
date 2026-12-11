@@ -22,6 +22,8 @@ import { formatRelativeTime } from "@agent-management-platform/shared-component"
 import type { GatewayResponse, ModelResourceStatus } from "@agent-management-platform/types";
 import { gatewayLabel, hostingLabel } from "../../hooks/useModelsData";
 import {
+  environmentHolders,
+  groupByEnvironment,
   placementRowAction,
   placementSentence,
   placementViews,
@@ -30,6 +32,7 @@ import {
   type RowAction,
 } from "../../utils/deploymentStatus";
 import { ReasonBox, StatusChip } from "../../subComponents/PlacementStatus";
+import { EnvironmentTables } from "../../subComponents/EnvironmentTables";
 import { SectionCard } from "../../subComponents/SectionCard";
 
 export interface DeploymentsCardProps {
@@ -49,13 +52,14 @@ export interface DeploymentsCardProps {
 }
 
 interface Row {
+  gateway?: GatewayResponse;
   gatewayId: string;
   name: string;
   hosting: string;
   view: PlacementView | undefined;
 }
 
-/** Per gateway: status, what the gateway reported, and deploy, move or undeploy. */
+/** Per environment and gateway: status, what the gateway reported, and deploy or undeploy. */
 export function DeploymentsCard({
   gateways,
   status,
@@ -65,10 +69,11 @@ export function DeploymentsCard({
   isPending = false,
   onAction,
   refusal,
-  description = "Where this model is served. A deploy is confirmed by the gateway a few seconds after you start it.",
+  description,
 }: DeploymentsCardProps) {
   const views = placementViews(status);
   const rows: Row[] = gateways.map((g) => ({
+    gateway: g,
     gatewayId: g.uuid,
     name: gatewayLabel(g, g.uuid),
     hosting: hostingLabel(g),
@@ -81,6 +86,14 @@ export function DeploymentsCard({
       rows.push({ gatewayId: v.gatewayId, name: v.gatewayName, hosting: "", view: v }),
     );
 
+  const groups = groupByEnvironment(rows, (r) => r.gateway);
+  const held = environmentHolders(
+    groups,
+    (r) => current.includes(r.gatewayId),
+    (r) => r.gatewayId,
+    (r) => r.name,
+  );
+
   return (
     <SectionCard title="Deployments" description={description}>
       {refusal}
@@ -89,77 +102,75 @@ export function DeploymentsCard({
           No AI gateway is connected yet. Add a gateway to deploy this model.
         </Typography>
       ) : (
-        <ListingTable.Container>
-          <ListingTable>
-            <ListingTable.Head>
-              <ListingTable.Row>
-                <ListingTable.Cell>Gateway</ListingTable.Cell>
-                <ListingTable.Cell>Status</ListingTable.Cell>
-                <ListingTable.Cell>Details</ListingTable.Cell>
-                {canDeploy && <ListingTable.Cell align="right">Actions</ListingTable.Cell>}
-              </ListingTable.Row>
-            </ListingTable.Head>
-            <ListingTable.Body>
-              {rows.map(({ gatewayId, name, hosting, view }) => {
-                const placedElsewhere = current.some((id) => id !== gatewayId);
-                const action = placementRowAction(view, placedElsewhere);
-                const sentence = placementSentence(view, {
-                  since: view?.deployedAt ? formatRelativeTime(view.deployedAt) : undefined,
-                  endpoints,
-                  placedElsewhere,
-                });
-                const notServed = view?.notServed.map((n) => `${n.endpoint}: ${n.why}`).join("; ");
-                return (
-                  <ListingTable.Row key={gatewayId}>
-                    <ListingTable.Cell>
-                      <Typography variant="body2">{name}</Typography>
-                      {hosting && (
-                        <Typography variant="caption" color="text.secondary" component="div">
-                          {hosting}
-                        </Typography>
-                      )}
-                    </ListingTable.Cell>
-                    <ListingTable.Cell>
-                      <StatusChip
-                        label={view?.label ?? "Not deployed"}
-                        color={view?.color ?? "default"}
+        <EnvironmentTables
+          groups={groups}
+          rowKey={(r) => r.gatewayId}
+          head={
+            <>
+              <ListingTable.Cell>Gateway</ListingTable.Cell>
+              <ListingTable.Cell>Status</ListingTable.Cell>
+              <ListingTable.Cell>Details</ListingTable.Cell>
+              {canDeploy && <ListingTable.Cell align="right">Actions</ListingTable.Cell>}
+            </>
+          }
+          renderRow={({ gatewayId, name, hosting, view }) => {
+            const heldBy = held.get(gatewayId);
+            const action = placementRowAction(view, heldBy);
+            const sentence = placementSentence(view, {
+              since: view?.deployedAt ? formatRelativeTime(view.deployedAt) : undefined,
+              endpoints,
+              heldBy,
+            });
+            const notServed = view?.notServed.map((n) => `${n.endpoint}: ${n.why}`).join("; ");
+            return (
+              <ListingTable.Row key={gatewayId}>
+                <ListingTable.Cell>
+                  <Typography variant="body2">{name}</Typography>
+                  {hosting && (
+                    <Typography variant="caption" color="text.secondary" component="div">
+                      {hosting}
+                    </Typography>
+                  )}
+                </ListingTable.Cell>
+                <ListingTable.Cell>
+                  <StatusChip
+                    label={view?.label ?? "Not deployed"}
+                    color={view?.color ?? "default"}
+                  />
+                </ListingTable.Cell>
+                <ListingTable.Cell sx={{ maxWidth: 520 }}>
+                  <Stack spacing={0.75}>
+                    <Typography variant="body2" color="text.secondary">
+                      {sentence}
+                    </Typography>
+                    {view && (view.failed || view.notServed.length > 0) && (
+                      <ReasonBox
+                        code={view.code}
+                        detail={view.notServed.length ? notServed : view.detail}
                       />
-                    </ListingTable.Cell>
-                    <ListingTable.Cell sx={{ maxWidth: 520 }}>
-                      <Stack spacing={0.75}>
-                        <Typography variant="body2" color="text.secondary">
-                          {sentence}
-                        </Typography>
-                        {view && (view.failed || view.notServed.length > 0) && (
-                          <ReasonBox
-                            code={view.code}
-                            detail={view.notServed.length ? notServed : view.detail}
-                          />
-                        )}
-                      </Stack>
-                    </ListingTable.Cell>
-                    {canDeploy && (
-                      <ListingTable.Cell align="right">
-                        {action && (
-                          <Button
-                            size="small"
-                            variant="outlined"
-                            color={action === "undeploy" ? "error" : "primary"}
-                            disabled={isPending}
-                            onClick={() => onAction(action, gatewayId, name)}
-                            sx={{ whiteSpace: "nowrap" }}
-                          >
-                            {ROW_ACTION_LABELS[action]}
-                          </Button>
-                        )}
-                      </ListingTable.Cell>
                     )}
-                  </ListingTable.Row>
-                );
-              })}
-            </ListingTable.Body>
-          </ListingTable>
-        </ListingTable.Container>
+                  </Stack>
+                </ListingTable.Cell>
+                {canDeploy && (
+                  <ListingTable.Cell align="right">
+                    {action && (
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        color={action === "undeploy" ? "error" : "primary"}
+                        disabled={isPending}
+                        onClick={() => onAction(action, gatewayId, name)}
+                        sx={{ whiteSpace: "nowrap" }}
+                      >
+                        {ROW_ACTION_LABELS[action]}
+                      </Button>
+                    )}
+                  </ListingTable.Cell>
+                )}
+              </ListingTable.Row>
+            );
+          }}
+        />
       )}
     </SectionCard>
   );

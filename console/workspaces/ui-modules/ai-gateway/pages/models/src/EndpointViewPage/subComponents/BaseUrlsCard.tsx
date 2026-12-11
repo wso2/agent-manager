@@ -20,8 +20,14 @@ import type { ReactNode } from "react";
 import { Button, ListingTable, Stack, Typography } from "@wso2/oxygen-ui";
 import type { GatewayResponse, ModelEndpointDocument } from "@agent-management-platform/types";
 import { gatewayLabel, hostingLabel } from "../../hooks/useModelsData";
-import { placementViews } from "../../utils/deploymentStatus";
+import {
+  environmentHolders,
+  groupByEnvironment,
+  heldSentence,
+  placementViews,
+} from "../../utils/deploymentStatus";
 import { ReasonBox, StatusChip } from "../../subComponents/PlacementStatus";
+import { EnvironmentTables } from "../../subComponents/EnvironmentTables";
 import { SectionCard } from "../../subComponents/SectionCard";
 
 export type EndpointGatewayAction = "deploy" | "undeploy";
@@ -30,17 +36,23 @@ export interface BaseUrlsCardProps {
   endpoint: ModelEndpointDocument;
   gateways: GatewayResponse[];
   reserved: boolean;
+  /** Gateway UUIDs a custom endpoint is placed on now: one per environment. */
+  current?: string[];
   /** Set for a custom endpoint the user may deploy. */
   onAction?: (action: EndpointGatewayAction, gatewayId: string, gatewayName: string) => void;
   isPending?: boolean;
   refusal?: ReactNode;
 }
 
-/** Where clients call the endpoint, per gateway, with deploy and undeploy for a custom one. */
+/**
+ * Where clients call the endpoint, per environment and gateway, with deploy and undeploy for a
+ * custom one.
+ */
 export function BaseUrlsCard({
   endpoint,
   gateways,
   reserved,
+  current = [],
   onAction,
   isPending = false,
   refusal,
@@ -53,12 +65,24 @@ export function BaseUrlsCard({
     const url = urls.find((u) => u.gatewayId === id);
     return {
       id,
+      gateway,
       name: gatewayLabel(gateway, url?.gatewayName ?? id),
       hosting: hostingLabel(gateway),
       url: url?.url,
       view: views.find((v) => v.gatewayId === id),
     };
   });
+
+  const groups = groupByEnvironment(rows, (r) => r.gateway);
+  // A custom endpoint is on one gateway per environment, fixed until it is undeployed there.
+  const held = reserved
+    ? new Map<string, string>()
+    : environmentHolders(
+        groups,
+        (r) => current.includes(r.id),
+        (r) => r.id,
+        (r) => r.name,
+      );
 
   return (
     <SectionCard title="Base URLs" description="Where clients call this endpoint, on each AI gateway.">
@@ -68,78 +92,77 @@ export function BaseUrlsCard({
           No AI gateway is connected yet.
         </Typography>
       ) : (
-        <ListingTable.Container>
-          <ListingTable>
-            <ListingTable.Head>
-              <ListingTable.Row>
-                <ListingTable.Cell>Gateway</ListingTable.Cell>
-                <ListingTable.Cell>Hosting</ListingTable.Cell>
-                <ListingTable.Cell>Status</ListingTable.Cell>
-                <ListingTable.Cell>Base URL</ListingTable.Cell>
-                {onAction && <ListingTable.Cell align="right">Actions</ListingTable.Cell>}
-              </ListingTable.Row>
-            </ListingTable.Head>
-            <ListingTable.Body>
-              {rows.map(({ id, name, hosting, url, view }) => {
-                // The default endpoint is in effect where the gateway has reported it.
-                const placed = reserved
-                  ? Boolean(url || view?.serving)
-                  : Boolean(view && (view.serving || view.inFlight || view.failed));
-                const label = reserved
-                  ? placed ? "Deployed" : "Not deployed"
-                  : (view?.label ?? "Not deployed");
-                const color = reserved
-                  ? placed ? "success" : "warning"
-                  : (view?.color ?? "default");
-                return (
-                  <ListingTable.Row key={id}>
-                    <ListingTable.Cell>{name}</ListingTable.Cell>
-                    <ListingTable.Cell>{hosting}</ListingTable.Cell>
-                    <ListingTable.Cell>
-                      <Stack spacing={0.5} alignItems="flex-start">
-                        <StatusChip label={label} color={color} />
-                        {view?.failed && <ReasonBox code={view.code} detail={view.detail} />}
-                      </Stack>
-                    </ListingTable.Cell>
-                    <ListingTable.Cell>
-                      {url && (reserved || placed) ? (
-                        <Typography variant="body2" component="code" sx={{ overflowWrap: "anywhere" }}>
-                          {url}
-                        </Typography>
-                      ) : (
-                        <Typography variant="body2" color="text.secondary">
-                          Not deployed
-                        </Typography>
-                      )}
-                    </ListingTable.Cell>
-                    {onAction && (
-                      <ListingTable.Cell align="right">
-                        {view?.status !== "UNDEPLOYING" && (
-                          <Button
-                            size="small"
-                            variant="outlined"
-                            color={placed && !view?.failed ? "error" : "primary"}
-                            disabled={isPending}
-                            onClick={() =>
-                              onAction(placed && !view?.failed ? "undeploy" : "deploy", id, name)
-                            }
-                            sx={{ whiteSpace: "nowrap" }}
-                          >
-                            {placed && !view?.failed
-                              ? "Undeploy"
-                              : view?.failed
-                                ? "Deploy again"
-                                : "Deploy"}
-                          </Button>
-                        )}
-                      </ListingTable.Cell>
+        <EnvironmentTables
+          groups={groups}
+          rowKey={(r) => r.id}
+          head={
+            <>
+              <ListingTable.Cell>Gateway</ListingTable.Cell>
+              <ListingTable.Cell>Hosting</ListingTable.Cell>
+              <ListingTable.Cell>Status</ListingTable.Cell>
+              <ListingTable.Cell>Base URL</ListingTable.Cell>
+              {onAction && <ListingTable.Cell align="right">Actions</ListingTable.Cell>}
+            </>
+          }
+          renderRow={({ id, name, hosting, url, view }) => {
+            // The default endpoint is in effect where the gateway has reported it.
+            const placed = reserved
+              ? Boolean(url || view?.serving)
+              : Boolean(view && (view.serving || view.inFlight || view.failed));
+            const label = reserved
+              ? placed ? "Deployed" : "Not deployed"
+              : (view?.label ?? "Not deployed");
+            const color = reserved
+              ? placed ? "success" : "warning"
+              : (view?.color ?? "default");
+            const heldBy = placed ? undefined : held.get(id);
+            return (
+              <ListingTable.Row key={id}>
+                <ListingTable.Cell>{name}</ListingTable.Cell>
+                <ListingTable.Cell>{hosting}</ListingTable.Cell>
+                <ListingTable.Cell>
+                  <Stack spacing={0.5} alignItems="flex-start">
+                    <StatusChip label={label} color={color} />
+                    {view?.failed && <ReasonBox code={view.code} detail={view.detail} />}
+                  </Stack>
+                </ListingTable.Cell>
+                <ListingTable.Cell>
+                  {url && (reserved || placed) ? (
+                    <Typography variant="body2" component="code" sx={{ overflowWrap: "anywhere" }}>
+                      {url}
+                    </Typography>
+                  ) : (
+                    <Typography variant="body2" color="text.secondary">
+                      {heldBy ? heldSentence(heldBy) : "Not deployed"}
+                    </Typography>
+                  )}
+                </ListingTable.Cell>
+                {onAction && (
+                  <ListingTable.Cell align="right">
+                    {view?.status !== "UNDEPLOYING" && !heldBy && (
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        color={placed && !view?.failed ? "error" : "primary"}
+                        disabled={isPending}
+                        onClick={() =>
+                          onAction(placed && !view?.failed ? "undeploy" : "deploy", id, name)
+                        }
+                        sx={{ whiteSpace: "nowrap" }}
+                      >
+                        {placed && !view?.failed
+                          ? "Undeploy"
+                          : view?.failed
+                            ? "Deploy again"
+                            : "Deploy"}
+                      </Button>
                     )}
-                  </ListingTable.Row>
-                );
-              })}
-            </ListingTable.Body>
-          </ListingTable>
-        </ListingTable.Container>
+                  </ListingTable.Cell>
+                )}
+              </ListingTable.Row>
+            );
+          }}
+        />
       )}
     </SectionCard>
   );

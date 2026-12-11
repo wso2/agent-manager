@@ -38,7 +38,7 @@ export interface DeploySectionProps {
   gatewayError?: string;
   isLoading?: boolean;
   disabled?: boolean;
-  /** Replaces the controls, e.g. "Deployed on default; move it from the model's page." */
+  /** Replaces the controls, e.g. "Deployed on default; change it from the model's page." */
   placedNote?: ReactNode;
 }
 

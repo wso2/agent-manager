@@ -229,26 +229,32 @@ export function currentGatewayIds(
     .map((v) => v.gatewayId);
 }
 
-export type RowAction = "deploy" | "redeploy" | "move" | "undeploy";
+export type RowAction = "deploy" | "redeploy" | "undeploy";
 
-/** What a gateway's row offers: deploy where nothing is, move when it runs elsewhere. */
+/**
+ * What a gateway's row offers: deploy where nothing is, unless `heldBy`, another gateway of
+ * the same environment, has it; that one has to be undeployed first, as for LLM providers.
+ */
 export function placementRowAction(
   view: PlacementView | undefined,
-  placedElsewhere: boolean,
+  heldBy?: string,
 ): RowAction | undefined {
-  if (!view) return placedElsewhere ? "move" : "deploy";
-  if (view.status === "UNDEPLOYING") return undefined;
-  if (view.failed) return "redeploy";
-  if (view.serving || view.inFlight) return "undeploy";
-  return placedElsewhere ? "move" : "deploy";
+  if (view?.status === "UNDEPLOYING") return undefined;
+  if (view?.failed) return "redeploy";
+  if (view && (view.serving || view.inFlight)) return "undeploy";
+  return heldBy ? undefined : "deploy";
 }
 
 export const ROW_ACTION_LABELS: Record<RowAction, string> = {
   deploy: "Deploy",
   redeploy: "Deploy again",
-  move: "Move here",
   undeploy: "Undeploy",
 };
+
+/** Why a gateway can't be deployed to while `heldBy`, of the same environment, has it. */
+export function heldSentence(heldBy: string): string {
+  return `Deployed on ${heldBy} in this environment. Undeploy it there first to use this gateway.`;
+}
 
 /**
  * The human sentence for a gateway's row. `since` is the already formatted
@@ -256,15 +262,14 @@ export const ROW_ACTION_LABELS: Record<RowAction, string> = {
  */
 export function placementSentence(
   view: PlacementView | undefined,
-  { since, endpoints = [], placedElsewhere = false }: {
+  { since, endpoints = [], heldBy }: {
     since?: string;
     endpoints?: string[];
-    placedElsewhere?: boolean;
+    /** Another gateway of the same environment that has it. */
+    heldBy?: string;
   } = {},
 ): string {
-  if (!view) {
-    return placedElsewhere ? "A model runs on one gateway at a time." : "Not deployed.";
-  }
+  if (!view) return heldBy ? heldSentence(heldBy) : "Not deployed.";
   const sinceText = since ? ` since ${since}` : "";
   if (view.serving && view.notServed.length) {
     const skipped = view.notServed.map((n) => n.endpoint);
@@ -282,40 +287,6 @@ export function placementSentence(
   return "Not deployed.";
 }
 
-export interface DeploymentSummary {
-  label: string;
-  color: ChipColor;
-  /** One line per gateway, for a tooltip; empty when not deployed. */
-  perGateway: string[];
-}
-
-/**
- * One chip for a list row: the state that needs attention first (failed, then in
- * progress, then not served everywhere, then deployed), and how many gateways it
- * covers when the resource is on more than one.
- */
-export function deploymentSummary(views: PlacementView[]): DeploymentSummary {
-  if (!views.length) return { label: "Not deployed", color: "default", perGateway: [] };
-  const lead =
-    views.find((v) => v.failed) ??
-    views.find((v) => v.inFlight) ??
-    views.find((v) => v.notServed.length > 0) ??
-    views[0];
-  const base = lead.notServed.length ? "Deployed · not served everywhere" : lead.label;
-  const same = views.filter((v) => v.label === lead.label).length;
-  const label =
-    views.length === 1
-      ? base
-      : same === views.length
-        ? `${base} · ${views.length} gateways`
-        : `${base} · ${same} of ${views.length} gateways`;
-  return {
-    label,
-    color: lead.color,
-    perGateway: views.map((v) => `${v.gatewayName}: ${v.label}`),
-  };
-}
-
 /**
  * The gateways serving the default endpoint: each gateway provisions it itself and reports
  * it, and only then does it take effect there. None means it isn't in effect anywhere yet.
@@ -324,4 +295,61 @@ export function defaultEndpointGateways(endpoint: ModelEndpointDocument): string
   const reported = placementViews(endpoint.status).filter((v) => v.serving);
   if (reported.length) return reported.map((v) => v.gatewayName);
   return (endpoint.status?.baseUrls ?? []).map((u) => u.gatewayName ?? u.gatewayId);
+}
+
+export interface EnvironmentGroup<T> {
+  /** The environment's id; empty for gateways with none. */
+  id: string;
+  label: string;
+  rows: T[];
+}
+
+/** The group of gateways mapped to no environment, or no longer in the org. */
+export const NO_ENVIRONMENT = "No environment";
+
+/**
+ * Rows grouped by their gateway's environment (a gateway belongs to one), by environment
+ * name, with gateways that have none last.
+ */
+export function groupByEnvironment<T>(
+  rows: T[],
+  gatewayOf: (row: T) => GatewayResponse | undefined,
+): EnvironmentGroup<T>[] {
+  const groups = new Map<string, EnvironmentGroup<T>>();
+  for (const row of rows) {
+    const env = gatewayOf(row)?.environments?.[0];
+    const id = env?.id ?? "";
+    let group = groups.get(id);
+    if (!group) {
+      group = { id, label: env ? env.displayName || env.name : NO_ENVIRONMENT, rows: [] };
+      groups.set(id, group);
+    }
+    group.rows.push(row);
+  }
+  return [...groups.values()].sort((a, b) =>
+    !a.id !== !b.id ? (a.id ? -1 : 1) : a.label.localeCompare(b.label),
+  );
+}
+
+/**
+ * For each gateway the artifact isn't placed on, the name of the gateway of its environment that
+ * it is placed on: one gateway per environment, fixed until it is undeployed there, as for LLM
+ * providers. Gateways with no environment hold nothing.
+ */
+export function environmentHolders<T>(
+  groups: EnvironmentGroup<T>[],
+  isPlaced: (row: T) => boolean,
+  idOf: (row: T) => string,
+  nameOf: (row: T) => string,
+): Map<string, string> {
+  const held = new Map<string, string>();
+  for (const group of groups) {
+    if (!group.id) continue;
+    const holder = group.rows.find(isPlaced);
+    if (!holder) continue;
+    for (const row of group.rows) {
+      if (!isPlaced(row)) held.set(idOf(row), nameOf(holder));
+    }
+  }
+  return held;
 }

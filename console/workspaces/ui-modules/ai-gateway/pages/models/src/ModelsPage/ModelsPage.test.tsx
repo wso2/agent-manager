@@ -58,7 +58,7 @@ describe("ModelsPage · Models tab", () => {
     expect(screen.queryByText("No models yet")).not.toBeInTheDocument();
   });
 
-  it("lists a model by name with its endpoints and one status chip", () => {
+  it("lists a model by name with its endpoints and no status column", () => {
     api.models = query({
       list: [
         makeModel(
@@ -94,9 +94,11 @@ describe("ModelsPage · Models tab", () => {
     expect(within(row).getByText("v1.0")).toBeInTheDocument();
     const headers = screen.getAllByRole("columnheader").map((h) => h.textContent);
     expect(headers.slice(0, 3)).toEqual(["Name", "Version", "Endpoints"]);
+    expect(headers).not.toContain("Status");
     expect(within(row).getByText("openai")).toBeInTheDocument();
     expect(within(row).getByText("partners")).toBeInTheDocument();
-    expect(within(row).getByText("Deployed · not served everywhere")).toBeInTheDocument();
+    // Where it runs is on its Deployments tab, per environment.
+    expect(within(row).queryByText(/Deployed/)).not.toBeInTheDocument();
     expect(screen.queryByText("Weighted round robin")).not.toBeInTheDocument();
     // The add button sits in the tab, next to search.
     expect(screen.getByRole("link", { name: "Add model" })).toBeInTheDocument();
@@ -171,7 +173,6 @@ describe("ModelsPage · Endpoints tab", () => {
     expect(rows).toHaveLength(3);
     expect(within(rows[1]).getByText("Default")).toBeInTheDocument();
     expect(within(rows[1]).getByText("API key")).toBeInTheDocument();
-    expect(within(rows[1]).getByText("Deployed")).toBeInTheDocument();
     expect(within(rows[2]).getByText("Sandbox")).toBeInTheDocument();
     expect(within(rows[2]).queryByText("Default")).not.toBeInTheDocument();
     expect(within(rows[2]).getByText("None")).toBeInTheDocument();
@@ -180,13 +181,7 @@ describe("ModelsPage · Endpoints tab", () => {
     expect(screen.getByText(/Each AI gateway provisions the default endpoint/)).toBeInTheDocument();
     const headers = screen.getAllByRole("columnheader").map((h) => h.textContent);
     expect(headers.slice(0, 3)).toEqual(["Name", "Version", "Base path"]);
-  });
-
-  it("shows the default endpoint as not deployed until a gateway provisions it", () => {
-    api.endpoints = query({
-      list: [makeEndpoint("openai", { context: "/openai/v1" }, { reserved: true, baseUrls: [] })],
-    }) as never;
-    renderEndpoints();
-    expect(within(screen.getAllByRole("row")[1]).getByText("Not deployed")).toBeInTheDocument();
+    expect(headers).not.toContain("Status");
+    expect(within(rows[1]).queryByText(/Deployed/)).not.toBeInTheDocument();
   });
 });

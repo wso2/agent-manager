@@ -17,7 +17,7 @@
  */
 
 import { useMemo } from "react";
-import { Chip, Stack, Tooltip, Typography } from "@wso2/oxygen-ui";
+import { Chip, Stack, Typography } from "@wso2/oxygen-ui";
 import { Network } from "@wso2/oxygen-ui-icons-react";
 import { useNavigate } from "react-router-dom";
 import { ResourceListShell } from "@agent-management-platform/shared-component";
@@ -25,9 +25,8 @@ import { ResourceTable } from "@agent-management-platform/views";
 import type { ModelEndpointDocument } from "@agent-management-platform/types";
 import { isReservedEndpoint, useEndpoints } from "../../hooks/useModelsData";
 import { clientFormat } from "../../utils/endpointForm";
-import { defaultEndpointGateways } from "../../utils/deploymentStatus";
 import { endpointPath } from "../../utils/paths";
-import { CodeCell, DeploymentStatusCell } from "../../subComponents/ListCells";
+import { CodeCell } from "../../subComponents/ListCells";
 
 export interface EndpointsTabProps {
   orgId: string;
@@ -36,23 +35,6 @@ export interface EndpointsTabProps {
 /** "API key" or "None": how callers of the endpoint authenticate. */
 export function securityLabel(endpoint: ModelEndpointDocument): string {
   return endpoint.spec.security?.enabled === false ? "None" : "API key";
-}
-
-/** Deployed where a gateway has provisioned it; otherwise not in effect anywhere yet. */
-export function DefaultEndpointStatus({ endpoint }: { endpoint: ModelEndpointDocument }) {
-  const gateways = defaultEndpointGateways(endpoint);
-  return gateways.length ? (
-    <Tooltip title={`Provisioned by ${gateways.join(", ")}.`} placement="top">
-      <Chip size="small" variant="outlined" color="success" label="Deployed" />
-    </Tooltip>
-  ) : (
-    <Tooltip
-      title="No AI gateway has provisioned it yet, so it isn't in effect anywhere."
-      placement="top"
-    >
-      <Chip size="small" variant="outlined" color="warning" label="Not deployed" />
-    </Tooltip>
-  );
 }
 
 /**
@@ -108,7 +90,6 @@ export function EndpointsTab({ orgId }: EndpointsTabProps) {
             <ResourceTable.Cell>Client format</ResourceTable.Cell>
             <ResourceTable.Cell>Security</ResourceTable.Cell>
             <ResourceTable.Cell>Models</ResourceTable.Cell>
-            <ResourceTable.Cell>Status</ResourceTable.Cell>
           </ResourceTable.Row>
         </ResourceTable.Head>
         <ResourceTable.Body>
@@ -139,13 +120,6 @@ export function EndpointsTab({ orgId }: EndpointsTabProps) {
                   <Chip size="small" variant="outlined" label={securityLabel(endpoint)} />
                 </ResourceTable.Cell>
                 <ResourceTable.Cell>{endpoint.status?.modelCount ?? 0}</ResourceTable.Cell>
-                <ResourceTable.Cell>
-                  {reserved ? (
-                    <DefaultEndpointStatus endpoint={endpoint} />
-                  ) : (
-                    <DeploymentStatusCell status={endpoint.status} />
-                  )}
-                </ResourceTable.Cell>
               </ResourceTable.Row>
             );
           })}

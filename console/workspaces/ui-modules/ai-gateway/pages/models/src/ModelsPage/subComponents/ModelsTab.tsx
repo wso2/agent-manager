@@ -42,7 +42,7 @@ import { useModelsAccess } from "../../hooks/useModelsData";
 import { refusalFromError, type Refusal } from "../../utils/refusals";
 import { addProviderPath, modelPath } from "../../utils/paths";
 import { RefusalAlert } from "../../subComponents/RefusalAlert";
-import { DeploymentStatusCell, NameListCell } from "../../subComponents/ListCells";
+import { NameListCell } from "../../subComponents/ListCells";
 import { GATEWAY_MANAGED_MESSAGES, importDeleteBlocked } from "../../utils/gatewayManaged";
 
 export interface ModelsTabProps {
@@ -179,7 +179,6 @@ export function ModelsTab({ orgId, query, createAction }: ModelsTabProps) {
                 <ResourceTable.Cell width="300px">Name</ResourceTable.Cell>
                 <ResourceTable.Cell>Version</ResourceTable.Cell>
                 <ResourceTable.Cell>Endpoints</ResourceTable.Cell>
-                <ResourceTable.Cell>Status</ResourceTable.Cell>
                 <ResourceTable.Cell width="140px" align="right">
                   Created
                 </ResourceTable.Cell>
@@ -207,9 +206,6 @@ export function ModelsTab({ orgId, query, createAction }: ModelsTabProps) {
                     <ResourceTable.Cell>{spec.version}</ResourceTable.Cell>
                     <ResourceTable.Cell>
                       <NameListCell names={endpoints} />
-                    </ResourceTable.Cell>
-                    <ResourceTable.Cell>
-                      <DeploymentStatusCell status={model.status} />
                     </ResourceTable.Cell>
                     <ResourceTable.Cell align="right" onClick={(e) => e.stopPropagation()}>
                       <Stack

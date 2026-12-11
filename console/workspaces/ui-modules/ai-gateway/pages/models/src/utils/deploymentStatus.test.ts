@@ -20,8 +20,9 @@ import { describe, expect, it } from "vitest";
 import type { GatewayResponse } from "@agent-management-platform/types";
 import {
   currentGatewayIds,
+  environmentHolders,
+  groupByEnvironment,
   gatewayHandles,
-  deploymentSummary,
   overallStatus,
   parseNotServed,
   placementRowAction,
@@ -103,16 +104,16 @@ describe("overallStatus", () => {
 });
 
 describe("row actions and sentences", () => {
-  it("offers deploy, move, undeploy and deploy again", () => {
-    expect(placementRowAction(undefined, false)).toBe("deploy");
-    expect(placementRowAction(undefined, true)).toBe("move");
-    expect(placementRowAction(placementView({ ...gw, status: "DEPLOYED" }), false)).toBe("undeploy");
-    expect(placementRowAction(placementView({ ...gw, status: "FAILED" }), false)).toBe("redeploy");
-    expect(placementRowAction(placementView({ ...gw, status: "UNDEPLOYING" }), false)).toBeUndefined();
+  it("offers deploy, undeploy and deploy again, and no deploy where the environment is held", () => {
+    expect(placementRowAction(undefined)).toBe("deploy");
+    expect(placementRowAction(undefined, "default")).toBeUndefined();
+    expect(placementRowAction(placementView({ ...gw, status: "DEPLOYED" }))).toBe("undeploy");
+    expect(placementRowAction(placementView({ ...gw, status: "FAILED" }))).toBe("redeploy");
+    expect(placementRowAction(placementView({ ...gw, status: "UNDEPLOYING" }))).toBeUndefined();
   });
   it("explains each state", () => {
-    expect(placementSentence(undefined, { placedElsewhere: true })).toBe(
-      "A model runs on one gateway at a time.",
+    expect(placementSentence(undefined, { heldBy: "default" })).toBe(
+      "Deployed on default in this environment. Undeploy it there first to use this gateway.",
     );
     expect(placementSentence(placementView({ ...gw, status: "DEPLOYED" }), { since: "2 hours ago" })).toBe(
       "Serving since 2 hours ago.",
@@ -127,45 +128,6 @@ describe("currentGatewayIds", () => {
   it("uses spec.gateways, else the status", () => {
     expect(currentGatewayIds(["g9"], undefined)).toEqual(["g9"]);
     expect(currentGatewayIds(undefined, { gateways: [{ ...gw, status: "DEPLOYED" }] })).toEqual(["g1"]);
-  });
-});
-
-describe("deploymentSummary", () => {
-  const g2 = { gatewayId: "g2", gatewayName: "edge" };
-  it("says not deployed when on no gateway", () => {
-    expect(deploymentSummary([])).toEqual({ label: "Not deployed", color: "default", perGateway: [] });
-  });
-  it("shows the one gateway's state", () => {
-    const s = deploymentSummary([placementView({ ...gw, status: "DEPLOYED" })]);
-    expect(s.label).toBe("Deployed");
-    expect(s.perGateway).toEqual(["default: Deployed"]);
-  });
-  it("counts gateways in the same state", () => {
-    const views = [
-      placementView({ ...gw, status: "DEPLOYED" }),
-      placementView({ ...g2, status: "DEPLOYED" }),
-    ];
-    expect(deploymentSummary(views).label).toBe("Deployed · 2 gateways");
-  });
-  it("leads with a failure on one of several gateways", () => {
-    const views = [
-      placementView({ ...gw, status: "DEPLOYED" }),
-      placementView({ ...g2, status: "FAILED", reason: "DEPLOYMENT_TIMEOUT" }),
-    ];
-    expect(deploymentSummary(views)).toMatchObject({
-      label: "Failed · 1 of 2 gateways",
-      color: "error",
-      perGateway: ["default: Deployed", "edge: Failed"],
-    });
-  });
-  it("shortens a not-served report", () => {
-    const views = [
-      placementView({ ...gw, status: "DEPLOYED", reason: "NOT_SERVED_ON_ENDPOINTS: partners: x" }),
-    ];
-    expect(deploymentSummary(views)).toMatchObject({
-      label: "Deployed · not served everywhere",
-      color: "warning",
-    });
   });
 });
 
@@ -186,5 +148,49 @@ describe("spec.gateways handles", () => {
       "retired",
       "gx",
     ]);
+  });
+});
+
+describe("groupByEnvironment", () => {
+  const gateway = (name: string, env?: { id: string; name: string; displayName?: string }) =>
+    ({ uuid: name, name, environments: env ? [env] : [] }) as unknown as GatewayResponse;
+  it("groups by environment name, with gateways that have none last", () => {
+    const rows = [
+      gateway("p1", { id: "e2", name: "prod", displayName: "Production" }),
+      gateway("orphan"),
+      gateway("d1", { id: "e1", name: "dev", displayName: "Development" }),
+      gateway("p2", { id: "e2", name: "prod", displayName: "Production" }),
+    ];
+    const groups = groupByEnvironment(rows, (g) => g);
+    expect(groups.map((g) => [g.label, g.rows.map((r) => r.name)])).toEqual([
+      ["Development", ["d1"]],
+      ["Production", ["p1", "p2"]],
+      ["No environment", ["orphan"]],
+    ]);
+  });
+  it("puts rows with no gateway, such as a removed one, under no environment", () => {
+    expect(groupByEnvironment([1], () => undefined)).toEqual([
+      { id: "", label: "No environment", rows: [1] },
+    ]);
+  });
+});
+
+describe("environmentHolders", () => {
+  it("names the placed gateway of each environment for its other gateways", () => {
+    const rows = [
+      { id: "a1", env: "e1" },
+      { id: "a2", env: "e1" },
+      { id: "b1", env: "e2" },
+      { id: "x", env: "" },
+      { id: "y", env: "" },
+    ];
+    const groups = groupByEnvironment(rows, (r) =>
+      r.env
+        ? ({ environments: [{ id: r.env, name: r.env }] } as unknown as GatewayResponse)
+        : undefined,
+    );
+    const placed = new Set(["a1", "x"]);
+    const held = environmentHolders(groups, (r) => placed.has(r.id), (r) => r.id, (r) => r.id);
+    expect([...held]).toEqual([["a2", "a1"]]);
   });
 });
