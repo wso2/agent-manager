@@ -59,7 +59,7 @@ GITHUB_TOKEN_ENV = "GITHUB_TOKEN"
 LLM_PROVIDER_ENV = "AMP_LLM_PROVIDER"
 LLM_URL_ENV = "AMP_LLM_URL"
 LLM_MODEL_ENV = "AMP_LLM_MODEL"
-LLM_API_KEY_ENV = "AMP_LLM_API_KEY"
+LLM_KEY_VAR = "AMP_LLM_API_KEY"
 PROVIDERS: tuple[LlmProvider, ...] = ("openai", "anthropic")
 """The menu's choices, the default first."""
 
@@ -340,7 +340,7 @@ def llm_settings(
     key_need = f"{need} an LLM API key."
     api_key = ask_secret(
         "LLM API key",
-        LLM_API_KEY_ENV,
+        LLM_KEY_VAR,
         row="API key",
         need=key_need,
         check=_ascii_key,
