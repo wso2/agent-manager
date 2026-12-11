@@ -194,7 +194,7 @@ func finalizeProject(_ context.Context, req modkit.HookRequest) error {
 	name, _ := req.Object["name"].(string)
 	return &modkit.Error{
 		Status:  http.StatusConflict,
-		Message: fmt.Sprintf("project %q still has %s", name, strings.Join(left, ", ")),
+		Message: fmt.Sprintf("project %q still has %s; delete them first", name, strings.Join(left, ", ")),
 	}
 }
 

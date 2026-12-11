@@ -404,10 +404,10 @@ func TestSecurityInvariantNamingConventionHolds(t *testing.T) {
 }
 
 // orgScopedPackages are the packages whose handlers must never take the org
-// from the URL. Relative to this package's directory.
+// from the URL. Relative to this package's directory. The walk recurses, so
+// "modules" covers every module's handlers, including a module added later.
 var orgScopedPackages = []string{
-	".", filepath.Join("..", "controllers"),
-	filepath.Join("..", "modules", "aigateway", "gwapi"), filepath.Join("..", "modules", "aigateway", "gwctl"),
+	".", filepath.Join("..", "controllers"), filepath.Join("..", "modules"),
 }
 
 // TestSecurityInvariantHandlersNeverReadOrgFromPath enforces the token-trust model: the org a
@@ -426,8 +426,9 @@ var orgScopedPackages = []string{
 // arrival. This test is the thing standing between those two states, and it
 // costs one AST walk.
 //
-// The invariant is currently clean: zero handlers read the path org, and all
-// 20 controllers use OUIDFromRequest / OrgHandleFromRequest.
+// The invariant is currently clean: zero handlers read the path org. The core
+// controllers use OUIDFromRequest / OrgHandleFromRequest and module handlers
+// use modkit.OrgID.
 func TestSecurityInvariantHandlersNeverReadOrgFromPath(t *testing.T) {
 	var violations []string
 	pathValueCalls := 0

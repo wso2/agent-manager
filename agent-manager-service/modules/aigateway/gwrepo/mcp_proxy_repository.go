@@ -60,7 +60,8 @@ type MCPProxyRepository interface {
 	// deleted predecessor left. A proxy already on toProjectUUID is left as is.
 	// gwerr.ErrMCPProxyNotFound when no such proxy is in the organization.
 	ReassignProject(ctx context.Context, tx *gorm.DB, proxyUUID uuid.UUID, orgUUID, projectName, fromProjectUUID, toProjectUUID string) error
-	Delete(ctx context.Context, handle, orgUUID string) error
+	// DeleteTx removes the proxy with the id in the caller's transaction.
+	DeleteTx(ctx context.Context, tx *gorm.DB, proxyID uuid.UUID, orgUUID string) error
 	Count(ctx context.Context, orgUUID string) (int, error)
 	Exists(ctx context.Context, handle, orgUUID string) (bool, error)
 }
@@ -338,33 +339,37 @@ func (r *MCPProxyRepo) ReassignProject(
 	return nil
 }
 
-// Delete removes an MCP proxy and its artifact row.
-func (r *MCPProxyRepo) Delete(ctx context.Context, handle, orgUUID string) error {
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var proxy gwmodels.MCPProxy
-		err := tx.
-			Joins("JOIN mod_ai_gateway_artifacts a ON mod_ai_gateway_mcp_proxies.id = a.id").
-			Where("a.handle = ? AND a.org_id = ? AND a.kind = ?", handle, orgUUID, gwmodels.KindMCPProxy).
-			First(&proxy).Error
-		if err != nil {
+// DeleteTx removes the MCP proxy with the id, and its artifact row, in the
+// caller's transaction: the proxy the caller loaded, never another one since
+// created under its handle. gorm.ErrRecordNotFound when the organization has no
+// MCP proxy with the id; an agent configuration still referencing the proxy
+// refuses it with gwerr.ErrMCPProxyHasMappings.
+func (r *MCPProxyRepo) DeleteTx(ctx context.Context, tx *gorm.DB, proxyID uuid.UUID, orgUUID string) error {
+	return tx.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// An identity check only: loading the proxy would read its project through the core,
+		// a second connection while this transaction holds one.
+		var found struct{ ID uuid.UUID }
+		if err := tx.Model(&gwmodels.Artifact{}).
+			Where("id = ? AND org_id = ? AND kind = ?", proxyID, orgUUID, gwmodels.KindMCPProxy).
+			Select("id").Take(&found).Error; err != nil {
 			return err
 		}
 
-		if err := tx.Where("artifact_id = ? AND org_id = ?", proxy.UUID, orgUUID).
+		if err := tx.Where("artifact_id = ? AND org_id = ?", proxyID, orgUUID).
 			Delete(&gwmodels.DeploymentStatusRecord{}).Error; err != nil {
 			return err
 		}
-		if err := tx.Where("artifact_id = ? AND org_id = ?", proxy.UUID, orgUUID).
+		if err := tx.Where("artifact_id = ? AND org_id = ?", proxyID, orgUUID).
 			Delete(&gwmodels.Deployment{}).Error; err != nil {
 			return err
 		}
-		if err := tx.Where("id = ?", proxy.UUID).Delete(&gwmodels.MCPProxy{}).Error; err != nil {
+		if err := tx.Where("id = ?", proxyID).Delete(&gwmodels.MCPProxy{}).Error; err != nil {
 			if dberr.IsForeignKeyViolation(err) {
 				return gwerr.ErrMCPProxyHasMappings
 			}
 			return err
 		}
-		return r.artifactRepo.Delete(tx, proxy.UUID.String())
+		return r.artifactRepo.Delete(tx, proxyID.String())
 	})
 }
 

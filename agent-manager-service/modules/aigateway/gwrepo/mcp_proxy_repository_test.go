@@ -20,6 +20,7 @@ package gwrepo
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
@@ -32,7 +33,9 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/db/dbtest"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
 )
 
 // createMCPProxyForTest inserts a proxy through the repository and removes it afterwards.
@@ -45,7 +48,7 @@ func createMCPProxyForTest(t *testing.T, repo MCPProxyRepository, ou, handle str
 	require.NoError(t, db.GetDB().Transaction(func(tx *gorm.DB) error {
 		return repo.Create(ctx, tx, proxy, handle, handle, "v1", ou, projectUUID, projectName)
 	}))
-	t.Cleanup(func() { _ = repo.Delete(context.Background(), handle, ou) })
+	t.Cleanup(func() { _ = repo.DeleteTx(context.Background(), db.GetDB(), proxy.UUID, ou) })
 	return proxy
 }
 
@@ -162,4 +165,49 @@ func TestGetInProjectRejectsOtherProject(t *testing.T) {
 	assert.ErrorIs(t, err, gwerr.ErrMCPProxyNotFound, "an organization proxy is not in any project")
 	_, err = repo.GetInProject(ctx, "p1-a", uuid.NewString(), p1)
 	assert.ErrorIs(t, err, gwerr.ErrMCPProxyNotFound, "other organizations are invisible")
+}
+
+// A delete resolves the proxy by its identity, so it needs no second connection for the core while its
+// transaction holds one.
+func TestDeleteProjectProxyDoesNotReadTheCore(t *testing.T) {
+	ou := uuid.NewString()
+	repo := NewMCPProxyRepo(db.GetDB(), repositories.NewCoreReadAPI(db.GetDB(), nil, nil))
+	projectName := "checkout"
+	project := dbtest.Project(t, db.GetDB(), ou, projectName).String()
+	proxy := createMCPProxyForTest(t, repo, ou, "doomed-proxy", &project, &projectName, nil)
+
+	reads := 0
+	gwmodels.UseCore(db.GetDB(), &gwtest.Core{
+		GetProjectFunc: func(context.Context, string, string) (*modkit.Project, error) {
+			reads++
+			return nil, errors.New("the core must not be read")
+		},
+	})
+	t.Cleanup(func() { gwmodels.UseCore(db.GetDB(), repositories.NewCoreReadAPI(db.GetDB(), nil, nil)) })
+
+	require.NoError(t, repo.DeleteTx(context.Background(), db.GetDB(), proxy.UUID, ou))
+
+	assert.Zero(t, reads)
+	var left int64
+	require.NoError(t, db.GetDB().Model(&gwmodels.Artifact{}).Where("id = ?", proxy.UUID).Count(&left).Error)
+	assert.Zero(t, left)
+	assert.ErrorIs(t, repo.DeleteTx(context.Background(), db.GetDB(), proxy.UUID, ou), gorm.ErrRecordNotFound)
+}
+
+// A delete names the proxy the caller loaded by its id: a proxy created since under the
+// same handle is another proxy and must survive.
+func TestDeleteTxSparesAReplacementUnderTheSameHandle(t *testing.T) {
+	ou := uuid.NewString()
+	repo := NewMCPProxyRepo(db.GetDB(), repositories.NewCoreReadAPI(db.GetDB(), nil, nil))
+	first := createMCPProxyForTest(t, repo, ou, "reused-handle", nil, nil, nil)
+	require.NoError(t, repo.DeleteTx(context.Background(), db.GetDB(), first.UUID, ou))
+	second := createMCPProxyForTest(t, repo, ou, "reused-handle", nil, nil, nil)
+	require.NotEqual(t, first.UUID, second.UUID)
+
+	err := repo.DeleteTx(context.Background(), db.GetDB(), first.UUID, ou)
+
+	assert.ErrorIs(t, err, gorm.ErrRecordNotFound)
+	var left int64
+	require.NoError(t, db.GetDB().Model(&gwmodels.Artifact{}).Where("id = ?", second.UUID).Count(&left).Error)
+	assert.Equal(t, int64(1), left, "the replacement proxy must not be deleted")
 }

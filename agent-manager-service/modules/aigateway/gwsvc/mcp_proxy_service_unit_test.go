@@ -269,6 +269,9 @@ func TestValidateMCPEndpointSecurity_IdentityAllowedWhenNoGatewayYet(t *testing.
 	assert.NoError(t, svc.validateMCPEndpointSecurity(context.Background(), "org1", endpoints, nil))
 }
 
+// inlineTx runs a transaction's work with no database, for services whose repositories are mocks.
+func inlineTx(_ context.Context, fn func(*gorm.DB) error) error { return fn(nil) }
+
 // newDeleteTestProxy builds a proxy with one identity-enabled endpoint bound to envUUID,
 // ready for MCPProxyService.Delete's Thunder cleanup.
 func newDeleteTestProxy(handle string, envUUID uuid.UUID) *gwmodels.MCPProxy {
@@ -285,7 +288,7 @@ func TestMCPProxyDelete_CleansThunderResourceServers(t *testing.T) {
 
 	proxyRepo := &gwrepomocks.MCPProxyRepositoryMock{
 		GetByHandleFunc: func(_ context.Context, handle, _ string) (*gwmodels.MCPProxy, error) { return proxy, nil },
-		DeleteFunc:      func(_ context.Context, _, _ string) error { return nil },
+		DeleteTxFunc:    func(context.Context, *gorm.DB, uuid.UUID, string) error { return nil },
 	}
 	endpointRepo := &gwrepomocks.MCPProxyEndpointRepositoryMock{
 		ListEndpointEnvironmentsByProxyFunc: func(_ context.Context, _ uuid.UUID) ([]gwmodels.MCPProxyEndpointEnvironment, error) {
@@ -343,6 +346,7 @@ func TestMCPProxyDelete_CleansThunderResourceServers(t *testing.T) {
 		coreAPI:           infra,
 		resolver:          resolver,
 		logger:            discardLogger(),
+		tx:                inlineTx,
 	}
 
 	err := svc.Delete(context.Background(), "org-uuid", "gh-proxy")
@@ -361,7 +365,7 @@ func TestMCPProxyDelete_CleanupSurvivesResolverError(t *testing.T) {
 
 	proxyRepo := &gwrepomocks.MCPProxyRepositoryMock{
 		GetByHandleFunc: func(_ context.Context, _, _ string) (*gwmodels.MCPProxy, error) { return proxy, nil },
-		DeleteFunc:      func(_ context.Context, _, _ string) error { return nil },
+		DeleteTxFunc:    func(context.Context, *gorm.DB, uuid.UUID, string) error { return nil },
 	}
 	endpointRepo := &gwrepomocks.MCPProxyEndpointRepositoryMock{
 		ListEndpointEnvironmentsByProxyFunc: func(_ context.Context, _ uuid.UUID) ([]gwmodels.MCPProxyEndpointEnvironment, error) {
@@ -389,6 +393,7 @@ func TestMCPProxyDelete_CleanupSurvivesResolverError(t *testing.T) {
 		coreAPI:           infra,
 		resolver:          resolver,
 		logger:            discardLogger(),
+		tx:                inlineTx,
 	}
 
 	err := svc.Delete(context.Background(), "org-uuid", "gh-proxy")

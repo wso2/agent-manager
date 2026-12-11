@@ -33,6 +33,8 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/db/dbtest"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/eventhub"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
@@ -374,4 +376,101 @@ func TestRemoveEnvironmentFromEndpoints_OrgProxyUnchanged(t *testing.T) {
 	environments, endpoints := f.bindingRows(t)
 	assert.Zero(t, environments)
 	assert.EqualValues(t, 1, endpoints)
+}
+
+// deletable lets the fixture service run a proxy delete's resource-server cleanup, over an organization with no
+// environments to clean.
+func (f *mcpFixture) deletable() {
+	f.svc.coreAPI.(*gwtest.Core).ListEnvironmentsFunc = func(context.Context, string) ([]*modkit.Environment, error) {
+		return []*modkit.Environment{}, nil
+	}
+}
+
+// proxyRows counts the fixture proxy's own row and its binding's gateway artifact.
+func (f *mcpFixture) proxyRows(t *testing.T) (proxies, artifacts int64) {
+	t.Helper()
+	gormDB := db.GetDB()
+	require.NoError(t, gormDB.Model(&gwmodels.MCPProxy{}).Where("id = ?", f.proxy.UUID).Count(&proxies).Error)
+	require.NoError(t, gormDB.Model(&gwmodels.Artifact{}).Where("id = ?", f.artifact).Count(&artifacts).Error)
+	return proxies, artifacts
+}
+
+// A proxy delete whose gateway teardown fails returns the error and keeps the proxy, its binding's artifact and
+// its deployment, so a retry still finds everything to tear down.
+func TestMCPProxyDeleteThatCannotTearDownKeepsTheProxy(t *testing.T) {
+	f := newMCPFixture(t)
+	f.deletable()
+	gateway := f.mapGateway(t, f.env)
+	require.NoError(t, f.deploy(t))
+	published := len(f.hub.published)
+	f.hub.fail = func(evt eventhub.Event) error {
+		if evt.EventType == "mcpproxy.deleted" {
+			return errors.New("event store unavailable")
+		}
+		return nil
+	}
+
+	require.Error(t, f.svc.Delete(context.Background(), f.sync.ouID, proxyHandleOf(f.proxy)))
+
+	proxies, artifacts := f.proxyRows(t)
+	assert.EqualValues(t, 1, proxies, "the proxy stays, so the delete can be retried")
+	assert.EqualValues(t, 1, artifacts, "the binding's artifact stays")
+	assert.NotNil(t, f.mcpRow(t, gateway), "the deployment stays")
+	assert.Len(t, f.hub.published, published, "no gateway is told")
+
+	f.hub.fail = nil
+	require.NoError(t, f.svc.Delete(context.Background(), f.sync.ouID, proxyHandleOf(f.proxy)), "the retry deletes it")
+	proxies, artifacts = f.proxyRows(t)
+	assert.Zero(t, proxies)
+	assert.Zero(t, artifacts)
+	assert.Nil(t, f.mcpRow(t, gateway))
+}
+
+// An agent reference the in-use check didn't see refuses the delete at the proxy row, before anything is torn down:
+// the caller gets the conflict and the binding stays deployed.
+func TestMCPProxyDeleteRefusedInUseLeavesTheDeployment(t *testing.T) {
+	f := newMCPFixture(t)
+	f.deletable()
+	gateway := f.mapGateway(t, f.env)
+	require.NoError(t, f.deploy(t))
+	published := len(f.hub.published)
+	gormDB := db.GetDB()
+	config, now := uuid.New(), time.Now().UTC()
+	require.NoError(t, gormDB.Exec(`INSERT INTO mod_ai_gateway_agent_model_configs
+		(id, org_id, agent_id, name, type, created_at, updated_at) VALUES (?, ?, ?, ?, 'mcp', ?, ?)`,
+		config, f.sync.ouID, uuid.New(), "weather", now, now).Error)
+	require.NoError(t, gormDB.Exec(`INSERT INTO mod_ai_gateway_agent_model_config_mcp
+		(config_id, org_id, mcp_proxy_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
+		config, f.sync.ouID, f.proxy.UUID, now, now).Error)
+
+	err := f.svc.Delete(context.Background(), f.sync.ouID, proxyHandleOf(f.proxy))
+
+	require.ErrorIs(t, err, gwerr.ErrMCPProxyHasMappings)
+	proxies, artifacts := f.proxyRows(t)
+	assert.EqualValues(t, 1, proxies)
+	assert.EqualValues(t, 1, artifacts, "the binding's artifact is untouched")
+	assert.NotNil(t, f.mcpRow(t, gateway), "the deployment is untouched")
+	assert.Len(t, f.hub.published, published, "no gateway is told to drop it")
+}
+
+// A row missing in a teardown step after the proxy row's delete is a failure of that step, not a missing proxy:
+// the caller gets the error, not a 404 for a proxy that still exists.
+func TestMCPProxyDeleteNotFoundInTeardownIsNotAMissingProxy(t *testing.T) {
+	f := newMCPFixture(t)
+	f.deletable()
+	f.mapGateway(t, f.env)
+	require.NoError(t, f.deploy(t))
+	f.hub.fail = func(evt eventhub.Event) error {
+		if evt.EventType == "mcpproxy.deleted" {
+			return gorm.ErrRecordNotFound
+		}
+		return nil
+	}
+
+	err := f.svc.Delete(context.Background(), f.sync.ouID, proxyHandleOf(f.proxy))
+
+	require.ErrorIs(t, err, gorm.ErrRecordNotFound, "the step's error reaches the caller")
+	assert.NotErrorIs(t, err, gwerr.ErrMCPProxyNotFound)
+	proxies, _ := f.proxyRows(t)
+	assert.EqualValues(t, 1, proxies, "the proxy stays")
 }

@@ -5938,9 +5938,8 @@ paths:
         - MCP Proxies
       summary: Get MCP proxy details
       description: >-
-        Retrieve detailed information about an MCP proxy. Also returns a project's proxy (read only),
-        with spec.projectName set and no endpoints; its per-environment data (security, deployment
-        status) is on the project's own route.
+        Retrieve detailed information about an MCP proxy. Also returns a project's proxy, which can be
+        read or deleted but not changed, with spec.projectName set and no endpoints.
       operationId: getMCPProxy
       responses:
         "501":
@@ -6025,7 +6024,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: "PROJECT_OWNED. The proxy belongs to a project and is managed only through the project routes; or CONTEXT_IN_USE: its context equals, contains or sits under another artifact's context on the same vhost of a gateway it deploys to, and nothing is stored"
+          description: "PROJECT_OWNED. The proxy belongs to a project, and a project's MCP proxy cannot be changed, only read or deleted; or CONTEXT_IN_USE: its context equals, contains or sits under another artifact's context on the same vhost of a gateway it deploys to, and nothing is stored"
           content:
             application/json:
               schema:
@@ -6048,9 +6047,10 @@ paths:
         - MCP Proxies
       summary: Delete MCP proxy
       description: >-
-        Deletes an MCP proxy if no agent mappings still reference it. A project proxy is refused with
-        409 PROJECT_OWNED while its project exists; once the project is gone (looked up by
-        the project name stored on the proxy), this route deletes it with the same teardown.
+        Deletes an MCP proxy if no agent mappings still reference it, undeploying it from its
+        gateways. A project proxy is deleted the same way once the agent whose MCP endpoint it
+        exposes is gone, whether or not its project still exists; its project cannot be deleted
+        while it has one.
       operationId: deleteMCPProxy
       responses:
         "501":
@@ -6076,7 +6076,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: PROJECT_OWNED (the proxy belongs to a project that still exists) or MCP proxy has agent mappings
+          description: MCP proxy has agent mappings, or it is a project proxy whose agent still exists
           content:
             application/json:
               schema:

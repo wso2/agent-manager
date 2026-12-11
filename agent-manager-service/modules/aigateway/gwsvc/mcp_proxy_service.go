@@ -83,8 +83,6 @@ type MCPProxyService struct {
 	core            *reconcile.Core
 	kind            *MCPProxyKind
 	isExternalAgent externalAgentLookup
-	// getProject resolves a project by name; nil treats every project as existing.
-	getProject func(ctx context.Context, ouID, projectName string) (*modkit.Project, error)
 }
 
 // externalAgentLookup reports whether the named agent of an organization is an external agent
@@ -111,16 +109,9 @@ func NewMCPProxyService(
 	ocClient modkit.CoreAPI,
 	plans *SubscriptionPlans,
 ) *MCPProxyService {
-	var getProject func(ctx context.Context, ouID, projectName string) (*modkit.Project, error)
-	if ocClient != nil {
-		getProject = func(ctx context.Context, ouID, projectName string) (*modkit.Project, error) {
-			return LookupProject(ctx, ocClient, ouID, projectName)
-		}
-	}
 	return &MCPProxyService{
 		coreAPI:              ocClient,
 		isExternalAgent:      externalAgentLookupFrom(ocClient),
-		getProject:           getProject,
 		core:                 core,
 		kind:                 kind,
 		db:                   db,
@@ -692,56 +683,50 @@ func (s *MCPProxyService) Update(ctx context.Context, orgUUID, proxyID string, r
 
 // Delete removes an MCP proxy by handle. MCP proxy mappings are deployable artifacts
 // derived from an MCP proxy, so the source proxy cannot be deleted while mappings exist.
-// A project proxy is refused (gwerr.ErrMCPProxyProjectOwned) unless the platform store no longer
-// has its project.
+// A project proxy is deleted the same way once the agent it exposes is gone, whether or
+// not its project still exists: its project cannot be deleted while it has one.
 func (s *MCPProxyService) Delete(ctx context.Context, orgUUID, proxyID string) error {
 	handle := strings.TrimSpace(proxyID)
 	if handle == "" {
 		return httpx.ErrInvalidInput
 	}
 
-	proxy, err := s.repo.GetByHandle(ctx, handle, orgUUID)
+	proxy, err := s.repo.GetByHandle(gwmodels.LoadingToDelete(ctx), handle, orgUUID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return gwerr.ErrMCPProxyNotFound
 		}
 		return fmt.Errorf("failed to get MCP proxy before delete: %w", err)
 	}
-	if proxy.ProjectUUID != nil {
-		// A project proxy is removed through its project's routes, unless the project is gone:
-		// then the org route is the way to remove what it left.
-		gone, err := s.projectGone(ctx, orgUUID, proxy)
-		if err != nil {
-			return err
-		}
-		if !gone {
-			return gwerr.ErrMCPProxyProjectOwned
-		}
-	}
-
 	if err := s.ensureMCPProxyNotInUse(ctx, orgUUID, proxy); err != nil {
 		return err
 	}
-	return s.deleteLoadedMCPProxy(ctx, orgUUID, handle, proxy)
+	if err := s.ensureSourceAgentGone(ctx, orgUUID, proxy); err != nil {
+		return err
+	}
+	return s.deleteLoadedMCPProxy(ctx, orgUUID, proxy)
 }
 
-// projectGone reports whether the platform store no longer has the project a project proxy was published by, looked up
-// by the project name stored on the proxy. A project of that name with another UUID was re-created after the
-// proxy's was deleted, so the proxy's own project is gone too. A lookup failure other than not-found is returned,
-// never taken for a gone project.
-func (s *MCPProxyService) projectGone(ctx context.Context, orgUUID string, proxy *gwmodels.MCPProxy) (bool, error) {
-	projectName := valueOrEmpty(proxy.ProjectName)
-	if s.getProject == nil || projectName == "" {
-		return false, nil
+// ensureSourceAgentGone refuses (gwerr.ErrMCPProxySourceAgentExists) to delete a project
+// proxy while the agent whose MCP endpoint it exposes, its source component, still exists:
+// the delete would take that endpoint off the gateways and nothing would put it back. A
+// proxy whose project is gone has no agent left.
+func (s *MCPProxyService) ensureSourceAgentGone(ctx context.Context, orgUUID string, proxy *gwmodels.MCPProxy) error {
+	source := proxy.Configuration.Source
+	if proxy.ProjectName == nil || source == nil || source.ComponentName == "" {
+		return nil
 	}
-	project, err := s.getProject(ctx, orgUUID, projectName)
+	agent, err := s.coreAPI.GetAgentByName(ctx, orgUUID, *proxy.ProjectName, source.ComponentName)
+	if errors.Is(err, modkit.ErrNotFound) {
+		return nil
+	}
 	if err != nil {
-		if errors.Is(err, gwerr.ErrProjectNotFound) {
-			return true, nil
-		}
-		return false, fmt.Errorf("failed to resolve the MCP proxy's project: %w", err)
+		return fmt.Errorf("failed to read the source agent of MCP proxy %s: %w", proxy.UUID, err)
 	}
-	return project != nil && proxy.ProjectUUID != nil && project.ID != *proxy.ProjectUUID, nil
+	if agent.ProjectName != *proxy.ProjectName {
+		return nil
+	}
+	return gwerr.ErrMCPProxySourceAgentExists
 }
 
 // ensureMCPProxyNotInUse refuses (gwerr.ErrMCPProxyHasMappings) while an agent still
@@ -771,7 +756,7 @@ func (s *MCPProxyService) ensureMCPProxyNotInUse(ctx context.Context, orgUUID st
 	//
 	// This read sits outside the delete transaction, so it is a fast path that returns a
 	// clean error rather than the invariant itself: agent_mcp_config_proxy.mcp_proxy_uuid
-	// is ON DELETE RESTRICT, and MCPProxyRepo.Delete maps its 23503 violation onto the same
+	// is ON DELETE RESTRICT, and MCPProxyRepo.DeleteTx maps its 23503 violation onto the same
 	// error, which is what actually closes the window against a reference committed after
 	// this read.
 	if s.agentConfigRepo != nil {
@@ -786,17 +771,21 @@ func (s *MCPProxyService) ensureMCPProxyNotInUse(ctx context.Context, orgUUID st
 	return nil
 }
 
-// deleteLoadedMCPProxy tears down the proxy's per-(endpoint,environment) gateway artifacts and
-// deletes the proxy. The caller has already loaded the proxy and checked it is not in use.
-func (s *MCPProxyService) deleteLoadedMCPProxy(ctx context.Context, orgUUID, handle string, proxy *gwmodels.MCPProxy) error {
-	// Capture the proxy's scope rows before the row delete cascades them away
-	// (mcp_proxy_scopes FK is ON DELETE CASCADE) — the Thunder cleanup below needs
-	// every scope string to strip from role permissions.
-	scopes, _ := s.mcpProxyScopeRepo.ListByProxy(ctx, proxy.UUID)
-
-	// Tear down the per-(endpoint,env) gateway artifacts this proxy deployed before removing
-	// the proxy row. The endpoint and join rows cascade-delete with the parent proxy; here we
-	// only need to broadcast deletion and remove the backing artifacts rows. Best-effort.
+// deleteLoadedMCPProxy deletes the proxy and tears down its per-(endpoint,environment) gateway
+// artifacts in one transaction. The caller has already loaded the proxy and checked it is not
+// in use.
+//
+// The proxy row goes first, so an agent reference committed since that check makes its
+// ON DELETE RESTRICT key refuse the delete before anything is torn down. The artifacts'
+// delete events are written in the same transaction: a failed teardown rolls the whole
+// delete back, and a committed one has its gateways' removal recorded durably.
+func (s *MCPProxyService) deleteLoadedMCPProxy(ctx context.Context, orgUUID string, proxy *gwmodels.MCPProxy) error {
+	// The scope, endpoint and join rows cascade-delete with the proxy, so read them first:
+	// the Thunder cleanup needs every scope string to strip from role permissions.
+	scopes, err := s.mcpProxyScopeRepo.ListByProxy(ctx, proxy.UUID)
+	if err != nil {
+		return fmt.Errorf("failed to list MCP proxy scopes before delete: %w", err)
+	}
 	var artifactUUIDs []uuid.UUID
 	endpointEnvs, err := s.endpointRepo.ListEndpointEnvironmentsByProxy(ctx, proxy.UUID)
 	if err != nil {
@@ -807,13 +796,27 @@ func (s *MCPProxyService) deleteLoadedMCPProxy(ctx context.Context, orgUUID, han
 			artifactUUIDs = append(artifactUUIDs, ee.ArtifactUUID)
 		}
 	}
-	if err := s.deleteMCPProxyEnvironmentArtifacts(ctx, artifactUUIDs, orgUUID); err != nil {
-		s.logger.Warn("Failed to delete MCP proxy endpoint artifacts during proxy delete", "proxyID", proxy.UUID, "error", err)
-	}
 
-	if err := s.repo.Delete(ctx, handle, orgUUID); err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return gwerr.ErrMCPProxyNotFound
+	if err := s.tx(ctx, func(tx *gorm.DB) error {
+		if err := s.repo.DeleteTx(ctx, tx, proxy.UUID, orgUUID); err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return gwerr.ErrMCPProxyNotFound
+			}
+			return err
+		}
+		events, err := s.prepareMCPArtifactDeletes(ctx, tx, orgUUID, artifactUUIDs)
+		if err != nil {
+			return err
+		}
+		for _, artifactUUID := range artifactUUIDs {
+			if err := deleteMCPArtifactRows(tx, artifactUUID, orgUUID); err != nil {
+				return err
+			}
+		}
+		return reconcile.MergeDeleteEvents(events...).Publish(ctx, tx)
+	}); err != nil {
+		if errors.Is(err, gwerr.ErrMCPProxyNotFound) || errors.Is(err, gwerr.ErrMCPProxyHasMappings) {
+			return err
 		}
 		return fmt.Errorf("failed to delete MCP proxy: %w", err)
 	}

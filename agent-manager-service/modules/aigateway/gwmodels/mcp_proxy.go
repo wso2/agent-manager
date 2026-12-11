@@ -17,11 +17,15 @@
 package gwmodels
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 )
 
 // MCPProxy represents an MCP proxy entity.
@@ -57,7 +61,17 @@ func (MCPProxy) TableName() string {
 	return "mod_ai_gateway_mcp_proxies"
 }
 
-// AfterFind reads the project name of a project-scoped proxy through the core.
+// loadingToDeleteKey marks a context whose MCP proxy loads are for a delete.
+type loadingToDeleteKey struct{}
+
+// LoadingToDelete marks ctx for loading an MCP proxy in order to delete it: a project
+// proxy whose project is gone then loads without a project name instead of failing.
+func LoadingToDelete(ctx context.Context) context.Context {
+	return context.WithValue(ctx, loadingToDeleteKey{}, true)
+}
+
+// AfterFind reads the project name of a project-scoped proxy through the core. A
+// proxy whose project is gone fails to load, unless it is loaded to be deleted.
 func (p *MCPProxy) AfterFind(tx *gorm.DB) error {
 	if p.ProjectUUID == nil || p.ProjectName != nil {
 		return nil
@@ -67,6 +81,9 @@ func (p *MCPProxy) AfterFind(tx *gorm.DB) error {
 		return err
 	}
 	project, err := core.GetProject(ctx, p.OrgID, *p.ProjectUUID)
+	if errors.Is(err, modkit.ErrNotFound) && ctx.Value(loadingToDeleteKey{}) != nil {
+		return nil
+	}
 	if err != nil {
 		return fmt.Errorf("reading project %s of MCP proxy %s: %w", *p.ProjectUUID, p.UUID, err)
 	}
