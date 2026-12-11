@@ -18,6 +18,7 @@
 
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { MemoryRouter } from "react-router-dom";
 import type { AgentResponse } from "@agent-management-platform/types";
 
 // The drawer's api-client import reaches for a configured app shell at import
@@ -56,13 +57,15 @@ const makeAgent = (overrides: Partial<AgentResponse> = {}): AgentResponse => ({
 
 const renderDrawer = (agent: AgentResponse) =>
   render(
-    <ConfigureBuildDrawer
-      open
-      onClose={vi.fn()}
-      agent={agent}
-      orgId="org"
-      projectId="proj"
-    />,
+    <MemoryRouter>
+      <ConfigureBuildDrawer
+        open
+        onClose={vi.fn()}
+        agent={agent}
+        orgId="org"
+        projectId="proj"
+      />
+    </MemoryRouter>,
   );
 
 const submittedBody = () => mutate.mock.calls[0][0].body;
@@ -97,9 +100,9 @@ describe("ConfigureBuildDrawer A2A interface", () => {
   it("offers no A2A option to an agent built as a chat agent", () => {
     renderDrawer(makeAgent());
 
-    expect(screen.getByText("Chat Agent")).toBeInTheDocument();
-    expect(screen.getByText("Custom API Agent")).toBeInTheDocument();
-    expect(screen.queryByText("A2A Agent")).not.toBeInTheDocument();
+    expect(screen.getByText("Chat agent")).toBeInTheDocument();
+    expect(screen.getByText("Custom API agent")).toBeInTheDocument();
+    expect(screen.queryByText("A2A agent")).not.toBeInTheDocument();
   });
 
   it("offers an A2A agent no way back to chat or custom API", () => {
@@ -110,9 +113,9 @@ describe("ConfigureBuildDrawer A2A interface", () => {
       }),
     );
 
-    expect(screen.getByText("A2A Agent")).toBeInTheDocument();
-    expect(screen.queryByText("Chat Agent")).not.toBeInTheDocument();
-    expect(screen.queryByText("Custom API Agent")).not.toBeInTheDocument();
+    expect(screen.getByText("A2A agent")).toBeInTheDocument();
+    expect(screen.queryByText("Chat agent")).not.toBeInTheDocument();
+    expect(screen.queryByText("Custom API agent")).not.toBeInTheDocument();
   });
 
   // An agent created before subtypes were recorded carries none. It is not A2A,
@@ -120,9 +123,9 @@ describe("ConfigureBuildDrawer A2A interface", () => {
   it("treats an agent with no recorded subtype as a REST agent", () => {
     renderDrawer(makeAgent({ agentType: undefined }));
 
-    expect(screen.getByText("Chat Agent")).toBeInTheDocument();
-    expect(screen.getByText("Custom API Agent")).toBeInTheDocument();
-    expect(screen.queryByText("A2A Agent")).not.toBeInTheDocument();
+    expect(screen.getByText("Chat agent")).toBeInTheDocument();
+    expect(screen.getByText("Custom API agent")).toBeInTheDocument();
+    expect(screen.queryByText("A2A agent")).not.toBeInTheDocument();
   });
 
   it("keeps a custom API agent's schema and base path when it stays custom", async () => {
@@ -148,5 +151,68 @@ describe("ConfigureBuildDrawer A2A interface", () => {
       basePath: "/api/v1",
       schema: { path: "/openapi.yaml" },
     });
+  });
+
+  // Saving re-sends the whole interface, and a missing base path clears it, so the
+  // drawer must send back the base path the agent was built with.
+  it("keeps an A2A agent's base path when it is saved unchanged", async () => {
+    renderDrawer(
+      makeAgent({
+        agentType: { type: "agent-api", subType: "a2a-agent" },
+        inputInterface: { type: "HTTP", port: 9099, basePath: "/v1" },
+      }),
+    );
+
+    expect(screen.getByLabelText(/Base Path/)).toHaveValue("/v1");
+    fireEvent.click(screen.getByRole("button", { name: "Update build configuration" }));
+
+    await waitFor(() => expect(mutate).toHaveBeenCalled());
+    expect(submittedBody().inputInterface).toEqual({ type: "HTTP", port: 9099, basePath: "/v1" });
+  });
+
+  it("sends no base path once an A2A agent's is cleared", async () => {
+    renderDrawer(
+      makeAgent({
+        agentType: { type: "agent-api", subType: "a2a-agent" },
+        inputInterface: { type: "HTTP", port: 9099, basePath: "/v1" },
+      }),
+    );
+
+    fireEvent.change(screen.getByLabelText(/Base Path/), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Update build configuration" }));
+
+    await waitFor(() => expect(mutate).toHaveBeenCalled());
+    expect(submittedBody().inputInterface).toEqual({ type: "HTTP", port: 9099 });
+  });
+
+  it("shows where the gateway publishes an A2A agent's transports", () => {
+    renderDrawer(
+      makeAgent({
+        agentType: { type: "agent-api", subType: "a2a-agent" },
+        inputInterface: { type: "HTTP", port: 9099 },
+      }),
+    );
+
+    expect(screen.getByText(/JSON-RPC at/).textContent).toContain("/rpc");
+    fireEvent.change(screen.getByLabelText(/Base Path/), { target: { value: "/v1" } });
+    expect(screen.getByText(/Both A2A transports at/).textContent).toContain("/v1");
+  });
+
+  it("refuses a base path the gateway would refuse", async () => {
+    renderDrawer(
+      makeAgent({
+        agentType: { type: "agent-api", subType: "a2a-agent" },
+        inputInterface: { type: "HTTP", port: 9099 },
+      }),
+    );
+
+    fireEvent.change(screen.getByLabelText(/Base Path/), { target: { value: "//v1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Update build configuration" }));
+
+    // The custom API section's (collapsed) Base Path field shares the error.
+    expect(
+      await screen.findAllByText("Base path must not end with / or contain empty or '.' segments"),
+    ).not.toHaveLength(0);
+    expect(mutate).not.toHaveBeenCalled();
   });
 });
