@@ -256,7 +256,7 @@ func Merge(cur modkit.CoreAPI, next *Core) *Core {
 	}
 	m := Core{
 		GetAgentFunc: next.GetAgentFunc, GetProjectFunc: next.GetProjectFunc, GetEnvironmentFunc: next.GetEnvironmentFunc,
-		ListEnvironmentsFunc: next.ListEnvironmentsFunc, EnsureOrgFunc: next.EnsureOrgFunc,
+		ListEnvironmentsFunc: next.ListEnvironmentsFunc, EnsureOrgFunc: next.EnsureOrgFunc, GetOrgFunc: next.GetOrgFunc,
 		GetLLMProviderTemplateFunc: next.GetLLMProviderTemplateFunc, providers: next.providers, servers: next.servers,
 		credentials: next.credentials,
 	}
