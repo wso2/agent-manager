@@ -1,0 +1,398 @@
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+package apply
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	applypkg "github.com/wso2/agent-manager/cli/pkg/apply"
+	"github.com/wso2/agent-manager/cli/pkg/apply/kinds"
+	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
+	"github.com/wso2/agent-manager/cli/pkg/clierr"
+	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
+	"github.com/wso2/agent-manager/cli/pkg/config"
+	"github.com/wso2/agent-manager/cli/pkg/iostreams"
+	"github.com/wso2/agent-manager/cli/pkg/render"
+)
+
+// stub is one canned response.
+type stub struct {
+	status int
+	body   any
+}
+
+// fakeAPI records every request and answers from a route table; unrouted
+// requests get a 500 so a stray call fails loudly.
+type fakeAPI struct {
+	mu     sync.Mutex
+	routes map[string]stub
+	calls  []string
+	bodies map[string]string
+}
+
+func newAPI(t *testing.T, routes map[string]stub) (func(context.Context) (*amsvc.ClientWithResponses, error), *fakeAPI) {
+	t.Helper()
+	f := &fakeAPI{routes: routes, bodies: map[string]string{}}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key := r.Method + " " + r.URL.Path
+		raw, _ := io.ReadAll(r.Body)
+		f.mu.Lock()
+		f.calls = append(f.calls, key)
+		f.bodies[key] = string(raw)
+		f.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method != http.MethodPost && r.URL.Query().Get("project") != "triage" {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]any{"code": "NO_PROJECT", "message": "missing project"})
+			return
+		}
+		st, ok := f.routes[key]
+		if !ok {
+			w.WriteHeader(http.StatusInternalServerError)
+			_ = json.NewEncoder(w).Encode(map[string]any{"code": "NOT_STUBBED", "message": key})
+			return
+		}
+		w.WriteHeader(st.status)
+		if st.body != nil {
+			_ = json.NewEncoder(w).Encode(st.body)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	c, err := amsvc.NewClientWithResponses(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return func(context.Context) (*amsvc.ClientWithResponses, error) { return c, nil }, f
+}
+
+func (f *fakeAPI) writes() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []string
+	for _, c := range f.calls {
+		if !strings.HasPrefix(c, "GET ") {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func (f *fakeAPI) total() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.calls)
+}
+
+var notFound = stub{status: 404, body: map[string]any{"code": "NOT_FOUND", "message": "none"}}
+
+func emptyList() stub {
+	return stub{status: 200, body: map[string]any{"count": 0, "list": []any{}, "pagination": map[string]any{"count": 0, "limit": 100, "offset": 0, "total": 0}}}
+}
+
+// nothingExists is the server state for triage-bot when nothing was applied.
+func nothingExists() map[string]stub {
+	return map[string]stub{
+		"GET /agents/triage-bot":               notFound,
+		"GET /agents/triage-bot/agent-card":    notFound,
+		"GET /agents/triage-bot/a2a-proxy":     notFound,
+		"GET /agents/triage-bot/model-configs": emptyList(),
+	}
+}
+
+func testOpts(t *testing.T, client func(context.Context) (*amsvc.ClientWithResponses, error), files ...string) (*ApplyOptions, *iostreams.IOStreams, func() string, func() string) {
+	t.Helper()
+	ios, _, out, errOut := iostreams.Test()
+	return &ApplyOptions{
+		IO:           ios,
+		Client:       client,
+		ResolveScope: func(*cobra.Command, bool, bool) (string, string, error) { return "acme", "triage", nil },
+		MakeScope:    func(org, proj string) render.Scope { return render.Scope{Instance: "test", Org: org, Project: proj} },
+		Scope:        render.Scope{Instance: "test", Org: "acme", Project: "triage"},
+		Env:          func(string) (string, bool) { return "", false },
+		Files:        files,
+		WaitTimeout:  time.Second,
+	}, ios, out.String, errOut.String
+}
+
+const fixture = "testdata/triage-bot"
+
+func TestApplyDryRunTable(t *testing.T) {
+	client, api := newAPI(t, nothingExists())
+	opts, _, out, _ := testOpts(t, client, fixture)
+	opts.DryRun = true
+	if err := runApply(context.Background(), opts, "triage"); err != nil {
+		t.Fatalf("runApply: %v", err)
+	}
+	if w := api.writes(); len(w) != 0 {
+		t.Fatalf("dry run wrote: %v", w)
+	}
+	// Expand turns the one Agent document into the Agent, its A2A, its model
+	// config and the model config Set (which prunes configs the file drops).
+	want := [][]string{
+		{"Agent", "triage-bot", "triage", "would-create"},
+		{"AgentA2A", "triage-bot", "triage", "would-create"},
+		{"AgentModelConfig", "primary-llm", "triage", "would-create"},
+		{"AgentModelConfigSet", "triage-bot", "triage", "unchanged"},
+	}
+	lines := strings.Split(strings.TrimSpace(out()), "\n")
+	if len(lines) != len(want) {
+		t.Fatalf("rows = %d, want %d:\n%s", len(lines), len(want), out())
+	}
+	for i, w := range want {
+		f := strings.Fields(lines[i])
+		if len(f) < 4 || f[0] != w[0] || f[1] != w[1] || f[2] != w[2] || f[3] != w[3] {
+			t.Errorf("row %d = %q, want %v", i, lines[i], w)
+		}
+	}
+}
+
+func createRoutes() map[string]stub {
+	r := nothingExists()
+	r["POST /agents"] = stub{status: 202, body: map[string]any{}}
+	r["PUT /agents/triage-bot/agent-card/source"] = stub{status: 202}
+	r["POST /agents/triage-bot/model-configs"] = stub{status: 201, body: map[string]any{
+		"apiVersion": applypkg.APIVersion, "kind": "AgentModelConfig",
+		"metadata": map[string]any{"name": "primary-llm", "uid": "11111111-1111-1111-1111-111111111111"},
+		"spec":     map[string]any{"providerName": "openai"},
+		"status":   map[string]any{"authInfo": map[string]any{"type": "api-key", "in": "header", "name": "X-Key", "value": "s3cret-key"}},
+	}}
+	return r
+}
+
+func TestApplyJSON(t *testing.T) {
+	client, _ := newAPI(t, createRoutes())
+	opts, ios, out, _ := testOpts(t, client, fixture)
+	ios.JSON = true
+	if err := runApply(context.Background(), opts, "triage"); err != nil {
+		t.Fatalf("runApply: %v", err)
+	}
+	var env struct {
+		Org  string `json:"org"`
+		Data struct {
+			Rows []struct {
+				Kind   string `json:"kind"`
+				Action string `json:"action"`
+			} `json:"rows"`
+			Keys []struct {
+				Name  string `json:"name"`
+				Value string `json:"value"`
+			} `json:"keys"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(out()), &env); err != nil {
+		t.Fatalf("output is not one JSON envelope: %v\n%s", err, out())
+	}
+	if len(env.Data.Rows) == 0 || env.Data.Rows[0].Action != "created" {
+		t.Fatalf("rows = %+v", env.Data.Rows)
+	}
+	if len(env.Data.Keys) != 1 || env.Data.Keys[0].Name != "primary-llm" || env.Data.Keys[0].Value != "s3cret-key" {
+		t.Fatalf("keys = %+v", env.Data.Keys)
+	}
+	if strings.Count(out(), "s3cret-key") != 1 {
+		t.Error("the key must appear exactly once, in keys")
+	}
+}
+
+func TestApplyTextKeysBlock(t *testing.T) {
+	client, _ := newAPI(t, createRoutes())
+	opts, _, out, errOut := testOpts(t, client, fixture)
+	if err := runApply(context.Background(), opts, "triage"); err != nil {
+		t.Fatalf("runApply: %v", err)
+	}
+	if strings.Count(out(), "s3cret-key") != 1 || !strings.Contains(errOut(), "only once") {
+		t.Errorf("out=%q err=%q", out(), errOut())
+	}
+	rows := strings.Split(out(), "\n")[0]
+	if strings.Contains(rows, "s3cret-key") {
+		t.Error("key leaked into a row")
+	}
+}
+
+func writeFile(t *testing.T, content string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "agent.yaml")
+	if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+const envAgent = `apiVersion: ai-control-plane.choreolabs.com/v1
+kind: Agent
+metadata:
+  name: triage-bot
+  annotations:
+    ai-control-plane.choreolabs.com/project-id: triage
+spec:
+  displayName: Triage Bot
+  provisioning:
+    type: external
+  agentType:
+    type: agent-api
+  a2a:
+    cardUrl: https://agent.example.com/card.json
+    proxy:
+      upstreamAuth:
+        header: X-Agent-Key
+        value: ${env:%s}
+`
+
+func TestApplyValidationStopsBeforeRequests(t *testing.T) {
+	client, api := newAPI(t, nothingExists())
+	opts, _, _, _ := testOpts(t, client, writeFile(t, strings.Replace(envAgent, "%s", "CHOREO_AM_MISSING", 1)))
+	err := runApply(context.Background(), opts, "triage")
+	var ce clierr.CLIError
+	if !errors.As(err, &ce) || ce.Code != clierr.Validation {
+		t.Fatalf("err = %v, want VALIDATION", err)
+	}
+	if api.total() != 0 {
+		t.Errorf("server saw %d requests", api.total())
+	}
+}
+
+func TestApplyFailureExitsNonZero(t *testing.T) {
+	routes := nothingExists()
+	routes["POST /agents"] = stub{status: 400, body: map[string]any{"code": "BAD", "message": "bad agent"}}
+	client, _ := newAPI(t, routes)
+	opts, _, out, errOut := testOpts(t, client, fixture)
+	err := runApply(context.Background(), opts, "triage")
+	if err == nil {
+		t.Fatal("want an error for a failed row")
+	}
+	if !strings.Contains(out(), "failed") || !strings.Contains(out(), "Agent") {
+		t.Errorf("table not printed first: %q", out())
+	}
+	if !strings.Contains(errOut(), "bad agent") {
+		t.Errorf("error not rendered: %q", errOut())
+	}
+	if !render.IsRendered(err) {
+		t.Error("error must go through the render path")
+	}
+}
+
+func TestApplyEnvFile(t *testing.T) {
+	routes := createRoutes()
+	routes["PUT /agents/triage-bot/a2a-proxy"] = stub{status: 202}
+	routes["GET /agents/triage-bot/model-configs"] = emptyList()
+	client, api := newAPI(t, routes)
+	file := writeFile(t, strings.Replace(envAgent, "%s", "CHOREO_AM_KEY", 1))
+	envFile := filepath.Join(t.TempDir(), ".env")
+	if err := os.WriteFile(envFile, []byte("# c\nexport CHOREO_AM_KEY=\"upstream-secret-value\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	opts, _, out, errOut := testOpts(t, client, file)
+	opts.EnvFile = envFile
+	if err := runApply(context.Background(), opts, "triage"); err != nil {
+		t.Fatalf("runApply: %v", err)
+	}
+	if !strings.Contains(api.bodies["PUT /agents/triage-bot/a2a-proxy"], "upstream-secret-value") {
+		t.Errorf("proxy body = %q", api.bodies["PUT /agents/triage-bot/a2a-proxy"])
+	}
+	if strings.Contains(out(), "upstream-secret-value") || strings.Contains(errOut(), "upstream-secret-value") {
+		t.Errorf("env value leaked: out=%q err=%q", out(), errOut())
+	}
+}
+
+func TestApplyBadEnvFile(t *testing.T) {
+	client, api := newAPI(t, nothingExists())
+	opts, _, _, _ := testOpts(t, client, fixture)
+	opts.EnvFile = filepath.Join(t.TempDir(), "missing.env")
+	if err := runApply(context.Background(), opts, "triage"); err == nil || api.total() != 0 {
+		t.Fatalf("err = %v, requests = %d", err, api.total())
+	}
+}
+
+func TestApplyNoDocuments(t *testing.T) {
+	client, api := newAPI(t, nil)
+	opts, _, _, _ := testOpts(t, client, t.TempDir())
+	err := runApply(context.Background(), opts, "triage")
+	var ce clierr.CLIError
+	if !errors.As(err, &ce) || ce.Code != clierr.Validation || api.total() != 0 {
+		t.Fatalf("err = %v, requests = %d", err, api.total())
+	}
+}
+
+func TestApplyClientError(t *testing.T) {
+	opts, _, _, _ := testOpts(t, func(context.Context) (*amsvc.ClientWithResponses, error) {
+		return nil, errors.New("no login")
+	}, fixture)
+	if err := runApply(context.Background(), opts, "triage"); err == nil || !strings.Contains(err.Error(), "no login") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestRegistryHandlesEveryExpandedKind(t *testing.T) {
+	docs, err := applypkg.Read([]string{fixture})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := applypkg.Resolve(docs, applypkg.ResolveOptions{DefaultProject: "triage"}); err != nil {
+		t.Fatal(err)
+	}
+	docs, err = applypkg.Expand(docs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, _ := amsvc.NewClientWithResponses("http://127.0.0.1:0")
+	reg := kinds.Registry(c)
+	for _, d := range docs {
+		if reg[d.Kind] == nil {
+			t.Errorf("no handler for expanded kind %s", d.Kind)
+		}
+	}
+}
+
+func TestNewApplyCmdFlags(t *testing.T) {
+	f := testFactory(t)
+	cmd := NewApplyCmd(f)
+	for _, f := range []string{"file", "project", "dry-run", "wait", "wait-timeout", "continue-on-error", "resend", "env-file"} {
+		if cmd.Flags().Lookup(f) == nil {
+			t.Errorf("missing --%s", f)
+		}
+	}
+	if cmd.Flags().Lookup("wait-timeout").DefValue != "5m0s" {
+		t.Errorf("wait-timeout default = %s", cmd.Flags().Lookup("wait-timeout").DefValue)
+	}
+	if cmd.Flags().ShorthandLookup("f") == nil {
+		t.Error("missing -f")
+	}
+	del := NewDeleteCmd(f)
+	for _, f := range []string{"file", "project", "yes"} {
+		if del.Flags().Lookup(f) == nil {
+			t.Errorf("delete missing --%s", f)
+		}
+	}
+}
+
+func testFactory(t *testing.T) *cmdutil.Factory {
+	t.Helper()
+	ios, _, _, _ := iostreams.Test()
+	cfg := &config.Config{Path: filepath.Join(t.TempDir(), "config.yaml"), Instances: map[string]config.Instance{}}
+	return cmdutil.NewFactory(cfg, ios)
+}

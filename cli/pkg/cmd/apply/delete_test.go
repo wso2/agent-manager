@@ -1,0 +1,131 @@
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+package apply
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/spf13/cobra"
+
+	"github.com/wso2/agent-manager/cli/pkg/clierr"
+	"github.com/wso2/agent-manager/cli/pkg/iostreams"
+	"github.com/wso2/agent-manager/cli/pkg/prompter"
+	"github.com/wso2/agent-manager/cli/pkg/render"
+)
+
+func deleteOpts(t *testing.T, routes map[string]stub, yes bool) (*DeleteOptions, *fakeAPI, *iostreams.IOStreams, func() string) {
+	t.Helper()
+	client, api := newAPI(t, routes)
+	ios, in, out, _ := iostreams.Test()
+	return &DeleteOptions{
+		IO:           ios,
+		Prompter:     prompter.New(in, ios.ErrOut),
+		Client:       client,
+		ResolveScope: func(*cobra.Command, bool, bool) (string, string, error) { return "acme", "triage", nil },
+		MakeScope:    func(org, proj string) render.Scope { return render.Scope{Instance: "test", Org: org, Project: proj} },
+		Scope:        render.Scope{Instance: "test", Org: "acme", Project: "triage"},
+		Env:          func(string) (string, bool) { return "", false },
+		Files:        []string{fixture},
+		Yes:          yes,
+	}, api, ios, out.String
+}
+
+func nothingToDelete() map[string]stub {
+	r := nothingExists()
+	r["DELETE /agents/triage-bot"] = notFound
+	r["DELETE /agents/triage-bot/agent-card/source"] = notFound
+	return r
+}
+
+func TestDeleteNeedsYesWithoutTTY(t *testing.T) {
+	opts, api, _, _ := deleteOpts(t, nothingToDelete(), false)
+	err := runDelete(context.Background(), opts, "triage")
+	var ce clierr.CLIError
+	if !errors.As(err, &ce) || ce.Code != clierr.ConfirmationRequired {
+		t.Fatalf("err = %v, want CONFIRMATION_REQUIRED", err)
+	}
+	if api.total() != 0 {
+		t.Errorf("server saw %d requests", api.total())
+	}
+}
+
+func TestDeleteReverseOrderRows(t *testing.T) {
+	opts, _, _, out := deleteOpts(t, nothingToDelete(), true)
+	if err := runDelete(context.Background(), opts, "triage"); err != nil {
+		t.Fatalf("runDelete: %v", err)
+	}
+	var kindsSeen []string
+	for _, l := range strings.Split(strings.TrimSpace(out()), "\n") {
+		kindsSeen = append(kindsSeen, strings.Fields(l)[0])
+	}
+	want := []string{"AgentModelConfigSet", "AgentModelConfig", "AgentA2A", "Agent"}
+	if strings.Join(kindsSeen, ",") != strings.Join(want, ",") {
+		t.Fatalf("kinds = %v, want %v", kindsSeen, want)
+	}
+	if !strings.Contains(out(), "absent") {
+		t.Errorf("out = %q", out())
+	}
+}
+
+func TestDeletePromptsOnTerminal(t *testing.T) {
+	opts, api, ios, _ := deleteOpts(t, nothingToDelete(), false)
+	ios.SetTerminal(true, true, true)
+	in := ios.In.(interface{ WriteString(string) (int, error) })
+	_, _ = in.WriteString("n\n")
+	err := runDelete(context.Background(), opts, "triage")
+	var ce clierr.CLIError
+	if !errors.As(err, &ce) || ce.Code != clierr.ConfirmationRequired || api.total() != 0 {
+		t.Fatalf("err = %v, requests = %d", err, api.total())
+	}
+}
+
+func TestDeletePromptAccepted(t *testing.T) {
+	opts, _, ios, out := deleteOpts(t, nothingToDelete(), false)
+	ios.SetTerminal(true, true, true)
+	in := ios.In.(interface{ WriteString(string) (int, error) })
+	_, _ = in.WriteString("y\n")
+	if err := runDelete(context.Background(), opts, "triage"); err != nil {
+		t.Fatalf("runDelete: %v", err)
+	}
+	if !strings.Contains(out(), "absent") {
+		t.Errorf("out = %q", out())
+	}
+}
+
+func TestDeleteJSONAndFailure(t *testing.T) {
+	routes := nothingToDelete()
+	routes["DELETE /agents/triage-bot"] = stub{status: 500, body: map[string]any{"code": "BOOM", "message": "boom"}}
+	opts, _, ios, out := deleteOpts(t, routes, true)
+	ios.JSON = true
+	err := runDelete(context.Background(), opts, "triage")
+	if err == nil || !render.IsRendered(err) {
+		t.Fatalf("err = %v", err)
+	}
+	if strings.Count(out(), "\"data\"") != 1 || !strings.Contains(out(), "failed") {
+		t.Errorf("out = %q", out())
+	}
+}
+
+func TestDeleteMissingEnvDoesNotBlock(t *testing.T) {
+	opts, _, _, out := deleteOpts(t, nothingToDelete(), true)
+	opts.Files = []string{writeFile(t, strings.Replace(envAgent, "%s", "CHOREO_AM_UNSET", 1))}
+	if err := runDelete(context.Background(), opts, "triage"); err != nil {
+		t.Fatalf("runDelete: %v\n%s", err, out())
+	}
+}

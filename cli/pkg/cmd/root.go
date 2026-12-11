@@ -21,6 +21,7 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/wso2/agent-manager/cli/pkg/cmd/agent"
+	amapply "github.com/wso2/agent-manager/cli/pkg/cmd/apply"
 	"github.com/wso2/agent-manager/cli/pkg/cmd/api"
 	amcontext "github.com/wso2/agent-manager/cli/pkg/cmd/context"
 	"github.com/wso2/agent-manager/cli/pkg/cmd/gateway"
@@ -52,6 +53,8 @@ func NewRootCmd(f *cmdutil.Factory) (*cobra.Command, error) {
 	cmd.AddCommand(gateway.NewGatewayCmd(f))
 	cmd.AddCommand(llmprovider.NewLLMProviderCmd(f))
 	cmd.AddCommand(project.NewProjectCmd(f))
+	cmd.AddCommand(amapply.NewApplyCmd(f))
+	cmd.AddCommand(amapply.NewDeleteCmd(f))
 	cmd.AddCommand(NewVersionCmd())
 	cmd.AddCommand(skills.NewSkillsCmd(f))
 

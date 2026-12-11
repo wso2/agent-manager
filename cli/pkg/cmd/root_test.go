@@ -56,7 +56,7 @@ func TestNewRootCmd_CommandTree(t *testing.T) {
 			visible[c.Name()] = true
 		}
 	}
-	for _, want := range []string{"login", "agent", "api", "context", "gateway", "llm-provider", "project", "version", "skills"} {
+	for _, want := range []string{"login", "agent", "api", "context", "gateway", "llm-provider", "project", "version", "skills", "apply", "delete"} {
 		if !visible[want] {
 			t.Errorf("missing top-level command %q (have %v)", want, visible)
 		}
