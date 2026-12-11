@@ -17,6 +17,8 @@
 package agent
 
 import (
+	"context"
+
 	"github.com/spf13/cobra"
 
 	"github.com/wso2/agent-manager/cli/pkg/apply/scaffold"
@@ -57,7 +59,7 @@ func NewInitCmd(f *cmdutil.Factory) *cobra.Command {
 				return render.Error(opts.IO, opts.Scope, err)
 			}
 			opts.Name, opts.Project = args[0], project
-			return runInit(opts)
+			return runInit(cmd.Context(), opts)
 		},
 	}
 	cmd.Flags().StringVar(&opts.Dir, "dir", "", "Folder to create (default ./<name>)")
@@ -66,7 +68,8 @@ func NewInitCmd(f *cmdutil.Factory) *cobra.Command {
 	return cmd
 }
 
-func runInit(o *InitOptions) error {
+// runInit takes ctx like every runX, though init makes no request.
+func runInit(_ context.Context, o *InitOptions) error {
 	if err := cmdutil.ValidateResourceName("name", o.Name); err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}

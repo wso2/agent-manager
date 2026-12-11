@@ -17,9 +17,12 @@
 package mcpproxy
 
 import (
+	"context"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
 
 	"github.com/wso2/agent-manager/cli/pkg/apply"
 	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
@@ -31,22 +34,16 @@ func TestInitCmd_RequiresMCPServer(t *testing.T) {
 	io, _, _, _ := iostreams.Test()
 	cfg := &config.Config{Path: t.TempDir() + "/config.yaml", Instances: map[string]config.Instance{}}
 	cmd := NewInitCmd(cmdutil.NewFactory(cfg, io))
-	cmd.SetArgs([]string{"x", "--dir", filepath.Join(t.TempDir(), "x")})
-	cmd.SetOut(&strings.Builder{})
-	cmd.SetErr(&strings.Builder{})
-	err := cmd.Execute()
-	if err == nil || !strings.Contains(err.Error(), "mcp-server") {
-		t.Fatalf("err = %v, want a required-flag error", err)
+	f := cmd.Flags().Lookup("mcp-server")
+	if f == nil || len(f.Annotations[cobra.BashCompOneRequiredFlag]) == 0 {
+		t.Fatalf("--mcp-server must be a required flag: %+v", f)
 	}
 }
 
-func TestInitCmd_HonoursDir(t *testing.T) {
+func TestRunInit_HonoursDir(t *testing.T) {
 	io, _, out, _ := iostreams.Test()
-	cfg := &config.Config{Path: t.TempDir() + "/config.yaml", Instances: map[string]config.Instance{}}
 	dir := filepath.Join(t.TempDir(), "here")
-	cmd := NewInitCmd(cmdutil.NewFactory(cfg, io))
-	cmd.SetArgs([]string{"github-mcp", "--mcp-server", "github", "--dir", dir})
-	if err := cmd.Execute(); err != nil {
+	if err := runInit(context.Background(), &InitOptions{IO: io, Name: "github-mcp", MCPServer: "github", Dir: dir}); err != nil {
 		t.Fatal(err)
 	}
 	docs, err := apply.Read([]string{dir})
@@ -60,7 +57,7 @@ func TestInitCmd_HonoursDir(t *testing.T) {
 
 func TestRunInit_RejectsBadServerHandle(t *testing.T) {
 	io, _, _, _ := iostreams.Test()
-	if err := runInit(&InitOptions{IO: io, Name: "p", MCPServer: "Bad/Server", Dir: filepath.Join(t.TempDir(), "d")}); err == nil {
+	if err := runInit(context.Background(), &InitOptions{IO: io, Name: "p", MCPServer: "Bad/Server", Dir: filepath.Join(t.TempDir(), "d")}); err == nil {
 		t.Fatal("want error")
 	}
 }

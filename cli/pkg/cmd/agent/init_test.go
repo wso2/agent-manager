@@ -17,6 +17,7 @@
 package agent
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -31,7 +32,7 @@ import (
 func TestRunInit_WritesAgentFolder(t *testing.T) {
 	io, _, _, _ := iostreams.Test()
 	dir := filepath.Join(t.TempDir(), "bot")
-	err := runInit(&InitOptions{IO: io, Name: "triage-bot", Project: "support", Dir: dir,
+	err := runInit(context.Background(), &InitOptions{IO: io, Name: "triage-bot", Project: "support", Dir: dir,
 		LlmProviders: []string{"openai-main"}, McpProxies: []string{"github-mcp"}})
 	if err != nil {
 		t.Fatal(err)
@@ -52,7 +53,7 @@ func TestRunInit_WritesAgentFolder(t *testing.T) {
 func TestRunInit_NoProjectIsValidationError(t *testing.T) {
 	io, _, _, _ := iostreams.Test()
 	dir := filepath.Join(t.TempDir(), "bot")
-	err := runInit(&InitOptions{IO: io, Name: "bot", Dir: dir})
+	err := runInit(context.Background(), &InitOptions{IO: io, Name: "bot", Dir: dir})
 	var ce clierr.CLIError
 	if !errors.As(err, &ce) || ce.Code != clierr.Validation {
 		t.Fatalf("err = %v, want Validation", err)
@@ -79,7 +80,7 @@ func TestRunInit_NameRules(t *testing.T) {
 	for _, c := range cases {
 		io, _, _, _ := iostreams.Test()
 		dir := filepath.Join(t.TempDir(), "d")
-		err := runInit(&InitOptions{IO: io, Name: c.name, Project: c.project, Dir: dir, LlmProviders: c.llm, McpProxies: c.proxy})
+		err := runInit(context.Background(), &InitOptions{IO: io, Name: c.name, Project: c.project, Dir: dir, LlmProviders: c.llm, McpProxies: c.proxy})
 		if (err == nil) != c.ok {
 			t.Errorf("%+v: err = %v", c, err)
 		}
@@ -94,7 +95,7 @@ func TestRunInit_RefusesRepeatedBindings(t *testing.T) {
 		io, _, _, _ := iostreams.Test()
 		dir := filepath.Join(t.TempDir(), "bot")
 		o.IO, o.Name, o.Project, o.Dir = io, "bot", "support", dir
-		err := runInit(&o)
+		err := runInit(context.Background(), &o)
 		var ce clierr.CLIError
 		if !errors.As(err, &ce) || ce.Code != clierr.Validation || !strings.Contains(ce.Message, "more than once") {
 			t.Fatalf("err = %v", err)

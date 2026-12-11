@@ -17,6 +17,7 @@
 package llmprovider
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -29,7 +30,7 @@ import (
 func TestRunInit_WritesFolderAndNamesNextStep(t *testing.T) {
 	io, _, out, _ := iostreams.Test()
 	dir := filepath.Join(t.TempDir(), "custom")
-	err := runInit(&InitOptions{IO: io, Name: "openai-main", Template: "openai", Dir: dir})
+	err := runInit(context.Background(), &InitOptions{IO: io, Name: "openai-main", Template: "openai", Dir: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +47,7 @@ func TestRunInit_RefusesNonEmptyDir(t *testing.T) {
 	io, _, _, errOut := iostreams.Test()
 	dir := t.TempDir()
 	_ = os.WriteFile(filepath.Join(dir, "x"), []byte("1"), 0o600)
-	if err := runInit(&InitOptions{IO: io, Name: "p", Template: "openai", Dir: dir}); err == nil {
+	if err := runInit(context.Background(), &InitOptions{IO: io, Name: "p", Template: "openai", Dir: dir}); err == nil {
 		t.Fatal("want error")
 	}
 	if !strings.Contains(errOut.String(), "not empty") {
@@ -57,7 +58,7 @@ func TestRunInit_RefusesNonEmptyDir(t *testing.T) {
 func TestRunInit_RejectsBadName(t *testing.T) {
 	io, _, _, _ := iostreams.Test()
 	dir := filepath.Join(t.TempDir(), "d")
-	if err := runInit(&InitOptions{IO: io, Name: "Bad Name", Template: "openai", Dir: dir}); err == nil {
+	if err := runInit(context.Background(), &InitOptions{IO: io, Name: "Bad Name", Template: "openai", Dir: dir}); err == nil {
 		t.Fatal("want error")
 	}
 	if _, err := os.Stat(dir); err == nil {

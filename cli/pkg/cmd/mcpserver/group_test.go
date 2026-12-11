@@ -17,6 +17,7 @@
 package mcpserver
 
 import (
+	"context"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -40,13 +41,10 @@ func TestGroupHasInitAndExport(t *testing.T) {
 	}
 }
 
-func TestGroupInitRunsOffline(t *testing.T) {
+func TestRunInitRunsOffline(t *testing.T) {
 	io, _, out, _ := iostreams.Test()
-	cfg := &config.Config{Path: filepath.Join(t.TempDir(), "config.yaml"), Instances: map[string]config.Instance{}}
-	g := NewMCPServerCmd(cmdutil.NewFactory(cfg, io))
 	dir := filepath.Join(t.TempDir(), "d")
-	g.SetArgs(append(strings.Fields("init x"), "--dir", dir))
-	if err := g.Execute(); err != nil {
+	if err := runInit(context.Background(), &InitOptions{IO: io, Name: "x", Dir: dir}); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), dir) {

@@ -17,6 +17,8 @@
 package mcpproxy
 
 import (
+	"context"
+
 	"github.com/spf13/cobra"
 
 	"github.com/wso2/agent-manager/cli/pkg/apply/scaffold"
@@ -46,7 +48,7 @@ func NewInitCmd(f *cmdutil.Factory) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.Name = args[0]
 			opts.Scope = f.Scope("", "")
-			return runInit(opts)
+			return runInit(cmd.Context(), opts)
 		},
 	}
 	cmd.Flags().StringVar(&opts.MCPServer, "mcp-server", "", "Handle of the MCP server the proxy fronts (required)")
@@ -55,7 +57,8 @@ func NewInitCmd(f *cmdutil.Factory) *cobra.Command {
 	return cmd
 }
 
-func runInit(o *InitOptions) error {
+// runInit takes ctx like every runX, though init makes no request.
+func runInit(_ context.Context, o *InitOptions) error {
 	if err := cmdutil.ValidateProxyHandle("name", o.Name); err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}

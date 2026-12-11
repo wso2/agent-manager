@@ -17,6 +17,7 @@
 package mcpserver
 
 import (
+	"context"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -28,7 +29,7 @@ import (
 func TestRunInit_WritesFolder(t *testing.T) {
 	io, _, out, _ := iostreams.Test()
 	dir := filepath.Join(t.TempDir(), "github")
-	if err := runInit(&InitOptions{IO: io, Name: "github", Dir: dir}); err != nil {
+	if err := runInit(context.Background(), &InitOptions{IO: io, Name: "github", Dir: dir}); err != nil {
 		t.Fatal(err)
 	}
 	docs, err := apply.Read([]string{dir})
@@ -43,7 +44,7 @@ func TestRunInit_WritesFolder(t *testing.T) {
 func TestRunInit_JSON(t *testing.T) {
 	io, _, out, _ := iostreams.Test()
 	io.JSON = true
-	if err := runInit(&InitOptions{IO: io, Name: "github", Dir: filepath.Join(t.TempDir(), "g")}); err != nil {
+	if err := runInit(context.Background(), &InitOptions{IO: io, Name: "github", Dir: filepath.Join(t.TempDir(), "g")}); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), "\"mcp-server.yaml\"") {
@@ -53,7 +54,7 @@ func TestRunInit_JSON(t *testing.T) {
 
 func TestRunInit_RejectsBadName(t *testing.T) {
 	io, _, _, _ := iostreams.Test()
-	if err := runInit(&InitOptions{IO: io, Name: "../x", Dir: filepath.Join(t.TempDir(), "d")}); err == nil {
+	if err := runInit(context.Background(), &InitOptions{IO: io, Name: "../x", Dir: filepath.Join(t.TempDir(), "d")}); err == nil {
 		t.Fatal("want error")
 	}
 }
