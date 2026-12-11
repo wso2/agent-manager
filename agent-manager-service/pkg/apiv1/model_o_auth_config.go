@@ -19,7 +19,7 @@ var _ MappedNullable = &OAuthConfig{}
 
 // OAuthConfig OAuth security configuration for the agent endpoint. Callers authenticate with a standard Authorization Bearer token validated by the gateway.
 type OAuthConfig struct {
-	// Issuer names for token validation, referencing identity provider entries configured gateway-side. Must be non-empty when OAuth security is enabled, and every name must be one of the environment's configured identity providers.
+	// Token issuers the gateway accepts: each is the name or the issuer of a key manager in the gateway's configuration. Must be non-empty when OAuth security is enabled.
 	Issuers []string `json:"issuers,omitempty"`
 	// Accepted token audiences (aud claim). Validation succeeds only when at least one configured audience is present in the token. Empty disables audience validation.
 	Audiences []string `json:"audiences,omitempty"`

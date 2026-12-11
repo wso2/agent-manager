@@ -17,30 +17,21 @@
  */
 
 import { createRef } from "react";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConfigurationResponse } from "@agent-management-platform/types";
 
 vi.mock("@agent-management-platform/api-client", () => ({
   useGetAgent: vi.fn(),
-  useListIdentityProviders: vi.fn(() => ({ data: undefined })),
 }));
 
-import {
-  useGetAgent,
-  useListIdentityProviders,
-} from "@agent-management-platform/api-client";
+import { useGetAgent } from "@agent-management-platform/api-client";
 import { SecurityConfigSections, type SecurityConfigHandle } from "./SecurityConfigSections";
 
 const mockAgent = (type: string, subType?: string) =>
   vi.mocked(useGetAgent).mockReturnValue({
     data: { agentType: { type, subType } },
   } as unknown as ReturnType<typeof useGetAgent>);
-
-const mockIdps = (names: string[]) =>
-  vi.mocked(useListIdentityProviders).mockReturnValue({
-    data: { list: names.map((name) => ({ name })) },
-  } as unknown as ReturnType<typeof useListIdentityProviders>);
 
 const baseConfig = (overrides: Partial<ConfigurationResponse> = {}): ConfigurationResponse => ({
   projectName: "proj",
@@ -83,9 +74,6 @@ const addChip = (placeholder: string, value: string) => {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(useListIdentityProviders).mockReturnValue({
-    data: undefined,
-  } as unknown as ReturnType<typeof useListIdentityProviders>);
   mockAgent("agent-api", "chat-api");
 });
 
@@ -95,12 +83,10 @@ describe("SecurityConfigSections", () => {
     const { ref, container } = renderSections(baseConfig());
     expect(container).toBeEmptyDOMElement();
     expect(ref.current?.buildBody()).toEqual({});
-    expect(useListIdentityProviders).toHaveBeenCalledWith({ orgName: "" });
   });
 
   it("defaults to API key auth and closed CORS when nothing is configured", () => {
     const { ref } = renderSections(undefined);
-    expect(useListIdentityProviders).toHaveBeenCalledWith({ orgName: "org" });
     expect(ref.current?.buildBody()).toEqual({
       enableApiKeySecurity: true,
       enableOAuthSecurity: false,
@@ -130,54 +116,6 @@ describe("SecurityConfigSections", () => {
       expect(
         screen.getByRole("radio", { name: "OAuth — configure an identity provider first" }),
       ).toBeDisabled();
-    });
-
-    it("pre-fills every identity provider when switching to OAuth and sends the OAuth config", () => {
-      mockIdps(["idp-a", "idp-b"]);
-      const onValidityChange = vi.fn();
-      const { ref } = renderSections(baseConfig({ enableApiKeySecurity: true }), {
-        onValidityChange,
-      });
-      openSection(/Endpoint Authentication/);
-      fireEvent.click(screen.getByRole("radio", { name: "OAuth" }));
-
-      addChip("Add accepted audience (aud) values", "api://amp");
-      const headerName = screen.getByPlaceholderText("Authorization");
-      const prefix = screen.getByPlaceholderText("Bearer");
-      fireEvent.change(headerName, { target: { value: "  " } });
-      fireEvent.change(prefix, { target: { value: "Token" } });
-
-      expect(ref.current?.validate()).toBe(true);
-      expect(ref.current?.buildBody()).toMatchObject({
-        enableApiKeySecurity: false,
-        enableOAuthSecurity: true,
-        oauthConfig: {
-          issuers: ["idp-a", "idp-b"],
-          audiences: ["api://amp"],
-          headerName: "Authorization",
-          authHeaderPrefix: "Token",
-          forwardToken: true,
-        },
-      });
-      expect(onValidityChange).toHaveBeenLastCalledWith(true);
-    });
-
-    it("is invalid in OAuth mode without an identity provider", async () => {
-      mockIdps(["idp-a"]);
-      const onValidityChange = vi.fn();
-      const { ref } = renderSections(
-        baseConfig({ enableOAuthSecurity: true, oauthConfig: { issuers: ["idp-a"] } }),
-        { onValidityChange },
-      );
-      openSection(/Endpoint Authentication/);
-
-      // Remove the only issuer chip.
-      const chip = screen.getByRole("button", { name: "idp-a" });
-      fireEvent.click(within(chip).getByTestId("CancelIcon"));
-
-      expect(screen.getByText("Select at least one identity provider.")).toBeInTheDocument();
-      expect(ref.current?.validate()).toBe(false);
-      await waitFor(() => expect(onValidityChange).toHaveBeenLastCalledWith(false));
     });
 
     it("switches back to no authentication", () => {

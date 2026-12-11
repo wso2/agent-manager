@@ -16,10 +16,7 @@
  * under the License.
  */
 
-import {
-  useGetAgent,
-  useListIdentityProviders,
-} from "@agent-management-platform/api-client";
+import { useGetAgent } from "@agent-management-platform/api-client";
 import {
   type ConfigurationResponse,
   type UpdateAgentDeploySettingsRequest,
@@ -57,7 +54,6 @@ import {
   forwardRef,
   useEffect,
   useImperativeHandle,
-  useMemo,
   useState,
 } from "react";
 import {
@@ -133,14 +129,7 @@ export const SecurityConfigSections = forwardRef<SecurityConfigHandle, SecurityC
     // A proxied external agent is a third-party origin, so it never receives our IdP's tokens.
     const canForwardToken = !isExternalAgent(agent);
 
-    // The organization's identity providers serve its one environment; no org name holds the query.
-    const { data: idpResp } = useListIdentityProviders({
-      orgName: open && hasGatewayPolicies ? orgName : "",
-    });
-    const identityProviderOptions = useMemo(
-      () => (idpResp?.list ?? []).map((p) => p.name),
-      [idpResp],
-    );
+    const identityProviderOptions: string[] = [];
     const hasIdentityProviders = identityProviderOptions.length > 0;
 
     const [authMode, setAuthMode] = useState<"none" | "apikey" | "oauth">("apikey");

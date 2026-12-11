@@ -498,22 +498,6 @@ CREATE TABLE mod_ai_gateway_gateway_tokens (
     CONSTRAINT ck_mod_ai_gateway_gateway_tokens_2 CHECK (revoked_at IS NULL OR status = 'revoked')
 );
 CREATE INDEX idx_mod_ai_gateway_gateway_tokens_gateway_id_status ON mod_ai_gateway_gateway_tokens (gateway_id, status);
-CREATE TABLE mod_ai_gateway_gateway_identity_providers (
-    id UUID NOT NULL,
-    org_id UUID NOT NULL,
-    gateway_id UUID NOT NULL,
-    name VARCHAR(255) NOT NULL,
-    issuer VARCHAR(2048),
-    jwks_uri VARCHAR(2048),
-    description VARCHAR(1000),
-    type VARCHAR(32) NOT NULL,
-    jwks_skip_tls_verify BOOLEAN NOT NULL,
-    created_at TIMESTAMPTZ NOT NULL,
-    updated_at TIMESTAMPTZ NOT NULL,
-    CONSTRAINT pk_mod_ai_gateway_gateway_identity_providers PRIMARY KEY (id),
-    CONSTRAINT uq_mod_ai_gateway_gateway_identity_providers_gateway_id_name UNIQUE (gateway_id, name),
-    CONSTRAINT fk_mod_ai_gateway_gateway_identity_providers_org_id_gateway_id FOREIGN KEY (org_id, gateway_id) REFERENCES mod_ai_gateway_gateways (org_id, id) ON DELETE CASCADE
-);
 CREATE TABLE mod_ai_gateway_gateway_event_states (
     gateway_id UUID NOT NULL,
     org_id UUID NOT NULL,
@@ -1126,7 +1110,7 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
     PRIMARY KEY (component, version)
 );
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('core', '001_baseline', '015b7627cd5cbc144acdbb673aab70ea2026f7128e762c90ee157e76dedaa9b7', CURRENT_TIMESTAMP);
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', '59d8ed881be77bcab51b51b7dd627b9116f6368d2fa2af125f7203833e618902', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', 'd10e3efcbdab1a1794dd600271bbb7a61d64874752d378bfdfc5226bd031660a', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', '39c76a4ba258d6669412e00248b408d9ca56592a7065e3f2e8ab5b409726c719', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', 'fb8e6b30574a217b56f01a675c2eb57408f8614ddefe4c2517a2492fa1deb649', CURRENT_TIMESTAMP);
 

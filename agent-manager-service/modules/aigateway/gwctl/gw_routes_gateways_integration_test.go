@@ -232,9 +232,7 @@ func TestGWRoutesOldGatewayPathsAreGone(t *testing.T) {
 		"/orgs/{org}/gateways/" + gw,
 		"/orgs/{org}/gateways/" + gw + "/environments",
 		"/orgs/{org}/self-hosted-gateways",
-		"/orgs/{org}/identity-providers",
 		"/orgs/{org}/environments/default/gateways",
-		"/orgs/{org}/environments/default/identity-providers",
 	} {
 		rec := a.do(http.MethodGet, path, nil)
 		require.Equal(t, http.StatusNotFound, rec.Code, "%s: %s", path, rec.Body.String())
@@ -261,9 +259,6 @@ func TestGWRoutesGatewayScopes(t *testing.T) {
 		{http.MethodGet, "/gateways/" + gw + "/tokens", nil, readOnly},
 		{http.MethodPost, "/gateways/" + gw + "/tokens", nil, readOnly},
 		{http.MethodGet, "/gateways/status", nil, withScopes(scope(gwperm.Update))},
-		{http.MethodGet, "/identity-providers", nil, withScopes(scope(gwperm.Update))},
-		{http.MethodGet, "/identity-providers/discover?url=https://example.com", nil, readOnly},
-		{http.MethodPut, "/gateways/" + gw + "/identity-providers/idp", map[string]any{}, readOnly},
 		{http.MethodGet, "/catalog", nil, readOnly},
 	} {
 		t.Run(tc.method+" "+tc.path, func(t *testing.T) {

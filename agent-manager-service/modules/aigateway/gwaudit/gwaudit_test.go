@@ -37,29 +37,11 @@ func declared(t *testing.T, name string) modkit.AuditAction {
 	return modkit.AuditAction{}
 }
 
-// TestIdentityProviderTrustInputsAreRecorded pins the fields that decide which
-// tokens a gateway will accept. The issuer alone does not answer that: jwksUri
-// says where the signing keys are fetched from, and skipTlsVerify says whether
-// that fetch validates the certificate.
-func TestIdentityProviderTrustInputsAreRecorded(t *testing.T) {
-	for _, name := range []string{"gateway:set_identity_provider", "gateway:remove_identity_provider"} {
-		details := declared(t, name).Details
-		for _, key := range []string{"identityProviderName", "issuer", "jwksUri", "skipTlsVerify"} {
-			if _, ok := details[key]; !ok {
-				t.Errorf("%s: trust input %q is not a detail key", name, key)
-			}
-		}
-		if details["jwksUri"] != "url" {
-			t.Errorf("%s: jwksUri must be a URL, so its userinfo and query are stripped", name)
-		}
-	}
-}
-
 // TestCredentialActionsAreCritical pins the severities that drive alerting.
 func TestCredentialActionsAreCritical(t *testing.T) {
 	for _, name := range []string{
 		"api_key:create", "api_key:rotate", "api_key:revoke", "gateway_token:rotate", "gateway_token:revoke",
-		"gateway:set_identity_provider", "gateway:remove_identity_provider", "agent:set_a2a_proxy", "agent:remove_a2a_proxy",
+		"agent:set_a2a_proxy", "agent:remove_a2a_proxy",
 	} {
 		if a := declared(t, name); a.Severity != "critical" || a.Class != "credential" {
 			t.Errorf("%s is %s/%s, want a critical credential action", name, a.Class, a.Severity)

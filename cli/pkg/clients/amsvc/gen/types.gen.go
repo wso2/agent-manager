@@ -791,27 +791,6 @@ func (e GatewayHosting) Valid() bool {
 	}
 }
 
-// Defines values for GatewayIdentityProviderMode.
-const (
-	APPLIED     GatewayIdentityProviderMode = "APPLIED"
-	MANUAL      GatewayIdentityProviderMode = "MANUAL"
-	UNSUPPORTED GatewayIdentityProviderMode = "UNSUPPORTED"
-)
-
-// Valid indicates whether the value is a known member of the GatewayIdentityProviderMode enum.
-func (e GatewayIdentityProviderMode) Valid() bool {
-	switch e {
-	case APPLIED:
-		return true
-	case MANUAL:
-		return true
-	case UNSUPPORTED:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for GatewayRegistrationDocumentApiVersion.
 const (
 	GatewayRegistrationDocumentApiVersionAiControlPlaneChoreolabsComv1 GatewayRegistrationDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
@@ -959,24 +938,6 @@ func (e HealthStatusResponseStatus) Valid() bool {
 	case UNHEALTHY:
 		return true
 	case UNREACHABLE:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for IdentityProviderType.
-const (
-	IdentityProviderTypeCustom IdentityProviderType = "custom"
-	IdentityProviderTypeSystem IdentityProviderType = "system"
-)
-
-// Valid indicates whether the value is a known member of the IdentityProviderType enum.
-func (e IdentityProviderType) Valid() bool {
-	switch e {
-	case IdentityProviderTypeCustom:
-		return true
-	case IdentityProviderTypeSystem:
 		return true
 	default:
 		return false
@@ -1462,22 +1423,22 @@ func (e RateLimitResetWindowUnit) Valid() bool {
 
 // Defines values for SubscriptionPlanConditionType.
 const (
-	SubscriptionPlanConditionTypeCustom        SubscriptionPlanConditionType = "custom"
-	SubscriptionPlanConditionTypeRequestCount  SubscriptionPlanConditionType = "request-count"
-	SubscriptionPlanConditionTypeTokenCount    SubscriptionPlanConditionType = "token-count"
-	SubscriptionPlanConditionTypeToolCallCount SubscriptionPlanConditionType = "tool-call-count"
+	Custom        SubscriptionPlanConditionType = "custom"
+	RequestCount  SubscriptionPlanConditionType = "request-count"
+	TokenCount    SubscriptionPlanConditionType = "token-count"
+	ToolCallCount SubscriptionPlanConditionType = "tool-call-count"
 )
 
 // Valid indicates whether the value is a known member of the SubscriptionPlanConditionType enum.
 func (e SubscriptionPlanConditionType) Valid() bool {
 	switch e {
-	case SubscriptionPlanConditionTypeCustom:
+	case Custom:
 		return true
-	case SubscriptionPlanConditionTypeRequestCount:
+	case RequestCount:
 		return true
-	case SubscriptionPlanConditionTypeTokenCount:
+	case TokenCount:
 		return true
-	case SubscriptionPlanConditionTypeToolCallCount:
+	case ToolCallCount:
 		return true
 	default:
 		return false
@@ -3401,15 +3362,6 @@ type GatewayDocumentStatus struct {
 	// CreatedBy Subject that created the resource, when known.
 	CreatedBy *string `json:"createdBy,omitempty"`
 
-	// IdentityProviderMode How a change to the gateway's custom identity providers reaches the gateway.
-	// - APPLIED: the service patches the gateway's runtime configuration. Reserved
-	//   for a service with a gateway config applier; no current service sends it.
-	// - MANUAL: the service only records the provider; the gateway's owner edits its
-	//   config.toml and restarts it (a self-hosted gateway).
-	// - UNSUPPORTED: nothing applies a custom provider to the gateway (a managed
-	//   gateway), so the service refuses to add one (409); one can still be removed.
-	IdentityProviderMode *GatewayIdentityProviderMode `json:"identityProviderMode,omitempty"`
-
 	// State Gateway operational status:
 	// - ACTIVE: the gateway is connected and ready
 	// - INACTIVE: the gateway is registered but not connected
@@ -3459,15 +3411,6 @@ type GatewayEnvironmentResponseIsolationTier string
 // - MANAGED: the platform provisions and runs it.
 // - SELF_HOSTED: the customer runs it and connects it to the platform.
 type GatewayHosting string
-
-// GatewayIdentityProviderMode How a change to the gateway's custom identity providers reaches the gateway.
-//   - APPLIED: the service patches the gateway's runtime configuration. Reserved
-//     for a service with a gateway config applier; no current service sends it.
-//   - MANUAL: the service only records the provider; the gateway's owner edits its
-//     config.toml and restarts it (a self-hosted gateway).
-//   - UNSUPPORTED: nothing applies a custom provider to the gateway (a managed
-//     gateway), so the service refuses to add one (409); one can still be removed.
-type GatewayIdentityProviderMode string
 
 // GatewayListResponse defines model for GatewayListResponse.
 type GatewayListResponse struct {
@@ -3754,54 +3697,6 @@ type HealthStatusResponse struct {
 
 // HealthStatusResponseStatus Health check result status
 type HealthStatusResponseStatus string
-
-// IdentityProvider A JWT identity provider (token issuer) configured on a gateway. Mirrors a
-// gateway-side jwt-auth `system.keyManagers` entry. Only the fields needed to
-// identify an issuer and validate its tokens are surfaced.
-type IdentityProvider struct {
-	// Description Optional human-readable description (mirror-only).
-	Description *string `json:"description,omitempty"`
-
-	// EnvironmentName Environment this provider's gateway is mapped to (read-only, set on org-wide listing).
-	EnvironmentName *string `json:"environmentName,omitempty"`
-
-	// GatewayId UUID of the gateway this provider is registered to (read-only, set on org-wide listing).
-	GatewayId *string `json:"gatewayId,omitempty"`
-
-	// GatewayName Name of the gateway this provider is registered to (read-only, set on org-wide listing).
-	GatewayName *string `json:"gatewayName,omitempty"`
-
-	// Issuer Expected `iss` claim value for tokens validated by this identity provider.
-	Issuer *string `json:"issuer,omitempty"`
-
-	// JwksUri Remote JWKS endpoint used to fetch signing keys.
-	JwksUri *string `json:"jwksUri,omitempty"`
-
-	// Name Unique identity provider name within the gateway (referenced as an issuer).
-	Name string `json:"name"`
-
-	// SkipTlsVerify Skip TLS verification when fetching the JWKS endpoint (testing/trusted internal only).
-	SkipTlsVerify *bool `json:"skipTlsVerify,omitempty"`
-
-	// Type Provenance of the identity provider. `system` providers (e.g.
-	// ThunderKeyManager) are seeded with the platform and cannot be deleted;
-	// `custom` providers are added by operators.
-	Type *IdentityProviderType `json:"type,omitempty"`
-}
-
-// IdentityProviderType Provenance of the identity provider. `system` providers (e.g.
-// ThunderKeyManager) are seeded with the platform and cannot be deleted;
-// `custom` providers are added by operators.
-type IdentityProviderType string
-
-// IdentityProviderListResponse defines model for IdentityProviderListResponse.
-type IdentityProviderListResponse struct {
-	// Count Number of identity providers in this response
-	Count int `json:"count"`
-
-	// List List of identity providers
-	List []IdentityProvider `json:"list"`
-}
 
 // IdentitySecurity Agent Identity security — callers present a JWT issued by the environment's IdP. v1 pins the issuer to the ThunderKeyManager key manager.
 type IdentitySecurity struct {
@@ -4800,7 +4695,7 @@ type OAuthConfig struct {
 	// HeaderName Request header carrying the token.
 	HeaderName *string `json:"headerName,omitempty"`
 
-	// Issuers Issuer names for token validation, referencing identity provider entries configured gateway-side. Must be non-empty when OAuth security is enabled, and every name must be one of the environment's configured identity providers.
+	// Issuers Token issuers the gateway accepts: each is the name or the issuer of a key manager in the gateway's configuration. Must be non-empty when OAuth security is enabled.
 	Issuers *[]string `json:"issuers,omitempty"`
 }
 
@@ -4808,16 +4703,6 @@ type OAuthConfig struct {
 type ObservabilityErrorResponse struct {
 	Error   string `json:"error"`
 	Message string `json:"message"`
-}
-
-// OidcDiscoveryResponse Issuer metadata resolved from an OpenID Connect discovery document, used to
-// auto-populate the Add Identity Provider dialog.
-type OidcDiscoveryResponse struct {
-	// Issuer The `issuer` value from the discovery document.
-	Issuer string `json:"issuer"`
-
-	// JwksUri The `jwks_uri` value from the discovery document.
-	JwksUri string `json:"jwksUri"`
 }
 
 // OrganizationListItem defines model for OrganizationListItem.
@@ -5483,21 +5368,6 @@ type UpdateUserRequest struct {
 	Attributes *map[string]string `json:"attributes,omitempty"`
 }
 
-// UpsertIdentityProviderRequest Request body for creating or updating a gateway identity provider (name is taken from the path).
-type UpsertIdentityProviderRequest struct {
-	// Description Optional human-readable description (mirror-only).
-	Description *string `json:"description,omitempty"`
-
-	// Issuer Expected `iss` claim value for tokens validated by this identity provider.
-	Issuer *string `json:"issuer,omitempty"`
-
-	// JwksUri Remote JWKS endpoint used to fetch signing keys.
-	JwksUri *string `json:"jwksUri,omitempty"`
-
-	// SkipTlsVerify Skip TLS verification when fetching the JWKS endpoint.
-	SkipTlsVerify *bool `json:"skipTlsVerify,omitempty"`
-}
-
 // UpstreamAuth defines model for UpstreamAuth.
 type UpstreamAuth struct {
 	// Header Authentication header name
@@ -6137,12 +6007,6 @@ type InviteUserJSONBody struct {
 	Email string `json:"email"`
 }
 
-// DiscoverOidcConfigurationParams defines parameters for DiscoverOidcConfiguration.
-type DiscoverOidcConfigurationParams struct {
-	// Url Issuer base URL or full .well-known/openid-configuration URL.
-	Url string `form:"url" json:"url"`
-}
-
 // ListLLMProviderTemplatesParams defines parameters for ListLLMProviderTemplates.
 type ListLLMProviderTemplatesParams struct {
 	// Limit Maximum number of results to return
@@ -6478,9 +6342,6 @@ type RegisterGatewayJSONRequestBody = GatewayRegistrationDocument
 
 // UpdateGatewayJSONRequestBody defines body for UpdateGateway for application/json ContentType.
 type UpdateGatewayJSONRequestBody = GatewayDocument
-
-// UpsertGatewayIdentityProviderJSONRequestBody defines body for UpsertGatewayIdentityProvider for application/json ContentType.
-type UpsertGatewayIdentityProviderJSONRequestBody = UpsertIdentityProviderRequest
 
 // RotateGatewayTokenJSONRequestBody defines body for RotateGatewayToken for application/json ContentType.
 type RotateGatewayTokenJSONRequestBody = RotateGatewayTokenRequest

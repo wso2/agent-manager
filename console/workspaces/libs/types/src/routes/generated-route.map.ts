@@ -56,7 +56,7 @@ export const generatedRouteMap =  {
           "wildPath": "/org/:orgId/monitors/*",
           "children": {}
         },
-        "tokenIdpConfigs": {
+        "tokenIdentityProviderConfigs": {
           "path": "/org/:orgId/token-idp-configs",
           "wildPath": "/org/:orgId/token-idp-configs/*",
           "children": {}

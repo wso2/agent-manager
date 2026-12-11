@@ -75,7 +75,7 @@ export const rootRouteMap: AppRoute = {
                     index: true,
                     children: {},
                 },
-                tokenIdpConfigs: {
+                tokenIdentityProviderConfigs: {
                     path: 'token-idp-configs',
                     index: true,
                     children: {},
