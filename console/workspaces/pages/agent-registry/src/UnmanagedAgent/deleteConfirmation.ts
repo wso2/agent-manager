@@ -26,7 +26,8 @@ export function deleteAgentConfirmation(name: string, onConfirm: () => void): Co
     title: `Delete ${name}?`,
     description:
       "The agent and its evidence are deleted from Agent Manager. Nothing changes on the " +
-      "platform or repository, so a later scan lists the agent again if it is still there.",
+      "platform or repository, so a later scan or inventory file lists the agent again if it " +
+      "is still there.",
     confirmButtonText: "Delete",
     confirmButtonColor: "error",
     onConfirm,
@@ -39,7 +40,8 @@ export function deleteAgentsConfirmation(count: number, onConfirm: () => void): 
     title: `Delete ${count} unmanaged ${count === 1 ? "agent" : "agents"}?`,
     description:
       "The agents and their evidence are deleted from Agent Manager. Nothing changes on the " +
-      "platforms or repositories, so a later scan lists an agent again if it is still there.",
+      "platforms or repositories, so a later scan or inventory file lists an agent again if it " +
+      "is still there.",
     confirmButtonText: "Delete",
     confirmButtonColor: "error",
     onConfirm,
