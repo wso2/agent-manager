@@ -32,8 +32,8 @@ import {
   normalizeTraceFilters,
   type ObserverTraceListParams,
 } from "../apis/traces";
-import type { TraceScope } from "../apis/readToken";
-import { useReadToken, useReadTokens } from "./readToken";
+import type { TraceScope } from "../apis/traceAccess";
+import { useTraceReader, useTraceReaders } from "./traceAccess";
 import { useApiMutation, useApiQuery } from "../../shared/react-query-notifications";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -67,7 +67,7 @@ export function useTraceList(
   customEndTime?: string,
   options?: TraceListOptions,
 ) {
-  const readToken = useReadToken({ organization, project, agent: component, environment });
+  const reader = useTraceReader({ organization, project, agent: component });
   const hasCustomRange = !!customStartTime && !!customEndTime;
   const pageSize = limit ?? 10;
   const [traceList, setTraceList] = useState<TraceListWithRange | null>(null);
@@ -84,10 +84,6 @@ export function useTraceList(
     if (!organization || !project || !component || !environment)
       return undefined;
     return {
-      organization,
-      project,
-      component,
-      environment,
       limit: pageSize,
       sortOrder,
       filters,
@@ -137,7 +133,7 @@ export function useTraceList(
 
       lastFetchedRangeRef.current = range;
 
-      const res = await getTraceList({ ...scopeParams, ...range }, readToken);
+      const res = await getTraceList({ ...scopeParams, ...range }, reader);
       // A filtered page can be empty yet still carry nextCursor.
       if (res.totalCount === 0) {
         return { ...res, traces: [], fetchedRange: range } as TraceListWithRange;
@@ -205,7 +201,7 @@ export function useTraceList(
     const range = lastFetchedRangeRef.current;
     if (!scopeParams || !range) return undefined;
 
-    const response = await getTraceList({ ...scopeParams, ...range, cursor }, readToken);
+    const response = await getTraceList({ ...scopeParams, ...range, cursor }, reader);
     // A refetch, scope change or concurrent call moved the cursor while this page was in flight.
     if (nextCursorRef.current !== cursor) return undefined;
 
@@ -221,7 +217,7 @@ export function useTraceList(
       };
     });
     return { nextCursor: response.nextCursor, added };
-  }, [scopeParams, readToken, mergeTraces]);
+  }, [scopeParams, reader, mergeTraces]);
 
   /** Loads the next page; resolves to whether it added rows, or undefined if the list moved on. */
   const loadMore = useCallback(async () => {
@@ -263,7 +259,7 @@ export function useTraceList(
         // Use newest.startTime as the boundary; mergeTraces deduplicates any overlap.
         // Respect the custom range upper bound; for live ranges use the current clock.
         { ...scopeParams, ...subRange },
-        readToken,
+        reader,
       );
       if ((response.traces?.length ?? 0) > 0) {
         setTraceList((prev) => mergeTraces(prev, response));
@@ -273,7 +269,7 @@ export function useTraceList(
     } finally {
       setIsLoadingNewer(false);
     }
-  }, [scopeParams, traceList, isLoadingNewer, hasCustomRange, readToken, mergeTraces]);
+  }, [scopeParams, traceList, isLoadingNewer, hasCustomRange, reader, mergeTraces]);
 
   // Walks cursor pages until the window runs out, capped at 50 pages.
   const fullLoad = useCallback(async () => {
@@ -335,7 +331,7 @@ export function useTrace(
   startTime: string | undefined,
   endTime: string | undefined,
 ) {
-  const readToken = useReadToken({ organization, project, agent: component, environment });
+  const reader = useTraceReader({ organization, project, agent: component });
   const query = useApiQuery({
     queryKey: [
       "trace",
@@ -351,16 +347,12 @@ export function useTrace(
       listTraceSpans(
         {
           traceId,
-          organization: organization!,
-          project: project!,
-          component: component!,
-          environment: environment!,
           startTime: startTime!,
           endTime: endTime!,
           limit: TRACE_SPANS_FETCH_LIMIT,
           sortOrder: "asc",
         },
-        readToken,
+        reader,
       ),
     enabled:
       !!organization &&
@@ -377,20 +369,20 @@ export function useTrace(
   return { ...query, isTruncated };
 }
 
-/** One span's detail, read with a read token for scope's agent. */
+/** One span's detail, of a trace of scope's agent. */
 export function useSpanDetail(
   scope: Partial<TraceScope> | undefined,
   traceId: string | undefined,
   spanId: string | null,
   enabled: boolean,
 ) {
-  const readToken = useReadToken(scope);
+  const reader = useTraceReader(scope);
   return useApiQuery({
     queryKey: [
-      "span-detail", scope?.organization, scope?.project, scope?.agent, scope?.environment, traceId, spanId,
+      "span-detail", scope?.organization, scope?.project, scope?.agent, traceId, spanId,
     ],
     queryFn: async () => {
-      return getSpanDetail({ traceId: traceId!, spanId: spanId! }, readToken);
+      return getSpanDetail({ traceId: traceId!, spanId: spanId! }, reader);
     },
     enabled: enabled && !!traceId && !!spanId,
   });
@@ -403,12 +395,11 @@ export type ExportTracesParams = Pick<
   organization: string;
   project: string;
   component: string;
-  environment: string;
 };
 
 /** Mutation that exports traces for the current window and filters. */
 export function useExportTraces() {
-  const readTokenFor = useReadTokens();
+  const readerFor = useTraceReaders();
 
   return useApiMutation({
     action: { verb: "create", target: "trace export" },
@@ -419,7 +410,6 @@ export function useExportTraces() {
         organization,
         project,
         component,
-        environment,
         startTime,
         endTime,
         limit,
@@ -429,17 +419,13 @@ export function useExportTraces() {
 
       return exportTraces(
         {
-          organization,
-          project,
-          component,
-          environment,
           startTime,
           endTime,
           limit,
           sortOrder,
           filters,
         },
-        readTokenFor({ organization, project, agent: component, environment }),
+        readerFor({ organization, project, agent: component }),
       );
     },
   });

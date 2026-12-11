@@ -300,7 +300,6 @@ export const TracesComponent: React.FC = () => {
         organization,
         project: projectId,
         component: agentId,
-        environment: environmentName,
         startTime,
         endTime,
         sortOrder,
