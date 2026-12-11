@@ -84,10 +84,10 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="2040" y="1484" class="aname" fill="#475569">INTERNALS (WORKERS)</text>
 <rect x="2022" y="1746" width="828" height="590" rx="14" fill="#f0fdfa" stroke="#0f766e" stroke-opacity="0.45" stroke-width="1.5"/>
 <text x="2040" y="1776" class="aname" fill="#0f766e">MODULE HOST</text>
-<rect x="30" y="2358" width="1370" height="330" rx="14" fill="#fff7ed" stroke="#c2410c" stroke-opacity="0.45" stroke-width="1.5"/>
-<text x="48" y="2388" class="aname" fill="#c2410c">AI HUB MODULE: SUBSCRIPTION PLANS AND PORTAL WEBHOOKS</text>
-<rect x="1430" y="2358" width="1420" height="330" rx="14" fill="#f7fee7" stroke="#4d7c0f" stroke-opacity="0.45" stroke-width="1.5"/>
-<text x="1448" y="2388" class="aname" fill="#4d7c0f">OBSERVABILITY MODULE: CONTROL PART</text>
+<rect x="30" y="2358" width="1670" height="330" rx="14" fill="#fff7ed" stroke="#c2410c" stroke-opacity="0.45" stroke-width="1.5"/>
+<text x="48" y="2388" class="aname" fill="#c2410c">AI HUB MODULE: SUBSCRIPTION PLANS, API PORTALS AND PORTAL WEBHOOKS</text>
+<rect x="1730" y="2358" width="1120" height="330" rx="14" fill="#f7fee7" stroke="#4d7c0f" stroke-opacity="0.45" stroke-width="1.5"/>
+<text x="1748" y="2388" class="aname" fill="#4d7c0f">OBSERVABILITY MODULE: CONTROL PART</text>
 <rect x="30" y="2710" width="2820" height="200" rx="14" fill="#ffffff" stroke="#64748b" stroke-opacity="0.45" stroke-width="1.5" stroke-dasharray="8 6"/>
 <text x="48" y="2740" class="aname" fill="#64748b">NOT IN AMP LITE YET, OR KEPT OUTSIDE THIS DATABASE</text>
 <text x="320" y="546" class="anote">With file sign-in, core creates the trial org's default environment at startup;</text>
@@ -95,12 +95,12 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="975" y="510" class="anote">amp.yaml turns the gateway module on by default; amp-core lacks it.</text>
 <text x="975" y="528" class="anote">Its tables are named mod_ai_gateway_&lt;table&gt;.</text>
 <text x="2202" y="1776" class="anote">Core tables; module-owned tables are mod_&lt;module&gt;_&lt;table&gt;.</text>
-<text x="1080" y="2448" class="anote">Its tables are named mod_ai_hub_&lt;table&gt;.</text>
-<text x="1080" y="2466" class="anote">Subscription keys and webhook secret</text>
-<text x="1080" y="2484" class="anote">values are in Secrets, by path.</text>
-<text x="2290" y="2448" class="anote">Its tables are named mod_observability_&lt;table&gt;.</text>
-<text x="2290" y="2466" class="anote">Span content is in the trace store,</text>
-<text x="2290" y="2484" class="anote">outside this database.</text>
+<text x="1420" y="2448" class="anote">Its tables are named mod_ai_hub_&lt;table&gt;.</text>
+<text x="1420" y="2466" class="anote">Subscription keys and webhook secret</text>
+<text x="1420" y="2484" class="anote">values are in Secrets, by path.</text>
+<text x="2550" y="2448" class="anote">Its tables are named mod_observability_&lt;table&gt;.</text>
+<text x="2550" y="2466" class="anote">Span content is in the trace store,</text>
+<text x="2550" y="2484" class="anote">outside this database.</text>
 <text x="2402" y="1174" class="anote">No foreign keys: rows outlive what they describe.</text>
 <text x="2380" y="214" class="anote2">Referenced by secret_id from event</text>
 <text x="2380" y="233" class="anote2">destinations, LLM providers and MCP servers</text>
@@ -988,32 +988,48 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <rect x="754" y="2622" width="95" height="18" rx="9" fill="#fee2e2"/>
 <text x="802" y="2635" class="chip" fill="#991b1b" text-anchor="middle">uses a secret</text>
 </g>
+<g class="card" id="card-hportal">
+<rect x="1080" y="2416" width="300" height="200" rx="9" fill="#ffffff" stroke="#c2410c" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="1080" y="2416" width="6" height="200" rx="3" fill="#c2410c"/>
+<text x="1094" y="2440" class="ctitle" fill="#0f172a">API portal</text>
+<text x="1094" y="2454" class="ctable">portals</text>
+<text x="1094" y="2476" class="cpurpose" fill="#0f172a">An API Portal &amp; AI Hub instance the org</text>
+<text x="1094" y="2492" class="cpurpose" fill="#0f172a">publishes to: its address and its connection</text>
+<text x="1094" y="2508" class="cpurpose" fill="#0f172a">status.</text>
+<line x1="1094" y1="2517" x2="1368" y2="2517" stroke="#e2e8f0"/>
+<text x="1094" y="2534"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
+<text x="1094" y="2550"><tspan class="fkey">handle</tspan><tspan class="fnote" dx="7">unique per org</tspan></text>
+<text x="1094" y="2566"><tspan class="fkey">url</tspan><tspan class="fnote" dx="7">unique per org</tspan></text>
+<text x="1094" y="2582"><tspan class="fkey">public_url</tspan><tspan class="fnote" dx="7">shown to developers</tspan></text>
+<text x="1094" y="2598"><tspan class="fkey">status</tspan><tspan class="fnote" dx="7">pending | active | failed</tspan></text>
+</g>
 <g class="card" id="card-obsdel">
-<rect x="1460" y="2416" width="380" height="180" rx="9" fill="#ffffff" stroke="#4d7c0f" stroke-width="1.6" filter="url(#shadow)"/>
-<rect x="1460" y="2416" width="6" height="180" rx="3" fill="#4d7c0f"/>
-<text x="1474" y="2440" class="ctitle" fill="#0f172a">Span delete</text>
-<text x="1474" y="2454" class="ctable">span_deletes</text>
-<text x="1474" y="2476" class="cpurpose" fill="#0f172a">A deleted agent whose spans observability-query is to</text>
-<text x="1474" y="2492" class="cpurpose" fill="#0f172a">delete. Queued by the agent.deleted handler.</text>
-<line x1="1474" y1="2501" x2="1828" y2="2501" stroke="#e2e8f0"/>
-<text x="1474" y="2518"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
-<text x="1474" y="2534"><tspan class="fkey">agent_id</tspan><tspan class="fnote" dx="7">unique per org</tspan></text>
-<text x="1474" y="2550"><tspan class="fkey">attempts</tspan></text>
-<rect x="1474" y="2560" width="89" height="18" rx="9" fill="#e0e7ff"/>
-<text x="1519" y="2573" class="chip" fill="#3730a3" text-anchor="middle">worker queue</text>
+<rect x="1760" y="2416" width="360" height="180" rx="9" fill="#ffffff" stroke="#4d7c0f" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="1760" y="2416" width="6" height="180" rx="3" fill="#4d7c0f"/>
+<text x="1774" y="2440" class="ctitle" fill="#0f172a">Span delete</text>
+<text x="1774" y="2454" class="ctable">span_deletes</text>
+<text x="1774" y="2476" class="cpurpose" fill="#0f172a">A deleted agent whose spans observability-query is to</text>
+<text x="1774" y="2492" class="cpurpose" fill="#0f172a">delete. Queued by the agent.deleted handler.</text>
+<line x1="1774" y1="2501" x2="2108" y2="2501" stroke="#e2e8f0"/>
+<text x="1774" y="2518"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
+<text x="1774" y="2534"><tspan class="fkey">agent_id</tspan><tspan class="fnote" dx="7">unique per org</tspan></text>
+<text x="1774" y="2550"><tspan class="fkey">attempts</tspan></text>
+<rect x="1774" y="2560" width="89" height="18" rx="9" fill="#e0e7ff"/>
+<text x="1819" y="2573" class="chip" fill="#3730a3" text-anchor="middle">worker queue</text>
 </g>
 <g class="card" id="card-obsrep">
-<rect x="1870" y="2416" width="380" height="168" rx="9" fill="#ffffff" stroke="#4d7c0f" stroke-width="1.6" filter="url(#shadow)"/>
-<rect x="1870" y="2416" width="6" height="168" rx="3" fill="#4d7c0f"/>
-<text x="1884" y="2440" class="ctitle" fill="#0f172a">Trace store health</text>
-<text x="1884" y="2454" class="ctable">reports</text>
-<text x="1884" y="2476" class="cpurpose" fill="#0f172a">observability-query's last report of the trace store's</text>
-<text x="1884" y="2492" class="cpurpose" fill="#0f172a">health, one row per instance. Aggregates only.</text>
-<line x1="1884" y1="2501" x2="2238" y2="2501" stroke="#e2e8f0"/>
-<text x="1884" y="2518"><tspan class="fkey">instance</tspan><tspan class="fnote" dx="7">PK</tspan></text>
-<text x="1884" y="2534"><tspan class="fkey">store_reachable</tspan></text>
-<text x="1884" y="2550"><tspan class="fkey">newest_span</tspan></text>
-<text x="1884" y="2566"><tspan class="fkey">reported_at</tspan></text>
+<rect x="2150" y="2416" width="360" height="184" rx="9" fill="#ffffff" stroke="#4d7c0f" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="2150" y="2416" width="6" height="184" rx="3" fill="#4d7c0f"/>
+<text x="2164" y="2440" class="ctitle" fill="#0f172a">Trace store health</text>
+<text x="2164" y="2454" class="ctable">reports</text>
+<text x="2164" y="2476" class="cpurpose" fill="#0f172a">observability-query's last report of the trace</text>
+<text x="2164" y="2492" class="cpurpose" fill="#0f172a">store's health, one row per instance. Aggregates</text>
+<text x="2164" y="2508" class="cpurpose" fill="#0f172a">only.</text>
+<line x1="2164" y1="2517" x2="2498" y2="2517" stroke="#e2e8f0"/>
+<text x="2164" y="2534"><tspan class="fkey">instance</tspan><tspan class="fnote" dx="7">PK</tspan></text>
+<text x="2164" y="2550"><tspan class="fkey">store_reachable</tspan></text>
+<text x="2164" y="2566"><tspan class="fkey">newest_span</tspan></text>
+<text x="2164" y="2582"><tspan class="fkey">reported_at</tspan></text>
 </g>
 </svg>
 </body>
