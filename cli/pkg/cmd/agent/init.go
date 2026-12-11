@@ -1,0 +1,90 @@
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package agent
+
+import (
+	"github.com/spf13/cobra"
+
+	"github.com/wso2/agent-manager/cli/pkg/apply/scaffold"
+	"github.com/wso2/agent-manager/cli/pkg/clierr"
+	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
+	"github.com/wso2/agent-manager/cli/pkg/iostreams"
+	"github.com/wso2/agent-manager/cli/pkg/render"
+)
+
+// InitOptions carries the init command's flags and output.
+type InitOptions struct {
+	IO           *iostreams.IOStreams
+	ResolveScope func(*cobra.Command, bool, bool) (string, string, error)
+	MakeScope    func(org, project string) render.Scope
+
+	Name         string
+	Project      string
+	Dir          string
+	LlmProviders []string
+	McpProxies   []string
+	Scope        render.Scope
+}
+
+// NewInitCmd builds "agent init", which writes a starter folder for
+// `amctl apply -f`. It is offline: the project comes from --project or the
+// linked project in local config, never from a request.
+func NewInitCmd(f *cmdutil.Factory) *cobra.Command {
+	opts := &InitOptions{IO: f.IOStreams, ResolveScope: f.ResolveOrgProject, MakeScope: f.Scope}
+	cmd := &cobra.Command{
+		Use:     "init <name>",
+		Short:   "Create a starter folder for an agent",
+		Example: "  amctl agent init triage-bot --project support --llm-provider openai-main --mcp-proxy github-mcp",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			org, project, err := opts.ResolveScope(cmd, false, false)
+			opts.Scope = opts.MakeScope(org, project)
+			if err != nil {
+				return render.Error(opts.IO, opts.Scope, err)
+			}
+			opts.Name, opts.Project = args[0], project
+			return runInit(opts)
+		},
+	}
+	cmd.Flags().StringVar(&opts.Dir, "dir", "", "Folder to create (default ./<name>)")
+	cmd.Flags().StringSliceVar(&opts.LlmProviders, "llm-provider", nil, "LLM provider handle to bind as a model config (repeatable)")
+	cmd.Flags().StringSliceVar(&opts.McpProxies, "mcp-proxy", nil, "MCP proxy handle to bind as an MCP config (repeatable)")
+	return cmd
+}
+
+func runInit(o *InitOptions) error {
+	if err := cmdutil.ValidateHandle("name", o.Name); err != nil {
+		return render.Error(o.IO, o.Scope, err)
+	}
+	if o.Project == "" {
+		return render.Error(o.IO, o.Scope, clierr.New(clierr.Validation, "no project (set --project or run `amctl link`)"))
+	}
+	if err := cmdutil.ValidateHandle("project", o.Project); err != nil {
+		return render.Error(o.IO, o.Scope, err)
+	}
+	for _, p := range o.LlmProviders {
+		if err := cmdutil.ValidateHandle("--llm-provider", p); err != nil {
+			return render.Error(o.IO, o.Scope, err)
+		}
+	}
+	for _, p := range o.McpProxies {
+		if err := cmdutil.ValidateHandle("--mcp-proxy", p); err != nil {
+			return render.Error(o.IO, o.Scope, err)
+		}
+	}
+	return cmdutil.RunInit(o.IO, o.Scope, o.Name, o.Dir, scaffold.Agent(o.Name, o.Project, o.LlmProviders, o.McpProxies))
+}

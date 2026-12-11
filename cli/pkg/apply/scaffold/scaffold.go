@@ -1,0 +1,241 @@
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+// Package scaffold renders the starter folders that `amctl <kind> init`
+// writes: one commented document per resource in the shape `amctl apply -f`
+// reads. The text is built from templates, not marshalled, so the comments
+// that teach a first-time user stay in the file. The package does no I/O
+// except Write, and imports nothing from the command layer.
+package scaffold
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+
+	"github.com/wso2/agent-manager/cli/pkg/clierr"
+)
+
+// Files maps a file name inside the new folder to its content.
+type Files map[string][]byte
+
+const header = "apiVersion: ai-control-plane.choreolabs.com/v1\n"
+
+var (
+	nonAlnum = regexp.MustCompile(`[^A-Za-z0-9]`)
+	envRef   = regexp.MustCompile(`\$\{env:([A-Za-z0-9_]+)\}`)
+)
+
+// envName turns a handle into the NAME part of a variable: uppercased, with
+// every non-alphanumeric replaced by "_", so the name is stable and derivable.
+func envName(handle string) string {
+	return strings.ToUpper(nonAlnum.ReplaceAllString(handle, "_"))
+}
+
+// withCommon adds the .gitignore every folder gets and, when the main file
+// references secrets through ${env:}, a .env.example listing exactly those
+// variables so the two cannot drift.
+func withCommon(mainName, mainText string) Files {
+	f := Files{
+		mainName:     []byte(mainText),
+		".gitignore": []byte(".env\n"),
+	}
+	seen := map[string]bool{}
+	var vars []string
+	for _, m := range envRef.FindAllStringSubmatch(mainText, -1) {
+		if !seen[m[1]] {
+			seen[m[1]] = true
+			vars = append(vars, m[1])
+		}
+	}
+	if len(vars) > 0 {
+		var b strings.Builder
+		b.WriteString("# Copy to .env (git-ignored), fill in, then before apply:\n#   set -a; source .env; set +a\n")
+		for _, v := range vars {
+			b.WriteString(v + "=\n")
+		}
+		f[".env.example"] = []byte(b.String())
+	}
+	return f
+}
+
+// LlmProvider renders an org-level LlmProvider folder whose gateway settings
+// sit in spec.gatewayConfig, the way apply reads them.
+func LlmProvider(name, template string) Files {
+	key := "CHOREO_AM_" + envName(name) + "_API_KEY"
+	text := header + fmt.Sprintf(`kind: LlmProvider
+metadata:
+  name: %[1]s
+spec:
+  displayName: %[1]s
+  template: %[2]s                   # default upstream URL and auth scheme (see the llm-provider-templates API)
+  upstream:
+    main:
+      url: https://api.example.com/v1   # replace with the provider's base URL
+      auth:
+        type: api-key
+        header: Authorization
+        value: "Bearer ${env:%[3]s}"   # write-only; read from your shell or --env-file
+  gatewayConfig:                      # leave out to keep the server's gateway settings
+    context: /%[1]s
+    # Where the control plane deploys it: handles from "amctl gateway list".
+    gateways:
+      - default
+`, name, template, key)
+	return withCommon("llm-provider.yaml", text)
+}
+
+// McpServer renders an org-level McpServer folder. Tools are left out; the
+// comment tells the user they can list them.
+func McpServer(name string) Files {
+	key := "CHOREO_AM_" + envName(name) + "_TOKEN"
+	text := header + fmt.Sprintf(`kind: McpServer
+metadata:
+  name: %[1]s
+spec:
+  displayName: %[1]s
+  upstream:
+    url: https://mcp.example.com/mcp   # replace with the MCP server's URL
+    auth:
+      type: api-key
+      header: Authorization
+      value: "Bearer ${env:%[2]s}"   # write-only; dropping auth removes the credential
+  mcpSpecVersions:
+    - "2025-06-18"
+  # Tools, prompts and resources the server offers can be listed here, as tools/list
+  # returns them:
+  # tools:
+  #   - name: my_tool
+  #     description: What the tool does
+  #     inputSchema: {type: object}
+`, name, key)
+	return withCommon("mcp-server.yaml", text)
+}
+
+// McpProxy renders an org-level McpProxy folder fronting mcpServer. Scopes
+// stay separate documents, so scopes.yaml holds only a commented example.
+func McpProxy(name, mcpServer string) Files {
+	text := header + fmt.Sprintf(`kind: McpProxy
+metadata:
+  name: %[1]s
+  # No project-id annotation: an org-level proxy every project can use.
+spec:
+  displayName: %[1]s
+  version: v1.0
+  context: /%[1]s
+  mcpServer: %[2]s                  # the McpServer folder, or one already on the server
+  endpoints:
+    - id: main
+      name: %[1]s
+      # Where the control plane deploys this endpoint: handles from "amctl gateway list".
+      gateways:
+        - default
+`, name, mcpServer)
+	f := withCommon("mcp-proxy.yaml", text)
+	f["scopes.yaml"] = []byte(`# Scopes of this proxy, one McpProxyScope document each. They reach the gateway
+# as the mcp-authz policy when an endpoint uses identity security.
+# apiVersion: ai-control-plane.choreolabs.com/v1
+# kind: McpProxyScope
+# metadata:
+#   name: read-issues
+# spec:
+#   scope: github:issues:read
+#   description: Read issues and comments
+#   tools:
+#     - get_issue
+`)
+	return f
+}
+
+// Agent renders a project-level Agent folder with one model config per LLM
+// provider and one MCP config per proxy. The lists are left out entirely when
+// empty: an empty list in a file would delete every config on apply.
+func Agent(name, project string, llmProviders, mcpProxies []string) Files {
+	var b strings.Builder
+	b.WriteString(header)
+	fmt.Fprintf(&b, `kind: Agent
+metadata:
+  name: %[1]s
+  annotations:
+    ai-control-plane.choreolabs.com/project-id: %[2]s
+spec:
+  displayName: %[1]s
+  provisioning:
+    type: external                   # immutable after create
+  agentType:
+    type: external-agent-api         # immutable after create
+`, name, project)
+	if len(llmProviders) > 0 {
+		b.WriteString("  modelConfigs:                      # the full set: configs not listed here are deleted on apply\n")
+		for _, p := range llmProviders {
+			u := envName(p)
+			fmt.Fprintf(&b, `    - metadata:
+        name: %[1]s
+      spec:
+        providerName: %[1]s          # the LLM provider folder, or one already on the server
+        environmentVariables:        # names the agent reads its binding from
+          - key: url
+            name: %[2]s_BASE_URL
+          - key: apikey
+            name: %[2]s_API_KEY
+`, p, u)
+		}
+	}
+	if len(mcpProxies) > 0 {
+		b.WriteString("  mcpConfigs:                        # the full set: configs not listed here are deleted on apply\n")
+		for _, p := range mcpProxies {
+			u := envName(p)
+			fmt.Fprintf(&b, `    - metadata:
+        name: %[1]s
+      spec:
+        proxyName: %[1]s             # the MCP proxy folder, or one already on the server
+        environmentVariables:
+          - key: url
+            name: %[2]s_MCP_URL
+          - key: apikey
+            name: %[2]s_MCP_API_KEY
+`, p, u)
+		}
+	}
+	return withCommon("agent.yaml", b.String())
+}
+
+// Write creates dir and writes f into it. It refuses a folder that exists
+// and is not empty, before writing anything, because an init that merged into
+// existing files could overwrite the user's work.
+func Write(dir string, f Files) error {
+	entries, err := os.ReadDir(dir)
+	switch {
+	case err == nil:
+		if len(entries) > 0 {
+			return clierr.Newf(clierr.Validation, "folder %s already exists and is not empty; choose another name or --dir", dir)
+		}
+	case os.IsNotExist(err):
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return clierr.Newf(clierr.Internal, "creating %s: %v", dir, err)
+		}
+	default:
+		return clierr.Newf(clierr.Internal, "reading %s: %v", dir, err)
+	}
+	for name, content := range f {
+		if err := os.WriteFile(filepath.Join(dir, name), content, 0o644); err != nil { //nolint:gosec // scaffold files are meant to be committed and readable
+			return clierr.Newf(clierr.Internal, "writing %s: %v", filepath.Join(dir, name), err)
+		}
+	}
+	return nil
+}

@@ -1,0 +1,65 @@
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package llmprovider
+
+import (
+	"github.com/spf13/cobra"
+
+	"github.com/wso2/agent-manager/cli/pkg/apply/scaffold"
+	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
+	"github.com/wso2/agent-manager/cli/pkg/iostreams"
+	"github.com/wso2/agent-manager/cli/pkg/render"
+)
+
+// InitOptions carries the init command's flags and output.
+type InitOptions struct {
+	IO       *iostreams.IOStreams
+	Scope    render.Scope
+	Name     string
+	Template string
+	Dir      string
+}
+
+// NewInitCmd builds "llm-provider init", which writes a starter folder for
+// `amctl apply -f`. It is offline: no login and no request.
+func NewInitCmd(f *cmdutil.Factory) *cobra.Command {
+	opts := &InitOptions{IO: f.IOStreams}
+	cmd := &cobra.Command{
+		Use:     "init <name>",
+		Short:   "Create a starter folder for an LLM provider",
+		Example: "  amctl llm-provider init openai-main --template openai",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			opts.Name = args[0]
+			opts.Scope = f.Scope("", "")
+			return runInit(opts)
+		},
+	}
+	cmd.Flags().StringVar(&opts.Template, "template", "openai", "LLM provider template to start from")
+	cmd.Flags().StringVar(&opts.Dir, "dir", "", "Folder to create (default ./<name>)")
+	return cmd
+}
+
+func runInit(o *InitOptions) error {
+	if err := cmdutil.ValidateHandle("name", o.Name); err != nil {
+		return render.Error(o.IO, o.Scope, err)
+	}
+	if err := cmdutil.ValidateHandle("--template", o.Template); err != nil {
+		return render.Error(o.IO, o.Scope, err)
+	}
+	return cmdutil.RunInit(o.IO, o.Scope, o.Name, o.Dir, scaffold.LlmProvider(o.Name, o.Template))
+}
