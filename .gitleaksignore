@@ -23,3 +23,5 @@ f789e53ae813057ab0c8fa8bfa1b488ccafd9158:agent-manager-service/internal/cli/firs
 56ea571b09bec8506a85775d1f1a5ed87a32cd4e:docs/amp-lite/src/logos.json:generic-api-key:2
 # SHA-256 checksum of the ai-gateway module's 002_gateway_span_keys migration in schema.sql, not a credential.
 b9046dabfef7182b74d613d0719f4ac20be39add:deployments/standalone/db/postgres/schema.sql:generic-api-key:977
+# The same checksum on its line in the merge with amp-2.x, which the scan reads with --remerge-diff, not a credential.
+6b77a03c6e703479fbaf76fae11b657654438d78:b/deployments/standalone/db/postgres/schema.sql:generic-api-key:996
