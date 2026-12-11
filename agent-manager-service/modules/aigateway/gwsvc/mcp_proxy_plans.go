@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -34,10 +35,9 @@ const planStatusActive = "ACTIVE"
 // offeredPlans checks the subscription plans an MCP proxy is asked to offer and returns the handles to store:
 // trimmed, without repeats, in the order given. A nil request is returned as nil, which on update keeps the
 // stored list; an empty list offers none.
-//   - Each added plan must exist in the organization, be active and not be deprecated.
-//   - A list sent back unchanged is kept as it is, even with a plan since deactivated or deprecated, so saving
-//     another part of the proxy works (also while the plans module is off).
-//   - A changed list can't keep a deprecated plan: it must be removed before the offer changes otherwise.
+//   - Each added plan must exist in the organization, be active, not have expired and not be deprecated.
+//   - A plan the proxy already offers is kept, even one since deactivated, expired or deprecated, whatever else the list
+//     changes: it can be removed, but not added back.
 //
 // Plans come from the module that owns them (subscription.plans/v1), so without it no plan can be added.
 func (s *MCPProxyService) offeredPlans(ctx context.Context, orgUUID string, requested *[]string, current []string) ([]string, error) {
@@ -78,21 +78,30 @@ func (s *MCPProxyService) offeredPlans(ctx context.Context, orgUUID string, requ
 	for _, p := range plans {
 		byHandle[p.Handle] = p
 	}
-	for _, h := range handles {
-		if p, found := byHandle[h]; found && p.Deprecated {
-			if slices.Contains(added, h) {
-				return nil, fmt.Errorf("%w: subscription plan %q is deprecated and can't be offered", httpx.ErrInvalidInput, h)
-			}
-			return nil, fmt.Errorf("%w: subscription plan %q is deprecated; remove it before changing the offered plans",
-				httpx.ErrInvalidInput, h)
-		}
-	}
 	for _, h := range added {
+		if p, found := byHandle[h]; found && p.Deprecated {
+			return nil, fmt.Errorf("%w: subscription plan %q is deprecated and can't be offered", httpx.ErrInvalidInput, h)
+		}
 		if p, found := byHandle[h]; !found || p.Status != planStatusActive {
 			return nil, fmt.Errorf("%w: subscription plan %q was not found or is not active", httpx.ErrInvalidInput, h)
 		}
+		if p := byHandle[h]; p.ExpiryTime != nil && !time.Now().Before(*p.ExpiryTime) {
+			return nil, fmt.Errorf("%w: subscription plan %q has expired and can't be offered", httpx.ErrInvalidInput, h)
+		}
 	}
 	return handles, nil
+}
+
+// unretainablePlan returns a plan in handles that offeredPlans kept only because the proxy offered it when it was
+// read (recorded), but that the proxy, read again under its row lock (locked), no longer offers: a concurrent
+// update removed it. Such a plan wasn't checked as an addition, so it must not be written back. "" when there is none.
+func unretainablePlan(handles, recorded, locked []string) string {
+	for _, h := range handles {
+		if slices.Contains(recorded, h) && !slices.Contains(locked, h) {
+			return h
+		}
+	}
+	return ""
 }
 
 // planSource is the module that owns plans, when one is active.

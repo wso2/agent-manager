@@ -60,6 +60,7 @@ export interface PolicyListSectionProps {
   providerId?: string;
   filterPolicies?: (policies: GuardrailDefinition[]) => GuardrailDefinition[];
   getPolicyDefinitionVersion?: (policy: GuardrailDefinition) => string;
+  getPolicyUnavailableReason?: (policy: GuardrailDefinition) => string | undefined;
   title?: string;
   description?: string;
   addButtonLabel?: string;
@@ -91,6 +92,7 @@ export const PolicyListSection: React.FC<PolicyListSectionProps> = ({
   providerId,
   filterPolicies,
   getPolicyDefinitionVersion,
+  getPolicyUnavailableReason,
   title = "Policies",
   description = "Add policies to enforce consistent protections.",
   addButtonLabel = "Add policy",
@@ -347,6 +349,7 @@ export const PolicyListSection: React.FC<PolicyListSectionProps> = ({
         providerId={providerId}
         filterPolicies={filterPolicies}
         getPolicyDefinitionVersion={getPolicyDefinitionVersion}
+        getPolicyUnavailableReason={getPolicyUnavailableReason}
         disabledPolicyKeys={
           editingPolicy
             ? []

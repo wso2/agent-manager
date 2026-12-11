@@ -38,6 +38,7 @@ type SectionProps = {
   readOnly: boolean;
   filterPolicies: (items: { name: string }[]) => { name: string }[];
   getPolicyDefinitionVersion: (policy: { version: string; policyHubVersion?: string }) => string;
+  getPolicyUnavailableReason: (policy: { unavailableReason?: string }) => string | undefined;
 };
 
 const hoisted = vi.hoisted(() => ({
@@ -120,6 +121,9 @@ describe("MCPProxyPoliciesTab", () => {
       hoisted.section!.getPolicyDefinitionVersion({ version: "v1", policyHubVersion: "1.2.0" }),
     ).toBe("1.2.0");
     expect(hoisted.section!.getPolicyDefinitionVersion({ version: "v1" })).toBe("v1");
+    expect(hoisted.section!.getPolicyUnavailableReason({ unavailableReason: "not on the gateways" }))
+      .toBe("not on the gateways");
+    expect(hoisted.section!.getPolicyUnavailableReason({})).toBeUndefined();
   });
 
   it("appends a newly added policy", () => {

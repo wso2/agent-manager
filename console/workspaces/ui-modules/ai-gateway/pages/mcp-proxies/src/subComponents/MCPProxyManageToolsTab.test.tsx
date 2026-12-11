@@ -225,8 +225,11 @@ describe("MCPProxyManageToolsTab", () => {
     expect(screen.getByText("dirty: false")).toBeInTheDocument();
   });
 
-  it("warns and refuses to save when the gateway lacks the ACL policy", () => {
-    hoisted.catalog = { data: { data: [] }, isLoading: false };
+  it.each([
+    ["isn't listed", []],
+    ["is listed as one the gateways don't run", [{ name: "mcp-acl-list", version: "v2", unavailableReason: "x" }]],
+  ])("warns and refuses to save when the ACL policy %s", (_n, data) => {
+    hoisted.catalog = { data: { data }, isLoading: false };
     renderTab();
 
     expect(

@@ -40,7 +40,7 @@ import {
 import { Check, Layers, ShieldCheck } from "@wso2/oxygen-ui-icons-react";
 import {
   extractServerErrorMessage,
-  useListSubscriptionPlans,
+  useListAllSubscriptionPlans,
 } from "@agent-management-platform/api-client";
 import {
   absoluteRouteMap,
@@ -59,6 +59,13 @@ import {
   withPoliciesAdded,
 } from "./subscriptionPolicies";
 
+/** Whether a plan's expiry time has passed. An expired plan counts as inactive. */
+export const isExpired = (plan: { expiryTime?: string }, now: number = Date.now()): boolean => {
+  if (!plan.expiryTime) return false;
+  const at = Date.parse(plan.expiryTime);
+  return !Number.isNaN(at) && at <= now;
+};
+
 /** One card: a plan of the organization, or a handle the proxy offers that isn't listed. */
 export type PlanOption = {
   id: string;
@@ -66,19 +73,35 @@ export type PlanOption = {
   description?: string;
   expiryTime?: string;
   status?: SubscriptionPlan["status"];
-  /** A deprecated plan can't be offered again; one the proxy offers stays until unticked. */
+  /**
+   * A deprecated (or inactive, or expired) plan can't be offered anew; one the proxy offers
+   * stays, and can be unticked.
+   */
   deprecated?: boolean;
   conditions?: SubscriptionPlan["conditions"];
+  /**
+   * A selected plan the plan list didn't include (for example, a list kept from before a failed
+   * refetch): its conditions, and so the policies it needs, are unknown.
+   */
+  unknown?: boolean;
 };
 
 /**
- * The cards: active plans that aren't deprecated, plus the plans the proxy already offers,
- * whatever their status.
+ * The cards: active plans that aren't deprecated, plus the selected plans whatever their status. A
+ * plan since deactivated or deprecated stays while it is selected; once unticked it leaves the
+ * list, as it can't be offered anew.
  */
-export function planOptions(plans: SubscriptionPlan[], offered: string[]): PlanOption[] {
+export function planOptions(
+  plans: SubscriptionPlan[],
+  selected: string[],
+  now: number = Date.now(),
+): PlanOption[] {
   const byId = new Map(plans.map((p) => [p.id, p]));
   const options: PlanOption[] = plans
-    .filter((p) => (p.status === "ACTIVE" && !p.deprecated) || offered.includes(p.id))
+    .filter(
+      (p) =>
+        (p.status === "ACTIVE" && !p.deprecated && !isExpired(p, now)) || selected.includes(p.id),
+    )
     .map((p) => ({
       id: p.id,
       displayName: p.displayName,
@@ -88,24 +111,44 @@ export function planOptions(plans: SubscriptionPlan[], offered: string[]): PlanO
       deprecated: p.deprecated,
       conditions: p.conditions,
     }));
-  for (const id of offered) {
-    if (!byId.has(id)) options.push({ id, displayName: id });
+  for (const id of selected) {
+    if (!byId.has(id)) options.push({ id, displayName: id, unknown: true });
   }
   return options;
 }
 
 /**
- * The deprecated plans that stop a save: a changed selection can't keep a deprecated plan (the
- * server refuses it), while the offered plans sent back unchanged may.
+ * Whether the required policies of the selected plans are known: every selected plan is in the
+ * plan list. While one isn't, no policies are offered for attaching, as its conditions would
+ * read as none.
  */
-export function deprecatedBlockingSave(
-  selected: string[],
-  offered: string[],
-  options: PlanOption[],
-): PlanOption[] {
-  if (samePlans(selected, offered)) return [];
-  return options.filter((o) => o.deprecated && selected.includes(o.id));
+export const conditionsKnown = (selected: string[], options: PlanOption[]): boolean => {
+  const byId = new Map(options.map((o) => [o.id, o]));
+  return selected.every((id) => {
+    const o = byId.get(id);
+    return o !== undefined && !o.unknown;
+  });
+};
+
+/** Whether a plan can be offered anew: active, not expired and not deprecated. */
+export const isAvailable = (option: PlanOption, now: number = Date.now()): boolean =>
+  !option.deprecated && option.status === "ACTIVE" && !isExpired(option, now);
+
+/** The next expiry time after `now` among the plans, when one is due; the clock moves on then. */
+export function nextExpiry(
+  plans: readonly { expiryTime?: string }[],
+  now: number,
+): number | undefined {
+  let next: number | undefined;
+  for (const p of plans) {
+    const at = p.expiryTime ? Date.parse(p.expiryTime) : NaN;
+    if (!Number.isNaN(at) && at > now && (next === undefined || at < next)) next = at;
+  }
+  return next;
 }
+
+// setTimeout's longest delay; an expiry further off is waited for in steps.
+const MAX_TIMER_MS = 2_147_483_647;
 
 export function samePlans(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((id) => b.includes(id));
@@ -128,7 +171,7 @@ const CHECK_SIZE = 20;
 const NAME_LINE_HEIGHT = 28;
 
 /** The plan's name on one line; the whole name on hover, only when it is cut short. */
-function PlanName({ name }: { name: string }) {
+function PlanName({ name, unavailable }: { name: string; unavailable?: boolean }) {
   const [cut, setCut] = useState(false);
   return (
     <Tooltip describeChild disableHoverListener={!cut} title={name}>
@@ -138,7 +181,7 @@ function PlanName({ name }: { name: string }) {
         onMouseEnter={(e: MouseEvent<HTMLElement>) =>
           setCut(e.currentTarget.scrollWidth > e.currentTarget.clientWidth)
         }
-        sx={{ fontWeight: 600, minWidth: 0 }}
+        sx={{ color: unavailable ? "text.secondary" : undefined, fontWeight: 600, minWidth: 0 }}
       >
         {name}
       </Typography>
@@ -236,13 +279,18 @@ function PlanCard({
           <Box
             sx={{ alignItems: "center", display: "flex", gap: 1, minHeight: NAME_LINE_HEIGHT }}
           >
-            <PlanName name={option.displayName} />
-            {option.deprecated ? (
-              <Chip size="small" variant="outlined" label="Deprecated" sx={{ flexShrink: 0 }} />
-            ) : (
-              option.status === "INACTIVE" && (
-                <Chip size="small" variant="outlined" label="Inactive" sx={{ flexShrink: 0 }} />
-              )
+            <PlanName name={option.displayName} unavailable={!isAvailable(option)} />
+            {/* A state: the status chip, in the Pending colour. */}
+            {!isAvailable(option) && option.status !== undefined && (
+              <Chip
+                color="warning"
+                label={
+                  option.deprecated ? "Deprecated" : option.status === "INACTIVE" ? "Inactive" : "Expired"
+                }
+                size="small"
+                sx={{ flexShrink: 0 }}
+                variant="outlined"
+              />
             )}
           </Box>
           {option.expiryTime && (
@@ -328,10 +376,6 @@ export type MCPProxySubscriptionPlansTabProps = {
 
 type AttachPrompt = { plan: string; policies: MCPProxyPolicy[] } | null;
 
-// Will enable attaching once the API supports attaching policies to endpoints. Until then, the
-// attach popup and the missing-policies warning are hidden, and the user attaches them manually.
-const ATTACH_POLICIES_ENABLED = false;
-
 /** The plans an MCP proxy offers, for every endpoint. Shown only with the AI Hub module. */
 export function MCPProxySubscriptionPlansTab({
   proxy,
@@ -350,11 +394,23 @@ export function MCPProxySubscriptionPlansTab({
   useEffect(() => setSelected(offered), [offered]);
   useEffect(() => setEndpoints(savedEndpoints), [savedEndpoints]);
 
-  const { data, isLoading, error } = useListSubscriptionPlans(
-    { orgName: canReadPlans ? orgName : undefined },
-    { limit: 100 },
+  // Every page: an offered plan past the first still needs its conditions for the policy checks.
+  const { data, isLoading, error } = useListAllSubscriptionPlans({
+    orgName: canReadPlans ? orgName : undefined,
+  });
+  // The clock the cards are filtered by, moved on when a plan expires, so a plan that expires
+  // while the tab is open stops being offered.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const at = nextExpiry(data?.list ?? [], now);
+    if (at === undefined) return undefined;
+    const timer = setTimeout(() => setNow(Date.now()), Math.min(at - Date.now() + 1, MAX_TIMER_MS));
+    return () => clearTimeout(timer);
+  }, [data, now]);
+  const options = useMemo(
+    () => planOptions(data?.list ?? [], selected, now),
+    [data, selected, now],
   );
-  const options = useMemo(() => planOptions(data?.list ?? [], offered), [data, offered]);
   const byId = useMemo(() => new Map(options.map((o) => [o.id, o])), [options]);
   const plansOf = (ids: string[]) =>
     ids.flatMap((id) => byId.get(id) ?? []).map((o) => ({ conditions: o.conditions ?? [] }));
@@ -363,8 +419,11 @@ export function MCPProxySubscriptionPlansTab({
   const shown = editable ? options : options.filter((o) => offered.includes(o.id));
   const policiesChanged = endpoints !== savedEndpoints;
   const dirty = !samePlans(selected, offered) || policiesChanged;
-  const blocking = deprecatedBlockingSave(selected, offered, options);
-  const missing = data ? missingPolicies(requiredPolicies(plansOf(selected)), endpoints) : [];
+  // A selected plan missing from the list (a refetch failed after it was offered) has unknown
+  // conditions: nothing is offered for attaching until the list has it.
+  const known = conditionsKnown(selected, options);
+  const missing =
+    data && known ? missingPolicies(requiredPolicies(plansOf(selected)), endpoints) : [];
 
   const attachMissing = (policies: MCPProxyPolicy[]) =>
     setEndpoints((eps) =>
@@ -372,14 +431,16 @@ export function MCPProxySubscriptionPlansTab({
     );
 
   const toggle = (option: PlanOption) => {
+    // A plan since deactivated or deprecated can be unticked, never ticked anew.
+    if (!selected.includes(option.id) && !isAvailable(option)) return;
     const next = togglePlan(selected, option.id);
     setSelected(next);
     if (next.length < selected.length) return;
     // A newly picked plan offers the policies it needs that some endpoint still lacks.
+    // No prompt while any selected plan's conditions are unknown: its policies can't be worked out.
+    if (option.unknown || !conditionsKnown(next, options)) return;
     const needed = missingPolicies(requiredPolicies(plansOf([option.id])), endpoints);
-    if (ATTACH_POLICIES_ENABLED && needed.length > 0) {
-      setPrompt({ plan: option.displayName, policies: needed });
-    }
+    if (needed.length > 0) setPrompt({ plan: option.displayName, policies: needed });
   };
 
   const discard = () => {
@@ -409,8 +470,14 @@ export function MCPProxySubscriptionPlansTab({
         Plans agents can subscribe to on this MCP proxy, across all its endpoints.
       </Typography>
 
+      {data && !known && (
+        <Alert severity="warning">
+          Some selected plans couldn&apos;t be loaded, so the policies they need are unknown. Reload
+          the plans before attaching policies.
+        </Alert>
+      )}
       {/* Hidden while the attach dialog is open; shown once it is skipped. */}
-      {ATTACH_POLICIES_ENABLED && missing.length > 0 && prompt === null && (
+      {missing.length > 0 && prompt === null && (
         <Alert
           severity="warning"
           action={
@@ -475,14 +542,6 @@ export function MCPProxySubscriptionPlansTab({
         </Grid>
       )}
 
-      {blocking.length > 0 && (
-        <Alert severity="error">
-          {blocking.length === 1
-            ? `"${blocking[0].displayName}" is deprecated. Remove it to save a change to the offered plans.`
-            : `${blocking.map((o) => `"${o.displayName}"`).join(", ")} are deprecated. ` +
-              "Remove them to save a change to the offered plans."}
-        </Alert>
-      )}
       {saveError && <Alert severity="error">{saveError}</Alert>}
       {editable && (
         <Stack direction="row" spacing={1.5} justifyContent="flex-end">
@@ -492,7 +551,7 @@ export function MCPProxySubscriptionPlansTab({
           <Button
             variant="contained"
             onClick={() => void save()}
-            disabled={!dirty || isSaving || blocking.length > 0}
+            disabled={!dirty || isSaving}
           >
             {isSaving ? "Saving..." : "Save"}
           </Button>

@@ -33,6 +33,7 @@ import { Archive, Pencil, ReceiptText, SearchX } from "@wso2/oxygen-ui-icons-rea
 import { generatePath, useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   useDeprecateSubscriptionPlan,
+  useGetSubscriptionPlan,
   useListSubscriptionPlans,
   useUpdateSubscriptionPlan,
 } from "@agent-management-platform/api-client";
@@ -65,6 +66,9 @@ interface SubscriptionPlanTableProps {
 
 /** The organization's plans: a full-width search, then a table of name, conditions, an active
  * switch and edit and deprecate, paged on the server. A deprecated plan is listed read only. */
+// How long Deprecate waits for the plan's usage before opening the confirmation without it.
+const USAGE_WAIT_MS = 3000;
+
 export function SubscriptionPlanTable({ createAction }: SubscriptionPlanTableProps) {
   const { orgId = "" } = useParams<{ orgId: string }>();
   const navigate = useNavigate();
@@ -141,8 +145,48 @@ export function SubscriptionPlanTable({ createAction }: SubscriptionPlanTablePro
   };
 
   // Deprecating keeps the plan for the subscriptions on it, so it is allowed in use too; it can't
-  // be undone, so the name must be typed to confirm.
+  // be undone, so the name must be typed to confirm. The plan's usage is read first, to say how
+  // many MCP servers offer it; without it, or when it takes longer than USAGE_WAIT_MS, the dialog
+  // still opens. The plan is held with its organization: switching organization discards it, so
+  // the dialog never opens, or deprecates, on another organization's page.
+  // `at` is when Deprecate was clicked: only a usage read that settles after it counts, so a cached
+  // count from earlier can't stand in for the current one.
+  const [deprecating, setDeprecating] = useState<
+    { plan: SubscriptionPlan; orgId: string; at: number } | null
+  >(null);
+  const [usageTimedOut, setUsageTimedOut] = useState(false);
+  const deprecatingUsage = useGetSubscriptionPlan({
+    orgName: deprecating?.orgId ?? orgId,
+    planId: deprecating?.plan.id,
+  });
+  const refetchUsage = deprecatingUsage.refetch;
   const confirmDeprecate = (plan: SubscriptionPlan) =>
+    setDeprecating({ plan, orgId, at: Date.now() });
+  useEffect(() => {
+    setDeprecating(null);
+  }, [orgId]);
+  useEffect(() => {
+    setUsageTimedOut(false);
+    if (!deprecating) return undefined;
+    // Read the usage again for this click, even when an earlier read is cached.
+    void refetchUsage();
+    const timer = setTimeout(() => setUsageTimedOut(true), USAGE_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [deprecating, refetchUsage]);
+  useEffect(() => {
+    if (!deprecating) return;
+    if (deprecating.orgId !== orgId) {
+      setDeprecating(null);
+      return;
+    }
+    const read = !deprecatingUsage.isFetching &&
+      ((deprecatingUsage.isSuccess && deprecatingUsage.dataUpdatedAt >= deprecating.at) ||
+        (deprecatingUsage.isError && deprecatingUsage.errorUpdatedAt >= deprecating.at));
+    if (!read && !usageTimedOut) return;
+    const { plan, orgId: planOrgId } = deprecating;
+    const offers =
+      read && deprecatingUsage.isSuccess ? deprecatingUsage.data?.usage?.mcpProxies ?? 0 : 0;
+    setDeprecating(null);
     addConfirmation({
       analytics: { action: "deprecate", entity: "subscription-plan" },
       confirmButtonColor: "error",
@@ -151,11 +195,32 @@ export function SubscriptionPlanTable({ createAction }: SubscriptionPlanTablePro
       confirmationText: plan.displayName,
       description:
         `"${plan.displayName}" stays for the subscriptions on it, which keep working, but it ` +
-        "can’t be edited, offered on an MCP server or subscribed to again. This can’t be undone.",
+        "can’t be edited, offered on an MCP server or subscribed to again. This can’t be undone." +
+        (offers > 0
+          ? ` It is offered on ${offers} MCP server${offers === 1 ? "" : "s"}, which keep it ` +
+            "but can't offer it again once they remove it."
+          : ""),
       onConfirm: () =>
-        deprecatePlan.mutate({ displayName: plan.displayName, orgName: orgId, planId: plan.id }),
+        deprecatePlan.mutate({
+          displayName: plan.displayName,
+          orgName: planOrgId,
+          planId: plan.id,
+        }),
       title: "Deprecate plan",
     });
+  }, [
+    addConfirmation,
+    deprecatePlan,
+    deprecating,
+    deprecatingUsage.data,
+    deprecatingUsage.dataUpdatedAt,
+    deprecatingUsage.errorUpdatedAt,
+    deprecatingUsage.isError,
+    deprecatingUsage.isFetching,
+    deprecatingUsage.isSuccess,
+    orgId,
+    usageTimedOut,
+  ]);
 
   const editPath = (plan: SubscriptionPlan) =>
     generatePath(absoluteRouteMap.children.org.children.subscriptionPlans.children.edit.path, {

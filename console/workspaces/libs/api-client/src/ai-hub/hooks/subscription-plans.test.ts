@@ -56,6 +56,7 @@ import {
   useCreateSubscriptionPlan,
   useDeprecateSubscriptionPlan,
   useGetSubscriptionPlan,
+  useListAllSubscriptionPlans,
   useListSubscriptionPlans,
   useUpdateSubscriptionPlan,
 } from "./subscription-plans";
@@ -104,6 +105,42 @@ describe("plan queries", () => {
     const query = { query: "go", limit: 10 } as never;
     await settle(() => useListSubscriptionPlans(org, query));
     expect(listSubscriptionPlans).toHaveBeenCalledWith(org, query, expect.any(Function));
+  });
+
+  it("reads every page of plans", async () => {
+    const page = (n: number, from: number) =>
+      ({
+        list: Array.from({ length: n }, (_, i) => ({ id: `p${from + i}` })),
+        count: n,
+        pagination: { total: 150, offset: from, limit: 100 },
+      }) as never;
+    vi.mocked(listSubscriptionPlans).mockReset()
+      .mockResolvedValueOnce(page(100, 0))
+      .mockResolvedValueOnce(page(50, 100));
+    const { qc } = await settle(() => useListAllSubscriptionPlans(org));
+    await flush();
+    expect(listSubscriptionPlans).toHaveBeenNthCalledWith(
+      2,
+      org,
+      { limit: 100, offset: 100 },
+      expect.any(Function),
+    );
+    const all = qc.getQueryData([...subscriptionPlanKeys.lists(), org, "all"]);
+    expect((all as { list: unknown[] }).list).toHaveLength(150);
+  });
+
+  it("fails rather than returning part of the plans when there are too many", async () => {
+    vi.mocked(listSubscriptionPlans).mockReset().mockImplementation(async (_p, q) =>
+      ({
+        list: Array.from({ length: 100 }, (_, i) => ({ id: `p${(q?.offset ?? 0) + i}` })),
+        count: 100,
+        pagination: { total: 100000, offset: q?.offset ?? 0, limit: 100 },
+      }) as never);
+    const { qc } = await settle(() => useListAllSubscriptionPlans(org));
+    for (let i = 0; i < 60; i++) await flush();
+    const state = qc.getQueryState([...subscriptionPlanKeys.lists(), org, "all"]);
+    expect(state?.status).toBe("error");
+    expect(state?.data).toBeUndefined();
   });
 
   it("gets one plan", async () => {
