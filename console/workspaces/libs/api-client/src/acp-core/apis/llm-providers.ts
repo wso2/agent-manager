@@ -31,6 +31,7 @@ import type {
   UpdateLLMProviderRequest,
 } from "@agent-management-platform/types";
 import { encodeRequired, httpDELETE, httpGET, httpPOST, httpPUT, SERVICE_BASE } from "../../shared/utils";
+import { readAllPages } from "../../shared/pagination";
 
 const PROVIDERS = `${SERVICE_BASE}/llm-providers`;
 const API_VERSION = "ai-control-plane.choreolabs.com/v1";
@@ -62,6 +63,25 @@ export async function listLLMProviders(
   });
   if (!res.ok) throw await res.json();
   return res.json();
+}
+
+/** Lists every LLM provider in an org, reading the list page by page. */
+export async function listAllLLMProviders(
+  params: ListLLMProvidersPathParams,
+  getToken?: () => Promise<string>,
+): Promise<LLMProviderDocumentList> {
+  let first: LLMProviderDocumentList | undefined;
+  const list = await readAllPages(async (limit, offset) => {
+    const page = await listLLMProviders(params, { limit, offset }, getToken);
+    first ??= page;
+    return { items: page.list, total: page.pagination?.total };
+  });
+  return {
+    ...first,
+    count: list.length,
+    list,
+    pagination: { limit: list.length, offset: 0, total: list.length },
+  };
 }
 
 export async function createLLMProvider(

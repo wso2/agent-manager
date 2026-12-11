@@ -134,6 +134,8 @@ Add LLM providers and MCP servers in the console, deploy them through the AI Gat
 
 Attach them on the agent's **Configure** page once the agent is registered. Over the API, `POST` them to `/api/v1/agents/{agent}/model-configs?project={project}` and `/api/v1/agents/{agent}/mcp-configs?project={project}`. Deleting an agent also removes its gateway keys and routes in the background.
 
+To see what those calls cost and cap it, see [AI cost management: budgets](ai-cost-management.md).
+
 The gateway is the `ai-gateway` module. Its API is in `/api/v1` beside the core's (for example `GET /api/v1/llm-providers/{providerId}/deployments`, which takes the org from the token), and its permissions are the `amp:ai_gateway:<resource>:<action>` scopes, such as `amp:ai_gateway:llm_provider_gateway:read`. LLM providers (`/api/v1/llm-providers`, `amp:llm_provider:*`) and MCP servers (`/api/v1/mcp-servers`, `amp:mcp_server:*`) are the core's and work with the gateway off; a provider's gateway settings (`/api/v1/llm-providers/{providerId}/gateway-config`) and MCP proxies (`/api/v1/mcp-proxies`) are the gateway's. A change to a provider's or server's upstream redeploys it wherever the gateway serves it, and neither can be deleted while a gateway proxy uses it.
 
 ### Turn the gateway off

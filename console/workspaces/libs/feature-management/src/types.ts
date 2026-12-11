@@ -110,6 +110,14 @@ export interface FeatureAccessConfig {
   agent_api_key_manage: boolean;
   /** Generate agent access tokens. */
   agent_token_manage: boolean;
+  /** View cost management: the cost dashboard and panels, budgets and the price list. */
+  cost_read: boolean;
+  /** Create a budget, and import budgets (with budget_update). */
+  budget_create: boolean;
+  /** Edit, disable and enable a budget, and import budgets (with budget_create). */
+  budget_update: boolean;
+  /** Delete a budget. */
+  budget_delete: boolean;
 }
 
 export type FeatureFlagKey = keyof FeatureFlags;

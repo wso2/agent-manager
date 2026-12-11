@@ -31,6 +31,7 @@ const ampScopes = [
   'amp:ai_gateway:mcp_proxy:delete amp:ai_gateway:mcp_proxy:configure_guardrail',
   'amp:ai_gateway:mcp_proxy:connect amp:ai_gateway:mcp_proxy:api_key_manage',
   'amp:ai_gateway:scope:create amp:ai_gateway:scope:read amp:ai_gateway:scope:update amp:ai_gateway:scope:delete',
+  'amp:ai_gateway:cost:read amp:ai_gateway:budget:create amp:ai_gateway:budget:update amp:ai_gateway:budget:delete',
   'amp:ai_gateway:catalog:read',
   'amp:ai_gateway:agent_identity:create amp:ai_gateway:agent_identity:read',
   'amp:ai_gateway:agent_identity:update amp:ai_gateway:agent_identity:delete',

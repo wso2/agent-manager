@@ -136,6 +136,10 @@ SQLite is the default database, and `amp-api` migrates it on start. The stack bu
 
 On macOS with Colima, keep this folder inside your home folder: Colima shares only that with its VM, and the bind mounts come up empty anywhere else.
 
+## Spend and restarts
+
+The bundled gateway keeps what it has counted (budget spend and request costs) in the gateway controller's memory. When the controller restarts, the counters start from zero: a Block budget counts again from zero, while the console adds the new spend to what it was given before, so it shows more than the gateway enforces against. For spend that survives restarts, run Redis and turn on `[redis]` in the gateway's `config.toml` (`APIP_GW_REDIS_ENABLED`, `APIP_GW_REDIS_ADDRESS`).
+
 ## Host names
 
 Browsers resolve `*.localhost` to 127.0.0.1, so the public URLs above work from the host. Inside Docker, curl and some other clients also pin `*.localhost` to loopback, so containers call each other by service name (`thunder`, `amp-api`, `gateway-runtime`). ThunderID's public URL is still the token issuer everywhere; the API dials it through `thunder.resolve_to_host`.

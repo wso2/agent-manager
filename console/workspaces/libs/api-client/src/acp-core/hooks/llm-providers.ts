@@ -36,6 +36,7 @@ import {
   documentFromCreateRequest,
   documentFromUpdateRequest,
   getLLMProvider,
+  listAllLLMProviders,
   listLLMProviders,
   providerFromDocument,
   providerListFromDocuments,
@@ -58,6 +59,16 @@ export function useListLLMProviders(
     queryKey: ["llm-providers", params, query],
     queryFn: async () =>
       providerListFromDocuments(await listLLMProviders(params, query, getToken)),
+    enabled: !!params.orgName,
+  });
+}
+
+/** Lists every LLM provider in an org, for pickers that must offer all of them. */
+export function useListAllLLMProviders(params: ListLLMProvidersPathParams) {
+  const { getToken } = useAuthHooks();
+  return useApiQuery<LLMProviderListResponse>({
+    queryKey: ["llm-providers", "all", params],
+    queryFn: async () => providerListFromDocuments(await listAllLLMProviders(params, getToken)),
     enabled: !!params.orgName,
   });
 }

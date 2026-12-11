@@ -1,5 +1,5 @@
 import { APIRequestContext, expect, request } from '@playwright/test';
-import { adminPassword, adminUser, authMode, baseURL } from './env';
+import { adminPassword, adminUser, authMode, baseURL, orgName } from './env';
 import { idpToken } from './idp';
 
 // A thin API client the specs use to set up their own resources and to read
@@ -106,6 +106,33 @@ export class AmpApi {
   async getAgent(project: string, name: string): Promise<{ status: number; body: any }> {
     const res = await this.ctx.get(this.agentPath(project, name));
     return { status: res.status(), body: res.ok() ? await res.json() : undefined };
+  }
+
+  /** Path of the AI Gateway's budgets API. */
+  get gw(): string {
+    return '/api/v1';
+  }
+
+  /** A budget by name, as the Budget kind (404 when there is none). */
+  async getBudget(name: string): Promise<{ status: number; body: any }> {
+    return this.get(`${this.gw}/budgets/${name}`);
+  }
+
+  /** Creates an active budget that only counts (never blocks), for a spec to read or manage. */
+  async createBudget(name: string, displayName: string): Promise<void> {
+    const res = await this.ctx.post(`${this.gw}/budgets`, {
+      data: {
+        apiVersion: 'ai-control-plane.choreolabs.com/v1',
+        kind: 'Budget',
+        metadata: { name },
+        spec: { displayName, limit: { amount: '100.00', period: 'month', action: 'allow' } },
+      },
+    });
+    expect(res.status(), `create budget ${name}`).toBe(201);
+  }
+
+  async deleteBudget(name: string): Promise<number> {
+    return this.delete(`${this.gw}/budgets/${name}`);
   }
 
   async get(path: string): Promise<{ status: number; body: any }> {

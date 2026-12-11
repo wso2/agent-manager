@@ -257,7 +257,10 @@ export function SelfHostedSetupSteps({
           {token ? (
             <>
               {tokenNote}
-              <StepText>Add the control plane connection settings to api-platform.env.</StepText>
+              <StepText>
+                Add the control plane connection settings to api-platform.env, and turn on
+                budgets and cost tracking in configs/config.toml.
+              </StepText>
               <CommandField
                 display={dockerDisplay.configure}
                 copyValue={docker.configure}

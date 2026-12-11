@@ -116,7 +116,7 @@ The console is split into five **UI modules** under `workspaces/ui-modules/`, ea
 | Module | Pages |
 |---|---|
 | `acp-core` | overview, level-resource-listing, add-new-project, add-new-agent (the agent-type picker only), external-agent (Externally-Hosted agent type and its register form), settings (+ events), identities, llm-providers (providers and their connection; the gateway's settings are its tabs), mcp-servers (register a server and fetch its tools) |
-| `ai-gateway` | gateways, llm-provider-gateway (an LLM provider's Deployment, Security, Access Control, Rate Limiting, Guardrails, API Keys and Consumers tabs, and its Overview summary), mcp-proxies (an MCP server served through the gateway), agent-security (credentials), configure-agent (an agent's LLM, MCP and A2A configuration; serves external agents too) |
+| `ai-gateway` | gateways, llm-provider-gateway (an LLM provider's Deployment, Security, Access Control, Rate Limiting, Guardrails, API Keys and Consumers tabs, and its Overview summary), mcp-proxies (an MCP server served through the gateway), agent-security (credentials), configure-agent (an agent's LLM, MCP and A2A configuration; serves external agents too), ai-cost-management (the Cost menu section: dashboard, budgets and pricing catalog, organization and project; an agent's Cost tab) |
 | `ai-observability` | traces, logs, metrics, eval |
 | `agent-identity` | env-thunders (Agent ID, groups, roles) |
 | `ai-hub` | subscription-plans (an organization's subscription plans: list, create, edit, deprecate). An optional module, off by default: its pages show only while the backend `ai-hub` module is on (listed in `amp.yaml`'s modules) |
