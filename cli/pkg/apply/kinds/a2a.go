@@ -46,6 +46,10 @@ type a2aState struct {
 	proxy *amsvc.A2AProxyResponse  // nil when the agent is direct
 	// writeCard, writeProxy and deleteProxy are the steps Apply performs.
 	writeCard, writeProxy, deleteProxy bool
+	// proxyFirst runs the proxy step before the card step. The server refuses
+	// a card URL on another origin while the proxy stores an upstream secret
+	// (409), so a file that drops the secret or the proxy must do that first.
+	proxyFirst bool
 }
 
 func (h *a2aHandler) getCard(ctx context.Context, d apply.Doc) (*amsvc.AgentCardResponse, error) {
@@ -126,6 +130,8 @@ func (h *a2aHandler) Plan(ctx context.Context, d apply.Doc, resend bool) (apply.
 		st.deleteProxy = true
 		fields = append(fields, "spec.proxy")
 	}
+	dropsSecret := st.deleteProxy || (st.writeProxy && wantHeader(proxy) == "")
+	st.proxyFirst = st.writeCard && card != nil && have != nil && dropsSecret
 	switch {
 	case card == nil:
 		return apply.Change{Action: apply.Created, Fields: fields, State: st}, nil
@@ -135,32 +141,50 @@ func (h *a2aHandler) Plan(ctx context.Context, d apply.Doc, resend bool) (apply.
 	return apply.Change{Action: apply.Unchanged, State: st}, nil
 }
 
-// Apply performs the card step, then the proxy step. A proxy failure after the
-// card was saved says so, because the agent is then half-configured.
+// Apply performs the card step, then the proxy step, or the reverse when the
+// proxy step drops a stored secret (see proxyFirst). A failure after the first
+// step was saved says so, because the agent is then half-configured.
 func (h *a2aHandler) Apply(ctx context.Context, d apply.Doc, ch apply.Change) (apply.Result, error) {
 	st, ok := ch.State.(*a2aState)
 	if !ok || st == nil {
 		return apply.Result{}, fmt.Errorf("AgentA2A %q: change carries no plan state", d.Name)
 	}
-	cardSaved := false
-	if st.writeCard {
-		url, _ := specOf(d)["cardUrl"].(string)
-		resp, err := h.c.SetAgentCardSourceWithResponse(ctx, d.Owner, &amsvc.SetAgentCardSourceParams{Project: d.Project}, amsvc.SetAgentCardSourceRequest{Url: url})
-		if err != nil {
+	if st.proxyFirst {
+		if err := h.applyProxy(ctx, d, st); err != nil {
 			return apply.Result{}, err
 		}
-		if !is2xx(resp.HTTPResponse) {
-			return apply.Result{}, serverErr(resp.HTTPResponse, firstErr(resp.JSON400, resp.JSON403, resp.JSON404, resp.JSON409, resp.JSON500))
+		if err := h.applyCard(ctx, d); err != nil {
+			return apply.Result{}, partialA2AFailure(err, "proxy saved, but ", "proxySaved")
+		}
+		return apply.Result{}, nil
+	}
+	cardSaved := false
+	if st.writeCard {
+		if err := h.applyCard(ctx, d); err != nil {
+			return apply.Result{}, err
 		}
 		cardSaved = true
 	}
 	if err := h.applyProxy(ctx, d, st); err != nil {
 		if cardSaved {
-			return apply.Result{}, partialA2AFailure(err)
+			return apply.Result{}, partialA2AFailure(err, "card URL saved, but ", "urlSaved")
 		}
 		return apply.Result{}, err
 	}
 	return apply.Result{}, nil
+}
+
+// applyCard sets the agent card source to the file's cardUrl.
+func (h *a2aHandler) applyCard(ctx context.Context, d apply.Doc) error {
+	url, _ := specOf(d)["cardUrl"].(string)
+	resp, err := h.c.SetAgentCardSourceWithResponse(ctx, d.Owner, &amsvc.SetAgentCardSourceParams{Project: d.Project}, amsvc.SetAgentCardSourceRequest{Url: url})
+	if err != nil {
+		return err
+	}
+	if !is2xx(resp.HTTPResponse) {
+		return serverErr(resp.HTTPResponse, firstErr(resp.JSON400, resp.JSON403, resp.JSON404, resp.JSON409, resp.JSON500))
+	}
+	return nil
 }
 
 func (h *a2aHandler) applyProxy(ctx context.Context, d apply.Doc, st *a2aState) error {
@@ -202,21 +226,22 @@ func (h *a2aHandler) putProxy(ctx context.Context, d apply.Doc, proxy map[string
 	return nil
 }
 
-// partialA2AFailure marks err as a failure after the card URL was saved. A
-// CLIError keeps its code and status and carries the prefix in Message, which
-// is what the renderer prints; any other error is wrapped.
-func partialA2AFailure(err error) error {
+// partialA2AFailure marks err as a failure after the first step was saved,
+// prefixing its message and setting flag in AdditionalData. A CLIError keeps
+// its code and status and carries the prefix in Message, which is what the
+// renderer prints; any other error is wrapped.
+func partialA2AFailure(err error, prefix, flag string) error {
 	var ce clierr.CLIError
 	if !errors.As(err, &ce) {
-		return fmt.Errorf("card URL saved, but %w", err)
+		return fmt.Errorf("%s%w", prefix, err)
 	}
 	data := make(map[string]any, len(ce.AdditionalData)+1)
 	for k, v := range ce.AdditionalData {
 		data[k] = v
 	}
-	data["urlSaved"] = true
+	data[flag] = true
 	ce.AdditionalData = data
-	ce.Message = "card URL saved, but " + ce.Message
+	ce.Message = prefix + ce.Message
 	return ce
 }
 
@@ -289,7 +314,11 @@ func (h *a2aHandler) Delete(ctx context.Context, d apply.Doc, dryRun bool) (appl
 
 // Settle waits for the card to be fetched and, when the agent is proxied, for
 // the proxy to reach a final deployment status. UNDEPLOYED counts as settled:
-// an environment with no ingress gateway never deploys it.
+// an environment with no ingress gateway never deploys it. DEPLOYED with a
+// reason is a redeploy the server gave up on (gwmodels.UserStatusOf): the
+// gateway still serves the previous deployment, so the write failed. A
+// successful deploy clears the reason (the DEPLOYED ack and a new deploy both
+// reset it).
 func (h *a2aHandler) Settle(ctx context.Context, d apply.Doc) (apply.Settled, error) {
 	card, err := h.getCard(ctx, d)
 	if err != nil || card == nil {
@@ -310,7 +339,12 @@ func (h *a2aHandler) Settle(ctx context.Context, d apply.Doc) (apply.Settled, er
 		return apply.Settled{Done: true}, nil
 	}
 	switch px.Status {
-	case amsvc.A2AProxyResponseStatusDEPLOYED, amsvc.A2AProxyResponseStatusUNDEPLOYED:
+	case amsvc.A2AProxyResponseStatusDEPLOYED:
+		if px.StatusReason != "" {
+			return apply.Settled{Done: true, Failed: true, Detail: px.StatusReason}, nil
+		}
+		return apply.Settled{Done: true}, nil
+	case amsvc.A2AProxyResponseStatusUNDEPLOYED:
 		return apply.Settled{Done: true}, nil
 	case amsvc.A2AProxyResponseStatusFAILED:
 		return apply.Settled{Done: true, Failed: true, Detail: px.StatusReason}, nil

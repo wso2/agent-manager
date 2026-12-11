@@ -272,6 +272,7 @@ func TestA2ASettle(t *testing.T) {
 		{"proxy deployed", cardBody(a2aURL, "fetched", ""), route{status: 200, body: proxyBody("", "DEPLOYED", "")}, apply.Settled{Done: true}},
 		{"proxy undeployed", cardBody(a2aURL, "fetched", ""), route{status: 200, body: proxyBody("", "UNDEPLOYED", "no gateway in this environment")}, apply.Settled{Done: true}},
 		{"proxy deploying", cardBody(a2aURL, "fetched", ""), route{status: 200, body: proxyBody("", "DEPLOYING", "")}, apply.Settled{}},
+		{"proxy redeploy given up", cardBody(a2aURL, "fetched", ""), route{status: 200, body: proxyBody("", "DEPLOYED", "upstream rejected the credential")}, apply.Settled{Done: true, Failed: true, Detail: "upstream rejected the credential"}},
 		{"proxy failed", cardBody(a2aURL, "fetched", ""), route{status: 200, body: proxyBody("", "FAILED", "GATEWAY_REJECTED")}, apply.Settled{Done: true, Failed: true, Detail: "GATEWAY_REJECTED"}},
 		{"card failed", cardBody(a2aURL, "failed", "connection refused"), route{status: 404, body: nf}, apply.Settled{Done: true, Failed: true, Detail: "connection refused"}},
 	}
@@ -324,5 +325,69 @@ func TestA2AHeaderWithoutValueOmitsValue(t *testing.T) {
 	want := map[string]any{"upstreamAuth": map[string]any{"header": "X-Agent-Key"}}
 	if !reflect.DeepEqual(put, want) {
 		t.Errorf("body = %v, want %v", put, want)
+	}
+}
+
+func TestA2AOriginChangeRemovesAuthBeforeCard(t *testing.T) {
+	c, s := newServer(t, map[string]route{
+		cardKey:  {status: 200, body: cardBody("https://old.example.com/card.json", "fetched", "")},
+		proxyGet: {status: 200, body: proxyBody("X-Agent-Key", "DEPLOYED", "")},
+		proxyPut: {status: 202},
+		srcKey:   {status: 202},
+	})
+	d := a2aDoc(map[string]any{"cardUrl": a2aURL, "proxy": map[string]any{}})
+	ch, _, err := planApply(t, NewA2A(c), d, false)
+	if err != nil || ch.Action != apply.Updated {
+		t.Fatalf("change = %+v, err = %v", ch, err)
+	}
+	if !reflect.DeepEqual(s.writes(), []string{proxyPut, srcKey}) {
+		t.Errorf("write order = %v", s.writes())
+	}
+}
+
+func TestA2AOriginChangeRemovesProxyBeforeCard(t *testing.T) {
+	c, s := newServer(t, map[string]route{
+		cardKey:  {status: 200, body: cardBody("https://old.example.com/card.json", "fetched", "")},
+		proxyGet: {status: 200, body: proxyBody("X-Agent-Key", "DEPLOYED", "")},
+		proxyDel: {status: 202},
+		srcKey:   {status: 202},
+	})
+	ch, _, err := planApply(t, NewA2A(c), a2aDoc(map[string]any{"cardUrl": a2aURL}), false)
+	if err != nil || ch.Action != apply.Updated {
+		t.Fatalf("change = %+v, err = %v", ch, err)
+	}
+	if !reflect.DeepEqual(s.writes(), []string{proxyDel, srcKey}) {
+		t.Errorf("write order = %v", s.writes())
+	}
+}
+
+func TestA2ACardFailsAfterAuthRemoved(t *testing.T) {
+	c, _ := newServer(t, map[string]route{
+		cardKey:  {status: 200, body: cardBody("https://old.example.com/card.json", "fetched", "")},
+		proxyGet: {status: 200, body: proxyBody("X-Agent-Key", "DEPLOYED", "")},
+		proxyPut: {status: 202},
+		srcKey:   {status: 400, body: map[string]any{"code": "BAD", "message": "bad card URL"}},
+	})
+	d := a2aDoc(map[string]any{"cardUrl": a2aURL, "proxy": map[string]any{}})
+	_, _, err := planApply(t, NewA2A(c), d, false)
+	var ce clierr.CLIError
+	if !errors.As(err, &ce) || ce.Message != "proxy saved, but bad card URL" || ce.AdditionalData["proxySaved"] != true {
+		t.Fatalf("err = %+v", err)
+	}
+}
+
+func TestA2AKeepsCardFirstWhenAuthKept(t *testing.T) {
+	c, s := newServer(t, map[string]route{
+		cardKey:  {status: 200, body: cardBody("https://old.example.com/card.json", "fetched", "")},
+		proxyGet: {status: 200, body: proxyBody("", "DEPLOYED", "")},
+		proxyPut: {status: 202},
+		srcKey:   {status: 202},
+	})
+	d := a2aDoc(map[string]any{"cardUrl": a2aURL, "proxy": map[string]any{"upstreamAuth": map[string]any{"header": "X-K", "value": "v"}}})
+	if _, _, err := planApply(t, NewA2A(c), d, false); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(s.writes(), []string{srcKey, proxyPut}) {
+		t.Errorf("write order = %v", s.writes())
 	}
 }
