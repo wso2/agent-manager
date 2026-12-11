@@ -32,15 +32,25 @@ import (
 // with; Agent Manager reads it to register the default gateway.
 const RegistrationTokenFile = "registration-token"
 
+// KeysDir is where the observability overlay mounts the folder amp-api writes the gateways'
+// public keys file in; SpanKeyDir is where it mounts the one for the bundled gateway's key.
+const (
+	KeysDir    = "gateway-keys"
+	SpanKeyDir = "gateway-span-key"
+)
+
 // WriteGateway writes the gateway's registration token into dir: the configured one, or one
-// generated on the first run and kept afterwards. A configured token replaces a kept one.
+// generated on the first run and kept afterwards. A configured token replaces a kept one. It gives
+// the gateway key folders to amp-api.
 func WriteGateway(cfg *GatewayConfig, dir string) error {
 	owner, err := initfiles.ParseOwner(cfg.CoreOwner)
 	if err != nil {
 		return fmt.Errorf("AMP_FILE_OWNER: %w", err)
 	}
-	if err := initfiles.ChownDir(dir, owner); err != nil {
-		return err
+	for _, sub := range []string{".", KeysDir, SpanKeyDir} {
+		if err := initfiles.ChownDir(filepath.Join(dir, sub), owner); err != nil {
+			return err
+		}
 	}
 	tokenPath := filepath.Join(dir, RegistrationTokenFile)
 	if cfg.RegistrationToken != "" {

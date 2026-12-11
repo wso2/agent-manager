@@ -181,7 +181,7 @@ func (m *Store) QueryTraceSpans(_ context.Context, s store.Scope, traceID string
 	if !ok {
 		return &store.SpanPage{Spans: []store.Span{}}, nil
 	}
-	return spansOf(e, q), nil
+	return spansOf(m.withGatewaySpans(s, e, q.StartTime, q.EndTime), q), nil
 }
 
 // QuerySpansByTrace lists several of the Scope's traces' spans in one lookup.
@@ -196,7 +196,7 @@ func (m *Store) QuerySpansByTrace(_ context.Context, s store.Scope, traceIDs []s
 	pages := map[string]*store.SpanPage{}
 	for _, id := range traceIDs {
 		if e, ok := m.find(s, id); ok {
-			if p := spansOf(e, q); len(p.Spans) > 0 {
+			if p := spansOf(m.withGatewaySpans(s, e, q.StartTime, q.EndTime), q); len(p.Spans) > 0 {
 				pages[id] = p
 			}
 		}
@@ -244,7 +244,7 @@ func spansOf(e entry, q store.SpanQuery) *store.SpanPage {
 		sp := store.Span{
 			SpanID: d.SpanID, SpanName: d.SpanName, ParentSpanID: d.ParentSpanID,
 			StartTime: d.StartTime, EndTime: d.EndTime, DurationNs: d.DurationNs,
-			Kind: d.Kind, Status: d.Status,
+			Kind: d.Kind, Status: d.Status, Source: sourceOf(d),
 		}
 		if q.IncludeAttributes {
 			sp.Attributes, sp.ResourceAttributes = d.Attributes, d.ResourceAttributes
@@ -277,12 +277,56 @@ func (m *Store) GetSpanDetails(_ context.Context, s store.Scope, traceID, spanID
 	if !ok {
 		return nil, store.ErrNotFound
 	}
-	for _, d := range e.spans {
+	for _, d := range m.withGatewaySpans(s, e, time.Time{}, time.Time{}).spans {
 		if d.SpanID == spanID {
+			d.Source = sourceOf(d)
 			return &d, nil
 		}
 	}
 	return nil, store.ErrNotFound
+}
+
+// withGatewaySpans is e with the organization's gateway spans of its trace
+// that start within store.TraceBounds of the window and pass the parent check
+// against e's spans there.
+func (m *Store) withGatewaySpans(s store.Scope, e entry, from, to time.Time) entry {
+	from, to = store.TraceBounds(from, to)
+	inTrace := map[string]bool{}
+	for _, d := range spansIn(e.spans, from, to) {
+		inTrace[d.SpanID] = true
+	}
+	byID := map[string]store.SpanDetails{}
+	var candidates []store.GatewaySpan
+	for _, g := range m.entries {
+		if g.trace.TraceID != e.trace.TraceID || g.scope.OrgID != s.OrgID || g.scope.AgentID != "" {
+			continue
+		}
+		for _, d := range spansIn(g.spans, from, to) {
+			if sourceOf(d) == store.SourceGateway {
+				byID[d.SpanID] = d
+				candidates = append(candidates, store.GatewaySpan{SpanID: d.SpanID, ParentSpanID: d.ParentSpanID})
+			}
+		}
+	}
+	kept := store.KeptGatewaySpans(inTrace, candidates)
+	if len(kept) == 0 {
+		return e
+	}
+	spans := append([]store.SpanDetails{}, e.spans...)
+	for _, c := range candidates {
+		if kept[c.SpanID] {
+			spans = append(spans, byID[c.SpanID])
+			delete(kept, c.SpanID)
+		}
+	}
+	e.spans = spans
+	return e
+}
+
+// sourceOf is a span's store.AttrSpanSource attribute, as the span table reads it.
+func sourceOf(d store.SpanDetails) string {
+	s, _ := d.Attributes[store.AttrSpanSource].(string)
+	return s
 }
 
 // find returns the Scope's trace with traceID.

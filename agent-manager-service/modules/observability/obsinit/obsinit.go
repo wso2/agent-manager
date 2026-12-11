@@ -35,6 +35,8 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/initfiles"
 )
 
@@ -69,6 +71,10 @@ const RefresherScript = "refresh-keys.sh"
 // KeysFile is the public keys file the key refresher writes, where every
 // container that reads it mounts the keys folder.
 const KeysFile = "/amp/keys/jwks.json"
+
+// GatewayKeysFile is the gateways' public keys file, which the AI Gateway
+// module writes and the collector mounts read-only.
+const GatewayKeysFile = "/amp/gateway-keys/jwks.json"
 
 // KeysRefreshSeconds is how often the key refresher fetches the core's key
 // set, the AI gateway's key cache time.
@@ -253,6 +259,7 @@ func render(name, text string, data any) ([]byte, error) {
 	tmpl, err := template.New(name).Option("missingkey=error").Funcs(template.FuncMap{
 		"q": initfiles.Quote, "shq": shellQuote, "indent": indent, "labelClaims": labelClaims,
 		"keysFile": func() string { return KeysFile },
+		"gateway":  func() gatewayKey { return gatewayKeySpec },
 	}).Parse(text)
 	if err != nil {
 		return nil, err
@@ -262,6 +269,16 @@ func render(name, text string, data any) ([]byte, error) {
 		return nil, fmt.Errorf("render %s: %w", name, err)
 	}
 	return buf.Bytes(), nil
+}
+
+// gatewayKey is the gateway key the collector's port 4319 accepts, the file
+// it is checked against, and the span attribute that marks a gateway span.
+type gatewayKey struct{ Issuer, Audience, KeysFile, Mark string }
+
+// gatewayKeySpec is the AI Gateway module's gateway key.
+var gatewayKeySpec = gatewayKey{
+	Issuer: obsproto.GatewayKeyIssuer, Audience: obsproto.GatewayKeyAudience,
+	KeysFile: GatewayKeysFile, Mark: store.AttrSpanSource,
 }
 
 // shellQuote quotes s as one POSIX shell word.

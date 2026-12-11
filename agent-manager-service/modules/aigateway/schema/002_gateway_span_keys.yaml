@@ -1,0 +1,14 @@
+module: ai-gateway
+tables:
+  # Gateway keys' public halves, which the collector checks gateway spans with.
+  - name: mod_ai_gateway_gateway_span_keys
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: gateway_id, type: id}
+      - {name: public_key, type: text, size: 2000}
+      - {name: created_at, type: time}
+    primary_key: [id]
+    foreign_keys:
+      - {columns: [org_id, gateway_id], references: mod_ai_gateway_gateways, ref_columns: [org_id, id], on_delete: cascade}
+    indexes: [[gateway_id]]

@@ -4,7 +4,8 @@
 #
 # Agents send spans over OTLP/HTTP with their agent key as a bearer token.
 # The collector checks the key itself and takes each span's identity only
-# from the key's claims.
+# from the key's claims. AI gateways send theirs over OTLP/gRPC to port 4319
+# with their gateway key; only that port marks spans as the gateway's.
 extensions:
   health_check:
     endpoint: 0.0.0.0:13133
@@ -21,6 +22,15 @@ extensions:
       - issuer_url: {{ q .AgentKeyIssuer }}
         public_keys_file: {{ q keysFile }}
         ignore_audience: true
+  # Gateway keys: checked against the gateways' public keys file, which the AI
+  # Gateway module writes. Cancelling a key takes it out of that file. The
+  # issuer and audience must match exactly, so neither port takes the other's
+  # keys.
+  oidc/gateway:
+    providers:
+      - issuer_url: {{ q (gateway).Issuer }}
+        audience: {{ q (gateway).Audience }}
+        public_keys_file: {{ q (gateway).KeysFile }}
 
 receivers:
   otlp:
@@ -32,6 +42,14 @@ receivers:
         # Request headers, the key among them, never reach the pipeline.
         include_metadata: false
         max_request_body_size: 20971520
+  # AI gateways' spans, on a private network only gateways join.
+  otlp/gateway:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4319
+        auth:
+          authenticator: oidc/gateway
+        include_metadata: false
 
 processors:
 {{- /* The labels the collector sets, each from the verified agent key's claim
@@ -44,21 +62,26 @@ processors:
       "agent-manager/organization" "organization"
       "agent-manager/project" "project"
       "agent-manager/agent" "agent" }}
-  # Delete the labels set below wherever the sender set them, on the resource
-  # and on each span, log record or data point. Other agent-manager/*
-  # attributes, such as agent-manager/agent-version, pass through.
+  # Delete the labels set below, and the gateway mark, wherever the sender
+  # set them, on the resource and on each span, log record or data point.
+  # Other agent-manager/* attributes, such as agent-manager/agent-version,
+  # pass through.
   resource/drop-identity:
     attributes:
 {{- range $identity }}
       - key: {{ q .Label }}
         action: delete
 {{- end }}
+      - key: {{ q (gateway).Mark }}
+        action: delete
   attributes/drop-identity:
     actions:
 {{- range $identity }}
       - key: {{ q .Label }}
         action: delete
 {{- end }}
+      - key: {{ q (gateway).Mark }}
+        action: delete
   # Sets the identity from the verified agent key's claims; a claim the key
   # lacks is left unset.
   resource/agent-key-identity:
@@ -76,6 +99,38 @@ processors:
         - attributes["agent-manager/org-id"] == nil or attributes["agent-manager/org-id"] == ""
         - attributes["agent-manager/project-uid"] == nil or attributes["agent-manager/project-uid"] == ""
         - attributes["agent-manager/agent-uid"] == nil or attributes["agent-manager/agent-uid"] == ""
+  # Sets the organization from the verified gateway key alone. A gateway span
+  # names no agent: it joins an agent's trace by its trace ID when read.
+  resource/gateway-org:
+    attributes:
+      - key: agent-manager/org-id
+        from_context: auth.claims.org_id
+        action: upsert
+  # Drops gateway spans with no organization.
+  filter/gateway-no-org:
+    error_mode: propagate
+    traces:
+      resource:
+        - attributes["agent-manager/org-id"] == nil or attributes["agent-manager/org-id"] == ""
+  # Keeps only the gateway's top span of each call, without its events. The
+  # released gateway also writes one span per streamed chunk.
+  filter/gateway-top-span:
+    error_mode: propagate
+    traces:
+      span:
+        - name != "external_processing.process"
+      spanevent:
+        - "true"
+  # Keeps only the route and API names, the operation path (which has no
+  # query), the status code and the sender's service name, so no header or
+  # body is stored, and marks the span as the gateway's.
+  transform/gateway-allow-list:
+    error_mode: propagate
+    trace_statements:
+      - keep_keys(span.attributes, ["route_name", "api_name", "api_version", "api_context", "operation_path", "http.response.status_code", "terminal.reason", "terminal.error_id"])
+      - set(span.status.message, "")
+      - keep_keys(resource.attributes, ["service.name", "service.version", "agent-manager/org-id"])
+      - set(span.attributes[{{ q (gateway).Mark }}], "gateway")
   # Last: a batch no longer carries the request's key.
   batch: {}
 
@@ -83,9 +138,13 @@ exporters:
   {{ .Store.Exporter.ID }}:
 {{ indent 4 .Store.Exporter.Config }}
 service:
-  extensions: [health_check, oidc]
+  extensions: [health_check, oidc, oidc/gateway]
   pipelines:
     traces:
       receivers: [otlp]
       processors: [resource/drop-identity, attributes/drop-identity, resource/agent-key-identity, filter/no-identity, batch]
+      exporters: [{{ .Store.Exporter.ID }}]
+    traces/gateway:
+      receivers: [otlp/gateway]
+      processors: [resource/drop-identity, attributes/drop-identity, resource/gateway-org, filter/gateway-no-org, filter/gateway-top-span, transform/gateway-allow-list, batch]
       exporters: [{{ .Store.Exporter.ID }}]

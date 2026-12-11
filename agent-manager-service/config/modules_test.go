@@ -153,6 +153,8 @@ var composeStack = []struct{ env, key, def, set string }{
 	{"STACK_GATEWAY_VHOST", ModuleConfigKey("ai-gateway", "default_gateway_vhost"), "http://default-default.gateway.localhost:19080", "http://gw.example.localhost:19081"},
 	{"STACK_OTLP_URL", ModuleConfigKey("observability", "otlp-endpoint"), "http://localhost:4318", "http://localhost:4319"},
 	{"STACK_QUERY_URL", ModuleConfigKey("observability", "query-url"), "http://localhost:9098", "http://localhost:9099"},
+	{"STACK_GATEWAY_SPAN_KEYS_FILE", ModuleConfigKey("ai-gateway", "span_keys_file"), "", "/amp/gateway-keys/jwks.json"},
+	{"STACK_GATEWAY_SPAN_KEY_FILE", ModuleConfigKey("ai-gateway", "default_gateway_span_key_file"), "", "/amp/gateway-span-key/span-key"},
 }
 
 // loadComposeFile loads the shipped amp.yaml with stack as the STACK_*

@@ -489,22 +489,24 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="1294" y="388"><tspan class="fkey">runtime_url</tspan></text>
 </g>
 <g class="card" id="card-gwkids">
-<rect x="1590" y="190" width="270" height="242" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6" filter="url(#shadow)"/>
-<rect x="1590" y="190" width="6" height="242" rx="3" fill="#7c3aed"/>
+<rect x="1590" y="190" width="270" height="274" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="1590" y="190" width="6" height="274" rx="3" fill="#7c3aed"/>
 <text x="1604" y="214" class="ctitle" fill="#0f172a">Gateway tokens, IdPs and sync</text>
-<text x="1604" y="228" class="ctable">gateway_tokens,</text>
+<text x="1604" y="228" class="ctable">gateway_tokens, gateway_span_keys,</text>
 <text x="1604" y="242" class="ctable">gateway_identity_providers,</text>
 <text x="1604" y="256" class="ctable">gateway_events,</text>
 <text x="1604" y="270" class="ctable">gateway_event_states</text>
-<text x="1604" y="292" class="cpurpose" fill="#0f172a">How the gateway authenticates, which</text>
-<text x="1604" y="308" class="cpurpose" fill="#0f172a">token issuers it trusts, and the change</text>
-<text x="1604" y="324" class="cpurpose" fill="#0f172a">feed it syncs from.</text>
-<line x1="1604" y1="333" x2="1848" y2="333" stroke="#e2e8f0"/>
-<text x="1604" y="350"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
-<text x="1604" y="366"><tspan class="fkey">token_prefix</tspan><tspan class="fnote" dx="7">unique</tspan></text>
-<text x="1604" y="382"><tspan class="fkey">status</tspan><tspan class="fnote" dx="7">active | revoked</tspan></text>
-<text x="1604" y="398"><tspan class="fkey">issuer, jwks_uri</tspan><tspan class="fnote" dx="7">trusted IdP</tspan></text>
-<text x="1604" y="414"><tspan class="fkey">seq, action</tspan><tspan class="fnote" dx="7">change-feed entry</tspan></text>
+<text x="1604" y="292" class="cpurpose" fill="#0f172a">How the gateway authenticates, the keys</text>
+<text x="1604" y="308" class="cpurpose" fill="#0f172a">it sends spans with, which token</text>
+<text x="1604" y="324" class="cpurpose" fill="#0f172a">issuers it trusts, and the change feed</text>
+<text x="1604" y="340" class="cpurpose" fill="#0f172a">it syncs from.</text>
+<line x1="1604" y1="349" x2="1848" y2="349" stroke="#e2e8f0"/>
+<text x="1604" y="366"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
+<text x="1604" y="382"><tspan class="fkey">token_prefix</tspan><tspan class="fnote" dx="7">unique</tspan></text>
+<text x="1604" y="398"><tspan class="fkey">status</tspan><tspan class="fnote" dx="7">active | revoked</tspan></text>
+<text x="1604" y="414"><tspan class="fkey">public_key</tspan><tspan class="fnote" dx="7">gateway key, spans only</tspan></text>
+<text x="1604" y="430"><tspan class="fkey">issuer, jwks_uri</tspan><tspan class="fnote" dx="7">trusted IdP</tspan></text>
+<text x="1604" y="446"><tspan class="fkey">seq, action</tspan><tspan class="fnote" dx="7">change-feed entry</tspan></text>
 </g>
 <g class="card" id="card-apikeys">
 <rect x="975" y="620" width="245" height="200" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6" filter="url(#shadow)"/>

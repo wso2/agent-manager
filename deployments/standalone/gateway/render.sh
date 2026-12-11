@@ -4,9 +4,10 @@
 # encryption key and listener certificate, generated on the first run and kept
 # afterwards, and config.toml, rendered from config.toml.tmpl on every run
 # with the registration token amp init wrote there and the GATEWAY_* settings
-# below. Runs as root in the gateway-controller image (docker-compose.yml's
-# gateway-config service) and gives every file to the gateway's user, readable
-# by no one else.
+# below. gateway-runtime.toml is the same file with the policy engine's tracing
+# on, which gateway-runtime reads when observability runs. Runs as root in the
+# gateway-controller image (docker-compose.yml's gateway-config service) and
+# gives every file to the gateway's user, readable by no one else.
 #
 # Settings: GATEWAY_CONTROLPLANE_HOST, GATEWAY_AMP_JWKS_URL, GATEWAY_HOST
 # (required); GATEWAY_LISTENER_PORT (19080); GATEWAY_THUNDER_ISSUER and
@@ -96,7 +97,10 @@ export GATEWAY_CONTROLPLANE_HOST GATEWAY_AMP_JWKS_URL GATEWAY_HOST GATEWAY_LISTE
 # {{q NAME}} becomes NAME's value as a TOML basic string, {{NAME}} the bare
 # value; lines from {{if NAME}} to {{end}} stay only when NAME is set. The
 # template's leading comment describes the template, not the file.
-awk '
+# render FILE TRACING FOR: renders the template into FILE, with the policy
+# engine's tracing TRACING (true or false), for the services FOR names.
+render() {
+GATEWAY_TRACING=$2 RENDER_FOR=$3 awk '
   BEGIN {
     header = 1
     # TOML basic strings escape the backslash, the quote and control characters.
@@ -104,7 +108,7 @@ awk '
     esc[sprintf("%c", 127)] = "\\u007F"
     esc["\t"] = "\\t"; esc["\n"] = "\\n"; esc["\r"] = "\\r"
     esc["\\"] = "\\\\"; esc["\""] = "\\\""
-    print "# AI Gateway configuration, shared by gateway-controller and gateway-runtime."
+    print "# AI Gateway configuration, " ENVIRON["RENDER_FOR"] "."
     print "# Rendered at every start by the gateway-config service from"
     print "# deployments/standalone/gateway/config.toml.tmpl; edit that instead."
   }
@@ -131,7 +135,12 @@ awk '
     }
     print out rest
   }
-' "$SRC_DIR/config.toml.tmpl" >"$OUT_DIR/config.toml.tmp"
-mv "$OUT_DIR/config.toml.tmp" "$OUT_DIR/config.toml"
-settle "$OUT_DIR/config.toml"
-echo "gateway-config: wrote $OUT_DIR/config.toml"
+' "$SRC_DIR/config.toml.tmpl" >"$OUT_DIR/$1.tmp"
+mv "$OUT_DIR/$1.tmp" "$OUT_DIR/$1"
+settle "$OUT_DIR/$1"
+echo "gateway-config: wrote $OUT_DIR/$1"
+}
+
+# Tracing is off in the shared file, so the router sends no spans.
+render config.toml false "shared by gateway-controller and gateway-runtime"
+render gateway-runtime.toml true "gateway-runtime's, with the policy engine's tracing on"

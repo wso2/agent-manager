@@ -157,5 +157,5 @@ make down / make reset     # the same, with the observability data plane too
 - `docker-compose.observability-clickhouse.yml` — the bundled ClickHouse, for development only (`make up-observability`); not in the release bundle.
 - `scripts/smoke-observability.sh` — the observability smoke test (`make smoke-observability`).
 - `thunder/` — ThunderID's own configuration: `entrypoint.sh` renders `deployment.yaml`, its console and gate `config.js` and its CORS, admin and System resource server bootstrap documents (`bootstrap/`) from the service's environment, adds the bootstrap resources `amp-init` generated (templates in `agent-manager-service/ampinit`), and runs ThunderID's setup or server.
-- `gateway/config.toml.tmpl` and `gateway/render.sh` — the gateway's `config.toml` and the `gateway-config` service that renders it.
+- `gateway/config.toml.tmpl` and `gateway/render.sh` — the gateway's `config.toml`, its `gateway-runtime.toml` (the same with the policy engine's tracing on, which `gateway-runtime` reads with the observability overlay), and the `gateway-config` service that renders them.
 - `gateway/model_prices.json` — LLM pricing data for the gateway's cost policies.

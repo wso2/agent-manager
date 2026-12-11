@@ -454,3 +454,69 @@ func TestSpanKindTrimsWhiteSpace(t *testing.T) {
 		}
 	}
 }
+
+// Only the gateway intake's mark makes a span's source "gateway".
+func TestSpanSource(t *testing.T) {
+	for mark, want := range map[string]string{
+		"gateway":  "gateway",
+		"":         "agent",
+		"agent":    "agent",
+		"Gateway":  "agent",
+		"gateway ": "agent",
+	} {
+		if got := spanSource(mark); got != want {
+			t.Errorf("spanSource(%q) = %q, want %q", mark, got, want)
+		}
+	}
+}
+
+// The span list, a span and the export each give a span's source.
+func TestSpanReadsGiveSource(t *testing.T) {
+	traces := memory.New()
+	at := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	traces.Add(botScope, store.Trace{TraceID: "t", StartTime: at},
+		store.SpanDetails{SpanID: "r", SpanName: "invoke_agent bot", StartTime: at},
+		store.SpanDetails{
+			SpanID: "gw", ParentSpanID: "r", SpanName: "external_processing.process", StartTime: at.Add(time.Second),
+			Attributes: map[string]any{store.AttrSpanSource: "gateway", "route_name": "llm-proxy"},
+		})
+	h := handlers{traces: traces, log: slog.New(slog.DiscardHandler)}
+	want := map[string]string{"r": "agent", "gw": "gateway"}
+
+	r := httptest.NewRequest(http.MethodGet, "/?"+testWindow, nil)
+	r.SetPathValue("traceId", "t")
+	w := httptest.NewRecorder()
+	h.listSpans(w, r.WithContext(context.WithValue(r.Context(), scopeKey{}, botScope)))
+	var list SpanListResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &list); err != nil || len(list.Spans) != 2 {
+		t.Fatalf("listSpans = %d %s, want both spans", w.Code, w.Body.String())
+	}
+	for _, sp := range list.Spans {
+		if sp.Source != want[sp.SpanID] {
+			t.Errorf("listSpans: span %s source = %q, want %q", sp.SpanID, sp.Source, want[sp.SpanID])
+		}
+	}
+
+	for id, src := range want {
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		r.SetPathValue("traceId", "t")
+		r.SetPathValue("spanId", id)
+		w := httptest.NewRecorder()
+		h.getSpan(w, r.WithContext(context.WithValue(r.Context(), scopeKey{}, botScope)))
+		var sp Span
+		if err := json.Unmarshal(w.Body.Bytes(), &sp); err != nil || sp.Source != src {
+			t.Errorf("getSpan(%s) = %d %s, want source %q", id, w.Code, w.Body.String(), src)
+		}
+	}
+
+	w = serve(h.exportTraces, botScope, "/?"+testWindow)
+	var export TraceExportResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &export); err != nil || len(export.Traces) != 1 || len(export.Traces[0].Spans) != 2 {
+		t.Fatalf("exportTraces = %d %s, want one trace of 2 spans", w.Code, w.Body.String())
+	}
+	for _, sp := range export.Traces[0].Spans {
+		if sp.Source != want[sp.SpanID] {
+			t.Errorf("export: span %s source = %q, want %q", sp.SpanID, sp.Source, want[sp.SpanID])
+		}
+	}
+}

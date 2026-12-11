@@ -39,6 +39,19 @@ jobs:
             .github/scripts/*.sh
         shell: bash
 
+      # gateway-runtime.toml is config.toml with the policy engine's tracing on.
+      - name: Check the gateway files render.sh writes
+        run: |
+          set -euo pipefail
+          out="$(mktemp -d)"
+          echo token > "$out/registration-token"
+          OUT_DIR="$out" GATEWAY_FILE_OWNER="$(id -u):$(id -g)" GATEWAY_CONTROLPLANE_HOST=amp-api:9243 \
+            GATEWAY_AMP_JWKS_URL=http://amp-api:8080/auth/external/jwks.json GATEWAY_HOST=gw.localhost \
+            sh deployments/standalone/gateway/render.sh
+          test "$(diff "$out/config.toml" "$out/gateway-runtime.toml" | grep '^[<>] [^#]' || true)" = \
+            "$(printf '%s\n' '< enabled = false' '> enabled = true')"
+        shell: bash
+
       - name: Test carrying amp archives over in a promotion
         run: bash .github/scripts/test-promote-amp-archives.sh
         shell: bash
@@ -127,6 +140,23 @@ jobs:
                 'observability-query observability-query-files true' \
                 'otel-collector observability-collector-files true' \
                 'otel-collector observability-keys true' | sort)"
+            # The gateway keys: amp-api writes both folders; the collector
+            # reads only the public keys and gateway-runtime only its key.
+            test "$(jq -r '.services | to_entries[] | .key as $s | .value.volumes[]?
+              | select(.type == "volume" and ((.source // "") | startswith("gateway-") and . != "gateway-config" and . != "gateway-data"))
+              | "\($s) \(.source) \(.read_only // false)"' <<<"$cfg" | sort)" = \
+              "$(printf '%s\n' \
+                'amp-api gateway-keys false' \
+                'amp-api gateway-span-key false' \
+                'amp-init gateway-keys false' \
+                'amp-init gateway-span-key false' \
+                'gateway-runtime gateway-span-key true' \
+                'otel-collector gateway-keys true' | sort)"
+            # The collector's port 4319 is never published, and only it and
+            # gateway-runtime join its internal network.
+            test -z "$(jq -r '.services[].ports[]? | select(.target == 4319)' <<<"$cfg")"
+            test "$(jq -r '.networks["observability-gateway"].internal' <<<"$cfg")" = true
+            test "$(jq -r '.services | to_entries[] | select((.value.networks // {}) | has("observability-gateway")) | .key' <<<"$cfg" | sort | xargs)" = "gateway-runtime otel-collector"
             # The schema step and observability-query: read-only root
             # filesystems, no password in their environment, and
             # observability-query as 1000, the credential's owner.
@@ -271,5 +301,6 @@ jobs:
           docker run --rm --user "$(id -u):$(id -g)" \
             -v "$work/out/collector:/etc/otelcol-contrib:ro" \
             -v "$work/keys:/amp/keys:ro" \
+            -v "$work/keys:/amp/gateway-keys:ro" \
             "$image" validate --config /etc/otelcol-contrib/config.yaml
         shell: bash

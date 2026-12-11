@@ -247,6 +247,8 @@ modules:
 | `default_gateway_type` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_TYPE` | `BOTH` | What the registered gateway handles: INGRESS, EGRESS or BOTH. |
 | `default_gateway_token` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_TOKEN` |  | The registered gateway's registration token; generated and kept by amp init when unset. **Secret.** |
 | `default_gateway_token_file` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_TOKEN_FILE` |  | A file holding the registration token, read when DEFAULT_GATEWAY_TOKEN is unset. |
+| `default_gateway_span_key_file` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_SPAN_KEY_FILE` |  | Where the registered gateway's gateway key is written, as an OTEL_EXPORTER_OTLP_TRACES_HEADERS line; empty writes none. |
+| `span_keys_file` | `MODULE_AI_GATEWAY_SPAN_KEYS_FILE` |  | Where the public keys of every gateway key are written, for the collector to check gateway spans with; empty writes none. |
 | `a2a_card_fetch_dial_addr` | `MODULE_AI_GATEWAY_A2A_CARD_FETCH_DIAL_ADDR` |  | host:port every A2A agent card fetch dials instead of the card URL's host. |
 | `manifest_cache_backend` | `MODULE_AI_GATEWAY_MANIFEST_CACHE_BACKEND` | `memory` | Where deployment manifests are cached: memory or redis. |
 | `manifest_cache_redis_host` | `MODULE_AI_GATEWAY_MANIFEST_CACHE_REDIS_HOST` |  | Redis host for the manifest cache. |

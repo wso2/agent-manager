@@ -115,6 +115,8 @@ type SpanSummary struct {
 	DurationNs    int64     `json:"durationNs"`
 	Error         bool      `json:"error,omitempty"`
 	StatusMessage string    `json:"statusMessage,omitempty"`
+	// Source is "gateway" for a gateway's span, else "agent".
+	Source string `json:"source"`
 }
 
 // Span is one span with its attributes.
@@ -133,6 +135,8 @@ type Span struct {
 	Attributes      map[string]any `json:"attributes,omitempty"`
 	Resource        map[string]any `json:"resource,omitempty"`
 	AmpAttributes   *AmpAttributes `json:"ampAttributes,omitempty"`
+	// Source is "gateway" for a gateway's span, else "agent".
+	Source string `json:"source"`
 }
 
 // AmpAttributes are the attributes Agent Manager derives for a span.

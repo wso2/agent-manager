@@ -20,6 +20,8 @@ package storetest
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -43,6 +45,9 @@ func Run(t *testing.T, newStore NewStore) {
 	t.Run("ScopeIDsFilterWithoutNames", func(t *testing.T) { testScopeIDsFilter(t, newStore) })
 	t.Run("ListAndSpansAgreeOnATrace", func(t *testing.T) { testListAndSpansAgree(t, newStore) })
 	t.Run("SpansByTrace", func(t *testing.T) { testSpansByTrace(t, newStore) })
+	t.Run("SpanSource", func(t *testing.T) { testSpanSource(t, newStore) })
+	t.Run("GatewaySpansJoinByTraceID", func(t *testing.T) { testGatewaySpansJoin(t, newStore) })
+	t.Run("TokenTotalsSkipGatewaySpans", func(t *testing.T) { testTokensSkipGatewaySpans(t, newStore) })
 	t.Run("NewestSpan", func(t *testing.T) { testNewestSpan(t, newStore) })
 	t.Run("Filters", func(t *testing.T) { testFilters(t, newStore) })
 	t.Run("Overview", func(t *testing.T) { testOverview(t, newStore) })
@@ -177,6 +182,182 @@ func testSpansByTrace(t *testing.T, newStore NewStore) {
 	noOrg.Names.Org = ""
 	if _, err := s.QuerySpansByTrace(ctx, noOrg, []string{"trace-1"}, store.SpanQuery{}); !errors.Is(err, store.ErrMissingOrg) {
 		t.Errorf("QuerySpansByTrace with no org = %v, want ErrMissingOrg", err)
+	}
+}
+
+// gatewaySeed is gateway spans of traceID as the gateway intake stores them:
+// under the organization alone.
+func gatewaySeed(orgID, orgName, traceID string, spans ...store.SpanDetails) Seed {
+	return Seed{
+		Scope: store.Scope{OrgID: orgID, Names: store.Names{Org: orgName}},
+		Trace: store.Trace{TraceID: traceID},
+		Spans: spans,
+	}
+}
+
+// gatewaySpan is a gateway span, marked as the gateway intake marks it.
+func gatewaySpan(id, parent string, at time.Time) store.SpanDetails {
+	d := span(id, parent, at)
+	d.SpanName = "external_processing.process"
+	d.Attributes = map[string]any{store.AttrSpanSource: store.SourceGateway, "route_name": "llm-proxy"}
+	return d
+}
+
+// testGatewaySpansJoin reads a trace with the organization's gateway spans
+// of the same trace ID: those whose parent is in the trace, directly or
+// through another kept gateway span, and none of another organization's, none
+// outside the window, and none whose parent is not in the trace.
+func testGatewaySpansJoin(t *testing.T, newStore NewStore) {
+	ctx := context.Background()
+	orgA, orgB := scopeFor("org-a", "acme"), scopeFor("org-b", "globex")
+	at := windowStart.Add(time.Hour)
+	agentSpans := func() []store.SpanDetails {
+		return []store.SpanDetails{span("root", "", at), span("llm", "root", at.Add(time.Second))}
+	}
+	s := newStore(t, []Seed{
+		{Scope: orgA, Trace: store.Trace{TraceID: "trace-1", StartTime: at}, Spans: agentSpans()},
+		gatewaySeed("org-a", "acme", "trace-1",
+			gatewaySpan("gw-1", "llm", at.Add(2*time.Second)),
+			gatewaySpan("gw-2", "gw-1", at.Add(3*time.Second)),
+			gatewaySpan("stray", "z9", at.Add(4*time.Second)),
+			gatewaySpan("stray-child", "stray", at.Add(5*time.Second)),
+			gatewaySpan("late", "llm", windowEnd.Add(store.TraceSpread+time.Hour)),
+		),
+		{Scope: orgB, Trace: store.Trace{TraceID: "trace-1", StartTime: at}, Spans: agentSpans()},
+		gatewaySeed("org-b", "globex", "trace-1", gatewaySpan("gw-b", "llm", at.Add(2*time.Second))),
+	})
+
+	q := store.SpanQuery{StartTime: windowStart, EndTime: windowEnd, Limit: 10, SortOrder: "asc"}
+	for _, tc := range []struct {
+		sc   store.Scope
+		want []string
+	}{
+		{orgA, []string{"root", "llm", "gw-1", "gw-2"}},
+		{orgB, []string{"root", "llm", "gw-b"}},
+	} {
+		org := tc.sc.Names.Org
+		page, err := s.QueryTraceSpans(ctx, tc.sc, "trace-1", q)
+		if err != nil {
+			t.Fatalf("%s: QueryTraceSpans: %v", org, err)
+		}
+		if got := spanIDs(page); !slices.Equal(got, tc.want) || page.Total != len(tc.want) {
+			t.Errorf("%s: QueryTraceSpans = %v of %d, want %v", org, got, page.Total, tc.want)
+		}
+		pages, err := s.QuerySpansByTrace(ctx, tc.sc, []string{"trace-1"}, q)
+		if err != nil {
+			t.Fatalf("%s: QuerySpansByTrace: %v", org, err)
+		}
+		if got := spanIDs(pages["trace-1"]); !slices.Equal(got, tc.want) || pages["trace-1"].Total != len(tc.want) {
+			t.Errorf("%s: QuerySpansByTrace = %v, want %v", org, got, tc.want)
+		}
+	}
+
+	for id, want := range map[string]bool{"gw-1": true, "gw-2": true, "stray": false, "stray-child": false, "gw-b": false} {
+		d, err := s.GetSpanDetails(ctx, orgA, "trace-1", id)
+		switch {
+		case want && err != nil:
+			t.Errorf("GetSpanDetails(%s): %v", id, err)
+		case want && d.Source != store.SourceGateway:
+			t.Errorf("GetSpanDetails(%s).Source = %q, want %q", id, d.Source, store.SourceGateway)
+		case !want && !errors.Is(err, store.ErrNotFound):
+			t.Errorf("GetSpanDetails(%s) = %+v, %v; want ErrNotFound", id, d, err)
+		}
+	}
+
+	// The trace list counts only the agent's spans.
+	list, err := s.QueryTraces(ctx, orgA, store.TraceQuery{StartTime: windowStart, EndTime: windowEnd, Limit: 10})
+	if err != nil {
+		t.Fatalf("QueryTraces: %v", err)
+	}
+	if len(list.Traces) != 1 || list.Traces[0].SpanCount != 2 {
+		t.Errorf("QueryTraces = %+v, want trace-1 with its 2 agent spans", list.Traces)
+	}
+}
+
+// testTokensSkipGatewaySpans: a gateway span that reports usage, beside the
+// agent's own LLM span, adds nothing to the trace's tokens.
+func testTokensSkipGatewaySpans(t *testing.T, newStore NewStore) {
+	ctx := context.Background()
+	sc := scopeFor("org-a", "acme")
+	at := windowStart.Add(time.Hour)
+	usage := func(d store.SpanDetails, in, out int) store.SpanDetails {
+		if d.Attributes == nil {
+			d.Attributes = map[string]any{}
+		}
+		d.Attributes["gen_ai.usage.input_tokens"] = in
+		d.Attributes["gen_ai.usage.output_tokens"] = out
+		return d
+	}
+	llm := usage(span("chat gpt-4o", "root", at.Add(time.Second)), 10, 5)
+	gw := gatewaySpan("gw", "root", at.Add(2*time.Second))
+	gw.SpanName = "chat gpt-4o"
+	s := newStore(t, []Seed{
+		{Scope: sc, Trace: store.Trace{TraceID: "trace-1", RootSpanID: "root", StartTime: at}, Spans: []store.SpanDetails{span("root", "", at), llm}},
+		gatewaySeed("org-a", "acme", "trace-1", usage(gw, 100, 50)),
+	})
+
+	page, err := s.QueryTraces(ctx, sc, store.TraceQuery{StartTime: windowStart, EndTime: windowEnd, Limit: 10})
+	if err != nil {
+		t.Fatalf("QueryTraces: %v", err)
+	}
+	if len(page.Traces) != 1 || page.Traces[0].Tokens == nil || *page.Traces[0].Tokens != (store.TokenUsage{InputTokens: 10, OutputTokens: 5, TotalTokens: 15}) {
+		t.Fatalf("QueryTraces = %+v, want trace-1 with the agent's 15 tokens", page.Traces)
+	}
+	minTokens := int64(16)
+	page, err = s.QueryTraces(ctx, sc, store.TraceQuery{StartTime: windowStart, EndTime: windowEnd, Limit: 10, Filters: store.TraceFilters{MinTokens: &minTokens}})
+	if err != nil {
+		t.Fatalf("QueryTraces with minTokens: %v", err)
+	}
+	if len(page.Traces) != 0 {
+		t.Errorf("QueryTraces with minTokens 16 = %+v, want none", page.Traces)
+	}
+}
+
+// testSpanSource reads a gateway's span's store.AttrSpanSource as its Source
+// from every span read, with or without its attributes; an agent's span has none.
+func testSpanSource(t *testing.T, newStore NewStore) {
+	ctx := context.Background()
+	sc := scopeFor("org-a", "acme")
+	at := windowStart.Add(time.Hour)
+	s := newStore(t, []Seed{
+		{Scope: sc, Trace: store.Trace{TraceID: "trace-1", StartTime: at}, Spans: []store.SpanDetails{span("root", "", at)}},
+		gatewaySeed("org-a", "acme", "trace-1", gatewaySpan("gw", "root", at.Add(time.Second))),
+	})
+	want := map[string]string{"root": "", "gw": "gateway"}
+	check := func(read string, spans []store.Span) {
+		t.Helper()
+		if len(spans) != len(want) {
+			t.Fatalf("%s = %d spans, want %d", read, len(spans), len(want))
+		}
+		for _, sp := range spans {
+			if sp.Source != want[sp.SpanID] {
+				t.Errorf("%s: span %s Source = %q, want %q", read, sp.SpanID, sp.Source, want[sp.SpanID])
+			}
+		}
+	}
+
+	q := store.SpanQuery{StartTime: windowStart, EndTime: windowEnd, SortOrder: "asc"}
+	for _, attrs := range []bool{false, true} {
+		q.IncludeAttributes = attrs
+		page, err := s.QueryTraceSpans(ctx, sc, "trace-1", q)
+		if err != nil {
+			t.Fatalf("QueryTraceSpans: %v", err)
+		}
+		check(fmt.Sprintf("QueryTraceSpans with attributes %t", attrs), page.Spans)
+		pages, err := s.QuerySpansByTrace(ctx, sc, []string{"trace-1"}, q)
+		if err != nil || pages["trace-1"] == nil {
+			t.Fatalf("QuerySpansByTrace = %v, %v; want trace-1", pages, err)
+		}
+		check(fmt.Sprintf("QuerySpansByTrace with attributes %t", attrs), pages["trace-1"].Spans)
+	}
+	for id, src := range want {
+		d, err := s.GetSpanDetails(ctx, sc, "trace-1", id)
+		if err != nil {
+			t.Fatalf("GetSpanDetails(%s): %v", id, err)
+		}
+		if d.Source != src {
+			t.Errorf("GetSpanDetails(%s).Source = %q, want %q", id, d.Source, src)
+		}
 	}
 }
 

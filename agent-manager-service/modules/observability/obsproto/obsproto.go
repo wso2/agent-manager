@@ -45,6 +45,15 @@ const (
 	ScopeHealthReport = "health.report"
 )
 
+// The AI Gateway module's gateway keys, which the collector's port 4319
+// accepts: each names its gateway and organization.
+const (
+	// GatewayKeyIssuer is a gateway key's issuer.
+	GatewayKeyIssuer = "agent-manager-ai-gateway"
+	// GatewayKeyAudience is a gateway key's audience.
+	GatewayKeyAudience = "amp-gateway-spans"
+)
+
 // The core's workload tokens, which read tokens are: observability-query
 // checks each against the keys file.
 const (
