@@ -60,6 +60,7 @@ import {
   SearchX,
   ServerCrash,
   X,
+  Edit,
 } from "@wso2/oxygen-ui-icons-react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
@@ -94,6 +95,7 @@ import {
   filtersFor,
   formFromBudget,
   handleFor,
+  MAX_HANDLE_LENGTH,
   ANY,
   addExpressions,
   isAllValues,
@@ -160,6 +162,7 @@ const STEPS = [
 function stepOfField(field: string): number {
   if (
     field === "displayName" ||
+    field === "handle" ||
     field === "description" ||
     field.startsWith("labels")
   )
@@ -1237,6 +1240,10 @@ export function BudgetWizard({
     [budgets.data, refusedHandles],
   );
   const handle = handleFor(form.displayName, taken);
+  // A new budget's handle follows its name until the user types one.
+  const [handleUnlocked, setHandleUnlocked] = useState(false);
+  const handleEditable =
+    !editing && (handleUnlocked || form.handle !== undefined);
 
   const updateFilter = (i: number, change: Partial<FilterRow>) =>
     setFilters(form.filters.map((f, j) => (j === i ? { ...f, ...change } : f)));
@@ -1363,7 +1370,7 @@ export function BudgetWizard({
         : sentFilterRows(sent.filters),
       sentExemptionRows(sent.exemptions),
     );
-    setServerErrors({ [field]: message });
+    setServerErrors({ [isBudgetNameTaken(err) ? "handle" : field]: message });
     // A name taken since the list was read: read it again, so the next try gets a free handle.
     if (isBudgetNameTaken(err)) {
       void budgets.refetch();
@@ -1385,7 +1392,7 @@ export function BudgetWizard({
     )
       return;
     const body = budgetFromForm(current, {
-      name: handle,
+      name: current.handle || handle,
       existing: existing.data,
     });
     const done = (name: string) => allowNavigation(() => onSaved(name));
@@ -1579,23 +1586,77 @@ export function BudgetWizard({
   const details = (
     <Section title="General details">
       <Stack spacing={3} sx={fieldWidth}>
-        <TextInput
-          label="Name"
-          size="small"
-          fullWidth
-          value={form.displayName}
-          onChange={(e) => set("displayName", e.target.value)}
-          placeholder="e.g. Payments on OpenAI"
-          error={!!errors.displayName}
-          helperText={errors.displayName ?? duplicateName}
-          sx={
-            !errors.displayName && duplicateName
-              ? { "& .MuiFormHelperText-root": { color: "warning.main" } }
-              : undefined
-          }
-          maxLength={INPUT_LIMITS.NAME}
-          hideCharacterCount
-        />
+        {/* Name and its handle on one line. */}
+        <Stack
+          direction={{ xs: "column", md: "row" }}
+          spacing={2}
+          alignItems={{ md: "flex-start" }}
+        >
+          <Box sx={{ flex: 1 }}>
+            <TextInput
+              label="Name"
+              size="small"
+              fullWidth
+              value={form.displayName}
+              onChange={(e) => set("displayName", e.target.value)}
+              placeholder="e.g. Payments on OpenAI"
+              error={!!errors.displayName}
+              helperText={errors.displayName ?? duplicateName}
+              sx={
+                !errors.displayName && duplicateName
+                  ? { "& .MuiFormHelperText-root": { color: "warning.main" } }
+                  : undefined
+              }
+              maxLength={INPUT_LIMITS.NAME}
+              hideCharacterCount
+            />
+          </Box>
+          <Box sx={{ flex: 1 }}>
+            <TextInput
+              label={editing ? "Handle" : "Handle (Optional)"}
+              size="small"
+              fullWidth
+              value={
+                editing
+                  ? budgetName
+                  : (form.handle ?? (form.displayName.trim() ? handle : ""))
+              }
+              onChange={(e) =>
+                set(
+                  "handle",
+                  e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "-"),
+                )
+              }
+              placeholder="e.g. payments-on-openai"
+              error={!!errors.handle}
+              helperText={
+                errors.handle ??
+                (editing
+                  ? "Cannot be changed."
+                  : "Generated from the name. Cannot be changed later.")
+              }
+              maxLength={MAX_HANDLE_LENGTH}
+              hideCharacterCount
+              disabled={editing}
+              slotProps={{
+                htmlInput: { readOnly: !editing && !handleEditable },
+                input: {
+                  endAdornment: !editing && !handleEditable && (
+                    <InputAdornment position="end">
+                      <IconButton
+                        size="small"
+                        aria-label="Edit handle"
+                        onClick={() => setHandleUnlocked(true)}
+                      >
+                        <Edit size={16} />
+                      </IconButton>
+                    </InputAdornment>
+                  ),
+                },
+              }}
+            />
+          </Box>
+        </Stack>
         <TextInput
           label="Description (optional)"
           fullWidth
