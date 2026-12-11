@@ -18,11 +18,13 @@ package query
 
 import (
 	"bytes"
-	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/x509"
 	"encoding/base64"
-	"log/slog"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -33,124 +35,130 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/query/querytest"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
 )
 
-func TestVerifyReadsTheScopeFromTheToken(t *testing.T) {
+func TestVerifyReadsTheOrganizationFromTheToken(t *testing.T) {
 	core := querytest.NewSigner(t, "k1")
 	keys, _ := loadKeys(t, core)
-	c := readToken("acme", "shop", "bot")
-	c.Extra[obsproto.ClaimEnvironmentID] = "dev-id"
-	c.Extra[obsproto.ClaimEnvironment] = "dev"
-	got, err := keys.verify(core.Sign(t, c), testNow)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := store.Scope{
-		OrgID: "acme-id", ProjectID: "shop-id", AgentID: "bot-id", EnvironmentID: "dev-id",
-		Names: store.Names{Org: "acme", Project: "shop", Agent: "bot", Environment: "dev"},
-	}
-	if got != want {
-		t.Errorf("scope = %+v, want %+v", got, want)
+	if org, err := fileLogin(keys).verify(userToken(t, core, "acme"), testNow); err != nil || org != "acme-id" {
+		t.Errorf("verify = %q, %v; want acme-id", org, err)
 	}
 }
 
+// with is c with claim changed to v, or removed when v is nil.
+func with(c jwt.MapClaims, claim string, v any) jwt.MapClaims {
+	if c[claim] = v; v == nil {
+		delete(c, claim)
+	}
+	return c
+}
+
+// TestVerifyRefusals: anything but a good user token is refused, and a good
+// one needs an organization and the permission to read traces.
 func TestVerifyRefusals(t *testing.T) {
 	core := querytest.NewSigner(t, "k1")
 	keys, _ := loadKeys(t, core)
-	other := querytest.NewSigner(t, "k1")
-	valid := func() querytest.Claims { return readToken("acme", "shop", "bot") }
-	signed := func(edit func(*querytest.Claims)) string {
-		c := valid()
-		edit(&c)
-		return core.Sign(t, c)
+	user := func() jwt.MapClaims { return querytest.User("acme", testNow) }
+	signed := func(claim string, v any) string { return core.Sign(t, with(user(), claim, v)) }
+	public, err := x509.MarshalPKIXPublicKey(&core.Key.PublicKey)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for name, raw := range map[string]string{
-		"empty":            "",
-		"not a JWT":        "abc.def.ghi",
-		"too long":         strings.Repeat("a", maxTokenBytes+1),
-		"expired":          signed(func(c *querytest.Claims) { c.ExpiresAt = jwt.NewNumericDate(testNow.Add(-time.Second)) }),
-		"expiring now":     signed(func(c *querytest.Claims) { c.ExpiresAt = jwt.NewNumericDate(testNow) }),
-		"no expiry":        signed(func(c *querytest.Claims) { c.ExpiresAt = nil }),
-		"not yet valid":    signed(func(c *querytest.Claims) { c.NotBefore = jwt.NewNumericDate(testNow.Add(2 * time.Minute)) }),
-		"forged signature": other.Sign(t, valid()),
-		"unknown kid":      querytest.NewSigner(t, "k2").Sign(t, valid()),
-		"wrong audience": signed(func(c *querytest.Claims) {
-			c.Audience = jwt.ClaimStrings{"amp-module:ai-gateway"}
-		}),
-		"no audience":          signed(func(c *querytest.Claims) { c.Audience = nil }),
-		"agent key issuer":     signed(func(c *querytest.Claims) { c.Issuer = "agent-manager-service" }),
-		"another module":       signed(func(c *querytest.Claims) { c.Module = "ai-gateway" }),
-		"no traces.read":       signed(func(c *querytest.Claims) { c.Scope = "traces.delete" }),
-		"a workload's subject": signed(func(c *querytest.Claims) { c.Subject = "observability-query" }),
-		"heartbeat token": signed(func(c *querytest.Claims) {
-			c.Name, c.Instance, c.Subject, c.Scope = "observability-query", "q-1", "observability-query", "traces.delete health.report"
-		}),
-		"heartbeat token with traces.read": signed(func(c *querytest.Claims) { c.Name, c.Instance = "observability-query", "q-1" }),
-		"no organization":                  signed(func(c *querytest.Claims) { c.OrgID = "" }),
-		"no agent":                         signed(func(c *querytest.Claims) { delete(c.Extra, obsproto.ClaimAgentID) }),
-		"no project name":                  signed(func(c *querytest.Claims) { delete(c.Extra, obsproto.ClaimProject) }),
-		"environment ID without its name":  signed(func(c *querytest.Claims) { c.Extra[obsproto.ClaimEnvironmentID] = "dev-id" }),
-		"wrong typ":                        core.Sign(t, valid(), func(tok *jwt.Token) { tok.Header["typ"] = "JWT" }),
-		"no typ":                           core.Sign(t, valid(), func(tok *jwt.Token) { delete(tok.Header, "typ") }),
-		"no kid":                           core.Sign(t, valid(), func(tok *jwt.Token) { delete(tok.Header, "kid") }),
+	ec, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	workload := func(tok *jwt.Token) { tok.Header["typ"] = "amp-workload+jwt" }
+	users := fileLogin(keys)
+	for name, tc := range map[string]struct {
+		raw  string
+		want error
+	}{
+		"empty":                  {"", errToken},
+		"not a JWT":              {"abc.def.ghi", errToken},
+		"too long":               {strings.Repeat("a", maxTokenBytes+1), errToken},
+		"another issuer":         {signed("iss", "https://idp.example.com"), errToken},
+		"no issuer":              {signed("iss", nil), errToken},
+		"another audience":       {signed("aud", "another-api"), errToken},
+		"no audience":            {signed("aud", nil), errToken},
+		"expired":                {signed("exp", testNow.Add(-time.Second).Unix()), errToken},
+		"expiring now":           {signed("exp", testNow.Unix()), errToken},
+		"no expiry":              {signed("exp", nil), errToken},
+		"not yet valid":          {signed("nbf", testNow.Add(2*time.Minute).Unix()), errToken},
+		"issued in the future":   {signed("iat", testNow.Add(2*time.Minute).Unix()), errToken},
+		"another's signature":    {userToken(t, querytest.NewSigner(t, "k1"), "acme"), errToken},
+		"unknown kid":            {userToken(t, querytest.NewSigner(t, "k2"), "acme"), errToken},
+		"no kid":                 {core.Sign(t, user(), func(tok *jwt.Token) { delete(tok.Header, "kid") }), errToken},
+		"unsigned":               {core.SignWith(t, jwt.SigningMethodNone, jwt.UnsafeAllowNoneSignatureType, user()), errToken},
+		"HS256, public key":      {core.SignWith(t, jwt.SigningMethodHS256, public, user()), errToken},
+		"HS256, modulus":         {core.SignWith(t, jwt.SigningMethodHS256, core.Key.N.Bytes(), user()), errToken},
+		"PS256":                  {core.SignWith(t, jwt.SigningMethodPS256, core.Key, user()), errToken},
+		"ES256":                  {core.SignWith(t, jwt.SigningMethodES256, ec, user()), errToken},
+		"an agent key":           {core.Sign(t, querytest.AgentKey("acme", "shop", "bot", testNow)), errToken},
+		"a heartbeat token":      {core.Sign(t, querytest.Heartbeat("acme", testNow), workload), errToken},
+		"no permission":          {signed("scope", "amp:agent:read"), errPermission},
+		"no scope":               {signed("scope", nil), errPermission},
+		"a longer permission":    {signed("scope", obsproto.UserTracesScope+"er"), errPermission},
+		"a heartbeat's scope":    {signed("scope", obsproto.ScopeTracesDelete), errPermission},
+		"no organization":        {signed("ouId", nil), errPermission},
+		"an empty organization":  {signed("ouId", ""), errPermission},
+		"no permission, expired": {core.Sign(t, with(with(user(), "scope", ""), "exp", testNow.Unix())), errToken},
 	} {
-		if _, err := keys.verify(raw, testNow); err == nil {
-			t.Errorf("%s: accepted", name)
+		if org, err := users.verify(tc.raw, testNow); !errors.Is(err, tc.want) || org != "" {
+			t.Errorf("%s: verify = %q, %v; want %v", name, org, err, tc.want)
 		}
 	}
-}
-
-func TestVerifyRefusesAlgorithmSwaps(t *testing.T) {
-	core := querytest.NewSigner(t, "k1")
-	keys, _ := loadKeys(t, core)
-	c := readToken("acme", "shop", "bot")
-
-	none := jwt.NewWithClaims(jwt.SigningMethodNone, c)
-	none.Header["kid"], none.Header["typ"] = "k1", obsproto.TokenType
-	raw, err := none.SignedString(jwt.UnsafeAllowNoneSignatureType)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := keys.verify(raw, testNow); err == nil {
-		t.Error("alg none: accepted")
-	}
-
-	// HS256 keyed with the public key's bytes, the classic confusion.
-	hs := jwt.NewWithClaims(jwt.SigningMethodHS256, c)
-	hs.Header["kid"], hs.Header["typ"] = "k1", obsproto.TokenType
-	raw, err = hs.SignedString(core.Key.N.Bytes())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := keys.verify(raw, testNow); err == nil {
-		t.Error("alg HS256: accepted")
+	if _, err := (UserTokens{Keys: keys}).verify(userToken(t, core, "acme"), testNow); !errors.Is(err, errToken) {
+		t.Errorf("no issuer or audience configured: %v, want every token refused", err)
 	}
 }
 
 func TestVerifyRefusesATamperedPayload(t *testing.T) {
 	core := querytest.NewSigner(t, "k1")
 	keys, _ := loadKeys(t, core)
-	parts := strings.Split(core.Sign(t, readToken("acme", "shop", "bot")), ".")
+	parts := strings.Split(userToken(t, core, "acme"), ".")
 	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
 	if err != nil {
 		t.Fatal(err)
 	}
-	parts[1] = base64.RawURLEncoding.EncodeToString(bytes.ReplaceAll(payload, []byte("bot-id"), []byte("bob-id")))
-	if _, err := keys.verify(strings.Join(parts, "."), testNow); err == nil {
-		t.Error("a token naming another agent after signing: accepted")
+	parts[1] = base64.RawURLEncoding.EncodeToString(bytes.ReplaceAll(payload, []byte("acme-id"), []byte("evil-id")))
+	if _, err := fileLogin(keys).verify(strings.Join(parts, "."), testNow); err == nil {
+		t.Error("a token naming another organization after signing: accepted")
 	}
 }
 
 func TestVerifyAllowances(t *testing.T) {
 	core := querytest.NewSigner(t, "k1")
 	keys, _ := loadKeys(t, core)
-	c := readToken("acme", "shop", "bot")
-	c.NotBefore = jwt.NewNumericDate(testNow.Add(30 * time.Second))
-	c.Audience = jwt.ClaimStrings{"amp-module:evaluation", obsproto.TokenAudience}
-	c.Scope = "traces.read evaluation:runs.read"
-	if _, err := keys.verify(core.Sign(t, c), testNow); err != nil {
-		t.Errorf("a token from a core 30 s ahead, with more audiences and scopes: %v", err)
+	ahead := testNow.Add(30 * time.Second).Unix()
+	c := with(with(querytest.User("acme", testNow), "nbf", ahead), "iat", ahead)
+	c["aud"] = []string{"another-api", querytest.Audience}
+	users := fileLogin(keys)
+	users.Issuers = append([]string{"https://idp.example.com"}, users.Issuers...)
+	for _, method := range []jwt.SigningMethod{jwt.SigningMethodRS256, jwt.SigningMethodRS384, jwt.SigningMethodRS512} {
+		if _, err := users.verify(core.SignWith(t, method, core.Key, c), testNow); err != nil {
+			t.Errorf("%s: a token from a clock 30 s ahead, with another audience too: %v", method.Alg(), err)
+		}
+	}
+}
+
+// TestVerifyMatchesAudiencesAsTheCoreDoes: the token's audience, trimmed, matches an entry ending in * by prefix, any other exactly.
+func TestVerifyMatchesAudiencesAsTheCoreDoes(t *testing.T) {
+	core := querytest.NewSigner(t, "k1")
+	keys, _ := loadKeys(t, core)
+	users := fileLogin(keys)
+	users.Audiences = []string{"urn:tenant:*", "amctl"}
+	for aud, want := range map[string]error{
+		"urn:tenant:console": nil,
+		"amctl":              nil,
+		" amctl ":            nil,
+		"amctl-cli":          errToken,
+		"urn:tenant":         errToken,
+		"urn:other:console":  errToken,
+	} {
+		if _, err := users.verify(core.Sign(t, with(querytest.User("acme", testNow), "aud", aud)), testNow); !errors.Is(err, want) {
+			t.Errorf("audience %q: err = %v, want %v", aud, err, want)
+		}
 	}
 }
 
@@ -163,10 +171,10 @@ func TestKeysAreReadOnlyFromMemory(t *testing.T) {
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := keys.verify(core.Sign(t, readToken("acme", "shop", "bot")), testNow); err != nil {
-		t.Errorf("a known key with the file gone: %v", err)
+	if !verifies(t, keys, core) {
+		t.Error("a known key with the file gone: refused")
 	}
-	if _, err := keys.verify(querytest.NewSigner(t, "k9").Sign(t, readToken("acme", "shop", "bot")), testNow); err == nil {
+	if verifies(t, keys, querytest.NewSigner(t, "k9")) {
 		t.Error("an unknown kid: accepted")
 	}
 }
@@ -188,12 +196,12 @@ func TestLoadKeysRefusesABadFile(t *testing.T) {
 		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		_, err := LoadKeys(path, slog.New(slog.DiscardHandler))
+		_, err := LoadKeys(path)
 		if err == nil || strings.Contains(err.Error(), "secret-response-body") {
 			t.Errorf("%s: LoadKeys = %v, want a refusal that doesn't print the file", name, err)
 		}
 	}
-	if _, err := LoadKeys(filepath.Join(dir, "missing"), slog.New(slog.DiscardHandler)); err == nil {
+	if _, err := LoadKeys(filepath.Join(dir, "missing")); err == nil {
 		t.Error("a missing file: loaded")
 	}
 }
@@ -203,37 +211,4 @@ func jwkJSON(t *testing.T, s querytest.Signer, use string) string {
 	t.Helper()
 	j := s.JWK()
 	return `{"kty":"RSA","kid":"` + j["kid"] + `","use":"` + use + `","n":"` + j["n"] + `","e":"` + j["e"] + `"}`
-}
-
-// TestWatchPicksUpANewKeyAndKeepsTheLastGoodOnABadFile: a rotated keys file
-// is read within the interval; a bad one keeps the keys that were good.
-func TestWatchPicksUpANewKeyAndKeepsTheLastGoodOnABadFile(t *testing.T) {
-	old, rotated := querytest.NewSigner(t, "k1"), querytest.NewSigner(t, "k2")
-	keys, path := loadKeys(t, old)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go keys.Watch(ctx, 10*time.Millisecond)
-
-	querytest.WriteKeySet(t, path, old, rotated)
-	token := rotated.Sign(t, readToken("acme", "shop", "bot"))
-	waitFor(t, func() bool { _, err := keys.verify(token, testNow); return err == nil }, "the rotated key")
-
-	if err := os.WriteFile(path, []byte(`{"error":"cut off`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	time.Sleep(100 * time.Millisecond)
-	if _, err := keys.verify(token, testNow); err != nil {
-		t.Errorf("after a bad keys file: %v, want the last good keys kept", err)
-	}
-}
-
-func waitFor(t *testing.T, ok func() bool, what string) {
-	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for !ok() {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
 }

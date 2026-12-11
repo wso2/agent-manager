@@ -40,7 +40,7 @@ type NewStore func(t *testing.T, seeds []Seed) store.TraceStore
 func Run(t *testing.T, newStore NewStore) {
 	t.Run("OrgsWithCollidingIDsAreIsolated", func(t *testing.T) { testOrgIsolation(t, newStore) })
 	t.Run("EmptyOrgIsRejected", func(t *testing.T) { testEmptyOrgRejected(t, newStore) })
-	t.Run("ScopeIDsFilterWithoutNames", func(t *testing.T) { testScopeIDsFilter(t, newStore) })
+	t.Run("ScopeIDsFilter", func(t *testing.T) { testScopeIDsFilter(t, newStore) })
 	t.Run("ListAndSpansAgreeOnATrace", func(t *testing.T) { testListAndSpansAgree(t, newStore) })
 	t.Run("SpansByTrace", func(t *testing.T) { testSpansByTrace(t, newStore) })
 	t.Run("NewestSpan", func(t *testing.T) { testNewestSpan(t, newStore) })
@@ -59,8 +59,8 @@ func testNewestSpan(t *testing.T, newStore NewStore) {
 	at := windowStart.Add(time.Hour)
 	newest := at.Add(2 * time.Hour)
 	s := newStore(t, []Seed{
-		{Scope: scopeFor("org-a", "acme"), Trace: store.Trace{TraceID: "older", StartTime: at}, Spans: []store.SpanDetails{span("old", "", at)}},
-		{Scope: scopeFor("org-b", "globex"), Trace: store.Trace{TraceID: "newer", StartTime: at.Add(time.Hour)}, Spans: []store.SpanDetails{
+		{Scope: scopeFor("org-a"), Trace: store.Trace{TraceID: "older", StartTime: at}, Spans: []store.SpanDetails{span("old", "", at)}},
+		{Scope: scopeFor("org-b"), Trace: store.Trace{TraceID: "newer", StartTime: at.Add(time.Hour)}, Spans: []store.SpanDetails{
 			span("root", "", at.Add(time.Hour)), span("child", "root", newest),
 		}},
 	})
@@ -92,7 +92,7 @@ func span(id, parent string, at time.Time) store.SpanDetails {
 // the spans the trace list counts.
 func testListAndSpansAgree(t *testing.T, newStore NewStore) {
 	ctx := context.Background()
-	sc := scopeFor("org-a", "acme")
+	sc := scopeFor("org-a")
 	root := windowEnd.Add(-time.Minute)
 	s := newStore(t, []Seed{{
 		Scope: sc,
@@ -147,7 +147,7 @@ func testListAndSpansAgree(t *testing.T, newStore NewStore) {
 // that is not there.
 func testSpansByTrace(t *testing.T, newStore NewStore) {
 	ctx := context.Background()
-	orgA, orgB := scopeFor("org-a", "acme"), scopeFor("org-b", "globex")
+	orgA, orgB := scopeFor("org-a"), scopeFor("org-b")
 	at := windowStart.Add(time.Hour)
 	quoted := `trace-'q\`
 	s := newStore(t, []Seed{
@@ -174,7 +174,7 @@ func testSpansByTrace(t *testing.T, newStore NewStore) {
 		t.Errorf("%s = %v, want qa", quoted, got)
 	}
 	noOrg := orgA
-	noOrg.Names.Org = ""
+	noOrg.OrgID = ""
 	if _, err := s.QuerySpansByTrace(ctx, noOrg, []string{"trace-1"}, store.SpanQuery{}); !errors.Is(err, store.ErrMissingOrg) {
 		t.Errorf("QuerySpansByTrace with no org = %v, want ErrMissingOrg", err)
 	}
@@ -196,15 +196,13 @@ var (
 	windowEnd   = windowStart.Add(24 * time.Hour)
 )
 
-// scopeFor returns a Scope whose project, agent and environment IDs and names
-// are the same for every org, so only the org tells two scopes apart.
-func scopeFor(orgID, orgName string) store.Scope {
+// scopeFor returns a Scope whose project and agent IDs are the same for every
+// org, so only the org tells two scopes apart.
+func scopeFor(orgID string) store.Scope {
 	return store.Scope{
-		OrgID:         orgID,
-		ProjectID:     "project-1",
-		AgentID:       "agent-1",
-		EnvironmentID: "env-1",
-		Names:         store.Names{Org: orgName, Project: "shop", Agent: "support-bot", Environment: "dev"},
+		OrgID:     orgID,
+		ProjectID: "project-1",
+		AgentID:   "agent-1",
 	}
 }
 
@@ -212,7 +210,7 @@ func scopeFor(orgID, orgName string) store.Scope {
 func seedFor(sc store.Scope, traceID, spanID string) Seed {
 	start := windowStart.Add(time.Hour)
 	end := start.Add(time.Second)
-	name := "invoke_agent " + sc.Names.Org
+	name := "invoke_agent " + sc.OrgID
 	return Seed{
 		Scope: sc,
 		Trace: store.Trace{
@@ -232,15 +230,15 @@ func seedFor(sc store.Scope, traceID, spanID string) Seed {
 // must read only its own payload.
 func testOrgIsolation(t *testing.T, newStore NewStore) {
 	ctx := context.Background()
-	orgA := scopeFor("org-a", "acme")
-	orgB := scopeFor("org-b", "globex")
+	orgA := scopeFor("org-a")
+	orgB := scopeFor("org-b")
 	s := newStore(t, []Seed{
 		seedFor(orgA, "trace-1", "span-1"),
 		seedFor(orgB, "trace-1", "span-1"),
 	})
 
 	for _, sc := range []store.Scope{orgA, orgB} {
-		org, want := sc.Names.Org, "invoke_agent "+sc.Names.Org
+		org, want := sc.OrgID, "invoke_agent "+sc.OrgID
 
 		page, err := s.QueryTraces(ctx, sc, store.TraceQuery{StartTime: windowStart, EndTime: windowEnd, Limit: 10, SortOrder: "desc"})
 		if err != nil {
@@ -272,15 +270,15 @@ func testOrgIsolation(t *testing.T, newStore NewStore) {
 // not match.
 func testScopeIDsFilter(t *testing.T, newStore NewStore) {
 	ctx := context.Background()
-	agent1 := scopeFor("org-a", "acme")
+	agent1 := scopeFor("org-a")
 	agent2 := agent1
-	agent2.AgentID, agent2.Names.Agent = "agent-2", "billing-bot"
+	agent2.AgentID = "agent-2"
 	s := newStore(t, []Seed{
 		seedFor(agent1, "trace-1", "span-1"),
 		seedFor(agent2, "trace-2", "span-2"),
 	})
 
-	byID := store.Scope{OrgID: "org-a", ProjectID: "project-1", AgentID: "agent-2", Names: store.Names{Org: "acme"}}
+	byID := store.Scope{OrgID: "org-a", ProjectID: "project-1", AgentID: "agent-2"}
 	page, err := s.QueryTraces(ctx, byID, store.TraceQuery{StartTime: windowStart, EndTime: windowEnd, Limit: 10})
 	if err != nil {
 		t.Fatalf("QueryTraces: %v", err)
@@ -292,11 +290,11 @@ func testScopeIDsFilter(t *testing.T, newStore NewStore) {
 
 func testEmptyOrgRejected(t *testing.T, newStore NewStore) {
 	ctx := context.Background()
-	orgA := scopeFor("org-a", "acme")
+	orgA := scopeFor("org-a")
 	s := newStore(t, []Seed{seedFor(orgA, "trace-a", "span-a")})
 
 	noOrg := orgA
-	noOrg.Names.Org = ""
+	noOrg.OrgID = ""
 
 	if page, err := s.QueryTraces(ctx, noOrg, store.TraceQuery{StartTime: windowStart, EndTime: windowEnd, Limit: 10}); !errors.Is(err, store.ErrMissingOrg) {
 		t.Errorf("QueryTraces with no org = %+v, %v; want ErrMissingOrg", page, err)

@@ -269,17 +269,6 @@ export type ExportTracesPathParams = {
 export interface AgentSetup {
   /** The OTLP/HTTP base URL, without /v1/traces. */
   otlpEndpoint: string;
-  /** observability-query's base URL, read with read tokens. */
-  queryUrl: string;
-}
-
-/**
- * A read token for one agent's traces, and observability-query's URL to use
- * it at (POST /api/v1/observability/read-token).
- */
-export interface ReadToken {
-  token: string;
-  /** RFC 3339. */
-  expiresAt: string;
+  /** observability-query's base URL. */
   queryUrl: string;
 }

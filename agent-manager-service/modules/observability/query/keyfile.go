@@ -1,0 +1,280 @@
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package query
+
+import (
+	"bytes"
+	"context"
+	"crypto/rsa"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"maps"
+	"math/big"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"time"
+)
+
+const (
+	// keysInterval is how often public keys are downloaded.
+	keysInterval = 5 * time.Minute
+	// keysRetry is how soon a failed download is tried again.
+	keysRetry = 10 * time.Second
+	// keysTimeout bounds one download.
+	keysTimeout = 10 * time.Second
+	// maxKeySetBytes caps a downloaded key set.
+	maxKeySetBytes = 1 << 20
+)
+
+// fetchState is where the key downloads stand; the fetcher logs each change.
+type fetchState int
+
+const (
+	fetchGood fetchState = iota
+	fetchFailed
+	fetchInvalid
+	fetchUnwritable
+)
+
+// KeyFetcher keeps keys current with the public keys at a URL.
+type KeyFetcher struct {
+	// whose names the keys in the log.
+	whose  string
+	url    string
+	every  time.Duration
+	retry  time.Duration
+	client *http.Client
+	keys   *Keys
+	log    *slog.Logger
+	now    func() time.Time
+	state  fetchState
+}
+
+// newKeyFetcher downloads the JWK Set at keysURL into keys. It checks an
+// https server's certificate and follows no redirect.
+func newKeyFetcher(whose, keysURL string, every time.Duration, keys *Keys, log *slog.Logger) *KeyFetcher {
+	client := &http.Client{
+		Timeout:       keysTimeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	return &KeyFetcher{
+		whose: whose, url: keysURL, every: every, retry: keysRetry,
+		client: client, keys: keys, log: log, now: time.Now,
+	}
+}
+
+// CheckKeysURL refuses a URL keys can't be downloaded from.
+func CheckKeysURL(keysURL string) error {
+	u, err := url.Parse(keysURL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
+		return errors.New("must be an http or https URL with no login")
+	}
+	return nil
+}
+
+// StartKeys downloads amp-api's public keys from keysURL into the keys file at
+// path until ctx ends. It returns the keys once they hold a good set: at once
+// from a good file, otherwise after the first good download, so a service with
+// no keys never listens. ok is false when ctx ends first.
+func StartKeys(ctx context.Context, keysURL, path string, log *slog.Logger) (keys *Keys, ok bool) {
+	keys, err := LoadKeys(path)
+	if err != nil {
+		log.Warn("observability-query: no good keys file yet; waiting for amp-api's public keys before serving", "error", err)
+		keys = NewKeys(path)
+	}
+	go newKeyFetcher("amp-api", keysURL, keysInterval, keys, log).Run(ctx)
+	select {
+	case <-keys.Ready():
+		return keys, true
+	case <-ctx.Done():
+		return nil, false
+	}
+}
+
+// StartUserKeys downloads the identity provider's public keys from keysURL
+// until ctx ends, and keeps them in memory only.
+func StartUserKeys(ctx context.Context, keysURL string, log *slog.Logger) *Keys {
+	keys := NewKeys("")
+	go newKeyFetcher("the identity provider", keysURL, keysInterval, keys, log).Run(ctx)
+	return keys
+}
+
+// Run downloads the keys again and again until ctx ends. Nothing else starts
+// a download.
+func (f *KeyFetcher) Run(ctx context.Context) {
+	for {
+		f.Fetch(ctx)
+		wait := f.every
+		if f.state != fetchGood {
+			wait = f.retry
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+	}
+}
+
+// Fetch downloads the keys once and, when they are a good set, stores them.
+// Any failure keeps the last good keys.
+func (f *KeyFetcher) Fetch(ctx context.Context) {
+	raw, err := f.download(ctx)
+	if ctx.Err() != nil {
+		return
+	}
+	if err != nil {
+		f.enter(fetchFailed, err)
+		return
+	}
+	keys, err := parseKeySet(raw)
+	if err != nil {
+		f.enter(fetchInvalid, err)
+		return
+	}
+	changed, err := f.keys.store(keys, f.now())
+	if err != nil {
+		f.enter(fetchUnwritable, err)
+		return
+	}
+	if changed {
+		f.log.Info("observability-query: wrote "+f.whose+"'s public keys to the keys file", "keys", len(keys))
+	}
+	f.enter(fetchGood, nil)
+}
+
+// download is the body at the fetcher's URL.
+func (f *KeyFetcher) download(ctx context.Context) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, f.url, nil)
+	if err != nil {
+		return nil, errors.New("invalid keys URL")
+	}
+	resp, err := f.client.Do(req)
+	if err != nil {
+		return nil, redact(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("answered %d", resp.StatusCode)
+	}
+	b, err := io.ReadAll(io.LimitReader(resp.Body, maxKeySetBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("reading the answer: %w", err)
+	}
+	if len(b) > maxKeySetBytes {
+		return nil, errors.New("the answer is over 1 MiB")
+	}
+	return b, nil
+}
+
+// enter moves to state s, logging the move; staying put logs nothing.
+func (f *KeyFetcher) enter(s fetchState, err error) {
+	if s == f.state {
+		return
+	}
+	f.state = s
+	const kept = "; kept the last good keys"
+	switch s {
+	case fetchGood:
+		f.log.Info("observability-query: downloading " + f.whose + "'s public keys again")
+	case fetchFailed:
+		f.log.Warn("observability-query: downloading "+f.whose+"'s public keys failed"+kept, "error", err)
+	case fetchInvalid:
+		f.log.Warn("observability-query: "+f.whose+"'s public keys hold no good key set"+kept, "error", err)
+	case fetchUnwritable:
+		f.log.Error("observability-query: writing the keys file failed"+kept, "error", err)
+	}
+}
+
+// store makes keys the keys file, if there is one, and the keys in use, good
+// as of at. The file is replaced only when the keys differ; changed says
+// whether they did.
+func (k *Keys) store(keys map[string]*rsa.PublicKey, at time.Time) (changed bool, err error) {
+	if k.path == "" {
+		k.set(keys, at)
+		return false, nil
+	}
+	raw, err := encodeKeySet(keys)
+	if err != nil {
+		return false, fmt.Errorf("keys file: %w", err)
+	}
+	if cur, err := os.ReadFile(k.path); err != nil || !bytes.Equal(cur, raw) {
+		if err := replaceFile(k.path, raw); err != nil {
+			return false, fmt.Errorf("keys file: %w", err)
+		}
+		changed = true
+	}
+	k.set(keys, at)
+	return changed, nil
+}
+
+// encodeKeySet is keys as a JWK Set, sorted by kid.
+func encodeKeySet(keys map[string]*rsa.PublicKey) ([]byte, error) {
+	type jwk struct {
+		Kty string `json:"kty"`
+		Kid string `json:"kid"`
+		Use string `json:"use"`
+		Alg string `json:"alg"`
+		N   string `json:"n"`
+		E   string `json:"e"`
+	}
+	set := struct {
+		Keys []jwk `json:"keys"`
+	}{}
+	b64 := base64.RawURLEncoding.EncodeToString
+	for _, kid := range slices.Sorted(maps.Keys(keys)) {
+		k := keys[kid]
+		set.Keys = append(set.Keys, jwk{
+			Kty: "RSA", Kid: kid, Use: "sig", Alg: "RS256",
+			N: b64(k.N.Bytes()), E: b64(big.NewInt(int64(k.E)).Bytes()),
+		})
+	}
+	return json.Marshal(set)
+}
+
+// replaceFile replaces path with data, mode 0644, by renaming a synced file
+// from the same folder over it, so a reader sees the old file or the new one.
+func replaceFile(path string, data []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
+	if err != nil {
+		return err
+	}
+	_, err = tmp.Write(data)
+	if err == nil {
+		err = tmp.Chmod(0o644)
+	}
+	if err == nil {
+		err = tmp.Sync()
+	}
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(tmp.Name(), path)
+	}
+	if err != nil {
+		_ = os.Remove(tmp.Name())
+	}
+	return err
+}

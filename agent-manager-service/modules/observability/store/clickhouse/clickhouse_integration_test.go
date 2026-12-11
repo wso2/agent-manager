@@ -138,14 +138,13 @@ func records(seeds []storetest.Seed) []spanRecord {
 	for _, sd := range seeds {
 		res := map[string]string{
 			AttrOrgID: sd.Scope.OrgID, AttrProjectID: sd.Scope.ProjectID,
-			AttrAgentID: sd.Scope.AgentID, AttrEnvironmentID: sd.Scope.EnvironmentID,
-			"agent-manager/organization": sd.Scope.Names.Org, "agent-manager/agent": sd.Scope.Names.Agent,
+			AttrAgentID: sd.Scope.AgentID, "agent-manager/agent": sd.Scope.AgentID,
 		}
 		for _, d := range sd.Spans {
 			r := spanRecord{
 				Timestamp: d.StartTime.UTC().Format("2006-01-02 15:04:05.000000000"),
 				TraceID:   sd.Trace.TraceID, SpanID: d.SpanID, ParentSpanID: d.ParentSpanID,
-				SpanName: d.SpanName, SpanKind: d.Kind, ServiceName: sd.Scope.Names.Agent,
+				SpanName: d.SpanName, SpanKind: d.Kind, ServiceName: sd.Scope.AgentID,
 				ResourceAttributes: res, SpanAttributes: map[string]string{}, Duration: d.DurationNs,
 			}
 			for k, v := range d.Attributes {
@@ -286,7 +285,7 @@ func TestCrossOrgReadsSeeNothing(t *testing.T) {
 		}
 	}
 	// An org-wide scope of org-a sees only org-a's trace.
-	orgA := store.Scope{OrgID: "org-a", Names: store.Names{Org: "org-a"}}
+	orgA := store.Scope{OrgID: "org-a"}
 	if page, err := s.QueryTraces(ctx, orgA, store.TraceQuery{}); err != nil || totalOf(page) != 1 || page.Traces[0].TraceID != "trace-a" {
 		t.Errorf("QueryTraces(org-a) = %+v, %v; want only trace-a", page, err)
 	}
@@ -577,7 +576,7 @@ func TestSettleSetsTheTTL(t *testing.T) {
 func seed(org, agent, traceID string) storetest.Seed {
 	start := time.Date(2026, 11, 1, 1, 0, 0, 0, time.UTC)
 	return storetest.Seed{
-		Scope: store.Scope{OrgID: org, ProjectID: "project-1", AgentID: agent, Names: store.Names{Org: org, Agent: agent}},
+		Scope: store.Scope{OrgID: org, ProjectID: "project-1", AgentID: agent},
 		Trace: store.Trace{TraceID: traceID},
 		Spans: []store.SpanDetails{{SpanID: "root", SpanName: "invoke_agent", StartTime: start, DurationNs: int64(time.Second)}},
 	}
@@ -644,18 +643,15 @@ FROM numbers(1000000)`
 	}
 }
 
-// TestQueryServiceReadsOnlyItsTokensScope runs observability-query over the
-// reader login: two organizations whose project and agent share IDs and
-// names, and a second agent, each read only with its own read token.
-func TestQueryServiceReadsOnlyItsTokensScope(t *testing.T) {
+// TestQueryServiceReadsOnlyTheTokensOrganization runs observability-query over
+// the reader login: two organizations whose project and agent share IDs, and a
+// second agent, each read only with its own organization's token.
+func TestQueryServiceReadsOnlyTheTokensOrganization(t *testing.T) {
 	e := clickhouseEnv(t)
 	start := time.Date(2026, 11, 1, 1, 0, 0, 0, time.UTC)
 	mk := func(org, agent string) storetest.Seed {
 		return storetest.Seed{
-			Scope: store.Scope{
-				OrgID: org + "-id", ProjectID: "shop-id", AgentID: agent + "-id",
-				Names: store.Names{Org: org, Project: "shop", Agent: agent},
-			},
+			Scope: store.Scope{OrgID: org + "-id", ProjectID: "shop-id", AgentID: agent + "-id"},
 			Trace: store.Trace{TraceID: org + "-" + agent},
 			Spans: []store.SpanDetails{{SpanID: "root", SpanName: "invoke_agent", StartTime: start, DurationNs: int64(time.Second)}},
 		}
@@ -666,35 +662,38 @@ func TestQueryServiceReadsOnlyItsTokensScope(t *testing.T) {
 	const window = "startTime=2026-11-01T00:00:00Z&endTime=2026-11-02T00:00:00Z"
 	now := time.Now()
 	tokens := map[string]string{}
-	for _, s := range []struct{ org, agent string }{{"qs-acme", "bot"}, {"qs-acme", "pal"}, {"qs-other", "bot"}} {
-		tokens[s.org+"-"+s.agent] = core.Sign(t, querytest.Read(s.org, "shop", s.agent, now))
+	for _, org := range []string{"qs-acme", "qs-other"} {
+		tokens[org] = core.Sign(t, querytest.User(org, now))
 	}
-	for want, token := range tokens {
-		code, body := get("/traces?"+window, token)
+	ids := func(agent string) string { return "projectId=shop-id&agentId=" + agent + "-id&" }
+	for want, s := range map[string]struct{ org, agent string }{
+		"qs-acme-bot": {"qs-acme", "bot"}, "qs-acme-pal": {"qs-acme", "pal"}, "qs-other-bot": {"qs-other", "bot"},
+	} {
+		code, body := get("/traces?"+ids(s.agent)+window, tokens[s.org])
 		var list struct {
 			Traces []struct {
 				TraceID string `json:"traceId"`
 			} `json:"traces"`
 		}
 		if err := json.Unmarshal(body, &list); err != nil || code != http.StatusOK || len(list.Traces) != 1 || list.Traces[0].TraceID != want {
-			t.Errorf("%s's token listed %d %s, want only %s", want, code, body, want)
+			t.Errorf("%s's %s listed %d %s, want only %s", s.org, s.agent, code, body, want)
 		}
-		if code, body := get("/traces/"+want+"/spans/root", token); code != http.StatusOK {
+		if code, body := get("/traces/"+want+"/spans/root?"+ids(s.agent), tokens[s.org]); code != http.StatusOK {
 			t.Errorf("%s's own span: %d %s", want, code, body)
 		}
 	}
 	for name, c := range map[string]struct{ path, token string }{
-		"org A's token, org B's span":     {"/traces/qs-other-bot/spans/root", tokens["qs-acme-bot"]},
-		"agent A's token, agent B's span": {"/traces/qs-acme-pal/spans/root", tokens["qs-acme-bot"]},
+		"org A's token, org B's span": {"/traces/qs-other-bot/spans/root?" + ids("bot"), tokens["qs-acme"]},
+		"one agent, another's span":   {"/traces/qs-acme-pal/spans/root?" + ids("bot"), tokens["qs-acme"]},
 	} {
 		if code, _ := get(c.path, c.token); code != http.StatusNotFound {
 			t.Errorf("%s: %d, want 404", name, code)
 		}
 	}
-	if code, _ := get("/traces?agent=pal&"+window, tokens["qs-acme-bot"]); code != http.StatusForbidden {
-		t.Errorf("another agent's name in the query: %d, want 403", code)
+	if code, body := get("/traces?"+ids("pal")+window, tokens["qs-other"]); code != http.StatusOK || strings.Contains(string(body), "qs-") {
+		t.Errorf("org B's token, org A's agent: %d %s, want no traces", code, body)
 	}
-	if code, _ := get("/traces?"+window, core.Sign(t, querytest.Heartbeat("qs-acme", now))); code != http.StatusUnauthorized {
+	if code, _ := get("/traces?"+ids("bot")+window, core.Sign(t, querytest.Heartbeat("qs-acme", now))); code != http.StatusUnauthorized {
 		t.Errorf("a heartbeat token: %d, want 401", code)
 	}
 }
@@ -706,11 +705,12 @@ func (e testEnv) queryService(t *testing.T) (core querytest.Signer, get func(pat
 	core = querytest.NewSigner(t, "k1")
 	path := filepath.Join(t.TempDir(), "jwks.json")
 	querytest.WriteKeySet(t, path, core)
-	keys, err := query.LoadKeys(path, slog.New(slog.DiscardHandler))
+	keys, err := query.LoadKeys(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(query.NewServer(e.readerStore(t), keys, nil, slog.New(slog.DiscardHandler)).Handler())
+	users := query.UserTokens{Keys: keys, Issuers: []string{querytest.Issuer}, Audiences: []string{querytest.Audience}}
+	srv := httptest.NewServer(query.NewServer(e.readerStore(t), users, nil, slog.New(slog.DiscardHandler)).Handler())
 	t.Cleanup(srv.Close)
 	return core, func(path, token string) (int, []byte) {
 		t.Helper()
@@ -743,10 +743,7 @@ func TestQueryServiceFiltersAndPages(t *testing.T) {
 		for i, code := range []string{"Ok", "Error", "Ok"} {
 			at := start.Add(time.Duration(i) * time.Minute)
 			seeds = append(seeds, storetest.Seed{
-				Scope: store.Scope{
-					OrgID: org + "-id", ProjectID: "shop-id", AgentID: "bot-id",
-					Names: store.Names{Org: org, Project: "shop", Agent: "bot"},
-				},
+				Scope: store.Scope{OrgID: org + "-id", ProjectID: "shop-id", AgentID: "bot-id"},
 				Trace: store.Trace{TraceID: fmt.Sprintf("%s-%d", org, i)},
 				Spans: []store.SpanDetails{{
 					SpanID: "root", SpanName: "invoke_agent", StartTime: at, DurationNs: int64(time.Second),
@@ -758,9 +755,9 @@ func TestQueryServiceFiltersAndPages(t *testing.T) {
 	e.insert(t, records(seeds))
 	core, get := e.queryService(t)
 	now := time.Now()
-	acme := core.Sign(t, querytest.Read("qp-acme", "shop", "bot", now))
-	other := core.Sign(t, querytest.Read("qp-other", "shop", "bot", now))
-	const window = "startTime=2026-11-01T00:00:00Z&endTime=2026-11-02T00:00:00Z"
+	acme := core.Sign(t, querytest.User("qp-acme", now))
+	other := core.Sign(t, querytest.User("qp-other", now))
+	const window = "projectId=shop-id&agentId=bot-id&startTime=2026-11-01T00:00:00Z&endTime=2026-11-02T00:00:00Z"
 	type page struct {
 		Traces []struct {
 			TraceID string `json:"traceId"`
@@ -825,7 +822,7 @@ func TestOverviewReadsOneLeafInputAndOutput(t *testing.T) {
 	start := time.Date(2026, 11, 1, 1, 0, 0, 0, time.UTC)
 	big := strings.Repeat("x", 600*1024)
 	sd := storetest.Seed{
-		Scope: store.Scope{OrgID: "big-org", ProjectID: "p", AgentID: "a", Names: store.Names{Org: "big", Project: "p", Agent: "a"}},
+		Scope: store.Scope{OrgID: "big-org", ProjectID: "p", AgentID: "a"},
 		Trace: store.Trace{TraceID: "big-trace"},
 		Spans: []store.SpanDetails{{SpanID: "root", SpanName: "invoke_agent", StartTime: start, DurationNs: int64(time.Minute)}},
 	}

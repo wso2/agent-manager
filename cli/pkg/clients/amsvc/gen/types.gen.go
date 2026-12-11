@@ -2150,7 +2150,7 @@ type AgentSetup struct {
 	// `<otlpEndpoint>/v1/traces` with the `http/protobuf` protocol.
 	OtlpEndpoint string `json:"otlpEndpoint"`
 
-	// QueryUrl observability-query's URL, where traces are read with a read token.
+	// QueryUrl observability-query's URL, where traces are read with the sign-in token.
 	QueryUrl string `json:"queryUrl"`
 }
 
@@ -4497,29 +4497,6 @@ type RateLimitingSummary struct {
 	ProviderLevel *RateLimitingScope `json:"providerLevel,omitempty"`
 }
 
-// ReadToken defines model for ReadToken.
-type ReadToken struct {
-	ExpiresAt time.Time `json:"expiresAt"`
-
-	// QueryUrl observability-query's URL
-	QueryUrl string `json:"queryUrl"`
-
-	// Token Sent to observability-query as `Authorization: Bearer <token>`
-	Token string `json:"token"`
-}
-
-// ReadTokenRequest defines model for ReadTokenRequest.
-type ReadTokenRequest struct {
-	// Agent The agent's name, in that project
-	Agent string `json:"agent"`
-
-	// Environment An environment's name, to read only that environment's traces
-	Environment *string `json:"environment,omitempty"`
-
-	// Project The project's name
-	Project string `json:"project"`
-}
-
 // RepositoryConfig Git repository configuration
 type RepositoryConfig struct {
 	// AppPath Path within the repository where the source code resides
@@ -6009,9 +5986,6 @@ type FetchMCPServerInfoJSONRequestBody = FetchMCPServerInfoRequest
 
 // UpdateMCPServerJSONRequestBody defines body for UpdateMCPServer for application/json ContentType.
 type UpdateMCPServerJSONRequestBody = McpServerDocument
-
-// MintReadTokenJSONRequestBody defines body for MintReadToken for application/json ContentType.
-type MintReadTokenJSONRequestBody = ReadTokenRequest
 
 // CreateProjectJSONRequestBody defines body for CreateProject for application/json ContentType.
 type CreateProjectJSONRequestBody = ProjectDocument

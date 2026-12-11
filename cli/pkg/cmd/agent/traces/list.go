@@ -112,13 +112,10 @@ func listParams(o *ListTracesOptions) *observersvc.ListTracesParams {
 	limit := o.Limit
 	sortOrder := o.SortOrder
 	p := &observersvc.ListTracesParams{
-		Organization: o.Org,
-		Project:      o.Proj,
-		Agent:        o.AgentName,
-		StartTime:    parseTimeOrZero(o.StartTime),
-		EndTime:      parseTimeOrZero(o.EndTime),
-		Limit:        &limit,
-		SortOrder:    &sortOrder,
+		StartTime: parseTimeOrZero(o.StartTime),
+		EndTime:   parseTimeOrZero(o.EndTime),
+		Limit:     &limit,
+		SortOrder: &sortOrder,
 	}
 	setFilterParams(p, o)
 	return p

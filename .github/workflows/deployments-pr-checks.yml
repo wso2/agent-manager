@@ -72,7 +72,8 @@ jobs:
       # In every overlay combination amp keeps only the control part: amp-api
       # and amp-init mount no data-plane folder and get no store setting, and
       # observability-query never mounts amp-api's data. Each data-plane
-      # folder is mounted read-only by its reader alone. Only the observability
+      # folder is mounted read-only by its readers alone, but for the keys
+      # folder, which observability-query writes. Only the observability
       # overlay skips the check of amp-api's certificate, for
       # observability-query alone.
       - name: Check what amp and the data plane mount
@@ -113,16 +114,15 @@ jobs:
             test "$(jq -r '.services["amp-api"].environment | keys | map(select(startswith("AMP_"))) | join(",")' <<<"$cfg")" = AMP_CONFIG,AMP_DATA_DIR,AMP_MODULES
             test -z "$(mounts observability-query | grep -E '^amp-(data|secrets|shared-secrets):' || true)"
             # Who mounts what: each folder by its reader, read-only; the
-            # credential step alone writes the credential.
+            # credential step alone writes the credential, and
+            # observability-query alone the keys file the collector reads.
             test "$(jq -r '.services | to_entries[] | .key as $s | .value.volumes[]?
               | select(.type == "volume" and ((.source // "") | startswith("observability-")))
               | "\($s) \(.source) \(.read_only // false)"' <<<"$cfg" | grep -v '^observability-init ' | grep -v '^clickhouse observability-store-files true$' | sort)" = \
               "$(printf '%s\n' \
-                'key-refresher observability-keys false' \
-                'key-refresher observability-refresher-files true' \
                 'observability-credential observability-query-credential false' \
                 'observability-migrate observability-migrate-files true' \
-                'observability-query observability-keys true' \
+                'observability-query observability-keys false' \
                 'observability-query observability-query-credential true' \
                 'observability-query observability-query-files true' \
                 'otel-collector observability-collector-files true' \
@@ -255,6 +255,7 @@ jobs:
           grep -qx 'clickhouse.ttl-days: "7"' "$migrate"
           grep -qx 'clickhouse.url: https://clickhouse.example.com:8443' "$query"
           grep -qx 'query.heartbeat-url: https://amp-api:9243/api/internal/v1/workloads/heartbeat' "$query"
+          grep -qx 'query.keys-url: http://amp-api:8080/auth/external/jwks.json' "$query"
           grep -qx 'query.credential-file: /amp/credential/observability-query' "$query"
           # init leaves the check of amp-api's certificate on; only
           # observability-query's environment in the overlay turns it off.

@@ -41,9 +41,8 @@ func TestNoOrgRunsNoQuery(t *testing.T) {
 	}
 	ctx := context.Background()
 	for name, sc := range map[string]store.Scope{
-		"no org id":   {Names: store.Names{Org: "acme"}, AgentID: "a"},
-		"no org name": {OrgID: "org-a", AgentID: "a"},
-		"blank":       {OrgID: " ", Names: store.Names{Org: "acme"}},
+		"no org": {AgentID: "a"},
+		"blank":  {OrgID: " ", AgentID: "a"},
 	} {
 		if _, err := s.QueryTraces(ctx, sc, store.TraceQuery{}); !errors.Is(err, store.ErrMissingOrg) {
 			t.Errorf("%s: QueryTraces error = %v, want ErrMissingOrg", name, err)
@@ -131,7 +130,7 @@ func TestEmptyWindowRunsNoQuery(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	sc := store.Scope{OrgID: "org-a", Names: store.Names{Org: "acme"}}
+	sc := store.Scope{OrgID: "org-a"}
 	future := time.Date(3000, 1, 1, 0, 0, 0, 0, time.UTC)
 	if page, err := s.QueryTraces(ctx, sc, store.TraceQuery{StartTime: future}); err != nil || len(page.Traces) != 0 {
 		t.Errorf("QueryTraces = %+v, %v; want an empty page", page, err)
@@ -186,7 +185,7 @@ func TestConfiguredDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sc := store.Scope{OrgID: "org-a", Names: store.Names{Org: "acme"}}
+	sc := store.Scope{OrgID: "org-a"}
 	if _, err := s.QueryTraces(ctx, sc, store.TraceQuery{}); err != nil {
 		t.Fatal(err)
 	}

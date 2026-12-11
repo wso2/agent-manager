@@ -307,7 +307,7 @@ func TestTracesCmd_DefaultRequestAndTableUnchanged(t *testing.T) {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	wantKeys := "agent,endTime,limit,organization,project,sortOrder,startTime"
+	wantKeys := "endTime,limit,sortOrder,startTime"
 	if got := strings.Join(keys, ","); got != wantKeys {
 		t.Errorf("query keys = %s, want %s", got, wantKeys)
 	}

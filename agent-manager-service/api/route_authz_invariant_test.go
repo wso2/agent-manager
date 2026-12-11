@@ -92,12 +92,10 @@ var unguardedRouteAllowlist = map[routeKey]string{
 		"AI Gateway and authenticates the gateway with an api-key header verified in the handler (gatewayService.VerifyToken), not a user JWT.",
 	{"handle", "Handle", "method"}: "the AI Gateway's adapter onto modkit.Runtime.Handle: the module host registers each route through " +
 		"RouteRegistrar.HandleModuleRoute, which applies the permission the route names.",
-	{"observabilityControlRoutes", "Handle", "http.MethodPost"}: "the observability module's read-token route, mounted with modkit.Runtime.Handle with " +
-		"PermTracesRead: the module host registers it through RouteRegistrar.HandleModuleRoute, which applies that permission.",
 	{"observabilityControlRoutes", "Handle", "http.MethodGet"}: "the observability module's control routes, mounted with modkit.Runtime.Handle: the module host " +
 		"registers each route through RouteRegistrar.HandleModuleRoute, which applies the permission the route names.",
 	{"observabilityQueryRoutes", "HandleFunc", "GET pattern"}: "observability-query's trace routes, in the amp-observability binary, never linked into amp: " +
-		"each is wrapped in Server.authorized, which verifies a read token against the keys file and reads only the token's scope.",
+		"each is wrapped in Server.authorized, which verifies the user token and its permission to read traces, and reads only the token's organization.",
 	{"observabilityQueryRoutes", "HandleFunc", "OPTIONS pattern"}: "observability-query's CORS preflights, outside amp: they answer only the configured console origins " +
 		"and read nothing.",
 	{"observabilityQueryRoutes", "HandleFunc", "GET /healthz"}:          "observability-query's liveness check, outside amp: it says only that the server answers.",
@@ -219,11 +217,9 @@ var declaredButUnenforcedPermissions = map[string]string{
 	"gwperm.MCPProxyConnect":                      "NOT ENFORCED: no route consults it since probing an MCP server moved to the core's fetch-server-info",
 	"gwperm.MCPProxyAPIKeyManage":                 "NOT ENFORCED: no route consults it",
 
-	// --- ENFORCED BY THE MODULE HOST ---------------------------------------
-	// Routes mounted with modkit.Runtime.Handle name their permission there;
-	// the walk above cannot see it.
-	"observability.TracesRead": "ENFORCED BY THE MODULE HOST: POST /api/v1/observability/read-token passes PermTracesRead to " +
-		"modkit.Runtime.Handle, and TestObservabilityRoutesAreAuthorized checks the mounted route requires it.",
+	// --- ENFORCED OUTSIDE AMP ----------------------------------------------
+	"observability.TracesRead": "ENFORCED BY OBSERVABILITY-QUERY: it refuses a user token without the scope, and " +
+		"TestUserTracesScope checks the scope is this permission's.",
 
 	// --- NOT SERVED --------------------------------------------------------
 	// Lite does not serve these features; their placeholder routes are gone.

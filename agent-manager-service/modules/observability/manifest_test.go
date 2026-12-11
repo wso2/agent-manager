@@ -21,7 +21,16 @@ import (
 	"testing"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
+	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 )
+
+// TestUserTracesScope: the scope observability-query asks of a user token is
+// the module's permission to read traces.
+func TestUserTracesScope(t *testing.T) {
+	if got := rbac.Permission(TracesRead).Scope(); got != obsproto.UserTracesScope {
+		t.Errorf("a user token carries %q, observability-query asks for %q", got, obsproto.UserTracesScope)
+	}
+}
 
 // TestWorkloads: observability-query is the only workload; it is required
 // and holds only the scopes of its own calls, never traces.read.
