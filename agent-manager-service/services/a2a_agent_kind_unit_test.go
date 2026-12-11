@@ -29,6 +29,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/clients/clientmocks"
+	"github.com/wso2/agent-manager/agent-manager-service/clients/openchoreosvc/client"
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/reconcile"
@@ -197,4 +198,69 @@ func TestA2AAgentKindTargetsReadThroughTheSavesTransaction(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, ok)
 	assert.Equal(t, ingress.UUID, gateway)
+}
+
+// a2aDriftKind is a hosted A2A agent whose release binding reports serviceURL and whose gateway copy is deployed.
+func a2aDriftKind(t *testing.T, serviceURL string, deployed A2AAgentDeploymentYAML) *A2AAgentKind {
+	t.Helper()
+	content, err := yaml.Marshal(deployed)
+	require.NoError(t, err)
+	exposures := &repomocks.PlatformAgentExposureRepositoryMock{
+		GetByArtifactFunc: func(_ context.Context, ouID string, artifactUUID uuid.UUID) (*models.PlatformAgentExposure, error) {
+			return &models.PlatformAgentExposure{
+				OUID: ouID, ProjectName: "checkout", AgentName: "trip-planner", EnvironmentName: "dev",
+				EnvironmentUUID: goldenA2AEnvUUID, ArtifactUUID: artifactUUID, Protocol: models.AgentExposureProtocolA2A,
+			}, nil
+		},
+	}
+	oc := &clientmocks.OpenChoreoClientMock{
+		GetReleaseBindingRolloutFunc: func(context.Context, string, string, string) (client.ReleaseBindingRollout, error) {
+			return client.ReleaseBindingRollout{ServiceURL: serviceURL}, nil
+		},
+	}
+	deployments := &repomocks.DeploymentRepositoryMock{
+		GetPullableFunc: func(context.Context, string, uuid.UUID, string) (*models.Deployment, error) {
+			return &models.Deployment{Content: content}, nil
+		},
+	}
+	return NewA2AAgentKind(sentinelTx, NewPlatformAgentExposures(exposures, nil, oc), nil, nil, deployments, nil, oc, nil,
+		nil, nil, bytes.Repeat([]byte{7}, 32), testLogger())
+}
+
+func a2aDeployedAt(upstream string, transports []A2ATransport) A2AAgentDeploymentYAML {
+	return A2AAgentDeploymentYAML{Spec: A2AAgentDeploymentSpec{
+		Upstream: A2AUpstream{URL: upstream},
+		A2A:      A2AConfig{OperationConfigs: A2AOperationConfigs{Transports: transports}},
+	}}
+}
+
+func TestA2AAgentDrifted(t *testing.T) {
+	placement := models.Placement{ArtifactRef: goldenA2AArtifact(), GatewayUUID: uuid.New()}
+	atV1 := []A2ATransport{{ProtocolBinding: "JSONRPC", PathPrefix: "/v1"}, {ProtocolBinding: "HTTP+JSON", PathPrefix: "/v1"}}
+
+	cases := []struct {
+		name       string
+		serviceURL string
+		deployed   A2AAgentDeploymentYAML
+		drifted    bool
+	}{
+		{"the same base path is not", goldenA2APlatformURL + "/v1", a2aDeployedAt(goldenA2APlatformURL, atV1), false},
+		{"no base path is not", goldenA2APlatformURL, a2aDeployedAt(goldenA2APlatformURL, a2aDefaultTransports()), false},
+		{"another base path is", goldenA2APlatformURL + "/v2", a2aDeployedAt(goldenA2APlatformURL, atV1), true},
+		{"a base path added is", goldenA2APlatformURL + "/v1",
+			a2aDeployedAt(goldenA2APlatformURL, a2aDefaultTransports()), true},
+		{"another host is", "http://elsewhere.dp-default:9099/v1", a2aDeployedAt(goldenA2APlatformURL, atV1), true},
+		{"an endpoint not ready is not", "", a2aDeployedAt(goldenA2APlatformURL, atV1), false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			reason, drifted, err := a2aDriftKind(t, tc.serviceURL, tc.deployed).Drifted(context.Background(), placement)
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.drifted, drifted)
+			if tc.drifted {
+				assert.Equal(t, "the agent's endpoint changed", reason)
+			}
+		})
+	}
 }

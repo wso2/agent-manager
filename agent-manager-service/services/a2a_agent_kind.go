@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -370,14 +371,20 @@ func (k *A2AAgentKind) Drifted(ctx context.Context, p models.Placement) (string,
 	if err != nil {
 		return "", false, err
 	}
-	deployed, err := deployedUpstream(ctx, k.deploymentRepo, p, func(y A2AAgentDeploymentYAML) string {
-		return y.Spec.Upstream.URL
+	deployed, err := deployedUpstream(ctx, k.deploymentRepo, p, func(y A2AAgentDeploymentYAML) a2aPublishedRoutes {
+		return a2aPublishedRoutes{upstreamURL: y.Spec.Upstream.URL, transports: y.Spec.A2A.OperationConfigs.Transports}
 	})
 	if err != nil {
 		return "", false, err
 	}
-	if rollout.ServiceURL != "" && rollout.ServiceURL != deployed {
-		return endpointChangedReason, true, nil
+	if rollout.ServiceURL != "" {
+		upstreamURL, transports, err := a2aPlatformRoutes(rollout.ServiceURL)
+		if err != nil {
+			return "", false, err
+		}
+		if upstreamURL != deployed.upstreamURL || !slices.Equal(transports, deployed.transports) {
+			return endpointChangedReason, true, nil
+		}
 	}
 	k.refetchCardOfNewRelease(ctx, exposure, rollout)
 	return "", false, nil
@@ -386,18 +393,25 @@ func (k *A2AAgentKind) Drifted(ctx context.Context, p models.Placement) (string,
 // endpointChangedReason is why a placement is re-rendered when its release binding serves another URL.
 const endpointChangedReason = "the agent's endpoint changed"
 
-// deployedUpstream is the upstream URL the placement's current deployment was rendered with, read from its YAML
-// as T; empty when nothing is deployed.
-func deployedUpstream[T any](
-	ctx context.Context, repo repositories.DeploymentRepository, p models.Placement, upstream func(T) string,
-) (string, error) {
+// a2aPublishedRoutes is the part of a deployed Agent its release binding's service URL decides.
+type a2aPublishedRoutes struct {
+	upstreamURL string
+	transports  []A2ATransport
+}
+
+// deployedUpstream is what upstream picks out of the placement's current deployment, read from its YAML as T;
+// R's zero value when nothing is deployed.
+func deployedUpstream[T any, R any](
+	ctx context.Context, repo repositories.DeploymentRepository, p models.Placement, upstream func(T) R,
+) (R, error) {
+	var none R
 	deployment, err := repo.GetPullable(ctx, p.OUID, p.ArtifactUUID, p.GatewayUUID.String())
 	if err != nil || deployment == nil {
-		return "", err
+		return none, err
 	}
 	var content T
 	if err := yaml.Unmarshal(deployment.Content, &content); err != nil {
-		return "", fmt.Errorf("failed to read the deployed agent's upstream: %w", err)
+		return none, fmt.Errorf("failed to read the deployed agent's upstream: %w", err)
 	}
 	return upstream(content), nil
 }
