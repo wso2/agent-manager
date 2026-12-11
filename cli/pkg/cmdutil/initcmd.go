@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strings"
 
 	"github.com/wso2/agent-manager/cli/pkg/apply/scaffold"
 	"github.com/wso2/agent-manager/cli/pkg/clierr"
@@ -102,6 +103,18 @@ func RunInit(io *iostreams.IOStreams, scope render.Scope, name, dir string, file
 	for _, n := range names {
 		fmt.Fprintf(io.Out, "  %s\n", filepath.Join(dir, n))
 	}
-	fmt.Fprintf(io.Out, "\nEdit the files, then check the plan with:\n  amctl apply -f %s --dry-run\n", dir)
+	fmt.Fprintf(io.Out, "\nEdit the files, then check the plan with:\n  amctl apply -f %s --dry-run\n", shellArg(dir))
 	return nil
+}
+
+// shellSafe matches an argument a POSIX shell passes through unchanged.
+var shellSafe = regexp.MustCompile(`^[A-Za-z0-9_./:@%+=,-]+$`)
+
+// shellArg returns s as one POSIX shell argument: unchanged when it needs no
+// quoting, else single-quoted, each embedded quote closed, escaped and reopened.
+func shellArg(s string) string {
+	if shellSafe.MatchString(s) {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }

@@ -17,8 +17,14 @@
 package cmdutil
 
 import (
+	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/wso2/agent-manager/cli/pkg/apply/scaffold"
+	"github.com/wso2/agent-manager/cli/pkg/iostreams"
+	"github.com/wso2/agent-manager/cli/pkg/render"
 )
 
 func TestInitNameRules(t *testing.T) {
@@ -43,6 +49,29 @@ func TestInitNameRules(t *testing.T) {
 			if err := c.fn("n", v); err == nil {
 				t.Errorf("%s: %q accepted", c.rule, v)
 			}
+		}
+	}
+}
+
+func TestRunInitQuotesTheDirInTheHintOnlyWhenNeeded(t *testing.T) {
+	for _, c := range []struct{ base, want string }{
+		{"plain-dir", "amctl apply -f %s --dry-run"},
+		{"my folder", "amctl apply -f '%s' --dry-run"},
+		{"it's", `amctl apply -f 'it'\''s' --dry-run`},
+	} {
+		ios, _, out, _ := iostreams.Test()
+		dir := filepath.Join(t.TempDir(), c.base)
+		if err := RunInit(ios, render.Scope{}, "x", dir, scaffold.McpServer("x")); err != nil {
+			t.Fatal(err)
+		}
+		want := c.want
+		if strings.Contains(want, "%s") {
+			want = fmt.Sprintf(want, dir)
+		} else {
+			want = strings.Replace(want, "'it", "'"+filepath.Dir(dir)+"/it", 1)
+		}
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("%s: output %q lacks %q", c.base, out.String(), want)
 		}
 	}
 }

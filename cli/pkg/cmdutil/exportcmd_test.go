@@ -154,3 +154,16 @@ func TestRunExport_ClientError(t *testing.T) {
 		t.Errorf("stderr = %q", errOut.String())
 	}
 }
+
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("no space left on device") }
+
+func TestRunExport_StdoutWriteErrorFails(t *testing.T) {
+	ios, _, _, errOut := iostreams.Test()
+	ios.Out = failingWriter{}
+	err := RunExport(context.Background(), ios, render.Scope{}, testClient(t), "LLM provider", "x", fetchOf(sampleResult, nil))
+	if err == nil || !strings.Contains(errOut.String(), "no space left on device") {
+		t.Fatalf("err = %v, stderr = %q", err, errOut.String())
+	}
+}

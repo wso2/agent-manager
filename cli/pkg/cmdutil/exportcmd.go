@@ -75,7 +75,10 @@ func RunExport(ctx context.Context, ios *iostreams.IOStreams, scope render.Scope
 	if err != nil {
 		return render.Error(ios, scope, clierr.Newf(clierr.Internal, "render documents: %v", err))
 	}
-	_, _ = ios.Out.Write(out)
+	// A full disk or a closed pipe must not look like a successful export.
+	if _, err := ios.Out.Write(out); err != nil {
+		return render.Error(ios, scope, clierr.Newf(clierr.Internal, "write documents: %v", err))
+	}
 	for _, w := range res.Warnings {
 		fmt.Fprintf(ios.ErrOut, "Warning: %s\n", w)
 	}
