@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/wso2/agent-manager/cli/pkg/apply"
 	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 	"github.com/wso2/agent-manager/cli/pkg/clierr"
 )
@@ -124,4 +125,37 @@ func is2xx(resp *http.Response) bool {
 // isNotFound reports whether resp is a 404.
 func isNotFound(resp *http.Response) bool {
 	return resp != nil && resp.StatusCode == http.StatusNotFound
+}
+
+// documentBody returns a copy of the document body with its placement written
+// into metadata.annotations: the project, and for agent-owned kinds the agent.
+// The project can come from --project rather than the file, and POST routes
+// carry no project query, so the body is the only place a create can learn it.
+// d.Body is left untouched.
+func documentBody(d apply.Doc) map[string]any {
+	out := make(map[string]any, len(d.Body)+1)
+	for k, v := range d.Body {
+		out[k] = v
+	}
+	meta := map[string]any{}
+	if m, ok := d.Body["metadata"].(map[string]any); ok {
+		for k, v := range m {
+			meta[k] = v
+		}
+	}
+	ann := map[string]any{}
+	if a, ok := meta["annotations"].(map[string]any); ok {
+		for k, v := range a {
+			ann[k] = v
+		}
+	}
+	if d.Project != "" {
+		ann[apply.AnnotationProject] = d.Project
+	}
+	if apply.AgentOwned(d.Kind) && d.Owner != "" {
+		ann[apply.AnnotationAgent] = d.Owner
+	}
+	meta["annotations"] = ann
+	out["metadata"] = meta
+	return out
 }

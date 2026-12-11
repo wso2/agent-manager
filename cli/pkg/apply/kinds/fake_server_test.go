@@ -18,6 +18,7 @@ package kinds
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -25,6 +26,7 @@ import (
 	"testing"
 
 	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
+	"github.com/wso2/agent-manager/cli/pkg/clierr"
 )
 
 // route is one stubbed response keyed by "METHOD /path".
@@ -87,3 +89,6 @@ func newServer(t *testing.T, routes map[string]route) (*amsvc.ClientWithResponse
 	}
 	return client, s
 }
+
+// asCLI unwraps err into a clierr.CLIError.
+func asCLI(err error, out *clierr.CLIError) bool { return errors.As(err, out) }

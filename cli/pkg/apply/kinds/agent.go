@@ -108,7 +108,7 @@ func (h *agentHandler) Plan(ctx context.Context, d apply.Doc, resend bool) (appl
 // Apply creates or updates the agent with the whole document.
 func (h *agentHandler) Apply(ctx context.Context, d apply.Doc, c apply.Change) (apply.Result, error) {
 	var doc amsvc.AgentDocument
-	if err := decodeInto(d.Body, &doc); err != nil {
+	if err := decodeInto(documentBody(d), &doc); err != nil {
 		return apply.Result{}, err
 	}
 	if c.Action == apply.Created {

@@ -22,7 +22,6 @@ import (
 	"testing"
 
 	"github.com/wso2/agent-manager/cli/pkg/apply"
-	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 	"github.com/wso2/agent-manager/cli/pkg/clierr"
 )
 
@@ -59,6 +58,12 @@ func TestAgentCreateWhenAbsent(t *testing.T) {
 	})
 	h := NewAgent(c)
 	d := agentDocFor(agentSpec(map[string]any{"team": "a"}))
+	// The file carries no annotations; only Doc.Project (from --project) is set.
+	d.Body = map[string]any{
+		"apiVersion": apply.APIVersion, "kind": "Agent",
+		"metadata": map[string]any{"name": "triage-bot"},
+		"spec":     agentSpec(map[string]any{"team": "a"}),
+	}
 	ch, err := h.Plan(context.Background(), d, false)
 	if err != nil || ch.Action != apply.Created {
 		t.Fatalf("plan = %+v, %v", ch, err)
@@ -68,6 +73,14 @@ func TestAgentCreateWhenAbsent(t *testing.T) {
 	}
 	if s.count("POST /agents") != 1 || posted["kind"] != "Agent" {
 		t.Fatalf("post count %d body %v", s.count("POST /agents"), posted)
+	}
+	meta, _ := posted["metadata"].(map[string]any)
+	ann, _ := meta["annotations"].(map[string]any)
+	if meta["name"] != "triage-bot" || ann[apply.AnnotationProject] != "triage" {
+		t.Fatalf("metadata = %v", meta)
+	}
+	if _, ok := d.Body["metadata"].(map[string]any)["annotations"]; ok {
+		t.Fatal("Doc.Body was mutated")
 	}
 }
 
@@ -99,7 +112,9 @@ func TestAgentUpdateLabels(t *testing.T) {
 	if _, err := h.Apply(context.Background(), d, ch); err != nil {
 		t.Fatal(err)
 	}
-	if put["kind"] != "Agent" {
+	spec, _ := put["spec"].(map[string]any)
+	labels, _ := spec["labels"].(map[string]any)
+	if put["kind"] != "Agent" || labels["team"] != "b" {
 		t.Fatalf("put body %v", put)
 	}
 }
@@ -140,5 +155,17 @@ func TestServerErr501(t *testing.T) {
 	if !asCLI(err, &ce) || ce.Code != clierr.FeatureUnavailable {
 		t.Fatalf("err = %v", err)
 	}
-	_ = amsvc.ErrorResponse{}
+}
+
+func TestAgentDeleteDryRun(t *testing.T) {
+	c, s := newServer(t, map[string]route{"GET /agents/triage-bot": {status: 200, body: agentDoc(agentSpec(nil))}})
+	act, err := NewAgent(c).Delete(context.Background(), agentDocFor(agentSpec(nil)), true)
+	if err != nil || act != apply.WouldDelete || s.count("DELETE /agents/triage-bot") != 0 {
+		t.Fatalf("delete = %v, %v", act, err)
+	}
+	c, _ = newServer(t, map[string]route{"GET /agents/triage-bot": {status: 404, body: map[string]any{"code": "NOT_FOUND", "message": "no"}}})
+	act, err = NewAgent(c).Delete(context.Background(), agentDocFor(agentSpec(nil)), true)
+	if err != nil || act != apply.Absent {
+		t.Fatalf("delete = %v, %v", act, err)
+	}
 }

@@ -18,14 +18,10 @@ package kinds
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	"github.com/wso2/agent-manager/cli/pkg/apply"
-	"github.com/wso2/agent-manager/cli/pkg/clierr"
 )
-
-func asCLI(err error, out *clierr.CLIError) bool { return errors.As(err, out) }
 
 func settingsDoc(spec map[string]any) apply.Doc {
 	return apply.Doc{Kind: apply.KindAgentGatewaySettings, Name: "triage-bot", Owner: "triage-bot", Project: "triage",
