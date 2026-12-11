@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -32,8 +32,8 @@ const OVERFLOW_CHIP_WIDTH_PX = 46;
 
 export const LabelChips = ({ labels, size = "small" }: LabelChipsProps) => {
   const entries = Object.entries(labels ?? {});
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const measureRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const containerRef = useRef<HTMLElement | null>(null);
+  const measureRefs = useRef<(HTMLElement | null)[]>([]);
   const [visibleCount, setVisibleCount] = useState(entries.length);
 
   useLayoutEffect(() => {
@@ -79,7 +79,9 @@ export const LabelChips = ({ labels, size = "small" }: LabelChipsProps) => {
   const hidden = entries.slice(visibleCount);
 
   return (
+    // Spans, not divs, so the chips can sit inside text such as a card's description.
     <Box
+      component="span"
       ref={containerRef}
       sx={{
         display: "flex",
@@ -97,6 +99,7 @@ export const LabelChips = ({ labels, size = "small" }: LabelChipsProps) => {
         on the visible line above.
       */}
       <Box
+        component="span"
         aria-hidden
         sx={{
           position: "absolute",
@@ -110,18 +113,21 @@ export const LabelChips = ({ labels, size = "small" }: LabelChipsProps) => {
       >
         {entries.map(([key, value], i) => (
           <Box
+            component="span"
             key={key}
-            ref={(el: HTMLDivElement | null) => {
+            sx={{ display: "inline-flex" }}
+            ref={(el: HTMLElement | null) => {
               measureRefs.current[i] = el;
             }}
           >
-            <Chip label={value ? `${key}: ${value}` : key} size={size} variant="outlined" />
+            <Chip component="span" label={value ? `${key}: ${value}` : key} size={size} variant="outlined" />
           </Box>
         ))}
       </Box>
 
       {visible.map(([key, value]) => (
         <Chip
+          component="span"
           key={key}
           label={value ? `${key}: ${value}` : key}
           size={size}
@@ -142,7 +148,7 @@ export const LabelChips = ({ labels, size = "small" }: LabelChipsProps) => {
           }
           placement="top"
         >
-          <Chip label={`+${hidden.length}`} size={size} variant="outlined" sx={{ flexShrink: 0 }} />
+          <Chip component="span" label={`+${hidden.length}`} size={size} variant="outlined" sx={{ flexShrink: 0 }} />
         </Tooltip>
       )}
     </Box>

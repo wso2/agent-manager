@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2025, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) (2025-2026), Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -21,16 +21,23 @@ import {
   Alert,
   Box,
   Button,
+  ListingCard,
   ListingTable,
   SearchBar,
   Skeleton,
   Stack,
   TablePagination,
+  ToggleButton,
+  ToggleButtonGroup,
+  Tooltip,
   Typography,
 } from "@wso2/oxygen-ui";
 import {
   Plus as Add,
+  Bot,
   Trash2 as DeleteOutlineOutlined,
+  LayoutGrid,
+  List as TableIcon,
   User,
 } from "@wso2/oxygen-ui-icons-react";
 import {
@@ -39,7 +46,13 @@ import {
   displayProvisionTypes,
   returnToState,
 } from "@agent-management-platform/views";
-import { generatePath, useLocation, useNavigate, useParams } from "react-router-dom";
+import {
+  generatePath,
+  useLocation,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
 import { absoluteRouteMap } from "@agent-management-platform/types";
 import { useFeatureAccess } from "@agent-management-platform/feature-management";
 import {
@@ -48,6 +61,8 @@ import {
   useListAgents,
 } from "@agent-management-platform/api-client";
 import {
+  AgentTypeChips,
+  LabelChips,
   ResourceListShell,
   formatRelativeTime,
   getErrorMessage,
@@ -58,6 +73,15 @@ import { AgentDeletionWarning } from "./AgentDeletionWarning";
 
 const projectRoutes = absoluteRouteMap.children.org.children.projects;
 const ROWS_PER_PAGE_OPTIONS = [5, 10, 25];
+const CARDS_PER_PAGE_OPTIONS = [12, 24, 48];
+
+/** How the list shows agents. Kept in the URL, so a link opens the same view. */
+export type AgentListView = "table" | "cards";
+const VIEW_PARAM = "view";
+
+// Fills the width with as many columns as fit, so the grid works both full width
+// (Agents page) and beside the project overview's side panel.
+const CARD_GRID_TEMPLATE = "repeat(auto-fill, minmax(280px, 1fr))";
 
 /** Timestamp swaps for the Delete button on hover/focus; touch shows both. */
 const ROW_HOVER_SX = {
@@ -82,7 +106,37 @@ function AgentListSkeleton() {
   );
 }
 
-/** The project's agents: search, refresh, and a table with a delete action. */
+interface ViewToggleProps {
+  value: AgentListView;
+  onChange: (value: AgentListView) => void;
+}
+
+function ViewToggle({ value, onChange }: ViewToggleProps) {
+  return (
+    <ToggleButtonGroup
+      exclusive
+      size="small"
+      value={value}
+      aria-label="View"
+      onChange={(_, next: AgentListView | null) => {
+        if (next !== null) onChange(next);
+      }}
+    >
+      <Tooltip title="Table">
+        <ToggleButton value="table" aria-label="Table view">
+          <TableIcon size={16} />
+        </ToggleButton>
+      </Tooltip>
+      <Tooltip title="Cards">
+        <ToggleButton value="cards" aria-label="Card view">
+          <LayoutGrid size={16} />
+        </ToggleButton>
+      </Tooltip>
+    </ToggleButtonGroup>
+  );
+}
+
+/** The project's agents: search, a table or card view, and a delete action. */
 export interface AgentListProps {
   /** Shows "New agent" beside the search, for pages without a header action. */
   showCreateAction?: boolean;
@@ -92,6 +146,24 @@ export const AgentList: React.FC<AgentListProps> = ({ showCreateAction = false }
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(ROWS_PER_PAGE_OPTIONS[0]);
+  const [cardsPerPage, setCardsPerPage] = useState(CARDS_PER_PAGE_OPTIONS[0]);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const view: AgentListView = searchParams.get(VIEW_PARAM) === "cards" ? "cards" : "table";
+  const pageSize = view === "cards" ? cardsPerPage : rowsPerPage;
+  const pageSizeOptions = view === "cards" ? CARDS_PER_PAGE_OPTIONS : ROWS_PER_PAGE_OPTIONS;
+  // Replace, not push: switching views shouldn't fill the back button's history.
+  const setView = (next: AgentListView) => {
+    setSearchParams(
+      (current) => {
+        const params = new URLSearchParams(current);
+        if (next === "table") params.delete(VIEW_PARAM);
+        else params.set(VIEW_PARAM, next);
+        return params;
+      },
+      { replace: true },
+    );
+    setPage(0);
+  };
 
   const { orgId = "", projectId = "" } = useParams<{
     orgId: string;
@@ -145,14 +217,23 @@ export const AgentList: React.FC<AgentListProps> = ({ showCreateAction = false }
 
   // Deleting rows can leave the current page past the end; step back to the last page.
   useEffect(() => {
-    const lastPage = Math.max(0, Math.ceil(filteredAgents.length / rowsPerPage) - 1);
+    const lastPage = Math.max(0, Math.ceil(filteredAgents.length / pageSize) - 1);
     if (page > lastPage) setPage(lastPage);
-  }, [filteredAgents.length, rowsPerPage, page]);
+  }, [filteredAgents.length, pageSize, page]);
 
   const paginatedAgents = useMemo(
-    () => filteredAgents.slice(page * rowsPerPage, (page + 1) * rowsPerPage),
-    [filteredAgents, page, rowsPerPage],
+    () => filteredAgents.slice(page * pageSize, (page + 1) * pageSize),
+    [filteredAgents, page, pageSize],
   );
+
+  const openAgent = (agent: { name: string; projectName: string }) =>
+    navigate(
+      generatePath(projectRoutes.children.agents.path, {
+        orgId,
+        projectId: agent.projectName,
+        agentId: agent.name,
+      }),
+    );
 
   const confirmDelete = (agentName: string, displayName: string) =>
     addConfirmation({
@@ -197,6 +278,7 @@ export const AgentList: React.FC<AgentListProps> = ({ showCreateAction = false }
               disabled={!data?.agents?.length}
             />
             <Box flexGrow={1} />
+            <ViewToggle value={view} onChange={setView} />
             {showCreateAction && canCreate && (
               <Button
                 variant="contained"
@@ -228,12 +310,64 @@ export const AgentList: React.FC<AgentListProps> = ({ showCreateAction = false }
           description: "No agents match your search criteria. Try adjusting your search.",
         }}
       >
-        <Box sx={{ minWidth: 600 }}>
+        {view === "cards" ? (
+          <Box sx={{ display: "grid", gridTemplateColumns: CARD_GRID_TEMPLATE, gap: 2 }}>
+            {paginatedAgents.map((agent) => (
+              <ListingCard
+                key={agent.name}
+                title={agent.displayName}
+                description={
+                  // One row: the agent's type, then as many labels as fit and a "+N".
+                  <Box
+                    component="span"
+                    sx={{ display: "flex", alignItems: "center", gap: 0.5, minWidth: 0 }}
+                  >
+                    <AgentTypeChips
+                      provisioning={agent.provisioning}
+                      agentType={agent.agentType}
+                      kindName={agent.kindName}
+                      kindDisplayName={
+                        agent.kindName ? kindDisplayNameMap[agent.kindName] : undefined
+                      }
+                    />
+                    <LabelChips labels={agent.labels} />
+                  </Box>
+                }
+                icon={<Bot size={20} />}
+                updatedLabel="Created"
+                updatedTime={formatRelativeTime(agent.createdAt, { fallback: "-" })}
+                updatedDateTime={agent.createdAt}
+                onClick={() => openAgent(agent)}
+                actions={
+                  canDelete ? (
+                    <Button
+                      variant="outlined"
+                      color="error"
+                      size="small"
+                      startIcon={<DeleteOutlineOutlined size={14} />}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        confirmDelete(agent.name, agent.displayName);
+                      }}
+                    >
+                      Delete
+                    </Button>
+                  ) : undefined
+                }
+              />
+            ))}
+          </Box>
+        ) : (
+        // The table keeps its columns readable and scrolls sideways on narrow screens.
+        <Box sx={{ overflowX: "auto" }}>
+        <Box sx={{ minWidth: 760 }}>
           <ListingTable variant="card">
             <ListingTable.Head>
               <ListingTable.Row>
                 <ListingTable.Cell>Name</ListingTable.Cell>
-                <ListingTable.Cell>Type</ListingTable.Cell>
+                <ListingTable.Cell>Runtime</ListingTable.Cell>
+                <ListingTable.Cell>Interface</ListingTable.Cell>
+                <ListingTable.Cell>Labels</ListingTable.Cell>
                 <ListingTable.Cell align="right">Created</ListingTable.Cell>
               </ListingTable.Row>
             </ListingTable.Head>
@@ -245,15 +379,7 @@ export const AgentList: React.FC<AgentListProps> = ({ showCreateAction = false }
                   hover
                   clickable
                   sx={canDelete ? ROW_HOVER_SX : undefined}
-                  onClick={() =>
-                    navigate(
-                      generatePath(projectRoutes.children.agents.path, {
-                        orgId,
-                        projectId: agent.projectName,
-                        agentId: agent.name,
-                      }),
-                    )
-                  }
+                  onClick={() => openAgent(agent)}
                 >
                   <ListingTable.Cell>
                     <Stack direction="row" alignItems="center" spacing={2} sx={{ minWidth: 0 }}>
@@ -271,18 +397,36 @@ export const AgentList: React.FC<AgentListProps> = ({ showCreateAction = false }
                   </ListingTable.Cell>
                   <ListingTable.Cell>
                     <Typography variant="body2" noWrap>
-                      {[
-                        displayProvisionTypes(agent.provisioning?.type),
-                        displayAgentSubType(agent.agentType?.subType),
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
+                      {displayProvisionTypes(agent.provisioning?.type)}
                     </Typography>
                     {agent.kindName && (
                       <Typography variant="caption" color="text.secondary" noWrap>
                         Kind: {kindDisplayNameMap[agent.kindName] ?? agent.kindName}
                       </Typography>
                     )}
+                  </ListingTable.Cell>
+                  <ListingTable.Cell>
+                    {displayAgentSubType(agent.agentType?.subType) ? (
+                      <Typography variant="body2" noWrap>
+                        {displayAgentSubType(agent.agentType?.subType)}
+                      </Typography>
+                    ) : (
+                      <Typography variant="body2" color="text.secondary">
+                        -
+                      </Typography>
+                    )}
+                  </ListingTable.Cell>
+                  <ListingTable.Cell>
+                    {/* A fixed width, so LabelChips can measure how many chips fit. */}
+                    <Box sx={{ display: "flex", width: { xs: 160, md: 240 } }}>
+                      {Object.keys(agent.labels ?? {}).length ? (
+                        <LabelChips labels={agent.labels} />
+                      ) : (
+                        <Typography variant="body2" color="text.secondary">
+                          -
+                        </Typography>
+                      )}
+                    </Box>
                   </ListingTable.Cell>
                   <ListingTable.Cell align="right">
                     <Stack
@@ -297,7 +441,7 @@ export const AgentList: React.FC<AgentListProps> = ({ showCreateAction = false }
                         color="text.secondary"
                         noWrap
                       >
-                        {formatRelativeTime(agent.createdAt, { fallback: "—" })}
+                        {formatRelativeTime(agent.createdAt, { fallback: "-" })}
                       </Typography>
                       {canDelete && (
                         <Box className="agent-actions">
@@ -321,21 +465,26 @@ export const AgentList: React.FC<AgentListProps> = ({ showCreateAction = false }
               ))}
             </ListingTable.Body>
           </ListingTable>
-          {filteredAgents.length > ROWS_PER_PAGE_OPTIONS[0] && (
-            <TablePagination
-              rowsPerPageOptions={ROWS_PER_PAGE_OPTIONS}
-              component="div"
-              count={filteredAgents.length}
-              rowsPerPage={rowsPerPage}
-              page={page}
-              onPageChange={(_, newPage) => setPage(newPage)}
-              onRowsPerPageChange={(e) => {
-                setRowsPerPage(parseInt(e.target.value, 10));
-                setPage(0);
-              }}
-            />
-          )}
         </Box>
+        </Box>
+        )}
+        {filteredAgents.length > pageSizeOptions[0] && (
+          <TablePagination
+            rowsPerPageOptions={pageSizeOptions}
+            labelRowsPerPage={view === "cards" ? "Cards per page:" : "Rows per page:"}
+            component="div"
+            count={filteredAgents.length}
+            rowsPerPage={pageSize}
+            page={page}
+            onPageChange={(_, newPage) => setPage(newPage)}
+            onRowsPerPageChange={(e) => {
+              const size = parseInt(e.target.value, 10);
+              if (view === "cards") setCardsPerPage(size);
+              else setRowsPerPage(size);
+              setPage(0);
+            }}
+          />
+        )}
       </ResourceListShell>
       )}
     </Stack>
