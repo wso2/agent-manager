@@ -155,7 +155,8 @@ func TestLlmProviderExport(t *testing.T) {
 		providerKey: {status: 200, body: providerServerDoc(redacted)},
 		gwcfgKey:    {status: 200, body: gatewayConfigServer()},
 	})
-	docs, err := LlmProvider(context.Background(), c, "openai-main")
+	res, err := LlmProvider(context.Background(), c, "openai-main")
+	docs := res.Docs
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +184,8 @@ func TestLlmProviderExportWithoutGatewayConfig(t *testing.T) {
 		providerKey: {status: 200, body: providerServerDoc(redacted)},
 		gwcfgKey:    {status: 404, body: nf()},
 	})
-	docs, err := LlmProvider(context.Background(), c, "openai-main")
+	res, err := LlmProvider(context.Background(), c, "openai-main")
+	docs := res.Docs
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +199,8 @@ func TestLlmProviderRoundTrip(t *testing.T) {
 		providerKey: {status: 200, body: providerServerDoc(redacted)},
 		gwcfgKey:    {status: 200, body: gatewayConfigServer()},
 	})
-	docs, err := LlmProvider(context.Background(), c, "openai-main")
+	res, err := LlmProvider(context.Background(), c, "openai-main")
+	docs := res.Docs
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +216,7 @@ func TestLlmProviderErrors(t *testing.T) {
 		code   string
 	}{
 		{"provider missing", map[string]route{providerKey: {status: 404, body: nf()}}, "NOT_FOUND"},
-		{"gateway disabled", map[string]route{providerKey: {status: 200, body: providerServerDoc(redacted)}, gwcfgKey: {status: 501, body: map[string]any{"code": "MODULE_DISABLED", "message": "off"}}}, clierr.FeatureUnavailable},
+		{"provider itself disabled", map[string]route{providerKey: {status: 501, body: map[string]any{"code": "MODULE_DISABLED", "message": "off"}}}, clierr.FeatureUnavailable},
 		{"gateway config fails", map[string]route{providerKey: {status: 200, body: providerServerDoc(redacted)}, gwcfgKey: {status: 500, body: map[string]any{"code": "BOOM", "message": "x"}}}, "BOOM"},
 	}
 	for _, tc := range cases {
@@ -234,7 +237,8 @@ const mcpServerKey = "GET /mcp-servers/github-server"
 
 func TestMcpServerExport(t *testing.T) {
 	c, _ := newFake(t, map[string]route{mcpServerKey: {status: 200, body: mcpServerServerDoc(redacted)}})
-	docs, err := McpServer(context.Background(), c, "github-server")
+	res, err := McpServer(context.Background(), c, "github-server")
+	docs := res.Docs
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -255,7 +259,8 @@ func TestMcpServerExport(t *testing.T) {
 
 func TestMcpServerRoundTrip(t *testing.T) {
 	c, _ := newFake(t, map[string]route{mcpServerKey: {status: 200, body: mcpServerServerDoc(redacted)}})
-	docs, err := McpServer(context.Background(), c, "github-server")
+	res, err := McpServer(context.Background(), c, "github-server")
+	docs := res.Docs
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -274,7 +279,8 @@ func TestMcpProxyExportWithScopes(t *testing.T) {
 		mcpProxyKey: {status: 200, body: mcpProxyServerDoc()},
 		scopesKey:   {status: 200, body: scopeList(scopeServerDoc("write", "push"), scopeServerDoc("read", "search", "list"))},
 	})
-	docs, err := McpProxy(context.Background(), c, "github-mcp")
+	res, err := McpProxy(context.Background(), c, "github-mcp")
+	docs := res.Docs
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -308,7 +314,8 @@ func TestMcpProxyExportNoScopes(t *testing.T) {
 		mcpProxyKey: {status: 200, body: mcpProxyServerDoc()},
 		scopesKey:   {status: 200, body: scopeList()},
 	})
-	docs, err := McpProxy(context.Background(), c, "github-mcp")
+	res, err := McpProxy(context.Background(), c, "github-mcp")
+	docs := res.Docs
 	if err != nil || len(docs) != 1 {
 		t.Fatalf("docs = %v, err = %v", docs, err)
 	}
@@ -319,7 +326,8 @@ func TestMcpProxyRoundTrip(t *testing.T) {
 		mcpProxyKey: {status: 200, body: mcpProxyServerDoc()},
 		scopesKey:   {status: 200, body: scopeList(scopeServerDoc("write", "push"), scopeServerDoc("read", "search", "list"))},
 	})
-	docs, err := McpProxy(context.Background(), c, "github-mcp")
+	res, err := McpProxy(context.Background(), c, "github-mcp")
+	docs := res.Docs
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -361,7 +369,7 @@ func TestExportNeverPrintsSecrets(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		out := toYAML(t, append(p, m...))
+		out := toYAML(t, append(p.Docs, m.Docs...))
 		for _, bad := range []string{"REDACTED", "sk-live-very-secret"} {
 			if strings.Contains(out, bad) {
 				t.Errorf("value %q: output contains %q:\n%s", value, bad, out)
@@ -394,5 +402,234 @@ func TestDocumentKeepsOtherAnnotations(t *testing.T) {
 	}
 	if _, has := sub(t, d, "metadata")["uid"]; has {
 		t.Error("uid not dropped")
+	}
+}
+
+// ---- policy params ----
+
+func guardrailPolicies() []any {
+	return []any{map[string]any{
+		"name": "semantic-guardrail", "version": "v1",
+		"paths": []any{map[string]any{
+			"path": "/*", "methods": []any{"POST"},
+			"params": map[string]any{
+				"apiKey":       "sk-real",
+				"apiKeyHeader": "X-Guard-Key", // names the header, not a secret
+				"header":       "Authorization",
+				"jsonPath":     "$.messages",
+				"threshold":    0.5,
+				"nested":       map[string]any{"clientSecret": "s3cr3t", "label": "x"},
+			},
+		}},
+	}}
+}
+
+func TestPolicySecretsBecomePlaceholders(t *testing.T) {
+	c, _ := newFake(t, map[string]route{
+		providerKey: {status: 200, body: providerServerDoc(redacted)},
+		gwcfgKey:    {status: 200, body: map[string]any{"context": "/openai", "policies": guardrailPolicies()}},
+	})
+	res, err := LlmProvider(context.Background(), c, "openai-main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := toYAML(t, res.Docs)
+	for _, bad := range []string{"sk-real", "s3cr3t"} {
+		if strings.Contains(out, bad) {
+			t.Errorf("output contains %q:\n%s", bad, out)
+		}
+	}
+	params := sub(t, res.Docs[0], "spec", "gatewayConfig")["policies"].([]any)[0].(map[string]any)["paths"].([]any)[0].(map[string]any)["params"].(map[string]any)
+	want := map[string]any{
+		"apiKey":       "${env:CHOREO_AM_OPENAI_MAIN_SEMANTIC_GUARDRAIL_APIKEY}",
+		"apiKeyHeader": "X-Guard-Key",
+		"header":       "Authorization",
+		"jsonPath":     "$.messages",
+		"threshold":    0.5,
+		"nested":       map[string]any{"clientSecret": "${env:CHOREO_AM_OPENAI_MAIN_SEMANTIC_GUARDRAIL_CLIENTSECRET}", "label": "x"},
+	}
+	if !reflect.DeepEqual(params, want) {
+		t.Errorf("params = %v\nwant %v", params, want)
+	}
+	wantNames := []string{
+		"CHOREO_AM_OPENAI_MAIN_API_KEY", "CHOREO_AM_OPENAI_MAIN_SANDBOX_API_KEY",
+		"CHOREO_AM_OPENAI_MAIN_SEMANTIC_GUARDRAIL_APIKEY", "CHOREO_AM_OPENAI_MAIN_SEMANTIC_GUARDRAIL_CLIENTSECRET",
+	}
+	if !reflect.DeepEqual(res.Placeholders, wantNames) {
+		t.Errorf("placeholders = %v, want %v", res.Placeholders, wantNames)
+	}
+	// Setting each variable to the value the server holds plans unchanged.
+	orig := map[string]string{
+		"CHOREO_AM_OPENAI_MAIN_SEMANTIC_GUARDRAIL_APIKEY":       "sk-real",
+		"CHOREO_AM_OPENAI_MAIN_SEMANTIC_GUARDRAIL_CLIENTSECRET": "s3cr3t",
+	}
+	planAllEnv(t, c, res.Docs, func(n string) (string, bool) {
+		if v, ok := orig[n]; ok {
+			return v, true
+		}
+		return "any", true
+	})
+}
+
+func TestSecretParamNames(t *testing.T) {
+	yes := []string{"apiKey", "api_key", "token", "accessToken", "password", "clientSecret", "credentials", "authKey"}
+	no := []string{"jsonPath", "header", "apiKeyHeader", "tokenHeader", "name", "keyName", "keywords", "threshold", "path", "tokenPrefix"}
+	for _, n := range yes {
+		if !secretParam(n) {
+			t.Errorf("%q should be treated as a secret", n)
+		}
+	}
+	for _, n := range no {
+		if secretParam(n) {
+			t.Errorf("%q should not be treated as a secret", n)
+		}
+	}
+}
+
+func TestPolicySecretNamesStayDistinct(t *testing.T) {
+	pol := []any{map[string]any{"name": "g", "version": "v1", "paths": []any{
+		map[string]any{"path": "/a", "methods": []any{"POST"}, "params": map[string]any{"apiKey": "one"}},
+		map[string]any{"path": "/b", "methods": []any{"POST"}, "params": map[string]any{"apiKey": "two"}},
+	}}}
+	c, _ := newFake(t, map[string]route{
+		providerKey: {status: 200, body: providerServerDoc(redacted)},
+		gwcfgKey:    {status: 200, body: map[string]any{"policies": pol}},
+	})
+	res, err := LlmProvider(context.Background(), c, "openai-main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := toYAML(t, res.Docs)
+	if !strings.Contains(out, "OPENAI_MAIN_G_APIKEY}") || !strings.Contains(out, "OPENAI_MAIN_G_APIKEY_2}") {
+		t.Errorf("two same-named params must get two variables:\n%s", out)
+	}
+}
+
+// ---- disabled AI Gateway ----
+
+var moduleOff = route{status: 501, body: map[string]any{"code": "MODULE_DISABLED", "message": "off"}}
+
+func TestLlmProviderGatewayDisabledWarns(t *testing.T) {
+	c, _ := newFake(t, map[string]route{
+		providerKey: {status: 200, body: providerServerDoc(redacted)},
+		gwcfgKey:    moduleOff,
+	})
+	res, err := LlmProvider(context.Background(), c, "openai-main")
+	if err != nil || len(res.Docs) != 1 {
+		t.Fatalf("res = %+v, err = %v", res, err)
+	}
+	if _, has := sub(t, res.Docs[0], "spec")["gatewayConfig"]; has {
+		t.Error("gatewayConfig exported for a disabled module")
+	}
+	if !reflect.DeepEqual(res.Warnings, []string{"AI Gateway is disabled; gateway config were not exported"}) {
+		t.Errorf("warnings = %v", res.Warnings)
+	}
+	planAll(t, c, res.Docs[:1]) // a file without the part still plans unchanged
+}
+
+func TestAgentGatewayDisabledWarnsForEveryPart(t *testing.T) {
+	r := fullAgentRoutes()
+	for _, k := range []string{settingsKey, modelsKey, mcpsKey, cardKey} {
+		r[k] = moduleOff
+	}
+	c, _ := newFake(t, r)
+	res, err := Agent(context.Background(), c, "triage", "triage-bot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := sub(t, res.Docs[0], "spec")
+	for _, k := range []string{"settings", "modelConfigs", "mcpConfigs", "a2a"} {
+		if _, has := spec[k]; has {
+			t.Errorf("spec.%s exported for a disabled module", k)
+		}
+	}
+	want := []string{"AI Gateway is disabled; settings, model configs, MCP configs, A2A settings were not exported"}
+	if !reflect.DeepEqual(res.Warnings, want) {
+		t.Errorf("warnings = %v", res.Warnings)
+	}
+}
+
+func TestAgentProxyDisabledOmitsWholeA2A(t *testing.T) {
+	r := fullAgentRoutes()
+	r[a2aProxyKey] = moduleOff
+	c, _ := newFake(t, r)
+	res, err := Agent(context.Background(), c, "triage", "triage-bot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A card URL alone would make apply remove the proxy it cannot see.
+	if _, has := sub(t, res.Docs[0], "spec")["a2a"]; has {
+		t.Error("a2a exported although its proxy could not be read")
+	}
+	if len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0], "A2A settings") {
+		t.Errorf("warnings = %v", res.Warnings)
+	}
+}
+
+// ---- model config policy secrets ----
+
+func TestModelConfigPolicySecrets(t *testing.T) {
+	cfg := modelCfg("fast", uid1, "openai-main")
+	cfg["spec"].(map[string]any)["configuration"] = map[string]any{"policies": guardrailPolicies()}
+	r := bareAgentRoutes()
+	r[modelsKey] = route{status: 200, body: listOf(cfg)}
+	c, _ := newFake(t, r)
+	res, err := Agent(context.Background(), c, "triage", "triage-bot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := toYAML(t, res.Docs)
+	if strings.Contains(out, "sk-real") || strings.Contains(out, "s3cr3t") {
+		t.Errorf("secret printed:\n%s", out)
+	}
+	if !strings.Contains(out, "${env:CHOREO_AM_TRIAGE_BOT_FAST_SEMANTIC_GUARDRAIL_APIKEY}") {
+		t.Errorf("placeholder missing:\n%s", out)
+	}
+	if len(res.Placeholders) != 2 || res.Placeholders[0] != "CHOREO_AM_TRIAGE_BOT_FAST_SEMANTIC_GUARDRAIL_APIKEY" {
+		t.Errorf("placeholders = %v", res.Placeholders)
+	}
+	planAllEnv(t, c, res.Docs, func(n string) (string, bool) {
+		switch {
+		case strings.HasSuffix(n, "_APIKEY"):
+			return "sk-real", true
+		case strings.HasSuffix(n, "_CLIENTSECRET"):
+			return "s3cr3t", true
+		}
+		return "any", true
+	})
+}
+
+// ---- auth without a value, project proxies ----
+
+func TestAuthTypeWithoutValueGetsPlaceholder(t *testing.T) {
+	d := providerServerDoc(redacted)
+	up := d["spec"].(map[string]any)["upstream"].(map[string]any)
+	delete(up["main"].(map[string]any)["auth"].(map[string]any), "value")
+	up["sandbox"].(map[string]any)["auth"] = map[string]any{"type": "none"}
+	c, _ := newFake(t, map[string]route{providerKey: {status: 200, body: d}, gwcfgKey: {status: 404, body: nf()}})
+	res, err := LlmProvider(context.Background(), c, "openai-main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := sub(t, res.Docs[0], "spec", "upstream")
+	if sub(t, u, "main", "auth")["value"] != "${env:CHOREO_AM_OPENAI_MAIN_API_KEY}" {
+		t.Errorf("main auth = %v", sub(t, u, "main", "auth"))
+	}
+	if _, has := sub(t, u, "sandbox", "auth")["value"]; has {
+		t.Errorf("auth type none got a value: %v", sub(t, u, "sandbox", "auth"))
+	}
+	if !reflect.DeepEqual(res.Placeholders, []string{"CHOREO_AM_OPENAI_MAIN_API_KEY"}) {
+		t.Errorf("placeholders = %v", res.Placeholders)
+	}
+}
+
+func TestProjectMcpProxyRefused(t *testing.T) {
+	d := mcpProxyServerDoc()
+	d["spec"].(map[string]any)["projectName"] = "triage"
+	c, _ := newFake(t, map[string]route{mcpProxyKey: {status: 200, body: d}})
+	_, err := McpProxy(context.Background(), c, "github-mcp")
+	var ce clierr.CLIError
+	if !errors.As(err, &ce) || ce.Code != clierr.Validation || !strings.Contains(ce.Message, "github-mcp is a project MCP proxy owned by the platform") {
+		t.Fatalf("err = %v", err)
 	}
 }

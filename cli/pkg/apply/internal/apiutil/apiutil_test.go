@@ -61,6 +61,9 @@ func TestFirstErrAndStatusHelpers(t *testing.T) {
 	if !IsNotFound(&http.Response{StatusCode: 404}) || IsNotFound(nil) {
 		t.Error("IsNotFound")
 	}
+	if !IsNotImplemented(&http.Response{StatusCode: 501}) || IsNotImplemented(&http.Response{StatusCode: 500}) || IsNotImplemented(nil) {
+		t.Error("IsNotImplemented")
+	}
 }
 
 func TestToMapAndDecodeInto(t *testing.T) {

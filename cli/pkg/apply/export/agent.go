@@ -33,75 +33,114 @@ const configPageSize = 100
 // modelConfigs or mcpConfigs list would delete every config when applied back.
 // The Agent document carries the project annotation, since apply needs it to
 // address the agent.
-func Agent(ctx context.Context, c *amsvc.ClientWithResponses, project, name string) ([]Doc, error) {
+func Agent(ctx context.Context, c *amsvc.ClientWithResponses, project, name string) (Result, error) {
 	resp, err := c.GetAgentWithResponse(ctx, name, &amsvc.GetAgentParams{Project: project})
 	if err != nil {
-		return nil, err
+		return Result{}, err
 	}
 	if resp.JSON200 == nil {
-		return nil, apiutil.ServerErr(resp.HTTPResponse, apiutil.FirstErr(resp.JSON404, resp.JSON500))
+		return Result{}, apiutil.ServerErr(resp.HTTPResponse, apiutil.FirstErr(resp.JSON404, resp.JSON500))
 	}
 	doc, err := document(resp.JSON200, project)
 	if err != nil {
-		return nil, err
+		return Result{}, err
 	}
 	spec := specOf(doc)
+	col := newCollector()
+	// A 501 means the AI Gateway module is off: that part is left out and
+	// named in one warning. Every part is checked so the warning is complete.
+	var disabled []string
 
-	settings, err := agentSettings(ctx, c, project, name)
+	settings, off, err := agentSettings(ctx, c, project, name)
 	if err != nil {
-		return nil, err
+		return Result{}, err
+	}
+	if off {
+		disabled = append(disabled, "settings")
 	}
 	if len(settings) > 0 {
 		spec["settings"] = settings
 	}
-	models, err := modelConfigs(ctx, c, project, name)
+	models, off, err := modelConfigs(ctx, c, project, name)
 	if err != nil {
-		return nil, err
+		return Result{}, err
 	}
+	if off {
+		disabled = append(disabled, "model configs")
+	}
+	scrubConfigs(models, name, col)
 	if len(models) > 0 {
 		spec["modelConfigs"] = models
 	}
-	mcps, err := mcpConfigs(ctx, c, project, name)
+	mcps, off, err := mcpConfigs(ctx, c, project, name)
 	if err != nil {
-		return nil, err
+		return Result{}, err
 	}
+	if off {
+		disabled = append(disabled, "MCP configs")
+	}
+	scrubConfigs(mcps, name, col)
 	if len(mcps) > 0 {
 		spec["mcpConfigs"] = mcps
 	}
-	a2a, err := agentA2A(ctx, c, project, name)
+	a2a, off, err := agentA2A(ctx, c, project, name)
 	if err != nil {
-		return nil, err
+		return Result{}, err
+	}
+	if off {
+		disabled = append(disabled, "A2A settings")
 	}
 	if a2a != nil {
 		spec["a2a"] = a2a
 	}
-	return []Doc{doc}, nil
+	res := Result{Docs: []Doc{doc}, Placeholders: col.sorted()}
+	if len(disabled) > 0 {
+		res.Warnings = []string{disabledWarning(disabled)}
+	}
+	return res, nil
+}
+
+// scrubConfigs replaces credential-looking policy params in each config's
+// spec.configuration.policies; the owner of the variable is agent plus config.
+func scrubConfigs(list []any, agent string, c *collector) {
+	for _, e := range list {
+		em, _ := e.(map[string]any)
+		meta, _ := em["metadata"].(map[string]any)
+		cname, _ := meta["name"].(string)
+		spec, _ := em["spec"].(map[string]any)
+		cfg, _ := spec["configuration"].(map[string]any)
+		scrubPolicies(cfg["policies"], agent+"_"+cname, c, map[string]bool{})
+	}
 }
 
 // agentSettings reads the agent's gateway settings in the shape the deploy
 // settings request takes: the read response also names the agent, project and
 // environment, which are not settings and which apply would not send. An agent
 // with no configuration (404) has no settings.
-func agentSettings(ctx context.Context, c *amsvc.ClientWithResponses, project, name string) (map[string]any, error) {
+func agentSettings(ctx context.Context, c *amsvc.ClientWithResponses, project, name string) (map[string]any, bool, error) {
 	resp, err := c.GetAgentConfigurationsWithResponse(ctx, name, &amsvc.GetAgentConfigurationsParams{Project: project})
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if apiutil.IsNotFound(resp.HTTPResponse) {
-		return nil, nil
+		return nil, false, nil
+	}
+	if apiutil.IsNotImplemented(resp.HTTPResponse) {
+		return nil, true, nil
 	}
 	if resp.JSON200 == nil {
-		return nil, apiutil.ServerErr(resp.HTTPResponse, apiutil.FirstErr(resp.JSON404, resp.JSON500))
+		return nil, false, apiutil.ServerErr(resp.HTTPResponse, apiutil.FirstErr(resp.JSON404, resp.JSON500))
 	}
 	read, err := apiutil.ToMap(resp.JSON200)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	var req amsvc.UpdateAgentDeploySettingsRequest
 	if err := apiutil.DecodeInto(read, &req); err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	return apiutil.ToMap(req)
+	m, err := apiutil.ToMap(req)
+	return m, false, err
 }
 
 // configEntry is one item of spec.modelConfigs or spec.mcpConfigs: the name
@@ -114,83 +153,98 @@ func configEntry(name string, spec any) (map[string]any, error) {
 	return map[string]any{"metadata": map[string]any{"name": name}, "spec": s}, nil
 }
 
-func modelConfigs(ctx context.Context, c *amsvc.ClientWithResponses, project, name string) ([]any, error) {
+func modelConfigs(ctx context.Context, c *amsvc.ClientWithResponses, project, name string) ([]any, bool, error) {
 	var out []any
 	for offset := 0; ; offset += configPageSize {
 		limit, off := configPageSize, offset
 		resp, err := c.ListAgentModelConfigsWithResponse(ctx, name, &amsvc.ListAgentModelConfigsParams{Project: project, Limit: &limit, Offset: &off})
 		if err != nil {
-			return nil, err
+			return nil, false, err
+		}
+		if apiutil.IsNotImplemented(resp.HTTPResponse) {
+			return nil, true, nil
 		}
 		if resp.JSON200 == nil {
-			return nil, apiutil.ServerErr(resp.HTTPResponse, apiutil.FirstErr(resp.JSON500))
+			return nil, false, apiutil.ServerErr(resp.HTTPResponse, apiutil.FirstErr(resp.JSON500))
 		}
 		for _, d := range resp.JSON200.List {
 			e, err := configEntry(d.Metadata.Name, d.Spec)
 			if err != nil {
-				return nil, err
+				return nil, false, err
 			}
 			out = append(out, e)
 		}
 		if len(resp.JSON200.List) < configPageSize {
-			return out, nil
+			return out, false, nil
 		}
 	}
 }
 
-func mcpConfigs(ctx context.Context, c *amsvc.ClientWithResponses, project, name string) ([]any, error) {
+func mcpConfigs(ctx context.Context, c *amsvc.ClientWithResponses, project, name string) ([]any, bool, error) {
 	var out []any
 	for offset := 0; ; offset += configPageSize {
 		limit, off := configPageSize, offset
 		resp, err := c.ListAgentMCPConfigsWithResponse(ctx, name, &amsvc.ListAgentMCPConfigsParams{Project: project, Limit: &limit, Offset: &off})
 		if err != nil {
-			return nil, err
+			return nil, false, err
+		}
+		if apiutil.IsNotImplemented(resp.HTTPResponse) {
+			return nil, true, nil
 		}
 		if resp.JSON200 == nil {
-			return nil, apiutil.ServerErr(resp.HTTPResponse, apiutil.FirstErr(resp.JSON500))
+			return nil, false, apiutil.ServerErr(resp.HTTPResponse, apiutil.FirstErr(resp.JSON500))
 		}
 		for _, d := range resp.JSON200.List {
 			e, err := configEntry(d.Metadata.Name, d.Spec)
 			if err != nil {
-				return nil, err
+				return nil, false, err
 			}
 			out = append(out, e)
 		}
 		if len(resp.JSON200.List) < configPageSize {
-			return out, nil
+			return out, false, nil
 		}
 	}
 }
 
-// agentA2A returns the agent's spec.a2a, or nil when it has none. Only an
-// external card source is a setting: a platform card is fetched through the
-// gateway and nothing in a file would reproduce it. The proxy block names the
-// upstream auth header and never a value, because the server returns none and
-// apply keeps the stored secret when the header is unchanged.
-func agentA2A(ctx context.Context, c *amsvc.ClientWithResponses, project, name string) (map[string]any, error) {
+// agentA2A returns the agent's spec.a2a, or nil when it has none; the bool
+// reports a 501 on a route. Only an external card source is a setting: a
+// platform card is fetched through the gateway and nothing in a file would
+// reproduce it, and a proxy behind a platform card source is not exported
+// either (apply leaves it alone). The proxy block names the upstream auth
+// header and never a value, because the server returns none and apply keeps
+// the stored secret when the header is unchanged. If the proxy route is
+// disabled the whole block is omitted: a card URL without the proxy would make
+// apply remove the proxy.
+func agentA2A(ctx context.Context, c *amsvc.ClientWithResponses, project, name string) (map[string]any, bool, error) {
 	card, err := c.GetAgentCardWithResponse(ctx, name, &amsvc.GetAgentCardParams{Project: project})
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if apiutil.IsNotFound(card.HTTPResponse) {
-		return nil, nil
+		return nil, false, nil
+	}
+	if apiutil.IsNotImplemented(card.HTTPResponse) {
+		return nil, true, nil
 	}
 	if card.JSON200 == nil {
-		return nil, apiutil.ServerErr(card.HTTPResponse, apiutil.FirstErr(card.JSON401, card.JSON404, card.JSON500))
+		return nil, false, apiutil.ServerErr(card.HTTPResponse, apiutil.FirstErr(card.JSON401, card.JSON404, card.JSON500))
 	}
 	if card.JSON200.Source != amsvc.AgentCardResponseSourceExternal {
-		return nil, nil
+		return nil, false, nil
 	}
 	a2a := map[string]any{"cardUrl": card.JSON200.SourceUrl}
 
 	px, err := c.GetA2AProxyWithResponse(ctx, name, &amsvc.GetA2AProxyParams{Project: project})
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	switch {
 	case apiutil.IsNotFound(px.HTTPResponse):
+	case apiutil.IsNotImplemented(px.HTTPResponse):
+		return nil, true, nil
 	case px.JSON200 == nil:
-		return nil, apiutil.ServerErr(px.HTTPResponse, apiutil.FirstErr(px.JSON401, px.JSON404, px.JSON500))
+		return nil, false, apiutil.ServerErr(px.HTTPResponse, apiutil.FirstErr(px.JSON401, px.JSON404, px.JSON500))
 	default:
 		proxy := map[string]any{}
 		if h := px.JSON200.UpstreamAuthHeader; h != "" {
@@ -198,5 +252,5 @@ func agentA2A(ctx context.Context, c *amsvc.ClientWithResponses, project, name s
 		}
 		a2a["proxy"] = proxy
 	}
-	return a2a, nil
+	return a2a, false, nil
 }

@@ -127,3 +127,9 @@ func Is2xx(resp *http.Response) bool {
 func IsNotFound(resp *http.Response) bool {
 	return resp != nil && resp.StatusCode == http.StatusNotFound
 }
+
+// IsNotImplemented reports whether resp is a 501, which the API answers for a
+// route whose module is switched off in this deployment.
+func IsNotImplemented(resp *http.Response) bool {
+	return resp != nil && resp.StatusCode == http.StatusNotImplemented
+}

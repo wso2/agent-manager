@@ -25,7 +25,9 @@
 package export
 
 import (
+	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/wso2/agent-manager/cli/pkg/apply"
@@ -42,7 +44,11 @@ var nonAlnum = regexp.MustCompile(`[^A-Za-z0-9]`)
 // CHOREO_AM_<HANDLE>_<PART>, uppercased with every non-alphanumeric as "_", so
 // a user can predict it and `init` and `export` agree on it.
 func Placeholder(handle, part string) string {
-	return "${env:CHOREO_AM_" + strings.ToUpper(nonAlnum.ReplaceAllString(handle, "_")) + "_" + part + "}"
+	name := handle
+	if part != "" {
+		name += "_" + part
+	}
+	return "${env:CHOREO_AM_" + strings.ToUpper(nonAlnum.ReplaceAllString(name, "_")) + "}"
 }
 
 // document converts a typed server response into a Doc and strips what apply
@@ -90,15 +96,158 @@ func specOf(d Doc) map[string]any {
 	return s
 }
 
-// redactAuth replaces the secret value of the auth block inside endpoint with
-// a placeholder. The server returns the value only as ***REDACTED***, so the
-// value cannot be recovered whatever it was; a plain value (a server that
-// leaked one) is replaced the same way so a secret is never printed. An auth
-// block with no value (type none) is left alone.
-func redactAuth(endpoint any, placeholder string) {
+// Result is what an exporter returns: the documents, the environment variables
+// their placeholders refer to (so a command can list what the user must set),
+// and warnings about parts that could not be exported.
+type Result struct {
+	// Docs are the documents, in the order they should be written.
+	Docs []Doc
+	// Placeholders are the variable names (without ${env:}) the documents
+	// reference, sorted.
+	Placeholders []string
+	// Warnings describe parts left out, such as AI Gateway parts on a
+	// deployment where that module is off.
+	Warnings []string
+}
+
+// collector gathers placeholder names while a document is built.
+type collector struct{ names map[string]bool }
+
+func newCollector() *collector { return &collector{names: map[string]bool{}} }
+
+// ref records a variable and returns its ${env:} reference.
+func (c *collector) ref(handle, part string) string {
+	p := Placeholder(handle, part)
+	c.names[strings.TrimSuffix(strings.TrimPrefix(p, "${env:"), "}")] = true
+	return p
+}
+
+// sorted returns the recorded names.
+func (c *collector) sorted() []string {
+	out := make([]string, 0, len(c.names))
+	for n := range c.names {
+		out = append(out, n)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// redactAuth replaces the secret of the auth block inside endpoint with a
+// placeholder. The server returns the value only as ***REDACTED***, so it
+// cannot be recovered whatever it was; a plain value (a server that leaked
+// one) is replaced the same way so a secret is never printed. A block whose
+// type is neither empty nor "none" gets the placeholder even when the server
+// omitted the value, because apply needs one to set the credential.
+func redactAuth(endpoint any, c *collector, handle, part string) bool {
 	ep, _ := endpoint.(map[string]any)
 	auth, _ := ep["auth"].(map[string]any)
-	if v, ok := auth["value"].(string); ok && v != "" {
-		auth["value"] = placeholder
+	if auth == nil {
+		return false
 	}
+	typ, _ := auth["type"].(string)
+	v, _ := auth["value"].(string)
+	if v == "" && (typ == "" || typ == "none") {
+		return false
+	}
+	auth["value"] = c.ref(handle, part)
+	return true
+}
+
+// secretWords mark a policy parameter name as holding a credential.
+var secretWords = []string{"secret", "key", "token", "password", "credential"}
+
+// notSecretSuffixes and notSecretWords exclude names that merely point at a
+// credential or a field: "apiKeyHeader" names the header the key travels in,
+// "jsonPath" where to find a value, "keywords" is a word list. Judgement call:
+// a false negative leaks a secret, a false positive only adds a variable, so
+// the exclusions are kept narrow.
+var (
+	notSecretSuffixes = []string{"header", "headers", "name", "jsonpath", "path", "field", "prefix"}
+	notSecretWords    = []string{"keyword"}
+)
+
+func secretParam(name string) bool {
+	l := strings.ToLower(name)
+	for _, w := range notSecretWords {
+		if strings.Contains(l, w) {
+			return false
+		}
+	}
+	for _, sfx := range notSecretSuffixes {
+		if strings.HasSuffix(l, sfx) {
+			return false
+		}
+	}
+	for _, w := range secretWords {
+		if strings.Contains(l, w) {
+			return true
+		}
+	}
+	return false
+}
+
+// scrubPolicies replaces credential-looking string parameters of every policy
+// in list (the value of a "policies" key) with placeholders. The server does
+// not redact policy params, so a guardrail's API key would otherwise be
+// printed. Variables are CHOREO_AM_<owner>_<policy>_<param>; two parameters
+// that would share a name get a numeric suffix so they stay independent.
+func scrubPolicies(list any, owner string, c *collector, used map[string]bool) {
+	policies, _ := list.([]any)
+	for _, pol := range policies {
+		pm, _ := pol.(map[string]any)
+		pname, _ := pm["name"].(string)
+		paths, _ := pm["paths"].([]any)
+		for _, path := range paths {
+			pathm, _ := path.(map[string]any)
+			if params, ok := pathm["params"].(map[string]any); ok {
+				scrubParams(params, owner+"_"+pname, c, used)
+			}
+		}
+	}
+}
+
+func scrubParams(m map[string]any, prefix string, c *collector, used map[string]bool) {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		switch t := m[k].(type) {
+		case string:
+			if t != "" && secretParam(k) {
+				m[k] = c.unique(prefix, k, used)
+			}
+		case []any:
+			for i, e := range t {
+				switch et := e.(type) {
+				case string:
+					if et != "" && secretParam(k) {
+						t[i] = c.unique(prefix, k, used)
+					}
+				case map[string]any:
+					scrubParams(et, prefix, c, used)
+				}
+			}
+		case map[string]any:
+			scrubParams(t, prefix, c, used)
+		}
+	}
+}
+
+// unique returns a reference for prefix+param, numbered when the name is taken.
+// scrubParams walks keys in sorted order so the numbering is stable.
+func (c *collector) unique(prefix, param string, used map[string]bool) string {
+	base := prefix + "_" + param
+	name := base
+	for n := 2; used[Placeholder(name, "")]; n++ {
+		name = fmt.Sprintf("%s_%d", base, n)
+	}
+	used[Placeholder(name, "")] = true
+	return c.ref(name, "")
+}
+
+// disabledWarning is the warning for module-owned parts a 501 made unreadable.
+func disabledWarning(parts []string) string {
+	return "AI Gateway is disabled; " + strings.Join(parts, ", ") + " were not exported"
 }

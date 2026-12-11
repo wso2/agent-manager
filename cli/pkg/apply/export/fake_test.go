@@ -131,6 +131,13 @@ func toYAML(t *testing.T, docs []Doc) string {
 // handler's Plan against client. It returns every planned change.
 func planAll(t *testing.T, c *amsvc.ClientWithResponses, docs []Doc) []apply.Change {
 	t.Helper()
+	return planAllEnv(t, c, docs, func(name string) (string, bool) { return "value-of-" + name, true })
+}
+
+// planAllEnv is planAll with the variable source chosen by the caller, for
+// the tests that set a placeholder to the value the server holds.
+func planAllEnv(t *testing.T, c *amsvc.ClientWithResponses, docs []Doc, env apply.Lookup) []apply.Change {
+	t.Helper()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "export.yaml")
 	if err := os.WriteFile(path, []byte(toYAML(t, docs)), 0o600); err != nil {
@@ -140,7 +147,6 @@ func planAll(t *testing.T, c *amsvc.ClientWithResponses, docs []Doc) []apply.Cha
 	if err != nil {
 		t.Fatalf("read: %v", err)
 	}
-	env := func(name string) (string, bool) { return "value-of-" + name, true }
 	if err := apply.Resolve(read, apply.ResolveOptions{Env: env, Roots: []string{dir}}); err != nil {
 		t.Fatalf("resolve: %v", err)
 	}

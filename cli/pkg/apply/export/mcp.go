@@ -22,63 +22,69 @@ import (
 
 	"github.com/wso2/agent-manager/cli/pkg/apply/internal/apiutil"
 	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
+	"github.com/wso2/agent-manager/cli/pkg/clierr"
 )
 
 // McpServer exports an MCP server as one McpServer document. Its upstream
 // credential becomes the TOKEN placeholder; see LlmProvider for why a prefix
 // such as "Bearer " is not recoverable.
-func McpServer(ctx context.Context, c *amsvc.ClientWithResponses, handle string) ([]Doc, error) {
+func McpServer(ctx context.Context, c *amsvc.ClientWithResponses, handle string) (Result, error) {
 	resp, err := c.GetMCPServerWithResponse(ctx, handle)
 	if err != nil {
-		return nil, err
+		return Result{}, err
 	}
 	if resp.JSON200 == nil {
-		return nil, apiutil.ServerErr(resp.HTTPResponse, apiutil.FirstErr(resp.JSON400, resp.JSON401, resp.JSON404, resp.JSON500))
+		return Result{}, apiutil.ServerErr(resp.HTTPResponse, apiutil.FirstErr(resp.JSON400, resp.JSON401, resp.JSON404, resp.JSON500))
 	}
 	doc, err := document(resp.JSON200, "")
 	if err != nil {
-		return nil, err
+		return Result{}, err
 	}
+	col := newCollector()
 	if up, ok := specOf(doc)["upstream"].(map[string]any); ok {
-		redactAuth(up, Placeholder(handle, "TOKEN"))
+		redactAuth(up, col, handle, "TOKEN")
 	}
-	return []Doc{doc}, nil
+	return Result{Docs: []Doc{doc}, Placeholders: col.sorted()}, nil
 }
 
 // McpProxy exports an MCP proxy followed by one McpProxyScope document per
 // scope, sorted by name so the output is stable. A scope's metadata.name is its
 // action; its spec.scope is derived by the server from the proxy and action, so
 // it is dropped (apply would ignore it and it would go stale on a rename).
-func McpProxy(ctx context.Context, c *amsvc.ClientWithResponses, handle string) ([]Doc, error) {
+func McpProxy(ctx context.Context, c *amsvc.ClientWithResponses, handle string) (Result, error) {
 	resp, err := c.GetMCPProxyWithResponse(ctx, handle)
 	if err != nil {
-		return nil, err
+		return Result{}, err
 	}
 	if resp.JSON200 == nil {
-		return nil, apiutil.ServerErr(resp.HTTPResponse, apiutil.FirstErr(resp.JSON400, resp.JSON401, resp.JSON404, resp.JSON500))
+		return Result{}, apiutil.ServerErr(resp.HTTPResponse, apiutil.FirstErr(resp.JSON400, resp.JSON401, resp.JSON404, resp.JSON500))
+	}
+	if p := resp.JSON200.Spec.ProjectName; p != nil && *p != "" {
+		return Result{}, clierr.Newf(clierr.Validation,
+			"%s is a project MCP proxy owned by the platform; it cannot be exported for apply", handle)
 	}
 	proxy, err := document(resp.JSON200, "")
 	if err != nil {
-		return nil, err
+		return Result{}, err
 	}
 	sc, err := c.ListMCPProxyScopesWithResponse(ctx, handle)
 	if err != nil {
-		return nil, err
+		return Result{}, err
 	}
 	if sc.JSON200 == nil {
-		return nil, apiutil.ServerErr(sc.HTTPResponse, apiutil.FirstErr(sc.JSON404))
+		return Result{}, apiutil.ServerErr(sc.HTTPResponse, apiutil.FirstErr(sc.JSON404))
 	}
 	scopes := make([]Doc, 0, len(sc.JSON200.List))
 	for i := range sc.JSON200.List {
 		d, err := document(sc.JSON200.List[i], "")
 		if err != nil {
-			return nil, err
+			return Result{}, err
 		}
 		delete(specOf(d), "scope")
 		scopes = append(scopes, d)
 	}
 	sort.Slice(scopes, func(i, j int) bool { return docName(scopes[i]) < docName(scopes[j]) })
-	return append([]Doc{proxy}, scopes...), nil
+	return Result{Docs: append([]Doc{proxy}, scopes...)}, nil
 }
 
 func docName(d Doc) string {

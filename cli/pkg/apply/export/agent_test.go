@@ -124,7 +124,8 @@ func bareAgentRoutes() map[string]route {
 
 func TestAgentExport(t *testing.T) {
 	c, f := newFake(t, fullAgentRoutes())
-	docs, err := Agent(context.Background(), c, "triage", "triage-bot")
+	res, err := Agent(context.Background(), c, "triage", "triage-bot")
+	docs := res.Docs
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +173,8 @@ func TestAgentExport(t *testing.T) {
 // every config on apply, so parts the agent lacks must be absent.
 func TestAgentExportOmitsEmptyParts(t *testing.T) {
 	c, f := newFake(t, bareAgentRoutes())
-	docs, err := Agent(context.Background(), c, "triage", "triage-bot")
+	res, err := Agent(context.Background(), c, "triage", "triage-bot")
+	docs := res.Docs
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +194,8 @@ func TestAgentExportPlatformCardOmitsA2A(t *testing.T) {
 	r := bareAgentRoutes()
 	r[cardKey] = route{status: 200, body: card("platform", "https://gw/card")}
 	c, _ := newFake(t, r)
-	docs, err := Agent(context.Background(), c, "triage", "triage-bot")
+	res, err := Agent(context.Background(), c, "triage", "triage-bot")
+	docs := res.Docs
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +209,8 @@ func TestAgentExportA2AWithoutProxy(t *testing.T) {
 	r[cardKey] = route{status: 200, body: card("external", "https://agent.example/card.json")}
 	r[a2aProxyKey] = route{status: 404, body: nf()}
 	c, _ := newFake(t, r)
-	docs, err := Agent(context.Background(), c, "triage", "triage-bot")
+	res, err := Agent(context.Background(), c, "triage", "triage-bot")
+	docs := res.Docs
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +225,8 @@ func TestAgentExportProxyWithoutHeader(t *testing.T) {
 	r[cardKey] = route{status: 200, body: card("external", "https://agent.example/card.json")}
 	r[a2aProxyKey] = route{status: 200, body: proxyResp("")}
 	c, _ := newFake(t, r)
-	docs, err := Agent(context.Background(), c, "triage", "triage-bot")
+	res, err := Agent(context.Background(), c, "triage", "triage-bot")
+	docs := res.Docs
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +247,8 @@ func TestAgentExportPagesConfigs(t *testing.T) {
 		{status: 200, body: listOf(modelCfg("last", uid2, "openai-main"))},
 	}}
 	c, f := newFake(t, r)
-	docs, err := Agent(context.Background(), c, "triage", "triage-bot")
+	res, err := Agent(context.Background(), c, "triage", "triage-bot")
+	docs := res.Docs
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +263,8 @@ func TestAgentExportPagesConfigs(t *testing.T) {
 
 func TestAgentRoundTrip(t *testing.T) {
 	c, _ := newFake(t, fullAgentRoutes())
-	docs, err := Agent(context.Background(), c, "triage", "triage-bot")
+	res, err := Agent(context.Background(), c, "triage", "triage-bot")
+	docs := res.Docs
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -269,7 +276,8 @@ func TestAgentRoundTrip(t *testing.T) {
 
 func TestAgentRoundTripBare(t *testing.T) {
 	c, _ := newFake(t, bareAgentRoutes())
-	docs, err := Agent(context.Background(), c, "triage", "triage-bot")
+	res, err := Agent(context.Background(), c, "triage", "triage-bot")
+	docs := res.Docs
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +290,8 @@ func TestAgentExportCarriesProjectEvenWhenServerOmitsIt(t *testing.T) {
 	delete(d["metadata"].(map[string]any), "annotations")
 	r[agentKey] = route{status: 200, body: d}
 	c, _ := newFake(t, r)
-	docs, err := Agent(context.Background(), c, "triage", "triage-bot")
+	res, err := Agent(context.Background(), c, "triage", "triage-bot")
+	docs := res.Docs
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -297,7 +306,8 @@ func TestOrgLevelKindsNeverCarryProject(t *testing.T) {
 		providerKey: {status: 200, body: providerServerDoc(redacted)}, // fixture carries the project annotation
 		gwcfgKey:    {status: 404, body: nf()},
 	})
-	docs, err := LlmProvider(context.Background(), c, "openai-main")
+	res, err := LlmProvider(context.Background(), c, "openai-main")
+	docs := res.Docs
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -325,7 +335,7 @@ func TestAgentErrors(t *testing.T) {
 		{"mcp fail", missing(mcpsKey, boom), "BOOM"},
 		{"card fails", missing(cardKey, boom), "BOOM"},
 		{"proxy fails", missing(a2aProxyKey, boom), "BOOM"},
-		{"gateway disabled", missing(settingsKey, off), clierr.FeatureUnavailable},
+		{"agent itself disabled", missing(agentKey, off), clierr.FeatureUnavailable},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -336,5 +346,21 @@ func TestAgentErrors(t *testing.T) {
 				t.Fatalf("err = %v, want code %s", err, tc.code)
 			}
 		})
+	}
+}
+
+// TestAgentPlatformCardLeavesProxyAlone: a proxy behind a platform card source
+// is not exported, and is not even read.
+func TestAgentPlatformCardLeavesProxyAlone(t *testing.T) {
+	r := bareAgentRoutes()
+	r[cardKey] = route{status: 200, body: card("platform", "https://gw/card")}
+	r[a2aProxyKey] = route{status: 200, body: proxyResp("X-Key")}
+	c, f := newFake(t, r)
+	res, err := Agent(context.Background(), c, "triage", "triage-bot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, has := sub(t, res.Docs[0], "spec")["a2a"]; has || f.count(a2aProxyKey) != 0 {
+		t.Errorf("a2a exported or proxy read (calls %d)", f.count(a2aProxyKey))
 	}
 }
