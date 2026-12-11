@@ -64,21 +64,44 @@ func TestInitWritesTheQueryServicesSettings(t *testing.T) {
 	}
 }
 
-// TestUserTokens: file login needs no setting; an identity provider's keys,
-// issuers and audiences replace file login's.
+// TestUserTokens: file login needs no setting; an identity provider's
+// issuers and audiences replace file login's, and its keys are at the address
+// set, else where its issuer's discovery document says.
 func TestUserTokens(t *testing.T) {
 	config := func(values map[string]string) func(string) string { return func(k string) string { return values[k] } }
-	users, keysURL, err := userTokens(config(nil))
-	if err != nil || keysURL != "" || !slices.Equal(users.Issuers, []string{"amp-file-auth"}) || !slices.Equal(users.Audiences, []string{"urn:wso2:amp"}) {
-		t.Errorf("no settings: %+v, %q, %v; want file login's", users, keysURL, err)
+	users, idp, err := userTokens(config(nil))
+	if err != nil || idp != (identityProvider{}) || !slices.Equal(users.Issuers, []string{"amp-file-auth"}) || !slices.Equal(users.Audiences, []string{"urn:wso2:amp"}) {
+		t.Errorf("no settings: %+v, %+v, %v; want file login's", users, idp, err)
 	}
-	users, keysURL, err = userTokens(config(map[string]string{
-		"query.key-manager-jwks-url": "http://thunder:8080/oauth2/jwks", "query.key-manager-issuer": "http://thunder.amp.localhost:8080",
+	users, idp, err = userTokens(config(map[string]string{"query.key-manager-issuer": "my-file-auth", "query.key-manager-audience": "urn:mine"}))
+	if err != nil || idp != (identityProvider{}) || !slices.Equal(users.Issuers, []string{"my-file-auth"}) || !slices.Equal(users.Audiences, []string{"urn:mine"}) {
+		t.Errorf("file login under another name: %+v, %+v, %v", users, idp, err)
+	}
+	users, idp, err = userTokens(config(map[string]string{
+		"query.key-manager-jwks-url": "http://idp.internal:8080/oauth2/jwks", "query.key-manager-issuer": "https://idp.example.com",
 		"query.key-manager-audience": "urn:wso2:amp, amctl",
 	}))
-	if err != nil || keysURL != "http://thunder:8080/oauth2/jwks" || !slices.Equal(users.Issuers, []string{"http://thunder.amp.localhost:8080"}) ||
+	if err != nil || idp != (identityProvider{keysURL: "http://idp.internal:8080/oauth2/jwks"}) || !slices.Equal(users.Issuers, []string{"https://idp.example.com"}) ||
 		!slices.Equal(users.Audiences, []string{"urn:wso2:amp", "amctl"}) {
-		t.Errorf("an identity provider: %+v, %q, %v", users, keysURL, err)
+		t.Errorf("an identity provider with a keys address: %+v, %+v, %v", users, idp, err)
+	}
+	users, idp, err = userTokens(config(map[string]string{"query.key-manager-issuer": "https://idp.example.com", "query.key-manager-audience": "amp"}))
+	if err != nil || idp != (identityProvider{issuer: "https://idp.example.com"}) || !slices.Equal(users.Issuers, []string{"https://idp.example.com"}) {
+		t.Errorf("an identity provider with no keys address: %+v, %+v, %v; want its issuer, for discovery", users, idp, err)
+	}
+	users, idp, err = userTokens(config(map[string]string{"query.key-manager-issuer": "local, amp"}))
+	if err != nil || idp != (identityProvider{}) || !slices.Equal(users.Issuers, []string{"local", "amp"}) {
+		t.Errorf("file login's issuers renamed: %+v, %+v, %v; want no identity provider", users, idp, err)
+	}
+	for _, issuers := range []string{"https://a.example.com,https://b.example.com", "amp-file-auth,https://idp.example.com"} {
+		if _, _, err := userTokens(config(map[string]string{"query.key-manager-issuer": issuers})); err == nil ||
+			!strings.Contains(err.Error(), "MODULE_OBSERVABILITY_QUERY_KEY_MANAGER_ISSUER names an identity provider and other issuers, so set MODULE_OBSERVABILITY_QUERY_KEY_MANAGER_JWKS_URL") {
+			t.Errorf("issuers %q and no keys address: err = %v", issuers, err)
+		}
+	}
+	if _, _, err := userTokens(config(map[string]string{"query.key-manager-jwks-url": "http://idp.internal/jwks"})); err == nil ||
+		!strings.Contains(err.Error(), "set MODULE_OBSERVABILITY_QUERY_KEY_MANAGER_ISSUER to the identity provider's issuer too") {
+		t.Errorf("a keys address with file login's issuer: err = %v", err)
 	}
 	for key, env := range map[string]string{
 		"query.key-manager-issuer": "MODULE_OBSERVABILITY_QUERY_KEY_MANAGER_ISSUER", "query.key-manager-audience": "MODULE_OBSERVABILITY_QUERY_KEY_MANAGER_AUDIENCE",

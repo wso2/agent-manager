@@ -22,8 +22,9 @@ query.allowed-origins: http://localhost:9000,http://localhost:3000
 query.core-insecure-skip-verify: true
 
 # Users who sign in through an identity provider rather than file sign-in:
-# the same issuer, audience and key set as amp.yaml's identity provider, as
-# observability-query reaches them.
+# the same issuer and audience as amp.yaml's identity provider. The keys are
+# found from the issuer's discovery document; key-manager-jwks-url is only
+# for keys observability-query reaches at another address.
 #query.key-manager-jwks-url: https://idp.example.com/oauth2/jwks
 #query.key-manager-issuer: https://idp.example.com/oauth2/token
 #query.key-manager-audience: urn:wso2:amp

@@ -417,7 +417,7 @@ func TestUserKeysStayInMemory(t *testing.T) {
 	log, logs := jsonLog()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	keys := StartUserKeys(ctx, srv.URL, log)
+	keys := StartUserKeys(ctx, srv.URL, "", log)
 	select {
 	case <-keys.Ready():
 	case <-time.After(5 * time.Second):

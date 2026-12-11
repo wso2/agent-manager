@@ -73,8 +73,14 @@ type moduleState interface {
 // module is off, so every token is refused.
 type KeyFetcher struct {
 	// whose names the keys in the log.
-	whose  string
+	whose string
+	// url is the keys' address. Empty, the address is found: the one
+	// issuer's discovery document names, looked up again (lookUp) after a
+	// download from it fails.
 	url    string
+	issuer string
+	found  string
+	lookUp bool
 	every  time.Duration
 	retry  time.Duration
 	client *http.Client
@@ -131,11 +137,14 @@ func StartKeys(ctx context.Context, keysURL, path string, module moduleState, lo
 	}
 }
 
-// StartUserKeys downloads the identity provider's public keys from keysURL
-// until ctx ends, and keeps them in memory only.
-func StartUserKeys(ctx context.Context, keysURL string, log *slog.Logger) *Keys {
+// StartUserKeys downloads the identity provider's public keys until ctx ends,
+// and keeps them in memory only: from keysURL, or, when it is empty, from the
+// address issuer's discovery document names.
+func StartUserKeys(ctx context.Context, keysURL, issuer string, log *slog.Logger) *Keys {
 	keys := NewKeys("")
-	go newKeyFetcher("the identity provider", keysURL, keysInterval, keys, log).Run(ctx)
+	f := newKeyFetcher("the identity provider", keysURL, keysInterval, keys, log)
+	f.issuer = issuer
+	go f.Run(ctx)
 	return keys
 }
 
@@ -179,6 +188,7 @@ func (f *KeyFetcher) Fetch(ctx context.Context) {
 	}
 	keys, err := parseKeySet(raw)
 	if err != nil {
+		f.lookUp = true
 		f.enter(fetchInvalid, err)
 		return
 	}
@@ -215,9 +225,32 @@ func (f *KeyFetcher) storeOff() {
 	f.enter(fetchOff, nil)
 }
 
-// download is the body at the fetcher's URL.
+// download is the body at the fetcher's URL, or, when it has none, at the
+// one the issuer's discovery document names. That one is kept while downloads
+// from it work, and looked up again after one fails or isn't a key set.
 func (f *KeyFetcher) download(ctx context.Context) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, f.url, nil)
+	keysURL := f.url
+	if keysURL == "" {
+		if f.found == "" || f.lookUp {
+			u, err := discoverKeysURL(ctx, f.client, f.issuer)
+			if err != nil {
+				return nil, fmt.Errorf("the discovery document of %s: %w", f.issuer, err)
+			}
+			if u != f.found {
+				f.log.Info("observability-query: found "+f.whose+"'s public keys address in its discovery document", "url", u)
+			}
+			f.found, f.lookUp = u, false
+		}
+		keysURL = f.found
+	}
+	b, err := f.get(ctx, keysURL)
+	f.lookUp = err != nil
+	return b, err
+}
+
+// get is the body at keysURL, at most 1 MiB.
+func (f *KeyFetcher) get(ctx context.Context, keysURL string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, keysURL, nil)
 	if err != nil {
 		return nil, errors.New("invalid keys URL")
 	}
