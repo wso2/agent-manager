@@ -63,7 +63,7 @@ An environment variable of a setting's name still wins over `amp.yaml`, so a set
 
 File mode suits local and single-operator installs. It has no identity provider, so users, groups, roles, profiles and agent identities are off: the console hides them and the API answers their routes with 409 `IDENTITY_PROVIDER_REQUIRED`. For anything shared, set `auth.mode: idp` to hand sign-in to ThunderID, or to [another identity provider](#connecting-another-identity-provider); the key set the API validates tokens with follows the mode, and those features come on. The MCP endpoints need `idp` too; `amctl` signs in either way, with `amctl login --username admin` in file mode. ThunderID still runs in the stack in either mode, but only `idp` uses it.
 
-Agent Manager keeps no table of organizations: a request's organization is the one its token names (`ouId`, `ouHandle`). File sign-in names a trial organization, `default.org_ou_id` (`00000000-0000-0000-0000-000000000001`) with handle `default.org_handle`, and the bundled gateway is registered to it. Switching to an identity provider starts in the provider's own organization, which gets its default environment on its first request and has no gateway until one is registered for it; the trial organization's projects, agents, secrets and gateway stay in the database under the trial id and come back if `auth.mode` returns to `file`. Treat the first run as a trial. An organization's handle should not change once it is in use: traces are found by it.
+Agent Manager keeps no table of organizations: a request's organization is the one its token names (`ouId`, `ouHandle`). File sign-in names a trial organization, `default.org_ou_id` (`00000000-0000-0000-0000-000000000001`) with handle `default.org_handle`, and the bundled gateway is registered to it. Switching to an identity provider starts in the provider's own organization, which gets its default environment on its first request and has no gateway until one is registered for it; the trial organization's projects, agents, secrets and gateway stay in the database under the trial id and come back if `auth.mode` returns to `file`. Treat the first run as a trial. An organization's handle should not change once it is in use.
 
 ### Starting with an identity provider
 
@@ -121,14 +121,14 @@ docker compose -p amp-lite-core -f docker-compose.yml -f docker-compose.build.ym
 
 ### Traces
 
-`make up-observability` (or `make dev-up-observability`) starts the stack with the observability data plane from `docker-compose.observability.yml`, and the bundled ClickHouse, for development only, from `docker-compose.observability-clickhouse.yml`, in the `observability` profile, with the observability module on (the overlay's `AMP_MODULES`, `ai-gateway,observability` unless the environment or `.env` sets it). When `.env` sets `MODULE_OBSERVABILITY_CLICKHOUSE_URL`, they use that ClickHouse instead. Agents send spans over OTLP/HTTP to the OTel collector at `http://localhost:4318` (`AMP_OTLP_PORT`), with their agent key as `Authorization: Bearer`, and the console and `amctl` read them from observability-query at `http://localhost:9098` (`AMP_QUERY_PORT`) with read tokens; both are published on 127.0.0.1 only, and `amp-api` is in neither path. `make smoke-observability` checks it. `make down` and `make reset` stop it with the rest. Without make, from this folder:
+`make up-observability` (or `make dev-up-observability`) starts the stack with the observability data plane from `docker-compose.observability.yml`, and the bundled ClickHouse, for development only, from `docker-compose.observability-clickhouse.yml`, in the `observability` profile, with the observability module on (the overlay's `AMP_MODULES`, `ai-gateway,observability` unless the environment or `.env` sets it). When `.env` sets `MODULE_OBSERVABILITY_CLICKHOUSE_URL`, they use that ClickHouse instead. Agents send spans over OTLP/HTTP to the OTel collector at `http://localhost:4318` (`AMP_OTLP_PORT`), with their agent key as `Authorization: Bearer`, and the console and `amctl` read them from observability-query at `http://localhost:9098` (`AMP_QUERY_PORT`) with the user's token; both are published on 127.0.0.1 only, and `amp-api` is in neither path. `make smoke-observability` checks it. `make down` and `make reset` stop it with the rest. Without make, from this folder:
 
 ```bash
 obs=(-f docker-compose.yml -f docker-compose.build.yml -f docker-compose.observability.yml -f docker-compose.observability-build.yml -f docker-compose.observability-clickhouse.yml --profile observability)
 docker compose "${obs[@]}" up -d --build --wait
 ```
 
-Real installs use their own ClickHouse, declared once in `.env` (`MODULE_OBSERVABILITY_CLICKHOUSE_URL`, `COMPOSE_FILE=docker-compose.yml:docker-compose.observability.yml` and `COMPOSE_PROFILES=observability`), with the module on (the overlay's `AMP_MODULES`) and the setup SQL `observability-init` prints applied once; then `docker compose up -d --wait`. [Traces](../../docs/amp-lite/observability.md) has the steps, and covers reading traces, read tokens, how the collector checks keys, rotating the signing key and turning it off.
+Real installs use their own ClickHouse, declared once in `.env` (`MODULE_OBSERVABILITY_CLICKHOUSE_URL`, `COMPOSE_FILE=docker-compose.yml:docker-compose.observability.yml` and `COMPOSE_PROFILES=observability`), with the module on (the overlay's `AMP_MODULES`) and the setup SQL `observability-init` prints applied once; then `docker compose up -d --wait`. [Traces](../../docs/amp-lite/observability.md) has the steps, and covers reading traces, how the collector checks keys, rotating the signing key and turning it off.
 
 ### PostgreSQL
 
@@ -152,7 +152,7 @@ make down / make reset     # the same, with the observability data plane too
 
 - `amp.yaml` — Agent Manager's settings, read by `amp-init` and `amp-api`.
 - `db/postgres/schema.sql` — the PostgreSQL tables, generated by `make schema`; [db/postgres/README.md](db/postgres/README.md) explains how to apply it.
-- `docker-compose.observability.yml` — the observability data plane: the OTel collector, observability-query, the key refresher and the trace schema step, for your own ClickHouse (`MODULE_OBSERVABILITY_CLICKHOUSE_URL` in `.env`).
+- `docker-compose.observability.yml` — the observability data plane: the OTel collector, observability-query and the trace schema step, for your own ClickHouse (`MODULE_OBSERVABILITY_CLICKHOUSE_URL` in `.env`).
 - `docker-compose.observability-build.yml` — builds the data plane's image from the checkout; add it after `docker-compose.observability.yml` whenever `docker-compose.build.yml` is used. Not in the release bundle.
 - `docker-compose.observability-clickhouse.yml` — the bundled ClickHouse, for development only (`make up-observability`); not in the release bundle.
 - `scripts/smoke-observability.sh` — the observability smoke test (`make smoke-observability`).
