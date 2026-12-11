@@ -148,7 +148,7 @@ func testListAndSpansAgree(t *testing.T, newStore NewStore) {
 // and a negative count as 0.
 func testSpanTokens(t *testing.T, newStore NewStore) {
 	ctx := context.Background()
-	sc := scopeFor("org-a", "acme")
+	sc := scopeFor("org-a")
 	start := windowEnd.Add(-time.Minute)
 	seed := traceSeed(sc, "tok", start,
 		spanSpec{id: "root", name: "POST /chat", dur: time.Second},
@@ -198,7 +198,7 @@ func testSpanTokens(t *testing.T, newStore NewStore) {
 // tool status or an HTTP status of 400 or more.
 func testSpanFailed(t *testing.T, newStore NewStore) {
 	ctx := context.Background()
-	sc := scopeFor("org-a", "acme")
+	sc := scopeFor("org-a")
 	start := windowEnd.Add(-time.Minute)
 	seed := traceSeed(sc, "fail", start,
 		spanSpec{id: "root", name: "POST /chat", dur: time.Second},
