@@ -472,8 +472,9 @@ func TestPolicySecretsBecomePlaceholders(t *testing.T) {
 }
 
 func TestSecretParamNames(t *testing.T) {
-	yes := []string{"apiKey", "api_key", "token", "accessToken", "password", "clientSecret", "credentials", "authKey"}
-	no := []string{"jsonPath", "header", "apiKeyHeader", "tokenHeader", "name", "keyName", "keywords", "threshold", "path", "tokenPrefix"}
+	yes := []string{"apiKey", "api_key", "token", "accessToken", "password", "clientSecret", "credentials", "authKey",
+		"authorization", "Authorization", "bearer", "bearerValue", "proxyAuth"}
+	no := []string{"jsonPath", "header", "apiKeyHeader", "tokenHeader", "name", "keyName", "keywords", "threshold", "path", "tokenPrefix", "authHeader"}
 	for _, n := range yes {
 		if !secretParam(n) {
 			t.Errorf("%q should be treated as a secret", n)
@@ -632,4 +633,82 @@ func TestProjectMcpProxyRefused(t *testing.T) {
 	if !errors.As(err, &ce) || ce.Code != clierr.Validation || !strings.Contains(ce.Message, "github-mcp is a project MCP proxy owned by the platform") {
 		t.Fatalf("err = %v", err)
 	}
+}
+
+// A policy parameter must never reuse a variable the upstream credential
+// already took: the two credentials are independent.
+func TestPolicyPlaceholderAvoidsUpstreamName(t *testing.T) {
+	pol := []any{map[string]any{"name": "api", "version": "v1", "paths": []any{
+		map[string]any{"path": "/a", "methods": []any{"POST"}, "params": map[string]any{"key": "guard-key"}},
+	}}}
+	c, _ := newFake(t, map[string]route{
+		providerKey: {status: 200, body: providerServerDoc(redacted)},
+		gwcfgKey:    {status: 200, body: map[string]any{"policies": pol}},
+	})
+	res, err := LlmProvider(context.Background(), c, "openai-main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	params := sub(t, res.Docs[0], "spec", "gatewayConfig")["policies"].([]any)[0].(map[string]any)["paths"].([]any)[0].(map[string]any)["params"].(map[string]any)
+	if params["key"] != "${env:CHOREO_AM_OPENAI_MAIN_API_KEY_2}" {
+		t.Errorf("key = %v", params["key"])
+	}
+	if !reflect.DeepEqual(res.Placeholders, []string{"CHOREO_AM_OPENAI_MAIN_API_KEY", "CHOREO_AM_OPENAI_MAIN_API_KEY_2", "CHOREO_AM_OPENAI_MAIN_SANDBOX_API_KEY"}) {
+		t.Errorf("placeholders = %v", res.Placeholders)
+	}
+}
+
+// Credentials hide under names no word list catches; the value's scheme and
+// header-shaped objects give them away.
+func TestPolicySecretsByValueAndHeaderObject(t *testing.T) {
+	params := map[string]any{
+		"authorization": "tok-1",
+		"upstream":      "Bearer tok-2",
+		"fallback":      "basic dXNlcjpwYXNz",
+		"headers": []any{
+			map[string]any{"name": "Authorization", "value": "tok-3"},
+			map[string]any{"name": "X-Trace", "value": "on"},
+		},
+		"mode": "strict",
+	}
+	c := newCollector()
+	scrubParams(params, "p", c)
+	out := asJSON(t, params)
+	for _, bad := range []string{"tok-1", "tok-2", "dXNlcjpwYXNz", "tok-3"} {
+		if strings.Contains(out, bad) {
+			t.Errorf("%q not scrubbed: %s", bad, out)
+		}
+	}
+	hs := params["headers"].([]any)
+	if hs[1].(map[string]any)["value"] != "on" || hs[0].(map[string]any)["name"] != "Authorization" || params["mode"] != "strict" {
+		t.Errorf("non-secrets changed: %s", out)
+	}
+	if hs[0].(map[string]any)["value"] != "${env:CHOREO_AM_P_AUTHORIZATION_2}" {
+		t.Errorf("header value = %v", hs[0].(map[string]any)["value"])
+	}
+}
+
+func mcpProxyWithPolicy() map[string]any {
+	d := mcpProxyServerDoc()
+	d["spec"].(map[string]any)["endpoints"] = []any{map[string]any{"id": "main", "gateways": []any{"blue"},
+		"policies": []any{map[string]any{"name": "guard", "version": "v1", "params": map[string]any{"apiKey": "mcp-s3cret", "mode": "strict"}}}}}
+	return d
+}
+
+func TestMcpProxyPolicySecretsBecomePlaceholders(t *testing.T) {
+	c, _ := newFake(t, map[string]route{
+		mcpProxyKey: {status: 200, body: mcpProxyWithPolicy()},
+		scopesKey:   {status: 200, body: scopeList()},
+	})
+	res, err := McpProxy(context.Background(), c, "github-mcp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out := toYAML(t, res.Docs); strings.Contains(out, "mcp-s3cret") || !strings.Contains(out, "strict") {
+		t.Fatalf("output:\n%s", out)
+	}
+	if !reflect.DeepEqual(res.Placeholders, []string{"CHOREO_AM_GITHUB_MCP_GUARD_APIKEY"}) {
+		t.Errorf("placeholders = %v", res.Placeholders)
+	}
+	planAllEnv(t, c, res.Docs, func(n string) (string, bool) { return "mcp-s3cret", n == "CHOREO_AM_GITHUB_MCP_GUARD_APIKEY" })
 }

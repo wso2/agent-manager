@@ -67,7 +67,7 @@ func LlmProvider(ctx context.Context, c *amsvc.ClientWithResponses, handle strin
 		}
 		// warnings report a past deploy attempt; they are not settings.
 		delete(cfg, "warnings")
-		scrubPolicies(cfg["policies"], handle, col, map[string]bool{})
+		scrubPolicies(cfg["policies"], handle, col)
 		if len(cfg) > 0 {
 			spec["gatewayConfig"] = cfg
 		}

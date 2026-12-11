@@ -153,8 +153,9 @@ func redactAuth(endpoint any, c *collector, handle, part string) bool {
 	return true
 }
 
-// secretWords mark a policy parameter name as holding a credential.
-var secretWords = []string{"secret", "key", "token", "password", "credential"}
+// secretWords mark a policy parameter name as holding a credential. "auth"
+// covers authorization and "bearer" a bearer token.
+var secretWords = []string{"secret", "key", "token", "password", "credential", "auth", "bearer"}
 
 // notSecretSuffixes and notSecretWords exclude names that merely point at a
 // credential or a field: "apiKeyHeader" names the header the key travels in,
@@ -186,27 +187,50 @@ func secretParam(name string) bool {
 	return false
 }
 
-// scrubPolicies replaces credential-looking string parameters of every policy
-// in list (the value of a "policies" key) with placeholders. The server does
-// not redact policy params, so a guardrail's API key would otherwise be
-// printed. Variables are CHOREO_AM_<owner>_<policy>_<param>; two parameters
-// that would share a name get a numeric suffix so they stay independent.
-func scrubPolicies(list any, owner string, c *collector, used map[string]bool) {
+// secretValue reports whether a string is a credential by its form, whatever
+// key holds it: an HTTP authorization value with the Bearer or Basic scheme.
+func secretValue(v string) bool {
+	l := strings.ToLower(v)
+	return strings.HasPrefix(l, "bearer ") || strings.HasPrefix(l, "basic ")
+}
+
+// scrubPolicies replaces the credentials in the params of every policy in
+// list (the value of a "policies" key) with placeholders. Policies carry
+// their params under paths[].params (LLM providers and agent configs) or
+// directly under params (MCP proxy endpoints); both are scrubbed. The server
+// does not redact policy params, so a guardrail's API key would otherwise be
+// printed. Variables are CHOREO_AM_<owner>_<policy>_<param>.
+func scrubPolicies(list any, owner string, c *collector) {
 	policies, _ := list.([]any)
 	for _, pol := range policies {
 		pm, _ := pol.(map[string]any)
 		pname, _ := pm["name"].(string)
+		if params, ok := pm["params"].(map[string]any); ok {
+			scrubParams(params, owner+"_"+pname, c)
+		}
 		paths, _ := pm["paths"].([]any)
 		for _, path := range paths {
 			pathm, _ := path.(map[string]any)
 			if params, ok := pathm["params"].(map[string]any); ok {
-				scrubParams(params, owner+"_"+pname, c, used)
+				scrubParams(params, owner+"_"+pname, c)
 			}
 		}
 	}
 }
 
-func scrubParams(m map[string]any, prefix string, c *collector, used map[string]bool) {
+// scrubParams replaces every credential in m with a placeholder. The policy
+// param schema is free-form, so the rule is conservative (a false positive
+// only adds a variable; a false negative prints a secret). A string is a
+// credential when its key is a secret name (secretParam), or when its value
+// has the Bearer or Basic scheme whatever its key. A header-shaped object,
+// {name: <header>, value: <v>}, has its value scrubbed when the header's name
+// is a secret name (Authorization, X-Api-Key); the header name is kept.
+func scrubParams(m map[string]any, prefix string, c *collector) {
+	if hdr, ok := m["name"].(string); ok && secretParam(hdr) {
+		if v, ok := m["value"].(string); ok && v != "" {
+			m["value"] = c.unique(prefix, hdr)
+		}
+	}
 	keys := make([]string, 0, len(m))
 	for k := range m {
 		keys = append(keys, k)
@@ -215,36 +239,47 @@ func scrubParams(m map[string]any, prefix string, c *collector, used map[string]
 	for _, k := range keys {
 		switch t := m[k].(type) {
 		case string:
-			if t != "" && secretParam(k) {
-				m[k] = c.unique(prefix, k, used)
+			if t != "" && !isPlaceholder(t) && (secretParam(k) || secretValue(t)) {
+				m[k] = c.unique(prefix, k)
 			}
 		case []any:
 			for i, e := range t {
 				switch et := e.(type) {
 				case string:
-					if et != "" && secretParam(k) {
-						t[i] = c.unique(prefix, k, used)
+					if et != "" && !isPlaceholder(et) && (secretParam(k) || secretValue(et)) {
+						t[i] = c.unique(prefix, k)
 					}
 				case map[string]any:
-					scrubParams(et, prefix, c, used)
+					scrubParams(et, prefix, c)
 				}
 			}
 		case map[string]any:
-			scrubParams(t, prefix, c, used)
+			scrubParams(t, prefix, c)
 		}
 	}
 }
 
-// unique returns a reference for prefix+param, numbered when the name is taken.
-// scrubParams walks keys in sorted order so the numbering is stable.
-func (c *collector) unique(prefix, param string, used map[string]bool) string {
+// isPlaceholder reports whether v is a reference this package wrote.
+func isPlaceholder(v string) bool {
+	return strings.HasPrefix(v, "${env:CHOREO_AM_") && strings.HasSuffix(v, "}")
+}
+
+// unique returns a reference for prefix+param, numbered when any placeholder
+// of the document already uses the name (the upstream credentials included),
+// so two credentials never share one variable. scrubParams walks keys in
+// sorted order so the numbering is stable.
+func (c *collector) unique(prefix, param string) string {
 	base := prefix + "_" + param
 	name := base
-	for n := 2; used[Placeholder(name, "")]; n++ {
+	for n := 2; c.names[varName(name)]; n++ {
 		name = fmt.Sprintf("%s_%d", base, n)
 	}
-	used[Placeholder(name, "")] = true
 	return c.ref(name, "")
+}
+
+// varName is the variable name (without ${env:}) Placeholder derives.
+func varName(handle string) string {
+	return strings.TrimSuffix(strings.TrimPrefix(Placeholder(handle, ""), "${env:"), "}")
 }
 
 // disabledWarning is the warning for module-owned parts a 501 made unreadable.

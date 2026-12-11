@@ -153,10 +153,14 @@ func TestAgentExport(t *testing.T) {
 			},
 			"a2a": map[string]any{
 				"cardUrl": "https://agent.example/card.json",
-				"proxy":   map[string]any{"upstreamAuth": map[string]any{"header": "X-Upstream-Key"}},
+				"proxy": map[string]any{"upstreamAuth": map[string]any{"header": "X-Upstream-Key",
+					"value": "${env:CHOREO_AM_TRIAGE_BOT_A2A_AUTH}"}},
 			},
 		},
 	}}
+	if !reflect.DeepEqual(res.Placeholders, []string{"CHOREO_AM_TRIAGE_BOT_A2A_AUTH"}) {
+		t.Errorf("placeholders = %v", res.Placeholders)
+	}
 	if !reflect.DeepEqual(docs, want) {
 		t.Fatalf("docs =\n%s\nwant\n%s", asJSON(t, docs), asJSON(t, want))
 	}

@@ -61,6 +61,15 @@ func Agent(ctx context.Context, c *amsvc.ClientWithResponses, project, name stri
 	if len(settings) > 0 {
 		spec["settings"] = settings
 	}
+	// A2A goes first so its fixed variable name is taken before any policy
+	// parameter could claim it.
+	a2a, a2aOff, err := agentA2A(ctx, c, col, project, name)
+	if err != nil {
+		return Result{}, err
+	}
+	if a2a != nil {
+		spec["a2a"] = a2a
+	}
 	models, off, err := modelConfigs(ctx, c, project, name)
 	if err != nil {
 		return Result{}, err
@@ -83,15 +92,8 @@ func Agent(ctx context.Context, c *amsvc.ClientWithResponses, project, name stri
 	if len(mcps) > 0 {
 		spec["mcpConfigs"] = mcps
 	}
-	a2a, off, err := agentA2A(ctx, c, project, name)
-	if err != nil {
-		return Result{}, err
-	}
-	if off {
+	if a2aOff {
 		disabled = append(disabled, "A2A settings")
-	}
-	if a2a != nil {
-		spec["a2a"] = a2a
 	}
 	res := Result{Docs: []Doc{doc}, Placeholders: col.sorted()}
 	if len(disabled) > 0 {
@@ -109,7 +111,7 @@ func scrubConfigs(list []any, agent string, c *collector) {
 		cname, _ := meta["name"].(string)
 		spec, _ := em["spec"].(map[string]any)
 		cfg, _ := spec["configuration"].(map[string]any)
-		scrubPolicies(cfg["policies"], agent+"_"+cname, c, map[string]bool{})
+		scrubPolicies(cfg["policies"], agent+"_"+cname, c)
 	}
 }
 
@@ -230,11 +232,13 @@ func mcpConfigs(ctx context.Context, c *amsvc.ClientWithResponses, project, name
 // platform card is fetched through the gateway and nothing in a file would
 // reproduce it, and a proxy behind a platform card source is not exported
 // either (apply leaves it alone). The proxy block names the upstream auth
-// header and never a value, because the server returns none and apply keeps
-// the stored secret when the header is unchanged. If the proxy route is
+// header and a value placeholder, CHOREO_AM_<AGENT>_A2A_AUTH: the server
+// never returns the value, but a destination with no stored secret needs one
+// (a header alone is refused there). Apply compares only the header, so a
+// re-apply to the same server sends nothing. If the proxy route is
 // disabled the whole block is omitted: a card URL without the proxy would make
 // apply remove the proxy.
-func agentA2A(ctx context.Context, c *amsvc.ClientWithResponses, project, name string) (map[string]any, bool, error) {
+func agentA2A(ctx context.Context, c *amsvc.ClientWithResponses, col *collector, project, name string) (map[string]any, bool, error) {
 	card, err := c.GetAgentCardWithResponse(ctx, name, &amsvc.GetAgentCardParams{Project: project})
 	if err != nil {
 		return nil, false, err
@@ -266,7 +270,7 @@ func agentA2A(ctx context.Context, c *amsvc.ClientWithResponses, project, name s
 	default:
 		proxy := map[string]any{}
 		if h := px.JSON200.UpstreamAuthHeader; h != "" {
-			proxy["upstreamAuth"] = map[string]any{"header": h}
+			proxy["upstreamAuth"] = map[string]any{"header": h, "value": col.ref(name, "A2A_AUTH")}
 		}
 		a2a["proxy"] = proxy
 	}

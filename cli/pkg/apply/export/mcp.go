@@ -67,6 +67,13 @@ func McpProxy(ctx context.Context, c *amsvc.ClientWithResponses, handle string) 
 	if err != nil {
 		return Result{}, err
 	}
+	// The server keeps endpoint policy params as given, credentials included.
+	col := newCollector()
+	endpoints, _ := specOf(proxy)["endpoints"].([]any)
+	for _, ep := range endpoints {
+		epm, _ := ep.(map[string]any)
+		scrubPolicies(epm["policies"], handle, col)
+	}
 	sc, err := c.ListMCPProxyScopesWithResponse(ctx, handle)
 	if err != nil {
 		return Result{}, err
@@ -84,7 +91,7 @@ func McpProxy(ctx context.Context, c *amsvc.ClientWithResponses, handle string) 
 		scopes = append(scopes, d)
 	}
 	sort.Slice(scopes, func(i, j int) bool { return docName(scopes[i]) < docName(scopes[j]) })
-	return Result{Docs: append([]Doc{proxy}, scopes...)}, nil
+	return Result{Docs: append([]Doc{proxy}, scopes...), Placeholders: col.sorted()}, nil
 }
 
 func docName(d Doc) string {
