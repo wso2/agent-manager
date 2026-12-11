@@ -576,9 +576,10 @@ func (h *configSetHandler) listed(d apply.Doc) (map[string]bool, error) {
 			}
 			keep[s] = true
 		}
-	case nil:
 	default:
-		return nil, fmt.Errorf("%s %q: spec.names must be a list of strings", h.kind, d.Name)
+		// A missing or null list must not read as "keep none", which would
+		// delete every config; only an explicit empty list means that.
+		return nil, fmt.Errorf("%s %q: spec.names must be a list of strings (write [] to keep none)", h.kind, d.Name)
 	}
 	return keep, nil
 }

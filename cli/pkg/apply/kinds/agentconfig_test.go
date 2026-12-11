@@ -404,3 +404,25 @@ func TestMcpConfigSetUsesMcpRoutes(t *testing.T) {
 		t.Fatal("not deleted")
 	}
 }
+
+func TestConfigSetWithoutNamesFailsClosed(t *testing.T) {
+	c, s := newServer(t, map[string]route{
+		"GET /agents/triage-bot/model-configs":              {status: 200, body: cfgList(cfgItem("a", cfgUID, map[string]any{}, nil))},
+		"DELETE /agents/triage-bot/model-configs/" + cfgUID: {status: 204},
+	})
+	h := NewModelConfigSet(c)
+	for _, d := range []apply.Doc{
+		{Kind: apply.KindAgentModelConfigSet, Name: "triage-bot", Owner: "triage-bot", Project: "triage", Body: map[string]any{"spec": map[string]any{}}},
+		setDoc(apply.KindAgentModelConfigSet, nil),
+	} {
+		if _, err := h.Plan(context.Background(), d, false); err == nil {
+			t.Fatal("plan: want error")
+		}
+		if _, err := h.Apply(context.Background(), d, apply.Change{}); err == nil {
+			t.Fatal("apply: want error")
+		}
+	}
+	if s.count("DELETE /agents/triage-bot/model-configs/"+cfgUID) != 0 {
+		t.Fatal("deleted")
+	}
+}
