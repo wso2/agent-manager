@@ -13,6 +13,7 @@
 // KIND, either express or implied.  See the License for the
 // specific language governing permissions and limitations
 // under the License.
+
 // Package apply holds the amctl apply and delete commands, which create,
 // update and remove resources from amp-2.x documents.
 package apply
