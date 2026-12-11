@@ -98,16 +98,13 @@ export function useCostSelection(
   );
   const scope = picked.length
     ? picked.map((p) => groupLabel(p, groupBy, projectScoped, names)).join(", ")
-    : groupBy === "organization"
-      ? "The organization"
-      : `All ${inSentence(dimension.plural)}`;
+    : `All ${inSentence(dimension.plural)}`;
   // The cost API's filter for the picks; agents are `<project>/<agent>` as picked.
   // Picks with no value cannot be asked for (see UnpricedRequests).
   const named = picked.filter((p) => !isUnattributed(p, groupBy));
-  const pickFilter =
-    groupBy !== "organization" && named.length
-      ? `${groupBy}:${named.join(",")}`
-      : undefined;
+  const pickFilter = named.length
+    ? `${groupBy}:${named.join(",")}`
+    : undefined;
   return {
     projectName,
     agentName,
@@ -173,33 +170,31 @@ export function CostFilterBar({ selection }: { selection: CostSelection }) {
             ))}
           </TextInput>
         </Box>
-        {groupBy !== "organization" && (
-          <Autocomplete
-            multiple
-            size="small"
-            sx={{ minWidth: 280, flex: 1, maxWidth: 640, ...TOOLBAR_FIELD_SX }}
-            options={options}
-            value={picked}
-            onChange={(_, value) => setFilters(groupBy, value)}
-            getOptionLabel={(o) => groupLabel(o, groupBy, projectScoped, names)}
-            renderInput={(params) => (
-              <TextField
-                {...params}
-                placeholder={
-                  picked.length
-                    ? `Add ${inSentence(dimension.label)}`
-                    : `All ${inSentence(dimension.plural)}`
-                }
-                slotProps={{
-                  htmlInput: {
-                    ...params.inputProps,
-                    "aria-label": `${dimension.plural} to show`,
-                  },
-                }}
-              />
-            )}
-          />
-        )}
+        <Autocomplete
+          multiple
+          size="small"
+          sx={{ minWidth: 280, flex: 1, maxWidth: 640, ...TOOLBAR_FIELD_SX }}
+          options={options}
+          value={picked}
+          onChange={(_, value) => setFilters(groupBy, value)}
+          getOptionLabel={(o) => groupLabel(o, groupBy, projectScoped, names)}
+          renderInput={(params) => (
+            <TextField
+              {...params}
+              placeholder={
+                picked.length
+                  ? `Add ${inSentence(dimension.label)}`
+                  : `All ${inSentence(dimension.plural)}`
+              }
+              slotProps={{
+                htmlInput: {
+                  ...params.inputProps,
+                  "aria-label": `${dimension.plural} to show`,
+                },
+              }}
+            />
+          )}
+        />
       </Stack>
       <Typography variant="body2" color="text.secondary">
         Showing <strong>{scope}</strong>

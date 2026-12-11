@@ -29,10 +29,9 @@ export interface CostDimension {
   plural: string;
 }
 
-// Broadest first: the organization, its environments, the projects and agents in them,
-// then who and what they used.
+// Broadest first: the organization's environments, the projects and agents in them, then
+// who and what they used. The organization itself is not a choice: every cost shown is its own.
 const COST_DIMENSIONS: CostDimension[] = [
-  { key: "organization", label: "Organization", plural: "Organization" },
   { key: "environment", label: "Environment", plural: "Environments" },
   { key: "project", label: "Project", plural: "Projects" },
   { key: "agent", label: "Agent", plural: "Agents" },
@@ -49,13 +48,10 @@ export function dimensionsFor(
 ): CostDimension[] {
   if (agentScoped)
     return COST_DIMENSIONS.filter(
-      (d) =>
-        d.key !== "organization" && d.key !== "project" && d.key !== "agent",
+      (d) => d.key !== "project" && d.key !== "agent",
     );
   return projectScoped
-    ? COST_DIMENSIONS.filter(
-        (d) => d.key !== "organization" && d.key !== "project",
-      )
+    ? COST_DIMENSIONS.filter((d) => d.key !== "project")
     : COST_DIMENSIONS;
 }
 
@@ -248,7 +244,8 @@ export function zeroCostNote(labels: string[]): string {
 }
 
 /**
- * The chart's series and rows: the top groups by total, the rest as one "Other" series.
+ * The chart's series and rows: the top groups by total in name order, the rest as one
+ * "Other" series, last.
  * Groups that cost nothing (no price, no usage) have no bar; their names are returned.
  */
 export function buildCostChart(
@@ -267,12 +264,17 @@ export function buildCostChart(
     .map((g) =>
       groupLabel(groupKey(g, groupBy), groupBy, projectScoped, names),
     );
-  const top = ranked.slice(0, topGroups);
+  const top = ranked
+    .slice(0, topGroups)
+    .map((g) => ({
+      name: groupLabel(groupKey(g, groupBy), groupBy, projectScoped, names),
+      costs: entryMonthly(g, months),
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
   const rest = ranked.slice(topGroups);
-  const series: (CostSeries & { costs: number[] })[] = top.map((g, i) => ({
+  const series: (CostSeries & { costs: number[] })[] = top.map((s, i) => ({
     key: `s${i}`,
-    name: groupLabel(groupKey(g, groupBy), groupBy, projectScoped, names),
-    costs: entryMonthly(g, months),
+    ...s,
   }));
   if (rest.length) {
     series.push({

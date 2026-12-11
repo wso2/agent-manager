@@ -49,7 +49,7 @@ export interface CostChartRow {
 
 interface CostChartProps {
   rows: CostChartRow[];
-  /** Largest first; "Other", if any, last. */
+  /** Stacked from the bottom in this order; "Other", if any, last. */
   series: CostSeries[];
   height?: number;
   /** Widest a month's bar may be, in px (narrow charts beside tiles use less). */
@@ -61,12 +61,12 @@ const SEGMENT_GAP = 2;
 /** Corner radius of the top of each month's bar, in px. */
 const TOP_RADIUS = 4;
 
-/** A month's values stacked by size: r0 is its largest, k0 that group's key. */
-interface RankedRow {
+/** A month's non-zero values in series order: r0 is its bottom one, k0 that group's key. */
+interface StackedRow {
   month: string;
   /** How many groups have cost this month. */
   count: number;
-  [rankOrKey: string]: string | number;
+  [levelOrKey: string]: string | number;
 }
 
 interface SegmentProps {
@@ -74,15 +74,15 @@ interface SegmentProps {
   y?: number;
   width?: number;
   height?: number;
-  payload?: RankedRow;
+  payload?: StackedRow;
 }
 
 /**
- * The segment at one rank of a month's stack, in the colour of the group that
- * holds that rank, with a transparent gap above it so segments read apart on any
+ * The segment at one level of a month's stack, in the colour of the group that
+ * is at that level, with a transparent gap above it so segments read apart on any
  * surface; the month's top segment gets rounded corners.
  */
-function rankShape(rank: number, colorOfKey: (key: string) => string) {
+function levelShape(level: number, colorOfKey: (key: string) => string) {
   function Segment(props: unknown) {
     const {
       x = 0,
@@ -94,7 +94,7 @@ function rankShape(rank: number, colorOfKey: (key: string) => string) {
     const h = height - SEGMENT_GAP;
     if (!payload || h <= 0) return <g />;
     const top = y + SEGMENT_GAP;
-    const rounded = rank === payload.count - 1;
+    const rounded = level === payload.count - 1;
     const r = rounded ? Math.min(TOP_RADIUS, h, width / 2) : 0;
     const d = [
       `M${x},${top + h}`,
@@ -105,7 +105,7 @@ function rankShape(rank: number, colorOfKey: (key: string) => string) {
       `V${top + h}`,
       "Z",
     ].join(" ");
-    return <path d={d} fill={colorOfKey(String(payload[`k${rank}`]))} />;
+    return <path d={d} fill={colorOfKey(String(payload[`k${level}`]))} />;
   }
   return Segment;
 }
@@ -140,14 +140,14 @@ function CostTooltip({
   colorOfKey,
 }: {
   active?: boolean;
-  payload?: { payload?: RankedRow }[];
+  payload?: { payload?: StackedRow }[];
   label?: string;
   seriesByKey: Map<string, CostSeries>;
   colorOfKey: (key: string) => string;
 }) {
   const row = payload?.[0]?.payload;
   if (!active || !row) return null;
-  // The month's groups, largest first, as stacked from the bottom.
+  // The month's groups in the legend's order.
   const entries = Array.from({ length: row.count }, (_, i) => ({
     key: String(row[`k${i}`]),
     value: Number(row[`r${i}`]),
@@ -241,7 +241,7 @@ export function CostChart({
     pal.gradient.main,
   ];
   const otherColor = pal.text.secondary;
-  // A group keeps its colour whatever its rank: assigned by name order.
+  // A group keeps its colour whatever it costs: assigned by name order.
   const named = series
     .filter((s) => !s.other)
     .map((s) => s.key)
@@ -253,13 +253,12 @@ export function CostChart({
     const s = seriesByKey.get(key);
     return s ? colorOf(s) : otherColor;
   };
-  // Each month stacked by its own ranking: its largest group at the bottom.
-  const rankedRows: RankedRow[] = rows.map((row) => {
+  // Every month is stacked in the same order; a group without cost takes no level.
+  const stackedRows: StackedRow[] = rows.map((row) => {
     const entries = series
       .map((s) => ({ key: s.key, value: Number(row[s.key] ?? 0) }))
-      .filter((e) => e.value > 0)
-      .sort((a, b) => b.value - a.value);
-    const stacked: RankedRow = { month: row.month, count: entries.length };
+      .filter((e) => e.value > 0);
+    const stacked: StackedRow = { month: row.month, count: entries.length };
     entries.forEach((e, i) => {
       stacked[`r${i}`] = e.value;
       stacked[`k${i}`] = e.key;
@@ -309,7 +308,7 @@ export function CostChart({
         ))}
       </Stack>
       <BarChart
-        data={rankedRows}
+        data={stackedRows}
         xAxisDataKey="month"
         height={height}
         bars={[]}
@@ -347,12 +346,12 @@ export function CostChart({
             <CostTooltip seriesByKey={seriesByKey} colorOfKey={colorOfKey} />
           }
         />
-        {series.map((_, rank) => (
+        {series.map((_, level) => (
           <Bar
-            key={rank}
-            dataKey={`r${rank}`}
+            key={level}
+            dataKey={`r${level}`}
             stackId="cost"
-            shape={rankShape(rank, colorOfKey)}
+            shape={levelShape(level, colorOfKey)}
             isAnimationActive={false}
           />
         ))}
