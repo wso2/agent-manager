@@ -828,10 +828,10 @@ func (s *agentManagerService) kindAgentFirstBindingComponentTypeConfigs(ctx cont
 	return configs
 }
 
-// kindBuildInputInterface reads the input interface off the build that produced a
-// kind version's image. Returns nil when the version has no build, or the build can
-// no longer be read, so callers fall back rather than failing over it.
-func (s *agentManagerService) kindBuildInputInterface(ctx context.Context, ouID string, kindVersion *models.AgentKindVersion) *models.InputInterface {
+// kindVersionBuild reads the build that produced a kind version's image. Returns nil
+// when the version has no build, or the build can no longer be read, so callers fall
+// back rather than failing over it.
+func (s *agentManagerService) kindVersionBuild(ctx context.Context, ouID string, kindVersion *models.AgentKindVersion) *models.BuildDetailsResponse {
 	if kindVersion == nil || kindVersion.Kind == nil || kindVersion.BuildName == "" {
 		return nil
 	}
@@ -844,10 +844,34 @@ func (s *agentManagerService) kindBuildInputInterface(ctx context.Context, ouID 
 			"buildName", kindVersion.BuildName, "error", err)
 		return nil
 	}
-	if build == nil {
+	return build
+}
+
+// kindAgentInputInterface is the input interface an agent created from a kind version gets: the one recorded on the
+// build that produced the version's image or, when that build is gone, the source agent's. An A2A agent's base path
+// is the build's a2aBasePath, never its endpoint basePath, which is "/" for every A2A agent.
+func kindAgentInputInterface(subType string, build *models.BuildDetailsResponse, source *models.AgentResponse) *spec.InputInterface {
+	var iface *models.InputInterface
+	var a2aBasePath string
+	switch {
+	case build != nil && build.InputInterface != nil:
+		iface, a2aBasePath = build.InputInterface, build.A2ABasePath
+	case source != nil && source.InputInterface != nil:
+		iface, a2aBasePath = source.InputInterface, source.A2ABasePath
+	default:
 		return nil
 	}
-	return build.InputInterface
+	port := iface.Port
+	basePath := iface.BasePath
+	if utils.IsA2AAgentSubType(subType) {
+		basePath = a2aBasePath
+	}
+	result := &spec.InputInterface{Type: iface.Type, Port: &port, BasePath: &basePath}
+	if iface.Schema != nil && iface.Schema.Path != "" {
+		schemaPath := iface.Schema.Path
+		result.Schema = &spec.InputInterfaceSchema{Path: &schemaPath}
+	}
+	return result
 }
 
 // ErrInstrumentationVersionNotPinned indicates an agent has no pinned AMP
@@ -2431,21 +2455,8 @@ func (s *agentManagerService) CreateAgent(ctx context.Context, ouID string, proj
 		// agent's api-configuration trait — and so the gateway's upstream URL — is
 		// built from, which is why a wrong value here is a 503 rather than a
 		// cosmetic slip.
-		iface := s.kindBuildInputInterface(ctx, ouID, kindVersion)
-		if iface == nil {
-			iface = sourceComponent.InputInterface
-		}
-		if iface != nil {
-			port := iface.Port
-			basePath := iface.BasePath
-			req.InputInterface = &spec.InputInterface{
-				Type:     iface.Type,
-				Port:     &port,
-				BasePath: &basePath,
-			}
-			if iface.Schema != nil && iface.Schema.Path != "" {
-				req.InputInterface.Schema = &spec.InputInterfaceSchema{Path: &iface.Schema.Path}
-			}
+		if iface := kindAgentInputInterface(subType, s.kindVersionBuild(ctx, ouID, kindVersion), sourceComponent); iface != nil {
+			req.InputInterface = iface
 		}
 		imageID = kindVersion.ImageId
 	}

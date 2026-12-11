@@ -1,0 +1,77 @@
+// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+//
+// WSO2 LLC. licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package services
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/wso2/agent-manager/agent-manager-service/models"
+)
+
+// An A2A build's endpoint basePath is "/" whatever its base path; the agent gets the base path the build recorded.
+func TestKindAgentInputInterfaceTakesTheBuildsA2ABasePath(t *testing.T) {
+	build := &models.BuildDetailsResponse{
+		InputInterface: &models.InputInterface{Type: "HTTP", Port: 9099, BasePath: "/"},
+		A2ABasePath:    "/v1",
+	}
+
+	iface := kindAgentInputInterface("a2a-agent", build, nil)
+
+	require.NotNil(t, iface)
+	assert.Equal(t, "/v1", *iface.BasePath)
+	assert.Equal(t, int32(9099), *iface.Port)
+}
+
+// A build from before the base path existed recorded none: the agent keeps /rpc and /rest, not the root.
+func TestKindAgentInputInterfaceIgnoresALegacyA2AEndpoint(t *testing.T) {
+	build := &models.BuildDetailsResponse{InputInterface: &models.InputInterface{Type: "HTTP", Port: 9099, BasePath: "/"}}
+
+	iface := kindAgentInputInterface("a2a-agent", build, nil)
+
+	require.NotNil(t, iface)
+	assert.Equal(t, "", *iface.BasePath)
+}
+
+func TestKindAgentInputInterfaceKeepsACustomAPIsBasePath(t *testing.T) {
+	build := &models.BuildDetailsResponse{
+		InputInterface: &models.InputInterface{Type: "HTTP", Port: 8080, BasePath: "/api",
+			Schema: &models.InputInterfaceSchema{Path: "/openapi.yaml"}},
+	}
+
+	iface := kindAgentInputInterface("custom-api", build, nil)
+
+	require.NotNil(t, iface)
+	assert.Equal(t, "/api", *iface.BasePath)
+	assert.Equal(t, "/openapi.yaml", *iface.Schema.Path)
+}
+
+// Without a readable build the source agent's interface stands in; its read-back already carries the A2A base path.
+func TestKindAgentInputInterfaceFallsBackToTheSourceAgent(t *testing.T) {
+	source := &models.AgentResponse{
+		InputInterface: &models.InputInterface{Type: "HTTP", Port: 9099, BasePath: "/v2"},
+		A2ABasePath:    "/v2",
+	}
+
+	iface := kindAgentInputInterface("a2a-agent", nil, source)
+
+	require.NotNil(t, iface)
+	assert.Equal(t, "/v2", *iface.BasePath)
+	assert.Nil(t, kindAgentInputInterface("a2a-agent", nil, &models.AgentResponse{}))
+}
