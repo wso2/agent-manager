@@ -69,7 +69,7 @@ func TestScaffoldLlmProviderParsesAsApplyDoc(t *testing.T) {
 		t.Errorf("gatewayConfig = %v", gc)
 	}
 	f := LlmProvider("a", "anthropic")
-	if !strings.Contains(string(f["llm-provider.yaml"]), "template: anthropic") {
+	if !strings.Contains(string(f["llm-provider.yaml"]), `template: "anthropic"`) {
 		t.Error("template flag not used")
 	}
 }
@@ -171,7 +171,8 @@ func TestWriteAcceptsEmptyExistingDirAndSetsModes(t *testing.T) {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(filepath.Join(dir, "mcp-server.yaml"))
-	if err != nil || info.Mode().Perm() != 0o644 {
+	// The umask may take bits away; the file must never get more than 0644.
+	if err != nil || info.Mode().Perm()&^0o644 != 0 {
 		t.Errorf("mode = %v, err = %v", info, err)
 	}
 	gi, _ := os.ReadFile(filepath.Join(dir, ".gitignore"))
@@ -221,5 +222,51 @@ func TestWriteRefusesFilePath(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(p); string(b) != "x" {
 		t.Error("file was modified")
+	}
+}
+
+// Names YAML would read as null, a bool or a number must stay strings.
+func TestScaffoldQuotesValuesYAMLWouldRetype(t *testing.T) {
+	for _, n := range []string{"null", "true", "123"} {
+		docs := readBack(t, Agent(n, n, []string{n}, []string{n}))
+		for _, d := range docs {
+			if d.Name != n {
+				t.Errorf("%s: %s name = %q", n, d.Kind, d.Name)
+			}
+			if d.Kind == apply.KindAgent && d.Project != n {
+				t.Errorf("%s: project = %q", n, d.Project)
+			}
+		}
+		spec := docs[0].Body["spec"].(map[string]any)
+		if spec["displayName"] != n {
+			t.Errorf("%s: displayName = %#v", n, spec["displayName"])
+		}
+		for _, d := range readBack(t, LlmProvider(n, n)) {
+			if d.Name != n {
+				t.Errorf("%s: provider %s name = %q", n, d.Kind, d.Name)
+			}
+			if d.Kind == apply.KindLlmProvider && d.Body["spec"].(map[string]any)["template"] != n {
+				t.Errorf("%s: template = %#v", n, d.Body["spec"].(map[string]any)["template"])
+			}
+		}
+		if d := readBack(t, McpServer(n)); d[0].Name != n {
+			t.Errorf("%s: server name = %q", n, d[0].Name)
+		}
+		px := readBack(t, McpProxy(n, n))
+		if px[0].Name != n || px[0].Body["spec"].(map[string]any)["mcpServer"] != n {
+			t.Errorf("%s: proxy = %q, mcpServer %#v", n, px[0].Name, px[0].Body["spec"].(map[string]any)["mcpServer"])
+		}
+	}
+}
+
+func TestAgentBindingEnvNamesNeverStartWithADigit(t *testing.T) {
+	text := string(Agent("bot", "support", []string{"123abc"}, []string{"9tools"})["agent.yaml"])
+	for _, want := range []string{"name: _123ABC_BASE_URL", "name: _123ABC_API_KEY", "name: _9TOOLS_MCP_URL", "name: _9TOOLS_MCP_API_KEY"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in\n%s", want, text)
+		}
+	}
+	if text := string(Agent("bot", "support", []string{"openai-main"}, nil)["agent.yaml"]); !strings.Contains(text, "name: OPENAI_MAIN_BASE_URL") {
+		t.Errorf("ordinary names changed:\n%s", text)
 	}
 }

@@ -22,6 +22,7 @@
 package scaffold
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -40,6 +41,25 @@ var (
 	nonAlnum = regexp.MustCompile(`[^A-Za-z0-9]`)
 	envRef   = regexp.MustCompile(`\$\{env:([A-Za-z0-9_]+)\}`)
 )
+
+// q renders s as a YAML double-quoted scalar (JSON string syntax is valid
+// YAML), so a value YAML would otherwise retype, such as null, true or 123,
+// stays the string the user gave.
+func q(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
+}
+
+// bindingEnv is envName for the variables an agent reads its bindings from:
+// a variable name cannot start with a digit (the server refuses one), so a
+// digit-leading handle gets a leading "_".
+func bindingEnv(handle string) string {
+	n := envName(handle)
+	if n != "" && n[0] >= '0' && n[0] <= '9' {
+		return "_" + n
+	}
+	return n
+}
 
 // envName turns a handle into the NAME part of a variable: uppercased, with
 // every non-alphanumeric replaced by "_", so the name is stable and derivable.
@@ -92,11 +112,11 @@ spec:
         header: Authorization
         value: "Bearer ${env:%[3]s}"   # write-only; read from your shell or --env-file
   gatewayConfig:                      # leave out to keep the server's gateway settings
-    context: /%[1]s
+    context: %[4]s
     # Where the control plane deploys it: handles from "amctl gateway list".
     gateways:
       - default
-`, name, template, key)
+`, q(name), q(template), key, q("/"+name))
 	return withCommon("llm-provider.yaml", text)
 }
 
@@ -123,7 +143,7 @@ spec:
   #   - name: my_tool
   #     description: What the tool does
   #     inputSchema: {type: object}
-`, name, key)
+`, q(name), key)
 	return withCommon("mcp-server.yaml", text)
 }
 
@@ -137,7 +157,7 @@ metadata:
 spec:
   displayName: %[1]s
   version: v1.0
-  context: /%[1]s
+  context: %[3]s
   mcpServer: %[2]s                  # the McpServer folder, or one already on the server
   endpoints:
     - id: main
@@ -145,7 +165,7 @@ spec:
       # Where the control plane deploys this endpoint: handles from "amctl gateway list".
       gateways:
         - default
-`, name, mcpServer)
+`, q(name), q(mcpServer), q("/"+name))
 	f := withCommon("mcp-proxy.yaml", text)
 	f["scopes.yaml"] = []byte(`# Scopes of this proxy, one McpProxyScope document each. They reach the gateway
 # as the mcp-authz policy when an endpoint uses identity security.
@@ -179,11 +199,11 @@ spec:
     type: external                   # immutable after create
   agentType:
     type: external-agent-api         # immutable after create
-`, name, project)
+`, q(name), q(project))
 	if len(llmProviders) > 0 {
 		b.WriteString("  modelConfigs:                      # the full set: configs not listed here are deleted on apply\n")
 		for _, p := range llmProviders {
-			u := envName(p)
+			u := bindingEnv(p)
 			fmt.Fprintf(&b, `    - metadata:
         name: %[1]s
       spec:
@@ -193,13 +213,13 @@ spec:
             name: %[2]s_BASE_URL
           - key: apikey
             name: %[2]s_API_KEY
-`, p, u)
+`, q(p), u)
 		}
 	}
 	if len(mcpProxies) > 0 {
 		b.WriteString("  mcpConfigs:                        # the full set: configs not listed here are deleted on apply\n")
 		for _, p := range mcpProxies {
-			u := envName(p)
+			u := bindingEnv(p)
 			fmt.Fprintf(&b, `    - metadata:
         name: %[1]s
       spec:
@@ -209,7 +229,7 @@ spec:
             name: %[2]s_MCP_URL
           - key: apikey
             name: %[2]s_MCP_API_KEY
-`, p, u)
+`, q(p), u)
 		}
 	}
 	return withCommon("agent.yaml", b.String())
