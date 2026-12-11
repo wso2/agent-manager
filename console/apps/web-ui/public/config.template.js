@@ -77,6 +77,7 @@ window.__RUNTIME_CONFIG__ = {
   apiBaseUrl: '$API_BASE_URL',
   configDiscoveryBaseUrl: '$CONFIG_DISCOVERY_BASE_URL',
   gatewayControlPlaneUrl: '$GATEWAY_CONTROL_PLANE_URL',
+  portalControlPlaneUrl: '$PORTAL_CONTROL_PLANE_URL',
   gatewayVersion: '$GATEWAY_VERSION',
   ampVersion: '$AMP_VERSION',
   promptsBaseUrl: '$PROMPTS_BASE_URL',

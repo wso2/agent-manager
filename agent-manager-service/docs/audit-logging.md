@@ -340,6 +340,7 @@ The operations below emit a record describing what actually changed, not just th
 | Agent lifecycle | `agent:delete`, `project:delete` | Fail-closed |
 | Event destinations | `event-destination:create` / `:update` / `:delete` / `:rotate-secret` | Fail-closed |
 | Developer portal webhook secrets | `ai_hub:webhook_secret:create` / `:rotate` / `:delete`, `ai_hub:webhook_secret:version_delete` | Fail-closed |
+| AI Hubs (API portals) | `ai_hub:api_portal:create` / `:update` / `:delete` (each holds or removes a Portal Access Key) | Fail-closed |
 | Event subscriptions | `event-subscription:create` / `:update` / `:delete` (organization, project and agent scope) | Fail-closed |
 | Gateways | `ai_gateway:gateway:delete`, `ai_gateway:gateway:set_identity_provider`, `ai_gateway:gateway:remove_identity_provider` | Fail-closed |
 | Gateways | `ai_gateway:gateway:create` / `:update` | Fail-open |
@@ -470,10 +471,14 @@ AI Gateway actions (`modules/aigateway/gwaudit/gwaudit.go`), all 51 the module's
 
 Core read actions (`agent:read`, `project:read`, `environment:read`, `llm_provider:read`, `mcp_server:read`) are declared so every MCP tool can name what it does; they are classified as reads and not recorded. An AI Gateway read action is recorded when a route names it with `modkit.Audit` — the API-key and gateway-token listings, the identity-provider listings, `gateway:read` on the platform failure summary and the gateway sync routes (`api_key:sync`, `deployment:sync`, `artifact:check_exists`). `deployment:read`, `llm_provider_gateway:read` and `mcp_proxy:read` name MCP read tools and are not recorded.
 
-AI Hub actions (`modules/aihub/aihub.go`), all the module's manifest declares. A dash means the action permits only the shared keys:
+AI Hub actions (`modules/aihub/aihub.go`, and `apiportal.go` for the portals), all the module's manifest declares. A dash means the action permits only the shared keys:
 
 | Action | Class | Severity | Detail keys |
 |---|---|---|---|
+| `ai_hub:api_portal:check_connection` | config | 1 info | — |
+| `ai_hub:api_portal:create` | credential | 4 critical | `url`, `publicUrl`, `status`, `keyRotated`, `keyFingerprint` |
+| `ai_hub:api_portal:delete` | credential | 4 critical | `url`, `publicUrl`, `status` |
+| `ai_hub:api_portal:update` | credential | 4 critical | `url`, `publicUrl`, `status`, `keyRotated`, `keyFingerprint` |
 | `ai_hub:portal:sync` | config | 1 info | — |
 | `ai_hub:webhook_secret:create` | credential | 4 critical | `version` |
 | `ai_hub:webhook_secret:delete` | credential | 4 critical | — |

@@ -62,6 +62,33 @@ func (e APIKeySecurityIn) Valid() bool {
 	}
 }
 
+// Defines values for APIPortalConnectionCheckResponseFailure.
+const (
+	Rejected         APIPortalConnectionCheckResponseFailure = "rejected"
+	Tls              APIPortalConnectionCheckResponseFailure = "tls"
+	Unauthorized     APIPortalConnectionCheckResponseFailure = "unauthorized"
+	UnexpectedStatus APIPortalConnectionCheckResponseFailure = "unexpected_status"
+	Unreachable      APIPortalConnectionCheckResponseFailure = "unreachable"
+)
+
+// Valid indicates whether the value is a known member of the APIPortalConnectionCheckResponseFailure enum.
+func (e APIPortalConnectionCheckResponseFailure) Valid() bool {
+	switch e {
+	case Rejected:
+		return true
+	case Tls:
+		return true
+	case Unauthorized:
+		return true
+	case UnexpectedStatus:
+		return true
+	case Unreachable:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AgentCardResponseSource.
 const (
 	AgentCardResponseSourceExternal AgentCardResponseSource = "external"
@@ -278,6 +305,57 @@ func (e AgentThunderStatus) Valid() bool {
 	case AgentThunderStatusInProgress:
 		return true
 	case AgentThunderStatusPending:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ApiPortalDocumentApiVersion.
+const (
+	ApiPortalDocumentApiVersionAiControlPlaneChoreolabsComv1 ApiPortalDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+)
+
+// Valid indicates whether the value is a known member of the ApiPortalDocumentApiVersion enum.
+func (e ApiPortalDocumentApiVersion) Valid() bool {
+	switch e {
+	case ApiPortalDocumentApiVersionAiControlPlaneChoreolabsComv1:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ApiPortalDocumentKind.
+const (
+	ApiPortal ApiPortalDocumentKind = "ApiPortal"
+)
+
+// Valid indicates whether the value is a known member of the ApiPortalDocumentKind enum.
+func (e ApiPortalDocumentKind) Valid() bool {
+	switch e {
+	case ApiPortal:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ApiPortalStatusState.
+const (
+	ApiPortalStatusStateActive  ApiPortalStatusState = "active"
+	ApiPortalStatusStateFailed  ApiPortalStatusState = "failed"
+	ApiPortalStatusStatePending ApiPortalStatusState = "pending"
+)
+
+// Valid indicates whether the value is a known member of the ApiPortalStatusState enum.
+func (e ApiPortalStatusState) Valid() bool {
+	switch e {
+	case ApiPortalStatusStateActive:
+		return true
+	case ApiPortalStatusStateFailed:
+		return true
+	case ApiPortalStatusStatePending:
 		return true
 	default:
 		return false
@@ -1315,13 +1393,13 @@ func (e SubscriptionPlanConditionType) Valid() bool {
 
 // Defines values for SubscriptionPlanDocumentApiVersion.
 const (
-	AiControlPlaneChoreolabsComv1 SubscriptionPlanDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+	SubscriptionPlanDocumentApiVersionAiControlPlaneChoreolabsComv1 SubscriptionPlanDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
 )
 
 // Valid indicates whether the value is a known member of the SubscriptionPlanDocumentApiVersion enum.
 func (e SubscriptionPlanDocumentApiVersion) Valid() bool {
 	switch e {
-	case AiControlPlaneChoreolabsComv1:
+	case SubscriptionPlanDocumentApiVersionAiControlPlaneChoreolabsComv1:
 		return true
 	default:
 		return false
@@ -1373,6 +1451,42 @@ func (e UpstreamAuthType) Valid() bool {
 	case ApiKey:
 		return true
 	case None:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListAPIPortalsParamsSortBy.
+const (
+	CreatedAt ListAPIPortalsParamsSortBy = "createdAt"
+	Name      ListAPIPortalsParamsSortBy = "name"
+)
+
+// Valid indicates whether the value is a known member of the ListAPIPortalsParamsSortBy enum.
+func (e ListAPIPortalsParamsSortBy) Valid() bool {
+	switch e {
+	case CreatedAt:
+		return true
+	case Name:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListAPIPortalsParamsSortOrder.
+const (
+	Asc  ListAPIPortalsParamsSortOrder = "asc"
+	Desc ListAPIPortalsParamsSortOrder = "desc"
+)
+
+// Valid indicates whether the value is a known member of the ListAPIPortalsParamsSortOrder enum.
+func (e ListAPIPortalsParamsSortOrder) Valid() bool {
+	switch e {
+	case Asc:
+		return true
+	case Desc:
 		return true
 	default:
 		return false
@@ -1552,22 +1666,22 @@ func (e ListAgentEventDeliveriesParamsStatus) Valid() bool {
 
 // Defines values for ListProjectEventDeliveriesParamsStatus.
 const (
-	ListProjectEventDeliveriesParamsStatusDelivered ListProjectEventDeliveriesParamsStatus = "delivered"
-	ListProjectEventDeliveriesParamsStatusFailed    ListProjectEventDeliveriesParamsStatus = "failed"
-	ListProjectEventDeliveriesParamsStatusPending   ListProjectEventDeliveriesParamsStatus = "pending"
-	ListProjectEventDeliveriesParamsStatusSkipped   ListProjectEventDeliveriesParamsStatus = "skipped"
+	Delivered ListProjectEventDeliveriesParamsStatus = "delivered"
+	Failed    ListProjectEventDeliveriesParamsStatus = "failed"
+	Pending   ListProjectEventDeliveriesParamsStatus = "pending"
+	Skipped   ListProjectEventDeliveriesParamsStatus = "skipped"
 )
 
 // Valid indicates whether the value is a known member of the ListProjectEventDeliveriesParamsStatus enum.
 func (e ListProjectEventDeliveriesParamsStatus) Valid() bool {
 	switch e {
-	case ListProjectEventDeliveriesParamsStatusDelivered:
+	case Delivered:
 		return true
-	case ListProjectEventDeliveriesParamsStatusFailed:
+	case Failed:
 		return true
-	case ListProjectEventDeliveriesParamsStatusPending:
+	case Pending:
 		return true
-	case ListProjectEventDeliveriesParamsStatusSkipped:
+	case Skipped:
 		return true
 	default:
 		return false
@@ -1605,10 +1719,10 @@ type A2AProxyUpstreamAuth struct {
 type AIHubDocumentMetadata struct {
 	CreationTimestamp *time.Time `json:"creationTimestamp,omitempty"`
 
-	// Name The plan's handle: lowercase letters, digits and hyphens, starting and ending with a letter or digit. It can't change.
+	// Name The resource's handle (a plan's or an API portal's): lowercase letters, digits and hyphens, starting and ending with a letter or digit. It can't change.
 	Name string `json:"name"`
 
-	// Uid Server-assigned ID; gateways know the plan by it.
+	// Uid Server-assigned ID; gateways know a plan by it.
 	Uid *openapi_types.UUID `json:"uid,omitempty"`
 }
 
@@ -1655,6 +1769,19 @@ type APIKeySecurity struct {
 
 // APIKeySecurityIn Where the API key is located
 type APIKeySecurityIn string
+
+// APIPortalConnectionCheckResponse defines model for APIPortalConnectionCheckResponse.
+type APIPortalConnectionCheckResponse struct {
+	// Failure Why the call failed; absent when ok.
+	Failure *APIPortalConnectionCheckResponseFailure `json:"failure,omitempty"`
+
+	// Message What the call showed, and what to fix when it failed.
+	Message string `json:"message"`
+	Ok      bool   `json:"ok"`
+}
+
+// APIPortalConnectionCheckResponseFailure Why the call failed; absent when ok.
+type APIPortalConnectionCheckResponseFailure string
 
 // AgentCardCORSConfig CORS for the public Agent Card route (/.well-known/agent-card.json) of an A2A agent. The card route sits outside the agent-wide policy chain, so it has its own CORS. Methods are always GET and OPTIONS. Applies only to A2A agents.
 type AgentCardCORSConfig struct {
@@ -2196,6 +2323,85 @@ type AgentType struct {
 	// Type Type of the agent
 	Type string `json:"type"`
 }
+
+// ApiPortalDocument An API portal registration as a document; metadata.name is its handle, spec.displayName its label.
+type ApiPortalDocument struct {
+	ApiVersion ApiPortalDocumentApiVersion `json:"apiVersion"`
+
+	// Kind Must match the route; never ignored.
+	Kind     ApiPortalDocumentKind `json:"kind"`
+	Metadata AIHubDocumentMetadata `json:"metadata"`
+
+	// Spec What the caller sets. On create, displayName, url and sharedKey are
+	// required. On update, a field left out keeps its stored value.
+	Spec ApiPortalSpec `json:"spec"`
+
+	// Status Observed state. Server-populated and ignored on input.
+	Status *ApiPortalStatus `json:"status,omitempty"`
+}
+
+// ApiPortalDocumentApiVersion defines model for ApiPortalDocument.ApiVersion.
+type ApiPortalDocumentApiVersion string
+
+// ApiPortalDocumentKind Must match the route; never ignored.
+type ApiPortalDocumentKind string
+
+// ApiPortalListResponse defines model for ApiPortalListResponse.
+type ApiPortalListResponse struct {
+	// Count Number of items in this page.
+	Count int32               `json:"count"`
+	List  []ApiPortalDocument `json:"list"`
+
+	// Pagination Where this page sits in the collection.
+	Pagination Pagination `json:"pagination"`
+}
+
+// ApiPortalSpec What the caller sets. On create, displayName, url and sharedKey are
+// required. On update, a field left out keeps its stored value.
+type ApiPortalSpec struct {
+	Description *string `json:"description,omitempty"`
+
+	// DisplayName Display name.
+	DisplayName *string `json:"displayName,omitempty"`
+
+	// PublicUrl The portal organization's URL as people's browsers reach it, e.g.
+	// https://portal.example.com/api-portal/acme; "View in portal" links
+	// are built on it. Any page of the organization may be given: it is
+	// cut back to the organization. Defaults to the default organization
+	// under url (<url>/api-portal/default). On update, an empty string
+	// clears it.
+	PublicUrl *string `json:"publicUrl,omitempty"`
+
+	// SharedKey A portal access key created in the portal (Settings → Portal Access
+	// Keys), 64 hex characters; the portal files every call made with it
+	// under the portal organization the key belongs to. The portal's
+	// instance key from its config.toml is also accepted. Kept in the
+	// secret store, never returned. On update, a new key replaces the
+	// stored one: use a key of the same Portal Access Key (a rotation).
+	// As in Platform API, the URL and the key can change while listings
+	// are live: they must still reach the same portal organization, or
+	// its listings stay behind there.
+	SharedKey *string `json:"sharedKey,omitempty"`
+
+	// Url The portal's root URL as this service reaches it, https, without
+	// /api-portal. Listings are pushed here.
+	Url *string `json:"url,omitempty"`
+}
+
+// ApiPortalStatus Observed state. Server-populated and ignored on input.
+type ApiPortalStatus struct {
+	// CreatedBy Subject that registered the portal, when known.
+	CreatedBy *string `json:"createdBy,omitempty"`
+
+	// State Only active portals can be published to.
+	State ApiPortalStatusState `json:"state"`
+
+	// UpdateTimestamp When the portal registration last changed.
+	UpdateTimestamp *time.Time `json:"updateTimestamp,omitempty"`
+}
+
+// ApiPortalStatusState Only active portals can be published to.
+type ApiPortalStatusState string
 
 // AuthInfo defines model for AuthInfo.
 type AuthInfo struct {
@@ -4369,6 +4575,20 @@ type PaginationInfo struct {
 	Offset int `json:"offset"`
 }
 
+// PortalErrorResponse defines model for PortalErrorResponse.
+type PortalErrorResponse struct {
+	AdditionalData *map[string]interface{} `json:"additionalData,omitempty"`
+
+	// Code Machine-readable error code for programmatic handling
+	Code string `json:"code"`
+
+	// Message User-friendly error message for display in UI
+	Message string `json:"message"`
+
+	// Reason Sanitized technical reason for debugging (must not include secrets, credentials, stack traces, or PII)
+	Reason *string `json:"reason,omitempty"`
+}
+
 // ProjectDocument A project as a document; metadata.name is its handle, spec.displayName its label.
 type ProjectDocument struct {
 	ApiVersion ProjectDocumentApiVersion `json:"apiVersion"`
@@ -5452,6 +5672,30 @@ type GenerateAgentTokenParams struct {
 	Environment *string `form:"environment,omitempty" json:"environment,omitempty"`
 }
 
+// ListAPIPortalsParams defines parameters for ListAPIPortals.
+type ListAPIPortalsParams struct {
+	// Query Case-insensitive match on the portal's name or handle.
+	Query *string `form:"query,omitempty" json:"query,omitempty"`
+
+	// SortBy What to sort by; anything else sorts by creation time. Ties are broken by handle.
+	SortBy *ListAPIPortalsParamsSortBy `form:"sortBy,omitempty" json:"sortBy,omitempty"`
+
+	// SortOrder Sort direction; anything else is descending.
+	SortOrder *ListAPIPortalsParamsSortOrder `form:"sortOrder,omitempty" json:"sortOrder,omitempty"`
+
+	// Limit Maximum number of results to return
+	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Offset Number of results to skip
+	Offset *int32 `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
+// ListAPIPortalsParamsSortBy defines parameters for ListAPIPortals.
+type ListAPIPortalsParamsSortBy string
+
+// ListAPIPortalsParamsSortOrder defines parameters for ListAPIPortals.
+type ListAPIPortalsParamsSortOrder string
+
 // ListCatalogResourcesParams defines parameters for ListCatalogResources.
 type ListCatalogResourcesParams struct {
 	// Kind Filter by resource type
@@ -5881,6 +6125,12 @@ type RotateLLMConfigAPIKeyJSONRequestBody = RotateLLMAPIKeyRequest
 
 // GenerateAgentTokenJSONRequestBody defines body for GenerateAgentToken for application/json ContentType.
 type GenerateAgentTokenJSONRequestBody = TokenRequest
+
+// CreateAPIPortalJSONRequestBody defines body for CreateAPIPortal for application/json ContentType.
+type CreateAPIPortalJSONRequestBody = ApiPortalDocument
+
+// UpdateAPIPortalJSONRequestBody defines body for UpdateAPIPortal for application/json ContentType.
+type UpdateAPIPortalJSONRequestBody = ApiPortalDocument
 
 // CreateEventDestinationJSONRequestBody defines body for CreateEventDestination for application/json ContentType.
 type CreateEventDestinationJSONRequestBody = EventDestinationRequest

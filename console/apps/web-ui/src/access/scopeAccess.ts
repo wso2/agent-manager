@@ -44,6 +44,13 @@ const llmProviderTemplate = resource('llm_provider_template');
 const llmProxy = gatewayResource('llm_proxy');
 const mcpServer = resource('mcp_server');
 const mcpProxy = gatewayResource('mcp_proxy');
+const portalScope = (name: string, action: string) => `amp:ai_hub:${name}:${action}`;
+const apiPortal = {
+  read: { anyOf: [portalScope('api_portal', 'read')] },
+  create: { anyOf: [portalScope('api_portal', 'create')] },
+  update: { anyOf: [portalScope('api_portal', 'update')] },
+  delete: { anyOf: [portalScope('api_portal', 'delete')] },
+};
 const evaluator = resource('evaluator');
 const monitor = resource('monitor');
 const members = ['amp:org:invite_member', 'amp:org:remove_member'];
@@ -88,6 +95,16 @@ export const SCOPE_RULES: Record<keyof FeatureAccessConfig, ScopeRule> = {
   subscription_plan_create: { anyOf: ['amp:ai_hub:plan:create'] },
   subscription_plan_update: { anyOf: ['amp:ai_hub:plan:update'] },
   subscription_plan_delete: { anyOf: ['amp:ai_hub:plan:delete'] },
+  api_portal_read: apiPortal.read,
+  // Each portal action is its own route permission, so a custom role may hold only some.
+  api_portal_create: apiPortal.create,
+  api_portal_update: apiPortal.update,
+  api_portal_delete: apiPortal.delete,
+  // Webhook secrets: the AI Hub's own scopes (amp:ai_hub:webhook_secret:<action>).
+  webhook_secret_read: { anyOf: ['amp:ai_hub:webhook_secret:read'] },
+  webhook_secret_create: { anyOf: ['amp:ai_hub:webhook_secret:create'] },
+  webhook_secret_rotate: { anyOf: ['amp:ai_hub:webhook_secret:rotate'] },
+  webhook_secret_delete: { anyOf: ['amp:ai_hub:webhook_secret:delete'] },
   evaluator_read: evaluator.read,
   evaluator_write: evaluator.write,
   monitor_read: monitor.read,

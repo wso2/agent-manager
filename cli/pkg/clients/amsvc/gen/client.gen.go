@@ -342,6 +342,28 @@ type ClientInterface interface {
 
 	GenerateAgentToken(ctx context.Context, agentName string, params *GenerateAgentTokenParams, body GenerateAgentTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListAPIPortals request
+	ListAPIPortals(ctx context.Context, params *ListAPIPortalsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateAPIPortalWithBody request with any body
+	CreateAPIPortalWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	CreateAPIPortal(ctx context.Context, body CreateAPIPortalJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteAPIPortal request
+	DeleteAPIPortal(ctx context.Context, portalHandle string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetAPIPortal request
+	GetAPIPortal(ctx context.Context, portalHandle string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateAPIPortalWithBody request with any body
+	UpdateAPIPortalWithBody(ctx context.Context, portalHandle string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	UpdateAPIPortal(ctx context.Context, portalHandle string, body UpdateAPIPortalJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CheckAPIPortalConnection request
+	CheckAPIPortalConnection(ctx context.Context, portalHandle string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetJWKS request
 	GetJWKS(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -1943,6 +1965,102 @@ func (c *Client) GenerateAgentTokenWithBody(ctx context.Context, agentName strin
 
 func (c *Client) GenerateAgentToken(ctx context.Context, agentName string, params *GenerateAgentTokenParams, body GenerateAgentTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGenerateAgentTokenRequest(c.Server, agentName, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ListAPIPortals(ctx context.Context, params *ListAPIPortalsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListAPIPortalsRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateAPIPortalWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateAPIPortalRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateAPIPortal(ctx context.Context, body CreateAPIPortalJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateAPIPortalRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DeleteAPIPortal(ctx context.Context, portalHandle string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteAPIPortalRequest(c.Server, portalHandle)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetAPIPortal(ctx context.Context, portalHandle string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetAPIPortalRequest(c.Server, portalHandle)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpdateAPIPortalWithBody(ctx context.Context, portalHandle string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateAPIPortalRequestWithBody(c.Server, portalHandle, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpdateAPIPortal(ctx context.Context, portalHandle string, body UpdateAPIPortalJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateAPIPortalRequest(c.Server, portalHandle, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CheckAPIPortalConnection(ctx context.Context, portalHandle string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCheckAPIPortalConnectionRequest(c.Server, portalHandle)
 	if err != nil {
 		return nil, err
 	}
@@ -7977,6 +8095,308 @@ func NewGenerateAgentTokenRequestWithBody(server string, agentName string, param
 	}
 
 	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewListAPIPortalsRequest generates requests for ListAPIPortals
+func NewListAPIPortalsRequest(server string, params *ListAPIPortalsParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api-portals")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if params.Query != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "query", *params.Query, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.SortBy != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "sortBy", *params.SortBy, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.SortOrder != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "sortOrder", *params.SortOrder, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Offset != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "offset", *params.Offset, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateAPIPortalRequest calls the generic CreateAPIPortal builder with application/json body
+func NewCreateAPIPortalRequest(server string, body CreateAPIPortalJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateAPIPortalRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewCreateAPIPortalRequestWithBody generates requests for CreateAPIPortal with any type of body
+func NewCreateAPIPortalRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api-portals")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDeleteAPIPortalRequest generates requests for DeleteAPIPortal
+func NewDeleteAPIPortalRequest(server string, portalHandle string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "portalHandle", portalHandle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api-portals/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetAPIPortalRequest generates requests for GetAPIPortal
+func NewGetAPIPortalRequest(server string, portalHandle string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "portalHandle", portalHandle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api-portals/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewUpdateAPIPortalRequest calls the generic UpdateAPIPortal builder with application/json body
+func NewUpdateAPIPortalRequest(server string, portalHandle string, body UpdateAPIPortalJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUpdateAPIPortalRequestWithBody(server, portalHandle, "application/json", bodyReader)
+}
+
+// NewUpdateAPIPortalRequestWithBody generates requests for UpdateAPIPortal with any type of body
+func NewUpdateAPIPortalRequestWithBody(server string, portalHandle string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "portalHandle", portalHandle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api-portals/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewCheckAPIPortalConnectionRequest generates requests for CheckAPIPortalConnection
+func NewCheckAPIPortalConnectionRequest(server string, portalHandle string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "portalHandle", portalHandle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api-portals/%s/check-connection", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
 
 	return req, nil
 }
@@ -14727,6 +15147,28 @@ type ClientWithResponsesInterface interface {
 
 	GenerateAgentTokenWithResponse(ctx context.Context, agentName string, params *GenerateAgentTokenParams, body GenerateAgentTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*GenerateAgentTokenResp, error)
 
+	// ListAPIPortalsWithResponse request
+	ListAPIPortalsWithResponse(ctx context.Context, params *ListAPIPortalsParams, reqEditors ...RequestEditorFn) (*ListAPIPortalsResp, error)
+
+	// CreateAPIPortalWithBodyWithResponse request with any body
+	CreateAPIPortalWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateAPIPortalResp, error)
+
+	CreateAPIPortalWithResponse(ctx context.Context, body CreateAPIPortalJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateAPIPortalResp, error)
+
+	// DeleteAPIPortalWithResponse request
+	DeleteAPIPortalWithResponse(ctx context.Context, portalHandle string, reqEditors ...RequestEditorFn) (*DeleteAPIPortalResp, error)
+
+	// GetAPIPortalWithResponse request
+	GetAPIPortalWithResponse(ctx context.Context, portalHandle string, reqEditors ...RequestEditorFn) (*GetAPIPortalResp, error)
+
+	// UpdateAPIPortalWithBodyWithResponse request with any body
+	UpdateAPIPortalWithBodyWithResponse(ctx context.Context, portalHandle string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateAPIPortalResp, error)
+
+	UpdateAPIPortalWithResponse(ctx context.Context, portalHandle string, body UpdateAPIPortalJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateAPIPortalResp, error)
+
+	// CheckAPIPortalConnectionWithResponse request
+	CheckAPIPortalConnectionWithResponse(ctx context.Context, portalHandle string, reqEditors ...RequestEditorFn) (*CheckAPIPortalConnectionResp, error)
+
 	// GetJWKSWithResponse request
 	GetJWKSWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetJWKSResp, error)
 
@@ -16920,6 +17362,162 @@ func (r GenerateAgentTokenResp) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r GenerateAgentTokenResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ListAPIPortalsResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ApiPortalListResponse
+	JSON500      *PortalErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r ListAPIPortalsResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListAPIPortalsResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type CreateAPIPortalResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON201      *ApiPortalDocument
+	JSON400      *PortalErrorResponse
+	JSON409      *PortalErrorResponse
+	JSON500      *PortalErrorResponse
+	JSON501      *ModuleDisabled
+	JSON503      *PortalErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateAPIPortalResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateAPIPortalResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type DeleteAPIPortalResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON404      *PortalErrorResponse
+	JSON409      *PortalErrorResponse
+	JSON500      *PortalErrorResponse
+	JSON501      *ModuleDisabled
+	JSON503      *PortalErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteAPIPortalResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteAPIPortalResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetAPIPortalResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ApiPortalDocument
+	JSON404      *PortalErrorResponse
+	JSON500      *PortalErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r GetAPIPortalResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetAPIPortalResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type UpdateAPIPortalResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ApiPortalDocument
+	JSON400      *PortalErrorResponse
+	JSON404      *PortalErrorResponse
+	JSON409      *PortalErrorResponse
+	JSON500      *PortalErrorResponse
+	JSON501      *ModuleDisabled
+	JSON503      *PortalErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r UpdateAPIPortalResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UpdateAPIPortalResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type CheckAPIPortalConnectionResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *APIPortalConnectionCheckResponse
+	JSON404      *PortalErrorResponse
+	JSON409      *PortalErrorResponse
+	JSON500      *PortalErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r CheckAPIPortalConnectionResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CheckAPIPortalConnectionResp) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -21209,6 +21807,76 @@ func (c *ClientWithResponses) GenerateAgentTokenWithResponse(ctx context.Context
 		return nil, err
 	}
 	return ParseGenerateAgentTokenResp(rsp)
+}
+
+// ListAPIPortalsWithResponse request returning *ListAPIPortalsResp
+func (c *ClientWithResponses) ListAPIPortalsWithResponse(ctx context.Context, params *ListAPIPortalsParams, reqEditors ...RequestEditorFn) (*ListAPIPortalsResp, error) {
+	rsp, err := c.ListAPIPortals(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListAPIPortalsResp(rsp)
+}
+
+// CreateAPIPortalWithBodyWithResponse request with arbitrary body returning *CreateAPIPortalResp
+func (c *ClientWithResponses) CreateAPIPortalWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateAPIPortalResp, error) {
+	rsp, err := c.CreateAPIPortalWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateAPIPortalResp(rsp)
+}
+
+func (c *ClientWithResponses) CreateAPIPortalWithResponse(ctx context.Context, body CreateAPIPortalJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateAPIPortalResp, error) {
+	rsp, err := c.CreateAPIPortal(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateAPIPortalResp(rsp)
+}
+
+// DeleteAPIPortalWithResponse request returning *DeleteAPIPortalResp
+func (c *ClientWithResponses) DeleteAPIPortalWithResponse(ctx context.Context, portalHandle string, reqEditors ...RequestEditorFn) (*DeleteAPIPortalResp, error) {
+	rsp, err := c.DeleteAPIPortal(ctx, portalHandle, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteAPIPortalResp(rsp)
+}
+
+// GetAPIPortalWithResponse request returning *GetAPIPortalResp
+func (c *ClientWithResponses) GetAPIPortalWithResponse(ctx context.Context, portalHandle string, reqEditors ...RequestEditorFn) (*GetAPIPortalResp, error) {
+	rsp, err := c.GetAPIPortal(ctx, portalHandle, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetAPIPortalResp(rsp)
+}
+
+// UpdateAPIPortalWithBodyWithResponse request with arbitrary body returning *UpdateAPIPortalResp
+func (c *ClientWithResponses) UpdateAPIPortalWithBodyWithResponse(ctx context.Context, portalHandle string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateAPIPortalResp, error) {
+	rsp, err := c.UpdateAPIPortalWithBody(ctx, portalHandle, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateAPIPortalResp(rsp)
+}
+
+func (c *ClientWithResponses) UpdateAPIPortalWithResponse(ctx context.Context, portalHandle string, body UpdateAPIPortalJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateAPIPortalResp, error) {
+	rsp, err := c.UpdateAPIPortal(ctx, portalHandle, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateAPIPortalResp(rsp)
+}
+
+// CheckAPIPortalConnectionWithResponse request returning *CheckAPIPortalConnectionResp
+func (c *ClientWithResponses) CheckAPIPortalConnectionWithResponse(ctx context.Context, portalHandle string, reqEditors ...RequestEditorFn) (*CheckAPIPortalConnectionResp, error) {
+	rsp, err := c.CheckAPIPortalConnection(ctx, portalHandle, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCheckAPIPortalConnectionResp(rsp)
 }
 
 // GetJWKSWithResponse request returning *GetJWKSResp
@@ -26211,6 +26879,330 @@ func ParseGenerateAgentTokenResp(rsp *http.Response) (*GenerateAgentTokenResp, e
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListAPIPortalsResp parses an HTTP response from a ListAPIPortalsWithResponse call
+func ParseListAPIPortalsResp(rsp *http.Response) (*ListAPIPortalsResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListAPIPortalsResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ApiPortalListResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateAPIPortalResp parses an HTTP response from a CreateAPIPortalWithResponse call
+func ParseCreateAPIPortalResp(rsp *http.Response) (*CreateAPIPortalResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateAPIPortalResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest ApiPortalDocument
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteAPIPortalResp parses an HTTP response from a DeleteAPIPortalWithResponse call
+func ParseDeleteAPIPortalResp(rsp *http.Response) (*DeleteAPIPortalResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteAPIPortalResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetAPIPortalResp parses an HTTP response from a GetAPIPortalWithResponse call
+func ParseGetAPIPortalResp(rsp *http.Response) (*GetAPIPortalResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetAPIPortalResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ApiPortalDocument
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUpdateAPIPortalResp parses an HTTP response from a UpdateAPIPortalWithResponse call
+func ParseUpdateAPIPortalResp(rsp *http.Response) (*UpdateAPIPortalResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UpdateAPIPortalResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ApiPortalDocument
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCheckAPIPortalConnectionResp parses an HTTP response from a CheckAPIPortalConnectionWithResponse call
+func ParseCheckAPIPortalConnectionResp(rsp *http.Response) (*CheckAPIPortalConnectionResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CheckAPIPortalConnectionResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest APIPortalConnectionCheckResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	}
 

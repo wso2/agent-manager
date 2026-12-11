@@ -153,9 +153,15 @@ func TestAIHubRoutesAreAudited(t *testing.T) {
 	m := aihub.Module()
 	_, public, internal := mountedModule(t, m)
 	checkModuleAudited(t, m.Manifest(), public, internal)
+	byPattern := map[string]audit.RouteMeta{}
 	for _, meta := range public {
 		assert.Contains(t, specOperations(aihub.Name), meta.Pattern, "%s is not an ai-hub operation of the API spec", meta.Pattern)
+		byPattern[meta.Pattern] = meta
 	}
+	// A portal registration holds its portal access key.
+	create := byPattern["POST /api-portals"]
+	assert.Equal(t, audit.Action("ai_hub:api_portal:create"), create.Action)
+	assert.Equal(t, audit.ClassCredential, create.Action.Class())
 	require.Len(t, internal, 1)
 	// The webhook is the module's own (HandleWebhook), not one at a fixed core path.
 	assert.Equal(t, "POST "+aihub.WebhookRoutePath, internal[0].Pattern)

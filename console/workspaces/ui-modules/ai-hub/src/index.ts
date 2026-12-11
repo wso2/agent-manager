@@ -24,12 +24,14 @@
 // and would put them in the shell's main chunk.
 import { PLUGIN_API_VERSION, type UIModuleManifest } from "@agent-management-platform/types";
 import { subscriptionPlansPlugin } from "@agent-management-platform/subscription-plans/plugin";
+import { apiPortalsPlugin } from "@agent-management-platform/api-portals/plugin";
 
 export const aihubModule: UIModuleManifest = {
   id: "ai-hub",
   name: "AI Hub",
   serverModule: "ai-hub",
-  description: "The catalog where MCP servers and agents are offered, and the subscription plans they offer.",
+  description:
+    "The catalog where MCP servers and agents are offered: the subscription plans they offer, and the AI Hubs they are published to.",
   apiVersion: PLUGIN_API_VERSION,
-  plugins: [subscriptionPlansPlugin],
+  plugins: [subscriptionPlansPlugin, apiPortalsPlugin],
 };

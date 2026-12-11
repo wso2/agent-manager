@@ -34,7 +34,7 @@ Both call `cli.Main`, so they share every command. The Dockerfile builds one or 
 |---|---|
 | Organizations (the token's; the core keeps only their rows, and sets up the trial org at startup with file sign-in), projects, environments, the agent registry | The AI Gateway (`ai-gateway`): gateways, LLM and MCP proxies, A2A, agent API keys, agent identity pages |
 | Users, roles and RBAC, the permission registry | `observability`: the control part of traces (where agents send spans and people read them, deleted agents' span deletes); its data plane runs outside the binary |
-| Audit log, settings, secrets, agent tokens and JWKS | The AI Hub (`ai-hub`, optional): subscription plans and subscriptions, copied in from a developer portal and synced to the gateways |
+| Audit log, settings, secrets, agent tokens and JWKS | The AI Hub (`ai-hub`, optional): subscription plans and subscriptions, copied in from a developer portal and synced to the gateways; the developer-portal webhook receiver and the API portal registry |
 | HTTP edge and authentication, the module host, migrations, hooks and events, workload credentials, the embedded console shell | Later: evaluation, agent identity, A2A and other product areas as they are split out |
 
 Before putting something in the core, ask:

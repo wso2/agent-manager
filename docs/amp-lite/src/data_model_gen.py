@@ -23,7 +23,7 @@ AREAS = {
     "events": dict(name="Events and webhooks", color="#0891b2", fill="#ecfeff"),
     "audit": dict(name="Audit log and console usage", color="#b45309", fill="#fffbeb"),
     "internal": dict(name="Internals (workers)", color="#475569", fill="#f8fafc"),
-    "hub": dict(name="AI Hub module: subscription plans and portal webhooks", color="#c2410c", fill="#fff7ed",
+    "hub": dict(name="AI Hub module: subscription plans, API portals and portal webhooks", color="#c2410c", fill="#fff7ed",
                 module="ai_hub"),
     "obs": dict(name="Observability module: control part", color="#4d7c0f", fill="#f7fee7",
                 module="observability"),
@@ -484,11 +484,15 @@ card("hwhs", "hub", 740, 0, HW, "Webhook secret", "webhook_secrets, webhook_secr
      "What developer portals sign their webhook deliveries with, and the versions still accepted.",
      [("handle", "unique per org"), ("type", "PORTAL"), ("secret_hash", "names the secret in a delivery"),
       ("version", "a few kept per secret")], chips=["secret"])
-OW = 380
-card("obsdel", "obs", 1460, 0, OW, "Span delete", "span_deletes",
+card("hportal", "hub", 1080, 0, HW, "API portal", "portals",
+     "An API Portal & AI Hub instance the org publishes to: its address and its connection status.",
+     [("handle", "unique per org"), ("url", "unique per org"), ("public_url", "shown to developers"),
+      ("status", "pending | active | failed")])
+OW = 360
+card("obsdel", "obs", 1760, 0, OW, "Span delete", "span_deletes",
      "A deleted agent whose spans observability-query is to delete. Queued by the agent.deleted handler.",
      [("agent_id", "unique per org"), ("attempts", "")], chips=["queue"])
-card("obsrep", "obs", 1870, 0, OW, "Trace store health", "reports",
+card("obsrep", "obs", 2150, 0, OW, "Trace store health", "reports",
      "observability-query's last report of the trace store's health, one row per instance. Aggregates only.",
      [("instance", "PK"), ("store_reachable", ""), ("newest_span", ""), ("reported_at", "")])
 
@@ -543,11 +547,11 @@ area_boxes["modules"] = [R_X0, m_b[1], R_X1, bottom]
 area_boxes["providers"][3] = area_boxes["gateway"][3] = bottom
 MID_BOTTOM = bottom
 HY = bottom + 22 + 58
-for k in ("hplan", "hsub", "hwhs", "obsdel", "obsrep"):
+for k in ("hplan", "hsub", "hwhs", "hportal", "obsdel", "obsrep"):
     cards[k].y = HY
-h_b = bbox(["hplan", "hsub", "hwhs", "obsdel", "obsrep"])
-area_boxes["hub"] = [LEFT_X0, h_b[1], 1400, h_b[3]]
-area_boxes["obs"] = [1430, h_b[1], R_X1, h_b[3]]
+h_b = bbox(["hplan", "hsub", "hwhs", "hportal", "obsdel", "obsrep"])
+area_boxes["hub"] = [LEFT_X0, h_b[1], 1700, h_b[3]]
+area_boxes["obs"] = [1730, h_b[1], R_X1, h_b[3]]
 DY = h_b[3] + 22 + 58
 dh = max(c.h for c in cards.values() if c.area == "deferred")
 for c in cards.values():
@@ -768,7 +772,7 @@ def render_svg(viewbox=None, width=None):
         out.append(f'<text x="{gb[0] + 30}" y="{cards["apikeys"].y - 110 + i * 18}" class="anote">{esc(ln)}</text>')
     mb = area_boxes["modules"]
     out.append(f'<text x="{mb[0] + 180}" y="{mb[1] + 30}" class="anote">Core tables; module-owned tables are mod_&lt;module&gt;_&lt;table&gt;.</text>')
-    notes = [(cards["hwhs"], area_boxes["hub"], ["Its tables are named mod_ai_hub_<table>.",
+    notes = [(cards["hportal"], area_boxes["hub"], ["Its tables are named mod_ai_hub_<table>.",
                                                  "Subscription keys and webhook secret",
                                                  "values are in Secrets, by path."]),
              (cards["obsrep"], area_boxes["obs"], ["Its tables are named mod_observability_<table>.",

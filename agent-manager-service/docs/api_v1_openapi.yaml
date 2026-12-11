@@ -9100,6 +9100,303 @@ paths:
           description: Deleted
         default:
           $ref: "#/components/responses/AIHubError"
+  /api-portals:
+    get:
+      x-amp-module: ai-hub
+      tags:
+        - API Portals
+      summary: List the organization's API portals
+      description: |
+        The API portals registered for the organization, as ApiPortal
+        documents. Shared keys are never
+        returned.
+      operationId: listAPIPortals
+      parameters:
+        - name: query
+          in: query
+          description: Case-insensitive match on the portal's name or handle.
+          schema:
+            type: string
+        - name: sortBy
+          in: query
+          description: What to sort by; anything else sorts by creation time. Ties are broken by handle.
+          schema:
+            type: string
+            enum: [name, createdAt]
+            default: createdAt
+        - name: sortOrder
+          in: query
+          description: Sort direction; anything else is descending.
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+        - name: limit
+          in: query
+          description: Maximum number of results to return
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          description: Number of results to skip
+          schema:
+            type: integer
+            format: int32
+            minimum: 0
+            default: 0
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: API portals
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiPortalListResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+    post:
+      x-amp-module: ai-hub
+      tags:
+        - API Portals
+      summary: Add an API portal
+      description: |
+        Saves where an API portal is and the shared key it trusts this control
+        plane by (spec.sharedKey, kept in the secret store and never returned).
+        metadata.name is the new portal's handle. Registering does not contact
+        the portal; check the connection to find a wrong URL or key.
+      operationId: createAPIPortal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApiPortalDocument"
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "201":
+          description: API portal registered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiPortalDocument"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "409":
+          description: The handle is taken, or the organization already has this portal (same url; API_PORTAL_URL_TAKEN)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "503":
+          description: The audit trail is unavailable; nothing was changed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+  /api-portals/{portalHandle}:
+    parameters:
+      - name: portalHandle
+        in: path
+        required: true
+        description: API portal handle
+        schema:
+          type: string
+          minLength: 3
+          maxLength: 40
+          pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+    get:
+      x-amp-module: ai-hub
+      tags:
+        - API Portals
+      summary: Get an API portal
+      operationId: getAPIPortal
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: API portal
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiPortalDocument"
+        "404":
+          description: API portal not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+    put:
+      x-amp-module: ai-hub
+      tags:
+        - API Portals
+      summary: Update an API portal
+      description: |
+        Takes the portal as a document. metadata.name must be the portal's
+        handle, which cannot change. Spec fields left out keep their stored
+        values; sending spec.sharedKey replaces the stored key (rotation).
+      operationId: updateAPIPortal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApiPortalDocument"
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: API portal updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiPortalDocument"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "404":
+          description: API portal not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "409":
+          description: The portal changed concurrently, or another registration has the new url (API_PORTAL_URL_TAKEN)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "503":
+          description: The audit trail is unavailable; nothing was changed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+    delete:
+      x-amp-module: ai-hub
+      tags:
+        - API Portals
+      summary: Remove an API portal
+      description: |
+        Removes the registration and its stored key, then its webhook secrets:
+        the ones created with the portal's id (metadata.uid) as their
+        referenceId. Other webhook secrets are kept, even one whose id is the
+        portal's handle. Removing the secrets is best effort: if it fails, the
+        portal is still removed (204), and they can be deleted through
+        /webhook-secrets. The portal is not called.
+      operationId: deleteAPIPortal
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "204":
+          description: API portal removed
+        "404":
+          description: API portal not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "409":
+          description: The portal changed while it was being removed; nothing was removed. Try again.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "503":
+          description: The audit trail is unavailable; nothing was changed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+  /api-portals/{portalHandle}/check-connection:
+    parameters:
+      - name: portalHandle
+        in: path
+        required: true
+        description: API portal handle
+        schema:
+          type: string
+          minLength: 3
+          maxLength: 40
+          pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+    post:
+      x-amp-module: ai-hub
+      tags:
+        - API Portals
+      summary: Check the connection to an API portal
+      description: |
+        Calls the portal once with its access key and reports whether it
+        answered and accepted it. Nothing is written to the portal; its events
+        are set up by the portal's admin, with a webhook secret from
+        /webhook-secrets.
+      operationId: checkAPIPortalConnection
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: The outcome of the call; ok is false when it failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/APIPortalConnectionCheckResponse"
+        "404":
+          description: API portal not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "409":
+          description: The API portal kept changing while it was read; try again
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
   /observability/setup:
     get:
       x-amp-module: observability
@@ -14166,13 +14463,13 @@ components:
           type: string
           maxLength: 40
           description: >-
-            The plan's handle: lowercase letters, digits and hyphens, starting and ending with a letter or digit.
-            It can't change.
+            The resource's handle (a plan's or an API portal's): lowercase letters, digits and hyphens, starting and
+            ending with a letter or digit. It can't change.
         uid:
           type: string
           format: uuid
           readOnly: true
-          description: Server-assigned ID; gateways know the plan by it.
+          description: Server-assigned ID; gateways know a plan by it.
         creationTimestamp:
           type: string
           format: date-time
@@ -14396,6 +14693,132 @@ components:
           type: string
         trackingId:
           type: string
+    PortalErrorResponse:
+      type: object
+      properties:
+        message:
+          type: string
+          description: User-friendly error message for display in UI
+        reason:
+          type: string
+          description: Sanitized technical reason for debugging (must not include secrets, credentials, stack traces, or PII)
+        code:
+          type: string
+          description: Machine-readable error code for programmatic handling
+        additionalData:
+          type: object
+          additionalProperties: true
+      required:
+        - message
+        - code
+    ApiPortalDocument:
+      type: object
+      description: >-
+        An API portal registration as a document; metadata.name is its handle,
+        spec.displayName its label.
+      required: [apiVersion, kind, metadata, spec]
+      properties:
+        apiVersion:
+          type: string
+          enum: [ai-control-plane.choreolabs.com/v1]
+        kind:
+          type: string
+          description: Must match the route; never ignored.
+          enum: [ApiPortal]
+        metadata:
+          $ref: "#/components/schemas/AIHubDocumentMetadata"
+        spec:
+          $ref: "#/components/schemas/ApiPortalSpec"
+        status:
+          $ref: "#/components/schemas/ApiPortalStatus"
+    ApiPortalSpec:
+      type: object
+      description: |
+        What the caller sets. On create, displayName, url and sharedKey are
+        required. On update, a field left out keeps its stored value.
+      properties:
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Display name.
+        description:
+          type: string
+          maxLength: 1023
+        url:
+          type: string
+          maxLength: 500
+          description: |
+            The portal's root URL as this service reaches it, https, without
+            /api-portal. Listings are pushed here.
+        publicUrl:
+          type: string
+          maxLength: 500
+          description: |
+            The portal organization's URL as people's browsers reach it, e.g.
+            https://portal.example.com/api-portal/acme; "View in portal" links
+            are built on it. Any page of the organization may be given: it is
+            cut back to the organization. Defaults to the default organization
+            under url (<url>/api-portal/default). On update, an empty string
+            clears it.
+        sharedKey:
+          type: string
+          pattern: "^[0-9a-fA-F]{64}$"
+          writeOnly: true
+          description: |
+            A portal access key created in the portal (Settings → Portal Access
+            Keys), 64 hex characters; the portal files every call made with it
+            under the portal organization the key belongs to. The portal's
+            instance key from its config.toml is also accepted. Kept in the
+            secret store, never returned. On update, a new key replaces the
+            stored one: use a key of the same Portal Access Key (a rotation).
+            As in Platform API, the URL and the key can change while listings
+            are live: they must still reach the same portal organization, or
+            its listings stay behind there.
+    ApiPortalStatus:
+      type: object
+      readOnly: true
+      description: Observed state. Server-populated and ignored on input.
+      required: [state]
+      properties:
+        state:
+          type: string
+          enum: [pending, active, failed]
+          description: Only active portals can be published to.
+        createdBy:
+          type: string
+          description: Subject that registered the portal, when known.
+        updateTimestamp:
+          type: string
+          format: date-time
+          description: When the portal registration last changed.
+    ApiPortalListResponse:
+      type: object
+      required: [count, list, pagination]
+      properties:
+        count:
+          type: integer
+          format: int32
+          description: Number of items in this page.
+        list:
+          type: array
+          items:
+            $ref: "#/components/schemas/ApiPortalDocument"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+    APIPortalConnectionCheckResponse:
+      type: object
+      required: [ok, message]
+      properties:
+        ok:
+          type: boolean
+        failure:
+          type: string
+          enum: [unreachable, tls, unauthorized, rejected, unexpected_status]
+          description: Why the call failed; absent when ok.
+        message:
+          type: string
+          description: What the call showed, and what to fix when it failed.
     AgentSetup:
       type: object
       required: [otlpEndpoint, queryUrl]

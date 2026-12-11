@@ -20,9 +20,11 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aihub/portalperm"
 )
 
-// The short names the routes use are the manifest's permissions.
+// The short names the routes use are the manifest's permissions: the plans' and publishing's.
 func TestPermissionNamesMatchManifest(t *testing.T) {
 	mf := Module().Manifest()
 	var names []string
@@ -30,10 +32,26 @@ func TestPermissionNamesMatchManifest(t *testing.T) {
 		names = append(names, p.Name)
 	}
 	assert.Equal(t, Name, mf.Name)
-	assert.ElementsMatch(t, []string{
+	want := []string{
 		PermPlanRead, PermPlanCreate, PermPlanUpdate, PermPlanDelete,
 		PermWebhookSecretRead, PermWebhookSecretCreate, PermWebhookSecretRotate, PermWebhookSecretDelete,
-	}, names)
+	}
+	for _, a := range portalperm.Actions {
+		want = append(want, a.Name)
+	}
+	assert.ElementsMatch(t, want, names)
+}
+
+// As in Platform API, platform engineers manage AI Hubs with admins (its operator role); AI leads and developers see them.
+func TestPortalRoleGrants(t *testing.T) {
+	grants := Module().Manifest().RoleGrants
+	manage := []string{"api_portal:read", "api_portal:create", "api_portal:update", "api_portal:delete"}
+	assert.Subset(t, grants[portalperm.RoleAdmin], manage)
+	assert.Subset(t, grants[portalperm.RolePlatformEngineer], manage)
+	assert.Contains(t, grants[portalperm.RoleAILead], "api_portal:read")
+	assert.NotContains(t, grants[portalperm.RoleAILead], "api_portal:create")
+	assert.Contains(t, grants[portalperm.RoleDeveloper], "api_portal:read")
+	assert.NotContains(t, grants[portalperm.RoleDeveloper], "api_portal:create")
 }
 
 // The module ships its migrations, rendered from schema/.
