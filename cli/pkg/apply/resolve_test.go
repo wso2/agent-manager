@@ -1,0 +1,98 @@
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package apply
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func envOf(m map[string]string) Lookup {
+	return func(n string) (string, bool) { v, ok := m[n]; return v, ok }
+}
+
+func TestResolveEnv(t *testing.T) {
+	docs := []Doc{{Kind: KindMcpServer, Name: "x", File: "/a/x.yaml", Body: map[string]any{
+		"spec": map[string]any{"h": []any{"Bearer ${env:CHOREO_AM_KEY}"}},
+	}}}
+	if err := Resolve(docs, ResolveOptions{Env: envOf(map[string]string{"CHOREO_AM_KEY": "sk"})}); err != nil {
+		t.Fatal(err)
+	}
+	got := docs[0].Body["spec"].(map[string]any)["h"].([]any)[0]
+	if got != "Bearer sk" {
+		t.Fatalf("got %v", got)
+	}
+}
+
+func TestResolveEnvWrongPrefix(t *testing.T) {
+	docs := []Doc{{Body: map[string]any{"k": "${env:OPENAI_KEY}"}}}
+	err := Resolve(docs, ResolveOptions{Env: envOf(map[string]string{"OPENAI_KEY": "x"})})
+	if err == nil || !strings.Contains(err.Error(), "OPENAI_KEY") || !strings.Contains(err.Error(), "CHOREO_AM_") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestResolveEnvUnset(t *testing.T) {
+	docs := []Doc{{Body: map[string]any{"a": "${env:CHOREO_AM_MISSING}", "b": "${env:CHOREO_AM_OTHER}"}}}
+	err := Resolve(docs, ResolveOptions{Env: envOf(nil)})
+	if err == nil || !strings.Contains(err.Error(), "CHOREO_AM_MISSING") || !strings.Contains(err.Error(), "CHOREO_AM_OTHER") {
+		t.Fatalf("expected all unset variables listed, got %v", err)
+	}
+}
+
+func TestResolveFileRelativeToDocument(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "openapi.yaml"), []byte("openapi: 3"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	docs := []Doc{{File: filepath.Join(dir, "d.yaml"), Body: map[string]any{"spec": "${file:openapi.yaml}"}}}
+	if err := Resolve(docs, ResolveOptions{Roots: []string{dir}}); err != nil {
+		t.Fatal(err)
+	}
+	if docs[0].Body["spec"] != "openapi: 3" {
+		t.Fatalf("got %v", docs[0].Body["spec"])
+	}
+}
+
+func TestResolveFileOutsideRoot(t *testing.T) {
+	dir := t.TempDir()
+	docs := []Doc{{File: filepath.Join(dir, "d.yaml"), Body: map[string]any{"spec": "${file:../../etc/passwd}"}}}
+	err := Resolve(docs, ResolveOptions{Roots: []string{dir}})
+	if err == nil || !strings.Contains(err.Error(), "outside") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestResolveDefaultProjectOnlyForAgentKinds(t *testing.T) {
+	docs := []Doc{
+		{Kind: KindAgent, Body: map[string]any{}},
+		{Kind: KindAgentA2A, Body: map[string]any{}},
+		{Kind: KindMcpProxy, Body: map[string]any{}},
+		{Kind: KindAgent, Project: "own", Body: map[string]any{}},
+	}
+	if err := Resolve(docs, ResolveOptions{DefaultProject: "def"}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"def", "def", "", "own"}
+	for i, w := range want {
+		if docs[i].Project != w {
+			t.Errorf("doc %d project = %q, want %q", i, docs[i].Project, w)
+		}
+	}
+}
