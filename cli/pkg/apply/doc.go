@@ -1,0 +1,76 @@
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+// Package apply reads amp-2.x resource documents and applies them to the
+// Agent Manager API for amctl.
+package apply
+
+// APIVersion is the only document apiVersion amctl apply handles; files with
+// any other apiVersion (OpenAPI specs, Kubernetes manifests) sharing a folder
+// are skipped so a whole project directory can be passed to -f.
+const APIVersion = "ai-control-plane.choreolabs.com/v1"
+
+// Annotation keys that carry a document's placement.
+const (
+	// AnnotationProject names the project a document belongs to.
+	AnnotationProject = "ai-control-plane.choreolabs.com/project-id"
+	// AnnotationAgent names the agent that owns an agent-owned document.
+	AnnotationAgent = "ai-control-plane.choreolabs.com/agent"
+)
+
+// Document kinds understood by apply.
+const (
+	KindAgent                    = "Agent"
+	KindAgentModelConfig         = "AgentModelConfig"
+	KindAgentMcpConfig           = "AgentMcpConfig"
+	KindAgentA2A                 = "AgentA2A"
+	KindAgentGatewaySettings     = "AgentGatewaySettings"
+	KindLlmProvider              = "LlmProvider"
+	KindLlmProviderGatewayConfig = "LlmProviderGatewayConfig"
+	KindMcpServer                = "McpServer"
+	KindMcpProxy                 = "McpProxy"
+	KindMcpProxyScope            = "McpProxyScope"
+)
+
+// Doc is one amp-2.x document read from a file, with its placement resolved.
+type Doc struct {
+	// Kind is the document's kind.
+	Kind string
+	// Name is metadata.name.
+	Name string
+	// Project is the project annotation, inherited from the file's Agent for
+	// agent-owned documents that omit it.
+	Project string
+	// Owner is the agent name for agent-owned kinds and the proxy handle for
+	// McpProxyScope; empty for every other kind.
+	Owner string
+	// Body is the whole YAML document, sent to the API after substitution.
+	Body map[string]any
+	// File is the path the document was read from, for error messages.
+	File string
+	// Index is the document's position within File.
+	Index int
+}
+
+// AgentOwned reports whether kind is a sub-resource of an agent, so callers
+// know it needs an agent annotation and a project query on every request.
+func AgentOwned(kind string) bool {
+	switch kind {
+	case KindAgentModelConfig, KindAgentMcpConfig, KindAgentA2A, KindAgentGatewaySettings:
+		return true
+	}
+	return false
+}

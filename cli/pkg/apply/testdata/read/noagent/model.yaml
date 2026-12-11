@@ -1,0 +1,5 @@
+apiVersion: ai-control-plane.choreolabs.com/v1
+kind: AgentModelConfig
+metadata:
+  name: lone
+spec: {}
