@@ -79,6 +79,11 @@ export type PlanOption = {
    */
   deprecated?: boolean;
   conditions?: SubscriptionPlan["conditions"];
+  /**
+   * A selected plan the plan list didn't include (for example, a list kept from before a failed
+   * refetch): its conditions, and so the policies it needs, are unknown.
+   */
+  unknown?: boolean;
 };
 
 /**
@@ -107,10 +112,23 @@ export function planOptions(
       conditions: p.conditions,
     }));
   for (const id of selected) {
-    if (!byId.has(id)) options.push({ id, displayName: id });
+    if (!byId.has(id)) options.push({ id, displayName: id, unknown: true });
   }
   return options;
 }
+
+/**
+ * Whether the required policies of the selected plans are known: every selected plan is in the
+ * plan list. While one isn't, no policies are offered for attaching, as its conditions would
+ * read as none.
+ */
+export const conditionsKnown = (selected: string[], options: PlanOption[]): boolean => {
+  const byId = new Map(options.map((o) => [o.id, o]));
+  return selected.every((id) => {
+    const o = byId.get(id);
+    return o !== undefined && !o.unknown;
+  });
+};
 
 /** Whether a plan can be offered anew: active, not expired and not deprecated. */
 export const isAvailable = (option: PlanOption, now: number = Date.now()): boolean =>
@@ -401,7 +419,11 @@ export function MCPProxySubscriptionPlansTab({
   const shown = editable ? options : options.filter((o) => offered.includes(o.id));
   const policiesChanged = endpoints !== savedEndpoints;
   const dirty = !samePlans(selected, offered) || policiesChanged;
-  const missing = data ? missingPolicies(requiredPolicies(plansOf(selected)), endpoints) : [];
+  // A selected plan missing from the list (a refetch failed after it was offered) has unknown
+  // conditions: nothing is offered for attaching until the list has it.
+  const known = conditionsKnown(selected, options);
+  const missing =
+    data && known ? missingPolicies(requiredPolicies(plansOf(selected)), endpoints) : [];
 
   const attachMissing = (policies: MCPProxyPolicy[]) =>
     setEndpoints((eps) =>
@@ -415,6 +437,7 @@ export function MCPProxySubscriptionPlansTab({
     setSelected(next);
     if (next.length < selected.length) return;
     // A newly picked plan offers the policies it needs that some endpoint still lacks.
+    if (option.unknown) return;
     const needed = missingPolicies(requiredPolicies(plansOf([option.id])), endpoints);
     if (needed.length > 0) setPrompt({ plan: option.displayName, policies: needed });
   };
@@ -446,6 +469,12 @@ export function MCPProxySubscriptionPlansTab({
         Plans agents can subscribe to on this MCP proxy, across all its endpoints.
       </Typography>
 
+      {data && !known && (
+        <Alert severity="warning">
+          Some selected plans couldn&apos;t be loaded, so the policies they need are unknown. Reload
+          the plans before attaching policies.
+        </Alert>
+      )}
       {/* Hidden while the attach dialog is open; shown once it is skipped. */}
       {missing.length > 0 && prompt === null && (
         <Alert

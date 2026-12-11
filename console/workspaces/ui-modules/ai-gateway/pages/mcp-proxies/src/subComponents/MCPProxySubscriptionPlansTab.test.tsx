@@ -27,6 +27,7 @@ import type {
 } from "@agent-management-platform/types";
 import {
   MCPProxySubscriptionPlansTab,
+  conditionsKnown,
   isAvailable,
   nextExpiry,
   planOptions,
@@ -362,5 +363,18 @@ describe("plan expiry", () => {
     expect(nextExpiry(plans, at - 1)).toBe(at);
     expect(nextExpiry(plans, at)).toBe(Date.parse("2031-01-01T00:00:00Z"));
     expect(nextExpiry([plan("bronze", "Bronze")], at)).toBeUndefined();
+  });
+});
+
+describe("conditionsKnown", () => {
+  it("is false while a selected plan is missing from the plan list", () => {
+    // Cached data from before a failed refetch, without the plan offered since.
+    const cached: SubscriptionPlan[] = [
+      { id: "gold", displayName: "Gold", status: "ACTIVE", conditions: [] } as unknown as SubscriptionPlan,
+    ];
+    const options = planOptions(cached, ["gold", "silver"]);
+    expect(options.find((o) => o.id === "silver")?.unknown).toBe(true);
+    expect(conditionsKnown(["gold", "silver"], options)).toBe(false);
+    expect(conditionsKnown(["gold"], options)).toBe(true);
   });
 });
