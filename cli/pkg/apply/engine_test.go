@@ -468,3 +468,14 @@ func TestApplyWaitKeepsSettleDoneAtDeadline(t *testing.T) {
 		t.Fatalf("row %+v", rep.Rows[0])
 	}
 }
+
+func TestApplyWaitTimeoutKeepsWhatItWaitedFor(t *testing.T) {
+	var applied []string
+	h := newFake(KindLlmProvider, &applied)
+	h.settle = func(string, int) (Settled, error) { return Settled{Detail: "proxy \"p\" not found yet"}, nil }
+	rep := Apply(context.Background(), docs(KindLlmProvider, "a"), Registry{KindLlmProvider: h},
+		Options{Wait: true, Poll: time.Millisecond, WaitTimeout: 5 * time.Millisecond})
+	if rep.Rows[0].Action != Failed || rep.Rows[0].Detail != "timed out waiting to settle: proxy \"p\" not found yet" {
+		t.Fatalf("row %+v", rep.Rows[0])
+	}
+}

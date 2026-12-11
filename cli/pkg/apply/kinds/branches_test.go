@@ -40,7 +40,8 @@ const (
 func TestMcpConfigUpdateDeleteAndSettleWithGateways(t *testing.T) {
 	var put map[string]any
 	have := cfgItem("primary-llm", cfgUID, map[string]any{"proxyName": "docs-mcp", "description": "old"}, nil)
-	withProxy := cfgItem("primary-llm", cfgUID, map[string]any{"proxyName": "docs-mcp"}, map[string]any{"proxyName": "docs-mcp"})
+	// A real MCP config status names its proxy by uuid only; spec.proxyName is the handle.
+	withProxy := cfgItem("primary-llm", cfgUID, map[string]any{"proxyName": "docs-mcp"}, map[string]any{"proxyUuid": "40864fad-0000-0000-0000-000000000000"})
 	c, s := newServer(t, map[string]route{
 		mcpCfgList:             {status: 200, body: cfgList(have)},
 		"PUT " + mcpCfgItem:    {status: 200, capture: &put, body: have},

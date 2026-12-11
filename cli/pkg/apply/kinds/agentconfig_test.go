@@ -227,8 +227,8 @@ func TestModelConfigSettle(t *testing.T) {
 	c, _ := newServer(t, map[string]route{
 		"GET /agents/triage-bot/model-configs": {status: 200, body: cfgList(cfgItem("primary-llm", cfgUID, map[string]any{"providerName": "openai"}, nil))},
 		"GET /agents/triage-bot/model-configs/" + cfgUID: {status: 200, body: cfgItem("primary-llm", cfgUID, map[string]any{"providerName": "openai"},
-			map[string]any{"proxyUuid": proxy})},
-		"GET /llm-proxies/" + proxy: {seq: []route{
+			map[string]any{"proxyUuid": proxy, "proxyName": "openai-main-proxy", "providerPolicies": []any{}})},
+		"GET /llm-proxies/openai-main-proxy": {seq: []route{
 			{status: 404, body: map[string]any{"code": "NOT_FOUND", "message": "no"}},
 			{status: 200, body: proxyDoc(gw("gw-a", "DEPLOYED"), gw("gw-b", "DEPLOYING"))},
 			{status: 200, body: proxyDoc(gw("gw-a", "DEPLOYED"), gw("gw-b", "FAILED"))},
@@ -237,7 +237,7 @@ func TestModelConfigSettle(t *testing.T) {
 	h := NewModelConfig(c)
 	d := modelDoc(map[string]any{"providerName": "openai"})
 	st, err := h.Settle(context.Background(), d)
-	if err != nil || st.Done {
+	if err != nil || st.Done || !strings.Contains(st.Detail, "openai-main-proxy") {
 		t.Fatalf("proxy missing: %+v, %v", st, err)
 	}
 	st, err = h.Settle(context.Background(), d)
@@ -267,7 +267,7 @@ func TestMcpConfigUsesMcpRoutes(t *testing.T) {
 		"GET /agents/triage-bot/mcp-configs":  {status: 200, body: cfgList()},
 		"POST /agents/triage-bot/mcp-configs": {status: 201, capture: &posted, body: cfgItem("tools", cfgUID, map[string]any{"proxyName": "docs-mcp"}, nil)},
 		"GET /agents/triage-bot/mcp-configs/" + cfgUID: {status: 200, body: cfgItem("tools", cfgUID, map[string]any{"proxyName": "docs-mcp"},
-			map[string]any{"proxyName": "docs-mcp"})},
+			map[string]any{"proxyUuid": "40864fad-0000-0000-0000-000000000000", "providerPolicies": []any{}})},
 		"GET /mcp-proxies/docs-mcp": {noProject: true, status: 200, body: proxyDoc(gw("gw-a", "DEPLOYED"))},
 	})
 	h := NewMcpConfig(c)
@@ -289,7 +289,7 @@ func TestMcpConfigSettleReadsProxyByName(t *testing.T) {
 	c, s := newServer(t, map[string]route{
 		"GET /agents/triage-bot/mcp-configs": {status: 200, body: cfgList(cfgItem("tools", cfgUID, map[string]any{"proxyName": "docs-mcp"}, nil))},
 		"GET /agents/triage-bot/mcp-configs/" + cfgUID: {status: 200, body: cfgItem("tools", cfgUID, map[string]any{"proxyName": "docs-mcp"},
-			map[string]any{"proxyName": "docs-mcp"})},
+			map[string]any{"proxyUuid": "40864fad-0000-0000-0000-000000000000", "providerPolicies": []any{}})},
 		"GET /mcp-proxies/docs-mcp": {noProject: true, status: 200, body: proxyDoc(gw("gw-a", "DEPLOYED"))},
 	})
 	d := apply.Doc{Kind: apply.KindAgentMcpConfig, Name: "tools", Owner: "triage-bot", Project: "triage", Body: map[string]any{}}

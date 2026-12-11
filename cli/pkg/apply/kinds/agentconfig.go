@@ -57,7 +57,7 @@ type configOps struct {
 	// proxyGateways returns the per-gateway placement of the proxy the config
 	// status points at; found is false while the proxy is not visible yet, and
 	// ref is empty when the status carries no proxy reference.
-	proxyRef      func(st amsvc.AgentConfigStatus) string
+	proxyRef      func(cfg *configItem) string
 	proxyGateways func(ctx context.Context, c *amsvc.ClientWithResponses, d apply.Doc, ref string) (gws []amsvc.DeploymentSummary, found bool, err error)
 }
 
@@ -346,13 +346,17 @@ func (h *configHandler) Settle(ctx context.Context, d apply.Doc) (apply.Settled,
 	if err != nil || cfg == nil {
 		return apply.Settled{}, err
 	}
-	ref := h.ops.proxyRef(cfg.status)
+	ref := h.ops.proxyRef(cfg)
 	if ref == "" {
 		return apply.Settled{Done: true}, nil
 	}
 	gws, found, err := h.ops.proxyGateways(ctx, h.c, d, ref)
-	if err != nil || !found {
+	if err != nil {
 		return apply.Settled{}, err
+	}
+	if !found {
+		// Say what is awaited, so a wait that times out explains itself.
+		return apply.Settled{Detail: fmt.Sprintf("proxy %q not found", ref)}, nil
 	}
 	var failed []string
 	for _, g := range gws {
@@ -501,7 +505,8 @@ func modelConfigOps() configOps {
 			}
 			return true, nil
 		},
-		proxyRef: func(st amsvc.AgentConfigStatus) string { return derefStr(st.ProxyUuid) },
+		// GET /llm-proxies/{id} takes the proxy's handle, not its uuid.
+		proxyRef: func(cfg *configItem) string { return derefStr(cfg.status.ProxyName) },
 		proxyGateways: func(ctx context.Context, c *amsvc.ClientWithResponses, d apply.Doc, ref string) ([]amsvc.DeploymentSummary, bool, error) {
 			resp, err := c.GetLLMProxyWithResponse(ctx, ref, &amsvc.GetLLMProxyParams{Project: d.Project})
 			if err != nil {
@@ -600,11 +605,18 @@ func mcpConfigOps() configOps {
 			}
 			return true, nil
 		},
-		proxyRef: func(st amsvc.AgentConfigStatus) string {
-			if n := derefStr(st.ProxyName); n != "" {
+		// GET /mcp-proxies/{id} takes the handle. An MCP config's status
+		// carries only the proxy's uuid, so the handle is the config's own
+		// spec.proxyName, once the status shows a proxy serves the binding.
+		proxyRef: func(cfg *configItem) string {
+			if derefStr(cfg.status.ProxyUuid) == "" && derefStr(cfg.status.ProxyName) == "" {
+				return ""
+			}
+			if n := derefStr(cfg.status.ProxyName); n != "" {
 				return n
 			}
-			return derefStr(st.ProxyUuid)
+			n, _ := cfg.spec["proxyName"].(string)
+			return n
 		},
 		proxyGateways: func(ctx context.Context, c *amsvc.ClientWithResponses, _ apply.Doc, ref string) ([]amsvc.DeploymentSummary, bool, error) {
 			resp, err := c.GetMCPProxyWithResponse(ctx, ref)

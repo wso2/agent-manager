@@ -76,7 +76,8 @@ type Result struct {
 }
 
 // Settled reports whether an asynchronous change (such as a deployment) has
-// finished. Failed implies the change will not complete.
+// finished. Failed implies the change will not complete. While not Done,
+// Detail may say what is still awaited; a wait that times out reports it.
 type Settled struct {
 	Done, Failed bool
 	Detail       string
@@ -321,10 +322,11 @@ func waitSettled(ctx context.Context, reg Registry, o Options, rep *Report, pend
 	}
 	ticker := time.NewTicker(poll)
 	defer ticker.Stop()
+	awaiting := map[int]string{} // row index -> what its last Settle awaited
 	for {
 		for _, idx := range pendingOrder(pending) {
 			if waitCtx.Err() != nil {
-				failWaitEnded(ctx, rep, pending)
+				failWaitEnded(ctx, rep, pending, awaiting, secrets)
 				return
 			}
 			d := pending[idx]
@@ -337,7 +339,7 @@ func waitSettled(ctx context.Context, reg Registry, o Options, rep *Report, pend
 			s, err := h.Settle(waitCtx, d)
 			switch {
 			case err != nil && waitCtx.Err() != nil:
-				failWaitEnded(ctx, rep, pending)
+				failWaitEnded(ctx, rep, pending, awaiting, secrets)
 				return
 			case err != nil:
 				stop := failSettled(rep, idx, d, err, secrets)
@@ -353,6 +355,8 @@ func waitSettled(ctx context.Context, reg Registry, o Options, rep *Report, pend
 					rep.Rows[idx].Detail = s.Detail
 				}
 				delete(pending, idx)
+			default:
+				awaiting[idx] = s.Detail
 			}
 		}
 		if len(pending) == 0 {
@@ -361,7 +365,7 @@ func waitSettled(ctx context.Context, reg Registry, o Options, rep *Report, pend
 		select {
 		case <-ticker.C:
 		case <-waitCtx.Done():
-			failWaitEnded(ctx, rep, pending)
+			failWaitEnded(ctx, rep, pending, awaiting, secrets)
 			return
 		}
 	}
@@ -379,13 +383,20 @@ func pendingOrder(pending map[int]Doc) []int {
 }
 
 // failWaitEnded fails every pending row once the wait is over: the caller's
-// ctx ended, or else the wait timeout passed.
-func failWaitEnded(ctx context.Context, rep *Report, pending map[int]Doc) {
+// ctx ended, or else the wait timeout passed. A row whose last Settle said
+// what it awaited keeps that in its detail.
+func failWaitEnded(ctx context.Context, rep *Report, pending map[int]Doc, awaiting map[int]string, secrets []string) {
+	detail := "timed out waiting to settle"
 	if err := ctx.Err(); err != nil {
-		failPending(rep, pending, "stopped waiting to settle: "+err.Error())
-		return
+		detail = "stopped waiting to settle: " + err.Error()
 	}
-	failPending(rep, pending, "timed out waiting to settle")
+	for idx := range pending {
+		d := detail
+		if a := awaiting[idx]; a != "" {
+			d += ": " + scrubText(a, secrets)
+		}
+		markFailed(rep, idx, d, nil)
+	}
 }
 
 // failSettled marks a row failed from a Settle error the way a failed write
@@ -401,12 +412,6 @@ func markFailed(rep *Report, idx int, detail string, err error) {
 	rep.Rows[idx].Action = Failed
 	rep.Rows[idx].Detail = detail
 	rep.Rows[idx].Err = err
-}
-
-func failPending(rep *Report, pending map[int]Doc, detail string) {
-	for idx := range pending {
-		markFailed(rep, idx, detail, nil)
-	}
 }
 
 // Delete removes docs in reverse dependency order so dependents go before
