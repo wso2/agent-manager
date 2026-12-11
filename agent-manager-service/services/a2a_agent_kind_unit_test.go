@@ -25,6 +25,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/clients/clientmocks"
@@ -80,6 +81,12 @@ func goldenA2AProxy() *models.A2AProxy {
 // external agent through proxy.
 func goldenA2AKind(t *testing.T, proxy *models.A2AProxy, fetcher A2ACardFetcher) *A2AAgentKind {
 	t.Helper()
+	return goldenA2AKindAt(t, proxy, fetcher, goldenA2APlatformURL)
+}
+
+// goldenA2AKindAt is goldenA2AKind with the platform agent's release binding reporting serviceURL.
+func goldenA2AKindAt(t *testing.T, proxy *models.A2AProxy, fetcher A2ACardFetcher, serviceURL string) *A2AAgentKind {
+	t.Helper()
 	cfg := goldenA2AConfig()
 	exposures := &repomocks.PlatformAgentExposureRepositoryMock{
 		GetByArtifactFunc: func(_ context.Context, ouID string, artifactUUID uuid.UUID) (*models.PlatformAgentExposure, error) {
@@ -111,7 +118,7 @@ func goldenA2AKind(t *testing.T, proxy *models.A2AProxy, fetcher A2ACardFetcher)
 	}
 	oc := &clientmocks.OpenChoreoClientMock{
 		GetReleaseBindingServiceURLFunc: func(context.Context, string, string, string) (string, error) {
-			return goldenA2APlatformURL, nil
+			return serviceURL, nil
 		},
 	}
 	return NewA2AAgentKind(sentinelTx, NewPlatformAgentExposures(exposures, nil, oc), proxies, cards, nil, configs, oc, fetcher, nil, nil,
@@ -131,6 +138,20 @@ func TestA2AAgentKindRendersTodaysYAMLForAPlatformAgent(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, readGolden(t, "a2a_agent_platform.yaml"), string(rendered.Content))
 	assert.Regexp(t, `^trip-planner-[0-9a-f]{8}$`, rendered.Name)
+}
+
+func TestA2AAgentKindPublishesAPlatformAgentAtItsBasePath(t *testing.T) {
+	rendered, err := goldenA2AKindAt(t, nil, nil, goldenA2APlatformURL+"/v1").
+		Render(context.Background(), goldenA2AArtifact())
+	require.NoError(t, err)
+
+	var published A2AAgentDeploymentYAML
+	require.NoError(t, yaml.Unmarshal(rendered.Content, &published))
+	assert.Equal(t, goldenA2APlatformURL, published.Spec.Upstream.URL)
+	assert.Equal(t, []A2ATransport{
+		{ProtocolBinding: "JSONRPC", PathPrefix: "/v1"},
+		{ProtocolBinding: "HTTP+JSON", PathPrefix: "/v1"},
+	}, published.Spec.A2A.OperationConfigs.Transports)
 }
 
 func TestA2AAgentKindRendersTodaysYAMLForAnExternalAgent(t *testing.T) {

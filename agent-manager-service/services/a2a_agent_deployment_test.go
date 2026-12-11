@@ -57,7 +57,7 @@ func TestGenerateA2AAgentDeploymentYAMLMatchesGolden(t *testing.T) {
 	assert.Equal(t, string(want), got)
 }
 
-// Both transports, in this order, at these prefixes. M1 fixes them.
+// Both transports, in this order, at these prefixes when nothing says otherwise.
 func TestBuildA2AAgentDeploymentYAMLTransports(t *testing.T) {
 	got, err := buildA2AAgentDeploymentYAML(a2aInput())
 	require.NoError(t, err)
@@ -205,4 +205,41 @@ func TestGenerateProxiedA2AAgentYAMLCarriesTheSecretOnlyAsARef(t *testing.T) {
 	require.Len(t, transports, 2)
 	assert.Equal(t, "/a2a/jsonrpc", transports[0]["pathPrefix"])
 	assert.NotContains(t, transports[1], "pathPrefix", "the gateway rejects an explicit empty prefix")
+}
+
+// A hosted agent's base path reaches AMS as the path of its service URL. The
+// gateway upstream is the URL without it, so the card is still found at the
+// service root, and the path becomes where both bindings are published.
+func TestA2APlatformRoutes(t *testing.T) {
+	const origin = "http://h.ns.svc.cluster.local:9099"
+	cases := []struct{ serviceURL, prefix string }{
+		{origin, ""},
+		{origin + "/", "/"},
+		{origin + "/v1", "/v1"},
+		{origin + "/v1/", "/v1"},
+		{origin + "/a2a/v1", "/a2a/v1"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.serviceURL, func(t *testing.T) {
+			upstream, transports, err := a2aPlatformRoutes(tc.serviceURL)
+
+			require.NoError(t, err)
+			assert.Equal(t, origin, upstream)
+			if tc.prefix == "" {
+				assert.Equal(t, a2aDefaultTransports(), transports)
+				return
+			}
+			assert.Equal(t, []A2ATransport{
+				{ProtocolBinding: "JSONRPC", PathPrefix: tc.prefix},
+				{ProtocolBinding: "HTTP+JSON", PathPrefix: tc.prefix},
+			}, transports)
+		})
+	}
+}
+
+func TestA2APlatformRoutesRefusesAnUnusableServiceURL(t *testing.T) {
+	for _, serviceURL := range []string{"", "://bad", "/v1"} {
+		_, _, err := a2aPlatformRoutes(serviceURL)
+		assert.Error(t, err, serviceURL)
+	}
 }
