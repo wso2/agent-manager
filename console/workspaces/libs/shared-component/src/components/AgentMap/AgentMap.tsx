@@ -199,9 +199,9 @@ export function AgentMap({
         direction="row"
         alignItems="center"
         spacing={2}
-        sx={{ px: 3, py: 2, minHeight: 40 }}
+        sx={{ px: 2.5, py: 1, minHeight: 40 }}
       >
-        <Typography variant="h5" component="h2" sx={{ flexShrink: 0 }}>
+        <Typography variant="h6" component="h2" sx={{ flexShrink: 0 }}>
           {title}
         </Typography>
         <SecondaryText noWrap sx={{ flex: 1, minWidth: 0 }}>

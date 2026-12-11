@@ -30,11 +30,18 @@ vi.mock("@agent-management-platform/shared-component", () => ({
   NESTED_CARD_SX: {},
   DonutIcon: () => null,
   getDonutColorForPercent: () => "success",
-  SectionHeader: ({ title }: { title: string }) => <h2>{title}</h2>,
+  useAgentSetupState: vi.fn(() => ({ status: "done", isA2A: false })),
+  SectionHeader: ({ title, viewAllHref }: { title?: string; viewAllHref?: string }) => (
+    <div>
+      {title && <h2>{title}</h2>}
+      {viewAllHref && <a href={viewAllHref}>View all</a>}
+    </div>
+  ),
 }));
 vi.mock("@wso2/oxygen-ui-charts-react", () => ({ AreaChart: () => null }));
 
 import { useTraceList } from "@agent-management-platform/api-client";
+import { useAgentSetupState } from "@agent-management-platform/shared-component";
 import { EnvObservabilitySection } from "./EnvObservabilitySection";
 
 const trace = (traceId: string, extra: Partial<TraceOverview> = {}): TraceOverview => ({
@@ -59,7 +66,7 @@ function successRate(traces: TraceOverview[]) {
       <EnvObservabilitySection orgId="o" projectId="p" agentId="a" envId="dev" external />
     </ThemeProvider>,
   );
-  return screen.getByText("Success Rate").previousElementSibling?.textContent;
+  return screen.getByText("Success rate").nextElementSibling?.textContent;
 }
 
 beforeEach(() => vi.clearAllMocks());
@@ -77,5 +84,51 @@ describe("EnvObservabilitySection success rate", () => {
         trace("t3"),
       ]),
     ).toBe("50.0%");
+  });
+});
+
+describe("EnvObservabilitySection without traces", () => {
+  it("says the last 24 hours are empty instead of showing empty metrics", () => {
+    vi.mocked(useTraceList).mockReturnValue({
+      traceList: { traces: [], totalCount: 0 },
+      isLoading: false,
+    } as unknown as ReturnType<typeof useTraceList>);
+    render(
+      <ThemeProvider theme={createTheme()}>
+        <EnvObservabilitySection orgId="o" projectId="p" agentId="a" envId="dev" external />
+      </ThemeProvider>,
+    );
+    expect(screen.getByText("No traces in the last 24 hours")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "View all" })).toBeInTheDocument();
+    expect(screen.queryByText("Success rate")).not.toBeInTheDocument();
+  });
+
+  it("shows a load error, not an empty window, when the traces fail to load", () => {
+    vi.mocked(useTraceList).mockReturnValue({
+      traceList: undefined,
+      isLoading: false,
+      isError: true,
+    } as unknown as ReturnType<typeof useTraceList>);
+    render(
+      <ThemeProvider theme={createTheme()}>
+        <EnvObservabilitySection orgId="o" projectId="p" agentId="a" envId="dev" external />
+      </ThemeProvider>,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn't load traces");
+    expect(screen.queryByText("No traces in the last 24 hours")).not.toBeInTheDocument();
+  });
+
+  it("shows nothing while the agent's setup checklist is up", () => {
+    vi.mocked(useAgentSetupState).mockReturnValueOnce({ status: "needed", isA2A: false });
+    vi.mocked(useTraceList).mockReturnValue({
+      traceList: { traces: [], totalCount: 0 },
+      isLoading: false,
+    } as unknown as ReturnType<typeof useTraceList>);
+    const { container } = render(
+      <ThemeProvider theme={createTheme()}>
+        <EnvObservabilitySection orgId="o" projectId="p" agentId="a" envId="dev" external />
+      </ThemeProvider>,
+    );
+    expect(container).toBeEmptyDOMElement();
   });
 });

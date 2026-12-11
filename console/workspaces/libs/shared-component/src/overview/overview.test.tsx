@@ -107,6 +107,19 @@ describe("SectionHeader", () => {
     render(<UppercaseCaptionLabel>status</UppercaseCaptionLabel>);
     expect(screen.getByText("status")).toHaveStyle({ textTransform: "uppercase" });
   });
+
+  it("applies a callback or array titleSx over the caption's defaults", () => {
+    render(
+      <ThemeProvider theme={createTheme()}>
+        <MemoryRouter>
+          <SectionHeader title="Callback" titleSx={() => ({ textTransform: "none" })} />
+          <SectionHeader title="Array" titleSx={[{ textTransform: "none" }, { letterSpacing: 0 }]} />
+        </MemoryRouter>
+      </ThemeProvider>,
+    );
+    expect(screen.getByText("Callback")).toHaveStyle({ textTransform: "none" });
+    expect(screen.getByText("Array")).toHaveStyle({ textTransform: "none", letterSpacing: "0" });
+  });
 });
 
 describe("getDonutColorForPercent", () => {

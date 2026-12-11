@@ -244,7 +244,13 @@ export function RootRouter() {
     ));
 
   return (
-    <BrowserRouter basename={getBasePath() || undefined}>
+    <BrowserRouter
+      basename={getBasePath() || undefined}
+      // Navigations as transitions: while the next page's code loads, React keeps the
+      // current page on screen instead of swapping the content area (an agent's header
+      // and tabs included) for a loading spinner.
+      future={{ v7_startTransition: true }}
+    >
       <PageViewTracker />
       <Routes>
         <Route

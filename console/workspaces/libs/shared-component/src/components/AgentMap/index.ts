@@ -17,6 +17,7 @@
  */
 
 export { AgentMap, type AgentMapProps } from "./AgentMap";
+export { AgentMapSkeleton, type AgentMapSkeletonProps } from "./AgentMapSkeleton";
 export { buildAgentMapLayout, summarizeAgentMap } from "./layout";
 export type {
   AgentMapAddActions,
