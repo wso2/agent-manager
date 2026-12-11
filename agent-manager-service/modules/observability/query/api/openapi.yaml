@@ -619,6 +619,9 @@ components:
           description: True when the span's OTel status code is error
         statusMessage:
           type: string
+        tokenUsage:
+          $ref: "#/components/schemas/LLMTokenUsage"
+          description: The span's own token usage; absent when the span reports none
 
     Span:
       type: object

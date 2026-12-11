@@ -59,10 +59,10 @@ import { type TraceTime, sameTraceTime, withTraceTime } from "./traceTime";
 import { type TraceColumn, parseTraceColumns, withTraceColumns } from "./traceColumns";
 import {
   Alert,
-  Button,
   CircularProgress,
   IconButton,
   Snackbar,
+  Tooltip,
 } from "@wso2/oxygen-ui";
 
 // Warning lines for an export file that may be partial, or null when it is complete.
@@ -406,27 +406,35 @@ export const TracesComponent: React.FC = () => {
           actions={
             <>
               <TraceColumnsMenu visibleColumns={visibleColumns} onChange={handleColumnsChange} />
-              <IconButton
-                size="small"
-                disabled={isRefetching}
-                onClick={handleRefresh}
-                aria-label="Refresh"
-              >
-                {isRefetching ? <CircularProgress size={16} /> : <RefreshCcw size={16} />}
-              </IconButton>
-              <Button
-                variant="outlined"
-                startIcon={isExporting ? <CircularProgress size={16} /> : <Download size={16} />}
-                onClick={handleExportTraces}
-                disabled={
-                  isExporting ||
-                  prereqsPending ||
-                  isLoading ||
-                  (traceData?.traces ?? []).length === 0
-                }
-              >
-                Export
-              </Button>
+              <Tooltip title="Refresh">
+                <span>
+                  <IconButton
+                    size="small"
+                    disabled={isRefetching}
+                    onClick={handleRefresh}
+                    aria-label="Refresh"
+                  >
+                    {isRefetching ? <CircularProgress size={16} /> : <RefreshCcw size={16} />}
+                  </IconButton>
+                </span>
+              </Tooltip>
+              <Tooltip title="Export">
+                <span>
+                  <IconButton
+                    size="small"
+                    aria-label="Export"
+                    onClick={handleExportTraces}
+                    disabled={
+                      isExporting ||
+                      prereqsPending ||
+                      isLoading ||
+                      (traceData?.traces ?? []).length === 0
+                    }
+                  >
+                    {isExporting ? <CircularProgress size={16} /> : <Download size={16} />}
+                  </IconButton>
+                </span>
+              </Tooltip>
             </>
           }
         >

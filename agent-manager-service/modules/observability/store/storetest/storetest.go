@@ -43,6 +43,8 @@ func Run(t *testing.T, newStore NewStore) {
 	t.Run("ScopeIDsFilter", func(t *testing.T) { testScopeIDsFilter(t, newStore) })
 	t.Run("ListAndSpansAgreeOnATrace", func(t *testing.T) { testListAndSpansAgree(t, newStore) })
 	t.Run("SpansByTrace", func(t *testing.T) { testSpansByTrace(t, newStore) })
+	t.Run("SpanTokens", func(t *testing.T) { testSpanTokens(t, newStore) })
+	t.Run("SpanFailed", func(t *testing.T) { testSpanFailed(t, newStore) })
 	t.Run("NewestSpan", func(t *testing.T) { testNewestSpan(t, newStore) })
 	t.Run("Filters", func(t *testing.T) { testFilters(t, newStore) })
 	t.Run("Overview", func(t *testing.T) { testOverview(t, newStore) })
@@ -139,6 +141,107 @@ func testListAndSpansAgree(t *testing.T, newStore NewStore) {
 	}
 	if len(page.Traces) != 1 || page.Traces[0].SpanCount != 3 || len(spans.Spans) != 3 {
 		t.Errorf("later window: list counts %+v, span list has %d; want 3 in both", page.Traces, len(spans.Spans))
+	}
+}
+
+// testSpanTokens lists each span's own token usage, none for a span that reports none,
+// and a negative count as 0.
+func testSpanTokens(t *testing.T, newStore NewStore) {
+	ctx := context.Background()
+	sc := scopeFor("org-a")
+	start := windowEnd.Add(-time.Minute)
+	seed := traceSeed(sc, "tok", start,
+		spanSpec{id: "root", name: "POST /chat", dur: time.Second},
+		spanSpec{id: "llm", parent: "root", name: "ChatOpenAI.chat", at: time.Millisecond, dur: time.Millisecond, attrs: usage(300, 180)},
+		spanSpec{id: "neg", parent: "root", name: "openai.chat", at: 2 * time.Millisecond, dur: time.Millisecond, attrs: usage(40, -5)},
+	)
+	s := newStore(t, []Seed{seed})
+	q := store.SpanQuery{StartTime: windowStart, EndTime: windowEnd, Limit: 10, SortOrder: "asc"}
+	spans, err := s.QueryTraceSpans(ctx, sc, "tok", q)
+	if err != nil {
+		t.Fatalf("QueryTraceSpans: %v", err)
+	}
+	byTrace, err := s.QuerySpansByTrace(ctx, sc, []string{"tok"}, q)
+	if err != nil {
+		t.Fatalf("QuerySpansByTrace: %v", err)
+	}
+	want := &store.TokenUsage{InputTokens: 300, OutputTokens: 180, TotalTokens: 480}
+	for name, page := range map[string]*store.SpanPage{"QueryTraceSpans": spans, "QuerySpansByTrace": byTrace["tok"]} {
+		if page == nil || len(page.Spans) != 3 {
+			t.Fatalf("%s = %+v, want 3 spans", name, page)
+		}
+		if got := page.Spans[0].Tokens; got != nil {
+			t.Errorf("%s root tokens = %+v, want nil", name, got)
+		}
+		if got := page.Spans[1].Tokens; got == nil || *got != *want {
+			t.Errorf("%s llm tokens = %+v, want %+v", name, got, want)
+		}
+		// A negative count reads as 0, so it never lowers the total.
+		negWant := store.TokenUsage{InputTokens: 40, OutputTokens: 0, TotalTokens: 40}
+		if got := page.Spans[2].Tokens; got == nil || *got != negWant {
+			t.Errorf("%s negative-count tokens = %+v, want %+v", name, got, negWant)
+		}
+	}
+	// The trace list counts the same span the same way: 480 + 40, not 480 + 35.
+	traces, err := s.QueryTraces(ctx, sc, store.TraceQuery{StartTime: windowStart, EndTime: windowEnd, Limit: 10})
+	if err != nil {
+		t.Fatalf("QueryTraces: %v", err)
+	}
+	totalWant := store.TokenUsage{InputTokens: 340, OutputTokens: 180, TotalTokens: 520}
+	if len(traces.Traces) != 1 || traces.Traces[0].Tokens == nil || *traces.Traces[0].Tokens != totalWant {
+		t.Errorf("trace tokens = %+v, want one trace with %+v", traces.Traces, totalWant)
+	}
+}
+
+// testSpanFailed marks a span list entry failed by the rules its details use:
+// an error status code, or, with the status unset, an error type, a failed
+// tool status or an HTTP status of 400 or more.
+func testSpanFailed(t *testing.T, newStore NewStore) {
+	ctx := context.Background()
+	sc := scopeFor("org-a")
+	start := windowEnd.Add(-time.Minute)
+	seed := traceSeed(sc, "fail", start,
+		spanSpec{id: "root", name: "POST /chat", dur: time.Second},
+		spanSpec{id: "code", parent: "root", name: "a", at: 1 * time.Millisecond, dur: time.Millisecond, status: "Error"},
+		spanSpec{
+			id: "type", parent: "root", name: "b", at: 2 * time.Millisecond, dur: time.Millisecond,
+			attrs: map[string]any{store.AttrErrorType: "TimeoutError"},
+		},
+		spanSpec{
+			id: "tool", parent: "root", name: "execute_tool search", at: 3 * time.Millisecond, dur: time.Millisecond,
+			attrs: map[string]any{store.AttrToolStatus: "failed"},
+		},
+		spanSpec{
+			id: "http", parent: "root", name: "c", at: 4 * time.Millisecond, dur: time.Millisecond,
+			attrs: map[string]any{store.AttrHTTPStatus: "503"},
+		},
+		spanSpec{
+			id: "ok", parent: "root", name: "d", at: 5 * time.Millisecond, dur: time.Millisecond,
+			attrs: map[string]any{store.AttrHTTPStatus: "200"},
+		},
+	)
+	s := newStore(t, []Seed{seed})
+	q := store.SpanQuery{StartTime: windowStart, EndTime: windowEnd, Limit: 10, SortOrder: "asc"}
+	spans, err := s.QueryTraceSpans(ctx, sc, "fail", q)
+	if err != nil {
+		t.Fatalf("QueryTraceSpans: %v", err)
+	}
+	byTrace, err := s.QuerySpansByTrace(ctx, sc, []string{"fail"}, q)
+	if err != nil {
+		t.Fatalf("QuerySpansByTrace: %v", err)
+	}
+	want := map[string]bool{
+		"fail/root": false, "fail/code": true, "fail/type": true, "fail/tool": true, "fail/http": true, "fail/ok": false,
+	}
+	for name, page := range map[string]*store.SpanPage{"QueryTraceSpans": spans, "QuerySpansByTrace": byTrace["fail"]} {
+		if page == nil || len(page.Spans) != len(want) {
+			t.Fatalf("%s = %+v, want %d spans", name, page, len(want))
+		}
+		for _, sp := range page.Spans {
+			if sp.Failed != want[sp.SpanID] {
+				t.Errorf("%s span %s failed = %v, want %v", name, sp.SpanID, sp.Failed, want[sp.SpanID])
+			}
+		}
 	}
 }
 

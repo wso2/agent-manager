@@ -199,6 +199,16 @@ type TokenUsage struct {
 	TotalTokens  int64
 }
 
+// SpanTokens is a span's token usage from its counts, a negative count read as 0;
+// nil when it reports none.
+func SpanTokens(in, out int64) *TokenUsage {
+	in, out = max(in, 0), max(out, 0)
+	if in+out == 0 {
+		return nil
+	}
+	return &TokenUsage{InputTokens: in, OutputTokens: out, TotalTokens: in + out}
+}
+
 // SpanPage is one page of a trace's spans, with the trace's total.
 type SpanPage struct {
 	Spans []Span
@@ -207,16 +217,30 @@ type SpanPage struct {
 
 // Span is one span in a span list.
 type Span struct {
-	SpanID             string
-	SpanName           string
-	ParentSpanID       string
-	StartTime          time.Time
-	EndTime            time.Time
-	DurationNs         int64
-	Kind               string
-	Status             *SpanStatus
+	SpanID       string
+	SpanName     string
+	ParentSpanID string
+	StartTime    time.Time
+	EndTime      time.Time
+	DurationNs   int64
+	Kind         string
+	Status       *SpanStatus
+	// Tokens is the span's own token usage, as the trace list counts it; nil when it reports none.
+	Tokens *TokenUsage
+	// Failed is whether the span failed, by its attributes or its status code
+	// (Attrs.IsError), as its details report it.
+	Failed             bool
 	Attributes         map[string]any
 	ResourceAttributes map[string]any
+}
+
+// Details is the span without its list-only fields.
+func (s Span) Details() SpanDetails {
+	return SpanDetails{
+		SpanID: s.SpanID, SpanName: s.SpanName, ParentSpanID: s.ParentSpanID,
+		StartTime: s.StartTime, EndTime: s.EndTime, DurationNs: s.DurationNs,
+		Kind: s.Kind, Status: s.Status, Attributes: s.Attributes, ResourceAttributes: s.ResourceAttributes,
+	}
 }
 
 // SpanStatus is a span's OTel status.
