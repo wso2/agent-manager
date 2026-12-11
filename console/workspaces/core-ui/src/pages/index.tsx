@@ -300,3 +300,10 @@ export const LazyAddNewProject = lazy(() =>
     default: m.metaData.component as ComponentType,
   }))
 );
+
+// Cost management (overview, budgets and pricing at organization, project and agent levels)
+export const LazyCostManagement = lazy(() =>
+  import("@agent-management-platform/ai-cost-management").then((m) => ({
+    default: m.AICostManagement as ComponentType,
+  }))
+);

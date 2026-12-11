@@ -50,6 +50,9 @@ import {
   RadioTower,
   ScanSearch,
   Library,
+  ChartColumnStacked,
+  Coins,
+  Wallet,
 } from "@wso2/oxygen-ui-icons-react";
 import { absoluteRouteMap } from "@agent-management-platform/types";
 import {
@@ -88,6 +91,7 @@ export const NAV_SECTIONS: Array<{
   { id: "observability", title: "Observability", icon: <Activity /> },
   { id: "evaluation", title: "Evaluation", icon: <EvaluationOutline /> },
   { id: "identities", title: "Agent identities", icon: <thunderInstancesMetadata.icon /> },
+  { id: "cost-management", title: "Cost management", icon: <Wallet /> },
   // Last section, so it sits just above Gateways and Events (which follow the sections).
   { id: "infrastructure", title: "Infrastructure", icon: <Server /> },
 ];
@@ -108,11 +112,26 @@ const org = absoluteRouteMap.children.org;
 const projects = org.children.projects;
 const agents = projects.children.agents;
 const agentEnv = agents.children.environment.children;
+const cost = org.children.costManagement;
+const projectCost = projects.children.costManagement;
+const agentCost = agents.children.costManagement;
 
 const route = (path: string, activePaths?: string[]): NavRoute => ({ path, activePaths });
 /** Includes the route only when `enabled`, so RBAC and flags decide where an entry exists. */
 const when = (enabled: boolean, level: NavLevel, value: NavRoute) =>
   enabled ? { [level]: value } : {};
+
+/** The cost dashboard and its list of requests charged $0. */
+const dashboardPaths = (costRoute: {
+  path: string;
+  children: { unpricedRequests: { path: string } };
+}) => [costRoute.path, costRoute.children.unpricedRequests.path];
+
+/** The budgets list and every page under it. */
+const budgetPaths = (costRoute: { children: { budgets: { path: string } } }) => [
+  costRoute.children.budgets.path,
+  `${costRoute.children.budgets.path}/*`,
+];
 
 const PLUGIN_LEVELS: Record<"org" | "project" | "component", NavLevel> = {
   org: "org",
@@ -155,6 +174,8 @@ function useBuildNavEntries(): NavEntry[] {
   const canSeeAgentRegistry = !enforced || scopes.has("amp:agent-registry:read");
   const canSeeAgentIdentities = agentIdEnabled && hasAccess("agent_identity_read");
   const canSeeEvaluators = hasAccess("evaluator_read");
+  // Cost management opens with costs.read; budget actions check their own access.
+  const canSeeCosts = hasAccess("cost_read");
   const canSeeMcpServers = hasAccess("mcp_server_read");
 
   // Memoized on plain booleans, so callers (the top bar's breadcrumb model, the
@@ -377,6 +398,45 @@ function useBuildNavEntries(): NavEntry[] {
         };
       }),
       {
+        id: "cost-dashboard",
+        label: "Dashboard",
+        icon: <ChartColumnStacked size={20} />,
+        section: "cost-management",
+        // Only the dashboard itself; Budgets and Pricing have their own entries.
+        routes: {
+          ...when(canSeeCosts, "org", route(cost.path, dashboardPaths(cost))),
+          ...when(canSeeCosts, "project", route(projectCost.path, dashboardPaths(projectCost))),
+          ...when(canSeeCosts, "agent", route(agentCost.path, dashboardPaths(agentCost))),
+        },
+      },
+      {
+        id: "cost-budgets",
+        label: "Budgets",
+        icon: <Wallet size={20} />,
+        section: "cost-management",
+        routes: {
+          ...when(canSeeCosts, "org", route(cost.children.budgets.path, budgetPaths(cost))),
+          ...when(
+            canSeeCosts,
+            "project",
+            route(projectCost.children.budgets.path, budgetPaths(projectCost)),
+          ),
+          ...when(
+            canSeeCosts,
+            "agent",
+            route(agentCost.children.budgets.path, budgetPaths(agentCost)),
+          ),
+        },
+      },
+      {
+        id: "cost-pricing",
+        label: "Pricing catalog",
+        icon: <Coins size={20} />,
+        section: "cost-management",
+        // The model price catalog is organization-wide.
+        routes: when(canSeeCosts, "org", route(cost.children.pricing.path)),
+      },
+      {
         id: "events",
         label: "Events",
         icon: <RadioTower size={20} />,
@@ -407,6 +467,7 @@ function useBuildNavEntries(): NavEntry[] {
     agentIdEnabled,
     canSeeAgentIdentities,
     canSeeAgentRegistry,
+    canSeeCosts,
     canSeeEvaluators,
     canSeeMcpServers,
     canSeeOrgEvents,
