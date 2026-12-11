@@ -35,12 +35,26 @@ type route struct {
 	body   any
 	// capture, when non-nil, receives the decoded request body.
 	capture *map[string]any
+	// noProject exempts the route from the ?project= check, for operations
+	// whose API takes no project.
+	noProject bool
+	// seq, when non-empty, replaces the route's own response: call n gets
+	// seq[n], and the last entry repeats. It serves paging and Settle polling.
+	seq []route
 }
 
 // server records how often each route was hit.
 type server struct {
-	mu    sync.Mutex
-	calls map[string]int
+	mu      sync.Mutex
+	calls   map[string]int
+	queries map[string][]string
+}
+
+// rawQueries returns the raw query string of every call to key, in order.
+func (s *server) rawQueries(key string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.queries[key]...)
 }
 
 func (s *server) count(key string) int {
@@ -53,14 +67,16 @@ func (s *server) count(key string) int {
 // loudly. Every request must carry ?project=triage.
 func newServer(t *testing.T, routes map[string]route) (*amsvc.ClientWithResponses, *server) {
 	t.Helper()
-	s := &server{calls: map[string]int{}}
+	s := &server{calls: map[string]int{}, queries: map[string][]string{}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		key := r.Method + " " + r.URL.Path
 		s.mu.Lock()
 		s.calls[key]++
+		n := s.calls[key] - 1
+		s.queries[key] = append(s.queries[key], r.URL.RawQuery)
 		s.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
-		if got := r.URL.Query().Get("project"); got != "triage" && r.Method != http.MethodPost {
+		if got := r.URL.Query().Get("project"); got != "triage" && r.Method != http.MethodPost && !routes[key].noProject {
 			w.WriteHeader(http.StatusBadRequest)
 			_ = json.NewEncoder(w).Encode(map[string]any{"code": "NO_PROJECT", "message": "project = " + got})
 			return
@@ -70,6 +86,17 @@ func newServer(t *testing.T, routes map[string]route) (*amsvc.ClientWithResponse
 			w.WriteHeader(http.StatusInternalServerError)
 			_ = json.NewEncoder(w).Encode(map[string]any{"code": "NOT_STUBBED", "message": key})
 			return
+		}
+		if len(rt.seq) > 0 {
+			i := n
+			if i >= len(rt.seq) {
+				i = len(rt.seq) - 1
+			}
+			capture := rt.capture
+			rt = rt.seq[i]
+			if rt.capture == nil {
+				rt.capture = capture
+			}
 		}
 		if rt.capture != nil {
 			raw, _ := io.ReadAll(r.Body)

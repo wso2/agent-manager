@@ -1,0 +1,493 @@
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package kinds
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"strings"
+
+	openapi_types "github.com/oapi-codegen/runtime/types"
+
+	"github.com/wso2/agent-manager/cli/pkg/apply"
+	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
+)
+
+// configPageSize is the page size used to find a config by name; the API has
+// no get-by-name route for agent configs, so the handler walks the list.
+const configPageSize = 100
+
+// configItem is one agent config as the handler sees it, whichever kind it is.
+type configItem struct {
+	name, uid string
+	spec      map[string]any
+	status    amsvc.AgentConfigStatus
+}
+
+// configOps is what differs between AgentModelConfig and AgentMcpConfig: the
+// generated calls and where the gateway proxy that serves the binding is read.
+type configOps struct {
+	kind string
+	// emptySpec are the spec fields an update must send even when the file
+	// omits them, with the value that clears them on the server.
+	emptySpec map[string]func() any
+	list      func(ctx context.Context, c *amsvc.ClientWithResponses, d apply.Doc, offset int) ([]configItem, error)
+	get       func(ctx context.Context, c *amsvc.ClientWithResponses, d apply.Doc, uid openapi_types.UUID) (*configItem, error)
+	create    func(ctx context.Context, c *amsvc.ClientWithResponses, d apply.Doc, body map[string]any) (*configItem, error)
+	update    func(ctx context.Context, c *amsvc.ClientWithResponses, d apply.Doc, uid openapi_types.UUID, body map[string]any) error
+	remove    func(ctx context.Context, c *amsvc.ClientWithResponses, d apply.Doc, uid openapi_types.UUID) (found bool, err error)
+	// proxyGateways returns the per-gateway placement of the proxy the config
+	// status points at; found is false while the proxy is not visible yet, and
+	// ref is empty when the status carries no proxy reference.
+	proxyRef      func(st amsvc.AgentConfigStatus) string
+	proxyGateways func(ctx context.Context, c *amsvc.ClientWithResponses, d apply.Doc, ref string) (gws []amsvc.DeploymentSummary, found bool, err error)
+}
+
+// configHandler applies AgentModelConfig and AgentMcpConfig documents. The two
+// kinds share every behaviour, so one type serves both through configOps.
+type configHandler struct {
+	c   *amsvc.ClientWithResponses
+	ops configOps
+}
+
+// NewModelConfig returns the handler for AgentModelConfig documents. A config
+// is identified by name within its agent, found by listing, because the API
+// addresses it by a server-assigned uid.
+func NewModelConfig(c *amsvc.ClientWithResponses) apply.Handler {
+	return &configHandler{c: c, ops: modelConfigOps()}
+}
+
+// NewMcpConfig returns the handler for AgentMcpConfig documents; it behaves
+// like NewModelConfig against the /mcp-configs routes and MCP proxies.
+func NewMcpConfig(c *amsvc.ClientWithResponses) apply.Handler {
+	return &configHandler{c: c, ops: mcpConfigOps()}
+}
+
+func (h *configHandler) Kind() string { return h.ops.kind }
+
+// emptyConfigFields are the optional spec fields both kinds share. Sending them
+// empty on update stops the server keeping a value the file no longer sets.
+func emptyConfigFields() map[string]func() any {
+	return map[string]func() any{
+		"description":          func() any { return "" },
+		"configuration":        func() any { return map[string]any{} },
+		"environmentVariables": func() any { return []any{} },
+	}
+}
+
+func parseUID(uid string) (openapi_types.UUID, error) {
+	var u openapi_types.UUID
+	if err := u.UnmarshalText([]byte(uid)); err != nil {
+		return u, fmt.Errorf("server returned config uid %q: %w", uid, err)
+	}
+	return u, nil
+}
+
+// find walks the agent's config list a page at a time until it meets the
+// document's name or a short page ends the list. nil means not found.
+func (h *configHandler) find(ctx context.Context, d apply.Doc) (*configItem, error) {
+	for offset := 0; ; offset += configPageSize {
+		items, err := h.ops.list(ctx, h.c, d, offset)
+		if err != nil {
+			return nil, err
+		}
+		for i := range items {
+			if items[i].name == d.Name {
+				return &items[i], nil
+			}
+		}
+		if len(items) < configPageSize {
+			return nil, nil
+		}
+	}
+}
+
+// Plan compares the fields the file sets with the stored config. Fields the
+// file leaves out are not compared, since the server may fill them (generated
+// environment variable names, for one).
+func (h *configHandler) Plan(ctx context.Context, d apply.Doc, resend bool) (apply.Change, error) {
+	have, err := h.find(ctx, d)
+	if err != nil {
+		return apply.Change{}, err
+	}
+	if have == nil {
+		return apply.Change{Action: apply.Created}, nil
+	}
+	fields := apply.Diff(map[string]any{"spec": specOf(d)}, map[string]any{"spec": have.spec})
+	sort.Strings(fields)
+	switch {
+	case len(fields) > 0:
+		return apply.Change{Action: apply.Updated, Fields: fields, State: have.uid}, nil
+	case resend:
+		return apply.Change{Action: apply.Updated, State: have.uid}, nil
+	}
+	return apply.Change{Action: apply.Unchanged, State: have.uid}, nil
+}
+
+// Apply creates the config, or updates it with every spec field present so a
+// field removed from the file is cleared rather than kept. The API key a create
+// returns goes only into Result.Key, never into the detail.
+func (h *configHandler) Apply(ctx context.Context, d apply.Doc, ch apply.Change) (apply.Result, error) {
+	body := documentBody(d)
+	if ch.Action == apply.Created {
+		got, err := h.ops.create(ctx, h.c, d, body)
+		if err != nil {
+			return apply.Result{}, err
+		}
+		return apply.Result{Key: configKey(h.ops.kind, d, got)}, nil
+	}
+	uid, _ := ch.State.(string)
+	if uid == "" {
+		have, err := h.find(ctx, d)
+		if err != nil {
+			return apply.Result{}, err
+		}
+		if have == nil {
+			return apply.Result{}, fmt.Errorf("%s %q disappeared before it could be updated", h.ops.kind, d.Name)
+		}
+		uid = have.uid
+	}
+	u, err := parseUID(uid)
+	if err != nil {
+		return apply.Result{}, err
+	}
+	spec := map[string]any{}
+	for k, v := range specOf(d) {
+		spec[k] = v
+	}
+	for k, empty := range h.ops.emptySpec {
+		if _, ok := spec[k]; !ok {
+			spec[k] = empty()
+		}
+	}
+	body["spec"] = spec
+	return apply.Result{}, h.ops.update(ctx, h.c, d, u, body)
+}
+
+// configKey returns the API key a create response carries, or nil. Only a
+// create ever returns one.
+func configKey(kind string, d apply.Doc, got *configItem) *apply.KeyOut {
+	if got == nil || got.status.AuthInfo == nil || got.status.AuthInfo.Value == nil || *got.status.AuthInfo.Value == "" {
+		return nil
+	}
+	return &apply.KeyOut{Kind: kind, Owner: d.Owner, Name: d.Name, Value: *got.status.AuthInfo.Value}
+}
+
+// Delete removes the config by name; a config that is not listed is Absent.
+func (h *configHandler) Delete(ctx context.Context, d apply.Doc, dryRun bool) (apply.Action, error) {
+	have, err := h.find(ctx, d)
+	if err != nil {
+		return "", err
+	}
+	if have == nil {
+		return apply.Absent, nil
+	}
+	if dryRun {
+		return apply.WouldDelete, nil
+	}
+	u, err := parseUID(have.uid)
+	if err != nil {
+		return "", err
+	}
+	found, err := h.ops.remove(ctx, h.c, d, u)
+	if err != nil {
+		return "", err
+	}
+	if !found {
+		return apply.Absent, nil
+	}
+	return apply.Deleted, nil
+}
+
+// Settle waits for the gateway proxy behind the config. It is done once every
+// gateway the proxy is placed on is DEPLOYED or FAILED, and failed if any is
+// FAILED. A config with no proxy reference has nothing to wait for; a proxy or
+// config that cannot be read yet is not done.
+func (h *configHandler) Settle(ctx context.Context, d apply.Doc) (apply.Settled, error) {
+	have, err := h.find(ctx, d)
+	if err != nil || have == nil {
+		return apply.Settled{}, err
+	}
+	u, err := parseUID(have.uid)
+	if err != nil {
+		return apply.Settled{}, err
+	}
+	cfg, err := h.ops.get(ctx, h.c, d, u)
+	if err != nil || cfg == nil {
+		return apply.Settled{}, err
+	}
+	ref := h.ops.proxyRef(cfg.status)
+	if ref == "" {
+		return apply.Settled{Done: true}, nil
+	}
+	gws, found, err := h.ops.proxyGateways(ctx, h.c, d, ref)
+	if err != nil || !found {
+		return apply.Settled{}, err
+	}
+	var failed []string
+	for _, g := range gws {
+		switch g.Status {
+		case amsvc.DeploymentSummaryStatusDEPLOYED:
+		case amsvc.DeploymentSummaryStatusFAILED:
+			failed = append(failed, g.GatewayName)
+		default:
+			return apply.Settled{}, nil
+		}
+	}
+	if len(failed) > 0 {
+		return apply.Settled{Done: true, Failed: true, Detail: "deployment failed on gateway " + strings.Join(failed, ", ")}, nil
+	}
+	return apply.Settled{Done: true}, nil
+}
+
+func derefStr(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+func itemFrom(meta amsvc.GatewayDocumentMetadata, spec any, status *amsvc.AgentConfigStatus) (configItem, error) {
+	m, err := toMap(spec)
+	if err != nil {
+		return configItem{}, err
+	}
+	it := configItem{name: meta.Name, spec: m}
+	if meta.Uid != nil {
+		it.uid = meta.Uid.String()
+	}
+	if status != nil {
+		it.status = *status
+	}
+	return it, nil
+}
+
+func pageParams(offset int) (limit, off *int) {
+	l := configPageSize
+	return &l, &offset
+}
+
+func gatewaysOf(st *amsvc.ResourceStatus) []amsvc.DeploymentSummary {
+	if st == nil || st.Gateways == nil {
+		return nil
+	}
+	return *st.Gateways
+}
+
+func modelConfigOps() configOps {
+	return configOps{
+		kind:      apply.KindAgentModelConfig,
+		emptySpec: emptyConfigFields(),
+		list: func(ctx context.Context, c *amsvc.ClientWithResponses, d apply.Doc, offset int) ([]configItem, error) {
+			limit, off := pageParams(offset)
+			resp, err := c.ListAgentModelConfigsWithResponse(ctx, d.Owner, &amsvc.ListAgentModelConfigsParams{Project: d.Project, Limit: limit, Offset: off})
+			if err != nil {
+				return nil, err
+			}
+			if resp.JSON200 == nil {
+				return nil, serverErr(resp.HTTPResponse, firstErr(resp.JSON500))
+			}
+			out := make([]configItem, 0, len(resp.JSON200.List))
+			for _, doc := range resp.JSON200.List {
+				it, err := itemFrom(doc.Metadata, doc.Spec, doc.Status)
+				if err != nil {
+					return nil, err
+				}
+				out = append(out, it)
+			}
+			return out, nil
+		},
+		get: func(ctx context.Context, c *amsvc.ClientWithResponses, d apply.Doc, uid openapi_types.UUID) (*configItem, error) {
+			resp, err := c.GetAgentModelConfigWithResponse(ctx, d.Owner, uid, &amsvc.GetAgentModelConfigParams{Project: d.Project})
+			if err != nil {
+				return nil, err
+			}
+			if isNotFound(resp.HTTPResponse) {
+				return nil, nil
+			}
+			if resp.JSON200 == nil {
+				return nil, serverErr(resp.HTTPResponse, firstErr(resp.JSON400, resp.JSON500))
+			}
+			it, err := itemFrom(resp.JSON200.Metadata, resp.JSON200.Spec, resp.JSON200.Status)
+			return &it, err
+		},
+		create: func(ctx context.Context, c *amsvc.ClientWithResponses, d apply.Doc, body map[string]any) (*configItem, error) {
+			var doc amsvc.AgentModelConfigDocument
+			if err := decodeInto(body, &doc); err != nil {
+				return nil, err
+			}
+			resp, err := c.CreateAgentModelConfigWithResponse(ctx, d.Owner, &amsvc.CreateAgentModelConfigParams{Project: d.Project}, doc)
+			if err != nil {
+				return nil, err
+			}
+			if !is2xx(resp.HTTPResponse) {
+				return nil, serverErr(resp.HTTPResponse, firstErr(resp.JSON400, resp.JSON401, resp.JSON404, resp.JSON409, resp.JSON500))
+			}
+			if resp.JSON201 == nil {
+				return nil, nil
+			}
+			it, err := itemFrom(resp.JSON201.Metadata, resp.JSON201.Spec, resp.JSON201.Status)
+			return &it, err
+		},
+		update: func(ctx context.Context, c *amsvc.ClientWithResponses, d apply.Doc, uid openapi_types.UUID, body map[string]any) error {
+			var doc amsvc.AgentModelConfigDocument
+			if err := decodeInto(body, &doc); err != nil {
+				return err
+			}
+			resp, err := c.UpdateAgentModelConfigWithResponse(ctx, d.Owner, uid, &amsvc.UpdateAgentModelConfigParams{Project: d.Project}, doc)
+			if err != nil {
+				return err
+			}
+			if !is2xx(resp.HTTPResponse) {
+				return serverErr(resp.HTTPResponse, firstErr(resp.JSON400, resp.JSON404, resp.JSON500))
+			}
+			return nil
+		},
+		remove: func(ctx context.Context, c *amsvc.ClientWithResponses, d apply.Doc, uid openapi_types.UUID) (bool, error) {
+			resp, err := c.DeleteAgentModelConfigWithResponse(ctx, d.Owner, uid, &amsvc.DeleteAgentModelConfigParams{Project: d.Project})
+			if err != nil {
+				return false, err
+			}
+			if isNotFound(resp.HTTPResponse) {
+				return false, nil
+			}
+			if !is2xx(resp.HTTPResponse) {
+				return false, serverErr(resp.HTTPResponse, firstErr(resp.JSON400, resp.JSON500))
+			}
+			return true, nil
+		},
+		proxyRef: func(st amsvc.AgentConfigStatus) string { return derefStr(st.ProxyUuid) },
+		proxyGateways: func(ctx context.Context, c *amsvc.ClientWithResponses, d apply.Doc, ref string) ([]amsvc.DeploymentSummary, bool, error) {
+			resp, err := c.GetLLMProxyWithResponse(ctx, ref, &amsvc.GetLLMProxyParams{Project: d.Project})
+			if err != nil {
+				return nil, false, err
+			}
+			if isNotFound(resp.HTTPResponse) {
+				return nil, false, nil
+			}
+			if resp.JSON200 == nil {
+				return nil, false, serverErr(resp.HTTPResponse, firstErr(resp.JSON400, resp.JSON401, resp.JSON500))
+			}
+			return gatewaysOf(resp.JSON200.Status), true, nil
+		},
+	}
+}
+
+func mcpConfigOps() configOps {
+	return configOps{
+		kind:      apply.KindAgentMcpConfig,
+		emptySpec: emptyConfigFields(),
+		list: func(ctx context.Context, c *amsvc.ClientWithResponses, d apply.Doc, offset int) ([]configItem, error) {
+			limit, off := pageParams(offset)
+			resp, err := c.ListAgentMCPConfigsWithResponse(ctx, d.Owner, &amsvc.ListAgentMCPConfigsParams{Project: d.Project, Limit: limit, Offset: off})
+			if err != nil {
+				return nil, err
+			}
+			if resp.JSON200 == nil {
+				return nil, serverErr(resp.HTTPResponse, firstErr(resp.JSON500))
+			}
+			out := make([]configItem, 0, len(resp.JSON200.List))
+			for _, doc := range resp.JSON200.List {
+				it, err := itemFrom(doc.Metadata, doc.Spec, doc.Status)
+				if err != nil {
+					return nil, err
+				}
+				out = append(out, it)
+			}
+			return out, nil
+		},
+		get: func(ctx context.Context, c *amsvc.ClientWithResponses, d apply.Doc, uid openapi_types.UUID) (*configItem, error) {
+			resp, err := c.GetAgentMCPConfigWithResponse(ctx, d.Owner, uid, &amsvc.GetAgentMCPConfigParams{Project: d.Project})
+			if err != nil {
+				return nil, err
+			}
+			if isNotFound(resp.HTTPResponse) {
+				return nil, nil
+			}
+			if resp.JSON200 == nil {
+				return nil, serverErr(resp.HTTPResponse, firstErr(resp.JSON400, resp.JSON500))
+			}
+			it, err := itemFrom(resp.JSON200.Metadata, resp.JSON200.Spec, resp.JSON200.Status)
+			return &it, err
+		},
+		create: func(ctx context.Context, c *amsvc.ClientWithResponses, d apply.Doc, body map[string]any) (*configItem, error) {
+			var doc amsvc.AgentMcpConfigDocument
+			if err := decodeInto(body, &doc); err != nil {
+				return nil, err
+			}
+			resp, err := c.CreateAgentMCPConfigWithResponse(ctx, d.Owner, &amsvc.CreateAgentMCPConfigParams{Project: d.Project}, doc)
+			if err != nil {
+				return nil, err
+			}
+			if !is2xx(resp.HTTPResponse) {
+				return nil, serverErr(resp.HTTPResponse, firstErr(resp.JSON400, resp.JSON401, resp.JSON404, resp.JSON409, resp.JSON500))
+			}
+			if resp.JSON201 == nil {
+				return nil, nil
+			}
+			it, err := itemFrom(resp.JSON201.Metadata, resp.JSON201.Spec, resp.JSON201.Status)
+			return &it, err
+		},
+		update: func(ctx context.Context, c *amsvc.ClientWithResponses, d apply.Doc, uid openapi_types.UUID, body map[string]any) error {
+			var doc amsvc.AgentMcpConfigDocument
+			if err := decodeInto(body, &doc); err != nil {
+				return err
+			}
+			resp, err := c.UpdateAgentMCPConfigWithResponse(ctx, d.Owner, uid, &amsvc.UpdateAgentMCPConfigParams{Project: d.Project}, doc)
+			if err != nil {
+				return err
+			}
+			if !is2xx(resp.HTTPResponse) {
+				return serverErr(resp.HTTPResponse, firstErr(resp.JSON400, resp.JSON404, resp.JSON500))
+			}
+			return nil
+		},
+		remove: func(ctx context.Context, c *amsvc.ClientWithResponses, d apply.Doc, uid openapi_types.UUID) (bool, error) {
+			resp, err := c.DeleteAgentMCPConfigWithResponse(ctx, d.Owner, uid, &amsvc.DeleteAgentMCPConfigParams{Project: d.Project})
+			if err != nil {
+				return false, err
+			}
+			if isNotFound(resp.HTTPResponse) {
+				return false, nil
+			}
+			if !is2xx(resp.HTTPResponse) {
+				return false, serverErr(resp.HTTPResponse, firstErr(resp.JSON400, resp.JSON500))
+			}
+			return true, nil
+		},
+		proxyRef: func(st amsvc.AgentConfigStatus) string {
+			if n := derefStr(st.ProxyName); n != "" {
+				return n
+			}
+			return derefStr(st.ProxyUuid)
+		},
+		proxyGateways: func(ctx context.Context, c *amsvc.ClientWithResponses, _ apply.Doc, ref string) ([]amsvc.DeploymentSummary, bool, error) {
+			resp, err := c.GetMCPProxyWithResponse(ctx, ref)
+			if err != nil {
+				return nil, false, err
+			}
+			if isNotFound(resp.HTTPResponse) {
+				return nil, false, nil
+			}
+			if resp.JSON200 == nil {
+				return nil, false, serverErr(resp.HTTPResponse, firstErr(resp.JSON400, resp.JSON401, resp.JSON500))
+			}
+			return gatewaysOf(resp.JSON200.Status), true, nil
+		},
+	}
+}
