@@ -19,8 +19,10 @@ package kinds
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/wso2/agent-manager/cli/pkg/apply"
 	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
@@ -128,19 +130,66 @@ func (h *llmProviderHandler) Settle(context.Context, apply.Doc) (apply.Settled, 
 // gatewayConfigHandler applies LlmProviderGatewayConfig documents: the AI
 // Gateway settings of an existing provider. The config has no lifecycle of its
 // own, so it is only ever written, never created or deleted.
-type gatewayConfigHandler struct{ c *amsvc.ClientWithResponses }
+type gatewayConfigHandler struct {
+	c *amsvc.ClientWithResponses
+	// mu guards warned: the PUT's deploy warnings per provider, kept for
+	// Settle. A gateway the PUT could not redeploy keeps its previous DEPLOYED
+	// record, which Settle cannot tell from this write's, so a write that was
+	// warned about is failed instead.
+	mu     sync.Mutex
+	warned map[string][]string
+}
 
 // NewLlmProviderGatewayConfig returns the handler for
 // LlmProviderGatewayConfig documents. Deleting one keeps it, because the
 // settings go away with their provider.
 func NewLlmProviderGatewayConfig(c *amsvc.ClientWithResponses) apply.Handler {
-	return &gatewayConfigHandler{c: c}
+	return &gatewayConfigHandler{c: c, warned: map[string][]string{}}
 }
 
 func (h *gatewayConfigHandler) Kind() string { return apply.KindLlmProviderGatewayConfig }
 
 // readOnlyGatewayFields are returned by the server but never sent or compared.
 var readOnlyGatewayFields = []string{"warnings"}
+
+// replacedGatewayFields are the settings a PUT replaces whole: one the body
+// leaves out is cleared on the server (gwconv.ApplyLLMProviderGatewayConfig),
+// not kept. The value is what a read shows once it is cleared; nil means the
+// read omits it or returns it empty. gateways is not here: an absent list
+// leaves the placement alone.
+var replacedGatewayFields = map[string]any{
+	"context":       "/",
+	"inCatalog":     true,
+	"vhost":         nil,
+	"resilience":    nil,
+	"accessControl": nil,
+	"rateLimiting":  nil,
+	"policies":      nil,
+	"security":      nil,
+}
+
+// clearedGatewayFields lists the settings the server holds that the file
+// leaves out, which the PUT will reset. Plan reports them so it predicts what
+// the write does, and so they are reset whether or not another field changed.
+func clearedGatewayFields(want, have map[string]any) []string {
+	var out []string
+	for k, reset := range replacedGatewayFields {
+		if _, ok := want[k]; ok {
+			continue
+		}
+		hv := have[k]
+		if reset == nil {
+			if !emptyValue(hv) {
+				out = append(out, "spec."+k)
+			}
+			continue
+		}
+		if hv != nil && !reflect.DeepEqual(hv, reset) {
+			out = append(out, "spec."+k)
+		}
+	}
+	return out
+}
 
 // gatewaySpec is the file's spec without read-only fields.
 func gatewaySpec(d apply.Doc) map[string]any {
@@ -218,6 +267,7 @@ func (h *gatewayConfigHandler) Plan(ctx context.Context, d apply.Doc, resend boo
 		delete(have, k)
 	}
 	fields = apply.Diff(map[string]any{"spec": sortedGateways(want)}, map[string]any{"spec": sortedGateways(have)})
+	fields = append(fields, clearedGatewayFields(want, have)...)
 	sort.Strings(fields)
 	switch {
 	case len(fields) > 0:
@@ -243,6 +293,9 @@ func (h *gatewayConfigHandler) Apply(ctx context.Context, d apply.Doc, _ apply.C
 	// The settings are saved even when a gateway fails to take the provider;
 	// the server reports those gateways as warnings.
 	if resp.JSON200 != nil && resp.JSON200.Warnings != nil && len(*resp.JSON200.Warnings) > 0 {
+		h.mu.Lock()
+		h.warned[d.Name] = *resp.JSON200.Warnings
+		h.mu.Unlock()
 		return apply.Result{Detail: "warnings: " + strings.Join(*resp.JSON200.Warnings, "; ")}, nil
 	}
 	return apply.Result{}, nil
@@ -254,8 +307,16 @@ func (h *gatewayConfigHandler) Delete(context.Context, apply.Doc, bool) (apply.A
 }
 
 // Settle waits until every gateway the file names has a live deployment of
-// the provider that is DEPLOYED or FAILED, and fails if any FAILED.
+// the provider that is DEPLOYED or FAILED, and fails if any FAILED. A write
+// whose PUT warned that a gateway could not be (un)deployed fails at once:
+// that gateway's current record predates the write.
 func (h *gatewayConfigHandler) Settle(ctx context.Context, d apply.Doc) (apply.Settled, error) {
+	h.mu.Lock()
+	warned := h.warned[d.Name]
+	h.mu.Unlock()
+	if len(warned) > 0 {
+		return apply.Settled{Done: true, Failed: true, Detail: strings.Join(warned, "; ")}, nil
+	}
 	names := gatewayNames(gatewaySpec(d))
 	if len(names) == 0 {
 		return apply.Settled{Done: true}, nil

@@ -95,6 +95,10 @@ func Validate(docs []Doc) error {
 		if d.Kind == KindMcpProxy && d.Project != "" {
 			errs = append(errs, fmt.Errorf("%s: McpProxy %q has a project annotation; project-level MCP proxies are not supported", d.File, d.Name))
 		}
+		if d.Kind == KindMcpProxy && emptyEndpoints(d) {
+			// The server refuses a proxy with no endpoints on create and update.
+			errs = append(errs, fmt.Errorf("%s: McpProxy %q: spec.endpoints needs at least one endpoint; to undeploy an endpoint, set its gateways to []", d.File, d.Name))
+		}
 		if d.Kind == KindAgent && d.Project == "" {
 			errs = append(errs, fmt.Errorf("%s: Agent %q has no project; add the project annotation or pass --project", d.File, d.Name))
 		}
@@ -116,4 +120,12 @@ func Validate(docs []Doc) error {
 		seen[key] = d
 	}
 	return errors.Join(errs...)
+}
+
+// emptyEndpoints reports whether the document sets spec.endpoints to an
+// empty list (as opposed to leaving it out).
+func emptyEndpoints(d Doc) bool {
+	spec, _ := d.Body["spec"].(map[string]any)
+	list, ok := spec["endpoints"].([]any)
+	return ok && len(list) == 0
 }

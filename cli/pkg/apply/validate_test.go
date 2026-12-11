@@ -116,3 +116,12 @@ func TestSortOrder(t *testing.T) {
 		t.Fatal("Sort mutated its input")
 	}
 }
+
+func TestValidateMcpProxyEmptyEndpoints(t *testing.T) {
+	wantValidateErr(t, []Doc{{Kind: KindMcpProxy, Name: "github-mcp", File: "/a/m.yaml",
+		Body: map[string]any{"spec": map[string]any{"endpoints": []any{}}}}}, "/a/m.yaml", "github-mcp", "at least one endpoint")
+	ok := []Doc{{Kind: KindMcpProxy, Name: "github-mcp", Body: map[string]any{"spec": map[string]any{}}}}
+	if err := Validate(ok); err != nil {
+		t.Fatalf("no endpoints key: %v", err)
+	}
+}

@@ -155,8 +155,8 @@ func endpointsByID(spec map[string]any) (map[string]any, []string, error) {
 		return out, nil, nil
 	}
 	byID := make(map[string]any, len(list))
-	// Non-nil even when empty: an explicit `endpoints: []` is a request to
-	// remove every endpoint, which Plan must tell apart from no key at all.
+	// Non-nil even when empty, so Plan can tell `endpoints: []` (which it
+	// refuses) apart from no key at all.
 	ids := []string{}
 	for _, e := range list {
 		em, ok := e.(map[string]any)
@@ -194,6 +194,12 @@ func (h *mcpProxyHandler) Plan(ctx context.Context, d apply.Doc, resend bool) (a
 	if err != nil {
 		return apply.Change{}, clierr.Newf(clierr.Validation, "McpProxy %q: every endpoint needs a non-empty id", d.Name)
 	}
+	if wantIDs != nil && len(wantIDs) == 0 {
+		// The server refuses a proxy with no endpoints on create and update;
+		// to take a proxy off every gateway, give its endpoints empty gateways.
+		return apply.Change{}, clierr.Newf(clierr.Validation,
+			"McpProxy %q: spec.endpoints needs at least one endpoint; to undeploy an endpoint, set its gateways to []", d.Name)
+	}
 	resp, err := h.c.GetMCPProxyWithResponse(ctx, d.Name)
 	if err != nil {
 		return apply.Change{}, err
@@ -213,8 +219,6 @@ func (h *mcpProxyHandler) Plan(ctx context.Context, d apply.Doc, resend bool) (a
 		// A stored endpoint without an id cannot be keyed; compare the
 		// server's list whole, which differs from the keyed file side.
 		hv, haveIDs = have, nil
-	} else if _, stored := have["endpoints"]; !stored && wantIDs != nil && len(wantIDs) == 0 {
-		hv["endpoints"] = map[string]any{}
 	}
 	ch := planSpec(w, hv, resend)
 	if !sameStrings(wantIDs, haveIDs) && wantIDs != nil {

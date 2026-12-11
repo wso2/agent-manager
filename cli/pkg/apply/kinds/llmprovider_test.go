@@ -268,3 +268,58 @@ func TestGatewayConfigSettleUnknownGatewayFailsAtOnce(t *testing.T) {
 		t.Fatalf("st = %+v, err = %v", st, err)
 	}
 }
+
+// The PUT replaces every setting, so one the server holds that the file
+// leaves out is cleared: Plan must report it whatever else changes.
+func TestGatewayConfigOmittedSettingIsAChange(t *testing.T) {
+	stored := map[string]any{"context": "/old", "inCatalog": true, "gateways": []any{},
+		"security": map[string]any{"enabled": true}, "policies": []any{map[string]any{"name": "p"}}}
+	c, _ := newServer(t, map[string]route{gwcfgGet: {status: 200, noProject: true, body: stored}})
+	h := NewLlmProviderGatewayConfig(c)
+	ch, err := h.Plan(context.Background(), gwConfigDoc(map[string]any{"context": "/new"}), false)
+	if err != nil || !reflect.DeepEqual(ch.Fields, []string{"spec.context", "spec.policies", "spec.security"}) {
+		t.Fatalf("change = %+v, err = %v", ch, err)
+	}
+	ch, err = h.Plan(context.Background(), gwConfigDoc(map[string]any{"context": "/old"}), false)
+	if err != nil || ch.Action != apply.Updated || !reflect.DeepEqual(ch.Fields, []string{"spec.policies", "spec.security"}) {
+		t.Fatalf("same context: change = %+v, err = %v", ch, err)
+	}
+}
+
+// What the server reports for settings never set (root context, in the
+// catalog, no gateways) matches a file that leaves them out.
+func TestGatewayConfigServerDefaultsMatchOmitted(t *testing.T) {
+	stored := map[string]any{"context": "/", "inCatalog": true, "gateways": []any{}}
+	c, _ := newServer(t, map[string]route{gwcfgGet: {status: 200, noProject: true, body: stored}})
+	ch, err := NewLlmProviderGatewayConfig(c).Plan(context.Background(), gwConfigDoc(map[string]any{}), false)
+	if err != nil || ch.Action != apply.Unchanged {
+		t.Fatalf("change = %+v, err = %v", ch, err)
+	}
+	stored["inCatalog"] = false
+	c, _ = newServer(t, map[string]route{gwcfgGet: {status: 200, noProject: true, body: stored}})
+	ch, err = NewLlmProviderGatewayConfig(c).Plan(context.Background(), gwConfigDoc(map[string]any{}), false)
+	if err != nil || !reflect.DeepEqual(ch.Fields, []string{"spec.inCatalog"}) {
+		t.Fatalf("inCatalog absent is true: change = %+v, err = %v", ch, err)
+	}
+}
+
+// A gateway the PUT could not redeploy keeps its previous DEPLOYED record, so
+// Settle must not take that record as this write's deployment.
+func TestGatewayConfigSettleFailsAfterDeployWarning(t *testing.T) {
+	warn := "could not deploy to gateway " + greenUID + ": deploy failed"
+	c, _ := newServer(t, map[string]route{
+		gwcfgGet: {status: 200, noProject: true, body: map[string]any{"context": "/old", "gateways": []any{"blue", "green"}}},
+		gwcfgPut: {status: 200, noProject: true, body: map[string]any{"context": "/new", "warnings": []any{warn}}},
+		gwBlue:   gwBody(blueUID), gwGreen: gwBody(greenUID),
+		provDeps: {status: 200, noProject: true, body: []any{dep(blueUID, "DEPLOYED"), dep(greenUID, "DEPLOYED")}},
+	})
+	h := NewLlmProviderGatewayConfig(c)
+	d := gwConfigDoc(map[string]any{"context": "/new", "gateways": []any{"blue", "green"}})
+	if _, _, err := planApply(t, h, d, false); err != nil {
+		t.Fatal(err)
+	}
+	st, err := h.Settle(context.Background(), d)
+	if err != nil || !st.Done || !st.Failed || !strings.Contains(st.Detail, warn) {
+		t.Fatalf("settle = %+v, %v", st, err)
+	}
+}

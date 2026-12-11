@@ -367,30 +367,20 @@ func TestMcpScopeDelete(t *testing.T) {
 	}
 }
 
-func TestMcpProxyEmptyEndpointsRemovesThem(t *testing.T) {
-	have := mcpProxySpec()
-	have["endpoints"] = []any{map[string]any{"id": "main", "gateways": []any{"blue"}}}
-	c, _ := newServer(t, map[string]route{mcpPxGet: {status: 200, body: mcpProxyBody(have), noProject: true}})
+// The server requires at least one endpoint on a create and an update, so
+// `endpoints: []` can never be applied; it is refused before any request.
+func TestMcpProxyEmptyEndpointsIsRefused(t *testing.T) {
+	c, s := newServer(t, map[string]route{})
 	want := mcpProxySpec()
 	want["endpoints"] = []any{}
-	ch, err := NewMcpProxy(c).Plan(context.Background(), mcpProxyDoc(want), false)
-	if err != nil || ch.Action != apply.Updated || !contains(ch.Fields, "spec.endpoints") {
-		t.Fatalf("explicit empty endpoints must remove the server's: %+v, %v", ch, err)
+	_, err := NewMcpProxy(c).Plan(context.Background(), mcpProxyDoc(want), false)
+	var ce clierr.CLIError
+	if !asCLI(err, &ce) || ce.Code != clierr.Validation || !strings.Contains(ce.Message, "github-mcp") ||
+		!strings.Contains(ce.Message, "at least one endpoint") {
+		t.Fatalf("err = %v", err)
 	}
-
-	// Already empty (stored as empty or not at all) is unchanged.
-	for name, stored := range map[string]any{"empty list": []any{}, "absent": nil} {
-		haveEmpty := mcpProxySpec()
-		if stored != nil {
-			haveEmpty["endpoints"] = stored
-		} else {
-			delete(haveEmpty, "endpoints")
-		}
-		c, _ := newServer(t, map[string]route{mcpPxGet: {status: 200, body: mcpProxyBody(haveEmpty), noProject: true}})
-		ch, err = NewMcpProxy(c).Plan(context.Background(), mcpProxyDoc(want), false)
-		if err != nil || ch.Action != apply.Unchanged {
-			t.Fatalf("%s: %+v, %v", name, ch, err)
-		}
+	if len(s.order) != 0 {
+		t.Errorf("requests sent: %v", s.order)
 	}
 }
 
