@@ -17,8 +17,8 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { Box, Button, IconButton, Tooltip, Typography } from "@wso2/oxygen-ui";
-import { Plus as Add, X as RemoveIcon } from "@wso2/oxygen-ui-icons-react";
+import { Box, Button, Form, IconButton, Tooltip, Typography } from "@wso2/oxygen-ui";
+import { Plus as Add, Trash2 as DeleteIcon } from "@wso2/oxygen-ui-icons-react";
 import { TextInput } from "@agent-management-platform/views";
 import { INPUT_LIMITS } from "@agent-management-platform/types";
 
@@ -37,6 +37,9 @@ export function validateLabelKey(key: string): string | undefined {
   return undefined;
 }
 
+/** What a form shows when it won't save because a label row has an error. */
+export const LABELS_HAVE_ERRORS = "Fix or remove the labels marked in red.";
+
 export function validateLabelValue(value: string): string | undefined {
   if (value.length > MAX_LABEL_LENGTH)
     return `Value must be at most ${MAX_LABEL_LENGTH} characters`;
@@ -49,10 +52,16 @@ interface LabelsEditorProps {
   /** Current labels as a key/value map. */
   value: Record<string, string>;
   onChange: (labels: Record<string, string>) => void;
+  /**
+   * Whether any row shows an error. Such a row is left out of `onChange`'s labels, so a
+   * form should block saving while this is true and count it as an unsaved change.
+   * Called on mount, on every change, and with `false` on unmount. To clear rows the
+   * editor never reported (empty or invalid ones), remount it with a new `key`.
+   */
+  onValidityChange?: (hasErrors: boolean) => void;
   disabled?: boolean;
-  /** When true, the section title is hidden */
-  hideTitle?: boolean;
-  title?: string;
+  /** The form field name the "Labels (optional)" heading is tied to. */
+  name?: string;
   description?: string;
 }
 
@@ -100,17 +109,17 @@ function labelsOf(rows: LabelRow[], errors: RowErrors[]): Record<string, string>
 }
 
 /**
- * Key/value label editor. Each label is a row of key and value fields that take
- * effect as they are typed; "Add label" adds an empty row and removing a row removes
- * its label. Rows use the same validation rules the backend enforces, and a row with
- * an error is left out of the labels until it is fixed.
+ * Key/value label editor, under a "Labels (optional)" heading. Each label is a row of
+ * key and value fields that take effect as they are typed; "Add label" adds an empty
+ * row and removing a row removes its label. Rows use the same validation rules the
+ * backend enforces, and a row with an error is left out of the labels until it is fixed.
  */
 export const LabelsEditor = ({
   value,
   onChange,
+  onValidityChange,
   disabled = false,
-  hideTitle = false,
-  title = "Labels (Optional)",
+  name = "labels",
   description = "Attach key/value labels to organize and filter resources.",
 }: LabelsEditorProps) => {
   const [rows, setRows] = useState<LabelRow[]>(() => toRows(value));
@@ -127,6 +136,14 @@ export const LabelsEditor = ({
   }, [serializedValue]);
 
   const errors = rowErrors(rows);
+  const hasErrors = errors.some((e) => e.key || e.value);
+  // The latest callback, so an inline one doesn't re-report on every render.
+  const reportValidity = useRef(onValidityChange);
+  reportValidity.current = onValidityChange;
+  useEffect(() => {
+    reportValidity.current?.(hasErrors);
+    return () => reportValidity.current?.(false);
+  }, [hasErrors]);
   const atCapacity = rows.length >= MAX_LABELS_PER_RESOURCE;
 
   const update = (next: LabelRow[]) => {
@@ -150,81 +167,83 @@ export const LabelsEditor = ({
   const handleRemove = (id: number) => update(rows.filter((row) => row.id !== id));
 
   return (
-    <Box display="flex" flexDirection="column" gap={1.5} width="100%">
-      {!hideTitle && <Typography variant="h6">{title}</Typography>}
-      <Typography variant="body2">{description}</Typography>
+    <Form.ElementWrapper label="Labels (optional)" name={name}>
+      <Box display="flex" flexDirection="column" gap={1.5} width="100%">
+        <Typography variant="body2">{description}</Typography>
 
-      {rows.map((row, i) => (
-        <Box key={row.id} display="flex" gap={1} alignItems="flex-start">
-          <Box flex={1} minWidth={0}>
-            <TextInput
-              maxLength={INPUT_LIMITS.KEY}
-              hideCharacterCount
-              size="small"
-              value={row.key}
-              onChange={(e) => handleChange(row.id, "key", e.target.value)}
-              placeholder="Key, e.g. env"
-              autoFocus={row.id === focusRowId}
-              error={!!errors[i].key}
-              helperText={errors[i].key}
-              disabled={disabled}
-              slotProps={{ htmlInput: { "aria-label": `Label ${i + 1} key` } }}
-            />
-          </Box>
-          <Box flex={1} minWidth={0}>
-            <TextInput
-              maxLength={INPUT_LIMITS.VALUE}
-              hideCharacterCount
-              size="small"
-              value={row.value}
-              onChange={(e) => handleChange(row.id, "value", e.target.value)}
-              placeholder="Value, e.g. production"
-              error={!!errors[i].value}
-              helperText={errors[i].value}
-              disabled={disabled}
-              slotProps={{ htmlInput: { "aria-label": `Label ${i + 1} value` } }}
-            />
-          </Box>
-          {!disabled && (
-            // Lines the button up with the field, whose helper text may grow below it.
-            <Box pt={0.5}>
-              <Tooltip title="Remove label">
-                <IconButton
-                  size="small"
-                  aria-label={`Remove label ${i + 1}`}
-                  onClick={() => handleRemove(row.id)}
-                >
-                  <RemoveIcon size={18} />
-                </IconButton>
-              </Tooltip>
-            </Box>
-          )}
-        </Box>
-      ))}
-
-      {!disabled && (
-        <Box display="flex" justifyContent="flex-start">
-          <Tooltip
-            title={
-              atCapacity ? `At most ${MAX_LABELS_PER_RESOURCE} labels per resource` : ""
-            }
-          >
-            {/* A span, so the tooltip still shows while the button is disabled. */}
-            <span>
-              <Button
-                startIcon={<Add size={16} />}
-                variant="outlined"
-                color="primary"
+        {rows.map((row, i) => (
+          <Box key={row.id} display="flex" gap={1} alignItems="flex-start">
+            <Box flex={1} minWidth={0}>
+              <TextInput
+                maxLength={INPUT_LIMITS.KEY}
+                hideCharacterCount
                 size="small"
-                onClick={handleAdd}
-                disabled={atCapacity}
-              >
-                Add label
-              </Button>
-            </span>
-          </Tooltip>
-        </Box>
-      )}
-    </Box>
+                value={row.key}
+                onChange={(e) => handleChange(row.id, "key", e.target.value)}
+                placeholder="Key, e.g. env"
+                autoFocus={row.id === focusRowId}
+                error={!!errors[i].key}
+                helperText={errors[i].key}
+                disabled={disabled}
+                slotProps={{ htmlInput: { "aria-label": `Label ${i + 1} key` } }}
+              />
+            </Box>
+            <Box flex={1} minWidth={0}>
+              <TextInput
+                maxLength={INPUT_LIMITS.VALUE}
+                hideCharacterCount
+                size="small"
+                value={row.value}
+                onChange={(e) => handleChange(row.id, "value", e.target.value)}
+                placeholder="Value, e.g. production"
+                error={!!errors[i].value}
+                helperText={errors[i].value}
+                disabled={disabled}
+                slotProps={{ htmlInput: { "aria-label": `Label ${i + 1} value` } }}
+              />
+            </Box>
+            {!disabled && (
+              // Lines the button up with the field, whose helper text may grow below it.
+              <Box pt={0.5}>
+                <Tooltip title="Delete label">
+                  <IconButton
+                    size="small"
+                    color="error"
+                    aria-label={`Delete label ${i + 1}`}
+                    onClick={() => handleRemove(row.id)}
+                  >
+                    <DeleteIcon size={18} />
+                  </IconButton>
+                </Tooltip>
+              </Box>
+            )}
+          </Box>
+        ))}
+
+        {!disabled && (
+          <Box display="flex" justifyContent="flex-start">
+            <Tooltip
+              title={
+                atCapacity ? `At most ${MAX_LABELS_PER_RESOURCE} labels per resource` : ""
+              }
+            >
+              {/* A span, so the tooltip still shows while the button is disabled. */}
+              <span>
+                <Button
+                  startIcon={<Add size={16} />}
+                  variant="outlined"
+                  color="primary"
+                  size="small"
+                  onClick={handleAdd}
+                  disabled={atCapacity}
+                >
+                  Add label
+                </Button>
+              </span>
+            </Tooltip>
+          </Box>
+        )}
+      </Box>
+    </Form.ElementWrapper>
   );
 };

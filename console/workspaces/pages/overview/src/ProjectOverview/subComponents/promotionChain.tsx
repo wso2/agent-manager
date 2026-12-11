@@ -49,6 +49,15 @@ export function buildPromotionChain(paths: PromotionPath[]): string[] {
   return chain;
 }
 
+/** What a pipeline with no promotion paths shows, as chips or as steps. */
+function NoPromotionPaths() {
+  return (
+    <Typography variant="body2" color="text.disabled" sx={{ fontStyle: "italic" }}>
+      No promotion paths defined.
+    </Typography>
+  );
+}
+
 export function PromotionChainChips({
   chain,
   envMap,
@@ -56,13 +65,7 @@ export function PromotionChainChips({
   chain: string[];
   envMap: Map<string, Environment>;
 }) {
-  if (!chain.length) {
-    return (
-      <Typography variant="body2" color="text.disabled" sx={{ fontStyle: "italic" }}>
-        No promotion paths defined.
-      </Typography>
-    );
-  }
+  if (!chain.length) return <NoPromotionPaths />;
 
   return (
     <>
@@ -90,25 +93,47 @@ export function PromotionChainChips({
   );
 }
 
+/**
+ * The pipeline's environments by stage: a stage is the environments that are the same
+ * number of promotions from the start, so a branch's environments share one. Any left
+ * unreached (a loop with no start) come last, one stage each.
+ */
+export function buildPromotionStages(paths: PromotionPath[]): string[][] {
+  const targets = new Map(
+    paths.map((p) => [p.sourceEnvironmentRef, p.targetEnvironmentRefs.map((t) => t.name)]),
+  );
+  const allTargets = new Set([...targets.values()].flat());
+  const all = [...new Set([...targets.keys(), ...allTargets])];
+  const stages: string[][] = [];
+  const seen = new Set<string>();
+  let stage = all.filter((env) => !allTargets.has(env));
+  while (stage.length) {
+    stage.forEach((env) => seen.add(env));
+    stages.push(stage);
+    stage = [...new Set(stage.flatMap((env) => targets.get(env) ?? []))].filter(
+      (env) => !seen.has(env),
+    );
+  }
+  all.filter((env) => !seen.has(env)).forEach((env) => stages.push([env]));
+  return stages;
+}
+
 // The step number's circle, and the gap between steps that the line between them spans.
 const STEP_DOT_PX = 24;
 const STEP_GAP_PX = 12;
 
-/** The promotion chain as numbered steps, top to bottom, joined by a line. */
+/**
+ * The pipeline's stages as numbered steps, top to bottom, joined by a line. A stage
+ * with more than one environment (a branch) lists them together under one number.
+ */
 export function PromotionSteps({
-  chain,
+  stages,
   envMap,
 }: {
-  chain: string[];
+  stages: string[][];
   envMap: Map<string, Environment>;
 }) {
-  if (!chain.length) {
-    return (
-      <Typography variant="body2" color="text.secondary">
-        No promotion paths defined.
-      </Typography>
-    );
-  }
+  if (!stages.length) return <NoPromotionPaths />;
 
   return (
     <Box
@@ -122,28 +147,31 @@ export function PromotionSteps({
         gap: `${STEP_GAP_PX}px`,
       }}
     >
-      {chain.map((envName, index) => {
-        const env = envMap.get(envName);
-        const isProd = env?.isProduction ?? false;
+      {stages.map((stage, index) => {
+        const envs = stage.map((name) => envMap.get(name));
+        const isProd = envs.some((env) => env?.isProduction);
+        const label = stage.map((name, i) => envs[i]?.displayName || name).join(", ");
         return (
           <Box
             component="li"
-            key={envName}
+            key={stage.join()}
             sx={{
               position: "relative",
               display: "flex",
-              alignItems: "center",
+              alignItems: "flex-start",
               gap: 1.5,
+              minWidth: 0,
             }}
           >
-            {index < chain.length - 1 && (
+            {index < stages.length - 1 && (
+              // From under this step's number down to the next one's, whatever the rows' heights.
               <Box
                 aria-hidden
                 sx={{
                   position: "absolute",
                   left: STEP_DOT_PX / 2,
                   top: STEP_DOT_PX,
-                  height: STEP_GAP_PX,
+                  bottom: -STEP_GAP_PX,
                   width: "1px",
                   bgcolor: "divider",
                 }}
@@ -167,17 +195,30 @@ export function PromotionSteps({
             >
               {index + 1}
             </Box>
-            <Typography variant="body2" noWrap>
-              {env?.displayName || envName}
-            </Typography>
-            {isProd && (
-              <Chip
-                label="Production"
-                size="small"
-                color="primary"
-                variant="outlined"
-              />
-            )}
+            <Box
+              sx={{
+                display: "flex",
+                alignItems: "center",
+                gap: 1,
+                minHeight: STEP_DOT_PX,
+                minWidth: 0,
+              }}
+            >
+              <Tooltip title={label}>
+                <Typography variant="body2" noWrap sx={{ minWidth: 0 }}>
+                  {label}
+                </Typography>
+              </Tooltip>
+              {isProd && (
+                <Chip
+                  label="Production"
+                  size="small"
+                  color="primary"
+                  variant="outlined"
+                  sx={{ flexShrink: 0 }}
+                />
+              )}
+            </Box>
           </Box>
         );
       })}

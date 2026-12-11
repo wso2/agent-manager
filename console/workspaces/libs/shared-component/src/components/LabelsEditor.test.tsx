@@ -25,14 +25,17 @@ import { LabelsEditor } from "./LabelsEditor";
 function Harness({
   initial = {},
   onChange,
+  onValidityChange,
 }: {
   initial?: Record<string, string>;
   onChange: (labels: Record<string, string>) => void;
+  onValidityChange?: (hasErrors: boolean) => void;
 }) {
   const [labels, setLabels] = useState(initial);
   return (
     <LabelsEditor
       value={labels}
+      onValidityChange={onValidityChange}
       onChange={(next) => {
         setLabels(next);
         onChange(next);
@@ -72,9 +75,24 @@ describe("LabelsEditor", () => {
     const onChange = vi.fn();
     render(<Harness initial={{ env: "prod", team: "core" }} onChange={onChange} />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Remove label 1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete label 1" }));
 
     expect(onChange).toHaveBeenLastCalledWith({ team: "core" });
     expect(screen.getByLabelText("Label 1 key")).toHaveProperty("value", "team");
+  });
+
+  it("reports a row with an error, so a form can block saving, and clears it when fixed", () => {
+    const onValidityChange = vi.fn();
+    render(<Harness onChange={vi.fn()} onValidityChange={onValidityChange} />);
+    expect(onValidityChange).toHaveBeenLastCalledWith(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "Add label" }));
+    // An empty row isn't an error: it isn't a label yet.
+    expect(onValidityChange).toHaveBeenLastCalledWith(false);
+    fireEvent.change(screen.getByLabelText("Label 1 key"), { target: { value: "env-" } });
+    expect(onValidityChange).toHaveBeenLastCalledWith(true);
+
+    fireEvent.change(screen.getByLabelText("Label 1 key"), { target: { value: "env" } });
+    expect(onValidityChange).toHaveBeenLastCalledWith(false);
   });
 });

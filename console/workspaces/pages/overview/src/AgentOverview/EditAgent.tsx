@@ -73,6 +73,8 @@ function EditAgentForm({ agent, orgId, projectId, agentHref }: EditAgentFormProp
     description: agent.description || '',
   });
   const [labels, setLabels] = useState<Record<string, string>>(agent.labels ?? {});
+  // A label row with an error is left out of `labels`, so it blocks saving instead.
+  const [labelsHaveErrors, setLabelsHaveErrors] = useState(false);
   const [initialSnapshot] = useState(() =>
     JSON.stringify({ formData, labels }),
   );
@@ -83,8 +85,8 @@ function EditAgentForm({ agent, orgId, projectId, agentHref }: EditAgentFormProp
   const { mutate: updateAgent, isPending } = useUpdateAgent();
 
   const isDirty = useMemo(
-    () => JSON.stringify({ formData, labels }) !== initialSnapshot,
-    [initialSnapshot, formData, labels],
+    () => labelsHaveErrors || JSON.stringify({ formData, labels }) !== initialSnapshot,
+    [initialSnapshot, formData, labels, labelsHaveErrors],
   );
   const { allowNavigation } = useUnsavedChangesGuard(isDirty);
 
@@ -99,7 +101,7 @@ function EditAgentForm({ agent, orgId, projectId, agentHref }: EditAgentFormProp
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!validateForm(formData)) {
+    if (!validateForm(formData) || labelsHaveErrors) {
       return;
     }
 
@@ -130,7 +132,10 @@ function EditAgentForm({ agent, orgId, projectId, agentHref }: EditAgentFormProp
   };
 
   const isValid =
-    !errors.displayName && !errors.description && formData.displayName.trim().length > 0;
+    !errors.displayName &&
+    !errors.description &&
+    !labelsHaveErrors &&
+    formData.displayName.trim().length > 0;
 
   return (
     <form onSubmit={handleSubmit}>
@@ -151,21 +156,24 @@ function EditAgentForm({ agent, orgId, projectId, agentHref }: EditAgentFormProp
               />
             </Grid>
             <Grid size={{ xs: 12, md: 12, xl: 8 }}>
-              <MarkdownEditor
-                id="description"
-                label="Description (optional)"
-                placeholder="Short description of what this agent does. Markdown is supported."
-                value={formData.description || ''}
-                onChange={(value) => handleFieldChange('description', value)}
-                error={!!errors.description}
-                helperText={errors.description}
-                disabled={isPending}
-              />
+              <Form.ElementWrapper label="Description (optional)" name="description">
+                <MarkdownEditor
+                  id="description"
+                  placeholder="Short description of what this agent does. Markdown is supported."
+                  value={formData.description || ''}
+                  onChange={(value) => handleFieldChange('description', value)}
+                  error={!!errors.description}
+                  helperText={errors.description}
+                  disabled={isPending}
+                />
+              </Form.ElementWrapper>
             </Grid>
             <Grid size={{ xs: 12, md: 12, xl: 8 }}>
               <LabelsEditor
+                description="Attach key/value labels to organize and filter agents."
                 value={labels}
                 onChange={setLabels}
+                onValidityChange={setLabelsHaveErrors}
                 disabled={isPending}
               />
             </Grid>
@@ -186,7 +194,7 @@ function EditAgentForm({ agent, orgId, projectId, agentHref }: EditAgentFormProp
             color="primary"
             disabled={!isValid || isPending}
           >
-            {isPending ? "Updating..." : "Update agent"}
+            {isPending ? "Saving…" : "Save changes"}
           </Button>
         </Box>
       </Box>

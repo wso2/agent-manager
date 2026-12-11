@@ -53,6 +53,26 @@ const TYPE_ROWS: TypeRow[] = [
 const ICON_SLOT_PX = 32;
 const countSx = { fontVariantNumeric: "tabular-nums", textAlign: "right" } as const;
 
+/** The icon column's cell: framed for a type's icon, plain for the heading, empty for the total. */
+function IconSlot({ framed = false, children }: { framed?: boolean; children?: React.ReactNode }) {
+  return (
+    <Box
+      sx={{
+        width: ICON_SLOT_PX,
+        height: framed ? ICON_SLOT_PX : undefined,
+        flexShrink: 0,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        color: "text.secondary",
+        ...(framed && { border: 1, borderColor: "divider", borderRadius: 1 }),
+      }}
+    >
+      {children}
+    </Box>
+  );
+}
+
 function typeKeyOf(agent: { agentType?: { type?: string; subType?: string } }): TypeKey {
   if (isExternalAgent(agent)) return "external";
   switch (agent.agentType?.subType) {
@@ -70,22 +90,7 @@ function typeKeyOf(agent: { agentType?: { type?: string; subType?: string } }): 
 function TypeLine({ row, value }: { row: TypeRow; value: number }) {
   return (
     <Stack direction="row" alignItems="center" spacing={1.5} sx={{ py: 1 }}>
-      <Box
-        sx={{
-          width: ICON_SLOT_PX,
-          height: ICON_SLOT_PX,
-          flexShrink: 0,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          border: 1,
-          borderColor: "divider",
-          borderRadius: 1,
-          color: "text.secondary",
-        }}
-      >
-        {row.icon}
-      </Box>
+      <IconSlot framed>{row.icon}</IconSlot>
       <Typography variant="body2" sx={{ flex: 1, minWidth: 0 }} noWrap>
         {row.label}
       </Typography>
@@ -115,17 +120,9 @@ export function AgentTypeSummary() {
     <Card variant="outlined" sx={{ minWidth: 300, flexGrow: 1 }}>
       <CardContent>
         <Stack direction="row" alignItems="center" spacing={1.5} sx={{ mb: 1 }}>
-          <Box
-            sx={{
-              width: ICON_SLOT_PX,
-              flexShrink: 0,
-              display: "flex",
-              justifyContent: "center",
-              color: "text.secondary",
-            }}
-          >
+          <IconSlot>
             <ChartColumn size={20} />
-          </Box>
+          </IconSlot>
           <Typography variant="h6">Agent types</Typography>
         </Stack>
         {rows.map((row, i) => (
@@ -136,7 +133,7 @@ export function AgentTypeSummary() {
         ))}
         <Divider />
         <Stack direction="row" alignItems="center" spacing={1.5} sx={{ pt: 1.5 }}>
-          <Box sx={{ width: ICON_SLOT_PX, flexShrink: 0 }} />
+          <IconSlot />
           <Typography variant="body2" fontWeight={700} sx={{ flex: 1, minWidth: 0 }}>
             Total
           </Typography>
