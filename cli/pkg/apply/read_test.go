@@ -107,3 +107,8 @@ func TestReadWalksDirectoriesRecursively(t *testing.T) {
 		t.Fatalf("got %+v", docs)
 	}
 }
+
+func TestReadSecondAgentIsAnErrorInAnyOrder(t *testing.T) {
+	wantErr(t, td("twoagents-a"), "agent.yaml", "Agent")
+	wantErr(t, td("twoagents-b"), "agent.yaml", "Agent")
+}

@@ -118,19 +118,20 @@ func readFile(path string) ([]Doc, error) {
 func resolveAgentOwned(path string, docs []Doc) error {
 	var agent *Doc
 	owned := false
+	agents := 0
 	for i := range docs {
 		if AgentOwned(docs[i].Kind) {
 			owned = true
 		}
-		if docs[i].Kind != KindAgent {
-			continue
+		if docs[i].Kind == KindAgent {
+			agents++
+			if agent == nil {
+				agent = &docs[i]
+			}
 		}
-		if agent != nil && owned {
-			return fmt.Errorf("%s: more than one Agent (%q and %q) in a file with agent-owned documents; split them into separate files", path, agent.Name, docs[i].Name)
-		}
-		if agent == nil {
-			agent = &docs[i]
-		}
+	}
+	if owned && agents > 1 {
+		return fmt.Errorf("%s: more than one Agent in a file with agent-owned documents; split them into separate files", path)
 	}
 	for i := range docs {
 		d := &docs[i]

@@ -1,0 +1,19 @@
+apiVersion: ai-control-plane.choreolabs.com/v1
+kind: Agent
+metadata:
+  name: triage-bot
+  annotations:
+    ai-control-plane.choreolabs.com/project-id: support
+spec: {}
+---
+apiVersion: ai-control-plane.choreolabs.com/v1
+kind: AgentModelConfig
+metadata:
+  name: triage-model
+spec: {}
+---
+apiVersion: ai-control-plane.choreolabs.com/v1
+kind: Agent
+metadata:
+  name: second-bot
+spec: {}
