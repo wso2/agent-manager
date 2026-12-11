@@ -209,7 +209,7 @@ describe("EnvAgentMap", () => {
     });
     state.llmList = {
       data: agentConfigListFromDocuments(
-        { count: 1, list: [doc("AgentModelConfig", "chat", { providerName: "openai-prov" })], pagination: { count: 1, limit: 100, offset: 0 } } as never,
+        { count: 1, list: [doc("AgentModelConfig", "chat", { provider: "openai-prov" })], pagination: { count: 1, limit: 100, offset: 0 } } as never,
         "a",
       ),
       isError: false,

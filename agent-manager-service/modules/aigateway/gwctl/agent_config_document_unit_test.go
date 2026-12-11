@@ -40,8 +40,8 @@ func modelConfigBody(spec string) []byte {
 // written; a provider binding keeps it, and an empty configuration on a Model binding is harmless.
 func TestModelBindingRefusesPerAgentConfiguration(t *testing.T) {
 	refused := map[string]string{
-		"policies":   `{"modelName":"opus","configuration":{"policies":[{"name":"token-based-ratelimit","version":"v1"}]}}`,
-		"resilience": `{"modelName":"opus","configuration":{"resilience":{}}}`,
+		"policies":   `{"model":"opus","configuration":{"policies":[{"name":"token-based-ratelimit","version":"v1"}]}}`,
+		"resilience": `{"model":"opus","configuration":{"resilience":{}}}`,
 	}
 	for name, spec := range refused {
 		_, _, err := decodeAgentConfigDocument(modelConfigBody(spec), modelConfigKind, "customer-care", "support-agent")
@@ -50,9 +50,9 @@ func TestModelBindingRefusesPerAgentConfiguration(t *testing.T) {
 		}
 	}
 	accepted := map[string]string{
-		"model, no configuration":    `{"modelName":"opus"}`,
-		"model, empty configuration": `{"modelName":"opus","configuration":{}}`,
-		"provider with policies":     `{"providerName":"openai-prod","configuration":{"policies":[{"name":"token-based-ratelimit","version":"v1"}]}}`,
+		"model, no configuration":    `{"model":"opus"}`,
+		"model, empty configuration": `{"model":"opus","configuration":{}}`,
+		"provider with policies":     `{"provider":"openai-prod","configuration":{"policies":[{"name":"token-based-ratelimit","version":"v1"}]}}`,
 	}
 	for name, spec := range accepted {
 		if _, _, err := decodeAgentConfigDocument(modelConfigBody(spec), modelConfigKind, "customer-care", "support-agent"); err != nil {

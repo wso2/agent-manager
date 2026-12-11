@@ -434,7 +434,7 @@ func (s *agentConfigurationService) updateModelConfig(ctx context.Context, confi
 	}
 	for envName, m := range req.EnvMappings {
 		if m.ModelID == "" {
-			return nil, fmt.Errorf("%w: environment %s: this configuration binds a Model; to bind an LLM provider, delete it and create a new configuration with spec.providerName", httpx.ErrInvalidInput, envName)
+			return nil, fmt.Errorf("%w: environment %s: this configuration binds a Model; to bind an LLM provider, delete it and create a new configuration with spec.provider", httpx.ErrInvalidInput, envName)
 		}
 	}
 

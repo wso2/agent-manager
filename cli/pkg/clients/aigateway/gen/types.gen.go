@@ -1503,8 +1503,8 @@ type AgentModelConfigSpec struct {
 	// EnvironmentVariables Names of the environment variables the agent reads the binding from. If omitted on create, names are generated from the configuration name. On update, entries are merged by key. Duplicate keys are rejected with 400.
 	EnvironmentVariables *AgentConfigEnvironmentVariables `json:"environmentVariables,omitempty"`
 
-	// ProviderName Handle of the LLM provider this configuration binds to.
-	ProviderName string `json:"providerName"`
+	// Provider Handle of the LLM provider this configuration binds to.
+	Provider string `json:"provider"`
 }
 
 // AuthInfo defines model for AuthInfo.

@@ -17,7 +17,7 @@ import (
 // checks if the ModelConfigRequest type satisfies the MappedNullable interface at compile time
 var _ MappedNullable = &ModelConfigRequest{}
 
-// ModelConfigRequest One LLM binding the agent gets when it is created: an LLM provider (providerName) or a Model (modelName, with endpointName); exactly one. A Model binding is what POST /agents/{agentName}/model-configs creates with spec.modelName: AMP issues the agent a key for the Model, valid on the endpoint it names. An unknown Model, or an endpoint the Model is not served on (or that checks no API keys), refuses the agent create with 400.
+// ModelConfigRequest One LLM binding the agent gets when it is created: an LLM provider (providerName) or a Model (modelName, with endpointName); exactly one. A Model binding is what POST /agents/{agentName}/model-configs creates with spec.model: AMP issues the agent a key for the Model, valid on the endpoint it names. An unknown Model, or an endpoint the Model is not served on (or that checks no API keys), refuses the agent create with 400.
 type ModelConfigRequest struct {
 	// Handle of an LLM provider in the organization's catalog. Set this or modelName.
 	ProviderName *string `json:"providerName,omitempty"`

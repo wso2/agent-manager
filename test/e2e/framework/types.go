@@ -911,7 +911,7 @@ type AgentConfigDocument struct {
 
 type AgentConfigSpec struct {
 	Description          string                      `json:"description,omitempty"`
-	ProviderName         string                      `json:"providerName,omitempty"`
+	Provider             string                      `json:"provider,omitempty"`
 	ProxyName            string                      `json:"proxyName,omitempty"`
 	Configuration        map[string]any              `json:"configuration,omitempty"`
 	EnvironmentVariables []EnvironmentVariableConfig `json:"environmentVariables,omitempty"`
@@ -936,7 +936,7 @@ func NewModelConfigDocument(project, agent, name, provider string) AgentConfigDo
 	return AgentConfigDocument{
 		APIVersion: AgentDocumentAPIVersion, Kind: "AgentModelConfig",
 		Metadata: AgentMetadata{Name: name, Annotations: agentAnnotations(project, agent)},
-		Spec:     AgentConfigSpec{ProviderName: provider},
+		Spec:     AgentConfigSpec{Provider: provider},
 	}
 }
 

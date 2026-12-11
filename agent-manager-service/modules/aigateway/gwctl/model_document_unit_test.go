@@ -17,6 +17,7 @@
 package gwctl
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"testing"
@@ -147,9 +148,12 @@ func TestAgentModelConfigSpecEchoesTheEndpoint(t *testing.T) {
 		},
 	}
 	spec := agentModelConfigSpec(m, handle, nil)
-	require.NotNil(t, spec.ModelName)
-	assert.Equal(t, "support-router", *spec.ModelName)
-	require.NotNil(t, spec.EndpointName, "a read must echo the endpoint, or a round trip moves the agent to openai")
-	assert.Equal(t, "partners", *spec.EndpointName)
-	assert.Nil(t, spec.ProviderName)
+	require.NotNil(t, spec.Model)
+	assert.Equal(t, "support-router", *spec.Model)
+	require.NotNil(t, spec.Endpoint, "a read must echo the endpoint, or a round trip moves the agent to openai")
+	assert.Equal(t, "partners", *spec.Endpoint)
+	assert.Nil(t, spec.Provider)
+	body, err := json.Marshal(spec)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"model":"support-router","endpoint":"partners","environmentVariables":[]}`, string(body))
 }

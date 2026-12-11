@@ -492,7 +492,7 @@ func (r ApiListModelConsumersRequest) Execute() (*ModelConsumerListResponse, *ht
 /*
 ListModelConsumers List the consumers of a Model
 
-The agent model configurations bound to the Model (spec.modelName), one item per configuration: the agent,
+The agent model configurations bound to the Model (spec.model), one item per configuration: the agent,
 its project, the configuration, the endpoint it calls and the endpoint key AMP issued it. Use it to see who a
 change affects before making it, and for "used by" views. The counterpart of an LLM provider's consumers.
 Keys issued by hand on a model endpoint are not consumers: AMP does not know who uses them.

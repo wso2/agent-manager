@@ -124,7 +124,7 @@ func printConfig(io *iostreams.IOStreams, c *aigateway.AgentModelConfigDocument)
 	}
 	fmt.Fprintf(io.Out, "\nbinding:\n")
 	tp := tableprinter.New(io, "provider", "url")
-	tp.AddField(c.Spec.ProviderName)
+	tp.AddField(c.Spec.Provider)
 	tp.AddField(url, tableprinter.WithColor(cs.Gray))
 	tp.EndRow()
 	if err := tp.Render(); err != nil {
