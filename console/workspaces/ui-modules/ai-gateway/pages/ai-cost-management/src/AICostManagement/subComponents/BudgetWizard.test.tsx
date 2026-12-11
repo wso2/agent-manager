@@ -644,8 +644,9 @@ describe("BudgetWizard input that must not be lost", () => {
     fireEvent.change(warn(), { target: { value: "12.5" } });
     fireEvent.blur(warn());
     expect(hoisted.dirty).toBe(true);
-    fireEvent.change(warn(), { target: { value: "" } });
-    // The name typed above still counts; only the refused text went.
+    // With the name emptied again, the refused text alone is what counts.
+    fireEvent.click(screen.getByRole("button", { name: "Previous" }));
+    type("Name", "");
     expect(hoisted.dirty).toBe(true);
   });
 
