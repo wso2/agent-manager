@@ -76,16 +76,21 @@ describe("settingsPlugin", () => {
     expect((await contribution("agent-events-page").load!()).default).toBe("AgentEvents");
   });
 
-  it("shows Settings with profile management and some identity access", () => {
-    expect(activated("settings-nav")).toBe(true);
+  it.each(["settings-nav", "settings-page"])(
+    "offers %s with an identity provider and some identity access",
+    (id) => {
+      expect(activated(id)).toBe(true);
 
-    hoisted.access = new Set();
-    expect(activated("settings-nav")).toBe(false);
+      hoisted.access = new Set();
+      expect(activated(id)).toBe(false);
 
-    hoisted.access = new Set(["group_read"]);
-    hoisted.idp = false;
-    expect(activated("settings-nav")).toBe(false);
-  });
+      // With file sign-in its pages are gone by URL too, so no form is offered
+      // that the API would refuse.
+      hoisted.access = new Set(["group_read"]);
+      hoisted.idp = false;
+      expect(activated(id)).toBe(false);
+    },
+  );
 
   it("shows org Events only with the events scopes", () => {
     expect(activated("org-events-nav")).toBe(false);

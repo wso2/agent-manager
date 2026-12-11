@@ -214,7 +214,7 @@ These are the audiences `amp-api` accepts from the bundled ThunderID; if you set
 
 ### Rotating the signing key
 
-Do it in this order, so the collector and observability-query always know the key a token was signed with. The files are in `amp-api`'s `/var/lib/agent-manager/secrets/jwt/`. From `deployments/standalone`, with `COMPOSE_FILE` and `COMPOSE_PROFILES` set as in [Real installs](#real-installs):
+Do it in this order, so the collector and observability-query always know the key a token was signed with. The files are in `amp-api`'s `/var/lib/agent-manager/secrets/jwt/`. From `deployments/standalone`, with `COMPOSE_PROFILES=observability` in `.env` as in [Start it](#start-it):
 
 1. Add the new key and restart `amp-api`:
 
@@ -270,7 +270,7 @@ The store is ClickHouse. Its users are defined in [`store/clickhouse/users.xml`]
 
 ## Turn it off
 
-Take `observability` out of `COMPOSE_PROFILES` in `.env` and run `make down` and `make up` (or `docker compose up -d --wait --remove-orphans`): that stops the data plane and turns the module off, since both follow the same list. With `AMP_MODULES` in `.env` still listing `observability`, the module stays on, degraded, with no observability-query connected; deletes wait in its queue.
+Take `observability` out of `COMPOSE_PROFILES` in `.env` and run `make down` and `make up` (from a release bundle, `docker compose --profile observability down`, then `docker compose up -d --wait`): that stops the data plane and turns the module off, since both follow the same list. A plain `docker compose up --remove-orphans` leaves the data plane running, since Compose doesn't count a service of a profile that is off as an orphan. With `AMP_MODULES` in `.env` still listing `observability`, the module stays on, degraded, with no observability-query connected; deletes wait in its queue.
 
 Turning the module off makes its operations answer `501 module_disabled` and shows the console's traces pages locked. In the Compose stack, taking it out of `COMPOSE_PROFILES` as above does it; elsewhere, leave it out of `amp.yaml`'s `modules:` list (or `AMP_MODULES`) and restart `amp-api`.
 

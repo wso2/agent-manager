@@ -46,7 +46,7 @@ Each file configures one thing:
 | [`observability.yaml`](observability.yaml) | The observability data plane: its trace store, and who may read traces | `observability-init` |
 | [`gateway/`](gateway), [`thunder/`](thunder) | The bundled gateway's and ThunderID's own configuration templates | `gateway-config`, `thunder-setup` |
 
-Every key `amp.yaml` takes is in the [configuration reference](../../docs/amp-lite/configuration.md); a value can be a `${env:...}` or `${file:...}` reference. Every value in `.env` has a default. `amp-api` gets only `AMP_CONFIG`, `AMP_DATA_DIR`, `AMP_MODULES` and the `STACK_*` values `amp.yaml` reads with `${env:STACK_...}`, so most ports and hosts changed in `.env` reach it. The API port appears in both files, so change it in both.
+Every key `amp.yaml` takes is in the [configuration reference](../../docs/amp-lite/configuration.md); a value can be a `${env:...}` or `${file:...}` reference. Every value in `.env` has a default. `amp-api` gets only `AMP_CONFIG`, `AMP_DATA_DIR`, `AMP_MODULES` and the `STACK_*` values `amp.yaml` reads with `${env:STACK_...}`, so most ports and hosts changed in `.env` reach it. The API port also appears in `amp.yaml` (`server.public_url`) and `observability.yaml` (`query.allowed-origins`), so change it there too.
 
 ### Modules and bundled workloads
 

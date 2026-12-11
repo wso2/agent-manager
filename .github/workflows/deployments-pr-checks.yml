@@ -72,12 +72,16 @@ jobs:
           test -z "$(docker compose config --services | grep -x observability-query || true)"
           COMPOSE_PROFILES=observability docker compose config --services | grep -x observability-query >/dev/null
           # The bundled gateway and ClickHouse run unless set to 0; amp-core
-          # leaves the gateway out.
+          # leaves the gateway and the whole observability data plane out.
           bundled() { docker compose "$@" --profile observability config --format json |
             jq -r '[.services["gateway-runtime"].deploy.replicas, .services.clickhouse.deploy.replicas] | join(",")'; }
           test "$(bundled)" = "1,1"
           test "$(BUNDLED_GATEWAY=0 BUNDLED_CLICKHOUSE=0 bundled)" = "0,0"
-          test "$(bundled -f docker-compose.yml -f docker-compose.build.yml -f docker-compose.core.yml)" = "0,1"
+          test "$(bundled -f docker-compose.yml -f docker-compose.build.yml -f docker-compose.core.yml)" = "0,0"
+          test "$(COMPOSE_PROFILES=observability docker compose -f docker-compose.yml -f docker-compose.build.yml \
+            -f docker-compose.core.yml config --format json |
+            jq -r '[.services | to_entries[] | select(.value.deploy.replicas != 0) | .key] | sort | join(",")')" = \
+            amp-api,amp-init,thunder,thunder-setup
         shell: bash
 
       # In every overlay combination amp keeps only the control part: amp-api

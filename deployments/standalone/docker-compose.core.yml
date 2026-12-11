@@ -18,3 +18,18 @@ services:
     deploy: { replicas: 0 }
   gateway-runtime:
     deploy: { replicas: 0 }
+
+  # amp-core has no observability module, so its data plane stays out even
+  # when COMPOSE_PROFILES in a shared .env names observability.
+  observability-init:
+    deploy: { replicas: 0 }
+  clickhouse:
+    deploy: { replicas: 0 }
+  observability-migrate:
+    deploy: { replicas: 0 }
+  observability-credential:
+    deploy: { replicas: 0 }
+  observability-query:
+    deploy: { replicas: 0 }
+  otel-collector:
+    deploy: { replicas: 0 }

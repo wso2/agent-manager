@@ -1,8 +1,9 @@
 # The observability data plane's settings, read by observability-init when
 # COMPOSE_PROFILES in .env names observability. Agent Manager's side of the
 # module (where agents send spans, where traces are read) is in amp.yaml.
-# Secrets never go here: set a password through
-# MODULE_OBSERVABILITY_<KEY>_FILE on observability-init.
+# No password goes here: observability-init generates each store login's
+# password on its first run and keeps it. For your own ClickHouse, create the
+# logins with the SQL `make observability-store-setup` prints.
 
 # The trace store: the bundled ClickHouse. For your own, set its HTTP(S) URL
 # here, BUNDLED_CLICKHOUSE=0 in .env, and create its logins once with
@@ -12,7 +13,8 @@ clickhouse.url: http://clickhouse:8123
 #clickhouse.ttl-days: 30
 
 # The consoles that may read traces from a browser: the one amp-api serves
-# (server.public_url in amp.yaml) and the dev console.
+# (server.public_url in amp.yaml, so change both with AMP_API_PORT) and the
+# dev console.
 query.allowed-origins: http://localhost:9000,http://localhost:3000
 
 # amp-api's internal certificate is self-signed for localhost in this stack.
