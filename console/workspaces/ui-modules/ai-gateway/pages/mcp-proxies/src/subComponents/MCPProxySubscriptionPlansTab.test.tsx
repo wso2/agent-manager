@@ -239,6 +239,19 @@ describe("MCPProxySubscriptionPlansTab", () => {
     }
   });
 
+  it("offers no attach while a selected plan is missing after a failed refetch", () => {
+    // The list kept from before the failed refetch has Silver, not Bronze (which the proxy offers).
+    state.plans = [plan("silver", "Silver", { conditions: toolLimit })];
+    state.error = new Error("refetch failed");
+    renderTab(proxy(["bronze"]));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Silver" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Attach" })).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/couldn.t be loaded, so the policies they need are unknown/),
+    ).toBeInTheDocument();
+  });
+
   it("the warning is hidden while the dialog is open and shows after skip", async () => {
     const onSave = vi.fn().mockResolvedValue(undefined);
     renderTab(proxy([]), onSave);

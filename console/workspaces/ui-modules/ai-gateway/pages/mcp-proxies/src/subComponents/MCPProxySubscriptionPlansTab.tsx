@@ -437,7 +437,8 @@ export function MCPProxySubscriptionPlansTab({
     setSelected(next);
     if (next.length < selected.length) return;
     // A newly picked plan offers the policies it needs that some endpoint still lacks.
-    if (option.unknown) return;
+    // No prompt while any selected plan's conditions are unknown: its policies can't be worked out.
+    if (option.unknown || !conditionsKnown(next, options)) return;
     const needed = missingPolicies(requiredPolicies(plansOf([option.id])), endpoints);
     if (needed.length > 0) setPrompt({ plan: option.displayName, policies: needed });
   };
