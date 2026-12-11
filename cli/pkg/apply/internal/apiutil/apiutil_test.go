@@ -87,22 +87,16 @@ func TestToMapAndDecodeInto(t *testing.T) {
 }
 
 func TestNextPage(t *testing.T) {
-	cases := []struct {
-		offset, got, total int
-		next               int
-		more               bool
-	}{
-		{0, 100, 250, 100, true},
-		{0, 99, 101, 99, true}, // shortened page, more remain
-		{100, 50, 150, 150, false},
-		{0, 100, 100, 100, true}, // full page: one more read to be sure
-		{100, 0, 100, 100, false},
-		{0, 3, 0, 3, false}, // no total, short page
+	if next, more := NextPage(0, 100, 100); next != 100 || !more {
+		t.Errorf("full page: %d, %v", next, more)
 	}
-	for _, c := range cases {
-		next, more := NextPage(c.offset, c.got, c.total, 100)
-		if next != c.next || more != c.more {
-			t.Errorf("NextPage(%d, %d, %d) = %d, %v; want %d, %v", c.offset, c.got, c.total, next, more, c.next, c.more)
-		}
+	if next, more := NextPage(0, 99, 99); next != 99 || !more {
+		t.Errorf("short page must not end the list: %d, %v", next, more)
+	}
+	if _, more := NextPage(100, 0, 0); more {
+		t.Error("empty page must end the list")
+	}
+	if _, more := NextPage(100, 5, 0); more {
+		t.Error("a page with nothing new must end the list")
 	}
 }

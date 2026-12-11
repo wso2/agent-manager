@@ -135,13 +135,15 @@ func IsNotImplemented(resp *http.Response) bool {
 }
 
 // NextPage reports where the next list page starts and whether to read it.
-// total is the response's pagination.count, which the server sets to the
-// number of matching rows, not the size of this page. A page can come back
-// short without being the last one: the server drops a row that vanished
-// while it filled the page in. So the walk continues by what was returned
-// until total is reached, and always after a full page (in case total is
-// absent or counts only the page); an empty page ends it.
-func NextPage(offset, got, total, pageSize int) (int, bool) {
-	next := offset + got
-	return next, got > 0 && (next < total || got >= pageSize)
+// got is the number of rows the page returned and fresh how many of them the
+// caller had not seen before. A short page does not end a list: the server
+// drops a row that vanished while it filled the page in, so a page can come
+// back short with more rows after it. pagination.count is no help either: the
+// server's code fills it with the number of matching rows, but the API
+// documents it as the size of the page (and a live server returned no total),
+// so neither reading is relied on. The list ends at a page with nothing new,
+// which is an empty page on a server that honours offset, and also stops the
+// walk on one that ignores it. The next page starts after the rows returned.
+func NextPage(offset, got, fresh int) (int, bool) {
+	return offset + got, fresh > 0
 }

@@ -168,18 +168,20 @@ func modelConfigs(ctx context.Context, c *amsvc.ClientWithResponses, project, na
 		if resp.JSON200 == nil {
 			return nil, false, apiutil.ServerErr(resp.HTTPResponse, apiutil.FirstErr(resp.JSON500))
 		}
+		fresh := 0
 		for _, d := range resp.JSON200.List {
 			if seen[d.Metadata.Name] {
 				continue
 			}
 			seen[d.Metadata.Name] = true
+			fresh++
 			e, err := configEntry(d.Metadata.Name, d.Spec)
 			if err != nil {
 				return nil, false, err
 			}
 			out = append(out, e)
 		}
-		next, more := apiutil.NextPage(offset, len(resp.JSON200.List), resp.JSON200.Pagination.Count, configPageSize)
+		next, more := apiutil.NextPage(offset, len(resp.JSON200.List), fresh)
 		if !more {
 			return out, false, nil
 		}
@@ -202,18 +204,20 @@ func mcpConfigs(ctx context.Context, c *amsvc.ClientWithResponses, project, name
 		if resp.JSON200 == nil {
 			return nil, false, apiutil.ServerErr(resp.HTTPResponse, apiutil.FirstErr(resp.JSON500))
 		}
+		fresh := 0
 		for _, d := range resp.JSON200.List {
 			if seen[d.Metadata.Name] {
 				continue
 			}
 			seen[d.Metadata.Name] = true
+			fresh++
 			e, err := configEntry(d.Metadata.Name, d.Spec)
 			if err != nil {
 				return nil, false, err
 			}
 			out = append(out, e)
 		}
-		next, more := apiutil.NextPage(offset, len(resp.JSON200.List), resp.JSON200.Pagination.Count, configPageSize)
+		next, more := apiutil.NextPage(offset, len(resp.JSON200.List), fresh)
 		if !more {
 			return out, false, nil
 		}

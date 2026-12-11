@@ -245,6 +245,7 @@ func TestAgentExportPagesConfigs(t *testing.T) {
 	r[modelsKey] = route{seq: []route{
 		{status: 200, body: listOf(page1...)},
 		{status: 200, body: listOf(modelCfg("last", uid2, "openai-main"))},
+		{status: 200, body: listOf()},
 	}}
 	c, f := newFake(t, r)
 	res, err := Agent(context.Background(), c, "triage", "triage-bot")
@@ -256,7 +257,7 @@ func TestAgentExportPagesConfigs(t *testing.T) {
 		t.Errorf("modelConfigs = %d, want 101", got)
 	}
 	qs := f.rawQueries(modelsKey)
-	if len(qs) != 2 || !strings.Contains(qs[0], "limit=100") || !strings.Contains(qs[1], "offset=100") {
+	if len(qs) != 3 || !strings.Contains(qs[0], "limit=100") || !strings.Contains(qs[1], "offset=100") || !strings.Contains(qs[2], "offset=101") {
 		t.Errorf("queries = %v", qs)
 	}
 }
