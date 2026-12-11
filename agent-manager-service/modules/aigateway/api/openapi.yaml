@@ -6084,6 +6084,9 @@ components:
           description: >-
             Handles (metadata.name) of the gateways the Model is placed on; a read returns handles too, and a UUID
             is refused. An unknown gateway, or one listed twice, is refused with 400 before anything is written.
+            One gateway per environment, as for LLM providers: two gateways of one environment are refused with
+            409, and so is another gateway of an environment the Model is placed in. To move it there, PUT it
+            without that environment's gateway first, then with the new one.
             Absent on update keeps the current placement; [] undeploys it. Reported back on read so a
             read-edit-write round trip keeps it.
           uniqueItems: true
@@ -6253,7 +6256,7 @@ components:
             "$ref": "#/components/schemas/GatewayPolicy"
         gateways:
           type: array
-          description: Handles (metadata.name) of the gateways the endpoint is placed on; works as on a Model.
+          description: Handles (metadata.name) of the gateways the endpoint is placed on; works as on a Model, one gateway per environment.
           uniqueItems: true
           items:
             type: string

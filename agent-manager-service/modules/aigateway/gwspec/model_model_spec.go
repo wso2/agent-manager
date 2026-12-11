@@ -33,7 +33,7 @@ type ModelSpec struct {
 	Policies []GatewayPolicy `json:"policies,omitempty"`
 	// Run only when a request for this Model fails.
 	FaultPolicies []GatewayPolicy `json:"faultPolicies,omitempty"`
-	// Handles (metadata.name) of the gateways the Model is placed on; a read returns handles too, and a UUID is refused. An unknown gateway, or one listed twice, is refused with 400 before anything is written. Absent on update keeps the current placement; [] undeploys it. Reported back on read so a read-edit-write round trip keeps it.
+	// Handles (metadata.name) of the gateways the Model is placed on; a read returns handles too, and a UUID is refused. An unknown gateway, or one listed twice, is refused with 400 before anything is written. One gateway per environment, as for LLM providers: two gateways of one environment are refused with 409, and so is another gateway of an environment the Model is placed in. To move it there, PUT it without that environment's gateway first, then with the new one. Absent on update keeps the current placement; [] undeploys it. Reported back on read so a read-edit-write round trip keeps it.
 	Gateways []string `json:"gateways,omitempty"`
 }
 

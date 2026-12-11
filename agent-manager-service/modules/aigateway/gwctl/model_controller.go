@@ -746,6 +746,14 @@ func (c *modelController) UpdateModelEndpoint(w http.ResponseWriter, r *http.Req
 		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "metadata.name does not match the model endpoint in the path", "", httpx.ErrCodeValidation)
 		return
 	}
+	// A placement that would be refused saves nothing: a gateway of an environment the endpoint is placed in can't
+	// be swapped for another in the same request.
+	if d.gatewaysDeclared && !current.Endpoint.Imported() {
+		if err := c.deployments.CheckModelEndpointPlacement(ctx, ouID, current.Endpoint.UUID, doc.Spec.Gateways); err != nil {
+			writeModelError(w, r, "update model endpoint", err)
+			return
+		}
+	}
 	in := endpointInputFromDocument(doc)
 	in.Force = forceRequested(r)
 	v, err := c.models.UpdateModelEndpoint(ctx, ouID, ref, in)
