@@ -20,6 +20,7 @@ package dberr
 
 import (
 	"errors"
+	"strings"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
@@ -53,6 +54,21 @@ func IsForeignKeyViolation(err error) bool {
 		return code == sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY
 	}
 	return false
+}
+
+// IsInvalidData reports a write the database refuses for its data, which a retry never fixes: a value it
+// cannot store (too long, out of range, text it cannot hold) or a broken constraint. Any other error, a
+// connection or a busy database, is transient. It recognizes PostgreSQL errors only.
+func IsInvalidData(err error) bool {
+	code, ok := postgresCode(err)
+	// Classes 22, data exception, and 23, integrity constraint violation.
+	return ok && (strings.HasPrefix(code, "22") || strings.HasPrefix(code, "23"))
+}
+
+// Code is PostgreSQL's SQLSTATE of err, for a log that must not repeat the data; empty for any other error.
+func Code(err error) string {
+	code, _ := postgresCode(err)
+	return code
 }
 
 func postgresCode(err error) (string, bool) {

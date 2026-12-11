@@ -55,6 +55,13 @@ func TestClassifiesPostgresErrors(t *testing.T) {
 	assert.True(t, dberr.IsDuplicateKey(fmt.Errorf("create: %w", &pgconn.PgError{Code: "23505"})))
 	assert.True(t, dberr.IsForeignKeyViolation(&pgconn.PgError{Code: "23503"}))
 	assert.False(t, dberr.IsDuplicateKey(&pgconn.PgError{Code: "23503"}))
+	assert.True(t, dberr.IsInvalidData(&pgconn.PgError{Code: "22P05"}))
+	assert.True(t, dberr.IsInvalidData(fmt.Errorf("wrapped: %w", &pgconn.PgError{Code: "23503"})))
+	assert.False(t, dberr.IsInvalidData(&pgconn.PgError{Code: "40P01"})) // deadlock
+	assert.False(t, dberr.IsInvalidData(&pgconn.PgError{Code: "08006"})) // connection failure
+	assert.False(t, dberr.IsInvalidData(fmt.Errorf("connection reset")))
+	assert.False(t, dberr.IsInvalidData(nil))
+	assert.Equal(t, "22001", dberr.Code(&pgconn.PgError{Code: "22001"}))
 }
 
 func TestClassifiesTranslatedErrors(t *testing.T) {
