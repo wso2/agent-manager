@@ -19,6 +19,7 @@ package kinds
 import (
 	"context"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/wso2/agent-manager/cli/pkg/apply"
@@ -29,7 +30,7 @@ func agentSpec(labels map[string]any) map[string]any {
 	return map[string]any{
 		"displayName":  "Triage Bot",
 		"provisioning": map[string]any{"type": "external"},
-		"agentType":    map[string]any{"type": "agent-api"},
+		"agentType":    map[string]any{"type": "external-agent-api"},
 		"labels":       labels,
 	}
 }
@@ -73,6 +74,12 @@ func TestAgentCreateWhenAbsent(t *testing.T) {
 	}
 	if s.count("POST /agents") != 1 || posted["kind"] != "Agent" {
 		t.Fatalf("post count %d body %v", s.count("POST /agents"), posted)
+	}
+	pspec, _ := posted["spec"].(map[string]any)
+	prov, _ := pspec["provisioning"].(map[string]any)
+	atype, _ := pspec["agentType"].(map[string]any)
+	if prov["type"] != "external" || atype["type"] != "external-agent-api" {
+		t.Fatalf("provisioning %v agentType %v: external agents are external-agent-api", prov, atype)
 	}
 	meta, _ := posted["metadata"].(map[string]any)
 	ann, _ := meta["annotations"].(map[string]any)
@@ -189,5 +196,71 @@ func TestAgentRemovedLabelIsUpdate(t *testing.T) {
 	ch, err = h.Plan(context.Background(), agentDocFor(spec), false)
 	if err != nil || ch.Action != apply.Unchanged {
 		t.Fatalf("no labels in the file must be unchanged: %+v, %v", ch, err)
+	}
+}
+
+// serverAgent is what GET returns for agentSpec: no subType, and no
+// description or labels when they are empty.
+func serverAgent(mut func(spec map[string]any)) map[string]any {
+	spec := agentSpec(nil)
+	delete(spec, "labels")
+	if mut != nil {
+		mut(spec)
+	}
+	return agentDoc(spec)
+}
+
+func TestAgentSubTypeIsNotDrift(t *testing.T) {
+	c, _ := newServer(t, map[string]route{
+		"GET /agents/triage-bot": {status: 200, body: serverAgent(nil)},
+	})
+	spec := agentSpec(nil)
+	delete(spec, "labels")
+	spec["agentType"] = map[string]any{"type": "external-agent-api", "subType": "a2a-agent"}
+	ch, err := NewAgent(c).Plan(context.Background(), agentDocFor(spec), false)
+	if err != nil || ch.Action != apply.Unchanged {
+		t.Fatalf("plan = %+v, %v", ch, err)
+	}
+}
+
+func TestAgentTypeChangeIsRefused(t *testing.T) {
+	c, _ := newServer(t, map[string]route{
+		"GET /agents/triage-bot": {status: 200, body: serverAgent(nil)},
+	})
+	spec := agentSpec(nil)
+	spec["agentType"] = map[string]any{"type": "agent-api"}
+	_, err := NewAgent(c).Plan(context.Background(), agentDocFor(spec), false)
+	var ce clierr.CLIError
+	if !asCLI(err, &ce) || ce.Code != clierr.Validation || !strings.Contains(ce.Message, "spec.agentType.type") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestAgentClearedDescriptionIsUnchanged(t *testing.T) {
+	c, _ := newServer(t, map[string]route{
+		"GET /agents/triage-bot": {status: 200, body: serverAgent(nil)},
+	})
+	spec := agentSpec(nil)
+	spec["description"] = ""
+	ch, err := NewAgent(c).Plan(context.Background(), agentDocFor(spec), false)
+	if err != nil || ch.Action != apply.Unchanged {
+		t.Fatalf("plan = %+v, %v", ch, err)
+	}
+	c, _ = newServer(t, map[string]route{
+		"GET /agents/triage-bot": {status: 200, body: serverAgent(func(s map[string]any) { s["description"] = "old" })},
+	})
+	ch, err = NewAgent(c).Plan(context.Background(), agentDocFor(spec), false)
+	if err != nil || ch.Action != apply.Updated || !reflect.DeepEqual(ch.Fields, []string{"spec.description"}) {
+		t.Fatalf("clearing a description must update: %+v, %v", ch, err)
+	}
+}
+
+func TestAgentEmptyLabelsMatchNone(t *testing.T) {
+	c, _ := newServer(t, map[string]route{
+		"GET /agents/triage-bot": {status: 200, body: serverAgent(nil)},
+	})
+	ch, err := NewAgent(c).Plan(context.Background(), agentDocFor(agentSpec(map[string]any{})), false)
+	if err != nil || ch.Action != apply.Unchanged {
+		t.Fatalf("plan = %+v, %v", ch, err)
 	}
 }

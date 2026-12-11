@@ -85,3 +85,24 @@ func TestToMapAndDecodeInto(t *testing.T) {
 		t.Error("ToMap of an unencodable value must fail")
 	}
 }
+
+func TestNextPage(t *testing.T) {
+	cases := []struct {
+		offset, got, total int
+		next               int
+		more               bool
+	}{
+		{0, 100, 250, 100, true},
+		{0, 99, 101, 99, true}, // shortened page, more remain
+		{100, 50, 150, 150, false},
+		{0, 100, 100, 100, true}, // full page: one more read to be sure
+		{100, 0, 100, 100, false},
+		{0, 3, 0, 3, false}, // no total, short page
+	}
+	for _, c := range cases {
+		next, more := NextPage(c.offset, c.got, c.total, 100)
+		if next != c.next || more != c.more {
+			t.Errorf("NextPage(%d, %d, %d) = %d, %v; want %d, %v", c.offset, c.got, c.total, next, more, c.next, c.more)
+		}
+	}
+}

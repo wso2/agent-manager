@@ -23,8 +23,8 @@ import (
 	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 )
 
-// configPageSize is the page size used to read an agent's configs; a short
-// page ends the list.
+// configPageSize is the page size used to read an agent's configs; where the
+// list ends is decided by apiutil.NextPage.
 const configPageSize = 100
 
 // Agent exports an agent as one Agent document with its AI Gateway parts in
@@ -155,7 +155,8 @@ func configEntry(name string, spec any) (map[string]any, error) {
 
 func modelConfigs(ctx context.Context, c *amsvc.ClientWithResponses, project, name string) ([]any, bool, error) {
 	var out []any
-	for offset := 0; ; offset += configPageSize {
+	seen := map[string]bool{} // a shortened page makes the next one overlap it
+	for offset := 0; ; {
 		limit, off := configPageSize, offset
 		resp, err := c.ListAgentModelConfigsWithResponse(ctx, name, &amsvc.ListAgentModelConfigsParams{Project: project, Limit: &limit, Offset: &off})
 		if err != nil {
@@ -168,21 +169,28 @@ func modelConfigs(ctx context.Context, c *amsvc.ClientWithResponses, project, na
 			return nil, false, apiutil.ServerErr(resp.HTTPResponse, apiutil.FirstErr(resp.JSON500))
 		}
 		for _, d := range resp.JSON200.List {
+			if seen[d.Metadata.Name] {
+				continue
+			}
+			seen[d.Metadata.Name] = true
 			e, err := configEntry(d.Metadata.Name, d.Spec)
 			if err != nil {
 				return nil, false, err
 			}
 			out = append(out, e)
 		}
-		if len(resp.JSON200.List) < configPageSize {
+		next, more := apiutil.NextPage(offset, len(resp.JSON200.List), resp.JSON200.Pagination.Count, configPageSize)
+		if !more {
 			return out, false, nil
 		}
+		offset = next
 	}
 }
 
 func mcpConfigs(ctx context.Context, c *amsvc.ClientWithResponses, project, name string) ([]any, bool, error) {
 	var out []any
-	for offset := 0; ; offset += configPageSize {
+	seen := map[string]bool{} // a shortened page makes the next one overlap it
+	for offset := 0; ; {
 		limit, off := configPageSize, offset
 		resp, err := c.ListAgentMCPConfigsWithResponse(ctx, name, &amsvc.ListAgentMCPConfigsParams{Project: project, Limit: &limit, Offset: &off})
 		if err != nil {
@@ -195,15 +203,21 @@ func mcpConfigs(ctx context.Context, c *amsvc.ClientWithResponses, project, name
 			return nil, false, apiutil.ServerErr(resp.HTTPResponse, apiutil.FirstErr(resp.JSON500))
 		}
 		for _, d := range resp.JSON200.List {
+			if seen[d.Metadata.Name] {
+				continue
+			}
+			seen[d.Metadata.Name] = true
 			e, err := configEntry(d.Metadata.Name, d.Spec)
 			if err != nil {
 				return nil, false, err
 			}
 			out = append(out, e)
 		}
-		if len(resp.JSON200.List) < configPageSize {
+		next, more := apiutil.NextPage(offset, len(resp.JSON200.List), resp.JSON200.Pagination.Count, configPageSize)
+		if !more {
 			return out, false, nil
 		}
+		offset = next
 	}
 }
 

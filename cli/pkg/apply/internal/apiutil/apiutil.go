@@ -133,3 +133,15 @@ func IsNotFound(resp *http.Response) bool {
 func IsNotImplemented(resp *http.Response) bool {
 	return resp != nil && resp.StatusCode == http.StatusNotImplemented
 }
+
+// NextPage reports where the next list page starts and whether to read it.
+// total is the response's pagination.count, which the server sets to the
+// number of matching rows, not the size of this page. A page can come back
+// short without being the last one: the server drops a row that vanished
+// while it filled the page in. So the walk continues by what was returned
+// until total is reached, and always after a full page (in case total is
+// absent or counts only the page); an empty page ends it.
+func NextPage(offset, got, total, pageSize int) (int, bool) {
+	next := offset + got
+	return next, got > 0 && (next < total || got >= pageSize)
+}

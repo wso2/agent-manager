@@ -364,3 +364,27 @@ func TestAgentPlatformCardLeavesProxyAlone(t *testing.T) {
 		t.Errorf("a2a exported or proxy read (calls %d)", f.count(a2aProxyKey))
 	}
 }
+
+func TestAgentExportShortPageIsNotTheEnd(t *testing.T) {
+	page1 := make([]map[string]any, 99)
+	for i := range page1 {
+		page1[i] = modelCfg(fmt.Sprintf("m%03d", i), uid1, "openai-main")
+	}
+	withTotal := func(m map[string]any) map[string]any {
+		m["pagination"] = map[string]any{"limit": 100, "offset": 0, "count": 100}
+		return m
+	}
+	r := bareAgentRoutes()
+	r[modelsKey] = route{seq: []route{
+		{status: 200, body: withTotal(listOf(page1...))},
+		{status: 200, body: withTotal(listOf(modelCfg("last", uid2, "openai-main")))},
+	}}
+	c, f := newFake(t, r)
+	res, err := Agent(context.Background(), c, "triage", "triage-bot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(sub(t, res.Docs[0], "spec")["modelConfigs"].([]any)); got != 100 {
+		t.Errorf("modelConfigs = %d, want 100 (queries %v)", got, f.rawQueries(modelsKey))
+	}
+}

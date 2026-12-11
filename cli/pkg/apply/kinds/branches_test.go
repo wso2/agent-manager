@@ -28,6 +28,7 @@ import (
 func mcpCfgDoc(spec map[string]any) apply.Doc {
 	d := modelDoc(spec)
 	d.Kind = apply.KindAgentMcpConfig
+	d.Body["kind"] = apply.KindAgentMcpConfig // as Expand sets both
 	return d
 }
 
@@ -60,6 +61,9 @@ func TestMcpConfigUpdateDeleteAndSettleWithGateways(t *testing.T) {
 	}
 	if _, err := h.Apply(context.Background(), d, ch); err != nil {
 		t.Fatal(err)
+	}
+	if put["kind"] != apply.KindAgentMcpConfig {
+		t.Fatalf("put kind = %v", put["kind"])
 	}
 	if spec, _ := put["spec"].(map[string]any); spec["description"] != "" {
 		t.Fatalf("put spec = %v", put["spec"])

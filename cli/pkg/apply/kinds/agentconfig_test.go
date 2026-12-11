@@ -471,3 +471,66 @@ func TestModelConfigEnvironmentVariablesComparedByKey(t *testing.T) {
 		t.Fatalf("a key the server lacks must update: %+v, %v", ch, err)
 	}
 }
+
+// cfgPage is cfgList with the server's pagination.count, the total number of
+// configs, rather than this page's.
+func cfgPage(total int, items ...map[string]any) map[string]any {
+	m := cfgList(items...)
+	m["pagination"] = map[string]any{"count": total, "limit": 100, "offset": 0}
+	return m
+}
+
+// A page the server shortened (a config vanished while it hydrated the page)
+// is not the end of the list while the total says there is more.
+func TestModelConfigShortPageIsNotTheEnd(t *testing.T) {
+	var others []map[string]any
+	for i := 0; i < 99; i++ {
+		others = append(others, cfgItem(fmt.Sprintf("other-%d", i), fmt.Sprintf("00000000-0000-0000-0000-%012d", i), map[string]any{"providerName": "x"}, nil))
+	}
+	c, s := newServer(t, map[string]route{
+		"GET /agents/triage-bot/model-configs": {seq: []route{
+			{status: 200, body: cfgPage(101, others...)},
+			{status: 200, body: cfgPage(101, cfgItem("primary-llm", cfgUID, map[string]any{"providerName": "openai"}, nil))},
+		}},
+	})
+	ch, err := NewModelConfig(c).Plan(context.Background(), modelDoc(map[string]any{"providerName": "openai"}), false)
+	if err != nil || ch.Action != apply.Unchanged {
+		t.Fatalf("plan = %+v, %v", ch, err)
+	}
+	q := s.rawQueries("GET /agents/triage-bot/model-configs")
+	if len(q) != 2 || !strings.Contains(q[1], "offset=99") {
+		t.Fatalf("queries = %v", q)
+	}
+}
+
+func TestModelConfigSetShortPageIsNotTheEnd(t *testing.T) {
+	old := "22222222-2222-2222-2222-222222222222"
+	c, s := newServer(t, map[string]route{
+		"GET /agents/triage-bot/model-configs": {seq: []route{
+			{status: 200, body: cfgPage(3, cfgItem("keep", cfgUID, map[string]any{}, nil))},
+			{status: 200, body: cfgPage(3, cfgItem("keep", cfgUID, map[string]any{}, nil), cfgItem("old-llm", old, map[string]any{}, nil))},
+			{status: 200, body: cfgPage(3)},
+		}},
+	})
+	ch, err := NewModelConfigSet(c).Plan(context.Background(), setDoc(apply.KindAgentModelConfigSet, []string{}), false)
+	if err != nil || !reflect.DeepEqual(ch.Fields, []string{"delete keep", "delete old-llm"}) {
+		t.Fatalf("plan = %+v, %v (queries %v)", ch, err, s.rawQueries("GET /agents/triage-bot/model-configs"))
+	}
+}
+
+func TestModelConfigClearedDescriptionIsUnchanged(t *testing.T) {
+	c, _ := newServer(t, map[string]route{
+		"GET /agents/triage-bot/model-configs": {status: 200, body: cfgList(cfgItem("primary-llm", cfgUID, map[string]any{"providerName": "openai"}, nil))},
+	})
+	ch, err := NewModelConfig(c).Plan(context.Background(), modelDoc(map[string]any{"providerName": "openai", "description": ""}), false)
+	if err != nil || ch.Action != apply.Unchanged {
+		t.Fatalf("plan = %+v, %v", ch, err)
+	}
+	c, _ = newServer(t, map[string]route{
+		"GET /agents/triage-bot/model-configs": {status: 200, body: cfgList(cfgItem("primary-llm", cfgUID, map[string]any{"providerName": "openai", "description": "old"}, nil))},
+	})
+	ch, err = NewModelConfig(c).Plan(context.Background(), modelDoc(map[string]any{"providerName": "openai", "description": ""}), false)
+	if err != nil || !reflect.DeepEqual(ch.Fields, []string{"spec.description"}) {
+		t.Fatalf("plan = %+v, %v", ch, err)
+	}
+}

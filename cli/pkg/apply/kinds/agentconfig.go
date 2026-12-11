@@ -27,6 +27,7 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	"github.com/wso2/agent-manager/cli/pkg/apply"
+	"github.com/wso2/agent-manager/cli/pkg/apply/internal/apiutil"
 	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 )
 
@@ -48,11 +49,12 @@ type configOps struct {
 	// emptySpec are the spec fields an update must send even when the file
 	// omits them, with the value that clears them on the server.
 	emptySpec map[string]func() any
-	list      func(ctx context.Context, c *amsvc.ClientWithResponses, d apply.Doc, offset int) ([]configItem, error)
-	get       func(ctx context.Context, c *amsvc.ClientWithResponses, d apply.Doc, uid openapi_types.UUID) (*configItem, error)
-	create    func(ctx context.Context, c *amsvc.ClientWithResponses, d apply.Doc, body map[string]any) (*configItem, error)
-	update    func(ctx context.Context, c *amsvc.ClientWithResponses, d apply.Doc, uid openapi_types.UUID, body map[string]any) error
-	remove    func(ctx context.Context, c *amsvc.ClientWithResponses, d apply.Doc, uid openapi_types.UUID) (found bool, err error)
+	// list returns one page and the server's total (pagination.count).
+	list   func(ctx context.Context, c *amsvc.ClientWithResponses, d apply.Doc, offset int) ([]configItem, int, error)
+	get    func(ctx context.Context, c *amsvc.ClientWithResponses, d apply.Doc, uid openapi_types.UUID) (*configItem, error)
+	create func(ctx context.Context, c *amsvc.ClientWithResponses, d apply.Doc, body map[string]any) (*configItem, error)
+	update func(ctx context.Context, c *amsvc.ClientWithResponses, d apply.Doc, uid openapi_types.UUID, body map[string]any) error
+	remove func(ctx context.Context, c *amsvc.ClientWithResponses, d apply.Doc, uid openapi_types.UUID) (found bool, err error)
 	// proxyGateways returns the per-gateway placement of the proxy the config
 	// status points at; found is false while the proxy is not visible yet, and
 	// ref is empty when the status carries no proxy reference.
@@ -101,10 +103,10 @@ func parseUID(uid string) (openapi_types.UUID, error) {
 }
 
 // find walks the agent's config list a page at a time until it meets the
-// document's name or a short page ends the list. nil means not found.
+// document's name or the list ends (apiutil.NextPage). nil means not found.
 func (h *configHandler) find(ctx context.Context, d apply.Doc) (*configItem, error) {
-	for offset := 0; ; offset += configPageSize {
-		items, err := h.ops.list(ctx, h.c, d, offset)
+	for offset := 0; ; {
+		items, total, err := h.ops.list(ctx, h.c, d, offset)
 		if err != nil {
 			return nil, err
 		}
@@ -113,9 +115,11 @@ func (h *configHandler) find(ctx context.Context, d apply.Doc) (*configItem, err
 				return &items[i], nil
 			}
 		}
-		if len(items) < configPageSize {
+		next, more := apiutil.NextPage(offset, len(items), total, configPageSize)
+		if !more {
 			return nil, nil
 		}
+		offset = next
 	}
 }
 
@@ -131,7 +135,13 @@ func (h *configHandler) Plan(ctx context.Context, d apply.Doc, resend bool) (app
 		return apply.Change{Action: apply.Created}, nil
 	}
 	spec := specOf(d)
-	wantSpec, haveSpec := envVarsByKey(spec, have.spec)
+	stored := copySpec(have.spec)
+	// The server stores a cleared description as null and omits it, so an
+	// explicit description: "" must match that.
+	if stored["description"] == nil {
+		stored["description"] = ""
+	}
+	wantSpec, haveSpec := envVarsByKey(spec, stored)
 	fields := apply.Diff(map[string]any{"spec": wantSpec}, map[string]any{"spec": haveSpec})
 	// Diff ignores keys only the server has, so a field removed from the file
 	// must be spotted here: the server still holds a non-empty value for it.
@@ -391,24 +401,24 @@ func modelConfigOps() configOps {
 	return configOps{
 		kind:      apply.KindAgentModelConfig,
 		emptySpec: emptyConfigFields(),
-		list: func(ctx context.Context, c *amsvc.ClientWithResponses, d apply.Doc, offset int) ([]configItem, error) {
+		list: func(ctx context.Context, c *amsvc.ClientWithResponses, d apply.Doc, offset int) ([]configItem, int, error) {
 			limit, off := pageParams(offset)
 			resp, err := c.ListAgentModelConfigsWithResponse(ctx, d.Owner, &amsvc.ListAgentModelConfigsParams{Project: d.Project, Limit: limit, Offset: off})
 			if err != nil {
-				return nil, err
+				return nil, 0, err
 			}
 			if resp.JSON200 == nil {
-				return nil, listErr(resp.HTTPResponse, firstErr(resp.JSON500))
+				return nil, 0, listErr(resp.HTTPResponse, firstErr(resp.JSON500))
 			}
 			out := make([]configItem, 0, len(resp.JSON200.List))
 			for _, doc := range resp.JSON200.List {
 				it, err := itemFrom(doc.Metadata, doc.Spec, doc.Status)
 				if err != nil {
-					return nil, err
+					return nil, 0, err
 				}
 				out = append(out, it)
 			}
-			return out, nil
+			return out, resp.JSON200.Pagination.Count, nil
 		},
 		get: func(ctx context.Context, c *amsvc.ClientWithResponses, d apply.Doc, uid openapi_types.UUID) (*configItem, error) {
 			resp, err := c.GetAgentModelConfigWithResponse(ctx, d.Owner, uid, &amsvc.GetAgentModelConfigParams{Project: d.Project})
@@ -490,24 +500,24 @@ func mcpConfigOps() configOps {
 	return configOps{
 		kind:      apply.KindAgentMcpConfig,
 		emptySpec: emptyConfigFields(),
-		list: func(ctx context.Context, c *amsvc.ClientWithResponses, d apply.Doc, offset int) ([]configItem, error) {
+		list: func(ctx context.Context, c *amsvc.ClientWithResponses, d apply.Doc, offset int) ([]configItem, int, error) {
 			limit, off := pageParams(offset)
 			resp, err := c.ListAgentMCPConfigsWithResponse(ctx, d.Owner, &amsvc.ListAgentMCPConfigsParams{Project: d.Project, Limit: limit, Offset: off})
 			if err != nil {
-				return nil, err
+				return nil, 0, err
 			}
 			if resp.JSON200 == nil {
-				return nil, listErr(resp.HTTPResponse, firstErr(resp.JSON500))
+				return nil, 0, listErr(resp.HTTPResponse, firstErr(resp.JSON500))
 			}
 			out := make([]configItem, 0, len(resp.JSON200.List))
 			for _, doc := range resp.JSON200.List {
 				it, err := itemFrom(doc.Metadata, doc.Spec, doc.Status)
 				if err != nil {
-					return nil, err
+					return nil, 0, err
 				}
 				out = append(out, it)
 			}
-			return out, nil
+			return out, resp.JSON200.Pagination.Count, nil
 		},
 		get: func(ctx context.Context, c *amsvc.ClientWithResponses, d apply.Doc, uid openapi_types.UUID) (*configItem, error) {
 			resp, err := c.GetAgentMCPConfigWithResponse(ctx, d.Owner, uid, &amsvc.GetAgentMCPConfigParams{Project: d.Project})
@@ -655,8 +665,9 @@ func (h *configSetHandler) stale(ctx context.Context, d apply.Doc) ([]configItem
 		return nil, err
 	}
 	var out []configItem
-	for offset := 0; ; offset += configPageSize {
-		items, err := h.cfg.ops.list(ctx, h.cfg.c, d, offset)
+	seen := map[string]bool{} // a shortened page makes the next one overlap it
+	for offset := 0; ; {
+		items, total, err := h.cfg.ops.list(ctx, h.cfg.c, d, offset)
 		if err != nil {
 			var nf listNotFound
 			if errors.As(err, &nf) {
@@ -665,13 +676,16 @@ func (h *configSetHandler) stale(ctx context.Context, d apply.Doc) ([]configItem
 			return nil, err
 		}
 		for _, it := range items {
-			if !keep[it.name] {
+			if !keep[it.name] && !seen[it.uid] {
+				seen[it.uid] = true
 				out = append(out, it)
 			}
 		}
-		if len(items) < configPageSize {
+		next, more := apiutil.NextPage(offset, len(items), total, configPageSize)
+		if !more {
 			break
 		}
+		offset = next
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].name < out[j].name })
 	return out, nil
