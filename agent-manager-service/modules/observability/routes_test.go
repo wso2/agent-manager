@@ -48,3 +48,40 @@ func TestBaseURLRefusals(t *testing.T) {
 		}
 	}
 }
+
+func TestQueryURLIsHTTPSUnlessOnThisMachine(t *testing.T) {
+	for _, tc := range []struct {
+		value string
+		ok    bool
+	}{
+		{defaultQueryURL, true},
+		{"http://LOCALHOST:9098", true},
+		{"http://127.0.0.1:9098", true},
+		{"http://127.8.9.10", true},
+		{"http://[::1]:9098", true},
+		{"http://traces.localhost:9098", true},
+		{"https://traces.example.com", true},
+		{"https://10.0.0.5:8443", true},
+		{"http://traces.example.com", false},
+		{"HTTP://traces.example.com", false},
+		{"http://10.0.0.5:9098", false},
+		{"http://192.168.1.20:9098", false},
+		{"http://0.0.0.0:9098", false},
+		{"http://[2001:db8::1]:9098", false},
+		{"http://localhost.example.com", false},
+		{"http://notlocalhost:9098", false},
+		{"http://:9098", false},
+	} {
+		got, err := baseURL(func(string) string { return tc.value }, "query-url", "")
+		switch {
+		case tc.ok && (err != nil || got == ""):
+			t.Errorf("query-url=%q: %q, %v, want it accepted", tc.value, got, err)
+		case !tc.ok && (err == nil || !strings.Contains(err.Error(), envName("query-url")) || strings.Contains(err.Error(), "://")):
+			t.Errorf("query-url=%q: %v, want a refusal naming the setting and not the URL", tc.value, err)
+		}
+	}
+	// Agents may reach the collector over http inside a private network.
+	if _, err := baseURL(func(string) string { return "http://collector.internal:4318" }, "otlp-endpoint", ""); err != nil {
+		t.Errorf("otlp-endpoint over http to another host: %v, want it accepted", err)
+	}
+}

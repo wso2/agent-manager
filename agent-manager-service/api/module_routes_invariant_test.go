@@ -268,33 +268,15 @@ func TestGatewaySpecMatchesRoutes(t *testing.T) {
 	checkRoutesDocumented(t, gwperm.Module, specOperations(gwperm.Module), host.Routes(gwperm.Module))
 }
 
-// TestObservabilityRoutesAreAuthorized: GET /observability/setup is for any signed-in user,
-// and minting a read token needs trace:read.
+// TestObservabilityRoutesAreAuthorized: GET /observability/setup, the module's only
+// route for users, is for any signed-in user.
 func TestObservabilityRoutesAreAuthorized(t *testing.T) {
 	_, public, _ := mountedModule(t, observability.New())
 	perms := map[string][]rbac.Permission{}
 	for _, meta := range public {
 		perms[meta.Pattern] = meta.Perms
 	}
-	assert.Empty(t, perms["GET /observability/setup"])
-	assert.Equal(t, []rbac.Permission{observability.TracesRead}, perms["POST /observability/read-token"])
-	assert.Len(t, perms, 2)
-}
-
-// TestObservabilityRoutesAreAudited: minting a read token is recorded under
-// its own action, of class credential.
-func TestObservabilityRoutesAreAudited(t *testing.T) {
-	_, public, _ := mountedModule(t, observability.New())
-	var minted bool
-	for _, meta := range public {
-		if meta.Pattern == "POST /observability/read-token" {
-			minted = true
-			assert.True(t, meta.Audited)
-			assert.Equal(t, audit.Action("observability:read_token:issue"), meta.Action)
-			assert.Equal(t, audit.ClassCredential, meta.Action.Class())
-		}
-	}
-	assert.True(t, minted, "the read-token route is mounted")
+	assert.Equal(t, map[string][]rbac.Permission{"GET /observability/setup": nil}, perms)
 }
 
 func TestObservabilitySpecMatchesRoutes(t *testing.T) {

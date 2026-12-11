@@ -79,12 +79,9 @@ func filtersHash(f TraceFilters) string {
 	return base64.RawURLEncoding.EncodeToString(sum[:12])
 }
 
-// scopeHash names s's IDs and names without showing them.
+// scopeHash names s's IDs without showing them.
 func scopeHash(s Scope) string {
-	sum := sha256.Sum256([]byte(strings.Join([]string{
-		s.OrgID, s.ProjectID, s.AgentID, s.EnvironmentID,
-		s.Names.Org, s.Names.Project, s.Names.Agent, s.Names.Environment,
-	}, "\x00")))
+	sum := sha256.Sum256([]byte(strings.Join([]string{s.OrgID, s.ProjectID, s.AgentID}, "\x00")))
 	return base64.RawURLEncoding.EncodeToString(sum[:12])
 }
 

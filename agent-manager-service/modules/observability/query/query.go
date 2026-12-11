@@ -15,8 +15,8 @@
 // under the License.
 
 // Package query is observability-query: it serves the trace routes, in the
-// observer's shape, to read tokens the core mints. It checks each token
-// against the keys file only and reads only the scope the token names.
+// observer's shape, to user tokens. It checks each token itself and reads only
+// the token's organization.
 package query
 
 import (
@@ -27,6 +27,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -43,15 +44,15 @@ func OpenAPI() []byte { return openAPI }
 // Server serves the trace routes.
 type Server struct {
 	traces  store.TraceStore
-	keys    *Keys
+	users   UserTokens
 	origins []string
 	log     *slog.Logger
 	now     func() time.Time
 }
 
-// NewServer serves traces to tokens keys verifies, for browsers at origins.
-func NewServer(traces store.TraceStore, keys *Keys, origins []string, log *slog.Logger) *Server {
-	return &Server{traces: traces, keys: keys, origins: origins, log: log, now: time.Now}
+// NewServer serves traces to users' tokens, for browsers at origins.
+func NewServer(traces store.TraceStore, users UserTokens, origins []string, log *slog.Logger) *Server {
+	return &Server{traces: traces, users: users, origins: origins, log: log, now: time.Now}
 }
 
 // Handler is the routes, with CORS and the access log.
@@ -61,7 +62,7 @@ func (s *Server) Handler() http.Handler {
 	return s.logged(s.cors(mux))
 }
 
-// observabilityQueryRoutes registers the trace routes, each needing a read
+// observabilityQueryRoutes registers the trace routes, each needing a user
 // token, and /healthz, which needs none and says only that the server answers.
 func (s *Server) observabilityQueryRoutes(mux *http.ServeMux) {
 	h := handlers{traces: s.traces, log: s.log}
@@ -86,28 +87,33 @@ func (h handlers) routes() map[string]http.HandlerFunc {
 	}
 }
 
-// scopeKey carries a request's token scope.
+// scopeKey carries a request's scope.
 type scopeKey struct{}
 
-// scopeFrom is the scope of the request's verified token.
+// scopeFrom is the request's scope, its organization from its verified token.
 func scopeFrom(ctx context.Context) store.Scope {
 	s, _ := ctx.Value(scopeKey{}).(store.Scope)
 	return s
 }
 
-// authorized runs h with the scope of the request's read token: 401 without
-// a valid one, 403 when the request names another scope than the token's.
+// authorized runs h with the scope of the request: the organization of its
+// user token, and the project and agent it names. It answers 401 without a
+// valid token, 403 to one that may not read traces, 503 while it has no keys
+// to check one with, and 400 when the project or agent is missing.
 func (s *Server) authorized(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		raw, ok := bearer(r)
-		var sc store.Scope
-		var err error
-		if ok {
-			sc, err = s.keys.verify(raw, s.now())
-		}
-		if !ok || err != nil {
+		orgID, err := s.users.verify(bearer(r), s.now())
+		switch {
+		case errors.Is(err, errPermission):
+			w.Header().Set("WWW-Authenticate", `Bearer error="insufficient_scope"`)
+			writeError(w, http.StatusForbidden, "the permission to read traces is required")
+			return
+		case errors.Is(err, errNoKeys):
+			writeError(w, http.StatusServiceUnavailable, "the identity provider's public keys could not be downloaded yet")
+			return
+		case err != nil:
 			w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
-			writeError(w, http.StatusUnauthorized, "a valid read token is required")
+			writeError(w, http.StatusUnauthorized, "a valid user token is required")
 			return
 		}
 		query, err := url.ParseQuery(r.URL.RawQuery)
@@ -115,41 +121,29 @@ func (s *Server) authorized(h http.HandlerFunc) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, "invalid query")
 			return
 		}
+		sc := store.Scope{OrgID: orgID, ProjectID: query.Get("projectId"), AgentID: query.Get("agentId")}
+		if !idPattern.MatchString(sc.ProjectID) || !idPattern.MatchString(sc.AgentID) {
+			writeError(w, http.StatusBadRequest, "projectId and agentId are required, as IDs")
+			return
+		}
 		if e, ok := r.Context().Value(logEntryKey{}).(*logEntry); ok {
 			e.org, e.agent = sc.OrgID, sc.AgentID
-		}
-		if p := mismatch(query, sc); p != "" {
-			writeError(w, http.StatusForbidden, fmt.Sprintf("%s is not the read token's", p))
-			return
 		}
 		h(w, r.WithContext(context.WithValue(r.Context(), scopeKey{}, sc)))
 	}
 }
 
-// bearer is the request's bearer token; the token is never taken from the
-// query or a cookie.
-func bearer(r *http.Request) (string, bool) {
+// idPattern is a project's or agent's ID.
+var idPattern = regexp.MustCompile(`^[0-9A-Za-z-]{1,64}$`)
+
+// bearer is the request's bearer token, or ""; the token is never taken from
+// the query or a cookie.
+func bearer(r *http.Request) string {
 	scheme, token, ok := strings.Cut(r.Header.Get("Authorization"), " ")
 	if !ok || !strings.EqualFold(scheme, "Bearer") {
-		return "", false
+		return ""
 	}
-	return strings.TrimSpace(token), true
-}
-
-// mismatch names the first scope parameter the request sends that differs
-// from the token's, or "".
-func mismatch(query url.Values, s store.Scope) string {
-	for _, p := range []struct{ name, want string }{
-		{"organization", s.Names.Org},
-		{"project", s.Names.Project},
-		{"agent", s.Names.Agent},
-		{"environment", s.Names.Environment},
-	} {
-		if query.Has(p.name) && query.Get(p.name) != p.want {
-			return p.name
-		}
-	}
-	return ""
+	return strings.TrimSpace(token)
 }
 
 // cors lets the configured console origins, and only them, call the routes
@@ -181,11 +175,11 @@ func (s *Server) preflight(w http.ResponseWriter, r *http.Request) {
 // logEntryKey carries a request's logEntry.
 type logEntryKey struct{}
 
-// logEntry is what the access log learns from a request's token.
+// logEntry is what the access log learns of a request's scope.
 type logEntry struct{ org, agent string }
 
 // logged writes one access log line per request but /healthz: the method,
-// the route pattern, the status, the duration, and the token's organization
+// the route pattern, the status, the duration, and the request's organization
 // and agent. Never the query string or a header.
 func (s *Server) logged(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

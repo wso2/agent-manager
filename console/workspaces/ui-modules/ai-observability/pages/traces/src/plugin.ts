@@ -37,8 +37,8 @@ const observability =
     .environment.children.observability;
 
 /**
- * Whether the server's observability module is active: it serves the trace
- * endpoint and the read tokens every contribution here needs. The UI module
+ * Whether the server's observability module is active: it says
+ * where traces go and where they are read, which every contribution here needs. The UI module
  * can be on without it.
  */
 export function useObservabilityModule(): PluginActivationState {

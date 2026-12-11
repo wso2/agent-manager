@@ -30,7 +30,7 @@ var (
 	// ErrMissingOrg is returned when a query's Scope names no organization.
 	ErrMissingOrg = errors.New("store: scope has no organization")
 	// ErrNotFound is returned when a trace or span is not in the Scope, or
-	// the Scope's project, agent or environment does not exist.
+	// the Scope's project or agent does not exist.
 	ErrNotFound = errors.New("store: not found")
 	// ErrInvalidCursor is returned for a cursor the store did not issue for
 	// the Scope and sort order.
@@ -86,26 +86,16 @@ func TraceBounds(from, to time.Time) (time.Time, time.Time) {
 	return from, to
 }
 
-// Names are the names a Scope's IDs resolve to.
-type Names struct {
-	Org         string
-	Project     string
-	Agent       string
-	Environment string
-}
-
-// Scope is who a query is for: the IDs and the names they resolve to.
+// Scope is who a query is for.
 type Scope struct {
-	OrgID         string
-	ProjectID     string
-	AgentID       string
-	EnvironmentID string
-	Names         Names
+	OrgID     string
+	ProjectID string
+	AgentID   string
 }
 
-// Validate rejects a Scope with no organization ID or name.
+// Validate rejects a Scope with no organization ID.
 func (s Scope) Validate() error {
-	if strings.TrimSpace(s.OrgID) == "" || strings.TrimSpace(s.Names.Org) == "" {
+	if strings.TrimSpace(s.OrgID) == "" {
 		return ErrMissingOrg
 	}
 	return nil

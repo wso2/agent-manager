@@ -140,7 +140,7 @@ MODS = (
      "subscription plans for MCP servers and agents; developer portal webhook secrets<br/>"
      "<i>provides subscription.plans/v1 · uses subscription.plan-offers/v1</i>"),
     ("mod_obs", 672, "<b>observability</b> · on with the observability overlay<br/>"
-     "tells agents where to send spans, mints trace read tokens and queues a deleted agent's "
+     "tells agents where to send spans and where to read traces, and queues a deleted agent's "
      "span deletes; never opens the trace store"),
 )
 for mid, my, mval in MODS:
@@ -175,7 +175,7 @@ text("obs_lbl", 1400, 598, 580, 20, "OBSERVABILITY OVERLAY", size=13, color=ORAN
 text("obs_sub", 1400, 620, 580, 18,
      "docker-compose.observability.yml · profile observability · adds observability to AMP_MODULES", size=11)
 sub("o_query", 1400, 650, 280, 120,
-    "<b>observability-query</b> · :9098<br/>serves traces to read tokens (the console reads here); "
+    "<b>observability-query</b> · :9098<br/>serves traces to signed-in users' tokens (the console reads here); "
     "heartbeats to amp-api's internal port, leases span deletes, reports the store's health",
     ORANGE, "#FFFFFF")
 reg("o_query", 1400, 650, 280, 120)
@@ -192,8 +192,8 @@ text("o_ch_t", 1640, 808, 330, 60,
 reg("o_ch", 1400, 800, 580, 74)
 text("obs_helpers", 1400, 886, 580, 76,
      "<b>observability-init</b> writes each reader's files · <b>observability-migrate</b> applies the trace store's schema · "
-     "once amp-api is healthy, <b>key-refresher</b> fetches its public keys every 5 minutes and "
-     "<b>observability-credential</b> mints observability-query's workload credential",
+     "once amp-api is healthy, <b>observability-credential</b> mints observability-query's workload "
+     "credential, and observability-query fetches amp-api's public keys every 5 minutes",
      size=11)
 
 # ---------------------------------------------------------------- startup order

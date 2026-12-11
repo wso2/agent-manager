@@ -40,10 +40,9 @@ const DefaultDatabase = "otel"
 // Resource attributes on each span; the table materializes org_id,
 // project_id and agent_id from the agent-manager/* ones.
 const (
-	AttrOrgID         = "agent-manager/org-id"
-	AttrProjectID     = "agent-manager/project-uid"
-	AttrAgentID       = "agent-manager/agent-uid"
-	AttrEnvironmentID = "agent-manager/environment-uid"
+	AttrOrgID     = "agent-manager/org-id"
+	AttrProjectID = "agent-manager/project-uid"
+	AttrAgentID   = "agent-manager/agent-uid"
 )
 
 // ErrMissingAgent is returned by DeleteAgent when it is not given an agent.
@@ -82,7 +81,7 @@ func databaseOr(db string) string {
 }
 
 // scopeFilter is the WHERE clause for a Scope: always the org, and the
-// project, agent and environment when set.
+// project and agent when set.
 func scopeFilter(sc store.Scope, params map[string]string) string {
 	params["org"] = strParam(sc.OrgID)
 	where := "org_id = {org:String}"
@@ -93,10 +92,6 @@ func scopeFilter(sc store.Scope, params map[string]string) string {
 	if sc.AgentID != "" {
 		params["agent"] = strParam(sc.AgentID)
 		where += " AND agent_id = {agent:String}"
-	}
-	if sc.EnvironmentID != "" {
-		params["env"] = strParam(sc.EnvironmentID)
-		where += " AND ResourceAttributes['" + AttrEnvironmentID + "'] = {env:String}"
 	}
 	return where
 }

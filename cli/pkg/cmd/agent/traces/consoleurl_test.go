@@ -427,7 +427,7 @@ func TestConsoleURL_DefaultsUnchanged(t *testing.T) {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	want := []string{"agent", "endTime", "limit", "organization", "project", "startTime"}
+	want := []string{"endTime", "limit", "startTime"}
 	if !slices.Equal(keys, want) {
 		t.Errorf("trace query keys = %v, want %v", keys, want)
 	}

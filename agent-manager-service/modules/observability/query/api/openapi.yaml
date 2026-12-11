@@ -8,12 +8,10 @@ info:
     The trace list and export take the observer's trace filters, with its rules and 400
     messages; the list pages with `cursor`.
 
-    Every trace route needs a read token from Agent Manager's
-    `POST /api/v1/observability/read-token`, sent as `Authorization: Bearer`. The token names
-    one organization, project and agent, and optionally an environment; a route reads
-    only those, and the environment's traces only when the token names one. The
-    `organization`, `project`, `agent` and `environment` query parameters may be left
-    out; one that is sent must be the token's name, or the route answers 403.
+    Every trace route needs a user token, the one a user gets by signing in, sent as
+    `Authorization: Bearer`, with the permission to read traces. The organization comes
+    from the token alone; `projectId` and `agentId` name the project and agent whose
+    traces are read. Another organization's project or agent has no traces.
   version: 1.0.0
   license:
     name: Apache 2.0
@@ -34,14 +32,12 @@ paths:
       description: |
         Lists the agent's traces whose root span starts in the window, by start time, then
         trace ID. Set filters combine with AND. To read the next page, send the previous
-        page's `pagination.nextCursor` as `cursor` with the same read token's scope, window,
-        sort and filters. Every trace has its models, tools, failed tools and MCP servers.
+        page's `pagination.nextCursor` as `cursor` with the same project, agent,
+        window, sort and filters. Every trace has its models, tools, failed tools and MCP servers.
       operationId: listTraces
       parameters:
-        - $ref: "#/components/parameters/organization"
-        - $ref: "#/components/parameters/project"
-        - $ref: "#/components/parameters/agent"
-        - $ref: "#/components/parameters/environment"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/agentId"
         - $ref: "#/components/parameters/startTime"
         - $ref: "#/components/parameters/endTime"
         - $ref: "#/components/parameters/limit"
@@ -65,7 +61,7 @@ paths:
           in: query
           description: |
             The previous page's `pagination.nextCursor`. One the server didn't issue for this
-            read token's organization, project, agent and environment and this sort order is a
+            organization, project and agent and this sort order is a
             400 "invalid cursor"; one issued for other filters is a 400 "this cursor was issued
             for other filters". The `model`, `tool` and `mcpServer` filters may change case.
           schema:
@@ -86,6 +82,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "500":
           $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
 
   /traces/export:
     get:
@@ -98,10 +96,8 @@ paths:
         `failedTraceIds`.
       operationId: exportTraces
       parameters:
-        - $ref: "#/components/parameters/organization"
-        - $ref: "#/components/parameters/project"
-        - $ref: "#/components/parameters/agent"
-        - $ref: "#/components/parameters/environment"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/agentId"
         - $ref: "#/components/parameters/startTime"
         - $ref: "#/components/parameters/endTime"
         - name: limit
@@ -143,23 +139,23 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "500":
           $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
 
   /traces/{traceId}/spans:
     get:
       tags: [traces]
       summary: List spans for a trace
       description: |
-        Lists a trace's span summaries, without attributes. A trace outside the read
-        token's organization, project or agent has no spans. `startTime` and `endTime` are the
+        Lists a trace's span summaries, without attributes. A trace of another
+        organization, project or agent has no spans. `startTime` and `endTime` are the
         trace list's window: spans are read from a minute before it to a day after it,
         as the list counts them.
       operationId: listTraceSpans
       parameters:
         - $ref: "#/components/parameters/traceId"
-        - $ref: "#/components/parameters/organization"
-        - $ref: "#/components/parameters/project"
-        - $ref: "#/components/parameters/agent"
-        - $ref: "#/components/parameters/environment"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/agentId"
         - $ref: "#/components/parameters/startTime"
         - $ref: "#/components/parameters/endTime"
         - $ref: "#/components/parameters/limit"
@@ -184,19 +180,19 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "500":
           $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
 
   /traces/{traceId}/spans/{spanId}:
     get:
       tags: [traces]
       summary: Get a span
-      description: Returns one span of the read token's agent with its attributes.
+      description: Returns one of the agent's spans with its attributes.
       operationId: getSpanDetail
       parameters:
         - $ref: "#/components/parameters/traceId"
-        - $ref: "#/components/parameters/organization"
-        - $ref: "#/components/parameters/project"
-        - $ref: "#/components/parameters/agent"
-        - $ref: "#/components/parameters/environment"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/agentId"
         - name: spanId
           in: path
           required: true
@@ -217,6 +213,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
 
 components:
   securitySchemes:
@@ -225,9 +223,8 @@ components:
       scheme: bearer
       bearerFormat: JWT
       description: |
-        A read token from Agent Manager's `POST /api/v1/observability/read-token`: its workload
-        token for the observability module, with the scope `traces.read`. It is checked
-        against Agent Manager's public keys; a sign-in token or an agent key is refused.
+        The token a user gets by signing in, with the scope `amp:observability:trace:read`.
+        An agent key or a heartbeat token is refused.
 
   parameters:
     traceId:
@@ -236,30 +233,22 @@ components:
       required: true
       schema:
         type: string
-    organization:
-      name: organization
+    projectId:
+      name: projectId
       in: query
-      description: The read token's organization handle; another answers 403
+      required: true
+      description: The project's ID
       schema:
         type: string
-    project:
-      name: project
+        pattern: "^[0-9A-Za-z-]{1,64}$"
+    agentId:
+      name: agentId
       in: query
-      description: The read token's project name; another answers 403
+      required: true
+      description: The agent's ID
       schema:
         type: string
-    agent:
-      name: agent
-      in: query
-      description: The read token's agent name; another answers 403
-      schema:
-        type: string
-    environment:
-      name: environment
-      in: query
-      description: The read token's environment name; sent when the token names none, or another, it answers 403
-      schema:
-        type: string
+        pattern: "^[0-9A-Za-z-]{1,64}$"
     startTime:
       name: startTime
       in: query
@@ -379,19 +368,25 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
     Unauthorized:
-      description: No read token, or one that is invalid, expired or not a read token
+      description: No user token, or one that is invalid or expired
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
     Forbidden:
-      description: A scope parameter that is not the read token's
+      description: The user may not read traces
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
     NotFound:
-      description: The span is not in the read token's scope
+      description: The agent has no such span
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Unavailable:
+      description: The identity provider's public keys could not be downloaded yet
       content:
         application/json:
           schema:

@@ -37,10 +37,9 @@ import (
 // botScope is org acme's agent bot in project shop.
 var botScope = store.Scope{
 	OrgID: "acme-id", ProjectID: "shop-id", AgentID: "bot-id",
-	Names: store.Names{Org: "acme", Project: "shop", Agent: "bot"},
 }
 
-// serve runs h for target with s as the token's scope.
+// serve runs h for target with s as the request's scope.
 func serve(h http.HandlerFunc, s store.Scope, target string) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(http.MethodGet, target, nil)
 	w := httptest.NewRecorder()
@@ -56,7 +55,7 @@ func TestListTracesRequests(t *testing.T) {
 		name, query string
 		want        int
 	}{
-		{"names from the token", testWindow, http.StatusOK},
+		{"window alone", testWindow, http.StatusOK},
 		{"no window", "", http.StatusBadRequest},
 		{"filter", "model=gpt-4o&" + testWindow, http.StatusOK},
 		{"cursor the store didn't issue", "cursor=x&" + testWindow, http.StatusBadRequest},
@@ -114,7 +113,7 @@ func TestListTracesPage(t *testing.T) {
 func TestListTracesCursorFilters(t *testing.T) {
 	traces := memory.New()
 	otherOrg := botScope
-	otherOrg.OrgID, otherOrg.Names.Org = "globex-id", "globex"
+	otherOrg.OrgID = "globex-id"
 	at := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 	for _, sc := range []store.Scope{botScope, otherOrg} {
 		for i := range 3 {

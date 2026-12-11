@@ -175,12 +175,9 @@ func runTrace(ctx context.Context, o *TraceOptions) error {
 
 	limit := o.Limit
 	resp, err := client.GetTraceSpans(ctx, o.TraceID, &observersvc.GetTraceSpansParams{
-		Organization: o.Org,
-		StartTime:    parseTimeOrZero(o.StartTime),
-		EndTime:      parseTimeOrZero(o.EndTime),
-		Project:      &o.Proj,
-		Agent:        &o.AgentName,
-		Limit:        &limit,
+		StartTime: parseTimeOrZero(o.StartTime),
+		EndTime:   parseTimeOrZero(o.EndTime),
+		Limit:     &limit,
 	})
 	if err != nil {
 		return render.Error(o.IO, o.Scope, cmdutil.TracesErrorFromResponse(err))

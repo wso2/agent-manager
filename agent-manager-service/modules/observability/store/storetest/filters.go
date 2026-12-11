@@ -177,8 +177,8 @@ func i64(v int64) *int64 { return &v }
 // holds the same traces, so a filter that leaked across orgs would list them.
 func testFilters(t *testing.T, newStore NewStore) {
 	ctx := context.Background()
-	orgA := scopeFor("org-a", "acme")
-	orgB := scopeFor("org-b", "globex")
+	orgA := scopeFor("org-a")
+	orgB := scopeFor("org-b")
 	s := newStore(t, append(filterTraces(orgA, ""), filterTraces(orgB, "b-")...))
 
 	for _, tc := range []struct {
@@ -298,8 +298,8 @@ func pageAll(t *testing.T, s store.TraceStore, sc store.Scope, q store.TraceQuer
 // page edges, in both orders: every trace once, in order, with one total.
 func testPaging(t *testing.T, newStore NewStore) {
 	const n = 23
-	orgA := scopeFor("org-a", "acme")
-	s := newStore(t, append(pagingTraces(orgA, n), pagingTraces(scopeFor("org-b", "globex"), n)...))
+	orgA := scopeFor("org-a")
+	s := newStore(t, append(pagingTraces(orgA, n), pagingTraces(scopeFor("org-b"), n)...))
 
 	for _, order := range []string{"desc", "asc"} {
 		t.Run(order, func(t *testing.T) {
@@ -341,7 +341,7 @@ func testPaging(t *testing.T, newStore NewStore) {
 
 // testRareFilter finds all three matches among many traces on the first page.
 func testRareFilter(t *testing.T, newStore NewStore) {
-	orgA := scopeFor("org-a", "acme")
+	orgA := scopeFor("org-a")
 	seeds := pagingTraces(orgA, 40)
 	for _, i := range []int{3, 21, 38} {
 		seeds[i] = traceSeed(orgA, seeds[i].Trace.TraceID, seeds[i].Trace.StartTime,
@@ -368,9 +368,9 @@ func testRareFilter(t *testing.T, newStore NewStore) {
 // scope and sort, such as another organization's or another agent's.
 func testInvalidCursor(t *testing.T, newStore NewStore) {
 	ctx := context.Background()
-	orgA, orgB := scopeFor("org-a", "acme"), scopeFor("org-b", "globex")
+	orgA, orgB := scopeFor("org-a"), scopeFor("org-b")
 	otherAgent := orgA
-	otherAgent.AgentID, otherAgent.Names.Agent = "agent-2", "pal"
+	otherAgent.AgentID = "agent-2"
 	s := newStore(t, append(append(pagingTraces(orgA, 4), pagingTraces(orgB, 4)...), pagingTraces(otherAgent, 4)...))
 	q := store.TraceQuery{StartTime: windowStart, EndTime: windowEnd, Limit: 2, SortOrder: "desc"}
 	first, err := s.QueryTraces(ctx, orgA, q)
@@ -380,7 +380,7 @@ func testInvalidCursor(t *testing.T, newStore NewStore) {
 	cursorOf := func(sc store.Scope) string {
 		page, err := s.QueryTraces(ctx, sc, q)
 		if err != nil || page.NextCursor == "" {
-			t.Fatalf("%s's first page = %+v, %v; want a cursor", sc.Names.Agent, page, err)
+			t.Fatalf("%s's first page = %+v, %v; want a cursor", sc.AgentID, page, err)
 		}
 		return page.NextCursor
 	}
@@ -412,7 +412,7 @@ func testInvalidCursor(t *testing.T, newStore NewStore) {
 // refuses it with other filters; another org's cursor is refused as before.
 func testCursorFilters(t *testing.T, newStore NewStore) {
 	ctx := context.Background()
-	orgA, orgB := scopeFor("org-a", "acme"), scopeFor("org-b", "globex")
+	orgA, orgB := scopeFor("org-a"), scopeFor("org-b")
 	seeds := append(pagingTraces(orgA, 6), pagingTraces(orgB, 6)...)
 	for i := range seeds {
 		seeds[i] = traceSeed(seeds[i].Scope, seeds[i].Trace.TraceID, seeds[i].Trace.StartTime,

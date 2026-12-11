@@ -39,9 +39,9 @@ func TestSuite(t *testing.T) {
 
 func TestEmptyOrgRunsNoQuery(t *testing.T) {
 	m := memory.New()
-	m.Add(store.Scope{OrgID: "org-a", Names: store.Names{Org: "acme"}}, store.Trace{TraceID: "trace-a"})
+	m.Add(store.Scope{OrgID: "org-a"}, store.Trace{TraceID: "trace-a"})
 
-	for _, sc := range []store.Scope{{OrgID: "org-a"}, {Names: store.Names{Org: "acme"}}} {
+	for _, sc := range []store.Scope{{}, {OrgID: " ", AgentID: "agent-1"}} {
 		if _, err := m.QueryTraces(context.Background(), sc, store.TraceQuery{}); !errors.Is(err, store.ErrMissingOrg) {
 			t.Fatalf("QueryTraces(%+v) error = %v, want ErrMissingOrg", sc, err)
 		}
@@ -60,7 +60,7 @@ func TestEmptyOrgRunsNoQuery(t *testing.T) {
 func TestDeleteAgentWithNoOrgDeletesNothing(t *testing.T) {
 	ctx := context.Background()
 	m := memory.New()
-	sc := store.Scope{OrgID: "org-a", AgentID: "agent-1", Names: store.Names{Org: "acme"}}
+	sc := store.Scope{OrgID: "org-a", AgentID: "agent-1"}
 	m.Add(sc, store.Trace{TraceID: "trace-a"})
 
 	if err := m.DeleteAgent(ctx, "", "agent-1"); !errors.Is(err, store.ErrMissingOrg) {
@@ -74,7 +74,7 @@ func TestDeleteAgentWithNoOrgDeletesNothing(t *testing.T) {
 
 func TestQueryTraceSpans_WindowAndOrder(t *testing.T) {
 	base := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
-	sc := store.Scope{OrgID: "org-a", Names: store.Names{Org: "acme"}}
+	sc := store.Scope{OrgID: "org-a"}
 	m := memory.New()
 	m.Add(sc, store.Trace{TraceID: "t1"},
 		store.SpanDetails{SpanID: "early", StartTime: base},
@@ -93,23 +93,19 @@ func TestQueryTraceSpans_WindowAndOrder(t *testing.T) {
 	}
 }
 
-func TestOrgMatchesOnIDAndName(t *testing.T) {
+func TestAnotherOrgReadsNothing(t *testing.T) {
 	m := memory.New()
-	m.Add(store.Scope{OrgID: "org-a", Names: store.Names{Org: "acme"}}, store.Trace{TraceID: "t1"}, store.SpanDetails{SpanID: "s1"})
+	m.Add(store.Scope{OrgID: "org-a"}, store.Trace{TraceID: "t1"}, store.SpanDetails{SpanID: "s1"})
 
-	for _, sc := range []store.Scope{
-		{OrgID: "org-a", Names: store.Names{Org: "globex"}},
-		{OrgID: "org-b", Names: store.Names{Org: "acme"}},
-	} {
-		page, err := m.QueryTraces(context.Background(), sc, store.TraceQuery{})
-		if err != nil {
-			t.Fatalf("QueryTraces: %v", err)
-		}
-		if len(page.Traces) != 0 {
-			t.Errorf("QueryTraces(%+v) leaked %+v", sc, page.Traces)
-		}
-		if _, err := m.GetSpanDetails(context.Background(), sc, "t1", "s1"); !errors.Is(err, store.ErrNotFound) {
-			t.Errorf("GetSpanDetails(%+v) error = %v, want ErrNotFound", sc, err)
-		}
+	sc := store.Scope{OrgID: "org-b"}
+	page, err := m.QueryTraces(context.Background(), sc, store.TraceQuery{})
+	if err != nil {
+		t.Fatalf("QueryTraces: %v", err)
+	}
+	if len(page.Traces) != 0 {
+		t.Errorf("QueryTraces(%+v) leaked %+v", sc, page.Traces)
+	}
+	if _, err := m.GetSpanDetails(context.Background(), sc, "t1", "s1"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("GetSpanDetails(%+v) error = %v, want ErrNotFound", sc, err)
 	}
 }
