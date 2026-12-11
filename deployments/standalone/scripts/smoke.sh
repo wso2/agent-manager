@@ -173,12 +173,9 @@ if [ "$CONSOLE" = yes ]; then
   check console-config 200 "$(code "$API/config.js")"
   check config-authmode yes "$(has "authMode: 'file'")"
   check config-apibase yes "$(has "apiBaseUrl: '$API'")"
-  # The console's gateway setup instructions and the pages the stack turns on.
+  # The console's gateway setup instructions.
   check config-gateway-version yes "$(has "gatewayVersion: 'v2026.09.24'")"
   check config-gateway-control-plane yes "$(has "gatewayControlPlaneUrl: '$INT'")"
-  for flag in enableProfileManagement enableUserManagement enableSelfHostedGateways; do
-    check "config-$flag" yes "$(has "$flag: 'true' === 'true'")"
-  done
   # A compiled-in module's scopes stay registered while it is off; amp-core has no gateway.
   check config-scopes-gateway "$([ "$DIST" = amp-core ] && echo no || echo yes)" "$(has 'amp:ai_gateway:gateway:read')"
   check config-scopes-core yes "$(has 'amp:agent:create')"

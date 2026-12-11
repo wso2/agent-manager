@@ -21,7 +21,7 @@ Nested providers inherit from the outer one and override only the keys they set.
 ## Flags (`featureFlags`)
 
 All console feature flags live here (`FeatureFlags` in `src/types.ts`); read them with
-`useFeatureFlag("enableSelfHostedGateways")`, not from `globalConfig`. In config.js each is
+`useFeatureFlag("externallyManagedGateway")`, not from `globalConfig`. In config.js each is
 `featureFlags.<name>`, set from a `FEATURE_FLAG_*` env var (Helm:
 `console.config.featureFlags`).
 

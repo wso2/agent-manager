@@ -194,9 +194,6 @@ Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile a
 | `CONSOLE_GUARDRAIL_CAP_GRANITE_GUARDIAN` | `console.guardrail_cap_granite_guardian` |  | Offer the Granite Guardian guardrail. |
 | `CONSOLE_GUARDRAIL_CAP_NEMO_GUARD` | `console.guardrail_cap_nemo_guard` |  | Offer the NeMo guardrail. |
 | `CONSOLE_GUARDRAIL_CAP_SEMANTIC_GUARDRAILS` | `console.guardrail_cap_semantic_guardrails` |  | Offer the semantic guardrails. |
-| `CONSOLE_FEATURE_FLAG_ENABLE_PROFILE_MANAGEMENT` | `console.feature_flag_enable_profile_management` |  | Show profile management. |
-| `CONSOLE_FEATURE_FLAG_ENABLE_USER_MANAGEMENT` | `console.feature_flag_enable_user_management` |  | Show user management. |
-| `CONSOLE_FEATURE_FLAG_ENABLE_SELF_HOSTED_GATEWAYS` | `console.feature_flag_enable_self_hosted_gateways` |  | Show self-hosted gateways. |
 | `CONSOLE_FEATURE_FLAG_EXTERNALLY_MANAGED_GATEWAY` | `console.feature_flag_externally_managed_gateway` |  | Externally managed gateways. |
 
 ## amp init

@@ -186,8 +186,5 @@ var Settings = []Setting{
 	{Key: "CONSOLE_GUARDRAIL_CAP_GRANITE_GUARDIAN", Group: "Console", Default: "", Description: "Offer the Granite Guardian guardrail."},
 	{Key: "CONSOLE_GUARDRAIL_CAP_NEMO_GUARD", Group: "Console", Default: "", Description: "Offer the NeMo guardrail."},
 	{Key: "CONSOLE_GUARDRAIL_CAP_SEMANTIC_GUARDRAILS", Group: "Console", Default: "", Description: "Offer the semantic guardrails."},
-	{Key: "CONSOLE_FEATURE_FLAG_ENABLE_PROFILE_MANAGEMENT", Group: "Console", Default: "", Description: "Show profile management."},
-	{Key: "CONSOLE_FEATURE_FLAG_ENABLE_USER_MANAGEMENT", Group: "Console", Default: "", Description: "Show user management."},
-	{Key: "CONSOLE_FEATURE_FLAG_ENABLE_SELF_HOSTED_GATEWAYS", Group: "Console", Default: "", Description: "Show self-hosted gateways."},
 	{Key: "CONSOLE_FEATURE_FLAG_EXTERNALLY_MANAGED_GATEWAY", Group: "Console", Default: "", Description: "Externally managed gateways."},
 }

@@ -84,9 +84,6 @@ console:
   # setup instructions.
   gateway_control_plane_url: ${env:STACK_GATEWAY_CONTROL_PLANE_URL:-https://localhost:9243}
   gateway_version: v2026.09.24
-  feature_flag_enable_profile_management: true
-  feature_flag_enable_user_management: true
-  feature_flag_enable_self_hosted_gateways: true
 
 # The modules that are on, each with its settings; changing the list takes a
 # restart. AMP_MODULES replaces the list ("none" for none), and in Compose it

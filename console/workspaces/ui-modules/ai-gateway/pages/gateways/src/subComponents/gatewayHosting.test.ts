@@ -22,7 +22,6 @@ import {
   inferredEgressGateway,
   isManagedGateway,
   isSelfHostedGateway,
-  showGatewayHosting,
 } from "@agent-management-platform/types";
 
 const managed = { hosting: "MANAGED" as const };
@@ -55,20 +54,6 @@ describe("gatewayHostingLabel", () => {
     ["no hosting", {}, "Managed"],
   ])("%s", (_, gateway, expected) => {
     expect(gatewayHostingLabel(gateway)).toBe(expected);
-  });
-});
-
-describe("showGatewayHosting", () => {
-  it("hides hosting with the flag off and only managed gateways", () => {
-    expect(showGatewayHosting(false, [managed])).toBe(false);
-  });
-
-  it("shows hosting with the flag off once a self-hosted gateway exists", () => {
-    expect(showGatewayHosting(false, [managed, selfHosted])).toBe(true);
-  });
-
-  it("shows hosting with the flag on and no gateways", () => {
-    expect(showGatewayHosting(true, [])).toBe(true);
   });
 });
 

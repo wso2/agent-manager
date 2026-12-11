@@ -37,6 +37,7 @@ import { OxygenLayout } from "./OxygenLayout";
 
 const mocks = vi.hoisted(() => ({
   auth: {} as Record<string, unknown>,
+  idp: false,
   flags: {} as Record<string, boolean>,
   agent: {} as { data?: unknown; isLoading: boolean },
   envs: {} as { environments: { name: string }[]; isLoading: boolean },
@@ -49,6 +50,9 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@agent-management-platform/auth", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useAuthHooks: () => mocks.auth,
+  get hasIdentityProvider() {
+    return mocks.idp;
+  },
 }));
 
 vi.mock("@agent-management-platform/feature-management", async (importOriginal) => ({
@@ -237,6 +241,7 @@ beforeEach(() => {
     userInfo: { sub: "u1", givenName: "Jane", familyName: "Doe", email: "jane@example.com" },
     logout: vi.fn().mockResolvedValue(undefined),
   };
+  mocks.idp = false;
   mocks.flags = {};
   mocks.agent = { data: undefined, isLoading: false };
   mocks.envs = { environments: [{ name: "dev" }], isLoading: false };
@@ -575,7 +580,7 @@ describe("OxygenLayout header and footer", () => {
   });
 
   it("offers profile settings and the module manager when turned on", async () => {
-    mocks.flags = { enableProfileManagement: true };
+    mocks.idp = true;
     runtimeConfig.uiModules = { marketplace: true };
     renderAt("/org/acme/overview");
     fireEvent.click(screen.getAllByText("JD")[0]);

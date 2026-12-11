@@ -100,7 +100,7 @@ const Location = () => <div data-testid="location">{useLocation().pathname}</div
 const renderAt = (
   path: string,
   {
-    flags = { enableSelfHostedGateways: true },
+    flags = {},
     access = {},
   }: { flags?: Partial<FeatureFlags>; access?: Partial<FeatureAccessConfig> } = {},
 ) =>
@@ -147,13 +147,6 @@ describe("GatewaysOrganization", () => {
     fireEvent.click(screen.getByRole("button", { name: "empty state add" }));
     expect(screen.getByText(/^add gateway for acme from \/org\/acme\/gateways /))
       .toBeInTheDocument();
-  });
-
-  it("hides Add gateway when self-hosted gateways are off", () => {
-    renderAt("/org/acme/gateways", { flags: { enableSelfHostedGateways: false } });
-
-    expect(screen.getByText("gateways table")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Add gateway" })).not.toBeInTheDocument();
   });
 
   it("offers no way to add or edit without gateway write access", () => {

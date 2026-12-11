@@ -61,6 +61,9 @@ export const authMode: AuthMode = (() => {
 /** True when sign-in is a credential form this console renders itself. */
 export const isFileAuthMode = authMode === 'file';
 
+/** True when an identity provider signs users in; it holds users, groups, roles and profiles. */
+export const hasIdentityProvider = authMode === 'thunder';
+
 const providers = {
   file: FileAuthProvider,
   none: NoAuthAuthProvider,

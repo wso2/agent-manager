@@ -29,10 +29,8 @@ import {
   Tooltip,
   Typography,
 } from "@wso2/oxygen-ui";
-import { useFeatureFlag } from "@agent-management-platform/feature-management";
 import {
   inferredEgressGateway,
-  showGatewayHosting,
   type Environment,
   type GatewayDeploymentStatus,
   type GatewayResponse,
@@ -150,8 +148,6 @@ export const EnvironmentGatewaySelectorView: React.FC<
   onSingleChoiceChange,
   disabled,
 }) => {
-  const selfHostedEnabled = useFeatureFlag("enableSelfHostedGateways");
-  const showHosting = showGatewayHosting(selfHostedEnabled, gateways);
   const [pendingEnvIds, setPendingEnvIds] = useState<Set<string>>(new Set());
 
   const valueSet = useMemo(() => new Set(value), [value]);
@@ -371,8 +367,9 @@ export const EnvironmentGatewaySelectorView: React.FC<
     return undefined;
   };
 
-  const renderHostingChip = (gateway: GatewayResponse) =>
-    showHosting && <GatewayHostingChip gateway={gateway} />;
+  const renderHostingChip = (gateway: GatewayResponse) => (
+    <GatewayHostingChip gateway={gateway} />
+  );
 
   const renderRowContent = (row: EnvironmentRow) => {
     if (row.candidates.length === 0) {

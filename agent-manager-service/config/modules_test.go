@@ -189,9 +189,6 @@ func TestComposeConfigFile(t *testing.T) {
 		"FILE_AUTH_USERS_PATH":    "/amp/fileauth/users.yaml",
 		"EVENTS_MODE":             "embedded",
 		"CONSOLE_GATEWAY_VERSION": "v2026.09.24",
-		"CONSOLE_FEATURE_FLAG_ENABLE_PROFILE_MANAGEMENT":          "true",
-		"CONSOLE_FEATURE_FLAG_ENABLE_USER_MANAGEMENT":             "true",
-		"CONSOLE_FEATURE_FLAG_ENABLE_SELF_HOSTED_GATEWAYS":        "true",
 		ModuleConfigKey("ai-gateway", "default_gateway_name"):     "default",
 		ModuleConfigKey("ai-gateway", "a2a_card_fetch_dial_addr"): "gateway-runtime:19080",
 	}

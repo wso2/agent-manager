@@ -21,7 +21,7 @@ import { PageLayout, returnToState } from "@agent-management-platform/views";
 import { Button } from "@wso2/oxygen-ui";
 import { Plus } from "@wso2/oxygen-ui-icons-react";
 import { useListGateways } from "@agent-management-platform/api-client";
-import { useFeatureFlag, useGatewayFeatures } from "@agent-management-platform/feature-management";
+import { useGatewayFeatures } from "@agent-management-platform/feature-management";
 import {
   generatePath,
   Navigate,
@@ -43,10 +43,9 @@ export const GatewaysOrganization: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const { canWrite, canManageTokens } = useGatewayFeatures();
-  const selfHostedEnabled = useFeatureFlag("enableSelfHostedGateways");
   // A self-hosted gateway is unusable without a registration token, so adding one
   // also needs the permission to create its token.
-  const canAdd = selfHostedEnabled && canWrite && canManageTokens;
+  const canAdd = canWrite && canManageTokens;
   const openAddGateway = () =>
     navigate(
       generatePath(absoluteRouteMap.children.org.children.gateways.children.add.path, {

@@ -52,16 +52,6 @@ export const inferredEgressGateway = <G extends { hosting?: GatewayHosting }>(
 export const gatewayHostingLabel = (gateway: { hosting?: GatewayHosting }): string =>
   isSelfHostedGateway(gateway) ? "Self-hosted" : "Managed";
 
-/**
- * Whether to show which gateways are managed and which self-hosted. The flag
- * only gates adding self-hosted gateways: one that already exists is always
- * shown for what it is.
- */
-export const showGatewayHosting = (
-  flagEnabled: boolean,
-  gateways: ReadonlyArray<{ hosting?: GatewayHosting }>,
-): boolean => flagEnabled || gateways.some(isSelfHostedGateway);
-
 export type GatewayStatus = "ACTIVE" | "INACTIVE";
 
 export interface GatewayListenerSpec {
