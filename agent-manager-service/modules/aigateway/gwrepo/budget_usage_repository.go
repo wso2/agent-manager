@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math/big"
 	"slices"
 	"sort"
@@ -49,7 +50,8 @@ type BudgetUsageRepository interface {
 	// in the same transaction, so a warning's event commits with the spend that crossed
 	// it, and a failed publish leaves the spend unwritten, to be reported again. A usage's
 	// spend rises from one value to a higher one in one write, so a threshold is crossed
-	// by exactly one write.
+	// by exactly one write. A usage for a period that starts more than usageClockTolerance
+	// after the current time is not stored; the other usages of the call are.
 	Record(ctx context.Context, rows []gwmodels.BudgetUsage, warn WarnFunc, publish WarningPublisher) error
 	// ForBudget returns the usages of the organization's budget: each in its latest period,
 	// with its spend and unpriced count summed over its sources.
@@ -57,7 +59,8 @@ type BudgetUsageRepository interface {
 	// ForBudgets returns the usages of the organization's budgets with those IDs, as ForBudget.
 	ForBudgets(ctx context.Context, ouID string, budgetIDs []uuid.UUID) ([]gwmodels.BudgetUsage, error)
 	// DeletePeriodsBefore deletes the usages the organization's budget has of periods that
-	// started before before, and returns how many went.
+	// started before before, and returns how many went. It deletes nothing when before is
+	// more than usageClockTolerance after the current time.
 	DeletePeriodsBefore(ctx context.Context, orgID string, budgetID uuid.UUID, before time.Time) (int64, error)
 }
 
@@ -71,6 +74,10 @@ type WarningPublisher func(ctx context.Context, tx *gorm.DB, n notifyv1.Notifica
 
 // errNoOrganization refuses a caller that has no tenant: missing identity is an error.
 var errNoOrganization = errors.New("organization is required")
+
+// usageClockTolerance is how far ahead of this server's clock a period may start and still be
+// stored, or be the cut-off of a cleanup, to allow for a gateway whose clock runs ahead.
+const usageClockTolerance = 10 * time.Minute
 
 type budgetUsageRepository struct {
 	db *gorm.DB
@@ -86,6 +93,9 @@ func (r *budgetUsageRepository) DeletePeriodsBefore(ctx context.Context, orgID s
 ) (int64, error) {
 	if orgID == "" {
 		return 0, errNoOrganization
+	}
+	if before.After(dbx.Now().Add(usageClockTolerance)) {
+		return 0, nil
 	}
 	var deleted int64
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -109,14 +119,29 @@ func (r *budgetUsageRepository) Record(ctx context.Context, rows []gwmodels.Budg
 		return nil
 	}
 	now := dbx.Now()
-	batch := make([]gwmodels.BudgetUsage, len(rows))
-	for i, u := range rows {
+	limit := now.Add(usageClockTolerance)
+	batch := make([]gwmodels.BudgetUsage, 0, len(rows))
+	var skipped *gwmodels.BudgetUsage
+	for _, u := range rows {
 		if u.OUID == "" {
 			return errNoOrganization
 		}
 		u.PeriodStart = u.PeriodStart.UTC()
+		if u.PeriodStart.After(limit) {
+			if skipped == nil {
+				skipped = &u
+			}
+			continue
+		}
 		u.UpdatedAt = now
-		batch[i] = u
+		batch = append(batch, u)
+	}
+	if skipped != nil {
+		slog.Warn("Skipped budget usage for a period that has not started",
+			"budgetID", skipped.BudgetID, "periodStart", skipped.PeriodStart.Format(time.DateOnly))
+	}
+	if len(batch) == 0 {
+		return nil
 	}
 	// Rows are locked in key order, so two batches never wait on each other's rows.
 	sort.Slice(batch, func(i, j int) bool {
