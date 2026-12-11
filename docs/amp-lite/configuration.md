@@ -130,7 +130,7 @@ Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile a
 | `AMP_SHARED_SECRETS_DIR` | `amp.shared_secrets_dir` |  | amp init copies the secrets other containers read (the admin password) here, for a volume only those containers mount. |
 | `ENCRYPTION_KEY` | `encryption.key` | `generated on first start` | AES-256 key (64 hex characters) stored secrets are sealed with. Losing it makes them unreadable. **Secret.** |
 | `ENCRYPTION_KEY_PREVIOUS` | `encryption.key_previous` |  | Earlier keys, comma-separated, kept after a rotation so older secrets stay readable. **Secret.** |
-| `SECRET_MANAGER_PROVIDER` | `secret.manager_provider` | `inhouse` | Where agent credentials are kept: inhouse (the database) or unsupported (refuses writes). |
+| `SECRET_MANAGER_PROVIDER` | `secret.manager_provider` | `unsupported` | Where the credentials of agents Agent Manager hosts are kept: unsupported (refuses writes; Lite hosts no agents) or inhouse (the database). |
 | `SECRET_VAULT_PROVIDER` | `secret.vault_provider` | `local` | The vault that seals stored secrets. |
 | `SECRET_VAULT_READERS` | `secret.vault_readers` |  | Other vaults kept for reading and cleanup, comma-separated. |
 | `SECRET_VAULT_BIND_LOCAL_ROWS` | `secret.vault_bind_local_rows` | `false` | Bind each locally sealed secret to its row. |

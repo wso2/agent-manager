@@ -119,7 +119,7 @@ var Settings = []Setting{
 	{Key: "AMP_SHARED_SECRETS_DIR", Group: "Secrets and state", Default: "", Description: "amp init copies the secrets other containers read (the admin password) here, for a volume only those containers mount."},
 	{Key: "ENCRYPTION_KEY", Group: "Secrets and state", Default: "generated on first start", Description: "AES-256 key (64 hex characters) stored secrets are sealed with. Losing it makes them unreadable.", Secret: true},
 	{Key: "ENCRYPTION_KEY_PREVIOUS", Group: "Secrets and state", Default: "", Description: "Earlier keys, comma-separated, kept after a rotation so older secrets stay readable.", Secret: true},
-	{Key: "SECRET_MANAGER_PROVIDER", Group: "Secrets and state", Default: "inhouse", Description: "Where agent credentials are kept: inhouse (the database) or unsupported (refuses writes)."},
+	{Key: "SECRET_MANAGER_PROVIDER", Group: "Secrets and state", Default: "unsupported", Description: "Where the credentials of agents Agent Manager hosts are kept: unsupported (refuses writes; Lite hosts no agents) or inhouse (the database)."},
 	{Key: "SECRET_VAULT_PROVIDER", Group: "Secrets and state", Default: "local", Description: "The vault that seals stored secrets."},
 	{Key: "SECRET_VAULT_READERS", Group: "Secrets and state", Default: "", Description: "Other vaults kept for reading and cleanup, comma-separated."},
 	{Key: "SECRET_VAULT_BIND_LOCAL_ROWS", Group: "Secrets and state", Default: "false", Description: "Bind each locally sealed secret to its row."},

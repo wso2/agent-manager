@@ -187,7 +187,6 @@ func TestComposeConfigFile(t *testing.T) {
 		"INTERNAL_SERVER_PORT":    "9243",
 		"AUTH_MODE":               "file",
 		"FILE_AUTH_USERS_PATH":    "/amp/fileauth/users.yaml",
-		"SECRET_MANAGER_PROVIDER": "unsupported",
 		"EVENTS_MODE":             "embedded",
 		"CONSOLE_GATEWAY_VERSION": "v2026.09.24",
 		"CONSOLE_FEATURE_FLAG_ENABLE_PROFILE_MANAGEMENT":          "true",

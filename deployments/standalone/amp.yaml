@@ -71,11 +71,6 @@ cors:
   # The dev console (`make console`, on CONSOLE_PORT) may call the API.
   allowed_origin: ${env:STACK_CONSOLE_ORIGIN:-http://localhost:3000}
 
-secret:
-  # Lite answers 501 for internal agents, the only writers of agent
-  # credentials, so no secret manager is wired.
-  manager_provider: unsupported
-
 events:
   mode: embedded
 
