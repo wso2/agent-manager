@@ -151,7 +151,8 @@ func TestModelConfigUpdateSendsEveryField(t *testing.T) {
 	if spec["providerName"] != "openai" || spec["description"] != "" {
 		t.Fatalf("spec = %v", spec)
 	}
-	if cfg, ok := spec["configuration"].(map[string]any); !ok || len(cfg) != 0 {
+	// An omitted configuration is left alone: the server keeps the stored one.
+	if _, ok := spec["configuration"]; ok {
 		t.Fatalf("configuration = %#v", spec["configuration"])
 	}
 	if _, ok := spec["environmentVariables"]; ok {
@@ -531,6 +532,45 @@ func TestModelConfigClearedDescriptionIsUnchanged(t *testing.T) {
 	})
 	ch, err = NewModelConfig(c).Plan(context.Background(), modelDoc(map[string]any{"providerName": "openai", "description": ""}), false)
 	if err != nil || !reflect.DeepEqual(ch.Fields, []string{"spec.description"}) {
+		t.Fatalf("plan = %+v, %v", ch, err)
+	}
+}
+
+// The server stores a config created without configuration as
+// {"policies": []} and keeps it on a PUT that omits configuration.
+func TestModelConfigOmittedConfigurationIsLeftAlone(t *testing.T) {
+	var put map[string]any
+	stored := map[string]any{"providerName": "openai", "configuration": map[string]any{"policies": []any{}}}
+	c, _ := newServer(t, map[string]route{
+		"GET /agents/triage-bot/model-configs":           {status: 200, body: cfgList(cfgItem("primary-llm", cfgUID, stored, nil))},
+		"PUT /agents/triage-bot/model-configs/" + cfgUID: {status: 200, capture: &put, body: cfgItem("primary-llm", cfgUID, stored, nil)},
+	})
+	h := NewModelConfig(c)
+	ch, err := h.Plan(context.Background(), modelDoc(map[string]any{"providerName": "openai"}), false)
+	if err != nil || ch.Action != apply.Unchanged {
+		t.Fatalf("plan = %+v, %v", ch, err)
+	}
+	d := modelDoc(map[string]any{"providerName": "openai", "description": "new"})
+	ch, err = h.Plan(context.Background(), d, false)
+	if err != nil || !reflect.DeepEqual(ch.Fields, []string{"spec.description"}) {
+		t.Fatalf("plan = %+v, %v", ch, err)
+	}
+	if _, err := h.Apply(context.Background(), d, ch); err != nil {
+		t.Fatal(err)
+	}
+	if spec, _ := put["spec"].(map[string]any); spec["configuration"] != nil {
+		t.Errorf("an omitted configuration must not be sent: %v", spec)
+	}
+}
+
+func TestModelConfigEmptyPoliciesEqualAbsent(t *testing.T) {
+	c, _ := newServer(t, map[string]route{
+		"GET /agents/triage-bot/model-configs": {status: 200, body: cfgList(cfgItem("primary-llm", cfgUID,
+			map[string]any{"providerName": "openai", "configuration": map[string]any{}}, nil))},
+	})
+	ch, err := NewModelConfig(c).Plan(context.Background(), modelDoc(map[string]any{"providerName": "openai",
+		"configuration": map[string]any{"policies": []any{}}}), false)
+	if err != nil || ch.Action != apply.Unchanged {
 		t.Fatalf("plan = %+v, %v", ch, err)
 	}
 }

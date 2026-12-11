@@ -85,12 +85,29 @@ func (h *configHandler) Kind() string { return h.ops.kind }
 
 // emptyConfigFields are the optional spec fields both kinds share that an
 // empty value clears. environmentVariables is left out on purpose: the API
-// merges entries by key on update, so an empty list clears nothing.
+// merges entries by key on update, so an empty list clears nothing. So is
+// configuration: a PUT without it keeps the stored one, and a config created
+// without it reads back as {"policies": []}, so an omitted configuration is
+// left alone rather than compared or cleared.
 func emptyConfigFields() map[string]func() any {
 	return map[string]func() any{
-		"description":   func() any { return "" },
-		"configuration": func() any { return map[string]any{} },
+		"description": func() any { return "" },
 	}
+}
+
+// withEmptyPolicies returns spec with configuration.policies set to [] when
+// configuration has none, so a file's policies: [] matches a stored config
+// whose read leaves the list out.
+func withEmptyPolicies(spec map[string]any) map[string]any {
+	cfg, ok := spec["configuration"].(map[string]any)
+	if !ok || cfg["policies"] != nil {
+		return spec
+	}
+	c := copySpec(cfg)
+	c["policies"] = []any{}
+	out := copySpec(spec)
+	out["configuration"] = c
+	return out
 }
 
 func parseUID(uid string) (openapi_types.UUID, error) {
@@ -146,7 +163,7 @@ func (h *configHandler) Plan(ctx context.Context, d apply.Doc, resend bool) (app
 	if stored["description"] == nil {
 		stored["description"] = ""
 	}
-	wantSpec, haveSpec := envVarsByKey(spec, stored)
+	wantSpec, haveSpec := envVarsByKey(spec, withEmptyPolicies(stored))
 	fields := apply.Diff(map[string]any{"spec": wantSpec}, map[string]any{"spec": haveSpec})
 	// Diff ignores keys only the server has, so a field removed from the file
 	// must be spotted here: the server still holds a non-empty value for it.
