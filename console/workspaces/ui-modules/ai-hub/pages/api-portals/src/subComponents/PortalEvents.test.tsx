@@ -36,6 +36,8 @@ const state = vi.hoisted(() => ({
   addConfirmation: vi.fn(),
   config: {} as { gatewayControlPlaneUrl?: string; portalControlPlaneUrl?: string },
   secretParams: undefined as unknown,
+  /** When the list was last read; 0 is a read from before anything was issued. */
+  dataUpdatedAt: 0,
 }));
 
 vi.mock("@agent-management-platform/types", async (importOriginal) => ({
@@ -52,6 +54,9 @@ vi.mock("@agent-management-platform/api-client", () => ({
       data: state.secret,
       isLoading: state.isLoading,
       isError: state.isError,
+      isSuccess: !state.isLoading && !state.isError,
+      isFetching: false,
+      dataUpdatedAt: state.dataUpdatedAt,
     };
   },
   useCreateWebhookSecret: () => state.create,
@@ -74,8 +79,9 @@ const ALL = [
   "webhook_secret_rotate",
   "webhook_secret_delete",
 ];
-const version = (n: number) => ({
+const version = (n: number, hash = `hash-${n}`) => ({
   version: n,
+  hash,
   maskedSecret: `whsec_…${n}${n}${n}${n}`,
   createdAt: `day-${n}`,
   createdBy: n === 1 ? "alice" : "",
@@ -85,12 +91,17 @@ const secretWith = (versions: number[], id = "partners") =>
     id,
     name: "Partners",
     referenceId: "portal-uid-1",
-    versions: versions.map(version),
+    versions: versions.map((n) => version(n)),
   }) as unknown as WebhookSecret;
+/** The list as read from the server now, after anything issued so far. */
+const readNow = (secret: WebhookSecret | null) => {
+  state.secret = secret;
+  state.dataUpdatedAt = Date.now() + 1;
+};
 /** A create or rotate reply: the versions newest first, with the new value. */
 const issuedReply = (value: string, versions: number[]) => ({
   secret: value,
-  versions: versions.map(version),
+  versions: versions.map((n) => version(n)),
 });
 
 const renderEvents = () =>
@@ -101,6 +112,7 @@ const renderEvents = () =>
 beforeEach(() => {
   vi.resetAllMocks();
   Object.assign(state, {
+    dataUpdatedAt: 0,
     config: {},
     access: new Set(ALL),
     secret: null,
@@ -171,6 +183,82 @@ describe("PortalEvents", () => {
     });
     expect(screen.getByText("Copy it now. It won't be shown again.")).toBeInTheDocument();
     expect(screen.getByText("whsec_new")).toBeInTheDocument();
+  });
+
+  it("keeps the new value while it is read back, and drops it once the secret is deleted elsewhere", () => {
+    state.create.mutate.mockImplementation((_body, cb: Callbacks) =>
+      cb.onSuccess?.(issuedReply("whsec_new", [1])),
+    );
+    const view = renderEvents();
+    const rerender = () =>
+      view.rerender(
+        <PortalEvents orgId="acme" portalId="portal-uid-1" portalHandle="partners" portalName="Partners" />,
+      );
+    fireEvent.click(screen.getByRole("button", { name: "Generate webhook secret" }));
+    expect(screen.getByText("whsec_new")).toBeInTheDocument();
+
+    readNow(secretWith([1]));
+    rerender();
+    expect(screen.getByText("whsec_new")).toBeInTheDocument();
+
+    readNow(null);
+    rerender();
+    expect(screen.queryByText("whsec_new")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Generate webhook secret" })).toBeInTheDocument();
+  });
+
+  it("drops the new value once its version is deleted elsewhere, and keeps it through a rotation's refresh", () => {
+    state.secret = secretWith([1]);
+    state.rotate.mutate.mockImplementation((_p, cb: Callbacks) =>
+      cb.onSuccess?.(issuedReply("whsec_v2", [2, 1])),
+    );
+    const view = renderEvents();
+    const rerender = () =>
+      view.rerender(
+        <PortalEvents orgId="acme" portalId="portal-uid-1" portalHandle="partners" portalName="Partners" />,
+      );
+    fireEvent.click(screen.getByRole("button", { name: "Rotate" }));
+    expect(screen.getByText("whsec_v2")).toBeInTheDocument(); // still the old list: kept
+
+    readNow(secretWith([2, 1]));
+    rerender();
+    expect(screen.getByText("whsec_v2")).toBeInTheDocument();
+
+    readNow(secretWith([1]));
+    rerender();
+    expect(screen.queryByText("whsec_v2")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Generate webhook secret" })).not.toBeInTheDocument();
+  });
+
+  it("drops the new value when the secret is deleted elsewhere before it is first read back", () => {
+    state.create.mutate.mockImplementation((_body, cb: Callbacks) =>
+      cb.onSuccess?.(issuedReply("whsec_new", [1])),
+    );
+    const view = renderEvents();
+    const rerender = () =>
+      view.rerender(
+        <PortalEvents orgId="acme" portalId="portal-uid-1" portalHandle="partners" portalName="Partners" />,
+      );
+    fireEvent.click(screen.getByRole("button", { name: "Generate webhook secret" }));
+    rerender(); // the list from before it was issued: kept
+    expect(screen.getByText("whsec_new")).toBeInTheDocument();
+    readNow(null);
+    rerender();
+    expect(screen.queryByText("whsec_new")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Generate webhook secret" })).toBeInTheDocument();
+  });
+
+  it("drops the new value when the secret is made again elsewhere, though it is v1 too", () => {
+    state.create.mutate.mockImplementation((_body, cb: Callbacks) =>
+      cb.onSuccess?.(issuedReply("whsec_new", [1])),
+    );
+    const view = renderEvents();
+    fireEvent.click(screen.getByRole("button", { name: "Generate webhook secret" }));
+    readNow({ ...secretWith([1]), versions: [version(1, "another-hash")] } as WebhookSecret);
+    view.rerender(
+      <PortalEvents orgId="acme" portalId="portal-uid-1" portalHandle="partners" portalName="Partners" />,
+    );
+    expect(screen.queryByText("whsec_new")).not.toBeInTheDocument();
   });
 
   it("asks for no portal reference", () => {

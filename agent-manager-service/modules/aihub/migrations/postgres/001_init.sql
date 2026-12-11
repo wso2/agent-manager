@@ -84,7 +84,7 @@ CREATE TABLE mod_ai_hub_portals (
     org_id UUID NOT NULL,
     handle VARCHAR(40) NOT NULL,
     display_name VARCHAR(255) NOT NULL,
-    description VARCHAR(1000),
+    description VARCHAR(1023),
     url VARCHAR(500) NOT NULL,
     public_url VARCHAR(500),
     status VARCHAR(16) NOT NULL,

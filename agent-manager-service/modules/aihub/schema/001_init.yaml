@@ -120,7 +120,7 @@ tables:
       - {name: org_id, type: id}
       - {name: handle, type: text, size: 40}
       - {name: display_name, type: text, size: 255}
-      - {name: description, type: text, size: 1000, nullable: true}
+      - {name: description, type: text, size: 1023, nullable: true}
       - {name: url, type: text, size: 500}
       - {name: public_url, type: text, size: 500, nullable: true}
       - {name: status, type: text, size: 16}

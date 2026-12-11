@@ -311,11 +311,34 @@ func (s *webhookSecretService) deleteVersion(ctx context.Context, orgID, handle 
 
 // delete removes a secret with all its versions: deliveries signed with it are refused from now on.
 func (s *webhookSecretService) delete(ctx context.Context, orgID, handle string) error {
+	return s.remove(ctx, orgID, func(tx *gorm.DB) (*webhookSecret, error) { return s.find(tx, orgID, handle) })
+}
+
+// deleteOwned removes the secret with this id only while it still carries referenceID, so a secret
+// re-created under the same handle since it was listed is never removed in its place.
+func (s *webhookSecretService) deleteOwned(ctx context.Context, orgID, secretID, referenceID string) error {
+	return s.remove(ctx, orgID, func(tx *gorm.DB) (*webhookSecret, error) {
+		var rows []webhookSecret
+		if err := tx.Raw(`SELECT `+webhookSecretColumns+` FROM mod_ai_hub_webhook_secrets `+
+			`WHERE org_id = ? AND id = ? AND reference_id = ?`, orgID, secretID, referenceID).Scan(&rows).Error; err != nil {
+			return nil, fmt.Errorf("read webhook secret: %w", err)
+		}
+		if len(rows) == 0 {
+			return nil, fmt.Errorf("%w: %s", errWebhookSecretNotFound, secretID)
+		}
+		return &rows[0], nil
+	})
+}
+
+// remove deletes the secret pick returns, with its versions and stored values, in one transaction.
+func (s *webhookSecretService) remove(ctx context.Context, orgID string, pick func(tx *gorm.DB) (*webhookSecret, error)) error {
+	var handle string
 	err := s.db().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		row, err := s.find(tx, orgID, handle)
+		row, err := pick(tx)
 		if err != nil {
 			return err
 		}
+		handle = row.Handle
 		if err := s.lock(tx, orgID, row.ID, handle); err != nil {
 			return err
 		}

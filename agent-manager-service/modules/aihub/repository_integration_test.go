@@ -81,9 +81,10 @@ func TestPortalRepositoryCreateUpdateDelete(t *testing.T) {
 	assert.Equal(t, "Developer portal", got.DisplayName)
 	assert.Equal(t, PortalStatusFailed, got.Status)
 
-	list, err := repo.List(ctx, orgID)
+	list, total, err := repo.List(ctx, orgID, PortalListQuery{Limit: 20})
 	require.NoError(t, err)
 	assert.Len(t, list, 2)
+	assert.EqualValues(t, 2, total)
 
 	deleted, err := repo.Delete(ctx, orgID, p.ID, nil)
 	require.NoError(t, err)
@@ -102,9 +103,69 @@ func TestPortalRepositoryIsolatesOrganizations(t *testing.T) {
 
 	_, err := repo.GetByHandle(ctx, orgB, "missing")
 	assert.True(t, errors.Is(err, gorm.ErrRecordNotFound))
-	list, err := repo.List(ctx, orgA)
+	list, total, err := repo.List(ctx, orgA, PortalListQuery{Limit: 20})
 	require.NoError(t, err)
 	assert.Len(t, list, 1)
+	assert.EqualValues(t, 1, total)
+	_, err = repo.GetByURL(ctx, orgB, "https://missing.example.com")
+	assert.ErrorIs(t, err, gorm.ErrRecordNotFound)
+}
+
+// The list is searched, sorted and paged in SQL, as the API Control Plane's portal list is: the
+// search matches the name or handle in any case, with LIKE wildcards taken literally; the default
+// order is newest first, ties by handle; the total counts every match, not just the page.
+func TestPortalRepositoryListSearchesSortsAndPages(t *testing.T) {
+	ctx := context.Background()
+	orgID := dbtest.Org(t, db.GetDB())
+	repo := NewPortalRepository(db.GetDB())
+	names := map[string]string{"alpha": "Partners Hub", "beta": "Internal", "gamma": "50% off_store", "delta": "Partners EU"}
+	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	for i, h := range []string{"alpha", "beta", "gamma", "delta"} {
+		p := newTestPortal(t, repo, orgID, h)
+		require.NoError(t, db.GetDB().Model(&Portal{}).Where("id = ?", p.ID).
+			Updates(map[string]any{"display_name": names[h], "created_at": base.Add(time.Duration(i) * time.Hour)}).Error)
+	}
+	handles := func(q PortalListQuery) ([]string, int64) {
+		t.Helper()
+		if q.Limit == 0 {
+			q.Limit = 20
+		}
+		list, total, err := repo.List(ctx, orgID, q)
+		require.NoError(t, err)
+		out := make([]string, 0, len(list))
+		for _, p := range list {
+			out = append(out, p.Handle)
+		}
+		return out, total
+	}
+
+	got, total := handles(PortalListQuery{})
+	assert.Equal(t, []string{"delta", "gamma", "beta", "alpha"}, got, "newest first by default")
+	assert.EqualValues(t, 4, total)
+	got, _ = handles(PortalListQuery{SortBy: "name", SortOrder: "ASC"})
+	assert.Equal(t, []string{"gamma", "beta", "delta", "alpha"}, got)
+	got, _ = handles(PortalListQuery{SortBy: "url; DROP TABLE x", SortOrder: "sideways"})
+	assert.Equal(t, []string{"delta", "gamma", "beta", "alpha"}, got, "unknown sort values fall back to the default")
+
+	got, total = handles(PortalListQuery{Search: "PARTNERS"})
+	assert.Equal(t, []string{"delta", "alpha"}, got)
+	assert.EqualValues(t, 2, total)
+	got, _ = handles(PortalListQuery{Search: "et"})
+	assert.Equal(t, []string{"beta"}, got, "the handle matches")
+	got, _ = handles(PortalListQuery{Search: "%"})
+	assert.Equal(t, []string{"gamma"}, got, "a % is literal")
+	got, _ = handles(PortalListQuery{Search: "o_f"})
+	assert.Empty(t, got, "a _ is literal")
+	got, _ = handles(PortalListQuery{Search: "example.com"})
+	assert.Empty(t, got, "the URL is not searched, as in the API Control Plane")
+
+	got, total = handles(PortalListQuery{Limit: 2, Offset: 1})
+	assert.Equal(t, []string{"gamma", "beta"}, got)
+	assert.EqualValues(t, 4, total, "the total is every match, not the page")
+
+	byURL, err := repo.GetByURL(ctx, orgID, "https://beta.example.com")
+	require.NoError(t, err)
+	assert.Equal(t, "beta", byURL.Handle)
 }
 
 // The timestamp checks above compare what was read with what is stored, so

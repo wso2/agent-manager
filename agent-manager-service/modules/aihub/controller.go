@@ -19,6 +19,7 @@ package aihub
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"math"
 	"net/http"
 	"strconv"
@@ -70,32 +71,19 @@ func (c *controller) ListAPIPortals(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "offset is too large")
 		return
 	}
-	list, err := c.portals.List(r.Context(), modkit.OrgID(r.Context()))
+	q := r.URL.Query()
+	list, total, err := c.portals.List(r.Context(), modkit.OrgID(r.Context()), PortalListQuery{
+		Search:    q.Get("query"),
+		SortBy:    strings.TrimSpace(q.Get("sortBy")),
+		SortOrder: strings.TrimSpace(q.Get("sortOrder")),
+		Limit:     limit,
+		Offset:    offset,
+	})
 	if err != nil {
 		writeAPIPortalError(w, r, err, "Failed to list API portals")
 		return
 	}
-	list = matchPortals(list, r.URL.Query().Get("query"))
-	httpx.WriteSuccessResponse(w, http.StatusOK, toAPIPortalList(list, limit, offset))
-}
-
-// matchPortals keeps the portals whose name, handle or URL contains the search, case-insensitively.
-// An organization has at most maxPortalsPerOrg portals, so they are filtered here rather than in
-// the query.
-func matchPortals(list []Portal, search string) []Portal {
-	s := strings.ToLower(strings.TrimSpace(search))
-	if s == "" {
-		return list
-	}
-	matched := make([]Portal, 0, len(list))
-	for i := range list {
-		p := &list[i]
-		if strings.Contains(strings.ToLower(p.DisplayName), s) || strings.Contains(strings.ToLower(p.Handle), s) ||
-			strings.Contains(strings.ToLower(p.URL), s) {
-			matched = append(matched, list[i])
-		}
-	}
-	return matched
+	httpx.WriteSuccessResponse(w, http.StatusOK, toAPIPortalList(list, total, limit, offset))
 }
 
 // intQueryParam reads an integer query parameter; a missing or malformed one
@@ -178,8 +166,10 @@ func (c *controller) CheckAPIPortalConnection(w http.ResponseWriter, r *http.Req
 
 // decodeAPIPortalBody decodes a bounded JSON body, answering 400 itself when it cannot.
 func decodeAPIPortalBody(w http.ResponseWriter, r *http.Request, out any) bool {
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxAPIPortalRequestBytes))
-	if err := dec.Decode(out); err != nil {
+	// Read whole, then parsed, as the plan and webhook secret bodies are: anything after
+	// the document but whitespace makes it invalid.
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxAPIPortalRequestBytes))
+	if err != nil || json.Unmarshal(body, out) != nil {
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
 		return false
 	}

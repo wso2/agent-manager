@@ -23,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"strings"
@@ -38,9 +39,8 @@ import (
 )
 
 const (
-	maxPortalsPerOrg            = 20
 	maxPortalNameLength         = 255
-	maxPortalDescriptionLength  = 1000
+	maxPortalDescriptionLength  = 1023
 	maxPortalURLLength          = 500
 	minPortalHandleLength       = 3
 	maxPortalHandleLength       = 40
@@ -52,7 +52,8 @@ const (
 )
 
 var (
-	portalHandlePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
+	// As the API Control Plane's handles: hyphens only between letters or digits, never two in a row.
+	portalHandlePattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 	// portalOrgPathPattern finds the portal organization in a public URL's path:
 	// everything up to /api-portal/<organization>, and whatever page follows.
 	portalOrgPathPattern   = regexp.MustCompile(`^(.*?/api-portal/[^/]+)(/.*)?$`)
@@ -95,7 +96,8 @@ type Credentials interface {
 // routes are audited fail-closed (the core records the intent before they
 // run); the service names the portal and its details on the record.
 type RegistryService interface {
-	List(ctx context.Context, orgID string) ([]Portal, error)
+	// List returns one page of the organization's portals that match q, and how many match in all.
+	List(ctx context.Context, orgID string, q PortalListQuery) ([]Portal, int, error)
 	Get(ctx context.Context, orgID, handle string) (*Portal, error)
 	// Create registers a portal that is ready to publish to.
 	Create(ctx context.Context, orgID string, in PortalInput) (*Portal, error)
@@ -114,7 +116,9 @@ type registryService struct {
 	repo         PortalRepository
 	secrets      modkit.Secrets
 	allowPrivate bool
-	logger       *slog.Logger
+	// resolvePrivate checks where a private-allowed portal URL resolves (stubbed in tests).
+	resolvePrivate func(ctx context.Context, host string) ([]netip.Addr, error)
+	logger         *slog.Logger
 	// webhooks removes a deleted portal's webhook secrets; nil removes none.
 	webhooks portalSecretRemover
 }
@@ -133,18 +137,21 @@ type portalSecretRemover interface {
 // NewRegistryService creates a RegistryService. Shared keys are kept in
 // secrets; allowPrivate lets portals resolve to non-public addresses.
 func NewRegistryService(repo PortalRepository, secrets modkit.Secrets, allowPrivate bool, logger *slog.Logger) RegistryService {
-	return &registryService{repo: repo, secrets: secrets, allowPrivate: allowPrivate, logger: logger}
+	return &registryService{
+		repo: repo, secrets: secrets, allowPrivate: allowPrivate,
+		resolvePrivate: portalclient.ResolvePrivateAllowed, logger: logger,
+	}
 }
 
 // sharedKeyPath is where a portal's shared key is kept in the module's secrets.
 func sharedKeyPath(p *Portal) string { return "portals/" + p.ID.String() + "/shared-key" }
 
-func (s *registryService) List(ctx context.Context, orgID string) ([]Portal, error) {
-	list, err := s.repo.List(ctx, orgID)
+func (s *registryService) List(ctx context.Context, orgID string, q PortalListQuery) ([]Portal, int, error) {
+	list, total, err := s.repo.List(ctx, orgID, q)
 	if err != nil {
-		return nil, fmt.Errorf("failed to list API portals: %w", err)
+		return nil, 0, fmt.Errorf("failed to list API portals: %w", err)
 	}
-	return list, nil
+	return list, int(total), nil
 }
 
 func (s *registryService) Get(ctx context.Context, orgID, handle string) (*Portal, error) {
@@ -175,7 +182,7 @@ func (s *registryService) CreateWithStatus(ctx context.Context, orgID string, in
 	}
 	handle := strings.TrimSpace(in.Handle)
 	if len(handle) < minPortalHandleLength || len(handle) > maxPortalHandleLength || !portalHandlePattern.MatchString(handle) {
-		return nil, fmt.Errorf("%w: metadata.name (the handle) must be %d to %d lowercase letters, digits or hyphens, starting and ending with a letter or digit",
+		return nil, fmt.Errorf("%w: metadata.name (the handle) must be %d to %d lowercase letters, digits or single hyphens, starting and ending with a letter or digit",
 			httpx.ErrInvalidInput, minPortalHandleLength, maxPortalHandleLength)
 	}
 	if reservedPortalHandles[handle] {
@@ -197,14 +204,7 @@ func (s *registryService) CreateWithStatus(ctx context.Context, orgID string, in
 	if err != nil {
 		return nil, err
 	}
-	existing, err := s.repo.List(ctx, orgID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to list API portals: %w", err)
-	}
-	if len(existing) >= maxPortalsPerOrg {
-		return nil, fmt.Errorf("%w: an organization can have at most %d API portals", httpx.ErrInvalidInput, maxPortalsPerOrg)
-	}
-	if err := urlTaken(existing, pushURL, ""); err != nil {
+	if err := s.urlTaken(ctx, orgID, pushURL, ""); err != nil {
 		return nil, err
 	}
 	p := &Portal{
@@ -229,7 +229,7 @@ func (s *registryService) CreateWithStatus(ctx context.Context, orgID string, in
 		}
 		return nil, err
 	}
-	s.logger.Info("API portal registered", "orgID", orgID, "portal", handle, "status", status)
+	s.logger.InfoContext(ctx, "API portal registered", "orgID", orgID, "portal", handle, "status", status)
 	return p, nil
 }
 
@@ -255,11 +255,7 @@ func (s *registryService) Update(ctx context.Context, orgID, handle string, in P
 		if p.URL, err = s.validatePushURL(ctx, *in.URL); err != nil {
 			return nil, err
 		}
-		others, err := s.repo.List(ctx, orgID)
-		if err != nil {
-			return nil, fmt.Errorf("failed to list API portals: %w", err)
-		}
-		if err := urlTaken(others, p.URL, p.Handle); err != nil {
+		if err := s.urlTaken(ctx, orgID, p.URL, p.Handle); err != nil {
 			return nil, err
 		}
 	}
@@ -290,7 +286,7 @@ func (s *registryService) Update(ctx context.Context, orgID, handle string, in P
 		}
 		return nil, err
 	}
-	s.logger.Info("API portal updated", "orgID", orgID, "portal", p.Handle, "keyRotated", rotated)
+	s.logger.InfoContext(ctx, "API portal updated", "orgID", orgID, "portal", p.Handle, "keyRotated", rotated)
 	return p, nil
 }
 
@@ -332,7 +328,7 @@ func (s *registryService) Delete(ctx context.Context, orgID, handle string) erro
 	if err != nil {
 		return err
 	}
-	s.logger.Info("API portal removed", "orgID", orgID, "portal", p.Handle)
+	s.logger.InfoContext(ctx, "API portal removed", "orgID", orgID, "portal", p.Handle)
 	// After the row, as Platform API: a failed delete keeps the secrets of a portal that is
 	// still registered. A secret left behind here belongs to no portal and can be removed
 	// through the webhook secrets API, so a failure is logged and the delete stands.
@@ -341,7 +337,7 @@ func (s *registryService) Delete(ctx context.Context, orgID, handle string) erro
 		secretCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), portalSecretDeleteTimeout)
 		defer cancel()
 		if err := s.webhooks.deletePortalSecrets(secretCtx, orgID, p.ID.String()); err != nil {
-			s.logger.Error("Failed to delete the webhook secrets of a deleted API portal",
+			s.logger.ErrorContext(ctx, "Failed to delete the webhook secrets of a deleted API portal",
 				"orgID", orgID, "portal", p.Handle, "error", err)
 		}
 	}
@@ -368,18 +364,25 @@ func (s *registryService) putKey(ctx context.Context, p *Portal, key string) TxS
 // than the one with handle self) already has: one portal is registered once per
 // organization, however it was added (registered with a new key, or linked with
 // the key it already had).
-func urlTaken(portals []Portal, pushURL, self string) error {
-	for i := range portals {
-		if portals[i].Handle != self && portals[i].URL == pushURL {
-			return fmt.Errorf("%w as %q", ErrPortalURLTaken, portals[i].Handle)
-		}
+// The unique (org_id, url) key settles a race between two saves.
+func (s *registryService) urlTaken(ctx context.Context, orgID, pushURL, self string) error {
+	p, err := s.repo.GetByURL(ctx, orgID, pushURL)
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		return nil
+	case err != nil:
+		return fmt.Errorf("failed to read API portals: %w", err)
+	case p.Handle != self:
+		return fmt.Errorf("%w as %q", ErrPortalURLTaken, p.Handle)
 	}
 	return nil
 }
 
 // validatePushURL checks the URL listings are pushed to: an absolute https URL
 // without credentials, query or fragment. Unless private addresses are allowed,
-// its host must resolve to public addresses only.
+// its host must resolve to public addresses only; with them allowed, never to a
+// link-local (cloud metadata), unspecified, multicast or broadcast one. A host
+// that doesn't resolve yet is saved: the connection check reports it.
 func (s *registryService) validatePushURL(ctx context.Context, raw string) (string, error) {
 	u, err := parsePortalURL(raw, "spec.url", false)
 	if err != nil {
@@ -390,6 +393,16 @@ func (s *registryService) validatePushURL(ctx context.Context, raw string) (stri
 			return "", fmt.Errorf("%w: url must resolve to a public address (set MODULE_AI_HUB_ALLOW_PRIVATE_ADDRESSES for a portal on a private network)",
 				httpx.ErrInvalidInput)
 		}
+		return u, nil
+	}
+	// A private network is allowed, but never the cloud metadata endpoint and its like.
+	parsed, err := url.Parse(u)
+	if err != nil {
+		return "", fmt.Errorf("%w: spec.url must be an absolute URL", httpx.ErrInvalidInput)
+	}
+	if _, err := s.resolvePrivate(ctx, parsed.Hostname()); errors.Is(err, portalclient.ErrAddressRefused) {
+		return "", fmt.Errorf("%w: url must not resolve to a link-local, unspecified, multicast or broadcast address",
+			httpx.ErrInvalidInput)
 	}
 	return u, nil
 }
@@ -413,7 +426,10 @@ func validatePublicURL(raw string) (*string, error) {
 			httpx.ErrInvalidInput)
 	}
 	u.Path, u.RawPath = m[1], ""
-	public := canonicalURL(u)
+	public, err := canonicalWithin(u, "spec.publicUrl")
+	if err != nil {
+		return nil, err
+	}
 	return &public, nil
 }
 
@@ -427,7 +443,17 @@ func parsePortalURL(raw, field string, allowHTTP bool) (string, error) {
 	if strings.HasSuffix(u.Path, "/api-portal") || strings.Contains(u.Path, "/api-portal/") {
 		return "", fmt.Errorf("%w: %s must be the portal's root URL, without /api-portal", httpx.ErrInvalidInput, field)
 	}
-	return canonicalURL(u), nil
+	return canonicalWithin(u, field)
+}
+
+// canonicalWithin writes u canonically and checks the result still fits its column:
+// escaping can make it longer than the raw value checked in parseAbsoluteURL.
+func canonicalWithin(u *url.URL, field string) (string, error) {
+	c := canonicalURL(u)
+	if len(c) > maxPortalURLLength {
+		return "", fmt.Errorf("%w: %s must be at most %d characters once escaped", httpx.ErrInvalidInput, field, maxPortalURLLength)
+	}
+	return c, nil
 }
 
 func parseAbsoluteURL(raw, field string, allowHTTP bool) (*url.URL, error) {
@@ -482,6 +508,8 @@ func portalDescription(raw string) (*string, error) {
 // hashes the header's text as is, so a key with uppercase letters (one linked
 // from a portal set up elsewhere) must be sent unchanged, as Platform API does.
 func validSharedKey(key string) (string, error) {
+	// Spaces around a pasted key are dropped, as the API Control Plane does; the key is otherwise kept as typed.
+	key = strings.TrimSpace(key)
 	if len(key) != portalSharedKeyHexLength || !portalSharedKeyPattern.MatchString(key) {
 		return "", fmt.Errorf("%w: spec.sharedKey must be %d hexadecimal characters", httpx.ErrInvalidInput, portalSharedKeyHexLength)
 	}

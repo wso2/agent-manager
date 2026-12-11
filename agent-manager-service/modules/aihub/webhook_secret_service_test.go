@@ -18,7 +18,6 @@ package aihub
 
 import (
 	"context"
-	"log/slog"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -95,40 +94,6 @@ func webhookSecretsDB(t *testing.T) *gorm.DB {
 	})
 	require.NoError(t, migrate.ApplyAll(context.Background(), db, "sqlite", []modkit.Module{Module()}))
 	return db
-}
-
-// A portal without a webhook secret deletes cleanly: no secret is not an error.
-func TestDeletePortalSecretsWithoutASecret(t *testing.T) {
-	db := webhookSecretsDB(t)
-	s := &webhookSecretService{db: func() *gorm.DB { return db }, now: time.Now, log: slog.New(slog.DiscardHandler)}
-	require.NoError(t, portalWebhookSecrets{s}.deletePortalSecrets(context.Background(), uuid.NewString(), uuid.NewString()))
-}
-
-// A deleted portal takes only the secrets created with its id as their reference: not one that merely has
-// the portal's handle as its id, and not another portal's.
-func TestDeletePortalSecretsRemovesOnlyThePortals(t *testing.T) {
-	db := webhookSecretsDB(t)
-	s := &webhookSecretService{db: func() *gorm.DB { return db }, now: time.Now, log: slog.New(slog.DiscardHandler)}
-	org, portalID, otherPortal := uuid.NewString(), uuid.NewString(), uuid.NewString()
-	now := time.Now().UTC()
-	insert := func(handle string, ref any) {
-		require.NoError(t, db.Exec(`INSERT INTO mod_ai_hub_webhook_secrets (`+webhookSecretColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			uuid.NewString(), org, handle, handle, webhookSecretTypePortal, ref, 1, nil, now, now).Error)
-	}
-	insert("partners", portalID)
-	insert("partners-events", portalID)
-	insert("plan-sync", nil)
-	insert("acme", otherPortal)
-
-	require.NoError(t, portalWebhookSecrets{s}.deletePortalSecrets(context.Background(), org, portalID))
-
-	left, err := s.list(context.Background(), org, "")
-	require.NoError(t, err)
-	handles := make([]string, 0, len(left))
-	for _, l := range left {
-		handles = append(handles, l.Handle)
-	}
-	assert.Equal(t, []string{"acme", "plan-sync"}, handles)
 }
 
 // A secret's name counts characters, as the portal names it is made from do.

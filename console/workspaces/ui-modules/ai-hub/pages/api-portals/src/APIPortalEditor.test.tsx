@@ -214,8 +214,8 @@ describe("adding an API portal", () => {
     expect(screen.getByText(/Include the organization/)).toBeInTheDocument();
     type("Public URL (optional)", "ftp://portal.example.com/api-portal/acme");
     expect(screen.getByText("Use an http or https URL")).toBeInTheDocument();
-    type("Description (optional)", "x".repeat(1001));
-    expect(screen.getByText("Use at most 1000 characters")).toBeInTheDocument();
+    type("Description (optional)", "x".repeat(1024));
+    expect(screen.getByText("Use at most 1023 characters")).toBeInTheDocument();
     type("Name", "x".repeat(256));
     expect(screen.getByText("Use at most 255 characters")).toBeInTheDocument();
     type("Portal Access Key", "short");

@@ -167,7 +167,7 @@ var Settings = []Setting{
 	{Key: "CONSOLE_BASE_PATH", Group: "Console", Default: "/", Description: "Path the console is served under."},
 	{Key: "CONSOLE_DOCS_URL", Group: "Console", Default: "https://choreolabs.com/agent-platform/docs/next", Description: "Documentation the console links to."},
 	{Key: "CONSOLE_GATEWAY_CONTROL_PLANE_URL", Group: "Console", Default: "", Description: "The internal server URL a gateway is told to connect to."},
-	{Key: "CONSOLE_PORTAL_CONTROL_PLANE_URL", Group: "Console", Default: "", Description: "The internal server URL an API portal sends its events to, as the portal reaches it (the AI Hub's webhook target URL); unset shows a placeholder."},
+	{Key: "CONSOLE_PORTAL_CONTROL_PLANE_URL", Group: "Console", Default: "", Description: "The base URL of the internal server as an API portal reaches it, without a path (e.g. https://amp.internal:9243); the console adds /m/ai-hub/webhooks/events to show the portal's webhook target. Unset shows a placeholder."},
 	{Key: "CONSOLE_GATEWAY_VERSION", Group: "Console", Default: "", Description: "Gateway version shown in setup instructions."},
 	{Key: "CONSOLE_AGENT_MANAGER_INTERNAL_BASE_URL", Group: "Console", Default: "", Description: "The internal server, as the console shows it."},
 	{Key: "CONSOLE_AGENT_MANAGER_INTERNAL_CP_HOST", Group: "Console", Default: "", Description: "The internal server host, as the console shows it."},

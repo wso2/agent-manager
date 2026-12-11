@@ -85,7 +85,7 @@ func TestAPIPortalList(t *testing.T) {
 		portals = append(portals, *p)
 	}
 
-	page := toAPIPortalList(portals, 2, 1)
+	page := toAPIPortalList(portals[1:3], 5, 2, 1)
 	assert.Equal(t, int32(2), page.Count)
 	require.Len(t, page.List, 2)
 	assert.Equal(t, "p1", page.List[0].Metadata.Name)
@@ -94,11 +94,11 @@ func TestAPIPortalList(t *testing.T) {
 	assert.Equal(t, int32(1), *page.Pagination.Offset)
 	assert.Equal(t, int32(5), *page.Pagination.Total)
 
-	past := toAPIPortalList(portals, 20, 9)
+	past := toAPIPortalList(nil, 5, 20, 9)
 	assert.Equal(t, int32(0), past.Count)
 	assert.NotNil(t, past.List, "an empty page is [], not null")
 
-	empty, err := json.Marshal(toAPIPortalList(nil, 20, 0))
+	empty, err := json.Marshal(toAPIPortalList(nil, 0, 20, 0))
 	require.NoError(t, err)
 	assert.Contains(t, string(empty), `"list":[]`)
 }

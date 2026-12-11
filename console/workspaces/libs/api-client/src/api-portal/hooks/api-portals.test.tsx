@@ -179,15 +179,15 @@ describe("mutations", () => {
     expect(client.getQueryData(["api-portal-connection", portalParams])).toBeUndefined();
   });
 
-  it("useUpdateAPIPortal refreshes the list, the portal and its connection", async () => {
+  it("useUpdateAPIPortal refreshes the list and the portal, and drops its old connection check", async () => {
     api.updateAPIPortal.mockResolvedValue(portalDoc);
-    const { invalidated } = await mutate(hooks.useUpdateAPIPortal, {
+    const { invalidated, client } = await mutate(hooks.useUpdateAPIPortal, {
       params: portalParams, body: { name: "Partners EU" },
     });
     expect(api.updateAPIPortal.mock.calls[0][1]).toMatchObject({ metadata: { name: "partners" } });
-    expect(invalidated).toEqual([
-      ["api-portals", org], ["api-portal", portalParams], ["api-portal-connection", portalParams],
-    ]);
+    expect(invalidated).toEqual([["api-portals", org], ["api-portal", portalParams]]);
+    // A check made with the old URL or key is gone, so the page checks the new one.
+    expect(client.getQueryData(["api-portal-connection", portalParams])).toBeUndefined();
   });
 
   it("useDeleteAPIPortal refreshes the list and the webhook secret, and forgets the portal", async () => {

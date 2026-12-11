@@ -32,25 +32,36 @@ const state = vi.hoisted(() => ({
   remove: vi.fn(),
   addConfirmation: vi.fn(),
   queries: [] as (string | undefined)[],
+  pages: [] as { limit?: number; offset?: number }[],
   placeholder: false,
 }));
 
 vi.mock("@agent-management-platform/api-client", () => ({
-  // Searches as the server does: by name, handle or URL, case-insensitively.
-  useListAPIPortals: ({ query }: { query?: string }) => {
+  // Searches and pages as the server does: by name or handle, case-insensitively.
+  useListAPIPortals: ({
+    query,
+    limit = 100,
+    offset = 0,
+  }: {
+    query?: string;
+    limit?: number;
+    offset?: number;
+  }) => {
     state.queries.push(query);
+    state.pages.push({ limit, offset });
     const q = query?.toLowerCase() ?? "";
-    const portals = state.portals.filter((p) =>
-      [p.name, p.handle, p.url].some((v) => v.toLowerCase().includes(q)),
+    const matching = state.portals.filter((p) =>
+      [p.name, p.handle].some((v) => v.toLowerCase().includes(q)),
     );
+    const portals = matching.slice(offset, offset + limit);
     return {
-      data: { portals, count: portals.length },
+      data: { portals, count: portals.length, total: matching.length },
       isLoading: state.isLoading,
       error: state.error,
       isPlaceholderData: state.placeholder,
     };
   },
-  useDeleteAPIPortal: () => ({ mutate: state.remove }),
+  useDeleteAPIPortal: () => ({ mutateAsync: state.remove }),
 }));
 vi.mock("@agent-management-platform/feature-management", () => ({
   // canWrite grants every portal action; denied takes single ones away (a custom role).
@@ -125,6 +136,16 @@ vi.mock("@agent-management-platform/shared-component", () => ({
   },
 }));
 
+function deferred() {
+  let resolve!: () => void;
+  let reject!: (e: Error) => void;
+  const promise = new Promise<void>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
 const portal = (handle: string, name: string, extra: Partial<APIPortal> = {}) =>
   ({
     id: `id-${handle}`,
@@ -152,6 +173,7 @@ const renderList = () =>
 
 beforeEach(() => {
   vi.resetAllMocks();
+  state.remove.mockResolvedValue(undefined);
   Object.assign(state, {
     portals: [],
     isLoading: false,
@@ -159,6 +181,7 @@ beforeEach(() => {
     canWrite: true,
     denied: [],
     queries: [],
+    pages: [],
     placeholder: false,
   });
 });
@@ -181,7 +204,7 @@ describe("APIPortalsList", () => {
     try {
       state.portals = [portal("partners", "Partners"), portal("eu", "Europe")];
       renderList();
-      const search = screen.getByPlaceholderText("Search");
+      const search = screen.getByPlaceholderText("Search AI Hubs");
       fireEvent.change(search, { target: { value: " EURO " } });
       expect(state.queries[state.queries.length - 1]).toBeUndefined();
       act(() => vi.advanceTimersByTime(300));
@@ -243,14 +266,88 @@ describe("APIPortalsList", () => {
     expect(confirm.description).toContain('"Partners"');
     // It can't be undone: the name must be typed, as for its webhook secret.
     expect(confirm.confirmationText).toBe("Partners");
-    confirm.onConfirm();
+    act(() => confirm.onConfirm());
     expect(state.remove).toHaveBeenCalledWith({ orgName: "acme", portalHandle: "partners" });
+  });
+
+  it("keeps a portal's delete off until it leaves the list, and on again if the deletion fails", async () => {
+    state.portals = [portal("partners", "Partners")];
+    const deletion = deferred();
+    state.remove.mockReturnValueOnce(deletion.promise);
+    renderList();
+    fireEvent.click(screen.getByRole("button", { name: "Delete Partners" }));
+    act(() => state.addConfirmation.mock.calls[0][0].onConfirm());
+    expect(screen.getByRole("button", { name: "Delete Partners" })).toBeDisabled();
+    await act(async () => deletion.reject(new Error("refused")));
+    expect(screen.getByRole("button", { name: "Delete Partners" })).toBeEnabled();
+  });
+
+  it("turns each failed delete back on, when two run at once", async () => {
+    state.portals = [portal("partners", "Partners"), portal("eu", "Europe")];
+    const first = deferred();
+    const second = deferred();
+    state.remove.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    renderList();
+    fireEvent.click(screen.getByRole("button", { name: "Delete Partners" }));
+    act(() => state.addConfirmation.mock.calls[0][0].onConfirm());
+    fireEvent.click(screen.getByRole("button", { name: "Delete Europe" }));
+    act(() => state.addConfirmation.mock.calls[1][0].onConfirm());
+    await act(async () => {
+      first.reject(new Error("refused"));
+      second.reject(new Error("refused"));
+    });
+    expect(screen.getByRole("button", { name: "Delete Partners" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Delete Europe" })).toBeEnabled();
+  });
+
+  it("keeps a running delete off when its row comes back from another search", () => {
+    state.portals = [portal("partners", "Partners"), portal("eu", "Europe")];
+    state.remove.mockReturnValueOnce(new Promise(() => {}));
+    const view = renderList();
+    const rerender = () =>
+      view.rerender(
+        <MemoryRouter initialEntries={["/org/acme/api-portals"]}>
+          <Routes>
+            <Route path="/org/:orgId/api-portals" element={<APIPortalsList />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+    fireEvent.click(screen.getByRole("button", { name: "Delete Partners" }));
+    act(() => state.addConfirmation.mock.calls[0][0].onConfirm());
+    const all = state.portals;
+    state.portals = [portal("eu", "Europe")]; // another page or search without it
+    rerender();
+    state.portals = all;
+    rerender();
+    expect(screen.getByRole("button", { name: "Delete Partners" })).toBeDisabled();
+  });
+
+  it("keeps a deleted portal's row off until the list drops it, and a portal added again with its handle can be deleted", async () => {
+    state.portals = [portal("partners", "Partners")];
+    const view = renderList();
+    const rerender = () =>
+      view.rerender(
+        <MemoryRouter initialEntries={["/org/acme/api-portals"]}>
+          <Routes>
+            <Route path="/org/:orgId/api-portals" element={<APIPortalsList />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+    fireEvent.click(screen.getByRole("button", { name: "Delete Partners" }));
+    await act(async () => state.addConfirmation.mock.calls[0][0].onConfirm());
+    rerender(); // the request succeeded; the reloaded list isn't in yet
+    expect(screen.getByRole("button", { name: "Delete Partners" })).toBeDisabled();
+    state.portals = [];
+    rerender();
+    state.portals = [portal("partners", "Partners")];
+    rerender();
+    expect(screen.getByRole("button", { name: "Delete Partners" })).toBeEnabled();
   });
 
   it("says the search matched nothing after the last portal is deleted while searching", () => {
     state.portals = [portal("partners", "Partners")];
     const { rerender } = renderList();
-    fireEvent.change(screen.getByPlaceholderText("Search"), { target: { value: "part" } });
+    fireEvent.change(screen.getByPlaceholderText("Search AI Hubs"), { target: { value: "part" } });
     state.portals = [];
     rerender(
       <MemoryRouter initialEntries={["/org/acme/api-portals"]}>
@@ -269,6 +366,32 @@ describe("APIPortalsList", () => {
       "href",
       "/org/acme/api-portals/partners",
     );
+  });
+
+  it("opens each AI Hub in the browser, at its public URL or the default organization", () => {
+    state.portals = [
+      portal("partners", "Partners", { publicUrl: "https://dev.example.com/api-portal/acme" }),
+      portal("eu", "Europe"),
+    ];
+    state.canWrite = false;
+    renderList();
+    const open = screen.getByRole("link", { name: "Open Partners" });
+    expect(open).toHaveAttribute("href", "https://dev.example.com/api-portal/acme");
+    expect(open).toHaveAttribute("target", "_blank");
+    expect(screen.getByRole("link", { name: "Open Europe" })).toHaveAttribute(
+      "href",
+      "https://eu.example.com/api-portal/default",
+    );
+  });
+
+  it("pages through the AI Hubs from the server", () => {
+    state.portals = Array.from({ length: 7 }, (_, i) => portal(`hub-${i}`, `Hub ${i}`));
+    renderList();
+    expect(state.pages[state.pages.length - 1]).toEqual({ limit: 5, offset: 0 });
+    expect(screen.getByText("1–5 of 7")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+    expect(state.pages[state.pages.length - 1]).toEqual({ limit: 5, offset: 5 });
+    expect(screen.getByText("Hub 6")).toBeInTheDocument();
   });
 
   it("offers add and delete each by its own permission", () => {

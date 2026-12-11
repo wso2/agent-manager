@@ -85,20 +85,33 @@ type portalAPI struct {
 	stored  map[string]*Portal
 	secrets *fakeSecrets
 	check   error
+	listed  PortalListQuery // what the last listing asked the repository for
 }
 
 func newPortalAPI(t *testing.T) *portalAPI {
 	t.Helper()
 	a := &portalAPI{mux: http.NewServeMux(), stored: map[string]*Portal{}, secrets: newFakeSecrets()}
 	repo := &PortalRepositoryMock{
-		ListFunc: func(context.Context, string) ([]Portal, error) {
-			out := make([]Portal, 0, len(a.stored))
+		// Search and sort are SQL (repository_integration_test.go); this pages by handle.
+		ListFunc: func(_ context.Context, _ string, q PortalListQuery) ([]Portal, int64, error) {
+			a.listed = q
+			all := make([]Portal, 0, len(a.stored))
 			for _, h := range []string{"alpha", "beta", "partners"} {
 				if p, ok := a.stored[h]; ok {
-					out = append(out, *p)
+					all = append(all, *p)
 				}
 			}
-			return out, nil
+			start := min(q.Offset, len(all))
+			return all[start:min(start+q.Limit, len(all))], int64(len(all)), nil
+		},
+		GetByURLFunc: func(_ context.Context, _, url string) (*Portal, error) {
+			for _, p := range a.stored {
+				if p.URL == url {
+					cp := *p
+					return &cp, nil
+				}
+			}
+			return nil, gorm.ErrRecordNotFound
 		},
 		GetByHandleFunc: func(_ context.Context, _, handle string) (*Portal, error) {
 			p, ok := a.stored[handle]
@@ -195,11 +208,14 @@ func TestPortalRoutesCreateGetUpdateDelete(t *testing.T) {
 
 func TestPortalRoutesRefuseBadRequests(t *testing.T) {
 	a := newPortalAPI(t)
+	doc, err := json.Marshal(routePortalDoc("partners", "Partners", testPortalKey))
+	require.NoError(t, err)
 	cases := []struct {
 		name, method, path string
 		body               any
 	}{
 		{"not JSON", http.MethodPost, "/api-portals", "{"},
+		{"a second JSON value after the document", http.MethodPost, "/api-portals", string(doc) + " {}"},
 		{"wrong kind", http.MethodPost, "/api-portals", map[string]any{
 			"apiVersion": GroupVersion, "kind": "McpProxy", "metadata": map[string]any{"name": "x"},
 		}},
@@ -236,26 +252,12 @@ func TestPortalRoutesListPages(t *testing.T) {
 	assert.EqualValues(t, 2, decodeBody(t, w)["count"])
 }
 
-// The search matches the name, handle or URL, in any case, before the page is cut.
-func TestPortalRoutesListSearch(t *testing.T) {
+// The search, sort and page are handed to the repository as asked; bad values fall back to defaults there.
+func TestPortalRoutesListPassesSearchAndSort(t *testing.T) {
 	a := newPortalAPI(t)
-	require.Equal(t, http.StatusCreated, a.call(t, http.MethodPost, "/api-portals", routePortalDoc("alpha", "Partners Hub", testPortalKey)).Code)
-	require.Equal(t, http.StatusCreated, a.call(t, http.MethodPost, "/api-portals", routePortalDoc("beta", "Internal", testPortalKey)).Code)
-
-	names := func(path string) []string {
-		w := a.call(t, http.MethodGet, path, nil)
-		require.Equal(t, http.StatusOK, w.Code)
-		var got []string
-		for _, d := range decodeBody(t, w)["list"].([]any) {
-			got = append(got, d.(map[string]any)["metadata"].(map[string]any)["name"].(string))
-		}
-		return got
-	}
-	assert.Equal(t, []string{"alpha"}, names("/api-portals?query=PARTNERS"))
-	assert.Equal(t, []string{"beta"}, names("/api-portals?query=bet"))
-	assert.Equal(t, []string{"alpha", "beta"}, names("/api-portals?query=https"), "the URL matches too")
-	assert.Equal(t, []string{"alpha", "beta"}, names("/api-portals?query=%20"))
-	assert.Empty(t, names("/api-portals?query=nothing"))
+	w := a.call(t, http.MethodGet, "/api-portals?query=Partners&sortBy=name&sortOrder=asc&limit=5&offset=2", nil)
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, PortalListQuery{Search: "Partners", SortBy: "name", SortOrder: "asc", Limit: 5, Offset: 2}, a.listed)
 }
 
 func TestPortalRoutesCheckConnection(t *testing.T) {

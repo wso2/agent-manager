@@ -29,7 +29,7 @@
 /** The longest name, URL and description the service accepts (registry.go), in characters. */
 export const API_PORTAL_NAME_MAX_LENGTH = 255;
 export const API_PORTAL_URL_MAX_LENGTH = 500;
-export const API_PORTAL_DESCRIPTION_MAX_LENGTH = 1000;
+export const API_PORTAL_DESCRIPTION_MAX_LENGTH = 1023;
 
 /** A field's character counter shows once its value is this close to the limit. */
 export const nearLimit = (value: string, max: number) => value.length >= Math.floor(max * 0.9);
@@ -47,6 +47,13 @@ export function sharedKeyError(raw: string, required = true): string | undefined
   if (!SHARED_KEY_PATTERN.test(key)) return "A key is 64 hexadecimal characters (0-9, a-f)";
   return undefined;
 }
+
+/**
+ * Where people open the portal in a browser: its public URL, else the default
+ * organization under its URL.
+ */
+export const portalBrowserUrl = (p: { url: string; publicUrl?: string }) =>
+  p.publicUrl || `${p.url}/api-portal/default`;
 
 /** Stands for the address the portal reaches this control plane's internal server on. */
 export const AGENT_MANAGER_PLACEHOLDER = "<agent-manager-internal-url>";

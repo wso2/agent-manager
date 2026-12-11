@@ -124,10 +124,14 @@ export function useUpdateAPIPortal() {
     mutationFn: ({ params, body }) =>
       updateAPIPortal(params, documentFromPortalUpdate(params.portalHandle, body), getToken)
         .then(portalFromDocument),
-    onSuccess: () => {
+    onSuccess: (_, { params }) => {
       queryClient.invalidateQueries({ queryKey: ["api-portals"] });
       queryClient.invalidateQueries({ queryKey: ["api-portal"] });
-      queryClient.invalidateQueries({ queryKey: ["api-portal-connection"] });
+      // A check still running was made with the old URL or key: drop it and its answer,
+      // so the portal's page checks the new registration.
+      const connection = { queryKey: ["api-portal-connection", params] };
+      void queryClient.cancelQueries(connection);
+      queryClient.removeQueries(connection);
     },
   });
 }

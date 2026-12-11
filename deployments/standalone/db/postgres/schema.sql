@@ -951,7 +951,7 @@ CREATE TABLE mod_ai_hub_portals (
     org_id UUID NOT NULL,
     handle VARCHAR(40) NOT NULL,
     display_name VARCHAR(255) NOT NULL,
-    description VARCHAR(1000),
+    description VARCHAR(1023),
     url VARCHAR(500) NOT NULL,
     public_url VARCHAR(500),
     status VARCHAR(16) NOT NULL,
@@ -999,7 +999,7 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 );
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('core', '001_baseline', 'b78508db68a441eeeb278497fce5df6211516d8aa852256f805f0024ade6177b', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', '22235500434a9187e993b578d9213ba06e5322ba3b56c06aba376bb38e20b05b', CURRENT_TIMESTAMP);
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', 'b0eb10aff3180101b95a222b15e929337c19b8147ce7b22f5b0ecfc2c35f9054', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', '7f0d403111fb48247a1fd7502bc9772f421c6941d7029059a2ba01d27e3c6e8f', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', 'fb8e6b30574a217b56f01a675c2eb57408f8614ddefe4c2517a2492fa1deb649', CURRENT_TIMESTAMP);
 
 COMMIT;

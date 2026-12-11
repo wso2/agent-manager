@@ -43,7 +43,7 @@ import {
 
 const API_VERSION = "ai-control-plane.choreolabs.com/v1";
 
-/** An organization has at most 20 portals; one page of this size holds them all. */
+/** The page asked for when the caller names none: the largest the API serves. */
 const PORTAL_PAGE_LIMIT = 100;
 
 /** Turns an ApiPortal document into the flat shape the console works with. */
@@ -64,7 +64,11 @@ export function portalFromDocument(doc: APIPortalDocument): APIPortal {
 }
 
 export function portalListFromDocuments(list: APIPortalDocumentList): APIPortalListResponse {
-  return { portals: list.list.map(portalFromDocument), count: list.count };
+  return {
+    portals: list.list.map(portalFromDocument),
+    count: list.count,
+    total: list.pagination?.total ?? list.count,
+  };
 }
 
 /** The document that registers a portal; metadata.name is its handle. */
@@ -99,7 +103,13 @@ export async function listAPIPortals(
   const token = getToken ? await getToken() : undefined;
   const query = params.query?.trim();
   const res = await httpGET(`${SERVICE_BASE}/api-portals`, {
-    searchParams: { limit: String(PORTAL_PAGE_LIMIT), ...(query ? { query } : {}) },
+    searchParams: {
+      limit: String(params.limit ?? PORTAL_PAGE_LIMIT),
+      ...(params.offset ? { offset: String(params.offset) } : {}),
+      ...(query ? { query } : {}),
+      ...(params.sortBy ? { sortBy: params.sortBy } : {}),
+      ...(params.sortOrder ? { sortOrder: params.sortOrder } : {}),
+    },
     token,
   });
   if (!res.ok) throw await res.json();

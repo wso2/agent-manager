@@ -18,6 +18,7 @@ package aihub
 
 import (
 	"fmt"
+	"math"
 	"strings"
 
 	"github.com/google/uuid"
@@ -75,22 +76,19 @@ func toAPIPortalDocument(p *Portal) apiv1.ApiPortalDocument {
 	}
 }
 
-// toAPIPortalList renders one page of the organization's portals. list holds them all
-// (an organization has at most maxPortalsPerOrg); limit and offset are already bounded.
-func toAPIPortalList(list []Portal, limit, offset int) apiv1.ApiPortalListResponse {
-	total := len(list)
-	start := min(offset, total)
-	end := min(start+limit, total)
-	docs := make([]apiv1.ApiPortalDocument, 0, end-start)
-	for i := start; i < end; i++ {
-		docs = append(docs, toAPIPortalDocument(&list[i]))
+// toAPIPortalList renders one page of the organization's portals, of total matching;
+// limit and offset are already bounded.
+func toAPIPortalList(page []Portal, total, limit, offset int) apiv1.ApiPortalListResponse {
+	docs := make([]apiv1.ApiPortalDocument, 0, len(page))
+	for i := range page {
+		docs = append(docs, toAPIPortalDocument(&page[i]))
 	}
-	//nolint:gosec // bounded by maxPortalsPerOrg and maxListLimit
-	count, l, o, t := int32(len(docs)), int32(limit), int32(offset), int32(total)
+	//nolint:gosec // limit and offset are bounded by the handler; total is a row count
+	count, l, o, t := int32(len(docs)), int32(limit), int32(offset), int32(min(total, math.MaxInt32))
 	return apiv1.ApiPortalListResponse{
 		Count:      count,
 		List:       docs,
-		Pagination: &apiv1.Pagination{Limit: &l, Offset: &o, Total: &t},
+		Pagination: apiv1.Pagination{Limit: &l, Offset: &o, Total: &t},
 	}
 }
 

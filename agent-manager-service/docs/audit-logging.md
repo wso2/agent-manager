@@ -340,6 +340,7 @@ The operations below emit a record describing what actually changed, not just th
 | Agent lifecycle | `agent:delete`, `project:delete` | Fail-closed |
 | Event destinations | `event-destination:create` / `:update` / `:delete` / `:rotate-secret` | Fail-closed |
 | Developer portal webhook secrets | `ai_hub:webhook_secret:create` / `:rotate` / `:delete`, `ai_hub:webhook_secret:version_delete` | Fail-closed |
+| AI Hubs (API portals) | `ai_hub:api_portal:create` / `:update` / `:delete` (each holds or removes a Portal Access Key) | Fail-closed |
 | Event subscriptions | `event-subscription:create` / `:update` / `:delete` (organization, project and agent scope) | Fail-closed |
 | Gateways | `ai_gateway:gateway:delete`, `ai_gateway:gateway:set_identity_provider`, `ai_gateway:gateway:remove_identity_provider` | Fail-closed |
 | Gateways | `ai_gateway:gateway:create` / `:update` | Fail-open |

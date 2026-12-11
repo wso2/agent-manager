@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -48,7 +49,10 @@ type PortalRepository interface {
 	Create(ctx context.Context, p *Portal, also TxStep) error
 	// GetByHandle returns gorm.ErrRecordNotFound when the organization has no such portal.
 	GetByHandle(ctx context.Context, orgID, handle string) (*Portal, error)
-	List(ctx context.Context, orgID string) ([]Portal, error)
+	// List returns one page of the organization's portals that match q, and how many match in all.
+	List(ctx context.Context, orgID string, q PortalListQuery) ([]Portal, int64, error)
+	// GetByURL returns gorm.ErrRecordNotFound when no portal of the organization has that URL.
+	GetByURL(ctx context.Context, orgID, url string) (*Portal, error)
 	// Update saves p if it was not changed since it was read at readAt: otherwise
 	// httpx.ErrConflict, or gorm.ErrRecordNotFound when it is gone; ErrPortalURLTaken
 	// when another registration has the new URL. It sets p.UpdatedAt. also runs in the same transaction, after the row is saved.
@@ -117,12 +121,59 @@ func (r *portalRepository) GetByHandle(ctx context.Context, orgID, handle string
 	return &p, nil
 }
 
-func (r *portalRepository) List(ctx context.Context, orgID string) ([]Portal, error) {
+// PortalListQuery is one page of a portal listing, as the API Control Plane's portal list takes it:
+// a case-insensitive search on the name and handle, sorted by name or creation time (newest first
+// by default), ties broken by handle. Limit and Offset are already bounded.
+type PortalListQuery struct {
+	Search    string
+	SortBy    string // "name" or "createdAt"; anything else sorts by creation time
+	SortOrder string // "asc"; anything else is descending
+	Limit     int
+	Offset    int
+}
+
+// portalSortColumns maps the sort tokens to columns; only these values reach ORDER BY.
+var portalSortColumns = map[string]string{"name": "display_name", "createdAt": "created_at"}
+
+func (q PortalListQuery) orderBy() string {
+	col, ok := portalSortColumns[q.SortBy]
+	if !ok {
+		col = "created_at"
+	}
+	dir := "DESC"
+	if strings.EqualFold(q.SortOrder, "asc") {
+		dir = "ASC"
+	}
+	return col + " " + dir + ", handle ASC"
+}
+
+func (r *portalRepository) List(ctx context.Context, orgID string, q PortalListQuery) ([]Portal, int64, error) {
+	matching := func() *gorm.DB {
+		db := r.db.WithContext(ctx).Model(&Portal{}).Where("org_id = ?", orgID)
+		if s := strings.TrimSpace(q.Search); s != "" {
+			// LIKE wildcards in the search match themselves.
+			like := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(strings.ToLower(s)) + "%"
+			db = db.Where(`(LOWER(display_name) LIKE ? ESCAPE '\' OR LOWER(handle) LIKE ? ESCAPE '\')`, like, like)
+		}
+		return db
+	}
+	var total int64
+	if err := matching().Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
 	out := []Portal{}
-	if err := r.db.WithContext(ctx).Where("org_id = ?", orgID).Order("handle ASC").Find(&out).Error; err != nil {
+	if err := matching().Order(q.orderBy()).Limit(q.Limit).Offset(q.Offset).Find(&out).Error; err != nil {
+		return nil, 0, err
+	}
+	return out, total, nil
+}
+
+func (r *portalRepository) GetByURL(ctx context.Context, orgID, url string) (*Portal, error) {
+	var p Portal
+	if err := r.db.WithContext(ctx).Where("org_id = ? AND url = ?", orgID, url).First(&p).Error; err != nil {
 		return nil, err
 	}
-	return out, nil
+	return &p, nil
 }
 
 func (r *portalRepository) Update(ctx context.Context, p *Portal, readAt time.Time, also TxStep) error {

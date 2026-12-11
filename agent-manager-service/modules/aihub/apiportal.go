@@ -114,15 +114,20 @@ func activatePublishing(rt modkit.Runtime, webhooks *webhookSecretService) error
 // even when its id matches the portal's handle.
 type portalWebhookSecrets struct{ secrets *webhookSecretService }
 
-// deletePortalSecrets removes those secrets with their versions. None is not an
-// error, and neither is one deleted meanwhile.
+// deletePortalSecrets removes those secrets with their versions, each by its id and
+// only while it still carries the portal's id. None is not an error, and neither is
+// one deleted meanwhile.
 func (w portalWebhookSecrets) deletePortalSecrets(ctx context.Context, orgID, portalID string) error {
+	if portalID == "" {
+		return nil // list("") is every secret of the org: never treat them as the portal's
+	}
 	owned, err := w.secrets.list(ctx, orgID, portalID)
 	if err != nil {
 		return err
 	}
 	for i := range owned {
-		if err := w.secrets.delete(ctx, orgID, owned[i].Handle); err != nil && !errors.Is(err, errWebhookSecretNotFound) {
+		err := w.secrets.deleteOwned(ctx, orgID, owned[i].ID, portalID)
+		if err != nil && !errors.Is(err, errWebhookSecretNotFound) {
 			return err
 		}
 	}
@@ -131,7 +136,7 @@ func (w portalWebhookSecrets) deletePortalSecrets(ctx context.Context, orgID, po
 
 // publishingManifestSettings document the publishing settings in the manifest.
 var publishingManifestSettings = []modkit.Setting{
-	{Key: SettingAllowPrivateAddresses, Default: "false", Description: "Let API portals resolve to private, loopback or link-local addresses (an on-premises portal on an internal network). Off, a portal URL must reach a public address."},
+	{Key: SettingAllowPrivateAddresses, Default: "false", Description: "Let API portals resolve to private or loopback addresses (an on-premises portal on an internal network); link-local (cloud metadata), unspecified, multicast and broadcast addresses stay refused. Off, a portal URL must reach a public address."},
 	{Key: SettingCACertPath, Default: "", Description: "A PEM bundle trusted besides the system roots when calling API portals (a portal with a certificate from a private CA)."},
 	{Key: SettingRequestTimeoutSeconds, Default: strconv.Itoa(int(defaultRequestTimeout / time.Second)), Description: "How long each call to an API portal may take, in seconds (1 to 300). A connection check, with its retries, stops after 60 seconds."},
 }

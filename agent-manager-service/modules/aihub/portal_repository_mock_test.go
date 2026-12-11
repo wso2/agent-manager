@@ -26,7 +26,10 @@ import (
 //			GetByHandleFunc: func(ctx context.Context, orgID string, handle string) (*Portal, error) {
 //				panic("mock out the GetByHandle method")
 //			},
-//			ListFunc: func(ctx context.Context, orgID string) ([]Portal, error) {
+//			GetByURLFunc: func(ctx context.Context, orgID string, url string) (*Portal, error) {
+//				panic("mock out the GetByURL method")
+//			},
+//			ListFunc: func(ctx context.Context, orgID string, q PortalListQuery) ([]Portal, int64, error) {
 //				panic("mock out the List method")
 //			},
 //			UpdateFunc: func(ctx context.Context, p *Portal, readAt time.Time, also TxStep) error {
@@ -51,8 +54,11 @@ type PortalRepositoryMock struct {
 	// GetByHandleFunc mocks the GetByHandle method.
 	GetByHandleFunc func(ctx context.Context, orgID string, handle string) (*Portal, error)
 
+	// GetByURLFunc mocks the GetByURL method.
+	GetByURLFunc func(ctx context.Context, orgID string, url string) (*Portal, error)
+
 	// ListFunc mocks the List method.
-	ListFunc func(ctx context.Context, orgID string) ([]Portal, error)
+	ListFunc func(ctx context.Context, orgID string, q PortalListQuery) ([]Portal, int64, error)
 
 	// UpdateFunc mocks the Update method.
 	UpdateFunc func(ctx context.Context, p *Portal, readAt time.Time, also TxStep) error
@@ -91,12 +97,23 @@ type PortalRepositoryMock struct {
 			// Handle is the handle argument value.
 			Handle string
 		}
+		// GetByURL holds details about calls to the GetByURL method.
+		GetByURL []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OrgID is the orgID argument value.
+			OrgID string
+			// URL is the url argument value.
+			URL string
+		}
 		// List holds details about calls to the List method.
 		List []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
 			// OrgID is the orgID argument value.
 			OrgID string
+			// Q is the q argument value.
+			Q PortalListQuery
 		}
 		// Update holds details about calls to the Update method.
 		Update []struct {
@@ -124,6 +141,7 @@ type PortalRepositoryMock struct {
 	lockCreate       sync.RWMutex
 	lockDelete       sync.RWMutex
 	lockGetByHandle  sync.RWMutex
+	lockGetByURL     sync.RWMutex
 	lockList         sync.RWMutex
 	lockUpdate       sync.RWMutex
 	lockUpdateStatus sync.RWMutex
@@ -253,22 +271,64 @@ func (mock *PortalRepositoryMock) GetByHandleCalls() []struct {
 	return calls
 }
 
+// GetByURL calls GetByURLFunc.
+func (mock *PortalRepositoryMock) GetByURL(ctx context.Context, orgID string, url string) (*Portal, error) {
+	if mock.GetByURLFunc == nil {
+		panic("PortalRepositoryMock.GetByURLFunc: method is nil but PortalRepository.GetByURL was just called")
+	}
+	callInfo := struct {
+		Ctx   context.Context
+		OrgID string
+		URL   string
+	}{
+		Ctx:   ctx,
+		OrgID: orgID,
+		URL:   url,
+	}
+	mock.lockGetByURL.Lock()
+	mock.calls.GetByURL = append(mock.calls.GetByURL, callInfo)
+	mock.lockGetByURL.Unlock()
+	return mock.GetByURLFunc(ctx, orgID, url)
+}
+
+// GetByURLCalls gets all the calls that were made to GetByURL.
+// Check the length with:
+//
+//	len(mockedPortalRepository.GetByURLCalls())
+func (mock *PortalRepositoryMock) GetByURLCalls() []struct {
+	Ctx   context.Context
+	OrgID string
+	URL   string
+} {
+	var calls []struct {
+		Ctx   context.Context
+		OrgID string
+		URL   string
+	}
+	mock.lockGetByURL.RLock()
+	calls = mock.calls.GetByURL
+	mock.lockGetByURL.RUnlock()
+	return calls
+}
+
 // List calls ListFunc.
-func (mock *PortalRepositoryMock) List(ctx context.Context, orgID string) ([]Portal, error) {
+func (mock *PortalRepositoryMock) List(ctx context.Context, orgID string, q PortalListQuery) ([]Portal, int64, error) {
 	if mock.ListFunc == nil {
 		panic("PortalRepositoryMock.ListFunc: method is nil but PortalRepository.List was just called")
 	}
 	callInfo := struct {
 		Ctx   context.Context
 		OrgID string
+		Q     PortalListQuery
 	}{
 		Ctx:   ctx,
 		OrgID: orgID,
+		Q:     q,
 	}
 	mock.lockList.Lock()
 	mock.calls.List = append(mock.calls.List, callInfo)
 	mock.lockList.Unlock()
-	return mock.ListFunc(ctx, orgID)
+	return mock.ListFunc(ctx, orgID, q)
 }
 
 // ListCalls gets all the calls that were made to List.
@@ -278,10 +338,12 @@ func (mock *PortalRepositoryMock) List(ctx context.Context, orgID string) ([]Por
 func (mock *PortalRepositoryMock) ListCalls() []struct {
 	Ctx   context.Context
 	OrgID string
+	Q     PortalListQuery
 } {
 	var calls []struct {
 		Ctx   context.Context
 		OrgID string
+		Q     PortalListQuery
 	}
 	mock.lockList.RLock()
 	calls = mock.calls.List

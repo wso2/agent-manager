@@ -44,6 +44,7 @@ import { useFeatureAccess } from "@agent-management-platform/feature-management"
 import { absoluteRouteMap, type APIPortal } from "@agent-management-platform/types";
 import { ConnectPortalCard } from "./subComponents/ConnectPortalCard";
 import { ConnectionStatus, useConnectionStatus } from "./subComponents/ConnectionStatus";
+import { portalBrowserUrl } from "./apiPortalSetup";
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -160,7 +161,7 @@ export function APIPortalDetail() {
                 <Field label="Portal URL">{portal.url}</Field>
               </Grid>
               <Grid size={{ xs: 12, md: 6 }}>
-                <Field label="Public URL">{portal.publicUrl || `${portal.url}/api-portal/default`}</Field>
+                <Field label="Public URL">{portalBrowserUrl(portal)}</Field>
               </Grid>
             </Grid>
           </CardContent>

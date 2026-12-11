@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -29,6 +30,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aihub/portalclient"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
@@ -38,7 +40,16 @@ const testPortalOU = "0190a000-0000-7000-8000-000000000001"
 var testPortalKey = strings.Repeat("a1b2c3d4", 8)
 
 func newTestRegistry(repo *PortalRepositoryMock, secrets *fakeSecrets) *registryService {
-	return NewRegistryService(repo, secrets, true, discardLogger()).(*registryService)
+	svc := NewRegistryService(repo, secrets, true, discardLogger()).(*registryService)
+	// No DNS in unit tests: a host name resolves to a private address; an IP literal is
+	// still checked as given.
+	svc.resolvePrivate = func(ctx context.Context, host string) ([]netip.Addr, error) {
+		if _, err := netip.ParseAddr(host); err == nil {
+			return portalclient.ResolvePrivateAllowed(ctx, host)
+		}
+		return []netip.Addr{netip.MustParseAddr("10.0.0.10")}, nil
+	}
+	return svc
 }
 
 func validPortalInput() PortalInput {
@@ -66,7 +77,7 @@ func storedPortal(t *testing.T, secrets *fakeSecrets, status string) *Portal {
 func TestAPIPortalService_Create(t *testing.T) {
 	var created *Portal
 	repo := &PortalRepositoryMock{
-		ListFunc: func(context.Context, string) ([]Portal, error) { return []Portal{}, nil },
+		GetByURLFunc: func(context.Context, string, string) (*Portal, error) { return nil, gorm.ErrRecordNotFound },
 		CreateFunc: func(_ context.Context, p *Portal, also TxStep) error {
 			created = p
 			return also(nil)
@@ -98,8 +109,8 @@ func TestAPIPortalService_Create(t *testing.T) {
 // the console do: a description in a non-Latin script fits by its characters.
 func TestAPIPortalService_LimitsCountCharacters(t *testing.T) {
 	repo := &PortalRepositoryMock{
-		ListFunc:   func(context.Context, string) ([]Portal, error) { return []Portal{}, nil },
-		CreateFunc: func(_ context.Context, _ *Portal, also TxStep) error { return also(nil) },
+		GetByURLFunc: func(context.Context, string, string) (*Portal, error) { return nil, gorm.ErrRecordNotFound },
+		CreateFunc:   func(_ context.Context, _ *Portal, also TxStep) error { return also(nil) },
 	}
 	in := validPortalInput()
 	in.Name = strings.Repeat("න", maxPortalNameLength)
@@ -114,8 +125,8 @@ func TestAPIPortalService_LimitsCountCharacters(t *testing.T) {
 
 func TestAPIPortalService_CreateKeepsTheKeyAsTyped(t *testing.T) {
 	repo := &PortalRepositoryMock{
-		ListFunc:   func(context.Context, string) ([]Portal, error) { return []Portal{}, nil },
-		CreateFunc: func(_ context.Context, _ *Portal, also TxStep) error { return also(nil) },
+		GetByURLFunc: func(context.Context, string, string) (*Portal, error) { return nil, gorm.ErrRecordNotFound },
+		CreateFunc:   func(_ context.Context, _ *Portal, also TxStep) error { return also(nil) },
 	}
 	secrets := newFakeSecrets()
 	svc := newTestRegistry(repo, secrets)
@@ -127,6 +138,14 @@ func TestAPIPortalService_CreateKeepsTheKeyAsTyped(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "SharedKey "+strings.ToUpper(testPortalKey), target.Authorization,
 		"the portal hashes the key's text as is")
+
+	// Spaces around a pasted key are dropped, as the API Control Plane does.
+	in.Handle, in.URL, in.SharedKey = "partners-eu", "https://eu.example.com", " "+testPortalKey+"\n"
+	p, err = svc.Create(context.Background(), testPortalOU, in)
+	require.NoError(t, err)
+	target, err = svc.Target(context.Background(), p)
+	require.NoError(t, err)
+	assert.Equal(t, "SharedKey "+testPortalKey, target.Authorization)
 }
 
 func TestAPIPortalService_CreateRejectsInvalidInput(t *testing.T) {
@@ -135,6 +154,7 @@ func TestAPIPortalService_CreateRejectsInvalidInput(t *testing.T) {
 		"uppercase handle":       func(in *PortalInput) { in.Handle = "Partners" },
 		"short handle":           func(in *PortalInput) { in.Handle = "ab" },
 		"handle ends in hyphen":  func(in *PortalInput) { in.Handle = "partners-" },
+		"handle double hyphen":   func(in *PortalInput) { in.Handle = "partners--eu" },
 		"http url":               func(in *PortalInput) { in.URL = "http://portal.example.com" },
 		"url with credentials":   func(in *PortalInput) { in.URL = "https://user:pw@portal.example.com" },
 		"url with query":         func(in *PortalInput) { in.URL = "https://portal.example.com?x=1" },
@@ -145,7 +165,7 @@ func TestAPIPortalService_CreateRejectsInvalidInput(t *testing.T) {
 		"non-hex key":            func(in *PortalInput) { in.SharedKey = strings.Repeat("z", 64) },
 		"public url without org": func(in *PortalInput) { in.PublicURL = "https://portal.example.com" },
 		"public url no org name": func(in *PortalInput) { in.PublicURL = "https://portal.example.com/api-portal/" },
-		"long description":       func(in *PortalInput) { in.Description = strings.Repeat("d", 1001) },
+		"long description":       func(in *PortalInput) { in.Description = strings.Repeat("d", 1024) },
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -169,10 +189,20 @@ func TestAPIPortalService_CreateRefusesPrivateAddressUnlessAllowed(t *testing.T)
 	assert.ErrorIs(t, err, httpx.ErrInvalidInput)
 }
 
+// With private addresses allowed, a portal may be on a private network, but never at the cloud
+// metadata endpoint: that is refused when the portal is saved, not only when it is called.
+func TestAPIPortalService_CreateRefusesMetadataEvenWithPrivateAllowed(t *testing.T) {
+	svc := NewRegistryService(&PortalRepositoryMock{}, newFakeSecrets(), true, discardLogger())
+	in := validPortalInput()
+	in.URL = "https://169.254.169.254"
+	_, err := svc.Create(context.Background(), testPortalOU, in)
+	assert.ErrorIs(t, err, httpx.ErrInvalidInput)
+}
+
 func TestAPIPortalService_CreateHandleTaken(t *testing.T) {
 	repo := &PortalRepositoryMock{
-		ListFunc:   func(context.Context, string) ([]Portal, error) { return []Portal{}, nil },
-		CreateFunc: func(context.Context, *Portal, TxStep) error { return ErrPortalHandleTaken },
+		GetByURLFunc: func(context.Context, string, string) (*Portal, error) { return nil, gorm.ErrRecordNotFound },
+		CreateFunc:   func(context.Context, *Portal, TxStep) error { return ErrPortalHandleTaken },
 	}
 	_, err := newTestRegistry(repo, newFakeSecrets()).Create(context.Background(), testPortalOU, validPortalInput())
 	assert.ErrorIs(t, err, ErrPortalHandleTaken)
@@ -181,7 +211,12 @@ func TestAPIPortalService_CreateHandleTaken(t *testing.T) {
 func TestAPIPortalService_CreateRefusesAPortalTheOrgHasAlready(t *testing.T) {
 	existing := Portal{Handle: "partners-old", URL: "https://partners.example.internal:9545"}
 	repo := &PortalRepositoryMock{
-		ListFunc:   func(context.Context, string) ([]Portal, error) { return []Portal{existing}, nil },
+		GetByURLFunc: func(_ context.Context, _, url string) (*Portal, error) {
+			if url == existing.URL {
+				return &existing, nil
+			}
+			return nil, gorm.ErrRecordNotFound
+		},
 		CreateFunc: func(context.Context, *Portal, TxStep) error { t.Fatal("nothing is stored"); return nil },
 	}
 	svc := newTestRegistry(repo, newFakeSecrets())
@@ -207,7 +242,14 @@ func TestAPIPortalService_UpdateRefusesAnotherRegistrationsURL(t *testing.T) {
 			cp := *stored
 			return &cp, nil
 		},
-		ListFunc:   func(context.Context, string) ([]Portal, error) { return []Portal{*stored, other}, nil },
+		GetByURLFunc: func(_ context.Context, _, url string) (*Portal, error) {
+			for _, p := range []Portal{*stored, other} {
+				if p.URL == url {
+					return &p, nil
+				}
+			}
+			return nil, gorm.ErrRecordNotFound
+		},
 		UpdateFunc: func(context.Context, *Portal, time.Time, TxStep) error { return nil },
 	}
 	svc := newTestRegistry(repo, secrets)
@@ -257,14 +299,13 @@ func TestValidatePublicURLKeepsTheOrganization(t *testing.T) {
 	assert.Nil(t, none, "empty means none")
 }
 
-func TestAPIPortalService_CreateRefusesOverLimit(t *testing.T) {
-	repo := &PortalRepositoryMock{
-		ListFunc: func(context.Context, string) ([]Portal, error) {
-			return make([]Portal, maxPortalsPerOrg), nil
-		},
-	}
-	_, err := newTestRegistry(repo, newFakeSecrets()).Create(context.Background(), testPortalOU, validPortalInput())
-	assert.ErrorIs(t, err, httpx.ErrInvalidInput)
+// A URL within the limit as typed can outgrow its column once escaped: that is a validation error, not a 500.
+func TestPortalURLsAreLimitedOnceEscaped(t *testing.T) {
+	org := strings.Repeat("é", 120) // 240 bytes typed, 720 once escaped
+	_, err := validatePublicURL("https://portal.example.com/api-portal/" + org)
+	require.ErrorIs(t, err, httpx.ErrInvalidInput)
+	_, err = parsePortalURL("https://portal.example.com/"+org, "spec.url", false)
+	require.ErrorIs(t, err, httpx.ErrInvalidInput)
 }
 
 func TestAPIPortalService_Get(t *testing.T) {

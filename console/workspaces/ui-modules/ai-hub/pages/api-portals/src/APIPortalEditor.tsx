@@ -47,7 +47,7 @@ import {
 } from "./apiPortalSetup";
 
 /** Limits and patterns shared with the service (APIPortalCreateRequest). */
-const HANDLE_PATTERN = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
+const HANDLE_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 /** A public URL names the portal organization: /api-portal/<org>, maybe a page under it. */
 const ORG_PATH_PATTERN = /\/api-portal\/[^/]+(\/|$)/;
 
@@ -197,7 +197,7 @@ export function APIPortalEditor() {
     if (!editing) {
       const h = values.handle.trim();
       if (h.length < 3 || h.length > 40 || !HANDLE_PATTERN.test(h)) {
-        e.handle = "3 to 40 lowercase letters, digits or hyphens; start and end with a letter or digit";
+        e.handle = "3 to 40 lowercase letters, digits or single hyphens; start and end with a letter or digit";
       }
     }
     e.url = urlError(values.url, false, true);

@@ -86,8 +86,10 @@ describe("API portal documents", () => {
       createdAt: "2026-11-26T10:00:00Z",
       updatedAt: "2026-11-26T11:00:00Z",
     });
-    expect(portalListFromDocuments({ count: 1, list: [doc] })).toMatchObject({
+    const page = { count: 1, list: [doc], pagination: { total: 7, limit: 1, offset: 0 } };
+    expect(portalListFromDocuments(page)).toMatchObject({
       count: 1,
+      total: 7,
       portals: [{ handle: "partners" }],
     });
   });
@@ -137,6 +139,12 @@ describe("API portal documents", () => {
     await listAPIPortals({ orgName: "acme", query: "  " });
     expect(http.httpGET).toHaveBeenLastCalledWith(`${SERVICE_BASE}/api-portals`, {
       searchParams: { limit: "100" },
+      token: undefined,
+    });
+    // A page and an order go to the server as asked.
+    await listAPIPortals({ orgName: "acme", limit: 10, offset: 20, sortBy: "name", sortOrder: "asc" });
+    expect(http.httpGET).toHaveBeenLastCalledWith(`${SERVICE_BASE}/api-portals`, {
+      searchParams: { limit: "10", offset: "20", sortBy: "name", sortOrder: "asc" },
       token: undefined,
     });
 

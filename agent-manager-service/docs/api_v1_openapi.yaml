@@ -9114,9 +9114,23 @@ paths:
       parameters:
         - name: query
           in: query
-          description: Case-insensitive match on the portal's name, handle or URL.
+          description: Case-insensitive match on the portal's name or handle.
           schema:
             type: string
+        - name: sortBy
+          in: query
+          description: What to sort by; anything else sorts by creation time. Ties are broken by handle.
+          schema:
+            type: string
+            enum: [name, createdAt]
+            default: createdAt
+        - name: sortOrder
+          in: query
+          description: Sort direction; anything else is descending.
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
         - name: limit
           in: query
           description: Maximum number of results to return
@@ -9207,6 +9221,9 @@ paths:
         description: API portal handle
         schema:
           type: string
+          minLength: 3
+          maxLength: 40
+          pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
     get:
       x-amp-module: ai-hub
       tags:
@@ -9339,6 +9356,9 @@ paths:
         description: API portal handle
         schema:
           type: string
+          minLength: 3
+          maxLength: 40
+          pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
     post:
       x-amp-module: ai-hub
       tags:
@@ -14724,7 +14744,7 @@ components:
           description: Display name.
         description:
           type: string
-          maxLength: 1000
+          maxLength: 1023
         url:
           type: string
           maxLength: 500
@@ -14774,7 +14794,7 @@ components:
           description: When the portal registration last changed.
     ApiPortalListResponse:
       type: object
-      required: [count, list]
+      required: [count, list, pagination]
       properties:
         count:
           type: integer

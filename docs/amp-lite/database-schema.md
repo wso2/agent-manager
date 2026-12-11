@@ -595,7 +595,7 @@ Unique (org_id, handle) and (org_id, id). Index (org_id, reference_id).
 | org_id | ID | no | The organization's id (no foreign key) |
 | handle | short text (40) | no | The portal's name in the API. Unique per organization |
 | display_name | short text (255) | no | |
-| description | short text (1000) | yes | |
+| description | short text (1023) | yes | |
 | url | short text (500) | no | Where the control plane calls the portal (stored canonical). Unique per organization |
 | public_url | short text (500) | yes | The portal organization's URL as people open it, e.g. `https://portal.example.com/api-portal/acme` ("View in portal" links); none means `<url>/api-portal/default` |
 | status | short text (16) | no | `pending`, `active` or `failed` |

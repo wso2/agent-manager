@@ -74,6 +74,12 @@ func (a *APIPortalsAPIService) CheckAPIPortalConnectionExecute(r ApiCheckAPIPort
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
 	localVarFormParams := url.Values{}
+	if strlen(r.portalHandle) < 3 {
+		return localVarReturnValue, nil, reportError("portalHandle must have at least 3 elements")
+	}
+	if strlen(r.portalHandle) > 40 {
+		return localVarReturnValue, nil, reportError("portalHandle must have less than 40 elements")
+	}
 
 	// to determine the Content-Type header
 	localVarHTTPContentTypes := []string{}
@@ -391,6 +397,12 @@ func (a *APIPortalsAPIService) DeleteAPIPortalExecute(r ApiDeleteAPIPortalReques
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
 	localVarFormParams := url.Values{}
+	if strlen(r.portalHandle) < 3 {
+		return nil, reportError("portalHandle must have at least 3 elements")
+	}
+	if strlen(r.portalHandle) > 40 {
+		return nil, reportError("portalHandle must have less than 40 elements")
+	}
 
 	// to determine the Content-Type header
 	localVarHTTPContentTypes := []string{}
@@ -538,6 +550,12 @@ func (a *APIPortalsAPIService) GetAPIPortalExecute(r ApiGetAPIPortalRequest) (*A
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
 	localVarFormParams := url.Values{}
+	if strlen(r.portalHandle) < 3 {
+		return localVarReturnValue, nil, reportError("portalHandle must have at least 3 elements")
+	}
+	if strlen(r.portalHandle) > 40 {
+		return localVarReturnValue, nil, reportError("portalHandle must have less than 40 elements")
+	}
 
 	// to determine the Content-Type header
 	localVarHTTPContentTypes := []string{}
@@ -629,13 +647,27 @@ type ApiListAPIPortalsRequest struct {
 	ctx        context.Context
 	ApiService *APIPortalsAPIService
 	query      *string
+	sortBy     *string
+	sortOrder  *string
 	limit      *int32
 	offset     *int32
 }
 
-// Case-insensitive match on the portal&#39;s name, handle or URL.
+// Case-insensitive match on the portal&#39;s name or handle.
 func (r ApiListAPIPortalsRequest) Query(query string) ApiListAPIPortalsRequest {
 	r.query = &query
+	return r
+}
+
+// What to sort by; anything else sorts by creation time. Ties are broken by handle.
+func (r ApiListAPIPortalsRequest) SortBy(sortBy string) ApiListAPIPortalsRequest {
+	r.sortBy = &sortBy
+	return r
+}
+
+// Sort direction; anything else is descending.
+func (r ApiListAPIPortalsRequest) SortOrder(sortOrder string) ApiListAPIPortalsRequest {
+	r.sortOrder = &sortOrder
 	return r
 }
 
@@ -696,6 +728,12 @@ func (a *APIPortalsAPIService) ListAPIPortalsExecute(r ApiListAPIPortalsRequest)
 
 	if r.query != nil {
 		parameterAddToHeaderOrQuery(localVarQueryParams, "query", r.query, "")
+	}
+	if r.sortBy != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "sortBy", r.sortBy, "")
+	}
+	if r.sortOrder != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "sortOrder", r.sortOrder, "")
 	}
 	if r.limit != nil {
 		parameterAddToHeaderOrQuery(localVarQueryParams, "limit", r.limit, "")
@@ -835,6 +873,12 @@ func (a *APIPortalsAPIService) UpdateAPIPortalExecute(r ApiUpdateAPIPortalReques
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
 	localVarFormParams := url.Values{}
+	if strlen(r.portalHandle) < 3 {
+		return localVarReturnValue, nil, reportError("portalHandle must have at least 3 elements")
+	}
+	if strlen(r.portalHandle) > 40 {
+		return localVarReturnValue, nil, reportError("portalHandle must have less than 40 elements")
+	}
 	if r.apiPortalDocument == nil {
 		return localVarReturnValue, nil, reportError("apiPortalDocument is required and must be specified")
 	}

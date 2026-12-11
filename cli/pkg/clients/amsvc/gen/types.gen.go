@@ -1457,6 +1457,42 @@ func (e UpstreamAuthType) Valid() bool {
 	}
 }
 
+// Defines values for ListAPIPortalsParamsSortBy.
+const (
+	CreatedAt ListAPIPortalsParamsSortBy = "createdAt"
+	Name      ListAPIPortalsParamsSortBy = "name"
+)
+
+// Valid indicates whether the value is a known member of the ListAPIPortalsParamsSortBy enum.
+func (e ListAPIPortalsParamsSortBy) Valid() bool {
+	switch e {
+	case CreatedAt:
+		return true
+	case Name:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListAPIPortalsParamsSortOrder.
+const (
+	Asc  ListAPIPortalsParamsSortOrder = "asc"
+	Desc ListAPIPortalsParamsSortOrder = "desc"
+)
+
+// Valid indicates whether the value is a known member of the ListAPIPortalsParamsSortOrder enum.
+func (e ListAPIPortalsParamsSortOrder) Valid() bool {
+	switch e {
+	case Asc:
+		return true
+	case Desc:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ListCatalogResourcesParamsKind.
 const (
 	ListCatalogResourcesParamsKindAgent       ListCatalogResourcesParamsKind = "agent"
@@ -2317,7 +2353,7 @@ type ApiPortalListResponse struct {
 	List  []ApiPortalDocument `json:"list"`
 
 	// Pagination Where this page sits in the collection.
-	Pagination *Pagination `json:"pagination,omitempty"`
+	Pagination Pagination `json:"pagination"`
 }
 
 // ApiPortalSpec What the caller sets. On create, displayName, url and sharedKey are
@@ -5638,8 +5674,14 @@ type GenerateAgentTokenParams struct {
 
 // ListAPIPortalsParams defines parameters for ListAPIPortals.
 type ListAPIPortalsParams struct {
-	// Query Case-insensitive match on the portal's name, handle or URL.
+	// Query Case-insensitive match on the portal's name or handle.
 	Query *string `form:"query,omitempty" json:"query,omitempty"`
+
+	// SortBy What to sort by; anything else sorts by creation time. Ties are broken by handle.
+	SortBy *ListAPIPortalsParamsSortBy `form:"sortBy,omitempty" json:"sortBy,omitempty"`
+
+	// SortOrder Sort direction; anything else is descending.
+	SortOrder *ListAPIPortalsParamsSortOrder `form:"sortOrder,omitempty" json:"sortOrder,omitempty"`
 
 	// Limit Maximum number of results to return
 	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
@@ -5647,6 +5689,12 @@ type ListAPIPortalsParams struct {
 	// Offset Number of results to skip
 	Offset *int32 `form:"offset,omitempty" json:"offset,omitempty"`
 }
+
+// ListAPIPortalsParamsSortBy defines parameters for ListAPIPortals.
+type ListAPIPortalsParamsSortBy string
+
+// ListAPIPortalsParamsSortOrder defines parameters for ListAPIPortals.
+type ListAPIPortalsParamsSortOrder string
 
 // ListCatalogResourcesParams defines parameters for ListCatalogResources.
 type ListCatalogResourcesParams struct {

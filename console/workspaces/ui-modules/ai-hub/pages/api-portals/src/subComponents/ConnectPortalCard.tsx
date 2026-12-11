@@ -44,7 +44,9 @@ export function ConnectPortalCard({
               Lets the portal send subscription plan and subscription changes here.
             </Typography>
           </Box>
+          {/* Keyed so another portal's page starts clean: no issued secret carries over. */}
           <PortalEvents
+            key={`${orgId}/${portalId}`}
             orgId={orgId}
             portalId={portalId}
             portalHandle={portalHandle}

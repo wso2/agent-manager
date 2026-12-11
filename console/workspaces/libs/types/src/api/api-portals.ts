@@ -119,6 +119,8 @@ export interface WebhookSecretCreateRequest {
 export interface APIPortalListResponse {
   portals: APIPortal[];
   count: number;
+  /** How many portals match in all, across pages. */
+  total: number;
 }
 
 /** What the caller sets on an ApiPortal document. On update, a field left out keeps its value. */
@@ -146,12 +148,18 @@ export interface APIPortalDocument {
 export interface APIPortalDocumentList {
   count: number;
   list: APIPortalDocument[];
-  pagination?: Partial<PaginationMeta>;
+  pagination: Partial<PaginationMeta>;
 }
 
 export type ListAPIPortalsPathParams = OrgPathParams & {
-  /** Case-insensitive match on the portal's name, handle or URL. */
+  /** Case-insensitive match on the portal's name or handle. */
   query?: string;
+  /** Page size (1 to 100) and how many to skip. */
+  limit?: number;
+  offset?: number;
+  /** Sorted by creation time, newest first, unless asked otherwise; ties by handle. */
+  sortBy?: "name" | "createdAt";
+  sortOrder?: "asc" | "desc";
 };
 export type APIPortalPathParams = OrgPathParams & { portalHandle: string };
 export type WebhookSecretPathParams = OrgPathParams & { secretId: string };

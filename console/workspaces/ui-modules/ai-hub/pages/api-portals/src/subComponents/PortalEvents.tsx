@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Alert,
   Button,
@@ -92,11 +92,16 @@ function Step({
 /** A value just issued, and the version it belongs to. */
 interface IssuedSecret {
   version: number;
+  /** The version's hash: a secret deleted and made again elsewhere starts at v1 too. */
+  hash?: string;
   value: string;
+  /** When it was issued: a list read after this is the one to trust. */
+  at: number;
 }
 
 /**
- * Portal events, as in the API Control Plane's portal setup: issue the portal's webhook
+ * Portal events, following the API Control Plane's proposed portal setup (api-platform #4338,
+ * not merged yet): issue the portal's webhook
  * secret here (the AI Hub's /webhook-secrets; id = the portal's handle, name = the
  * portal's name, referenceId = the portal's id), then add the webhook in the portal by
  * hand. The secret is found by the portal's id, so one made through /webhook-secrets for
@@ -121,6 +126,21 @@ export function PortalEvents({
   // The value lives in component state only: shown once, right after it is issued,
   // and gone when the page is left.
   const [issued, setIssued] = useState<IssuedSecret>();
+  // The issued version, as the server lists it. A list read before it was issued may lack it
+  // (the refresh the create or rotation starts replaces any read already running). One read
+  // after it that lacks it means the version, or the whole secret, was deleted elsewhere:
+  // drop the stale value, and with no secret left offer "Generate" again.
+  const live = Boolean(
+    issued &&
+      secretQuery.data?.versions.some(
+        (v) => v.version === issued.version && (!issued.hash || v.hash === issued.hash),
+      ),
+  );
+  const settled = secretQuery.isSuccess && !secretQuery.isFetching;
+  const readSinceIssued = Boolean(issued && secretQuery.dataUpdatedAt > issued.at);
+  useEffect(() => {
+    if (issued && !live && settled && readSinceIssued) setIssued(undefined);
+  }, [issued, live, settled, readSinceIssued]);
   // How the portal reaches this control plane. Not the gateways' address: a portal may
   // reach it differently, so without this setting the URL keeps a placeholder.
   const internalUrl = globalConfig?.portalControlPlaneUrl?.trim();
@@ -137,7 +157,16 @@ export function PortalEvents({
   const secretId = existing?.id ?? portalHandle;
   // The reply lists the versions newest first: the value is the first one's.
   const onIssued = (s: WebhookSecret) =>
-    setIssued(s.secret ? { version: s.versions[0]?.version ?? 0, value: s.secret } : undefined);
+    setIssued(
+      s.secret
+        ? {
+            version: s.versions[0]?.version ?? 0,
+            hash: s.versions[0]?.hash,
+            value: s.secret,
+            at: Date.now(),
+          }
+        : undefined,
+    );
   const confirmDelete = (version: number, masked: string) =>
     addConfirmation({
       analytics: { entity: "webhook-secret-version", action: "delete" },

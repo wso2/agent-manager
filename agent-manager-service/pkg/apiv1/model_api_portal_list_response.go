@@ -22,17 +22,18 @@ type ApiPortalListResponse struct {
 	// Number of items in this page.
 	Count      int32               `json:"count"`
 	List       []ApiPortalDocument `json:"list"`
-	Pagination *Pagination         `json:"pagination,omitempty"`
+	Pagination Pagination          `json:"pagination"`
 }
 
 // NewApiPortalListResponse instantiates a new ApiPortalListResponse object
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewApiPortalListResponse(count int32, list []ApiPortalDocument) *ApiPortalListResponse {
+func NewApiPortalListResponse(count int32, list []ApiPortalDocument, pagination Pagination) *ApiPortalListResponse {
 	this := ApiPortalListResponse{}
 	this.Count = count
 	this.List = list
+	this.Pagination = pagination
 	return &this
 }
 
@@ -92,36 +93,28 @@ func (o *ApiPortalListResponse) SetList(v []ApiPortalDocument) {
 	o.List = v
 }
 
-// GetPagination returns the Pagination field value if set, zero value otherwise.
+// GetPagination returns the Pagination field value
 func (o *ApiPortalListResponse) GetPagination() Pagination {
-	if o == nil || IsNil(o.Pagination) {
+	if o == nil {
 		var ret Pagination
 		return ret
 	}
-	return *o.Pagination
+
+	return o.Pagination
 }
 
-// GetPaginationOk returns a tuple with the Pagination field value if set, nil otherwise
+// GetPaginationOk returns a tuple with the Pagination field value
 // and a boolean to check if the value has been set.
 func (o *ApiPortalListResponse) GetPaginationOk() (*Pagination, bool) {
-	if o == nil || IsNil(o.Pagination) {
+	if o == nil {
 		return nil, false
 	}
-	return o.Pagination, true
+	return &o.Pagination, true
 }
 
-// HasPagination returns a boolean if a field has been set.
-func (o *ApiPortalListResponse) HasPagination() bool {
-	if o != nil && !IsNil(o.Pagination) {
-		return true
-	}
-
-	return false
-}
-
-// SetPagination gets a reference to the given Pagination and assigns it to the Pagination field.
+// SetPagination sets field value
 func (o *ApiPortalListResponse) SetPagination(v Pagination) {
-	o.Pagination = &v
+	o.Pagination = v
 }
 
 func (o ApiPortalListResponse) MarshalJSON() ([]byte, error) {
@@ -136,9 +129,7 @@ func (o ApiPortalListResponse) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	toSerialize["count"] = o.Count
 	toSerialize["list"] = o.List
-	if !IsNil(o.Pagination) {
-		toSerialize["pagination"] = o.Pagination
-	}
+	toSerialize["pagination"] = o.Pagination
 	return toSerialize, nil
 }
 

@@ -24,10 +24,11 @@ import {
   ListingTable,
   SearchBar,
   Stack,
+  TablePagination,
   Tooltip,
   Typography,
 } from "@wso2/oxygen-ui";
-import { Plus, Store, Trash2 } from "@wso2/oxygen-ui-icons-react";
+import { ExternalLink, Plus, Store, Trash2 } from "@wso2/oxygen-ui-icons-react";
 import { generatePath, Link, useNavigate, useParams } from "react-router-dom";
 import {
   formatRelativeTime,
@@ -39,8 +40,11 @@ import { useDeleteAPIPortal, useListAPIPortals } from "@agent-management-platfor
 import { useFeatureAccess } from "@agent-management-platform/feature-management";
 import { absoluteRouteMap, type APIPortal } from "@agent-management-platform/types";
 import { PageLayout } from "@agent-management-platform/views";
+import { portalBrowserUrl } from "./apiPortalSetup";
 
 const SEARCH_DEBOUNCE_MS = 300;
+/** AI Hubs per page, as on the subscription plans list. */
+const PAGE_SIZE_OPTIONS = [5, 10, 15, 20];
 
 /** The value, once it has stopped changing for `delay` ms. */
 function useDebouncedValue<T>(value: T, delay: number): T {
@@ -59,13 +63,49 @@ export function APIPortalsList() {
   const canCreate = useFeatureAccess("api_portal_create");
   const canDelete = useFeatureAccess("api_portal_delete");
   const [search, setSearch] = useState("");
-  // The server searches by name, handle and URL, as the subscription plans list does.
+  // The server searches by name and handle, and pages, as the API Control Plane's portal list does.
   const debouncedSearch = useDebouncedValue(search.trim(), SEARCH_DEBOUNCE_MS);
+  const [page, setPage] = useState(0);
+  const [rowsPerPage, setRowsPerPage] = useState(PAGE_SIZE_OPTIONS[0]);
   const { data, isLoading, error, isPlaceholderData } = useListAPIPortals({
     orgName: orgId,
     query: debouncedSearch || undefined,
+    limit: rowsPerPage,
+    offset: page * rowsPerPage,
   });
-  const { mutate: remove } = useDeleteAPIPortal();
+  const total = data?.total ?? 0;
+  const lastPage = Math.max(0, Math.ceil(total / rowsPerPage) - 1);
+  // A new search starts from the first page.
+  useEffect(() => setPage(0), [debouncedSearch]);
+  // A deletion or a search that shrinks the list can leave `page` past the end.
+  useEffect(() => {
+    if (!isPlaceholderData && page > lastPage) setPage(lastPage);
+  }, [page, lastPage, isPlaceholderData]);
+  const { mutateAsync: remove } = useDeleteAPIPortal();
+  // Portals being deleted: their delete button stays off until the row is gone from the
+  // reloaded list (not just until the request returns), so the same deletion isn't sent
+  // twice; a failed one is turned back on to retry.
+  // Portals whose delete is running ("pending") or has succeeded but may still be listed
+  // until the list reloads ("done"). Their delete stays off.
+  const [deleting, setDeleting] = useState<ReadonlyMap<string, "pending" | "done">>(new Map());
+  const markDeleting = (handle: string, state?: "pending" | "done") =>
+    setDeleting((current) => {
+      const next = new Map(current);
+      if (state) next.set(handle, state);
+      else next.delete(handle);
+      return next;
+    });
+  useEffect(() => {
+    // Forget finished deletes the reloaded list no longer has, so a portal added again with
+    // the same handle can be deleted. A running delete is kept even when its row is on
+    // another page or outside the search.
+    if (isPlaceholderData) return;
+    const listed = new Set((data?.portals ?? []).map((p) => p.handle));
+    setDeleting((current) => {
+      const kept = [...current].filter(([h, s]) => s === "pending" || listed.has(h));
+      return kept.length === current.size ? current : new Map(kept);
+    });
+  }, [data, isPlaceholderData, deleting]);
   const { addConfirmation } = useConfirmationDialog();
 
   const portals = data?.portals ?? [];
@@ -90,7 +130,15 @@ export function APIPortalsList() {
       confirmButtonText: "Delete",
       confirmButtonColor: "error",
       confirmButtonIcon: <Trash2 size={16} />,
-      onConfirm: () => remove({ orgName: orgId, portalHandle: p.handle }),
+      onConfirm: () => {
+        markDeleting(p.handle, "pending");
+        // Each delete settles on its own (per-call callbacks only fire for the latest call);
+        // the hook shows the failure.
+        remove({ orgName: orgId, portalHandle: p.handle }).then(
+          () => markDeleting(p.handle, "done"),
+          () => markDeleting(p.handle, undefined),
+        );
+      },
     });
 
   const addButton = canCreate ? (
@@ -121,7 +169,7 @@ export function APIPortalsList() {
         toolbar={
           <Box sx={{ width: { xs: "100%", md: 400 } }}>
             <SearchBar
-              placeholder="Search"
+              placeholder="Search AI Hubs"
               size="small"
               fullWidth
               value={search}
@@ -199,26 +247,55 @@ export function APIPortalsList() {
                   </Typography>
                 </ListingTable.Cell>
                 <ListingTable.Cell align="right" onClick={(e) => e.stopPropagation()}>
-                  {canDelete && (
-                    <Stack direction="row" spacing={0.5} justifyContent="flex-end">
+                  <Stack direction="row" spacing={0.5} justifyContent="flex-end">
+                    <Tooltip title="Open AI Hub">
+                      <IconButton
+                        size="small"
+                        aria-label={`Open ${p.name}`}
+                        component="a"
+                        href={portalBrowserUrl(p)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        <ExternalLink size={16} />
+                      </IconButton>
+                    </Tooltip>
+                    {canDelete && (
                       <Tooltip title="Delete">
                         <IconButton
                           size="small"
                           aria-label={`Delete ${p.name}`}
                           // Rows of the previous search stay on screen until the new ones load.
-                          disabled={isPlaceholderData}
+                          disabled={isPlaceholderData || deleting.has(p.handle)}
                           onClick={() => confirmDelete(p)}
                         >
                           <Trash2 size={16} />
                         </IconButton>
                       </Tooltip>
-                    </Stack>
-                  )}
+                    )}
+                  </Stack>
                 </ListingTable.Cell>
               </ListingTable.Row>
             ))}
           </ListingTable.Body>
         </ListingTable>
+        {total > PAGE_SIZE_OPTIONS[0] && (
+          <TablePagination
+            component="div"
+            count={total}
+            getItemAriaLabel={(type) => (type === "next" ? "Next page" : "Previous page")}
+            labelDisplayedRows={({ count, from, to }) => `${from}–${to} of ${count.toLocaleString()}`}
+            labelRowsPerPage="AI Hubs per page"
+            onPageChange={(_, next) => setPage(next)}
+            onRowsPerPageChange={(event) => {
+              setRowsPerPage(parseInt(event.target.value, 10));
+              setPage(0);
+            }}
+            page={Math.min(page, lastPage)}
+            rowsPerPage={rowsPerPage}
+            rowsPerPageOptions={PAGE_SIZE_OPTIONS}
+          />
+        )}
       </ResourceListShell>
     </PageLayout>
   );

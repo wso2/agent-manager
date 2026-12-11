@@ -146,8 +146,9 @@ type client struct {
 
 // New builds a Client. Requests go out over https only and never follow
 // redirects, so the shared key is only ever sent to the registered portal.
-// Unless private addresses are allowed, every connection is pinned to a
-// public address checked at dial time.
+// Every connection is pinned to an address checked at dial time: a public one,
+// or with private addresses allowed, any but link-local (cloud metadata),
+// unspecified, multicast and broadcast.
 func New(cfg Config) (Client, error) {
 	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12}
 	if cfg.CACertPath != "" {
@@ -168,6 +169,7 @@ func New(cfg Config) (Client, error) {
 	if cfg.AllowPrivateAddresses {
 		transport := http.DefaultTransport.(*http.Transport).Clone()
 		transport.Proxy = nil
+		transport.DialContext = newPrivateDialer(cfg.Timeout).DialContext
 		httpClient = &http.Client{Timeout: cfg.Timeout, Transport: transport}
 	} else {
 		httpClient = ssrf.NewClient(cfg.Timeout)
@@ -241,7 +243,9 @@ func (c *client) do(
 		resp, err := c.http.Do(req)
 		if err != nil {
 			lastErr = transportError(err)
-			if isTLSFailure(err) || errors.Is(err, ssrf.ErrInvalidURL) || ctx.Err() != nil {
+			// A refused address or a TLS failure fails the same way on a retry.
+			if isTLSFailure(err) || errors.Is(err, ssrf.ErrInvalidURL) || errors.Is(err, ErrAddressRefused) ||
+				ctx.Err() != nil {
 				return nil, lastErr
 			}
 			continue
