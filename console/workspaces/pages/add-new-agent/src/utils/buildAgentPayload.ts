@@ -248,6 +248,13 @@ export function buildMCPConfig(
   return configs.length > 0 ? configs : undefined;
 }
 
+// An A2A agent's base path is optional: empty keeps the gateway's /rpc and /rest,
+// so it is not sent.
+const a2aBasePath = (basePath?: string) => {
+  const trimmed = basePath?.trim() ?? "";
+  return trimmed === "" ? {} : { basePath: trimmed };
+};
+
 const subTypeByInterface = {
   CUSTOM: "custom-api",
   A2A: "a2a-agent",
@@ -354,7 +361,7 @@ export const buildAgentCreationPayload = (
               },
             }
             : data.interfaceType === "A2A"
-            ? { port: Number(data.port) }
+            ? { port: Number(data.port), ...a2aBasePath(data.basePath) }
             : {}),
         },
         ...(Object.keys(healthChecks).length > 0 ? { healthChecks } : {}),

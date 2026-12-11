@@ -25,6 +25,8 @@ import {
   formatBytes,
   getFileMountMaxFileBytes,
   utf8ByteLength,
+  A2A_BASE_PATH_MESSAGE,
+  isCanonicalA2ABasePath,
 } from '@agent-management-platform/types';
 import type { AuthenticationType } from '@agent-management-platform/shared-component';
 
@@ -309,6 +311,9 @@ export const createAgentSchema = z.object({
     return true;
   },
   { message: 'Base path is required when using custom interface', path: ['basePath'] }
+).refine(
+  (data) => data.interfaceType !== 'A2A' || isCanonicalA2ABasePath(data.basePath ?? ''),
+  { message: A2A_BASE_PATH_MESSAGE, path: ['basePath'] }
 ).refine(
   (data) => {
     if (data.interfaceType === 'CUSTOM' && !data.openApiPath) {

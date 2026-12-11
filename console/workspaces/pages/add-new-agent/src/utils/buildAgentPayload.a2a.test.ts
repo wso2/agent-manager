@@ -36,6 +36,18 @@ describe("buildAgentCreationPayload for an A2A agent", () => {
     expect(body.inputInterface).toEqual({ type: "HTTP", port: 9099 });
   });
 
+  // Both A2A bindings are published at the base path, so it travels with the port.
+  it("sends the base path when one is given", () => {
+    const { body } = buildAgentCreationPayload(a2aForm({ basePath: "/v1" }), params);
+    expect(body.inputInterface).toEqual({ type: "HTTP", port: 9099, basePath: "/v1" });
+  });
+
+  // An empty base path means the platform's /rpc and /rest, which the API reads as no base path.
+  it("sends no base path when it is empty", () => {
+    const { body } = buildAgentCreationPayload(a2aForm({ basePath: "  " }), params);
+    expect(body.inputInterface).toEqual({ type: "HTTP", port: 9099 });
+  });
+
   // The two-way ternary this replaces mapped anything that was not CUSTOM to
   // chat-api, so the other two interface types are pinned alongside.
   it("leaves the chat and custom interfaces as they were", () => {

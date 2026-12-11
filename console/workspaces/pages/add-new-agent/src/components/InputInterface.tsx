@@ -30,11 +30,33 @@ import type { CreateAgentFormValues } from "../form/schema";
 import {
   type InputInterfaceType,
   INPUT_LIMITS,
+  a2aTransportPaths,
   READINESS_CHECK_DEFAULTS,
   suggestedHealthCheckPath,
 } from "@agent-management-platform/types";
 import { HealthCheckFields } from "@agent-management-platform/shared-component";
 import { AgentTypeIcon, selectionGridSx, SelectionCard, TextInput, FormGridSpacer } from "@agent-management-platform/views";
+
+const A2A_BASE_PATH_HELP =
+  "Where your agent serves A2A. Leave empty for /rpc (JSON-RPC) and /rest (HTTP+JSON).";
+
+/** Where the gateway will publish the agent's bindings, followed by where its card is served. */
+const A2ATransportSummary = ({ basePath }: { basePath?: string }) => {
+  const { jsonrpc, httpJson } = a2aTransportPaths(basePath);
+  return (
+    <>
+      {jsonrpc === httpJson ? (
+        <>Both A2A transports at <strong>{jsonrpc}</strong>. </>
+      ) : (
+        <>
+          The gateway exposes JSON-RPC at <strong>{jsonrpc}</strong> and HTTP+JSON at{" "}
+          <strong>{httpJson}</strong>.{" "}
+        </>
+      )}
+      The agent&apos;s own card is served at the well-known path.
+    </>
+  );
+};
 
 interface InputInterfaceProps {
   formData: CreateAgentFormValues;
@@ -117,6 +139,9 @@ export const InputInterface = ({
             port: "" as unknown as number,
             basePath: "/",
           } : {}),
+          // "/" is the custom API default; for A2A it would publish both bindings at the
+          // root, so an A2A agent starts with no base path: /rpc and /rest.
+          ...(value === "A2A" ? { basePath: "" } : {}),
         };
         return newData;
       });
@@ -139,9 +164,8 @@ export const InputInterface = ({
             break;
           }
           case 'A2A': {
-            // An A2A agent declares a port like a custom API, but serves its own
-            // agent card at a well-known path — so it has no OpenAPI document and
-            // no base path to validate.
+            // An A2A agent declares a port like a custom API and serves its own
+            // agent card, so it has no OpenAPI document. Its base path is optional.
             const portError = validateField('port', currentData.port, currentData);
             setFieldError('port', portError);
 
@@ -258,9 +282,7 @@ export const InputInterface = ({
         <SelectionDetails open={formData.interfaceType === "A2A"} title="A2A configuration">
           <Form.Stack spacing={2}>
             <Alert severity="info">
-              The gateway exposes both A2A transports — JSON-RPC at{" "}
-              <strong>/rpc</strong> and HTTP+JSON at <strong>/rest</strong> — and
-              serves the agent&apos;s own card at the well-known path.
+              <A2ATransportSummary basePath={formData.basePath} />
             </Alert>
             <Grid container spacing={2}>
               <Grid size={{ xs: 12, md: 6, xl: 4 }}>
@@ -276,6 +298,19 @@ export const InputInterface = ({
                     errors.port ||
                     (formData.port ? undefined : "Port is required")
                   }
+                />
+              </Grid>
+              <Grid size={{ xs: 12, md: 6, xl: 4 }}>
+                <TextInput
+                  label="Base Path"
+                  id="a2aBasePath"
+                  maxLength={INPUT_LIMITS.PATH}
+                  hideCharacterCount={(formData.basePath?.length ?? 0) < INPUT_LIMITS.PATH}
+                  placeholder="/rpc and /rest"
+                  value={formData.basePath || ''}
+                  onChange={(e) => handleFieldChange('basePath', e.target.value)}
+                  error={!!errors.basePath}
+                  helperText={errors.basePath || A2A_BASE_PATH_HELP}
                 />
               </Grid>
             </Grid>
