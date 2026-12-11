@@ -19,6 +19,7 @@ package observability
 import (
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -36,7 +37,7 @@ var (
 // controlSettings are the keys the control part reads.
 var controlSettings = []modkit.Setting{
 	{Key: "otlp-endpoint", Default: defaultOTLPEndpoint, Description: "The OTLP/HTTP base URL agents send traces to, without /v1/traces: the OTel collector's, as the Set up agent drawer shows it (GET /api/v1/observability/setup). An http(s) URL with no login, query or fragment."},
-	{Key: "query-url", Default: defaultQueryURL, Description: "observability-query's URL as browsers and amctl reach it, where they read traces with read tokens (GET /api/v1/observability/setup). An http(s) URL with no login, query or fragment."},
+	{Key: "query-url", Default: defaultQueryURL, Description: "observability-query's URL as browsers and amctl reach it, where they read traces with the user's sign-in token (GET /api/v1/observability/setup). A URL with no login, query or fragment: https, or http only when its host is this machine (localhost, a name ending in .localhost, or a loopback address). amp-api does not start with plain http to another host."},
 }
 
 // baseURL is the URL setting key holds, or def when it is unset, with no
@@ -54,7 +55,20 @@ func baseURL(config func(string) string, key, def string) (string, error) {
 	if key == "otlp-endpoint" && strings.HasSuffix(u.Path, "/v1/traces") {
 		return "", fmt.Errorf("observability: %s must be the base URL, without /v1/traces", envName(key))
 	}
+	if key == "query-url" && u.Scheme != "https" && !onThisMachine(u.Hostname()) {
+		return "", fmt.Errorf("observability: %s must be https unless its host is this machine: localhost, a .localhost name or a loopback address", envName(key))
+	}
 	return u.String(), nil
+}
+
+// onThisMachine reports whether host is localhost, a .localhost name or a loopback IP.
+func onThisMachine(host string) bool {
+	host = strings.ToLower(host)
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // envName is a module setting's environment variable.
@@ -85,8 +99,6 @@ func agentSetup(config func(string) string) (AgentSetup, error) {
 func observabilityControlRoutes(rt modkit.Runtime, setup AgentSetup) {
 	// Any signed-in user of the organization, as the Set up agent drawer needs.
 	rt.Handle(http.MethodGet, "/observability/setup", "", setup.getSetup)
-	rt.Handle(http.MethodPost, "/observability/read-token", PermTracesRead, readTokens{rt: rt, queryURL: setup.QueryURL}.mint,
-		modkit.Audit(auditReadToken))
 }
 
 // getSetup serves GET /observability/setup.
@@ -99,4 +111,9 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+// writeError writes an error body with status.
+func writeError(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]string{"error": http.StatusText(status), "message": msg})
 }

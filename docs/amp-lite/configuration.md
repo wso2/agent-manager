@@ -306,4 +306,4 @@ modules:
 | Key | Variable | Default | Description |
 |---|---|---|---|
 | `otlp-endpoint` | `MODULE_OBSERVABILITY_OTLP_ENDPOINT` | `http://localhost:4318` | The OTLP/HTTP base URL agents send traces to, without /v1/traces: the OTel collector's, as the Set up agent drawer shows it (GET /api/v1/observability/setup). An http(s) URL with no login, query or fragment. |
-| `query-url` | `MODULE_OBSERVABILITY_QUERY_URL` | `http://localhost:9098` | observability-query's URL as browsers and amctl reach it, where they read traces with read tokens (GET /api/v1/observability/setup). An http(s) URL with no login, query or fragment. |
+| `query-url` | `MODULE_OBSERVABILITY_QUERY_URL` | `http://localhost:9098` | observability-query's URL as browsers and amctl reach it, where they read traces with the user's sign-in token (GET /api/v1/observability/setup). A URL with no login, query or fragment: https, or http only when its host is this machine (localhost, a name ending in .localhost, or a loopback address). amp-api does not start with plain http to another host. |

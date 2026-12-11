@@ -9108,7 +9108,7 @@ paths:
       description: |
         The OTLP/HTTP endpoint agents send their spans to, with their agent key as
         `Authorization: Bearer` (the module's `otlp-endpoint` setting), and the URL of
-        observability-query, where traces are read with a read token (`query-url`). Any
+        observability-query, where traces are read with a sign-in token (`query-url`). Any
         signed-in user of the organization may read it.
       operationId: getAgentSetup
       responses:
@@ -9124,60 +9124,6 @@ paths:
           $ref: "#/components/responses/ObservabilityUnauthorized"
         "404":
           $ref: "#/components/responses/ObservabilityNotFound"
-
-  /observability/read-token:
-    post:
-      x-amp-module: observability
-      tags: [read-tokens]
-      summary: Mint a read token for one agent's traces
-      description: |
-        A short-lived token observability-query accepts for reading one agent's traces: the
-        core's workload token for the module, with the scope `traces.read`, the caller as its
-        subject (`user:<principal>`), and the organization, project, agent and, if named,
-        environment as claims, by ID and name. The names are resolved in the caller's
-        organization; an unknown one is a 404. The token lasts the core's default workload token
-        lifetime (15 minutes); renew it before `expiresAt`. Needs `trace:read`.
-      operationId: mintReadToken
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/ReadTokenRequest"
-      responses:
-        "501":
-          $ref: "#/components/responses/ModuleDisabled"
-        "200":
-          description: The read token
-          headers:
-            Cache-Control:
-              schema:
-                type: string
-                enum: [no-store]
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ReadToken"
-        "400":
-          description: No project or agent name, or a body that is not the request
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ObservabilityErrorResponse"
-        "401":
-          $ref: "#/components/responses/ObservabilityUnauthorized"
-        "403":
-          description: The caller lacks `observability:trace:read`
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ObservabilityErrorResponse"
-        "404":
-          description: The module is not active, or the project, agent or environment is not in the caller's organization
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ObservabilityErrorResponse"
 components:
   securitySchemes:
     bearerAuth:
@@ -14464,36 +14410,8 @@ components:
         queryUrl:
           type: string
           format: uri
-          description: observability-query's URL, where traces are read with a read token.
+          description: observability-query's URL, where traces are read with the sign-in token.
           example: http://localhost:9098
-    ReadTokenRequest:
-      type: object
-      required: [project, agent]
-      additionalProperties: false
-      properties:
-        project:
-          type: string
-          description: The project's name
-        agent:
-          type: string
-          description: The agent's name, in that project
-        environment:
-          type: string
-          description: An environment's name, to read only that environment's traces
-    ReadToken:
-      type: object
-      required: [token, expiresAt, queryUrl]
-      properties:
-        token:
-          type: string
-          description: "Sent to observability-query as `Authorization: Bearer <token>`"
-        expiresAt:
-          type: string
-          format: date-time
-        queryUrl:
-          type: string
-          format: uri
-          description: observability-query's URL
     ObservabilityErrorResponse:
       type: object
       required: [error, message]

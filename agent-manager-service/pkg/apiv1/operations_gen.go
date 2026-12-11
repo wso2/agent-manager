@@ -192,7 +192,6 @@ var Operations = []Operation{
 	{Method: "DELETE", Path: "/mcp-servers/{mcpServerId}", OperationID: "deleteMCPServer", Event: "mcp_server.deleted"},
 	{Method: "GET", Path: "/mcp-servers/{mcpServerId}", OperationID: "getMCPServer"},
 	{Method: "PUT", Path: "/mcp-servers/{mcpServerId}", OperationID: "updateMCPServer", Event: "mcp_server.updated"},
-	{Method: "POST", Path: "/observability/read-token", OperationID: "mintReadToken", Module: "observability"},
 	{Method: "GET", Path: "/observability/setup", OperationID: "getAgentSetup", Module: "observability"},
 	{Method: "GET", Path: "/organizations", OperationID: "listOrganizations"},
 	{Method: "GET", Path: "/organizations/current", OperationID: "getOrganization"},

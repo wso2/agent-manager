@@ -24,11 +24,8 @@ import (
 )
 
 var (
-	cursorScope = Scope{
-		OrgID: "org-a", ProjectID: "p1", AgentID: "a1",
-		Names: Names{Org: "acme", Project: "shop", Agent: "bot"},
-	}
-	cursorKey = CursorKey{Order: "desc", StartNs: 1_700_000_000_000_000_000, TraceID: "t1"}
+	cursorScope = Scope{OrgID: "org-a", ProjectID: "p1", AgentID: "a1"}
+	cursorKey   = CursorKey{Order: "desc", StartNs: 1_700_000_000_000_000_000, TraceID: "t1"}
 )
 
 // cursorFilters are a list's filters, with a value that ignores case.
@@ -41,7 +38,7 @@ func TestCursorRoundTrip(t *testing.T) {
 	if !strings.HasPrefix(c, "x1.") {
 		t.Errorf("cursor %q doesn't start with its tag", c)
 	}
-	for _, id := range []string{"org-a", "p1", "a1", "acme", "shop", "bot", "Search", "error"} {
+	for _, id := range []string{"org-a", "p1", "a1", "Search", "error"} {
 		if raw, _ := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(c, "x1.")); strings.Contains(string(raw), id) {
 			t.Errorf("cursor %s shows the scope's or filters' %q", raw, id)
 		}
@@ -80,7 +77,7 @@ func TestDecodeCursorRefusesOtherFilters(t *testing.T) {
 func TestDecodeCursorRefuses(t *testing.T) {
 	c := EncodeCursor("x1", cursorScope, TraceFilters{}, cursorKey)
 	otherOrg := cursorScope
-	otherOrg.OrgID, otherOrg.Names.Org = "org-b", "other"
+	otherOrg.OrgID = "org-b"
 	otherAgent := cursorScope
 	otherAgent.AgentID = "a2"
 	payload := func(s string) string { return "x1." + base64.RawURLEncoding.EncodeToString([]byte(s)) }

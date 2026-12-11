@@ -308,7 +308,7 @@ func TestDeleterMarksDoneOnlyWhatItDeleted(t *testing.T) {
 	}}}
 	cleaner := &failingCleaner{Store: memory.New(), fail: "y"}
 	traces := cleaner.Store
-	traces.Add(store.Scope{OrgID: "org-a", AgentID: "x", Names: store.Names{Org: "a"}}, store.Trace{TraceID: "tx"}, store.SpanDetails{SpanID: "s"})
+	traces.Add(store.Scope{OrgID: "org-a", AgentID: "x"}, store.Trace{TraceID: "tx"}, store.SpanDetails{SpanID: "s"})
 	ctx := context.Background()
 	if err := s.beat(ctx); err != nil {
 		t.Fatal(err)
@@ -323,7 +323,7 @@ func TestDeleterMarksDoneOnlyWhatItDeleted(t *testing.T) {
 	if !slices.Equal(f.done, []obsproto.DoneRequest{{ID: "t1", LeaseID: "l1"}}) {
 		t.Errorf("done = %v, want only t1 under its lease", f.done)
 	}
-	page, err := traces.QueryTraces(ctx, store.Scope{OrgID: "org-a", AgentID: "x", Names: store.Names{Org: "a"}}, store.TraceQuery{})
+	page, err := traces.QueryTraces(ctx, store.Scope{OrgID: "org-a", AgentID: "x"}, store.TraceQuery{})
 	if err != nil || len(page.Traces) != 0 {
 		t.Errorf("agent x's traces after its delete: %v, %v", page, err)
 	}
@@ -473,8 +473,12 @@ func TestReporterReportsAggregatesOnly(t *testing.T) {
 	if rep := r.report(context.Background()); rep.StoreReachable != nil || rep.NewestSpan != nil {
 		t.Errorf("a store with no check: report = %+v, want no reachability claimed", rep)
 	}
-	r.now = func() time.Time { return keys.modTime().Add(-5 * time.Second) }
+	keys.set(keys.keys, now.Add(-90*time.Second))
+	if rep := r.report(context.Background()); rep.KeysFileAgeSeconds != 90 {
+		t.Errorf("keys fetched 90 s ago: age = %d, want 90", rep.KeysFileAgeSeconds)
+	}
+	r.now = func() time.Time { return keys.checkedAt().Add(-5 * time.Second) }
 	if rep := r.report(context.Background()); rep.KeysFileAgeSeconds != 0 {
-		t.Errorf("a keys file stamped ahead: age = %d, want 0", rep.KeysFileAgeSeconds)
+		t.Errorf("keys fetched after now: age = %d, want 0", rep.KeysFileAgeSeconds)
 	}
 }

@@ -17,7 +17,6 @@
 package query
 
 import (
-	"log/slog"
 	"path/filepath"
 	"testing"
 	"time"
@@ -33,14 +32,20 @@ func loadKeys(t *testing.T, signers ...querytest.Signer) (*Keys, string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "jwks.json")
 	querytest.WriteKeySet(t, path, signers...)
-	k, err := LoadKeys(path, slog.New(slog.DiscardHandler))
+	k, err := LoadKeys(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return k, path
 }
 
-// readToken is a valid read token's claims for org's agent in project.
-func readToken(org, project, agent string) querytest.Claims {
-	return querytest.Read(org, project, agent, testNow)
+// fileLogin are the user tokens from file login that keys sign.
+func fileLogin(keys *Keys) UserTokens {
+	return UserTokens{Keys: keys, Issuers: []string{querytest.Issuer}, Audiences: []string{querytest.Audience}}
+}
+
+// userToken is a token of a user of org who may read traces, signed by s.
+func userToken(t *testing.T, s querytest.Signer, org string) string {
+	t.Helper()
+	return s.Sign(t, querytest.User(org, testNow))
 }

@@ -37,9 +37,10 @@ const (
 	// staleReport is how old the newest report may be before Health says so;
 	// observability-query reports every 30 seconds.
 	staleReport = 90 * time.Second
-	// staleKeys is how old the keys file may be before Health says so; the
-	// key refresher rewrites it every 5 minutes.
-	staleKeys = 15 * time.Minute
+	// staleKeys is how long before its report observability-query may have
+	// last loaded or fetched the keys good before Health says so; it fetches
+	// them every 5 minutes.
+	staleKeys = 10 * time.Minute
 	// keepReports is how long an instance's last report is kept: an instance
 	// silent for longer, such as a replaced container, is forgotten.
 	keepReports = 24 * time.Hour
@@ -49,15 +50,15 @@ const (
 const (
 	noReport      = "observability-query has not reported yet"
 	reportIsStale = "observability-query has not reported in the last 90 seconds"
-	keysAreStale  = "the keys file is over 15 minutes old: the key refresher may be down"
+	keysAreStale  = "observability-query has not fetched amp-api's public keys in the last 10 minutes: a key added or removed may not reach the collector"
 	noRecentSpans = "no spans in the last day: the collector may be down, or no agent is sending"
 )
 
-// The data-plane containers that send no heartbeat, named in Health from
-// observability-query's report.
+// Health's lines from observability-query's report: the collector, which
+// sends no heartbeat, and the keys observability-query keeps for it.
 const (
 	collector = "otel-collector"
-	refresher = "key-refresher"
+	keysLine  = "keys"
 )
 
 // storeName is a store's name as observability-query reports it.
@@ -83,8 +84,7 @@ type reports struct {
 }
 
 // report serves POST /internal/report: the reporting instance's view of the
-// trace store, kept until its next report. A negative keys-file age, from a
-// writer's clock running ahead, is kept as 0.
+// trace store, kept until its next report. A negative keys age is kept as 0.
 func (h reports) report(w http.ResponseWriter, r *http.Request) {
 	wl, ok := modkit.WorkloadFrom(r.Context())
 	if !ok || wl.Name != QueryWorkload {
@@ -127,9 +127,9 @@ func (h reports) report(w http.ResponseWriter, r *http.Request) {
 }
 
 // health is the newest report: the store, whether it answered, its newest
-// span of the last day, how old the keys file is, a line each for the
-// collector and the key refresher, and notes for what looks wrong. The core
-// adds the workload registry: the module is degraded while no
+// span of the last day, how long ago the keys were last loaded or fetched
+// good, a line each for the collector and the keys, and notes for what looks
+// wrong. The core adds the workload registry: the module is degraded while no
 // observability-query instance is connected.
 func (h reports) health(ctx context.Context, now time.Time) map[string]any {
 	var r healthReport
@@ -144,13 +144,13 @@ func (h reports) health(ctx context.Context, now time.Time) map[string]any {
 		"store": r.Store, "instance": r.Instance, "reportedAt": r.ReportedAt.UTC(),
 		"keysFileAgeSeconds": r.KeysFileAgeSeconds,
 		collector:            collectorLine(r, now),
-		refresher:            refresherLine(r, now),
+		keysLine:             keysAgeLine(r, now),
 	}
 	var notes []string
 	if now.Sub(r.ReportedAt) > staleReport {
 		notes = append(notes, reportIsStale)
 	}
-	if keysFileAge(r, now) > staleKeys {
+	if time.Duration(r.KeysFileAgeSeconds)*time.Second > staleKeys {
 		notes = append(notes, keysAreStale)
 	}
 	if r.StoreReachable != nil {
@@ -172,7 +172,7 @@ func (h reports) health(ctx context.Context, now time.Time) map[string]any {
 
 // withoutReport is Health's detail when there is no report to show.
 func withoutReport(why string) map[string]any {
-	return map[string]any{"report": why, collector: "unknown: " + why, refresher: "unknown: " + why}
+	return map[string]any{"report": why, collector: "unknown: " + why, keysLine: "unknown: " + why}
 }
 
 // collectorLine says when the newest span arrived, as far as the report shows.
@@ -189,17 +189,19 @@ func collectorLine(r healthReport, now time.Time) string {
 	}
 }
 
-// refresherLine says how old the keys file is; past a stale report, only as it was reported.
-func refresherLine(r healthReport, now time.Time) string {
-	line := "keys file " + age(keysFileAge(r, now)) + " old"
+// keysAgeLine says when the keys were last loaded or fetched good; past a
+// stale report, only as it was reported.
+func keysAgeLine(r healthReport, now time.Time) string {
+	line := "loaded or fetched " + age(keysFileAge(r, now)) + " ago"
 	if now.Sub(r.ReportedAt) > staleReport {
 		line += " at the last report"
 	}
 	return line
 }
 
-// keysFileAge is the keys file's age when reported, plus the time since a
-// report that isn't stale; past that the file may have been rewritten since.
+// keysFileAge is how long ago the keys were last loaded or fetched good when
+// reported, plus the time since a report that isn't stale; past that they may
+// have been fetched since.
 func keysFileAge(r healthReport, now time.Time) time.Duration {
 	reported := time.Duration(r.KeysFileAgeSeconds) * time.Second
 	if since := now.Sub(r.ReportedAt); since > 0 && since <= staleReport {

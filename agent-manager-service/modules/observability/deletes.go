@@ -99,8 +99,7 @@ func (d deletes) agentDeleted(ctx context.Context, e modkit.Event) error {
 func isUUID(s string) bool { return len(s) == 36 && uuid.Validate(s) == nil }
 
 // fromQueryService reports whether the caller is observability-query's
-// heartbeat token. A token minted with IssueToken, a read token among them,
-// names no workload.
+// heartbeat token. A token minted with IssueToken names no workload.
 func fromQueryService(r *http.Request) bool {
 	wl, ok := modkit.WorkloadFrom(r.Context())
 	return ok && wl.Name == QueryWorkload
