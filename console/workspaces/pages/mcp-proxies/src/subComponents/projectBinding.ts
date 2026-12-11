@@ -18,6 +18,7 @@
 import { hasSameOrigin } from "./urlOrigin";
 import type {
   APIKeyLocation,
+  IdentitySecurity,
   MCPEndpointConfig,
   MCPProxy,
   ProjectMCPProxy,
@@ -136,6 +137,15 @@ export function checkBindingRequest(
   }
 }
 
+/** Enabled identity security that keeps the tools set to need any one of their scopes. */
+function identityWithToolScopeMatch(
+  identity: IdentitySecurity | undefined,
+): IdentitySecurity {
+  return identity?.toolScopeMatch && Object.keys(identity.toolScopeMatch).length > 0
+    ? { enabled: true, toolScopeMatch: identity.toolScopeMatch }
+    : { enabled: true };
+}
+
 /**
  * The binding's security as it reads back, with the service's defaults filled in. An OAuth
  * binding stays OAuth, so a save from another tab never turns it into an API key one.
@@ -144,7 +154,7 @@ function securityWithDefaults(
   security: ProjectMCPProxyEnvironmentSecurity | undefined,
 ): ProjectMCPProxyEnvironmentSecurity {
   if (bindingUsesIdentity(security)) {
-    return { enabled: true, identity: { enabled: true } };
+    return { enabled: true, identity: identityWithToolScopeMatch(security?.identity) };
   }
   return apiKeySecurity(
     bindingRequiresAPIKey(security),
@@ -254,7 +264,7 @@ export function bindingSecurityFrom(
   security: NonNullable<MCPEndpointConfig["security"]>,
 ): ProjectMCPProxyEnvironmentSecurity {
   if (security.identity?.enabled) {
-    return { enabled: true, identity: { enabled: true } };
+    return { enabled: true, identity: identityWithToolScopeMatch(security.identity) };
   }
   if (security.apiKey?.enabled) {
     return apiKeySecurity(

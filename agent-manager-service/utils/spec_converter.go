@@ -841,7 +841,7 @@ func ConvertSpecToModelSecurityConfig(sec spec.SecurityConfig) models.SecurityCo
 		}
 	}
 	if sec.Identity != nil {
-		modelSec.Identity = &models.IdentitySecurity{Enabled: sec.Identity.Enabled}
+		modelSec.Identity = &models.IdentitySecurity{Enabled: sec.Identity.Enabled, ToolScopeMatch: sec.Identity.GetToolScopeMatch()}
 	}
 
 	return modelSec
@@ -862,6 +862,9 @@ func ConvertModelToSpecSecurityConfig(sec models.SecurityConfig) spec.SecurityCo
 	}
 	if sec.Identity != nil {
 		specSec.Identity = &spec.IdentitySecurity{Enabled: sec.Identity.Enabled}
+		if len(sec.Identity.ToolScopeMatch) > 0 {
+			specSec.Identity.SetToolScopeMatch(sec.Identity.ToolScopeMatch)
+		}
 	}
 
 	return specSec
