@@ -19,7 +19,6 @@
 import type {
   CreateMCPProxyPathParams,
   DeleteMCPProxyPathParams,
-  FetchMCPProxyServerInfoPathParams,
   GetMCPProxyPathParams,
   GetProjectMCPProxyPathParams,
   ListAvailableMCPPoliciesPathParams,
@@ -35,8 +34,7 @@ import type {
   MCPProxyListResponse,
   MCPProxySpec,
   MCPProxyUpdateSpec,
-  MCPServerInfoFetchRequest,
-  MCPServerInfoFetchResponse,
+  MCPServer,
   ProjectMCPProxy,
   UpdateMCPProxyPathParams,
 } from "@agent-management-platform/types";
@@ -155,19 +153,6 @@ export async function deleteMCPProxy(
   if (!res.ok) throw await res.json();
 }
 
-export async function fetchMCPProxyServerInfo(
-  _params: FetchMCPProxyServerInfoPathParams,
-  body: MCPServerInfoFetchRequest,
-  getToken?: () => Promise<string>,
-  signal?: AbortSignal,
-): Promise<MCPServerInfoFetchResponse> {
-  const token = getToken ? await getToken() : undefined;
-
-  const res = await httpPOST(`${PROXIES}/fetch-server-info`, body, { token, signal });
-  if (!res.ok) throw await res.json();
-  return res.json();
-}
-
 // The UI works on a flat proxy; these convert it to and from the document the API serves.
 
 /** The UI's endpoint: the document's endpoint with where it is placed, from status.gateways. */
@@ -188,7 +173,7 @@ export function proxyFromDocument(doc: MCPProxyDocument): MCPProxy {
     description: spec.description,
     context: spec.context,
     vhost: spec.vhost,
-    mcpSpecVersion: spec.mcpSpecVersion,
+    mcpServer: spec.mcpServer,
     inCatalog: spec.inCatalog,
     endpoints: spec.endpoints?.map((endpoint) => endpointFromDocument(endpoint, placed)),
     subscriptionPlans: spec.subscriptionPlans,
@@ -209,7 +194,7 @@ export function proxyListFromDocuments(list: MCPProxyDocumentList): MCPProxyList
       version: proxy.version,
       description: proxy.description,
       context: proxy.context,
-      mcpSpecVersion: proxy.mcpSpecVersion,
+      mcpServer: proxy.mcpServer,
       projectName: proxy.projectName,
       createdBy: proxy.createdBy,
       createdAt: proxy.createdAt,
@@ -228,10 +213,15 @@ export function proxyListFromDocuments(list: MCPProxyDocumentList): MCPProxyList
 }
 
 /** The endpoint as the document carries it: its read-only environments and placements dropped. */
+// The server's upstream, capabilities and versions ride on an endpoint read only: the proxy
+// takes them from its MCP server.
 function endpointSpec(endpoint: MCPProxyEndpoint): MCPProxyEndpointSpec {
   const spec: MCPProxyEndpoint = { ...endpoint };
   delete spec.environments;
   delete spec.placements;
+  delete spec.upstream;
+  delete spec.capabilities;
+  delete spec.mcpSpecVersions;
   return spec;
 }
 
@@ -244,7 +234,7 @@ export function documentFromProxy(body: MCPProxy): MCPProxyDocument {
     description: body.description,
     context: body.context,
     vhost: body.vhost,
-    mcpSpecVersion: body.mcpSpecVersion,
+    mcpServer: body.mcpServer,
     inCatalog: body.inCatalog,
     projectName: body.projectName,
   };
@@ -268,4 +258,26 @@ export function updateDocumentFromProxy(
   body: MCPProxy,
 ): MCPProxyDocument<MCPProxyUpdateSpec> {
   return { ...documentFromProxy(body), metadata: { name: handle } };
+}
+
+/**
+ * Copies the MCP server's upstream, capabilities and MCP versions onto each endpoint of the
+ * proxy that fronts it, so the proxy's pages show what the gateway serves. Read only: the
+ * proxy's documents never send them back.
+ */
+export function hydrateProxyFromServer(proxy: MCPProxy, server: MCPServer | undefined): MCPProxy {
+  if (!server || !proxy.endpoints) return proxy;
+  return {
+    ...proxy,
+    endpoints: proxy.endpoints.map((endpoint) => ({
+      ...endpoint,
+      upstream: { main: { url: server.upstream.url, auth: server.upstream.auth } },
+      capabilities: {
+        tools: server.tools ?? [],
+        resources: server.resources ?? [],
+        prompts: server.prompts ?? [],
+      },
+      mcpSpecVersions: server.mcpSpecVersions,
+    })),
+  };
 }

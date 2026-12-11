@@ -58,8 +58,14 @@ type AppParams struct {
 	EnvironmentController   controllers.EnvironmentController
 	IdentityController      controllers.IdentityController
 	EventsController        controllers.EventsController
-	AgentThunderReconciler  services.AgentThunderReconcilerService
-	SecretJobWorker         services.SecretJobWorker
+	// LLMProviderTemplateController serves the LLM provider templates.
+	LLMProviderTemplateController controllers.LLMProviderTemplateController
+	// LLMProviderController serves the LLM providers.
+	LLMProviderController controllers.LLMProviderController
+	// MCPServerController serves the MCP servers.
+	MCPServerController    controllers.MCPServerController
+	AgentThunderReconciler services.AgentThunderReconcilerService
+	SecretJobWorker        services.SecretJobWorker
 
 	// Services
 	InfraResourceManager     services.InfraResourceManager
@@ -67,6 +73,9 @@ type AppParams struct {
 	AgentTokenManagerService services.AgentTokenManagerService
 	EnvironmentService       services.EnvironmentService
 	EventDispatcher          services.EventDispatcherService
+	// LLMProviderService and MCPServerService back the core's MCP tools on providers and servers.
+	LLMProviderService services.LLMProviderService
+	MCPServerService   services.MCPServerService
 
 	// FileAuthService backs the file-based login endpoint. It is always
 	// constructed; it reports itself disabled unless AUTH_MODE=file.
@@ -100,6 +109,9 @@ type TestClients struct {
 	SecretMgmtClient   secretmanagersvc.SecretManagementClient
 	// OUHandleLookup replaces the Thunder-backed OU ID → handle lookup when set.
 	OUHandleLookup middleware.OUHandleLookup
+	// MCPServerProbe replaces the MCP server probe when set, for a test whose MCP server listens on a loopback
+	// address.
+	MCPServerProbe *services.MCPServerProbe
 }
 
 func ProvideConfigFromPtr(config *config.Config) config.Config {

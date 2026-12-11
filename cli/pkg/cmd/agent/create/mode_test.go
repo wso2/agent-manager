@@ -171,12 +171,12 @@ func TestCreate_FileMode_RejectsContentFlags(t *testing.T) {
 	cmd := testCreateCmd(t, ios, nil, "")
 	cmd.SetArgs([]string{
 		"agent", "create", "-f", "agent.yaml", "--project", "triage",
-		"--display-name", "X", "--llm-provider", "openai", "--port", "9000",
+		"--display-name", "X", "--base-path", "/api", "--port", "9000",
 	})
 	err := cmd.Execute()
 	details := mustFlagDetails(t, err)
 	assertContains(t, details, "--display-name is not allowed with --file")
-	assertContains(t, details, "--llm-provider is not allowed with --file")
+	assertContains(t, details, "--base-path is not allowed with --file")
 	assertContains(t, details, "--port is not allowed with --file")
 }
 

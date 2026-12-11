@@ -80,7 +80,7 @@ func newLLMPlacementFixture(t *testing.T, envNames ...string) *llmPlacementFixtu
 		},
 	}
 	providerRepo := &gwrepomocks.LLMProviderRepositoryMock{
-		GetByHandleFunc: func(handle, _ string) (*gwmodels.LLMProvider, error) {
+		GetByHandleFunc: func(_ context.Context, handle, _ string) (*gwmodels.LLMProvider, error) {
 			if p, ok := f.providers[handle]; ok {
 				return p, nil
 			}
@@ -366,7 +366,7 @@ func TestLLMConfig_ExternalAgentNewEnvOnSelfHostedProvider(t *testing.T) {
 			},
 		})
 		f.svc.llmProxyService = &LLMProxyService{providerRepo: &gwrepomocks.LLMProviderRepositoryMock{
-			GetByUUIDFunc: func(string, string) (*gwmodels.LLMProvider, error) { return nil, errReachedProxyWrite },
+			GetByUUIDFunc: func(context.Context, string, string) (*gwmodels.LLMProvider, error) { return nil, errReachedProxyWrite },
 		}}
 		return f
 	}
@@ -430,7 +430,9 @@ func TestExternalAgentLLMURL_AddsSchemeToBareVhost(t *testing.T) {
 		GetByIDFunc: func(string, string) (*gwmodels.LLMProxy, error) { return proxy, nil },
 	}
 	f.svc.llmProviderRepo = &gwrepomocks.LLMProviderRepositoryMock{
-		GetByUUIDFunc: func(string, string) (*gwmodels.LLMProvider, error) { return nil, gorm.ErrRecordNotFound },
+		GetByUUIDFunc: func(context.Context, string, string) (*gwmodels.LLMProvider, error) {
+			return nil, gorm.ErrRecordNotFound
+		},
 	}
 	f.svc.logger = slog.Default()
 	config := &gwmodels.AgentConfiguration{

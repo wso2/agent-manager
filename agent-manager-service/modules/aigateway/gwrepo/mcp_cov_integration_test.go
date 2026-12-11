@@ -31,8 +31,6 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/db/dbtest"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsecret"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 )
 
@@ -52,11 +50,10 @@ func covMCPProxy(t *testing.T, repo MCPProxyRepository, ou, handle, projectName 
 }
 
 // An MCP proxy is found by handle (locked or not) and in its project by name, moves between projects, updates, and
-// is deleted with its endpoints' credentials unless a mapping still uses it.
+// is deleted unless a mapping still uses it.
 func TestCovMCPProxyRepoLifecycle(t *testing.T) {
 	gdb := db.GetDB()
-	secrets := gwtest.NewSecrets()
-	repo := NewMCPProxyRepo(gdb, repositories.NewCoreReadAPI(gdb), secrets)
+	repo := NewMCPProxyRepo(gdb, repositories.NewCoreReadAPI(gdb, nil, nil))
 	ou := newOrg(t)
 	orgProxy := covMCPProxy(t, repo, ou, "org-"+uuid.NewString()[:6], "")
 	projHandle := "proj-" + uuid.NewString()[:6]
@@ -114,18 +111,16 @@ func TestCovMCPProxyRepoLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, exists)
 
-	// Deleting the proxy deletes its endpoints' credentials.
+	// Deleting the proxy deletes its endpoints.
 	endpoints := NewMCPProxyEndpointRepository(gdb)
 	require.NoError(t, endpoints.CreateEndpoint(context.Background(), gdb, &gwmodels.MCPProxyEndpoint{
 		OrgID: ou, MCPProxyUUID: projProxy.UUID, Handle: "main", Status: gwmodels.StatusCreated,
 	}))
-	require.NoError(t, secrets.Put(context.Background(), ou, gwsecret.MCPEndpoint(projProxy.UUID, "main"), "token"))
-	require.NoError(t, repo.Delete(context.Background(), projHandle, ou))
-	assert.Zero(t, secrets.Len())
+	require.NoError(t, repo.DeleteTx(context.Background(), gdb, projProxy.UUID, ou))
 	exists, err = repo.Exists(context.Background(), projHandle, ou)
 	require.NoError(t, err)
 	assert.False(t, exists)
-	require.ErrorIs(t, repo.Delete(context.Background(), projHandle, ou), gorm.ErrRecordNotFound)
+	require.ErrorIs(t, repo.DeleteTx(context.Background(), gdb, projProxy.UUID, ou), gorm.ErrRecordNotFound)
 }
 
 // An endpoint is created, updated, bound to environments, resolved per proxy and environment, and deleted.
@@ -133,7 +128,7 @@ func TestCovMCPProxyEndpointRepo(t *testing.T) {
 	gdb := db.GetDB()
 	repo := NewMCPProxyEndpointRepository(gdb)
 	ou := newOrg(t)
-	proxy := covMCPProxy(t, NewMCPProxyRepo(gdb, repositories.NewCoreReadAPI(gdb), gwtest.NewSecrets()), ou, "ep-"+uuid.NewString()[:6], "")
+	proxy := covMCPProxy(t, NewMCPProxyRepo(gdb, repositories.NewCoreReadAPI(gdb, nil, nil)), ou, "ep-"+uuid.NewString()[:6], "")
 	dev, prod := envOf(t, ou, "dev"), envOf(t, ou, "prod")
 
 	require.Error(t, repo.CreateEndpoint(context.Background(), gdb, nil))
@@ -195,7 +190,7 @@ func TestCovMCPProxyScopeRepo(t *testing.T) {
 	gdb := db.GetDB()
 	repo := NewMCPProxyScopeRepository(gdb)
 	ou := newOrg(t)
-	proxies := NewMCPProxyRepo(gdb, repositories.NewCoreReadAPI(gdb), gwtest.NewSecrets())
+	proxies := NewMCPProxyRepo(gdb, repositories.NewCoreReadAPI(gdb, nil, nil))
 	p1 := covMCPProxy(t, proxies, ou, "s1-"+uuid.NewString()[:6], "")
 	p2 := covMCPProxy(t, proxies, ou, "s2-"+uuid.NewString()[:6], "")
 
@@ -245,7 +240,7 @@ func TestCovMCPProxyScopeRepo(t *testing.T) {
 func TestCovMCPConfigurationMappings(t *testing.T) {
 	gdb := db.GetDB()
 	ou := newOrg(t)
-	proxies := NewMCPProxyRepo(gdb, repositories.NewCoreReadAPI(gdb), gwtest.NewSecrets())
+	proxies := NewMCPProxyRepo(gdb, repositories.NewCoreReadAPI(gdb, nil, nil))
 	configs := NewAgentConfigurationRepository(gdb)
 	mappings := NewEnvAgentMCPMappingRepository(gdb)
 	require.NotPanics(t, func() {
@@ -323,7 +318,7 @@ func TestCovMCPConfigurationMappings(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, inProd, "an exclusion is not listed as a mapping")
 
-	require.ErrorIs(t, proxies.Delete(context.Background(), proxyHandle, ou), gwerr.ErrMCPProxyHasMappings)
+	require.ErrorIs(t, proxies.DeleteTx(context.Background(), gdb, proxy.UUID, ou), gwerr.ErrMCPProxyHasMappings)
 
 	listed, err := mappings.ListByConfig(context.Background(), cfg.UUID)
 	require.NoError(t, err)

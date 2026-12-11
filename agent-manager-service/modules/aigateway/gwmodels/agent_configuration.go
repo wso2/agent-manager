@@ -19,6 +19,7 @@ package gwmodels
 import (
 	"database/sql/driver"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -105,14 +106,14 @@ func (c *AgentConfiguration) BeforeSave(tx *gorm.DB) error {
 	return nil
 }
 
-// AfterFind fills the agent's names and the numeric type.
+// AfterFind fills the agent's names, empty for a deleted agent, and the numeric type.
 func (c *AgentConfiguration) AfterFind(tx *gorm.DB) error {
 	c.TypeID = AgentConfigTypeToID(c.Type)
 	if c.AgentUUID == uuid.Nil || c.AgentID != "" {
 		return nil
 	}
-	project, agent, err := AgentNamesByID(tx, c.AgentUUID)
-	if err != nil {
+	project, agent, err := AgentNamesByID(tx, c.OUID, c.AgentUUID)
+	if err != nil && !errors.Is(err, ErrAgentRefNotFound) {
 		return err
 	}
 	c.ProjectName, c.AgentID = project, agent

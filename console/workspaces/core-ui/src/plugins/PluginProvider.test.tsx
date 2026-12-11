@@ -30,6 +30,7 @@ import {
   useExternalComponentModules,
   useIsUIModuleInstalled,
   useIsUIPageInstalled,
+  usePageTabs,
   useResourceSummaries,
   type ExternalModule,
 } from "@agent-management-platform/views";
@@ -188,6 +189,7 @@ function Snapshot({ withPanels = false }: { withPanels?: boolean }) {
   const gatewayExtraInstalled = useIsUIPageInstalled("gateway/gw-extra");
   const agentTypes = useAgentTypesState();
   const summaries = useResourceSummaries();
+  const pageTabs = usePageTabs("thing");
   const data = {
     org: org.map((r) => ({ key: r.key, path: r.path, index: r.index, state: stateOf(r.state) })),
     project: project.map((r) => ({ key: r.key, path: r.path, state: stateOf(r.state) })),
@@ -219,6 +221,11 @@ function Snapshot({ withPanels = false }: { withPanels?: boolean }) {
     agentTypes: agentTypes.agentTypes.map((t) => t.key),
     agentTypesPending: agentTypes.isPending,
     summaries: summaries.map((s) => s.key),
+    pageTabs: pageTabs.map((t) => ({
+      key: t.key,
+      label: t.label,
+      ...(t.requires ? { requires: t.requires } : {}),
+    })),
   };
   return (
     <>
@@ -856,5 +863,56 @@ describe("panels, agent types and resource summaries", () => {
 
     flag.set(false);
     expect(snapshot().agentTypesPending).toBe(false);
+  });
+});
+
+describe("page tabs", () => {
+  /** A gateway module that adds tabs to the core's "thing" page. */
+  const withTabs = (useActivation?: () => PluginActivationState) => {
+    const gateway = gatewayModule();
+    gateway.plugins[0].contributions.push(
+      {
+        type: "page-tab",
+        id: "second",
+        page: "thing",
+        label: "Second",
+        order: 2,
+        load: panelLoader("second tab"),
+        useActivation,
+      },
+      { type: "page-tab", id: "first", page: "thing", label: "First", order: 1, load: pageLoader },
+      { type: "page-tab", id: "other", page: "elsewhere", label: "Other", load: pageLoader },
+    );
+    return gateway;
+  };
+
+  it("lists a running plugin's tabs for the page, in order", () => {
+    manifest.current = { data: { modules: ["gateway"] }, isError: false, isPending: false };
+    render(<Host modules={[coreModule(), withTabs()]} />);
+    expect(snapshot().pageTabs).toEqual([
+      { key: "gw-pages:first", label: "First" },
+      { key: "gw-pages:second", label: "Second" },
+    ]);
+  });
+
+  it("keeps an off plugin's tabs, locked, saying what to turn on", () => {
+    render(<Host modules={[coreModule(), withTabs()]} />);
+    const byModule = { type: "config-module", module: "Gateway" };
+    expect(snapshot().pageTabs).toEqual([
+      { key: "gw-pages:first", label: "First", requires: byModule },
+      { key: "gw-pages:second", label: "Second", requires: byModule },
+    ]);
+  });
+
+  it("hides a tab its own hook turns away, on or off", () => {
+    const flag = createFlag(false);
+    render(<Host modules={[coreModule(), withTabs(flag.useValue)]} />);
+    expect(snapshot().pageTabs.map((t: { key: string }) => t.key)).toEqual(["gw-pages:first"]);
+  });
+
+  it("shows no tab of the optional modules while the modules list loads", () => {
+    manifest.current = { data: undefined, isError: false, isPending: true };
+    render(<Host modules={[coreModule(), withTabs()]} />);
+    expect(snapshot().pageTabs).toEqual([]);
   });
 });

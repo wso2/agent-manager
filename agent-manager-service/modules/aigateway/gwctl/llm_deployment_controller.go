@@ -84,7 +84,7 @@ func (c *llmDeploymentController) RestoreLLMProviderDeployment(w http.ResponseWr
 	log.Info("RestoreLLMProviderDeployment: calling service layer", "ouID", ouID, "providerID", providerID,
 		"deploymentID", deploymentID, "gatewayID", gatewayID)
 
-	deployment, err := c.deploymentService.RestoreLLMProviderDeployment(providerID, deploymentID, gatewayID, ouID)
+	deployment, err := c.deploymentService.RestoreLLMProviderDeployment(ctx, providerID, deploymentID, gatewayID, ouID)
 	if err != nil {
 		switch {
 		case errors.Is(err, gwerr.ErrContextInUse):
@@ -157,7 +157,7 @@ func (c *llmDeploymentController) GetLLMProviderDeployments(w http.ResponseWrite
 	log.Info("GetLLMProviderDeployments: calling service layer", "ouID", ouID, "providerID", providerID,
 		"hasGatewayFilter", gatewayIDPtr != nil, "hasStatusFilter", statusPtr != nil)
 
-	deployments, err := c.deploymentService.GetLLMProviderDeployments(providerID, ouID, gatewayIDPtr, statusPtr)
+	deployments, err := c.deploymentService.GetLLMProviderDeployments(ctx, providerID, ouID, gatewayIDPtr, statusPtr)
 	if err != nil {
 		switch {
 		case errors.Is(err, gwerr.ErrLLMProviderNotFound):

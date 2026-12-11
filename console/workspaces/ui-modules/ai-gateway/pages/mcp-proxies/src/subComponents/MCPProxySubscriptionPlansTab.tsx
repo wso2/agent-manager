@@ -339,7 +339,7 @@ export function MCPProxySubscriptionPlansTab({
   onSave,
   isSaving,
 }: MCPProxySubscriptionPlansTabProps) {
-  const { canWrite } = useResourceAccess("mcp_server");
+  const { canWrite } = useResourceAccess("mcp_proxy");
   const canReadPlans = useFeatureAccess("subscription_plan_read");
   const offered = useMemo(() => proxy.subscriptionPlans ?? [], [proxy.subscriptionPlans]);
   const savedEndpoints = useMemo(() => proxy.endpoints ?? [], [proxy.endpoints]);
@@ -406,7 +406,7 @@ export function MCPProxySubscriptionPlansTab({
   return (
     <Stack spacing={2.5} data-testid="mcp-proxy-subscription-plans">
       <Typography variant="body2">
-        Plans agents can subscribe to on this MCP server, across all its endpoints.
+        Plans agents can subscribe to on this MCP proxy, across all its endpoints.
       </Typography>
 
       {/* Hidden while the attach dialog is open; shown once it is skipped. */}
@@ -450,8 +450,8 @@ export function MCPProxySubscriptionPlansTab({
           title={editable ? "No active subscription plans" : "No plans offered"}
           description={
             editable
-              ? "Create a plan, then come back to offer it on this MCP server."
-              : "This MCP server doesn't offer any subscription plans."
+              ? "Create a plan, then come back to offer it on this MCP proxy."
+              : "This MCP proxy doesn't offer any subscription plans."
           }
           actions={
             editable && plansHref ? (
@@ -524,7 +524,7 @@ export function MCPProxySubscriptionPlansTab({
               <Box component="strong" sx={{ color: "text.primary", fontWeight: 600 }}>
                 {prompt?.plan}
               </Box>{" "}
-              needs these policies, which some endpoints of this MCP server don&apos;t have yet.
+              needs these policies, which some endpoints of this MCP proxy don&apos;t have yet.
             </DialogContentText>
             {prompt && <PolicyRows policies={prompt.policies} />}
             <Alert severity="info" variant="outlined">

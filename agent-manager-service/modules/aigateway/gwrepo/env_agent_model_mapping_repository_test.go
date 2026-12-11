@@ -52,7 +52,7 @@ func TestEnvAgentModelMappingRepo_BackfillsLLMProxyHandle(t *testing.T) {
 	configUUID, envUUID := mapLLMProxyToAgent(t, ou, proxyUUID)
 	config := &gwmodels.AgentConfiguration{UUID: configUUID}
 
-	repo := NewEnvAgentModelMappingRepository(gdb, repositories.NewCoreReadAPI(gdb))
+	repo := NewEnvAgentModelMappingRepository(gdb, repositories.NewCoreReadAPI(gdb, nil, nil))
 
 	t.Run("ListByConfig backfills Handle", func(t *testing.T) {
 		mappings, err := repo.ListByConfig(ctx, config.UUID)

@@ -16,17 +16,27 @@
 
 package modkit
 
-import "log/slog"
+import (
+	"log/slog"
+
+	"gorm.io/gorm"
+)
 
 // Hooks is what Module.DeleteHooks registers with. Its hooks run when the core
-// deletes an agent, an environment or a project, whether the module is on or
-// off, so they must use only the database (req.Tx) and the module's secrets.
+// deletes an agent, an environment, a project, an LLM provider template, an
+// LLM provider or an MCP server, whether the module is on or off, so they must
+// use only the database and the module's secrets.
 type Hooks interface {
 	// OnDelete registers a hook for deletes of resource. phase is Validate
 	// (refuse the delete, with a 409 for example; not for projects) or
 	// Finalize (in the delete's transaction: remove the module's rows, record
 	// work to finish later, or, for projects, refuse).
 	OnDelete(resource string, phase Phase, h HookFunc)
+	// DB is the database handle, as Runtime.DB, for a Validate hook to read
+	// the module's own tables (its Tx is nil). A Finalize hook uses req.Tx
+	// instead: on SQLite DB waits for the core's transaction, and on
+	// PostgreSQL its writes escape a rollback.
+	DB() *gorm.DB
 	// Secrets is the module's secret store, as Runtime.Secrets.
 	Secrets() Secrets
 	// Logger is the module's logger.

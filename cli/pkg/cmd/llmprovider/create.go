@@ -17,7 +17,9 @@
 package llmprovider
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"regexp"
@@ -36,9 +38,6 @@ import (
 )
 
 const (
-	// defaultVersion must satisfy the spec's `^v\d+\.\d+$` pattern. "v1" does not,
-	// and was accepted only because the server did not validate it.
-	defaultVersion = "v1.0"
 	defaultContext = "/"
 	// defaultAuthType matches the auth scheme of the built-in templates that
 	// require a credential (openai, anthropic, mistralai, …). It is only sent
@@ -56,9 +55,6 @@ var validAuthTypes = []string{"api-key", "none"}
 // validAccessModes are the access control modes accepted by the service.
 var validAccessModes = []string{"allow_all", "deny_all"}
 
-// versionRegex mirrors the spec's `version` pattern.
-var versionRegex = regexp.MustCompile(`^v\d+\.\d+$`)
-
 type CreateOptions struct {
 	IO             *iostreams.IOStreams
 	ProviderClient func(context.Context) (*amsvc.ClientWithResponses, error)
@@ -68,8 +64,6 @@ type CreateOptions struct {
 
 	ID          string
 	DisplayName string
-	Version     string
-	Context     string
 	Template    string
 	Description string
 
@@ -84,8 +78,12 @@ type CreateOptions struct {
 	APIKey      string
 	APIKeyStdin bool
 
-	AccessMode string
-	Gateways   []string
+	// Gateway settings, sent with the second call and so only with Gateways.
+	Context       string
+	ContextSet    bool
+	AccessMode    string
+	AccessModeSet bool
+	Gateways      []string
 }
 
 // keyRequested reports whether the user asked to attach a credential, without
@@ -117,17 +115,24 @@ func validateCreate(opts *CreateOptions) error {
 	if opts.Template == "" {
 		v = append(v, "--template is required")
 	}
-	if msg := contextViolation(opts.Context); msg != "" {
-		v = append(v, msg)
-	}
-	if !versionRegex.MatchString(opts.Version) {
-		v = append(v, fmt.Sprintf("--version must match %s, e.g. %s", versionRegex, defaultVersion))
+	if opts.Context != "" {
+		if msg := contextViolation(opts.Context); msg != "" {
+			v = append(v, msg)
+		}
 	}
 	if !isValidAuthType(opts.AuthType) {
 		v = append(v, fmt.Sprintf("--auth-type must be one of: %s", strings.Join(validAuthTypes, ", ")))
 	}
 	if !slices.Contains(validAccessModes, opts.accessMode()) {
 		v = append(v, fmt.Sprintf("--access-mode must be one of: %s", strings.Join(validAccessModes, ", ")))
+	}
+	if len(opts.Gateways) == 0 {
+		if opts.ContextSet {
+			v = append(v, "--context applies to the gateway deployment, so it needs --gateways")
+		}
+		if opts.AccessModeSet {
+			v = append(v, "--access-mode applies to the gateway deployment, so it needs --gateways")
+		}
 	}
 	if opts.APIKey != "" && opts.APIKeyStdin {
 		v = append(v, "--api-key and --api-key-stdin are mutually exclusive")
@@ -244,6 +249,8 @@ func NewCreateCmd(f *cmdutil.Factory) *cobra.Command {
 			"The endpoint URL and auth scheme are inherited from the chosen --template; " +
 			"override them with --upstream-url/--auth-type/--auth-header only when needed. " +
 			"Supply the provider credential with --api-key-stdin (recommended) or --api-key.\n\n" +
+			"With --gateways the provider is also deployed, in a second call. If that call fails the provider " +
+			"exists and is not deployed; retry with 'amctl llm-provider deploy'.\n\n" +
 			"Built-in --template handles: anthropic, awsbedrock, azure-openai, azureai-foundry, " +
 			"gemini, mistralai, openai. Shell completion on --template lists the live set " +
 			"(built-in plus any custom templates) for your org.",
@@ -254,6 +261,8 @@ func NewCreateCmd(f *cmdutil.Factory) *cobra.Command {
 			}
 			opts.AuthTypeSet = cmd.Flags().Changed("auth-type")
 			opts.AuthHeaderSet = cmd.Flags().Changed("auth-header")
+			opts.ContextSet = cmd.Flags().Changed("context")
+			opts.AccessModeSet = cmd.Flags().Changed("access-mode")
 
 			if err := validateCreate(opts); err != nil {
 				return render.Error(opts.IO, render.Scope{}, err)
@@ -265,8 +274,7 @@ func NewCreateCmd(f *cmdutil.Factory) *cobra.Command {
 
 	cmd.Flags().StringVar(&opts.DisplayName, "display-name", "", "Human-readable display name (required)")
 	cmd.Flags().StringVar(&opts.Template, "template", "", "Provider template handle, e.g. openai, anthropic, mistralai (required)")
-	cmd.Flags().StringVar(&opts.Version, "version", defaultVersion, "Provider version")
-	cmd.Flags().StringVar(&opts.Context, "context", defaultContext, "API context path (must start with /, no trailing slash)")
+	cmd.Flags().StringVar(&opts.Context, "context", defaultContext, "API context path on the gateways (must start with /, no trailing slash; needs --gateways)")
 	cmd.Flags().StringVar(&opts.Description, "description", "", "Provider description")
 	cmd.Flags().StringVar(&opts.UpstreamURL, "upstream-url", "", "Override the template's upstream endpoint URL")
 	cmd.Flags().StringVar(&opts.AuthType, "auth-type", defaultAuthType, "Upstream auth type: api-key, basic, bearer, or none")
@@ -274,8 +282,8 @@ func NewCreateCmd(f *cmdutil.Factory) *cobra.Command {
 	cmd.Flags().StringVar(&opts.APIKey, "api-key", "", "Provider API key (leaks into shell history; prefer --api-key-stdin)")
 	cmd.Flags().BoolVar(&opts.APIKeyStdin, "api-key-stdin", false, "Read the provider API key from stdin")
 	cmd.Flags().StringVar(&opts.AccessMode, "access-mode", defaultAccessMode,
-		fmt.Sprintf("Route access control for the deployed proxy: %s", strings.Join(validAccessModes, " or ")))
-	cmd.Flags().StringSliceVar(&opts.Gateways, "gateways", nil, "Names of the gateways to deploy the provider to, as 'amctl gateway list' shows them (repeatable)")
+		fmt.Sprintf("Route access control on the gateways: %s (needs --gateways)", strings.Join(validAccessModes, " or ")))
+	cmd.Flags().StringSliceVar(&opts.Gateways, "gateways", nil, "Names of the gateways to deploy the provider to, as 'amctl gateway list' shows them; makes a second call (repeatable)")
 
 	_ = cmd.RegisterFlagCompletionFunc("auth-type", func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
 		return validAuthTypes, cobra.ShellCompDirectiveNoFileComp
@@ -320,12 +328,68 @@ func runCreate(ctx context.Context, o *CreateOptions) error {
 		return render.Error(o.IO, o.Scope, cmdutil.ErrorFromServer(resp.HTTPResponse, cmdutil.FirstNonNil(resp.JSON400, resp.JSON401, resp.JSON409, resp.JSON500)))
 	}
 
+	var config *amsvc.LlmProviderGatewayConfig
+	if handles := gatewayHandles(o.Gateways); len(handles) > 0 {
+		cfg := amsvc.LlmProviderGatewayConfig{
+			AccessControl: &amsvc.LLMAccessControl{Mode: amsvc.LLMAccessControlMode(o.accessMode())},
+			Gateways:      &handles,
+		}
+		if o.Context != "" {
+			cfg.Context = &o.Context
+		}
+		saved, err := putGatewayConfig(ctx, providers, o.ID, cfg)
+		if err != nil {
+			return render.Error(o.IO, o.Scope, notDeployedError(o.ID, handles, o, err))
+		}
+		config = saved
+	}
+
 	if o.IO.JSON {
-		return render.JSONSuccess(o.IO, o.Scope, resp.JSON201)
+		return render.JSONSuccess(o.IO, o.Scope, CreateResult{LlmProviderDocument: resp.JSON201, GatewayConfig: config})
 	}
 
 	printProviderSummary(o.IO, resp.JSON201)
+	if config != nil {
+		printGatewayConfigSummary(o.IO, config)
+	}
 	return nil
+}
+
+// CreateResult is the JSON data of a create: the provider document, with the saved gateway config when --gateways
+// made the second call.
+type CreateResult struct {
+	*amsvc.LlmProviderDocument
+	GatewayConfig *amsvc.LlmProviderGatewayConfig `json:"gatewayConfig,omitempty"`
+}
+
+// shellQuote returns v as one shell word: unchanged when it has only characters a shell leaves alone, else in single
+// quotes with each embedded ' written as '\”.
+func shellQuote(v string) string {
+	if v != "" && !strings.ContainsFunc(v, func(r rune) bool {
+		safe := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("_./:,=@-", r)
+		return !safe
+	}) {
+		return v
+	}
+	return "'" + strings.ReplaceAll(v, "'", `'\''`) + "'"
+}
+
+// notDeployedError tells the user the provider was created and is not deployed, and the command that retries it.
+// It keeps the server's code and status so a script can still tell why the second call failed.
+func notDeployedError(id string, handles []string, o *CreateOptions, cause error) clierr.CLIError {
+	retry := "amctl llm-provider deploy " + shellQuote(id) + " --gateways " + shellQuote(strings.Join(handles, ","))
+	retry += " --context " + shellQuote(cmp.Or(o.Context, defaultContext)) + " --access-mode " + shellQuote(o.accessMode())
+	out := clierr.CLIError{Code: clierr.ServerError, AdditionalData: map[string]any{"provider": id, "created": true, "deployed": false}}
+	reason := cause.Error()
+	var ce clierr.CLIError
+	if errors.As(cause, &ce) {
+		out.Status, out.Code, reason = ce.Status, ce.Code, ce.Message
+		if ce.Reason != nil {
+			out.Reason = ce.Reason
+		}
+	}
+	out.Message = fmt.Sprintf("LLM provider %s exists and is not deployed: %s. Retry with: %s", id, reason, retry)
+	return out
 }
 
 // buildCreateRequest maps the resolved options into the provider document. The
@@ -334,13 +398,11 @@ func runCreate(ctx context.Context, o *CreateOptions) error {
 func buildCreateRequest(o *CreateOptions, key string) amsvc.LlmProviderDocument {
 	doc := amsvc.LlmProviderDocument{
 		ApiVersion: amsvc.LlmProviderDocumentApiVersion("ai-control-plane.choreolabs.com/v1"),
-		Kind:       amsvc.LlmProviderDocumentKindLlmProvider,
-		Metadata:   amsvc.GatewayDocumentMetadata{Name: o.ID},
+		Kind:       amsvc.LlmProvider,
+		Metadata:   amsvc.DocumentMetadata{Name: o.ID},
 	}
 	req := &doc.Spec
 	req.DisplayName = o.DisplayName
-	req.Version = o.Version
-	req.Context = o.Context
 	req.Template = o.Template
 	if o.Description != "" {
 		req.Description = &o.Description
@@ -365,19 +427,6 @@ func buildCreateRequest(o *CreateOptions, key string) amsvc.LlmProviderDocument 
 		}
 		req.Upstream = amsvc.UpstreamConfig{Main: main}
 	}
-
-	// spec.gateways names gateways by handle; the server resolves them.
-	if handles := gatewayHandles(o.Gateways); len(handles) > 0 {
-		req.Gateways = &handles
-	}
-
-	// Sent unconditionally: a deployed proxy defaults to deny_all server-side, so a
-	// provider created without an access control block is unreachable.
-	req.AccessControl = &amsvc.LLMAccessControl{
-		Mode:       amsvc.LLMAccessControlMode(o.accessMode()),
-		Exceptions: &[]amsvc.RouteException{},
-	}
-
 	return doc
 }
 
@@ -386,5 +435,4 @@ func printProviderSummary(ios *iostreams.IOStreams, p *amsvc.LlmProviderDocument
 	fmt.Fprintf(ios.ErrOut, "%s Created LLM provider %s\n\n", cs.SuccessIcon(), p.Metadata.Name)
 	fmt.Fprintf(ios.ErrOut, "  Name:     %s\n", p.Spec.DisplayName)
 	fmt.Fprintf(ios.ErrOut, "  Template: %s\n", p.Spec.Template)
-	fmt.Fprintf(ios.ErrOut, "  Gateways: %s\n", placement(p.Status))
 }

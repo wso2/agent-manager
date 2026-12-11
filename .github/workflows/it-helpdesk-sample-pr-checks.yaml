@@ -80,7 +80,7 @@ jobs:
           reports="$RUNNER_TEMP/it-helpdesk-platform"
           mkdir -p "$reports"
           docker compose ps -a > "$reports/services.txt" 2>&1 || true
-          for service in amp-api gateway-controller gateway-runtime; do
+          for service in amp-api gateway-config gateway-controller gateway-runtime; do
             docker compose logs --no-color --tail 300 "$service" > "$reports/$service.log" 2>&1 || true
           done
       - uses: actions/upload-artifact@v7

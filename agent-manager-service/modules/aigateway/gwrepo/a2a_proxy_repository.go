@@ -56,8 +56,8 @@ type A2AProxyRepository interface {
 
 	// Delete returns ErrA2AProxyNotFound when the environment was not proxied.
 	Delete(ctx context.Context, ouID, projectName, agentName string, environmentUUID uuid.UUID) error
-	// DeleteForAgent removes every environment's row for a deleted agent.
-	DeleteForAgent(ctx context.Context, ouID, projectName, agentName string) error
+	// DeleteForDeletedAgent removes a deleted agent's row in one environment.
+	DeleteForDeletedAgent(ctx context.Context, ouID string, agentID, environmentUUID uuid.UUID) error
 	// DeleteForEnvironment removes every agent's row in a deleted environment.
 	DeleteForEnvironment(ctx context.Context, ouID string, environmentUUID uuid.UUID) error
 	// ListEnvironmentUUIDs returns the distinct environment UUIDs with rows recorded under environmentName.
@@ -91,16 +91,23 @@ func withSecretRef(row *gwmodels.A2AProxy) {
 
 // LockAgentEnv locks the agent's row: Lite has one environment per agent, so the agent row serialises its proxy.
 func (r *a2aProxyRepository) LockAgentEnv(ctx context.Context, ouID, projectName, agentName string, _ uuid.UUID) error {
-	return lockAgent(ctx, r.core, r.db, ouID, projectName, agentName)
+	_, err := lockAgent(ctx, r.core, r.db, ouID, projectName, agentName)
+	return err
 }
 
 func (r *a2aProxyRepository) Get(ctx context.Context, ouID, projectName, agentName, environmentName string) (*gwmodels.A2AProxy, error) {
-	cond, args := agentEnvCond(r.db, ouID, projectName, agentName, environmentName)
+	cond, args, err := agentEnvCond(r.db.WithContext(ctx), ouID, projectName, agentName, environmentName)
+	if err != nil {
+		return nil, err
+	}
 	return r.first(ctx, cond, args...)
 }
 
 func (r *a2aProxyRepository) GetByEnvUUID(ctx context.Context, ouID, projectName, agentName string, environmentUUID uuid.UUID) (*gwmodels.A2AProxy, error) {
-	cond, args := agentEnvIDCond(r.db, ouID, projectName, agentName, environmentUUID)
+	cond, args, err := agentEnvIDCond(r.db.WithContext(ctx), ouID, projectName, agentName, environmentUUID)
+	if err != nil {
+		return nil, err
+	}
 	return r.first(ctx, cond, args...)
 }
 
@@ -218,7 +225,10 @@ func (r *a2aProxyRepository) deleteProxies(ctx context.Context, cond string, arg
 }
 
 func (r *a2aProxyRepository) Delete(ctx context.Context, ouID, projectName, agentName string, environmentUUID uuid.UUID) error {
-	cond, args := agentEnvIDCond(r.db, ouID, projectName, agentName, environmentUUID)
+	cond, args, err := agentEnvIDCond(r.db.WithContext(ctx), ouID, projectName, agentName, environmentUUID)
+	if err != nil {
+		return err
+	}
 	n, err := r.deleteProxies(ctx, cond, args...)
 	if err != nil {
 		return err
@@ -229,9 +239,8 @@ func (r *a2aProxyRepository) Delete(ctx context.Context, ouID, projectName, agen
 	return nil
 }
 
-func (r *a2aProxyRepository) DeleteForAgent(ctx context.Context, ouID, projectName, agentName string) error {
-	cond, args := agentCond(r.db, ouID, projectName, agentName)
-	_, err := r.deleteProxies(ctx, cond, args...)
+func (r *a2aProxyRepository) DeleteForDeletedAgent(ctx context.Context, ouID string, agentID, environmentUUID uuid.UUID) error {
+	_, err := r.deleteProxies(ctx, "org_id = ? AND agent_id = ? AND environment_id = ?", ouID, agentID, environmentUUID)
 	return err
 }
 

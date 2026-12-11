@@ -52,7 +52,6 @@ type AgentConfigurationService interface {
 	// provider: those where the provider is placed on a gateway this kind of agent may use. It is the
 	// check Create makes per environment, so a create mapped to these environments passes it.
 	ProviderEnvironments(ctx context.Context, ouID, projectName, agentID, providerHandle string) ([]string, error)
-	ValidateMCPProxiesInCatalog(ctx context.Context, ouID, projectName string, proxyHandles []string) error
 	Get(ctx context.Context, configUUID uuid.UUID, ouID, projectName, agentName string) (*gwmodels.AgentModelConfigResponse, error)
 	GetMCP(ctx context.Context, configUUID uuid.UUID, ouID, projectName, agentName string) (*gwmodels.AgentModelConfigResponse, error)
 	List(ctx context.Context, ouID, projectName, agentName string, limit, offset int) (*gwmodels.AgentModelConfigListResponse, error)
@@ -64,11 +63,14 @@ type AgentConfigurationService interface {
 		req gwmodels.UpdateAgentModelConfigRequest) (*gwmodels.AgentModelConfigResponse, error)
 	Delete(ctx context.Context, configUUID uuid.UUID, ouID, projectName, agentName string) error
 	DeleteMCP(ctx context.Context, configUUID uuid.UUID, ouID, projectName, agentName string) error
-	// DeleteForAgentDeletion removes all external proxy resources for a single LLM config during
+	// ListIDsForAgent lists the ids of the agent's configurations by the agent's id, so a deleted agent's teardown
+	// finds them.
+	ListIDsForAgent(ctx context.Context, ouID string, agentID uuid.UUID) ([]uuid.UUID, error)
+	// DeleteForAgentDeletion removes all external proxy resources for a single LLM config of the agent during
 	// agent deletion. It skips OC Component/Workload/ReleaseBinding env-var patching because the
 	// component itself is being torn down. isExternalAgent
 	// must be resolved once by the caller to avoid a GetComponent call per config.
-	DeleteForAgentDeletion(ctx context.Context, configUUID uuid.UUID, ouID, projectName, agentName string, isExternalAgent bool) error
+	DeleteForAgentDeletion(ctx context.Context, configUUID uuid.UUID, ouID string, agentID uuid.UUID, isExternalAgent bool) error
 
 	// ReconcileMCPBindingsForProxy binds agents to this MCP proxy in environments that
 	// have become deployable since their connection was configured — an agent promoted
@@ -816,7 +818,7 @@ func (s *agentConfigurationService) compensatingDeleteConfig(ctx context.Context
 // that is in catalog. Returns ErrLLMProviderNotFound (missing) or ErrInvalidInput
 // (empty handle / not in catalog). Handles are deduped.
 func (s *agentConfigurationService) ValidateProvidersInCatalog(
-	_ context.Context, ouID string, providerHandles []string,
+	ctx context.Context, ouID string, providerHandles []string,
 ) error {
 	seen := make(map[string]struct{}, len(providerHandles))
 	for _, handle := range providerHandles {
@@ -828,7 +830,7 @@ func (s *agentConfigurationService) ValidateProvidersInCatalog(
 		}
 		seen[handle] = struct{}{}
 
-		provider, err := s.llmProviderRepo.GetByHandle(handle, ouID)
+		provider, err := s.llmProviderRepo.GetByHandle(ctx, handle, ouID)
 		if err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return fmt.Errorf("provider %s not found: %w", handle, gwerr.ErrLLMProviderNotFound)
@@ -837,40 +839,6 @@ func (s *agentConfigurationService) ValidateProvidersInCatalog(
 		}
 		if !provider.InCatalog {
 			return fmt.Errorf("%w: provider %s must be in catalog", httpx.ErrInvalidInput, handle)
-		}
-	}
-	return nil
-}
-
-// ValidateMCPProxiesInCatalog verifies each handle resolves to an existing MCP proxy
-// that is published in the catalog. Mirrors ValidateProvidersInCatalog and is used by the
-// MCP auto-wiring preflight so a bad proxy fails fast before the component is created.
-func (s *agentConfigurationService) ValidateMCPProxiesInCatalog(
-	ctx context.Context, ouID, projectName string, proxyHandles []string,
-) error {
-	if s.mcpProxyRepo == nil {
-		return fmt.Errorf("MCP configuration service is not fully configured")
-	}
-	seen := make(map[string]struct{}, len(proxyHandles))
-	for _, handle := range proxyHandles {
-		handle = strings.TrimSpace(handle)
-		if handle == "" {
-			return fmt.Errorf("%w: MCP proxy name is required", httpx.ErrInvalidInput)
-		}
-		if _, dup := seen[handle]; dup {
-			continue
-		}
-		seen[handle] = struct{}{}
-
-		proxy, err := s.mcpProxyRepo.GetByHandle(ctx, handle, ouID)
-		if err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return fmt.Errorf("MCP proxy %s not found: %w", handle, gwerr.ErrMCPProxyNotFound)
-			}
-			return fmt.Errorf("failed to validate MCP proxy %s: %w", handle, err)
-		}
-		if err := s.requireMCPProxyBindable(ctx, proxy, ouID, projectName); err != nil {
-			return err
 		}
 	}
 	return nil
@@ -1288,27 +1256,15 @@ func (s *agentConfigurationService) createMCPConfig(ctx context.Context, ouID, p
 		// env vars.
 		gateway, gwErr := gateways[envName].gateway, gateways[envName].err
 		if gwErr != nil {
-			// A connection now spans the whole pipeline at creation, so a misconfigured or
-			// flaky higher environment (no egress-designated gateway, an ambiguous one, a
-			// transient lookup failure) must not fail the create — which, from the agent
-			// wizard, rolls back the entire agent. It degrades to "configured, not yet bound",
-			// exactly what a not-yet-deployable environment gets, and the reconcile or the
-			// next promotion binds it once the gateway is sorted out; deployableMCPEnvs treats
-			// the same errors the same way. The entry environment stays strict: the agent
-			// deploys there immediately, so a binding that cannot be made is a real failure.
-			//
-			// Only agent creation opts into this (DeferUnbindableMCPEnvs). A direct create
-			// names the environments it wants, so it stays strict everywhere: deferring there
+			// A create names the environments it wants, so a gateway it cannot use (no
+			// egress-designated gateway, an ambiguous one, a failed lookup) fails it: deferring
 			// would answer "success" with a connection that cannot bind until the gateway is
-			// fixed, and an external agent would get no credentials for it at all.
-			strict := !req.DeferUnbindableMCPEnvs || (firstEnvName != "" && envName == firstEnvName)
-			if !errors.Is(gwErr, errMCPEnvNotDeployable) && strict {
+			// fixed, and an external agent would get no credentials for it at all. Only a
+			// not-yet-deployable environment is recorded configured but unbound, for the
+			// reconcile or the next promotion to bind.
+			if !errors.Is(gwErr, errMCPEnvNotDeployable) {
 				s.cleanupMCPConfig(ctx, config.UUID, ouID)
 				return nil, fmt.Errorf("failed to resolve gateway for MCP environment %s: %w", envName, gwErr)
-			}
-			if !errors.Is(gwErr, errMCPEnvNotDeployable) {
-				s.logger.Warn("Gateway lookup failed for a non-entry MCP environment; recording it unbound for the reconcile to bind later",
-					"configName", config.Name, "agentName", agentID, "environment", envName, "error", gwErr)
 			}
 			if err := s.provisionUnconfiguredMCPEnv(ctx, config, envUUID, envName, ouID, projectName, agentID,
 				envTemplates, policy, firstEnvName, envCredentials); err != nil {
@@ -1693,7 +1649,7 @@ func (s *agentConfigurationService) processEnvProxyUpdate(
 		return rollbackResource{}, fmt.Errorf("failed to resolve gateway for environment %s: %w", envName, err)
 	}
 
-	proxyConfig, providerUUID, err := s.buildLLMProxyUpdateConfig(config, envMapping, existingMapping.LLMProxy)
+	proxyConfig, providerUUID, err := s.buildLLMProxyUpdateConfig(ctx, config, envMapping, existingMapping.LLMProxy)
 	if err != nil {
 		return rollbackResource{}, fmt.Errorf("failed to build proxy config for environment %s: %w", envName, err)
 	}
@@ -1707,7 +1663,7 @@ func (s *agentConfigurationService) processEnvProxyUpdate(
 	proxyConfig.CreatedBy = existingMapping.LLMProxy.CreatedBy
 	proxyConfig.Status = existingMapping.LLMProxy.Status
 
-	updatedProxy, err := s.llmProxyService.Update(proxyHandle, ouID, proxyConfig)
+	updatedProxy, err := s.llmProxyService.Update(ctx, proxyHandle, ouID, proxyConfig)
 	if err != nil {
 		return rollbackResource{}, fmt.Errorf("failed to update proxy for environment %s: %w", envName, err)
 	}
@@ -2485,7 +2441,7 @@ func (s *agentConfigurationService) Update(ctx context.Context, configUUID uuid.
 			if err := envMapping.Configuration.Resilience.Validate(); err != nil {
 				return nil, fmt.Errorf("%w: environment %s: %w", httpx.ErrInvalidInput, envName, err)
 			}
-			provider, err := s.llmProviderRepo.GetByHandle(envMapping.ProviderName, ouID)
+			provider, err := s.llmProviderRepo.GetByHandle(ctx, envMapping.ProviderName, ouID)
 			if err != nil {
 				if errors.Is(err, gorm.ErrRecordNotFound) {
 					s.logger.Warn("Provider not found", "env", envName, "error", err)
@@ -2626,7 +2582,7 @@ func (s *agentConfigurationService) Update(ctx context.Context, configUUID uuid.
 		if hasExisting {
 			var newProviderUUID string
 			if existingMapping.LLMProxy != nil {
-				newProvider, err := s.llmProviderRepo.GetByHandle(envMapping.ProviderName, ouID)
+				newProvider, err := s.llmProviderRepo.GetByHandle(ctx, envMapping.ProviderName, ouID)
 				if err == nil {
 					newProviderUUID = newProvider.UUID.String()
 				}
@@ -2969,6 +2925,14 @@ func (s *agentConfigurationService) deleteLLMConfig(ctx context.Context, existin
 	return nil
 }
 
+// ListIDsForAgent lists the ids of the agent's configurations, oldest first.
+func (s *agentConfigurationService) ListIDsForAgent(ctx context.Context, ouID string, agentID uuid.UUID) ([]uuid.UUID, error) {
+	var ids []uuid.UUID
+	err := s.db.WithContext(ctx).Model(&gwmodels.AgentConfiguration{}).
+		Where("org_id = ? AND agent_id = ?", ouID, agentID).Order("created_at, id").Pluck("id", &ids).Error
+	return ids, err
+}
+
 // DeleteForAgentDeletion cleans up all external proxy resources for a single LLM config as part
 // of agent deletion. Compared to Delete, it skips:
 //   - GetComponent (caller resolves isExternalAgent once for all configs)
@@ -2976,7 +2940,7 @@ func (s *agentConfigurationService) deleteLLMConfig(ctx context.Context, existin
 //
 // Steps retained: revoke API keys → undeploy proxy deployments → delete proxy record → delete DB record.
 // Best-effort: individual step failures are logged but do not abort the overall agent deletion.
-func (s *agentConfigurationService) DeleteForAgentDeletion(ctx context.Context, configUUID uuid.UUID, ouID, projectName, agentName string, isExternalAgent bool) error {
+func (s *agentConfigurationService) DeleteForAgentDeletion(ctx context.Context, configUUID uuid.UUID, ouID string, agentID uuid.UUID, isExternalAgent bool) error {
 	existingConfig, err := s.agentConfigRepo.GetByUUID(ctx, configUUID, ouID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -2985,7 +2949,7 @@ func (s *agentConfigurationService) DeleteForAgentDeletion(ctx context.Context, 
 		return fmt.Errorf("failed to get configuration: %w", err)
 	}
 
-	if existingConfig.ProjectName != projectName || existingConfig.AgentID != agentName {
+	if existingConfig.AgentUUID != agentID {
 		return gwerr.ErrAgentConfigNotFound
 	}
 
@@ -3178,7 +3142,7 @@ func (s *agentConfigurationService) ProviderEnvironments(
 	}
 	policy := placementPolicyFor(agent)
 
-	provider, err := s.llmProviderRepo.GetByHandle(providerHandle, ouID)
+	provider, err := s.llmProviderRepo.GetByHandle(ctx, providerHandle, ouID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, fmt.Errorf("provider %s not found: %w", providerHandle, gwerr.ErrLLMProviderNotFound)
@@ -3235,7 +3199,7 @@ func (s *agentConfigurationService) requireProviderPlacements(
 		if err != nil {
 			return fmt.Errorf("invalid environment id %q: %w", envName, err)
 		}
-		provider, err := s.llmProviderRepo.GetByHandle(requested[envName].ProviderName, ouID)
+		provider, err := s.llmProviderRepo.GetByHandle(ctx, requested[envName].ProviderName, ouID)
 		if err != nil {
 			return fmt.Errorf("failed to get provider: %w", err)
 		}
@@ -3421,7 +3385,7 @@ func (s *agentConfigurationService) buildLLMProxyConfig(
 	}
 
 	// Get provider details
-	provider, err := s.llmProviderRepo.GetByHandle(envMapping.ProviderName, config.OUID)
+	provider, err := s.llmProviderRepo.GetByHandle(ctx, envMapping.ProviderName, config.OUID)
 	if err != nil {
 		return nil, "", "", "", fmt.Errorf("failed to get provider: %w", err)
 	}
@@ -3500,11 +3464,12 @@ func (s *agentConfigurationService) buildLLMProxyConfig(
 // It preserves the existing proxy's Name, Context, Security, and ProjectUUID —
 // only mutable fields (Provider, UpstreamAuth, Policies) are updated.
 func (s *agentConfigurationService) buildLLMProxyUpdateConfig(
+	ctx context.Context,
 	config *gwmodels.AgentConfiguration,
 	envMapping gwmodels.EnvModelConfigRequest,
 	existingProxy *gwmodels.LLMProxy,
 ) (*gwmodels.LLMProxy, string, error) {
-	provider, err := s.llmProviderRepo.GetByHandle(envMapping.ProviderName, config.OUID)
+	provider, err := s.llmProviderRepo.GetByHandle(ctx, envMapping.ProviderName, config.OUID)
 	if err != nil {
 		return nil, "", fmt.Errorf("failed to get provider: %w", err)
 	}
@@ -3685,28 +3650,17 @@ func buildAgentMCPConfigProxy(
 	}
 
 	// The source proxy groups one or more endpoints; each endpoint is bound to at most
-	// one environment (uq_proxy_env_single). Flatten the endpoint bound to this mapping's
-	// environment into the flat, single-environment config that the deployment YAML
-	// builder consumes. If no endpoint is bound to this environment the upstream stays
-	// empty and deployment fails clearly ("upstream URL is required").
+	// one environment (uq_proxy_env_single). Flatten the gateway settings of the endpoint
+	// bound to this mapping's environment into the flat, single-environment config.
 	endpoint, _ := resolveMCPEndpointForEnv(source, mapping.EnvironmentUUID.String())
-	var upstream gwmodels.UpstreamConfig
 	var resilience *gwmodels.Resilience
 	var policies []gwmodels.MCPPolicy
-	var capabilities *gwmodels.MCPProxyCapabilities
 	var security *gwmodels.SecurityConfig
-	var specVersions []string
 	if endpoint != nil {
 		cfg := endpoint.Configuration
-		if cfg.Upstream != nil {
-			upstreamEndpoint := *cfg.Upstream
-			upstream.Main = &upstreamEndpoint
-		}
 		resilience = cfg.Resilience
 		policies = cfg.Policies
-		capabilities = cfg.Capabilities
 		security = cfg.Security
-		specVersions = cfg.SpecVersions
 	}
 
 	return &gwmodels.MCPProxy{
@@ -3714,17 +3668,13 @@ func buildAgentMCPConfigProxy(
 		Description: config.Description,
 		Status:      source.Status,
 		Configuration: gwmodels.MCPProxyConfig{
-			Name:         name,
-			Version:      version,
-			Context:      &context,
-			Vhost:        source.Configuration.Vhost,
-			SpecVersion:  source.Configuration.SpecVersion,
-			SpecVersions: specVersions,
-			Upstream:     upstream,
-			Resilience:   resilience,
-			Policies:     policies,
-			Capabilities: capabilities,
-			Security:     security,
+			Name:       name,
+			Version:    version,
+			Context:    &context,
+			Vhost:      source.Configuration.Vhost,
+			Resilience: resilience,
+			Policies:   policies,
+			Security:   security,
 		},
 		OrganizationName: ouID,
 		ID:               handle,
@@ -3770,7 +3720,7 @@ func buildMCPProxyMapping(sourceProxyUUID uuid.UUID, deployedProxy *gwmodels.MCP
 }
 
 // ensureMCPEnvVarRows creates the per-environment MCP env var name rows (with empty secret
-// references) for a config/environment. The repository uses ON CONFLICT DO NOTHING on
+// references) for a config/environment. The repository skips rows that already exist on
 // the config/environment/name/key unique constraint, so concurrent callers race safely.
 func (s *agentConfigurationService) ensureMCPEnvVarRows(ctx context.Context, configUUID, envUUID uuid.UUID, envTemplates []EnvConfigTemplate) error {
 	variables := make([]gwmodels.AgentEnvConfigVariable, 0, len(envTemplates))
@@ -4169,7 +4119,7 @@ func (s *agentConfigurationService) rollbackProxies(ctx context.Context, resourc
 		// the old deployment without undeploying — the generic full-proxy teardown below
 		// assumes the proxy was newly created.
 		if res.priorProxyConfig != nil {
-			if _, err := s.llmProxyService.Update(res.proxyHandle, ouID, res.priorProxyConfig); err != nil {
+			if _, err := s.llmProxyService.Update(ctx, res.proxyHandle, ouID, res.priorProxyConfig); err != nil {
 				s.logger.Error("Failed to restore prior proxy configuration during rollback",
 					"proxyHandle", res.proxyHandle, "error", err)
 			} else {
@@ -4266,7 +4216,7 @@ func (s *agentConfigurationService) buildConfigResponse(ctx context.Context, con
 				Policies:       mapping.PolicyConfiguration,
 				Resilience:     mapping.LLMProxy.Configuration.Resilience,
 			}
-			if provider, err := s.llmProviderRepo.GetByUUID(providerUUID, config.OUID); err == nil {
+			if provider, err := s.llmProviderRepo.GetByUUID(ctx, providerUUID, config.OUID); err == nil {
 				if provider.Artifact != nil {
 					proxyInfo.ProviderName = gwutil.StrAsStrPointer(provider.Artifact.Handle)
 				}
@@ -4400,7 +4350,7 @@ func (s *agentConfigurationService) buildExternalAgentConfigResponse(
 				Policies:       mapping.PolicyConfiguration,
 				Resilience:     mapping.LLMProxy.Configuration.Resilience,
 			}
-			if provider, err := s.llmProviderRepo.GetByUUID(providerUUID, config.OUID); err == nil {
+			if provider, err := s.llmProviderRepo.GetByUUID(ctx, providerUUID, config.OUID); err == nil {
 				if provider.Artifact != nil {
 					proxyInfo.ProviderName = gwutil.StrAsStrPointer(provider.Artifact.Handle)
 				}
@@ -4554,7 +4504,7 @@ func mcpProxyBindableFromProject(proxy *gwmodels.MCPProxy, agentProjectUUID stri
 
 // requireProjectProxyInProject enforces only the project-proxy rule for createMCPConfig/updateMCPConfig: a
 // project proxy must belong to the agent's project (else not found). An org proxy is not checked here, as
-// before; the catalog requirement for org proxies lives in ValidateMCPProxiesInCatalog.
+// before.
 func (s *agentConfigurationService) requireProjectProxyInProject(
 	ctx context.Context, proxy *gwmodels.MCPProxy, ouID, projectName string,
 ) error {

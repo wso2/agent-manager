@@ -22,7 +22,6 @@ import (
 	"fmt"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsecret"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -61,7 +60,8 @@ type MCPProxyRepository interface {
 	// deleted predecessor left. A proxy already on toProjectUUID is left as is.
 	// gwerr.ErrMCPProxyNotFound when no such proxy is in the organization.
 	ReassignProject(ctx context.Context, tx *gorm.DB, proxyUUID uuid.UUID, orgUUID, projectName, fromProjectUUID, toProjectUUID string) error
-	Delete(ctx context.Context, handle, orgUUID string) error
+	// DeleteTx removes the proxy with the id in the caller's transaction.
+	DeleteTx(ctx context.Context, tx *gorm.DB, proxyID uuid.UUID, orgUUID string) error
 	Count(ctx context.Context, orgUUID string) (int, error)
 	Exists(ctx context.Context, handle, orgUUID string) (bool, error)
 }
@@ -103,17 +103,14 @@ type MCPProxyRepo struct {
 	db           *gorm.DB
 	core         modkit.CoreAPI
 	artifactRepo ArtifactRepository
-	secrets      modkit.Secrets
 }
 
-// NewMCPProxyRepo creates a new MCP proxy repository; core resolves projects. secrets deletes a deleted proxy's endpoint credentials; a
-// repository that deletes no proxies may pass nil.
-func NewMCPProxyRepo(db *gorm.DB, core modkit.CoreAPI, secrets modkit.Secrets) MCPProxyRepository {
+// NewMCPProxyRepo creates a new MCP proxy repository; core resolves projects.
+func NewMCPProxyRepo(db *gorm.DB, core modkit.CoreAPI) MCPProxyRepository {
 	return &MCPProxyRepo{
 		db:           db,
 		core:         core,
 		artifactRepo: NewArtifactRepo(db, nil),
-		secrets:      secrets,
 	}
 }
 
@@ -159,6 +156,7 @@ func (r *MCPProxyRepo) Update(ctx context.Context, tx *gorm.DB, p *gwmodels.MCPP
 		Where("id = ?", p.UUID).
 		Updates(map[string]interface{}{
 			"description":   p.Description,
+			"mcp_server_id": p.MCPServerID,
 			"configuration": dbx.JSON(p.Configuration),
 		})
 	if result.Error != nil {
@@ -341,43 +339,37 @@ func (r *MCPProxyRepo) ReassignProject(
 	return nil
 }
 
-// Delete removes an MCP proxy and its artifact row.
-func (r *MCPProxyRepo) Delete(ctx context.Context, handle, orgUUID string) error {
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var proxy gwmodels.MCPProxy
-		err := tx.
-			Joins("JOIN mod_ai_gateway_artifacts a ON mod_ai_gateway_mcp_proxies.id = a.id").
-			Where("a.handle = ? AND a.org_id = ? AND a.kind = ?", handle, orgUUID, gwmodels.KindMCPProxy).
-			First(&proxy).Error
-		if err != nil {
+// DeleteTx removes the MCP proxy with the id, and its artifact row, in the
+// caller's transaction: the proxy the caller loaded, never another one since
+// created under its handle. gorm.ErrRecordNotFound when the organization has no
+// MCP proxy with the id; an agent configuration still referencing the proxy
+// refuses it with gwerr.ErrMCPProxyHasMappings.
+func (r *MCPProxyRepo) DeleteTx(ctx context.Context, tx *gorm.DB, proxyID uuid.UUID, orgUUID string) error {
+	return tx.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// An identity check only: loading the proxy would read its project through the core,
+		// a second connection while this transaction holds one.
+		var found struct{ ID uuid.UUID }
+		if err := tx.Model(&gwmodels.Artifact{}).
+			Where("id = ? AND org_id = ? AND kind = ?", proxyID, orgUUID, gwmodels.KindMCPProxy).
+			Select("id").Take(&found).Error; err != nil {
 			return err
 		}
 
-		if err := tx.Where("artifact_id = ? AND org_id = ?", proxy.UUID, orgUUID).
+		if err := tx.Where("artifact_id = ? AND org_id = ?", proxyID, orgUUID).
 			Delete(&gwmodels.DeploymentStatusRecord{}).Error; err != nil {
 			return err
 		}
-		if err := tx.Where("artifact_id = ? AND org_id = ?", proxy.UUID, orgUUID).
+		if err := tx.Where("artifact_id = ? AND org_id = ?", proxyID, orgUUID).
 			Delete(&gwmodels.Deployment{}).Error; err != nil {
 			return err
 		}
-		var handles []string
-		if err := tx.Model(&gwmodels.MCPProxyEndpoint{}).Where("mcp_proxy_id = ?", proxy.UUID).
-			Pluck("handle", &handles).Error; err != nil {
-			return err
-		}
-		if err := tx.Where("id = ?", proxy.UUID).Delete(&gwmodels.MCPProxy{}).Error; err != nil {
+		if err := tx.Where("id = ?", proxyID).Delete(&gwmodels.MCPProxy{}).Error; err != nil {
 			if dberr.IsForeignKeyViolation(err) {
 				return gwerr.ErrMCPProxyHasMappings
 			}
 			return err
 		}
-		for _, handle := range handles {
-			if err := r.secrets.In(tx).Delete(ctx, orgUUID, gwsecret.MCPEndpoint(proxy.UUID, handle)); err != nil {
-				return err
-			}
-		}
-		return r.artifactRepo.Delete(tx, proxy.UUID.String())
+		return r.artifactRepo.Delete(tx, proxyID.String())
 	})
 }
 
@@ -395,4 +387,48 @@ func (r *MCPProxyRepo) Count(ctx context.Context, orgUUID string) (int, error) {
 // Exists checks whether an MCP proxy exists by handle and organization.
 func (r *MCPProxyRepo) Exists(ctx context.Context, handle, orgUUID string) (bool, error) {
 	return r.artifactRepo.Exists(gwmodels.KindMCPProxy, handle, orgUUID)
+}
+
+// MCPProxiesFronting returns, ordered by handle, up to limit handles of the org's MCP proxies that front the MCP
+// server serverID, and how many there are in all.
+func MCPProxiesFronting(db *gorm.DB, orgUUID, serverID string, limit int) ([]string, int64, error) {
+	base := db.Table("mod_ai_gateway_mcp_proxies p").
+		Joins("JOIN mod_ai_gateway_artifacts a ON a.id = p.id AND a.org_id = p.org_id").
+		Where("p.org_id = ? AND p.mcp_server_id = ?", orgUUID, serverID)
+	var total int64
+	if err := base.Session(&gorm.Session{}).Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	var handles []string
+	if total > 0 {
+		if err := base.Session(&gorm.Session{}).Order("a.handle").Limit(limit).Pluck("a.handle", &handles).Error; err != nil {
+			return nil, 0, err
+		}
+	}
+	return handles, total, nil
+}
+
+// MCPProxyArtifactsFronting returns the (endpoint, environment) gateway artifacts of every MCP proxy of the org that
+// fronts the MCP server serverID.
+func MCPProxyArtifactsFronting(ctx context.Context, db *gorm.DB, orgUUID, serverID string) ([]uuid.UUID, error) {
+	var ids []uuid.UUID
+	err := db.WithContext(ctx).Table("mod_ai_gateway_mcp_proxy_endpoint_environments b").
+		Joins("JOIN mod_ai_gateway_mcp_proxies p ON p.id = b.mcp_proxy_id").
+		Where("p.org_id = ? AND p.mcp_server_id = ?", orgUUID, serverID).
+		Order("b.artifact_id").Pluck("b.artifact_id", &ids).Error
+	return ids, err
+}
+
+// MCPServerOfArtifact returns the MCP server the proxy of an (endpoint, environment) gateway artifact fronts; ""
+// when the artifact is no such binding or its proxy fronts no server.
+func MCPServerOfArtifact(ctx context.Context, db *gorm.DB, orgUUID string, artifactUUID uuid.UUID) (string, error) {
+	var ids []*string
+	err := db.WithContext(ctx).Table("mod_ai_gateway_mcp_proxy_endpoint_environments b").
+		Joins("JOIN mod_ai_gateway_mcp_proxies p ON p.id = b.mcp_proxy_id").
+		Where("b.org_id = ? AND b.artifact_id = ?", orgUUID, artifactUUID).
+		Pluck("p.mcp_server_id", &ids).Error
+	if err != nil || len(ids) == 0 || ids[0] == nil {
+		return "", err
+	}
+	return *ids[0], nil
 }

@@ -43,6 +43,9 @@ func registerAPIRoutes(rr *middleware.RouteRegistrar, params *wiring.AppParams) 
 	registerAgentTokenRoutes(rr, params.AgentTokenController)
 	registerInfraRoutes(rr, params.InfraResourceController)
 	registerEnvironmentRoutes(rr, params.EnvironmentController)
+	registerLLMProviderTemplateRoutes(rr, params.LLMProviderTemplateController)
+	registerLLMProviderRoutes(rr, params.LLMProviderController)
+	registerMCPServerRoutes(rr, params.MCPServerController)
 	registerEventsRoutes(rr, params.EventsController)
 	registerIdentityRoutes(rr, params.IdentityController)
 	registerTelemetryRoutes(rr)
@@ -167,6 +170,8 @@ func MakeHTTPHandlerWithModules(params *wiring.AppParams, extraAPIRoutes func(*h
 		AgentManagerService:      params.AgentManagerService,
 		AgentTokenManagerService: params.AgentTokenManagerService,
 		EnvironmentService:       params.EnvironmentService,
+		LLMProviderService:       params.LLMProviderService,
+		MCPServerService:         params.MCPServerService,
 	}
 	if modules != nil {
 		mcpDeps.ModuleTools = moduleTools{modules}

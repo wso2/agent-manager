@@ -6,8 +6,8 @@
 # amp is the full stack (`make up`), amp-core the core binary without the AI
 # Gateway (`make up-core`), and amp-off the full stack with every module off
 # (AMP_MODULES=none), which must look like amp-core. The checks cover sign-in, the core API, which
-# routes each distribution serves, the console the API serves and the UI
-# manifest. --no-console skips the console files, for an
+# routes each distribution serves, the console the API serves and the
+# modules GET /api/v1/config lists. --no-console skips the console files, for an
 # image built with CONSOLE=none.
 #
 # Settings come from the environment, else from .env next to the compose
@@ -40,6 +40,7 @@ setting() { # NAME DEFAULT: the environment, else .env, else DEFAULT
 API_PORT=$(setting AMP_API_PORT 9000)
 API=http://localhost:$API_PORT
 INT=https://localhost:$(setting AMP_INTERNAL_PORT 9243)
+GW_VHOST=http://$(setting GATEWAY_HOST default-default.gateway.localhost):$(setting GATEWAY_PORT 19080)
 PASSWORD=${AMP_ADMIN_PASSWORD:-}
 if [ -z "$PASSWORD" ]; then
   # make runs amp-core as its own project; CI runs either under the file's.
@@ -106,22 +107,24 @@ check agent-update 200 "$(code "${A[@]}" -X PUT "$AGS/$AG?project=$P" -d "$(agen
 check agent-token 200 "$(code "${A[@]}" -X POST "$AGS/$AG/token?project=$P" -d '{}')"
 if jq -e '.token | type == "string" and length > 0' "$BODY" >/dev/null 2>&1; then check agent-token-issued yes yes
 else check agent-token-issued yes no; fi
-check unknown-extension 400 "$(code "${A[@]}" -X POST "$AGS" -d "$(agent_doc "x$AG" "X" ',"extensions":{"nosuch":{}}')")"
-# An LLM binding goes in the AI Gateway's extension block: amp has no provider by
-# that name, and amp-core no ai-gateway module.
-check agent-with-llm-config-refused 400 "$(code "${A[@]}" -X POST "$AGS" -d "$(agent_doc "llm$AG" "L" ',"extensions":{"ai-gateway":{"modelConfig":[{"providerName":"nosuch-provider"}]}}')")"
-check agent-llm-not-created 404 "$(code "${A[@]}" "$AGS/llm$AG?project=$P")"
 check environments 200 "$(code "${A[@]}" "$API/api/v1/environments")"
 # Smoke signs in from a file, which has no identity provider: users, groups
 # and roles answer 409 IDENTITY_PROVIDER_REQUIRED.
 check identity-roles 409 "$(code "${A[@]}" "$API/api/v1/identities/roles")"
 check events-types 200 "$(code "${A[@]}" "$API/api/v1/events/event-types")"
+# LLM providers and MCP servers are the core's; only a provider's gateway config is the AI Gateway's.
+LP=smoke-$RANDOM
+check llm-providers 200 "$(code "${A[@]}" "$API/api/v1/llm-providers")"
+check llm-provider-create 201 "$(code "${A[@]}" -X POST "$API/api/v1/llm-providers" -d "{\"apiVersion\":\"ai-control-plane.choreolabs.com/v1\",\"kind\":\"LlmProvider\",\"metadata\":{\"name\":\"$LP\"},\"spec\":{\"displayName\":\"Smoke $LP\",\"template\":\"openai\",\"upstream\":{}}}")"
+check llm-provider-gateway-config "$(pick 200 501)" "$(code "${A[@]}" "$API/api/v1/llm-providers/$LP/gateway-config")"
+check llm-provider-delete 204 "$(code "${A[@]}" -X DELETE "$API/api/v1/llm-providers/$LP")"
+check mcp-servers 200 "$(code "${A[@]}" "$API/api/v1/mcp-servers")"
 
 # --- Gateway operations: served by amp; 501 module_disabled in amp-core and amp-off ---------
 check gateways "$(pick 200 501)" "$(code "${A[@]}" "$GWR/gateways")"
 if [ "$DIST" != amp ]; then check gateways-module-disabled yes "$(has '"code":"module_disabled"')"; fi
 check gateways-module-off-needs-token 401 "$(code "$GWR/gateways")"
-check llm-providers "$(pick 200 501)" "$(code "${A[@]}" "$GWR/llm-providers")"
+check mcp-proxies "$(pick 200 501)" "$(code "${A[@]}" "$GWR/mcp-proxies")"
 check agent-deployments "$(pick 200 501)" "$(code "${A[@]}" "$GWR/agents/$AG/deployments?project=$P")"
 check agent-config "$(pick 200 501)" "$(code "${A[@]}" "$GWR/agents/$AG/configurations?project=$P")"
 check catalog "$(pick 200 501)" "$(code "${A[@]}" "$GWR/catalog")"
@@ -135,6 +138,9 @@ if [ "$DIST" = amp ]; then
     sleep 2
   done
   check gateway-connected yes "$connected"
+  # The bundled gateway amp-api registers at startup, at the host agents reach
+  # it on.
+  check default-gateway-vhost "$GW_VHOST" "$(jq -r '[.list[]? | select(.metadata.name == "default") | .spec.endpoint] | first // "none"' "$BODY" 2>/dev/null)"
 fi
 check mcp-endpoint 401 "$(code -X POST "$API/mcp" -d '{}')"
 check ws-internal "$(pick 401 404)" "$(code -k "$INT/api/internal/v1/ws/gateways/connect")"
@@ -167,8 +173,14 @@ if [ "$CONSOLE" = yes ]; then
   check console-config 200 "$(code "$API/config.js")"
   check config-authmode yes "$(has "authMode: 'file'")"
   check config-apibase yes "$(has "apiBaseUrl: '$API'")"
-  check config-console-env yes "$(has "gatewayVersion: 'v")"
-  check config-scopes-gateway "$(pick yes no)" "$(has 'amp:ai_gateway:gateway:read')"
+  # The console's gateway setup instructions and the pages the stack turns on.
+  check config-gateway-version yes "$(has "gatewayVersion: 'v2026.09.24'")"
+  check config-gateway-control-plane yes "$(has "gatewayControlPlaneUrl: '$INT'")"
+  for flag in enableProfileManagement enableUserManagement enableSelfHostedGateways; do
+    check "config-$flag" yes "$(has "$flag: 'true' === 'true'")"
+  done
+  # A compiled-in module's scopes stay registered while it is off; amp-core has no gateway.
+  check config-scopes-gateway "$([ "$DIST" = amp-core ] && echo no || echo yes)" "$(has 'amp:ai_gateway:gateway:read')"
   check config-scopes-core yes "$(has 'amp:agent:create')"
 else
   skip "console files (--no-console)"

@@ -13,6 +13,8 @@ services:
 
   # Kept out of the stack; `--profile gateway` would start them, and they
   # would find no control plane to connect to.
+  gateway-config:
+    profiles: [gateway]
   gateway-controller:
     profiles: [gateway]
   gateway-runtime:

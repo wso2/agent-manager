@@ -364,7 +364,7 @@ func StartModules(ctx context.Context, host *modhost.Host, on []string, database
 	attach := modhost.Deps{
 		Mount:         api.ModuleMounter(deps),
 		MountInternal: api.ModuleInternalMounter(deps),
-		Core:          repositories.NewCoreReadAPI(database),
+		Core:          repositories.NewCoreReadAPI(database, deps.SecretStore, deps.AuditRecorder),
 		Secrets:       repositories.NewModuleSecretStore(database, deps.SecretStore),
 		InternalURL:   config.GetConfig().InternalServerPublicURL,
 		Capabilities:  map[string]any{identityv1.ID.ID(): identityDirectory(deps)},

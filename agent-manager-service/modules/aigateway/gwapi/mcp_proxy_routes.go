@@ -23,15 +23,13 @@ import (
 
 // RegisterMCPProxyRoutes mounts the MCP proxy documents.
 func RegisterMCPProxyRoutes(rr Router, ctrl gwctl.MCPProxyController) {
-	rr.HandleFuncWithValidationAndAuthz("POST /mcp-proxies/fetch-server-info", gwperm.MCPServerConnect,
-		rr.Track("amp.connections.create-mcp-proxy", actionDims("probed-mcp-server"), ctrl.FetchServerInfo))
-	rr.HandleFuncWithValidationAndAuthz("GET /mcp-proxies/policies", gwperm.MCPServerRead, ctrl.ListAvailableMCPPolicies)
-	rr.HandleFuncWithValidationAndAuthz("POST /mcp-proxies", gwperm.MCPServerCreate,
+	rr.HandleFuncWithValidationAndAuthz("GET /mcp-proxies/policies", gwperm.MCPProxyRead, ctrl.ListAvailableMCPPolicies)
+	rr.HandleFuncWithValidationAndAuthz("POST /mcp-proxies", gwperm.MCPProxyCreate,
 		rr.Track("amp.connections.create-mcp-proxy", actionDims("created-mcp-proxy"), ctrl.CreateMCPProxy))
-	rr.HandleFuncWithValidationAndAuthz("GET /mcp-proxies", gwperm.MCPServerRead, ctrl.ListMCPProxies)
-	rr.HandleFuncWithValidationAndAuthz("GET /mcp-proxies/{proxyId}", gwperm.MCPServerRead, ctrl.GetMCPProxy)
-	rr.HandleFuncWithValidationAndAuthz("PUT /mcp-proxies/{proxyId}", gwperm.MCPServerUpdate,
+	rr.HandleFuncWithValidationAndAuthz("GET /mcp-proxies", gwperm.MCPProxyRead, ctrl.ListMCPProxies)
+	rr.HandleFuncWithValidationAndAuthz("GET /mcp-proxies/{proxyId}", gwperm.MCPProxyRead, ctrl.GetMCPProxy)
+	rr.HandleFuncWithValidationAndAuthz("PUT /mcp-proxies/{proxyId}", gwperm.MCPProxyUpdate,
 		rr.Track("amp.connections.create-mcp-proxy", actionDims("updated-mcp-proxy"), ctrl.UpdateMCPProxy))
-	rr.HandleFuncWithValidationAndAuthz("DELETE /mcp-proxies/{proxyId}", gwperm.MCPServerDelete,
+	rr.HandleFuncWithValidationAndAuthz("DELETE /mcp-proxies/{proxyId}", gwperm.MCPProxyDelete,
 		rr.Track("amp.connections.create-mcp-proxy", actionDims("deleted-mcp-proxy"), ctrl.DeleteMCPProxy))
 }

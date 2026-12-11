@@ -1,0 +1,36 @@
+name: Docs PR Checks
+
+on:
+  pull_request:
+    branches:
+      - main
+      - amp-2.x
+    paths:
+      - 'docs/amp-lite/**'
+      - 'agent-manager-service/db_migrations/schema/**'
+      - 'agent-manager-service/modules/*/schema/**'
+      - 'agent-manager-service/internal/migrate/migrate.go'
+      - 'agent-manager-service/docs/database-er.md'
+      - 'agent-manager-service/modules/all/**'
+      - 'deployments/standalone/docker-compose*.yml'
+      - '.github/workflows/docs-pr-checks.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  diagrams:
+    name: AMP Lite Diagrams
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      # The generators write the diagrams and the core ER diagram; a hand
+      # edit to a generated file, a generator or schema change committed
+      # without re-rendering, a table the data model doesn't show, or a
+      # Compose service or module the architecture diagram doesn't name
+      # fails here.
+      - name: Check the diagrams match their generators, the schema and the stack
+        run: docs/amp-lite/src/render.sh --check
+        shell: bash

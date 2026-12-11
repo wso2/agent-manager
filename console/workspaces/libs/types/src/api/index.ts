@@ -35,6 +35,7 @@ export * from './monitors';
 export * from './logs';
 export * from './llm-providers';
 export * from './mcp-proxies';
+export * from './mcp-servers';
 export * from './agent-mcp-proxies';
 export * from './gateways';
 export * from './identities';

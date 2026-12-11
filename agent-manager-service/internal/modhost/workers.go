@@ -19,7 +19,6 @@ package modhost
 import (
 	"context"
 	"fmt"
-	"slices"
 	"sync"
 	"time"
 )
@@ -46,23 +45,12 @@ type moduleWorkers struct {
 	wg     sync.WaitGroup
 }
 
-// syncWorkers brings this replica's running workers in line with v: workers
-// of modules that are no longer active stop (each within the drain timeout),
-// and those of newly active modules start. A module active before and after
-// keeps the workers it has, so reloading for another module's change never
-// runs two copies of a worker. Workers run only on a booted, non-passive host.
-func (h *Host) syncWorkers(v *view) {
+// startWorkers starts the workers of the modules v runs. Boot calls it once,
+// after every module has started; a module whose workers already run is left
+// alone. Workers run only on a booted, non-passive host.
+func (h *Host) startWorkers(v *view) {
 	h.workMu.Lock()
 	defer h.workMu.Unlock()
-	var stopping []*moduleWorkers
-	for name, mw := range h.running {
-		if !slices.Contains(v.active, name) {
-			stopping = append(stopping, mw)
-			delete(h.running, name)
-			h.log.Info("modhost:stopping module workers", "module", name)
-		}
-	}
-	h.drainWorkers(stopping)
 	if h.NoWorkers || h.runCtx == nil || h.runCtx.Err() != nil {
 		return
 	}

@@ -200,7 +200,7 @@ func (r ApiDeleteMCPProxyRequest) Execute() (*http.Response, error) {
 /*
 DeleteMCPProxy Delete MCP proxy
 
-Deletes an MCP proxy if no agent mappings still reference it. A project proxy is refused with 409 PROJECT_OWNED while its project exists; once the project is gone (looked up by the project name stored on the proxy), this route deletes it with the same teardown.
+Deletes an MCP proxy if no agent mappings still reference it, undeploying it from its gateways. A project proxy is deleted the same way once the agent whose MCP endpoint it exposes is gone, whether or not its project still exists; its project cannot be deleted while it has one.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param proxyId MCP proxy UUID or handle
@@ -344,171 +344,6 @@ func (a *MCPProxiesAPIService) DeleteMCPProxyExecute(r ApiDeleteMCPProxyRequest)
 	return localVarHTTPResponse, nil
 }
 
-type ApiFetchMCPProxyServerInfoRequest struct {
-	ctx                       context.Context
-	ApiService                *MCPProxiesAPIService
-	mCPServerInfoFetchRequest *MCPServerInfoFetchRequest
-}
-
-func (r ApiFetchMCPProxyServerInfoRequest) MCPServerInfoFetchRequest(mCPServerInfoFetchRequest MCPServerInfoFetchRequest) ApiFetchMCPProxyServerInfoRequest {
-	r.mCPServerInfoFetchRequest = &mCPServerInfoFetchRequest
-	return r
-}
-
-func (r ApiFetchMCPProxyServerInfoRequest) Execute() (*MCPServerInfoFetchResponse, *http.Response, error) {
-	return r.ApiService.FetchMCPProxyServerInfoExecute(r)
-}
-
-/*
-FetchMCPProxyServerInfo Fetch MCP server information
-
-Connects to an MCP server and returns discovered server metadata and capabilities.
-
-	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@return ApiFetchMCPProxyServerInfoRequest
-*/
-func (a *MCPProxiesAPIService) FetchMCPProxyServerInfo(ctx context.Context) ApiFetchMCPProxyServerInfoRequest {
-	return ApiFetchMCPProxyServerInfoRequest{
-		ApiService: a,
-		ctx:        ctx,
-	}
-}
-
-// Execute executes the request
-//
-//	@return MCPServerInfoFetchResponse
-func (a *MCPProxiesAPIService) FetchMCPProxyServerInfoExecute(r ApiFetchMCPProxyServerInfoRequest) (*MCPServerInfoFetchResponse, *http.Response, error) {
-	var (
-		localVarHTTPMethod  = http.MethodPost
-		localVarPostBody    interface{}
-		formFiles           []formFile
-		localVarReturnValue *MCPServerInfoFetchResponse
-	)
-
-	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "MCPProxiesAPIService.FetchMCPProxyServerInfo")
-	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
-	}
-
-	localVarPath := localBasePath + "/mcp-proxies/fetch-server-info"
-
-	localVarHeaderParams := make(map[string]string)
-	localVarQueryParams := url.Values{}
-	localVarFormParams := url.Values{}
-	if r.mCPServerInfoFetchRequest == nil {
-		return localVarReturnValue, nil, reportError("mCPServerInfoFetchRequest is required and must be specified")
-	}
-
-	// to determine the Content-Type header
-	localVarHTTPContentTypes := []string{"application/json"}
-
-	// set Content-Type header
-	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
-	if localVarHTTPContentType != "" {
-		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
-	}
-
-	// to determine the Accept header
-	localVarHTTPHeaderAccepts := []string{"application/json"}
-
-	// set Accept header
-	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
-	if localVarHTTPHeaderAccept != "" {
-		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
-	}
-	// body params
-	localVarPostBody = r.mCPServerInfoFetchRequest
-	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
-	if err != nil {
-		return localVarReturnValue, nil, err
-	}
-
-	localVarHTTPResponse, err := a.client.callAPI(req)
-	if err != nil || localVarHTTPResponse == nil {
-		return localVarReturnValue, localVarHTTPResponse, err
-	}
-
-	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
-	localVarHTTPResponse.Body.Close()
-	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
-	if err != nil {
-		return localVarReturnValue, localVarHTTPResponse, err
-	}
-
-	if localVarHTTPResponse.StatusCode >= 300 {
-		newErr := &GenericOpenAPIError{
-			body:  localVarBody,
-			error: localVarHTTPResponse.Status,
-		}
-		if localVarHTTPResponse.StatusCode == 400 {
-			var v ErrorResponse
-			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-			if err != nil {
-				newErr.error = err.Error()
-				return localVarReturnValue, localVarHTTPResponse, newErr
-			}
-			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
-			newErr.model = v
-			return localVarReturnValue, localVarHTTPResponse, newErr
-		}
-		if localVarHTTPResponse.StatusCode == 401 {
-			var v ErrorResponse
-			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-			if err != nil {
-				newErr.error = err.Error()
-				return localVarReturnValue, localVarHTTPResponse, newErr
-			}
-			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
-			newErr.model = v
-			return localVarReturnValue, localVarHTTPResponse, newErr
-		}
-		if localVarHTTPResponse.StatusCode == 429 {
-			var v ErrorResponse
-			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-			if err != nil {
-				newErr.error = err.Error()
-				return localVarReturnValue, localVarHTTPResponse, newErr
-			}
-			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
-			newErr.model = v
-			return localVarReturnValue, localVarHTTPResponse, newErr
-		}
-		if localVarHTTPResponse.StatusCode == 500 {
-			var v ErrorResponse
-			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-			if err != nil {
-				newErr.error = err.Error()
-				return localVarReturnValue, localVarHTTPResponse, newErr
-			}
-			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
-			newErr.model = v
-			return localVarReturnValue, localVarHTTPResponse, newErr
-		}
-		if localVarHTTPResponse.StatusCode == 501 {
-			var v ModuleDisabledResponse
-			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-			if err != nil {
-				newErr.error = err.Error()
-				return localVarReturnValue, localVarHTTPResponse, newErr
-			}
-			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
-			newErr.model = v
-		}
-		return localVarReturnValue, localVarHTTPResponse, newErr
-	}
-
-	err = a.client.decode(&localVarReturnValue, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-	if err != nil {
-		newErr := &GenericOpenAPIError{
-			body:  localVarBody,
-			error: err.Error(),
-		}
-		return localVarReturnValue, localVarHTTPResponse, newErr
-	}
-
-	return localVarReturnValue, localVarHTTPResponse, nil
-}
-
 type ApiGetMCPProxyRequest struct {
 	ctx        context.Context
 	ApiService *MCPProxiesAPIService
@@ -522,7 +357,7 @@ func (r ApiGetMCPProxyRequest) Execute() (*McpProxyDocument, *http.Response, err
 /*
 GetMCPProxy Get MCP proxy details
 
-Retrieve detailed information about an MCP proxy. Also returns a project's proxy (read only), with spec.projectName set and no endpoints; its per-environment data (security, deployment status) is on the project's own route.
+Retrieve detailed information about an MCP proxy. Also returns a project's proxy, which can be read or deleted but not changed, with spec.projectName set and no endpoints.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param proxyId MCP proxy UUID or handle
@@ -1004,7 +839,7 @@ func (r ApiUpdateMCPProxyRequest) Execute() (*McpProxyDocument, *http.Response, 
 /*
 UpdateMCPProxy Update MCP proxy
 
-Updates an MCP proxy and redeploys dependent MCP mapping artifacts. metadata.name must name the proxy in the path. The spec replaces the stored one, so it must carry every field to keep, including at least one endpoint; an endpoint's upstream credentials are the exception and survive being omitted.
+Updates an MCP proxy and redeploys dependent MCP mapping artifacts. metadata.name must name the proxy in the path. The spec replaces the stored one, so it must carry every field to keep, including spec.mcpServer and at least one endpoint.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param proxyId MCP proxy UUID or handle

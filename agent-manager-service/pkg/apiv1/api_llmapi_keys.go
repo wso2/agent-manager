@@ -239,7 +239,7 @@ CreateLLMProviderAPIKey Create an API key for an LLM provider
 Generates a new API key for an LLM provider and broadcasts it to all connected gateways. The key is returned only once in the response.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param providerId Provider UUID
+	@param providerId Provider handle or UUID
 	@return ApiCreateLLMProviderAPIKeyRequest
 */
 func (a *LLMAPIKeysAPIService) CreateLLMProviderAPIKey(ctx context.Context, providerId string) ApiCreateLLMProviderAPIKeyRequest {
@@ -755,7 +755,7 @@ ListLLMProviderAPIKeys List API keys for an LLM provider
 Returns the list of API keys for an LLM provider (masked values only).
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param providerId Provider UUID
+	@param providerId Provider handle or UUID
 	@return ApiListLLMProviderAPIKeysRequest
 */
 func (a *LLMAPIKeysAPIService) ListLLMProviderAPIKeys(ctx context.Context, providerId string) ApiListLLMProviderAPIKeysRequest {
@@ -1215,7 +1215,7 @@ RevokeLLMProviderAPIKey Revoke an LLM provider API key
 Revokes an API key for an LLM provider and broadcasts the revocation to all connected gateways.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param providerId Provider UUID
+	@param providerId Provider handle or UUID
 	@param keyName API key name/identifier
 	@return ApiRevokeLLMProviderAPIKeyRequest
 */
@@ -1717,7 +1717,7 @@ RotateLLMProviderAPIKey Rotate an LLM provider API key
 Generates a new API key value for the given key name and broadcasts the update to all connected gateways. The new key is returned only once in the response.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param providerId Provider UUID
+	@param providerId Provider handle or UUID
 	@param keyName API key name/identifier
 	@return ApiRotateLLMProviderAPIKeyRequest
 */

@@ -28,6 +28,7 @@ import (
 	"gopkg.in/yaml.v3"
 	"gorm.io/gorm"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/reconcile"
@@ -163,17 +164,16 @@ func buildMCPProxyEnvArtifact(source *gwmodels.MCPProxy, endpoint *gwmodels.MCPP
 		Description: source.Description,
 		Status:      source.Status,
 		Artifact:    displayArtifact,
+		MCPServerID: source.MCPServerID,
 		Configuration: gwmodels.MCPProxyConfig{
-			Name:         handle,
-			Version:      version,
-			Context:      contextPath,
-			Vhost:        source.Configuration.Vhost,
-			SpecVersion:  source.Configuration.SpecVersion,
-			SpecVersions: cfg.SpecVersions,
-			Upstream:     upstream,
-			Policies:     cfg.Policies,
-			Capabilities: cfg.Capabilities,
-			Security:     cfg.Security,
+			Name:       handle,
+			Version:    version,
+			Context:    contextPath,
+			Vhost:      source.Configuration.Vhost,
+			Upstream:   upstream,
+			Resilience: cfg.Resilience,
+			Policies:   cfg.Policies,
+			Security:   cfg.Security,
 		},
 		OrganizationName: source.OrganizationName,
 		ID:               handle,
@@ -432,7 +432,8 @@ func (s *MCPProxyService) generateMCPProxyDeploymentYAML(proxy *gwmodels.MCPProx
 }
 
 // renderMCPProxy is one (endpoint, environment) artifact's gateway configuration; proxyHandle is the source proxy's
-// handle the scope policies are prefixed with.
+// handle the scope policies are prefixed with. A proxy that fronts an MCP server renders its gateway settings only:
+// the gateway's pull adds the server's upstream, credential and MCP versions (completeMCPProxyDeployment).
 func renderMCPProxy(proxy *gwmodels.MCPProxy, proxyHandle string, scopes []gwmodels.MCPProxyScope) (string, error) {
 	deployment, err := buildMCPProxyDeploymentYAML(proxy, proxyHandle, scopes)
 	if err != nil {
@@ -451,13 +452,9 @@ func buildMCPProxyDeploymentYAML(proxy *gwmodels.MCPProxy, proxyHandle string, s
 		contextValue = *proxy.Configuration.Context
 	}
 
-	// The gateway always gets the MCP versions as the specVersions list. A proxy saved before the
-	// list existed has only the single SpecVersion, sent as a one-item list; with neither, the
-	// default version is sent.
+	// The gateway always gets the MCP versions as the specVersions list: the default one here, which the pull
+	// replaces with the versions of the MCP server the proxy fronts.
 	specVersions := []string{mcpSpecVersionJune2025}
-	if storedVersions := obtainStoredMCPSpecVersions(proxy.Configuration); storedVersions != nil {
-		specVersions = *storedVersions
-	}
 
 	upstream := MCPProxyUpstream{}
 	var upstreamAuth *gwmodels.UpstreamAuth
@@ -466,7 +463,7 @@ func buildMCPProxyDeploymentYAML(proxy *gwmodels.MCPProxy, proxyHandle string, s
 		upstream.Ref = strings.TrimSpace(proxy.Configuration.Upstream.Main.Ref)
 		upstreamAuth = proxy.Configuration.Upstream.Main.Auth
 	}
-	if upstream.URL == "" && upstream.Ref == "" {
+	if upstream.URL == "" && upstream.Ref == "" && proxy.MCPServerID == nil {
 		return nil, fmt.Errorf("upstream URL or ref is required")
 	}
 	policies, err := appendMCPAPIKeyAuthPolicy(proxy.Configuration.Policies, proxy.Configuration.Security)
@@ -807,4 +804,33 @@ func cloneStringInterfaceMap(in map[string]interface{}) map[string]interface{} {
 		out[key] = value
 	}
 	return out
+}
+
+// completeMCPProxyDeployment fills a stored deployment of a proxy that fronts server, which holds the gateway
+// settings only, with what the core keeps of the server now: its upstream, its MCP versions and, as a header the
+// gateway sets on every upstream request, its credential (empty when it has none). A redeploy so reaches the
+// gateway with the proxy's own settings and the server's current upstream.
+func completeMCPProxyDeployment(content string, server modkit.MCPServer, credential string) (string, error) {
+	upstream := server.Upstream
+	if upstream.URL == "" && upstream.Ref == "" {
+		return "", fmt.Errorf("MCP server %q has no upstream", server.Handle)
+	}
+	var deployment MCPProxyDeploymentYAML
+	if err := yaml.Unmarshal([]byte(content), &deployment); err != nil {
+		return "", fmt.Errorf("failed to parse the MCP proxy deployment: %w", err)
+	}
+	deployment.Spec.Upstream = MCPProxyUpstream{URL: strings.TrimSpace(upstream.URL), Ref: strings.TrimSpace(upstream.Ref)}
+	if len(server.SpecVersions) > 0 {
+		deployment.Spec.SpecVersions = server.SpecVersions
+	}
+	if upstream.AuthType != "" && upstream.AuthType != "none" && upstream.AuthHeader != "" && credential != "" {
+		header := upstream.AuthHeader
+		deployment.Spec.Policies = mergeMCPPoliciesForDeployment(normalizeMCPPoliciesForDeployment(
+			appendMCPBackendAuthPolicy(deployment.Spec.Policies, &gwmodels.UpstreamAuth{Header: &header, Value: &credential})))
+	}
+	out, err := yaml.Marshal(deployment)
+	if err != nil {
+		return "", fmt.Errorf("failed to write the MCP proxy deployment: %w", err)
+	}
+	return string(out), nil
 }

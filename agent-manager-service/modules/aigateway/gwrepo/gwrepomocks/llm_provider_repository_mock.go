@@ -9,7 +9,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
-	"gorm.io/gorm"
 )
 
 // LLMProviderRepositoryMock is a mock implementation of gwrepo.LLMProviderRepository.
@@ -21,47 +20,20 @@ import (
 //			BudgetsUsingFunc: func(ctx context.Context, ouID string, handle string) ([]string, error) {
 //				panic("mock out the BudgetsUsing method")
 //			},
-//			ClearDeletingFunc: func(providerUUID uuid.UUID) error {
-//				panic("mock out the ClearDeleting method")
-//			},
-//			CountFunc: func(orgUUID string) (int, error) {
-//				panic("mock out the Count method")
-//			},
-//			CreateFunc: func(tx *gorm.DB, p *gwmodels.LLMProvider, handle string, name string, version string, orgUUID string) error {
-//				panic("mock out the Create method")
-//			},
-//			DeleteFunc: func(providerID string, orgUUID string) error {
-//				panic("mock out the Delete method")
-//			},
-//			DeleteCtxFunc: func(ctx context.Context, providerID string, orgUUID string) error {
-//				panic("mock out the DeleteCtx method")
-//			},
-//			DeleteTxFunc: func(ctx context.Context, tx *gorm.DB, providerID string, orgUUID string) error {
-//				panic("mock out the DeleteTx method")
-//			},
-//			ExistsFunc: func(providerID string, orgUUID string) (bool, error) {
-//				panic("mock out the Exists method")
-//			},
-//			GetByHandleFunc: func(handle string, orgUUID string) (*gwmodels.LLMProvider, error) {
+//			GetByHandleFunc: func(ctx context.Context, handle string, orgUUID string) (*gwmodels.LLMProvider, error) {
 //				panic("mock out the GetByHandle method")
 //			},
-//			GetByUUIDFunc: func(providerID string, orgUUID string) (*gwmodels.LLMProvider, error) {
+//			GetByUUIDFunc: func(ctx context.Context, providerID string, orgUUID string) (*gwmodels.LLMProvider, error) {
 //				panic("mock out the GetByUUID method")
 //			},
 //			HasAssociatedProxiesFunc: func(ctx context.Context, providerUUID uuid.UUID) (bool, error) {
 //				panic("mock out the HasAssociatedProxies method")
 //			},
-//			IsDeletingForUpdateFunc: func(ctx context.Context, tx *gorm.DB, providerUUID uuid.UUID) (bool, error) {
-//				panic("mock out the IsDeletingForUpdate method")
-//			},
-//			ListFunc: func(orgUUID string, limit int, offset int) ([]*gwmodels.LLMProvider, error) {
+//			ListFunc: func(ctx context.Context, orgUUID string, limit int, offset int) ([]*gwmodels.LLMProvider, int, error) {
 //				panic("mock out the List method")
 //			},
-//			MarkDeletingFunc: func(providerUUID uuid.UUID) (bool, error) {
-//				panic("mock out the MarkDeleting method")
-//			},
-//			UpdateFunc: func(ctx context.Context, p *gwmodels.LLMProvider, providerID string, orgUUID string) error {
-//				panic("mock out the Update method")
+//			SaveGatewayConfigFunc: func(ctx context.Context, p *gwmodels.LLMProvider) error {
+//				panic("mock out the SaveGatewayConfig method")
 //			},
 //		}
 //
@@ -73,47 +45,20 @@ type LLMProviderRepositoryMock struct {
 	// BudgetsUsingFunc mocks the BudgetsUsing method.
 	BudgetsUsingFunc func(ctx context.Context, ouID string, handle string) ([]string, error)
 
-	// ClearDeletingFunc mocks the ClearDeleting method.
-	ClearDeletingFunc func(providerUUID uuid.UUID) error
-
-	// CountFunc mocks the Count method.
-	CountFunc func(orgUUID string) (int, error)
-
-	// CreateFunc mocks the Create method.
-	CreateFunc func(tx *gorm.DB, p *gwmodels.LLMProvider, handle string, name string, version string, orgUUID string) error
-
-	// DeleteFunc mocks the Delete method.
-	DeleteFunc func(providerID string, orgUUID string) error
-
-	// DeleteCtxFunc mocks the DeleteCtx method.
-	DeleteCtxFunc func(ctx context.Context, providerID string, orgUUID string) error
-
-	// DeleteTxFunc mocks the DeleteTx method.
-	DeleteTxFunc func(ctx context.Context, tx *gorm.DB, providerID string, orgUUID string) error
-
-	// ExistsFunc mocks the Exists method.
-	ExistsFunc func(providerID string, orgUUID string) (bool, error)
-
 	// GetByHandleFunc mocks the GetByHandle method.
-	GetByHandleFunc func(handle string, orgUUID string) (*gwmodels.LLMProvider, error)
+	GetByHandleFunc func(ctx context.Context, handle string, orgUUID string) (*gwmodels.LLMProvider, error)
 
 	// GetByUUIDFunc mocks the GetByUUID method.
-	GetByUUIDFunc func(providerID string, orgUUID string) (*gwmodels.LLMProvider, error)
+	GetByUUIDFunc func(ctx context.Context, providerID string, orgUUID string) (*gwmodels.LLMProvider, error)
 
 	// HasAssociatedProxiesFunc mocks the HasAssociatedProxies method.
 	HasAssociatedProxiesFunc func(ctx context.Context, providerUUID uuid.UUID) (bool, error)
 
-	// IsDeletingForUpdateFunc mocks the IsDeletingForUpdate method.
-	IsDeletingForUpdateFunc func(ctx context.Context, tx *gorm.DB, providerUUID uuid.UUID) (bool, error)
-
 	// ListFunc mocks the List method.
-	ListFunc func(orgUUID string, limit int, offset int) ([]*gwmodels.LLMProvider, error)
+	ListFunc func(ctx context.Context, orgUUID string, limit int, offset int) ([]*gwmodels.LLMProvider, int, error)
 
-	// MarkDeletingFunc mocks the MarkDeleting method.
-	MarkDeletingFunc func(providerUUID uuid.UUID) (bool, error)
-
-	// UpdateFunc mocks the Update method.
-	UpdateFunc func(ctx context.Context, p *gwmodels.LLMProvider, providerID string, orgUUID string) error
+	// SaveGatewayConfigFunc mocks the SaveGatewayConfig method.
+	SaveGatewayConfigFunc func(ctx context.Context, p *gwmodels.LLMProvider) error
 
 	// calls tracks calls to the methods.
 	calls struct {
@@ -126,67 +71,10 @@ type LLMProviderRepositoryMock struct {
 			// Handle is the handle argument value.
 			Handle string
 		}
-		// ClearDeleting holds details about calls to the ClearDeleting method.
-		ClearDeleting []struct {
-			// ProviderUUID is the providerUUID argument value.
-			ProviderUUID uuid.UUID
-		}
-		// Count holds details about calls to the Count method.
-		Count []struct {
-			// OrgUUID is the orgUUID argument value.
-			OrgUUID string
-		}
-		// Create holds details about calls to the Create method.
-		Create []struct {
-			// Tx is the tx argument value.
-			Tx *gorm.DB
-			// P is the p argument value.
-			P *gwmodels.LLMProvider
-			// Handle is the handle argument value.
-			Handle string
-			// Name is the name argument value.
-			Name string
-			// Version is the version argument value.
-			Version string
-			// OrgUUID is the orgUUID argument value.
-			OrgUUID string
-		}
-		// Delete holds details about calls to the Delete method.
-		Delete []struct {
-			// ProviderID is the providerID argument value.
-			ProviderID string
-			// OrgUUID is the orgUUID argument value.
-			OrgUUID string
-		}
-		// DeleteCtx holds details about calls to the DeleteCtx method.
-		DeleteCtx []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// ProviderID is the providerID argument value.
-			ProviderID string
-			// OrgUUID is the orgUUID argument value.
-			OrgUUID string
-		}
-		// DeleteTx holds details about calls to the DeleteTx method.
-		DeleteTx []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// Tx is the tx argument value.
-			Tx *gorm.DB
-			// ProviderID is the providerID argument value.
-			ProviderID string
-			// OrgUUID is the orgUUID argument value.
-			OrgUUID string
-		}
-		// Exists holds details about calls to the Exists method.
-		Exists []struct {
-			// ProviderID is the providerID argument value.
-			ProviderID string
-			// OrgUUID is the orgUUID argument value.
-			OrgUUID string
-		}
 		// GetByHandle holds details about calls to the GetByHandle method.
 		GetByHandle []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
 			// Handle is the handle argument value.
 			Handle string
 			// OrgUUID is the orgUUID argument value.
@@ -194,6 +82,8 @@ type LLMProviderRepositoryMock struct {
 		}
 		// GetByUUID holds details about calls to the GetByUUID method.
 		GetByUUID []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
 			// ProviderID is the providerID argument value.
 			ProviderID string
 			// OrgUUID is the orgUUID argument value.
@@ -206,17 +96,10 @@ type LLMProviderRepositoryMock struct {
 			// ProviderUUID is the providerUUID argument value.
 			ProviderUUID uuid.UUID
 		}
-		// IsDeletingForUpdate holds details about calls to the IsDeletingForUpdate method.
-		IsDeletingForUpdate []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// Tx is the tx argument value.
-			Tx *gorm.DB
-			// ProviderUUID is the providerUUID argument value.
-			ProviderUUID uuid.UUID
-		}
 		// List holds details about calls to the List method.
 		List []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
 			// OrgUUID is the orgUUID argument value.
 			OrgUUID string
 			// Limit is the limit argument value.
@@ -224,38 +107,20 @@ type LLMProviderRepositoryMock struct {
 			// Offset is the offset argument value.
 			Offset int
 		}
-		// MarkDeleting holds details about calls to the MarkDeleting method.
-		MarkDeleting []struct {
-			// ProviderUUID is the providerUUID argument value.
-			ProviderUUID uuid.UUID
-		}
-		// Update holds details about calls to the Update method.
-		Update []struct {
+		// SaveGatewayConfig holds details about calls to the SaveGatewayConfig method.
+		SaveGatewayConfig []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
 			// P is the p argument value.
 			P *gwmodels.LLMProvider
-			// ProviderID is the providerID argument value.
-			ProviderID string
-			// OrgUUID is the orgUUID argument value.
-			OrgUUID string
 		}
 	}
 	lockBudgetsUsing         sync.RWMutex
-	lockClearDeleting        sync.RWMutex
-	lockCount                sync.RWMutex
-	lockCreate               sync.RWMutex
-	lockDelete               sync.RWMutex
-	lockDeleteCtx            sync.RWMutex
-	lockDeleteTx             sync.RWMutex
-	lockExists               sync.RWMutex
 	lockGetByHandle          sync.RWMutex
 	lockGetByUUID            sync.RWMutex
 	lockHasAssociatedProxies sync.RWMutex
-	lockIsDeletingForUpdate  sync.RWMutex
 	lockList                 sync.RWMutex
-	lockMarkDeleting         sync.RWMutex
-	lockUpdate               sync.RWMutex
+	lockSaveGatewayConfig    sync.RWMutex
 }
 
 // BudgetsUsing calls BudgetsUsingFunc.
@@ -298,294 +163,24 @@ func (mock *LLMProviderRepositoryMock) BudgetsUsingCalls() []struct {
 	return calls
 }
 
-// ClearDeleting calls ClearDeletingFunc.
-func (mock *LLMProviderRepositoryMock) ClearDeleting(providerUUID uuid.UUID) error {
-	if mock.ClearDeletingFunc == nil {
-		panic("LLMProviderRepositoryMock.ClearDeletingFunc: method is nil but LLMProviderRepository.ClearDeleting was just called")
-	}
-	callInfo := struct {
-		ProviderUUID uuid.UUID
-	}{
-		ProviderUUID: providerUUID,
-	}
-	mock.lockClearDeleting.Lock()
-	mock.calls.ClearDeleting = append(mock.calls.ClearDeleting, callInfo)
-	mock.lockClearDeleting.Unlock()
-	return mock.ClearDeletingFunc(providerUUID)
-}
-
-// ClearDeletingCalls gets all the calls that were made to ClearDeleting.
-// Check the length with:
-//
-//	len(mockedLLMProviderRepository.ClearDeletingCalls())
-func (mock *LLMProviderRepositoryMock) ClearDeletingCalls() []struct {
-	ProviderUUID uuid.UUID
-} {
-	var calls []struct {
-		ProviderUUID uuid.UUID
-	}
-	mock.lockClearDeleting.RLock()
-	calls = mock.calls.ClearDeleting
-	mock.lockClearDeleting.RUnlock()
-	return calls
-}
-
-// Count calls CountFunc.
-func (mock *LLMProviderRepositoryMock) Count(orgUUID string) (int, error) {
-	if mock.CountFunc == nil {
-		panic("LLMProviderRepositoryMock.CountFunc: method is nil but LLMProviderRepository.Count was just called")
-	}
-	callInfo := struct {
-		OrgUUID string
-	}{
-		OrgUUID: orgUUID,
-	}
-	mock.lockCount.Lock()
-	mock.calls.Count = append(mock.calls.Count, callInfo)
-	mock.lockCount.Unlock()
-	return mock.CountFunc(orgUUID)
-}
-
-// CountCalls gets all the calls that were made to Count.
-// Check the length with:
-//
-//	len(mockedLLMProviderRepository.CountCalls())
-func (mock *LLMProviderRepositoryMock) CountCalls() []struct {
-	OrgUUID string
-} {
-	var calls []struct {
-		OrgUUID string
-	}
-	mock.lockCount.RLock()
-	calls = mock.calls.Count
-	mock.lockCount.RUnlock()
-	return calls
-}
-
-// Create calls CreateFunc.
-func (mock *LLMProviderRepositoryMock) Create(tx *gorm.DB, p *gwmodels.LLMProvider, handle string, name string, version string, orgUUID string) error {
-	if mock.CreateFunc == nil {
-		panic("LLMProviderRepositoryMock.CreateFunc: method is nil but LLMProviderRepository.Create was just called")
-	}
-	callInfo := struct {
-		Tx      *gorm.DB
-		P       *gwmodels.LLMProvider
-		Handle  string
-		Name    string
-		Version string
-		OrgUUID string
-	}{
-		Tx:      tx,
-		P:       p,
-		Handle:  handle,
-		Name:    name,
-		Version: version,
-		OrgUUID: orgUUID,
-	}
-	mock.lockCreate.Lock()
-	mock.calls.Create = append(mock.calls.Create, callInfo)
-	mock.lockCreate.Unlock()
-	return mock.CreateFunc(tx, p, handle, name, version, orgUUID)
-}
-
-// CreateCalls gets all the calls that were made to Create.
-// Check the length with:
-//
-//	len(mockedLLMProviderRepository.CreateCalls())
-func (mock *LLMProviderRepositoryMock) CreateCalls() []struct {
-	Tx      *gorm.DB
-	P       *gwmodels.LLMProvider
-	Handle  string
-	Name    string
-	Version string
-	OrgUUID string
-} {
-	var calls []struct {
-		Tx      *gorm.DB
-		P       *gwmodels.LLMProvider
-		Handle  string
-		Name    string
-		Version string
-		OrgUUID string
-	}
-	mock.lockCreate.RLock()
-	calls = mock.calls.Create
-	mock.lockCreate.RUnlock()
-	return calls
-}
-
-// Delete calls DeleteFunc.
-func (mock *LLMProviderRepositoryMock) Delete(providerID string, orgUUID string) error {
-	if mock.DeleteFunc == nil {
-		panic("LLMProviderRepositoryMock.DeleteFunc: method is nil but LLMProviderRepository.Delete was just called")
-	}
-	callInfo := struct {
-		ProviderID string
-		OrgUUID    string
-	}{
-		ProviderID: providerID,
-		OrgUUID:    orgUUID,
-	}
-	mock.lockDelete.Lock()
-	mock.calls.Delete = append(mock.calls.Delete, callInfo)
-	mock.lockDelete.Unlock()
-	return mock.DeleteFunc(providerID, orgUUID)
-}
-
-// DeleteCalls gets all the calls that were made to Delete.
-// Check the length with:
-//
-//	len(mockedLLMProviderRepository.DeleteCalls())
-func (mock *LLMProviderRepositoryMock) DeleteCalls() []struct {
-	ProviderID string
-	OrgUUID    string
-} {
-	var calls []struct {
-		ProviderID string
-		OrgUUID    string
-	}
-	mock.lockDelete.RLock()
-	calls = mock.calls.Delete
-	mock.lockDelete.RUnlock()
-	return calls
-}
-
-// DeleteCtx calls DeleteCtxFunc.
-func (mock *LLMProviderRepositoryMock) DeleteCtx(ctx context.Context, providerID string, orgUUID string) error {
-	if mock.DeleteCtxFunc == nil {
-		panic("LLMProviderRepositoryMock.DeleteCtxFunc: method is nil but LLMProviderRepository.DeleteCtx was just called")
-	}
-	callInfo := struct {
-		Ctx        context.Context
-		ProviderID string
-		OrgUUID    string
-	}{
-		Ctx:        ctx,
-		ProviderID: providerID,
-		OrgUUID:    orgUUID,
-	}
-	mock.lockDeleteCtx.Lock()
-	mock.calls.DeleteCtx = append(mock.calls.DeleteCtx, callInfo)
-	mock.lockDeleteCtx.Unlock()
-	return mock.DeleteCtxFunc(ctx, providerID, orgUUID)
-}
-
-// DeleteCtxCalls gets all the calls that were made to DeleteCtx.
-// Check the length with:
-//
-//	len(mockedLLMProviderRepository.DeleteCtxCalls())
-func (mock *LLMProviderRepositoryMock) DeleteCtxCalls() []struct {
-	Ctx        context.Context
-	ProviderID string
-	OrgUUID    string
-} {
-	var calls []struct {
-		Ctx        context.Context
-		ProviderID string
-		OrgUUID    string
-	}
-	mock.lockDeleteCtx.RLock()
-	calls = mock.calls.DeleteCtx
-	mock.lockDeleteCtx.RUnlock()
-	return calls
-}
-
-// DeleteTx calls DeleteTxFunc.
-func (mock *LLMProviderRepositoryMock) DeleteTx(ctx context.Context, tx *gorm.DB, providerID string, orgUUID string) error {
-	if mock.DeleteTxFunc == nil {
-		panic("LLMProviderRepositoryMock.DeleteTxFunc: method is nil but LLMProviderRepository.DeleteTx was just called")
-	}
-	callInfo := struct {
-		Ctx        context.Context
-		Tx         *gorm.DB
-		ProviderID string
-		OrgUUID    string
-	}{
-		Ctx:        ctx,
-		Tx:         tx,
-		ProviderID: providerID,
-		OrgUUID:    orgUUID,
-	}
-	mock.lockDeleteTx.Lock()
-	mock.calls.DeleteTx = append(mock.calls.DeleteTx, callInfo)
-	mock.lockDeleteTx.Unlock()
-	return mock.DeleteTxFunc(ctx, tx, providerID, orgUUID)
-}
-
-// DeleteTxCalls gets all the calls that were made to DeleteTx.
-// Check the length with:
-//
-//	len(mockedLLMProviderRepository.DeleteTxCalls())
-func (mock *LLMProviderRepositoryMock) DeleteTxCalls() []struct {
-	Ctx        context.Context
-	Tx         *gorm.DB
-	ProviderID string
-	OrgUUID    string
-} {
-	var calls []struct {
-		Ctx        context.Context
-		Tx         *gorm.DB
-		ProviderID string
-		OrgUUID    string
-	}
-	mock.lockDeleteTx.RLock()
-	calls = mock.calls.DeleteTx
-	mock.lockDeleteTx.RUnlock()
-	return calls
-}
-
-// Exists calls ExistsFunc.
-func (mock *LLMProviderRepositoryMock) Exists(providerID string, orgUUID string) (bool, error) {
-	if mock.ExistsFunc == nil {
-		panic("LLMProviderRepositoryMock.ExistsFunc: method is nil but LLMProviderRepository.Exists was just called")
-	}
-	callInfo := struct {
-		ProviderID string
-		OrgUUID    string
-	}{
-		ProviderID: providerID,
-		OrgUUID:    orgUUID,
-	}
-	mock.lockExists.Lock()
-	mock.calls.Exists = append(mock.calls.Exists, callInfo)
-	mock.lockExists.Unlock()
-	return mock.ExistsFunc(providerID, orgUUID)
-}
-
-// ExistsCalls gets all the calls that were made to Exists.
-// Check the length with:
-//
-//	len(mockedLLMProviderRepository.ExistsCalls())
-func (mock *LLMProviderRepositoryMock) ExistsCalls() []struct {
-	ProviderID string
-	OrgUUID    string
-} {
-	var calls []struct {
-		ProviderID string
-		OrgUUID    string
-	}
-	mock.lockExists.RLock()
-	calls = mock.calls.Exists
-	mock.lockExists.RUnlock()
-	return calls
-}
-
 // GetByHandle calls GetByHandleFunc.
-func (mock *LLMProviderRepositoryMock) GetByHandle(handle string, orgUUID string) (*gwmodels.LLMProvider, error) {
+func (mock *LLMProviderRepositoryMock) GetByHandle(ctx context.Context, handle string, orgUUID string) (*gwmodels.LLMProvider, error) {
 	if mock.GetByHandleFunc == nil {
 		panic("LLMProviderRepositoryMock.GetByHandleFunc: method is nil but LLMProviderRepository.GetByHandle was just called")
 	}
 	callInfo := struct {
+		Ctx     context.Context
 		Handle  string
 		OrgUUID string
 	}{
+		Ctx:     ctx,
 		Handle:  handle,
 		OrgUUID: orgUUID,
 	}
 	mock.lockGetByHandle.Lock()
 	mock.calls.GetByHandle = append(mock.calls.GetByHandle, callInfo)
 	mock.lockGetByHandle.Unlock()
-	return mock.GetByHandleFunc(handle, orgUUID)
+	return mock.GetByHandleFunc(ctx, handle, orgUUID)
 }
 
 // GetByHandleCalls gets all the calls that were made to GetByHandle.
@@ -593,10 +188,12 @@ func (mock *LLMProviderRepositoryMock) GetByHandle(handle string, orgUUID string
 //
 //	len(mockedLLMProviderRepository.GetByHandleCalls())
 func (mock *LLMProviderRepositoryMock) GetByHandleCalls() []struct {
+	Ctx     context.Context
 	Handle  string
 	OrgUUID string
 } {
 	var calls []struct {
+		Ctx     context.Context
 		Handle  string
 		OrgUUID string
 	}
@@ -607,21 +204,23 @@ func (mock *LLMProviderRepositoryMock) GetByHandleCalls() []struct {
 }
 
 // GetByUUID calls GetByUUIDFunc.
-func (mock *LLMProviderRepositoryMock) GetByUUID(providerID string, orgUUID string) (*gwmodels.LLMProvider, error) {
+func (mock *LLMProviderRepositoryMock) GetByUUID(ctx context.Context, providerID string, orgUUID string) (*gwmodels.LLMProvider, error) {
 	if mock.GetByUUIDFunc == nil {
 		panic("LLMProviderRepositoryMock.GetByUUIDFunc: method is nil but LLMProviderRepository.GetByUUID was just called")
 	}
 	callInfo := struct {
+		Ctx        context.Context
 		ProviderID string
 		OrgUUID    string
 	}{
+		Ctx:        ctx,
 		ProviderID: providerID,
 		OrgUUID:    orgUUID,
 	}
 	mock.lockGetByUUID.Lock()
 	mock.calls.GetByUUID = append(mock.calls.GetByUUID, callInfo)
 	mock.lockGetByUUID.Unlock()
-	return mock.GetByUUIDFunc(providerID, orgUUID)
+	return mock.GetByUUIDFunc(ctx, providerID, orgUUID)
 }
 
 // GetByUUIDCalls gets all the calls that were made to GetByUUID.
@@ -629,10 +228,12 @@ func (mock *LLMProviderRepositoryMock) GetByUUID(providerID string, orgUUID stri
 //
 //	len(mockedLLMProviderRepository.GetByUUIDCalls())
 func (mock *LLMProviderRepositoryMock) GetByUUIDCalls() []struct {
+	Ctx        context.Context
 	ProviderID string
 	OrgUUID    string
 } {
 	var calls []struct {
+		Ctx        context.Context
 		ProviderID string
 		OrgUUID    string
 	}
@@ -678,56 +279,18 @@ func (mock *LLMProviderRepositoryMock) HasAssociatedProxiesCalls() []struct {
 	return calls
 }
 
-// IsDeletingForUpdate calls IsDeletingForUpdateFunc.
-func (mock *LLMProviderRepositoryMock) IsDeletingForUpdate(ctx context.Context, tx *gorm.DB, providerUUID uuid.UUID) (bool, error) {
-	if mock.IsDeletingForUpdateFunc == nil {
-		panic("LLMProviderRepositoryMock.IsDeletingForUpdateFunc: method is nil but LLMProviderRepository.IsDeletingForUpdate was just called")
-	}
-	callInfo := struct {
-		Ctx          context.Context
-		Tx           *gorm.DB
-		ProviderUUID uuid.UUID
-	}{
-		Ctx:          ctx,
-		Tx:           tx,
-		ProviderUUID: providerUUID,
-	}
-	mock.lockIsDeletingForUpdate.Lock()
-	mock.calls.IsDeletingForUpdate = append(mock.calls.IsDeletingForUpdate, callInfo)
-	mock.lockIsDeletingForUpdate.Unlock()
-	return mock.IsDeletingForUpdateFunc(ctx, tx, providerUUID)
-}
-
-// IsDeletingForUpdateCalls gets all the calls that were made to IsDeletingForUpdate.
-// Check the length with:
-//
-//	len(mockedLLMProviderRepository.IsDeletingForUpdateCalls())
-func (mock *LLMProviderRepositoryMock) IsDeletingForUpdateCalls() []struct {
-	Ctx          context.Context
-	Tx           *gorm.DB
-	ProviderUUID uuid.UUID
-} {
-	var calls []struct {
-		Ctx          context.Context
-		Tx           *gorm.DB
-		ProviderUUID uuid.UUID
-	}
-	mock.lockIsDeletingForUpdate.RLock()
-	calls = mock.calls.IsDeletingForUpdate
-	mock.lockIsDeletingForUpdate.RUnlock()
-	return calls
-}
-
 // List calls ListFunc.
-func (mock *LLMProviderRepositoryMock) List(orgUUID string, limit int, offset int) ([]*gwmodels.LLMProvider, error) {
+func (mock *LLMProviderRepositoryMock) List(ctx context.Context, orgUUID string, limit int, offset int) ([]*gwmodels.LLMProvider, int, error) {
 	if mock.ListFunc == nil {
 		panic("LLMProviderRepositoryMock.ListFunc: method is nil but LLMProviderRepository.List was just called")
 	}
 	callInfo := struct {
+		Ctx     context.Context
 		OrgUUID string
 		Limit   int
 		Offset  int
 	}{
+		Ctx:     ctx,
 		OrgUUID: orgUUID,
 		Limit:   limit,
 		Offset:  offset,
@@ -735,7 +298,7 @@ func (mock *LLMProviderRepositoryMock) List(orgUUID string, limit int, offset in
 	mock.lockList.Lock()
 	mock.calls.List = append(mock.calls.List, callInfo)
 	mock.lockList.Unlock()
-	return mock.ListFunc(orgUUID, limit, offset)
+	return mock.ListFunc(ctx, orgUUID, limit, offset)
 }
 
 // ListCalls gets all the calls that were made to List.
@@ -743,11 +306,13 @@ func (mock *LLMProviderRepositoryMock) List(orgUUID string, limit int, offset in
 //
 //	len(mockedLLMProviderRepository.ListCalls())
 func (mock *LLMProviderRepositoryMock) ListCalls() []struct {
+	Ctx     context.Context
 	OrgUUID string
 	Limit   int
 	Offset  int
 } {
 	var calls []struct {
+		Ctx     context.Context
 		OrgUUID string
 		Limit   int
 		Offset  int
@@ -758,78 +323,38 @@ func (mock *LLMProviderRepositoryMock) ListCalls() []struct {
 	return calls
 }
 
-// MarkDeleting calls MarkDeletingFunc.
-func (mock *LLMProviderRepositoryMock) MarkDeleting(providerUUID uuid.UUID) (bool, error) {
-	if mock.MarkDeletingFunc == nil {
-		panic("LLMProviderRepositoryMock.MarkDeletingFunc: method is nil but LLMProviderRepository.MarkDeleting was just called")
+// SaveGatewayConfig calls SaveGatewayConfigFunc.
+func (mock *LLMProviderRepositoryMock) SaveGatewayConfig(ctx context.Context, p *gwmodels.LLMProvider) error {
+	if mock.SaveGatewayConfigFunc == nil {
+		panic("LLMProviderRepositoryMock.SaveGatewayConfigFunc: method is nil but LLMProviderRepository.SaveGatewayConfig was just called")
 	}
 	callInfo := struct {
-		ProviderUUID uuid.UUID
+		Ctx context.Context
+		P   *gwmodels.LLMProvider
 	}{
-		ProviderUUID: providerUUID,
+		Ctx: ctx,
+		P:   p,
 	}
-	mock.lockMarkDeleting.Lock()
-	mock.calls.MarkDeleting = append(mock.calls.MarkDeleting, callInfo)
-	mock.lockMarkDeleting.Unlock()
-	return mock.MarkDeletingFunc(providerUUID)
+	mock.lockSaveGatewayConfig.Lock()
+	mock.calls.SaveGatewayConfig = append(mock.calls.SaveGatewayConfig, callInfo)
+	mock.lockSaveGatewayConfig.Unlock()
+	return mock.SaveGatewayConfigFunc(ctx, p)
 }
 
-// MarkDeletingCalls gets all the calls that were made to MarkDeleting.
+// SaveGatewayConfigCalls gets all the calls that were made to SaveGatewayConfig.
 // Check the length with:
 //
-//	len(mockedLLMProviderRepository.MarkDeletingCalls())
-func (mock *LLMProviderRepositoryMock) MarkDeletingCalls() []struct {
-	ProviderUUID uuid.UUID
+//	len(mockedLLMProviderRepository.SaveGatewayConfigCalls())
+func (mock *LLMProviderRepositoryMock) SaveGatewayConfigCalls() []struct {
+	Ctx context.Context
+	P   *gwmodels.LLMProvider
 } {
 	var calls []struct {
-		ProviderUUID uuid.UUID
+		Ctx context.Context
+		P   *gwmodels.LLMProvider
 	}
-	mock.lockMarkDeleting.RLock()
-	calls = mock.calls.MarkDeleting
-	mock.lockMarkDeleting.RUnlock()
-	return calls
-}
-
-// Update calls UpdateFunc.
-func (mock *LLMProviderRepositoryMock) Update(ctx context.Context, p *gwmodels.LLMProvider, providerID string, orgUUID string) error {
-	if mock.UpdateFunc == nil {
-		panic("LLMProviderRepositoryMock.UpdateFunc: method is nil but LLMProviderRepository.Update was just called")
-	}
-	callInfo := struct {
-		Ctx        context.Context
-		P          *gwmodels.LLMProvider
-		ProviderID string
-		OrgUUID    string
-	}{
-		Ctx:        ctx,
-		P:          p,
-		ProviderID: providerID,
-		OrgUUID:    orgUUID,
-	}
-	mock.lockUpdate.Lock()
-	mock.calls.Update = append(mock.calls.Update, callInfo)
-	mock.lockUpdate.Unlock()
-	return mock.UpdateFunc(ctx, p, providerID, orgUUID)
-}
-
-// UpdateCalls gets all the calls that were made to Update.
-// Check the length with:
-//
-//	len(mockedLLMProviderRepository.UpdateCalls())
-func (mock *LLMProviderRepositoryMock) UpdateCalls() []struct {
-	Ctx        context.Context
-	P          *gwmodels.LLMProvider
-	ProviderID string
-	OrgUUID    string
-} {
-	var calls []struct {
-		Ctx        context.Context
-		P          *gwmodels.LLMProvider
-		ProviderID string
-		OrgUUID    string
-	}
-	mock.lockUpdate.RLock()
-	calls = mock.calls.Update
-	mock.lockUpdate.RUnlock()
+	mock.lockSaveGatewayConfig.RLock()
+	calls = mock.calls.SaveGatewayConfig
+	mock.lockSaveGatewayConfig.RUnlock()
 	return calls
 }

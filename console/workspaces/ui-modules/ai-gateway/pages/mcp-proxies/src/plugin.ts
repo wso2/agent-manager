@@ -20,62 +20,25 @@
 // the page components: they are reached only through the dynamic import() in
 // each `load`, which keeps them in the package's own chunk.
 import type { ComponentType } from "react";
-import { useFeatureManagement, useResourceAccess } from "@agent-management-platform/feature-management";
+import { useFeatureManagement } from "@agent-management-platform/feature-management";
 import {
   absoluteRouteMap,
   PLUGIN_API_VERSION,
   type PluginManifest,
-  type ResourceSummaryState,
 } from "@agent-management-platform/types";
-import { generatePath, useParams } from "react-router-dom";
-import { useListMCPProxies } from "@agent-management-platform/api-client";
-import { Plug, Server } from "@wso2/oxygen-ui-icons-react";
+import { Network } from "@wso2/oxygen-ui-icons-react";
 
 // Route-map shorthands (absolute paths, used for both routes and links).
 const orgNav = absoluteRouteMap.children.org.children;
 
-/** The Resources section shows when the user can read any of its resources. */
-const useResourcesNav = () => {
-  const { hasAccess } = useFeatureManagement();
-  return (
-    hasAccess("llm_provider_read") ||
-    hasAccess("llm_provider_template_read") ||
-    hasAccess("mcp_server_read") ||
-    hasAccess("llm_proxy_read")
-  );
-};
-
-/** The organization overview's MCP Servers card. */
-const useMCPServersSummary = (): ResourceSummaryState => {
-  const { orgId = "" } = useParams();
-  const { canWrite } = useResourceAccess("mcp_server");
-  const { data, isLoading } = useListMCPProxies({ orgName: orgId });
-  const mcpProxies = absoluteRouteMap.children.org.children.mcpProxies;
-  return {
-    // Backend sets pagination.count to the org-wide total (the spec text says page size).
-    count: data?.pagination?.count ?? data?.count,
-    isLoading,
-    actionLabel: canWrite ? "Register an MCP server" : "View MCP servers",
-    to: generatePath(canWrite ? mcpProxies.children.add.path : mcpProxies.path, { orgId }),
-  };
-};
+/** MCP proxies are shown to users who can read them. */
+const useMCPProxiesRead = () => useFeatureManagement().hasAccess("mcp_proxy_read");
 
 export const mcpProxiesPlugin: PluginManifest = {
   id: "mcp-proxies",
-  name: "MCP servers",
+  name: "MCP proxies",
   apiVersion: PLUGIN_API_VERSION,
   contributions: [
-    {
-      // Organization overview: the MCP Servers card.
-      type: "resource-summary",
-      id: "mcp-servers-summary",
-      order: 30,
-      title: "MCP Servers",
-      description: "Tool servers your agents can use, registered once and shared.",
-      icon: Server,
-      alwaysShow: true,
-      useSummary: useMCPServersSummary,
-    },
     {
       type: "route",
       id: "page",
@@ -92,10 +55,10 @@ export const mcpProxiesPlugin: PluginManifest = {
       level: "org",
       section: "resources",
       order: 20,
-      label: "MCP servers",
-      icon: Plug,
+      label: "MCP proxies",
+      icon: Network,
       route: orgNav.mcpProxies,
-      useActivation: useResourcesNav,
+      useActivation: useMCPProxiesRead,
     },
   ],
 };

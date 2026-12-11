@@ -21,7 +21,6 @@
 package llmprovider
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"time"
@@ -42,14 +41,15 @@ var _ = Describe("LLM provider administration:", Label("llm-provider", "admin"),
 	dep := func(f string, a ...any) string {
 		return fmt.Sprintf("/api/v1/llm-providers/%s/deployments"+f, append([]any{providerID}, a...)...)
 	}
-	// place declares the provider's gateways; an empty list undeploys it everywhere.
-	place := func(gateways []string) {
-		raw, err := json.Marshal(llmproviderop.GetLLMProvider(Default, Client, providerName))
-		Expect(err).NotTo(HaveOccurred())
-		var body framework.Obj
-		Expect(json.Unmarshal(raw, &body)).To(Succeed())
-		body["spec"].(framework.Obj)["gateways"] = gateways
-		framework.Call(Default, Client, http.MethodPut, "/api/v1/llm-providers/"+providerName, body, http.StatusOK)
+	// gatewayDeployments are the provider's deployment ids on the gateway.
+	gatewayDeployments := func(g Gomega) []string {
+		var ids []string
+		for _, d := range framework.CallJSON[[]framework.Obj](g, Client, http.MethodGet, dep(""), nil, http.StatusOK) {
+			if framework.Str(d, "gatewayId") == gatewayID {
+				ids = append(ids, framework.Str(d, "deploymentId"))
+			}
+		}
+		return ids
 	}
 
 	BeforeAll(func() {
@@ -98,15 +98,18 @@ var _ = Describe("LLM provider administration:", Label("llm-provider", "admin"),
 		framework.CallError(Default, Client, http.MethodPost, tpl(""), doc(framework.Obj{"displayName": "dup"}), http.StatusConflict)
 	})
 
-	It("builds a provider from the template, which amctl lists", func() {
+	It("builds a core provider from the template, which amctl lists", func() {
 		url, header, value := "https://llm.example.test/v2", "Authorization", "Bearer sk-e2e-placeholder"
 		prov := llmproviderop.CreateLLMProvider(Default, Client, providerName, framework.LLMProviderSpec{
-			DisplayName: providerName, Version: "v1.0", Context: "/" + providerName, Template: templateID,
+			DisplayName: providerName, Template: templateID,
 			Upstream: framework.UpstreamConfig{Main: &framework.UpstreamEndpoint{
 				URL: &url, Auth: &framework.UpstreamAuth{Type: "api-key", Header: &header, Value: &value},
 			}},
 		})
 		providerID = prov.Metadata.UID
+		// A template can't be deleted while a provider is built from it.
+		Expect(string(framework.Call(Default, Client, http.MethodDelete, tpl("/%s", templateID), nil, http.StatusConflict))).
+			To(ContainSubstring(providerName))
 		Expect(clillmprovider.ListLLMProviders(Default, H, H.Org()).Ids()).To(ContainElement(providerName))
 		list := framework.CallObj(Default, Client, http.MethodGet, "/api/v1/llm-providers", nil, http.StatusOK)
 		Expect(list["count"]).To(BeNumerically(">=", 1))
@@ -118,28 +121,49 @@ var _ = Describe("LLM provider administration:", Label("llm-provider", "admin"),
 		doc := llmproviderop.GetLLMProvider(Default, Client, providerName)
 		rotated := "Bearer sk-e2e-rotated-" + suffix
 		doc.Spec.Upstream.Main.Auth.Value = &rotated
-		// Updates take the provider's UUID or its handle, like GET and DELETE.
-		framework.Call(Default, Client, http.MethodPut, "/api/v1/llm-providers/"+providerID, doc, http.StatusOK)
 		framework.Call(Default, Client, http.MethodPut, "/api/v1/llm-providers/"+providerName, doc, http.StatusOK)
 		raw := framework.Call(Default, Client, http.MethodGet, "/api/v1/llm-providers/"+providerName, nil, http.StatusOK)
 		Expect(string(raw)).NotTo(ContainSubstring("sk-e2e-rotated-"), "the upstream key must not be returned")
 	})
 
-	It("deploys the provider through spec.gateways, undeploys and restores it", func() {
-		place([]string{gatewayHandle})
-		var depID string
-		for _, d := range framework.CallJSON[[]framework.Obj](Default, Client, http.MethodGet, dep(""), nil, http.StatusOK) {
-			if framework.Str(d, "gatewayId") == gatewayID {
-				depID = framework.Str(d, "deploymentId")
-			}
-		}
-		Expect(depID).NotTo(BeEmpty(), "the provider wasn't deployed to the gateway")
+	It("deploys the provider through its gateway config, keeping the settings a placement change leaves out", func() {
+		cfg := llmproviderop.DeployLLMProvider(Default, Client, providerName, gatewayHandle)
+		Expect(cfg.Gateways).To(ConsistOf(gatewayHandle))
+		Expect(cfg.Warnings).To(BeEmpty())
+		Expect(gatewayDeployments(Default)).NotTo(BeEmpty(), "the provider wasn't deployed to the gateway")
 
-		place([]string{})
+		got := llmproviderop.GetGatewayConfig(Default, Client, providerName)
+		Expect(got.Context).To(Equal("/" + providerName))
+		Expect(got.Gateways).To(ConsistOf(gatewayHandle))
+		Expect(got.Security).NotTo(BeNil())
+		Expect(got.Security.APIKey).NotTo(BeNil())
+		Expect(got.Security.APIKey.Key).To(Equal("API-Key"))
+
+		// A PUT without gateways keeps the placement.
+		got.Gateways = nil
+		kept := llmproviderop.PutGatewayConfig(Default, Client, providerName, got)
+		Expect(kept.Gateways).To(ConsistOf(gatewayHandle))
+	})
+
+	It("redeploys the provider where it is placed when its upstream changes", func() {
+		before := gatewayDeployments(Default)
+		doc := llmproviderop.GetLLMProvider(Default, Client, providerName)
+		moved := "https://llm.example.test/v3"
+		doc.Spec.Upstream.Main.URL = &moved
+		framework.Call(Default, Client, http.MethodPut, "/api/v1/llm-providers/"+providerName, doc, http.StatusOK)
+		Eventually(func(g Gomega) {
+			g.Expect(len(gatewayDeployments(g))).To(BeNumerically(">", len(before)), "no new deployment after the upstream change")
+		}).WithTimeout(time.Minute).WithPolling(2 * time.Second).Should(Succeed())
+	})
+
+	It("undeploys the provider with an empty placement and restores it", func() {
+		deps := gatewayDeployments(Default)
+		Expect(deps).NotTo(BeEmpty(), "the provider has no deployment on the gateway to restore")
+		depID := deps[0]
+		Expect(llmproviderop.PlaceLLMProvider(Default, Client, providerName, []string{}).Gateways).To(BeEmpty())
 		framework.Call(Default, Client, http.MethodPost, dep("/restore?deploymentId=%s&gatewayId=%s", depID, gatewayID), nil, http.StatusOK)
-		Expect(framework.Field(framework.CallJSON[[]framework.Obj](Default, Client, http.MethodGet, dep(""), nil, http.StatusOK), "deploymentId")).
-			To(ContainElement(depID))
-		place([]string{})
+		Expect(gatewayDeployments(Default)).To(ContainElement(depID))
+		llmproviderop.PlaceLLMProvider(Default, Client, providerName, []string{})
 	})
 
 	It("deletes the provider and then the template", func() {

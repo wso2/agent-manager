@@ -180,7 +180,6 @@ func agentCreateFromDocument(body []byte) (apiv1.AgentDocument, apiv1.CreateAgen
 		Description:  doc.Spec.Description,
 		Provisioning: apiv1.Provisioning{Type: doc.Spec.Provisioning.Type},
 		Labels:       doc.Spec.Labels,
-		Extensions:   doc.Spec.Extensions,
 	}
 	if agentType.Type != "" {
 		req.AgentType = &agentType
@@ -212,7 +211,6 @@ func agentUpdateFromDocument(body []byte, stored *models.AgentResponse) (apiv1.U
 		DisplayName: doc.Spec.DisplayName,
 		Description: stored.Description,
 		Labels:      doc.Spec.Labels,
-		Extensions:  doc.Spec.Extensions,
 	}
 	if _, ok := rawSpec["description"]; ok {
 		req.Description = doc.Spec.GetDescription()

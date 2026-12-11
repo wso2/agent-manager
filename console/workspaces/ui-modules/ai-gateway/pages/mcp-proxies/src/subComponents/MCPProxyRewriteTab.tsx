@@ -356,7 +356,7 @@ export function MCPProxyRewriteTab({
   onUpdate,
   isUpdating,
 }: MCPProxyRewriteTabProps) {
-  const { canWrite } = useResourceAccess("mcp_server");
+  const { canWrite } = useResourceAccess("mcp_proxy");
   const lastSavedRef = useRef<{
     enabled: boolean;
     state: RewriteState;
@@ -568,7 +568,7 @@ export function MCPProxyRewriteTab({
           No Capabilities Available
         </Typography>
         <Typography variant="body2" color="text.secondary">
-          This MCP Server has no tools, resources, or prompts to rewrite.
+          This MCP proxy&apos;s server has no tools, resources, or prompts to rewrite.
         </Typography>
       </Stack>
     );
@@ -590,7 +590,7 @@ export function MCPProxyRewriteTab({
           </Typography>
           <Typography variant="body2" color="text.secondary">
             Rewrite the user-facing names of tools, resources, and prompts
-            exposed by this MCP Server.
+            exposed by this MCP proxy.
           </Typography>
         </Stack>
         <Stack direction="row" alignItems="center" spacing={1}>

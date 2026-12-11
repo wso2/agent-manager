@@ -65,13 +65,17 @@ var activeDeploymentLookups = []struct {
 
 const testArtifactID = "0192f4c1-9a7d-7c3e-b4f2-1a2b3c4d5e6f"
 
-func newGatewayInternalServiceWithDeployments(repo *gwrepomocks.DeploymentRepositoryMock) *GatewayInternalAPIService {
-	return NewGatewayInternalAPIService(nil, nil, repo, nil, nil, nil, nil, gatewayKinds())
+// newGatewayInternalServiceWithDeployments serves repo's deployments. An MCP proxy's pull looks up the MCP server its
+// proxy fronts, so the service has a scratch database, where no proxy has the artifact.
+func newGatewayInternalServiceWithDeployments(t *testing.T, repo *gwrepomocks.DeploymentRepositoryMock) *GatewayInternalAPIService {
+	t.Helper()
+	db, _, _ := teardownDB(t)
+	return NewGatewayInternalAPIService(db, nil, nil, repo, nil, nil, nil, nil, gatewayKinds())
 }
 
 // gatewayKinds names artifacts as the registered kinds do; naming needs none of their dependencies.
 func gatewayKinds() *reconcile.Core {
-	return reconcile.NewCore(nil, nil, nil, reconcile.Kinds{NewLLMProviderKind(nil), &LLMProxyKind{}, &MCPProxyKind{}, &A2AAgentKind{}},
+	return reconcile.NewCore(nil, nil, nil, reconcile.Kinds{NewLLMProviderKind(nil, nil), &LLMProxyKind{}, &MCPProxyKind{}, &A2AAgentKind{}},
 		reconcile.Config{}, discardLogger())
 }
 
@@ -86,7 +90,7 @@ func TestActiveArtifactDeploymentByGatewayReturnsYamlKeyedByID(t *testing.T) {
 					return &gwmodels.Deployment{Content: []byte("kind: Agent\n")}, nil
 				},
 			}
-			got, err := tt.lookup(newGatewayInternalServiceWithDeployments(repo), context.Background(), testArtifactID, "ou-1", "gw-1")
+			got, err := tt.lookup(newGatewayInternalServiceWithDeployments(t, repo), context.Background(), testArtifactID, "ou-1", "gw-1")
 			require.NoError(t, err)
 			assert.Equal(t, map[string]string{testArtifactID: "kind: Agent\n"}, got)
 		})
@@ -101,7 +105,7 @@ func TestActiveArtifactDeploymentByGatewayNotDeployed(t *testing.T) {
 					return nil, nil //nolint:nilnil // the repository reports "no current deployment" this way
 				},
 			}
-			_, err := tt.lookup(newGatewayInternalServiceWithDeployments(repo), context.Background(), testArtifactID, "ou-1", "gw-1")
+			_, err := tt.lookup(newGatewayInternalServiceWithDeployments(t, repo), context.Background(), testArtifactID, "ou-1", "gw-1")
 			assert.ErrorIs(t, err, tt.notFound)
 			assert.NotErrorIs(t, err, tt.notNotFound)
 			// The gateway controllers rely on this: they map only the kind's own sentinel to 404.
@@ -114,7 +118,7 @@ func TestActiveArtifactDeploymentByGatewayNotDeployed(t *testing.T) {
 func TestActiveArtifactDeploymentByGatewayRejectsANonUUIDID(t *testing.T) {
 	for _, tt := range activeDeploymentLookups {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := tt.lookup(newGatewayInternalServiceWithDeployments(&gwrepomocks.DeploymentRepositoryMock{}),
+			_, err := tt.lookup(newGatewayInternalServiceWithDeployments(t, &gwrepomocks.DeploymentRepositoryMock{}),
 				context.Background(), "not-a-uuid", "ou-1", "gw-1")
 			assert.ErrorIs(t, err, tt.notFound)
 		})
@@ -130,7 +134,7 @@ func TestActiveArtifactDeploymentByGatewayRepoErrorIsNotNotFound(t *testing.T) {
 					return nil, repoErr
 				},
 			}
-			_, err := tt.lookup(newGatewayInternalServiceWithDeployments(repo), context.Background(), testArtifactID, "ou-1", "gw-1")
+			_, err := tt.lookup(newGatewayInternalServiceWithDeployments(t, repo), context.Background(), testArtifactID, "ou-1", "gw-1")
 			assert.ErrorIs(t, err, repoErr)
 			assert.NotErrorIs(t, err, tt.notFound)
 		})
@@ -151,7 +155,7 @@ func TestActiveAgentDeploymentResolvesTheUpstreamSecret(t *testing.T) {
 			return &gwmodels.Deployment{Content: []byte(stored)}, nil
 		},
 	}
-	svc := NewGatewayInternalAPIService(nil, nil, repo, nil, nil, nil, secrets, gatewayKinds())
+	svc := NewGatewayInternalAPIService(nil, nil, nil, repo, nil, nil, nil, secrets, gatewayKinds())
 
 	got, err := svc.GetActiveAgentDeploymentByGateway(context.Background(), testArtifactID, "ou-1", "gw-1")
 	require.NoError(t, err)
@@ -177,7 +181,7 @@ func TestActiveArtifactDeploymentByGatewayUnparseableYaml(t *testing.T) {
 					return &gwmodels.Deployment{Content: []byte("key: [unclosed")}, nil
 				},
 			}
-			_, err := tt.lookup(newGatewayInternalServiceWithDeployments(repo), context.Background(), testArtifactID, "ou-1", "gw-1")
+			_, err := tt.lookup(newGatewayInternalServiceWithDeployments(t, repo), context.Background(), testArtifactID, "ou-1", "gw-1")
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), "failed to resolve secrets")
 			assert.NotErrorIs(t, err, tt.notFound)

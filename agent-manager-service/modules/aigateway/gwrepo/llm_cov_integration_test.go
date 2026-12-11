@@ -20,6 +20,7 @@ package gwrepo
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"github.com/google/uuid"
@@ -29,7 +30,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/db/dbtest"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsecret"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
@@ -37,104 +38,92 @@ import (
 
 func covStr(s string) *string { return &s }
 
-// covProvider creates an LLM provider whose upstream carries the credential secret, and returns it and its handle.
-func covProvider(t *testing.T, repo LLMProviderRepository, ou, secret string) (*gwmodels.LLMProvider, string) {
-	t.Helper()
+// covProvider gives core a provider of ou with an upstream whose credential is secret, and returns it and its
+// handle; the gateway keeps no config of it yet.
+func covProvider(core *gwtest.Core, ou, secret string) (modkit.LLMProvider, string) {
 	handle := "prov-" + uuid.NewString()[:8]
-	p := &gwmodels.LLMProvider{
-		TemplateHandle: "openai",
-		Configuration: gwmodels.LLMProviderConfig{
-			Name: handle, Handle: handle, Version: "v1",
-			Upstream: &gwmodels.UpstreamConfig{Main: &gwmodels.UpstreamEndpoint{
-				URL: "https://llm.example.com", Auth: &gwmodels.UpstreamAuth{Type: covStr("api-key"), Value: covStr(secret)},
-			}},
-		},
+	p := modkit.LLMProvider{
+		ID: uuid.Must(uuid.NewV7()).String(), Handle: handle, DisplayName: "Provider " + handle, Template: "openai",
+		Main:           &modkit.Upstream{URL: "https://llm.example.com", AuthType: "api-key", AuthHeader: "Authorization"},
+		ModelProviders: json.RawMessage(`[{"id":"openai","models":[{"id":"gpt-4o"}]}]`),
 	}
-	require.NoError(t, repo.Create(db.GetDB(), p, handle, handle, "v1", ou))
+	core.AddLLMProvider(ou, p, secret)
 	return p, handle
 }
 
-// An LLM provider seals its credential, is found by id and handle, listed, counted, and its deletion is guarded by
-// its proxies and the deleting flag.
-func TestCovLLMProviderRepoLifecycle(t *testing.T) {
+// The repository reads the core's providers, by id and handle, listed and counted, with the gateway config it
+// keeps of them, and writes that config under the provider's id and handle.
+func TestCovLLMProviderRepoReadsTheCoreWithItsGatewayConfig(t *testing.T) {
 	gdb := db.GetDB()
-	secrets := gwtest.NewSecrets()
-	repo := NewLLMProviderRepo(gdb, secrets)
+	core := &gwtest.Core{}
+	repo := NewLLMProviderRepo(gdb, core)
 	ou := newOrg(t)
-	p, handle := covProvider(t, repo, ou, "sk-provider")
-	covProvider(t, repo, ou, "sk-second")
+	cp, handle := covProvider(core, ou, "sk-provider")
+	covProvider(core, ou, "sk-second")
 
-	assert.Equal(t, gwmodels.StatusCreated, p.Status)
-	stored, err := secrets.Get(context.Background(), ou, gwsecret.LLMProvider(p.UUID))
+	byHandle, err := repo.GetByHandle(context.Background(), handle, ou)
 	require.NoError(t, err)
-	assert.Equal(t, "sk-provider", stored, "the credential goes to the secret store")
-	byHandle, err := repo.GetByHandle(handle, ou)
-	require.NoError(t, err)
-	assert.Equal(t, p.UUID, byHandle.UUID)
-	assert.True(t, byHandle.InCatalog, "a provider is listed in the catalog")
-	require.NotNil(t, byHandle.Configuration.Upstream.Main.Auth.SecretRef)
-	assert.Nil(t, byHandle.Configuration.Upstream.Main.Auth.Value, "the row keeps only the reference")
-	_, err = repo.GetByHandle(handle, newOrg(t))
+	assert.Equal(t, cp.ID, byHandle.UUID.String())
+	assert.Equal(t, "Provider "+handle, byHandle.Configuration.Name)
+	assert.Equal(t, "openai", byHandle.TemplateHandle)
+	assert.Equal(t, "https://llm.example.com", byHandle.Configuration.Upstream.Main.URL)
+	assert.Nil(t, byHandle.Configuration.Upstream.Main.Auth.Value, "the credential stays in the core")
+	require.Len(t, byHandle.ModelProviders, 1)
+	assert.False(t, byHandle.HasGatewayConfig(), "the gateway keeps no config of it yet")
+	_, err = repo.GetByHandle(context.Background(), handle, newOrg(t))
 	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
-	_, err = repo.GetByUUID(uuid.NewString(), ou)
+	_, err = repo.GetByUUID(context.Background(), uuid.NewString(), ou)
+	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
+	_, err = repo.GetByUUID(context.Background(), "not-a-uuid", ou)
 	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
 
-	exists, err := repo.Exists(handle, ou)
+	ctx := context.Background()
+	context1 := "/one"
+	byHandle.Configuration.Context = &context1
+	require.NoError(t, repo.SaveGatewayConfig(ctx, byHandle))
+	got, err := repo.GetByUUID(context.Background(), cp.ID, ou)
 	require.NoError(t, err)
-	assert.True(t, exists)
-	n, err := repo.Count(ou)
+	require.True(t, got.HasGatewayConfig())
+	assert.Equal(t, handle, got.Artifact.Handle, "the artifact takes the core handle")
+	assert.Equal(t, gwmodels.KindLLMProvider, got.Artifact.Kind)
+	assert.True(t, got.InCatalog, "a new provider artifact is in the catalog")
+	assert.Equal(t, "/one", *got.Configuration.Context)
+
+	context2 := "/two"
+	got.Configuration.Context = &context2
+	got.Configuration.Policies = []gwmodels.LLMPolicy{{Name: "pii", Version: "v1"}}
+	require.NoError(t, repo.SaveGatewayConfig(ctx, got))
+	got, err = repo.GetByUUID(context.Background(), cp.ID, ou)
 	require.NoError(t, err)
-	assert.Equal(t, 2, n)
-	page1, err := repo.List(ou, 1, 0)
+	assert.Equal(t, "/two", *got.Configuration.Context)
+	require.Len(t, got.Configuration.Policies, 1)
+
+	page1, total, err := repo.List(ctx, ou, 1, 0)
 	require.NoError(t, err)
-	page2, err := repo.List(ou, 1, 1)
+	assert.Equal(t, 2, total, "the count comes with the page")
+	page2, _, err := repo.List(ctx, ou, 1, 1)
 	require.NoError(t, err)
 	require.Len(t, page1, 1)
 	require.Len(t, page2, 1)
 	assert.NotEqual(t, page1[0].UUID, page2[0].UUID)
+	empty, total, err := repo.List(ctx, ou, 1, 5)
+	assert.Equal(t, 2, total)
+	require.NoError(t, err)
+	assert.Empty(t, empty)
 
-	// The deleting flag is set once, read under a lock, and cleared.
-	marked, err := repo.MarkDeleting(p.UUID)
-	require.NoError(t, err)
-	assert.True(t, marked)
-	marked, err = repo.MarkDeleting(p.UUID)
-	require.NoError(t, err)
-	assert.False(t, marked, "a second delete is a conflict")
-	require.NoError(t, gdb.Transaction(func(tx *gorm.DB) error {
-		deleting, err := repo.IsDeletingForUpdate(context.Background(), tx, p.UUID)
-		require.NoError(t, err)
-		assert.True(t, deleting)
-		_, err = repo.IsDeletingForUpdate(context.Background(), tx, uuid.New())
-		require.ErrorIs(t, err, gwerr.ErrLLMProviderNotFound)
-		return nil
-	}))
-	require.NoError(t, repo.ClearDeleting(p.UUID))
-	got, err := repo.GetByUUID(p.UUID.String(), ou)
-	require.NoError(t, err)
-	assert.Equal(t, gwmodels.StatusCreated, got.Status)
-
-	// A provider with a proxy cannot be deleted.
-	proxies := NewLLMProxyRepo(gdb, secrets)
+	// A proxy of the provider is found.
+	proxies := NewLLMProxyRepo(gdb, gwtest.NewSecrets())
 	project := dbtest.Project(t, gdb, ou, "llm-"+uuid.NewString()[:8])
-	require.NoError(t, proxies.Create(context.Background(), &gwmodels.LLMProxy{ProjectUUID: project, ProviderUUID: p.UUID},
-		"px-"+uuid.NewString()[:8], "px", "v1", ou))
-	has, err := repo.HasAssociatedProxies(context.Background(), p.UUID)
+	proxyHandle := "px-" + uuid.NewString()[:8]
+	require.NoError(t, proxies.Create(ctx, &gwmodels.LLMProxy{ProjectUUID: project, ProviderUUID: got.UUID},
+		proxyHandle, "px", "v1", ou))
+	has, err := repo.HasAssociatedProxies(ctx, got.UUID)
 	require.NoError(t, err)
 	assert.True(t, has)
-	require.ErrorIs(t, repo.Delete(p.UUID.String(), ou), gwerr.ErrLLMProviderHasProxies)
-
-	require.Error(t, repo.Delete("not-a-uuid", ou))
-	require.Error(t, repo.DeleteTx(context.Background(), gdb, "not-a-uuid", ou))
-	require.ErrorIs(t, repo.Delete(uuid.NewString(), ou), gorm.ErrRecordNotFound)
-
-	lone, _ := covProvider(t, repo, ou, "sk-lone")
-	require.NoError(t, gdb.Transaction(func(tx *gorm.DB) error {
-		return repo.DeleteTx(context.Background(), tx, lone.UUID.String(), ou)
-	}))
-	_, err = repo.GetByUUID(lone.UUID.String(), ou)
-	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
-	_, err = secrets.Get(context.Background(), ou, gwsecret.LLMProvider(lone.UUID))
-	require.Error(t, err, "deleting the provider deletes its credential")
+	handles, users, err := LLMProxiesUsing(gdb, ou, got.UUID.String(), 10)
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, users)
+	assert.Equal(t, []string{proxyHandle}, handles)
 }
 
 // An LLM proxy is created against a live provider, read by handle (in or out of its project), listed and counted
@@ -142,11 +131,10 @@ func TestCovLLMProviderRepoLifecycle(t *testing.T) {
 func TestCovLLMProxyRepoLifecycle(t *testing.T) {
 	gdb := db.GetDB()
 	secrets := gwtest.NewSecrets()
-	providers := NewLLMProviderRepo(gdb, secrets)
 	repo := NewLLMProxyRepo(gdb, secrets)
 	ou := newOrg(t)
-	p1, _ := covProvider(t, providers, ou, "sk-1")
-	p2, _ := covProvider(t, providers, ou, "sk-2")
+	p1 := gwtest.LLMProvider(t, gdb, ou, "prov-"+uuid.NewString()[:8])
+	p2 := gwtest.LLMProvider(t, gdb, ou, "prov-"+uuid.NewString()[:8])
 	projA := dbtest.Project(t, gdb, ou, "a-"+uuid.NewString()[:8])
 	projB := dbtest.Project(t, gdb, ou, "b-"+uuid.NewString()[:8])
 
@@ -159,23 +147,14 @@ func TestCovLLMProxyRepoLifecycle(t *testing.T) {
 		require.NoError(t, repo.Create(context.Background(), px, handle, handle, "v1", ou))
 		return px, handle
 	}
-	x1, h1 := create(projA, p1.UUID, covStr("sk-proxy"))
-	_, h2 := create(projA, p2.UUID, nil)
-	_, h3 := create(projB, p1.UUID, nil)
+	x1, h1 := create(projA, p1, covStr("sk-proxy"))
+	_, h2 := create(projA, p2, nil)
+	_, h3 := create(projB, p1, nil)
 
 	assert.Equal(t, gwmodels.StatusCreated, x1.Status)
 	stored, err := secrets.Get(context.Background(), ou, gwsecret.LLMProxy(x1.UUID))
 	require.NoError(t, err)
 	assert.Equal(t, "sk-proxy", stored)
-
-	require.ErrorIs(t, repo.Create(context.Background(), &gwmodels.LLMProxy{ProjectUUID: projA, ProviderUUID: uuid.New()},
-		"px-orphan", "x", "v1", ou), gwerr.ErrLLMProviderNotFound)
-	marked, err := providers.MarkDeleting(p2.UUID)
-	require.NoError(t, err)
-	require.True(t, marked)
-	require.ErrorIs(t, repo.Create(context.Background(), &gwmodels.LLMProxy{ProjectUUID: projA, ProviderUUID: p2.UUID},
-		"px-late", "x", "v1", ou), gwerr.ErrLLMProviderBeingDeleted)
-	require.NoError(t, providers.ClearDeleting(p2.UUID))
 
 	got, err := repo.GetByID(h1, ou)
 	require.NoError(t, err)
@@ -203,9 +182,9 @@ func TestCovLLMProxyRepoLifecycle(t *testing.T) {
 	ofA, err := repo.ListByProject(ou, projA.String(), 10, 0)
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []string{h1, h2}, handles(ofA))
-	ofP1, err := repo.ListByProvider(ou, p1.UUID.String(), 1, 0)
+	ofP1, err := repo.ListByProvider(ou, p1.String(), 1, 0)
 	require.NoError(t, err)
-	ofP1rest, err := repo.ListByProvider(ou, p1.UUID.String(), 1, 1)
+	ofP1rest, err := repo.ListByProvider(ou, p1.String(), 1, 1)
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []string{h1, h3}, append(handles(ofP1), handles(ofP1rest)...), "paging covers each proxy once")
 	for _, c := range []struct {
@@ -215,7 +194,7 @@ func TestCovLLMProxyRepoLifecycle(t *testing.T) {
 	}{
 		{"org", func() (int, error) { return repo.Count(ou) }, 3},
 		{"project", func() (int, error) { return repo.CountByProject(ou, projA.String()) }, 2},
-		{"provider", func() (int, error) { return repo.CountByProvider(ou, p1.UUID.String()) }, 2},
+		{"provider", func() (int, error) { return repo.CountByProvider(ou, p1.String()) }, 2},
 	} {
 		n, err := c.count()
 		require.NoError(t, err, c.name)
@@ -225,13 +204,13 @@ func TestCovLLMProxyRepoLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, exists)
 
-	update := &gwmodels.LLMProxy{Description: "updated", ProviderUUID: p2.UUID, OpenAPISpec: "openapi: 3.0.0"}
+	update := &gwmodels.LLMProxy{Description: "updated", ProviderUUID: p2, OpenAPISpec: "openapi: 3.0.0"}
 	update.Configuration.Context = covStr("/ctx")
 	require.NoError(t, repo.Update(update, h1, ou))
 	got, err = repo.GetByID(h1, ou)
 	require.NoError(t, err)
 	assert.Equal(t, "updated", got.Description)
-	assert.Equal(t, p2.UUID, got.ProviderUUID)
+	assert.Equal(t, p2, got.ProviderUUID)
 	require.NotNil(t, got.Configuration.Context)
 	assert.Equal(t, "/ctx", *got.Configuration.Context)
 	require.ErrorIs(t, repo.Update(update, "px-missing", ou), gorm.ErrRecordNotFound)
@@ -267,28 +246,4 @@ func covProxyID(t *testing.T, repo LLMProxyRepository, handle, ou string) uuid.U
 	p, err := repo.GetByIDCtx(context.Background(), handle, ou)
 	require.NoError(t, err)
 	return p.UUID
-}
-
-// A template an LLM provider of its organization uses is not deleted; one used only in another organization is.
-func TestLLMProviderTemplateRepoDeleteRefusesATemplateInUse(t *testing.T) {
-	gdb := db.GetDB()
-	providers := NewLLMProviderRepo(gdb, gwtest.NewSecrets())
-	templates := NewLLMProviderTemplateRepo(gdb)
-	ou, other := newOrg(t), newOrg(t)
-	for _, org := range []string{ou, other} {
-		require.NoError(t, templates.Create(&gwmodels.LLMProviderTemplate{OUID: org, Handle: "custom", Name: "Custom"}))
-	}
-	p, _ := covProvider(t, providers, ou, "sk-provider")
-	require.NoError(t, gdb.Model(&gwmodels.LLMProvider{}).Where("id = ?", p.UUID).Update("template_handle", "custom").Error)
-
-	require.ErrorIs(t, templates.Delete("custom", ou), gwerr.ErrLLMProviderTemplateInUse)
-	exists, err := templates.Exists("custom", ou)
-	require.NoError(t, err)
-	require.True(t, exists, "a template in use is kept")
-
-	require.NoError(t, templates.Delete("custom", other), "another organization's provider doesn't hold the template")
-
-	require.NoError(t, providers.Delete(p.UUID.String(), ou))
-	require.NoError(t, templates.Delete("custom", ou))
-	require.ErrorIs(t, templates.Delete("custom", ou), gorm.ErrRecordNotFound)
 }

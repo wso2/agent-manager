@@ -60,8 +60,9 @@ func exposureRowsFor(t *testing.T, ouID, agentName string) []gwmodels.PlatformAg
 	t.Helper()
 	var rows []gwmodels.PlatformAgentExposure
 	gdb := db.GetDB()
-	require.NoError(t, gdb.Where("org_id = ? AND agent_id IN (?)", ouID, gwmodels.AgentIDQuery(gdb, ouID, "checkout", agentName)).
-		Find(&rows).Error)
+	agentID, err := gwmodels.AgentIDByNames(gdb, ouID, "checkout", agentName)
+	require.NoError(t, err)
+	require.NoError(t, gdb.Where("org_id = ? AND agent_id = ?", ouID, agentID).Find(&rows).Error)
 	return rows
 }
 
@@ -164,22 +165,23 @@ func TestPlatformAgentExposureListsAndDeletesByEnvironment(t *testing.T) {
 	assert.Empty(t, inProd)
 }
 
-func TestPlatformAgentExposureDeleteForAgent(t *testing.T) {
+func TestPlatformAgentExposureDeleteForDeletedAgent(t *testing.T) {
 	repo := NewPlatformAgentExposureRepository(db.GetDB())
 	ctx := context.Background()
 	ouID := testOU(t)
-	for _, exposure := range []*gwmodels.PlatformAgentExposure{
-		newTestExposure(t, ouID, "deleted", uuid.New()),
-		newTestExposure(t, ouID, "deleted", uuid.New()),
-		newTestExposure(t, ouID, "kept", uuid.New()),
-	} {
+	gone, other := newTestExposure(t, ouID, "deleted", uuid.New()), newTestExposure(t, ouID, "deleted", uuid.New())
+	for _, exposure := range []*gwmodels.PlatformAgentExposure{gone, other, newTestExposure(t, ouID, "kept", uuid.New())} {
 		exposure.EnvironmentName = exposure.EnvironmentUUID.String()
 		require.NoError(t, repo.Upsert(ctx, exposure))
 	}
+	agentID, err := gwmodels.AgentIDByNames(db.GetDB(), ouID, "checkout", "deleted")
+	require.NoError(t, err)
 
-	require.NoError(t, repo.DeleteForAgent(ctx, ouID, "checkout", "deleted"))
+	require.NoError(t, repo.DeleteForDeletedAgent(ctx, ouID, agentID, gone.EnvironmentUUID))
 
-	assert.Empty(t, exposureRowsFor(t, ouID, "deleted"))
+	rows := exposureRowsFor(t, ouID, "deleted")
+	require.Len(t, rows, 1, "the agent's row in another environment stays")
+	assert.Equal(t, other.EnvironmentUUID, rows[0].EnvironmentUUID)
 	assert.Len(t, exposureRowsFor(t, ouID, "kept"), 1)
 }
 

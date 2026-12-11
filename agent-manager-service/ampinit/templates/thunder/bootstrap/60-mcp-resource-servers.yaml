@@ -39,11 +39,11 @@ resources:
     parent: amp
     description: LLM provider operations exposed by Agent Manager MCP
     actions:
-      - { name: Read, handle: read, description: "View LLM providers and guardrails" }
+      - { name: Read, handle: read, description: "View LLM providers" }
       - { name: Update, handle: update, description: "Change LLM provider guardrails" }
   - name: MCP Server
     handle: mcp_server
     parent: amp
-    description: MCP proxy operations exposed by Agent Manager MCP
+    description: MCP server operations exposed by Agent Manager MCP
     actions:
-      - { name: Read, handle: read, description: "View MCP proxies" }
+      - { name: Read, handle: read, description: "View MCP servers" }

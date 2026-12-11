@@ -18,7 +18,6 @@ package modhost_test
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -35,26 +34,22 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 )
 
-// hooked is a module that registers one hook per phase on agents, logging
-// each call into a shared journal.
-func hooked(name string, journal *[]string, mu *sync.Mutex, fail error) *testModule {
+// hooked is a module that registers a delete hook per phase on agents,
+// logging each call into a shared journal.
+func hooked(name string, journal *[]string, mu *sync.Mutex) *withDeleteHooks {
 	note := func(phase modkit.Phase) modkit.HookFunc {
-		return func(_ context.Context, req modkit.HookRequest) error {
+		return func(context.Context, modkit.HookRequest) error {
 			mu.Lock()
-			*journal = append(*journal, name+":"+string(phase)+":"+string(req.Extension))
+			*journal = append(*journal, name+":"+string(phase))
 			mu.Unlock()
-			return fail
+			return nil
 		}
 	}
-	return &testModule{
-		manifest: manifest(name),
-		start: func(rt modkit.Runtime) error {
-			for _, p := range []modkit.Phase{modkit.Validate, modkit.Apply, modkit.Finalize} {
-				rt.Hook(modkit.ResourceAgent, p, note(p))
-			}
-			return nil
-		},
-	}
+	return &withDeleteHooks{testModule: testModule{manifest: manifest(name)}, hooks: func(h modkit.Hooks) {
+		for _, p := range []modkit.Phase{modkit.Validate, modkit.Finalize} {
+			h.OnDelete(modkit.ResourceAgent, p, note(p))
+		}
+	}}
 }
 
 // installAll boots h with the named modules on, for as long as the test runs.
@@ -73,42 +68,23 @@ func eachDatabase(t *testing.T, test func(t *testing.T, d database)) {
 	}
 }
 
-func TestHooksRunInOrderWithTheirOwnBlock(t *testing.T) { eachDatabase(t, hooksRunInOrder) }
+func TestHooksRunInOrder(t *testing.T) { eachDatabase(t, hooksRunInOrder) }
 
 func hooksRunInOrder(t *testing.T, d database) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var journal []string
 	var mu sync.Mutex
-	h, g := replica(t, ctx, d, []modkit.Module{hooked("t-a", &journal, &mu, nil), hooked("t-b", &journal, &mu, nil)})
-	installAll(t, h, "t-a", "t-b")
-	order := h.Active()
-	require.Len(t, order, 2)
+	h, g := replica(t, ctx, d, []modkit.Module{hooked("t-b", &journal, &mu), hooked("t-a", &journal, &mu)})
+	installAll(t, h)
 
-	ext := map[string]json.RawMessage{"t-a": json.RawMessage(`{"a":1}`)}
 	op := h.Begin(ctx, modkit.ResourceAgent)
-	require.NoError(t, op.Check(ext))
-	req := modkit.HookRequest{Action: modkit.ActionCreate}
-	require.NoError(t, inTx(g, func(tx *gorm.DB) error { return op.Run(ctx, tx, modkit.Validate, req, ext) }))
-	require.NoError(t, inTx(g, func(tx *gorm.DB) error { return op.Run(ctx, tx, modkit.Finalize, req, ext) }))
+	req := modkit.HookRequest{Action: modkit.ActionDelete}
+	require.NoError(t, op.Run(ctx, nil, modkit.Validate, req))
+	require.NoError(t, inTx(g, func(tx *gorm.DB) error { return op.Run(ctx, tx, modkit.Finalize, req) }))
 
-	block := func(n string) string {
-		if n == "t-a" {
-			return `{"a":1}`
-		}
-		return ""
-	}
-	assert.Equal(t, []string{
-		order[0] + ":validate:" + block(order[0]), order[1] + ":validate:" + block(order[1]),
-		order[1] + ":finalize:" + block(order[1]), order[0] + ":finalize:" + block(order[0]),
-	}, journal, "validate runs in activation order, finalize in reverse, each with only its own block")
-
-	err := op.Check(map[string]json.RawMessage{"t-z": nil})
-	var rejected *modkit.Error
-	require.ErrorAs(t, err, &rejected)
-	assert.Equal(t, http.StatusBadRequest, rejected.Status)
-	err = h.Begin(ctx, modkit.ResourceEnvironment).Check(ext)
-	require.ErrorAs(t, err, &rejected, "a module with no environment hooks takes no environment block")
+	assert.Equal(t, []string{"t-a:validate", "t-b:validate", "t-b:finalize", "t-a:finalize"}, journal,
+		"validate runs in module name order, finalize in reverse")
 }
 
 func TestHookFailures(t *testing.T) { eachDatabase(t, hookFailures) }
@@ -116,41 +92,37 @@ func TestHookFailures(t *testing.T) { eachDatabase(t, hookFailures) }
 func hookFailures(t *testing.T, d database) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	slow := &testModule{
-		manifest: manifest("t-slow"),
-		start: func(rt modkit.Runtime) error {
-			rt.Hook(modkit.ResourceAgent, modkit.Validate, func(ctx context.Context, _ modkit.HookRequest) error {
-				<-ctx.Done()
-				return ctx.Err()
-			})
-			rt.Hook(modkit.ResourceAgent, modkit.Apply, func(context.Context, modkit.HookRequest) error { panic("boom") })
-			rt.Hook(modkit.ResourceAgent, modkit.Finalize, func(context.Context, modkit.HookRequest) error {
+	failing := func(name string, fn modkit.HookFunc) *withDeleteHooks {
+		return &withDeleteHooks{testModule: testModule{manifest: manifest(name)}, hooks: func(h modkit.Hooks) {
+			h.OnDelete(modkit.ResourceAgent, modkit.Validate, fn)
+			h.OnDelete(modkit.ResourceAgent, modkit.Finalize, func(context.Context, modkit.HookRequest) error {
 				return modkit.Reject("no")
 			})
-			return nil
-		},
+		}}
 	}
+	slow := failing("t-slow", func(ctx context.Context, _ modkit.HookRequest) error {
+		<-ctx.Done()
+		return ctx.Err()
+	})
 	h, g := replica(t, ctx, d, []modkit.Module{slow})
-	installAll(t, h, "t-slow")
-	req := modkit.HookRequest{}
+	installAll(t, h)
+	req := modkit.HookRequest{Action: modkit.ActionDelete}
 
 	start := time.Now()
-	err := inTx(g, func(tx *gorm.DB) error {
-		return h.Begin(ctx, modkit.ResourceAgent).Run(ctx, tx, modkit.Validate, req, nil)
-	})
+	err := h.Begin(ctx, modkit.ResourceAgent).Run(ctx, nil, modkit.Validate, req)
 	var hookErr *modhost.HookError
 	require.ErrorAs(t, err, &hookErr)
 	assert.Less(t, time.Since(start), modkit.HookTimeout+2*time.Second)
 
-	require.ErrorAs(t, inTx(g, func(tx *gorm.DB) error {
-		return h.Begin(ctx, modkit.ResourceAgent).Run(ctx, tx, modkit.Apply, req, nil)
-	}), &hookErr)
-	assert.Contains(t, hookErr.Error(), "panic")
-
 	assert.NoError(t, inTx(g, func(tx *gorm.DB) error {
-		return h.Begin(ctx, modkit.ResourceAgent).Run(ctx, tx, modkit.Finalize, req, nil)
-	}),
-		"finalize cannot refuse")
+		return h.Begin(ctx, modkit.ResourceAgent).Run(ctx, tx, modkit.Finalize, req)
+	}), "finalize cannot refuse")
+
+	panics := failing("t-panic", func(context.Context, modkit.HookRequest) error { panic("boom") })
+	h, _ = replica(t, ctx, d, []modkit.Module{panics})
+	installAll(t, h)
+	require.ErrorAs(t, h.Begin(ctx, modkit.ResourceAgent).Run(ctx, nil, modkit.Validate, req), &hookErr)
+	assert.Contains(t, hookErr.Error(), "panic")
 }
 
 // The hooks of one operation share a deadline: two slow modules cannot hold
@@ -158,43 +130,43 @@ func hookFailures(t *testing.T, d database) {
 func TestOneDeadlinePerOperation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	slow := func(name string) *testModule {
-		return &testModule{manifest: manifest(name), start: func(rt modkit.Runtime) error {
-			rt.Hook(modkit.ResourceAgent, modkit.Apply, func(ctx context.Context, _ modkit.HookRequest) error {
+	slow := func(name string) *withDeleteHooks {
+		return &withDeleteHooks{testModule: testModule{manifest: manifest(name)}, hooks: func(h modkit.Hooks) {
+			h.OnDelete(modkit.ResourceProject, modkit.Finalize, func(ctx context.Context, _ modkit.HookRequest) error {
 				select {
 				case <-ctx.Done():
+					return ctx.Err()
 				case <-time.After(modkit.HookTimeout - 500*time.Millisecond):
 				}
 				return nil
 			})
-			return nil
 		}}
 	}
 	h, g := replica(t, ctx, databases(t)[0], []modkit.Module{slow("t-s1"), slow("t-s2"), slow("t-s3")})
-	installAll(t, h, "t-s1", "t-s2", "t-s3")
+	installAll(t, h)
 	start := time.Now()
 	err := inTx(g, func(tx *gorm.DB) error {
-		return h.Begin(ctx, modkit.ResourceAgent).Run(ctx, tx, modkit.Apply, modkit.HookRequest{}, nil)
+		return h.Begin(ctx, modkit.ResourceProject).Run(ctx, tx, modkit.Finalize, modkit.HookRequest{Action: modkit.ActionDelete})
 	})
 	require.Error(t, err, "three hooks of 4.5s each overrun the operation's deadline")
 	assert.Less(t, time.Since(start), modkit.OperationTimeout+time.Second)
 }
 
-// An operation keeps the snapshot it began with, and each hook gets its own
-// copy of the object; a transaction handle stops working once its hook returns.
-func TestOperationSnapshotCopiesAndGuard(t *testing.T) {
-	eachDatabase(t, operationSnapshotCopiesAndGuard)
+// Each hook gets its own copy of the object, and a transaction handle stops
+// working once its hook returns.
+func TestOperationCopiesAndGuard(t *testing.T) {
+	eachDatabase(t, operationCopiesAndGuard)
 }
 
-func operationSnapshotCopiesAndGuard(t *testing.T, d database) {
+func operationCopiesAndGuard(t *testing.T, d database) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var seen []string
 	var kept *gorm.DB
 	var mu sync.Mutex
-	mutator := func(name string) *testModule {
-		return &testModule{manifest: manifest(name), start: func(rt modkit.Runtime) error {
-			rt.Hook(modkit.ResourceAgent, modkit.Apply, func(_ context.Context, req modkit.HookRequest) error {
+	mutator := func(name string) *withDeleteHooks {
+		return &withDeleteHooks{testModule: testModule{manifest: manifest(name)}, hooks: func(h modkit.Hooks) {
+			h.OnDelete(modkit.ResourceAgent, modkit.Finalize, func(_ context.Context, req modkit.HookRequest) error {
 				mu.Lock()
 				defer mu.Unlock()
 				seen = append(seen, name+"="+req.Object["name"].(string))
@@ -202,16 +174,15 @@ func operationSnapshotCopiesAndGuard(t *testing.T, d database) {
 				kept = req.Tx
 				return req.Tx.Exec(`SELECT 1`).Error
 			})
-			return nil
 		}}
 	}
 	h, g := replica(t, ctx, d, []modkit.Module{mutator("t-m1"), mutator("t-m2")})
-	installAll(t, h, "t-m1", "t-m2")
+	installAll(t, h)
 	op := h.Begin(ctx, modkit.ResourceAgent)
 
 	object := map[string]any{"name": "original"}
 	require.NoError(t, g.Transaction(func(tx *gorm.DB) error {
-		return op.Run(ctx, tx, modkit.Apply, modkit.HookRequest{Object: object}, nil)
+		return op.Run(ctx, tx, modkit.Finalize, modkit.HookRequest{Action: modkit.ActionDelete, Object: object})
 	}))
 	assert.ElementsMatch(t, []string{"t-m1=original", "t-m2=original"}, seen,
 		"both modules ran, and neither saw the other's change")
@@ -227,7 +198,6 @@ func TestRegistrationsThatFailActivation(t *testing.T) {
 		"bad method":                   func(rt modkit.Runtime) { rt.Handle("TRACE", "/x", "", ok) },
 		"internal without scope":       func(rt modkit.Runtime) { rt.HandleInternal(http.MethodGet, "/x", "", ok) },
 		"public route under /internal": func(rt modkit.Runtime) { rt.Handle(http.MethodGet, "/internal/x", "", ok) },
-		"hook on a project":            func(rt modkit.Runtime) { rt.Hook("project", modkit.Validate, nil) },
 		"unknown event":                func(rt modkit.Runtime) { rt.Subscribe("nobody.declares", nil) },
 	}
 	for name, register := range cases {

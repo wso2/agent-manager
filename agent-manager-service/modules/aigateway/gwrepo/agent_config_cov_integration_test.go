@@ -71,7 +71,7 @@ func TestCovAgentConfigurationRepoLifecycle(t *testing.T) {
 	require.NoError(t, gdb.Model(&gwmodels.LLMProxy{}).Where("id = ?", proxyID).
 		Update("configuration", dbx.JSON(gwmodels.LLMProxyConfig{Name: proxyHandle})).Error)
 	env := envOf(t, ou, "dev")
-	models := NewEnvAgentModelMappingRepository(gdb, repositories.NewCoreReadAPI(gdb))
+	models := NewEnvAgentModelMappingRepository(gdb, repositories.NewCoreReadAPI(gdb, nil, nil))
 	require.NoError(t, models.Create(context.Background(), gdb, &gwmodels.EnvAgentModelMapping{
 		ConfigUUID: llm1.UUID, EnvironmentUUID: env, OrgID: ou, LLMProxyUUID: proxyID,
 	}))
@@ -82,10 +82,6 @@ func TestCovAgentConfigurationRepoLifecycle(t *testing.T) {
 	assert.Equal(t, proxyHandle, got.EnvMappings[0].LLMProxy.Handle)
 	_, err = repo.GetByUUID(context.Background(), llm1.UUID, newOrg(t))
 	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
-	byAgentName, err := repo.GetByAgentID(context.Background(), "billing", ou)
-	require.NoError(t, err)
-	assert.Equal(t, "llm-billing", byAgentName.Name)
-
 	all, err := repo.List(context.Background(), ou, 10, 0)
 	require.NoError(t, err)
 	assert.Len(t, all, 4)
@@ -128,7 +124,7 @@ func TestCovAgentConfigurationRepoLifecycle(t *testing.T) {
 // proxy are listed by name.
 func TestCovEnvAgentModelMappingRepo(t *testing.T) {
 	gdb := db.GetDB()
-	repo := NewEnvAgentModelMappingRepository(gdb, repositories.NewCoreReadAPI(gdb))
+	repo := NewEnvAgentModelMappingRepository(gdb, repositories.NewCoreReadAPI(gdb, nil, nil))
 	configs := NewAgentConfigurationRepository(gdb)
 	ou := newOrg(t)
 	proxyHandle, proxyID := seedLLMProxy(t, ou)
@@ -174,7 +170,7 @@ func TestCovEnvAgentModelMappingRepo(t *testing.T) {
 // A configuration's variables are inserted once per key, listed per environment, renamed and deleted.
 func TestCovAgentEnvConfigVariableRepo(t *testing.T) {
 	gdb := db.GetDB()
-	repo := NewAgentEnvConfigVariableRepository(gdb, repositories.NewCoreReadAPI(gdb))
+	repo := NewAgentEnvConfigVariableRepository(gdb, repositories.NewCoreReadAPI(gdb, nil, nil))
 	ou := newOrg(t)
 	cfg := covConfig(t, NewAgentConfigurationRepository(gdb), ou, ensureAgent(t, ou, "shop", "cart"), "llm", gwmodels.AgentConfigTypeLLM)
 	dev, prod := envOf(t, ou, "dev"), envOf(t, ou, "prod")

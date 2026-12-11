@@ -19,6 +19,7 @@ package aigateway
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -95,6 +96,13 @@ func TestFinalizeHooksCoverEveryReference(t *testing.T) {
 		if slices.Contains(columns, "environment_id") {
 			assert.True(t, covered(table, environmentTables), "%s names an environment but the environment finalize hook leaves its rows", table)
 		}
+		if slices.Contains(columns, "provider_id") {
+			assert.Contains(t, []string{"mod_ai_gateway_llm_providers", "mod_ai_gateway_llm_provider_teardowns", "mod_ai_gateway_llm_proxies"},
+				table, "%s names an LLM provider but the provider's delete hooks neither remove nor guard its rows", table)
+		}
+		if slices.Contains(columns, "mcp_server_id") {
+			assert.Equal(t, "mod_ai_gateway_mcp_proxies", table, "%s names an MCP server but the server's delete hooks do not guard its rows", table)
+		}
 		if slices.Contains(columns, "project_id") {
 			assert.True(t,
 				slices.ContainsFunc(projectTables, func(p struct{ table, what string }) bool { return p.table == table }),
@@ -128,8 +136,8 @@ func TestFinalizeHooks(t *testing.T) {
 			return gwsvc.RecordAgentTeardown(tx, modkit.HookRequest{Tx: tx, OrgID: org, ID: agent, Object: map[string]any{"projectName": "p", "name": "a"}})
 		}))
 		assert.Zero(t, count(`SELECT COUNT(*) FROM mod_ai_gateway_agent_gateway_settings WHERE agent_id = ?`, agent))
-		assert.EqualValues(t, 1, count(`SELECT COUNT(*) FROM mod_ai_gateway_agent_teardowns WHERE agent_id = ? AND agent_name = 'a'`, agent),
-			"the names stay for the teardown")
+		assert.EqualValues(t, 1, count(`SELECT COUNT(*) FROM mod_ai_gateway_agent_teardowns WHERE agent_id = ? AND org_id = ?`, agent, org),
+			"the agent's teardown is recorded by its id")
 	})
 
 	t.Run("project", func(t *testing.T) {
@@ -145,6 +153,38 @@ func TestFinalizeHooks(t *testing.T) {
 		require.True(t, errors.As(err, &refused), "%v", err)
 		assert.Equal(t, http.StatusConflict, refused.Status)
 		assert.Contains(t, refused.Message, "1 LLM proxy(ies)")
+	})
+
+	t.Run("LLM provider", func(t *testing.T) {
+		provider, gateway, proxy := id(), id(), id()
+		exec(`INSERT INTO mod_ai_gateway_gateways (id, org_id, name, display_name, functionality_type, hosting, vhost, is_critical, is_active,
+			properties, created_at, updated_at) VALUES (?, ?, 'gw-p', 'GW', 'both', 'managed', 'h', ?, ?, '{}', ?, ?)`, gateway, org, false, true, now, now)
+		exec(`INSERT INTO mod_ai_gateway_artifacts (id, org_id, kind, handle, name, version, in_catalog, created_at, updated_at)
+			VALUES (?, ?, 'LlmProvider', 'shared', 'shared', 'v1.0', ?, ?, ?)`, provider, org, true, now, now)
+		exec(`INSERT INTO mod_ai_gateway_llm_providers (provider_id, org_id, created_at, updated_at) VALUES (?, ?, ?, ?)`, provider, org, now, now)
+		// A proxy may share the provider's handle: handles are unique per kind.
+		exec(`INSERT INTO mod_ai_gateway_artifacts (id, org_id, kind, handle, name, version, in_catalog, created_at, updated_at)
+			VALUES (?, ?, 'LlmProxy', 'shared', 'shared', 'v1.0', ?, ?, ?)`, proxy, org, false, now, now)
+		exec(`INSERT INTO mod_ai_gateway_llm_proxies (id, org_id, project_id, provider_id, status, configuration) VALUES (?, ?, ?, ?, 'CREATED', '{}')`,
+			proxy, org, project, provider)
+		req := modkit.HookRequest{OrgID: org, ID: provider, Object: map[string]any{"handle": "shared"}}
+
+		err := refuseProviderInUse(g, req)
+		var refused *modkit.Error
+		require.True(t, errors.As(err, &refused), "%v", err)
+		assert.Equal(t, http.StatusConflict, refused.Status)
+		assert.Contains(t, refused.Message, `LLM provider "shared" is used by 1 LLM proxy(ies): shared`)
+
+		exec(`DELETE FROM mod_ai_gateway_artifacts WHERE id = ?`, proxy)
+		require.NoError(t, refuseProviderInUse(g, req))
+		require.NoError(t, g.Transaction(func(tx *gorm.DB) error {
+			return gwsvc.RecordLLMProviderTeardown(ctx, tx, org, provider)
+		}))
+		assert.Zero(t, count(`SELECT COUNT(*) FROM mod_ai_gateway_artifacts WHERE id = ?`, provider), "the artifact goes")
+		assert.Zero(t, count(`SELECT COUNT(*) FROM mod_ai_gateway_llm_providers WHERE provider_id = ?`, provider), "the gateway config goes with it")
+		var gateways string
+		require.NoError(t, g.Raw(`SELECT gateways FROM mod_ai_gateway_llm_provider_teardowns WHERE provider_id = ?`, provider).Scan(&gateways).Error)
+		assert.Contains(t, gateways, gateway, "the teardown names the gateways to drop it from")
 	})
 
 	t.Run("environment", func(t *testing.T) {
@@ -167,4 +207,69 @@ func TestFinalizeHooks(t *testing.T) {
 		assert.Zero(t, count(`SELECT COUNT(*) FROM mod_ai_gateway_gateway_environments WHERE environment_id = ?`, env), "its mappings go")
 		assert.EqualValues(t, 1, count(`SELECT COUNT(*) FROM mod_ai_gateway_gateways WHERE id = ?`, gateway), "the gateway stays")
 	})
+}
+
+// capturedHooks keeps the delete hooks a module registers, by resource and phase.
+type capturedHooks struct {
+	db    *gorm.DB
+	hooks map[string]modkit.HookFunc
+}
+
+func captureHooks(db *gorm.DB) *capturedHooks {
+	c := &capturedHooks{db: db, hooks: map[string]modkit.HookFunc{}}
+	module{}.DeleteHooks(c)
+	return c
+}
+
+func (c *capturedHooks) OnDelete(resource string, phase modkit.Phase, h modkit.HookFunc) {
+	c.hooks[resource+"/"+string(phase)] = h
+}
+func (c *capturedHooks) DB() *gorm.DB            { return c.db }
+func (c *capturedHooks) Secrets() modkit.Secrets { return gwtest.NewSecrets() }
+func (c *capturedHooks) Logger() *slog.Logger    { return slog.Default() }
+
+// An MCP server that MCP proxies front is not deleted. Validate refuses, naming the proxies; a proxy created after
+// Validate passed is found by Finalize in the delete's transaction, whose refusal rolls the delete back.
+func TestMCPServerDeleteHooksRefuseWhileProxiesFrontIt(t *testing.T) {
+	g := migrated(t)
+	ctx := context.Background()
+	id := func() string { return uuid.Must(uuid.NewV7()).String() }
+	now := time.Now().UTC()
+	exec := func(sql string, args ...any) { require.NoError(t, g.Exec(sql, args...).Error) }
+	org, server, proxy := id(), id(), id()
+	exec(`INSERT INTO mcp_servers (id, org_id, handle, display_name, url, created_at, updated_at)
+		VALUES (?, ?, 'weather', 'Weather', 'https://mcp.example.com/mcp', ?, ?)`, server, org, now, now)
+	hooks := captureHooks(g)
+	validate := hooks.hooks[modkit.ResourceMCPServer+"/"+string(modkit.Validate)]
+	finalize := hooks.hooks[modkit.ResourceMCPServer+"/"+string(modkit.Finalize)]
+	require.NotNil(t, validate, "a Validate hook on MCP servers")
+	require.NotNil(t, finalize, "a Finalize hook on MCP servers")
+	req := modkit.HookRequest{Action: modkit.ActionDelete, OrgID: org, ID: server, Object: map[string]any{"handle": "weather"}}
+
+	require.NoError(t, validate(ctx, req), "no proxy fronts it yet")
+	// A proxy fronting the server is created before the delete's transaction.
+	exec(`INSERT INTO mod_ai_gateway_artifacts (id, org_id, kind, handle, name, version, in_catalog, created_at, updated_at)
+		VALUES (?, ?, 'McpProxy', 'weather-proxy', 'weather-proxy', 'v1.0', ?, ?, ?)`, proxy, org, true, now, now)
+	exec(`INSERT INTO mod_ai_gateway_mcp_proxies (id, org_id, mcp_server_id, status, configuration) VALUES (?, ?, ?, 'CREATED', '{}')`,
+		proxy, org, server)
+
+	err := g.Transaction(func(tx *gorm.DB) error {
+		req.Tx = tx
+		if err := finalize(ctx, req); err != nil {
+			return err
+		}
+		return tx.Exec(`DELETE FROM mcp_servers WHERE id = ?`, server).Error
+	})
+	var refused *modkit.Error
+	require.True(t, errors.As(err, &refused), "%v", err)
+	assert.Equal(t, http.StatusConflict, refused.Status)
+	assert.Contains(t, refused.Message, `MCP server "weather" is fronted by 1 MCP proxy(ies): weather-proxy`)
+	var left int64
+	require.NoError(t, g.Raw(`SELECT COUNT(*) FROM mcp_servers WHERE id = ?`, server).Scan(&left).Error)
+	assert.EqualValues(t, 1, left, "the delete is rolled back")
+
+	req.Tx = nil
+	err = validate(ctx, req)
+	require.True(t, errors.As(err, &refused), "%v", err)
+	assert.Contains(t, refused.Message, "weather-proxy")
 }

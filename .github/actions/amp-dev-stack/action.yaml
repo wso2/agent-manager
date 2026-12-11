@@ -116,7 +116,7 @@ runs:
         # The gateway's containers connect to the AI Gateway module and exit
         # when it is off, so a list without it leaves them out, as amp-core does.
         if [ -n "$MODULES" ] && ! printf ',%s,' "${MODULES// /}" | grep -q ',ai-gateway,'; then
-          printf 'services:\n  gateway-controller:\n    profiles: [gateway]\n  gateway-runtime:\n    profiles: [gateway]\n' > ci-no-gateway.yml
+          printf 'services:\n  gateway-config:\n    profiles: [gateway]\n  gateway-controller:\n    profiles: [gateway]\n  gateway-runtime:\n    profiles: [gateway]\n' > ci-no-gateway.yml
           COMPOSE_FILE="$COMPOSE_FILE:ci-no-gateway.yml"
         fi
         # The images Compose would pull (none it builds), with retries: a

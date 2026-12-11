@@ -48,10 +48,6 @@ func TestRouteOptionsNameDeclaredActionsAndEvents(t *testing.T) {
 	for _, a := range gwaudit.Actions {
 		actions[a.Name] = true
 	}
-	events := map[string]bool{}
-	for _, e := range gwaudit.Events {
-		events[e.Name] = true
-	}
 	for _, table := range []map[string][]modkit.RouteOption{routeOptions, internalRouteOptions} {
 		for pattern, opts := range table {
 			o := modkit.Options(opts)

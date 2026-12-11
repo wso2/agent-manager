@@ -27,14 +27,11 @@ import (
 //			ClearCardFunc: func(ctx context.Context, ouID string, projectName string, agentName string, environmentUUID uuid.UUID) error {
 //				panic("mock out the ClearCard method")
 //			},
-//			DeleteForAgentFunc: func(ctx context.Context, ouID string, projectName string, agentName string) error {
-//				panic("mock out the DeleteForAgent method")
-//			},
 //			DeleteForAgentEnvFunc: func(ctx context.Context, ouID string, projectName string, agentName string, environmentName string) error {
 //				panic("mock out the DeleteForAgentEnv method")
 //			},
-//			DeleteForAgentEnvUUIDFunc: func(ctx context.Context, ouID string, projectName string, agentName string, environmentUUID uuid.UUID) error {
-//				panic("mock out the DeleteForAgentEnvUUID method")
+//			DeleteForDeletedAgentFunc: func(ctx context.Context, ouID string, agentID uuid.UUID, environmentUUID uuid.UUID) error {
+//				panic("mock out the DeleteForDeletedAgent method")
 //			},
 //			DeleteForEnvironmentFunc: func(ctx context.Context, ouID string, environmentUUID uuid.UUID) error {
 //				panic("mock out the DeleteForEnvironment method")
@@ -91,14 +88,11 @@ type A2AAgentCardRepositoryMock struct {
 	// ClearCardFunc mocks the ClearCard method.
 	ClearCardFunc func(ctx context.Context, ouID string, projectName string, agentName string, environmentUUID uuid.UUID) error
 
-	// DeleteForAgentFunc mocks the DeleteForAgent method.
-	DeleteForAgentFunc func(ctx context.Context, ouID string, projectName string, agentName string) error
-
 	// DeleteForAgentEnvFunc mocks the DeleteForAgentEnv method.
 	DeleteForAgentEnvFunc func(ctx context.Context, ouID string, projectName string, agentName string, environmentName string) error
 
-	// DeleteForAgentEnvUUIDFunc mocks the DeleteForAgentEnvUUID method.
-	DeleteForAgentEnvUUIDFunc func(ctx context.Context, ouID string, projectName string, agentName string, environmentUUID uuid.UUID) error
+	// DeleteForDeletedAgentFunc mocks the DeleteForDeletedAgent method.
+	DeleteForDeletedAgentFunc func(ctx context.Context, ouID string, agentID uuid.UUID, environmentUUID uuid.UUID) error
 
 	// DeleteForEnvironmentFunc mocks the DeleteForEnvironment method.
 	DeleteForEnvironmentFunc func(ctx context.Context, ouID string, environmentUUID uuid.UUID) error
@@ -166,17 +160,6 @@ type A2AAgentCardRepositoryMock struct {
 			// EnvironmentUUID is the environmentUUID argument value.
 			EnvironmentUUID uuid.UUID
 		}
-		// DeleteForAgent holds details about calls to the DeleteForAgent method.
-		DeleteForAgent []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// OuID is the ouID argument value.
-			OuID string
-			// ProjectName is the projectName argument value.
-			ProjectName string
-			// AgentName is the agentName argument value.
-			AgentName string
-		}
 		// DeleteForAgentEnv holds details about calls to the DeleteForAgentEnv method.
 		DeleteForAgentEnv []struct {
 			// Ctx is the ctx argument value.
@@ -190,16 +173,14 @@ type A2AAgentCardRepositoryMock struct {
 			// EnvironmentName is the environmentName argument value.
 			EnvironmentName string
 		}
-		// DeleteForAgentEnvUUID holds details about calls to the DeleteForAgentEnvUUID method.
-		DeleteForAgentEnvUUID []struct {
+		// DeleteForDeletedAgent holds details about calls to the DeleteForDeletedAgent method.
+		DeleteForDeletedAgent []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
 			// OuID is the ouID argument value.
 			OuID string
-			// ProjectName is the projectName argument value.
-			ProjectName string
-			// AgentName is the agentName argument value.
-			AgentName string
+			// AgentID is the agentID argument value.
+			AgentID uuid.UUID
 			// EnvironmentUUID is the environmentUUID argument value.
 			EnvironmentUUID uuid.UUID
 		}
@@ -356,9 +337,8 @@ type A2AAgentCardRepositoryMock struct {
 	}
 	lockClaimDue                  sync.RWMutex
 	lockClearCard                 sync.RWMutex
-	lockDeleteForAgent            sync.RWMutex
 	lockDeleteForAgentEnv         sync.RWMutex
-	lockDeleteForAgentEnvUUID     sync.RWMutex
+	lockDeleteForDeletedAgent     sync.RWMutex
 	lockDeleteForEnvironment      sync.RWMutex
 	lockDeleteIfUnchanged         sync.RWMutex
 	lockDeletePlatformForAgentEnv sync.RWMutex
@@ -463,50 +443,6 @@ func (mock *A2AAgentCardRepositoryMock) ClearCardCalls() []struct {
 	return calls
 }
 
-// DeleteForAgent calls DeleteForAgentFunc.
-func (mock *A2AAgentCardRepositoryMock) DeleteForAgent(ctx context.Context, ouID string, projectName string, agentName string) error {
-	if mock.DeleteForAgentFunc == nil {
-		panic("A2AAgentCardRepositoryMock.DeleteForAgentFunc: method is nil but A2AAgentCardRepository.DeleteForAgent was just called")
-	}
-	callInfo := struct {
-		Ctx         context.Context
-		OuID        string
-		ProjectName string
-		AgentName   string
-	}{
-		Ctx:         ctx,
-		OuID:        ouID,
-		ProjectName: projectName,
-		AgentName:   agentName,
-	}
-	mock.lockDeleteForAgent.Lock()
-	mock.calls.DeleteForAgent = append(mock.calls.DeleteForAgent, callInfo)
-	mock.lockDeleteForAgent.Unlock()
-	return mock.DeleteForAgentFunc(ctx, ouID, projectName, agentName)
-}
-
-// DeleteForAgentCalls gets all the calls that were made to DeleteForAgent.
-// Check the length with:
-//
-//	len(mockedA2AAgentCardRepository.DeleteForAgentCalls())
-func (mock *A2AAgentCardRepositoryMock) DeleteForAgentCalls() []struct {
-	Ctx         context.Context
-	OuID        string
-	ProjectName string
-	AgentName   string
-} {
-	var calls []struct {
-		Ctx         context.Context
-		OuID        string
-		ProjectName string
-		AgentName   string
-	}
-	mock.lockDeleteForAgent.RLock()
-	calls = mock.calls.DeleteForAgent
-	mock.lockDeleteForAgent.RUnlock()
-	return calls
-}
-
 // DeleteForAgentEnv calls DeleteForAgentEnvFunc.
 func (mock *A2AAgentCardRepositoryMock) DeleteForAgentEnv(ctx context.Context, ouID string, projectName string, agentName string, environmentName string) error {
 	if mock.DeleteForAgentEnvFunc == nil {
@@ -555,51 +491,47 @@ func (mock *A2AAgentCardRepositoryMock) DeleteForAgentEnvCalls() []struct {
 	return calls
 }
 
-// DeleteForAgentEnvUUID calls DeleteForAgentEnvUUIDFunc.
-func (mock *A2AAgentCardRepositoryMock) DeleteForAgentEnvUUID(ctx context.Context, ouID string, projectName string, agentName string, environmentUUID uuid.UUID) error {
-	if mock.DeleteForAgentEnvUUIDFunc == nil {
-		panic("A2AAgentCardRepositoryMock.DeleteForAgentEnvUUIDFunc: method is nil but A2AAgentCardRepository.DeleteForAgentEnvUUID was just called")
+// DeleteForDeletedAgent calls DeleteForDeletedAgentFunc.
+func (mock *A2AAgentCardRepositoryMock) DeleteForDeletedAgent(ctx context.Context, ouID string, agentID uuid.UUID, environmentUUID uuid.UUID) error {
+	if mock.DeleteForDeletedAgentFunc == nil {
+		panic("A2AAgentCardRepositoryMock.DeleteForDeletedAgentFunc: method is nil but A2AAgentCardRepository.DeleteForDeletedAgent was just called")
 	}
 	callInfo := struct {
 		Ctx             context.Context
 		OuID            string
-		ProjectName     string
-		AgentName       string
+		AgentID         uuid.UUID
 		EnvironmentUUID uuid.UUID
 	}{
 		Ctx:             ctx,
 		OuID:            ouID,
-		ProjectName:     projectName,
-		AgentName:       agentName,
+		AgentID:         agentID,
 		EnvironmentUUID: environmentUUID,
 	}
-	mock.lockDeleteForAgentEnvUUID.Lock()
-	mock.calls.DeleteForAgentEnvUUID = append(mock.calls.DeleteForAgentEnvUUID, callInfo)
-	mock.lockDeleteForAgentEnvUUID.Unlock()
-	return mock.DeleteForAgentEnvUUIDFunc(ctx, ouID, projectName, agentName, environmentUUID)
+	mock.lockDeleteForDeletedAgent.Lock()
+	mock.calls.DeleteForDeletedAgent = append(mock.calls.DeleteForDeletedAgent, callInfo)
+	mock.lockDeleteForDeletedAgent.Unlock()
+	return mock.DeleteForDeletedAgentFunc(ctx, ouID, agentID, environmentUUID)
 }
 
-// DeleteForAgentEnvUUIDCalls gets all the calls that were made to DeleteForAgentEnvUUID.
+// DeleteForDeletedAgentCalls gets all the calls that were made to DeleteForDeletedAgent.
 // Check the length with:
 //
-//	len(mockedA2AAgentCardRepository.DeleteForAgentEnvUUIDCalls())
-func (mock *A2AAgentCardRepositoryMock) DeleteForAgentEnvUUIDCalls() []struct {
+//	len(mockedA2AAgentCardRepository.DeleteForDeletedAgentCalls())
+func (mock *A2AAgentCardRepositoryMock) DeleteForDeletedAgentCalls() []struct {
 	Ctx             context.Context
 	OuID            string
-	ProjectName     string
-	AgentName       string
+	AgentID         uuid.UUID
 	EnvironmentUUID uuid.UUID
 } {
 	var calls []struct {
 		Ctx             context.Context
 		OuID            string
-		ProjectName     string
-		AgentName       string
+		AgentID         uuid.UUID
 		EnvironmentUUID uuid.UUID
 	}
-	mock.lockDeleteForAgentEnvUUID.RLock()
-	calls = mock.calls.DeleteForAgentEnvUUID
-	mock.lockDeleteForAgentEnvUUID.RUnlock()
+	mock.lockDeleteForDeletedAgent.RLock()
+	calls = mock.calls.DeleteForDeletedAgent
+	mock.lockDeleteForDeletedAgent.RUnlock()
 	return calls
 }
 

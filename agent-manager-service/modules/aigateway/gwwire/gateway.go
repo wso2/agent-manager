@@ -54,7 +54,6 @@ type Gateway struct {
 	DeploymentTimeoutSweeper gwsvc.DeploymentTimeoutSweeper
 	ReconcileWorker          *reconcile.Worker
 	DefaultGatewaySeeder     *gwsvc.DefaultGatewaySeeder
-	LLMTemplateStore         *gwsvc.LLMTemplateStore
 	WebSocketManager         *websocket.Manager
 	EventHub                 eventhub.EventHub
 
