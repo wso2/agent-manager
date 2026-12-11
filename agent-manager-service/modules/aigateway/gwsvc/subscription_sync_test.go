@@ -300,9 +300,9 @@ func TestReplaySubscriptionsAfterADeployment(t *testing.T) {
 
 	t.Run("without the plans module, AfterLive sends nothing", func(t *testing.T) {
 		hub := &recordingEventHub{}
-		kind := NewMCPProxyKind(nil, nil, nil, NewSubscriptionPlans(), NewGatewayEventsService(hub))
+		kind := NewMCPProxyKind(nil, nil, nil, nil, NewSubscriptionPlans(), NewGatewayEventsService(hub))
 		require.NoError(t, kind.AfterLive(ctx, tx, p, uuid.New()))
 		assert.Empty(t, hub.published)
-		require.NoError(t, NewMCPProxyKind(nil, nil, nil, nil, nil).AfterLive(ctx, tx, p, uuid.New()))
+		require.NoError(t, NewMCPProxyKind(nil, nil, nil, nil, nil, nil).AfterLive(ctx, tx, p, uuid.New()))
 	})
 }

@@ -42,7 +42,7 @@ const (
 // gwAgentPath is path under the test agent's routes, in its project.
 func gwAgentPath(path string) string { return agentPathIn(gwProject, gwAgent, path) }
 
-// gwCreateProvider creates a catalog LLM provider through the API, placed on gateways (ids), and returns its id.
+// gwCreateProvider stores a catalog LLM provider, placed on gateways (ids), and returns its id.
 func gwCreateProvider(t *testing.T, a *routeAPI, handle string, gateways ...string) string {
 	t.Helper()
 	return gwCreateProviderWith(t, a, handle, nil, gateways...)
@@ -64,11 +64,10 @@ func gwCreateProviderWith(t *testing.T, a *routeAPI, handle string, extra map[st
 	for k, v := range extra {
 		spec[k] = v
 	}
-	doc := expectInto[apiv1.LlmProviderDocument](t, a.do(http.MethodPost, "/llm-providers", map[string]any{
+	doc := seedProvider(t, a, map[string]any{
 		"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "LlmProvider",
 		"metadata": map[string]any{"name": handle}, "spec": spec,
-	}), http.StatusCreated)
-	require.NotNil(t, doc.Metadata.Uid)
+	})
 	return *doc.Metadata.Uid
 }
 
@@ -276,7 +275,6 @@ func TestGWRoutesAgentDeploymentsAndConfigurations(t *testing.T) {
 	require.Equal(t, gwProject, cfg.ProjectName)
 	require.Equal(t, gwAgent, cfg.AgentName)
 	require.Equal(t, gwmodels.DefaultEnvironmentName, cfg.Environment)
-	require.Empty(t, cfg.Bindings)
 	require.Nil(t, cfg.EnableApiKeySecurity, "nothing is saved yet")
 
 	rec := a.do(http.MethodGet, agentPathIn("no-such-project", gwAgent, "/deployments"), nil)
@@ -289,6 +287,16 @@ func TestGWRoutesAgentDeploymentsAndConfigurations(t *testing.T) {
 		rec = a.do(http.MethodGet, gwAgentPath(p), nil, withScopes(scope(gwperm.Read)))
 		require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
 	}
+}
+
+// TestConfigurationsHaveNoBindings reads an agent's configurations: the response carries its gateway settings only.
+func TestConfigurationsHaveNoBindings(t *testing.T) {
+	a := newRouteAPI(t)
+	a.agent(gwProject, gwAgent)
+
+	cfg := expect(t, a.do(http.MethodGet, gwAgentPath("/configurations"), nil), http.StatusOK)
+	require.Equal(t, gwAgent, cfg["agentName"])
+	require.NotContains(t, cfg, "bindings")
 }
 
 // TestGWRoutesAgentDeploySettings saves an external agent's deploy settings and reads them back.

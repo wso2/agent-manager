@@ -76,6 +76,16 @@ func InitializeAppParamsWithEnvThunderEndpoints(cfg *config.Config, db *gorm.DB,
 	registry := ProvideDestinationDrivers(configConfig)
 	eventDestinationService := services.NewEventDestinationService(eventRepository, registry, logger)
 	eventsController := controllers.NewEventsController(eventDestinationService, eventSubscriptionService)
+	llmProviderTemplateRepository := repositories.NewLLMProviderTemplateRepo(db)
+	llmProviderTemplateService := services.NewLLMProviderTemplateService(llmProviderTemplateRepository)
+	llmProviderTemplateController := controllers.NewLLMProviderTemplateController(llmProviderTemplateService)
+	llmProviderRepository := repositories.NewLLMProviderRepo(db, secretStore)
+	llmProviderService := services.NewLLMProviderService(llmProviderRepository, llmProviderTemplateService)
+	llmProviderController := controllers.NewLLMProviderController(llmProviderService)
+	mcpServerRepository := repositories.NewMCPServerRepo(db, secretStore)
+	mcpServerProbe := services.NewMCPServerProbe()
+	mcpServerService := services.NewMCPServerService(mcpServerRepository, mcpServerProbe)
+	mcpServerController := controllers.NewMCPServerController(mcpServerService)
 	agentThunderClientRepository := ProvideAgentThunderClientRepository(db)
 	agentThunderReconcilerService := services.NewAgentThunderReconcilerService(agentThunderProvisioning, agentThunderClientRepository, logger)
 	secretJobRunner := repositories.NewSecretJobRunner(db, vaults, logger)
@@ -99,38 +109,43 @@ func InitializeAppParamsWithEnvThunderEndpoints(cfg *config.Config, db *gorm.DB,
 	readThunderURLFunc := services.NewPlatformThunderURLReader()
 	envThunderResolver := ProvideEnvThunderResolverWithEndpoints(readSystemClientFunc, readThunderURLFunc, endpointResolver)
 	appParams := &AppParams{
-		AuthMiddleware:               middleware,
-		Logger:                       logger,
-		OrgResolver:                  orgResolver,
-		AuditRecorder:                recorder,
-		OUHandleLookup:               ouHandleLookup,
-		AgentController:              agentController,
-		InfraResourceController:      infraResourceController,
-		AgentTokenController:         agentTokenController,
-		EnvironmentController:        environmentController,
-		IdentityController:           identityController,
-		EventsController:             eventsController,
-		AgentThunderReconciler:       agentThunderReconcilerService,
-		SecretJobWorker:              secretJobWorker,
-		InfraResourceManager:         infraResourceManager,
-		AgentManagerService:          agentManagerService,
-		AgentTokenManagerService:     agentTokenManagerService,
-		EnvironmentService:           environmentService,
-		EventDispatcher:              eventDispatcherService,
-		FileAuthService:              service,
-		EventBus:                     bus,
-		EventPublisher:               publisher,
-		PlatformRepository:           platformRepository,
-		Config:                       cfg,
-		EncryptionKey:                v,
-		SecretRefKeys:                secretRefKeys,
-		SecretManagementClient:       secretManagementClient,
-		SecretStore:                  secretStore,
-		IdentityClient:               identityClient,
-		EnvThunderResolver:           envThunderResolver,
-		AgentThunderClientRepository: agentThunderClientRepository,
-		AgentThunderProvisioning:     agentThunderProvisioning,
-		DB:                           db,
+		AuthMiddleware:                middleware,
+		Logger:                        logger,
+		OrgResolver:                   orgResolver,
+		AuditRecorder:                 recorder,
+		OUHandleLookup:                ouHandleLookup,
+		AgentController:               agentController,
+		InfraResourceController:       infraResourceController,
+		AgentTokenController:          agentTokenController,
+		EnvironmentController:         environmentController,
+		IdentityController:            identityController,
+		EventsController:              eventsController,
+		LLMProviderTemplateController: llmProviderTemplateController,
+		LLMProviderController:         llmProviderController,
+		MCPServerController:           mcpServerController,
+		AgentThunderReconciler:        agentThunderReconcilerService,
+		SecretJobWorker:               secretJobWorker,
+		InfraResourceManager:          infraResourceManager,
+		AgentManagerService:           agentManagerService,
+		AgentTokenManagerService:      agentTokenManagerService,
+		EnvironmentService:            environmentService,
+		EventDispatcher:               eventDispatcherService,
+		LLMProviderService:            llmProviderService,
+		MCPServerService:              mcpServerService,
+		FileAuthService:               service,
+		EventBus:                      bus,
+		EventPublisher:                publisher,
+		PlatformRepository:            platformRepository,
+		Config:                        cfg,
+		EncryptionKey:                 v,
+		SecretRefKeys:                 secretRefKeys,
+		SecretManagementClient:        secretManagementClient,
+		SecretStore:                   secretStore,
+		IdentityClient:                identityClient,
+		EnvThunderResolver:            envThunderResolver,
+		AgentThunderClientRepository:  agentThunderClientRepository,
+		AgentThunderProvisioning:      agentThunderProvisioning,
+		DB:                            db,
 	}
 	return appParams, nil
 }
@@ -184,6 +199,16 @@ func InitializeTestAppParamsWithClientMocks(cfg *config.Config, db *gorm.DB, aut
 	registry := ProvideDestinationDrivers(configConfig)
 	eventDestinationService := services.NewEventDestinationService(eventRepository, registry, logger)
 	eventsController := controllers.NewEventsController(eventDestinationService, eventSubscriptionService)
+	llmProviderTemplateRepository := repositories.NewLLMProviderTemplateRepo(db)
+	llmProviderTemplateService := services.NewLLMProviderTemplateService(llmProviderTemplateRepository)
+	llmProviderTemplateController := controllers.NewLLMProviderTemplateController(llmProviderTemplateService)
+	llmProviderRepository := repositories.NewLLMProviderRepo(db, secretStore)
+	llmProviderService := services.NewLLMProviderService(llmProviderRepository, llmProviderTemplateService)
+	llmProviderController := controllers.NewLLMProviderController(llmProviderService)
+	mcpServerRepository := repositories.NewMCPServerRepo(db, secretStore)
+	mcpServerProbe := ProvideTestMCPServerProbe(testClients)
+	mcpServerService := services.NewMCPServerService(mcpServerRepository, mcpServerProbe)
+	mcpServerController := controllers.NewMCPServerController(mcpServerService)
 	agentThunderReconcilerService := services.NewAgentThunderReconcilerService(agentThunderProvisioningService, agentThunderClientRepository, logger)
 	secretJobRunner := repositories.NewSecretJobRunner(db, vaults, logger)
 	secretJobWorker := services.NewSecretJobWorker(secretJobRunner, logger)
@@ -199,38 +224,43 @@ func InitializeTestAppParamsWithClientMocks(cfg *config.Config, db *gorm.DB, aut
 	outbox := repositories.NewEventOutboxRepository(db)
 	publisher := ProvideEventPublisher(bus, outbox, logger)
 	appParams := &AppParams{
-		AuthMiddleware:               authMiddleware,
-		Logger:                       logger,
-		OrgResolver:                  orgResolver,
-		AuditRecorder:                recorder,
-		OUHandleLookup:               ouHandleLookup,
-		AgentController:              agentController,
-		InfraResourceController:      infraResourceController,
-		AgentTokenController:         agentTokenController,
-		EnvironmentController:        environmentController,
-		IdentityController:           identityController,
-		EventsController:             eventsController,
-		AgentThunderReconciler:       agentThunderReconcilerService,
-		SecretJobWorker:              secretJobWorker,
-		InfraResourceManager:         infraResourceManager,
-		AgentManagerService:          agentManagerService,
-		AgentTokenManagerService:     agentTokenManagerService,
-		EnvironmentService:           environmentService,
-		EventDispatcher:              eventDispatcherService,
-		FileAuthService:              service,
-		EventBus:                     bus,
-		EventPublisher:               publisher,
-		PlatformRepository:           platformRepository,
-		Config:                       cfg,
-		EncryptionKey:                v,
-		SecretRefKeys:                secretRefKeys,
-		SecretManagementClient:       secretManagementClient,
-		SecretStore:                  secretStore,
-		IdentityClient:               identityClient,
-		EnvThunderResolver:           envThunderResolver,
-		AgentThunderClientRepository: agentThunderClientRepository,
-		AgentThunderProvisioning:     agentThunderProvisioningService,
-		DB:                           db,
+		AuthMiddleware:                authMiddleware,
+		Logger:                        logger,
+		OrgResolver:                   orgResolver,
+		AuditRecorder:                 recorder,
+		OUHandleLookup:                ouHandleLookup,
+		AgentController:               agentController,
+		InfraResourceController:       infraResourceController,
+		AgentTokenController:          agentTokenController,
+		EnvironmentController:         environmentController,
+		IdentityController:            identityController,
+		EventsController:              eventsController,
+		LLMProviderTemplateController: llmProviderTemplateController,
+		LLMProviderController:         llmProviderController,
+		MCPServerController:           mcpServerController,
+		AgentThunderReconciler:        agentThunderReconcilerService,
+		SecretJobWorker:               secretJobWorker,
+		InfraResourceManager:          infraResourceManager,
+		AgentManagerService:           agentManagerService,
+		AgentTokenManagerService:      agentTokenManagerService,
+		EnvironmentService:            environmentService,
+		EventDispatcher:               eventDispatcherService,
+		LLMProviderService:            llmProviderService,
+		MCPServerService:              mcpServerService,
+		FileAuthService:               service,
+		EventBus:                      bus,
+		EventPublisher:                publisher,
+		PlatformRepository:            platformRepository,
+		Config:                        cfg,
+		EncryptionKey:                 v,
+		SecretRefKeys:                 secretRefKeys,
+		SecretManagementClient:        secretManagementClient,
+		SecretStore:                   secretStore,
+		IdentityClient:                identityClient,
+		EnvThunderResolver:            envThunderResolver,
+		AgentThunderClientRepository:  agentThunderClientRepository,
+		AgentThunderProvisioning:      agentThunderProvisioningService,
+		DB:                            db,
 	}
 	return appParams, nil
 }
@@ -248,14 +278,14 @@ var configProviderSet = wire.NewSet(
 var clientProviderSet = wire.NewSet(repositories.NewPlatformRepo, ProvideSecretManagementClient,
 	ProvideIdentityClient,
 	ProvideOrgResolver,
-	ProvideOUHandleLookup, thundersvc.NewProber, services.NewPlatformThunderSecretReader, services.NewPlatformThunderURLReader, ProvideEnvThunderResolverWithEndpoints,
+	ProvideOUHandleLookup, thundersvc.NewProber, services.NewPlatformThunderSecretReader, services.NewPlatformThunderURLReader, ProvideEnvThunderResolverWithEndpoints, services.NewMCPServerProbe,
 )
 
 var serviceProviderSet = wire.NewSet(services.NewAgentManagerService, services.NewInfraResourceManager, services.NewAgentTokenManagerService, fileauth.NewService, ProvideThunderConfig, services.NewAgentThunderReconcilerService, services.NewSecretJobWorker, services.NewEnvironmentService, ProvideEventBus,
-	ProvideEventPublisher, repositories.NewEventOutboxRepository, ProvideDestinationDrivers, services.NewEventDestinationService, services.NewEventSubscriptionService, wire.Bind(new(services.EventsCleaner), new(services.EventSubscriptionService)), wire.Bind(new(services.DestinationResolver), new(services.EventDestinationService)), services.NewEventDispatcherService,
+	ProvideEventPublisher, repositories.NewEventOutboxRepository, ProvideDestinationDrivers, services.NewEventDestinationService, services.NewEventSubscriptionService, wire.Bind(new(services.EventsCleaner), new(services.EventSubscriptionService)), wire.Bind(new(services.DestinationResolver), new(services.EventDestinationService)), services.NewEventDispatcherService, services.NewLLMProviderTemplateService, services.NewLLMProviderService, services.NewMCPServerService,
 )
 
-var controllerProviderSet = wire.NewSet(controllers.NewAgentController, controllers.NewInfraResourceController, controllers.NewAgentTokenController, controllers.NewEnvironmentController, controllers.NewIdentityController, controllers.NewEventsController)
+var controllerProviderSet = wire.NewSet(controllers.NewAgentController, controllers.NewInfraResourceController, controllers.NewAgentTokenController, controllers.NewEnvironmentController, controllers.NewIdentityController, controllers.NewEventsController, controllers.NewLLMProviderTemplateController, controllers.NewLLMProviderController, controllers.NewMCPServerController)
 
 var testClientProviderSet = wire.NewSet(
 	ProvideTestPlatformRepository,
@@ -263,6 +293,7 @@ var testClientProviderSet = wire.NewSet(
 	ProvideIdentityClient,
 	ProvideOrgResolver,
 	ProvideTestOUHandleLookup, thundersvc.NewProber, services.NewPlatformThunderSecretReader, services.NewPlatformThunderURLReader, ProvideEnvThunderResolver,
+	ProvideTestMCPServerProbe,
 )
 
 // thunderProvisioningTestSet builds the provisioning service for
@@ -308,7 +339,7 @@ var loggerProviderSet = wire.NewSet(
 )
 
 var repositoryProviderSet = wire.NewSet(
-	ProvideAgentThunderClientRepository, repositories.NewEventRepository,
+	ProvideAgentThunderClientRepository, repositories.NewEventRepository, repositories.NewLLMProviderTemplateRepo, repositories.NewLLMProviderRepo, repositories.NewMCPServerRepo,
 )
 
 // Test client providers
@@ -408,6 +439,14 @@ func ProvideTestOUHandleLookup(testClients TestClients, client thundersvc.Identi
 		return testClients.OUHandleLookup
 	}
 	return ProvideOUHandleLookup(client)
+}
+
+// ProvideTestMCPServerProbe uses the test's MCP server probe when it supplies one, and the server's otherwise.
+func ProvideTestMCPServerProbe(testClients TestClients) *services.MCPServerProbe {
+	if testClients.MCPServerProbe != nil {
+		return testClients.MCPServerProbe
+	}
+	return services.NewMCPServerProbe()
 }
 
 // ProvideOrgResolver creates the org resolver backed by Thunder, with a per-org OU ID cache.

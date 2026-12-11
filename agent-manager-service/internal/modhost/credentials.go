@@ -24,6 +24,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 
@@ -31,6 +32,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
+	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
 )
@@ -86,9 +88,21 @@ func (h *Host) IssueCredential(ctx context.Context, module, workload, subject st
 		return modkit.Credential{}, &ResolveError{Msg: strings.TrimPrefix(err.Error(), "modkit: ")}
 	}
 	if !h.On(module) {
-		return modkit.Credential{}, &ResolveError{Msg: fmt.Sprintf("module %q is off in amp.yaml", module), Hint: "list it under modules: and restart"}
+		return modkit.Credential{}, moduleOffError(module)
 	}
 	return h.issueCredential(ctx, module, modkit.CredentialRequest{Workload: workload, Subject: subject})
+}
+
+// moduleOffError names what turned the module off: AMP_MODULES when it is
+// set (it overrides amp.yaml's list, as under Compose), else amp.yaml.
+func moduleOffError(module string) *ResolveError {
+	if v := strings.TrimSpace(os.Getenv(config.ModulesEnv)); v != "" {
+		return &ResolveError{
+			Msg:  fmt.Sprintf("module %q is off (%s=%s)", module, config.ModulesEnv, v),
+			Hint: "add it to " + config.ModulesEnv + " and restart",
+		}
+	}
+	return &ResolveError{Msg: fmt.Sprintf("module %q is off in amp.yaml", module), Hint: "list it under modules: and restart"}
 }
 
 func (h *Host) issueCredential(ctx context.Context, module string, req modkit.CredentialRequest) (modkit.Credential, error) {

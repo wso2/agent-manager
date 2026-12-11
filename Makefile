@@ -115,10 +115,11 @@ DEV_AMP_CLI := su-exec 1000:1000 ./tmp/agent-manager-service
 # name its overlays, so they stop the observability data plane too.
 ALL_PROFILES := --profile observability
 
-# Starts the stack with the observability module on (AMP_MODULES, unless
-# set), so the credential step finds it on. $(1) is the compose command.
+# Starts the stack with the observability data plane. The overlay turns the
+# module on unless the environment or .env sets AMP_MODULES. $(1) is the
+# compose command.
 define up-observability
-	@AMP_MODULES=$${AMP_MODULES:-ai-gateway,observability} $(1) up -d --build --wait --remove-orphans
+	@$(1) up -d --build --wait --remove-orphans
 endef
 
 # Prints one line when the observability module is on but no
@@ -305,6 +306,24 @@ amctl-gen-client:
 	@oapi-codegen -config cli/pkg/clients/amsvc/gen/oapi-codegen.yaml agent-manager-service/docs/api_v1_openapi.yaml
 	@oapi-codegen -config cli/pkg/clients/amsvc/gen/oapi-codegen-client.yaml agent-manager-service/docs/api_v1_openapi.yaml
 	@echo "amctl client generated successfully"
+
+# Validates the OpenAPI spec, then checks it for breaking changes against a git ref (default: the
+# merge base of HEAD and origin/amp-2.x); oasdiff comes from `make tools-api-check`. CI runs the same checks.
+.PHONY: api-check
+api-check:
+	@command -v oasdiff >/dev/null 2>&1 || { echo "ERROR: oasdiff not found. Install: make tools-api-check"; exit 1; }
+	@base="$(API_BASE)"; \
+	if [ -z "$$base" ]; then \
+		base=$$(git merge-base HEAD origin/amp-2.x 2>/dev/null) || { echo "ERROR: no origin/amp-2.x to compare with. Pass API_BASE=<ref>."; exit 1; }; \
+	fi; \
+	oasdiff validate agent-manager-service/docs/api_v1_openapi.yaml --fail-on ERR || exit $$?; \
+	mkdir -p .tools && git show "$$base:agent-manager-service/docs/api_v1_openapi.yaml" > .tools/api-base.yaml || exit 1; \
+	status=0; oasdiff validate .tools/api-base.yaml --fail-on ERR >/dev/null 2>&1 || status=$$?; \
+	if [ "$$status" -gt 1 ]; then \
+		echo "The spec on $$base does not load (oasdiff validate exited $$status), so there is nothing to compare against."; \
+		exit 0; \
+	fi; \
+	oasdiff breaking .tools/api-base.yaml agent-manager-service/docs/api_v1_openapi.yaml --fail-on ERR
 
 # amctl CLI build targets
 amctl-build:

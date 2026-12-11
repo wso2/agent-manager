@@ -184,12 +184,26 @@ export class AmpApi {
     return gw ? { envUuid: env.body.id, gatewayId: gw.metadata.uid, gatewayHandle: gw.metadata.name } : undefined;
   }
 
-  /** Creates an org MCP proxy with one endpoint on the gateway, offering the plans. */
+  /**
+   * Registers a core MCP server under the handle and creates an org MCP proxy of the same handle in front of it,
+   * with one endpoint on the gateway, offering the plans. Delete the proxy before the server.
+   */
   async createMcpProxy(
     handle: string,
     target: { envUuid: string; gatewayHandle: string },
     plans: string[],
   ): Promise<void> {
+    const server = await this.post('/api/v1/mcp-servers', {
+      apiVersion: 'ai-control-plane.choreolabs.com/v1',
+      kind: 'McpServer',
+      metadata: { name: handle },
+      spec: {
+        displayName: `UI e2e ${handle}`,
+        // An address, not a name: the server checks that the upstream host resolves. Nothing calls it.
+        upstream: { url: 'https://1.1.1.1/mcp' },
+      },
+    });
+    expect(server.status, JSON.stringify(server.body)).toBe(201);
     const res = await this.post('/api/v1/mcp-proxies', {
       apiVersion: 'ai-control-plane.choreolabs.com/v1',
       kind: 'McpProxy',
@@ -198,10 +212,9 @@ export class AmpApi {
         displayName: `UI e2e ${handle}`,
         version: 'v1.0',
         context: `/${handle}`,
+        mcpServer: handle,
         endpoints: [{
           id: 'primary',
-          // An address, not a name: the server checks that the upstream host resolves. Nothing calls it.
-          upstream: { main: { url: 'https://1.1.1.1/mcp' } },
           // spec.endpoints[].gateways names gateways by handle (metadata.name).
           gateways: [target.gatewayHandle],
         }],

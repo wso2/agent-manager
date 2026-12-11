@@ -614,7 +614,7 @@ func TestSyncDependentProxyAuthHeaders_RefetchesCurrentProvider(t *testing.T) {
 
 	var gotProviderID, gotOuID string
 	providerRepo := &gwrepomocks.LLMProviderRepositoryMock{
-		GetByUUIDFunc: func(providerID, ouID string) (*gwmodels.LLMProvider, error) {
+		GetByUUIDFunc: func(_ context.Context, providerID, ouID string) (*gwmodels.LLMProvider, error) {
 			gotProviderID, gotOuID = providerID, ouID
 			return currentInDB, nil
 		},

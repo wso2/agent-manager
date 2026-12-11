@@ -33,7 +33,6 @@ const state = vi.hoisted(() => ({
   deleteLLM: (() => undefined) as unknown as ReturnType<typeof vi.fn>,
   deleteMCP: (() => undefined) as unknown as ReturnType<typeof vi.fn>,
   track: (() => undefined) as unknown as ReturnType<typeof vi.fn>,
-  bindings: undefined as unknown,
 }));
 
 vi.mock("@agent-management-platform/api-client", () => ({
@@ -44,7 +43,6 @@ vi.mock("@agent-management-platform/api-client", () => ({
   useListAgentMCPConfigs: () => state.mcp,
   useDeleteAgentModelConfig: () => ({ mutate: state.deleteLLM, isPending: false }),
   useDeleteAgentMCPConfig: () => ({ mutate: state.deleteMCP, isPending: false }),
-  useGetAgentConfigurations: () => ({ data: state.bindings }),
 }));
 vi.mock("./Configure/subComponents/AddMCPToolConfigPanel", () => ({
   AddMCPToolConfigPanel: ({ open, onClose }: { open: boolean; onClose: () => void }) =>
@@ -92,7 +90,6 @@ beforeEach(() => {
   state.deleteLLM = vi.fn();
   state.deleteMCP = vi.fn();
   state.track = vi.fn();
-  state.bindings = undefined;
 });
 
 describe("ConfigureComponent", () => {
@@ -208,34 +205,6 @@ describe("ConfigureComponent", () => {
     renderPage("?tab=tools");
     fireEvent.click(screen.getByText("slashy"));
     expect(screen.getByTestId("location")).toHaveTextContent("a%2Fb");
-  });
-
-  it("says which bindings are still being set up", () => {
-    state.bindings = {
-      bindings: [
-        { kind: "llm", target: "openai", state: "pending" },
-        { kind: "mcp", target: "weather", state: "pending" },
-        { kind: "llm", target: "done", state: "ready" },
-      ],
-    };
-    renderPage();
-    expect(
-      screen.getByText("Setting up LLM provider openai, MCP proxy weather. It appears here once ready."),
-    ).toBeInTheDocument();
-  });
-
-  it("surfaces bindings that failed to provision", () => {
-    state.bindings = {
-      bindings: [
-        { kind: "mcp", target: "weather", state: "failed", lastError: "gateway unreachable" },
-        { kind: "llm", target: "openai", state: "pending" },
-      ],
-    };
-    renderPage();
-    expect(
-      screen.getByText("Setting up MCP proxy weather failed and is retried: gateway unreachable"),
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/It appears here once ready/)).not.toBeInTheDocument();
   });
 
   it("hides add and remove actions without write access", () => {

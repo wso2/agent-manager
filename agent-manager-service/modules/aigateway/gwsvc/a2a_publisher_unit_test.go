@@ -137,7 +137,7 @@ func testA2AKey() agentExposureKey {
 // externalAgent carries no subtype: an external agent serves A2A wherever it registers a card URL.
 func externalAgent() *modkit.Agent {
 	return &modkit.Agent{
-		ID: "agent-uuid", Name: "weather", ProjectName: "checkout",
+		ID: "0198c0de-0000-7000-8000-000000000001", Name: "weather", ProjectName: "checkout",
 		Provisioning: "external",
 	}
 }
@@ -232,16 +232,6 @@ func TestA2APublisherSaveAndRepublishExposesNoExternalAgent(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, saved)
 	assert.Empty(t, m.txExposures.UpsertCalls())
-}
-
-func TestA2APublisherDeleteForAgentDropsPublicationsAndProxies(t *testing.T) {
-	m := newPublisherMocks(t)
-	m.exposures.DeleteForAgentFunc = func(context.Context, string, string, string) error { return nil }
-	m.proxies.DeleteForAgentFunc = func(context.Context, string, string, string) error { return nil }
-
-	require.NoError(t, m.publisher().DeleteForAgent(context.Background(), "org-1", "checkout", "weather"))
-	assert.Len(t, m.exposures.DeleteForAgentCalls(), 1)
-	assert.Len(t, m.proxies.DeleteForAgentCalls(), 1)
 }
 
 func TestA2APublisherEnvironmentUUIDsListsProxiesWhenPublicationsFail(t *testing.T) {

@@ -28,9 +28,9 @@ import (
 func clearSecrets(t *testing.T) {
 	t.Helper()
 	for _, k := range []string{
-		"ENCRYPTION_KEY", "IDP_CLIENT_SECRET", "AMP_API_CLIENT_SECRET", "AMP_CONSOLE_CLIENT_SECRET",
-		"THUNDER_CLIENT_SECRET", "AMP_SYSTEM_CLIENT_SECRET", "AMP_ADMIN_PASSWORD",
-		"MODULE_AI_GATEWAY_ADMIN_PASSWORD", "DB_PASSWORD", "DB_DRIVER", "DB_HOST", "AMP_SHARED_SECRETS_DIR",
+		"ENCRYPTION_KEY", "IDP_CLIENT_SECRET", "AMP_CONSOLE_CLIENT_SECRET",
+		"THUNDER_CLIENT_SECRET", "AMP_ADMIN_PASSWORD",
+		"DB_PASSWORD", "DB_DRIVER", "DB_HOST", "AMP_SHARED_SECRETS_DIR",
 	} {
 		t.Setenv(k, "")
 		require.NoError(t, os.Unsetenv(k))
@@ -49,7 +49,7 @@ func TestEnsureSecretsGeneratesOnce(t *testing.T) {
 	dir := t.TempDir()
 	require.NoError(t, EnsureSecrets(dir, nil))
 	first := map[string]string{}
-	for _, name := range []string{"amp-api-client-secret", "amp-console-client-secret", "amp-system-client-secret", "admin-password", "gateway-admin-password"} {
+	for _, name := range []string{"amp-api-client-secret", "amp-console-client-secret", "amp-system-client-secret", "admin-password"} {
 		p := filepath.Join(dir, name)
 		info, err := os.Stat(p)
 		require.NoError(t, err, name)
@@ -58,7 +58,6 @@ func TestEnsureSecretsGeneratesOnce(t *testing.T) {
 		assert.Equal(t, os.FileMode(0o600), info.Mode().Perm(), name)
 	}
 	assert.Equal(t, DefaultAdminPassword, first["admin-password"])
-	assert.Len(t, first["gateway-admin-password"], 24)
 	assert.NoFileExists(t, filepath.Join(dir, "encryption-key"), "amp serve generates the encryption key")
 
 	require.NoError(t, EnsureSecrets(dir, nil))

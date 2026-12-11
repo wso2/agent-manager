@@ -14,11 +14,13 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Package aigateway is the AI Gateway module: gateways, LLM providers and
-// proxies, MCP proxies, A2A, agent API keys and agent identities, with their
-// routes, workers, agent hooks and the capabilities llm.proxy/v1 and
-// mcp.proxy/v1. It runs on modkit.Runtime alone; cmd/amp installs it by
-// default, and a binary that does not link it (cmd/amp-core) has no gateway.
+// Package aigateway is the AI Gateway module: gateways, the gateway config of
+// LLM providers, LLM and MCP proxies, A2A, agent API keys and agent
+// identities, with their routes, workers and delete hooks. It provides the
+// capability subscription.plan-offers/v1 and looks up subscription.plans/v1
+// and the core's identity.directory/v1. It runs on modkit.Runtime alone;
+// cmd/amp turns it on by default, and a binary that does not link it
+// (cmd/amp-core) has no gateway.
 package aigateway
 
 import (
@@ -38,11 +40,11 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconfig"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwinit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmcp"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwwire"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/resources"
 )
 
 // Name is the module's name. It is also the resource of its permissions.
@@ -64,10 +66,9 @@ func (module) Manifest() modkit.Manifest {
 		CoreAPI:     modkit.CoreAPIVersion,
 		Permissions: perms,
 		RoleGrants:  gwperm.RoleGrants,
-		Events:      gwaudit.Events,
 		Subscribes: []string{
-			modkit.EventAgentCreated, modkit.EventAgentDeleted, gwaudit.AgentBindingsChanged,
-			subplanv1.SubscriptionChanged.Name(),
+			modkit.EventAgentDeleted, modkit.EventLLMProviderUpdated, modkit.EventLLMProviderDeleted,
+			modkit.EventMCPServerUpdated, subplanv1.SubscriptionChanged.Name(),
 		},
 		AuditActions: gwaudit.Actions,
 		Workloads:    workloads,
@@ -88,8 +89,6 @@ var workloads = []modkit.WorkloadSpec{{
 	Description: "An AI Gateway controller, which syncs a gateway's configuration over a WebSocket",
 }}
 
-// ui turns on the console's AI Gateway pages and its agent identity page.
-
 //go:embed migrations
 var migrations embed.FS
 
@@ -103,8 +102,7 @@ func (module) Migrations() fs.FS {
 	return sub
 }
 
-// Init writes the gateway's config.toml, encryption key, listener certificate
-// and registration token at "amp init ai-gateway DIR".
+// Init writes the gateway's registration token at "amp init ai-gateway DIR".
 func (module) Init(_ context.Context, req modkit.InitRequest) error {
 	cfg, err := gwinit.LoadGatewayConfig(req.Config)
 	if err != nil {
@@ -144,12 +142,14 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 		gwsvc.NewGatewayEventsService(gw.EventHub))
 	modkit.On(rt, subplanv1.SubscriptionChanged, gwsvc.SubscriptionChangeHandler(gw.SubscriptionPlans.Source,
 		gwsvc.NewSubscriptionArtifacts(rt.DB()), broadcaster, broadcaster))
-	registerHooks(rt, gw.AgentGateway)
+	subscribeAgentTeardown(rt, gw.AgentGateway)
+	subscribeLLMProviders(rt, gw.LLMProviderDeploymentService)
+	subscribeMCPServers(rt, gw.MCPProxyService)
 	gwapi.RegisterRoutes(gwapi.NewModuleRouter(rt), gw)
 	gwapi.RegisterInternalRoutes(gwapi.NewModuleInternalRouter(rt), gw)
 	(&gwmcp.Tools{
 		Deployments:  gwmcp.NewDeploymentHandler(gw.AgentGateway),
-		LLMProviders: gwmcp.NewLLMProviderHandler(gw.LLMProviderService, gw.LLMProviderDeploymentService, gw.PlatformGatewayService),
+		LLMProviders: gwmcp.NewLLMProviderHandler(gw.LLMProviderService, gw.LLMProviderDeploymentService),
 		MCPProxies:   gwmcp.NewMCPProxyHandler(gw.MCPProxyService),
 		AgentConfigs: gwmcp.NewAgentConfigHandler(gw.AgentConfigurationService),
 		Core:         rt.Core(),
@@ -177,12 +177,9 @@ func build(rt modkit.Runtime) (*gwwire.Gateway, error) {
 	// before anything reads them (see gwsvc.SetGatewayManifestCacheBackend).
 	gwsvc.SetGatewayManifestCacheBackend(gwwire.ProvideGatewayManifestCacheBackend(settings))
 	gwsvc.SetAgentCORSDefaults(settings.AgentCORS)
-	gw, err := gwwire.Initialize(rt.DB(), rt.Logger(), rt.Core(), settings)
-	if err != nil {
-		return nil, err
-	}
-	gw.LLMTemplateStore.Load(resources.BuiltInLLMProviderTemplates)
-	return gw, nil
+	// The rows' hooks translate between stored ids and the names services use through the core.
+	gwmodels.UseCore(rt.DB(), rt.Core())
+	return gwwire.Initialize(rt.DB(), rt.Logger(), rt.Core(), settings)
 }
 
 // run registers the gateway named in the module's settings, then runs the

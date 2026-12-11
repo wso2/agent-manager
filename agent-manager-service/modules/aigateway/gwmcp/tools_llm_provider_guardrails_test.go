@@ -18,13 +18,11 @@ package gwmcp
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"testing"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 
-	"github.com/google/uuid"
 	gomcp "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
@@ -171,30 +169,6 @@ func TestRemoveGuardrailKeepsConsoleRouteScopes(t *testing.T) {
 	})
 }
 
-// A guardrail the console scoped to single routes must not read as
-// provider-wide, and every route's params must be visible, not just the first.
-func TestGetLLMProviderShowsGuardrailRouteScope(t *testing.T) {
-	policies := []gwmodels.LLMPolicy{{Name: testGuardrailName, Version: "v1", Paths: []gwmodels.LLMPolicyPath{
-		chatRoute(map[string]any{"mask": "chat"}),
-		{Path: "/embeddings", Methods: []string{"POST"}, Params: map[string]any{"mask": "embed"}},
-	}}}
-	failed, text, _ := callGuardrailTool(t, policies, "get_llm_provider", map[string]any{})
-	if failed {
-		t.Fatalf("tool failed: %s", text)
-	}
-	want := `"guardrails":[{"name":"` + testGuardrailName + `","version":"v1","all_routes":false,"routes":[` +
-		`{"path":"/chat/completions","methods":["POST"],"params":{"mask":"chat"}},` +
-		`{"path":"/embeddings","methods":["POST"],"params":{"mask":"embed"}}]}]`
-	if !strings.Contains(text, want) {
-		t.Errorf("output does not show the route scope\n got: %s\nwant: %s", text, want)
-	}
-
-	_, text, _ = callGuardrailTool(t, nil, "get_llm_provider", map[string]any{})
-	if !strings.Contains(text, `"guardrails":[]`) {
-		t.Errorf("a provider with no guardrails should list [], got: %s", text)
-	}
-}
-
 // Add and remove read the provider once, inside the update, so the guardrails
 // they compute are the ones on the record that is saved.
 func TestGuardrailUpdatesReadTheProviderOnce(t *testing.T) {
@@ -247,90 +221,6 @@ func TestGuardrailUpdateErrors(t *testing.T) {
 	}
 	if text := res.Content[0].(*gomcp.TextContent).Text; !strings.Contains(text, "list_llm_providers") {
 		t.Errorf("service error should carry wrapToolError's hint: %s", text)
-	}
-}
-
-// catalogMock lists one provider in the catalog and one taken out of it.
-type catalogMock struct{ *MockToolsetHandler }
-
-func (catalogMock) ListLLMProviders(context.Context, string, int, int) ([]*gwmodels.LLMProvider, int, error) {
-	return []*gwmodels.LLMProvider{
-		{InCatalog: true, Artifact: &gwmodels.Artifact{Handle: "in-catalog"}},
-		{InCatalog: false, Artifact: &gwmodels.Artifact{Handle: "out-of-catalog"}},
-	}, 2, nil
-}
-
-// Attach takes a provider's id (handle) only and refuses one out of the
-// catalog, so the provider list offers no UUID to copy there by mistake and
-// says which providers can be attached.
-func TestLLMProviderOutputOffersOnlyAttachableIdentifiers(t *testing.T) {
-	session := setupTestServerWithToolsets(t, &Tools{LLMProviders: catalogMock{NewMockToolsetHandler()}})
-	for tool, args := range map[string]map[string]any{
-		"list_llm_providers": {},
-		"get_llm_provider":   {"provider_id": testProviderID},
-	} {
-		res, err := session.CallTool(context.Background(), &gomcp.CallToolParams{Name: tool, Arguments: args})
-		if err != nil || res.IsError {
-			t.Fatalf("%s: err=%v content=%+v", tool, err, res.Content)
-		}
-		text := res.Content[0].(*gomcp.TextContent).Text
-		if strings.Contains(text, `"uuid"`) {
-			t.Errorf("%s returns a uuid beside the id: %s", tool, text)
-		}
-		if !strings.Contains(text, `"in_catalog":true`) {
-			t.Errorf("%s does not say the provider is in the catalog: %s", tool, text)
-		}
-		if tool == "list_llm_providers" && !strings.Contains(text, `"id":"out-of-catalog","name":"","template":"","status":"","in_catalog":false`) {
-			t.Errorf("list does not flag the provider out of the catalog: %s", text)
-		}
-	}
-}
-
-// gatewayEnvsMock places the provider's gateway in envIDs, or fails the lookup.
-type gatewayEnvsMock struct {
-	*MockToolsetHandler
-	envIDs []string
-	err    error
-}
-
-func (m gatewayEnvsMock) GatewayEnvironmentIDs(_ context.Context, gatewayIDs []string) (map[string][]string, error) {
-	if m.err != nil {
-		return nil, m.err
-	}
-	out := map[string][]string{}
-	for _, id := range gatewayIDs {
-		out[id] = m.envIDs
-	}
-	return out, nil
-}
-
-// attach_llm_provider_to_agent takes environment names, so get_llm_provider
-// names the environments each deployment's gateway serves.
-func TestGetLLMProviderNamesDeploymentEnvironments(t *testing.T) {
-	call := func(mock gatewayEnvsMock) (bool, string) {
-		t.Helper()
-		session := setupTestServerWithToolsets(t, &Tools{LLMProviders: mock, Core: mock})
-		res, err := session.CallTool(context.Background(), &gomcp.CallToolParams{
-			Name: "get_llm_provider", Arguments: map[string]any{"provider_id": testProviderID},
-		})
-		if err != nil {
-			t.Fatalf("CallTool: %v", err)
-		}
-		return res.IsError, res.Content[0].(*gomcp.TextContent).Text
-	}
-
-	failed, text := call(gatewayEnvsMock{MockToolsetHandler: NewMockToolsetHandler(), envIDs: []string{testEnvUUID, "unknown-env-uuid"}})
-	if failed {
-		t.Fatalf("tool failed: %s", text)
-	}
-	// The mock's one live deployment; an environment without a name keeps its UUID.
-	if want := `"deployments":[{"gateway_id":"` + uuid.Nil.String() + `","status":"DEPLOYED","environments":["` + testEnvName + `","unknown-env-uuid"]}]`; !strings.Contains(text, want) {
-		t.Errorf("deployments do not name their environments\n got: %s\nwant: %s", text, want)
-	}
-
-	failed, text = call(gatewayEnvsMock{MockToolsetHandler: NewMockToolsetHandler(), err: errors.New("db down")})
-	if !failed {
-		t.Errorf("a failed gateway lookup should fail the tool, got: %s", text)
 	}
 }
 

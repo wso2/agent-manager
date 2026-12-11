@@ -31,39 +31,9 @@ import (
 func llmProviderToolSpecs() []toolTestSpec {
 	return []toolTestSpec{
 		{
-			name:                "list_llm_providers",
-			toolset:             "llm-provider",
-			permissions:         []rbac.Permission{gwperm.LLMProviderRead},
-			descriptionKeywords: []string{"list", "provider"},
-			descriptionMinLen:   20,
-			optionalParams:      []string{"limit", "offset"},
-			testArgs:            map[string]any{},
-			expectedMethod:      "ListLLMProviders",
-			validateCall: func(t *testing.T, args []interface{}) {
-				if got := args[0]; got != testOrgName {
-					t.Errorf("ouID: got %v, want %q", got, testOrgName)
-				}
-			},
-		},
-		{
-			name:                "get_llm_provider",
-			toolset:             "llm-provider",
-			permissions:         []rbac.Permission{gwperm.LLMProviderRead},
-			descriptionKeywords: []string{"provider", "guardrail", "deployed"},
-			descriptionMinLen:   20,
-			requiredParams:      []string{"provider_id"},
-			testArgs:            map[string]any{"provider_id": testProviderID},
-			expectedMethod:      "GetLLMProvider",
-			validateCall: func(t *testing.T, args []interface{}) {
-				if got := args[1]; got != testProviderID {
-					t.Errorf("providerID: got %v, want %q", got, testProviderID)
-				}
-			},
-		},
-		{
 			name:                "add_llm_provider_guardrails",
 			toolset:             "llm-provider",
-			permissions:         []rbac.Permission{gwperm.LLMProviderUpdate},
+			permissions:         []rbac.Permission{gwperm.LLMProviderGatewayUpdate},
 			descriptionKeywords: []string{"guardrail", "provider", "redeployed"},
 			descriptionMinLen:   20,
 			requiredParams:      []string{"provider_id", "guardrails"},
@@ -93,7 +63,7 @@ func llmProviderToolSpecs() []toolTestSpec {
 		{
 			name:                "remove_llm_provider_guardrail",
 			toolset:             "llm-provider",
-			permissions:         []rbac.Permission{gwperm.LLMProviderUpdate},
+			permissions:         []rbac.Permission{gwperm.LLMProviderGatewayUpdate},
 			descriptionKeywords: []string{"remove", "guardrail", "redeployed"},
 			descriptionMinLen:   20,
 			requiredParams:      []string{"provider_id", "name"},
@@ -108,7 +78,7 @@ func llmProviderToolSpecs() []toolTestSpec {
 		{
 			name:                "add_llm_provider_to_catalog",
 			toolset:             "llm-provider",
-			permissions:         []rbac.Permission{gwperm.LLMProviderUpdate},
+			permissions:         []rbac.Permission{gwperm.LLMProviderGatewayUpdate},
 			descriptionKeywords: []string{"catalog", "provider", "in_catalog"},
 			descriptionMinLen:   20,
 			requiredParams:      []string{"provider_id"},
@@ -123,7 +93,7 @@ func llmProviderToolSpecs() []toolTestSpec {
 		{
 			name:                "list_llm_guardrails",
 			toolset:             "llm-provider",
-			permissions:         []rbac.Permission{gwperm.LLMProviderRead},
+			permissions:         []rbac.Permission{gwperm.LLMProviderGatewayRead},
 			descriptionKeywords: []string{"guardrail"},
 			descriptionMinLen:   20,
 			optionalParams:      []string{"provider_id", "name"},
@@ -144,7 +114,7 @@ func mcpProxyToolSpecs() []toolTestSpec {
 		{
 			name:                "list_mcp_proxies",
 			toolset:             "mcp-proxy",
-			permissions:         []rbac.Permission{gwperm.MCPServerRead},
+			permissions:         []rbac.Permission{gwperm.MCPProxyRead},
 			descriptionKeywords: []string{"list", "mcp proxies"},
 			descriptionMinLen:   20,
 			optionalParams:      []string{"limit", "offset"},
@@ -159,7 +129,7 @@ func mcpProxyToolSpecs() []toolTestSpec {
 		{
 			name:                "get_mcp_proxy",
 			toolset:             "mcp-proxy",
-			permissions:         []rbac.Permission{gwperm.MCPServerRead},
+			permissions:         []rbac.Permission{gwperm.MCPProxyRead},
 			descriptionKeywords: []string{"mcp proxy", "tools", "deployed"},
 			descriptionMinLen:   20,
 			requiredParams:      []string{"proxy_id"},
@@ -250,14 +220,9 @@ func TestDetailToolsNeverReturnCredentials(t *testing.T) {
 		want []string
 	}{
 		{
-			"get_llm_provider",
-			map[string]any{"provider_id": testProviderID},
-			[]string{`"upstream_url":"https://api.openai.com/v1"`, `"upstream_auth_configured":true`, testGuardrailName, `"status":"DEPLOYED"`},
-		},
-		{
 			"get_mcp_proxy",
 			map[string]any{"proxy_id": testProxyID},
-			[]string{`"upstream_auth_configured":true`, `"tools":["search"]`, `"name":"` + testEnvName + `"`},
+			[]string{`"mcp_server":"search-server"`, `"name":"` + testEnvName + `"`},
 		},
 	}
 	for _, tc := range cases {
@@ -336,58 +301,5 @@ func TestListLLMGuardrailsFiltersAndReturnsSchemaByName(t *testing.T) {
 
 	if isErr, _ = call(map[string]any{"name": "cors"}); !isErr {
 		t.Error("lookup of a non-guardrail policy by name succeeded")
-	}
-}
-
-// credentialURLMock stores upstream URLs that carry credentials in their
-// userinfo and query, as an operator might configure them.
-type credentialURLMock struct {
-	*MockToolsetHandler
-}
-
-const (
-	urlSecret             = "sk-url-secret"
-	credentialUpstreamURL = "https://user:" + urlSecret + "@upstream.example.com/v1?api-version=1&api-key=" + urlSecret
-)
-
-func (m credentialURLMock) GetLLMProvider(ctx context.Context, ouID string, providerID string) (*gwmodels.LLMProvider, []*gwmodels.Deployment, error) {
-	p, d, err := m.MockToolsetHandler.GetLLMProvider(ctx, ouID, providerID)
-	p.Configuration.Upstream.Main.URL = credentialUpstreamURL
-	return p, d, err
-}
-
-func (m credentialURLMock) GetMCPProxy(ctx context.Context, ouID string, proxyID string) (*gwmodels.MCPProxyDTO, error) {
-	p, err := m.MockToolsetHandler.GetMCPProxy(ctx, ouID, proxyID)
-	for i := range p.Endpoints {
-		p.Endpoints[i].Upstream.Main.URL = credentialUpstreamURL
-	}
-	return p, err
-}
-
-func TestDetailToolsRedactUpstreamURLCredentials(t *testing.T) {
-	mock := credentialURLMock{NewMockToolsetHandler()}
-	session := setupTestServerWithToolsets(t, &Tools{
-		Core: mock, LLMProviders: mock, MCPProxies: mock,
-	})
-	for tool, args := range map[string]map[string]any{
-		"get_llm_provider": {"provider_id": testProviderID},
-		"get_mcp_proxy":    {"proxy_id": testProxyID},
-	} {
-		t.Run(tool, func(t *testing.T) {
-			res, err := session.CallTool(context.Background(), &gomcp.CallToolParams{Name: tool, Arguments: args})
-			if err != nil {
-				t.Fatalf("CallTool: %v", err)
-			}
-			if res.IsError {
-				t.Fatalf("tool returned an error: %+v", res.Content)
-			}
-			text := res.Content[0].(*gomcp.TextContent).Text
-			if strings.Contains(text, urlSecret) {
-				t.Fatalf("response leaks the URL credential: %s", text)
-			}
-			if !strings.Contains(text, `"upstream_url":"https://upstream.example.com/v1?api-version=1"`) {
-				t.Errorf("response lost the non-sensitive URL parts: %s", text)
-			}
-		})
 	}
 }

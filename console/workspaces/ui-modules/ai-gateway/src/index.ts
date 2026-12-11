@@ -17,8 +17,8 @@
  */
 
 // AI Gateway UI module. Lists the module's page plugins; the console registers
-// modules, and the server turns a whole module or a single page on or
-// off (GET /api/v1/ui-manifest).
+// modules and runs a module's pages while its server module is on
+// (GET /api/v1/config lists the modules that are on).
 //
 // Import only each page package's `/plugin` entry: the package root pulls in
 // its page components and would put them in the shell's main chunk.
@@ -27,7 +27,7 @@ import {
   type UIModuleManifest,
 } from "@agent-management-platform/types";
 import { gatewaysPlugin } from "@agent-management-platform/gateways/plugin";
-import { llmProvidersPlugin } from "@agent-management-platform/llm-providers/plugin";
+import { llmProviderGatewayPlugin } from "@agent-management-platform/llm-provider-gateway/plugin";
 import { mcpProxiesPlugin } from "@agent-management-platform/mcp-proxies/plugin";
 import { agentSecurityPlugin } from "@agent-management-platform/agent-security/plugin";
 import { configureAgentPlugin } from "@agent-management-platform/configure-agent/plugin";
@@ -38,8 +38,8 @@ export const aiGatewayModule: UIModuleManifest = {
   name: "AI Gateway",
   serverModule: "ai-gateway",
   description:
-    "Gateways, LLM service providers, MCP servers, agent credentials, each agent's " +
-    "LLM, MCP and A2A configuration, and cost and budgets.",
+    "Gateways, LLM providers' gateway settings, MCP proxies, agent credentials, each " +
+    "agent's LLM, MCP and A2A configuration, and cost and budgets.",
   apiVersion: PLUGIN_API_VERSION,
   installation: {
     chart: "wso2-amp-api-platform-gateway-extension",
@@ -58,7 +58,7 @@ export const aiGatewayModule: UIModuleManifest = {
   },
   plugins: [
     gatewaysPlugin,
-    llmProvidersPlugin,
+    llmProviderGatewayPlugin,
     mcpProxiesPlugin,
     agentSecurityPlugin,
     configureAgentPlugin,

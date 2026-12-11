@@ -46,7 +46,11 @@ import (
 // Times are each replica's clock (dbx.Now), as everywhere else in the
 // schema; replicas are expected to keep their clocks in sync.
 
-var coreEvents = []string{modkit.EventAgentCreated, modkit.EventAgentDeleted, modkit.EventEnvironmentCreated}
+var coreEvents = []string{
+	modkit.EventAgentCreated, modkit.EventAgentDeleted, modkit.EventEnvironmentCreated,
+	modkit.EventLLMProviderCreated, modkit.EventLLMProviderUpdated, modkit.EventLLMProviderDeleted,
+	modkit.EventMCPServerCreated, modkit.EventMCPServerUpdated, modkit.EventMCPServerDeleted,
+}
 
 const (
 	// DefaultEventDeliveryTimeout bounds one delivery to one module, all its

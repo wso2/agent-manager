@@ -12,7 +12,7 @@ Choreo Agent Manager provides a platform for enterprise AI agent management. Org
 
 This branch is **AMP Lite**, a development preview of Agent Manager without OpenChoreo. Lite connects external agents only: agents run wherever you host them and are registered in AMP, which issues their identities and fronts their traffic through the AI Gateway. Each organization has one internal `default` environment that the console never shows. Hosted agents (builds and deployments) are deferred; their API routes are not served (404). Lite stores traces only with the observability module's data plane (`make up-observability`, see [Traces](docs/amp-lite/observability.md)) and runs no evaluations; evaluation is planned to return as a module. Lite is not production-ready.
 
-The API is one binary with a module host. It comes in two distributions built from the same image: `amp` (the core plus every first-party module; it installs the AI Gateway at first boot unless a `modules:` list says otherwise) and `amp-core` (organizations, projects, agents and identities, with no modules).
+The API is one binary with a module host. It comes in two distributions built from the same image: `amp` (the core plus every first-party module: the AI Gateway, AI Hub and observability; the modules list in `amp.yaml`, or `AMP_MODULES`, chooses at boot which are on; with no list, the AI Gateway is) and `amp-core` (organizations, projects, agents and identities, with no modules).
 
 ## Architecture
 
@@ -25,7 +25,7 @@ The API is one binary with a module host. It comes in two distributions built fr
 
 - **External Agents** - Register agents hosted anywhere and manage their configuration from one control plane
 - **Agent Identity** - Give every agent its own identity and OAuth client in ThunderID
-- **AI Gateway** - Route agent traffic and LLM, MCP and A2A calls through a gateway with API keys, OAuth, guardrails and rate limits (the `ai-gateway` module, which `amp` installs by default)
+- **AI Gateway** - Route agent traffic and LLM, MCP and A2A calls through a gateway with API keys, OAuth, guardrails and rate limits (the `ai-gateway` module, on by default in `amp`)
 - **Governance** - Enforce policies and access controls with role-based permissions and an audit log
 - **Auto-Instrumentation** - OpenTelemetry-based instrumentation for AI frameworks with zero code changes (Lite stores traces with the observability module's data plane)
 
@@ -35,10 +35,10 @@ The API is one binary with a module host. It comes in two distributions built fr
 |-----------|-------------|
 | **console** ([console](console)) | Web-based management console, built into and served by amp-api |
 | **amp-api** ([agent-manager-service](agent-manager-service)) | Backend API, MCP server and module host powering the control plane; built as `amp` or `amp-core` |
-| **amp-observer** ([agent-manager-observer](agent-manager-observer)) | API for querying trace data in OpenSearch; not part of the Lite stack, kept as source until traces return as a module |
+| **amp-observer** ([agent-manager-observer](agent-manager-observer)) | API for querying trace data in OpenSearch; not part of the Lite stack, where the observability module's query service serves traces |
 | **amctl** ([cli](cli)) | Command-line client for the Agent Manager API |
 | **amp-instrumentation** ([libs/amp-instrumentation](libs/amp-instrumentation)) | Python auto-instrumentation package for AI frameworks |
-| **amp-evaluation** ([libs/amp-evaluation](libs/amp-evaluation)) | Python library for scoring agent traces; Lite does not run evaluations, and the library is no longer released from this branch |
+| **amp-evaluation** ([libs/amp-evaluation](libs/amp-evaluation)) | Python library for scoring agent traces; Lite does not run evaluations, and the library is not released from this branch |
 
 ## Deployment
 

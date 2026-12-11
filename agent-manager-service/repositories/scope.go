@@ -63,25 +63,19 @@ func EnsureOrg(ctx context.Context, db *gorm.DB, ouID string) (uuid.UUID, error)
 	}
 	// The default environment is the only one an organization gets, and it
 	// comes with the organization, possibly on a read: it cannot be refused,
-	// so environment hooks get only the apply phase, in a savepoint. A module
-	// that fails there is logged and its writes undone; the environment is
-	// created all the same.
+	// so its event is recorded in a savepoint. If that fails it is logged;
+	// the environment is created all the same.
 	op := coreext.Begin(ctx, modkit.ResourceEnvironment)
-	envReq := modkit.HookRequest{Action: modkit.ActionCreate, OrgID: orgID.String()}
 	txErr := db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(&env).Error; err != nil {
 			return err
 		}
-		object := environmentObject(&env)
-		hookErr := tx.Transaction(func(sp *gorm.DB) error {
-			if err := op.Run(ctx, sp, modkit.Apply, withObject(envReq, env.ID.String(), object), nil); err != nil {
-				return err
-			}
-			return emit(ctx, op, sp, modkit.EventEnvironmentCreated, orgID.String(), env.Name, object)
+		emitErr := tx.Transaction(func(sp *gorm.DB) error {
+			return emit(ctx, op, sp, modkit.EventEnvironmentCreated, orgID.String(), env.Name, environmentObject(&env))
 		})
-		if hookErr != nil {
-			slog.ErrorContext(ctx, "module hooks failed on a new organization's default environment; created without them",
-				"orgId", orgID.String(), "error", hookErr)
+		if emitErr != nil {
+			slog.ErrorContext(ctx, "recording a new organization's default environment event failed; created without it",
+				"orgId", orgID.String(), "error", emitErr)
 		}
 		return nil
 	})

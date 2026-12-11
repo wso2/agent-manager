@@ -25,10 +25,12 @@ import {
   Coins,
   Wallet,
 } from "@wso2/oxygen-ui-icons-react";
+import type { ComponentType } from "react";
 import { useFeatureManagement } from "@agent-management-platform/feature-management";
 import {
   absoluteRouteMap,
   PLUGIN_API_VERSION,
+  PLUGIN_MOUNT_POINTS,
   type PluginManifest,
 } from "@agent-management-platform/types";
 
@@ -80,6 +82,17 @@ export const aiCostManagementPlugin: PluginManifest = {
       icon: CircleDollarSign,
       route: agentNav.costManagement,
       useActivation: useCostRead,
+    },
+    // An LLM provider's cost, in the Overview tab of the provider's page.
+    {
+      type: "panel",
+      id: "llm-provider-cost",
+      mountPoint: PLUGIN_MOUNT_POINTS.llmProviderOverview,
+      useActivation: useCostRead,
+      load: () =>
+        import("./panels/LLMProviderCostPanel").then((m) => ({
+          default: m.LLMProviderCostPanel as ComponentType,
+        })),
     },
     // Menu items for the organization and projects; an agent's pages have no menu.
     ...(["org", "project"] as const).flatMap((level) => {

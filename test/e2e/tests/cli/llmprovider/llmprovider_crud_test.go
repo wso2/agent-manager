@@ -14,9 +14,11 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Validates the amctl CLI llm-provider lifecycle end to end: create, list, and
-// delete via the real binary, asserting JSON envelopes and exit codes. Creates a
-// config-only provider (no gateway/upstream/api-key), so the suite is keyless.
+// Validates the amctl CLI llm-provider lifecycle end to end: create, deploy, list
+// and delete via the real binary, asserting JSON envelopes and exit codes. The
+// providers take their upstream from the template and get no API key, so the suite
+// is keyless; one is created in the core only, the other is deployed to the
+// default environment's gateway, so the stack needs its AI gateway.
 
 package clillmprovidertests
 
@@ -28,6 +30,7 @@ import (
 	. "github.com/onsi/gomega"
 
 	"github.com/wso2/agent-manager/test/e2e/framework"
+	cligateway "github.com/wso2/agent-manager/test/e2e/operations/cli/gateway"
 	clillmprovider "github.com/wso2/agent-manager/test/e2e/operations/cli/llmprovider"
 )
 
@@ -36,39 +39,59 @@ var _ = Describe("amctl llm-provider CRUD", Label("cli", "llm-provider"), Ordere
 		displayName = "CLI E2E LLM Provider"
 		template    = "openai"
 	)
-	var id string
+	var id, deployedID, gatewayName string
 
 	BeforeAll(func() {
-		id = framework.E2ELLMProviderPrefix + uuid.New().String()[:8]
+		suffix := uuid.New().String()[:8]
+		id = framework.E2ELLMProviderPrefix + suffix
+		deployedID = framework.E2ELLMProviderPrefix + "gw-" + suffix
 		// Best-effort teardown if a leg fails mid-spec; the stale sweep is the backstop.
 		DeferCleanup(func() {
-			_ = H.Run("llm-provider", "delete", id, "--org", H.Org(), "--yes", "--json")
+			for _, p := range []string{id, deployedID} {
+				_ = H.Run("llm-provider", "delete", p, "--org", H.Org(), "--yes", "--json")
+			}
 		})
-		GinkgoWriter.Printf("CLI llm-provider: %s\n", id)
+		GinkgoWriter.Printf("CLI llm-provider: %s, %s\n", id, deployedID)
 	})
 
-	It("creates a config-only provider", func() {
+	It("creates a provider in the core only", func() {
 		p := clillmprovider.CreateLLMProvider(Default, H, H.Org(), id, displayName, template)
 		Expect(p.Metadata.Name).To(Equal(id))
 		Expect(p.Spec.DisplayName).To(Equal(displayName))
 		Expect(p.Spec.Template).To(Equal(template))
+		Expect(p.GatewayConfig).To(BeNil(), "without --gateways there is no second call")
 	})
 
-	It("lists the created provider", func() {
+	It("creates a provider and deploys it to a gateway in two calls", func() {
+		gatewayName = cligateway.WaitForActiveEgressGateway(H, H.Org(), framework.LoadConfig().DefaultEnv, 3*time.Minute)
+		p := clillmprovider.CreateLLMProvider(Default, H, H.Org(), deployedID, displayName, template, gatewayName)
+		Expect(p.Metadata.Name).To(Equal(deployedID))
+		Expect(p.GatewayConfig).NotTo(BeNil(), "--gateways makes the gateway-config call")
+		Expect(p.GatewayConfig.Gateways).To(ConsistOf(gatewayName))
+	})
+
+	It("undeploys the provider everywhere and deploys it again", func() {
+		Expect(clillmprovider.DeployLLMProvider(Default, H, deployedID).Gateways).To(BeEmpty())
+		Expect(clillmprovider.DeployLLMProvider(Default, H, deployedID, gatewayName).Gateways).To(ConsistOf(gatewayName))
+	})
+
+	It("lists the created providers", func() {
 		list := clillmprovider.ListLLMProviders(Default, H, H.Org())
-		Expect(list.Ids()).To(ContainElement(id))
+		Expect(list.Ids()).To(ContainElements(id, deployedID))
 	})
 
-	It("deletes the provider", func() {
-		res := clillmprovider.DeleteLLMProvider(Default, H, H.Org(), id)
-		Expect(res.Name).To(Equal(id))
-		Expect(res.Deleted).To(BeTrue())
+	It("deletes the providers, the deployed one too", func() {
+		for _, p := range []string{id, deployedID} {
+			res := clillmprovider.DeleteLLMProvider(Default, H, H.Org(), p)
+			Expect(res.Name).To(Equal(p))
+			Expect(res.Deleted).To(BeTrue())
+		}
 	})
 
 	It("reports the provider as gone after deletion", func() {
 		Eventually(func(g Gomega) {
 			list := clillmprovider.ListLLMProviders(g, H, H.Org())
-			g.Expect(list.Ids()).NotTo(ContainElement(id))
+			g.Expect(list.Ids()).NotTo(ContainElement(BeElementOf(id, deployedID)))
 		}).WithTimeout(30 * time.Second).WithPolling(3 * time.Second).Should(Succeed())
 	})
 })

@@ -34,6 +34,7 @@ jobs:
           shellcheck -S error \
             deployments/setup/*.sh \
             deployments/standalone/thunder/entrypoint.sh \
+            deployments/standalone/gateway/render.sh \
             deployments/standalone/scripts/*.sh \
             .github/scripts/*.sh
         shell: bash
@@ -99,12 +100,17 @@ jobs:
             mounts() { jq -r --arg s "$1" '.services[$s].volumes[]? | select(.type == "volume") | "\(.source):\(.read_only // false)"' <<<"$cfg"; }
             for svc in amp-api amp-init; do
               test -z "$(mounts "$svc" | grep '^observability-' || true)"
-              # Only the control settings: where agents send spans and where
-              # observability-query is.
+              # No store setting; the control settings are in amp.yaml.
               test -z "$(jq -r --arg s "$svc" '.services[$s].environment // {} | keys[]
-                | select(startswith("MODULE_OBSERVABILITY_"))
-                | select(. != "MODULE_OBSERVABILITY_OTLP_ENDPOINT" and . != "MODULE_OBSERVABILITY_QUERY_URL")' <<<"$cfg")"
+                | select(startswith("MODULE_OBSERVABILITY_"))' <<<"$cfg")"
             done
+            # amp-api's settings are in amp.yaml: the service names the file,
+            # its data and the modules list, and passes only STACK_* values
+            # Compose works out from .env, which amp.yaml reads.
+            test "$(jq -r '.services["amp-api"].environment | keys[]
+              | select(. != "AMP_CONFIG" and . != "AMP_DATA_DIR" and . != "AMP_MODULES")
+              | select(startswith("STACK_") | not)' <<<"$cfg")" = ""
+            test "$(jq -r '.services["amp-api"].environment | keys | map(select(startswith("AMP_"))) | join(",")' <<<"$cfg")" = AMP_CONFIG,AMP_DATA_DIR,AMP_MODULES
             test -z "$(mounts observability-query | grep -E '^amp-(data|secrets|shared-secrets):' || true)"
             # Who mounts what: each folder by its reader, read-only; the
             # credential step alone writes the credential.

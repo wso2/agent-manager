@@ -23,6 +23,7 @@ package llmprovider
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -66,14 +67,45 @@ var _ = Describe("Project LLM proxies:", Label("llm-provider", "llm-proxy"), Ord
 
 	It("creates a provider for the project's proxies", func() {
 		url, header, value := "https://api.openai.com/v1", "Authorization", "Bearer sk-e2e-placeholder"
-		prov := llmproviderop.CreateLLMProvider(Default, Client, providerName, framework.LLMProviderSpec{
-			DisplayName: providerName, Version: "v1.0", Context: "/" + providerName, Template: "openai",
+		prov := llmproviderop.CreateAndDeployLLMProvider(Default, Client, providerName, framework.LLMProviderSpec{
+			DisplayName: providerName, Template: "openai",
 			Upstream: framework.UpstreamConfig{Main: &framework.UpstreamEndpoint{
 				URL: &url, Auth: &framework.UpstreamAuth{Type: "api-key", Header: &header, Value: &value},
 			}},
-			Gateways: []string{gatewayHandle},
-		})
+		}, gatewayHandle)
 		providerID = prov.Metadata.UID
+	})
+
+	// Gateway artifact handles are unique per kind, so a provider and a proxy can share one. The gateway must
+	// serve both: neither deployment may replace the other there.
+	It("serves a provider and a proxy that share a handle on the same gateway", func() {
+		twin := framework.NewLLMProxyDocument(proj, providerName, providerName, gatewayHandle)
+		twin.Spec.Context = "/" + providerName + "-twin"
+		llmproxy.CreateLLMProxy(Default, Client, twin)
+		DeferCleanup(func() { framework.Send(Default, Client, http.MethodDelete, px("/%s", providerName), nil) })
+
+		deployed := func(g Gomega, path string) {
+			var statuses []string
+			for _, d := range framework.CallJSON[[]framework.Obj](g, Client, http.MethodGet, path, nil, http.StatusOK) {
+				if framework.Str(d, "gatewayId") == gatewayID {
+					statuses = append(statuses, framework.Str(d, "status"))
+				}
+			}
+			g.Expect(statuses).To(ContainElement("DEPLOYED"), "%s: not deployed on the gateway", path)
+		}
+		Eventually(func(g Gomega) {
+			deployed(g, "/api/v1/llm-providers/"+providerID+"/deployments")
+			deployed(g, px("/%s/deployments", providerName))
+		}).WithTimeout(2 * time.Minute).WithPolling(5 * time.Second).Should(Succeed())
+
+		// Each answers on its own context: a route the gateway lost would be a 404.
+		base := gateway.BaseURL(Default, Client, gatewayHandle)
+		for _, ctx := range []string{"/" + providerName, twin.Spec.Context} {
+			Eventually(func(g Gomega) int { return invokeStatus(g, base+ctx+"/chat/completions") }).
+				WithTimeout(2*time.Minute).WithPolling(5*time.Second).ShouldNot(Equal(http.StatusNotFound), "nothing serves %s", ctx)
+		}
+
+		llmproxy.DeleteLLMProxy(Default, Client, proj, providerName)
 	})
 
 	It("creates, reads, lists and updates a project proxy over the provider", func() {
@@ -184,8 +216,9 @@ var _ = Describe("Project LLM proxies:", Label("llm-provider", "llm-proxy"), Ord
 		Expect(cfg.Status.URL).To(HavePrefix("http"))
 	})
 
-	It("refuses to delete the provider while it has consumers, and keeps it", func() {
-		framework.CallError(Default, Client, http.MethodDelete, "/api/v1/llm-providers/"+providerName, nil, http.StatusConflict)
+	It("refuses to delete the provider while proxies front it, naming them, and keeps it", func() {
+		refused := framework.Call(Default, Client, http.MethodDelete, "/api/v1/llm-providers/"+providerName, nil, http.StatusConflict)
+		Expect(string(refused)).To(ContainSubstring(proxyID))
 		Expect(llmproviderop.GetLLMProvider(Default, Client, providerName).Metadata.UID).To(Equal(providerID))
 	})
 
@@ -201,3 +234,14 @@ var _ = Describe("Project LLM proxies:", Label("llm-provider", "llm-proxy"), Ord
 		}).WithTimeout(time.Minute).WithPolling(2 * time.Second).Should(Succeed())
 	})
 })
+
+// invokeStatus is the status a keyless chat completion at url gets.
+func invokeStatus(g Gomega, url string) int {
+	req, err := http.NewRequest(http.MethodPost, url, strings.NewReader(`{"model":"gpt-5-mini","messages":[]}`))
+	g.Expect(err).NotTo(HaveOccurred())
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
+	g.Expect(err).NotTo(HaveOccurred())
+	defer resp.Body.Close()
+	return resp.StatusCode
+}

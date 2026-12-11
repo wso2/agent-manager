@@ -19,34 +19,36 @@ package gwmodels
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 )
 
-// LLMProvider represents an LLM provider entity
+// LLMProvider is a core LLM provider as the gateway sees it: the core's
+// provider (its handle, display name, template, upstream and models, read
+// through the core) with the gateway config the gateway keeps of it. The
+// upstream carries no credential value; the gateway reads it from the core
+// only when a gateway pulls a deployment.
 type LLMProvider struct {
-	UUID           uuid.UUID         `gorm:"column:id;primaryKey" json:"uuid"`
-	OrgID          string            `gorm:"column:org_id" json:"-"`
-	Description    string            `gorm:"column:description" json:"description,omitempty"`
-	CreatedBy      string            `gorm:"column:created_by" json:"createdBy,omitempty"`
-	TemplateHandle string            `gorm:"column:template_handle" json:"templateHandle"`
-	OpenAPISpec    string            `gorm:"column:openapi_spec" json:"openapi,omitempty"`
-	ModelList      string            `gorm:"column:model_list" json:"-"` // TEXT field stores model list
-	Status         string            `gorm:"column:status" json:"status"`
-	Configuration  LLMProviderConfig `gorm:"column:configuration;serializer:json" json:"configuration"`
+	UUID           uuid.UUID         `json:"uuid"`
+	OrgID          string            `json:"-"`
+	Description    string            `json:"description,omitempty"`
+	CreatedBy      string            `json:"createdBy,omitempty"`
+	TemplateHandle string            `json:"templateHandle"`
+	OpenAPISpec    string            `json:"openapi,omitempty"`
+	Configuration  LLMProviderConfig `json:"configuration"`
 
-	// Relations - populated via joins
-	Artifact       *Artifact          `gorm:"foreignKey:UUID;references:UUID" json:"artifact,omitempty"`
-	ModelProviders []LLMModelProvider `gorm:"-" json:"modelProviders,omitempty"` // Parsed from ModelList
-	InCatalog      bool               `gorm:"-" json:"inCatalog"`                // Populated from Artifact.InCatalog via join
+	// Artifact is the provider's gateway artifact, nil until its gateway config is first saved.
+	Artifact       *Artifact          `json:"artifact,omitempty"`
+	ModelProviders []LLMModelProvider `json:"modelProviders,omitempty"`
+	InCatalog      bool               `json:"inCatalog"`
 }
 
-// TableName returns the table name for the LLMProvider model
-func (LLMProvider) TableName() string {
-	return "mod_ai_gateway_llm_providers"
-}
+// HasGatewayConfig reports whether the gateway keeps a config of the provider.
+func (p *LLMProvider) HasGatewayConfig() bool { return p != nil && p.Artifact != nil }
 
-// LLMProviderConfig represents the LLM provider configuration
+// LLMProviderConfig represents the LLM provider configuration. Name, Handle,
+// Template and Upstream are the core's; the rest is the gateway config.
 type LLMProviderConfig struct {
 	Name          string                 `json:"name"`
 	Handle        string                 `json:"handle"`
@@ -61,6 +63,30 @@ type LLMProviderConfig struct {
 	Policies      []LLMPolicy            `json:"policies,omitempty"`
 	Security      *SecurityConfig        `json:"security,omitempty"`
 }
+
+// LLMProviderGateway is a row of mod_ai_gateway_llm_providers: the gateway
+// config of a core LLM provider, keyed by the provider's id.
+type LLMProviderGateway struct {
+	ProviderID    uuid.UUID              `gorm:"column:provider_id;primaryKey"`
+	OrgID         string                 `gorm:"column:org_id"`
+	Context       *string                `gorm:"column:context"`
+	VHost         *string                `gorm:"column:vhost"`
+	Resilience    *Resilience            `gorm:"column:resilience;serializer:json"`
+	AccessControl *LLMAccessControl      `gorm:"column:access_control;serializer:json"`
+	RateLimiting  *LLMRateLimitingConfig `gorm:"column:rate_limiting;serializer:json"`
+	Policies      []LLMPolicy            `gorm:"column:policies;serializer:json"`
+	Security      *SecurityConfig        `gorm:"column:security;serializer:json"`
+	CreatedBy     string                 `gorm:"column:created_by"`
+	CreatedAt     time.Time              `gorm:"column:created_at"`
+	UpdatedAt     time.Time              `gorm:"column:updated_at"`
+}
+
+// TableName is the module's table.
+func (LLMProviderGateway) TableName() string { return "mod_ai_gateway_llm_providers" }
+
+// LLMProviderArtifactVersion is the version every LLM provider artifact is
+// deployed under: the core keeps no provider versions.
+const LLMProviderArtifactVersion = "v1.0"
 
 // LLMModelProvider represents a model provider
 type LLMModelProvider struct {

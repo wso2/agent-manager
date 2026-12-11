@@ -36,7 +36,7 @@ type fakeLLMProviderRepo struct {
 	byHandle map[string]*gwmodels.LLMProvider
 }
 
-func (f *fakeLLMProviderRepo) GetByHandle(handle, _ string) (*gwmodels.LLMProvider, error) {
+func (f *fakeLLMProviderRepo) GetByHandle(_ context.Context, handle, _ string) (*gwmodels.LLMProvider, error) {
 	if p, ok := f.byHandle[handle]; ok {
 		return p, nil
 	}

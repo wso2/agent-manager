@@ -32,20 +32,24 @@ type Dependencies struct {
 	AgentManagerService      services.AgentManagerService
 	AgentTokenManagerService services.AgentTokenManagerService
 	EnvironmentService       services.EnvironmentService
+	LLMProviderService       services.LLMProviderService
+	MCPServerService         services.MCPServerService
 	// ModuleTools, if set, lists the active modules' tools.
 	ModuleTools tools.ModuleToolSource
 }
 
 // RegisterRoute builds the MCP HTTP handler, wraps it with the standard middleware chain,
 // and registers it on the given mux at /mcp. The core's toolsets (projects, agents,
-// environments) are always registered; each extend adds the toolsets of a built-in
-// feature, such as the AI Gateway's LLM provider, MCP proxy, agent configuration and
-// deployment tools.
+// environments, LLM providers and MCP servers) are always registered; the active
+// modules add theirs, such as the AI Gateway's guardrail, MCP proxy, agent
+// configuration and deployment tools.
 func RegisterRoute(mux *http.ServeMux, deps Dependencies, authMiddleware func(http.Handler) http.Handler) {
 	toolsets := &tools.Toolsets{
 		ProjectToolset:     handlers.NewProjectHandler(deps.InfraResourceManager),
 		AgentToolset:       handlers.NewAgentHandler(deps.AgentManagerService, deps.AgentTokenManagerService),
 		EnvironmentToolset: handlers.NewEnvironmentHandler(deps.EnvironmentService),
+		LLMProviderToolset: handlers.NewLLMProviderHandler(deps.LLMProviderService),
+		MCPServerToolset:   handlers.NewMCPServerHandler(deps.MCPServerService),
 		Modules:            deps.ModuleTools,
 	}
 

@@ -8,7 +8,7 @@ Background: `agent-manager-service/AGENTS.md` → Testing.
 - Get the database with `db.GetDB()`; the runner has already migrated it. Reuse the fixtures in `repositories/fixtures_integration_test.go` (`newOrg`, `ensureAgent`, `seedAgent`, `testSecrets`) instead of declaring new ones — a duplicate name is a compile error.
 - Make each test independent: create its own org with `newOrg(t)` and clean up with `t.Cleanup`.
 - Assert what only the database can tell you: constraints, uniqueness, cascades, transactions, encrypted columns, per-database queries.
-- Core schema: edit `db_migrations/schema/lite.yaml`, run `make schema`, and commit both rendered migrations. `TestBaselinesAreGenerated` fails if they are stale. Never edit a migration that has shipped.
+- Core schema: edit `db_migrations/schema/001_baseline.yaml`, run `make schema`, and commit both rendered migrations. `TestBaselinesAreGenerated` fails if they are stale. Never edit a migration that has shipped.
 
 ## API-level tests (`agent-manager-service/tests/`)
 

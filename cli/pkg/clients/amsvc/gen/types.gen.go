@@ -62,48 +62,6 @@ func (e APIKeySecurityIn) Valid() bool {
 	}
 }
 
-// Defines values for AgentBindingKind.
-const (
-	AgentBindingKindLlm AgentBindingKind = "llm"
-	AgentBindingKindMcp AgentBindingKind = "mcp"
-)
-
-// Valid indicates whether the value is a known member of the AgentBindingKind enum.
-func (e AgentBindingKind) Valid() bool {
-	switch e {
-	case AgentBindingKindLlm:
-		return true
-	case AgentBindingKindMcp:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for AgentBindingState.
-const (
-	AgentBindingStateFailed   AgentBindingState = "failed"
-	AgentBindingStatePending  AgentBindingState = "pending"
-	AgentBindingStateReady    AgentBindingState = "ready"
-	AgentBindingStateRemoving AgentBindingState = "removing"
-)
-
-// Valid indicates whether the value is a known member of the AgentBindingState enum.
-func (e AgentBindingState) Valid() bool {
-	switch e {
-	case AgentBindingStateFailed:
-		return true
-	case AgentBindingStatePending:
-		return true
-	case AgentBindingStateReady:
-		return true
-	case AgentBindingStateRemoving:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for AgentCardResponseSource.
 const (
 	AgentCardResponseSourceExternal AgentCardResponseSource = "external"
@@ -1043,27 +1001,6 @@ func (e LLMProviderConsumerItemConsumerType) Valid() bool {
 	}
 }
 
-// Defines values for LLMProviderResponseStatus.
-const (
-	LLMProviderResponseStatusDeployed LLMProviderResponseStatus = "deployed"
-	LLMProviderResponseStatusFailed   LLMProviderResponseStatus = "failed"
-	LLMProviderResponseStatusPending  LLMProviderResponseStatus = "pending"
-)
-
-// Valid indicates whether the value is a known member of the LLMProviderResponseStatus enum.
-func (e LLMProviderResponseStatus) Valid() bool {
-	switch e {
-	case LLMProviderResponseStatusDeployed:
-		return true
-	case LLMProviderResponseStatusFailed:
-		return true
-	case LLMProviderResponseStatusPending:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for LlmProviderDocumentApiVersion.
 const (
 	LlmProviderDocumentApiVersionAiControlPlaneChoreolabsComv1 LlmProviderDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
@@ -1081,13 +1018,13 @@ func (e LlmProviderDocumentApiVersion) Valid() bool {
 
 // Defines values for LlmProviderDocumentKind.
 const (
-	LlmProviderDocumentKindLlmProvider LlmProviderDocumentKind = "LlmProvider"
+	LlmProvider LlmProviderDocumentKind = "LlmProvider"
 )
 
 // Valid indicates whether the value is a known member of the LlmProviderDocumentKind enum.
 func (e LlmProviderDocumentKind) Valid() bool {
 	switch e {
-	case LlmProviderDocumentKindLlmProvider:
+	case LlmProvider:
 		return true
 	default:
 		return false
@@ -1208,6 +1145,36 @@ const (
 func (e McpProxyScopeDocumentKind) Valid() bool {
 	switch e {
 	case McpProxyScope:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for McpServerDocumentApiVersion.
+const (
+	McpServerDocumentApiVersionAiControlPlaneChoreolabsComv1 McpServerDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+)
+
+// Valid indicates whether the value is a known member of the McpServerDocumentApiVersion enum.
+func (e McpServerDocumentApiVersion) Valid() bool {
+	switch e {
+	case McpServerDocumentApiVersionAiControlPlaneChoreolabsComv1:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for McpServerDocumentKind.
+const (
+	McpServer McpServerDocumentKind = "McpServer"
+)
+
+// Valid indicates whether the value is a known member of the McpServerDocumentKind enum.
+func (e McpServerDocumentKind) Valid() bool {
+	switch e {
+	case McpServer:
 		return true
 	default:
 		return false
@@ -1348,13 +1315,13 @@ func (e SubscriptionPlanConditionType) Valid() bool {
 
 // Defines values for SubscriptionPlanDocumentApiVersion.
 const (
-	SubscriptionPlanDocumentApiVersionAiControlPlaneChoreolabsComv1 SubscriptionPlanDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+	AiControlPlaneChoreolabsComv1 SubscriptionPlanDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
 )
 
 // Valid indicates whether the value is a known member of the SubscriptionPlanDocumentApiVersion enum.
 func (e SubscriptionPlanDocumentApiVersion) Valid() bool {
 	switch e {
-	case SubscriptionPlanDocumentApiVersionAiControlPlaneChoreolabsComv1:
+	case AiControlPlaneChoreolabsComv1:
 		return true
 	default:
 		return false
@@ -1689,29 +1656,6 @@ type APIKeySecurity struct {
 // APIKeySecurityIn Where the API key is located
 type APIKeySecurityIn string
 
-// AgentBinding defines model for AgentBinding.
-type AgentBinding struct {
-	// ConfigId The agent configuration the binding provisioned.
-	ConfigId  *string          `json:"configId,omitempty"`
-	Kind      AgentBindingKind `json:"kind"`
-	LastError *string          `json:"lastError,omitempty"`
-
-	// Position Index of the binding in the request's modelConfig or mcpConfig list.
-	Position int `json:"position"`
-
-	// State pending until the module has provisioned the binding, ready once it has, failed when the last attempt failed (it is retried), and removing while a binding an update dropped is revoked.
-	State AgentBindingState `json:"state"`
-
-	// Target The LLM provider or MCP proxy handle.
-	Target string `json:"target"`
-}
-
-// AgentBindingKind defines model for AgentBinding.Kind.
-type AgentBindingKind string
-
-// AgentBindingState pending until the module has provisioned the binding, ready once it has, failed when the last attempt failed (it is retried), and removing while a binding an update dropped is revoked.
-type AgentBindingState string
-
 // AgentCardCORSConfig CORS for the public Agent Card route (/.well-known/agent-card.json) of an A2A agent. The card route sits outside the agent-wide policy chain, so it has its own CORS. Methods are always GET and OPTIONS. Applies only to A2A agents.
 type AgentCardCORSConfig struct {
 	// AllowCredentials Whether credentials are allowed. Cannot be true when allowOrigin contains "*".
@@ -1791,7 +1735,6 @@ type AgentConfigurationResponse struct {
 	// AgentCardCorsConfig CORS for the public Agent Card route (/.well-known/agent-card.json) of an A2A agent. The card route sits outside the agent-wide policy chain, so it has its own CORS. Methods are always GET and OPTIONS. Applies only to A2A agents.
 	AgentCardCorsConfig       *AgentCardCORSConfig `json:"agentCardCorsConfig,omitempty"`
 	AgentName                 string               `json:"agentName"`
-	Bindings                  []AgentBinding       `json:"bindings"`
 	CorsConfig                *CORSConfig          `json:"corsConfig,omitempty"`
 	EnableApiKeySecurity      *bool                `json:"enableApiKeySecurity,omitempty"`
 	EnableAutoInstrumentation *bool                `json:"enableAutoInstrumentation,omitempty"`
@@ -1836,29 +1779,6 @@ type AgentDocumentApiVersion string
 
 // AgentDocumentKind Must match the route; never ignored.
 type AgentDocumentKind string
-
-// AgentGatewayExtension The extensions.ai-gateway block of an agent create or update request to the core (POST and PUT /api/v1/orgs/{orgName}/projects/{projName}/agents). The module stores the bindings with the agent and provisions them in the background; read their state with getAgentConfigurations. On update, a list that is present replaces the agent's bindings of that kind and an absent one leaves them alone.
-type AgentGatewayExtension struct {
-	// McpConfig MCP proxies the agent uses, configured in every environment.
-	McpConfig *[]MCPConfigRequest `json:"mcpConfig,omitempty"`
-
-	// ModelConfig LLM providers the agent uses, configured in the organization's default environment.
-	ModelConfig *[]ModelConfigRequest `json:"modelConfig,omitempty"`
-
-	// Settings The agent's endpoint settings in the default environment, on create only; change them later with updateAgentDeploySettings.
-	Settings *AgentGatewaySettings `json:"settings,omitempty"`
-}
-
-// AgentGatewaySettings The agent's endpoint settings in the default environment, on create only; change them later with updateAgentDeploySettings.
-type AgentGatewaySettings struct {
-	CorsConfig           *CORSConfig `json:"corsConfig,omitempty"`
-	EnableApiKeySecurity *bool       `json:"enableApiKeySecurity,omitempty"`
-	EnableOAuthSecurity  *bool       `json:"enableOAuthSecurity,omitempty"`
-
-	// OauthConfig OAuth security configuration for the agent endpoint. Callers authenticate with a standard Authorization Bearer token validated by the gateway.
-	OauthConfig              *OAuthConfig `json:"oauthConfig,omitempty"`
-	ResilienceTimeoutSeconds *int         `json:"resilienceTimeoutSeconds,omitempty"`
-}
 
 // AgentIdentityActionRequest Request body for regenerating an AgentID secret
 type AgentIdentityActionRequest struct {
@@ -2244,9 +2164,6 @@ type AgentSpec struct {
 	// DisplayName Display name of the agent
 	DisplayName string `json:"displayName"`
 
-	// Extensions Settings for the modules that extend this resource, keyed by module name. Each module sees only its own block. A block for a module that is not active, or that does not extend this resource, is rejected with 400.
-	Extensions *Extensions `json:"extensions,omitempty"`
-
 	// Labels User-defined key/value labels. Keys are 1-63 characters of [a-zA-Z0-9._-] starting and ending alphanumeric (not enforceable here as an OpenAPI 3.0 property-name pattern — validated server-side); values follow the same rules but may be empty. At most 10 labels per resource.
 	Labels *Labels `json:"labels,omitempty"`
 
@@ -2559,9 +2476,6 @@ type CreateAgentRequest struct {
 	// DisplayName Display name of the agent
 	DisplayName string `json:"displayName"`
 
-	// Extensions Settings for the modules that extend this resource, keyed by module name. Each module sees only its own block. A block for a module that is not active, or that does not extend this resource, is rejected with 400.
-	Extensions *Extensions `json:"extensions,omitempty"`
-
 	// GithubApp Optional GitHub App source binding for cloud deployments. The control plane consumes this metadata, persists it through the deployment-provided repository source provider, and never forwards it. When omitted, public-repository and PAT-backed behavior is unchanged.
 	GithubApp *GitHubAppSource `json:"githubApp,omitempty"`
 
@@ -2619,47 +2533,6 @@ type CreateLLMAPIKeyResponse struct {
 
 	// Status Result of the operation ("success" or "error").
 	Status string `json:"status"`
-}
-
-// CreateLLMProviderRequest defines model for CreateLLMProviderRequest.
-type CreateLLMProviderRequest struct {
-	AccessControl *LLMAccessControl `json:"accessControl,omitempty"`
-
-	// Context API context path (must start with /, no trailing slash)
-	Context string `json:"context"`
-
-	// Description Description of the LLM provider
-	Description *string               `json:"description,omitempty"`
-	Gateways    *[]openapi_types.UUID `json:"gateways,omitempty"`
-
-	// Id Unique identifier for the LLM provider
-	Id string `json:"id"`
-
-	// ModelProviders List of model providers and their models
-	ModelProviders *[]LLMModelProvider `json:"modelProviders,omitempty"`
-
-	// Name Human-readable name of the LLM provider
-	Name string `json:"name"`
-
-	// Openapi Custom OpenAPI specification (YAML or JSON)
-	Openapi *string `json:"openapi,omitempty"`
-
-	// Policies List of policies applied to this provider
-	Policies     *[]LLMPolicy           `json:"policies,omitempty"`
-	RateLimiting *LLMRateLimitingConfig `json:"rateLimiting,omitempty"`
-
-	// Resilience Route-level request/idle timeouts applied at the API level (no per-operation override for LLM providers, LLM proxies, or MCP proxies).
-	Resilience *Resilience `json:"resilience,omitempty"`
-
-	// Security Security configuration. Exactly one variant is active: apiKey or identity (both omitted / enabled=false means no security).
-	Security *SecurityConfig `json:"security,omitempty"`
-
-	// Template Template identifier being used
-	Template string         `json:"template"`
-	Upstream UpstreamConfig `json:"upstream"`
-
-	// Version Version of the LLM provider
-	Version string `json:"version"`
 }
 
 // CreateLLMProxyRequest defines model for CreateLLMProxyRequest.
@@ -3170,9 +3043,6 @@ type EventTypeListResponse struct {
 	EventTypes []EventType `json:"eventTypes"`
 }
 
-// Extensions Settings for the modules that extend this resource, keyed by module name. Each module sees only its own block. A block for a module that is not active, or that does not extend this resource, is rejected with 400.
-type Extensions map[string]map[string]interface{}
-
 // ExtractionIdentifier defines model for ExtractionIdentifier.
 type ExtractionIdentifier struct {
 	// Identifier JSONPath or other identifier to extract the value
@@ -3184,6 +3054,14 @@ type ExtractionIdentifier struct {
 
 // ExtractionIdentifierLocation Where to find the token information
 type ExtractionIdentifierLocation string
+
+// FetchMCPServerInfoRequest defines model for FetchMCPServerInfoRequest.
+type FetchMCPServerInfoRequest struct {
+	Auth *UpstreamAuth `json:"auth,omitempty"`
+
+	// Url MCP server endpoint URL
+	Url string `json:"url"`
+}
 
 // GatewayDocument A gateway as a document; metadata.name is its name, spec.displayName its label.
 type GatewayDocument struct {
@@ -3862,68 +3740,6 @@ type LLMProviderListResponse struct {
 	Pagination *Pagination `json:"pagination,omitempty"`
 }
 
-// LLMProviderResponse defines model for LLMProviderResponse.
-type LLMProviderResponse struct {
-	AccessControl *LLMAccessControl `json:"accessControl,omitempty"`
-
-	// Context API context path
-	Context string `json:"context"`
-
-	// CreatedAt Timestamp when the resource was created
-	CreatedAt *time.Time `json:"createdAt,omitempty"`
-
-	// CreatedBy User who created the provider
-	CreatedBy *string `json:"createdBy,omitempty"`
-
-	// Description Provider description
-	Description *string               `json:"description,omitempty"`
-	Gateways    *[]openapi_types.UUID `json:"gateways,omitempty"`
-
-	// Id Unique identifier for the LLM provider
-	Id string `json:"id"`
-
-	// InCatalog Whether the provider is available in the catalog
-	InCatalog *bool `json:"inCatalog,omitempty"`
-
-	// ModelProviders List of model providers
-	ModelProviders *[]LLMModelProvider `json:"modelProviders,omitempty"`
-
-	// Name Human-readable name of the LLM provider
-	Name string `json:"name"`
-
-	// Openapi OpenAPI specification
-	Openapi *string `json:"openapi,omitempty"`
-
-	// Policies List of policies applied to this provider
-	Policies     *[]LLMPolicy           `json:"policies,omitempty"`
-	RateLimiting *LLMRateLimitingConfig `json:"rateLimiting,omitempty"`
-
-	// Resilience Route-level request/idle timeouts applied at the API level (no per-operation override for LLM providers, LLM proxies, or MCP proxies).
-	Resilience *Resilience `json:"resilience,omitempty"`
-
-	// Security Security configuration. Exactly one variant is active: apiKey or identity (both omitted / enabled=false means no security).
-	Security *SecurityConfig `json:"security,omitempty"`
-
-	// Status Provider status
-	Status LLMProviderResponseStatus `json:"status"`
-
-	// Template Template identifier
-	Template string `json:"template"`
-
-	// UpdatedAt Timestamp when the resource was last updated
-	UpdatedAt *time.Time     `json:"updatedAt,omitempty"`
-	Upstream  UpstreamConfig `json:"upstream"`
-
-	// Uuid UUID of the llm provider
-	Uuid string `json:"uuid"`
-
-	// Version Version of the LLM provider
-	Version string `json:"version"`
-}
-
-// LLMProviderResponseStatus Provider status
-type LLMProviderResponseStatus string
-
 // LLMProviderTemplateAuth defines model for LLMProviderTemplateAuth.
 type LLMProviderTemplateAuth struct {
 	// Header Header name for authentication
@@ -4041,14 +3857,14 @@ type LlmProviderDocument struct {
 	ApiVersion LlmProviderDocumentApiVersion `json:"apiVersion"`
 
 	// Kind Must match the route; never ignored.
-	Kind     LlmProviderDocumentKind `json:"kind"`
-	Metadata GatewayDocumentMetadata `json:"metadata"`
-	Spec     LlmProviderSpec         `json:"spec"`
+	Kind LlmProviderDocumentKind `json:"kind"`
 
-	// Status Observed state. Server-populated and ignored on input.
-	//
-	// `gateways` is the authoritative placement report: one entry per gateway the resource is placed on, so a client renders a row without joining against the deployments endpoint. There is deliberately NO aggregate status field - the rule for collapsing several gateway states into one badge is a product decision, not a transport one, so a caller that wants a single badge derives it from this array.
-	Status *ResourceStatus `json:"status,omitempty"`
+	// Metadata Metadata of a document. A kind inside a project names its project in annotations.
+	Metadata DocumentMetadata `json:"metadata"`
+	Spec     LlmProviderSpec  `json:"spec"`
+
+	// Status Observed state of a kind that reports nothing else. Server-populated and ignored on input.
+	Status *DocumentStatus `json:"status,omitempty"`
 }
 
 // LlmProviderDocumentApiVersion defines model for LlmProviderDocument.ApiVersion.
@@ -4057,32 +3873,20 @@ type LlmProviderDocumentApiVersion string
 // LlmProviderDocumentKind Must match the route; never ignored.
 type LlmProviderDocumentKind string
 
-// LlmProviderSpec defines model for LlmProviderSpec.
-type LlmProviderSpec struct {
+// LlmProviderGatewayConfig The AI Gateway's settings of a core LLM provider: how gateways expose it and which gateways it is placed on. The provider's upstream, template and models are the core's (PUT /llm-providers/{providerId}); a deployment combines these settings with the upstream the provider has when a gateway pulls it, so an upstream change redeploys the provider everywhere it is placed, and a restored deployment keeps its settings with the current upstream.
+type LlmProviderGatewayConfig struct {
 	AccessControl *LLMAccessControl `json:"accessControl,omitempty"`
 
-	// Context API context path (must start with /, no trailing slash)
-	Context string `json:"context"`
+	// Context API context path (must start with /, no trailing slash). An absent one is /.
+	Context *string `json:"context,omitempty"`
 
-	// Description Description of the LLM provider
-	Description *string `json:"description,omitempty"`
-
-	// DisplayName Display name for the LLM provider
-	DisplayName string `json:"displayName"`
-
-	// Gateways Handles (metadata.name) of the gateways the provider is placed on; a read returns handles too. A UUID is refused. Absent on a PUT leaves the placement alone; an empty list undeploys it everywhere. Declaring it needs ai_gateway:llm_provider:deploy as well as the permission of the write. An unknown gateway, or one listed twice, is refused with 400 before anything is written. A gateway that fails to deploy or undeploy is reported in status.warnings, and the resource is still saved. A handle names whichever gateway holds it when the document is written, so a gateway deleted and registered again under the same name takes over the placement on the next write.
+	// Gateways Handles (metadata.name) of the gateways the provider is placed on; a read returns handles too. A UUID is refused. Absent on a PUT leaves the placement alone; an empty list undeploys it everywhere. Declaring a list that differs from the placement needs ai_gateway:llm_provider_gateway:deploy as well. An unknown gateway, or one listed twice, is refused with 400 before anything is written. A gateway that fails to deploy or undeploy is reported in warnings, and the settings are still saved.
 	Gateways *[]string `json:"gateways,omitempty"`
 
-	// InCatalog Whether the provider is published to the catalog. Replaces the removed PUT /llm-providers/{providerId}/catalog endpoint: catalog membership is declared here and reconciled, not toggled by a side call.
+	// InCatalog Whether the provider is published to the catalog. Absent on a PUT is true.
 	InCatalog *bool `json:"inCatalog,omitempty"`
 
-	// ModelProviders List of model providers and their models
-	ModelProviders *[]LLMModelProvider `json:"modelProviders,omitempty"`
-
-	// Openapi Custom OpenAPI specification (YAML or JSON)
-	Openapi *string `json:"openapi,omitempty"`
-
-	// Policies List of policies applied to this provider
+	// Policies Policies applied to the provider
 	Policies     *[]LLMPolicy           `json:"policies,omitempty"`
 	RateLimiting *LLMRateLimitingConfig `json:"rateLimiting,omitempty"`
 
@@ -4092,12 +3896,30 @@ type LlmProviderSpec struct {
 	// Security Security configuration. Exactly one variant is active: apiKey or identity (both omitted / enabled=false means no security).
 	Security *SecurityConfig `json:"security,omitempty"`
 
-	// Template Template identifier being used
+	// Vhost Virtual host the provider is served on; the gateway's own when absent.
+	Vhost *string `json:"vhost,omitempty"`
+
+	// Warnings The gateways a PUT failed to deploy the provider to or remove it from.
+	Warnings *[]string `json:"warnings,omitempty"`
+}
+
+// LlmProviderSpec defines model for LlmProviderSpec.
+type LlmProviderSpec struct {
+	// Description Description of the LLM provider
+	Description *string `json:"description,omitempty"`
+
+	// DisplayName Display name for the LLM provider
+	DisplayName string `json:"displayName"`
+
+	// ModelProviders List of model providers and their models
+	ModelProviders *[]LLMModelProvider `json:"modelProviders,omitempty"`
+
+	// Openapi Custom OpenAPI specification (YAML or JSON)
+	Openapi *string `json:"openapi,omitempty"`
+
+	// Template Handle of the template the provider is on
 	Template string         `json:"template"`
 	Upstream UpstreamConfig `json:"upstream"`
-
-	// Version Version of the LLM provider
-	Version string `json:"version"`
 }
 
 // LlmProviderTemplateDocument An LLM provider template as a document; metadata.name is its handle, spec.displayName its label.
@@ -4105,9 +3927,11 @@ type LlmProviderTemplateDocument struct {
 	ApiVersion LlmProviderTemplateDocumentApiVersion `json:"apiVersion"`
 
 	// Kind Must match the route; never ignored.
-	Kind     LlmProviderTemplateDocumentKind `json:"kind"`
-	Metadata GatewayDocumentMetadata         `json:"metadata"`
-	Spec     LlmProviderTemplateSpec         `json:"spec"`
+	Kind LlmProviderTemplateDocumentKind `json:"kind"`
+
+	// Metadata Metadata of a document. A kind inside a project names its project in annotations.
+	Metadata DocumentMetadata        `json:"metadata"`
+	Spec     LlmProviderTemplateSpec `json:"spec"`
 
 	// Status Observed state of a kind that reports nothing else. Server-populated and ignored on input.
 	Status *DocumentStatus `json:"status,omitempty"`
@@ -4119,21 +3943,24 @@ type LlmProviderTemplateDocumentApiVersion string
 // LlmProviderTemplateDocumentKind Must match the route; never ignored.
 type LlmProviderTemplateDocumentKind string
 
+// LlmProviderTemplateGatewayConfig Where the AI Gateway finds token counts and model names in the traffic of providers on a template.
+type LlmProviderTemplateGatewayConfig struct {
+	CompletionTokens *ExtractionIdentifier `json:"completionTokens,omitempty"`
+	PromptTokens     *ExtractionIdentifier `json:"promptTokens,omitempty"`
+	RemainingTokens  *ExtractionIdentifier `json:"remainingTokens,omitempty"`
+	RequestModel     *ExtractionIdentifier `json:"requestModel,omitempty"`
+	ResponseModel    *ExtractionIdentifier `json:"responseModel,omitempty"`
+	TotalTokens      *ExtractionIdentifier `json:"totalTokens,omitempty"`
+}
+
 // LlmProviderTemplateSpec defines model for LlmProviderTemplateSpec.
 type LlmProviderTemplateSpec struct {
-	CompletionTokens *ExtractionIdentifier `json:"completionTokens,omitempty"`
-
 	// Description Description of the LLM provider template
 	Description *string `json:"description,omitempty"`
 
 	// DisplayName Human-readable template name
-	DisplayName     string                       `json:"displayName"`
-	Metadata        *LLMProviderTemplateMetadata `json:"metadata,omitempty"`
-	PromptTokens    *ExtractionIdentifier        `json:"promptTokens,omitempty"`
-	RemainingTokens *ExtractionIdentifier        `json:"remainingTokens,omitempty"`
-	RequestModel    *ExtractionIdentifier        `json:"requestModel,omitempty"`
-	ResponseModel   *ExtractionIdentifier        `json:"responseModel,omitempty"`
-	TotalTokens     *ExtractionIdentifier        `json:"totalTokens,omitempty"`
+	DisplayName string                       `json:"displayName"`
+	Metadata    *LLMProviderTemplateMetadata `json:"metadata,omitempty"`
 }
 
 // LlmProxyDocument An LLM proxy in a project, as a document. metadata.name is the proxy's handle. A proxy fronts one LLM provider, named by spec.provider.
@@ -4188,15 +4015,6 @@ type LlmProxySpec struct {
 	Vhost *string `json:"vhost,omitempty"`
 }
 
-// MCPConfigRequest defines model for MCPConfigRequest.
-type MCPConfigRequest struct {
-	// EnvironmentVariables Optional custom environment variable names exposed to the agent
-	EnvironmentVariables *[]EnvironmentVariableConfig `json:"environmentVariables,omitempty"`
-
-	// ProxyName Handle of an MCP proxy the project can use. An environment the proxy has no endpoint in yet is still recorded, and is bound once the proxy becomes available there.
-	ProxyName string `json:"proxyName"`
-}
-
 // MCPPolicy defines model for MCPPolicy.
 type MCPPolicy struct {
 	// DisplayName Human-readable policy name
@@ -4230,25 +4048,13 @@ type MCPPolicyAvailableItem struct {
 	Version string `json:"version"`
 }
 
-// MCPProxyCapabilities defines model for MCPProxyCapabilities.
-type MCPProxyCapabilities struct {
-	Prompts   *[]map[string]interface{} `json:"prompts,omitempty"`
-	Resources *[]map[string]interface{} `json:"resources,omitempty"`
-	Tools     *[]map[string]interface{} `json:"tools,omitempty"`
-}
-
-// MCPProxyEndpoint One deployable endpoint of an MCP proxy. An endpoint carries the upstream (URL + auth), policies, capabilities, and security, and is deployed to the gateways it lists. Within a proxy an endpoint's id is unique and a gateway carries at most one endpoint.
+// MCPProxyEndpoint One deployable endpoint of an MCP proxy: the gateway settings (resilience, policies, security) the proxy's MCP server is served with on the gateways it lists. Within a proxy an endpoint's id is unique and a gateway carries at most one endpoint.
 type MCPProxyEndpoint struct {
-	Capabilities *MCPProxyCapabilities `json:"capabilities,omitempty"`
-
 	// Gateways Handles (metadata.name) of the egress gateways this endpoint is deployed to; a read returns handles too, and a UUID is refused. A create needs at least one. A PUT replaces the list: a gateway left out is undeployed, and an empty list keeps the endpoint undeployed. An unknown or ingress-only gateway, a gateway listed twice, one listed under two endpoints, or two gateways of one environment is refused with 400 before anything is written. Placement is fixed once deployed: to move an endpoint to another gateway of the same environment, PUT it with an empty list, then with the new gateway. The deployment state on each gateway is reported in status.gateways.
 	Gateways *[]string `json:"gateways,omitempty"`
 
 	// Id Endpoint handle, unique within the parent proxy
 	Id string `json:"id"`
-
-	// McpSpecVersions MCP specification versions this endpoint's upstream server supports, for example from the supportedVersions of /mcp-proxies/fetch-server-info. Each value is a date (YYYY-MM-DD). Deployed to this endpoint's gateway artifacts; when absent, the proxy's mcpSpecVersion is used.
-	McpSpecVersions *[]string `json:"mcpSpecVersions,omitempty"`
 
 	// Name Human-readable endpoint name
 	Name     *string      `json:"name,omitempty"`
@@ -4259,7 +4065,6 @@ type MCPProxyEndpoint struct {
 
 	// Security Security configuration. Exactly one variant is active: apiKey or identity (both omitted / enabled=false means no security).
 	Security *SecurityConfig `json:"security,omitempty"`
-	Upstream UpstreamConfig  `json:"upstream"`
 }
 
 // MCPProxyListResponse defines model for MCPProxyListResponse.
@@ -4279,17 +4084,6 @@ type MCPProxyScopeListResponse struct {
 	List  []McpProxyScopeDocument `json:"list"`
 }
 
-// MCPServerInfoFetchRequest defines model for MCPServerInfoFetchRequest.
-type MCPServerInfoFetchRequest struct {
-	Auth *UpstreamAuth `json:"auth,omitempty"`
-
-	// ProxyId Existing MCP proxy ID to refresh from. Currently unsupported by the backend.
-	ProxyId *string `json:"proxyId,omitempty"`
-
-	// Url MCP server endpoint URL
-	Url *string `json:"url,omitempty"`
-}
-
 // MCPServerInfoFetchResponse defines model for MCPServerInfoFetchResponse.
 type MCPServerInfoFetchResponse struct {
 	Prompts   *[]map[string]interface{} `json:"prompts,omitempty"`
@@ -4303,6 +4097,16 @@ type MCPServerInfoFetchResponse struct {
 	Tools             *[]map[string]interface{} `json:"tools,omitempty"`
 }
 
+// MCPServerListResponse defines model for MCPServerListResponse.
+type MCPServerListResponse struct {
+	// Count Number of items in this page.
+	Count *int32              `json:"count,omitempty"`
+	List  []McpServerDocument `json:"list"`
+
+	// Pagination Where this page sits in the collection.
+	Pagination *Pagination `json:"pagination,omitempty"`
+}
+
 // McpProxyDocument An MCP proxy as a document; metadata.name is its handle, spec.displayName its label. Each endpoint is placed on the gateways in its spec.endpoints[].gateways, and status.gateways reports each placement with the endpoint it carries.
 type McpProxyDocument struct {
 	ApiVersion McpProxyDocumentApiVersion `json:"apiVersion"`
@@ -4311,7 +4115,7 @@ type McpProxyDocument struct {
 	Kind     McpProxyDocumentKind    `json:"kind"`
 	Metadata GatewayDocumentMetadata `json:"metadata"`
 
-	// Spec Desired state of an MCP proxy. displayName, version, context, vhost and mcpSpecVersion are shared metadata; the deployable configuration lives on each endpoint, and the proxy itself deploys nothing to any gateway.
+	// Spec Desired state of an MCP proxy. It fronts a core MCP server (mcpServer), which gives it its upstream, the upstream's credential, its tools, prompts and resources and its MCP specification versions. displayName, version, context and vhost are shared metadata; the gateway settings live on each endpoint, and the proxy itself deploys nothing to any gateway.
 	Spec McpProxySpec `json:"spec"`
 
 	// Status Observed state. Server-populated and ignored on input.
@@ -4358,7 +4162,7 @@ type McpProxyScopeSpec struct {
 	Tools *[]string `json:"tools,omitempty"`
 }
 
-// McpProxySpec Desired state of an MCP proxy. displayName, version, context, vhost and mcpSpecVersion are shared metadata; the deployable configuration lives on each endpoint, and the proxy itself deploys nothing to any gateway.
+// McpProxySpec Desired state of an MCP proxy. It fronts a core MCP server (mcpServer), which gives it its upstream, the upstream's credential, its tools, prompts and resources and its MCP specification versions. displayName, version, context and vhost are shared metadata; the gateway settings live on each endpoint, and the proxy itself deploys nothing to any gateway.
 type McpProxySpec struct {
 	// Context MCP proxy context path
 	Context *string `json:"context,omitempty"`
@@ -4375,8 +4179,8 @@ type McpProxySpec struct {
 	// InCatalog Whether the MCP proxy is available in the catalog
 	InCatalog *bool `json:"inCatalog,omitempty"`
 
-	// McpSpecVersion MCP specification version implemented by the upstream server
-	McpSpecVersion *string `json:"mcpSpecVersion,omitempty"`
+	// McpServer Handle (metadata.name) of the core MCP server the proxy fronts. Required on create and update; an unknown server is refused with 400. A change to the server redeploys the proxy wherever it is placed, and the server can't be deleted while a proxy fronts it. Absent for a project-owned proxy, whose upstream is its source component's.
+	McpServer *string `json:"mcpServer,omitempty"`
 
 	// ProjectName Set for a project-owned proxy, which these routes serve read only; absent for an org-level one.
 	ProjectName *string `json:"projectName,omitempty"`
@@ -4398,15 +4202,58 @@ type McpProxySpec struct {
 	Vhost *string `json:"vhost,omitempty"`
 }
 
-// ModelConfigRequest defines model for ModelConfigRequest.
-type ModelConfigRequest struct {
-	Configuration *EnvProviderConfiguration `json:"configuration,omitempty"`
+// McpServerDocument An MCP server as a document; metadata.name is its handle, spec.displayName its label.
+type McpServerDocument struct {
+	ApiVersion McpServerDocumentApiVersion `json:"apiVersion"`
 
-	// EnvironmentVariables Optional custom environment variable names exposed to the agent
-	EnvironmentVariables *[]EnvironmentVariableConfig `json:"environmentVariables,omitempty"`
+	// Kind Must match the route; never ignored.
+	Kind McpServerDocumentKind `json:"kind"`
 
-	// ProviderName Handle of an LLM provider in the organization's catalog.
-	ProviderName string `json:"providerName"`
+	// Metadata Metadata of a document. A kind inside a project names its project in annotations.
+	Metadata DocumentMetadata `json:"metadata"`
+	Spec     McpServerSpec    `json:"spec"`
+
+	// Status Observed state of a kind that reports nothing else. Server-populated and ignored on input.
+	Status *DocumentStatus `json:"status,omitempty"`
+}
+
+// McpServerDocumentApiVersion defines model for McpServerDocument.ApiVersion.
+type McpServerDocumentApiVersion string
+
+// McpServerDocumentKind Must match the route; never ignored.
+type McpServerDocumentKind string
+
+// McpServerSpec defines model for McpServerSpec.
+type McpServerSpec struct {
+	// Description Description of the MCP server
+	Description *string `json:"description,omitempty"`
+
+	// DisplayName Display name of the MCP server
+	DisplayName string `json:"displayName"`
+
+	// McpSpecVersions MCP specification versions the server supports, for example from the supportedVersions of /mcp-servers/fetch-server-info. Each value is a date (YYYY-MM-DD).
+	McpSpecVersions *[]string `json:"mcpSpecVersions,omitempty"`
+
+	// Prompts The server's prompts, as prompts/list returns them
+	Prompts *[]map[string]interface{} `json:"prompts,omitempty"`
+
+	// Resources The server's resources, as resources/list returns them
+	Resources *[]map[string]interface{} `json:"resources,omitempty"`
+
+	// ServerInfo The server's info, as it reported it
+	ServerInfo *map[string]interface{} `json:"serverInfo,omitempty"`
+
+	// Tools The server's tools, as tools/list returns them
+	Tools    *[]map[string]interface{} `json:"tools,omitempty"`
+	Upstream McpServerUpstream         `json:"upstream"`
+}
+
+// McpServerUpstream defines model for McpServerUpstream.
+type McpServerUpstream struct {
+	Auth *UpstreamAuth `json:"auth,omitempty"`
+
+	// Url The MCP server's endpoint URL
+	Url string `json:"url"`
 }
 
 // ModuleDisabledResponse defines model for ModuleDisabledResponse.
@@ -5045,9 +4892,6 @@ type UpdateAgentBasicInfoRequest struct {
 	// DisplayName Display name of the agent
 	DisplayName string `json:"displayName"`
 
-	// Extensions Settings for the modules that extend this resource, keyed by module name. Each module sees only its own block. A block for a module that is not active, or that does not extend this resource, is rejected with 400.
-	Extensions *Extensions `json:"extensions,omitempty"`
-
 	// Labels User-defined key/value labels. Keys are 1-63 characters of [a-zA-Z0-9._-] starting and ending alphanumeric (not enforceable here as an OpenAPI 3.0 property-name pattern — validated server-side); values follow the same rules but may be empty. At most 10 labels per resource.
 	Labels *Labels `json:"labels,omitempty"`
 }
@@ -5090,44 +4934,6 @@ type UpdateGroupRequest struct {
 
 	// Name Group name
 	Name *string `json:"name,omitempty"`
-}
-
-// UpdateLLMProviderRequest defines model for UpdateLLMProviderRequest.
-type UpdateLLMProviderRequest struct {
-	AccessControl *LLMAccessControl `json:"accessControl,omitempty"`
-
-	// Context Updated API context path
-	Context *string `json:"context,omitempty"`
-
-	// Description Updated description
-	Description *string               `json:"description,omitempty"`
-	Gateways    *[]openapi_types.UUID `json:"gateways,omitempty"`
-
-	// ModelProviders Updated model providers list
-	ModelProviders *[]LLMModelProvider `json:"modelProviders,omitempty"`
-
-	// Name Updated human-readable name
-	Name *string `json:"name,omitempty"`
-
-	// Openapi Updated OpenAPI specification
-	Openapi *string `json:"openapi,omitempty"`
-
-	// Policies Updated list of policies
-	Policies     *[]LLMPolicy           `json:"policies,omitempty"`
-	RateLimiting *LLMRateLimitingConfig `json:"rateLimiting,omitempty"`
-
-	// Resilience Route-level request/idle timeouts applied at the API level (no per-operation override for LLM providers, LLM proxies, or MCP proxies).
-	Resilience *Resilience `json:"resilience,omitempty"`
-
-	// Security Security configuration. Exactly one variant is active: apiKey or identity (both omitted / enabled=false means no security).
-	Security *SecurityConfig `json:"security,omitempty"`
-
-	// Template Updated template identifier
-	Template *string         `json:"template,omitempty"`
-	Upstream *UpstreamConfig `json:"upstream,omitempty"`
-
-	// Version Updated version
-	Version *string `json:"version,omitempty"`
 }
 
 // UpdateLLMProxyRequest defines model for UpdateLLMProxyRequest.
@@ -5191,7 +4997,7 @@ type UpstreamAuth struct {
 	// Type Authentication type
 	Type UpstreamAuthType `json:"type"`
 
-	// Value Authentication value/token
+	// Value Authentication value/token. Write-only, stored as a secret; a read returns ***REDACTED***.
 	Value *string `json:"value,omitempty"`
 }
 
@@ -5937,6 +5743,15 @@ type ListMCPProxiesParams struct {
 	Offset *int32 `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
+// ListMCPServersParams defines parameters for ListMCPServers.
+type ListMCPServersParams struct {
+	// Limit Maximum number of results to return
+	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Offset Number of results to skip
+	Offset *int32 `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
 // ListOrganizationsParams defines parameters for ListOrganizations.
 type ListOrganizationsParams struct {
 	// Limit Maximum number of results to return
@@ -6144,6 +5959,9 @@ type CreateLLMProviderTemplateJSONRequestBody = LlmProviderTemplateDocument
 // UpdateLLMProviderTemplateJSONRequestBody defines body for UpdateLLMProviderTemplate for application/json ContentType.
 type UpdateLLMProviderTemplateJSONRequestBody = LlmProviderTemplateDocument
 
+// UpdateLLMProviderTemplateGatewayConfigJSONRequestBody defines body for UpdateLLMProviderTemplateGatewayConfig for application/json ContentType.
+type UpdateLLMProviderTemplateGatewayConfigJSONRequestBody = LlmProviderTemplateGatewayConfig
+
 // CreateLLMProviderJSONRequestBody defines body for CreateLLMProvider for application/json ContentType.
 type CreateLLMProviderJSONRequestBody = LlmProviderDocument
 
@@ -6155,6 +5973,9 @@ type CreateLLMProviderAPIKeyJSONRequestBody = CreateLLMAPIKeyRequest
 
 // RotateLLMProviderAPIKeyJSONRequestBody defines body for RotateLLMProviderAPIKey for application/json ContentType.
 type RotateLLMProviderAPIKeyJSONRequestBody = RotateLLMAPIKeyRequest
+
+// UpdateLLMProviderGatewayConfigJSONRequestBody defines body for UpdateLLMProviderGatewayConfig for application/json ContentType.
+type UpdateLLMProviderGatewayConfigJSONRequestBody = LlmProviderGatewayConfig
 
 // CreateLLMProxyJSONRequestBody defines body for CreateLLMProxy for application/json ContentType.
 type CreateLLMProxyJSONRequestBody = LlmProxyDocument
@@ -6171,9 +5992,6 @@ type RotateLLMProxyAPIKeyJSONRequestBody = RotateLLMAPIKeyRequest
 // CreateMCPProxyJSONRequestBody defines body for CreateMCPProxy for application/json ContentType.
 type CreateMCPProxyJSONRequestBody = McpProxyDocument
 
-// FetchMCPProxyServerInfoJSONRequestBody defines body for FetchMCPProxyServerInfo for application/json ContentType.
-type FetchMCPProxyServerInfoJSONRequestBody = MCPServerInfoFetchRequest
-
 // UpdateMCPProxyJSONRequestBody defines body for UpdateMCPProxy for application/json ContentType.
 type UpdateMCPProxyJSONRequestBody = McpProxyDocument
 
@@ -6182,6 +6000,15 @@ type CreateMCPProxyScopeJSONRequestBody = McpProxyScopeDocument
 
 // UpdateMCPProxyScopeJSONRequestBody defines body for UpdateMCPProxyScope for application/json ContentType.
 type UpdateMCPProxyScopeJSONRequestBody = McpProxyScopeDocument
+
+// CreateMCPServerJSONRequestBody defines body for CreateMCPServer for application/json ContentType.
+type CreateMCPServerJSONRequestBody = McpServerDocument
+
+// FetchMCPServerInfoJSONRequestBody defines body for FetchMCPServerInfo for application/json ContentType.
+type FetchMCPServerInfoJSONRequestBody = FetchMCPServerInfoRequest
+
+// UpdateMCPServerJSONRequestBody defines body for UpdateMCPServer for application/json ContentType.
+type UpdateMCPServerJSONRequestBody = McpServerDocument
 
 // MintReadTokenJSONRequestBody defines body for MintReadToken for application/json ContentType.
 type MintReadTokenJSONRequestBody = ReadTokenRequest

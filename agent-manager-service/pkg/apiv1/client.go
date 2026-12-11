@@ -98,6 +98,8 @@ type APIClient struct {
 
 	MCPProxyScopesAPI *MCPProxyScopesAPIService
 
+	MCPServersAPI *MCPServersAPIService
+
 	ReadTokensAPI *ReadTokensAPIService
 
 	SetupAPI *SetupAPIService
@@ -146,6 +148,7 @@ func NewAPIClient(cfg *Configuration) *APIClient {
 	c.MCPAPIKeysAPI = (*MCPAPIKeysAPIService)(&c.common)
 	c.MCPProxiesAPI = (*MCPProxiesAPIService)(&c.common)
 	c.MCPProxyScopesAPI = (*MCPProxyScopesAPIService)(&c.common)
+	c.MCPServersAPI = (*MCPServersAPIService)(&c.common)
 	c.ReadTokensAPI = (*ReadTokensAPIService)(&c.common)
 	c.SetupAPI = (*SetupAPIService)(&c.common)
 	c.TelemetryAPI = (*TelemetryAPIService)(&c.common)

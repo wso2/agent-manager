@@ -23,7 +23,6 @@ import { Box, Button, Stack, Typography } from "@wso2/oxygen-ui";
 import { ChevronRight, Plus } from "@wso2/oxygen-ui-icons-react";
 import { useFeatureManagement } from "@agent-management-platform/feature-management";
 import { useConfirmIfUnsaved } from "@agent-management-platform/shared-component";
-import { useIsUIPageInstalled } from "@agent-management-platform/views";
 import { generatePath, Link } from "react-router-dom";
 import { absoluteRouteMap } from "@agent-management-platform/types";
 import { EntityCostChart, EntityCostTiles } from "./EntityCostPanel";
@@ -174,7 +173,8 @@ export function CostSummary({
 
 /**
  * An LLM provider's cost, a section of its Overview tab, headed as the tab's other
- * sections (Invoke URL & API Key).
+ * sections (Invoke URL & API Key). The plugin contributes it as a panel of that tab for
+ * users who can read cost.
  */
 export const LLMProviderCostSection: React.FC<{
   orgId: string;
@@ -184,11 +184,6 @@ export const LLMProviderCostSection: React.FC<{
   providerName?: string;
 }> = ({ orgId, providerId, providerName }) => {
   const base = generatePath(orgNav.costManagement.path, { orgId });
-  const canReadCost = useFeatureManagement().hasAccess("cost_read");
-  // This section is imported by the provider page, not turned on as a plugin: it follows the
-  // Cost page's own state, so it is not shown where that page is turned off for the console,
-  // nor to users who cannot read costs.
-  if (useIsUIPageInstalled("ai-gateway/ai-cost-management") !== true || !canReadCost) return null;
   return (
     <Box sx={{ width: "100%" }}>
       <CostSectionHeader

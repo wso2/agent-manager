@@ -1,0 +1,363 @@
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package repositories
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+
+	"github.com/wso2/agent-manager/agent-manager-service/coreext"
+	"github.com/wso2/agent-manager/agent-manager-service/models"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
+	"github.com/wso2/agent-manager/agent-manager-service/utils"
+)
+
+// mcpServerSecretOwner is the owner_kind of an MCP server's credential.
+const mcpServerSecretOwner = modkit.ResourceMCPServer
+
+// MCPServerInput is what a create or update stores of an MCP server. The auth Value is a new credential and a nil
+// Value keeps the one the server has; an auth block left out removes it. Tools, Prompts, Resources and ServerInfo
+// are stored as given, or not at all when nil.
+type MCPServerInput struct {
+	Handle       string
+	DisplayName  string
+	Description  string
+	Upstream     models.MCPServerUpstream
+	SpecVersions []string
+	Tools        json.RawMessage
+	Prompts      json.RawMessage
+	Resources    json.RawMessage
+	ServerInfo   json.RawMessage
+	CreatedBy    string
+}
+
+// MCPServerRepository stores an organization's MCP servers. Their credentials
+// are secrets the server owns; modules learn of every change through the
+// server events, raised in the change's transaction.
+//
+//go:generate moq -rm -fmt goimports -skip-ensure -pkg repomocks -out repomocks/mcp_server_repository_mock.go . MCPServerRepository:MCPServerRepositoryMock
+type MCPServerRepository interface {
+	// List lists the organization's MCP servers, oldest first.
+	List(ctx context.Context, ouID string) ([]*models.MCPServerResponse, error)
+	// Get is utils.ErrMCPServerNotFound when the organization has no server with the handle.
+	Get(ctx context.Context, ouID, handle string) (*models.MCPServerResponse, error)
+	// Create is utils.ErrMCPServerExists when the handle is taken.
+	Create(ctx context.Context, ouID string, in MCPServerInput) (*models.MCPServerResponse, error)
+	// Update replaces everything but the handle and the creator.
+	Update(ctx context.Context, ouID string, in MCPServerInput) (*models.MCPServerResponse, error)
+	// Delete runs the modules' delete hooks, which may refuse it, and deletes the server with its credential.
+	Delete(ctx context.Context, ouID, handle string) error
+}
+
+type mcpServerRepo struct {
+	db      *gorm.DB
+	secrets *SecretStore
+}
+
+// NewMCPServerRepo returns the MCP server repository on db, keeping credentials in secrets.
+func NewMCPServerRepo(db *gorm.DB, secrets *SecretStore) MCPServerRepository {
+	return &mcpServerRepo{db: db, secrets: secrets}
+}
+
+// rawJSON is a stored JSON column, nil when it holds nothing.
+func rawJSON(raw json.RawMessage) json.RawMessage {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil
+	}
+	return raw
+}
+
+// mcpServerResponse reads a stored MCP server.
+func mcpServerResponse(s *models.MCPServer) (*models.MCPServerResponse, error) {
+	out := &models.MCPServerResponse{
+		UUID: s.ID.String(), OrgID: s.OrgID.String(), Handle: s.Handle, DisplayName: s.DisplayName,
+		Description: deref(s.Description), Upstream: models.MCPServerUpstream{URL: s.URL},
+		Tools: rawJSON(s.Tools), Prompts: rawJSON(s.Prompts), Resources: rawJSON(s.Resources), ServerInfo: rawJSON(s.ServerInfo),
+		CreatedBy: deref(s.CreatedBy), CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt,
+	}
+	if s.AuthType != nil {
+		out.Upstream.Auth = &models.MCPServerAuth{Type: *s.AuthType, Header: deref(s.AuthHeader), SecretID: s.SecretID}
+	}
+	if raw := rawJSON(s.SpecVersions); raw != nil {
+		if err := json.Unmarshal(raw, &out.SpecVersions); err != nil {
+			return nil, fmt.Errorf("MCP server %q has unreadable spec versions: %w", s.Handle, err)
+		}
+	}
+	return out, nil
+}
+
+// MCPServerForModules is an MCP server as modkit describes it: its credential
+// by reference only.
+func MCPServerForModules(s *models.MCPServerResponse) modkit.MCPServer {
+	up := modkit.Upstream{URL: s.Upstream.URL}
+	if a := s.Upstream.Auth; a != nil {
+		up.AuthType, up.AuthHeader = a.Type, a.Header
+		if a.SecretID != nil {
+			up.Credential = modkit.CredentialRef{OrgID: s.OrgID, Kind: modkit.ResourceMCPServer, ID: s.UUID}
+		}
+	}
+	return modkit.MCPServer{
+		ID: s.UUID, Handle: s.Handle, DisplayName: s.DisplayName, Description: s.Description, Upstream: up,
+		SpecVersions: s.SpecVersions, Tools: s.Tools, Prompts: s.Prompts, Resources: s.Resources, UpdatedAt: s.UpdatedAt,
+	}
+}
+
+// mcpServerObject is an MCP server as module hooks and events see it.
+func mcpServerObject(s *models.MCPServerResponse) (map[string]any, error) {
+	raw, err := json.Marshal(MCPServerForModules(s))
+	if err != nil {
+		return nil, err
+	}
+	var out map[string]any
+	return out, json.Unmarshal(raw, &out)
+}
+
+func (r *mcpServerRepo) row(ctx context.Context, db *gorm.DB, orgID uuid.UUID, handle string) (*models.MCPServer, error) {
+	var s models.MCPServer
+	err := db.WithContext(ctx).Where("org_id = ? AND handle = ?", orgID, handle).First(&s).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, utils.ErrMCPServerNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &s, nil
+}
+
+func (r *mcpServerRepo) List(ctx context.Context, ouID string) ([]*models.MCPServerResponse, error) {
+	orgID, err := EnsureOrg(ctx, r.db, ouID)
+	if err != nil {
+		return nil, err
+	}
+	var rows []models.MCPServer
+	if err := r.db.WithContext(ctx).Where("org_id = ?", orgID).Order("created_at, id").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make([]*models.MCPServerResponse, 0, len(rows))
+	for i := range rows {
+		s, err := mcpServerResponse(&rows[i])
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, nil
+}
+
+func (r *mcpServerRepo) Get(ctx context.Context, ouID, handle string) (*models.MCPServerResponse, error) {
+	orgID, err := EnsureOrg(ctx, r.db, ouID)
+	if err != nil {
+		return nil, err
+	}
+	s, err := r.row(ctx, r.db, orgID, handle)
+	if err != nil {
+		return nil, err
+	}
+	return mcpServerResponse(s)
+}
+
+// fill sets the stored fields of s from in, sealing a new credential, owned by s, and releasing the one it drops.
+func (r *mcpServerRepo) fill(tx *gorm.DB, s *models.MCPServer, in MCPServerInput) error {
+	current := s.SecretID
+	keep := (*uuid.UUID)(nil)
+	s.AuthType, s.AuthHeader = nil, nil
+	if a := in.Upstream.Auth; a != nil {
+		s.AuthType, s.AuthHeader = &a.Type, optional(a.Header)
+		if a.Type != authTypeNone {
+			switch v := a.Value; {
+			case v == nil:
+				keep = current
+			case *v != "":
+				if r.secrets == nil {
+					return ErrNoSecretStore
+				}
+				secretID, err := r.secrets.Put(tx, s.OrgID.String(), mcpServerSecretOwner, s.ID, current, *v)
+				if err != nil {
+					return fmt.Errorf("failed to store the MCP server credential: %w", err)
+				}
+				keep = secretID
+			}
+		}
+	}
+	if current != nil && (keep == nil || *keep != *current) {
+		if err := ReleaseSecret(tx, current); err != nil {
+			return err
+		}
+	}
+	s.SecretID = keep
+	s.DisplayName, s.Description, s.URL = in.DisplayName, optional(in.Description), in.Upstream.URL
+	s.Tools, s.Prompts, s.Resources, s.ServerInfo = rawJSON(in.Tools), rawJSON(in.Prompts), rawJSON(in.Resources), rawJSON(in.ServerInfo)
+	s.SpecVersions = nil
+	if len(in.SpecVersions) > 0 {
+		raw, err := json.Marshal(in.SpecVersions)
+		if err != nil {
+			return err
+		}
+		s.SpecVersions = raw
+	}
+	return nil
+}
+
+func (r *mcpServerRepo) Create(ctx context.Context, ouID string, in MCPServerInput) (*models.MCPServerResponse, error) {
+	orgID, err := EnsureOrg(ctx, r.db, ouID)
+	if err != nil {
+		return nil, err
+	}
+	now := dbx.Now()
+	s := models.MCPServer{
+		ID: NewID(), OrgID: orgID, Handle: in.Handle, CreatedBy: optional(in.CreatedBy), CreatedAt: now, UpdatedAt: now,
+	}
+	var out *models.MCPServerResponse
+	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := r.fill(tx, &s, in); err != nil {
+			return err
+		}
+		inserted, err := dbx.InsertIfAbsent(tx, &s)
+		if err != nil {
+			return err
+		}
+		if !inserted {
+			return utils.ErrMCPServerExists
+		}
+		if out, err = mcpServerResponse(&s); err != nil {
+			return err
+		}
+		return r.emit(ctx, tx, modkit.EventMCPServerCreated, out)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (r *mcpServerRepo) Update(ctx context.Context, ouID string, in MCPServerInput) (*models.MCPServerResponse, error) {
+	orgID, err := EnsureOrg(ctx, r.db, ouID)
+	if err != nil {
+		return nil, err
+	}
+	var out *models.MCPServerResponse
+	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Locked first, so concurrent updates replace the credential one after the other.
+		err := dbx.LockRow(tx, models.MCPServer{}.TableName(), "updated_at", "org_id = ? AND handle = ?", orgID, in.Handle)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return utils.ErrMCPServerNotFound
+		}
+		if err != nil {
+			return err
+		}
+		s, err := r.row(ctx, tx, orgID, in.Handle)
+		if err != nil {
+			return err
+		}
+		if err := r.fill(tx, s, in); err != nil {
+			return err
+		}
+		s.UpdatedAt = dbx.Now()
+		if err := tx.Model(&models.MCPServer{}).Where("id = ?", s.ID).
+			Select("display_name", "description", "url", "auth_type", "auth_header", "secret_id", "spec_versions",
+				"tools", "prompts", "resources", "server_info", "updated_at").
+			Updates(s).Error; err != nil {
+			return err
+		}
+		if out, err = mcpServerResponse(s); err != nil {
+			return err
+		}
+		return r.emit(ctx, tx, modkit.EventMCPServerUpdated, out)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (r *mcpServerRepo) Delete(ctx context.Context, ouID, handle string) error {
+	orgID, err := EnsureOrg(ctx, r.db, ouID)
+	if err != nil {
+		return err
+	}
+	s, err := r.row(ctx, r.db, orgID, handle)
+	if err != nil {
+		return err
+	}
+	stored, err := mcpServerResponse(s)
+	if err != nil {
+		return err
+	}
+	object, err := mcpServerObject(stored)
+	if err != nil {
+		return err
+	}
+	op := coreext.Begin(ctx, modkit.ResourceMCPServer)
+	req := modkit.HookRequest{Action: modkit.ActionDelete, OrgID: stored.OrgID, ID: stored.UUID, Object: object}
+	// Modules may refuse the delete while they still use the server.
+	if err := op.Run(ctx, nil, modkit.Validate, req); err != nil {
+		return err
+	}
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// A module that cannot remove its rows of the server rolls the delete back.
+		if err := op.Run(ctx, tx, modkit.Finalize, req); err != nil {
+			return err
+		}
+		res := tx.Delete(&models.MCPServer{}, "id = ?", s.ID)
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return utils.ErrMCPServerNotFound
+		}
+		if err := ReleaseSecret(tx, s.SecretID); err != nil {
+			return err
+		}
+		return emit(ctx, op, tx, modkit.EventMCPServerDeleted, stored.OrgID, stored.Handle, object)
+	})
+}
+
+// emit raises an MCP server event in tx.
+func (r *mcpServerRepo) emit(ctx context.Context, tx *gorm.DB, eventType string, s *models.MCPServerResponse) error {
+	object, err := mcpServerObject(s)
+	if err != nil {
+		return err
+	}
+	return emit(ctx, coreext.Begin(ctx, modkit.ResourceMCPServer), tx, eventType, s.OrgID, s.Handle, object)
+}
+
+// mcpServerCredential reads the credential of an MCP server: utils.ErrMCPServerNotFound when the organization has
+// no such server, modkit.ErrNotFound when the server has no credential.
+func mcpServerCredential(ctx context.Context, db *gorm.DB, secrets *SecretStore, orgID, id uuid.UUID) (*models.MCPServer, string, error) {
+	var s models.MCPServer
+	err := db.WithContext(ctx).Where("org_id = ? AND id = ?", orgID, id).First(&s).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, "", utils.ErrMCPServerNotFound
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	if s.SecretID == nil {
+		return &s, "", modkit.ErrNotFound
+	}
+	if secrets == nil {
+		return &s, "", ErrNoSecretStore
+	}
+	value, err := secrets.Get(db.WithContext(ctx), s.SecretID)
+	return &s, value, err
+}

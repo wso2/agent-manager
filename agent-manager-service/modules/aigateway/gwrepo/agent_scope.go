@@ -18,6 +18,7 @@ package gwrepo
 
 import (
 	"context"
+	"errors"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -29,23 +30,44 @@ import (
 // newID is the id of a new row: a UUIDv7, so ids sort by creation time.
 func newID() uuid.UUID { return uuid.Must(uuid.NewV7()) }
 
-// agentCond matches the rows of the named agent.
-func agentCond(db *gorm.DB, ouID, projectName, agentName string) (string, []any) {
-	return "org_id = ? AND agent_id IN (?)", []any{ouID, gwmodels.AgentIDQuery(db, ouID, projectName, agentName)}
+// agentCond matches the rows of the named agent, none when it does not exist. db carries the request's context.
+func agentCond(db *gorm.DB, ouID, projectName, agentName string) (string, []any, error) {
+	id, err := gwmodels.AgentIDByNames(db, ouID, projectName, agentName)
+	if err != nil && !errors.Is(err, gwmodels.ErrAgentRefNotFound) {
+		return "", nil, err
+	}
+	return "org_id = ? AND agent_id = ?", []any{ouID, id}, nil
 }
 
-// agentEnvCond matches the named agent's rows in the named environment.
-func agentEnvCond(db *gorm.DB, ouID, projectName, agentName, environmentName string) (string, []any) {
-	cond, args := agentCond(db, ouID, projectName, agentName)
-	return cond + " AND environment_id IN (?)", append(args, gwmodels.EnvironmentIDQuery(db, ouID, environmentName))
+// agentEnvCond matches the named agent's rows in the named environment, none when either does not exist.
+func agentEnvCond(db *gorm.DB, ouID, projectName, agentName, environmentName string) (string, []any, error) {
+	cond, args, err := agentCond(db, ouID, projectName, agentName)
+	if err != nil {
+		return "", nil, err
+	}
+	envID, err := environmentID(db, ouID, environmentName)
+	if err != nil {
+		return "", nil, err
+	}
+	return cond + " AND environment_id = ?", append(args, envID), nil
 }
 
-// lockAgent locks the named agent's row for the rest of tx through the core, serialising work on that agent.
-func lockAgent(ctx context.Context, core modkit.CoreAPI, tx *gorm.DB, ouID, projectName, agentName string) error {
+// environmentID is the id of the named environment, uuid.Nil (matching no row) when it does not exist.
+func environmentID(db *gorm.DB, ouID, environmentName string) (uuid.UUID, error) {
+	id, err := gwmodels.EnvironmentIDByName(db, ouID, environmentName)
+	if err != nil && !errors.Is(err, gwmodels.ErrEnvironmentRefNotFound) {
+		return uuid.Nil, err
+	}
+	return id, nil
+}
+
+// lockAgent locks the named agent's row for the rest of tx through the core, serialising work on that agent, and
+// returns the agent's id.
+func lockAgent(ctx context.Context, core modkit.CoreAPI, tx *gorm.DB, ouID, projectName, agentName string) (string, error) {
 	agent, err := core.GetAgentByName(ctx, ouID, projectName, agentName)
 	if err != nil {
-		return err
+		return "", err
 	}
 	_, err = core.LockAgent(ctx, tx, ouID, agent.ID)
-	return err
+	return agent.ID, err
 }

@@ -322,6 +322,48 @@ func (unimplementedCore) LockAgent(context.Context, *gorm.DB, string, string) (m
 	return modkit.Agent{}, modkit.ErrNotImplemented
 }
 
+func (unimplementedCore) GetLLMProviderTemplate(context.Context, string, string) (modkit.LLMProviderTemplate, error) {
+	return modkit.LLMProviderTemplate{}, modkit.ErrNotImplemented
+}
+
+func (unimplementedCore) ListLLMProviderTemplates(context.Context, string) ([]modkit.LLMProviderTemplate, error) {
+	return nil, modkit.ErrNotImplemented
+}
+
+func (unimplementedCore) GetLLMProvider(context.Context, string, string) (modkit.LLMProvider, error) {
+	return modkit.LLMProvider{}, modkit.ErrNotImplemented
+}
+
+func (unimplementedCore) GetLLMProviderByID(context.Context, string, string) (modkit.LLMProvider, error) {
+	return modkit.LLMProvider{}, modkit.ErrNotImplemented
+}
+
+func (unimplementedCore) ListLLMProviders(context.Context, string) ([]modkit.LLMProvider, error) {
+	return nil, modkit.ErrNotImplemented
+}
+
+func (unimplementedCore) GetMCPServer(context.Context, string, string) (modkit.MCPServer, error) {
+	return modkit.MCPServer{}, modkit.ErrNotImplemented
+}
+
+func (unimplementedCore) GetMCPServerByID(context.Context, string, string) (modkit.MCPServer, error) {
+	return modkit.MCPServer{}, modkit.ErrNotImplemented
+}
+
+func (unimplementedCore) ListMCPServers(context.Context, string) ([]modkit.MCPServer, error) {
+	return nil, modkit.ErrNotImplemented
+}
+
+func (unimplementedCore) ReadCredential(context.Context, modkit.CredentialRef) (string, error) {
+	return "", modkit.ErrNotImplemented
+}
+
 func (unimplementedCore) EnsureOrg(context.Context, string) (modkit.Org, error) {
 	return modkit.Org{}, modkit.ErrNotImplemented
+}
+
+func (unimplementedCore) DefaultOrgID(context.Context) string { return "" }
+
+func (unimplementedCore) IdentityProvider(context.Context) modkit.IdentityProvider {
+	return modkit.IdentityProvider{}
 }

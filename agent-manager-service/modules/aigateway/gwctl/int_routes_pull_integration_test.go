@@ -72,10 +72,9 @@ func TestINTRoutesPullServesTheGatewaysDeployedArtifact(t *testing.T) {
 func TestINTRoutesPullServesADeployedLLMProviderAndProxy(t *testing.T) {
 	a := newINTAPI(t)
 	providerHandle := unique("provider")
-	provider := a.intArtifact(gwmodels.KindLLMProvider, providerHandle)
-	require.NoError(t, a.db.Create(&gwmodels.LLMProvider{
-		UUID: provider, OrgID: a.org, TemplateHandle: "openai", Status: "CREATED",
-	}).Error)
+	expect(t, a.do(http.MethodPost, "/llm-providers", coreProviderDoc(providerHandle, "https://llm.example.com")), http.StatusCreated)
+	expect(t, a.do(http.MethodPut, llmProviderGatewayConfigPath(providerHandle), map[string]any{}), http.StatusOK)
+	provider := uuid.MustParse(*seedUID(t, a, providerHandle))
 	owner := a.agent("intproj", unique("owner"))
 	var projectID string
 	require.NoError(t, a.db.Raw(`SELECT project_id FROM agents WHERE id = ?`, owner).Scan(&projectID).Error)
@@ -94,13 +93,14 @@ func TestINTRoutesPullServesADeployedLLMProviderAndProxy(t *testing.T) {
 	require.Contains(t, rec.Body.String(), "No active deployment found for this LLM proxy")
 
 	a.intDeploy(a.gateway.UUID, provider, gwmodels.KindLLMProvider, providerHandle,
-		"kind: LlmProvider\nmetadata:\n  name: "+providerHandle+"\nspec:\n  upstream:\n    url: https://llm.example.com\n")
+		"kind: LlmProvider\nmetadata:\n  name: "+providerHandle+"\nspec:\n  context: /p\n")
 	a.intDeploy(a.gateway.UUID, proxy, gwmodels.KindLLMProxy, proxyHandle,
 		"kind: LlmProxy\nmetadata:\n  name: "+proxyHandle+"\nspec:\n  provider:\n    id: "+providerHandle+"\n")
 
 	content := intZipEntry(t, a.call(http.MethodGet, "/llm-providers/"+provider.String(), nil),
 		"llm-provider-"+provider.String()+".yaml")
 	require.Contains(t, content, "name: "+providerHandle)
+	require.Contains(t, content, "url: https://llm.example.com", "the pull adds the core's upstream")
 	content = intZipEntry(t, a.call(http.MethodGet, "/llm-proxies/"+proxyHandle, nil),
 		"llm-proxy-"+proxyHandle+".yaml")
 	require.Contains(t, content, "name: "+proxyHandle)

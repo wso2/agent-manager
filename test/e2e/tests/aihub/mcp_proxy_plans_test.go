@@ -16,8 +16,8 @@
 
 // Validates that an MCP proxy offers subscription plans: it refuses a plan that doesn't exist, offers an
 // existing one, which counts the offer without locking the plan, and refuses to offer a deprecated plan, while
-// a proxy that already offers it keeps it. The proxies are deployed to the default environment, so the stack
-// needs its AI gateway.
+// a proxy that already offers it keeps it. The proxies front one core MCP server and are deployed to the default
+// environment, so the stack needs its AI gateway.
 
 package aihub
 
@@ -37,16 +37,14 @@ import (
 )
 
 var _ = Describe("Subscription Plans offered by an MCP proxy", Label("ai-hub", "subscription-plans", "mcp-proxy"), Ordered, func() {
-	var planID, proxyID, otherProxyID, envUUID, gatewayHandle string
+	var planID, serverID, proxyID, otherProxyID, envUUID, gatewayHandle string
 
 	proxySpec := func(id string, plans ...string) framework.MCPProxySpec {
 		ctxPath := "/" + id
-		upstream := framework.TestMCPServerURL
 		return framework.MCPProxySpec{
-			DisplayName: "E2E Plans Proxy " + id[len(id)-8:], Version: "v1.0", Context: &ctxPath,
+			DisplayName: "E2E Plans Proxy " + id[len(id)-8:], Version: "v1.0", Context: &ctxPath, McpServer: serverID,
 			Endpoints: []framework.MCPProxyEndpoint{{
 				ID:       "primary",
-				Upstream: framework.UpstreamConfig{Main: &framework.UpstreamEndpoint{URL: &upstream}},
 				Gateways: []string{gatewayHandle},
 			}},
 			SubscriptionPlans: plans,
@@ -67,6 +65,11 @@ var _ = Describe("Subscription Plans offered by an MCP proxy", Label("ai-hub", "
 		planID = "e2e-test-offered-plan-" + suffix
 		proxyID = "e2e-test-plans-proxy-" + suffix
 		otherProxyID = "e2e-test-plans-proxy-b-" + suffix
+		serverID = framework.E2EMCPServerPrefix + "plans-" + suffix
+		mcpproxyop.CreateMCPServer(Default, Client, serverID, framework.MCPServerSpec{
+			DisplayName: "E2E Plans Server " + suffix,
+			Upstream:    framework.MCPServerUpstream{URL: framework.TestMCPServerURL},
+		})
 		aihubop.CreatePlan(Default, Client, framework.SubscriptionPlanRequest{ID: planID, DisplayName: "E2E Offered " + suffix})
 	})
 
@@ -76,6 +79,7 @@ var _ = Describe("Subscription Plans offered by an MCP proxy", Label("ai-hub", "
 				mcpproxyop.DeleteMCPProxyBestEffort(context.Background(), Client, id)
 			}
 		}
+		mcpproxyop.DeleteMCPServerBestEffort(context.Background(), Client, serverID)
 		if planID != "" {
 			aihubop.DeprecatePlanBestEffort(Client, planID)
 		}

@@ -102,33 +102,33 @@ beforeEach(() => {
 });
 
 describe("MCPProxiesOrganization list", () => {
-  it("lists MCP servers with their versions and a register action", () => {
+  it("lists MCP proxies with their versions and an add action", () => {
     renderAt("/org/acme/mcp-proxies");
 
-    expect(screen.getByText("MCP Servers")).toBeInTheDocument();
+    expect(screen.getByText("MCP Proxies")).toBeInTheDocument();
     expect(screen.getByText("GitHub MCP")).toBeInTheDocument();
     expect(screen.getByText("Jira MCP")).toBeInTheDocument();
     expect(screen.getByText("2.1.0")).toBeInTheDocument();
     expect(
-      screen.getByRole("link", { name: "Register MCP server" }),
+      screen.getByRole("link", { name: "Add MCP proxy" }),
     ).toHaveAttribute("href", "/org/acme/mcp-proxies/add");
   });
 
   it("filters the list by the search term", () => {
     renderAt("/org/acme/mcp-proxies");
 
-    fireEvent.change(screen.getByPlaceholderText("Search MCP servers"), {
+    fireEvent.change(screen.getByPlaceholderText("Search MCP proxies"), {
       target: { value: "repository" },
     });
 
     expect(screen.getByText("GitHub MCP")).toBeInTheDocument();
     expect(screen.queryByText("Jira MCP")).not.toBeInTheDocument();
 
-    fireEvent.change(screen.getByPlaceholderText("Search MCP servers"), {
+    fireEvent.change(screen.getByPlaceholderText("Search MCP proxies"), {
       target: { value: "nothing-matches" },
     });
     expect(
-      screen.getByText("No MCP servers match your search"),
+      screen.getByText("No MCP proxies match your search"),
     ).toBeInTheDocument();
   });
 
@@ -151,7 +151,7 @@ describe("MCPProxiesOrganization list", () => {
 
     expect(hoisted.addConfirmation).toHaveBeenCalledTimes(1);
     const confirmation = hoisted.addConfirmation.mock.calls[0][0];
-    expect(confirmation.title).toBe("Delete MCP Server");
+    expect(confirmation.title).toBe("Delete MCP Proxy");
     expect(confirmation.description).toContain("GitHub MCP");
     expect(hoisted.deleteProxy).not.toHaveBeenCalled();
 
@@ -170,10 +170,10 @@ describe("MCPProxiesOrganization list", () => {
     hoisted.list = { data: { list: [] }, isLoading: false, error: null };
     renderAt("/org/acme/mcp-proxies");
 
-    expect(screen.getByText("No MCP Servers Yet")).toBeInTheDocument();
+    expect(screen.getByText("No MCP Proxies Yet")).toBeInTheDocument();
     // Only the empty-state CTA, not the header action.
     expect(
-      screen.getAllByRole("link", { name: "Register MCP server" }),
+      screen.getAllByRole("link", { name: "Add MCP proxy" }),
     ).toHaveLength(1);
   });
 
@@ -195,7 +195,7 @@ describe("MCPProxiesOrganization list", () => {
 
     expect(screen.getByText("GitHub MCP")).toBeInTheDocument();
     expect(
-      screen.queryByRole("link", { name: "Register MCP server" }),
+      screen.queryByRole("link", { name: "Add MCP proxy" }),
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Delete", hidden: true }),
@@ -207,7 +207,7 @@ describe("MCPProxiesOrganization routes", () => {
   it("renders the register page and returns to the list on cancel", () => {
     renderAt("/org/acme/mcp-proxies/add");
 
-    expect(screen.getByText("Register MCP Server")).toBeInTheDocument();
+    expect(screen.getByText("Add MCP Proxy")).toBeInTheDocument();
     fireEvent.click(screen.getByText("add form cancel"));
 
     expect(screen.getByTestId("location")).toHaveTextContent(
@@ -218,7 +218,7 @@ describe("MCPProxiesOrganization routes", () => {
   it("redirects the register page to the list without write access", () => {
     hoisted.canWrite = false;
     renderAt("/org/acme/mcp-proxies/add");
-    expect(screen.queryByText("Register MCP Server")).not.toBeInTheDocument();
+    expect(screen.queryByText("Add MCP Proxy")).not.toBeInTheDocument();
     expect(screen.getByTestId("location")).toHaveTextContent(
       /^\/org\/acme\/mcp-proxies$/,
     );

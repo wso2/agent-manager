@@ -78,11 +78,23 @@ func credHost(t *testing.T, on ...string) *modhost.Host {
 }
 
 func TestCredentialRefusedForOffModule(t *testing.T) {
+	t.Setenv("AMP_MODULES", "")
 	h := credHost(t)
 	ctx := audit.WithRecorder(context.Background(), audit.NewNoopRecorder())
 	_, err := h.IssueCredential(ctx, "t-cred", "svc", "svc")
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), `module "t-cred" is off in amp.yaml`)
+	assert.Contains(t, err.Error(), `module "t-cred" is off in amp.yaml (list it under modules: and restart)`)
+}
+
+// Under Compose, AMP_MODULES decides which modules are on, so the refusal
+// names it rather than amp.yaml.
+func TestCredentialRefusalNamesAMPModules(t *testing.T) {
+	t.Setenv("AMP_MODULES", "ai-gateway")
+	h := credHost(t)
+	ctx := audit.WithRecorder(context.Background(), audit.NewNoopRecorder())
+	_, err := h.IssueCredential(ctx, "t-cred", "svc", "svc")
+	require.Error(t, err)
+	assert.Equal(t, `module "t-cred" is off (AMP_MODULES=ai-gateway) (add it to AMP_MODULES and restart)`, err.Error())
 }
 
 // TestKeptCredentialIsOnlyOneTheDatabaseHolds: an --out file is kept only

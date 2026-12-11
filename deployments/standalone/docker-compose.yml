@@ -1,6 +1,6 @@
 # AMP Lite without Kubernetes: `docker compose up` from this directory.
 # Agent Manager's settings are in amp.yaml; .env is optional and only changes
-# images, host ports and ThunderID's network name. Secrets are generated on
+# images, host ports and ThunderID's own settings. Secrets are generated on
 # first start and kept in the amp-secrets volume; the one other containers
 # read (the admin password) is copied to amp-shared-secrets, the only secrets
 # volume those containers mount. Each service publishes its
@@ -10,26 +10,31 @@
 # Clients such as curl pin *.localhost to loopback, so service-to-service URLs
 # never use it.
 #
-# Startup order: amp-init generates the secrets and writes the ThunderID and
-# gateway configuration, thunder-setup applies ThunderID's bootstrap, amp-api
-# registers the default gateway, and the gateway connects and receives its
-# APIs from amp-api.
+# Startup order: amp-init generates the secrets and writes Agent Manager's
+# ThunderID bootstrap resources and the gateway's registration token,
+# thunder-setup applies them with ThunderID's own, amp-api registers the
+# default gateway, gateway-config writes the gateway's configuration with that
+# token, and the gateway connects and receives its APIs from amp-api.
 
 name: amp-lite
 
+# ThunderID's own settings; thunder/entrypoint.sh renders its configuration
+# from them. amp-api (amp.yaml's thunder.base_url) and gateway-config are
+# given the same public URL.
 x-thunder: &thunder
   image: ${THUNDER_IMAGE:-ghcr.io/thunder-id/thunderid:1.0.2}
   environment: &thunder-env
     THUNDER_PORT: ${THUNDER_PORT:-8080}
+    THUNDER_PUBLIC_URL: ${THUNDER_PUBLIC_URL:-http://${THUNDER_HOST:-thunder.amp.localhost}:${THUNDER_PORT:-8080}}
   entrypoint: ["/bin/sh", "/amp/thunder/entrypoint.sh"]
   networks: [amp]
 
 services:
   # --- Generated configuration --------------------------------------------------
-  # Generates the secrets nothing sets, and writes ThunderID's configuration
-  # and bootstrap resources and the AI Gateway's config.toml, keys and
-  # registration token, from amp.yaml. Reruns regenerate the configuration and
-  # keep generated secrets, keys and tokens.
+  # Generates the secrets nothing sets, and writes Agent Manager's ThunderID
+  # bootstrap resources (its clients, users, roles and resource servers) and
+  # the AI Gateway's registration token, from amp.yaml. Reruns regenerate the
+  # configuration and keep generated secrets and tokens.
   # The same image and binary as amp-api, run as `amp init`.
   amp-init:
     image: ${AMP_API_IMAGE:-amp-api:lite}
@@ -44,18 +49,10 @@ services:
       # The admin password, for the containers that read it.
       AMP_SHARED_SECRETS_DIR: /out/shared-secrets
       # What only Compose knows: ports and service names.
-      THUNDER_PORT: ${THUNDER_PORT:-8080}
       # The console amp-api serves (server.public_url) may always sign in; the
       # dev console (`make console`, Vite on CONSOLE_PORT) may too.
       CONSOLE_REDIRECT_URIS: http://localhost:${CONSOLE_PORT:-3000}/login
-      THUNDER_CORS_ORIGINS: http://localhost:${CONSOLE_PORT:-3000}
-      MODULE_AI_GATEWAY_CONTROLPLANE_HOST: amp-api:9243
-      MODULE_AI_GATEWAY_AMP_JWKS_URL: http://amp-api:8080/auth/external/jwks.json
-      MODULE_AI_GATEWAY_THUNDER_ISSUER: http://${THUNDER_HOST:-thunder.amp.localhost}:${THUNDER_PORT:-8080}
-      MODULE_AI_GATEWAY_THUNDER_JWKS_URL: http://thunder:${THUNDER_PORT:-8080}/oauth2/jwks
-      MODULE_AI_GATEWAY_HOST: ${GATEWAY_HOST:-default-default.gateway.localhost}
-      MODULE_AI_GATEWAY_FILE_OWNER: "10001:10001"
-      THUNDER_FILE_OWNER: "10001:10001"
+      # amp-api's user, which reads the registration token.
       AMP_FILE_OWNER: "1000:1000"
     volumes:
       - ./amp.yaml:/etc/amp/amp.yaml:ro
@@ -69,10 +66,15 @@ services:
   # --- Identity ---------------------------------------------------------------
   thunder-setup:
     <<: *thunder
+    # Reads amp-init's bootstrap resources, which only root may, then runs
+    # ThunderID's setup as ThunderID's user.
+    user: "0:0"
     command: ["--setup"]
     environment:
       <<: *thunder-env
-      ADMIN_USERNAME: admin
+      # The console amp-api serves (server.public_url) and the dev console.
+      THUNDER_CORS_ORIGINS: ${THUNDER_CORS_ORIGINS:-http://localhost:${AMP_API_PORT:-9000},http://localhost:${CONSOLE_PORT:-3000}}
+      THUNDER_ADMIN_USERNAME: admin
       # Agent Manager's admin password, not one of ThunderID's own: the same
       # account signs in whichever mode is configured.
       ADMIN_PASSWORD_FILE: /amp/secrets/admin-password
@@ -93,7 +95,6 @@ services:
       - "${THUNDER_PORT:-8080}:${THUNDER_PORT:-8080}"
     volumes:
       - ./thunder:/amp/thunder:ro
-      - thunder-config:/amp/thunder-config:ro
       - thunder-db:/opt/thunderid/database
       - thunder-certs:/opt/thunderid/config/certs:ro
       - thunder-secrets:/opt/thunderid/config/secrets:ro
@@ -110,47 +111,28 @@ services:
     restart: unless-stopped
 
   # --- Agent Manager ------------------------------------------------------------
-  # The API, and the console on the same port. Its settings are in amp.yaml;
-  # what remains here is what only Compose knows.
+  # The API, and the console on the same port. Its settings are in amp.yaml.
   amp-api:
     image: ${AMP_API_IMAGE:-amp-api:lite}
     command: ["serve"]
     ports:
       - "${AMP_API_PORT:-9000}:8080"
+      # The internal server: internal.server_port in amp.yaml.
       - "${AMP_INTERNAL_PORT:-9243}:9243"
     environment:
       AMP_CONFIG: /etc/amp/amp.yaml
       AMP_DATA_DIR: /var/lib/agent-manager
-      # The modules that are on, replacing amp.yaml's list when set ("none" for
-      # none); make up-observability sets it. Read once at boot.
-      AMP_MODULES: ${AMP_MODULES:-}
-      DB_SSL_MODE: disable
-      # The console is same-origin; this lets the dev console (Vite) call in.
-      CORS_ALLOWED_ORIGIN: http://localhost:${CONSOLE_PORT:-3000}
-      # ThunderID is dialled by its service name; its public URL (amp.yaml)
-      # stays the token issuer.
-      THUNDER_RESOLVE_TO_HOST: thunder:${THUNDER_PORT:-8080}
-      FILE_AUTH_USERS_PATH: /amp/fileauth/users.yaml
-      # Lite answers 501 for internal agents, the only writers of agent
-      # credentials, so no secret manager provider is wired here.
-      SECRET_MANAGER_PROVIDER: unsupported
-      MODULE_AI_GATEWAY_A2A_CARD_FETCH_DIAL_ADDR: gateway-runtime:19080
-      # The bundled gateway, registered at startup with the token amp-init wrote.
-      MODULE_AI_GATEWAY_DEFAULT_GATEWAY_NAME: default
-      MODULE_AI_GATEWAY_DEFAULT_GATEWAY_VHOST: http://${GATEWAY_HOST:-default-default.gateway.localhost}:${GATEWAY_PORT:-19080}
-      MODULE_AI_GATEWAY_DEFAULT_GATEWAY_TOKEN_FILE: /amp/gw/registration-token
-      # The platform identity provider amp-init wrote into the gateway's config.toml,
-      # recorded for the default gateway so agent OAuth accepts its issuer.
-      MODULE_AI_GATEWAY_THUNDER_ISSUER: http://${THUNDER_HOST:-thunder.amp.localhost}:${THUNDER_PORT:-8080}
-      MODULE_AI_GATEWAY_THUNDER_JWKS_URL: http://thunder:${THUNDER_PORT:-8080}/oauth2/jwks
-      # The console's settings (CONSOLE_<NAME> fills $NAME in its config.js).
-      # The API base URL, ThunderID URL, sign-in redirects, AUTH_MODE and the
-      # sign-in scopes default from amp.yaml.
-      CONSOLE_GATEWAY_CONTROL_PLANE_URL: https://localhost:${AMP_INTERNAL_PORT:-9243}
-      CONSOLE_GATEWAY_VERSION: v2026.09.24
-      CONSOLE_FEATURE_FLAG_ENABLE_PROFILE_MANAGEMENT: "true"
-      CONSOLE_FEATURE_FLAG_ENABLE_USER_MANAGEMENT: "true"
-      CONSOLE_FEATURE_FLAG_ENABLE_SELF_HOSTED_GATEWAYS: "true"
+      # The modules that are on, replacing amp.yaml's list ("none" for none):
+      # the AI Gateway, unless .env or the environment says otherwise
+      # (docker-compose.observability.yml adds observability). Read once at
+      # boot.
+      AMP_MODULES: ${AMP_MODULES:-ai-gateway}
+      # What amp.yaml reads of .env (${env:STACK_...}).
+      STACK_THUNDER_PUBLIC_URL: ${THUNDER_PUBLIC_URL:-http://${THUNDER_HOST:-thunder.amp.localhost}:${THUNDER_PORT:-8080}}
+      STACK_THUNDER_DIAL: thunder:${THUNDER_PORT:-8080}
+      STACK_CONSOLE_ORIGIN: http://localhost:${CONSOLE_PORT:-3000}
+      STACK_GATEWAY_VHOST: http://${GATEWAY_HOST:-default-default.gateway.localhost}:${GATEWAY_PORT:-19080}
+      STACK_GATEWAY_CONTROL_PLANE_URL: https://localhost:${AMP_INTERNAL_PORT:-9243}
     volumes:
       - ./amp.yaml:/etc/amp/amp.yaml:ro
       - amp-data:/var/lib/agent-manager
@@ -169,9 +151,40 @@ services:
     restart: unless-stopped
 
   # --- AI Gateway -----------------------------------------------------------------
-  # Uses config.toml from amp-init and connects to amp-api with the registration
-  # token amp-api registered at startup; amp-api pushes its APIs over that
-  # connection.
+  # Writes the gateway's own files into the gateway-config volume (gateway/
+  # render.sh): its admin password, encryption key and listener certificate,
+  # generated on the first run and kept, and config.toml, rendered from
+  # gateway/config.toml.tmpl with the registration token amp-init wrote and the
+  # settings below. Runs the controller's image, which has the tools it needs.
+  gateway-config:
+    image: ${GATEWAY_CONTROLLER_IMAGE:-ghcr.io/wso2/api-platform/gateway-controller:2026.09.24}
+    # Reads amp-init's registration token, which only root and amp-api may, and
+    # gives each file to the gateway's user.
+    user: "0:0"
+    entrypoint: ["/bin/sh", "/amp/gateway/render.sh"]
+    environment:
+      # amp-api's internal server (internal.server_port in amp.yaml) and its
+      # API's key set, on the API's port in the container (8080): change them
+      # with amp.yaml.
+      GATEWAY_CONTROLPLANE_HOST: amp-api:9243
+      GATEWAY_AMP_JWKS_URL: http://amp-api:8080/auth/external/jwks.json
+      GATEWAY_HOST: ${GATEWAY_HOST:-default-default.gateway.localhost}
+      # The platform ThunderID, trusted for agent identities as
+      # ThunderKeyManager: its public URL, the token issuer, as thunder has it.
+      GATEWAY_THUNDER_ISSUER: ${THUNDER_PUBLIC_URL:-http://${THUNDER_HOST:-thunder.amp.localhost}:${THUNDER_PORT:-8080}}
+      GATEWAY_THUNDER_JWKS_URL: http://thunder:${THUNDER_PORT:-8080}/oauth2/jwks
+      GATEWAY_FILE_OWNER: "10001:10001"
+    volumes:
+      - ./gateway:/amp/gateway:ro
+      - gateway-config:/amp/gw
+    depends_on:
+      amp-init:
+        condition: service_completed_successfully
+    networks: [amp]
+
+  # Uses config.toml from gateway-config and connects to amp-api with the
+  # registration token amp-api registered at startup; amp-api pushes its APIs
+  # over that connection.
   gateway-controller:
     image: ${GATEWAY_CONTROLLER_IMAGE:-ghcr.io/wso2/api-platform/gateway-controller:2026.09.24}
     command: ["-config", "/amp/gw/config.toml"]
@@ -183,6 +196,8 @@ services:
       # The model prices the controller posts to Agent Manager's price catalog after it connects.
       - ./gateway/model_prices.json:/etc/policy-engine/llm-pricing/model_prices.json:ro
     depends_on:
+      gateway-config:
+        condition: service_completed_successfully
       amp-api:
         condition: service_healthy
     healthcheck:

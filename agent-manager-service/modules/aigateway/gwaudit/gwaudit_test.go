@@ -17,6 +17,7 @@
 package gwaudit
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
@@ -76,6 +77,19 @@ func TestActionsAreTheModules(t *testing.T) {
 		seen[a.Name] = true
 		if got := audit.Action(gwperm.Namespace + ":" + a.Name).Verb(); got == "" || got == a.Name {
 			t.Errorf("%s has no verb of its own (%q)", a.Name, got)
+		}
+	}
+}
+
+// TestNoActionOnACoreResource keeps the gateway's audit actions off the
+// resources the core owns and the gateway only has parts of: a record named
+// ai_gateway:llm_provider:update would read as a change of the core's provider.
+func TestNoActionOnACoreResource(t *testing.T) {
+	for _, a := range Actions {
+		resource, _, _ := strings.Cut(a.Name, ":")
+		switch resource {
+		case "llm_provider", "llm_provider_template", "mcp_server":
+			t.Errorf("%s names the core resource %s; use the gateway's own resource", a.Name, resource)
 		}
 	}
 }

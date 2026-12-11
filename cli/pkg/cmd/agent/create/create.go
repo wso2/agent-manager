@@ -72,10 +72,6 @@ type CreateOptions struct {
 	BasePath    string
 	OpenAPISpec string
 
-	LLMProvider  string
-	LLMURLEnv    string
-	LLMAPIKeyEnv string
-
 	CardURL   string
 	CardProxy bool
 }
@@ -165,9 +161,6 @@ func NewCreateCmd(f *cmdutil.Factory) *cobra.Command {
 	cmd.Flags().IntVar(&opts.Port, "port", 8000, "Service port (1..65535) (custom-api and a2a-agent only; chat-api uses a fixed port)")
 	cmd.Flags().StringVar(&opts.BasePath, "base-path", "", "Base path for the service")
 	cmd.Flags().StringVar(&opts.OpenAPISpec, "openapi-spec", "", "Path to OpenAPI schema within the repo")
-	cmd.Flags().StringVar(&opts.LLMProvider, "llm-provider", "", "Handle of a configured LLM provider to attach (internal only)")
-	cmd.Flags().StringVar(&opts.LLMURLEnv, "llm-url-env", "", "Env var name for the provider URL (default: auto-generated)")
-	cmd.Flags().StringVar(&opts.LLMAPIKeyEnv, "llm-api-key-env", "", "Env var name for the provider API key (default: auto-generated)")
 	cmd.Flags().StringVar(&opts.CardURL, "card-url", "", "Agent card URL to register for the entry environment (external only)")
 	cmd.Flags().BoolVar(&opts.CardProxy, "proxy", false, "Route the entry environment through its gateway (requires --card-url)")
 

@@ -47,9 +47,9 @@ If the answers are no, it belongs in a module. If a module needs something from 
 
 ## Add a module, step by step
 
-The sections below are the reference; this is the path through them. `tests/modules/testmod` exercises routes, hooks, events, capabilities, workloads, workers, MCP tools, secrets and core lookups; `modules/aigateway` is a large real one and shows the audit, webhook-data, org-override, `Track`, `UI`, `DeleteHooks` and `InitComponent` surfaces. What the contract adds to the proof of concept, and where it differs, is listed in [Beyond the proof of concept](#beyond-the-proof-of-concept).
+The sections below are the reference; this is the path through them. `tests/modules/testmod` exercises routes, hooks, events, capabilities, workloads, workers, MCP tools, secrets and core lookups; `modules/aigateway` is a large real one and shows the audit, webhook-data, org-override, `Track`, `DeleteHooks` and `InitComponent` surfaces. What the contract adds to the proof of concept, and where it differs, is listed in [Beyond the proof of concept](#beyond-the-proof-of-concept).
 
-1. **Decide it is a module** ([Core or module?](#core-or-module)), then create `modules/<name without dashes>/` (the directory `make spec MODULE=<name>` expects) with a Go file holding the module type and `init() { modkit.Register(module{}) }` ([Layout](#layout)). testmod leaves out the `init()`; a real module needs it.
+1. **Decide it is a module** ([Core or module?](#core-or-module)), then create `modules/<name without dashes>/` with a Go file holding the module type and `init() { modkit.Register(module{}) }` ([Layout](#layout)). testmod leaves out the `init()`; a real module needs it.
 2. **Write the manifest:** name, version, `CoreAPI`, its permissions, events and audit actions ([The manifest](#the-manifest)).
 3. **Declare permissions and role grants** in the manifest, by short name (`widget:read`); they become the permission `<namespace>:widget:read` and the token scope `amp:<namespace>:widget:read`, where the namespace is the module name in snake_case. On the Compose stack, `make up` with the rebuilt image reruns `amp-init`, which writes ThunderID's bootstrap with the new scopes, and `thunder-setup`, which applies it to the existing ThunderID database (additively). Elsewhere, run `amp init thunder <dir>` into the directory your ThunderID setup reads and apply it with ThunderID's setup. File sign-in picks up `RoleGrants` with no step ([The manifest](#the-manifest)).
 4. **Add tables** as YAML under `schema/`, run `make schema`, commit both `migrations/sqlite` and `migrations/postgres`, and embed them from `Migrations()`; tables are `mod_<name>_*` and never reference core tables. Add migration files; never edit one that has shipped ([Migrations](#migrations)).
@@ -74,7 +74,7 @@ The sections below are the reference; this is the path through them. `tests/modu
 
 ```text
 modules/<name without dashes>/
-├── <name>.go          # Manifest, Migrations, UI, Start, init()
+├── <name>.go          # Manifest, Migrations, DeleteHooks, Start, init()
 ├── schema/            # 001_<description>.yaml ...  (what you edit)
 └── migrations/        # sqlite/ and postgres/       (rendered by make schema)
 ```
@@ -107,15 +107,15 @@ return modkit.Manifest{
 }
 ```
 
-- **Name:** lowercase letters, digits and dashes, starting with a letter, at most 24 characters. Two modules can't have names whose table prefixes overlap (`a-b` and `a_b`, or `t` and `t-x`). An installable module can't be named after a core permission resource (`agent`, `project`, `environment`, ...), since its permissions would then read like the core's.
+- **Name:** lowercase letters, digits and dashes, starting with a letter, at most 24 characters. Two modules can't have names whose table prefixes overlap (`a-b` and `a_b`, or `t` and `t-x`). A module can't be named after a core permission resource (`agent`, `project`, `environment`, ...), since its permissions would then read like the core's.
 - **CoreAPI:** `modkit.CoreAPIVersion` (currently `1`). The core refuses a module written against another version.
 - **DisplayName:** how people see the module, such as the name of its resource in ThunderID; `Name` when empty.
-- **Permissions:** an action (`export`) or a resource and an action (`widget:read`), each segment snake_case: lowercase letters, digits and underscores. The host prefixes the module's namespace, its name with hyphens turned into underscores: `widget:read` in module `testmod` becomes the permission `testmod:widget:read` and the token scope `amp:testmod:widget:read`; the AI Gateway's `llm_provider:read` becomes `ai_gateway:llm_provider:read` and `amp:ai_gateway:llm_provider:read`. ThunderID gets a namespace resource under `amp` and one child resource per resource, so a resource handle, the namespace included, must be unique across the core and every compiled-in module, and a permission cannot name a core resource (`agent`, `org`, ...). The server refuses to start when a module repeats a handle of the core's or of another compiled-in module, naming both, whether or not either module is installed; `amp init thunder` refuses the bootstrap too. A permission's `DisplayName` names its action in ThunderID (the action segment when empty).
-- **RoleGrants:** predefined role name (`rbac.RoleAdmin` is `"Agent Manager Admin"`, also `Developer`, `AI Lead`, `Platform Engineer`) to the module's permission names. File sign-in grants them while the module is active. ThunderID roles are rendered by `amp init thunder` from every compiled-in module, so a new module's permissions reach ThunderID on the next `amp init`.
+- **Permissions:** an action (`export`) or a resource and an action (`widget:read`), each segment snake_case: lowercase letters, digits and underscores. The host prefixes the module's namespace, its name with hyphens turned into underscores: `widget:read` in module `testmod` becomes the permission `testmod:widget:read` and the token scope `amp:testmod:widget:read`; the AI Gateway's `llm_provider_gateway:read` becomes `ai_gateway:llm_provider_gateway:read` and `amp:ai_gateway:llm_provider_gateway:read`. ThunderID gets a namespace resource under `amp` and one child resource per resource, so a resource handle, the namespace included, must be unique across the core and every compiled-in module, and a permission cannot name a core resource (`agent`, `org`, ...). The server refuses to start when a module repeats a handle of the core's or of another compiled-in module, naming both, whether or not either module is on; `amp init thunder` refuses the bootstrap too. A permission's `DisplayName` names its action in ThunderID (the action segment when empty).
+- **RoleGrants:** predefined role name (`rbac.RoleAdmin` is `"Agent Manager Admin"`, also `Developer`, `AI Lead`, `Platform Engineer`) to the module's permission names. File sign-in grants them whether the module is on or off. ThunderID roles are rendered by `amp init thunder` from every compiled-in module, so a new module's permissions reach ThunderID on the next `amp init`.
 - **Events:** the event types the module publishes for modules to handle (`Publish` and `Subscribe`), named `<module>.<event>`, each with a description. The event types organizations subscribe to (webhooks) are not declared here but in the API spec, on the operation that raises them (`x-amp-event`); a manifest that lists one is refused. See [Events](#events).
 - **AuditActions:** the audit actions the module's routes and tools name with `modkit.Audit`, each named `<action>` or `<resource>:<action>` in snake_case like a permission and recorded as `<namespace>:<name>`, with a class (`credential`, `identity`, `deployment`, `config` or `read`; `config` when empty) and a severity (`info`, `notice`, `warning` or `critical`; `critical` for credential and identity actions and `info` otherwise when empty). An entry named after one of the module's permissions classifies the action that permission names; that action is the permission's full name (`ai_hub:webhook_secret:create`), and a route or tool that names no action records its permission's full name too. An action named after a permission follows it when it is renamed. `Details` lists the detail keys the action's records may carry, each with its kind (see [Audit records](#audit-records)).
 - **Workloads:** the parts of the module that run outside the binary. See [Workloads](#workloads).
-- **Settings:** the settings the module reads with `rt.Config` (and `InitRequest.Config`): key, default, description, and whether it is a secret. They go into the [configuration reference](configuration.md) (`make config-docs`); a test in the module should check them against what it reads, as `modules/aigateway/settings_test.go` does.
+- **Settings:** the settings the module reads with `rt.Config` (and `InitRequest.Config`): key, default, description, and whether it is a secret. A module reads its settings only through `rt.Config`, declares every one here, and never declares a setting of an external workload: a gateway's or a data plane's own settings are set on its containers, not in `amp.yaml`. They go into the [configuration reference](configuration.md) (`make config-docs`); a test in the module should check them against what it reads, as `modules/aigateway/settings_test.go` does.
 
 ## Migrations
 
@@ -161,11 +161,12 @@ With file sign-in, the trial organization (`DEFAULT_ORG_OU_ID`) has its default 
 ### Data
 
 - `rt.DB()` is the database handle. Read and write only the module's own `mod_<name>_` tables. Nothing stops a query on another table at run time; the rule is enforced by review and by the migration runner.
-- `rt.Core()` reads the core: `GetOrg` (the organization's id and handle, the handle from the request's token; not found until the organization has its default environment, and never created by asking), `ListProjects`, `GetProject`, `ListAgents`, `GetAgent`, `ListEnvironments`, and by the names the API uses, `GetProjectByName`, `GetAgentByName` (project and agent name) and `GetEnvironmentByName`. Called with the ctx of a request, hook or event, it answers only for that ctx's organization. It also offers two calls that are not reads:
+- `rt.Core()` reads the core: `GetOrg` (the organization's id and handle, the handle from the request's token; not found until the organization has its default environment, and never created by asking), `ListProjects`, `GetProject`, `ListAgents`, `GetAgent`, `ListEnvironments`, and by the names the API uses, `GetProjectByName`, `GetAgentByName` (project and agent name) and `GetEnvironmentByName`, the LLM provider templates, `GetLLMProviderTemplate` (by handle) and `ListLLMProviderTemplates` (the built-in ones first, `BuiltIn` set), the LLM providers, `GetLLMProvider` (by handle), `GetLLMProviderByID` and `ListLLMProviders`, and the MCP servers, `GetMCPServer` (by handle), `GetMCPServerByID` and `ListMCPServers`. A provider's endpoints (`Main`, `Sandbox`) and a server's `Upstream` carry their URL and auth scheme and name their credential with a `CredentialRef`, never the value. Called with the ctx of a request, hook or event, it answers only for that ctx's organization. Two calls answer with the core's own settings, so a module never repeats them in its own: `DefaultOrgID` is the default organization (`default.org_ou_id`), and `IdentityProvider` is the platform ThunderID, where agent identities live, whichever provider operators sign in through: its issuer (`thunder.base_url`) and key set as the core dials it, empty when there is no ThunderID. It also offers three calls that are not reads:
+  - `ReadCredential(ctx, ref)` returns the value of the credential an endpoint names, and records each read in the audit trail as `llm_provider:credential_read` or `mcp_server:credential_read` with the module's name (it fails closed: a read that cannot be recorded returns no value). Read it when you need it, such as when rendering a gateway's configuration, and don't keep it;
   - `LockAgent(ctx, tx, orgID, agentID)` locks the agent's row inside `tx` (a hook's `req.Tx` or your own transaction) until it ends, so changes to that agent made meanwhile wait;
   - `EnsureOrg(ctx, orgID)` creates the organization's default environment, which is all the core stores of an organization, if no core route has created it yet; call it before a route writes the first rows of an organization.
 - `rt.Secrets()` keeps secret values in the core's `secrets` table, sealed by the core's configured vault (see [Modules and vaults](#modules-and-vaults)): `Put(ctx, orgID, path, value)`, `Get` (`modkit.ErrNotFound` when there is none) and `Delete`. Paths are the module's own (`providers/<id>/api-key`: segments of letters, digits, `.`, `_` and `-`), so a module never reaches another module's secrets or the core's. With a hook's `ctx` they go through the hook's transaction; `rt.Secrets().In(tx)` writes through your own.
-- `rt.Config(key)` returns the module's own setting: `MODULE_<NAME>_<KEY>` from the environment, else the `config:` block of its `modules:` entry in `amp.yaml`, where a value may be an `${env:...}` or `${file:...}` reference.
+- `rt.Config(key)` returns the module's own setting, from the `config:` block of its `modules:` entry in `amp.yaml`, where a value may be an `${env:...}` or `${file:...}` reference; `MODULE_<NAME>_<KEY>` in the environment overrides it. It is the only way a module reads settings: never the environment or a file of its own.
   The observability data plane's settings (`MODULE_OBSERVABILITY_CLICKHOUSE_URL` and the rest in [Traces](observability.md#data-plane-settings)) share the prefix but are not module settings: `amp-observability` reads them from its own environment and settings files, and amp-api doesn't read them.
 - `rt.Logger()` is a logger tagged with the module.
 
@@ -182,7 +183,7 @@ Inside a handler or MCP tool:
 - `modkit.OrgID(ctx)` is the organization the request acts on (the caller's, or the one an [allowed org override](#route-options) switched to) and `modkit.PrincipalFrom(ctx)` the caller: `User` is the token subject (the signed-in user, or the client of a client-credentials token) and `ClientID` the OAuth client the token was issued to. The PoC's `Principal` also has a `Role`; Lite grants scopes rather than one role, so it is left out, and `rt.Can` answers permission questions.
 - `rt.Track(ctx, event, props)` reports the request as feature usage named `event`, with `props` as its dimensions, after the response is written and with its status. A second call in the same request adds to `props`, later values winning, for dimensions a handler learns as it runs. It does nothing outside a request to one of the module's routes, or when the installation does not report feature usage (`MOESIF_ENABLED`). Feature names follow the product's feature-usage taxonomy, which `middleware/growthanalytics/taxonomy_test.go` checks for the gateway's routes; for a new module, add its packages to `routeDirs` there and declare its features in `middleware/growthanalytics/taxonomy.yaml`.
 
-`HandleInternal(method, path, scope, h, opts...)` mounts `/m/<name>/internal<path>` on the internal server (:9243) for the module's own workloads. Callers present a workload token carrying `scope` as `Authorization: Bearer`; `modkit.WorkloadFrom(ctx)` returns who they are (module, workload, instance, subject, organization, scopes). While the module is inactive these routes answer `401 {"error":"module_inactive"}`. A workload gets its tokens from:
+`HandleInternal(method, path, scope, h, opts...)` mounts `/m/<name>/internal<path>` on the internal server (:9243) for the module's own workloads. Callers present a workload token carrying `scope` as `Authorization: Bearer`; `modkit.WorkloadFrom(ctx)` returns who they are (module, workload, instance, subject, organization, scopes). While the module is off these routes answer `401 {"error":"module_inactive"}`. A workload gets its tokens from:
 
 - a [heartbeat](#workloads), with a credential: the usual way for a service workload;
 - `rt.IssueToken(ctx, modkit.TokenRequest{Subject, OrgID, Scopes, TTL, Claims})`: a short-lived token (15 minutes by default, at most an hour) the module mints itself, for jobs, or for a user acting through the module.
@@ -209,7 +210,7 @@ rt.Handle(http.MethodGet, "/secrets/{name}", "widget:read", read, modkit.Audit("
 - `modkit.PlatformAdmin()` admits only callers from the platform-admin organization, for a route that reads across every organization. Its path must not name an organization.
 - `modkit.AllowOrgOverride()` lets a deployment's control plane drive an org-scoped route on a tenant's behalf. A request with the `X-Impersonate-Org` header acts on that organization when the deployment's override resolver (`app.Options.OrgOverrideResolver`) allows it, and is refused with 403 otherwise; a path that names `{orgName}` must name the target organization, and `modkit.OrgID` returns it. Without a resolver, a request with the header is refused and one without it is unaffected. Only public routes may use it.
 
-A route naming an action or event its manifest doesn't declare keeps the module from activating.
+A route naming an audit action its manifest doesn't declare fails `Start`, which stops the server.
 
 #### Audit records
 
@@ -222,20 +223,20 @@ modkit.AuditDetail(ctx, "colour", w.Colour)
 
 - `modkit.AuditResource(ctx, kind, id, name)` names what the request acted on.
 - `modkit.AuditEnvironment(ctx, name)` names the environment when the path does not, such as a route that always acts on the default environment. An environment in the path wins.
-- `modkit.AuditDetail(ctx, key, value)` adds a field. The key must be one the action declares in its manifest `Details`, with a kind: `identifier`, `name`, `email`, `name-list`, `count`, `flag`, `enum`, `fingerprint` or `url`. Undeclared keys are dropped when the record is written, a `url` loses its credentials and query, and values are strings, booleans, numbers or string lists, so a request payload cannot reach the trail. An unknown kind keeps the module from activating.
+- `modkit.AuditDetail(ctx, key, value)` adds a field. The key must be one the action declares in its manifest `Details`, with a kind: `identifier`, `name`, `email`, `name-list`, `count`, `flag`, `enum`, `fingerprint` or `url`. Undeclared keys are dropped when the record is written, a `url` loses its credentials and query, and values are strings, booleans, numbers or string lists, so a request payload cannot reach the trail. An unknown kind stops the server at boot, whether the module is on or off.
 - A handler that refuses a request for a reason only the module can check answers 403 and sets `reason` (and `missingScope` for a missing scope); every action may carry those two. The record's outcome is then a denial.
 
 The same calls work in an MCP tool, where they add to the tool call's record, and do nothing outside a request, so services stay testable without audit wiring.
 
 #### Fixed internal paths (temporary)
 
-`HandleInternalAt(method, absPath, h, opts...)` mounts a route at a fixed path below `/api/internal/v1` on the internal server, while the module is active (404 otherwise). The core doesn't authenticate its callers: the handler does, and a route that changes state names its audit action with `modkit.Audit`. It exists only so the AI Gateway can keep the paths its released controllers call (`/api/internal/v1/...`, with an `api-key` header) until they can register as workloads ([#2493](https://github.com/wso2/agent-manager/issues/2493)); it goes away then. `TestHandleInternalAtUsers` in `internal/modhost` lists the modules allowed to call it. Use `HandleInternal` instead.
+`HandleInternalAt(method, absPath, h, opts...)` mounts a route at a fixed path below `/api/internal/v1` on the internal server, while the module is on (404 otherwise). The core doesn't authenticate its callers: the handler does, and a route that changes state names its audit action with `modkit.Audit`. It exists only so the AI Gateway can keep the paths its released controllers call (`/api/internal/v1/...`, with an `api-key` header) until they can register as workloads ([#2493](https://github.com/wso2/agent-manager/issues/2493)); it goes away then. `TestHandleInternalAtUsers` in `internal/modhost` lists the modules allowed to call it. Use `HandleInternal` instead.
 
 Since the core doesn't know who called such a route, the handler tells it with `modkit.AuditInternalCaller(ctx, modkit.InternalCaller{...})` once it has authenticated the caller, so the route's record names it. With `Refused` set it records an authentication failure instead, at most once a minute per source and reason; the credential itself is never passed. Webhooks (below) use it the same way.
 
 #### Webhooks
 
-`HandleWebhook(method, path, h, opts...)` mounts `/m/<name>/webhooks<path>` on the internal server for a sender outside the installation that signs each delivery, such as a developer portal, rather than presenting a workload token. The core doesn't authenticate its callers: the handler verifies the signature and names the sender with `AuditInternalCaller`, and a route that changes state names its audit action with `modkit.Audit`. While the module is inactive these routes answer `401 {"error":"module_inactive"}`, as `HandleInternal`'s do. The AI Hub receives subscription plans and subscriptions from a developer portal at `POST /m/ai-hub/webhooks/events`. `TestHandleWebhookUsers` in `internal/modhost` lists the modules allowed to call it.
+`HandleWebhook(method, path, h, opts...)` mounts `/m/<name>/webhooks<path>` on the internal server for a sender outside the installation that signs each delivery, such as a developer portal, rather than presenting a workload token. The core doesn't authenticate its callers: the handler verifies the signature and names the sender with `AuditInternalCaller`, and a route that changes state names its audit action with `modkit.Audit`. While the module is off these routes answer `401 {"error":"module_inactive"}`, as `HandleInternal`'s do. The AI Hub receives subscription plans and subscriptions from a developer portal at `POST /m/ai-hub/webhooks/events`. `TestHandleWebhookUsers` in `internal/modhost` lists the modules allowed to call it.
 
 ### Background workers
 
@@ -263,13 +264,13 @@ rt.MCPTool(modkit.MCPTool{
 }, "widget:read", func(ctx context.Context, args json.RawMessage) (any, error) { ... })
 ```
 
-`rt.MCPTool(tool, perm, h, opts...)` adds a tool to the core's MCP server at `/mcp`. The server lists the active modules' tools on every request, so they appear and disappear with the module. A call needs `perm` (never `""`, unlike a `GET` route); tool names are lowercase letters, digits and underscores, starting with a letter, at most 64 characters. A call is audited under its name unless `modkit.Audit` names another (a read-only tool's calls only with `Audit`). The handler gets the call's arguments as sent and a ctx carrying the caller's organization; its result goes back as JSON. A `modkit.Error` is shown to the caller; any other error is reported as a failure without its text. Tool names are lowercase with underscores, unique across the core and every module: a module whose tool clashes with another module's doesn't activate, and one named like a core tool is never listed.
+`rt.MCPTool(tool, perm, h, opts...)` adds a tool to the core's MCP server at `/mcp`. The server lists the tools of the modules that are on. A call needs `perm` (never `""`, unlike a `GET` route); tool names are lowercase letters, digits and underscores, starting with a letter, at most 64 characters. A call is audited under its name unless `modkit.Audit` names another (a read-only tool's calls only with `Audit`). The handler gets the call's arguments as sent and a ctx carrying the caller's organization; its result goes back as JSON. A `modkit.Error` is shown to the caller; any other error is reported as a failure without its text. Tool names are lowercase with underscores, unique across the core and every module: a module whose tool clashes with that of another module that is on stops the server at boot, and one named like a core tool is never listed.
 
 ### Hooks
 
-Hooks run synchronously inside the core's create, update or delete of an agent or environment, and the delete of a project.
+Hooks run synchronously inside the core's delete of an agent, an environment, a project, an LLM provider template (`modkit.ResourceLLMProviderTemplate`; `Object` carries its `handle`), an LLM provider (`modkit.ResourceLLMProvider`; `Object` is the provider as `rt.Core()` returns it) or an MCP server (`modkit.ResourceMCPServer`; `Object` is the server as `rt.Core()` returns it). A module never hooks a create or an update: a module feature is a whole operation of its own, never a field inside a core document.
 
-**Delete hooks** are registered in `DeleteHooks(h modkit.Hooks)`, which the core calls at boot for every compiled-in module, on or off. They run whether the module is on or off: they use only the database (`req.Tx`) and `h.Secrets()`, so turning a module off never skips its "in use" check or leaves its rows behind. Work they can't finish without the module running (revoking keys on a gateway, undeploying) is recorded in the module's tables or raised as an event, and done once the module is on.
+Hooks are registered in `DeleteHooks(h modkit.Hooks)`, which the core calls at boot for every compiled-in module, on or off. They run whether the module is on or off: they use only the database (`req.Tx`, or `h.DB()` to read in `Validate`) and `h.Secrets()`, so turning a module off never skips its "in use" check or leaves its rows behind. Work they can't finish without the module running (revoking keys on a gateway, undeploying) is recorded in the module's tables or raised as an event, and done once the module is on.
 
 ```go
 func (module) DeleteHooks(h modkit.Hooks) {
@@ -279,27 +280,16 @@ func (module) DeleteHooks(h modkit.Hooks) {
 }
 ```
 
-`OnDelete` takes `Validate` (not for projects) or `Finalize`. **Create and update hooks** are registered from `Start` with `rt.Hook`, and run only while the module is on:
-
-```go
-rt.Hook(modkit.ResourceAgent, modkit.Apply, func(ctx context.Context, req modkit.HookRequest) error {
-	...
-	return req.Tx.Exec(`INSERT INTO mod_testmod_agent_tags (agent_id, org_id, tag) VALUES (?, ?, ?)`,
-		req.ID, req.OrgID, ext.Tag).Error
-})
-```
+`OnDelete` takes `Validate` (not for projects) or `Finalize`:
 
 | Phase | When | Can refuse? |
 |---|---|---|
-| `Validate` | Create and update: inside the transaction, before the write. Delete: before the core tears anything down, outside any transaction (`req.Tx` is nil), read only | Yes. `modkit.Reject(...)` is a 400; `&modkit.Error{Status, Message}` sets the status (409 vetoes a delete); any other error is a 500 |
-| `Apply` | Inside the transaction, after a create or update is written | An error rolls the change back |
-| `Finalize` | Inside the transaction that deletes the resource, in reverse start order | Agents and environments: no, errors are logged and the delete goes ahead. Projects: yes, an error rolls the delete back |
+| `Validate` | Before the core tears anything down, outside any transaction (`req.Tx` is nil; read the module's tables through `h.DB()`), read only, in module name order | Yes. `modkit.Reject(...)` is a 400; `&modkit.Error{Status, Message}` sets the status (409 vetoes the delete); any other error is a 500 |
+| `Finalize` | Inside the transaction that deletes the resource, in reverse module name order | Agents and environments: no, errors are logged and the delete goes ahead. Projects, LLM provider templates, LLM providers and MCP servers: yes, an error rolls the delete back (for the last three, so a resource recreated under the handle never inherits rows the cleanup left) |
 
-- A request addresses a module in an `extensions` object: `{"extensions": {"testmod": {"tag": "x"}}}` on agent create and update. The hook gets its own block in `req.Extension`. A block for a module that isn't active, or has no hook on that resource, is a 400.
 - Write through `req.Tx`, never `rt.DB()`: each hook runs in its own savepoint, so its writes commit or roll back with the resource, and a failing or timed-out hook's writes are undone without breaking the core's transaction. `req.Tx` stops working when the hook returns.
 - Each hook gets its own deep copy of `req.Object`; changing it affects nobody else.
 - Each hook has 5 seconds (`modkit.HookTimeout`) and all hooks of one operation share 10 (`modkit.OperationTimeout`).
-- Environments are only created with an organization, so today they get `Apply` hooks once, when an org is created; a failure there is logged and the org is still created.
 - Projects take only `Finalize`, when a project is deleted, after the core has checked that no agent is left. It is how a module keeps a project its rows still belong to, as a foreign key would: return `&modkit.Error{Status: http.StatusConflict, ...}` while they exist, and delete what the project takes with it otherwise.
 
 ### Events
@@ -312,13 +302,13 @@ rt.Subscribe(modkit.EventAgentCreated, record) // in Start
 return rt.PublishTx(r.Context(), tx, WidgetCreated, map[string]string{"name": body.Name})
 ```
 
-- Core events: `agent.created`, `agent.deleted`, `environment.created`. A module can also subscribe to any event a compiled-in module declares, or a capability contract declares as a topic (below).
+- Core events: `agent.created`, `agent.deleted`, `environment.created`, `llm_provider.created|updated|deleted` and `mcp_server.created|updated|deleted`. The provider and server events are raised in the transaction of the change and carry the resource as `rt.Core()` returns it. A module can also subscribe to any event a compiled-in module declares, or a capability contract declares as a topic (below).
 - A module lists the event types it handles in its manifest's `Subscribes` and subscribes to each of them in `Start`, unconditionally. `rt.Subscribe` may name only listed types, a listed type `Start` didn't subscribe to fails `Start`, and a `Subscribes` entry nothing declares stops the server at boot.
 - `PublishTx` writes the event in your transaction, so it is delivered only if the transaction commits. `Publish` writes it on its own, or through the hook's transaction when called with a hook's `ctx`. Both refuse an event type the manifest doesn't declare.
 - Delivery is asynchronous and **at least once**: one `module_event_deliveries` row per subscribing module, claimed by a replica that runs the module, with a 30-second deadline per delivery. A failed delivery is retried with backoff (2 seconds, doubling, at most 5 minutes) up to 10 attempts, then kept as failed. A handler that overruns may still be running when the retry starts, so handlers must be idempotent and safe to run concurrently; `testmod` checks for the event id before inserting.
 - Deliveries are queued for every compiled-in module that lists the type in `Subscribes`, on or off, so an event raised while a module is off is handled after a restart turns it on. Deliveries are kept for 7 days; the hourly sweep logs, per module, the ones that expired unhandled.
 - **Webhook events** are declared in the API spec: `x-amp-event` on the operation that raises one (`type`, `scope`, `category`, `description`, and `data: none` when the response holds a credential), or the top-level `x-amp-events` list for one no operation raises. Every module's types are listed in `GET /api/v1/events/event-types` whether the module is on or off, with `module` and `available` (false while it is off); a subscription can name an off module's type and receives it once the module is on. The operation raises it after a 2xx response, with the response body as its data unless `data: none`.
-- A route that emits a webhook event can add to it from its handler: `modkit.EventEnvironment(ctx, name)` sets the environment when the path does not name it (an id in the path, a name in the body), and `modkit.EventData(ctx, key, value)` adds a field to the event's data. `modkit.EmitAlso(ctx, type, data)` raises one more event after the 2xx response, about the same resource and caller: one of the module's own webhook types (from the spec), no narrower in scope than the route's event (whose project and agent it takes), with `data` as its data (redacted like a response). Any other type, a core one included, is logged and skipped. A route that changes something only sometimes uses it, as the AI Gateway's provider update raises `deployed` for each gateway it newly placed the provider on. All three do nothing outside such a route.
+- A route that emits a webhook event can add to it from its handler: `modkit.EventEnvironment(ctx, name)` sets the environment when the path does not name it (an id in the path, a name in the body), and `modkit.EventData(ctx, key, value)` adds a field to the event's data. `modkit.EmitAlso(ctx, type, data)` raises one more event after the 2xx response, about the same resource and caller: one of the module's own webhook types (from the spec), no narrower in scope than the route's event (whose project and agent it takes), with `data` as its data (redacted like a response). Any other type, a core one included, is logged and skipped. A route that changes something only sometimes uses it, as the AI Gateway's update of a provider's gateway config raises `deployed` for each gateway it newly placed the provider on. All three do nothing outside such a route.
 
 ### Capabilities
 
@@ -345,7 +335,7 @@ type Source interface {
 
 ### Optional interfaces
 
-- `modkit.InitComponent`: `Init(ctx, req)` writes the module's own files at `amp init <module> DIR`, the way the core writes ThunderID's at `amp init thunder DIR`, for a service the module ships beside the server. It runs before any server, with no Runtime: `req.Config` reads the module's settings as `rt.Config` does, `req.Dir` is where its files go, and `req.CoreOwner` is the `uid:gid` for files the core reads back. It runs on every `amp init`, so it keeps what an earlier run generated. `pkg/initfiles` has the helpers.
+- `modkit.InitComponent`: `Init(ctx, req)` writes, at `amp init <module> DIR`, what Agent Manager hands a service the module ships beside the server, such as the AI Gateway's registration token, the way the core writes its ThunderID bootstrap resources at `amp init thunder DIR`. The service's own configuration is the deployment's, not the module's. It runs before any server, with no Runtime: `req.Config` reads the module's settings as `rt.Config` does, `req.Dir` is where its files go, and `req.CoreOwner` is the `uid:gid` for files the core reads back. It runs on every `amp init`, so it keeps what an earlier run generated. `pkg/initfiles` has the helpers.
 - `modkit.HealthReporter`: `Health(ctx, rt) map[string]any` adds the module's own detail to `amp module health`. It runs within 5 seconds and must read only shared state (its tables), never one replica's memory, so every replica gives the same answer.
 
 ## Workloads
@@ -366,7 +356,7 @@ Workloads: []modkit.WorkloadSpec{{
 - **Scopes:** the module-local scopes its tokens carry.
 - **Protocols:** what this module version accepts in its heartbeats, newest first. Accepting N and N-1 lets old and new instances overlap during a rollout. A heartbeat with any other protocol is refused.
 - **Required:** the module is `degraded` while no instance of it is connected.
-- **Endpoints:** internal routes the workload uses, by name. Each path must be one the module registers with `HandleInternal` (a `GET` route for a WebSocket), or the module doesn't activate. `rest`, the module's internal root, is always reported and can't be declared.
+- **Endpoints:** internal routes the workload uses, by name. Each path must be one the module registers with `HandleInternal` (a `GET` route for a WebSocket), or its `Start` fails and the server stops. `rest`, the module's internal root, is always reported and can't be declared.
 
 ### Credentials
 
@@ -378,7 +368,7 @@ amp module credential <module> <workload> [--subject S] [--out FILE]
 
 - It prints the credential once on stdout (the id and subject go to stderr). With `--out`, it writes the credential to FILE, readable by its owner only; if FILE already holds one it is kept and nothing is minted, so a bootstrap step can run on every start.
 - `--subject` names who uses it (default: the workload's name). Tokens carry it as their subject.
-- The module must be active. Only a hash of the secret is stored, in `workload_credentials`.
+- The module must be on (in `amp.yaml` or `AMP_MODULES`). Only a hash of the secret is stored, in `workload_credentials`.
 - A module mints its own with `rt.IssueCredential(ctx, modkit.CredentialRequest{Workload, Subject, OrgID})`, for example one per registered runtime, and revokes one with `rt.RevokeCredential`. Revoking refuses the credential's next heartbeat and drops its instances from health; tokens already issued stay valid until they expire.
 
 ### Heartbeat
@@ -418,7 +408,7 @@ POST /api/internal/v1/workloads/heartbeat
   | 401 | `module_inactive` | The module is off on this replica | Stands by and retries |
   | 409 | `unsupported_protocol` | The module doesn't accept this protocol; `protocols` lists what it does | Stops: deploy a matching version |
 
-  Internal routes answer `401 module_inactive` too while the module is inactive, `401 invalid_token` for a missing or bad token, and `403 insufficient_scope` for a token of another module or without the route's scope.
+  Internal routes answer `401 module_inactive` too while the module is off, `401 invalid_token` for a missing or bad token, and `403 insufficient_scope` for a token of another module or without the route's scope.
 
 ### Health
 
@@ -432,12 +422,14 @@ reports each module that is on (or one) as `ok`, `degraded` or `inactive` (off),
 
 | You need to | Use |
 |---|---|
-| Refuse or extend a create, update or delete of an agent or environment, atomically | A hook |
+| Refuse or clean up after a delete of an agent, environment, project, LLM provider template, LLM provider or MCP server, atomically | A delete hook |
 | React after something happened, where a delay and a retry are fine | An event subscription |
 | Offer a service other modules or the core call directly | A capability |
-| Read orgs, projects, agents or environments | `rt.Core()` |
+| Read orgs, projects, agents, environments, LLM provider templates, LLM providers or MCP servers | `rt.Core()` |
+| Know the default organization or the platform identity provider | `rt.Core().DefaultOrgID`, `rt.Core().IdentityProvider`, never a module setting of your own |
+| Use the credential of an LLM provider or MCP server | `rt.Core().ReadCredential`, audited, when you need it |
 | Keep a secret value | `rt.Secrets()` |
-| Serve your own API | `rt.Handle`, described in your own OpenAPI document |
+| Serve your own API | `rt.Handle`, each route an operation of the API spec tagged `x-amp-module` |
 | Let your own workloads call you | `rt.HandleInternal`, with the workload declared in the manifest |
 | Receive signed deliveries from a sender outside the installation | `rt.HandleWebhook` |
 | Run something in the background | `rt.Go` |
@@ -515,7 +507,7 @@ A module reaches core data and services in one of three ways:
 
 | Use | For | Example |
 |---|---|---|
-| `rt.Core()` | Reading core resources (organizations, projects, agents, environments) and the few core writes a module needs inside a hook (`LockAgent`, `EnsureOrg`). It is org-scoped: every call names the organization, and another organization's resource is not found. | The gateway resolves an agent's name with `GetAgent`. |
+| `rt.Core()` | Reading core resources (organizations, projects, agents, environments, LLM provider templates, LLM providers and MCP servers), the credential an LLM provider or MCP server names (`ReadCredential`, audited) and the few core writes a module needs inside a hook (`LockAgent`, `EnsureOrg`). It is org-scoped: every call names the organization, and another organization's resource is not found. | The gateway resolves an agent's name with `GetAgent`, and reads a provider's upstream and credential when a gateway pulls the provider. |
 | A capability | A core or module service with behaviour behind it, versioned so it can change without breaking its users. | The gateway's agent-identity pages manage roles and groups through `identity.directory/v1`. |
 | `rt.DB()` | The module's own tables (`mod_<name>_*`), never the core's or another module's. | The gateway's repositories. |
 
@@ -532,15 +524,15 @@ Capabilities today:
 ## Testing
 
 - **Unit tests** for the module's own logic, with no database. The host's boot (starting the modules that are on, refusing unknown ones, start errors) is covered in `internal/modhost`; you don't need to repeat it.
-- **Integration tests** in the style of `tests/module_contract_test.go` (`TestModuleContract`): build a host with `modhost.NewWith(db, driver, log, []modkit.Module{...})` so the test binary stands in for a distribution, then check what your module changes over the real API: routes 404 before install and after disable, permissions 403 and 200, hooks refusing and writing, events delivered after commit, capabilities found. Run them on both databases: `make test-integration` uses SQLite, and `DB_DRIVER=postgres make test-integration` uses the server in `.env.test`.
-- **Invariant tests** in `api/` walk every route and permission of the modules they list: every route is authorized (`route_authz_invariant_test.go`), every mutating route is audited (`audit_coverage_test.go`, and for module routes `module_routes_invariant_test.go`, which also checks that each action is declared), every permission has one owner and reaches roles and ThunderID (`permission_owner_invariant_test.go`), a module's OpenAPI document describes exactly the routes it mounts (`checkModuleSpec`), and the core's document holds no `/m/` path. For a new module, blank-import it in `api/route_authz_invariant_test.go` and `api/permission_owner_invariant_test.go`, add its route package to `routePackages` (and its permission package to `modulePermissionPackages`), and add `Test<Module>RoutesAreAudited` and `Test<Module>SpecMatchesRoutes` to `api/module_routes_invariant_test.go`. If it calls `rt.Track`, add its packages to `routeDirs` in `middleware/growthanalytics/taxonomy_test.go` and its features to `taxonomy.yaml`. They run in `make test-unit`; `make security-test-static` at the repository root runs the authorization ones alone.
-- **Smoke tests** against a running stack: `make up` then `make smoke`, and `make up-core` then `make smoke-core` (`deployments/standalone/scripts/smoke.sh amp|amp-core`); `smoke.sh amp-off` checks the full stack with the gateway disabled. The checks name the gateway's routes, so add checks for a new module's routes. Run both whenever a change touches the line between the core and a module.
+- **Integration tests** in the style of `tests/module_contract_test.go` (`TestModuleContract`): build a host with `modhost.NewWith(db, driver, log, []modkit.Module{...})` so the test binary stands in for a distribution, then check what your module changes over the real API: routes that answer only while the module is on (`tests/module_disabled_test.go` checks the `501` an off module's operation answers), permissions 403 and 200, hooks refusing and writing, events delivered after commit, capabilities found. Run them on both databases: `make test-integration` uses SQLite, and `DB_DRIVER=postgres make test-integration` uses the server in `.env.test`.
+- **Invariant tests** in `api/` walk every route and permission of the modules they list: every route is authorized (`route_authz_invariant_test.go`), every mutating route is audited (`audit_coverage_test.go`, and for module routes `module_routes_invariant_test.go`, which also checks that each action is declared), every permission has one owner and reaches roles and ThunderID (`permission_owner_invariant_test.go`), a module's routes are exactly its tagged operations of the API spec (`Test<Module>SpecMatchesRoutes`), and no core route is tagged (`TestNoCoreRouteIsTagged`). For a new module, blank-import it in `api/route_authz_invariant_test.go` and `api/permission_owner_invariant_test.go`, add its route package to `routePackages` (and its permission package to `modulePermissionPackages`), and add `Test<Module>RoutesAreAudited` and `Test<Module>SpecMatchesRoutes` to `api/module_routes_invariant_test.go`. A module whose routes name its manifest's permissions by short name, with no permission package, as the AI Hub's do, goes in `manifestOnlyModules` in `api/permission_owner_invariant_test.go` instead of `routePackages` and `modulePermissionPackages`, and adds a `Test<Module>PermissionsGateRoutes` like `TestAIHubPermissionsGateRoutes`, which checks that every route names one of the module's permissions and every permission gates a route. If it calls `rt.Track`, add its packages to `routeDirs` in `middleware/growthanalytics/taxonomy_test.go` and its features to `taxonomy.yaml`. They run in `make test-unit`; `make security-test-static` at the repository root runs the authorization ones alone.
+- **Smoke tests** against a running stack: `make up` then `make smoke`, and `make up-core` then `make smoke-core` (`deployments/standalone/scripts/smoke.sh amp|amp-core`); `smoke.sh amp-off` checks the full stack with every module off. The checks name the gateway's routes, so add checks for a new module's routes. Run both whenever a change touches the line between the core and a module.
 
 ## API spec
 
 A module's operations are part of the one API spec, `docs/api_v1_openapi.yaml`, beside the core's, each tagged `x-amp-module: <name>`, with paths relative to `/api/v1`. `make spec` generates the whole spec into one package, `pkg/apiv1`, which the core and every module import, and writes `pkg/apiv1/operations_gen.go`: every operation with its module, and every webhook event type. A schema the module shares with the core is the core's; one that differs takes the module's name as a prefix (`GatewayDocumentMetadata`).
 
-- Invariant tests check that a module's routes are exactly its tagged operations (`Test<Module>SpecMatchesRoutes`), that no core route is tagged (`TestNoCoreRouteIsTagged`), and that no module path is a key of the core's audit tables.
+- Invariant tests check that a module's routes are exactly its tagged operations (`Test<Module>SpecMatchesRoutes`), that no core route is tagged (`TestNoCoreRouteIsTagged`), and that every tag names a module the server is built with (`TestSpecTagsOnlyKnownModules`).
 - Its internal (workload) routes are not in the spec.
 - A test-only module (`testmod`) keeps its own document, `api/openapi.yaml`, which the same check reads; its operations are not in the API spec.
 
@@ -579,8 +571,8 @@ modules:
 
 - A listed module is on; one that isn't listed is off. An entry is a name, or `name` with the module's `config`.
 - No `modules:` key, or one whose entries are all commented out, means the distribution's defaults. `modules: []` turns every module off.
-- `AMP_MODULES` overrides the list: `AMP_MODULES=widgets,reports`, or `AMP_MODULES=none` for the empty set.
-- Listing a module the binary doesn't have stops the server at boot.
+- `AMP_MODULES` overrides the list: `AMP_MODULES=widgets,reports`, or `AMP_MODULES=none` for the empty set. The Compose stack sets it (`ai-gateway`, and `ai-gateway,observability` with the observability overlay, unless `.env` sets it), so there you choose modules with `AMP_MODULES` in `.env`, and `amp.yaml`'s list only carries their settings.
+- Listing one of the product's modules that the binary doesn't have (`ai-gateway` in `amp-core`) leaves it off, with a warning at boot; a name that is no module stops the server.
 - Changing the list takes a restart. During a rolling restart, replicas may briefly differ.
 
 ```bash
@@ -593,9 +585,9 @@ In the Compose stack, run them in the API container (for example `docker compose
 
 When a module is off:
 
-- its operations answer 501 `module_disabled` (its fixed internal paths answer 404; its internal routes and its workloads' heartbeats answer `401 module_inactive`, so workloads stand by), and its create and update hooks, event handlers and capabilities don't run;
+- its operations answer 501 `module_disabled` (its fixed internal paths answer 404; its internal routes and its workloads' heartbeats answer `401 module_inactive`, so workloads stand by), and its event handlers and capabilities don't run;
 - it runs no workers and its MCP tools are not on `/mcp`;
-- a request with an `extensions` block for it is a 400, and capability lookups fail (a core feature that needs it answers 400 naming the capability);
+- capability lookups fail (a core feature that needs it answers 400 naming the capability);
 - its console pages show locked;
 - what it declares is still registered: its permissions (in file sign-in roles and the console's sign-in scopes), its audit actions and its webhook event types, so roles, scopes and subscriptions don't change with `amp.yaml`;
 - its delete hooks still run;
@@ -623,7 +615,7 @@ The contract follows the public proof of concept, [a5anka/amp-modular-poc](https
 | [`Runtime.Secrets`](#data) | Modules keep secret values sealed by the core's vault without their own key handling. |
 | [`Module.DeleteHooks`](#hooks) and [`Manifest.Subscribes`](#events) | A module that is off still keeps its rows consistent with core deletes, and gets the events raised meanwhile once it is on again. |
 | [Typed capabilities](#capabilities) (`modkit.Cap`) | A provider or consumer that uses the wrong interface doesn't compile; consumers look providers up when they need them, so modules start in any order. |
-| [`Runtime.Config`](#data) | A module reads its own settings (`MODULE_<NAME>_<KEY>`, or its entry in `amp.yaml`) instead of the core's configuration. |
+| [`Runtime.Config`](#data) | A module reads its own settings (its entry in `amp.yaml`, or `MODULE_<NAME>_<KEY>`) instead of the core's configuration. |
 | [`modkit.EventEnvironment`, `EventData`](#events) | A route's webhook event takes its environment from the path; a module route that names it by id or in the body sets it, and adds fields the response does not carry (an API key's name, never the key), as core handlers do. |
 | [`modkit.EmitAlso`](#events) | An operation declares one event in the spec; a module route whose change is sometimes also a second event (an update that changes placement) raises it from the handler, after the response, instead of declaring a second route. |
 | [`Runtime.PublishTx`](#events) | An event written in the module's own transaction is delivered only if that transaction commits. |
@@ -631,19 +623,19 @@ The contract follows the public proof of concept, [a5anka/amp-modular-poc](https
 | [`Runtime.IssueCredential`, `RevokeCredential`](#credentials) | A module mints workload credentials for the runtimes it registers itself, not only through `amp module credential`. |
 | [`Runtime.HandleWebhook`](#webhooks) | A module receives signed deliveries from a sender outside the installation (the AI Hub's developer portal webhook), which can't present a workload token. |
 | [`Runtime.HandleInternalAt`](#fixed-internal-paths-temporary) | Time-boxed: keeps the AI Gateway's released controllers working on their fixed `/api/internal/v1` paths until they can register as workloads (#2493). A test lists the modules allowed to call it. |
-| [Wider `CoreAPI`](#data): organizations, projects and environments, lookups by name, `LockAgent`, `EnsureOrg` | The proof of concept reads agents only; the gateway addresses projects, agents and environments by name and must lock an agent or create an organization inside a hook. |
+| [Wider `CoreAPI`](#data): organizations, projects and environments, lookups by name, LLM provider templates, LLM providers and MCP servers, `ReadCredential`, `LockAgent`, `EnsureOrg` | The proof of concept reads agents only; the gateway addresses projects, agents and environments by name, serves the core's LLM providers and MCP servers with their upstreams and credentials, and must lock an agent or create an organization. |
 | [`modkit.OrgID(ctx)`](#routes); `OrgID` on `HookRequest`, `Event` and `TokenRequest` | Lite is multi-organization, so every call and event is org-scoped. |
 | `Event` gains `ID` and `Subject`; the PoC's `AgentCreated` payload type is gone | Handlers dedupe on `ID`, since delivery is at least once; `Subject` names what the event is about. |
 | [`modkit.CheckName`](#the-manifest) | Names are at most 24 characters and may not give overlapping `mod_` table prefixes; the PoC only rejects duplicates. |
-| [`Apply` hook phase, `HookRequest.Tx`, project hooks](#hooks) | A module stores its part of a core resource (such as an agent's gateway bindings) in the core's transaction, and can refuse or clean up a project delete. |
+| [`HookRequest.Tx`, project hooks](#hooks) | A module cleans up its rows of a deleted resource in the core's transaction, and can refuse or clean up a project delete. |
 | [`modkit.Reject`, `modkit.Error`](#hooks) | A hook refusal reaches the caller as a 400 or a chosen status with a message, not a 500. |
 | [`WorkloadSpec.Endpoints`](#workloads) and endpoints in the heartbeat response | A workload learns every URL from its heartbeat, so it holds no module paths and follows a module's internal API when it moves. |
-| [`modkit.InitComponent`](#optional-interfaces) | A module writes its own `amp init` files (the gateway's controller configuration). |
+| [`modkit.InitComponent`](#optional-interfaces) | A module writes its own `amp init` files (the gateway's registration token). |
 | [`rt.IssueToken` for a signed-in user](#routes): subject `user:<principal>`, empty `wl` and `inst`, a scope of the module's own | A service outside amp serves a user's reads without calling amp, as observability's read tokens do: amp checks the user's permission and mints a short-lived token, scoped by the module, that the service checks against the core's public keys. |
 | [A workload checks core-signed tokens itself, offline](observability.md#how-the-key-is-checked), against the core's public keys (`/auth/external/jwks.json`) from a file a refresher keeps; it refuses an unknown key without fetching | observability-query checks a read token on every request without calling amp, so reads go on while amp-api is down, and no request makes it fetch keys. |
 | [A module's data plane as its own binary under `cmd/`](#the-observability-module) (`cmd/amp-observability`), linking only `pkg/` and the module's data-plane packages, kept out of `cmd/amp` and `cmd/amp-core` by a test | Span content never passes through amp-api, so a data plane can run in the customer's network. The PoC's precedent: `cmd/amp-eval-worker`, a workload binary outside the core. |
 | [The trial organization exists at `Start`](#start-and-the-runtime) | Lite is multi-organization and sets organizations up on first use; a module that seeds rows for the trial organization (the gateway's bundled gateway) needs it to exist before its routes are mounted. |
-| [Distribution default modules](#what-a-module-is) | A full install should run the AI Gateway without an operator step, as before it was a module; an install's own modules list replaces the defaults. |
+| [Distribution default modules](#what-a-module-is) | A full install runs the AI Gateway without an operator step; an install's own modules list replaces the defaults. |
 | [Document metadata helpers](#document-metadata): `AnnotationProjectID`, `AnnotationAgent`, `ProjectOf`, `AgentOf`, `ProjectAnnotations`, `AgentAnnotations`, `CheckAnnotations`, `CheckAgentAnnotations` | The core and the modules share one document shape. The contract owns which annotations a document may carry and how an agent-scoped one is checked, so every module refuses the same keys and reports the same errors. |
 | [Core capabilities](#capabilities) (`identity.directory/v1`) | A module reaches a core service through a versioned contract instead of a core import. The proof of concept has only module-to-module capabilities. |
 
@@ -661,11 +653,11 @@ The contract follows the public proof of concept, [a5anka/amp-modular-poc](https
 | [Modules may import `pkg/`](#leaf-libraries-pkg) as well as `modkit` | `pkg/` holds domain-free libraries with no core imports and no state, so they cannot bypass the contract; copying them into every module would let them drift. |
 | [The import rule](#what-a-module-may-import) applies to non-test files only | Module tests may use the core's test harnesses (`db/dbtest`, `internal/modhost`). |
 | [The AI Gateway offers no environment attach](ai-gateway.md#where-the-gateway-stands) on `environment.created` | Lite has one environment per organization, created with it, and a gateway serves one environment, so there is nothing to offer; revisit with more environments. |
-| Module permissions and audit actions are both `<resource>:<action>` in snake_case under the module's namespace (`ai_gateway:llm_provider:read`, `ai_gateway:api_key:rotate`) | Scopes follow one colon path, `amp:<namespace>:<resource>:<action>`, rendered as nested ThunderID resources; a route's audit action reads the same as its scope, and one form means one set of prefixes per module in audit queries. |
+| Module permissions and audit actions are both `<resource>:<action>` in snake_case under the module's namespace (`ai_gateway:llm_provider_gateway:read`, `ai_gateway:api_key:rotate`) | Scopes follow one colon path, `amp:<namespace>:<resource>:<action>`, rendered as nested ThunderID resources; a route's audit action reads the same as its scope, and one form means one set of prefixes per module in audit queries. |
 | [A refusal only the module can check](#audit-records) (the gateway's environment tier) is recorded on the route's own record, as a denial with `reason` and `missingScope`, not as a separate `authz:deny` record | The route's record already carries the caller and the outcome; a second record would need the core's audit package in the module. |
 | [Module records take the project from the path or the `project` query parameter, and the environment from the path or the `environment` query parameter](#audit-records) | Handlers name only what they acted on; the request already says where. Migrated routes name the project in the query parameter instead of `{projName}`, so the core reads both. |
 | Module routes never treat a permission as an "axis": the route's own permission names its action, and `AlsoRequires` permissions never do | The core's axis-permission registry existed only for the gateway's environment tier, which `AlsoRequires` now expresses. |
 | Module secrets use owner kind `mod:<module>` in the core's `secrets` table | No schema change is needed. |
-| Internal routes answer 404 for a wrong method, not 405 | Module internal routes are mounted per path and method, and only while the module is active. |
+| Internal routes answer 404 for a wrong method, not 405 | Module internal routes are mounted per path and method, and only while the module is on. |
 | No REST endpoint mints workload credentials | Credentials come from `amp module credential` (operators) or `rt.IssueCredential` (the module itself); nothing else needs one yet. |
 | [observability-query](#the-observability-module) runs only as its own container, also in Lite | Running it inside amp would link the trace store into amp, which this design keeps out (the boundary test). Later, Lite could colocate it with a binary that links both and starts the query service, as `amp-observability serve` does, with `rt.Go`; the test covers only `cmd/amp` and `cmd/amp-core`. |

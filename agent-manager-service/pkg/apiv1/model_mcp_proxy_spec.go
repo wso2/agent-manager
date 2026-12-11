@@ -17,7 +17,7 @@ import (
 // checks if the McpProxySpec type satisfies the MappedNullable interface at compile time
 var _ MappedNullable = &McpProxySpec{}
 
-// McpProxySpec Desired state of an MCP proxy. displayName, version, context, vhost and mcpSpecVersion are shared metadata; the deployable configuration lives on each endpoint, and the proxy itself deploys nothing to any gateway.
+// McpProxySpec Desired state of an MCP proxy. It fronts a core MCP server (mcpServer), which gives it its upstream, the upstream's credential, its tools, prompts and resources and its MCP specification versions. displayName, version, context and vhost are shared metadata; the gateway settings live on each endpoint, and the proxy itself deploys nothing to any gateway.
 type McpProxySpec struct {
 	// Handles of the subscription plans the MCP proxy offers, for every endpoint. Each added plan must be an active plan of the organization that isn't deprecated. A plan the proxy already offers stays after it is deactivated or deprecated while the list is sent back unchanged; a deprecated one must be removed before the list can change otherwise. On update, leaving it out keeps the offered plans and an empty list offers none. Needs the ai-hub module. A plan is enforced only where subscription-validation v2 (and subscription-tool-ratelimit for tool-call limits) are attached to the endpoint; once they are, calls without an active subscription get 403. Omitted from list rows.
 	SubscriptionPlans []string `json:"subscriptionPlans,omitempty"`
@@ -31,8 +31,8 @@ type McpProxySpec struct {
 	Context *string `json:"context,omitempty"`
 	// Virtual host assigned to the MCP proxy
 	Vhost *string `json:"vhost,omitempty"`
-	// MCP specification version implemented by the upstream server
-	McpSpecVersion *string `json:"mcpSpecVersion,omitempty"`
+	// Handle (metadata.name) of the core MCP server the proxy fronts. Required on create and update; an unknown server is refused with 400. A change to the server redeploys the proxy wherever it is placed, and the server can't be deleted while a proxy fronts it. Absent for a project-owned proxy, whose upstream is its source component's.
+	McpServer *string `json:"mcpServer,omitempty"`
 	// Whether the MCP proxy is available in the catalog
 	InCatalog *bool `json:"inCatalog,omitempty"`
 	// Deployable endpoint definitions of the MCP proxy. Each endpoint lists the gateways it is deployed to; a gateway carries at most one endpoint of a proxy. Where each endpoint is deployed, and its state there, is reported in status.gateways. Omitted from list rows, and absent for a project-owned proxy.
@@ -236,36 +236,36 @@ func (o *McpProxySpec) SetVhost(v string) {
 	o.Vhost = &v
 }
 
-// GetMcpSpecVersion returns the McpSpecVersion field value if set, zero value otherwise.
-func (o *McpProxySpec) GetMcpSpecVersion() string {
-	if o == nil || IsNil(o.McpSpecVersion) {
+// GetMcpServer returns the McpServer field value if set, zero value otherwise.
+func (o *McpProxySpec) GetMcpServer() string {
+	if o == nil || IsNil(o.McpServer) {
 		var ret string
 		return ret
 	}
-	return *o.McpSpecVersion
+	return *o.McpServer
 }
 
-// GetMcpSpecVersionOk returns a tuple with the McpSpecVersion field value if set, nil otherwise
+// GetMcpServerOk returns a tuple with the McpServer field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *McpProxySpec) GetMcpSpecVersionOk() (*string, bool) {
-	if o == nil || IsNil(o.McpSpecVersion) {
+func (o *McpProxySpec) GetMcpServerOk() (*string, bool) {
+	if o == nil || IsNil(o.McpServer) {
 		return nil, false
 	}
-	return o.McpSpecVersion, true
+	return o.McpServer, true
 }
 
-// HasMcpSpecVersion returns a boolean if a field has been set.
-func (o *McpProxySpec) HasMcpSpecVersion() bool {
-	if o != nil && !IsNil(o.McpSpecVersion) {
+// HasMcpServer returns a boolean if a field has been set.
+func (o *McpProxySpec) HasMcpServer() bool {
+	if o != nil && !IsNil(o.McpServer) {
 		return true
 	}
 
 	return false
 }
 
-// SetMcpSpecVersion gets a reference to the given string and assigns it to the McpSpecVersion field.
-func (o *McpProxySpec) SetMcpSpecVersion(v string) {
-	o.McpSpecVersion = &v
+// SetMcpServer gets a reference to the given string and assigns it to the McpServer field.
+func (o *McpProxySpec) SetMcpServer(v string) {
+	o.McpServer = &v
 }
 
 // GetInCatalog returns the InCatalog field value if set, zero value otherwise.
@@ -388,8 +388,8 @@ func (o McpProxySpec) ToMap() (map[string]interface{}, error) {
 	if !IsNil(o.Vhost) {
 		toSerialize["vhost"] = o.Vhost
 	}
-	if !IsNil(o.McpSpecVersion) {
-		toSerialize["mcpSpecVersion"] = o.McpSpecVersion
+	if !IsNil(o.McpServer) {
+		toSerialize["mcpServer"] = o.McpServer
 	}
 	if !IsNil(o.InCatalog) {
 		toSerialize["inCatalog"] = o.InCatalog

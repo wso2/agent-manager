@@ -20,7 +20,6 @@ import { useState } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { ThemeProvider, createTheme } from "@wso2/oxygen-ui";
-import { UIModuleStatusProvider } from "@agent-management-platform/views";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.setConfig({ testTimeout: 60_000 });
@@ -84,30 +83,18 @@ vi.mock("./QuickBudgetDialog", () => ({
 
 import { AddBudget, LLMProviderCostSection } from "./OverviewCostPanels";
 
-const renderSection = (
-  providerName?: string,
-  /** The console's page status; none means there is no module host, where pages count as on. */
-  pages?: Record<string, "installed" | "not-installed" | "checking">,
-) => {
-  const section = (
-    <MemoryRouter>
-      <LLMProviderCostSection
-        orgId="acme"
-        providerId="azure-openai"
-        providerName={providerName}
-      />
-    </MemoryRouter>
-  );
-  return render(
+const renderSection = (providerName?: string) =>
+  render(
     <ThemeProvider theme={createTheme()}>
-      {pages ? (
-        <UIModuleStatusProvider value={pages}>{section}</UIModuleStatusProvider>
-      ) : (
-        section
-      )}
+      <MemoryRouter>
+        <LLMProviderCostSection
+          orgId="acme"
+          providerId="azure-openai"
+          providerName={providerName}
+        />
+      </MemoryRouter>
     </ThemeProvider>,
   );
-};
 
 beforeEach(() => {
   hoisted.access = new Set(["cost_read", "budget_create"]);
@@ -116,27 +103,6 @@ beforeEach(() => {
 });
 
 describe("LLMProviderCostSection", () => {
-  it("shows nothing where the Cost page is turned off for the console, or not known yet", () => {
-    const off = renderSection("Azure OpenAI", {
-      "ai-gateway/ai-cost-management": "not-installed",
-    });
-    expect(screen.queryByText("Cost")).toBeNull();
-    expect(screen.queryByTestId("tiles")).toBeNull();
-    off.unmount();
-
-    renderSection("Azure OpenAI", {
-      "ai-gateway/ai-cost-management": "checking",
-    });
-    expect(screen.queryByTestId("tiles")).toBeNull();
-  });
-
-  it("shows the section while the Cost page is installed", () => {
-    renderSection("Azure OpenAI", {
-      "ai-gateway/ai-cost-management": "installed",
-    });
-    expect(screen.getByTestId("tiles")).toBeInTheDocument();
-  });
-
   it("shows the provider's tiles and its cost by model", () => {
     renderSection("Azure OpenAI");
     expect(screen.getByText("Cost")).toBeInTheDocument();
@@ -205,13 +171,6 @@ describe("LLMProviderCostSection", () => {
     renderSection();
     expect(screen.queryByRole("button", { name: "Add budget" })).toBeNull();
     expect(screen.getByTestId("tiles")).toBeInTheDocument();
-  });
-
-  it("shows nothing without cost_read", () => {
-    hoisted.access = new Set(["budget_create"]);
-    renderSection();
-    expect(screen.queryByText("Cost")).toBeNull();
-    expect(screen.queryByTestId("tiles")).toBeNull();
   });
 });
 

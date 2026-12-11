@@ -17,8 +17,8 @@
  */
 
 // ACP Core UI module. Lists the module's page plugins; the console registers
-// modules, and the server turns a whole module or a single page on or
-// off (GET /api/v1/ui-manifest).
+// modules and runs a module's pages while its server module is on
+// (GET /api/v1/config lists the modules that are on).
 //
 // Import only each page package's `/plugin` entry: the package root pulls in
 // its page components and would put them in the shell's main chunk.
@@ -32,15 +32,17 @@ import { addNewProjectPlugin } from "@agent-management-platform/add-new-project/
 import { addNewAgentPlugin } from "@agent-management-platform/add-new-agent/plugin";
 import { settingsPlugin } from "@agent-management-platform/settings/plugin";
 import { externalAgentPlugin } from "@agent-management-platform/external-agent/plugin";
+import { llmProvidersPlugin } from "@agent-management-platform/llm-providers/plugin";
+import { mcpServersPlugin } from "@agent-management-platform/mcp-servers/plugin";
 
 export const acpCoreModule: UIModuleManifest = {
   id: "acp-core",
   name: "ACP Core",
   description:
     "Overview, project and agent listings, create flows (including externally-hosted " +
-    "agents), settings and events.",
+    "agents), LLM providers, MCP servers, settings and events.",
   apiVersion: PLUGIN_API_VERSION,
-  // Always on: the server's UI manifest gates the other modules only.
+  // Always on: the server's modules list gates the other modules only.
   core: true,
   plugins: [
     overviewPlugin,
@@ -49,5 +51,7 @@ export const acpCoreModule: UIModuleManifest = {
     addNewAgentPlugin,
     settingsPlugin,
     externalAgentPlugin,
+    llmProvidersPlugin,
+    mcpServersPlugin,
   ],
 };

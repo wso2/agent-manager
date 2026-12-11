@@ -40,7 +40,7 @@ func (r ApiCreateLLMProviderRequest) Execute() (*LlmProviderDocument, *http.Resp
 /*
 CreateLLMProvider Create a new LLM provider
 
-Create a new LLM provider instance from a template
+Create an LLM provider on a template; metadata.name is its handle. The template supplies the main endpoint's URL and auth scheme the document leaves out. Credentials (spec.upstream.*.auth.value) are stored as secrets and never returned.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@return ApiCreateLLMProviderRequest
@@ -160,17 +160,6 @@ func (a *LLMProvidersAPIService) CreateLLMProviderExecute(r ApiCreateLLMProvider
 			}
 			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
 			newErr.model = v
-			return localVarReturnValue, localVarHTTPResponse, newErr
-		}
-		if localVarHTTPResponse.StatusCode == 501 {
-			var v ModuleDisabledResponse
-			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-			if err != nil {
-				newErr.error = err.Error()
-				return localVarReturnValue, localVarHTTPResponse, newErr
-			}
-			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
-			newErr.model = v
 		}
 		return localVarReturnValue, localVarHTTPResponse, newErr
 	}
@@ -200,14 +189,10 @@ func (r ApiDeleteLLMProviderRequest) Execute() (*http.Response, error) {
 /*
 DeleteLLMProvider Delete LLM provider
 
-Delete an LLM provider.
-
-The provider is undeployed from every gateway it is deployed to before it is
-removed. Deletion is refused with a 409 while anything still references the
-provider — an LLM proxy, or an agent's LLM configuration.
+Delete a provider and its credentials. A module that still uses the provider refuses the delete with a 409 naming what uses it, whether the module is on or off.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param providerId Provider UUID
+	@param providerId Provider handle
 	@return ApiDeleteLLMProviderRequest
 */
 func (a *LLMProvidersAPIService) DeleteLLMProvider(ctx context.Context, providerId string) ApiDeleteLLMProviderRequest {
@@ -341,17 +326,6 @@ func (a *LLMProvidersAPIService) DeleteLLMProviderExecute(r ApiDeleteLLMProvider
 			}
 			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
 			newErr.model = v
-			return localVarHTTPResponse, newErr
-		}
-		if localVarHTTPResponse.StatusCode == 501 {
-			var v ModuleDisabledResponse
-			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-			if err != nil {
-				newErr.error = err.Error()
-				return localVarHTTPResponse, newErr
-			}
-			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
-			newErr.model = v
 		}
 		return localVarHTTPResponse, newErr
 	}
@@ -372,10 +346,10 @@ func (r ApiGetLLMProviderRequest) Execute() (*LlmProviderDocument, *http.Respons
 /*
 GetLLMProvider Get LLM provider details
 
-Retrieve detailed information about a specific provider
+Retrieve a provider. Credentials are redacted.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param providerId Provider UUID
+	@param providerId Provider handle
 	@return ApiGetLLMProviderRequest
 */
 func (a *LLMProvidersAPIService) GetLLMProvider(ctx context.Context, providerId string) ApiGetLLMProviderRequest {
@@ -460,6 +434,153 @@ func (a *LLMProvidersAPIService) GetLLMProviderExecute(r ApiGetLLMProviderReques
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 401 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 404 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 500 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	err = a.client.decode(&localVarReturnValue, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+	if err != nil {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: err.Error(),
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	return localVarReturnValue, localVarHTTPResponse, nil
+}
+
+type ApiGetLLMProviderGatewayConfigRequest struct {
+	ctx        context.Context
+	ApiService *LLMProvidersAPIService
+	providerId string
+}
+
+func (r ApiGetLLMProviderGatewayConfigRequest) Execute() (*LlmProviderGatewayConfig, *http.Response, error) {
+	return r.ApiService.GetLLMProviderGatewayConfigExecute(r)
+}
+
+/*
+GetLLMProviderGatewayConfig Get an LLM provider's gateway settings
+
+The AI Gateway's settings of the provider and the gateways it is placed on. A provider the gateway has no settings of yet answers the defaults, placed nowhere.
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@param providerId Provider handle or UUID
+	@return ApiGetLLMProviderGatewayConfigRequest
+*/
+func (a *LLMProvidersAPIService) GetLLMProviderGatewayConfig(ctx context.Context, providerId string) ApiGetLLMProviderGatewayConfigRequest {
+	return ApiGetLLMProviderGatewayConfigRequest{
+		ApiService: a,
+		ctx:        ctx,
+		providerId: providerId,
+	}
+}
+
+// Execute executes the request
+//
+//	@return LlmProviderGatewayConfig
+func (a *LLMProvidersAPIService) GetLLMProviderGatewayConfigExecute(r ApiGetLLMProviderGatewayConfigRequest) (*LlmProviderGatewayConfig, *http.Response, error) {
+	var (
+		localVarHTTPMethod  = http.MethodGet
+		localVarPostBody    interface{}
+		formFiles           []formFile
+		localVarReturnValue *LlmProviderGatewayConfig
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "LLMProvidersAPIService.GetLLMProviderGatewayConfig")
+	if err != nil {
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/llm-providers/{providerId}/gateway-config"
+	localVarPath = strings.Replace(localVarPath, "{"+"providerId"+"}", url.PathEscape(parameterValueToString(r.providerId, "providerId")), -1)
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{"application/json"}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return localVarReturnValue, nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		if localVarHTTPResponse.StatusCode == 401 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 403 {
 			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
@@ -686,7 +807,7 @@ ListLLMProviderConsumers List consumers of an LLM provider
 Returns a flat list of agents that consume any LLM proxy pointing to this provider. Each item identifies the proxy, the project it belongs to, and the agent that is using it.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param providerId Provider UUID or handle
+	@param providerId Provider handle or UUID
 	@return ApiListLLMProviderConsumersRequest
 */
 func (a *LLMProvidersAPIService) ListLLMProviderConsumers(ctx context.Context, providerId string) ApiListLLMProviderConsumersRequest {
@@ -854,9 +975,7 @@ func (r ApiListLLMProvidersRequest) Execute() (*LLMProviderListResponse, *http.R
 /*
 ListLLMProviders List all LLM providers
 
-# Retrieve a paginated list of LLM providers
-
-Each item is a LlmProvider document, populated for list use: every REQUIRED field is present, but heavy optional blocks may be omitted. A list item is a valid document, not necessarily a complete one - read the item itself for the full spec. (A `view=full` parameter can be added later if a bulk consumer needs it.)
+Retrieve a paginated list of the organization's LLM providers, oldest first. Credentials are redacted.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@return ApiListLLMProvidersRequest
@@ -966,17 +1085,6 @@ func (a *LLMProvidersAPIService) ListLLMProvidersExecute(r ApiListLLMProvidersRe
 			}
 			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
 			newErr.model = v
-			return localVarReturnValue, localVarHTTPResponse, newErr
-		}
-		if localVarHTTPResponse.StatusCode == 501 {
-			var v ModuleDisabledResponse
-			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-			if err != nil {
-				newErr.error = err.Error()
-				return localVarReturnValue, localVarHTTPResponse, newErr
-			}
-			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
-			newErr.model = v
 		}
 		return localVarReturnValue, localVarHTTPResponse, newErr
 	}
@@ -1010,12 +1118,12 @@ func (r ApiUpdateLLMProviderRequest) Execute() (*LlmProviderDocument, *http.Resp
 }
 
 /*
-UpdateLLMProvider Update LLM provider
+UpdateLLMProvider Update an LLM provider
 
-Update an existing LLM provider
+Replace a provider's spec; its handle cannot change. An endpoint's credential is kept when the document leaves auth.value out or sends back the redacted value, replaced when it sends a new one, and removed with the endpoint's auth block. Modules that use the provider are told of the change.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param providerId Provider UUID
+	@param providerId Provider handle
 	@return ApiUpdateLLMProviderRequest
 */
 func (a *LLMProvidersAPIService) UpdateLLMProvider(ctx context.Context, providerId string) ApiUpdateLLMProviderRequest {
@@ -1105,6 +1213,175 @@ func (a *LLMProvidersAPIService) UpdateLLMProviderExecute(r ApiUpdateLLMProvider
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 401 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 404 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 500 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	err = a.client.decode(&localVarReturnValue, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+	if err != nil {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: err.Error(),
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	return localVarReturnValue, localVarHTTPResponse, nil
+}
+
+type ApiUpdateLLMProviderGatewayConfigRequest struct {
+	ctx                      context.Context
+	ApiService               *LLMProvidersAPIService
+	providerId               string
+	llmProviderGatewayConfig *LlmProviderGatewayConfig
+}
+
+func (r ApiUpdateLLMProviderGatewayConfigRequest) LlmProviderGatewayConfig(llmProviderGatewayConfig LlmProviderGatewayConfig) ApiUpdateLLMProviderGatewayConfigRequest {
+	r.llmProviderGatewayConfig = &llmProviderGatewayConfig
+	return r
+}
+
+func (r ApiUpdateLLMProviderGatewayConfigRequest) Execute() (*LlmProviderGatewayConfig, *http.Response, error) {
+	return r.ApiService.UpdateLLMProviderGatewayConfigExecute(r)
+}
+
+/*
+UpdateLLMProviderGatewayConfig Set an LLM provider's gateway settings
+
+Replace the AI Gateway's settings of the provider and, with gateways, its placement. A setting the body omits or sends as null is cleared to its default (context /, inCatalog true, the others unset). gateways is the exception: omitted, it keeps the placement and redeploys the provider there with the new settings; an empty list undeploys it everywhere.
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@param providerId Provider handle or UUID
+	@return ApiUpdateLLMProviderGatewayConfigRequest
+*/
+func (a *LLMProvidersAPIService) UpdateLLMProviderGatewayConfig(ctx context.Context, providerId string) ApiUpdateLLMProviderGatewayConfigRequest {
+	return ApiUpdateLLMProviderGatewayConfigRequest{
+		ApiService: a,
+		ctx:        ctx,
+		providerId: providerId,
+	}
+}
+
+// Execute executes the request
+//
+//	@return LlmProviderGatewayConfig
+func (a *LLMProvidersAPIService) UpdateLLMProviderGatewayConfigExecute(r ApiUpdateLLMProviderGatewayConfigRequest) (*LlmProviderGatewayConfig, *http.Response, error) {
+	var (
+		localVarHTTPMethod  = http.MethodPut
+		localVarPostBody    interface{}
+		formFiles           []formFile
+		localVarReturnValue *LlmProviderGatewayConfig
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "LLMProvidersAPIService.UpdateLLMProviderGatewayConfig")
+	if err != nil {
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/llm-providers/{providerId}/gateway-config"
+	localVarPath = strings.Replace(localVarPath, "{"+"providerId"+"}", url.PathEscape(parameterValueToString(r.providerId, "providerId")), -1)
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+	if r.llmProviderGatewayConfig == nil {
+		return localVarReturnValue, nil, reportError("llmProviderGatewayConfig is required and must be specified")
+	}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{"application/json"}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{"application/json"}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	// body params
+	localVarPostBody = r.llmProviderGatewayConfig
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return localVarReturnValue, nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		if localVarHTTPResponse.StatusCode == 400 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 401 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 403 {
 			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {

@@ -448,10 +448,10 @@ paths:
         description: The agent's details were updated. Sent to every environment.
       summary: Update an agent
       description: >-
-        Changes spec.displayName, spec.description, spec.labels and spec.extensions.
+        Changes spec.displayName, spec.description and spec.labels.
         metadata.name and the project annotation must name the agent addressed; a changed
-        agentType or provisioning is rejected with 400. An absent labels or
-        extensions keeps its stored value.
+        agentType or provisioning is rejected with 400. An absent labels keeps
+        its stored value.
       operationId: updateAgent
       requestBody:
         required: true
@@ -2998,7 +2998,7 @@ paths:
     get:
       x-amp-module: ai-gateway
       summary: Get agent configurations
-      description: The agent's gateway settings in the default environment, and the provisioning state of the LLM providers and MCP proxies it asked for in its extensions.ai-gateway block (see AgentGatewayExtension)
+      description: The agent's gateway settings in the default environment
       operationId: getAgentConfigurations
       parameters:
         - name: agentName
@@ -4955,7 +4955,6 @@ paths:
 
   /llm-provider-templates:
     post:
-      x-amp-module: ai-gateway
       tags:
         - LLM Provider Templates
       summary: Create a new LLM provider template
@@ -4968,8 +4967,6 @@ paths:
             schema:
               $ref: "#/components/schemas/LlmProviderTemplateDocument"
       responses:
-        "501":
-          $ref: "#/components/responses/ModuleDisabled"
         "201":
           description: Template created successfully
           content:
@@ -4989,7 +4986,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: Template already exists
+          description: A template with this handle already exists, or it is a built-in template's (code TEMPLATE_READ_ONLY)
           content:
             application/json:
               schema:
@@ -5002,11 +4999,10 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
 
     get:
-      x-amp-module: ai-gateway
       tags:
         - LLM Provider Templates
       summary: List all LLM provider templates
-      description: Retrieve a paginated list of LLM provider templates, built-in ones first.
+      description: Retrieve a paginated list of LLM provider templates, the built-in ones first, then the organization's.
       operationId: listLLMProviderTemplates
       parameters:
         - name: limit
@@ -5027,8 +5023,6 @@ paths:
             minimum: 0
             default: 0
       responses:
-        "501":
-          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Successfully retrieved template list
           content:
@@ -5064,15 +5058,12 @@ paths:
           type: string
 
     get:
-      x-amp-module: ai-gateway
       tags:
         - LLM Provider Templates
       summary: Get LLM provider template details
       description: Retrieve detailed information about a specific template
       operationId: getLLMProviderTemplate
       responses:
-        "501":
-          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Successfully retrieved template
           content:
@@ -5105,7 +5096,6 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
 
     put:
-      x-amp-module: ai-gateway
       tags:
         - LLM Provider Templates
       summary: Update LLM provider template
@@ -5118,8 +5108,6 @@ paths:
             schema:
               $ref: "#/components/schemas/LlmProviderTemplateDocument"
       responses:
-        "501":
-          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Template updated successfully
           content:
@@ -5138,8 +5126,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
-        "403":
-          description: Built-in templates cannot be modified
+        "409":
+          description: Built-in templates cannot be changed (code TEMPLATE_READ_ONLY)
           content:
             application/json:
               schema:
@@ -5158,15 +5146,12 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
 
     delete:
-      x-amp-module: ai-gateway
       tags:
         - LLM Provider Templates
       summary: Delete LLM provider template
-      description: Delete an LLM provider template
+      description: Delete an LLM provider template. Built-in templates cannot be deleted.
       operationId: deleteLLMProviderTemplate
       responses:
-        "501":
-          $ref: "#/components/responses/ModuleDisabled"
         "204":
           description: Template deleted successfully
         "400":
@@ -5181,8 +5166,99 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
-        "403":
-          description: Built-in templates cannot be deleted
+        "404":
+          description: Template not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: The template is built in (code TEMPLATE_READ_ONLY), or LLM providers use it
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /llm-provider-templates/{templateId}/gateway-config:
+    parameters:
+      - name: templateId
+        in: path
+        required: true
+        description: Template handle
+        schema:
+          type: string
+
+    get:
+      x-amp-module: ai-gateway
+      tags:
+        - LLM Provider Templates
+      summary: Get an LLM provider template's gateway settings
+      description: How the AI Gateway reads token counts and model names from the traffic of providers on this template.
+      operationId: getLLMProviderTemplateGatewayConfig
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: The template's gateway settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LlmProviderTemplateGatewayConfig"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Template not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+    put:
+      x-amp-module: ai-gateway
+      tags:
+        - LLM Provider Templates
+      summary: Set an LLM provider template's gateway settings
+      description: Replace the template's gateway settings. Built-in templates' settings cannot be changed.
+      operationId: updateLLMProviderTemplateGatewayConfig
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LlmProviderTemplateGatewayConfig"
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: The template's gateway settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LlmProviderTemplateGatewayConfig"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized
           content:
             application/json:
               schema:
@@ -5194,7 +5270,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: Template is used by one or more LLM providers
+          description: Built-in templates' settings cannot be changed (code TEMPLATE_READ_ONLY)
           content:
             application/json:
               schema:
@@ -5255,12 +5331,127 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /llm-providers/{providerId}/gateway-config:
+    parameters:
+      - name: providerId
+        in: path
+        required: true
+        description: Provider handle or UUID
+        schema:
+          type: string
+
+    get:
+      x-amp-module: ai-gateway
+      tags:
+        - LLM Providers
+      summary: Get an LLM provider's gateway settings
+      description: >-
+        The AI Gateway's settings of the provider and the gateways it is placed on. A provider the gateway has no
+        settings of yet answers the defaults, placed nowhere.
+      operationId: getLLMProviderGatewayConfig
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: The provider's gateway settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LlmProviderGatewayConfig"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Provider not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+    put:
+      x-amp-module: ai-gateway
+      tags:
+        - LLM Providers
+      summary: Set an LLM provider's gateway settings
+      description: >-
+        Replace the AI Gateway's settings of the provider and, with gateways, its placement. A setting the body
+        omits or sends as null is cleared to its default (context /, inCatalog true, the others unset). gateways is
+        the exception: omitted, it keeps the placement and redeploys the provider there with the new settings; an
+        empty list undeploys it everywhere.
+      operationId: updateLLMProviderGatewayConfig
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LlmProviderGatewayConfig"
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: The provider's gateway settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LlmProviderGatewayConfig"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Provider not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: The settings clash with another artifact on a gateway
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /llm-providers/{providerId}/consumers:
     parameters:
       - name: providerId
         in: path
         required: true
-        description: Provider UUID or handle
+        description: Provider handle or UUID
         schema:
           type: string
 
@@ -5575,54 +5766,6 @@ paths:
   # MCP PROXY ENDPOINTS
   # ============================================
 
-  /mcp-proxies/fetch-server-info:
-    post:
-      x-amp-module: ai-gateway
-      tags:
-        - MCP Proxies
-      summary: Fetch MCP server information
-      description: Connects to an MCP server and returns discovered server metadata and capabilities.
-      operationId: fetchMCPProxyServerInfo
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/MCPServerInfoFetchRequest"
-      responses:
-        "501":
-          $ref: "#/components/responses/ModuleDisabled"
-        "200":
-          description: MCP server information fetched successfully
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/MCPServerInfoFetchResponse"
-        "400":
-          description: Invalid request or unreachable MCP server URL
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-        "401":
-          description: Unauthorized or MCP server authentication failed
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-        "429":
-          description: Too many MCP server probes are in progress for this user or on the service. Retry shortly.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-        "500":
-          description: Internal server error
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-
   /mcp-proxies/policies:
     get:
       x-amp-module: ai-gateway
@@ -5657,10 +5800,10 @@ paths:
     post:
       x-amp-module: ai-gateway
       x-amp-event:
-        type: ai-gateway.mcp_server.created
+        type: ai-gateway.mcp_proxy.created
         scope: org
         category: AI Gateway
-        description: An MCP server was added.
+        description: An MCP proxy was created.
       tags:
         - MCP Proxies
       summary: Create an MCP proxy
@@ -5795,9 +5938,8 @@ paths:
         - MCP Proxies
       summary: Get MCP proxy details
       description: >-
-        Retrieve detailed information about an MCP proxy. Also returns a project's proxy (read only),
-        with spec.projectName set and no endpoints; its per-environment data (security, deployment
-        status) is on the project's own route.
+        Retrieve detailed information about an MCP proxy. Also returns a project's proxy, which can be
+        read or deleted but not changed, with spec.projectName set and no endpoints.
       operationId: getMCPProxy
       responses:
         "501":
@@ -5836,18 +5978,17 @@ paths:
     put:
       x-amp-module: ai-gateway
       x-amp-event:
-        type: ai-gateway.mcp_server.updated
+        type: ai-gateway.mcp_proxy.updated
         scope: org
         category: AI Gateway
-        description: An MCP server was updated.
+        description: An MCP proxy was updated.
       tags:
         - MCP Proxies
       summary: Update MCP proxy
       description: >-
         Updates an MCP proxy and redeploys dependent MCP mapping artifacts. metadata.name must
         name the proxy in the path. The spec replaces the stored one, so it must carry every
-        field to keep, including at least one endpoint; an endpoint's upstream credentials are
-        the exception and survive being omitted.
+        field to keep, including spec.mcpServer and at least one endpoint.
       operationId: updateMCPProxy
       requestBody:
         required: true
@@ -5883,7 +6024,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: "PROJECT_OWNED. The proxy belongs to a project and is managed only through the project routes; or CONTEXT_IN_USE: its context equals, contains or sits under another artifact's context on the same vhost of a gateway it deploys to, and nothing is stored"
+          description: "PROJECT_OWNED. The proxy belongs to a project, and a project's MCP proxy cannot be changed, only read or deleted; or CONTEXT_IN_USE: its context equals, contains or sits under another artifact's context on the same vhost of a gateway it deploys to, and nothing is stored"
           content:
             application/json:
               schema:
@@ -5898,17 +6039,18 @@ paths:
     delete:
       x-amp-module: ai-gateway
       x-amp-event:
-        type: ai-gateway.mcp_server.deleted
+        type: ai-gateway.mcp_proxy.deleted
         scope: org
         category: AI Gateway
-        description: An MCP server was deleted.
+        description: An MCP proxy was deleted.
       tags:
         - MCP Proxies
       summary: Delete MCP proxy
       description: >-
-        Deletes an MCP proxy if no agent mappings still reference it. A project proxy is refused with
-        409 PROJECT_OWNED while its project exists; once the project is gone (looked up by
-        the project name stored on the proxy), this route deletes it with the same teardown.
+        Deletes an MCP proxy if no agent mappings still reference it, undeploying it from its
+        gateways. A project proxy is deleted the same way once the agent whose MCP endpoint it
+        exposes is gone, whether or not its project still exists; its project cannot be deleted
+        while it has one.
       operationId: deleteMCPProxy
       responses:
         "501":
@@ -5934,7 +6076,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: PROJECT_OWNED (the proxy belongs to a project that still exists) or MCP proxy has agent mappings
+          description: MCP proxy has agent mappings, or it is a project proxy whose agent still exists
           content:
             application/json:
               schema:
@@ -6102,7 +6244,7 @@ paths:
       - name: providerId
         in: path
         required: true
-        description: Provider UUID
+        description: Provider handle or UUID
         schema:
           type: string
 
@@ -6174,7 +6316,7 @@ paths:
       - name: providerId
         in: path
         required: true
-        description: Provider UUID
+        description: Provider handle or UUID
         schema:
           type: string
 
@@ -6245,7 +6387,7 @@ paths:
       - name: providerId
         in: path
         required: true
-        description: Provider UUID
+        description: Provider handle or UUID
         schema:
           type: string
 
@@ -6342,7 +6484,7 @@ paths:
       - name: providerId
         in: path
         required: true
-        description: Provider UUID
+        description: Provider handle or UUID
         schema:
           type: string
       - name: keyName
@@ -8129,277 +8271,543 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
   /llm-providers:
     get:
-      x-amp-module: ai-gateway
-      description: |-
-        Retrieve a paginated list of LLM providers
-
-        Each item is a LlmProvider document, populated for list use: every REQUIRED field is present, but heavy optional blocks may be omitted. A list item is a valid document, not necessarily a complete one - read the item itself for the full spec. (A `view=full` parameter can be added later if a bulk consumer needs it.)
-      operationId: listLLMProviders
-      parameters:
-        - description: Maximum number of results to return
-          in: query
-          name: limit
-          schema:
-            default: 20
-            format: int32
-            maximum: 100
-            minimum: 1
-            type: integer
-        - description: Number of results to skip
-          in: query
-          name: offset
-          schema:
-            default: 0
-            format: int32
-            minimum: 0
-            type: integer
-      responses:
-        "501":
-          $ref: "#/components/responses/ModuleDisabled"
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/LLMProviderListResponse'
-          description: Successfully retrieved provider list
-        "400":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Invalid request parameters
-        "401":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Unauthorized
-        "500":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Internal server error
-      summary: List all LLM providers
       tags:
         - LLM Providers
+      summary: List all LLM providers
+      description: Retrieve a paginated list of the organization's LLM providers, oldest first. Credentials are redacted.
+      operationId: listLLMProviders
+      parameters:
+        - name: limit
+          in: query
+          description: Maximum number of results to return
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          description: Number of results to skip
+          schema:
+            type: integer
+            format: int32
+            minimum: 0
+            default: 0
+      responses:
+        "200":
+          description: Successfully retrieved provider list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LLMProviderListResponse"
+        "400":
+          description: Invalid request parameters
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
     post:
-      x-amp-module: ai-gateway
       x-amp-event:
-        type: ai-gateway.llm_provider.created
+        type: llm_provider.created
         scope: org
-        category: AI Gateway
+        category: LLM Providers
         description: An LLM provider was added.
-      description: Create a new LLM provider instance from a template
+      tags:
+        - LLM Providers
+      summary: Create a new LLM provider
+      description: >-
+        Create an LLM provider on a template; metadata.name is its handle. The template supplies the main endpoint's
+        URL and auth scheme the document leaves out. Credentials (spec.upstream.*.auth.value) are stored as secrets and
+        never returned.
       operationId: createLLMProvider
       requestBody:
+        required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/LlmProviderDocument'
-        required: true
+              $ref: "#/components/schemas/LlmProviderDocument"
       responses:
-        "501":
-          $ref: "#/components/responses/ModuleDisabled"
         "201":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/LlmProviderDocument'
           description: Provider created successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LlmProviderDocument"
         "400":
+          description: Invalid request, or an unknown template
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Invalid request
+                $ref: "#/components/schemas/ErrorResponse"
         "401":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
           description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "409":
+          description: A provider with this handle already exists
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Provider already exists
+                $ref: "#/components/schemas/ErrorResponse"
         "500":
+          description: Internal server error
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Internal server error
-      summary: Create a new LLM provider
+                $ref: "#/components/schemas/ErrorResponse"
+  /llm-providers/{providerId}:
+    parameters:
+      - name: providerId
+        in: path
+        required: true
+        description: Provider handle
+        schema:
+          type: string
+    get:
       tags:
         - LLM Providers
-  /llm-providers/{providerId}:
-    delete:
-      x-amp-module: ai-gateway
+      summary: Get LLM provider details
+      description: Retrieve a provider. Credentials are redacted.
+      operationId: getLLMProvider
+      responses:
+        "200":
+          description: Successfully retrieved provider
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LlmProviderDocument"
+        "400":
+          description: Invalid provider handle
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Provider not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
       x-amp-event:
-        type: ai-gateway.llm_provider.deleted
+        type: llm_provider.updated
         scope: org
-        category: AI Gateway
+        category: LLM Providers
+        description: An LLM provider was updated.
+      tags:
+        - LLM Providers
+      summary: Update an LLM provider
+      description: >-
+        Replace a provider's spec; its handle cannot change. An endpoint's credential is kept when the document leaves
+        auth.value out or sends back the redacted value, replaced when it sends a new one, and removed with the
+        endpoint's auth block. Modules that use the provider are told of the change.
+      operationId: updateLLMProvider
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LlmProviderDocument"
+      responses:
+        "200":
+          description: Provider updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LlmProviderDocument"
+        "400":
+          description: Invalid request, or an unknown template
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Provider not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      x-amp-event:
+        type: llm_provider.deleted
+        scope: org
+        category: LLM Providers
         description: An LLM provider was deleted.
-      description: |
-        Delete an LLM provider.
-
-        The provider is undeployed from every gateway it is deployed to before it is
-        removed. Deletion is refused with a 409 while anything still references the
-        provider — an LLM proxy, or an agent's LLM configuration.
+      tags:
+        - LLM Providers
+      summary: Delete LLM provider
+      description: >-
+        Delete a provider and its credentials. A module that still uses the provider refuses the delete with a 409
+        naming what uses it, whether the module is on or off.
       operationId: deleteLLMProvider
       responses:
-        "501":
-          $ref: "#/components/responses/ModuleDisabled"
         "204":
           description: Provider deleted successfully
         "400":
+          description: Invalid provider handle
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Invalid provider ID
+                $ref: "#/components/schemas/ErrorResponse"
         "401":
+          description: Unauthorized
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Unauthorized
+                $ref: "#/components/schemas/ErrorResponse"
         "403":
+          description: Caller lacks the llm_provider:delete permission
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Caller lacks the llm-provider:delete permission
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
+          description: Provider not found
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Provider not found
+                $ref: "#/components/schemas/ErrorResponse"
         "409":
+          description: A module still uses the provider; the message names what
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: |
-            Provider still has dependents (LLM proxies or agent LLM configurations),
-            or undeploying it from its gateways failed. The message names the blocker.
+                $ref: "#/components/schemas/ErrorResponse"
         "500":
+          description: Internal server error
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Internal server error
-      summary: Delete LLM provider
-      tags:
-        - LLM Providers
+                $ref: "#/components/schemas/ErrorResponse"
+  /mcp-servers:
     get:
-      x-amp-module: ai-gateway
-      description: Retrieve detailed information about a specific provider
-      operationId: getLLMProvider
-      responses:
-        "501":
-          $ref: "#/components/responses/ModuleDisabled"
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/LlmProviderDocument'
-          description: Successfully retrieved provider
-        "400":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Invalid provider ID
-        "401":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Unauthorized
-        "404":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Provider not found
-        "500":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Internal server error
-      summary: Get LLM provider details
       tags:
-        - LLM Providers
-    parameters:
-      - description: Provider UUID
-        in: path
-        name: providerId
-        required: true
-        schema:
-          type: string
-    put:
-      x-amp-module: ai-gateway
+        - MCP Servers
+      summary: List all MCP servers
+      description: Retrieve a paginated list of the organization's MCP servers, oldest first. Credentials are redacted.
+      operationId: listMCPServers
+      parameters:
+        - name: limit
+          in: query
+          description: Maximum number of results to return
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          description: Number of results to skip
+          schema:
+            type: integer
+            format: int32
+            minimum: 0
+            default: 0
+      responses:
+        "200":
+          description: Successfully retrieved the MCP server list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MCPServerListResponse"
+        "400":
+          description: Invalid request parameters
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
       x-amp-event:
-        type: ai-gateway.llm_provider.updated
+        type: mcp_server.created
         scope: org
-        category: AI Gateway
-        description: An LLM provider was updated.
-      description: Update an existing LLM provider
-      operationId: updateLLMProvider
+        category: MCP Servers
+        description: An MCP server was added.
+      tags:
+        - MCP Servers
+      summary: Register an MCP server
+      description: >-
+        Register an MCP server; metadata.name is its handle. The credential (spec.upstream.auth.value) is stored as a
+        secret and never returned. The tools, prompts and resources are what fetch-server-info discovered, as the
+        caller chose to keep them.
+      operationId: createMCPServer
       requestBody:
+        required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/LlmProviderDocument'
-        required: true
+              $ref: "#/components/schemas/McpServerDocument"
       responses:
-        "501":
-          $ref: "#/components/responses/ModuleDisabled"
-        "200":
+        "201":
+          description: MCP server registered successfully
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/LlmProviderDocument'
-          description: Provider updated successfully
+                $ref: "#/components/schemas/McpServerDocument"
         "400":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
           description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "401":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
           description: Unauthorized
-        "404":
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Provider not found
+                $ref: "#/components/schemas/ErrorResponse"
         "409":
+          description: An MCP server with this handle already exists
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Another provider already uses this name and version in the organization
+                $ref: "#/components/schemas/ErrorResponse"
         "500":
+          description: Internal server error
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Internal server error
-      summary: Update LLM provider
+                $ref: "#/components/schemas/ErrorResponse"
+  /mcp-servers/fetch-server-info:
+    post:
       tags:
-        - LLM Providers
-      x-amp-replace: document PUT replaces the fields it supplies; omitted optional fields keep their stored values
+        - MCP Servers
+      summary: Fetch an MCP server's information
+      description: >-
+        Connects to an MCP server with the credential sent, and returns what it offers: its tools, prompts and
+        resources, its server info and the MCP versions it supports. A URL that is not publicly reachable is refused.
+        Probes are limited per caller.
+      operationId: fetchMCPServerInfo
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FetchMCPServerInfoRequest"
+      responses:
+        "200":
+          description: MCP server information fetched successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MCPServerInfoFetchResponse"
+        "400":
+          description: Invalid request, a URL that is not publicly reachable, or an unreachable MCP server
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized, or the MCP server refused the credential
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: Too many probes in progress
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /mcp-servers/{mcpServerId}:
+    parameters:
+      - name: mcpServerId
+        in: path
+        required: true
+        description: MCP server handle
+        schema:
+          type: string
+    get:
+      tags:
+        - MCP Servers
+      summary: Get an MCP server
+      description: Retrieve an MCP server. The credential is redacted.
+      operationId: getMCPServer
+      responses:
+        "200":
+          description: Successfully retrieved the MCP server
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/McpServerDocument"
+        "400":
+          description: Invalid MCP server handle
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: MCP server not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      x-amp-event:
+        type: mcp_server.updated
+        scope: org
+        category: MCP Servers
+        description: An MCP server was updated.
+      tags:
+        - MCP Servers
+      summary: Update an MCP server
+      description: >-
+        Replace an MCP server's spec; its handle cannot change. The credential is kept when the document leaves
+        auth.value out or sends back the redacted value, replaced when it sends a new one, and removed with the auth
+        block. Modules that use the server are told of the change.
+      operationId: updateMCPServer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/McpServerDocument"
+      responses:
+        "200":
+          description: MCP server updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/McpServerDocument"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: MCP server not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      x-amp-event:
+        type: mcp_server.deleted
+        scope: org
+        category: MCP Servers
+        description: An MCP server was deleted.
+      tags:
+        - MCP Servers
+      summary: Delete an MCP server
+      description: >-
+        Delete an MCP server and its credential. A module that still uses the server refuses the delete with a 409
+        naming what uses it, whether the module is on or off.
+      operationId: deleteMCPServer
+      responses:
+        "204":
+          description: MCP server deleted successfully
+        "400":
+          description: Invalid MCP server handle
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: MCP server not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: A module still uses the MCP server; the message names what
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /subscription-plans:
     get:
       x-amp-module: ai-hub
@@ -8891,8 +9299,6 @@ components:
           $ref: "#/components/schemas/AgentType"
         labels:
           $ref: "#/components/schemas/Labels"
-        extensions:
-          $ref: "#/components/schemas/Extensions"
     AgentProvisioning:
       type: object
       description: How the agent runs. Fixed at creation.
@@ -9160,20 +9566,6 @@ components:
           buildpack: "#/components/schemas/BuildpackBuild"
           docker: "#/components/schemas/DockerBuild"
 
-    Extensions:
-      type: object
-      description: >-
-        Settings for the modules that extend this resource, keyed by module
-        name. Each module sees only its own block. A block for a module that
-        is not active, or that does not extend this resource, is rejected with
-        400.
-      additionalProperties:
-        type: object
-        additionalProperties: true
-      example:
-        example-module:
-          enabled: true
-
     Labels:
       type: object
       description: >-
@@ -9219,8 +9611,6 @@ components:
           $ref: "#/components/schemas/HealthChecks"
         labels:
           $ref: "#/components/schemas/Labels"
-        extensions:
-          $ref: "#/components/schemas/Extensions"
 
     GitHubAppSource:
       type: object
@@ -9272,8 +9662,6 @@ components:
           description: Description of the agent
         labels:
           $ref: "#/components/schemas/Labels"
-        extensions:
-          $ref: "#/components/schemas/Extensions"
 
     UpdateProjectRequest:
       type: object
@@ -10801,107 +11189,9 @@ components:
             $ref: "#/components/schemas/AgentMcpConfigDocument"
         pagination:
           $ref: "#/components/schemas/PaginationInfo"
-    AgentGatewayExtension:
-      type: object
-      description: >-
-        The extensions.ai-gateway block of an agent create or update request
-        to the core (POST and PUT /api/v1/orgs/{orgName}/projects/{projName}/agents).
-        The module stores the bindings with the agent and provisions them in
-        the background; read their state with getAgentConfigurations. On
-        update, a list that is present replaces the agent's bindings of that
-        kind and an absent one leaves them alone.
-      properties:
-        modelConfig:
-          type: array
-          description: LLM providers the agent uses, configured in the organization's default environment.
-          items:
-            $ref: "#/components/schemas/ModelConfigRequest"
-        mcpConfig:
-          type: array
-          description: MCP proxies the agent uses, configured in every environment.
-          items:
-            $ref: "#/components/schemas/MCPConfigRequest"
-        settings:
-          $ref: "#/components/schemas/AgentGatewaySettings"
-    AgentGatewaySettings:
-      type: object
-      description: >-
-        The agent's endpoint settings in the default environment, on create
-        only; change them later with updateAgentDeploySettings.
-      properties:
-        enableApiKeySecurity:
-          type: boolean
-        enableOAuthSecurity:
-          type: boolean
-        corsConfig:
-          $ref: "#/components/schemas/CORSConfig"
-        oauthConfig:
-          $ref: "#/components/schemas/OAuthConfig"
-        resilienceTimeoutSeconds:
-          type: integer
-          minimum: 1
-          maximum: 3600
-    ModelConfigRequest:
-      type: object
-      required:
-        - providerName
-      properties:
-        providerName:
-          type: string
-          description: Handle of an LLM provider in the organization's catalog.
-        configuration:
-          $ref: "#/components/schemas/EnvProviderConfiguration"
-        environmentVariables:
-          type: array
-          description: Optional custom environment variable names exposed to the agent
-          uniqueItems: true
-          items:
-            $ref: "#/components/schemas/EnvironmentVariableConfig"
-    MCPConfigRequest:
-      type: object
-      required:
-        - proxyName
-      properties:
-        proxyName:
-          type: string
-          description: >-
-            Handle of an MCP proxy the project can use. An environment the
-            proxy has no endpoint in yet is still recorded, and is bound once
-            the proxy becomes available there.
-        environmentVariables:
-          type: array
-          description: Optional custom environment variable names exposed to the agent
-          uniqueItems: true
-          items:
-            $ref: "#/components/schemas/EnvironmentVariableConfig"
-    AgentBinding:
-      type: object
-      required: [kind, position, target, state]
-      properties:
-        kind:
-          type: string
-          enum: [llm, mcp]
-        position:
-          type: integer
-          description: Index of the binding in the request's modelConfig or mcpConfig list.
-        target:
-          type: string
-          description: The LLM provider or MCP proxy handle.
-        state:
-          type: string
-          enum: [pending, ready, failed, removing]
-          description: >-
-            pending until the module has provisioned the binding, ready once
-            it has, failed when the last attempt failed (it is retried), and
-            removing while a binding an update dropped is revoked.
-        lastError:
-          type: string
-        configId:
-          type: string
-          description: The agent configuration the binding provisioned.
     AgentConfigurationResponse:
       type: object
-      required: [projectName, agentName, environment, bindings]
+      required: [projectName, agentName, environment]
       properties:
         projectName:
           type: string
@@ -10925,10 +11215,6 @@ components:
           $ref: "#/components/schemas/OAuthConfig"
         resilienceTimeoutSeconds:
           type: integer
-        bindings:
-          type: array
-          items:
-            $ref: "#/components/schemas/AgentBinding"
     McpProxyScopeSpec:
       type: object
       description: >-
@@ -12063,7 +12349,7 @@ components:
           enum:
             - LlmProviderTemplate
         metadata:
-          $ref: "#/components/schemas/GatewayDocumentMetadata"
+          $ref: "#/components/schemas/DocumentMetadata"
         spec:
           $ref: "#/components/schemas/LlmProviderTemplateSpec"
         status:
@@ -12086,6 +12372,10 @@ components:
           example: Default OpenAI template
         metadata:
           $ref: "#/components/schemas/LLMProviderTemplateMetadata"
+    LlmProviderTemplateGatewayConfig:
+      type: object
+      description: Where the AI Gateway finds token counts and model names in the traffic of providers on a template.
+      properties:
         promptTokens:
           $ref: "#/components/schemas/ExtractionIdentifier"
         completionTokens:
@@ -12117,206 +12407,60 @@ components:
     # ============================================
     # LLM PROVIDER SCHEMAS
     # ============================================
-    CreateLLMProviderRequest:
+    LlmProviderGatewayConfig:
       type: object
-      required:
-        - id
-        - name
-        - version
-        - context
-        - template
-        - upstream
+      description: >-
+        The AI Gateway's settings of a core LLM provider: how gateways expose it and which gateways it is placed on.
+        The provider's upstream, template and models are the core's (PUT /llm-providers/{providerId}); a deployment
+        combines these settings with the upstream the provider has when a gateway pulls it, so an upstream change
+        redeploys the provider everywhere it is placed, and a restored deployment keeps its settings with the current
+        upstream.
       properties:
-        id:
-          type: string
-          description: Unique identifier for the LLM provider
-          example: openai-provider
-        name:
-          type: string
-          description: Human-readable name of the LLM provider
-          example: OpenAI Provider
-        description:
-          type: string
-          description: Description of the LLM provider
-          example: OpenAI GPT-4 provider for production
-        version:
-          type: string
-          description: Version of the LLM provider
-          pattern: '^v\d+\.\d+$'
-          example: v1.0
         context:
           type: string
-          description: API context path (must start with /, no trailing slash)
+          description: API context path (must start with /, no trailing slash). An absent one is /.
           pattern: '^\/([a-zA-Z0-9_\-\/]*[^\/])?$'
           default: /
           example: /openai
-        template:
+        vhost:
           type: string
-          description: Template identifier being used
-          example: openai
-        upstream:
-          $ref: "#/components/schemas/UpstreamConfig"
+          description: Virtual host the provider is served on; the gateway's own when absent.
         resilience:
           $ref: "#/components/schemas/Resilience"
         accessControl:
           $ref: "#/components/schemas/LLMAccessControl"
-        policies:
-          type: array
-          description: List of policies applied to this provider
-          items:
-            $ref: "#/components/schemas/LLMPolicy"
-        openapi:
-          type: string
-          description: Custom OpenAPI specification (YAML or JSON)
-        modelProviders:
-          type: array
-          description: List of model providers and their models
-          items:
-            $ref: "#/components/schemas/LLMModelProvider"
         rateLimiting:
           $ref: "#/components/schemas/LLMRateLimitingConfig"
-        security:
-          $ref: "#/components/schemas/SecurityConfig"
-        gateways:
-          type: array
-          items:
-            type: string
-            format: uuid
-    UpdateLLMProviderRequest:
-      type: object
-      minProperties: 1
-      properties:
-        name:
-          type: string
-          description: Updated human-readable name
-        description:
-          type: string
-          description: Updated description
-        version:
-          type: string
-          description: Updated version
-          pattern: '^v\d+\.\d+$'
-        context:
-          type: string
-          description: Updated API context path
-          pattern: '^\/([a-zA-Z0-9_\-\/]*[^\/])?$'
-        template:
-          type: string
-          description: Updated template identifier
-        upstream:
-          $ref: "#/components/schemas/UpstreamConfig"
-        resilience:
-          $ref: "#/components/schemas/Resilience"
-        accessControl:
-          $ref: "#/components/schemas/LLMAccessControl"
         policies:
           type: array
-          description: Updated list of policies
+          description: Policies applied to the provider
           items:
             $ref: "#/components/schemas/LLMPolicy"
-        openapi:
-          type: string
-          description: Updated OpenAPI specification
-        modelProviders:
-          type: array
-          description: Updated model providers list
-          items:
-            $ref: "#/components/schemas/LLMModelProvider"
-        rateLimiting:
-          $ref: "#/components/schemas/LLMRateLimitingConfig"
         security:
           $ref: "#/components/schemas/SecurityConfig"
-        gateways:
-          type: array
-          items:
-            type: string
-            format: uuid
-    LLMProviderResponse:
-      type: object
-      required:
-        - uuid
-        - id
-        - name
-        - version
-        - context
-        - template
-        - upstream
-        - status
-      properties:
-        uuid:
-          type: string
-          description: UUID of the llm provider
-        id:
-          type: string
-          description: Unique identifier for the LLM provider
-        name:
-          type: string
-          description: Human-readable name of the LLM provider
-        description:
-          type: string
-          description: Provider description
-        createdBy:
-          type: string
-          description: User who created the provider
-          readOnly: true
-        version:
-          type: string
-          description: Version of the LLM provider
-        context:
-          type: string
-          description: API context path
-        template:
-          type: string
-          description: Template identifier
-        upstream:
-          $ref: "#/components/schemas/UpstreamConfig"
-        resilience:
-          $ref: "#/components/schemas/Resilience"
-        accessControl:
-          $ref: "#/components/schemas/LLMAccessControl"
-        policies:
-          type: array
-          description: List of policies applied to this provider
-          items:
-            $ref: "#/components/schemas/LLMPolicy"
-        openapi:
-          type: string
-          description: OpenAPI specification
-        modelProviders:
-          type: array
-          description: List of model providers
-          items:
-            $ref: "#/components/schemas/LLMModelProvider"
-        rateLimiting:
-          $ref: "#/components/schemas/LLMRateLimitingConfig"
-        security:
-          $ref: "#/components/schemas/SecurityConfig"
-        status:
-          type: string
-          description: Provider status
-          enum:
-            - pending
-            - deployed
-            - failed
-        gateways:
-          type: array
-          items:
-            type: string
-            format: uuid
         inCatalog:
           type: boolean
-          description: Whether the provider is available in the catalog
-          example: true
-        createdAt:
-          type: string
-          format: date-time
-          description: Timestamp when the resource was created
+          description: Whether the provider is published to the catalog. Absent on a PUT is true.
+        gateways:
+          type: array
+          description: >-
+            Handles (metadata.name) of the gateways the provider is placed on; a read returns handles too. A UUID is
+            refused. Absent on a PUT leaves the placement alone; an empty list undeploys it everywhere. Declaring a
+            list that differs from the placement needs ai_gateway:llm_provider_gateway:deploy as well. An unknown
+            gateway, or one listed twice, is refused with 400 before anything is written. A gateway that fails to
+            deploy or undeploy is reported in warnings, and the settings are still saved.
+          items:
+            type: string
+            minLength: 3
+            maxLength: 64
+            pattern: ^[a-z0-9-]+$
+            example: prod-egress
+        warnings:
+          type: array
           readOnly: true
-        updatedAt:
-          type: string
-          format: date-time
-          description: Timestamp when the resource was last updated
-          readOnly: true
+          description: The gateways a PUT failed to deploy the provider to or remove it from.
+          items:
+            type: string
 
     # ============================================
     # LLM PROXY SCHEMAS
@@ -12513,9 +12657,11 @@ components:
     McpProxySpec:
       type: object
       description: >-
-        Desired state of an MCP proxy. displayName, version, context, vhost and
-        mcpSpecVersion are shared metadata; the deployable configuration lives on each
-        endpoint, and the proxy itself deploys nothing to any gateway.
+        Desired state of an MCP proxy. It fronts a core MCP server (mcpServer), which gives it
+        its upstream, the upstream's credential, its tools, prompts and resources and its MCP
+        specification versions. displayName, version, context and vhost are shared metadata;
+        the gateway settings live on each endpoint, and the proxy itself deploys nothing to any
+        gateway.
       required:
         - displayName
         - version
@@ -12553,10 +12699,14 @@ components:
         vhost:
           type: string
           description: Virtual host assigned to the MCP proxy
-        mcpSpecVersion:
+        mcpServer:
           type: string
-          description: MCP specification version implemented by the upstream server
-          example: "2025-03-26"
+          description: >-
+            Handle (metadata.name) of the core MCP server the proxy fronts. Required on create and
+            update; an unknown server is refused with 400. A change to the server redeploys the proxy
+            wherever it is placed, and the server can't be deleted while a proxy fronts it. Absent for
+            a project-owned proxy, whose upstream is its source component's.
+          example: github
         inCatalog:
           type: boolean
           description: Whether the MCP proxy is available in the catalog
@@ -12622,13 +12772,11 @@ components:
     MCPProxyEndpoint:
       type: object
       description: >-
-        One deployable endpoint of an MCP proxy. An endpoint carries the upstream
-        (URL + auth), policies, capabilities, and security, and is deployed to the
-        gateways it lists. Within a proxy an endpoint's id is unique and a gateway
-        carries at most one endpoint.
+        One deployable endpoint of an MCP proxy: the gateway settings (resilience, policies,
+        security) the proxy's MCP server is served with on the gateways it lists. Within a proxy
+        an endpoint's id is unique and a gateway carries at most one endpoint.
       required:
         - id
-        - upstream
       properties:
         id:
           type: string
@@ -12637,28 +12785,12 @@ components:
         name:
           type: string
           description: Human-readable endpoint name
-        upstream:
-          $ref: "#/components/schemas/UpstreamConfig"
         resilience:
           $ref: "#/components/schemas/Resilience"
         policies:
           type: array
           items:
             $ref: "#/components/schemas/MCPPolicy"
-        capabilities:
-          $ref: "#/components/schemas/MCPProxyCapabilities"
-        mcpSpecVersions:
-          type: array
-          minItems: 1
-          description: >-
-            MCP specification versions this endpoint's upstream server supports, for example
-            from the supportedVersions of /mcp-proxies/fetch-server-info. Each value is a date
-            (YYYY-MM-DD). Deployed to this endpoint's gateway artifacts; when absent, the
-            proxy's mcpSpecVersion is used.
-          items:
-            type: string
-            pattern: '^\d{4}-\d{2}-\d{2}$'
-          example: ["2026-07-28", "2025-11-25"]
         security:
           $ref: "#/components/schemas/SecurityConfig"
         gateways:
@@ -12703,24 +12835,6 @@ components:
           type: object
           additionalProperties: true
           description: Policy-specific parameters
-    MCPProxyCapabilities:
-      type: object
-      properties:
-        prompts:
-          type: array
-          items:
-            type: object
-            additionalProperties: true
-        resources:
-          type: array
-          items:
-            type: object
-            additionalProperties: true
-        tools:
-          type: array
-          items:
-            type: object
-            additionalProperties: true
     MCPPolicyAvailabilityResponse:
       type: object
       required:
@@ -12746,18 +12860,6 @@ components:
         version:
           type: string
           description: Policy version
-    MCPServerInfoFetchRequest:
-      type: object
-      properties:
-        url:
-          type: string
-          description: MCP server endpoint URL
-          example: https://mcp.example.com/mcp
-        proxyId:
-          type: string
-          description: Existing MCP proxy ID to refresh from. Currently unsupported by the backend.
-        auth:
-          $ref: "#/components/schemas/UpstreamAuth"
     MCPServerInfoFetchResponse:
       type: object
       properties:
@@ -12938,7 +13040,7 @@ components:
           example: Authorization
         value:
           type: string
-          description: Authentication value/token
+          description: Authentication value/token. Write-only, stored as a secret; a read returns ***REDACTED***.
           example: Bearer sk-...
     LLMAccessControl:
       type: object
@@ -13785,96 +13887,59 @@ components:
           format: int32
           description: Total number of consumers
     LlmProviderDocument:
+      type: object
       description: An LLM provider as a document; metadata.name is its handle, spec.displayName its label.
-      properties:
-        apiVersion:
-          enum:
-            - ai-control-plane.choreolabs.com/v1
-          type: string
-        kind:
-          description: Must match the route; never ignored.
-          enum:
-            - LlmProvider
-          type: string
-        metadata:
-          $ref: '#/components/schemas/GatewayDocumentMetadata'
-        spec:
-          $ref: '#/components/schemas/LlmProviderSpec'
-        status:
-          $ref: '#/components/schemas/ResourceStatus'
       required:
         - apiVersion
         - kind
         - metadata
         - spec
-      type: object
-    LlmProviderSpec:
       properties:
-        accessControl:
-          $ref: '#/components/schemas/LLMAccessControl'
-        context:
-          default: /
-          description: API context path (must start with /, no trailing slash)
-          example: /openai
-          pattern: ^\/([a-zA-Z0-9_\-\/]*[^\/])?$
+        apiVersion:
           type: string
-        description:
-          description: Description of the LLM provider
-          example: OpenAI GPT-4 provider for production
+          enum:
+            - ai-control-plane.choreolabs.com/v1
+        kind:
           type: string
-        displayName:
-          description: Display name for the LLM provider
-          example: OpenAI Provider
-          type: string
-        gateways:
-          description: Handles (metadata.name) of the gateways the provider is placed on; a read returns handles too. A UUID is refused. Absent on a PUT leaves the placement alone; an empty list undeploys it everywhere. Declaring it needs ai_gateway:llm_provider:deploy as well as the permission of the write. An unknown gateway, or one listed twice, is refused with 400 before anything is written. A gateway that fails to deploy or undeploy is reported in status.warnings, and the resource is still saved. A handle names whichever gateway holds it when the document is written, so a gateway deleted and registered again under the same name takes over the placement on the next write.
-          items:
-            example: prod-egress
-            maxLength: 64
-            minLength: 3
-            pattern: ^[a-z0-9-]+$
-            type: string
-          type: array
-        inCatalog:
-          description: 'Whether the provider is published to the catalog. Replaces the removed PUT /llm-providers/{providerId}/catalog endpoint: catalog membership is declared here and reconciled, not toggled by a side call.'
-          type: boolean
-        modelProviders:
-          description: List of model providers and their models
-          items:
-            $ref: '#/components/schemas/LLMModelProvider'
-          type: array
-        openapi:
-          description: Custom OpenAPI specification (YAML or JSON)
-          type: string
-        policies:
-          description: List of policies applied to this provider
-          items:
-            $ref: '#/components/schemas/LLMPolicy'
-          type: array
-        rateLimiting:
-          $ref: '#/components/schemas/LLMRateLimitingConfig'
-        resilience:
-          $ref: '#/components/schemas/Resilience'
-        security:
-          $ref: '#/components/schemas/SecurityConfig'
-        template:
-          description: Template identifier being used
-          example: openai
-          type: string
-        upstream:
-          $ref: '#/components/schemas/UpstreamConfig'
-        version:
-          description: Version of the LLM provider
-          example: v1.0
-          pattern: ^v\d+\.\d+$
-          type: string
+          description: Must match the route; never ignored.
+          enum:
+            - LlmProvider
+        metadata:
+          $ref: "#/components/schemas/DocumentMetadata"
+        spec:
+          $ref: "#/components/schemas/LlmProviderSpec"
+        status:
+          $ref: "#/components/schemas/DocumentStatus"
+    LlmProviderSpec:
+      type: object
       required:
         - displayName
-        - version
-        - context
         - template
         - upstream
-      type: object
+      properties:
+        displayName:
+          type: string
+          description: Display name for the LLM provider
+          example: OpenAI Provider
+        description:
+          type: string
+          maxLength: 1024
+          description: Description of the LLM provider
+          example: OpenAI GPT-4 provider for production
+        template:
+          type: string
+          description: Handle of the template the provider is on
+          example: openai
+        upstream:
+          $ref: "#/components/schemas/UpstreamConfig"
+        modelProviders:
+          type: array
+          description: List of model providers and their models
+          items:
+            $ref: "#/components/schemas/LLMModelProvider"
+        openapi:
+          type: string
+          description: Custom OpenAPI specification (YAML or JSON)
     LLMProviderListResponse:
       properties:
         count:
@@ -13890,6 +13955,114 @@ components:
       required:
         - list
       type: object
+    McpServerDocument:
+      type: object
+      description: An MCP server as a document; metadata.name is its handle, spec.displayName its label.
+      required:
+        - apiVersion
+        - kind
+        - metadata
+        - spec
+      properties:
+        apiVersion:
+          type: string
+          enum:
+            - ai-control-plane.choreolabs.com/v1
+        kind:
+          type: string
+          description: Must match the route; never ignored.
+          enum:
+            - McpServer
+        metadata:
+          $ref: "#/components/schemas/DocumentMetadata"
+        spec:
+          $ref: "#/components/schemas/McpServerSpec"
+        status:
+          $ref: "#/components/schemas/DocumentStatus"
+    McpServerSpec:
+      type: object
+      required:
+        - displayName
+        - upstream
+      properties:
+        displayName:
+          type: string
+          description: Display name of the MCP server
+          example: Weather
+        description:
+          type: string
+          maxLength: 1024
+          description: Description of the MCP server
+        upstream:
+          $ref: "#/components/schemas/McpServerUpstream"
+        mcpSpecVersions:
+          type: array
+          description: >-
+            MCP specification versions the server supports, for example from the supportedVersions of
+            /mcp-servers/fetch-server-info. Each value is a date (YYYY-MM-DD).
+          items:
+            type: string
+            pattern: '^\d{4}-\d{2}-\d{2}$'
+          example: ["2026-07-28", "2025-11-25"]
+        tools:
+          type: array
+          description: The server's tools, as tools/list returns them
+          items:
+            type: object
+            additionalProperties: true
+        prompts:
+          type: array
+          description: The server's prompts, as prompts/list returns them
+          items:
+            type: object
+            additionalProperties: true
+        resources:
+          type: array
+          description: The server's resources, as resources/list returns them
+          items:
+            type: object
+            additionalProperties: true
+        serverInfo:
+          type: object
+          additionalProperties: true
+          description: The server's info, as it reported it
+    McpServerUpstream:
+      type: object
+      required:
+        - url
+      properties:
+        url:
+          type: string
+          description: The MCP server's endpoint URL
+          example: https://mcp.example.com/mcp
+        auth:
+          $ref: "#/components/schemas/UpstreamAuth"
+    MCPServerListResponse:
+      type: object
+      required:
+        - list
+      properties:
+        count:
+          type: integer
+          format: int32
+          description: Number of items in this page.
+        list:
+          type: array
+          items:
+            $ref: "#/components/schemas/McpServerDocument"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+    FetchMCPServerInfoRequest:
+      type: object
+      required:
+        - url
+      properties:
+        url:
+          type: string
+          description: MCP server endpoint URL
+          example: https://mcp.example.com/mcp
+        auth:
+          $ref: "#/components/schemas/UpstreamAuth"
     GatewayDocumentMetadata:
       properties:
         annotations:

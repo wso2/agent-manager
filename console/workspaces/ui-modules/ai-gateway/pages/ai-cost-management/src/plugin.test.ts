@@ -26,6 +26,7 @@ vi.mock("@agent-management-platform/feature-management", () => ({
   }),
 }));
 
+import { PLUGIN_MOUNT_POINTS } from "@agent-management-platform/types";
 import { aiCostManagementPlugin } from "./plugin";
 
 // Loading the page component imports the whole page, which is slow on a busy runner.
@@ -99,6 +100,21 @@ describe("aiCostManagementPlugin", () => {
     expect(tabs[0].useActivation()).toBe(false);
     const page = await routes.find((r) => r.id === "agent-page")!.load();
     expect(page.default.name).toBe("AgentCost");
+  });
+
+  it("adds the provider's cost to its Overview tab for users who can read cost", async () => {
+    const panels = contributions.filter((c) => c.type === "panel");
+    expect(panels).toHaveLength(1);
+    expect(panels[0]).toMatchObject({
+      id: "llm-provider-cost",
+      mountPoint: PLUGIN_MOUNT_POINTS.llmProviderOverview,
+    });
+    hoisted.access.add("cost_read");
+    expect(panels[0].useActivation()).toBe(true);
+    hoisted.access.clear();
+    expect(panels[0].useActivation()).toBe(false);
+    const loaded = await panels[0].load();
+    expect(loaded.default.name).toBe("LLMProviderCostPanel");
   });
 
   it("limits the overview nav item to its own path", () => {

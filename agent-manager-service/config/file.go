@@ -91,8 +91,8 @@ const FileSuffix = "_FILE"
 
 // Lookup returns a setting, first found of: the environment variable key
 // (even ""), the file the environment's key_FILE names, the configuration
-// file's key, the file the configuration file's key_file names, an older name
-// of the setting, and for a generated secret its file in SecretsDir.
+// file's key, the file the configuration file's key_file names, and for a
+// generated secret its file in SecretsDir.
 func Lookup(key string) (string, bool) {
 	v, ok, failed := lookup(key)
 	if _, generated := GeneratedSecrets[key]; generated && v == "" && !failed {
@@ -148,9 +148,6 @@ func lookup(key string) (value string, found, failed bool) {
 		if s, ok := readSettingFile(key+FileSuffix, vFile); s != "" || !ok || !generated {
 			return s, ok, !ok
 		}
-	}
-	if old, ok := aliases[key]; ok {
-		return lookup(old)
 	}
 	return "", false, false
 }

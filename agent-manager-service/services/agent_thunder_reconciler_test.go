@@ -186,16 +186,23 @@ func TestAgentThunderReconciler_RunCycle_AttemptsRunConcurrently(t *testing.T) {
 			ProvisioningType: models.AgentProvisioningTypeExternal, Status: models.AgentThunderStatusPending,
 		}))
 	}
+	// FindDue takes the oldest due bindings first; make ours the oldest so
+	// leftovers from other tests can't push them out of the batch.
+	cond, args := repositories.AgentCond(db.GetDB(), org, project, agent)
+	require.NoError(t, db.GetDB().Model(&models.AgentThunderClient{}).Where(cond, args...).
+		Update("created_at", time.Unix(0, 0).UTC()).Error)
 
 	// Other due bindings may exist in the shared test DB from unrelated tests
-	// and would also call attemptFunc — only wait for OUR n known bindings to
-	// arrive, not an exact total, so a stray extra can't deadlock this barrier.
+	// and also call attemptFunc. Only OUR n bindings wait for each other; any
+	// other returns at once, so strays can't hold the reconciler's limited
+	// slots and keep one of ours from ever starting.
 	var mine atomic.Int32
 	provisioning := &fakeProvisioningService{
 		attemptFunc: func(_ context.Context, b models.AgentThunderClient) {
-			if b.OUID == org && b.ProjectName == project && b.AgentName == agent {
-				mine.Add(1)
+			if b.OUID != org || b.ProjectName != project || b.AgentName != agent {
+				return
 			}
+			mine.Add(1)
 			for mine.Load() < n {
 				time.Sleep(time.Millisecond)
 			}
@@ -214,6 +221,7 @@ func TestAgentThunderReconciler_RunCycle_AttemptsRunConcurrently(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("runCycle did not complete — attempts are not running concurrently")
 	}
+	assert.Equal(t, int32(n), mine.Load(), "every one of this test's bindings must have been attempted")
 }
 
 // TestAgentThunderReconciler_RunCycle_ConcurrencyIsCapped verifies that reconciler concurrency

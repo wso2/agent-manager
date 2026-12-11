@@ -39,10 +39,11 @@ const project = resource('project');
 const agent = resource('agent');
 const agentIdentity = gatewayResource('agent_identity');
 const gateway = gatewayResource('gateway');
-const llmProvider = gatewayResource('llm_provider');
-const llmProviderTemplate = gatewayResource('llm_provider_template');
+const llmProvider = resource('llm_provider');
+const llmProviderTemplate = resource('llm_provider_template');
 const llmProxy = gatewayResource('llm_proxy');
-const mcpServer = gatewayResource('mcp_server');
+const mcpServer = resource('mcp_server');
+const mcpProxy = gatewayResource('mcp_proxy');
 const evaluator = resource('evaluator');
 const monitor = resource('monitor');
 const members = ['amp:org:invite_member', 'amp:org:remove_member'];
@@ -64,13 +65,23 @@ export const SCOPE_RULES: Record<keyof FeatureAccessConfig, ScopeRule> = {
   gateway_token_write: { anyOf: [gatewayScope('gateway', 'token_manage')] },
   llm_provider_read: llmProvider.read,
   llm_provider_write: llmProvider.write,
-  llm_provider_api_key_manage: { anyOf: [gatewayScope('llm_provider', 'api_key_manage')] },
+  llm_provider_gateway_read: { anyOf: [gatewayScope('llm_provider_gateway', 'read')] },
+  llm_provider_gateway_write: { anyOf: [gatewayScope('llm_provider_gateway', 'update')] },
+  llm_provider_gateway_deploy: { anyOf: [gatewayScope('llm_provider_gateway', 'deploy')] },
+  llm_provider_gateway_guardrail_write: {
+    anyOf: [gatewayScope('llm_provider_gateway', 'configure_guardrail')],
+  },
+  llm_provider_api_key_manage: { anyOf: [gatewayScope('llm_provider_gateway', 'api_key_manage')] },
   llm_provider_template_read: llmProviderTemplate.read,
   llm_provider_template_write: llmProviderTemplate.write,
   llm_proxy_read: llmProxy.read,
   llm_proxy_write: llmProxy.write,
   mcp_server_read: mcpServer.read,
   mcp_server_write: mcpServer.write,
+  mcp_server_create: { anyOf: ['amp:mcp_server:create'] },
+  mcp_server_update: { anyOf: ['amp:mcp_server:update'] },
+  mcp_proxy_read: mcpProxy.read,
+  mcp_proxy_write: mcpProxy.write,
   // Subscription plans (the installable AI Hub module). Each action has its own scope, so a role
   // that may only deprecate plans doesn't get the edit page or the status switch.
   subscription_plan_read: { anyOf: ['amp:ai_hub:plan:read'] },

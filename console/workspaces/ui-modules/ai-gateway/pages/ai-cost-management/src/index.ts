@@ -40,6 +40,3 @@ export const aiCostManagementMetadata = {
 export { AICostManagement };
 
 export default AICostManagement;
-
-// The LLM provider page renders LLMProviderCostSection.
-export { LLMProviderCostSection } from "./panels/OverviewCostPanels";

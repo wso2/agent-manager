@@ -27,6 +27,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/eventhub"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
@@ -48,21 +49,25 @@ type LLMProxyKind struct {
 }
 
 // NewLLMProxyKind reads proxies and their providers through the request's transaction when there is one.
-func NewLLMProxyKind(db *gorm.DB, gatewayRepo gwrepo.GatewayRepository, deploymentRepo gwrepo.DeploymentRepository) *LLMProxyKind {
+func NewLLMProxyKind(
+	db *gorm.DB, core modkit.CoreAPI, gatewayRepo gwrepo.GatewayRepository, deploymentRepo gwrepo.DeploymentRepository,
+) *LLMProxyKind {
 	return &LLMProxyKind{
 		db: db, gatewayRepo: gatewayRepo, deploymentRepo: deploymentRepo, vhostOf: proxyEventVhost,
 		load: func(ctx context.Context, a gwmodels.ArtifactRef) (*gwmodels.LLMProxy, *gwmodels.LLMProvider, error) {
-			return loadLLMProxy(ctx, gwtx.Or(ctx, db), a)
+			return loadLLMProxy(ctx, gwtx.Or(ctx, db), core, a)
 		},
 	}
 }
 
-func loadLLMProxy(ctx context.Context, tx *gorm.DB, artifact gwmodels.ArtifactRef) (*gwmodels.LLMProxy, *gwmodels.LLMProvider, error) {
+func loadLLMProxy(
+	ctx context.Context, tx *gorm.DB, core modkit.CoreAPI, artifact gwmodels.ArtifactRef,
+) (*gwmodels.LLMProxy, *gwmodels.LLMProvider, error) {
 	proxy, err := gwrepo.NewLLMProxyRepo(tx, nil).GetByIDCtx(ctx, artifact.Handle, artifact.OUID)
 	if err != nil {
 		return nil, nil, err
 	}
-	provider, err := gwrepo.NewLLMProviderRepo(tx, nil).GetByUUID(proxy.Configuration.Provider, artifact.OUID)
+	provider, err := gwrepo.NewLLMProviderRepo(tx, core).GetByUUID(ctx, proxy.Configuration.Provider, artifact.OUID)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil, reconcile.Permanent(gwerr.ErrLLMProviderNotFound)
 	}

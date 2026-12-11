@@ -35,9 +35,9 @@ import (
 
 var _ coreext.Extensions = (*Host)(nil)
 
-// operation is one create, update or delete of a core resource. It holds the
-// snapshot current when it began, so a module enabled or disabled meanwhile
-// cannot get validate without apply, and the deadline all its hooks share.
+// operation is one delete of a core resource. It holds the snapshot current
+// when it began, so every step of the delete sees the same modules, and the
+// deadline all its hooks share.
 type operation struct {
 	h        *Host
 	v        *view
@@ -50,35 +50,9 @@ func (h *Host) Begin(_ context.Context, resource string) coreext.Operation {
 	return &operation{h: h, v: h.current(), resource: resource, deadline: time.Now().Add(modkit.OperationTimeout)}
 }
 
-// Check rejects extension blocks addressed to a module that is not active or
-// registered no hook on the resource.
-func (op *operation) Check(ext map[string]json.RawMessage) error {
-	names := make([]string, 0, len(ext))
-	for name := range ext {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	for _, name := range names {
-		if !slices.Contains(op.v.active, name) {
-			return modkit.Reject("extensions.%s: no module named %q is active", name, name)
-		}
-		takes := false
-		for _, phases := range op.v.hooks[op.resource] {
-			for _, e := range phases {
-				takes = takes || e.module == name
-			}
-		}
-		if !takes {
-			return modkit.Reject("extensions.%s: module %s takes no %s extensions", name, name, op.resource)
-		}
-	}
-	return nil
-}
-
-// Run runs the hooks of one phase: validate and apply in start order,
-// finalize in reverse. Each hook sees only its own extension block and its own
-// copy of the object.
-func (op *operation) Run(ctx context.Context, tx *gorm.DB, phase modkit.Phase, req modkit.HookRequest, ext map[string]json.RawMessage) error {
+// Run runs the delete hooks of one phase: validate in module name order,
+// finalize in reverse. Each hook sees its own copy of the object.
+func (op *operation) Run(ctx context.Context, tx *gorm.DB, phase modkit.Phase, req modkit.HookRequest) error {
 	entries := op.v.hooks[op.resource][phase]
 	if phase == modkit.Finalize {
 		entries = slices.Clone(entries)
@@ -86,17 +60,13 @@ func (op *operation) Run(ctx context.Context, tx *gorm.DB, phase modkit.Phase, r
 	}
 	req.Resource = op.resource
 	for _, e := range entries {
-		if e.deleteOnly && req.Action != modkit.ActionDelete {
-			continue
-		}
 		r := req
-		r.Extension = ext[e.module]
 		r.Object = deepCopy(req.Object)
 		err := op.call(ctx, tx, e, r)
 		if err == nil {
 			continue
 		}
-		if phase == modkit.Finalize && op.resource != modkit.ResourceProject {
+		if phase == modkit.Finalize && !finalizeCanFail(op.resource) {
 			// Finalize only cleans up; the delete goes ahead.
 			op.h.log.Error("modhost:finalize hook failed; the delete goes ahead", "module", e.module, "resource", op.resource, "error", err)
 			continue
@@ -104,6 +74,18 @@ func (op *operation) Run(ctx context.Context, tx *gorm.DB, phase modkit.Phase, r
 		return err
 	}
 	return nil
+}
+
+// finalizeCanFail reports whether a finalize error rolls the delete of resource
+// back: a project's, which is how a module refuses it, and an LLM provider
+// template's, an LLM provider's or an MCP server's, whose handle a later one
+// reuses, so its module rows must not outlive it.
+func finalizeCanFail(resource string) bool {
+	switch resource {
+	case modkit.ResourceProject, modkit.ResourceLLMProviderTemplate, modkit.ResourceLLMProvider, modkit.ResourceMCPServer:
+		return true
+	}
+	return false
 }
 
 func deepCopy(m map[string]any) map[string]any {

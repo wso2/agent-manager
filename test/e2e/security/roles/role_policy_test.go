@@ -109,7 +109,7 @@ func roleProbes() []roleProbe {
 		{"developer", "amp:role:update", false, http.MethodPut, fixedPath("/api/v1/identities/roles/" + absentResourceName)},
 
 		// AI Lead: owns AI providers, not project/platform administration.
-		{"ai-lead", "amp:ai_gateway:llm_provider:create", true, http.MethodPost, gwPath("/llm-providers")},
+		{"ai-lead", "amp:llm_provider:create", true, http.MethodPost, fixedPath("/api/v1/llm-providers")},
 		{"ai-lead", "amp:project:create", false, http.MethodPost, fixedPath("/api/v1/projects")},
 		{"ai-lead", "amp:ai_gateway:gateway:create", false, http.MethodPost, gwPath("/gateways")},
 

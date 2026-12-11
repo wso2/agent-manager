@@ -782,14 +782,14 @@ func TestListAMPPermissions_DescendsIntoAnchorResourceChildren(t *testing.T) {
 }
 
 // TestListAMPPermissions_DescendsIntoModuleResources: a module's permissions
-// sit two levels below the anchor (amp > ai_gateway > llm_provider), and an
+// sit two levels below the anchor (amp > ai_gateway > llm_proxy), and an
 // action Thunder returns without its computed permission is named from the
 // whole path below the anchor.
 func TestListAMPPermissions_DescendsIntoModuleResources(t *testing.T) {
 	children := map[string][]any{
 		"":         {map[string]string{"id": "anchor-1", "handle": "amp", "name": "Agent Manager"}},
 		"anchor-1": {map[string]string{"id": "ns-1", "handle": "ai_gateway", "name": "AI Gateway"}},
-		"ns-1":     {map[string]string{"id": "res-1", "handle": "llm_provider", "name": "llm provider"}},
+		"ns-1":     {map[string]string{"id": "res-1", "handle": "llm_proxy", "name": "llm proxy"}},
 	}
 	srv := newTestThunderServer(t, func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -817,7 +817,7 @@ func TestListAMPPermissions_DescendsIntoModuleResources(t *testing.T) {
 	perms, _, err := client.ListAMPPermissions(context.Background())
 	require.NoError(t, err)
 	require.Len(t, perms, 1)
-	assert.Equal(t, "ai_gateway:llm_provider:read", perms[0].Name)
+	assert.Equal(t, "ai_gateway:llm_proxy:read", perms[0].Name)
 }
 
 // TestListAMPPermissions_PaginatesMoreThan20ChildrenUnderAnchor mirrors the

@@ -47,8 +47,6 @@ type AgentConfigRepository interface {
 
 	// DeleteAllByAgent removes all configs for an agent (used when agent is deleted)
 	DeleteAllByAgent(ctx context.Context, ouID, projectName, agentName string) error
-	// DeleteForEnvironment removes every agent's config for a deleted environment.
-	DeleteForEnvironment(ctx context.Context, ouID, environmentName string) error
 }
 
 // AgentConfigRepo implements AgentConfigRepository using GORM
@@ -122,8 +120,11 @@ func (r *AgentConfigRepo) WithTx(tx *gorm.DB) AgentConfigRepository {
 // Get retrieves agent config for a specific agent and environment
 func (r *AgentConfigRepo) Get(ctx context.Context, ouID, projectName, agentName, environmentName string) (*gwmodels.AgentConfig, error) {
 	var config gwmodels.AgentConfig
-	cond, args := agentEnvCond(r.db, ouID, projectName, agentName, environmentName)
-	err := r.db.WithContext(ctx).Where(cond, args...).Take(&config).Error
+	cond, args, err := agentEnvCond(r.db.WithContext(ctx), ouID, projectName, agentName, environmentName)
+	if err != nil {
+		return nil, err
+	}
+	err = r.db.WithContext(ctx).Where(cond, args...).Take(&config).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrAgentConfigNotFound
@@ -135,13 +136,9 @@ func (r *AgentConfigRepo) Get(ctx context.Context, ouID, projectName, agentName,
 
 // DeleteAllByAgent removes all configs for an agent (used when agent is deleted)
 func (r *AgentConfigRepo) DeleteAllByAgent(ctx context.Context, ouID, projectName, agentName string) error {
-	cond, args := agentCond(r.db, ouID, projectName, agentName)
+	cond, args, err := agentCond(r.db.WithContext(ctx), ouID, projectName, agentName)
+	if err != nil {
+		return err
+	}
 	return r.db.WithContext(ctx).Where(cond, args...).Delete(&gwmodels.AgentConfig{}).Error
-}
-
-// DeleteForEnvironment removes every agent's config for a deleted environment.
-func (r *AgentConfigRepo) DeleteForEnvironment(ctx context.Context, ouID, environmentName string) error {
-	return r.db.WithContext(ctx).
-		Where("org_id = ? AND environment_id IN (?)", ouID, gwmodels.EnvironmentIDQuery(r.db, ouID, environmentName)).
-		Delete(&gwmodels.AgentConfig{}).Error
 }

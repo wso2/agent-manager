@@ -97,7 +97,7 @@ type view struct {
 	// public and internal hold each started module's routes.
 	public   map[string]*http.ServeMux
 	internal map[string]*http.ServeMux
-	// hooks are by resource and phase, in start order.
+	// hooks are the delete hooks, by resource and phase, in start order.
 	hooks map[string]map[modkit.Phase][]hookEntry
 	subs  map[string][]subEntry
 	// workers are each started module's background workers.
@@ -242,7 +242,7 @@ func (h *Host) Boot(ctx context.Context, on []string) error {
 	rbac.SetCurrent(v.perms)
 	h.log.Info("modhost:modules started", "on", v.active)
 	h.publishCatalogs()
-	h.syncWorkers(v)
+	h.startWorkers(v)
 	go h.drain(ctx)
 	return nil
 }
@@ -311,7 +311,7 @@ func (h *Host) activate(ctx context.Context, name string, v *view) error {
 }
 
 // commit adds what a module registered during a successful Start to the
-// snapshot: its permissions, routes, hooks and subscriptions. Nothing is
+// snapshot: its permissions, routes and subscriptions. Nothing is
 // added unless all of it is accepted.
 func (h *Host) commit(rt *runtime, v *view) error {
 	name := rt.name
@@ -363,12 +363,6 @@ func (h *Host) commit(rt *runtime, v *view) error {
 	}
 	if internal != nil {
 		v.internal[name] = internal
-	}
-	for _, e := range rt.hooks {
-		if v.hooks[e.resource] == nil {
-			v.hooks[e.resource] = map[modkit.Phase][]hookEntry{}
-		}
-		v.hooks[e.resource][e.phase] = append(v.hooks[e.resource][e.phase], e)
 	}
 	for _, s := range rt.subs {
 		v.subs[s.event] = append(v.subs[s.event], s)
