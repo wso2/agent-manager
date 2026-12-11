@@ -22,6 +22,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 
@@ -48,6 +49,7 @@ type server struct {
 	mu      sync.Mutex
 	calls   map[string]int
 	queries map[string][]string
+	order   []string
 }
 
 // rawQueries returns the raw query string of every call to key, in order.
@@ -55,6 +57,19 @@ func (s *server) rawQueries(key string) []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]string(nil), s.queries[key]...)
+}
+
+// writes returns every non-GET request key in the order the server saw them.
+func (s *server) writes() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []string
+	for _, k := range s.order {
+		if !strings.HasPrefix(k, "GET ") {
+			out = append(out, k)
+		}
+	}
+	return out
 }
 
 func (s *server) count(key string) int {
@@ -74,6 +89,7 @@ func newServer(t *testing.T, routes map[string]route) (*amsvc.ClientWithResponse
 		s.calls[key]++
 		n := s.calls[key] - 1
 		s.queries[key] = append(s.queries[key], r.URL.RawQuery)
+		s.order = append(s.order, key)
 		s.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		if got := r.URL.Query().Get("project"); got != "triage" && r.Method != http.MethodPost && !routes[key].noProject {
