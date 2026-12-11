@@ -492,6 +492,9 @@ func TestReporterCountsIdentityProviderKeysNeverFetched(t *testing.T) {
 	userKeys := NewKeys("")
 	r := NewReporter(s, "memory", emptyStore{}, keys, userKeys, slog.New(slog.DiscardHandler))
 	start := userKeys.checkedAt()
+	if since := time.Since(start); since < 0 || since > time.Minute {
+		t.Fatalf("keys never fetched count from %v, want when they were made", start)
+	}
 	for _, after := range []time.Duration{time.Minute, 11 * time.Minute} {
 		now := start.Add(after)
 		keys.set(keys.keys, now.Add(-10*time.Second))
