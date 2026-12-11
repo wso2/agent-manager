@@ -414,6 +414,8 @@ func TestConfigSetWithoutNamesFailsClosed(t *testing.T) {
 	for _, d := range []apply.Doc{
 		{Kind: apply.KindAgentModelConfigSet, Name: "triage-bot", Owner: "triage-bot", Project: "triage", Body: map[string]any{"spec": map[string]any{}}},
 		setDoc(apply.KindAgentModelConfigSet, nil),
+		setDoc(apply.KindAgentModelConfigSet, []string(nil)),
+		setDoc(apply.KindAgentModelConfigSet, []any(nil)),
 	} {
 		if _, err := h.Plan(context.Background(), d, false); err == nil {
 			t.Fatal("plan: want error")

@@ -562,13 +562,20 @@ func (h *configSetHandler) listed(d apply.Doc) (map[string]bool, error) {
 	if spec, ok := d.Body["spec"].(map[string]any); ok {
 		raw = spec["names"]
 	}
+	errNoNames := fmt.Errorf("%s %q: spec.names must be a list of strings (write [] to keep none)", h.kind, d.Name)
 	keep := map[string]bool{}
 	switch t := raw.(type) {
 	case []string:
+		if t == nil {
+			return nil, errNoNames
+		}
 		for _, n := range t {
 			keep[n] = true
 		}
 	case []any:
+		if t == nil {
+			return nil, errNoNames
+		}
 		for _, n := range t {
 			s, ok := n.(string)
 			if !ok {
@@ -579,7 +586,7 @@ func (h *configSetHandler) listed(d apply.Doc) (map[string]bool, error) {
 	default:
 		// A missing or null list must not read as "keep none", which would
 		// delete every config; only an explicit empty list means that.
-		return nil, fmt.Errorf("%s %q: spec.names must be a list of strings (write [] to keep none)", h.kind, d.Name)
+		return nil, errNoNames
 	}
 	return keep, nil
 }
