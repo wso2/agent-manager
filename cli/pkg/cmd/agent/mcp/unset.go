@@ -93,6 +93,13 @@ func NewUnsetCmd(f *cmdutil.Factory) *cobra.Command {
 	cmd.Flags().StringVar(&opts.Env, "env", "", "Environment binding to remove (default: remove the whole configuration)")
 	cmd.Flags().BoolVarP(&opts.Yes, "yes", "y", false, "Skip confirmation prompt")
 	_ = cmd.MarkFlagRequired("name")
+	cmd.ValidArgsFunction = cmdutil.CompleteAgentArg(f)
+	_ = cmd.RegisterFlagCompletionFunc("env", func(cmd *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
+		return cmdutil.CompleteEnvironments(cmd, f), cobra.ShellCompDirectiveNoFileComp
+	})
+	_ = cmd.RegisterFlagCompletionFunc("name", func(cmd *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
+		return cmdutil.CompleteAgentMCPConfigs(cmd, f, args), cobra.ShellCompDirectiveNoFileComp
+	})
 	return cmd
 }
 

@@ -89,6 +89,13 @@ func NewSetCmd(f *cmdutil.Factory) *cobra.Command {
 	_ = cmd.MarkFlagRequired("name")
 	_ = cmd.MarkFlagRequired("env")
 	_ = cmd.MarkFlagRequired("provider")
+	cmd.ValidArgsFunction = cmdutil.CompleteAgentArg(f)
+	_ = cmd.RegisterFlagCompletionFunc("env", func(cmd *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
+		return cmdutil.CompleteEnvironments(cmd, f), cobra.ShellCompDirectiveNoFileComp
+	})
+	_ = cmd.RegisterFlagCompletionFunc("provider", func(cmd *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
+		return cmdutil.CompleteLLMProviders(cmd, f), cobra.ShellCompDirectiveNoFileComp
+	})
 	return cmd
 }
 

@@ -88,7 +88,7 @@ func NewSetCmd(f *cmdutil.Factory) *cobra.Command {
 	cmd.Flags().BoolVar(&opts.Proxy, "proxy", false, "Route the environment through its gateway (URL must end in /.well-known/agent-card.json)")
 	_ = cmd.MarkFlagRequired("url")
 	cmdutil.AddEnvFlag(cmd)
-	cmd.ValidArgsFunction = completeAgentArg(f)
+	cmd.ValidArgsFunction = cmdutil.CompleteAgentArg(f)
 	return cmd
 }
 

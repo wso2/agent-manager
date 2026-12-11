@@ -381,3 +381,242 @@ func CompleteOrgs(cmd *cobra.Command, f *Factory) []string {
 	sort.Strings(out)
 	return out
 }
+
+// CompleteAgentArg completes an optional [agent] positional with the project's
+// agents. Once an agent has been typed it suggests nothing, so the completion
+// does not repeat itself for the arguments that follow.
+func CompleteAgentArg(f *Factory) func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
+	return func(cmd *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
+		if len(args) > 0 {
+			return nil, cobra.ShellCompDirectiveNoFileComp
+		}
+		return CompleteAgents(cmd, f), cobra.ShellCompDirectiveNoFileComp
+	}
+}
+
+const (
+	// completionPageLimit is the page size used when collecting completion
+	// values. The API caps a page at 100 and defaults to 20, so the default
+	// would silently hide every value past the first page.
+	completionPageLimit = 100
+	// completionMaxItems bounds how many values one completion collects, so a
+	// huge org cannot make tab completion crawl.
+	completionMaxItems = 500
+)
+
+// collectPages walks offset-paged list endpoints until a short page comes back
+// or completionMaxItems is reached. page returns the items of one page; the
+// caller turns them into the values it completes.
+func collectPages[T any](fetch func(offset, limit int) ([]T, error)) ([]T, error) {
+	var out []T
+	for offset := 0; len(out) < completionMaxItems; {
+		page, err := fetch(offset, completionPageLimit)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, page...)
+		offset += len(page)
+		if len(page) < completionPageLimit {
+			break
+		}
+	}
+	return out, nil
+}
+
+// CompleteMCPProxies returns sorted MCP proxy handles available in the resolved
+// (org, project), including the project's own read-only proxies, matching what
+// the proxy binding commands accept. Returns nil if the scope cannot be
+// resolved or on any API error.
+func CompleteMCPProxies(cmd *cobra.Command, f *Factory) []string {
+	const op = "CompleteMCPProxies"
+	org, proj, err := f.ResolveOrgProject(cmd, true, true)
+	if err != nil {
+		logCompletionErr(op, nil, err)
+		return nil
+	}
+
+	ctx, cancel := context.WithTimeout(cmd.Context(), completionTimeout)
+	defer cancel()
+
+	client, err := f.AgentManager(ctx)
+	if err != nil {
+		logCompletionErr(op, map[string]string{"org": org, "project": proj}, err)
+		return nil
+	}
+	proxies, err := collectPages(func(offset, limit int) ([]amsvc.MCPProxyListItem, error) {
+		pageLimit, pageOffset := int32(limit), int32(offset)
+		resp, err := client.ListMCPProxiesWithResponse(ctx, org, &amsvc.ListMCPProxiesParams{
+			Project: &proj,
+			Limit:   &pageLimit,
+			Offset:  &pageOffset,
+		})
+		if err != nil {
+			return nil, err
+		}
+		if resp.JSON200 == nil {
+			return nil, fmt.Errorf("status %d", resp.StatusCode())
+		}
+		return resp.JSON200.List, nil
+	})
+	if err != nil {
+		logCompletionErr(op, map[string]string{"org": org, "project": proj}, err)
+		return nil
+	}
+	out := make([]string, 0, len(proxies))
+	for _, p := range proxies {
+		// id is the proxy's unique handle; name is the human-readable label and
+		// the binding commands resolve the proxy by handle only.
+		if p.Id != nil && *p.Id != "" {
+			out = append(out, *p.Id)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// CompleteEnvironments returns sorted environment names in the resolved org.
+// Returns nil if the org cannot be resolved or on any API error.
+func CompleteEnvironments(cmd *cobra.Command, f *Factory) []string {
+	const op = "CompleteEnvironments"
+	org, _, err := f.ResolveOrgProject(cmd, true, false)
+	if err != nil {
+		logCompletionErr(op, nil, err)
+		return nil
+	}
+
+	ctx, cancel := context.WithTimeout(cmd.Context(), completionTimeout)
+	defer cancel()
+
+	client, err := f.AgentManager(ctx)
+	if err != nil {
+		logCompletionErr(op, map[string]string{"org": org}, err)
+		return nil
+	}
+	envs, err := collectPages(func(offset, limit int) ([]amsvc.Environment, error) {
+		pageLimit, pageOffset := int32(limit), int32(offset)
+		resp, err := client.ListEnvironmentsWithResponse(ctx, org, &amsvc.ListEnvironmentsParams{
+			Limit:  &pageLimit,
+			Offset: &pageOffset,
+		})
+		if err != nil {
+			return nil, err
+		}
+		if resp.JSON200 == nil {
+			return nil, fmt.Errorf("status %d", resp.StatusCode())
+		}
+		return *resp.JSON200, nil
+	})
+	if err != nil {
+		logCompletionErr(op, map[string]string{"org": org}, err)
+		return nil
+	}
+	out := make([]string, 0, len(envs))
+	for _, e := range envs {
+		if e.Name != "" {
+			out = append(out, e.Name)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// CompleteAgentMCPConfigs returns sorted names of the resolved agent's MCP
+// configurations, for the --name flag of the commands that act on one. The
+// agent comes from args[0] when present, otherwise from the linked context,
+// matching the commands that take an optional [agent] positional.
+func CompleteAgentMCPConfigs(cmd *cobra.Command, f *Factory, args []string) []string {
+	return completeAgentConfigs(cmd, f, args, func(ctx context.Context, client *amsvc.ClientWithResponses, org, proj, agent string) ([]string, error) {
+		configs, err := collectPages(func(offset, limit int) ([]amsvc.AgentModelConfigListItem, error) {
+			resp, err := client.ListAgentMCPConfigsWithResponse(ctx, org, proj, agent, &amsvc.ListAgentMCPConfigsParams{
+				Limit:  &limit,
+				Offset: &offset,
+			})
+			if err != nil {
+				return nil, err
+			}
+			if resp.JSON200 == nil {
+				return nil, fmt.Errorf("status %d", resp.StatusCode())
+			}
+			return resp.JSON200.Configs, nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		names := make([]string, 0, len(configs))
+		for _, c := range configs {
+			if c.Type == "mcp" && c.Name != "" {
+				names = append(names, c.Name)
+			}
+		}
+		return names, nil
+	})
+}
+
+// CompleteAgentLLMConfigs returns sorted names of the resolved agent's LLM
+// configurations. It reads the model-configs endpoint, which returns only
+// LLM-typed configurations. Agent resolution matches CompleteAgentMCPConfigs.
+func CompleteAgentLLMConfigs(cmd *cobra.Command, f *Factory, args []string) []string {
+	return completeAgentConfigs(cmd, f, args, func(ctx context.Context, client *amsvc.ClientWithResponses, org, proj, agent string) ([]string, error) {
+		configs, err := collectPages(func(offset, limit int) ([]amsvc.AgentModelConfigListItem, error) {
+			resp, err := client.ListAgentModelConfigsWithResponse(ctx, org, proj, agent, &amsvc.ListAgentModelConfigsParams{
+				Limit:  &limit,
+				Offset: &offset,
+			})
+			if err != nil {
+				return nil, err
+			}
+			if resp.JSON200 == nil {
+				return nil, fmt.Errorf("status %d", resp.StatusCode())
+			}
+			return resp.JSON200.Configs, nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		names := make([]string, 0, len(configs))
+		for _, c := range configs {
+			if c.Name != "" {
+				names = append(names, c.Name)
+			}
+		}
+		return names, nil
+	})
+}
+
+// completeAgentConfigs resolves the agent the command will act on and returns
+// the sorted configuration names that fetch supplies. The two list endpoints
+// are typed server-side, so each caller picks its own.
+func completeAgentConfigs(
+	cmd *cobra.Command,
+	f *Factory,
+	args []string,
+	fetch func(context.Context, *amsvc.ClientWithResponses, string, string, string) ([]string, error),
+) []string {
+	const op = "completeAgentConfigs"
+	org, proj, err := f.ResolveOrgProject(cmd, true, true)
+	if err != nil {
+		logCompletionErr(op, nil, err)
+		return nil
+	}
+	agent, _, err := f.ResolveAgent(args)
+	if err != nil {
+		logCompletionErr(op, map[string]string{"org": org, "project": proj}, err)
+		return nil
+	}
+
+	ctx, cancel := context.WithTimeout(cmd.Context(), completionTimeout)
+	defer cancel()
+
+	client, err := f.AgentManager(ctx)
+	if err != nil {
+		logCompletionErr(op, map[string]string{"org": org, "project": proj, "agent": agent}, err)
+		return nil
+	}
+	names, err := fetch(ctx, client, org, proj, agent)
+	if err != nil {
+		logCompletionErr(op, map[string]string{"org": org, "project": proj, "agent": agent}, err)
+		return nil
+	}
+	sort.Strings(names)
+	return names
+}
