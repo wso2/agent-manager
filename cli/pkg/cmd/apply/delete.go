@@ -77,8 +77,6 @@ func NewDeleteCmd(f *cmdutil.Factory) *cobra.Command {
 	return cmd
 }
 
-// anyValue answers every ${env:} lookup, because deleting never sends a
-// document's body, so an unset secret must not block removing the resource.
 // userFacing are the kinds a user writes. The documents an Agent or provider
 // expands into (configs, settings, config sets, gateway config) are internal,
 // and some are only ever kept, so listing them would overstate what the

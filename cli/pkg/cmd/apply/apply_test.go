@@ -72,6 +72,11 @@ func newAPI(t *testing.T, routes map[string]stub) (func(context.Context) (*amsvc
 			_ = json.NewEncoder(w).Encode(map[string]any{"code": "NO_PROJECT", "message": "missing project"})
 			return
 		}
+		if !strings.HasPrefix(r.URL.Path, "/agents") && r.URL.Query().Has("project") {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]any{"code": "UNEXPECTED_PROJECT", "message": "org-level route sent a project: " + key})
+			return
+		}
 		st, ok := f.routes[key]
 		if !ok {
 			w.WriteHeader(http.StatusInternalServerError)
@@ -414,7 +419,6 @@ func TestApplyFailureDoesNotEchoSecrets(t *testing.T) {
 		if strings.Contains(out(), secret) || strings.Contains(errOut(), secret) {
 			t.Fatalf("json=%v: secret leaked: out=%q err=%q", asJSON, out(), errOut())
 		}
-		t.Logf("OUT %s ERR %s", out(), errOut())
 		if !strings.Contains(out()+errOut(), "rejected header value") {
 			t.Fatalf("json=%v: the rest of the message must survive: out=%q err=%q", asJSON, out(), errOut())
 		}

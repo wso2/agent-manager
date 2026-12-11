@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -178,12 +179,7 @@ func redact(err error, secrets []string) error {
 	if err == nil || len(secrets) == 0 {
 		return err
 	}
-	clean := func(s string) string {
-		for _, sec := range secrets {
-			s = strings.ReplaceAll(s, sec, scrub)
-		}
-		return s
-	}
+	clean := func(s string) string { return scrubText(s, secrets) }
 	var ce clierr.CLIError
 	if errors.As(err, &ce) {
 		ce.Message = clean(ce.Message)
@@ -207,6 +203,19 @@ func redact(err error, secrets []string) error {
 		return errors.New(clean(msg))
 	}
 	return err
+}
+
+// scrubText replaces every secret in s, longest first so a secret that is a
+// substring of another cannot leave the longer one partly visible.
+func scrubText(s string, secrets []string) string {
+	sorted := append([]string(nil), secrets...)
+	sort.SliceStable(sorted, func(i, j int) bool { return len(sorted[i]) > len(sorted[j]) })
+	for _, sec := range sorted {
+		if sec != "" {
+			s = strings.ReplaceAll(s, sec, scrub)
+		}
+	}
+	return s
 }
 
 // secretsOf collects every substituted value across docs. An Agent's expanded
@@ -310,7 +319,7 @@ func waitSettled(ctx context.Context, reg Registry, o Options, rep *Report, pend
 				failSettled(rep, idx, d, err, secrets)
 				delete(pending, idx)
 			case s.Failed:
-				markFailed(rep, idx, s.Detail, nil)
+				markFailed(rep, idx, scrubText(s.Detail, secrets), nil)
 				delete(pending, idx)
 			case s.Done:
 				if s.Detail != "" {

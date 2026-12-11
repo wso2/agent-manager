@@ -251,3 +251,20 @@ func TestExpandAgentListMustBeList(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+// An empty `gatewayConfig: {}` is still a map, so it expands into a
+// gateway-config document with an empty spec. Applying it PUTs an empty
+// config, the same as an empty agent `settings` block does.
+func TestExpandProviderEmptyGatewayConfig(t *testing.T) {
+	out, err := Expand([]Doc{providerDoc(map[string]any{"template": "openai", "gatewayConfig": map[string]any{}})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out) != 2 || out[1].Kind != KindLlmProviderGatewayConfig {
+		t.Fatalf("got %+v", out)
+	}
+	spec, ok := out[1].Body["spec"].(map[string]any)
+	if !ok || len(spec) != 0 {
+		t.Fatalf("spec = %#v", out[1].Body["spec"])
+	}
+}

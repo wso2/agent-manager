@@ -327,3 +327,33 @@ func TestResolveRecordsSecretsAndSkipsShortValues(t *testing.T) {
 		t.Fatalf("secrets = %v", docs[0].Secrets)
 	}
 }
+
+func TestRedactReplacesLongestSecretFirst(t *testing.T) {
+	// "abcdef" is a substring of "abcdefghij"; replacing it first would leave
+	// "***ghij" visible.
+	secrets := []string{"abcdef", "abcdefghij"}
+	got := redact(errors.New("echo abcdefghij end"), secrets)
+	if got.Error() != "echo *** end" {
+		t.Fatalf("got %q", got.Error())
+	}
+	if secrets[0] != "abcdef" {
+		t.Fatalf("redact reordered the caller's slice: %v", secrets)
+	}
+}
+
+func TestApplyWaitFailedSettleScrubsSecrets(t *testing.T) {
+	const secret = "sk-live-0123456789"
+	var applied []string
+	h := newFake(KindLlmProvider, &applied)
+	h.settle = func(string, int) (Settled, error) {
+		return Settled{Done: true, Failed: true, Detail: "gateway rejected key " + secret}, nil
+	}
+	ds := docs(KindLlmProvider, "a")
+	ds[0].Secrets = []string{secret}
+	rep := Apply(context.Background(), ds, Registry{KindLlmProvider: h},
+		Options{Wait: true, Poll: time.Millisecond, WaitTimeout: time.Second})
+	r := rep.Rows[0]
+	if r.Action != Failed || r.Detail != "gateway rejected key ***" {
+		t.Fatalf("row %+v", r)
+	}
+}
