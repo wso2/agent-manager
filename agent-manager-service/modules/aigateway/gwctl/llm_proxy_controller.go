@@ -30,9 +30,9 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwutil"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 )
@@ -88,15 +88,15 @@ func (c *llmController) proxyInProject(
 }
 
 // providerHandle names a provider by its handle; only a provider that is gone falls back to its UUID.
-func (c *llmController) providerHandle(ouID string, providerUUID uuid.UUID, cache map[uuid.UUID]string) (string, error) {
+func (c *llmController) providerHandle(ctx context.Context, ouID string, providerUUID uuid.UUID, cache map[uuid.UUID]string) (string, error) {
 	if handle, ok := cache[providerUUID]; ok {
 		return handle, nil
 	}
 	handle := providerUUID.String()
-	provider, err := c.providerService.Get(providerUUID.String(), ouID)
+	provider, err := c.providerService.Get(ctx, providerUUID.String(), ouID)
 	switch {
-	case err == nil && provider.Artifact != nil:
-		handle = provider.Artifact.Handle
+	case err == nil:
+		handle = provider.Configuration.Handle
 	case err != nil && !errors.Is(err, gwerr.ErrLLMProviderNotFound):
 		return "", err
 	}
@@ -108,22 +108,22 @@ func (c *llmController) providerHandle(ouID string, providerUUID uuid.UUID, cach
 // when it fails.
 func (c *llmController) proxyDocument(
 	ctx context.Context, op, ouID, project string, proxy *gwmodels.LLMProxy,
-) (gwspec.LlmProxyDocument, string, error) {
+) (apiv1.LlmProxyDocument, string, error) {
 	log := logger.GetLogger(ctx)
 	placement, err := c.providerService.ProviderPlacement(ctx, ouID, []uuid.UUID{proxy.UUID})
 	if err != nil {
 		log.Error(op+": failed to read the placement", "ouID", ouID, "proxyID", proxy.UUID, "error", err)
-		return gwspec.LlmProxyDocument{}, "Error fetching deployed gateways", err
+		return apiv1.LlmProxyDocument{}, "Error fetching deployed gateways", err
 	}
-	handle, err := c.providerHandle(ouID, proxy.ProviderUUID, map[uuid.UUID]string{})
+	handle, err := c.providerHandle(ctx, ouID, proxy.ProviderUUID, map[uuid.UUID]string{})
 	if err != nil {
 		log.Error(op+": failed to read the provider", "ouID", ouID, "proxyID", proxy.UUID, "error", err)
-		return gwspec.LlmProxyDocument{}, "Failed to render LLM proxy", err
+		return apiv1.LlmProxyDocument{}, "Failed to render LLM proxy", err
 	}
 	doc, err := gwconv.LLMProxyDocument(proxy, project, handle, placement[proxy.UUID])
 	if err != nil {
 		log.Error(op+": failed to render the document", "ouID", ouID, "proxyID", proxy.UUID, "error", err)
-		return gwspec.LlmProxyDocument{}, "Failed to render LLM proxy", err
+		return apiv1.LlmProxyDocument{}, "Failed to render LLM proxy", err
 	}
 	return doc, "", nil
 }
@@ -131,11 +131,11 @@ func (c *llmController) proxyDocument(
 // renderLLMProxy builds the proxy's document; on failure it writes a 500.
 func (c *llmController) renderLLMProxy(
 	w http.ResponseWriter, ctx context.Context, op, ouID, project string, proxy *gwmodels.LLMProxy,
-) (gwspec.LlmProxyDocument, bool) {
+) (apiv1.LlmProxyDocument, bool) {
 	doc, message, err := c.proxyDocument(ctx, op, ouID, project, proxy)
 	if err != nil {
 		httpx.WriteErrorResponse(w, http.StatusInternalServerError, message)
-		return gwspec.LlmProxyDocument{}, false
+		return apiv1.LlmProxyDocument{}, false
 	}
 	return doc, true
 }
@@ -144,7 +144,7 @@ func (c *llmController) renderLLMProxy(
 func (c *llmController) resolveProxyProvider(
 	w http.ResponseWriter, ctx context.Context, op, ouID, handle string,
 ) (string, bool) {
-	provider, err := c.providerService.Get(handle, ouID)
+	provider, err := c.providerService.Get(ctx, handle, ouID)
 	if err == nil {
 		return provider.UUID.String(), true
 	}
@@ -239,7 +239,7 @@ func (c *llmController) redeployProxy(ctx context.Context, ouID string, proxy *g
 	return nil
 }
 
-// CreateLLMProxy handles POST /m/ai-gateway/llm-proxies; the project comes from the metadata project-id annotation.
+// CreateLLMProxy handles POST /api/v1/llm-proxies; the project comes from the metadata project-id annotation.
 func (c *llmController) CreateLLMProxy(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
@@ -292,8 +292,6 @@ func (c *llmController) CreateLLMProxy(w http.ResponseWriter, r *http.Request) {
 			httpx.WriteErrorResponse(w, http.StatusConflict, "LLM proxy already exists")
 		case errors.Is(err, gwerr.ErrLLMProviderNotFound):
 			httpx.WriteErrorResponse(w, http.StatusBadRequest, "Referenced provider not found")
-		case errors.Is(err, gwerr.ErrLLMProviderBeingDeleted):
-			httpx.WriteErrorResponse(w, http.StatusConflict, gwerr.ErrLLMProviderBeingDeleted.Error())
 		case errors.Is(err, gwerr.ErrProjectNotFound):
 			httpx.WriteErrorResponse(w, http.StatusNotFound, "Project not found")
 		case errors.Is(err, httpx.ErrInvalidInput):
@@ -330,7 +328,7 @@ func (c *llmController) CreateLLMProxy(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteSuccessResponse(w, http.StatusCreated, out)
 }
 
-// ListLLMProxies handles GET /m/ai-gateway/llm-proxies?project=.
+// ListLLMProxies handles GET /api/v1/llm-proxies?project=.
 func (c *llmController) ListLLMProxies(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
@@ -362,7 +360,7 @@ func (c *llmController) ListLLMProxies(w http.ResponseWriter, r *http.Request) {
 	}
 	handles := make(map[uuid.UUID]string)
 	for _, p := range proxies {
-		if _, err := c.providerHandle(ouID, p.ProviderUUID, handles); err != nil {
+		if _, err := c.providerHandle(ctx, ouID, p.ProviderUUID, handles); err != nil {
 			log.Error("ListLLMProxies: failed to read the provider", "ouID", ouID, "error", err)
 			httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to render LLM proxies")
 			return
@@ -378,7 +376,7 @@ func (c *llmController) ListLLMProxies(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteSuccessResponse(w, http.StatusOK, resp)
 }
 
-// GetLLMProxy handles GET /m/ai-gateway/llm-proxies/{proxyId}?project=.
+// GetLLMProxy handles GET /api/v1/llm-proxies/{proxyId}?project=.
 func (c *llmController) GetLLMProxy(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	ouID := modkit.OrgID(ctx)
@@ -401,7 +399,7 @@ func (c *llmController) GetLLMProxy(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteSuccessResponse(w, http.StatusOK, out)
 }
 
-// UpdateLLMProxy handles PUT /m/ai-gateway/llm-proxies/{proxyId}?project=; the spec replaces the stored one.
+// UpdateLLMProxy handles PUT /api/v1/llm-proxies/{proxyId}?project=; the spec replaces the stored one.
 func (c *llmController) UpdateLLMProxy(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
@@ -482,7 +480,7 @@ func (c *llmController) UpdateLLMProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	updated, err := c.proxyService.Update(existing.Handle, ouID, proxy)
+	updated, err := c.proxyService.Update(ctx, existing.Handle, ouID, proxy)
 	if err != nil {
 		switch {
 		case errors.Is(err, gwerr.ErrLLMProxyNotFound):
@@ -526,7 +524,7 @@ func (c *llmController) UpdateLLMProxy(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteSuccessResponse(w, http.StatusOK, out)
 }
 
-// DeleteLLMProxy handles DELETE /m/ai-gateway/llm-proxies/{proxyId}?project=.
+// DeleteLLMProxy handles DELETE /api/v1/llm-proxies/{proxyId}?project=.
 func (c *llmController) DeleteLLMProxy(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)

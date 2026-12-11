@@ -28,7 +28,7 @@ import (
 // Gateway sync, as the gateways expect it from any control plane, through planSource (the
 // "subscription.plans/v1" capability). Plans are subscribed to in the developer portal, so a plan reaches the
 // gateways with its subscriptions: the AI Gateway pushes each subscription change, after its plan, once it is
-// committed (it subscribes to EventSubscriptionChanged, which planSource names), and a gateway that connects
+// committed (it subscribes to subplanv1.SubscriptionChanged), and a gateway that connects
 // pulls the subscriptions and the plans they are on.
 
 // gatewayUnits are the throttle units a gateway takes for its single limit.
@@ -39,9 +39,6 @@ type planSource struct {
 	plans         *planService
 	subscriptions *subscriptionService
 }
-
-// CountOffersWith takes the AI Gateway's count of the MCP proxies that offer a plan.
-func (s planSource) CountOffersWith(count subplanv1.OfferCounter) { s.plans.offers.Store(&count) }
 
 // GetPlan reads one plan by its ID, for the push of a subscription's plan before the subscription.
 func (s planSource) GetPlan(ctx context.Context, orgID, planID string) (subplanv1.Plan, bool, error) {
@@ -69,9 +66,6 @@ func (s planSource) SubscribedPlanIDs(ctx context.Context, orgID, kind string, h
 func (s planSource) GetSubscription(ctx context.Context, orgID, id string) (subplanv1.Subscription, bool, error) {
 	return s.subscriptions.get(ctx, orgID, id)
 }
-
-// SubscriptionChangeEvent is the event the module publishes when a subscription changes.
-func (planSource) SubscriptionChangeEvent() string { return EventSubscriptionChanged }
 
 // pageSize bounds one read of the plans; ListPlans reads them all, page by page.
 const pageSize = 500

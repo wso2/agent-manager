@@ -342,77 +342,11 @@ func TestBuild_FullDocker(t *testing.T) {
 	}
 }
 
-// gatewayModelConfig returns the single modelConfig entry the builder put in
-// the request's ai-gateway extension block.
-func gatewayModelConfig(t *testing.T, req *amsvc.CreateAgentRequest) map[string]any {
-	t.Helper()
-	if req.Extensions == nil {
-		t.Fatal("Extensions is nil, want an ai-gateway block")
-	}
-	block, ok := (*req.Extensions)["ai-gateway"]
-	if !ok {
-		t.Fatalf("Extensions = %v, want an ai-gateway block", *req.Extensions)
-	}
-	mcs, ok := block["modelConfig"].([]any)
-	if !ok || len(mcs) != 1 {
-		t.Fatalf("modelConfig = %v, want 1 entry", block["modelConfig"])
-	}
-	return mcs[0].(map[string]any)
-}
-
-func TestBuild_ModelConfig_ProviderOnly(t *testing.T) {
-	opts := validBuildpackOpts()
-	opts.LLMProvider = "openai"
-	req, v := Build(opts)
-	if len(v) != 0 {
-		t.Fatalf("unexpected violations: %v", v)
-	}
-	mc := gatewayModelConfig(t, &req)
-	if mc["providerName"] != "openai" {
-		t.Errorf("providerName = %v, want openai", mc["providerName"])
-	}
-	if _, ok := mc["environmentVariables"]; ok {
-		t.Errorf("environmentVariables = %v, want absent (no overrides)", mc["environmentVariables"])
-	}
-}
-
-func TestBuild_ModelConfig_WithEnvOverrides(t *testing.T) {
-	opts := validBuildpackOpts()
-	opts.LLMProvider = "openai"
-	opts.LLMURLEnv = "MY_URL"
-	opts.LLMAPIKeyEnv = "MY_KEY"
-	req, v := Build(opts)
-	if len(v) != 0 {
-		t.Fatalf("unexpected violations: %v", v)
-	}
-	evs, ok := gatewayModelConfig(t, &req)["environmentVariables"].([]map[string]string)
-	if !ok {
-		t.Fatal("environmentVariables missing, want 2 entries")
-	}
-	got := map[string]string{}
-	for _, ev := range evs {
-		got[ev["key"]] = ev["name"]
-	}
-	if got["url"] != "MY_URL" || got["apikey"] != "MY_KEY" {
-		t.Errorf("env overrides = %v, want url=MY_URL apikey=MY_KEY", got)
-	}
-}
-
-func TestBuild_NoProvider_NoExtension(t *testing.T) {
-	req, v := Build(validBuildpackOpts())
-	if len(v) != 0 {
-		t.Fatalf("unexpected violations: %v", v)
-	}
-	if req.Extensions != nil {
-		t.Errorf("Extensions = %v, want nil without --llm-provider", *req.Extensions)
-	}
-}
-
 func TestBuildProvisioning_External(t *testing.T) {
 	opts := &CreateOptions{Provisioning: "external"}
 	p := buildProvisioning(opts)
-	if p.Type != amsvc.ProvisioningTypeExternal {
-		t.Errorf("Type = %q, want %q", p.Type, amsvc.ProvisioningTypeExternal)
+	if p.Type != amsvc.External {
+		t.Errorf("Type = %q, want %q", p.Type, amsvc.External)
 	}
 	if p.Repository != nil {
 		t.Errorf("Repository = %v, want nil", p.Repository)
@@ -442,7 +376,7 @@ func TestBuild_External(t *testing.T) {
 	if req.AgentType.SubType != nil {
 		t.Errorf("AgentType.SubType should be nil for external, got %v", *req.AgentType.SubType)
 	}
-	if req.Provisioning.Type != amsvc.ProvisioningTypeExternal {
+	if req.Provisioning.Type != amsvc.External {
 		t.Errorf("Provisioning.Type = %q, want external", req.Provisioning.Type)
 	}
 	if req.Provisioning.Repository != nil {
@@ -453,9 +387,6 @@ func TestBuild_External(t *testing.T) {
 	}
 	if req.InputInterface != nil {
 		t.Errorf("InputInterface should be nil for external, got %+v", req.InputInterface)
-	}
-	if req.Extensions != nil {
-		t.Errorf("Extensions should be nil for external, got %+v", *req.Extensions)
 	}
 }
 

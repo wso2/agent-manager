@@ -32,9 +32,9 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/orgctx"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
-	"github.com/wso2/agent-manager/agent-manager-service/spec"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
@@ -157,15 +157,15 @@ func TestEnvironmentController(t *testing.T) {
 // --- Agent tokens ---
 
 type stubTokens struct {
-	gen  func(req services.GenerateTokenRequest) (*spec.TokenResponse, error)
-	jwks func() (*spec.JWKS, error)
+	gen  func(req services.GenerateTokenRequest) (*apiv1.TokenResponse, error)
+	jwks func() (*apiv1.JWKS, error)
 }
 
-func (s *stubTokens) GenerateToken(_ context.Context, req services.GenerateTokenRequest) (*spec.TokenResponse, error) {
+func (s *stubTokens) GenerateToken(_ context.Context, req services.GenerateTokenRequest) (*apiv1.TokenResponse, error) {
 	return s.gen(req)
 }
 
-func (s *stubTokens) GetJWKS(context.Context) (*spec.JWKS, error) { return s.jwks() }
+func (s *stubTokens) GetJWKS(context.Context) (*apiv1.JWKS, error) { return s.jwks() }
 
 func TestAgentTokenController_GenerateToken(t *testing.T) {
 	withClaims := func(r *http.Request, ouID string) *http.Request {
@@ -184,11 +184,11 @@ func TestAgentTokenController_GenerateToken(t *testing.T) {
 	})
 
 	t.Run("passes the project, agent, environment and expiry through", func(t *testing.T) {
-		ctrl := NewAgentTokenController(&stubTokens{gen: func(req services.GenerateTokenRequest) (*spec.TokenResponse, error) {
+		ctrl := NewAgentTokenController(&stubTokens{gen: func(req services.GenerateTokenRequest) (*apiv1.TokenResponse, error) {
 			assert.Equal(t, services.GenerateTokenRequest{
 				OrgName: callerOU, ProjectName: "proj", AgentName: "agent", Environment: "dev", ExpiresIn: "1h", OrgId: callerOU,
 			}, req)
-			return &spec.TokenResponse{Token: "signed"}, nil
+			return &apiv1.TokenResponse{Token: "signed"}, nil
 		}})
 		w := httptest.NewRecorder()
 		ctrl.GenerateToken(w, withClaims(orgRequest(http.MethodPost, "/x?project=proj&environment=dev", `{"expires_in":"1h"}`), callerOU))
@@ -220,7 +220,7 @@ func TestAgentTokenController_GenerateToken(t *testing.T) {
 		fmt.Errorf("%w: expiresIn must be a duration", httpx.ErrInvalidInput): {http.StatusBadRequest, "expiresIn must be a duration"},
 		errThunder: {http.StatusInternalServerError, "Failed to generate token"},
 	} {
-		ctrl := NewAgentTokenController(&stubTokens{gen: func(services.GenerateTokenRequest) (*spec.TokenResponse, error) { return nil, err }})
+		ctrl := NewAgentTokenController(&stubTokens{gen: func(services.GenerateTokenRequest) (*apiv1.TokenResponse, error) { return nil, err }})
 		w := httptest.NewRecorder()
 		ctrl.GenerateToken(w, withClaims(orgRequest(http.MethodPost, "/x?project=proj", ""), callerOU))
 		assert.Equal(t, want.status, w.Code, err.Error())
@@ -230,14 +230,14 @@ func TestAgentTokenController_GenerateToken(t *testing.T) {
 
 func TestAgentTokenController_GetJWKS(t *testing.T) {
 	w := httptest.NewRecorder()
-	NewAgentTokenController(&stubTokens{jwks: func() (*spec.JWKS, error) {
-		return &spec.JWKS{Keys: []spec.JWK{{Kid: "k1"}}}, nil
+	NewAgentTokenController(&stubTokens{jwks: func() (*apiv1.JWKS, error) {
+		return &apiv1.JWKS{Keys: []apiv1.JWK{{Kid: "k1"}}}, nil
 	}}).GetJWKS(w, httptest.NewRequest(http.MethodGet, "/auth/external/jwks.json", nil))
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.Contains(t, w.Body.String(), `"kid":"k1"`)
 
 	w = httptest.NewRecorder()
-	NewAgentTokenController(&stubTokens{jwks: func() (*spec.JWKS, error) { return nil, errThunder }}).
+	NewAgentTokenController(&stubTokens{jwks: func() (*apiv1.JWKS, error) { return nil, errThunder }}).
 		GetJWKS(w, httptest.NewRequest(http.MethodGet, "/auth/external/jwks.json", nil))
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
 	assert.Equal(t, "Failed to retrieve JWKS", decodeError(t, w).Message)
@@ -266,11 +266,11 @@ func (s *stubProjects) GetProject(context.Context, string, string) (*models.Proj
 	return nil, s.err
 }
 
-func (s *stubProjects) CreateProject(context.Context, string, spec.CreateProjectRequest) (*models.ProjectResponse, error) {
+func (s *stubProjects) CreateProject(context.Context, string, apiv1.CreateProjectRequest) (*models.ProjectResponse, error) {
 	return nil, s.err
 }
 
-func (s *stubProjects) UpdateProject(context.Context, string, string, spec.UpdateProjectRequest) (*models.ProjectResponse, error) {
+func (s *stubProjects) UpdateProject(context.Context, string, string, apiv1.UpdateProjectRequest) (*models.ProjectResponse, error) {
 	return nil, s.err
 }
 

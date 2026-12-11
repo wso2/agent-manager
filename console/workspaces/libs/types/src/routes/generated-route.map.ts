@@ -244,6 +244,28 @@ export const generatedRouteMap =  {
             }
           }
         },
+        "mcpServers": {
+          "path": "/org/:orgId/mcp-servers",
+          "wildPath": "/org/:orgId/mcp-servers/*",
+          "children": {
+            "add": {
+              "path": "/org/:orgId/mcp-servers/add",
+              "wildPath": "/org/:orgId/mcp-servers/add/*",
+              "children": {}
+            },
+            "view": {
+              "path": "/org/:orgId/mcp-servers/view/:mcpServerId",
+              "wildPath": "/org/:orgId/mcp-servers/view/:mcpServerId/*",
+              "children": {
+                "edit": {
+                  "path": "/org/:orgId/mcp-servers/view/:mcpServerId/edit",
+                  "wildPath": "/org/:orgId/mcp-servers/view/:mcpServerId/edit/*",
+                  "children": {}
+                }
+              }
+            }
+          }
+        },
         "mcpProxies": {
           "path": "/org/:orgId/mcp-proxies",
           "wildPath": "/org/:orgId/mcp-proxies/*",

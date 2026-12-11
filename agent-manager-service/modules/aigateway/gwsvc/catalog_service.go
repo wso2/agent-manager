@@ -18,8 +18,10 @@ package gwsvc
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -155,6 +157,10 @@ func (s *catalogService) ListCatalog(ctx context.Context, ouID string, kind stri
 		return nil, 0, fmt.Errorf("failed to list catalog entries: %w", err)
 	}
 
+	if err := s.withProviderNames(ctx, ouID, entries); err != nil {
+		return nil, 0, err
+	}
+
 	s.logger.Info("Successfully listed catalog entries",
 		"count", len(entries),
 		"total", total)
@@ -192,6 +198,10 @@ func (s *catalogService) ListLLMProviders(ctx context.Context, filters *gwmodels
 			"ouID", filters.OrganizationName,
 			"error", err)
 		return nil, 0, fmt.Errorf("failed to list LLM providers: %w", err)
+	}
+
+	if err := s.withCoreProviders(ctx, ouID, entries); err != nil {
+		return nil, 0, err
 	}
 
 	// Only fetch environment mapping if we have entries with deployments
@@ -270,4 +280,58 @@ func (s *catalogService) buildEnvironmentMapping(ctx context.Context, ouID strin
 	}
 
 	return envMap, nil
+}
+
+// withCoreProviders fills the entries with what the core keeps of each provider: its display name, description,
+// template and models.
+func (s *catalogService) withCoreProviders(ctx context.Context, ouID string, entries []gwmodels.CatalogLLMProviderEntry) error {
+	if len(entries) == 0 {
+		return nil
+	}
+	providers, err := s.platformRepo.ListLLMProviders(ctx, ouID)
+	if err != nil {
+		return fmt.Errorf("failed to list the LLM providers: %w", err)
+	}
+	byID := make(map[string]modkit.LLMProvider, len(providers))
+	for _, p := range providers {
+		byID[p.ID] = p
+	}
+	for i := range entries {
+		p, ok := byID[entries[i].UUID.String()]
+		if !ok {
+			continue
+		}
+		entries[i].Name = p.DisplayName
+		entries[i].Description = p.Description
+		entries[i].Template = p.Template
+		if len(p.ModelProviders) > 0 {
+			var models []gwmodels.LLMModelProvider
+			if err := json.Unmarshal(p.ModelProviders, &models); err == nil {
+				entries[i].ModelProviders = models
+			}
+		}
+	}
+	return nil
+}
+
+// withProviderNames names the LLM providers among entries by their display name, which the core keeps: their
+// artifacts carry their handle.
+func (s *catalogService) withProviderNames(ctx context.Context, ouID string, entries []gwmodels.CatalogEntry) error {
+	if !slices.ContainsFunc(entries, func(e gwmodels.CatalogEntry) bool { return e.Kind == gwmodels.KindLLMProvider }) {
+		return nil
+	}
+	providers, err := s.platformRepo.ListLLMProviders(ctx, ouID)
+	if err != nil {
+		return fmt.Errorf("failed to list the LLM providers: %w", err)
+	}
+	names := make(map[string]string, len(providers))
+	for _, p := range providers {
+		names[p.ID] = p.DisplayName
+	}
+	for i := range entries {
+		if name, ok := names[entries[i].UUID.String()]; ok && entries[i].Kind == gwmodels.KindLLMProvider {
+			entries[i].Name = name
+		}
+	}
+	return nil
 }

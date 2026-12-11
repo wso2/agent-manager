@@ -10,8 +10,8 @@ AMP Lite is a version of Agent Manager that runs anywhere, with no OpenChoreo. E
 
 ## Decisions that shape the schema
 
-- Lite only connects external agents. Agent runtime (builds, deployments, env vars, resources, git credentials, agent kinds) are deferred, and evaluation (evaluators, monitors, runs, scores, alerts) is removed from Lite; if they come back, they come as modules with their own tables.
-- The schema is split between the core and modules (see [Modules](#modules)). The core owns tenancy, agents, identity, secrets, events, audit and the module host's own tables. A module's tables are named `mod_<module>_<table>` and come from the module's own migrations. The AI Gateway's 33 tables are listed under [Gateway module tables](#gateway-module-tables) and the AI Hub's five under [AI Hub module tables](#ai-hub-module-tables); `amp-core` (no modules) doesn't have them.
+- Lite only connects external agents. Agent runtime (builds, deployments, env vars, resources, git credentials, agent kinds) are deferred, and evaluation (evaluators, monitors, runs, scores, alerts) is not part of Lite; if they come back, they come as modules with their own tables.
+- The schema is split between the core and modules (see [Modules](#modules)). The core owns tenancy, agents, identity, secrets, events, audit and the module host's own tables. A module's tables are named `mod_<module>_<table>` and come from the module's own migrations. The AI Gateway's 33 tables are listed under [Gateway module tables](#gateway-module-tables), the AI Hub's five under [AI Hub module tables](#ai-hub-module-tables) and the observability module's two under [Observability module tables](#observability-module-tables); `amp-core` (no modules) doesn't have them.
 - Multi-tenant, with the organization taken from the caller's token. No table holds organizations: every tenant-owned row carries its `org_id`, and an organization exists in the database through its `default` environment, created on its first request.
 - Environments are kept for a later version but hidden in Lite. Every org gets one `default` environment. Lite's API and console never show or accept an environment; the service always uses the org's default. Tables that are per-environment today keep an `environment_id`, so adding more environments later needs no table changes. No deployment pipeline or promotion.
 - Console login is file-based to start with: a default username and password belong to a trial org (`DEFAULT_ORG_OU_ID`); connecting an identity provider starts in the provider's own org, and the trial org's rows stay behind under its id; a file maps scopes to roles (admin, developer). No users, roles or scopes tables. Tables refer to users by username.
@@ -19,7 +19,7 @@ AMP Lite is a version of Agent Manager that runs anywhere, with no OpenChoreo. E
 - Gateways belong to an org, with no limit per org, and are managed by the `ai-gateway` module. With `amp`, the trial org's bundled gateway is running out of the box; users add more (managed or self-hosted).
 - Secrets live in our database, encrypted. Production can plug in an external vault.
 - Audit log (console actions) and console usage tracking are stored in our database.
-- Traces, runtime logs, build logs and metrics are not stored in Lite; they come back with an observability module and its own store.
+- Traces are kept by the observability module in its own trace store (ClickHouse), outside this database; this database holds only that module's span deletes and store health reports. Runtime logs, build logs and metrics are not stored.
 - Databases: SQLite ships with Lite and holds everything. Production uses PostgreSQL 18, SQL Server 2025 or Oracle 19c.
 
 ## Database rules
@@ -66,7 +66,7 @@ Taken with the same lease update as job claims (rule 10). Rows are seeded by mig
 
 ### Queue tables
 
-Every table a worker claims rows from carries `claimed_by` (short text (255), nullable) and `claimed_until` (time, nullable): `agent_identities`, `agent_cards`, `artifact_gateway_status` (the render queue), `event_deliveries` and `event_outbox`. `module_event_deliveries` uses `claimed_by` with `available_at` as the lease end.
+Every table a worker claims rows from carries `claimed_by` (short text (255), nullable) and `claimed_until` (time, nullable): `agent_identities`, `agent_cards`, `artifact_gateway_status` (the render queue), `secret_jobs`, `event_deliveries`, `event_outbox` and the observability module's `mod_observability_span_deletes`. `module_event_deliveries` uses `claimed_by` with `available_at` as the lease end.
 
 ## Orgs and projects
 
@@ -90,9 +90,9 @@ Unique: (org_id, name); (org_id, id) for child composite keys.
 
 ### Behaviour
 
-- With file sign-in, every start makes sure the trial org (`DEFAULT_ORG_OU_ID`, `DEFAULT_ORG_HANDLE`) has its `default` environment; the core does this before modules activate, so it works with or without modules and modules can rely on it. With an identity provider nothing is set up at startup: the provider's org gets its environment on its first request. With `amp`, the gateway module then seeds the configured default gateway (`MODULE_AI_GATEWAY_DEFAULT_GATEWAY_ORG_OU_ID`, the trial org by default) with its registration token, attached to that org's default environment, and keeps an existing gateway and token.
+- With file sign-in, every start makes sure the trial org (`default.org_ou_id`, `default.org_handle` in `amp.yaml`) has its `default` environment; the core does this before modules start, so it works with or without modules and modules can rely on it. With an identity provider nothing is set up at startup: the provider's org gets its environment on its first request. When the `ai-gateway` module is on, it then seeds at startup the default gateway its `amp.yaml` entry configures (`default_gateway_*`) in the core's default org (`default.org_ou_id`, the trial org by default) with its registration token, attached to that org's default environment, and keeps an existing gateway and token.
 - Orgs are never renamed or deleted here; they belong to the identity provider. Connecting one starts in its own org, with no gateway until one is registered; the trial org's rows stay under the trial id and come back if sign-in returns to file.
-- Deleting a project is refused while it still has agents, LLM proxies or MCP servers; the conflict names what is left. Its event subscriptions and its entries in event destinations' project lists are removed in the same transaction, before the project row.
+- Deleting a project is refused while it still has agents, LLM proxies or MCP proxies; the conflict names what is left, to be deleted first. Its event subscriptions and its entries in event destinations' project lists are removed in the same transaction, before the project row.
 - Dropped from today's API: org `namespace`, project `deploymentPipeline`. There is no pipeline table.
 
 ## Environments
@@ -114,6 +114,73 @@ Unique: (org_id, name); (org_id, id) for child composite keys.
 - Per-environment tables point at it through (org_id, environment_id) → environments(org_id, id), no cascade. Their rows are deleted through their owner (agent, gateway, MCP proxy), which keeps one cascade path per table (rule 7).
 - OpenChoreo's data-plane reference, DNS prefix and pipeline fields are not carried over.
 - The full product adds more rows here, plus a pipeline table, without changing the per-environment tables.
+
+## LLM provider templates
+
+### llm_provider_templates
+
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| id | ID | no | PK |
+| org_id | ID | no | The organization's id; no foreign key. |
+| handle | short text (255) | no | What providers name the template by. Immutable. |
+| display_name | short text (255) | no | |
+| description | text (1024) | yes | |
+| metadata | JSON | yes | The upstream a provider on the template starts with: endpoint URL, auth type, header and value prefix, logo and OpenAPI spec URLs. |
+| created_by | short text (255) | yes | |
+| created_at, updated_at | time | no | |
+
+Unique: (org_id, handle).
+
+- Only an organization's own templates are stored. The built-in ones (`openai`, `anthropic`, ...) ship in code (`models/llm_provider_template_builtins.go`), are listed first and are read-only; their handles can't be taken.
+- A delete runs the modules' delete hooks for `llm_provider_template`; the AI Gateway's removes its settings of the template. A template an LLM provider uses can't be deleted (409 `TEMPLATE_IN_USE`, naming the providers).
+
+## LLM providers
+
+### llm_providers
+
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| id | ID | no | PK |
+| org_id | ID | no | The organization's id; no foreign key. |
+| handle | short text (255) | no | Immutable. |
+| display_name | short text (255) | no | |
+| description | text (1024) | yes | |
+| template_handle | short text (255) | no | The template's handle, built-in or the organization's; no foreign key. |
+| upstream | JSON | no | The `main` and `sandbox` endpoints: URL or ref, and auth type, header and `secretId`. Each credential is a row of `secrets` (owner kind `llm_provider`), never the value. |
+| model_providers | JSON | yes | The model list as the API documents it. |
+| openapi | long text | yes | The provider's own OpenAPI document. |
+| created_by | short text (255) | yes | |
+| created_at, updated_at | time | no | |
+
+Unique: (org_id, handle). Index: (org_id, template_handle).
+
+- A create, update or delete raises `llm_provider.created|updated|deleted` for modules in the same transaction; a delete runs the modules' delete hooks for `llm_provider` and releases the provider's secrets.
+
+## MCP servers
+
+### mcp_servers
+
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| id | ID | no | PK |
+| org_id | ID | no | The organization's id; no foreign key. |
+| handle | short text (255) | no | Immutable. |
+| display_name | short text (255) | no | |
+| description | text (1024) | yes | |
+| url | text (2048) | no | The server's endpoint URL. |
+| auth_type | short text (32) | yes | `api-key` or `none`; null when the server takes no auth block. |
+| auth_header | short text (255) | yes | |
+| secret_id | ID | yes | The credential, a row of `secrets` (owner kind `mcp_server`), never the value. |
+| spec_versions | JSON | yes | The MCP versions the server supports (dates). |
+| tools, prompts, resources | JSON | yes | What the server offers, as fetch-server-info found it and the caller kept it. |
+| server_info | JSON | yes | The server's info as it reported it. |
+| created_by | short text (255) | yes | |
+| created_at, updated_at | time | no | |
+
+Unique: (org_id, handle).
+
+- A create, update or delete raises `mcp_server.created|updated|deleted` for modules in the same transaction; a delete runs the modules' delete hooks for `mcp_server` and releases the server's secret. The AI Gateway's hooks refuse (409) while MCP proxies front the server.
 
 ## Agents and secrets
 
@@ -191,7 +258,7 @@ One row per agent per environment, in the `ai-gateway` module (`mod_ai_gateway_a
 | version | whole number | no | |
 | created_at, updated_at | time | no | |
 
-Index (org_id, owner_kind, owner_id). Core tables reference a secret by `secret_id` (FK, no action) and the service deletes it after the owner (event destination secrets). Modules reach theirs only through `rt.Secrets()` by path: the AI Gateway keeps its LLM provider and LLM proxy upstream auth, MCP endpoint upstream auth and A2A upstream auth there, each written and deleted in its row's transaction, and the row's configuration carries the path as its `secretRef`; its rows hold no secret columns. `amp module uninstall --purge` deletes a module's secrets. Module secrets go through the same vault and jobs as core ones.
+Index (org_id, owner_kind, owner_id). Core tables reference a secret by `secret_id` (FK, no action) and the service deletes it after the owner (event destination secrets). Modules reach theirs only through `rt.Secrets()` by path: the AI Gateway keeps its LLM provider and LLM proxy upstream auth, MCP endpoint upstream auth and A2A upstream auth there, each written and deleted in its row's transaction, and the row's configuration carries the path as its `secretRef`; its rows hold no secret columns. Module secrets go through the same vault and jobs as core ones.
 
 Values go through a vault (`agent-manager-service/vault`), selected by `SECRET_VAULT_PROVIDER`. The built-in `local` vault encrypts into the row. An external vault is a Go package that implements `vault.ExternalVault` and registers itself with `vault.Register`. It reserves a version-specific reference from the promotion job ID before writing. Retrying the job writes the same value under the same reference. Destroying the reference prevents an interrupted attempt from recreating it. Rows are opened by the vault named in `provider`. The local vault stays loaded, and `SECRET_VAULT_READERS` lists previous external providers still needed for reads and cleanup. `ENCRYPTION_KEY_PREVIOUS` keeps values sealed before a key rotation readable. The standalone Compose file sets it from `AMP_ENCRYPTION_KEY_PREVIOUS`.
 
@@ -235,16 +302,17 @@ Common changes to every existing table here: `ou_id` becomes `org_id`, the organ
 
 ### Artifacts and gateway deployments
 
-- `artifacts`: base row for every gateway-deployable item (kind: RestApi, WebSubAPI, LlmProvider, LlmProxy, Agent, McpProxy, McpProxyMapping), in_catalog. Unique (org_id, handle), (org_id, name, version).
-- `artifact_deployments` (was `deployments`): artifact_id cascade; gateway_id and base_deployment_id no action (SQL Server rejects multiple cascade paths and self-referencing SET NULL; the service clears them). content binary, metadata JSON.
+- `artifacts`: base row for every gateway-deployable item (kind: RestApi, WebSubAPI, LlmProvider, LlmProxy, Agent, McpProxy, McpProxyMapping), in_catalog. Unique (org_id, kind, handle), (org_id, kind, name, version): handles are unique per kind, so an LLM provider's artifact, which takes the core provider's handle, can share it with an LLM or MCP proxy. An agent's per-environment artifact (Agent or RestApi) is kept unique by handle across its two kinds by the service.
+- `artifact_deployments` (was `deployments`): artifact_id cascade; gateway_id and base_deployment_id no action (SQL Server rejects multiple cascade paths and self-referencing SET NULL; the service clears them). content binary, metadata JSON. An LLM provider's content is its gateway config only: when a gateway pulls it, the module adds the provider's current display name, template and main upstream from the core, with the credential it reads through `ReadCredential`, so a restore replays the old gateway config against the current upstream.
 - `artifact_gateway_status` (was `deployment_status`): PK (artifact_id, gateway_id), org_id. Cascade from artifact only; deleting a gateway clears its rows in the service. Status CHECK constraints kept. claimed_by, claimed_until for the render queue.
-- Typed rows share the artifact's id (`llm_providers`, `llm_proxies`, `mcp_proxies`, `mcp_proxy_mappings`): FK (org_id, id) → artifacts(org_id, id) ON DELETE CASCADE, so deleting the artifact deletes the typed row and everything under it. They have no key into `projects`; the module's project finalize hook refuses (409) to delete a project that still has LLM proxies or MCP servers.
+- Typed rows share the artifact's id (`llm_providers` as provider_id, `llm_proxies`, `mcp_proxies`, `mcp_proxy_mappings`): FK (org_id, id) → artifacts(org_id, id) ON DELETE CASCADE, so deleting the artifact deletes the typed row and everything under it. They have no key into `projects`; the module's project finalize hook refuses (409) to delete a project that still has LLM proxies or MCP proxies, which are deleted first.
 
 ### LLM
 
-- `llm_provider_templates`: org templates only (built-ins ship in code, `modules/aigateway/resources/builtin_llm_templates.go`). org_id NOT NULL, unique (org_id, handle). `is_system` dropped.
-- `llm_providers`: id = artifact id. The upstream API key is in the module's secret store; `configuration` carries its path as `secretRef` ([modules.md](ai-gateway.md#where-the-gateway-stands)).
-- `llm_proxies`: id = artifact id. project_id (no key into `projects`). provider_id → llm_providers, restrict (a provider in use can't be deleted). Upstream auth, including the key minted on the provider for a proxy, is in the module's secret store; `configuration` carries its path as `secretRef`.
+- `mod_ai_gateway_llm_provider_templates`: the gateway settings (token extraction) of the core's org templates, PK (org_id, template_handle); the template itself is the core's `llm_provider_templates`. Built-in templates' settings ship in code (`modules/aigateway/resources/builtin_llm_templates.go`). The module's template finalize hook deletes the row with the template.
+- `llm_providers`: the gateway config of a core LLM provider (the core's `llm_providers`), PK provider_id = the core provider's id = its artifact's id; context, vhost, and resilience, access_control, rate_limiting, policies and security as JSON. No upstream, template or models: those are the core's. Written with the artifact by `PUT /llm-providers/{providerId}/gateway-config`. The module's provider delete hooks refuse (409, naming them) while LLM proxies use the provider, and otherwise delete the artifact (the config, deployments, status rows and API keys cascade) and record a teardown.
+- `llm_provider_teardowns`: PK provider_id, org_id, gateways (JSON: the gateways that may hold the deleted provider), last_error. The `llm_provider.deleted` handler sends the provider's delete event to those gateways and removes the row.
+- `llm_proxies`: id = artifact id. project_id (no key into `projects`). provider_id is the core provider's id, with no key: the provider's delete hooks refuse while a proxy uses it. Upstream auth, including the key minted on the provider for a proxy, is in the module's secret store; `configuration` carries its path as `secretRef`.
 
 ### Agent model and MCP configs
 
@@ -259,13 +327,13 @@ Common changes to every existing table here: `ou_id` becomes `org_id`, the organ
 
 ### MCP
 
-- `mcp_proxies`: id = artifact id. project_id NULL = org-level (no key into `projects`).
+- `mcp_proxies`: id = artifact id. project_id NULL = org-level (no key into `projects`). mcp_server_id: the core MCP server an org proxy fronts (no key into `mcp_servers`: the server's delete hooks refuse while a proxy fronts it); NULL for a project proxy.
 - `mcp_proxy_mappings`: unchanged apart from common changes.
 - `mcp_proxy_scopes`: unique (mcp_proxy_id, action), description.
 - `mcp_proxy_scope_tools`: (scope_id, tool_name) PK; replaces the JSON tools list because agent-identity screens look scopes up by tool.
-- `mcp_proxy_endpoints`: kept as today (cascade from the proxy): upstream, capabilities, security and policies per endpoint. Upstream auth is in the module's secret store, under the proxy and the endpoint's handle. Unique (mcp_proxy_id, id) for the child key below. Lite creates one endpoint per proxy.
+- `mcp_proxy_endpoints`: cascade from the proxy: an endpoint's gateway settings (resilience, policies, security). The upstream, its credential, the tools and MCP versions are the MCP server's. A project proxy's binding would keep its source component's upstream instead, but nothing in Lite creates a project proxy (see below). Unique (mcp_proxy_id, id) for the child key below. Lite creates one endpoint per proxy.
 - `mcp_proxy_endpoint_environments`: PK (endpoint_id, environment_id), mcp_proxy_id, artifact_id (not null, unique, no action), status. One FK (mcp_proxy_id, endpoint_id) → mcp_proxy_endpoints(mcp_proxy_id, id) cascade, so there is one cascade path; deleting the proxy deletes these artifacts in the service. Unique (mcp_proxy_id, environment_id) keeps "one endpoint per environment per proxy". Lite has one row: the single endpoint in the default environment.
-- Project MCP proxies (expose a hosted agent's MCP endpoint) are deferred.
+- A project MCP proxy (`project_id` set, exposing a hosted agent's own MCP endpoint) can be read and listed in Lite through the org routes, and deleted there with the same teardown as an org proxy once the agent it exposes (`configuration.source.componentName` in its project) is gone, even once its project row is gone (reading it then fails), but nothing in Lite creates one: the API has no route for it.
 
 ### A2A
 
@@ -370,41 +438,28 @@ Today usage events go to Moesif (`middleware/growthanalytics`): server-side feat
 
 ## Modules
 
-Modules are compiled into the binary (`cmd/amp` links them, `cmd/amp-core` links none) and installed, enabled and disabled at runtime. The module host keeps their state in core tables. Each module keeps its schema in `modules/<name>/schema/*.yaml`, rendered per database into `modules/<name>/migrations/{sqlite,postgres}` like the core's; every table it creates must be named `mod_<module>_<table>`, and core tables may not start with `mod_`.
+Modules are compiled into the binary (`cmd/amp` links them, `cmd/amp-core` links none); which are on comes from `amp.yaml` (or `AMP_MODULES`) at boot, and nothing about it is kept in the database. Each module keeps its schema in `modules/<name>/schema/*.yaml`, rendered per database into `modules/<name>/migrations/{sqlite,postgres}` like the core's; every table it creates must be named `mod_<module>_<table>`, and core tables may not start with `mod_`. Every compiled-in module's tables exist whether it is on or off.
 
-### modules
+### schema_migrations
 
-| Column | Type | Null | Notes |
-|---|---|---|---|
-| name | short text (63) | no | PK. Module name. |
-| version | short text (64) | no | Version that was installed. |
-| state | short text (16) | no | CHECK `active`, `disabled` or `uninstalled`. |
-| created_at, updated_at | time | no | |
-
-A compiled-in module with no row is available but not installed; `amp` installs `ai-gateway` at boot while it has no row and no modules list is declared. `amp module uninstall --purge` empties the module's `mod_<name>_*` tables, deletes its rows in `secrets` (owner kind `mod:<name>`), revokes its `workload_credentials` and deletes its row, in one transaction.
-
-### module_generation
-
-One row (`id = 1`, CHECK). Every install, enable, disable or uninstall bumps `value` in the same transaction; each replica polls it and reloads its set of active modules when it changes. Module migrations lock this row so that only one instance migrates at a time.
-
-### module_migrations
+The migrations applied to the core and to each module, one row per file. The migration runner (`internal/migrate`) creates it; it is not in the YAML schema.
 
 | Column | Type | Null | Notes |
 |---|---|---|---|
-| module | short text (63) | no | PK part 1 |
-| version | short text (255) | no | PK part 2. Migration file name, e.g. `001_widgets`. |
+| component | short text (63) | no | PK part 1. `core`, or a module's name. |
+| version | short text (255) | no | PK part 2. Migration file name, e.g. `001_baseline`, `001_init`. |
 | checksum | short text (64) | no | sha256 of the statements. An applied migration that was edited is refused. |
 | applied_at | time | no | |
 
-Module migrations run after the core's, module by module in name order. Startup is refused while any compiled-in module has unrecorded migrations.
+The core's migrations run first, then each module's in name order, one transaction per component. Startup is refused while any file of the core or of a compiled-in module is unrecorded, and a database an earlier build created (with `migration_history` and no `schema_migrations`) is refused with a reset message.
 
 ### module_events and module_event_deliveries
 
-Events for modules: core events (`agent.created`, `agent.deleted`, `environment.created`) that a module subscribes to, and events modules publish. They are kept apart from `event_outbox`, which feeds external destinations.
+Events for modules: core events (`agent.created`, `agent.deleted`, `environment.created`, `llm_provider.created|updated|deleted`, `mcp_server.created|updated|deleted`) that a module subscribes to, and events modules publish. They are kept apart from `event_outbox`, which feeds external destinations.
 
 - `module_events`: id, org_id (the organization's id, no foreign key), type (short text (128)), source (core or a module name), subject (nullable), data JSON, created_at. Written in the same transaction as the change it describes.
 - `module_event_deliveries`: PK (event_id, module), event_id FK → module_events cascade. One row per subscribing module, until that module has handled it. attempts, available_at, claimed_by, last_error, failed_at. A failed delivery is retried with backoff; after the last attempt `failed_at` is set and the row is kept. Index (available_at).
-- Events and deliveries are deleted after a retention period (7 days by default); uninstalling a module deletes its deliveries.
+- Deliveries are queued for every compiled-in module that subscribes, on or off: a module that is off handles them once it is on again. Deliveries are deleted after 7 days, handled or not (those that expire unhandled are logged per module), and events once no delivery needs them.
 
 ### workload_credentials
 
@@ -438,27 +493,24 @@ Workload instances that heartbeated. A row is refreshed on every heartbeat; an i
 
 ### Gateway module tables
 
-The `ai-gateway` module (`modules/aigateway`) creates its tables with its own migrations, rendered from `modules/aigateway/schema/*.yaml` by `make schema`: `mod_ai_gateway_` followed by `agent_gateway_settings`, `gateways`, `gateway_environments`, `environment_default_gateways`, `gateway_tokens`, `gateway_identity_providers`, `gateway_event_states`, `gateway_events`, `artifacts`, `artifact_deployments`, `artifact_gateway_status`, `llm_provider_templates`, `llm_providers`, `llm_proxies`, `mcp_proxies`, `mcp_proxy_mappings`, `mcp_proxy_scopes`, `mcp_proxy_scope_tools`, `mcp_proxy_endpoints`, `mcp_proxy_endpoint_environments`, `agent_model_configs`, `agent_model_config_llm`, `agent_model_config_mcp`, `agent_model_config_mcp_envs`, `agent_model_config_vars`, `ai_applications`, `api_keys`, `agent_exposures`, `agent_cards`, `a2a_proxies`, `agent_bindings`, `agent_teardowns` and `locks`. Foreign keys between them stay; there are none into core tables.
+The `ai-gateway` module (`modules/aigateway`) creates its tables with its own migrations, rendered from `modules/aigateway/schema/*.yaml` by `make schema`: `mod_ai_gateway_` followed by `agent_gateway_settings`, `gateways`, `gateway_environments`, `environment_default_gateways`, `gateway_tokens`, `gateway_identity_providers`, `gateway_event_states`, `gateway_events`, `artifacts`, `artifact_deployments`, `artifact_gateway_status`, `llm_provider_templates`, `llm_providers`, `llm_provider_teardowns`, `llm_proxies`, `mcp_proxies`, `mcp_proxy_mappings`, `mcp_proxy_scopes`, `mcp_proxy_scope_tools`, `mcp_proxy_endpoints`, `mcp_proxy_endpoint_environments`, `agent_model_configs`, `agent_model_config_llm`, `agent_model_config_mcp`, `agent_model_config_mcp_envs`, `agent_model_config_vars`, `ai_applications`, `api_keys`, `agent_exposures`, `agent_cards`, `a2a_proxies`, `agent_teardowns` and `locks`. Foreign keys between them stay; there are none into core tables.
 
 Its finalize hooks do what the dropped keys did, in the core's delete transaction:
 
-- **Agent deleted:** its `agent_bindings` and `agent_gateway_settings` rows are deleted, and an `agent_teardowns` row records the agent's organization, project and name. Its `agent_model_configs` (and, through their keys, the per-config tables), `ai_applications`, `agent_exposures`, `agent_cards` and `a2a_proxies` rows stay until the `agent.deleted` handler has revoked their credentials and withdrawn them from the gateways; it then deletes them and the teardown row. While the teardown row exists, an agent with the same name in that project cannot be created (409).
-- **Project deleted:** refused (409) while the project has LLM proxies or MCP servers.
+- **Agent deleted:** its `agent_gateway_settings` rows are deleted, and an `agent_teardowns` row records the agent's id and organization. Its `agent_model_configs` (and, through their keys, the per-config tables), `ai_applications`, `agent_exposures`, `agent_cards` and `a2a_proxies` rows, and the per-environment `artifacts` that carry its `agent_id`, stay until the `agent.deleted` handler has revoked their credentials and withdrawn them from the gateways; it then deletes them and the teardown row. The handler finds them all by the agent's id, so an agent created with the same project and name meanwhile keeps its own.
+- **Project deleted:** refused (409) while the project has LLM proxies or MCP proxies; delete them first.
 - **Environment deleted:** refused (409) while a gateway mapped to it serves artifacts; otherwise its rows in the module's per-environment tables are deleted.
 
 `locks` (in `001_init.yaml`) holds the drift scan's lease, row `drift_scan`, with the columns of the core's [locks](#locks) table, so only one replica scans at a time.
 
-Two of its tables track agent bindings:
-
-- **`agent_bindings`:** one row per LLM provider or MCP proxy an agent's `extensions.ai-gateway` block asked for: `kind` (`llm | mcp`), `position` in the request list, `target` (the provider or proxy handle), the stored `request`, `state` (`pending | ready | failed | removing`), `last_error` and the `config_id` it provisioned. The apply hook writes them in the agent's transaction; the background handler moves them to `ready` or `failed`.
-- **`agent_teardowns`:** one row per deleted agent whose gateway side effects are not yet undone (PK agent_id; unique org, project and name), with the last error.
+- **`agent_teardowns`:** one row per deleted agent whose gateway side effects are not yet undone (PK agent_id), with the last error.
 
 Organizations are not deleted in Lite.
 
 
 ### AI Hub module tables
 
-The `ai-hub` module (`modules/aihub`) creates its five tables with its own migration, rendered from `modules/aihub/schema/001_init.yaml` by `make schema`, as the AI Gateway's are. They have no foreign keys into core tables: `org_id` holds the organization's id. `amp-core` doesn't have them. In `amp` they are created with every compiled-in module's tables (by `amp serve` on SQLite, by `schema.sql` on PostgreSQL), whether or not the module is installed. `001_init` replaced the module's earlier `001_subscription_plans` and `002_subscriptions` before any release had them, so a development database that applied those must be recreated: Agent Manager refuses it, as it refuses a migration it doesn't know.
+The `ai-hub` module (`modules/aihub`) creates its five tables with its own migration, rendered from `modules/aihub/schema/001_init.yaml` by `make schema`, as the AI Gateway's are. They have no foreign keys into core tables: `org_id` holds the organization's id. `amp-core` doesn't have them. In `amp` they are created with every compiled-in module's tables (by `amp serve` on SQLite, by `schema.sql` on PostgreSQL), whether the module is on or off.
 
 **mod_ai_hub_subscription_plans**: one row per plan of an organization. A plan is never deleted, only deprecated (`deprecated_at`).
 
@@ -534,6 +586,13 @@ Unique (org_id, handle) and (org_id, id). Index (org_id, reference_id).
 | masked_secret | short text (255) | no | The prefix and the last four characters |
 | created_by | short text (200) | yes | |
 | created_at | time | no | |
+
+### Observability module tables
+
+The `observability` module (`modules/observability`) creates its two tables with its own migration, rendered from `modules/observability/schema/001_init.yaml` by `make schema`, as the AI Gateway's are. They hold no span content: traces are in the module's trace store, which observability-query reads and writes outside Agent Manager ([observability](observability.md)).
+
+- `mod_observability_span_deletes`: one row per deleted agent whose spans observability-query is to delete. id, org_id, agent_id (unique per org), attempts, claimed_by, claimed_until, created_at. The `agent.deleted` handler inserts it; observability-query leases it, deletes the spans and removes the row under its lease. A lease that runs out lets the row be leased again.
+- `mod_observability_reports`: observability-query's last report of the trace store's health, PK instance, one row per query instance: store, store_reachable, newest_span, keys_file_age_seconds, error, reported_at. Health shows the newest. Aggregates only.
 
 ## Known differences from the code
 

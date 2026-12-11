@@ -27,12 +27,11 @@ import (
 // is not set, to its file in SecretsDir. An empty value counts as unset for
 // these settings, since an empty secret is never valid.
 var GeneratedSecrets = map[string]string{
-	"ENCRYPTION_KEY":                   "encryption-key",
-	"IDP_CLIENT_SECRET":                "amp-api-client-secret",
-	"AMP_CONSOLE_CLIENT_SECRET":        "amp-console-client-secret",
-	"THUNDER_CLIENT_SECRET":            "amp-system-client-secret",
-	"AMP_ADMIN_PASSWORD":               "admin-password",
-	"MODULE_AI_GATEWAY_ADMIN_PASSWORD": "gateway-admin-password",
+	"ENCRYPTION_KEY":            "encryption-key",
+	"IDP_CLIENT_SECRET":         "amp-api-client-secret",
+	"AMP_CONSOLE_CLIENT_SECRET": "amp-console-client-secret",
+	"THUNDER_CLIENT_SECRET":     "amp-system-client-secret",
+	"AMP_ADMIN_PASSWORD":        "admin-password",
 }
 
 // GeneratedFile is the file a generated secret is kept in.

@@ -18,271 +18,51 @@ package resources
 
 import "github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 
-// BuiltInLLMProviderTemplates contains all built-in LLM provider templates
-// These templates are immutable and available globally across all organizations
-var BuiltInLLMProviderTemplates = []*gwmodels.LLMProviderTemplate{
-	{
-		Handle:   "openai",
-		Name:     "OpenAI",
-		IsSystem: true,
-		OUID:     "",
-		Metadata: &gwmodels.LLMProviderTemplateMetadata{
-			EndpointURL: "https://api.openai.com/v1",
-			Auth: &gwmodels.LLMProviderTemplateAuth{
-				Type:        "api-key",
-				Header:      "Authorization",
-				ValuePrefix: "Bearer ",
-			},
-			LogoURL:        "https://raw.githubusercontent.com/nomadxd/openapi-connectors/main/openapi/openai/icon.png",
-			OpenapiSpecURL: "https://raw.githubusercontent.com/nomadxd/openapi-connectors/main/openapi/openai/openapi.yaml",
-		},
-		PromptTokens: &gwmodels.ExtractionIdentifier{
-			Location:   "payload",
-			Identifier: "$.usage.prompt_tokens",
-		},
-		CompletionTokens: &gwmodels.ExtractionIdentifier{
-			Location:   "payload",
-			Identifier: "$.usage.completion_tokens",
-		},
-		TotalTokens: &gwmodels.ExtractionIdentifier{
-			Location:   "payload",
-			Identifier: "$.usage.total_tokens",
-		},
-		RemainingTokens: &gwmodels.ExtractionIdentifier{
-			Location:   "header",
-			Identifier: "x-ratelimit-remaining-tokens",
-		},
-		RequestModel: &gwmodels.ExtractionIdentifier{
-			Location:   "payload",
-			Identifier: "$.model",
-		},
-		ResponseModel: &gwmodels.ExtractionIdentifier{
-			Location:   "payload",
-			Identifier: "$.model",
-		},
-	},
-	{
-		Handle:   "anthropic",
-		Name:     "Anthropic",
-		IsSystem: true,
-		OUID:     "",
-		Metadata: &gwmodels.LLMProviderTemplateMetadata{
-			EndpointURL: "https://api.anthropic.com",
-			Auth: &gwmodels.LLMProviderTemplateAuth{
-				Type:   "api-key",
-				Header: "x-api-key",
-			},
-			LogoURL:        "https://raw.githubusercontent.com/nomadxd/openapi-connectors/main/openapi/anthropic.claude/icon.png",
-			OpenapiSpecURL: "https://raw.githubusercontent.com/nomadxd/openapi-connectors/main/openapi/anthropic.claude/openapi.yaml",
-		},
-		PromptTokens: &gwmodels.ExtractionIdentifier{
-			Location:   "payload",
-			Identifier: "$.usage.input_tokens",
-		},
-		CompletionTokens: &gwmodels.ExtractionIdentifier{
-			Location:   "payload",
-			Identifier: "$.usage.output_tokens",
-		},
-		RemainingTokens: &gwmodels.ExtractionIdentifier{
-			Location:   "header",
-			Identifier: "anthropic-ratelimit-tokens-remaining",
-		},
-		RequestModel: &gwmodels.ExtractionIdentifier{
-			Location:   "payload",
-			Identifier: "$.model",
-		},
-		ResponseModel: &gwmodels.ExtractionIdentifier{
-			Location:   "payload",
-			Identifier: "$.model",
-		},
-	},
-	{
-		Handle:   "awsbedrock",
-		Name:     "AWS Bedrock",
-		IsSystem: true,
-		OUID:     "",
-		Metadata: &gwmodels.LLMProviderTemplateMetadata{
-			EndpointURL: "https://bedrock-runtime.us-east-1.amazonaws.com",
-			// "bearer" is not a gateway upstream auth type; api-key sets the header verbatim.
-			Auth: &gwmodels.LLMProviderTemplateAuth{
-				Type:        "api-key",
-				Header:      "Authorization",
-				ValuePrefix: "Bearer ",
-			},
-			LogoURL:        "https://raw.githubusercontent.com/nomadxd/openapi-connectors/main/openapi/aws.bedrock/icon.png",
-			OpenapiSpecURL: "https://raw.githubusercontent.com/nomadxd/openapi-connectors/main/openapi/aws.bedrock/openapi.yaml",
-		},
-		PromptTokens: &gwmodels.ExtractionIdentifier{
-			Location:   "payload",
-			Identifier: "$.usage.inputTokens",
-		},
-		CompletionTokens: &gwmodels.ExtractionIdentifier{
-			Location:   "payload",
-			Identifier: "$.usage.outputTokens",
-		},
-		TotalTokens: &gwmodels.ExtractionIdentifier{
-			Location:   "payload",
-			Identifier: "$.usage.totalTokens",
-		},
-		RequestModel: &gwmodels.ExtractionIdentifier{
-			Location:   "pathParam",
-			Identifier: "model/([A-Za-z0-9.:-]+)/",
-		},
-		ResponseModel: &gwmodels.ExtractionIdentifier{
-			Location:   "pathParam",
-			Identifier: "model/([A-Za-z0-9.:-]+)/",
-		},
-	},
-	{
-		Handle:   "azure-openai",
-		Name:     "Azure OpenAI",
-		IsSystem: true,
-		OUID:     "",
-		Metadata: &gwmodels.LLMProviderTemplateMetadata{
-			Auth: &gwmodels.LLMProviderTemplateAuth{
-				Type:   "api-key",
-				Header: "api-key",
-			},
-			LogoURL:        "https://raw.githubusercontent.com/nomadxd/openapi-connectors/main/openapi/azure.openai/icon.png",
-			OpenapiSpecURL: "https://raw.githubusercontent.com/nomadxd/openapi-connectors/main/openapi/azure.openai/openapi.yaml",
-		},
-		PromptTokens: &gwmodels.ExtractionIdentifier{
-			Location:   "payload",
-			Identifier: "$.usage.prompt_tokens",
-		},
-		CompletionTokens: &gwmodels.ExtractionIdentifier{
-			Location:   "payload",
-			Identifier: "$.usage.completion_tokens",
-		},
-		TotalTokens: &gwmodels.ExtractionIdentifier{
-			Location:   "payload",
-			Identifier: "$.usage.total_tokens",
-		},
-		RemainingTokens: &gwmodels.ExtractionIdentifier{
-			Location:   "header",
-			Identifier: "x-ratelimit-remaining-tokens",
-		},
-		RequestModel: &gwmodels.ExtractionIdentifier{
-			Location:   "payload",
-			Identifier: "$.model",
-		},
-		ResponseModel: &gwmodels.ExtractionIdentifier{
-			Location:   "payload",
-			Identifier: "$.model",
-		},
-	},
-	{
-		Handle:   "azureai-foundry",
-		Name:     "Azure AI Foundry",
-		IsSystem: true,
-		OUID:     "",
-		Metadata: &gwmodels.LLMProviderTemplateMetadata{
-			Auth: &gwmodels.LLMProviderTemplateAuth{
-				Type:   "api-key",
-				Header: "api-key",
-			},
-			LogoURL: "https://raw.githubusercontent.com/nomadxd/openapi-connectors/main/openapi/azure.openai/icon.png",
-		},
-		PromptTokens: &gwmodels.ExtractionIdentifier{
-			Location:   "payload",
-			Identifier: "$.usage.prompt_tokens",
-		},
-		CompletionTokens: &gwmodels.ExtractionIdentifier{
-			Location:   "payload",
-			Identifier: "$.usage.completion_tokens",
-		},
-		TotalTokens: &gwmodels.ExtractionIdentifier{
-			Location:   "payload",
-			Identifier: "$.usage.total_tokens",
-		},
-		RemainingTokens: &gwmodels.ExtractionIdentifier{
-			Location:   "header",
-			Identifier: "x-ratelimit-remaining-tokens",
-		},
-		RequestModel: &gwmodels.ExtractionIdentifier{
-			Location:   "payload",
-			Identifier: "$.model",
-		},
-		ResponseModel: &gwmodels.ExtractionIdentifier{
-			Location:   "payload",
-			Identifier: "$.model",
-		},
-	},
-	{
-		Handle:   "gemini",
-		Name:     "Gemini",
-		IsSystem: true,
-		OUID:     "",
-		Metadata: &gwmodels.LLMProviderTemplateMetadata{
-			EndpointURL: "https://generativelanguage.googleapis.com",
-			Auth: &gwmodels.LLMProviderTemplateAuth{
-				Type:   "api-key",
-				Header: "x-goog-api-key",
-			},
-		},
-		PromptTokens: &gwmodels.ExtractionIdentifier{
-			Location:   "payload",
-			Identifier: "$.usageMetadata.promptTokenCount",
-		},
-		CompletionTokens: &gwmodels.ExtractionIdentifier{
-			Location:   "payload",
-			Identifier: "$.usageMetadata.candidatesTokenCount",
-		},
-		TotalTokens: &gwmodels.ExtractionIdentifier{
-			Location:   "payload",
-			Identifier: "$.usageMetadata.totalTokenCount",
-		},
-		RemainingTokens: &gwmodels.ExtractionIdentifier{
-			Location:   "header",
-			Identifier: "x-ratelimit-remaining-tokens",
-		},
-		RequestModel: &gwmodels.ExtractionIdentifier{
-			Location:   "pathParam",
-			Identifier: "models/([A-Za-z0-9.-]+)",
-		},
-		ResponseModel: &gwmodels.ExtractionIdentifier{
-			Location:   "payload",
-			Identifier: "$.modelVersion",
-		},
-	},
-	{
-		Handle:   "mistralai",
-		Name:     "Mistral",
-		IsSystem: true,
-		OUID:     "",
-		Metadata: &gwmodels.LLMProviderTemplateMetadata{
-			EndpointURL: "https://api.mistral.ai",
-			Auth: &gwmodels.LLMProviderTemplateAuth{
-				Type:        "api-key",
-				Header:      "Authorization",
-				ValuePrefix: "Bearer ",
-			},
-			LogoURL:        "https://raw.githubusercontent.com/nomadxd/openapi-connectors/main/openapi/mistral/icon.png",
-			OpenapiSpecURL: "https://raw.githubusercontent.com/nomadxd/openapi-connectors/main/openapi/mistral/openapi.yaml",
-		},
-		PromptTokens: &gwmodels.ExtractionIdentifier{
-			Location:   "payload",
-			Identifier: "$.usage.prompt_tokens",
-		},
-		CompletionTokens: &gwmodels.ExtractionIdentifier{
-			Location:   "payload",
-			Identifier: "$.usage.completion_tokens",
-		},
-		TotalTokens: &gwmodels.ExtractionIdentifier{
-			Location:   "payload",
-			Identifier: "$.usage.total_tokens",
-		},
-		RemainingTokens: &gwmodels.ExtractionIdentifier{
-			Location:   "header",
-			Identifier: "x-ratelimit-remaining-tokens",
-		},
-		RequestModel: &gwmodels.ExtractionIdentifier{
-			Location:   "payload",
-			Identifier: "$.model",
-		},
-		ResponseModel: &gwmodels.ExtractionIdentifier{
-			Location:   "payload",
-			Identifier: "$.model",
-		},
-	},
+// BuiltInTokenExtraction is the gateway settings of the core's built-in LLM
+// provider template with the handle, if the module has some. Each call
+// returns fresh values, so a caller may change what it gets.
+func BuiltInTokenExtraction(handle string) (gwmodels.TokenExtraction, bool) {
+	at := func(location, identifier string) *gwmodels.ExtractionIdentifier {
+		return &gwmodels.ExtractionIdentifier{Location: location, Identifier: identifier}
+	}
+	openAICompatible := func(remaining string) gwmodels.TokenExtraction {
+		return gwmodels.TokenExtraction{
+			PromptTokens:     at("payload", "$.usage.prompt_tokens"),
+			CompletionTokens: at("payload", "$.usage.completion_tokens"),
+			TotalTokens:      at("payload", "$.usage.total_tokens"),
+			RemainingTokens:  at("header", remaining),
+			RequestModel:     at("payload", "$.model"),
+			ResponseModel:    at("payload", "$.model"),
+		}
+	}
+	switch handle {
+	case "openai", "azure-openai", "azureai-foundry", "mistralai":
+		return openAICompatible("x-ratelimit-remaining-tokens"), true
+	case "anthropic":
+		return gwmodels.TokenExtraction{
+			PromptTokens:     at("payload", "$.usage.input_tokens"),
+			CompletionTokens: at("payload", "$.usage.output_tokens"),
+			RemainingTokens:  at("header", "anthropic-ratelimit-tokens-remaining"),
+			RequestModel:     at("payload", "$.model"),
+			ResponseModel:    at("payload", "$.model"),
+		}, true
+	case "awsbedrock":
+		return gwmodels.TokenExtraction{
+			PromptTokens:     at("payload", "$.usage.inputTokens"),
+			CompletionTokens: at("payload", "$.usage.outputTokens"),
+			TotalTokens:      at("payload", "$.usage.totalTokens"),
+			RequestModel:     at("pathParam", "model/([A-Za-z0-9.:-]+)/"),
+			ResponseModel:    at("pathParam", "model/([A-Za-z0-9.:-]+)/"),
+		}, true
+	case "gemini":
+		return gwmodels.TokenExtraction{
+			PromptTokens:     at("payload", "$.usageMetadata.promptTokenCount"),
+			CompletionTokens: at("payload", "$.usageMetadata.candidatesTokenCount"),
+			TotalTokens:      at("payload", "$.usageMetadata.totalTokenCount"),
+			RemainingTokens:  at("header", "x-ratelimit-remaining-tokens"),
+			RequestModel:     at("pathParam", "models/([A-Za-z0-9.-]+)"),
+			ResponseModel:    at("payload", "$.modelVersion"),
+		}, true
+	}
+	return gwmodels.TokenExtraction{}, false
 }

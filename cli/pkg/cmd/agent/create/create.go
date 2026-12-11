@@ -21,8 +21,6 @@ import (
 	"fmt"
 	"strings"
 
-	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
-
 	"github.com/spf13/cobra"
 
 	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
@@ -38,7 +36,7 @@ type CreateOptions struct {
 	IO     *iostreams.IOStreams
 	Client func(context.Context) (*amsvc.ClientWithResponses, error)
 	// AIGateway registers the card URL of an A2A agent.
-	AIGateway    func(context.Context) (*aigateway.ClientWithResponses, error)
+	AIGateway    func(context.Context) (*amsvc.ClientWithResponses, error)
 	Observer     func(context.Context) (*observersvc.Client, error)
 	ResolveScope func(*cobra.Command, bool, bool) (string, string, error)
 	MakeScope    func(string, string) render.Scope
@@ -73,10 +71,6 @@ type CreateOptions struct {
 	PortSet     bool
 	BasePath    string
 	OpenAPISpec string
-
-	LLMProvider  string
-	LLMURLEnv    string
-	LLMAPIKeyEnv string
 
 	CardURL   string
 	CardProxy bool
@@ -167,9 +161,6 @@ func NewCreateCmd(f *cmdutil.Factory) *cobra.Command {
 	cmd.Flags().IntVar(&opts.Port, "port", 8000, "Service port (1..65535) (custom-api and a2a-agent only; chat-api uses a fixed port)")
 	cmd.Flags().StringVar(&opts.BasePath, "base-path", "", "Base path for the service")
 	cmd.Flags().StringVar(&opts.OpenAPISpec, "openapi-spec", "", "Path to OpenAPI schema within the repo")
-	cmd.Flags().StringVar(&opts.LLMProvider, "llm-provider", "", "Handle of a configured LLM provider to attach (internal only)")
-	cmd.Flags().StringVar(&opts.LLMURLEnv, "llm-url-env", "", "Env var name for the provider URL (default: auto-generated)")
-	cmd.Flags().StringVar(&opts.LLMAPIKeyEnv, "llm-api-key-env", "", "Env var name for the provider API key (default: auto-generated)")
 	cmd.Flags().StringVar(&opts.CardURL, "card-url", "", "Agent card URL to register for the entry environment (external only)")
 	cmd.Flags().BoolVar(&opts.CardProxy, "proxy", false, "Route the entry environment through its gateway (requires --card-url)")
 
@@ -206,7 +197,7 @@ func runCreate(ctx context.Context, opts *CreateOptions, req amsvc.CreateAgentRe
 
 	// Branch on the request body, not the --provisioning flag — in file mode
 	// the manifest is the only source of truth.
-	if req.Provisioning.Type != amsvc.ProvisioningTypeExternal {
+	if req.Provisioning.Type != amsvc.External {
 		if opts.IO.JSON {
 			return render.JSONSuccess(opts.IO, opts.Scope, resp.JSON202)
 		}

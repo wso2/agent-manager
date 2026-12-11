@@ -23,7 +23,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
+	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 )
 
 // route describes one stubbed HTTP response keyed by "METHOD /path".
@@ -35,7 +35,7 @@ type route struct {
 }
 
 // newClient serves routes keyed by "METHOD /path"; unrouted requests get a 500.
-func newClient(t *testing.T, routes map[string]route) *aigateway.ClientWithResponses {
+func newClient(t *testing.T, routes map[string]route) *amsvc.ClientWithResponses {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		key := r.Method + " " + r.URL.Path
@@ -63,7 +63,7 @@ func newClient(t *testing.T, routes map[string]route) *aigateway.ClientWithRespo
 		}
 	}))
 	t.Cleanup(srv.Close)
-	client, err := aigateway.NewClientWithResponses(srv.URL)
+	client, err := amsvc.NewClientWithResponses(srv.URL)
 	if err != nil {
 		t.Fatalf("new client: %v", err)
 	}

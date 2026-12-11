@@ -115,26 +115,19 @@ DEV_AMP_CLI := su-exec 1000:1000 ./tmp/agent-manager-service
 # name its overlays, so they stop the observability data plane too.
 ALL_PROFILES := --profile observability
 
-# Starts amp-api, installs the observability module if it was never
-# installed (one that was disabled or uninstalled stays so), then starts the
-# rest, so the credential step finds the module active. A failed module list
-# stops make. $(1) is the compose command, $(2) amp-api's amp CLI.
+# Starts the stack with the observability data plane. The overlay turns the
+# module on unless the environment or .env sets AMP_MODULES. $(1) is the
+# compose command.
 define up-observability
-	@$(1) up -d --build --wait --remove-orphans amp-api
-	@modules=$$($(1) exec -T amp-api $(2) module list) || { \
-		echo "❌ Listing amp-api's modules failed, so the observability module was not installed" >&2; exit 1; }; \
-	if printf '%s\n' "$$modules" | grep -Eq '^observability +[^ ]+ +available( |$$)'; then \
-		$(1) exec -T amp-api $(2) module install observability; \
-	fi
 	@$(1) up -d --build --wait --remove-orphans
 endef
 
-# Prints one line when the observability module is active but no
+# Prints one line when the observability module is on but no
 # observability-query is connected. $(1) is the compose command, $(2)
 # amp-api's amp CLI, $(3) the target that runs one.
 define note-no-query
 	@if $(1) exec -T amp-api $(2) module health observability 2>/dev/null | grep -Eq '^observability +[a-z]+ +observability-query \(required\) +- '; then \
-		echo "ℹ️  The observability module is installed but no observability-query is connected, so no traces are read; make $(3) runs one"; \
+		echo "ℹ️  The observability module is on but no observability-query is connected, so no traces are read; make $(3) runs one"; \
 	fi
 endef
 
@@ -312,9 +305,25 @@ console-logs:
 amctl-gen-client:
 	@oapi-codegen -config cli/pkg/clients/amsvc/gen/oapi-codegen.yaml agent-manager-service/docs/api_v1_openapi.yaml
 	@oapi-codegen -config cli/pkg/clients/amsvc/gen/oapi-codegen-client.yaml agent-manager-service/docs/api_v1_openapi.yaml
-	@oapi-codegen -config cli/pkg/clients/aigateway/gen/oapi-codegen.yaml agent-manager-service/modules/aigateway/api/openapi.yaml
-	@oapi-codegen -config cli/pkg/clients/aigateway/gen/oapi-codegen-client.yaml agent-manager-service/modules/aigateway/api/openapi.yaml
 	@echo "amctl client generated successfully"
+
+# Validates the OpenAPI spec, then checks it for breaking changes against a git ref (default: the
+# merge base of HEAD and origin/amp-2.x); oasdiff comes from `make tools-api-check`. CI runs the same checks.
+.PHONY: api-check
+api-check:
+	@command -v oasdiff >/dev/null 2>&1 || { echo "ERROR: oasdiff not found. Install: make tools-api-check"; exit 1; }
+	@base="$(API_BASE)"; \
+	if [ -z "$$base" ]; then \
+		base=$$(git merge-base HEAD origin/amp-2.x 2>/dev/null) || { echo "ERROR: no origin/amp-2.x to compare with. Pass API_BASE=<ref>."; exit 1; }; \
+	fi; \
+	oasdiff validate agent-manager-service/docs/api_v1_openapi.yaml --fail-on ERR || exit $$?; \
+	mkdir -p .tools && git show "$$base:agent-manager-service/docs/api_v1_openapi.yaml" > .tools/api-base.yaml || exit 1; \
+	status=0; oasdiff validate .tools/api-base.yaml --fail-on ERR >/dev/null 2>&1 || status=$$?; \
+	if [ "$$status" -gt 1 ]; then \
+		echo "The spec on $$base does not load (oasdiff validate exited $$status), so there is nothing to compare against."; \
+		exit 0; \
+	fi; \
+	oasdiff breaking .tools/api-base.yaml agent-manager-service/docs/api_v1_openapi.yaml --fail-on ERR
 
 # amctl CLI build targets
 amctl-build:

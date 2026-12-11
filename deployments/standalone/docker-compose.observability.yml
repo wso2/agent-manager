@@ -15,7 +15,7 @@
 #
 # Startup order: observability-init writes the files; observability-migrate
 # applies the trace store's schema; once amp-api is healthy (with the
-# observability module installed: `make up-observability` installs it), the
+# observability module on, which this overlay turns on), the
 # key refresher fetches its public keys and observability-credential mints
 # observability-query's workload credential; then the collector and
 # observability-query start. observability-query reaches amp-api's internal
@@ -102,14 +102,17 @@ services:
         condition: service_completed_successfully
     networks: [observability-migrate]
 
-  # Tells agents where to send spans and the console where observability-query
-  # is. Writes the gateways' public keys file, and the bundled gateway's key.
+  # Turns the observability module on, and tells it where agents send spans
+  # and where observability-query is (amp.yaml reads them). The AI Gateway
+  # module writes the gateways' public keys file, and the bundled gateway's
+  # key, where amp.yaml's STACK_GATEWAY_SPAN_KEY* paths say.
   amp-api:
     environment:
-      MODULE_OBSERVABILITY_OTLP_ENDPOINT: http://localhost:${AMP_OTLP_PORT:-4318}
-      MODULE_OBSERVABILITY_QUERY_URL: http://localhost:${AMP_QUERY_PORT:-9098}
-      MODULE_AI_GATEWAY_SPAN_KEYS_FILE: /amp/gateway-keys/jwks.json
-      MODULE_AI_GATEWAY_DEFAULT_GATEWAY_SPAN_KEY_FILE: /amp/gateway-span-key/span-key
+      AMP_MODULES: ${AMP_MODULES:-ai-gateway,observability}
+      STACK_OTLP_URL: http://localhost:${AMP_OTLP_PORT:-4318}
+      STACK_QUERY_URL: http://localhost:${AMP_QUERY_PORT:-9098}
+      STACK_GATEWAY_SPAN_KEYS_FILE: /amp/gateway-keys/jwks.json
+      STACK_GATEWAY_SPAN_KEY_FILE: /amp/gateway-span-key/span-key
     volumes:
       - gateway-keys:/amp/gateway-keys
       - gateway-span-key:/amp/gateway-span-key
@@ -128,8 +131,10 @@ services:
     command: ["module", "credential", "observability", "observability-query", "--out", "/amp/credential/observability-query"]
     environment:
       AMP_CONFIG: /etc/amp/amp.yaml
+      # The same modules list as amp-api: the credential is only issued for a
+      # module that is on.
+      AMP_MODULES: ${AMP_MODULES:-ai-gateway,observability}
       AMP_DATA_DIR: /var/lib/agent-manager
-      DB_SSL_MODE: disable
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     read_only: true

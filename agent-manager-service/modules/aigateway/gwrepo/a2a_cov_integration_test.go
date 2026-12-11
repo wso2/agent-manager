@@ -36,7 +36,7 @@ import (
 func TestCovA2AProxyGoesWithItsArtifact(t *testing.T) {
 	gdb := db.GetDB()
 	secrets := gwtest.NewSecrets()
-	repo := NewA2AProxyRepository(gdb, repositories.NewCoreReadAPI(gdb), secrets)
+	repo := NewA2AProxyRepository(gdb, repositories.NewCoreReadAPI(gdb, nil, nil), secrets)
 	ctx := context.Background()
 	proxy := newTestProxyIn(t, "Staging", "cov-"+uuid.NewString()[:8])
 	cleanupProxy(t, repo, proxy)

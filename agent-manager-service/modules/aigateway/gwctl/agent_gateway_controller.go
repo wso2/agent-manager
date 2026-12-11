@@ -18,16 +18,18 @@ package gwctl
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwutil"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconv"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 )
@@ -51,7 +53,7 @@ func (c *AgentGatewayController) UpdateAgentDeploySettings(w http.ResponseWriter
 	projName := gwutil.Project(r)
 	agentName := r.PathValue(gwutil.PathParamAgentName)
 
-	var payload gwspec.UpdateAgentDeploySettingsRequest
+	var payload apiv1.UpdateAgentDeploySettingsRequest
 	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 		log.Error("UpdateAgentDeploySettings: failed to decode request body", "error", err)
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
@@ -87,33 +89,29 @@ func (c *AgentGatewayController) GetAgentDeployments(w http.ResponseWriter, r *h
 	httpx.WriteSuccessResponse(w, http.StatusOK, deploymentResponses)
 }
 
-// GetAgentConfigurations returns the agent's gateway settings in an environment
-// and the provisioning state of the bindings it asked for.
+// GetAgentConfigurations returns the agent's gateway settings in the default
+// environment.
 func (c *AgentGatewayController) GetAgentConfigurations(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	ouID := modkit.OrgID(r.Context())
 	projName := gwutil.Project(r)
 	agentName := r.PathValue(gwutil.PathParamAgentName)
 	environment := gwmodels.DefaultEnvironmentName
-	cfg, bindings, err := c.agentService.AgentConfigurations(ctx, ouID, projName, agentName, environment)
+	cfg, err := c.agentService.AgentConfigurations(ctx, ouID, projName, agentName, environment)
+	if errors.Is(err, gwrepo.ErrAgentConfigNotFound) {
+		// No settings stored yet: the response carries the defaults.
+		cfg, err = nil, nil
+	}
 	if err != nil {
 		logger.GetLogger(ctx).Error("GetAgentConfigurations: failed to read configurations", "error", err)
 		handleCommonErrors(w, err, "Failed to get configurations")
 		return
 	}
-	resp := gwspec.AgentConfigurationResponse{
+	resp := apiv1.AgentConfigurationResponse{
 		ProjectName: projName,
 		AgentName:   agentName,
 		Environment: environment,
-		Bindings:    make([]gwspec.AgentBinding, 0, len(bindings)),
 	}
 	gwconv.PopulateAgentConfiguration(&resp, cfg)
-	for _, b := range bindings {
-		item := gwspec.AgentBinding{Kind: b.Kind, Position: int32(b.Position), Target: b.Target, State: b.State, LastError: b.LastError}
-		if b.ConfigID != nil {
-			item.ConfigId = gwutil.StrAsStrPointer(b.ConfigID.String())
-		}
-		resp.Bindings = append(resp.Bindings, item)
-	}
 	httpx.WriteSuccessResponse(w, http.StatusOK, resp)
 }

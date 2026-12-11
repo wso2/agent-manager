@@ -46,11 +46,12 @@ import (
 // offered, and an MCP proxy that offers one can't change its plans until it is removed. With the AI Hub off, an
 // MCP proxy can't offer plans.
 func TestGatewayTakesPlansFromTheAIHub(t *testing.T) {
-	ctx := context.Background()
-	app, host := apitestutils.MakeAppClientWithModules(t, wiring.TestClients{
+	clients := wiring.TestClients{
 		PlatformRepository: apitestutils.CreateMockPlatformRepository(),
 		SecretMgmtClient:   apitestutils.CreateMockSecretManagementClient(),
-	}, jwtassertion.NewMockMiddleware(t), aihub.Name)
+	}
+	// First the AI Gateway alone; the AI Hub is turned on below, as a restart with it listed would.
+	app, _ := apitestutils.MakeAppClientWithModules(t, clients, jwtassertion.NewMockMiddleware(t))
 	call := func(method, path string, body any) (int, []byte) {
 		var reader *bytes.Reader
 		if body == nil {
@@ -66,7 +67,7 @@ func TestGatewayTakesPlansFromTheAIHub(t *testing.T) {
 		app.ServeHTTP(rr, req)
 		return rr.Code, rr.Body.Bytes()
 	}
-	proxies := "/m/ai-gateway/mcp-proxies"
+	proxies := "/api/v1/mcp-proxies"
 	// The mocked tokens' organization exists once it has its default environment.
 	_, err := repositories.EnsureOrg(context.Background(), db.GetDB(), jwtassertion.MockOUID)
 	require.NoError(t, err)
@@ -74,35 +75,36 @@ func TestGatewayTakesPlansFromTheAIHub(t *testing.T) {
 	dbtest.EnvironmentNamed(t, db.GetDB(), jwtassertion.MockOUID, env, "default-"+env.String()[:8])
 	// Named in each proxy: the environment collects a gateway per run.
 	gw := gwtest.GatewayIn(t, db.GetDB(), jwtassertion.MockOUID, gwmodels.GatewayRoleEgress, env)
+	suffix := uuid.NewString()[:8]
+	// The MCP server every proxy below fronts.
+	server := "plans-server-" + suffix
+	code, body := call(http.MethodPost, "/api/v1/mcp-servers", map[string]any{
+		"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "McpServer",
+		"metadata": map[string]any{"name": server},
+		"spec":     map[string]any{"displayName": "Plans server", "upstream": map[string]any{"url": "https://1.1.1.1/mcp"}},
+	})
+	require.Equal(t, http.StatusCreated, code, string(body))
 	proxy := func(id string, plans []string) map[string]any {
 		return map[string]any{
 			"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "McpProxy",
 			"metadata": map[string]any{"name": id},
 			"spec": map[string]any{
-				"displayName": "Plans " + id, "version": "v1.0", "context": "/" + id,
-				"endpoints": []map[string]any{{
-					"id": "primary", "upstream": map[string]any{"main": map[string]any{"url": "https://1.1.1.1/mcp"}},
-					"gateways": []string{gw.Name},
-				}},
+				"displayName": "Plans " + id, "version": "v1.0", "context": "/" + id, "mcpServer": server,
+				"endpoints":         []map[string]any{{"id": "primary", "gateways": []string{gw.Name}}},
 				"subscriptionPlans": plans,
 			},
 		}
 	}
-	suffix := uuid.NewString()[:8]
 	plan := "gw-plan-" + suffix
 
 	t.Run("without the AI Hub, an MCP proxy can't offer plans", func(t *testing.T) {
-		_ = host.Disable(ctx, aihub.Name) // fails only when it isn't active
 		code, body := call(http.MethodPost, proxies, proxy("no-hub-"+suffix, []string{plan}))
 		assert.Equal(t, http.StatusBadRequest, code, string(body))
-		assert.Contains(t, string(body), "AI Hub module is not installed")
+		assert.Contains(t, string(body), "AI Hub module is not on")
 	})
 
-	if _, err := host.Install(ctx, aihub.Name, false); err != nil {
-		require.NoError(t, host.Enable(ctx, aihub.Name), "install: %v", err)
-	}
-	t.Cleanup(func() { _ = host.Disable(context.Background(), aihub.Name) })
-	code, body := call(http.MethodPost, plansPath, planDoc(plan, map[string]any{"displayName": "Gateway plan"}))
+	app, _ = apitestutils.MakeAppClientWithModules(t, clients, jwtassertion.NewMockMiddleware(t), aihub.Name)
+	code, body = call(http.MethodPost, plansPath, planDoc(plan, map[string]any{"displayName": "Gateway plan"}))
 	require.Equal(t, http.StatusCreated, code, string(body))
 
 	usage := func(t *testing.T) map[string]any {

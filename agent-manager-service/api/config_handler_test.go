@@ -22,12 +22,14 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/wso2/agent-manager/agent-manager-service/config"
 )
 
 func setupConfigMux() *http.ServeMux {
 	mux := http.NewServeMux()
-	registerConfigRoutes(mux)
+	registerConfigRoutes(mux, nil)
 	return mux
 }
 
@@ -109,4 +111,28 @@ func TestConfigEndpoint_PreflightOptionsSucceeds(t *testing.T) {
 	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != origin {
 		t.Errorf("Access-Control-Allow-Origin = %q, want %q", got, origin)
 	}
+}
+
+// The console decides which pages run from the modules that are on, read
+// before sign-in like the other switches.
+func TestConfigListsTheOnModules(t *testing.T) {
+	mux := http.NewServeMux()
+	registerConfigRoutes(mux, func() []string { return []string{"ai-gateway", "observability"} })
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/config", nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+	var got struct {
+		Modules []string `json:"modules"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+	assert.Equal(t, []string{"ai-gateway", "observability"}, got.Modules)
+}
+
+// With no modules on the list is empty, never null.
+func TestConfigListsNoModules(t *testing.T) {
+	mux := http.NewServeMux()
+	registerConfigRoutes(mux, nil)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/config", nil))
+	assert.Contains(t, rec.Body.String(), `"modules":[]`)
 }

@@ -290,7 +290,7 @@ export const Home: React.FC = () => {
       ? { summary, state: summaryStates[summary.key] }
       : undefined;
   };
-  const mcp = summaryOf("mcp-proxies");
+  const mcp = summaryOf("mcp-servers");
   const llm = summaryOf("llm-providers");
 
   const options: ResourceOption[] = [
@@ -308,7 +308,7 @@ export const Home: React.FC = () => {
       ? [{
           kind: "mcp" as const,
           title: "MCP server",
-          description: "Put a tool server behind the gateway and control which tools agents can call.",
+          description: "Register a tool server once and let your agents use its tools.",
           icon: <Plug size={24} />,
           accent: "success" as const,
           count: mcp.state?.isLoading ? undefined : mcp.state?.count ?? (mcp.state ? 0 : undefined),
@@ -318,7 +318,7 @@ export const Home: React.FC = () => {
       ? [{
           kind: "llm" as const,
           title: "LLM provider",
-          description: "Connect a provider, set budgets and guardrails, share models with teams.",
+          description: "Connect a model provider your agents call, and share it with teams.",
           icon: <Network size={24} />,
           accent: "indigo" as const,
           count: llm.state?.isLoading ? undefined : llm.state?.count ?? (llm.state ? 0 : undefined),

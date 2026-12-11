@@ -284,17 +284,12 @@ func TestGenerateLLMProviderDeploymentYAML_BasicProvider(t *testing.T) {
 	if out.Metadata.Name != "openai-provider" {
 		t.Fatalf("expected metadata name openai-provider, got: %s", out.Metadata.Name)
 	}
-	if out.Spec.DisplayName != "OpenAI Provider" {
-		t.Fatalf("expected displayName 'OpenAI Provider', got: %s", out.Spec.DisplayName)
-	}
 	if out.Spec.Version != "v1.0" {
 		t.Fatalf("expected version v1.0, got: %s", out.Spec.Version)
 	}
-	if out.Spec.Template != "openai" {
-		t.Fatalf("expected template openai, got: %s", out.Spec.Template)
-	}
-	if out.Spec.Upstream.URL != "https://api.openai.com" {
-		t.Fatalf("expected upstream url https://api.openai.com, got: %s", out.Spec.Upstream.URL)
+	// The core's parts are added when a gateway pulls the deployment.
+	if out.Spec.DisplayName != "" || out.Spec.Template != "" || out.Spec.Upstream != nil {
+		t.Fatalf("expected no display name, template or upstream, got: %+v", out.Spec)
 	}
 
 	// Verify default access control
@@ -355,10 +350,6 @@ func TestGenerateLLMProviderDeploymentYAML_WithResilience(t *testing.T) {
 	}
 	if out.Spec.Resilience.IdleTimeout == nil || *out.Spec.Resilience.IdleTimeout != "20s" {
 		t.Fatalf("expected resilience.idleTimeout 20s, got: %+v", out.Spec.Resilience.IdleTimeout)
-	}
-
-	if out.Spec.Upstream.URL != "https://api.openai.com" {
-		t.Fatalf("expected upstream.url to remain inline, got: %s", out.Spec.Upstream.URL)
 	}
 }
 
@@ -692,9 +683,9 @@ func TestGenerateLLMProviderDeploymentYAML_ValidationErrors(t *testing.T) {
 		}
 	})
 
-	t.Run("missing template handle", func(t *testing.T) {
+	t.Run("no gateway config", func(t *testing.T) {
 		provider := &gwmodels.LLMProvider{
-			TemplateHandle: "",
+			TemplateHandle: "openai",
 			Configuration: gwmodels.LLMProviderConfig{
 				Upstream: &gwmodels.UpstreamConfig{
 					Main: &gwmodels.UpstreamEndpoint{URL: "https://api.openai.com"},
@@ -703,56 +694,7 @@ func TestGenerateLLMProviderDeploymentYAML_ValidationErrors(t *testing.T) {
 		}
 		_, err := service.generateLLMProviderDeploymentYAML(provider, "test-org")
 		if err == nil {
-			t.Fatalf("expected error for missing template handle")
-		}
-	})
-
-	t.Run("nil upstream", func(t *testing.T) {
-		provider := &gwmodels.LLMProvider{
-			TemplateHandle: "openai",
-			Configuration: gwmodels.LLMProviderConfig{
-				Upstream: nil,
-			},
-		}
-		_, err := service.generateLLMProviderDeploymentYAML(provider, "test-org")
-		if err == nil {
-			t.Fatalf("expected error for nil upstream")
-		}
-	})
-
-	t.Run("nil upstream main", func(t *testing.T) {
-		provider := &gwmodels.LLMProvider{
-			TemplateHandle: "openai",
-			Configuration: gwmodels.LLMProviderConfig{
-				Upstream: &gwmodels.UpstreamConfig{
-					Main: nil,
-				},
-			},
-		}
-		_, err := service.generateLLMProviderDeploymentYAML(provider, "test-org")
-		if err == nil {
-			t.Fatalf("expected error for nil upstream main")
-		}
-	})
-
-	t.Run("missing url and ref", func(t *testing.T) {
-		provider := &gwmodels.LLMProvider{
-			TemplateHandle: "openai",
-			Artifact: &gwmodels.Artifact{
-				Handle: "test",
-			},
-			Configuration: gwmodels.LLMProviderConfig{
-				Upstream: &gwmodels.UpstreamConfig{
-					Main: &gwmodels.UpstreamEndpoint{
-						URL: "",
-						Ref: "",
-					},
-				},
-			},
-		}
-		_, err := service.generateLLMProviderDeploymentYAML(provider, "test-org")
-		if err == nil {
-			t.Fatalf("expected error for missing URL and Ref")
+			t.Fatalf("expected error for a provider the gateway keeps no config of")
 		}
 	})
 

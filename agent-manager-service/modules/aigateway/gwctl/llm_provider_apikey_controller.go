@@ -26,9 +26,9 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwutil"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 )
@@ -54,7 +54,7 @@ func NewLLMProviderAPIKeyController(
 	}
 }
 
-// ListAPIKeys handles GET /m/ai-gateway/llm-providers/{providerId}/api-keys
+// ListAPIKeys handles GET /api/v1/llm-providers/{providerId}/api-keys
 func (c *llmProviderAPIKeyController) ListAPIKeys(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
@@ -81,7 +81,7 @@ func (c *llmProviderAPIKeyController) ListAPIKeys(w http.ResponseWriter, r *http
 	httpx.WriteSuccessResponse(w, http.StatusOK, response)
 }
 
-// CreateAPIKey handles POST /m/ai-gateway/llm-providers/{providerId}/api-keys
+// CreateAPIKey handles POST /api/v1/llm-providers/{providerId}/api-keys
 func (c *llmProviderAPIKeyController) CreateAPIKey(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
@@ -91,7 +91,7 @@ func (c *llmProviderAPIKeyController) CreateAPIKey(w http.ResponseWriter, r *htt
 
 	log.Info("CreateLLMProviderAPIKey: starting", "ouID", ouID, "providerID", providerID)
 
-	var specReq gwspec.CreateLLMAPIKeyRequest
+	var specReq apiv1.CreateLLMAPIKeyRequest
 	if err := json.NewDecoder(r.Body).Decode(&specReq); err != nil {
 		log.Error("CreateLLMProviderAPIKey: failed to decode request", "ouID", ouID, "providerID", providerID, "error", err)
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
@@ -148,7 +148,7 @@ func (c *llmProviderAPIKeyController) CreateAPIKey(w http.ResponseWriter, r *htt
 	httpx.WriteSuccessResponse(w, http.StatusCreated, response)
 }
 
-// RevokeAPIKey handles DELETE /m/ai-gateway/llm-providers/{providerId}/api-keys/{keyName}
+// RevokeAPIKey handles DELETE /api/v1/llm-providers/{providerId}/api-keys/{keyName}
 func (c *llmProviderAPIKeyController) RevokeAPIKey(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
@@ -181,7 +181,7 @@ func (c *llmProviderAPIKeyController) RevokeAPIKey(w http.ResponseWriter, r *htt
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// RotateAPIKey handles PUT /m/ai-gateway/llm-providers/{providerId}/api-keys/{keyName}
+// RotateAPIKey handles PUT /api/v1/llm-providers/{providerId}/api-keys/{keyName}
 func (c *llmProviderAPIKeyController) RotateAPIKey(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
@@ -192,7 +192,7 @@ func (c *llmProviderAPIKeyController) RotateAPIKey(w http.ResponseWriter, r *htt
 
 	log.Info("RotateLLMProviderAPIKey: starting", "ouID", ouID, "providerID", providerID, "keyName", keyName)
 
-	var specReq gwspec.RotateLLMAPIKeyRequest
+	var specReq apiv1.RotateLLMAPIKeyRequest
 	// Body is optional for rotation; ignore decode errors on empty body
 	_ = json.NewDecoder(r.Body).Decode(&specReq)
 

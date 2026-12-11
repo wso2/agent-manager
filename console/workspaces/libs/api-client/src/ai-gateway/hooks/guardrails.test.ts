@@ -29,11 +29,11 @@ vi.mock("@agent-management-platform/auth", () => ({
 vi.mock("../../acp-core/hooks/telemetry", () => ({
   ConsoleAction: {}, markSessionExpired: vi.fn(), useTrack: () => ({ track: vi.fn() }),
 }));
-vi.mock("../apis/llm-providers", () => ({ listAvailableLLMPolicies: vi.fn() }));
+vi.mock("../apis/llm-provider-gateway", () => ({ listAvailableLLMPolicies: vi.fn() }));
 
 import { globalConfig } from "@agent-management-platform/types";
 import type { UseQueryResult } from "@tanstack/react-query";
-import { listAvailableLLMPolicies } from "../apis/llm-providers";
+import { listAvailableLLMPolicies } from "../apis/llm-provider-gateway";
 import { cleanupHooks, flush, renderHook } from "../../test-utils/query-hooks";
 import {
   filterGuardrailPolicies,

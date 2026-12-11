@@ -53,3 +53,4 @@ export * from './PageFooterContext';
 export * from './UIModuleStatus';
 export * from './AgentTypes';
 export * from './ResourceSummaries';
+export * from './PageTabs';

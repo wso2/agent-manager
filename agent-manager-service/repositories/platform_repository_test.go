@@ -19,7 +19,6 @@ package repositories
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"sync"
 	"testing"
@@ -236,30 +235,30 @@ func TestPlatformRepoAgents(t *testing.T) {
 	require.ErrorIs(t, err, utils.ErrProjectNotFound, "a missing project is an error, not false")
 
 	// Labels: nil keeps them, a map replaces them, an empty map clears them.
-	require.NoError(t, repo.UpdateAgentBasicInfo(ctx, ou, "p1", "bot", "Bot", "desc", nil, nil))
+	require.NoError(t, repo.UpdateAgentBasicInfo(ctx, ou, "p1", "bot", "Bot", "desc", nil))
 	got, err := repo.GetAgent(ctx, ou, "p1", "bot")
 	require.NoError(t, err)
 	assert.Equal(t, "Bot", got.DisplayName)
 	assert.Equal(t, "desc", got.Description)
 	assert.Equal(t, map[string]string{"team": "core", "tier": ""}, got.Labels)
 
-	require.NoError(t, repo.UpdateAgentBasicInfo(ctx, ou, "p1", "bot", "Bot", "", &map[string]string{"env": "prod"}, nil))
+	require.NoError(t, repo.UpdateAgentBasicInfo(ctx, ou, "p1", "bot", "Bot", "", &map[string]string{"env": "prod"}))
 	got, err = repo.GetAgent(ctx, ou, "p1", "bot")
 	require.NoError(t, err)
 	assert.Equal(t, map[string]string{"env": "prod"}, got.Labels)
 	assert.Empty(t, got.Description)
 
-	require.NoError(t, repo.UpdateAgentBasicInfo(ctx, ou, "p1", "bot", "Bot", "", &map[string]string{}, nil))
+	require.NoError(t, repo.UpdateAgentBasicInfo(ctx, ou, "p1", "bot", "Bot", "", &map[string]string{}))
 	got, err = repo.GetAgent(ctx, ou, "p1", "bot")
 	require.NoError(t, err)
 	assert.Empty(t, got.Labels)
 
-	require.ErrorIs(t, repo.UpdateAgentBasicInfo(ctx, ou, "p1", "ghost", "", "", nil, nil), utils.ErrAgentNotFound)
+	require.ErrorIs(t, repo.UpdateAgentBasicInfo(ctx, ou, "p1", "ghost", "", "", nil), utils.ErrAgentNotFound)
 	require.ErrorIs(t, repo.CheckDeleteAgent(ctx, ou, "p1", "ghost"), utils.ErrAgentNotFound)
 	require.NoError(t, repo.CheckDeleteAgent(ctx, ou, "p1", "bot"))
 
 	// Deleting an agent removes its labels with it (ON DELETE CASCADE).
-	require.NoError(t, repo.UpdateAgentBasicInfo(ctx, ou, "p1", "bot", "Bot", "", &map[string]string{"k": "v"}, nil))
+	require.NoError(t, repo.UpdateAgentBasicInfo(ctx, ou, "p1", "bot", "Bot", "", &map[string]string{"k": "v"}))
 	require.NoError(t, repo.DeleteAgent(ctx, ou, "p1", "bot"))
 	_, err = repo.GetAgent(ctx, ou, "p1", "bot")
 	require.ErrorIs(t, err, utils.ErrAgentNotFound)
@@ -271,13 +270,12 @@ func TestPlatformRepoAgents(t *testing.T) {
 
 // recordingHost is a module host whose hooks record what they see and can refuse one phase.
 type recordingHost struct {
-	mu       sync.Mutex
-	refuse   modkit.Phase
-	phases   []string
-	events   []modkit.Event
-	objects  []map[string]any
-	withTx   []bool
-	checkErr error
+	mu      sync.Mutex
+	refuse  modkit.Phase
+	phases  []string
+	events  []modkit.Event
+	objects []map[string]any
+	withTx  []bool
 }
 
 func (h *recordingHost) Capability(string) (any, bool)                   { return nil, false }
@@ -285,9 +283,7 @@ func (h *recordingHost) Begin(context.Context, string) coreext.Operation { retur
 
 type recordingOp struct{ h *recordingHost }
 
-func (o recordingOp) Check(map[string]json.RawMessage) error { return o.h.checkErr }
-
-func (o recordingOp) Run(_ context.Context, tx *gorm.DB, phase modkit.Phase, req modkit.HookRequest, _ map[string]json.RawMessage) error {
+func (o recordingOp) Run(_ context.Context, tx *gorm.DB, phase modkit.Phase, req modkit.HookRequest) error {
 	o.h.mu.Lock()
 	defer o.h.mu.Unlock()
 	o.h.phases = append(o.h.phases, req.Action+":"+string(phase))
@@ -319,21 +315,18 @@ func TestPlatformRepoAgentHooksAndEvents(t *testing.T) {
 
 	_, err = repo.CreateAgent(ctx, ou, "hooks", CreateAgentInput{Name: "a", ProvisioningType: "internal", Labels: map[string]string{"x": "1"}})
 	require.NoError(t, err)
-	assert.Equal(t, []string{"create:validate", "create:apply"}, h.phases)
-	_, hasID := h.objects[0]["id"]
-	assert.False(t, hasID, "validate sees the submitted agent, before it has an id")
-	assert.NotEmpty(t, h.objects[1]["id"], "apply sees the stored agent")
-	assert.Equal(t, map[string]string{"x": "1"}, h.objects[1]["labels"])
+	require.NoError(t, repo.UpdateAgentBasicInfo(ctx, ou, "hooks", "a", "A", "", nil))
+	assert.Empty(t, h.phases, "creates and updates run no hooks")
 	require.Len(t, h.events, 1)
 	assert.Equal(t, modkit.EventAgentCreated, h.events[0].Type)
 	assert.Equal(t, "a", h.events[0].Subject)
 	assert.Equal(t, ou, h.events[0].OrgID)
 
 	// CheckDeleteAgent runs validate outside any transaction; DeleteAgent finalizes and emits.
-	h.phases, h.withTx = nil, nil
 	require.NoError(t, repo.CheckDeleteAgent(ctx, ou, "hooks", "a"))
 	assert.Equal(t, []string{"delete:validate"}, h.phases)
 	assert.Equal(t, []bool{false}, h.withTx)
+	assert.Equal(t, map[string]string{"x": "1"}, h.objects[0]["labels"], "hooks see the stored agent")
 	require.NoError(t, repo.DeleteAgent(ctx, ou, "hooks", "a"))
 	assert.Equal(t, modkit.EventAgentDeleted, h.events[len(h.events)-1].Type)
 
@@ -351,50 +344,16 @@ func TestPlatformRepoModuleRefusalRollsBack(t *testing.T) {
 	gdb := db.GetDB()
 	repo := NewPlatformRepo(gdb)
 	ou := newOrg(t)
-	_, err := repo.CreateProject(ctx, ou, CreateProjectInput{Name: "guarded"})
-	require.NoError(t, err)
 
 	h := &recordingHost{}
 	coreext.Set(h)
 	t.Cleanup(func() { coreext.Set(nil) })
 
-	// Refused at apply: the agent row and its labels were written in the transaction and must be gone.
-	h.refuse = modkit.Apply
-	_, err = repo.CreateAgent(ctx, ou, "guarded", CreateAgentInput{Name: "nope", ProvisioningType: "internal", Labels: map[string]string{"k": "v"}})
-	var mErr *modkit.Error
-	require.ErrorAs(t, err, &mErr)
-	assert.Equal(t, "refused by module", mErr.Message)
-	exists, err := repo.AgentExists(ctx, ou, "guarded", "nope")
-	require.NoError(t, err)
-	assert.False(t, exists)
-	var labels int64
-	require.NoError(t, gdb.Model(&models.AgentLabel{}).Where("org_id = ?", ou).Count(&labels).Error)
-	assert.Zero(t, labels)
-	assert.Empty(t, h.events, "no event for a rolled-back create")
-
-	// A rejected extension block stops the create before any hook runs.
-	h.refuse, h.phases = "", nil
-	h.checkErr = modkit.Reject("extensions.x: no module named \"x\" is active")
-	_, err = repo.CreateAgent(ctx, ou, "guarded", CreateAgentInput{Name: "ext", ProvisioningType: "internal"})
-	require.ErrorAs(t, err, &mErr)
-	assert.Empty(t, h.phases)
-	h.checkErr = nil
-
-	// Refused update at apply leaves the old display name and labels.
-	_, err = repo.CreateAgent(ctx, ou, "guarded", CreateAgentInput{Name: "kept", ProvisioningType: "internal", Labels: map[string]string{"old": "1"}})
-	require.NoError(t, err)
-	h.refuse = modkit.Apply
-	err = repo.UpdateAgentBasicInfo(ctx, ou, "guarded", "kept", "Changed", "", &map[string]string{"new": "2"}, nil)
-	require.ErrorAs(t, err, &mErr)
-	got, err := repo.GetAgent(ctx, ou, "guarded", "kept")
-	require.NoError(t, err)
-	assert.Equal(t, "kept", got.DisplayName)
-	assert.Equal(t, map[string]string{"old": "1"}, got.Labels)
-
 	// A module holding rows of the project refuses its delete at finalize; the project stays.
 	h.refuse = modkit.Finalize
-	_, err = repo.CreateProject(ctx, ou, CreateProjectInput{Name: "held"})
+	_, err := repo.CreateProject(ctx, ou, CreateProjectInput{Name: "held"})
 	require.NoError(t, err)
+	var mErr *modkit.Error
 	require.ErrorAs(t, repo.DeleteProject(ctx, ou, "held"), &mErr)
 	_, err = repo.GetProject(ctx, ou, "held")
 	require.NoError(t, err)

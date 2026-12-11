@@ -38,7 +38,7 @@ import { absoluteRouteMap } from "@agent-management-platform/types";
 export const MCPProxiesOrganization = () => {
   const { orgId } = useParams<{ orgId: string }>();
   const routeParams = { orgId: orgId ?? "" };
-  const { canWrite } = useResourceAccess("mcp_server");
+  const { canWrite } = useResourceAccess("mcp_proxy");
 
   // Same query as the table (deduped); the header CTA only shows once the list has items.
   const { data } = useListMCPProxies({ orgName: orgId });
@@ -56,7 +56,7 @@ export const MCPProxiesOrganization = () => {
       )}
       startIcon={<Plus size={16} />}
     >
-      Register MCP server
+      Add MCP proxy
     </Button>
   );
 
@@ -66,7 +66,7 @@ export const MCPProxiesOrganization = () => {
         index
         element={
           <PageLayout
-            title="MCP Servers"
+            title="MCP Proxies"
             disableIcon
             actions={hasItems && canWrite ? createButton : undefined}
           >

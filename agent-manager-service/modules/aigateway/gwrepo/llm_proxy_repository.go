@@ -22,7 +22,6 @@ import (
 	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsecret"
 
 	"github.com/google/uuid"
@@ -63,7 +62,6 @@ type LLMProxyRepository interface {
 type LLMProxyRepo struct {
 	db           *gorm.DB
 	artifactRepo ArtifactRepository
-	providerRepo LLMProviderRepository
 	secrets      modkit.Secrets
 }
 
@@ -73,7 +71,6 @@ func NewLLMProxyRepo(db *gorm.DB, secrets modkit.Secrets) LLMProxyRepository {
 	return &LLMProxyRepo{
 		db:           db,
 		artifactRepo: NewArtifactRepo(db, nil),
-		providerRepo: NewLLMProviderRepo(db, nil),
 		secrets:      secrets,
 	}
 }
@@ -129,23 +126,10 @@ func (r *LLMProxyRepo) getProxyUUIDByHandle(tx *gorm.DB, handle string, ouID str
 	return artifact.UUID, nil
 }
 
-// Create inserts a new LLM proxy. The provider's deleting status is locked and
-// rechecked inside this same transaction (see IsDeletingForUpdate) so it is
-// consistent with LLMProviderService.Delete's MarkDeleting row-locking UPDATE: a
-// concurrent Delete either commits its claim before this transaction starts (and
-// this insert is rejected) or starts after this transaction commits (and is then
-// caught by Delete's own HasAssociatedProxies check). There is no interleaving
-// where the proxy is inserted without either side observing the other.
+// Create inserts a new LLM proxy. Its provider is the core's: the provider's delete hooks refuse while proxies use
+// it.
 func (r *LLMProxyRepo) Create(ctx context.Context, p *gwmodels.LLMProxy, handle, name, version string, ouID string) error {
-	return r.db.Transaction(func(tx *gorm.DB) error {
-		deleting, err := r.providerRepo.IsDeletingForUpdate(ctx, tx, p.ProviderUUID)
-		if err != nil {
-			return fmt.Errorf("failed to check provider deleting status: %w", err)
-		}
-		if deleting {
-			return gwerr.ErrLLMProviderBeingDeleted
-		}
-
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if p.UUID == uuid.Nil {
 			p.UUID = uuid.Must(uuid.NewV7())
 		}

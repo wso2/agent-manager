@@ -18,12 +18,9 @@ package gwsvc
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
-	"regexp"
-	"slices"
 	"strings"
 	"sync"
 
@@ -44,12 +41,6 @@ import (
 // DeploymentResult captures the outcome of deploying to a single gateway.
 type DeploymentResult = gwmodels.GatewayDeploymentResult
 
-// CreateAndDeployResponse contains the created provider and deployment results
-type CreateAndDeployResponse struct {
-	Provider    *gwmodels.LLMProvider `json:"provider"`
-	Deployments []DeploymentResult    `json:"deployments"`
-}
-
 // UpdateAndSyncResponse contains the updated provider and sync results
 type UpdateAndSyncResponse struct {
 	Provider      *gwmodels.LLMProvider `json:"provider"`
@@ -61,8 +52,6 @@ type UpdateAndSyncResponse struct {
 type LLMProviderService struct {
 	db               *gorm.DB
 	providerRepo     gwrepo.LLMProviderRepository
-	templateRepo     gwrepo.LLMProviderTemplateRepository
-	templateStore    *LLMTemplateStore
 	proxyRepo        gwrepo.LLMProxyRepository
 	artifactRepo     gwrepo.ArtifactRepository
 	gatewayRepo      gwrepo.GatewayRepository
@@ -91,8 +80,6 @@ func (s *LLMProviderService) lockProviderSync(providerUUID string) func() {
 func NewLLMProviderService(
 	db *gorm.DB,
 	providerRepo gwrepo.LLMProviderRepository,
-	templateRepo gwrepo.LLMProviderTemplateRepository,
-	templateStore *LLMTemplateStore,
 	proxyRepo gwrepo.LLMProxyRepository,
 	artifactRepo gwrepo.ArtifactRepository,
 	gatewayRepo gwrepo.GatewayRepository,
@@ -103,8 +90,6 @@ func NewLLMProviderService(
 	return &LLMProviderService{
 		db:               db,
 		providerRepo:     providerRepo,
-		templateRepo:     templateRepo,
-		templateStore:    templateStore,
 		proxyRepo:        proxyRepo,
 		artifactRepo:     artifactRepo,
 		gatewayRepo:      gatewayRepo,
@@ -114,118 +99,12 @@ func NewLLMProviderService(
 	}
 }
 
-// providerVersionPattern mirrors the spec's `version` pattern. The endpoint used to
-// accept anything, so a client sending "v1" persisted a version its own generated
-// types declare as invalid.
-var providerVersionPattern = regexp.MustCompile(`^v\d+\.\d+$`)
-
-func validateProviderVersion(version string) error {
-	if !providerVersionPattern.MatchString(version) {
-		return fmt.Errorf("%w: version must match %s, e.g. v1.0", httpx.ErrInvalidInput, providerVersionPattern)
-	}
-	return nil
-}
-
-// providerDeployFailure aborts a CreateAndDeploy whose every gateway deployment failed, rolling back the provider.
-type providerDeployFailure struct{ message string }
-
-func (e *providerDeployFailure) Error() string { return e.message }
-
-// summarizeDeploymentFailures joins the per-gateway errors so the caller learns why
-// the deployments failed instead of only that they did.
-func summarizeDeploymentFailures(results []DeploymentResult) string {
-	reasons := make([]string, 0, len(results))
-	for _, result := range results {
-		if !result.Success {
-			reasons = append(reasons, fmt.Sprintf("%s: %s", result.GatewayID, result.Error))
-		}
-	}
-	return strings.Join(reasons, "; ")
-}
-
-// resolveTemplate returns the built-in or org-owned template behind handle.
-func (s *LLMProviderService) resolveTemplate(handle, ouID string) (*gwmodels.LLMProviderTemplate, error) {
-	if builtin := s.templateStore.Get(handle); builtin != nil {
-		return builtin, nil
-	}
-
-	userTemplate, err := s.templateRepo.GetByHandle(handle, ouID)
-	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, gwerr.ErrLLMProviderTemplateNotFound
-		}
-		return nil, fmt.Errorf("failed to validate template: %w", err)
-	}
-	if userTemplate == nil {
-		return nil, gwerr.ErrLLMProviderTemplateNotFound
-	}
-	return userTemplate, nil
-}
-
-// applyTemplateUpstreamDefaults fills the upstream URL and auth scheme from the
-// template's metadata wherever the caller left them unset. Every client documents
-// these as inherited from the template, but no layer applied them: a provider
-// created without an explicit --upstream-url deployed a proxy whose upstream URL was
-// empty and was silently dropped from the gateway config.
-//
-// Caller-supplied values always win, and this must run before the credential is
-// encrypted so the template's value prefix lands inside the ciphertext.
-func applyTemplateUpstreamDefaults(provider *gwmodels.LLMProvider, template *gwmodels.LLMProviderTemplate) {
-	meta := template.Metadata
-	hasInheritableDefaults := meta != nil && (meta.EndpointURL != "" || meta.Auth != nil)
-	if !hasInheritableDefaults {
-		return
-	}
-
-	if provider.Configuration.Upstream == nil {
-		provider.Configuration.Upstream = &gwmodels.UpstreamConfig{}
-	}
-	if provider.Configuration.Upstream.Main == nil {
-		provider.Configuration.Upstream.Main = &gwmodels.UpstreamEndpoint{}
-	}
-	main := provider.Configuration.Upstream.Main
-
-	if main.URL == "" {
-		main.URL = meta.EndpointURL
-	}
-	if meta.Auth != nil {
-		main.Auth = applyTemplateAuthDefaults(main.Auth, meta.Auth)
-	}
-}
-
-// applyTemplateAuthDefaults fills in the auth type, header and value prefix the
-// template declares. An endpoint that has a URL but no auth block still gets the
-// template's scheme, so `--upstream-url` without a credential no longer produces a
-// provider that cannot authenticate.
-func applyTemplateAuthDefaults(auth *gwmodels.UpstreamAuth, templateAuth *gwmodels.LLMProviderTemplateAuth) *gwmodels.UpstreamAuth {
-	if auth == nil {
-		auth = &gwmodels.UpstreamAuth{}
-	}
-	// Copied rather than aliased: for a built-in handle templateAuth points into the
-	// process-wide template store, so handing out &templateAuth.Type would let a write
-	// through the provider corrupt the template for every organization.
-	if gwutil.StrPointerAsStr(auth.Type, "") == "" && templateAuth.Type != "" {
-		authType := templateAuth.Type
-		auth.Type = &authType
-	}
-	if gwutil.StrPointerAsStr(auth.Header, "") == "" && templateAuth.Header != "" {
-		header := templateAuth.Header
-		auth.Header = &header
-	}
-	if templateAuth.ValuePrefix != "" && auth.Value != nil &&
-		!strings.HasPrefix(*auth.Value, templateAuth.ValuePrefix) {
-		prefixed := templateAuth.ValuePrefix + *auth.Value
-		auth.Value = &prefixed
-	}
-	return auth
-}
-
 // resolveProvider looks up a provider by UUID or handle.
-func (s *LLMProviderService) resolveProvider(identifier, ouID string) (*gwmodels.LLMProvider, error) {
+func (s *LLMProviderService) resolveProvider(ctx context.Context, identifier, ouID string) (*gwmodels.LLMProvider, error) {
 	if _, err := uuid.Parse(identifier); err == nil {
-		return s.providerRepo.GetByUUID(identifier, ouID)
+		return s.providerRepo.GetByUUID(ctx, identifier, ouID)
 	}
-	return s.providerRepo.GetByHandle(identifier, ouID)
+	return s.providerRepo.GetByHandle(ctx, identifier, ouID)
 }
 
 // validateProxyAPIKeyLocation adapts gwmodels.SecurityConfig.ValidateAPIKeyLocation — the
@@ -259,185 +138,14 @@ func applyDefaultProxyAPIKeyHeader(provider *gwmodels.LLMProvider) {
 	}
 }
 
-// Create creates a new LLM provider
-func (s *LLMProviderService) Create(ctx context.Context, ouID, createdBy string, provider *gwmodels.LLMProvider) (*gwmodels.LLMProvider, error) {
-	if err := s.prepareProvider(ouID, createdBy, provider); err != nil {
-		return nil, err
-	}
-	return s.insertProvider(ouID, provider, func(*gorm.DB) error { return nil })
-}
-
-// prepareProvider validates a new provider, fills its defaults from its template and encrypts its upstream key.
-func (s *LLMProviderService) prepareProvider(ouID, createdBy string, provider *gwmodels.LLMProvider) error {
-	slog.Info("LLMProviderService.Create: starting", "ouID", ouID, "createdBy", createdBy)
-
-	if provider == nil {
-		slog.Error("LLMProviderService.Create: provider is nil", "ouID", ouID)
-		return httpx.ErrInvalidInput
-	}
-
-	// Extract handle, name, and version from configuration
-	// Note: handle is not in Configuration, so we use name as handle
-	name := provider.Configuration.Name
-	version := provider.Configuration.Version
-
-	// Use name as handle (artifact identifier)
-	handle := provider.Configuration.Handle
-
-	slog.Info("LLMProviderService.Create: extracted configuration", "ouID", ouID, "handle", handle, "name", name, "version", version)
-
-	if handle == "" || name == "" || version == "" {
-		slog.Error("LLMProviderService.Create: missing required fields", "ouID", ouID, "handle", handle, "name", name, "version", version)
-		return httpx.ErrInvalidInput
-	}
-
-	// Fail fast if a provider with this handle already exists, before storing its credential.
-	if _, err := s.providerRepo.GetByHandle(handle, ouID); err == nil {
-		slog.Warn("LLMProviderService.Create: provider already exists", "ouID", ouID, "handle", handle)
-		return gwerr.ErrLLMProviderExists
-	}
-
-	// Validate template exists
-	template := provider.Configuration.Template
-	if template == "" {
-		slog.Error("LLMProviderService.Create: template not specified", "ouID", ouID, "handle", handle)
-		return httpx.ErrInvalidInput
-	}
-
-	if err := validateProxyAPIKeyLocation(provider); err != nil {
-		slog.Warn("LLMProviderService.Create: unsupported api key location", "ouID", ouID, "handle", handle, "error", err)
-		return err
-	}
-
-	// Set default values
-	provider.CreatedBy = createdBy
-	if provider.Configuration.Context == nil {
-		defaultContext := "/"
-		provider.Configuration.Context = &defaultContext
-	}
-	applyDefaultProxyAPIKeyHeader(provider)
-
-	slog.Info("LLMProviderService.Create: set default values", "ouID", ouID, "handle", handle, "context", *provider.Configuration.Context)
-
-	// Serialize model providers to ModelList
-	if len(provider.ModelProviders) > 0 {
-		slog.Info("LLMProviderService.Create: serializing model providers", "ouID", ouID, "handle", handle, "count", len(provider.ModelProviders))
-		modelListBytes, err := json.Marshal(provider.ModelProviders)
-		if err != nil {
-			slog.Error("LLMProviderService.Create: failed to serialize model providers", "ouID", ouID, "handle", handle, "error", err)
-			return fmt.Errorf("failed to serialize model providers: %w", err)
-		}
-		provider.ModelList = string(modelListBytes)
-	}
-
-	// Resolve the template (built-in or org-owned) rather than merely checking that
-	// it exists: the upstream endpoint and auth scheme every client documents as
-	// "inherited from the template" live in its metadata.
-	slog.Info("LLMProviderService.Create: resolving template", "ouID", ouID, "handle", handle, "template", template)
-	resolvedTemplate, err := s.resolveTemplate(template, ouID)
-	if err != nil {
-		slog.Warn("LLMProviderService.Create: template unusable", "ouID", ouID, "handle", handle, "template", template, "error", err)
-		return err
-	}
-
-	// Set template handle in provider
-	provider.TemplateHandle = template
-
-	applyTemplateUpstreamDefaults(provider, resolvedTemplate)
-
-	if err := validateProviderVersion(version); err != nil {
-		slog.Warn("LLMProviderService.Create: invalid version", "ouID", ouID, "handle", handle, "version", version)
-		return err
-	}
-
-	// Validate mutual exclusivity of Auth.Value and Auth.SecretRef
-	if provider.Configuration.Upstream != nil &&
-		provider.Configuration.Upstream.Main != nil &&
-		provider.Configuration.Upstream.Main.Auth != nil {
-		if err := provider.Configuration.Upstream.Main.Auth.Validate(); err != nil {
-			return err
-		}
-	}
-
-	if err := provider.Configuration.Resilience.Validate(); err != nil {
-		return fmt.Errorf("%w: %w", httpx.ErrInvalidInput, err)
-	}
-
-	return nil
-}
-
-// insertProvider stores a prepared provider and runs then in the same transaction, then reads it back.
-func (s *LLMProviderService) insertProvider(ouID string, provider *gwmodels.LLMProvider, then func(tx *gorm.DB) error) (*gwmodels.LLMProvider, error) {
-	handle := provider.Configuration.Handle
-	slog.Info("LLMProviderService.Create: creating provider in database", "ouID", ouID, "handle", handle)
-	err := s.db.Transaction(func(tx *gorm.DB) error {
-		// Create provider - uniqueness enforced by DB constraint
-		if err := s.providerRepo.Create(tx, provider, handle, provider.Configuration.Name, provider.Configuration.Version, ouID); err != nil {
-			return err
-		}
-		return then(tx)
-	})
-	if err != nil {
-		if dberr.IsDuplicateKey(err) {
-			slog.Warn("LLMProviderService.Create: provider already exists (unique constraint)", "ouID", ouID, "handle", handle)
-			return nil, gwerr.ErrLLMProviderExists
-		}
-		var deployFailure *providerDeployFailure
-		if errors.Is(err, gwerr.ErrLLMProviderTemplateNotFound) || errors.As(err, &deployFailure) {
-			return nil, err
-		}
-		slog.Error("LLMProviderService.Create: failed to create provider", "ouID", ouID, "handle", handle, "error", err)
-		return nil, fmt.Errorf("failed to create provider: %w", err)
-	}
-
-	slog.Info("LLMProviderService.Create: provider created, fetching details", "ouID", ouID, "handle", handle, "uuid", provider.UUID)
-
-	// Fetch created provider by UUID
-	created, err := s.providerRepo.GetByUUID(provider.UUID.String(), ouID)
-	if err != nil {
-		slog.Error("LLMProviderService.Create: failed to fetch created provider", "ouID", ouID, "uuid", provider.UUID, "error", err)
-		return nil, fmt.Errorf("failed to fetch created provider: %w", err)
-	}
-
-	// Parse model providers from ModelList
-	if created.ModelList != "" {
-		slog.Info("LLMProviderService.Create: parsing model providers from ModelList", "ouID", ouID, "handle", handle)
-		if err := json.Unmarshal([]byte(created.ModelList), &created.ModelProviders); err != nil {
-			slog.Error("LLMProviderService.Create: failed to parse model providers", "ouID", ouID, "handle", handle, "error", err)
-			return nil, fmt.Errorf("failed to parse model providers: %w", err)
-		}
-	}
-
-	slog.Info("LLMProviderService.Create: completed successfully", "ouID", ouID, "handle", handle, "providerUUID", created.UUID)
-	return created, nil
-}
-
 // List lists all LLM providers for an organization
-func (s *LLMProviderService) List(ouID string, limit, offset int) ([]*gwmodels.LLMProvider, int, error) {
+func (s *LLMProviderService) List(ctx context.Context, ouID string, limit, offset int) ([]*gwmodels.LLMProvider, int, error) {
 	slog.Info("LLMProviderService.List: starting", "ouID", ouID, "limit", limit, "offset", offset)
 
-	providers, err := s.providerRepo.List(ouID, limit, offset)
+	providers, totalCount, err := s.providerRepo.List(ctx, ouID, limit, offset)
 	if err != nil {
 		slog.Error("LLMProviderService.List: failed to list providers", "ouID", ouID, "error", err)
 		return nil, 0, fmt.Errorf("failed to list providers: %w", err)
-	}
-
-	slog.Info("LLMProviderService.List: providers retrieved from repository", "ouID", ouID, "count", len(providers))
-
-	// Parse model providers for each provider
-	for i, p := range providers {
-		if p.ModelList != "" {
-			if err := json.Unmarshal([]byte(p.ModelList), &p.ModelProviders); err != nil {
-				slog.Error("LLMProviderService.List: failed to parse model providers", "ouID", ouID, "providerIndex", i, "providerUUID", p.UUID, "error", err)
-				return nil, 0, fmt.Errorf("failed to parse model providers: %w", err)
-			}
-		}
-	}
-
-	totalCount, err := s.providerRepo.Count(ouID)
-	if err != nil {
-		slog.Error("LLMProviderService.List: failed to count providers", "ouID", ouID, "error", err)
-		return nil, 0, fmt.Errorf("failed to count providers: %w", err)
 	}
 
 	slog.Info("LLMProviderService.List: completed successfully", "ouID", ouID, "count", len(providers), "total", totalCount)
@@ -453,7 +161,7 @@ func (s *LLMProviderService) ListAvailableLLMPolicies(ctx context.Context, ouID,
 	var available map[string]llmPolicyManifestItem
 	var err error
 	if providerID != "" {
-		provider, resolveErr := s.resolveProvider(providerID, ouID)
+		provider, resolveErr := s.resolveProvider(ctx, providerID, ouID)
 		if resolveErr != nil {
 			if errors.Is(resolveErr, gorm.ErrRecordNotFound) {
 				return nil, gwerr.ErrLLMProviderNotFound
@@ -491,7 +199,7 @@ func (s *LLMProviderService) ListAvailableLLMPolicies(ctx context.Context, ouID,
 }
 
 // Get retrieves an LLM provider by ID
-func (s *LLMProviderService) Get(providerID, ouID string) (*gwmodels.LLMProvider, error) {
+func (s *LLMProviderService) Get(ctx context.Context, providerID, ouID string) (*gwmodels.LLMProvider, error) {
 	slog.Info("LLMProviderService.Get: starting", "ouID", ouID, "providerID", providerID)
 
 	if providerID == "" {
@@ -499,7 +207,7 @@ func (s *LLMProviderService) Get(providerID, ouID string) (*gwmodels.LLMProvider
 		return nil, httpx.ErrInvalidInput
 	}
 
-	provider, err := s.resolveProvider(providerID, ouID)
+	provider, err := s.resolveProvider(ctx, providerID, ouID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			slog.Warn("LLMProviderService.Get: provider not found", "ouID", ouID, "providerID", providerID)
@@ -513,74 +221,16 @@ func (s *LLMProviderService) Get(providerID, ouID string) (*gwmodels.LLMProvider
 		return nil, gwerr.ErrLLMProviderNotFound
 	}
 
-	// Parse model providers from ModelList
-	if provider.ModelList != "" {
-		slog.Info("LLMProviderService.Get: parsing model providers", "ouID", ouID, "providerID", providerID, "providerUUID", provider.UUID)
-		if err := json.Unmarshal([]byte(provider.ModelList), &provider.ModelProviders); err != nil {
-			slog.Error("LLMProviderService.Get: failed to parse model providers", "ouID", ouID, "providerID", providerID, "error", err)
-			return nil, fmt.Errorf("failed to parse model providers: %w", err)
-		}
-	}
-
 	slog.Info("LLMProviderService.Get: completed successfully", "ouID", ouID, "providerID", providerID, "providerUUID", provider.UUID)
 	return provider, nil
 }
 
-// Update updates an existing LLM provider
-func (s *LLMProviderService) Update(ctx context.Context, providerID, ouID string, updates *gwmodels.LLMProvider) (*gwmodels.LLMProvider, error) {
-	slog.Info("LLMProviderService.Update: starting", "ouID", ouID, "providerID", providerID)
-
+// SaveGatewayConfig saves the gateway config of updates (the core's provider, named by id or handle, with the
+// gateway settings to keep) without touching its placement. Turning API key security off revokes the provider's
+// user-managed keys.
+func (s *LLMProviderService) SaveGatewayConfig(ctx context.Context, providerID, ouID string, updates *gwmodels.LLMProvider) (*gwmodels.LLMProvider, error) {
 	if providerID == "" || updates == nil {
-		slog.Error("LLMProviderService.Update: invalid input", "ouID", ouID, "providerID", providerID, "updatesIsNil", updates == nil)
 		return nil, httpx.ErrInvalidInput
-	}
-	// An empty version keeps the stored one; a new one must have the form create requires.
-	if v := updates.Configuration.Version; v != "" {
-		if err := validateProviderVersion(v); err != nil {
-			slog.Warn("LLMProviderService.Update: invalid version", "ouID", ouID, "providerID", providerID, "version", v)
-			return nil, err
-		}
-	}
-
-	// Validate template exists (check both built-in and user templates)
-	template := updates.Configuration.Template
-	if template != "" {
-		slog.Info("LLMProviderService.Update: validating template", "ouID", ouID, "providerID", providerID, "template", template)
-		templateExists := s.templateStore.Exists(template)
-		if !templateExists {
-			// Check user templates in database
-			userTemplateExists, err := s.templateRepo.Exists(template, ouID)
-			if err != nil {
-				slog.Error("LLMProviderService.Update: failed to validate user template", "ouID", ouID, "providerID", providerID, "template", template, "error", err)
-				return nil, fmt.Errorf("failed to validate template: %w", err)
-			}
-			if !userTemplateExists {
-				slog.Warn("LLMProviderService.Update: template not found", "ouID", ouID, "providerID", providerID, "template", template)
-				return nil, gwerr.ErrLLMProviderTemplateNotFound
-			}
-		}
-		// Set template handle in updates
-		updates.TemplateHandle = template
-	}
-
-	// Serialize model providers to ModelList
-	if len(updates.ModelProviders) > 0 {
-		slog.Info("LLMProviderService.Update: serializing model providers", "ouID", ouID, "providerID", providerID, "count", len(updates.ModelProviders))
-		modelListBytes, err := json.Marshal(updates.ModelProviders)
-		if err != nil {
-			slog.Error("LLMProviderService.Update: failed to serialize model providers", "ouID", ouID, "providerID", providerID, "error", err)
-			return nil, fmt.Errorf("failed to serialize model providers: %w", err)
-		}
-		updates.ModelList = string(modelListBytes)
-	}
-
-	// Validate mutual exclusivity of Auth.Value and Auth.SecretRef
-	if updates.Configuration.Upstream != nil &&
-		updates.Configuration.Upstream.Main != nil &&
-		updates.Configuration.Upstream.Main.Auth != nil {
-		if err := updates.Configuration.Upstream.Main.Auth.Validate(); err != nil {
-			return nil, err
-		}
 	}
 	if err := updates.Configuration.Resilience.Validate(); err != nil {
 		return nil, fmt.Errorf("%w: %w", httpx.ErrInvalidInput, err)
@@ -590,231 +240,66 @@ func (s *LLMProviderService) Update(ctx context.Context, providerID, ouID string
 	// user-managed keys below if the user is turning it off. The read must succeed: a
 	// swallowed error here would leave the snapshot at false and silently skip revocation,
 	// so surface it to the caller instead of proceeding with a stale snapshot.
-	existing, err := s.resolveProvider(providerID, ouID)
+	existing, err := s.resolveProvider(ctx, providerID, ouID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			slog.Warn("LLMProviderService.Update: provider not found", "ouID", ouID, "providerID", providerID)
 			return nil, gwerr.ErrLLMProviderNotFound
 		}
-		slog.Error("LLMProviderService.Update: failed to read provider before update", "ouID", ouID, "providerID", providerID, "error", err)
 		return nil, fmt.Errorf("failed to read provider before update: %w", err)
 	}
-	if existing == nil {
-		slog.Warn("LLMProviderService.Update: provider not found", "ouID", ouID, "providerID", providerID)
-		return nil, gwerr.ErrLLMProviderNotFound
-	}
-	apiKeyAuthWasEnabled := isAPIKeyAuthEnabled(existing.Configuration.Security)
-	// The caller may name the provider by handle; the row is keyed by UUID.
+	apiKeyAuthWasEnabled := existing.HasGatewayConfig() && isAPIKeyAuthEnabled(existing.Configuration.Security)
 	providerID = existing.UUID.String()
 
 	// Only vet the location when the update touches security — a legacy row stored with
 	// an unsupported one would otherwise be uneditable.
-	if ProviderAuthHeadersChanged(existing, updates) {
+	if !existing.HasGatewayConfig() || ProviderAuthHeadersChanged(existing, updates) {
 		if err := validateProxyAPIKeyLocation(updates); err != nil {
-			slog.Warn("LLMProviderService.Update: unsupported api key location", "ouID", ouID, "providerID", providerID, "error", err)
 			return nil, err
 		}
 	}
-	applyDefaultProxyAPIKeyHeader(updates)
 
-	// Update provider
-	slog.Info("LLMProviderService.Update: updating provider in database", "ouID", ouID, "providerID", providerID)
-	if err := s.providerRepo.Update(ctx, updates, providerID, ouID); err != nil {
-		// Renaming updates the artifact in the same transaction. Only its
-		// name/version constraint is a caller conflict; other DB failures remain errors.
+	// The core's parts of the provider are read, never written.
+	saved := *existing
+	if !existing.HasGatewayConfig() {
+		saved.CreatedBy = updates.CreatedBy
+	}
+	saved.Configuration.Context = updates.Configuration.Context
+	if saved.Configuration.Context == nil {
+		defaultContext := "/"
+		saved.Configuration.Context = &defaultContext
+	}
+	saved.Configuration.VHost = updates.Configuration.VHost
+	saved.Configuration.Resilience = updates.Configuration.Resilience
+	saved.Configuration.AccessControl = updates.Configuration.AccessControl
+	saved.Configuration.RateLimiting = updates.Configuration.RateLimiting
+	saved.Configuration.Policies = updates.Configuration.Policies
+	saved.Configuration.Security = updates.Configuration.Security
+	applyDefaultProxyAPIKeyHeader(&saved)
+
+	if err := s.providerRepo.SaveGatewayConfig(ctx, &saved); err != nil {
 		if dberr.IsDuplicateKey(err) {
-			slog.Warn("LLMProviderService.Update: provider name and version already exist", "ouID", ouID, "providerID", providerID)
 			return nil, gwerr.ErrLLMProviderExists
 		}
+		return nil, fmt.Errorf("failed to save the provider's gateway config: %w", err)
+	}
+
+	updated, err := s.resolveProvider(ctx, providerID, ouID)
+	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			slog.Warn("LLMProviderService.Update: provider not found", "ouID", ouID, "providerID", providerID)
 			return nil, gwerr.ErrLLMProviderNotFound
 		}
-		slog.Error("LLMProviderService.Update: failed to update provider", "ouID", ouID, "providerID", providerID, "error", err)
-		return nil, fmt.Errorf("failed to update provider: %w", err)
-	}
-
-	// Fetch updated provider
-	slog.Info("LLMProviderService.Update: fetching updated provider", "ouID", ouID, "providerID", providerID)
-	updated, err := s.resolveProvider(providerID, ouID)
-	if err != nil {
-		slog.Error("LLMProviderService.Update: failed to fetch updated provider", "ouID", ouID, "providerID", providerID, "error", err)
-		return nil, fmt.Errorf("failed to fetch updated provider: %w", err)
-	}
-	if updated == nil {
-		slog.Warn("LLMProviderService.Update: updated provider not found", "ouID", ouID, "providerID", providerID)
-		return nil, gwerr.ErrLLMProviderNotFound
-	}
-
-	// Parse model providers from ModelList
-	if updated.ModelList != "" {
-		slog.Info("LLMProviderService.Update: parsing model providers", "ouID", ouID, "providerID", providerID)
-		if err := json.Unmarshal([]byte(updated.ModelList), &updated.ModelProviders); err != nil {
-			slog.Error("LLMProviderService.Update: failed to parse model providers", "ouID", ouID, "providerID", providerID, "error", err)
-			return nil, fmt.Errorf("failed to parse model providers: %w", err)
-		}
+		return nil, fmt.Errorf("failed to read the saved provider: %w", err)
 	}
 
 	// If API key authentication was just turned off, revoke all user-managed API keys for
 	// this provider. Best-effort: log and continue so a revoke failure doesn't fail the update.
 	if apiKeyAuthWasEnabled && !isAPIKeyAuthEnabled(updated.Configuration.Security) && s.apiKeyService != nil {
 		if err := s.apiKeyService.RevokeAllUserManagedKeys(ctx, ouID, providerID); err != nil {
-			slog.Warn("LLMProviderService.Update: failed to revoke user-managed API keys after disabling API key security",
+			slog.Warn("LLMProviderService.SaveGatewayConfig: failed to revoke user-managed API keys after disabling API key security",
 				"ouID", ouID, "providerID", providerID, "error", err)
 		}
 	}
-
-	slog.Info("LLMProviderService.Update: completed successfully", "ouID", ouID, "providerID", providerID, "providerUUID", updated.UUID)
 	return updated, nil
-}
-
-// Delete deletes an LLM provider after undeploying from all gateways
-func (s *LLMProviderService) Delete(ctx context.Context, providerID, ouID string, deploymentService *LLMProviderDeploymentService) error {
-	slog.Info("LLMProviderService.Delete: starting", "ouID", ouID, "providerID", providerID)
-
-	if providerID == "" {
-		slog.Error("LLMProviderService.Delete: providerID is empty", "ouID", ouID)
-		return httpx.ErrInvalidInput
-	}
-
-	// Verify provider exists
-	provider, err := s.resolveProvider(providerID, ouID)
-	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			slog.Warn("LLMProviderService.Delete: provider not found", "ouID", ouID, "providerID", providerID)
-			return gwerr.ErrLLMProviderNotFound
-		}
-		slog.Error("LLMProviderService.Delete: failed to get provider", "ouID", ouID, "providerID", providerID, "error", err)
-		return fmt.Errorf("failed to get provider: %w", err)
-	}
-	if provider == nil {
-		slog.Warn("LLMProviderService.Delete: provider not found", "ouID", ouID, "providerID", providerID)
-		return gwerr.ErrLLMProviderNotFound
-	}
-
-	// Get all deployed gateways for this provider. providerID may be a handle, so
-	// use the UUID resolved above rather than re-parsing the raw identifier.
-	providerUUID := provider.UUID
-
-	// Atomically claim the provider for deletion before any gateway I/O or the
-	// associated-proxies check. This single UPDATE is the sole source of truth for
-	// "a delete is in flight": LLMProxyService.Create locks and rechecks this same
-	// status inside its own insert transaction, so a proxy created concurrently
-	// either lands before this claim (caught by HasAssociatedProxies just below) or
-	// is rejected by Create once the claim is visible — there is no gap where a
-	// proxy can slip in unseen by both sides.
-	marked, err := s.providerRepo.MarkDeleting(providerUUID)
-	if err != nil {
-		slog.Error("LLMProviderService.Delete: failed to mark provider deleting", "ouID", ouID, "providerID", providerID, "error", err)
-		return fmt.Errorf("failed to mark provider deleting: %w", err)
-	}
-	if !marked {
-		slog.Warn("LLMProviderService.Delete: provider already has a delete in progress", "ouID", ouID, "providerID", providerID)
-		return gwerr.ErrLLMProviderDeleteInProgress
-	}
-	// Cleared on any early return so a failed/aborted delete leaves the provider
-	// usable again; deleteCommitted suppresses this once providerRepo.Delete below
-	// removes the row (clearing a nonexistent row is a harmless no-op, but skipping
-	// it avoids a pointless query on the common success path).
-	deleteCommitted := false
-	defer func() {
-		if !deleteCommitted {
-			if clearErr := s.providerRepo.ClearDeleting(providerUUID); clearErr != nil {
-				slog.Error("LLMProviderService.Delete: failed to clear deleting flag after aborted delete", "ouID", ouID, "providerID", providerID, "error", clearErr)
-			}
-		}
-	}()
-
-	// Reject before touching any gateway: undeploying is not transactional with the
-	// DB delete, so a rejected delete must not leave the provider undeployed. Runs
-	// after the claim above so a proxy inserted just before the claim is still seen.
-	hasProxies, err := s.providerRepo.HasAssociatedProxies(ctx, providerUUID)
-	if err != nil {
-		slog.Error("LLMProviderService.Delete: failed to check associated proxies", "ouID", ouID, "providerID", providerID, "error", err)
-		return fmt.Errorf("failed to check associated proxies: %w", err)
-	}
-	if hasProxies {
-		slog.Warn("LLMProviderService.Delete: provider has associated proxies", "ouID", ouID, "providerID", providerID)
-		return gwerr.ErrLLMProviderHasProxies
-	}
-
-	deployedGatewayIDs, err := deploymentService.deploymentRepo.PlacedGateways(ctx, ouID, providerUUID)
-	if err != nil {
-		slog.Error("LLMProviderService.Delete: failed to get deployed gateways", "ouID", ouID, "providerID", providerID, "error", err)
-		return fmt.Errorf("failed to get deployed gateways: %w", err)
-	}
-
-	slog.Info("LLMProviderService.Delete: found deployed gateways", "ouID", ouID, "providerID", providerID, "gatewayCount", len(deployedGatewayIDs))
-
-	// Undeploy from all gateways before deleting. Once any undeployment succeeds,
-	// the workflow must finish with a context independent of request cancellation;
-	// otherwise the provider can remain in the database after its gateway state has
-	// already changed.
-	successfulUndeployments := 0
-	if len(deployedGatewayIDs) > 0 {
-		undeploymentErrors := []string{}
-
-		for _, gatewayID := range deployedGatewayIDs {
-			slog.Info("LLMProviderService.Delete: undeploying from gateway", "ouID", ouID, "providerID", providerID, "gatewayID", gatewayID)
-			if err := deploymentService.UndeployFromGateway(ctx, provider, ouID, gatewayID); err != nil {
-				slog.Error("LLMProviderService.Delete: failed to undeploy from gateway", "ouID", ouID, "providerID", providerID, "gatewayID", gatewayID, "error", err)
-				undeploymentErrors = append(undeploymentErrors, fmt.Sprintf("gateway %s: %v", gatewayID, err))
-				continue
-			}
-			slog.Info("LLMProviderService.Delete: undeployed from gateway successfully", "ouID", ouID, "providerID", providerID, "gatewayID", gatewayID)
-			successfulUndeployments++
-		}
-
-		slog.Info("LLMProviderService.Delete: undeployment results", "ouID", ouID, "providerID", providerID, "successfulUndeployments", successfulUndeployments, "totalGateways", len(deployedGatewayIDs), "errorCount", len(undeploymentErrors))
-
-		// If all undeployments failed, return error. Wrapped in a sentinel so the
-		// controller can report an actionable 409 instead of flattening a
-		// caller-fixable condition into an opaque 500.
-		if len(undeploymentErrors) > 0 && successfulUndeployments == 0 {
-			slog.Error("LLMProviderService.Delete: all undeployments failed", "ouID", ouID, "providerID", providerID, "errors", undeploymentErrors)
-			return fmt.Errorf("%w: %d of %d gateways: %s", gwerr.ErrLLMProviderUndeployFailed,
-				len(undeploymentErrors), len(deployedGatewayIDs), strings.Join(undeploymentErrors, "; "))
-		}
-
-		// If some undeployments failed, log warning but continue with deletion
-		if len(undeploymentErrors) > 0 {
-			slog.Warn("LLMProviderService.Delete: some undeployments failed, continuing with deletion", "ouID", ouID, "providerID", providerID, "errors", undeploymentErrors)
-		}
-	}
-
-	deleteCtx := ctx
-	deleteCancel := func() {}
-	if successfulUndeployments > 0 {
-		deleteCtx, deleteCancel = context.WithTimeout(context.WithoutCancel(ctx), gatewayDeletionTimeout)
-	}
-	defer deleteCancel()
-
-	// The delete event drops the config the undeploy above kept on the gateway, with its keys and policies. It is
-	// written in the deleting transaction, built before the provider's status rows cascade away.
-	slog.Info("LLMProviderService.Delete: deleting provider from database", "ouID", ouID, "providerID", providerID)
-	ref := providerPlacement(provider, ouID, uuid.Nil).ArtifactRef
-	err = deploymentService.tx(deleteCtx, func(tx *gorm.DB) error {
-		events, err := deploymentService.core.PrepareDelete(deleteCtx, tx, ref)
-		if err != nil {
-			return err
-		}
-		if err := s.providerRepo.DeleteTx(deleteCtx, tx, provider.UUID.String(), ouID); err != nil {
-			return err
-		}
-		return events.Publish(deleteCtx, tx)
-	})
-	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			slog.Warn("LLMProviderService.Delete: provider not found", "ouID", ouID, "providerID", providerID)
-			return gwerr.ErrLLMProviderNotFound
-		}
-		slog.Error("LLMProviderService.Delete: failed to delete provider", "ouID", ouID, "providerID", providerID, "error", err)
-		return fmt.Errorf("failed to delete provider: %w", err)
-	}
-	deleteCommitted = true
-
-	slog.Info("LLMProviderService.Delete: completed successfully", "ouID", ouID, "providerID", providerID)
-	return nil
 }
 
 // ErrAllGatewayDeploymentsFailed is returned by UpdateAndSync when every gateway deployment it attempted failed. The
@@ -826,8 +311,8 @@ func (s *LLMProviderService) UpdateAndSync(ctx context.Context, providerID, ouID
 	slog.Info("LLMProviderService.UpdateAndSync: starting", "providerID", providerID, "ouID", ouID, "gatewayCount", len(gatewayIDs))
 	gatewayIDs = uniqueGatewayIDs(gatewayIDs)
 
-	// First, update the provider using the existing Update method
-	updated, err := s.Update(ctx, providerID, ouID, updates)
+	// First, save the gateway config
+	updated, err := s.SaveGatewayConfig(ctx, providerID, ouID, updates)
 	if err != nil {
 		slog.Error("LLMProviderService.UpdateAndSync: failed to update provider", "providerID", providerID, "ouID", ouID, "error", err)
 		return nil, err
@@ -934,7 +419,7 @@ func (s *LLMProviderService) UpdateAndSync(ctx context.Context, providerID, ouID
 
 			deployReq := &gwmodels.DeployAPIRequest{GatewayID: gatewayID}
 
-			if _, err := deploymentService.DeployLLMProvider(providerID, deployReq, ouID); err != nil {
+			if _, err := deploymentService.DeployLLMProvider(ctx, providerID, deployReq, ouID); err != nil {
 				logger.GetLogger(ctx).Error("LLMProviderService.UpdateAndSync: failed to deploy to new gateway", "ouID", ouID, "providerID", providerID, "gatewayID", gatewayID, "error", err)
 				deploymentResults = append(deploymentResults, DeploymentResult{
 					GatewayID: gatewayID,
@@ -957,7 +442,7 @@ func (s *LLMProviderService) UpdateAndSync(ctx context.Context, providerID, ouID
 			slog.Info("LLMProviderService.UpdateAndSync: updating the current deployment", "providerID", providerID, "gatewayID", gatewayID)
 			deployReq := &gwmodels.DeployAPIRequest{GatewayID: gatewayID}
 
-			if _, err := deploymentService.DeployLLMProvider(providerID, deployReq, ouID); err != nil {
+			if _, err := deploymentService.DeployLLMProvider(ctx, providerID, deployReq, ouID); err != nil {
 				logger.GetLogger(ctx).Error("LLMProviderService.UpdateAndSync: failed to update deployment in gateway", "ouID", ouID, "providerID", providerID, "gatewayID", gatewayID, "error", err)
 				deploymentResults = append(deploymentResults, DeploymentResult{
 					GatewayID: gatewayID,
@@ -1119,7 +604,7 @@ func (s *LLMProviderService) SyncDependentProxyAuthHeaders(
 
 	// Re-read rather than trust the caller's snapshot: this runs detached in its own
 	// goroutine, so a second edit can commit and start its own sync before this one runs.
-	current, err := s.providerRepo.GetByUUID(provider.UUID.String(), ouID)
+	current, err := s.providerRepo.GetByUUID(ctx, provider.UUID.String(), ouID)
 	if err != nil {
 		return fmt.Errorf("failed to refetch provider %s before syncing dependent proxies: %w", provider.UUID.String(), err)
 	}
@@ -1346,7 +831,7 @@ func (s *LLMProviderService) syncProxyAuthHeader(
 	if len(proxy.Configuration.AuthRolloutPendingGateways) > 0 {
 		proxy.Configuration.AuthRolloutPendingGateways = []string{}
 	}
-	if _, err := proxyService.Update(proxy.Handle, ouID, proxy); err != nil {
+	if _, err := proxyService.Update(ctx, proxy.Handle, ouID, proxy); err != nil {
 		revokeMintedKey()
 		return false, fmt.Errorf("failed to update proxy %s: %w", proxy.Handle, err)
 	}
@@ -1394,123 +879,6 @@ const (
 	placementRemovalSkipped = "removal skipped because a deployment failed; the proxy is still placed there"
 )
 
-// lookupFailureMessage tells a gateway that does not exist from a lookup that failed.
-func lookupFailureMessage(err error) string {
-	if errors.Is(err, gorm.ErrRecordNotFound) || errors.Is(err, gwerr.ErrGatewayNotFound) {
-		return "Gateway not found"
-	}
-	return "Gateway lookup failed"
-}
-
-// CreateAndDeploy creates an LLM provider and deploys it to the specified gateways
-func (s *LLMProviderService) CreateAndDeploy(ctx context.Context, ouID, createdBy string, provider *gwmodels.LLMProvider, gatewayIDs []string, deploymentService *LLMProviderDeploymentService) (*CreateAndDeployResponse, error) {
-	slog.Info("LLMProviderService.CreateAndDeploy: starting", "ouID", ouID, "createdBy", createdBy, "gatewayCount", len(gatewayIDs))
-	gatewayIDs = uniqueGatewayIDs(gatewayIDs)
-
-	// Validate gateway UUIDs
-	deploymentResults := make([]DeploymentResult, 0, len(gatewayIDs))
-	validGatewayIDs := make([]string, 0, len(gatewayIDs))
-
-	for _, gatewayID := range gatewayIDs {
-		_, err := uuid.Parse(gatewayID)
-		if err != nil {
-			slog.Error("LLMProviderService.CreateAndDeploy: invalid gateway UUID", "ouID", ouID, "gatewayID", gatewayID, "error", err)
-			deploymentResults = append(deploymentResults, DeploymentResult{
-				GatewayID: gatewayID,
-				Success:   false,
-				Error:     fmt.Sprintf("invalid gateway UUID: %v", err),
-				Placed:    false,
-			})
-			continue
-		}
-
-		gateway, err := s.gatewayRepo.GetByUUID(gatewayID)
-		if err != nil {
-			slog.Error("LLMProviderService.CreateAndDeploy: no gateway found for provided gateway", "ouID", ouID, "gatewayID", gatewayID, "error", err)
-			deploymentResults = append(deploymentResults, DeploymentResult{
-				GatewayID: gatewayID,
-				Success:   false,
-				Error:     lookupFailureMessage(err),
-				Placed:    false,
-			})
-			continue
-		}
-		if gateway == nil || gateway.OUID != ouID {
-			// Foreign-org gateway: treat as not found without inspecting or echoing it.
-			slog.Error("LLMProviderService.CreateAndDeploy: gateway not found in organization", "ouID", ouID, "gatewayID", gatewayID)
-			deploymentResults = append(deploymentResults, DeploymentResult{
-				GatewayID: gatewayID,
-				Success:   false,
-				Error:     "Gateway not found",
-				Placed:    false,
-			})
-			continue
-		}
-
-		// existingDeployments is validGatewayIDs-so-far: the provider doesn't exist yet, so the
-		// only clash to catch here is two gateways in this same request sharing an environment.
-		//
-		// Unlike malformed UUIDs / gateway-not-found above, a placement failure is a hard
-		// error, not a per-gateway skip: naming an invalid gateway is caller error, and
-		// nothing has been written yet (no provider, no deployment), so there is no partial
-		// state to leave behind by failing the whole request now.
-		if err := validateEgressPlacement(s.gatewayRepo, gateway, validGatewayIDs); err != nil {
-			slog.Error("LLMProviderService.CreateAndDeploy: gateway failed egress placement check", "ouID", ouID, "gatewayID", gatewayID, "error", err)
-			return nil, fmt.Errorf("%w: %w", httpx.ErrInvalidInput, err)
-		}
-
-		validGatewayIDs = append(validGatewayIDs, gatewayID)
-	}
-
-	// Return error if ALL gateway IDs are invalid
-	if len(gatewayIDs) > 0 && len(validGatewayIDs) == 0 {
-		slog.Error("LLMProviderService.CreateAndDeploy: all gateway UUIDs are invalid", "ouID", ouID, "totalRequested", len(gatewayIDs))
-		return nil, fmt.Errorf("all %d gateway IDs are invalid", len(gatewayIDs))
-	}
-
-	if err := s.prepareProvider(ouID, createdBy, provider); err != nil {
-		slog.Error("LLMProviderService.CreateAndDeploy: failed to create provider", "ouID", ouID, "error", err)
-		return nil, err
-	}
-
-	// The provider and its deployments commit together: if no gateway takes it, nothing is left behind. Gateways
-	// are deployed in id order, the order their event locks must be taken in.
-	slices.Sort(validGatewayIDs)
-	successfulDeployments := 0
-	created, err := s.insertProvider(ouID, provider, func(tx *gorm.DB) error {
-		for _, gatewayID := range validGatewayIDs {
-			placement := providerPlacement(provider, ouID, uuid.MustParse(gatewayID))
-			err := tx.Transaction(func(tx *gorm.DB) error {
-				_, err := deploymentService.core.Deploy(ctx, tx, placement)
-				return err
-			})
-			if err != nil {
-				logger.GetLogger(ctx).Error("LLMProviderService.CreateAndDeploy: failed to deploy to gateway", "ouID", ouID, "providerUUID", provider.UUID, "gatewayID", gatewayID, "error", err)
-				deploymentResults = append(deploymentResults, DeploymentResult{GatewayID: gatewayID, Success: false, Error: placementDeployFailed, Placed: false})
-				continue
-			}
-			successfulDeployments++
-			deploymentResults = append(deploymentResults, DeploymentResult{GatewayID: gatewayID, Success: true, Placed: true, Error: ""})
-		}
-		if len(validGatewayIDs) > 0 && successfulDeployments == 0 {
-			return &providerDeployFailure{message: fmt.Sprintf("all %d gateway deployments failed: %s",
-				len(validGatewayIDs), summarizeDeploymentFailures(deploymentResults))}
-		}
-		return nil
-	})
-	if err != nil {
-		slog.Error("LLMProviderService.CreateAndDeploy: failed to create provider", "ouID", ouID, "error", err)
-		return nil, err
-	}
-
-	slog.Info("LLMProviderService.CreateAndDeploy: completed", "ouID", ouID, "providerUUID", created.UUID, "successfulDeployments", successfulDeployments, "totalAttempted", len(validGatewayIDs))
-
-	return &CreateAndDeployResponse{
-		Provider:    created,
-		Deployments: deploymentResults,
-	}, nil
-}
-
 // GetProviderGatewayMapping is the gateways the provider is placed on, whatever their status: a client that edits
 // the list and sends it back to UpdateAndSync must not drop a gateway whose deploy is still DEPLOYING.
 func (s *LLMProviderService) GetProviderGatewayMapping(ctx context.Context, providerId uuid.UUID, ouID string, deploymentService *LLMProviderDeploymentService) ([]string, error) {
@@ -1523,7 +891,7 @@ func (s *LLMProviderService) GetProviderGatewayMapping(ctx context.Context, prov
 }
 
 // UpdateCatalogStatus updates the catalog visibility status of an LLM provider
-func (s *LLMProviderService) UpdateCatalogStatus(providerID, ouID string, inCatalog bool) (*gwmodels.LLMProvider, error) {
+func (s *LLMProviderService) UpdateCatalogStatus(ctx context.Context, providerID, ouID string, inCatalog bool) (*gwmodels.LLMProvider, error) {
 	slog.Info("LLMProviderService.UpdateCatalogStatus: starting", "providerID", providerID, "ouID", ouID, "inCatalog", inCatalog)
 
 	// Validate UUIDs
@@ -1556,7 +924,7 @@ func (s *LLMProviderService) UpdateCatalogStatus(providerID, ouID string, inCata
 	// Verify provider exists and belongs to org (within transaction)
 	// Note: We use the non-transactional repo here since GetByUUID doesn't support tx parameter
 	// This is acceptable as the critical update happens within the transaction
-	provider, err := s.resolveProvider(providerID, ouID)
+	provider, err := s.resolveProvider(ctx, providerID, ouID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			slog.Error("LLMProviderService.UpdateCatalogStatus: provider not found", "providerID", providerID, "ouID", ouID)
@@ -1609,7 +977,7 @@ func (s *LLMProviderService) ListConsumers(ctx context.Context, providerID, ouID
 		return nil, httpx.ErrInvalidInput
 	}
 
-	provider, err := s.resolveProvider(providerID, ouID)
+	provider, err := s.resolveProvider(ctx, providerID, ouID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, gwerr.ErrLLMProviderNotFound

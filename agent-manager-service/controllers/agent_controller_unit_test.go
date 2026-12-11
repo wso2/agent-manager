@@ -35,9 +35,9 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/orgctx"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
-	"github.com/wso2/agent-manager/agent-manager-service/spec"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
@@ -47,10 +47,10 @@ type stubAgentService struct {
 	services.AgentManagerService
 	get        func(ouID, proj, agent string) (*models.AgentResponse, error)
 	list       func(ouID, proj string, labels map[string]string, limit, offset int32) ([]*models.AgentResponse, int32, error)
-	create     func(ouID, proj string, req *spec.CreateAgentRequest) error
-	update     func(ouID, proj, agent string, req *spec.UpdateAgentBasicInfoRequest) (*models.AgentResponse, error)
+	create     func(ouID, proj string, req *apiv1.CreateAgentRequest) error
+	update     func(ouID, proj, agent string, req *apiv1.UpdateAgentBasicInfoRequest) (*models.AgentResponse, error)
 	del        func(ouID, proj, agent string) error
-	genName    func(ouID string, req spec.ResourceNameRequest) (string, error)
+	genName    func(ouID string, req apiv1.ResourceNameRequest) (string, error)
 	identity   func() ([]models.AgentIdentityEnvironmentView, error)
 	regenerate func(env string) (*models.AgentRegenerateSecretResponse, error)
 	revoke     func(env string) (models.AgentRevokeSecretResponse, error)
@@ -68,11 +68,11 @@ func (s *stubAgentService) ListAgents(_ context.Context, ouID, proj string, labe
 	return s.list(ouID, proj, labels, limit, offset)
 }
 
-func (s *stubAgentService) CreateAgent(_ context.Context, ouID, proj string, req *spec.CreateAgentRequest) error {
+func (s *stubAgentService) CreateAgent(_ context.Context, ouID, proj string, req *apiv1.CreateAgentRequest) error {
 	return s.create(ouID, proj, req)
 }
 
-func (s *stubAgentService) UpdateAgentBasicInfo(_ context.Context, ouID, proj, agent string, req *spec.UpdateAgentBasicInfoRequest) (*models.AgentResponse, error) {
+func (s *stubAgentService) UpdateAgentBasicInfo(_ context.Context, ouID, proj, agent string, req *apiv1.UpdateAgentBasicInfoRequest) (*models.AgentResponse, error) {
 	return s.update(ouID, proj, agent, req)
 }
 
@@ -80,7 +80,7 @@ func (s *stubAgentService) DeleteAgent(_ context.Context, ouID, proj, agent stri
 	return s.del(ouID, proj, agent)
 }
 
-func (s *stubAgentService) GenerateName(_ context.Context, ouID string, req spec.ResourceNameRequest) (string, error) {
+func (s *stubAgentService) GenerateName(_ context.Context, ouID string, req apiv1.ResourceNameRequest) (string, error) {
 	return s.genName(ouID, req)
 }
 
@@ -242,7 +242,7 @@ func TestAgentController_GetAgent(t *testing.T) {
 	}}
 	w := serveAgent(t, svc, nil, get, agentCall{method: http.MethodGet, url: "/x"})
 	require.Equal(t, http.StatusOK, w.Code)
-	var resp spec.AgentDocument
+	var resp apiv1.AgentDocument
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 	assert.Equal(t, "ai-control-plane.choreolabs.com/v1", resp.ApiVersion)
 	assert.Equal(t, "Agent", resp.Kind)
@@ -296,7 +296,7 @@ func TestAgentController_ListAgents(t *testing.T) {
 		}}
 		w := serveAgent(t, svc, nil, list, agentCall{method: http.MethodGet, url: "/x?label=team:a"})
 		require.Equal(t, http.StatusOK, w.Code)
-		var resp spec.AgentListResponse
+		var resp apiv1.AgentListResponse
 		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 		assert.Equal(t, int32(2), resp.Count)
 		assert.Equal(t, int32(7), resp.Pagination.GetTotal())
@@ -354,7 +354,7 @@ func TestAgentController_CreateAgent(t *testing.T) {
 	}
 
 	t.Run("accepted with the document echoed", func(t *testing.T) {
-		svc := &stubAgentService{create: func(ouID, proj string, req *spec.CreateAgentRequest) error {
+		svc := &stubAgentService{create: func(ouID, proj string, req *apiv1.CreateAgentRequest) error {
 			assert.Equal(t, callerOU, ouID)
 			assert.Equal(t, "proj", proj, "the project comes from metadata.project")
 			assert.Equal(t, "my-agent", req.Name)
@@ -364,7 +364,7 @@ func TestAgentController_CreateAgent(t *testing.T) {
 		}}
 		w := serveAgent(t, svc, nil, create, agentCall{method: http.MethodPost, url: "/x", body: valid, noProject: true})
 		require.Equal(t, http.StatusAccepted, w.Code)
-		var resp spec.AgentDocument
+		var resp apiv1.AgentDocument
 		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 		assert.Equal(t, "my-agent", resp.Metadata.Name)
 		assert.Equal(t, "proj", modkit.ProjectOf(resp.Metadata.Annotations))
@@ -375,7 +375,7 @@ func TestAgentController_CreateAgent(t *testing.T) {
 	})
 
 	t.Run("an existing agent is a conflict", func(t *testing.T) {
-		svc := &stubAgentService{create: func(string, string, *spec.CreateAgentRequest) error { return utils.ErrAgentAlreadyExists }}
+		svc := &stubAgentService{create: func(string, string, *apiv1.CreateAgentRequest) error { return utils.ErrAgentAlreadyExists }}
 		w := serveAgent(t, svc, nil, create, agentCall{method: http.MethodPost, url: "/x", body: valid, noProject: true})
 		assert.Equal(t, http.StatusConflict, w.Code)
 		assert.Equal(t, utils.ErrCodeAgentAlreadyExists, decodeError(t, w).Code)
@@ -392,10 +392,10 @@ func TestAgentController_UpdateAgentBasicInfo(t *testing.T) {
 	put := func(svc *stubAgentService, body string) *httptest.ResponseRecorder {
 		return serveAgent(t, svc, nil, update, agentCall{method: http.MethodPut, url: "/x", body: body})
 	}
-	newSvc := func(check func(req *spec.UpdateAgentBasicInfoRequest)) *stubAgentService {
+	newSvc := func(check func(req *apiv1.UpdateAgentBasicInfoRequest)) *stubAgentService {
 		return &stubAgentService{
 			get: func(string, string, string) (*models.AgentResponse, error) { return stored(), nil },
-			update: func(_, _, agent string, req *spec.UpdateAgentBasicInfoRequest) (*models.AgentResponse, error) {
+			update: func(_, _, agent string, req *apiv1.UpdateAgentBasicInfoRequest) (*models.AgentResponse, error) {
 				if check != nil {
 					check(req)
 				}
@@ -405,15 +405,15 @@ func TestAgentController_UpdateAgentBasicInfo(t *testing.T) {
 			},
 		}
 	}
-	never := func(*spec.UpdateAgentBasicInfoRequest) { t.Error("the service must not be called") }
+	never := func(*apiv1.UpdateAgentBasicInfoRequest) { t.Error("the service must not be called") }
 
 	for _, tc := range []struct{ name, body, msg string }{
 		{"malformed body", "nope", "Invalid request body"},
 		{"empty display name", agentDoc("agent", `{"displayName":""}`), "Agent display name cannot be empty"},
 		{"another agent's name", agentDoc("other", `{"displayName":"x"}`), "metadata.name does not match the agent in the path"},
 		{"another project", strings.Replace(agentDoc("agent", `{"displayName":"x"}`), `"annotations":{"ai-control-plane.choreolabs.com/project-id":"proj"}`, `"annotations":{"ai-control-plane.choreolabs.com/project-id":"p2"}`, 1), "the project annotation does not match the project of the agent"},
-		{"changed provisioning", agentDoc("agent", `{"displayName":"x","provisioning":{"type":"internal"}}`), "spec.provisioning cannot be changed"},
-		{"changed agent type", agentDoc("agent", `{"displayName":"x","agentType":{"type":"chat-api"}}`), "spec.agentType cannot be changed"},
+		{"changed provisioning", agentDoc("agent", `{"displayName":"x","provisioning":{"type":"internal"}}`), "apiv1.provisioning cannot be changed"},
+		{"changed agent type", agentDoc("agent", `{"displayName":"x","agentType":{"type":"chat-api"}}`), "apiv1.agentType cannot be changed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := put(newSvc(never), tc.body)
@@ -423,14 +423,14 @@ func TestAgentController_UpdateAgentBasicInfo(t *testing.T) {
 	}
 
 	t.Run("a read-edit-write round trip is accepted", func(t *testing.T) {
-		svc := newSvc(func(req *spec.UpdateAgentBasicInfoRequest) {
+		svc := newSvc(func(req *apiv1.UpdateAgentBasicInfoRequest) {
 			assert.Equal(t, "Renamed", req.DisplayName)
 			assert.Equal(t, "", req.Description, "a declared description is applied, empty included")
 			assert.Equal(t, map[string]string{}, req.GetLabels(), "declared empty labels clear them")
 		})
 		w := put(svc, agentDoc("agent", `{"displayName":"Renamed","description":"","provisioning":{"type":"external"},"agentType":{"type":"external-agent-api"},"labels":{}}`))
 		require.Equal(t, http.StatusOK, w.Code)
-		var resp spec.AgentDocument
+		var resp apiv1.AgentDocument
 		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 		assert.Equal(t, "Renamed", resp.Spec.DisplayName)
 	})
@@ -441,10 +441,9 @@ func TestAgentController_UpdateAgentBasicInfo(t *testing.T) {
 	})
 
 	t.Run("an omitted field keeps its stored value", func(t *testing.T) {
-		svc := newSvc(func(req *spec.UpdateAgentBasicInfoRequest) {
+		svc := newSvc(func(req *apiv1.UpdateAgentBasicInfoRequest) {
 			assert.Equal(t, "kept", req.Description)
 			assert.Nil(t, req.Labels, "absent labels are left alone")
-			assert.Nil(t, req.Extensions, "absent extensions are left alone")
 		})
 		assert.Equal(t, http.StatusOK, put(svc, agentDoc("agent", `{"displayName":"Renamed"}`)).Code)
 	})
@@ -456,7 +455,7 @@ func TestAgentController_UpdateAgentBasicInfo(t *testing.T) {
 
 	t.Run("an immutable-field error from the service keeps its code", func(t *testing.T) {
 		svc := newSvc(nil)
-		svc.update = func(string, string, string, *spec.UpdateAgentBasicInfoRequest) (*models.AgentResponse, error) {
+		svc.update = func(string, string, string, *apiv1.UpdateAgentBasicInfoRequest) (*models.AgentResponse, error) {
 			return nil, utils.ErrImmutableFieldChange
 		}
 		w := put(svc, agentDoc("agent", `{"displayName":"x"}`))
@@ -499,17 +498,17 @@ func TestAgentController_GenerateName(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 	assert.Equal(t, "Invalid resource name payload", decodeError(t, w).Message)
 
-	svc := &stubAgentService{genName: func(ouID string, req spec.ResourceNameRequest) (string, error) {
+	svc := &stubAgentService{genName: func(ouID string, req apiv1.ResourceNameRequest) (string, error) {
 		assert.Equal(t, callerOU, ouID)
 		return "my-agent-x1y2", nil
 	}}
 	w = serveAgent(t, svc, nil, gen, agentCall{method: http.MethodPost, url: "/x", body: `{"displayName":"My Agent","resourceType":"agent","projectName":"proj"}`})
 	require.Equal(t, http.StatusOK, w.Code)
-	var resp spec.ResourceNameResponse
+	var resp apiv1.ResourceNameResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	assert.Equal(t, spec.ResourceNameResponse{Name: "my-agent-x1y2", DisplayName: "My Agent", ResourceType: "agent"}, resp)
+	assert.Equal(t, apiv1.ResourceNameResponse{Name: "my-agent-x1y2", DisplayName: "My Agent", ResourceType: "agent"}, resp)
 
-	svc.genName = func(string, spec.ResourceNameRequest) (string, error) { return "", utils.ErrProjectNotFound }
+	svc.genName = func(string, apiv1.ResourceNameRequest) (string, error) { return "", utils.ErrProjectNotFound }
 	w = serveAgent(t, svc, nil, gen, agentCall{method: http.MethodPost, url: "/x", body: `{"displayName":"My Agent","resourceType":"agent"}`})
 	assert.Equal(t, http.StatusNotFound, w.Code)
 }

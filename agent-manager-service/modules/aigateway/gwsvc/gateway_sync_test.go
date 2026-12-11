@@ -47,7 +47,7 @@ func newSyncFixture(t *testing.T) *syncFixture {
 	t.Helper()
 	f := &syncFixture{ouID: dbtest.Org(t, db.GetDB()), repo: gwrepo.NewDeploymentRepo(db.GetDB())}
 	f.gateway = f.seedGateway(t, f.ouID)
-	f.svc = NewGatewayInternalAPIService(nil, nil, f.repo, gwrepo.NewArtifactRepo(db.GetDB(), gwtest.NewSecrets()), nil, nil, nil,
+	f.svc = NewGatewayInternalAPIService(nil, nil, nil, f.repo, gwrepo.NewArtifactRepo(db.GetDB(), gwtest.NewSecrets()), nil, nil, nil,
 		gatewayKinds())
 	return f
 }

@@ -27,67 +27,28 @@ import (
 type LLMProviderHandler struct {
 	providerSvc   *gwsvc.LLMProviderService
 	deploymentSvc *gwsvc.LLMProviderDeploymentService
-	gatewaySvc    *gwsvc.PlatformGatewayService
 }
 
-func NewLLMProviderHandler(
-	providerSvc *gwsvc.LLMProviderService,
-	deploymentSvc *gwsvc.LLMProviderDeploymentService,
-	gatewaySvc *gwsvc.PlatformGatewayService,
-) *LLMProviderHandler {
-	return &LLMProviderHandler{providerSvc: providerSvc, deploymentSvc: deploymentSvc, gatewaySvc: gatewaySvc}
+func NewLLMProviderHandler(providerSvc *gwsvc.LLMProviderService, deploymentSvc *gwsvc.LLMProviderDeploymentService) *LLMProviderHandler {
+	return &LLMProviderHandler{providerSvc: providerSvc, deploymentSvc: deploymentSvc}
 }
 
 // AddLLMProviderToCatalog puts the provider back in the catalog, the console's
 // catalog toggle, resolving the handle or UUID to the UUID the toggle keys on.
 // A provider already in the catalog is returned as it is.
-func (h *LLMProviderHandler) AddLLMProviderToCatalog(_ context.Context, ouID string, providerID string) (*gwmodels.LLMProvider, error) {
-	provider, err := h.providerSvc.Get(providerID, ouID)
+func (h *LLMProviderHandler) AddLLMProviderToCatalog(ctx context.Context, ouID string, providerID string) (*gwmodels.LLMProvider, error) {
+	provider, err := h.providerSvc.Get(ctx, providerID, ouID)
 	if err != nil {
 		return nil, err
 	}
 	if provider.InCatalog {
 		return provider, nil
 	}
-	return h.providerSvc.UpdateCatalogStatus(provider.UUID.String(), ouID, true)
-}
-
-// GatewayEnvironmentIDs returns the UUIDs of the environments each gateway
-// serves, in one query for all of them.
-func (h *LLMProviderHandler) GatewayEnvironmentIDs(_ context.Context, gatewayIDs []string) (map[string][]string, error) {
-	mappings, err := h.gatewaySvc.GetGatewayEnvironmentMappingsBulk(gatewayIDs)
-	if err != nil {
-		return nil, err
-	}
-	out := make(map[string][]string, len(mappings))
-	for gatewayID, gatewayMappings := range mappings {
-		for _, m := range gatewayMappings {
-			out[gatewayID] = append(out[gatewayID], m.EnvironmentUUID.String())
-		}
-	}
-	return out, nil
-}
-
-func (h *LLMProviderHandler) ListLLMProviders(_ context.Context, ouID string, limit int, offset int) ([]*gwmodels.LLMProvider, int, error) {
-	return h.providerSvc.List(ouID, limit, offset)
+	return h.providerSvc.UpdateCatalogStatus(ctx, provider.UUID.String(), ouID, true)
 }
 
 func (h *LLMProviderHandler) ListLLMGuardrails(ctx context.Context, ouID string, providerID string) (*gwmodels.LLMPolicyAvailabilityResponse, error) {
 	return h.providerSvc.ListAvailableLLMPolicies(ctx, ouID, providerID)
-}
-
-// GetLLMProvider returns the provider and its gateway deployments, the two
-// reads the console's provider page makes.
-func (h *LLMProviderHandler) GetLLMProvider(_ context.Context, ouID string, providerID string) (*gwmodels.LLMProvider, []*gwmodels.Deployment, error) {
-	provider, err := h.providerSvc.Get(providerID, ouID)
-	if err != nil {
-		return nil, nil, err
-	}
-	deployments, err := h.deploymentSvc.GetLLMProviderDeployments(providerID, ouID, nil, nil)
-	if err != nil {
-		return nil, nil, err
-	}
-	return provider, deployments, nil
 }
 
 // UpdateLLMProviderGuardrails sets the provider's guardrails to change(its
@@ -104,7 +65,7 @@ func (h *LLMProviderHandler) UpdateLLMProviderGuardrails(
 	ctx context.Context, ouID string, providerID string,
 	change func([]gwmodels.LLMPolicy) ([]gwmodels.LLMPolicy, error),
 ) (*gwmodels.LLMProvider, []gwmodels.GatewayDeploymentResult, error) {
-	provider, err := h.providerSvc.Get(providerID, ouID)
+	provider, err := h.providerSvc.Get(ctx, providerID, ouID)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -34,6 +34,15 @@ type LLMProvider struct {
 		DisplayName string `json:"displayName"`
 		Template    string `json:"template"`
 	} `json:"spec"`
+	// GatewayConfig is set when create placed the provider on gateways, in a second call.
+	GatewayConfig *GatewayConfig `json:"gatewayConfig,omitempty"`
+}
+
+// GatewayConfig is the subset of a provider's gateway config we assert on: the data of
+// `amctl llm-provider deploy --json`.
+type GatewayConfig struct {
+	Context  string   `json:"context"`
+	Gateways []string `json:"gateways"`
 }
 
 // LLMProviderList is the data shape of `amctl llm-provider list --json`.
@@ -48,8 +57,8 @@ type DeleteResult struct {
 }
 
 // CreateLLMProvider runs `amctl llm-provider create` with no upstream or API key,
-// so the CLI defers to the template, and deploys the provider to the given
-// gateways (names or UUIDs). With no gateways the provider is config-only.
+// so the CLI defers to the template. With gateways (names) it deploys the provider
+// to them in a second call; without, the provider is in the core only.
 func CreateLLMProvider(g Gomega, h *amctl.Harness, org, id, displayName, template string, gateways ...string) LLMProvider {
 	args := []string{
 		"llm-provider", "create", id,
@@ -62,6 +71,19 @@ func CreateLLMProvider(g Gomega, h *amctl.Harness, org, id, displayName, templat
 		args = append(args, "--gateways", gw)
 	}
 	return amctl.DecodeData[LLMProvider](g, h.Run(args...))
+}
+
+// DeployLLMProvider runs `amctl llm-provider deploy`: the provider's placement becomes
+// gateways, and with none it is undeployed from every gateway.
+func DeployLLMProvider(g Gomega, h *amctl.Harness, id string, gateways ...string) GatewayConfig {
+	args := []string{"llm-provider", "deploy", id, "--json"}
+	if len(gateways) == 0 {
+		args = append(args, "--none")
+	}
+	for _, gw := range gateways {
+		args = append(args, "--gateways", gw)
+	}
+	return amctl.DecodeData[GatewayConfig](g, h.Run(args...))
 }
 
 // ListLLMProviders runs `amctl llm-provider list` and returns the provider list.

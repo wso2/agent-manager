@@ -43,9 +43,8 @@ const (
 	FileEnv = "AMP_CONFIG"
 	// DefaultFile is the configuration file read when nothing names one.
 	DefaultFile = "amp.yaml"
-	// ModulesEnv overrides the file's modules list: comma-separated module
-	// names, each optionally followed by "=off" to keep it installed but
-	// disabled ("gateway,widgets=off"), or "none" for an empty list.
+	// ModulesEnv overrides the file's modules list: comma-separated names of
+	// the modules that are on ("ai-gateway,observability"), or "none".
 	ModulesEnv = "AMP_MODULES"
 )
 
@@ -92,8 +91,8 @@ const FileSuffix = "_FILE"
 
 // Lookup returns a setting, first found of: the environment variable key
 // (even ""), the file the environment's key_FILE names, the configuration
-// file's key, the file the configuration file's key_file names, an older name
-// of the setting, and for a generated secret its file in SecretsDir.
+// file's key, the file the configuration file's key_file names, and for a
+// generated secret its file in SecretsDir.
 func Lookup(key string) (string, bool) {
 	v, ok, failed := lookup(key)
 	if _, generated := GeneratedSecrets[key]; generated && v == "" && !failed {
@@ -150,9 +149,6 @@ func lookup(key string) (value string, found, failed bool) {
 			return s, ok, !ok
 		}
 	}
-	if old, ok := aliases[key]; ok {
-		return lookup(old)
-	}
 	return "", false, false
 }
 
@@ -185,23 +181,16 @@ func Value(key string) string {
 	return v
 }
 
-// ModuleSpec is one entry of the declarative modules list.
-type ModuleSpec struct {
-	Name string
-	// Enabled is false for a module that should be installed but disabled.
-	Enabled bool
-}
-
-// Modules is the declarative modules list, reconciled at boot. Declared is
-// false when neither the file nor ModulesEnv has a list; then nothing is
-// reconciled. An empty declared list (`modules: []`, AMP_MODULES=none)
-// disables every module that is not built in.
+// Modules is the modules list: the names of the modules that are on. Declared
+// is false when neither the file nor ModulesEnv has a list; then the
+// distribution's defaults apply. An empty declared list (`modules: []`,
+// AMP_MODULES=none) turns every module off.
 type Modules struct {
 	Declared bool
-	List     []ModuleSpec
+	Names    []string
 }
 
-// GetModules returns the declarative modules list, ModulesEnv first.
+// GetModules returns the modules list, ModulesEnv first.
 func GetModules() (Modules, error) {
 	if v := strings.TrimSpace(os.Getenv(ModulesEnv)); v != "" {
 		return parseModulesEnv(v)
@@ -223,42 +212,23 @@ func parseModulesEnv(v string) (Modules, error) {
 		if part == "" {
 			continue
 		}
-		name, state, hasState := strings.Cut(part, "=")
-		spec := ModuleSpec{Name: strings.TrimSpace(name), Enabled: true}
-		if hasState {
-			on, err := parseOnOff(strings.TrimSpace(state))
-			if err != nil {
-				return Modules{}, fmt.Errorf("%s: module %q: %w", ModulesEnv, spec.Name, err)
-			}
-			spec.Enabled = on
-		}
-		m.List = append(m.List, spec)
+		m.Names = append(m.Names, part)
 	}
 	// Only separators ("," or " , ") declare nothing; "none" is the empty list.
-	m.Declared = len(m.List) > 0
-	return m, checkModules(m.List, ModulesEnv)
+	m.Declared = len(m.Names) > 0
+	return m, checkModules(m.Names, ModulesEnv)
 }
 
-func parseOnOff(s string) (bool, error) {
-	switch strings.ToLower(s) {
-	case "on", "true", "enabled":
-		return true, nil
-	case "off", "false", "disabled":
-		return false, nil
-	}
-	return false, fmt.Errorf("state %q is not on or off", s)
-}
-
-func checkModules(list []ModuleSpec, source string) error {
+func checkModules(names []string, source string) error {
 	seen := map[string]bool{}
-	for _, s := range list {
-		if !moduleNamePattern.MatchString(s.Name) {
-			return fmt.Errorf("%s: %q is not a module name", source, s.Name)
+	for _, n := range names {
+		if !moduleNamePattern.MatchString(n) {
+			return fmt.Errorf("%s: %q is not a module name", source, n)
 		}
-		if seen[s.Name] {
-			return fmt.Errorf("%s: module %q is listed twice", source, s.Name)
+		if seen[n] {
+			return fmt.Errorf("%s: module %q is listed twice", source, n)
 		}
-		seen[s.Name] = true
+		seen[n] = true
 	}
 	return nil
 }
@@ -410,8 +380,8 @@ func parseConfigFile(data []byte) (map[string]string, Modules, error) {
 }
 
 // parseModulesNode reads the modules list. An entry is a module name, or a
-// mapping with name, enabled (default true) and config (the module's own
-// settings, flattened under MODULE_<NAME>_). A key with no value (every entry
+// mapping with name and config (the module's own settings, flattened under
+// MODULE_<NAME>_). A key with no value (every entry
 // commented out) declares nothing; `modules: []` declares an empty list.
 func parseModulesNode(value any, vars map[string]string) (Modules, error) {
 	if value == nil {
@@ -419,7 +389,7 @@ func parseModulesNode(value any, vars map[string]string) (Modules, error) {
 	}
 	list, ok := value.([]any)
 	if !ok {
-		return Modules{}, errors.New("modules: want a list of module names or {name, enabled, config} entries")
+		return Modules{}, errors.New("modules: want a list of module names or {name, config} entries")
 	}
 	m := Modules{Declared: true}
 	blank := 0
@@ -432,13 +402,13 @@ func parseModulesNode(value any, vars map[string]string) (Modules, error) {
 				blank++
 				continue
 			}
-			m.List = append(m.List, ModuleSpec{Name: e, Enabled: true})
+			m.Names = append(m.Names, e)
 		case map[string]any:
-			spec, err := parseModuleEntry(i, e, vars)
+			name, err := parseModuleEntry(i, e, vars)
 			if err != nil {
 				return Modules{}, err
 			}
-			m.List = append(m.List, spec)
+			m.Names = append(m.Names, name)
 		default:
 			return Modules{}, fmt.Errorf("modules[%d]: want a module name or a mapping", i)
 		}
@@ -446,39 +416,33 @@ func parseModulesNode(value any, vars map[string]string) (Modules, error) {
 	if len(list) > 0 && blank == len(list) {
 		return Modules{}, nil
 	}
-	return m, checkModules(m.List, "modules")
+	return m, checkModules(m.Names, "modules")
 }
 
-func parseModuleEntry(i int, e map[string]any, vars map[string]string) (ModuleSpec, error) {
-	spec := ModuleSpec{Enabled: true}
+func parseModuleEntry(i int, e map[string]any, vars map[string]string) (string, error) {
+	var name string
 	for k, v := range e {
 		switch k {
 		case "name":
 			s, ok := v.(string)
 			if !ok {
-				return spec, fmt.Errorf("modules[%d].name: want a string", i)
+				return "", fmt.Errorf("modules[%d].name: want a string", i)
 			}
-			spec.Name = s
-		case "enabled":
-			b, ok := v.(bool)
-			if !ok {
-				return spec, fmt.Errorf("modules[%d].enabled: want true or false", i)
-			}
-			spec.Enabled = b
+			name = s
 		case "config":
 		default:
-			return spec, fmt.Errorf("modules[%d]: unknown key %q (want name, enabled, config)", i, k)
+			return "", fmt.Errorf("modules[%d]: unknown key %q (want name, config)", i, k)
 		}
 	}
 	if c, ok := e["config"]; ok && c != nil {
 		if _, isMap := c.(map[string]any); !isMap {
-			return spec, fmt.Errorf("modules[%d].config: want a mapping", i)
+			return "", fmt.Errorf("modules[%d].config: want a mapping", i)
 		}
-		if err := flatten("module_"+spec.Name, c, vars); err != nil {
-			return spec, err
+		if err := flatten("module_"+name, c, vars); err != nil {
+			return "", err
 		}
 	}
-	return spec, nil
+	return name, nil
 }
 
 func flatten(prefix string, value any, vars map[string]string) error {

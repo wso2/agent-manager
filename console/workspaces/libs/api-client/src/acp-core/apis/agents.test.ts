@@ -183,7 +183,7 @@ describe("listOrgAgents", () => {
 describe("createAgent / updateAgent", () => {
   it("sends a copy of the body, never the caller's object", async () => {
     http.httpPOST.mockResolvedValue(json({}));
-    const body = { metadata: { name: "a" }, spec: { extensions: { nested: true } } };
+    const body = { metadata: { name: "a" }, spec: { labels: { team: "a" } } };
     await createAgent({} as never, body as never);
     const sent = http.httpPOST.mock.calls[0][1];
     expect(sent).toEqual(body);
@@ -264,7 +264,6 @@ describe("document conversions", () => {
       provisioning: { type: "external" },
       agentType: { type: "external-agent-api", subType: "a2a-agent" },
       labels: { team: "care" },
-      extensions: { "ai-gateway": { modelConfig: [] } },
     },
     status: { state: "Active", createdBy: "user-1" },
   };
@@ -293,7 +292,6 @@ describe("document conversions", () => {
       provisioning: { type: "external" },
       agentType: { type: "external-agent-api", subType: "a2a-agent" },
       labels: { team: "care" },
-      extensions: { "ai-gateway": { modelConfig: [] } },
     };
     const created = agentDocumentFromCreateRequest("apps", body);
     expect(created.metadata).toEqual({ name: "support", annotations: { "ai-control-plane.choreolabs.com/project-id": "apps" } });

@@ -52,6 +52,8 @@ func MainMCPScopes() []string {
 		AgentSuspend,
 		AgentUpdate,
 		EnvironmentRead,
+		LLMProviderRead,
+		MCPServerRead,
 	}
 	scopes := make([]string, 0, len(permissions))
 	for _, permission := range permissions {
@@ -96,6 +98,24 @@ const (
 	AgentBuild       Permission = "agent:build"
 	AgentSuspend     Permission = "agent:suspend"
 	AgentTokenManage Permission = "agent:token_manage"
+)
+
+// LLM provider template permissions
+const (
+	LLMProviderTemplateCreate Permission = "llm_provider_template:create"
+	LLMProviderTemplateRead   Permission = "llm_provider_template:read"
+	LLMProviderTemplateUpdate Permission = "llm_provider_template:update"
+	LLMProviderTemplateDelete Permission = "llm_provider_template:delete"
+
+	LLMProviderCreate Permission = "llm_provider:create"
+	LLMProviderRead   Permission = "llm_provider:read"
+	LLMProviderUpdate Permission = "llm_provider:update"
+	LLMProviderDelete Permission = "llm_provider:delete"
+
+	MCPServerCreate Permission = "mcp_server:create"
+	MCPServerRead   Permission = "mcp_server:read"
+	MCPServerUpdate Permission = "mcp_server:update"
+	MCPServerDelete Permission = "mcp_server:delete"
 )
 
 // Events permissions — event destinations, org subscriptions and the org's

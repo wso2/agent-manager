@@ -17,19 +17,14 @@
 package gwsvc
 
 import (
-	"context"
 	"testing"
 
-	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
-	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo/gwrepomocks"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
@@ -56,34 +51,6 @@ func TestMCPProxyBindableFromProject(t *testing.T) {
 		err := mcpProxyBindableFromProject(projectScopedProxy("p-2", "p2"), "p-1")
 		require.ErrorIs(t, err, gwerr.ErrMCPProxyNotFound)
 	})
-}
-
-func TestValidateMCPProxiesInCatalog_ProjectScope(t *testing.T) {
-	s := &agentConfigurationService{
-		mcpProxyRepo: &gwrepomocks.MCPProxyRepositoryMock{
-			GetByHandleFunc: func(_ context.Context, handle, _ string) (*gwmodels.MCPProxy, error) {
-				switch handle {
-				case "weather":
-					return projectScopedProxy("p-1", "p1"), nil
-				case "other":
-					return projectScopedProxy("p-2", "p2"), nil
-				case "org":
-					return &gwmodels.MCPProxy{Artifact: &gwmodels.Artifact{InCatalog: true}}, nil
-				}
-				return nil, gorm.ErrRecordNotFound
-			},
-		},
-		ocClient: &gwtest.Core{
-			GetProjectFunc: func(_ context.Context, _, name string) (*modkit.Project, error) {
-				return &modkit.Project{Name: name, ID: "p-1"}, nil
-			},
-		},
-	}
-	ctx := context.Background()
-
-	require.NoError(t, s.ValidateMCPProxiesInCatalog(ctx, "org1", "p1", []string{"weather", "org"}))
-	require.ErrorIs(t, s.ValidateMCPProxiesInCatalog(ctx, "org1", "p1", []string{"other"}), gwerr.ErrMCPProxyNotFound)
-	require.ErrorIs(t, s.ValidateMCPProxiesInCatalog(ctx, "org1", "p1", []string{"missing"}), gwerr.ErrMCPProxyNotFound)
 }
 
 // agentMCPURL is the URL an agent bound to proxy gets injected, built the way every

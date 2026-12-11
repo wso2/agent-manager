@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestSubscribableWidensWithTheScope(t *testing.T) {
@@ -90,9 +91,8 @@ func TestReaches(t *testing.T) {
 }
 
 func TestWants(t *testing.T) {
-	const configured = "testmod.agent.configured"
-	SetModuleTypes([]Type{{configured, ScopeAgent, "Test", "A module's agent event."}})
-	t.Cleanup(func() { SetModuleTypes(nil) })
+	// A module's agent event, from the spec.
+	const configured = "ai-gateway.agent.api_key_created"
 
 	assert.True(t, Wants(ScopeAgent, []string{configured}, configured))
 	assert.False(t, Wants(ScopeAgent, []string{"agent.updated"}, configured))
@@ -107,9 +107,7 @@ func TestWants(t *testing.T) {
 }
 
 func TestLookupModuleAndNarrowerThan(t *testing.T) {
-	SetModuleTypes([]Type{{Name: "testmod.thing_done", Scope: ScopeAgent}})
-	t.Cleanup(func() { SetModuleTypes(nil) })
-	if _, ok := LookupModule("testmod.thing_done"); !ok {
+	if _, ok := LookupModule("ai-gateway.gateway.created"); !ok {
 		t.Error("a module type is found")
 	}
 	if _, ok := LookupModule("agent.created"); ok {
@@ -118,4 +116,42 @@ func TestLookupModuleAndNarrowerThan(t *testing.T) {
 	if !ScopeAgent.NarrowerThan(ScopeOrg) || !ScopeProject.NarrowerThan(ScopeOrg) || ScopeOrg.NarrowerThan(ScopeAgent) || ScopeAgent.NarrowerThan(ScopeAgent) {
 		t.Error("scopes narrow from org to project to agent")
 	}
+}
+
+// The catalog is the spec's x-amp-event and x-amp-events declarations: the
+// core's and every module's types, whether the module is on or off.
+func TestCatalogComesFromTheSpec(t *testing.T) {
+	created, ok := Lookup("agent.created")
+	require.True(t, ok)
+	assert.Equal(t, ScopeProject, created.Scope)
+	assert.Empty(t, created.Module)
+
+	gw, ok := Lookup("ai-gateway.gateway.created")
+	require.True(t, ok, "a module's type is listed whether the module is on or off")
+	assert.Equal(t, ScopeOrg, gw.Scope)
+	assert.Equal(t, "ai-gateway", gw.Module)
+	_, ok = Lookup("ai-gateway.llm_provider.deployed")
+	assert.True(t, ok, "a type no operation raises (x-amp-events)")
+
+	name, omit, ok := RouteEventType("POST /gateways")
+	assert.True(t, ok)
+	assert.Equal(t, "ai-gateway.gateway.created", name)
+	assert.True(t, omit, "data: none")
+	name, _, ok = RouteEventType("PUT /identities/groups/{groupID}")
+	assert.True(t, ok, "path parameter names may differ from the spec's")
+	assert.Equal(t, "group.updated", name)
+}
+
+// A module's types say whether the module is on, so the console can mark
+// them; subscribing to them is allowed either way.
+func TestModuleTypesAreMarkedAvailable(t *testing.T) {
+	SetAvailable(func(m string) bool { return m != "ai-gateway" })
+	t.Cleanup(func() { SetAvailable(nil) })
+	byName := map[string]Type{}
+	for _, ty := range Types("") {
+		byName[ty.Name] = ty
+	}
+	assert.False(t, byName["ai-gateway.gateway.created"].Available)
+	assert.True(t, byName["agent.created"].Available, "the core's are always available")
+	assert.True(t, CanSubscribe(ScopeOrg, "ai-gateway.gateway.created"), "an off module's type can be subscribed to")
 }

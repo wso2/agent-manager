@@ -17,8 +17,8 @@
  */
 
 // AI Observability UI module. Lists the module's page plugins; the console registers
-// modules, and the server turns a whole module or a single page on or
-// off (GET /api/v1/ui-manifest).
+// modules and runs a module's pages while its server module is on
+// (GET /api/v1/config lists the modules that are on).
 //
 // Import only each page package's `/plugin` entry: the package root pulls in
 // its page components and would put them in the shell's main chunk.
@@ -31,6 +31,7 @@ import { tracesPlugin } from "@agent-management-platform/traces/plugin";
 export const aiObservabilityModule: UIModuleManifest = {
   id: "ai-observability",
   name: "AI Observability",
+  serverModule: "observability",
   description: "Traces of your agents.",
   apiVersion: PLUGIN_API_VERSION,
   installation: {
@@ -49,11 +50,8 @@ export const aiObservabilityModule: UIModuleManifest = {
         ].join("\n"),
       },
       {
-        title: "Install the observability module",
-        command: [
-          "docker compose up -d --wait amp-api",
-          "docker compose exec amp-api amp module install observability",
-        ].join("\n"),
+        title: "Turn the observability module on",
+        command: "AMP_MODULES=ai-gateway,observability docker compose up -d --wait amp-api",
       },
       {
         title: "Apply the store's setup SQL",

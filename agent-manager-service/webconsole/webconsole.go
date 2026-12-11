@@ -45,7 +45,7 @@ func Embedded() bool { return dist() != nil }
 
 // reserved paths belong to the API; the console never answers them, so a
 // typo in an API path is a 404 rather than the console's index page.
-var reserved = []string{"/api/", "/m/", "/auth/", "/mcp", "/.well-known/", "/healthz"}
+var reserved = []string{"/api/", "/auth/", "/mcp", "/.well-known/", "/healthz"}
 
 // Handler serves the console: files from the build, config.js rendered from
 // the configuration, and index.html for every other path (client-side routes).
@@ -172,8 +172,10 @@ func defaultValues(r *http.Request) map[string]string {
 }
 
 // Scopes is the scope list the console asks for when it signs in: the OIDC
-// basics and the scope of every permission the core and its active modules
-// declare, so a module's pages work without a console setting naming them.
+// basics and the scope of every permission the core and its compiled-in
+// modules declare, on or off (rbac.Current() registers them all), so a
+// module's pages work without a console setting naming them and a token
+// keeps its scopes when a module is turned back on.
 func Scopes() string {
 	perms := rbac.Current().Permissions()
 	scopes := make([]string, 0, len(perms)+3)

@@ -1,0 +1,18 @@
+# ThunderID's built-in admin account (THUNDER_ADMIN_*), updated in place at
+# the fixed id ThunderID's own 01- bootstrap document creates it with, so it
+# stays in ThunderID's Administrators group. type stays "Person", that
+# document's user type. email is required by the type's schema, so an update
+# carries it like a create would.
+#
+# No credentials: the 01- document, in the same import, already sets the
+# password from ADMIN_PASSWORD, and ThunderID refuses a second credential
+# write to the same user (USR-1028).
+resource_type: user
+id: "01900000-0000-7000-8000-000000000030"
+type: Person
+ouHandle: default
+attributes:
+  username: @THUNDER_ADMIN_USERNAME@
+  email: @THUNDER_ADMIN_EMAIL@
+  given_name: @THUNDER_ADMIN_GIVEN_NAME@
+  family_name: @THUNDER_ADMIN_FAMILY_NAME@

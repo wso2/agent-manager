@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
@@ -81,7 +82,7 @@ func (s *AIApplicationService) EnsureAndBind(
 		return nil, false, fmt.Errorf("failed to create AI application: %w", err)
 	}
 
-	// ON CONFLICT DO NOTHING fired — re-fetch the existing record.
+	// The row already existed — re-fetch it.
 	if !created {
 		existing, err := s.appRepo.GetByAgentEnv(ctx, ouID, projectName, agentID, envName)
 		if err != nil {
@@ -135,24 +136,23 @@ func (s *AIApplicationService) Delete(ctx context.Context, ouID, projectName, ag
 	return nil
 }
 
-// DeleteAllByAgent removes all AIApplication records for the given org+project+agent and
-// broadcasts deletion to all gateways so they revoke the applications immediately without
-// waiting for a reconnect-triggered bulk-sync.
-func (s *AIApplicationService) DeleteAllByAgent(ctx context.Context, ouID, projectName, agentID string) error {
-	apps, err := s.appRepo.ListByAgent(ctx, ouID, projectName, agentID)
+// DeleteAllByAgent removes all AIApplication records of the agent and broadcasts deletion to all gateways so they
+// revoke the applications immediately without waiting for a reconnect-triggered bulk-sync.
+func (s *AIApplicationService) DeleteAllByAgent(ctx context.Context, ouID string, agentID uuid.UUID) error {
+	apps, err := s.appRepo.ListByAgent(ctx, ouID, agentID)
 	if err != nil {
-		return fmt.Errorf("failed to list AI applications for agent %q in org %q: %w", agentID, ouID, err)
+		return fmt.Errorf("failed to list AI applications for agent %s in org %q: %w", agentID, ouID, err)
 	}
 
-	if err := s.appRepo.DeleteByAgent(ctx, ouID, projectName, agentID); err != nil {
-		return fmt.Errorf("failed to delete AI applications for agent %q in org %q: %w", agentID, ouID, err)
+	if err := s.appRepo.DeleteByAgent(ctx, ouID, agentID); err != nil {
+		return fmt.Errorf("failed to delete AI applications for agent %s in org %q: %w", agentID, ouID, err)
 	}
 
 	for i := range apps {
 		s.broadcastDeletionToAllGateways(ctx, ouID, &apps[i])
 	}
 
-	s.logger.Info("Deleted all AI applications for agent", "agentID", agentID, "projectName", projectName, "ouID", ouID, "count", len(apps))
+	s.logger.Info("Deleted all AI applications for agent", "agentID", agentID, "ouID", ouID, "count", len(apps))
 	return nil
 }
 

@@ -25,7 +25,6 @@ export const LLM_PROVIDER_NAME_MAX_LENGTH = 120;
 export const LLM_PROVIDER_DESCRIPTION_MAX_LENGTH = 512;
 
 
-const VERSION_PATTERN = /^v\d+\.\d+$/;
 const DURATION_PATTERN = /^\d+(\.\d+)?(ms|s|m|h)$/;
 
 export const addLLMProviderSchema = z.object({
@@ -39,11 +38,6 @@ export const addLLMProviderSchema = z.object({
     .min(1, "Display name is required")
     .min(2, "Display name must be at least 2 characters")
     .max(LLM_PROVIDER_NAME_MAX_LENGTH, `Display name must be at most ${LLM_PROVIDER_NAME_MAX_LENGTH} characters`),
-  version: z
-    .string()
-    .trim()
-    .min(1, "Version is required")
-    .regex(VERSION_PATTERN, "Version must match v<major>.<minor> (e.g., v1.0)"),
   description: z
     .string()
     .trim()

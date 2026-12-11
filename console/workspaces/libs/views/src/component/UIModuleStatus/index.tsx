@@ -22,7 +22,7 @@ import type { UIModuleInstallPhase } from "@agent-management-platform/types";
 /**
  * Install phase of each UI module, by module id, and of each of its pages, by
  * "<module>/<page plugin>", as the shell's module host sees it. A module or page
- * turned off by the deployment (the server UI manifest leaves it out) reports
+ * turned off by the deployment (its server module is not on) reports
  * "not-installed". Lets a page in one module adapt to whether another is
  * present without importing the shell.
  */

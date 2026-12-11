@@ -52,11 +52,17 @@ const resyncInterval = 30 * time.Second
 // errNoFolder is a key file whose folder does not exist.
 var errNoFolder = errors.New("folder does not exist")
 
+// DefaultOrg answers the core's default organization, the registered gateway's.
+type DefaultOrg interface {
+	DefaultOrgID(ctx context.Context) string
+}
+
 // Service makes, lists and cancels gateway keys, and writes the key files.
 type Service struct {
 	db       *gorm.DB
 	keysFile string
 	bundled  gwconfig.DefaultGateway
+	core     DefaultOrg
 	log      *slog.Logger
 	now      func() time.Time
 
@@ -69,9 +75,9 @@ type Service struct {
 }
 
 // NewService returns the gateway key service of the module's settings.
-func NewService(db *gorm.DB, settings gwconfig.Settings, log *slog.Logger) *Service {
+func NewService(db *gorm.DB, settings gwconfig.Settings, core DefaultOrg, log *slog.Logger) *Service {
 	return &Service{
-		db: db, keysFile: settings.SpanKeysFile, bundled: settings.DefaultGateway, log: log,
+		db: db, keysFile: settings.SpanKeysFile, bundled: settings.DefaultGateway, core: core, log: log,
 		now: time.Now, warned: map[string]bool{},
 	}
 }
@@ -206,7 +212,7 @@ func (s *Service) EnsureBundled(ctx context.Context) error {
 		return nil
 	}
 	var gw gwmodels.Gateway
-	err := s.db.WithContext(ctx).Where("name = ? AND org_id = ?", s.bundled.Name, s.bundled.OrgOUID).First(&gw).Error
+	err := s.db.WithContext(ctx).Where("name = ? AND org_id = ?", s.bundled.Name, s.core.DefaultOrgID(ctx)).First(&gw).Error
 	if err != nil {
 		return fmt.Errorf("look up the registered gateway: %w", err)
 	}

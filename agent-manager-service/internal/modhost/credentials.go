@@ -24,6 +24,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 
@@ -31,6 +32,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
+	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
 )
@@ -75,8 +77,8 @@ func (h *Host) serviceWorkload(module, name string) (modkit.WorkloadSpec, error)
 	return modkit.WorkloadSpec{}, fmt.Errorf("modkit: module %s declares no workload %q", module, name)
 }
 
-// IssueCredential mints a credential for a service workload of an active
-// module on behalf of an operator (`amp module credential`). The secret is
+// IssueCredential mints a credential for a service workload of a module
+// that is on, on behalf of an operator (`amp module credential`). The secret is
 // returned only here.
 func (h *Host) IssueCredential(ctx context.Context, module, workload, subject string) (modkit.Credential, error) {
 	if _, ok := h.mods[module]; !ok {
@@ -85,13 +87,22 @@ func (h *Host) IssueCredential(ctx context.Context, module, workload, subject st
 	if _, err := h.serviceWorkload(module, workload); err != nil {
 		return modkit.Credential{}, &ResolveError{Msg: strings.TrimPrefix(err.Error(), "modkit: ")}
 	}
-	h.mu.RLock()
-	st := stateOf(module, h.states)
-	h.mu.RUnlock()
-	if st != StateActive {
-		return modkit.Credential{}, &ResolveError{Msg: fmt.Sprintf("%s is %s, not active", module, st), Hint: "install or enable it first"}
+	if !h.On(module) {
+		return modkit.Credential{}, moduleOffError(module)
 	}
 	return h.issueCredential(ctx, module, modkit.CredentialRequest{Workload: workload, Subject: subject})
+}
+
+// moduleOffError names what turned the module off: AMP_MODULES when it is
+// set (it overrides amp.yaml's list, as under Compose), else amp.yaml.
+func moduleOffError(module string) *ResolveError {
+	if v := strings.TrimSpace(os.Getenv(config.ModulesEnv)); v != "" {
+		return &ResolveError{
+			Msg:  fmt.Sprintf("module %q is off (%s=%s)", module, config.ModulesEnv, v),
+			Hint: "add it to " + config.ModulesEnv + " and restart",
+		}
+	}
+	return &ResolveError{Msg: fmt.Sprintf("module %q is off in amp.yaml", module), Hint: "list it under modules: and restart"}
 }
 
 func (h *Host) issueCredential(ctx context.Context, module string, req modkit.CredentialRequest) (modkit.Credential, error) {
@@ -179,8 +190,8 @@ func (h *Host) revokeCredential(ctx context.Context, module, id string) error {
 }
 
 // RevokeAllCredentials revokes every credential of a module and forgets its
-// workload instances. Purging a module's data calls it, so a reinstalled
-// module starts with no workload that can still sign in.
+// workload instances, so none of its workloads can sign in until it is given
+// a new credential.
 func (h *Host) RevokeAllCredentials(ctx context.Context, module string) (int, error) {
 	var ids []string
 	err := h.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {

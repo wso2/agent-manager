@@ -52,8 +52,6 @@ type CreateAgentInput struct {
 	ProvisioningType string
 	Labels           map[string]string
 	CreatedBy        string
-	// Extensions are the request's blocks for module hooks, by module name.
-	Extensions map[string]json.RawMessage
 }
 
 // PlatformRepository stores organizations, projects, the per-org default
@@ -75,9 +73,8 @@ type PlatformRepository interface {
 	CreateAgent(ctx context.Context, ouID, projectName string, in CreateAgentInput) (*models.AgentResponse, error)
 	GetAgent(ctx context.Context, ouID, projectName, agentName string) (*models.AgentResponse, error)
 	// UpdateAgentBasicInfo replaces display name and description; labels, when
-	// non-nil, replace the agent's label set. ext holds the request's blocks
-	// for module hooks.
-	UpdateAgentBasicInfo(ctx context.Context, ouID, projectName, agentName, displayName, description string, labels *map[string]string, ext map[string]json.RawMessage) error
+	// non-nil, replace the agent's label set.
+	UpdateAgentBasicInfo(ctx context.Context, ouID, projectName, agentName, displayName, description string, labels *map[string]string) error
 	// CheckDeleteAgent asks the active modules whether the agent may be
 	// deleted; call it before tearing anything down.
 	CheckDeleteAgent(ctx context.Context, ouID, projectName, agentName string) error
@@ -261,7 +258,7 @@ func (r *platformRepo) DeleteProject(ctx context.Context, ouID, projectName stri
 		}
 		// Modules clean up their rows of the project, or refuse the delete
 		// while they still hold some, as a foreign key would.
-		if err := op.Run(ctx, tx, modkit.Finalize, req, nil); err != nil {
+		if err := op.Run(ctx, tx, modkit.Finalize, req); err != nil {
 			return err
 		}
 		// Event settings scoped to the project go with it.
@@ -362,16 +359,7 @@ func (r *platformRepo) CreateAgent(ctx context.Context, ouID, projectName string
 		a.Labels = append(a.Labels, models.AgentLabel{AgentID: a.ID, OrgID: org.ID, LabelKey: k, LabelValue: optional(in.Labels[k])})
 	}
 	op := coreext.Begin(ctx, modkit.ResourceAgent)
-	if err := op.Check(in.Extensions); err != nil {
-		return nil, err
-	}
-	req := modkit.HookRequest{Resource: modkit.ResourceAgent, Action: modkit.ActionCreate, OrgID: org.ID.String()}
 	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		submitted := agentObject(p.Name, &a)
-		delete(submitted, "id")
-		if err := op.Run(ctx, tx, modkit.Validate, withObject(req, "", submitted), in.Extensions); err != nil {
-			return err
-		}
 		inserted, err := dbx.InsertIfAbsent(tx, &a, "Labels")
 		if err != nil {
 			return err
@@ -384,11 +372,7 @@ func (r *platformRepo) CreateAgent(ctx context.Context, ouID, projectName string
 				return err
 			}
 		}
-		stored := agentObject(p.Name, &a)
-		if err := op.Run(ctx, tx, modkit.Apply, withObject(req, a.ID.String(), stored), in.Extensions); err != nil {
-			return err
-		}
-		return emit(ctx, op, tx, modkit.EventAgentCreated, org.ID.String(), a.Name, stored)
+		return emit(ctx, op, tx, modkit.EventAgentCreated, org.ID.String(), a.Name, agentObject(p.Name, &a))
 	})
 	if err != nil {
 		return nil, err
@@ -404,33 +388,13 @@ func (r *platformRepo) GetAgent(ctx context.Context, ouID, projectName, agentNam
 	return agentResponse(p.Name, a), nil
 }
 
-func (r *platformRepo) UpdateAgentBasicInfo(ctx context.Context, ouID, projectName, agentName, displayName, description string, labels *map[string]string, extensions map[string]json.RawMessage) error {
-	_, p, a, err := r.agent(ctx, ouID, projectName, agentName)
+func (r *platformRepo) UpdateAgentBasicInfo(ctx context.Context, ouID, projectName, agentName, displayName, description string, labels *map[string]string) error {
+	_, _, a, err := r.agent(ctx, ouID, projectName, agentName)
 	if err != nil {
 		return err
 	}
-	op := coreext.Begin(ctx, modkit.ResourceAgent)
-	if err := op.Check(extensions); err != nil {
-		return err
-	}
-	req := modkit.HookRequest{Resource: modkit.ResourceAgent, Action: modkit.ActionUpdate, OrgID: a.OrgID.String()}
-	updated := *a
-	updated.DisplayName, updated.Description = displayName, optional(description)
-	if labels != nil {
-		updated.Labels = nil
-		for k, v := range *labels {
-			updated.Labels = append(updated.Labels, models.AgentLabel{LabelKey: k, LabelValue: optional(v)})
-		}
-	}
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		object := agentObject(p.Name, &updated)
-		if err := op.Run(ctx, tx, modkit.Validate, withObject(req, a.ID.String(), object), extensions); err != nil {
-			return err
-		}
-		if err := writeAgentBasicInfo(tx, a, displayName, description, labels); err != nil {
-			return err
-		}
-		return op.Run(ctx, tx, modkit.Apply, withObject(req, a.ID.String(), object), extensions)
+		return writeAgentBasicInfo(tx, a, displayName, description, labels)
 	})
 }
 
@@ -467,7 +431,7 @@ func (r *platformRepo) CheckDeleteAgent(ctx context.Context, ouID, projectName, 
 		return err
 	}
 	req := modkit.HookRequest{Action: modkit.ActionDelete, OrgID: a.OrgID.String(), ID: a.ID.String(), Object: agentObject(p.Name, a)}
-	return coreext.Begin(ctx, modkit.ResourceAgent).Run(ctx, nil, modkit.Validate, req, nil)
+	return coreext.Begin(ctx, modkit.ResourceAgent).Run(ctx, nil, modkit.Validate, req)
 }
 
 // DeleteAgent deletes an agent. Modules clean up in their finalize hooks,
@@ -481,7 +445,7 @@ func (r *platformRepo) DeleteAgent(ctx context.Context, ouID, projectName, agent
 	stored := agentObject(p.Name, a)
 	req := modkit.HookRequest{Action: modkit.ActionDelete, OrgID: a.OrgID.String(), ID: a.ID.String(), Object: stored}
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		_ = op.Run(ctx, tx, modkit.Finalize, req, nil)
+		_ = op.Run(ctx, tx, modkit.Finalize, req)
 		if err := tx.Delete(&models.Agent{}, "id = ?", a.ID).Error; err != nil {
 			return err
 		}
@@ -500,11 +464,6 @@ func agentObject(projectName string, a *models.Agent) map[string]any {
 		"name": a.Name, "displayName": a.DisplayName, "description": deref(a.Description),
 		"provisioning": a.ProvisioningType, "labels": labels,
 	}
-}
-
-func withObject(req modkit.HookRequest, id string, object map[string]any) modkit.HookRequest {
-	req.ID, req.Object = id, object
-	return req
 }
 
 // emit records a core event for module subscribers inside tx.

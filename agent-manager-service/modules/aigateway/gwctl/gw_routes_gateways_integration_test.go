@@ -27,8 +27,8 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 )
 
 // gwDoc is a Gateway document registering a self-hosted gateway named name.
@@ -44,9 +44,9 @@ func gwDoc(name string, spec map[string]any) map[string]any {
 }
 
 // gwRegister registers a self-hosted gateway through the API and returns its document.
-func gwRegister(t *testing.T, a *routeAPI, name string) gwspec.GatewayDocument {
+func gwRegister(t *testing.T, a *routeAPI, name string) apiv1.GatewayDocument {
 	t.Helper()
-	return expectInto[gwspec.GatewayDocument](t, a.do(http.MethodPost, "/gateways", gwDoc(name, nil)), http.StatusCreated)
+	return expectInto[apiv1.GatewayDocument](t, a.do(http.MethodPost, "/gateways", gwDoc(name, nil)), http.StatusCreated)
 }
 
 // gwRegisterUID registers a self-hosted gateway and returns its UUID.
@@ -69,26 +69,26 @@ func TestGWRoutesGatewayLifecycle(t *testing.T) {
 	a := newRouteAPI(t)
 	name := unique("gw")
 
-	created := expectInto[gwspec.GatewayDocument](t, a.do(http.MethodPost, "/gateways", gwDoc(name, map[string]any{
+	created := expectInto[apiv1.GatewayDocument](t, a.do(http.MethodPost, "/gateways", gwDoc(name, map[string]any{
 		"description": "edge", "isCritical": true, "properties": map[string]any{"site": "berlin"},
 	})), http.StatusCreated)
 	require.Equal(t, "Gateway", created.Kind)
 	require.Equal(t, name, created.Metadata.Name)
 	require.NotEmpty(t, created.Metadata.GetUid())
-	require.Equal(t, gwspec.GATEWAYHOSTING_SELF_HOSTED, created.Spec.GetHosting())
-	require.Equal(t, gwspec.GATEWAYTYPE_EGRESS, created.Spec.GetType())
+	require.Equal(t, apiv1.GATEWAYHOSTING_SELF_HOSTED, created.Spec.GetHosting())
+	require.Equal(t, apiv1.GATEWAYTYPE_EGRESS, created.Spec.GetType())
 	require.Equal(t, "https://"+name+".example.com", created.Spec.GetEndpoint())
 	require.True(t, created.Spec.GetIsCritical())
 	require.Equal(t, "edge", created.Spec.GetDescription())
 	require.Equal(t, map[string]any{"site": "berlin"}, created.Spec.Properties)
 	require.Nil(t, created.Spec.RuntimeUrl)
-	require.Equal(t, gwspec.GATEWAYSTATUS_INACTIVE, created.Status.GetState(), "a new gateway has not connected")
+	require.Equal(t, apiv1.GATEWAYSTATUS_INACTIVE, created.Status.GetState(), "a new gateway has not connected")
 	uid := created.Metadata.GetUid()
 	require.Equal(t, []string{a.defaultEnv().String()}, gwMappedTo(t, a, uid), "it serves the default environment")
 
 	// Read back by id and by name.
 	for _, id := range []string{uid, name} {
-		got := expectInto[gwspec.GatewayDocument](t, a.do(http.MethodGet, "/gateways/"+id, nil), http.StatusOK)
+		got := expectInto[apiv1.GatewayDocument](t, a.do(http.MethodGet, "/gateways/"+id, nil), http.StatusOK)
 		require.Equal(t, uid, got.Metadata.GetUid())
 	}
 
@@ -96,14 +96,14 @@ func TestGWRoutesGatewayLifecycle(t *testing.T) {
 	created.Spec.DisplayName = "Renamed"
 	created.Spec.Description = nil
 	created.Spec.Properties = nil
-	created.Spec.IsCritical = gwspec.PtrBool(false)
-	upd := expectInto[gwspec.GatewayDocument](t, a.do(http.MethodPut, "/gateways/"+name, created), http.StatusOK)
+	created.Spec.IsCritical = apiv1.PtrBool(false)
+	upd := expectInto[apiv1.GatewayDocument](t, a.do(http.MethodPut, "/gateways/"+name, created), http.StatusOK)
 	require.Equal(t, "Renamed", upd.Spec.DisplayName)
 	require.False(t, upd.Spec.GetIsCritical())
 	require.Nil(t, upd.Spec.Description, "an absent description is cleared")
 	require.Empty(t, upd.Spec.Properties, "absent properties are cleared")
 
-	got := expectInto[gwspec.GatewayDocument](t, a.do(http.MethodGet, "/gateways/"+uid, nil), http.StatusOK)
+	got := expectInto[apiv1.GatewayDocument](t, a.do(http.MethodGet, "/gateways/"+uid, nil), http.StatusOK)
 	require.Equal(t, "Renamed", got.Spec.DisplayName)
 
 	// Delete, then the gateway is gone.
@@ -153,7 +153,7 @@ func TestGWRoutesRegisterGatewayRejections(t *testing.T) {
 		})
 	}
 
-	list := expectInto[gwspec.GatewayListResponse](t, a.do(http.MethodGet, "/gateways", nil), http.StatusOK)
+	list := expectInto[apiv1.GatewayListResponse](t, a.do(http.MethodGet, "/gateways", nil), http.StatusOK)
 	require.EqualValues(t, 1, list.GetCount(), "nothing refused was stored")
 }
 
@@ -186,9 +186,9 @@ func TestGWRoutesUpdateGatewayRejections(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
 	require.Equal(t, "A managed gateway is read-only", errorMessage(t, rec))
 
-	got := expectInto[gwspec.GatewayDocument](t, a.do(http.MethodGet, "/gateways/"+managed.UUID.String(), nil), http.StatusOK)
+	got := expectInto[apiv1.GatewayDocument](t, a.do(http.MethodGet, "/gateways/"+managed.UUID.String(), nil), http.StatusOK)
 	require.Equal(t, "Test gateway", got.Spec.DisplayName, "the managed gateway is untouched")
-	require.Equal(t, gwspec.GATEWAYHOSTING_MANAGED, got.Spec.GetHosting())
+	require.Equal(t, apiv1.GATEWAYHOSTING_MANAGED, got.Spec.GetHosting())
 }
 
 // TestGWRoutesGatewayNotFound pins the 404s of the single-gateway routes.
@@ -273,7 +273,7 @@ func TestGWRoutesGatewayScopes(t *testing.T) {
 	}
 
 	// The gateway is untouched by the refused writes.
-	got := expectInto[gwspec.GatewayDocument](t, a.do(http.MethodGet, "/gateways/"+gw, nil), http.StatusOK)
+	got := expectInto[apiv1.GatewayDocument](t, a.do(http.MethodGet, "/gateways/"+gw, nil), http.StatusOK)
 	require.Equal(t, "Gateway "+name, got.Spec.DisplayName)
 }
 
@@ -288,7 +288,7 @@ func TestGWRoutesListGatewaysFiltersAndPages(t *testing.T) {
 
 	ids := func(q string) []string {
 		t.Helper()
-		list := expectInto[gwspec.GatewayListResponse](t, a.do(http.MethodGet, "/gateways"+q, nil), http.StatusOK)
+		list := expectInto[apiv1.GatewayListResponse](t, a.do(http.MethodGet, "/gateways"+q, nil), http.StatusOK)
 		out := make([]string, 0, len(list.List))
 		for _, g := range list.List {
 			out = append(out, g.Metadata.GetUid())
@@ -308,7 +308,7 @@ func TestGWRoutesListGatewaysFiltersAndPages(t *testing.T) {
 	rec := a.do(http.MethodGet, "/gateways?hosting=cloud", nil)
 	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 
-	page := expectInto[gwspec.GatewayListResponse](t, a.do(http.MethodGet, "/gateways?limit=2&offset=1", nil), http.StatusOK)
+	page := expectInto[apiv1.GatewayListResponse](t, a.do(http.MethodGet, "/gateways?limit=2&offset=1", nil), http.StatusOK)
 	require.EqualValues(t, 3, page.Pagination.GetTotal())
 	require.EqualValues(t, 2, page.Pagination.GetLimit())
 	require.EqualValues(t, 1, page.Pagination.GetOffset())
@@ -316,10 +316,10 @@ func TestGWRoutesListGatewaysFiltersAndPages(t *testing.T) {
 	require.Len(t, page.List, 2)
 
 	// Negative values fall back to the defaults; an oversized page is capped.
-	page = expectInto[gwspec.GatewayListResponse](t, a.do(http.MethodGet, "/gateways?limit=-1&offset=-5", nil), http.StatusOK)
+	page = expectInto[apiv1.GatewayListResponse](t, a.do(http.MethodGet, "/gateways?limit=-1&offset=-5", nil), http.StatusOK)
 	require.EqualValues(t, 100, page.Pagination.GetLimit())
 	require.EqualValues(t, 0, page.Pagination.GetOffset())
-	page = expectInto[gwspec.GatewayListResponse](t, a.do(http.MethodGet, "/gateways?limit=5000", nil), http.StatusOK)
+	page = expectInto[apiv1.GatewayListResponse](t, a.do(http.MethodGet, "/gateways?limit=5000", nil), http.StatusOK)
 	require.EqualValues(t, 1000, page.Pagination.GetLimit())
 }
 
@@ -368,12 +368,12 @@ func TestGWRoutesGatewayTokens(t *testing.T) {
 	gw := gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleEgress).UUID.String()
 	base := "/gateways/" + gw + "/tokens"
 
-	first := expectInto[gwspec.GatewayTokenResponse](t, a.do(http.MethodPost, base, nil), http.StatusCreated)
+	first := expectInto[apiv1.GatewayTokenResponse](t, a.do(http.MethodPost, base, nil), http.StatusCreated)
 	require.Equal(t, gw, first.GatewayId)
 	require.NotEmpty(t, first.Token)
 	require.NotEmpty(t, first.TokenId)
 
-	second := expectInto[gwspec.GatewayTokenResponse](t,
+	second := expectInto[apiv1.GatewayTokenResponse](t,
 		a.do(http.MethodPost, base, map[string]any{"orgId": a.org}), http.StatusCreated)
 	require.NotEqual(t, first.Token, second.Token)
 
@@ -388,7 +388,7 @@ func TestGWRoutesGatewayTokens(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 	require.Equal(t, "Invalid request body", errorMessage(t, rec))
 
-	list := expectInto[gwspec.GatewayTokenListResponse](t, a.do(http.MethodGet, base, nil), http.StatusOK)
+	list := expectInto[apiv1.GatewayTokenListResponse](t, a.do(http.MethodGet, base, nil), http.StatusOK)
 	require.EqualValues(t, 2, list.Count)
 	for _, tok := range list.List {
 		require.Equal(t, "active", tok.Status)
@@ -410,7 +410,7 @@ func TestGWRoutesGatewayTokens(t *testing.T) {
 	require.Equal(t, "Token not found", errorMessage(t, rec))
 
 	// Only active tokens are listed.
-	list = expectInto[gwspec.GatewayTokenListResponse](t, a.do(http.MethodGet, base, nil), http.StatusOK)
+	list = expectInto[apiv1.GatewayTokenListResponse](t, a.do(http.MethodGet, base, nil), http.StatusOK)
 	require.EqualValues(t, 1, list.Count)
 	require.Equal(t, second.TokenId, list.List[0].Id)
 

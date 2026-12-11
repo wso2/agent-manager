@@ -22,6 +22,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -41,6 +42,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/coreext"
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/db/dbtest"
+	"github.com/wso2/agent-manager/agent-manager-service/internal/migrate"
 	"github.com/wso2/agent-manager/agent-manager-service/internal/modhost"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
@@ -52,7 +54,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/wiring"
 )
 
-const plansPath = "/m/ai-hub/subscription-plans"
+const plansPath = "/api/v1/subscription-plans"
 
 type plansWorld struct {
 	moduleWorld
@@ -60,7 +62,9 @@ type plansWorld struct {
 	other       http.Handler // another organization, with every plan permission
 	otherOrg    string
 	otherHandle string
-	gateways    *planGateways // what the stand-in gateway module was sent, once installed
+	gateways    *planGateways // what the stand-in gateway module was sent, once it is on
+	// restart stops this world's host and boots a new one with the modules in on.
+	restart func(on ...string) plansWorld
 }
 
 // planGateways records the plans and subscriptions the gateway handler would send to the organization's
@@ -71,13 +75,24 @@ type planGateways struct {
 	subs []subplanv1.SubscriptionChange
 	// offers is how many MCP proxies offer each plan handle, as the stand-in gateway reports it.
 	offers map[string]int
+	// offersFail makes the stand-in gateway's count fail, as on a database error.
+	offersFail bool
 }
 
 // offering is the stand-in gateway's count of the MCP proxies offering a plan (subplanv1.OfferCounter).
 func (g *planGateways) offering(_ context.Context, _, handle string) (int, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if g.offersFail {
+		return 0, errors.New("gateway database unavailable")
+	}
 	return g.offers[handle], nil
+}
+
+func (g *planGateways) failOffers(fail bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.offersFail = fail
 }
 
 func (g *planGateways) setOffers(handle string, n int) {
@@ -90,17 +105,13 @@ func (g *planGateways) setOffers(handle string, n int) {
 }
 
 // subscriptionChanged records a published subscription change, then hands it to the gateway's own handler.
-func (g *planGateways) subscriptionChanged(plans func() (subplanv1.Source, bool)) modkit.EventHandler {
+func (g *planGateways) subscriptionChanged(plans func() (subplanv1.Source, bool)) func(context.Context, modkit.Event, subplanv1.SubscriptionChange) error {
 	send := gwsvc.SubscriptionChangeHandler(plans, standInDeployments{}, g, g)
-	return func(ctx context.Context, e modkit.Event) error {
-		var ch subplanv1.SubscriptionChange
-		if err := json.Unmarshal(e.Data, &ch); err != nil {
-			return err
-		}
+	return func(ctx context.Context, e modkit.Event, ch subplanv1.SubscriptionChange) error {
 		g.mu.Lock()
 		g.subs = append(g.subs, ch)
 		g.mu.Unlock()
-		return send(ctx, e)
+		return send(ctx, e, ch)
 	}
 }
 
@@ -178,33 +189,27 @@ const (
 
 func (m planGatewayModule) Manifest() modkit.Manifest {
 	return modkit.Manifest{
-		Name: planGatewayModuleName, Version: "0.1.0", CoreAPI: modkit.CoreAPIVersion,
-		Provides: []string{planGatewayReady},
-		Optional: []string{subplanv1.ID},
+		Name: planGatewayModuleName, CoreAPI: modkit.CoreAPIVersion,
+		Subscribes: []string{subplanv1.SubscriptionChanged.Name()},
 	}
 }
-func (planGatewayModule) Migrations() fs.FS { return nil }
-func (planGatewayModule) UI() fs.FS         { return nil }
-func (m planGatewayModule) Activate(_ context.Context, rt modkit.Runtime) error {
+func (planGatewayModule) Migrations() fs.FS        { return nil }
+func (planGatewayModule) DeleteHooks(modkit.Hooks) {}
+func (m planGatewayModule) Start(_ context.Context, rt modkit.Runtime) error {
 	rt.Provide(planGatewayReady, true)
-	plans := func() (subplanv1.Source, bool) { return modkit.Lookup[subplanv1.Source](rt, subplanv1.ID) }
-	// As the AI Gateway does: subscribe to the event the plans module names, while it is active.
-	if source, ok := plans(); ok {
-		rt.Subscribe(source.SubscriptionChangeEvent(), m.gateways.subscriptionChanged(plans))
-		source.CountOffersWith(m.gateways.offering)
-	}
+	plans := func() (subplanv1.Source, bool) { return modkit.Lookup(rt, subplanv1.ID) }
+	// As the AI Gateway does: count the MCP proxies that offer a plan, and take each subscription change.
+	modkit.Provide(rt, subplanv1.Offers, subplanv1.OfferCounter(m.gateways.offering))
+	modkit.On(rt, subplanv1.SubscriptionChanged, m.gateways.subscriptionChanged(plans))
 	return nil
 }
 
 func newPlansWorld(t *testing.T) plansWorld {
 	t.Helper()
-	ctx, cancel := context.WithCancel(context.Background())
-	database := db.DB(context.Background())
+	database := db.GetDB() // not db.DB: its operation timeout would run out before a later restart
 	gateways := &planGateways{}
 	mods := []modkit.Module{aihub.Module(), planGatewayModule{gateways: gateways}}
-	host := modhost.NewWith(database, config.GetConfig().Database.Driver, slog.New(slog.DiscardHandler), mods)
-	host.PollInterval = 50 * time.Millisecond
-	_, err := modhost.NewWith(dbtest.AdminDB(t), config.GetConfig().Database.Driver, slog.New(slog.DiscardHandler), mods).Migrate(ctx)
+	err := migrate.ApplyAll(context.Background(), dbtest.AdminDB(t), config.GetConfig().Database.Driver, mods)
 	require.NoError(t, err)
 
 	params := func(auth jwtassertion.Middleware) *wiring.AppParams {
@@ -229,27 +234,43 @@ func newPlansWorld(t *testing.T) plansWorld {
 	limited := params(moduleAuth(org, handle))
 	other := params(moduleAuth(otherOrg, otherHandle, fullScopes...))
 
-	stop, err := app.StartModules(ctx, host, database, full)
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		stop()
-		cancel()
-		coreext.Set(nil)
-		rbac.SetCurrent(rbac.NewRegistry())
-	})
-	handler := func(p *wiring.AppParams) http.Handler { return api.MakeHTTPHandlerWithModules(p, nil, nil, host) }
-	// The module is not installed: tests install it (installPlans).
-	return plansWorld{
-		moduleWorld: moduleWorld{
-			host: host, full: handler(full), limited: handler(limited), org: org, handle: handle,
-			internal: api.MakeInternalHTTPHandlerWithModules(full, host),
-		},
-		reader:      handler(reader),
-		other:       handler(other),
-		otherOrg:    otherOrg,
-		otherHandle: otherHandle,
-		gateways:    gateways,
+	var stopCurrent func()
+	var start func(on ...string) plansWorld
+	start = func(on ...string) plansWorld {
+		if stopCurrent != nil {
+			stopCurrent()
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		host := modhost.NewWith(database, config.GetConfig().Database.Driver, slog.New(slog.DiscardHandler), mods)
+		stop, err := app.StartModules(ctx, host, on, database, full)
+		require.NoError(t, err)
+		stopCurrent = func() {
+			stop()
+			cancel()
+			coreext.Set(nil)
+			rbac.SetCurrent(rbac.NewRegistry())
+		}
+		handler := func(p *wiring.AppParams) http.Handler { return api.MakeHTTPHandlerWithModules(p, nil, nil, host) }
+		return plansWorld{
+			moduleWorld: moduleWorld{
+				host: host, full: handler(full), limited: handler(limited), org: org, handle: handle,
+				internal: api.MakeInternalHTTPHandlerWithModules(full, host),
+			},
+			reader:      handler(reader),
+			other:       handler(other),
+			otherOrg:    otherOrg,
+			otherHandle: otherHandle,
+			gateways:    gateways,
+			restart:     start,
+		}
 	}
+	t.Cleanup(func() {
+		if stopCurrent != nil {
+			stopCurrent()
+		}
+	})
+	// Every module starts off: tests turn ai-hub on (installPlans).
+	return start()
 }
 
 // planDoc is a plan document to send: metadata.name is the handle, spec the rest.
@@ -366,8 +387,8 @@ func TestSubscriptionPlansModule(t *testing.T) {
 	require.Equal(t, http.StatusAccepted, code, string(body))
 
 	t.Run("installable: not served until it is installed", func(t *testing.T) {
-		deactivatePlans(ctx, t, w)
-		installPlans(ctx, t, w)
+		w = deactivatePlans(t, w)
+		w = installPlans(t, w)
 	})
 
 	t.Run("needs the plan permissions", func(t *testing.T) {
@@ -667,7 +688,7 @@ var webhookSecret string
 // the suite's deliveries with it.
 func usePortalSecret(t *testing.T, w plansWorld) {
 	t.Helper()
-	code, body := w.call(t, w.full, http.MethodPost, "/m/ai-hub/webhook-secrets",
+	code, body := w.call(t, w.full, http.MethodPost, "/api/v1/webhook-secrets",
 		map[string]any{"id": "portal-" + uuid.NewString()[:8], "name": "Developer portal"})
 	require.Equal(t, http.StatusCreated, code, string(body))
 	var created struct {
@@ -710,12 +731,12 @@ func TestSubscriptionPlanWebhook(t *testing.T) {
 	require.Equal(t, http.StatusAccepted, code, body)
 	now := time.Now()
 	gone := map[string]any{"handle": "never-copied", "display_name": "Never copied"}
-	deactivatePlans(context.Background(), t, w)
+	w = deactivatePlans(t, w)
 	code, refused := send(t, w.internal, delivery(t, w.org, "subscription_plan.created", gone, now, now))
 	// A module's webhooks, like its other internal routes, answer module_inactive while it is not active.
 	require.Equal(t, http.StatusUnauthorized, code, "a module that isn't active answers no delivery: "+refused)
 	assert.Contains(t, refused, "module_inactive")
-	installPlans(context.Background(), t, w)
+	w = installPlans(t, w)
 	usePortalSecret(t, w)
 	mcpPlan := map[string]any{
 		"handle": "mcp-gold", "display_name": "MCP Gold", "description": "From the MCP hub",
@@ -856,38 +877,30 @@ func TestSubscriptionPlanWebhook(t *testing.T) {
 	})
 
 	t.Run("disabled: neither the API nor the webhook answers", func(t *testing.T) {
-		require.NoError(t, w.host.Disable(context.Background(), aihub.Name))
-		eventually(t, "the module routes to go", func() bool {
-			code, _ := w.call(t, w.full, http.MethodGet, plansPath, nil)
-			return code == http.StatusNotFound
-		})
+		w = deactivatePlans(t, w)
 		code, body := send(t, w.internal, delivery(t, w.org, "subscription_plan.created", gone, time.Now(), time.Now()))
 		assert.Equal(t, http.StatusUnauthorized, code, body)
 		assert.Contains(t, body, "module_inactive")
 	})
 }
 
-// deactivatePlans starts a test from a module that is not active, whatever an earlier test (they share a
-// database) left: it disables the module if it is active, and checks its routes are gone.
-func deactivatePlans(ctx context.Context, t *testing.T, w plansWorld) {
+// deactivatePlans restarts the world with every module off and checks the plans routes answer 501.
+func deactivatePlans(t *testing.T, w plansWorld) plansWorld {
 	t.Helper()
-	_ = w.host.Disable(ctx, aihub.Name) // fails only when the module is not active
-	eventually(t, "the module routes to go", func() bool {
-		code, _ := w.call(t, w.full, http.MethodGet, plansPath, nil)
-		return code == http.StatusNotFound
-	})
+	w = w.restart()
+	code, _ := w.call(t, w.full, http.MethodGet, plansPath, nil)
+	require.Equal(t, http.StatusNotImplemented, code)
+	return w
 }
 
-// installPlans installs the ai-hub module, as the distribution's modules list does at boot, and waits
-// for its routes.
-func installPlans(ctx context.Context, t *testing.T, w plansWorld) {
+// installPlans restarts the world with the ai-hub module on, and the modules in also, as the modules list
+// does at boot, and checks its routes.
+func installPlans(t *testing.T, w plansWorld, also ...string) plansWorld {
 	t.Helper()
-	_, err := w.host.Install(ctx, aihub.Name, false)
-	require.NoError(t, err)
-	eventually(t, "the module routes", func() bool {
-		code, _ := w.call(t, w.full, http.MethodGet, plansPath, nil)
-		return code == http.StatusOK
-	})
+	w = w.restart(append([]string{aihub.Name}, also...)...)
+	code, _ := w.call(t, w.full, http.MethodGet, plansPath, nil)
+	require.Equal(t, http.StatusOK, code)
+	return w
 }
 
 func TestSubscriptionPlanGatewaySync(t *testing.T) {
@@ -896,11 +909,8 @@ func TestSubscriptionPlanGatewaySync(t *testing.T) {
 	code, body := w.call(t, w.full, http.MethodPost, "/api/v1/projects",
 		projectDocument("gwsync", "Gateway sync", nil))
 	require.Equal(t, http.StatusAccepted, code, string(body))
-	deactivatePlans(ctx, t, w)
-	installPlans(ctx, t, w)
+	w = installPlans(t, w, planGatewayModuleName)
 	usePortalSecret(t, w)
-	_, err := w.host.Install(ctx, planGatewayModuleName, false)
-	require.NoError(t, err)
 	eventually(t, "the stand-in gateway", func() bool { _, ok := coreext.Capability(planGatewayReady); return ok })
 
 	sent := func(t *testing.T, handle string, action subplanv1.Action) sentPlan {
@@ -968,7 +978,7 @@ func TestSubscriptionPlanGatewaySync(t *testing.T) {
 	})
 
 	t.Run("gateways that connect pull only the plans subscribed to", func(t *testing.T) {
-		source, ok := coreext.Lookup[subplanv1.Source](subplanv1.ID)
+		source, ok := coreext.Lookup[subplanv1.Source](subplanv1.ID.ID())
 		require.True(t, ok)
 		plans, err := source.ListPlans(ctx, w.org)
 		require.NoError(t, err)
@@ -992,7 +1002,7 @@ func TestSubscriptionPlanGatewaySync(t *testing.T) {
 	})
 
 	t.Run("without the gateway, plan changes still succeed", func(t *testing.T) {
-		require.NoError(t, w.host.Disable(ctx, planGatewayModuleName))
+		w = installPlans(t, w)
 		eventually(t, "the stand-in gateway to go", func() bool { _, ok := coreext.Capability(planGatewayReady); return !ok })
 		lone := "lone-" + uuid.NewString()[:8]
 		code, body := w.call(t, w.full, http.MethodPost, plansPath, planDoc(lone, map[string]any{"displayName": "Lone"}))
@@ -1030,11 +1040,8 @@ func TestSubscriptionsFromThePortal(t *testing.T) {
 	code, body := w.call(t, w.full, http.MethodPost, "/api/v1/projects",
 		projectDocument("subs", "Subscriptions", nil))
 	require.Equal(t, http.StatusAccepted, code, string(body))
-	deactivatePlans(ctx, t, w)
-	installPlans(ctx, t, w)
+	w = installPlans(t, w, planGatewayModuleName)
 	usePortalSecret(t, w)
-	_, err := w.host.Install(ctx, planGatewayModuleName, false)
-	require.NoError(t, err)
 	eventually(t, "the stand-in gateway", func() bool { _, ok := coreext.Capability(planGatewayReady); return ok })
 
 	gold, silver := "sub-gold-"+uuid.NewString()[:6], "sub-silver-"+uuid.NewString()[:6]
@@ -1050,7 +1057,7 @@ func TestSubscriptionsFromThePortal(t *testing.T) {
 	planRef := func(h string) map[string]any { return map[string]any{"subscription_plan": map[string]any{"ref_id": h}} }
 	list := func(t *testing.T) []subplanv1.Subscription {
 		t.Helper()
-		source, ok := coreext.Lookup[subplanv1.Source](subplanv1.ID)
+		source, ok := coreext.Lookup[subplanv1.Source](subplanv1.ID.ID())
 		require.True(t, ok)
 		subs, err := source.ListSubscriptions(ctx, w.org, subplanv1.ArtifactKindMCP, "docs-mcp")
 		require.NoError(t, err)
@@ -1135,7 +1142,7 @@ func TestSubscriptionsFromThePortal(t *testing.T) {
 		assert.Equal(t, silver, subs[0].PlanHandle)
 		assert.Equal(t, subplanv1.SubscriptionActive, subs[0].Status)
 
-		source, ok := coreext.Lookup[subplanv1.Source](subplanv1.ID)
+		source, ok := coreext.Lookup[subplanv1.Source](subplanv1.ID.ID())
 		require.True(t, ok)
 		plans, err := source.ListPlans(ctx, w.org)
 		require.NoError(t, err)
@@ -1212,16 +1219,13 @@ func TestSubscriptionsFromThePortal(t *testing.T) {
 }
 
 // TestPlanOfferedByMCPProxies counts the MCP proxies the gateway reports as offering a plan
-// (subplanv1.Source.CountOffersWith) in the plan's usage. An offer doesn't lock the plan: only subscriptions do.
+// (subplanv1.Offers) in the plan's usage. An offer doesn't lock the plan: only subscriptions do.
 func TestPlanOfferedByMCPProxies(t *testing.T) {
 	w := newPlansWorld(t)
-	ctx := context.Background()
 	code, body := w.call(t, w.full, http.MethodPost, "/api/v1/projects",
 		projectDocument("offers", "Offers", nil))
 	require.Equal(t, http.StatusAccepted, code, string(body))
-	deactivatePlans(ctx, t, w)
-	installPlans(ctx, t, w)
-	_ = w.host.Disable(ctx, planGatewayModuleName) // an earlier test may have left the stand-in gateway on
+	w = installPlans(t, w)
 	eventually(t, "the stand-in gateway to go", func() bool { _, ok := coreext.Capability(planGatewayReady); return !ok })
 	handle := "offered-" + uuid.NewString()[:6]
 	code, body = w.call(t, w.full, http.MethodPost, plansPath, planDoc(handle, map[string]any{"displayName": "Offered"}))
@@ -1238,9 +1242,7 @@ func TestPlanOfferedByMCPProxies(t *testing.T) {
 		assert.Zero(t, usageOf(t).Usage.MCPProxies)
 	})
 
-	if _, err := w.host.Install(ctx, planGatewayModuleName, false); err != nil {
-		require.NoError(t, w.host.Enable(ctx, planGatewayModuleName))
-	}
+	w = installPlans(t, w, planGatewayModuleName)
 	eventually(t, "the stand-in gateway", func() bool { _, ok := coreext.Capability(planGatewayReady); return ok })
 
 	t.Run("offered by MCP proxies, the plan is counted, and still editable", func(t *testing.T) {
@@ -1254,6 +1256,20 @@ func TestPlanOfferedByMCPProxies(t *testing.T) {
 			}}},
 		}))
 		assert.Equal(t, http.StatusOK, code, "its name, expiry and conditions can change: "+string(body))
+	})
+
+	// Only subscriptions lock a plan, so editing one doesn't ask the gateway; and the plan is still shown
+	// when the gateway can't count its offers.
+	t.Run("the gateway's count failing neither blocks an edit nor the plan", func(t *testing.T) {
+		w.gateways.failOffers(true)
+		defer w.gateways.failOffers(false)
+		code, body := w.call(t, w.full, http.MethodPut, plansPath+"/"+handle, planDoc(handle, map[string]any{
+			"displayName": "Edited", "expiryTime": "2099-02-28T23:59:59Z",
+		}))
+		assert.Equal(t, http.StatusOK, code, string(body))
+		p := usageOf(t)
+		assert.Zero(t, p.Usage.MCPProxies, "shown as no offers")
+		assert.False(t, p.Usage.InUse)
 	})
 
 	t.Run("an offered plan can be deprecated, and is then read only", func(t *testing.T) {

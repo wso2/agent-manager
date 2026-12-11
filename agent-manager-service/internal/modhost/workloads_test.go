@@ -66,7 +66,7 @@ var wsUpgrader = websocket.Upgrader{}
 // runnerModule declares a required "runner" service that uses a WebSocket
 // endpoint, a "side" service with no endpoints, and a job.
 func runnerModule(name string) *testModule {
-	mf := manifest(name, nil, nil)
+	mf := manifest(name)
 	mf.Workloads = []modkit.WorkloadSpec{
 		{
 			Name: "runner", Kind: modkit.WorkloadService, Trusted: true, Required: true,
@@ -76,7 +76,7 @@ func runnerModule(name string) *testModule {
 		{Name: "side", Kind: modkit.WorkloadService, Scopes: []string{"side"}, Protocols: []string{"t-side/v1"}},
 		{Name: "task", Kind: modkit.WorkloadJob, Scopes: []string{"run"}},
 	}
-	return &testModule{manifest: mf, activate: func(rt modkit.Runtime) error {
+	return &testModule{manifest: mf, start: func(rt modkit.Runtime) error {
 		rt.HandleInternal(http.MethodGet, "/whoami", "run", func(w http.ResponseWriter, r *http.Request) {
 			wl, _ := modkit.WorkloadFrom(r.Context())
 			_ = json.NewEncoder(w).Encode(map[string]string{"instance": wl.Instance, "host": r.Host})
@@ -171,16 +171,15 @@ func TestWorkloadDeclarationsThatFailActivation(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			mf := manifest("t-wl", nil, nil)
+			mf := manifest("t-wl")
 			mf.Workloads = workloads
-			m := &testModule{manifest: mf, activate: func(rt modkit.Runtime) error {
+			m := &testModule{manifest: mf, start: func(rt modkit.Runtime) error {
 				rt.HandleInternal(http.MethodGet, "/feed", "s", ok)
 				rt.HandleInternal(http.MethodPost, "/submit", "s", ok)
 				return nil
 			}}
 			h, _ := replica(t, ctx, databases(t)[0], []modkit.Module{m})
-			_, err := h.Install(ctx, "t-wl", false)
-			require.Error(t, err)
+			require.Error(t, h.Boot(ctx, []string{"t-wl"}))
 			assert.Empty(t, h.Active())
 		})
 	}
@@ -191,21 +190,24 @@ func TestWorkloadPlane(t *testing.T) { eachDatabase(t, workloadPlane) }
 func workloadPlane(t *testing.T, d database) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	plain := manifest("t-plain", nil, nil)
+	plain := manifest("t-plain")
 	plain.Workloads = []modkit.WorkloadSpec{{Name: "w", Kind: modkit.WorkloadService, Scopes: []string{"s"}, Protocols: []string{"p/v1"}}}
 	mods := []modkit.Module{runnerModule("t-run"), &testModule{manifest: plain}}
 	h1, g := replica(t, ctx, d, mods)
-	h2, _ := replica(t, ctx, d, mods) // health must come from the shared state
-	for _, h := range []*modhost.Host{h1, h2} {
+	h2, _ := replica(t, ctx, d, mods)  // health must come from the shared state
+	off, _ := replica(t, ctx, d, mods) // a replica with every module off
+	for _, h := range []*modhost.Host{h1, h2, off} {
 		h.Attach(modhost.Deps{Tokens: fakeTokens{}})
 	}
+	installAll(t, h1, "t-run", "t-plain")
+	installAll(t, h2, "t-run", "t-plain")
+	installAll(t, off)
 	srv := internalServer(h1)
 	actx := audited()
 
-	t.Run("credentials are for declared services of an active module", func(t *testing.T) {
-		_, err := h1.IssueCredential(actx, "t-run", "runner", "r1")
-		assert.True(t, modhost.IsResolveError(err), "an uninstalled module: %v", err)
-		installAll(t, h1, "t-run")
+	t.Run("credentials are for declared services of a module that is on", func(t *testing.T) {
+		_, err := off.IssueCredential(actx, "t-run", "runner", "r1")
+		assert.True(t, modhost.IsResolveError(err), "a module that is off: %v", err)
 		for _, wl := range []string{"task", "nope"} {
 			_, err := h1.IssueCredential(actx, "t-run", wl, "r1")
 			assert.True(t, modhost.IsResolveError(err), "%s: %v", wl, err)
@@ -215,7 +217,6 @@ func workloadPlane(t *testing.T, d database) {
 		assert.EqualValues(t, 0, count(t, g, `SELECT count(*) FROM workload_credentials`))
 	})
 
-	waitFor(t, "the second replica to load t-run", func() bool { return len(h2.Active()) == 1 })
 	cred, err := h1.IssueCredential(actx, "t-run", "runner", "r1")
 	require.NoError(t, err)
 	assert.True(t, strings.HasPrefix(cred.Secret, cred.ID+"."))
@@ -325,7 +326,6 @@ func workloadPlane(t *testing.T, d database) {
 		assert.EqualValues(t, 1, count(t, g, `SELECT count(*) FROM workload_instances WHERE instance = 'default'`))
 
 		// A module with no internal routes has no rest endpoint either.
-		installAll(t, h1, "t-plain")
 		pc, err := h1.IssueCredential(actx, "t-plain", "w", "p1")
 		require.NoError(t, err)
 		r = heartbeat(t, srv, beat(pc.Secret, "p/v1", "p"))
@@ -335,8 +335,8 @@ func workloadPlane(t *testing.T, d database) {
 		require.NoError(t, err)
 	})
 
-	t.Run("a disabled module refuses heartbeats and internal routes with module_inactive", func(t *testing.T) {
-		require.NoError(t, h1.Disable(ctx, "t-run"))
+	t.Run("a module that is off refuses heartbeats and internal routes with module_inactive", func(t *testing.T) {
+		srv := internalServer(off)
 		r := heartbeat(t, srv, beat(cred.Secret, runnerV1, "i1"))
 		assert.Equal(t, http.StatusUnauthorized, r.code)
 		assert.Equal(t, modhost.ErrModuleInactive, r.error.Error)
@@ -347,13 +347,12 @@ func workloadPlane(t *testing.T, d database) {
 		rec = httptest.NewRecorder()
 		srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/m/not-compiled/internal/whoami", nil))
 		assert.Equal(t, http.StatusNotFound, rec.Code)
-		hl, err := h1.Health(ctx, "t-run")
+		hl, err := off.Health(ctx, "t-run")
 		require.NoError(t, err)
 		assert.Equal(t, modhost.HealthInactive, hl.Status)
 
-		require.NoError(t, h1.Enable(ctx, "t-run"))
-		r = heartbeat(t, srv, beat(cred.Secret, runnerV1, "i1"))
-		assert.Equal(t, http.StatusOK, r.code, "a workload resumes once the module is enabled")
+		r = heartbeat(t, internalServer(h1), beat(cred.Secret, runnerV1, "i1"))
+		assert.Equal(t, http.StatusOK, r.code, "a replica where the module is on accepts it")
 	})
 
 	t.Run("revoking a credential refuses it and forgets its instances", func(t *testing.T) {
@@ -378,7 +377,7 @@ func workloadPlane(t *testing.T, d database) {
 		require.NoError(t, err)
 		assert.False(t, held, "a revoked credential is not held")
 		assert.EqualValues(t, 0, count(t, g, `SELECT count(*) FROM workload_instances`))
-		// The second replica follows the earlier re-enable within a poll.
+		// The second replica reads the same shared state.
 		waitFor(t, "the second replica to report t-run degraded", func() bool {
 			hl, err := h2.Health(ctx, "t-run")
 			return err == nil && hl.Status == modhost.HealthDegraded
@@ -490,7 +489,4 @@ func TestFakeWorkloadFollowsChangedEndpoints(t *testing.T) {
 		"hello from " + strings.TrimPrefix(first.URL, "http://"),
 		"hello from " + strings.TrimPrefix(second.URL, "http://"),
 	}, f.greetings)
-
-	require.NoError(t, h.Disable(ctx, "t-run"))
-	assert.EqualError(t, f.beat(t), "401 Unauthorized", "the workload stands by")
 }
