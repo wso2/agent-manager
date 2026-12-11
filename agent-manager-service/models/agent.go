@@ -36,6 +36,9 @@ type AgentResponse struct {
 	Type           AgentType       `json:"type,omitempty"`
 	Build          *Build          `json:"build,omitempty"`
 	InputInterface *InputInterface `json:"inputInterface,omitempty"`
+	// A2ABasePath is a hosted A2A agent's saved base path, from its build parameters or, for a kind agent, its
+	// annotation; empty means /rpc and /rest. Internal: the API shows it as inputInterface.basePath.
+	A2ABasePath string `json:"-"`
 	// HealthChecks are the health checks saved in the build settings, which the
 	// next build records. Nil when none are saved.
 	HealthChecks *HealthChecks `json:"healthChecks,omitempty"`

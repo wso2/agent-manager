@@ -400,7 +400,8 @@ func (c *openChoreoClient) UpdateComponentBuildParameters(ctx context.Context, o
 		}
 		parameters := *component.Spec.Parameters
 
-		if req.InputInterface.BasePath != "" {
+		// An A2A agent's base path is a build parameter of its own (a2aBasePath), not the component's.
+		if req.InputInterface.BasePath != "" && !utils.IsA2AAgentSubType(req.AgentType.SubType) {
 			parameters["basePath"] = req.InputInterface.BasePath
 		}
 		if req.InputInterface.Port > 0 {
@@ -507,6 +508,7 @@ func buildUpdatedWorkflowParameters(componentName string, existingParams map[str
 			return nil, fmt.Errorf("failed to build endpoints: %w", err)
 		}
 		existingParams["endpoints"] = endpoints
+		setA2ABasePathWorkflowParameter(existingParams, req.AgentType.SubType, req.InputInterface.BasePath)
 	}
 
 	// Replace the saved health checks if sent; keep them if not
@@ -531,6 +533,10 @@ func buildEndpointsFromInputInterface(componentName string, inputInterface *Inpu
 	} else {
 		port = inputInterface.Port
 		basePath = inputInterface.BasePath
+	}
+	// As at create: an A2A endpoint's basePath is "/", and the agent's base path is the a2aBasePath parameter.
+	if utils.IsA2AAgentSubType(agentType.SubType) {
+		basePath = "/"
 	}
 
 	endpoints := []map[string]any{
@@ -711,6 +717,9 @@ func toBuildDetailsResponse(run *gen.WorkflowRun, componentName, projectName str
 	details := &models.BuildDetailsResponse{
 		BuildResponse:  *build,
 		InputInterface: inputInterface,
+	}
+	if workflowConfig != nil && workflowConfig.Parameters != nil {
+		details.A2ABasePath = a2aBasePathFromWorkflowParameters(*workflowConfig.Parameters)
 	}
 
 	// Populate schema content from the resolved workload annotation. For custom agents the

@@ -162,6 +162,10 @@ func buildInternalAgentFromKindComponentRequestBody(namespaceName, projectName s
 		string(AnnotationKeyDisplayName): req.DisplayName,
 		string(AnnotationKeyDescription): req.Description,
 	}
+	// A kind agent has no build parameters, so its A2A base path is recorded here; it never rebuilds.
+	if utils.IsA2AAgentSubType(req.AgentType.SubType) && req.InputInterface != nil && req.InputInterface.BasePath != "" {
+		annotations[AnnotationKeyA2ABasePath] = req.InputInterface.BasePath
+	}
 	// Both the kind name and version are recorded so an agent can be traced back to
 	// the exact published kind version it was instantiated from. Version tags are
 	// free-form, and a tag that isn't a legal label value would be rejected by the
@@ -545,11 +549,34 @@ func buildWorkflowParameters(req CreateComponentRequest) (map[string]any, error)
 		return nil, err
 	}
 	params["endpoints"] = endpoints
+	if req.InputInterface != nil {
+		setA2ABasePathWorkflowParameter(params, req.AgentType.SubType, req.InputInterface.BasePath)
+	}
 
 	// Add health checks, when sent, so the first build records them
 	setHealthChecksWorkflowParameter(params, req.HealthChecks)
 
 	return params, nil
+}
+
+// workflowParamA2ABasePath is the build parameter holding a hosted A2A agent's base path. Every build copies it into
+// its record, so a release serves the base path its build recorded. It is not an endpoint field: the endpoint's
+// basePath is "/" for every A2A agent created without one, and the workload never reads this parameter.
+const workflowParamA2ABasePath = "a2aBasePath"
+
+// setA2ABasePathWorkflowParameter saves an A2A agent's base path, or removes it when empty; other agents have none.
+func setA2ABasePathWorkflowParameter(params map[string]any, subType, basePath string) {
+	if !utils.IsA2AAgentSubType(subType) || basePath == "" {
+		delete(params, workflowParamA2ABasePath)
+		return
+	}
+	params[workflowParamA2ABasePath] = basePath
+}
+
+// a2aBasePathFromWorkflowParameters reads the saved A2A base path; empty when none is saved.
+func a2aBasePathFromWorkflowParameters(params map[string]any) string {
+	basePath, _ := params[workflowParamA2ABasePath].(string)
+	return basePath
 }
 
 // workflowParamHealthChecks is the build parameter holding the agent's health checks. Every
@@ -3611,7 +3638,24 @@ func convertComponentFromTyped(comp *gen.Component) (*models.AgentResponse, erro
 		}
 	}
 
+	if utils.IsA2AAgentSubType(agentType.SubType) {
+		applyA2ABasePath(agent, comp)
+	}
+
 	return agent, nil
+}
+
+// applyA2ABasePath replaces an A2A agent's endpoint basePath, which is "/" for every A2A agent created without a base
+// path, with the base path it actually saved: the build parameter, or for a kind agent the annotation.
+func applyA2ABasePath(agent *models.AgentResponse, comp *gen.Component) {
+	if comp.Spec.Workflow != nil && comp.Spec.Workflow.Parameters != nil {
+		agent.A2ABasePath = a2aBasePathFromWorkflowParameters(*comp.Spec.Workflow.Parameters)
+	} else {
+		agent.A2ABasePath = getAnnotation(comp.Metadata.Annotations, AnnotationKeyA2ABasePath)
+	}
+	if agent.InputInterface != nil {
+		agent.InputInterface.BasePath = agent.A2ABasePath
+	}
 }
 
 func getAnnotation(annotations *map[string]string, key string) string {

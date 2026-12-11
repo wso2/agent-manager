@@ -228,6 +228,8 @@ const (
 	AnnotationKeyDisplayName   = "openchoreo.dev/display-name"
 	AnnotationKeyDescription   = "openchoreo.dev/description"
 	AnnotationKeyIsolationTier = "openchoreo.dev/isolation-tier"
+	// AnnotationKeyA2ABasePath is a kind-sourced A2A agent's base path, copied from the kind's build at creation.
+	AnnotationKeyA2ABasePath = "openchoreo.dev/a2a-base-path"
 )
 
 // / -----------------------------------------------------------------------------
