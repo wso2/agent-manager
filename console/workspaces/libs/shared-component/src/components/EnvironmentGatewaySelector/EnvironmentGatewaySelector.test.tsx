@@ -217,7 +217,7 @@ describe("EnvironmentGatewaySelectorView", () => {
     expect(
       screen.getByText("Select an egress gateway for this environment."),
     ).toBeInTheDocument();
-    chooseOption("Egress gateway for Alpha", "Gateway gw-2");
+    chooseOption("Egress gateway for Alpha", "Gateway gw-2 Managed");
     expect(onChangeSpy).toHaveBeenLastCalledWith(["gw-2"]);
     expect(onValidityChange).toHaveBeenLastCalledWith(true);
   });
@@ -446,7 +446,7 @@ describe("EnvironmentGatewaySelectorView", () => {
       />,
     );
     fireEvent.click(getCheckbox("Alpha"));
-    chooseOption("Egress gateway for Alpha", "Gateway gw-1");
+    chooseOption("Egress gateway for Alpha", "Gateway gw-1 Managed");
     expect(onChangeSpy).toHaveBeenLastCalledWith(["gw-1"]);
 
     // A gateway in a different environment coexists.
@@ -454,7 +454,7 @@ describe("EnvironmentGatewaySelectorView", () => {
     expect(onChangeSpy).toHaveBeenLastCalledWith(["gw-1", "gw-3"]);
 
     // Switching Alpha's candidate replaces gw-1 rather than joining it.
-    chooseOption("Egress gateway for Alpha", "Gateway gw-2");
+    chooseOption("Egress gateway for Alpha", "Gateway gw-2 Managed");
     expect(onChangeSpy).toHaveBeenLastCalledWith(["gw-3", "gw-2"]);
   });
 
@@ -756,8 +756,7 @@ describe("EnvironmentGatewaySelectorView hosting", () => {
     expect(onValidityChange).toHaveBeenLastCalledWith(false);
   });
 
-  it("shows a hosting chip per option when self-hosted gateways are enabled", () => {
-    featureFlags = { enableSelfHostedGateways: true };
+  it("shows a hosting chip per option", () => {
     renderWithTheme(
       <ControlledSelector
         environments={environments}
@@ -778,7 +777,6 @@ describe("EnvironmentGatewaySelectorView hosting", () => {
   });
 
   it("shows the hosting chip on a deployed row with several candidates", () => {
-    featureFlags = { enableSelfHostedGateways: true };
     renderWithTheme(
       <ControlledSelector
         environments={environments}
@@ -794,46 +792,7 @@ describe("EnvironmentGatewaySelectorView hosting", () => {
     expect(screen.getByText("Self-hosted")).toBeTruthy();
   });
 
-  it("shows an existing self-hosted gateway's chip when self-hosted gateways are disabled", () => {
-    featureFlags = { enableSelfHostedGateways: false };
-    renderWithTheme(
-      <ControlledSelector
-        environments={environments}
-        gateways={[
-          makeGateway("managed", "env-a", "BOTH", "MANAGED"),
-          makeGateway("own", "env-a", "EGRESS", "SELF_HOSTED"),
-        ]}
-      />,
-    );
-    fireEvent.click(getCheckbox("Alpha"));
-    fireEvent.mouseDown(
-      screen.getByRole("combobox", { name: "Egress gateway for Alpha", hidden: true }),
-    );
-    const listboxes = screen.getAllByRole("listbox", { hidden: true });
-    const listbox = listboxes[listboxes.length - 1];
-    const options = within(listbox).getAllByRole("option", { hidden: true });
-    expect(options[1]).toHaveTextContent("Gateway ownSelf-hosted");
-  });
-
-  it("shows the hosting chip on a deployed self-hosted row when self-hosted gateways are disabled", () => {
-    featureFlags = { enableSelfHostedGateways: false };
-    renderWithTheme(
-      <ControlledSelector
-        environments={environments}
-        gateways={[
-          makeGateway("managed", "env-a", "BOTH", "MANAGED"),
-          makeGateway("own", "env-a", "EGRESS", "SELF_HOSTED"),
-        ]}
-        initialValue={["own"]}
-        lockedGatewayIds={["own"]}
-      />,
-    );
-    expect(screen.getByText("Deployed")).toBeTruthy();
-    expect(screen.getByText("Self-hosted")).toBeTruthy();
-  });
-
-  it("shows no hosting chip with only managed gateways when self-hosted gateways are disabled", () => {
-    featureFlags = { enableSelfHostedGateways: false };
+  it("shows the hosting chip with only managed gateways", () => {
     renderWithTheme(
       <ControlledSelector
         environments={environments}
@@ -846,7 +805,7 @@ describe("EnvironmentGatewaySelectorView hosting", () => {
       />,
     );
     expect(screen.getByText("Deployed")).toBeTruthy();
-    expect(screen.queryByText("Managed")).toBeNull();
+    expect(screen.getByText("Managed")).toBeTruthy();
     expect(screen.queryByText("Self-hosted")).toBeNull();
   });
 });

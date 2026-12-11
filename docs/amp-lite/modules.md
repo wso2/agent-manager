@@ -167,7 +167,7 @@ With file sign-in, the trial organization (`DEFAULT_ORG_OU_ID`) has its default 
   - `EnsureOrg(ctx, orgID)` creates the organization's default environment, which is all the core stores of an organization, if no core route has created it yet; call it before a route writes the first rows of an organization.
 - `rt.Secrets()` keeps secret values in the core's `secrets` table, sealed by the core's configured vault (see [Modules and vaults](#modules-and-vaults)): `Put(ctx, orgID, path, value)`, `Get` (`modkit.ErrNotFound` when there is none) and `Delete`. Paths are the module's own (`providers/<id>/api-key`: segments of letters, digits, `.`, `_` and `-`), so a module never reaches another module's secrets or the core's. With a hook's `ctx` they go through the hook's transaction; `rt.Secrets().In(tx)` writes through your own.
 - `rt.Config(key)` returns the module's own setting, from the `config:` block of its `modules:` entry in `amp.yaml`, where a value may be an `${env:...}` or `${file:...}` reference; `MODULE_<NAME>_<KEY>` in the environment overrides it. It is the only way a module reads settings: never the environment or a file of its own.
-  The observability data plane's settings (`MODULE_OBSERVABILITY_CLICKHOUSE_URL` and the rest in [Traces](observability.md#data-plane-settings)) share the prefix but are not module settings: `amp-observability` reads them from its own environment and settings files, and amp-api doesn't read them.
+  The observability data plane's settings (`MODULE_OBSERVABILITY_CLICKHOUSE_URL` and the rest in [Traces](observability.md#data-plane-settings)) share the prefix but are not module settings: `amp-observability` reads them from its own environment and settings files (`observability.yaml` in the Compose stack), and amp-api doesn't read them.
 - `rt.Logger()` is a logger tagged with the module.
 
 ### Routes
@@ -571,7 +571,7 @@ modules:
 
 - A listed module is on; one that isn't listed is off. An entry is a name, or `name` with the module's `config`.
 - No `modules:` key, or one whose entries are all commented out, means the distribution's defaults. `modules: []` turns every module off.
-- `AMP_MODULES` overrides the list: `AMP_MODULES=widgets,reports`, or `AMP_MODULES=none` for the empty set. The Compose stack sets it (`ai-gateway`, and `ai-gateway,observability` with the observability overlay, unless `.env` sets it), so there you choose modules with `AMP_MODULES` in `.env`, and `amp.yaml`'s list only carries their settings.
+- `AMP_MODULES` overrides the list: `AMP_MODULES=widgets,reports`, or `AMP_MODULES=none` for the empty set. The Compose stack sets it from `COMPOSE_PROFILES` in `.env` (`ai-gateway` and the optional modules it names, unless `.env` sets `AMP_MODULES` itself), so there you choose modules with `COMPOSE_PROFILES`, and `amp.yaml`'s list only carries their settings.
 - Listing one of the product's modules that the binary doesn't have (`ai-gateway` in `amp-core`) leaves it off, with a warning at boot; a name that is no module stops the server.
 - Changing the list takes a restart. During a rolling restart, replicas may briefly differ.
 

@@ -46,58 +46,64 @@ jobs:
       - name: Validate the compose files
         working-directory: deployments/standalone
         run: |
+          set -euo pipefail
           # .env is optional: every variable has a default.
           test -z "$(docker compose config -q 2>&1)"
           cp .env.example .env
           docker compose config -q
-          docker compose -f docker-compose.yml -f docker-compose.build.yml -f docker-compose.dev.yml config -q
-          docker compose -f docker-compose.yml -f docker-compose.build.yml -f docker-compose.core.yml config -q
-          # Every profile without the observability overlays, as make
-          # down-core and reset-core name them: the build overlay alone
-          # declares no observability service.
-          docker compose -f docker-compose.yml -f docker-compose.build.yml --profile observability config -q
-          docker compose -f docker-compose.yml -f docker-compose.build.yml -f docker-compose.core.yml --profile observability config -q
-          # The observability overlay alone (your own ClickHouse); with the
-          # bundled ClickHouse, alone and with dev (after the overlays, as make
-          # orders them); and dev with your own.
-          obs="-f docker-compose.observability.yml -f docker-compose.observability-clickhouse.yml"
-          docker compose -f docker-compose.yml -f docker-compose.observability.yml --profile observability config -q
-          docker compose -f docker-compose.yml $obs --profile observability config -q
-          docker compose -f docker-compose.yml -f docker-compose.build.yml $obs -f docker-compose.observability-build.yml -f docker-compose.dev.yml --profile observability config -q
-          own=(-f docker-compose.yml -f docker-compose.build.yml -f docker-compose.observability.yml -f docker-compose.observability-build.yml -f docker-compose.dev.yml --profile observability)
-          docker compose "${own[@]}" config -q
-          test -z "$(docker compose "${own[@]}" config --services | grep -x clickhouse)"
+          # Every overlay, with and without the observability profile, as the
+          # make targets combine them.
+          for overlays in "" \
+            "-f docker-compose.yml -f docker-compose.build.yml" \
+            "-f docker-compose.yml -f docker-compose.build.yml -f docker-compose.dev.yml" \
+            "-f docker-compose.yml -f docker-compose.build.yml -f docker-compose.core.yml"; do
+            # shellcheck disable=SC2086
+            docker compose $overlays config -q
+            # shellcheck disable=SC2086
+            docker compose $overlays --profile observability config -q
+          done
+          # COMPOSE_PROFILES names the optional modules: it starts their
+          # containers and turns them on in amp-api, beside the AI Gateway.
+          # AMP_MODULES replaces the whole list.
+          mods() { docker compose config --format json | jq -r '.services["amp-api"].environment.AMP_MODULES'; }
+          test "$(mods)" = "ai-gateway,"
+          test "$(COMPOSE_PROFILES=observability,ai-hub mods)" = "ai-gateway,observability,ai-hub"
+          test "$(COMPOSE_PROFILES=observability AMP_MODULES=none mods)" = none
+          test -z "$(docker compose config --services | grep -x observability-query || true)"
+          COMPOSE_PROFILES=observability docker compose config --services | grep -x observability-query >/dev/null
+          # The bundled gateway and ClickHouse run unless set to 0; amp-core
+          # leaves the gateway out.
+          bundled() { docker compose "$@" --profile observability config --format json |
+            jq -r '[.services["gateway-runtime"].deploy.replicas, .services.clickhouse.deploy.replicas] | join(",")'; }
+          test "$(bundled)" = "1,1"
+          test "$(BUNDLED_GATEWAY=0 BUNDLED_CLICKHOUSE=0 bundled)" = "0,0"
+          test "$(bundled -f docker-compose.yml -f docker-compose.build.yml -f docker-compose.core.yml)" = "0,1"
         shell: bash
 
       # In every overlay combination amp keeps only the control part: amp-api
       # and amp-init mount no data-plane folder and get no store setting, and
       # observability-query never mounts amp-api's data. Each data-plane
       # folder is mounted read-only by its readers alone, but for the keys
-      # folder, which observability-query writes. Only the observability
-      # overlay skips the check of amp-api's certificate, for
-      # observability-query alone.
+      # folder, which observability-query writes. Only observability.yaml
+      # skips the check of amp-api's certificate, which init copies into
+      # observability-query's settings alone.
       - name: Check what amp and the data plane mount
         working-directory: deployments/standalone
         run: |
           set -euo pipefail
-          # Among the Compose files only the observability overlay sets it;
-          # .env.example lists it, commented out.
-          test "$(grep -l CORE_INSECURE_SKIP_VERIFY docker-compose*.yml || true)" = docker-compose.observability.yml
-          test "$(grep CORE_INSECURE_SKIP_VERIFY .env.example)" = "#MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY=true"
-          # Unset it renders as true; .env can turn the check back on.
-          test "$(MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY=false docker compose -f docker-compose.yml \
-            -f docker-compose.observability.yml --profile observability config --format json |
-            jq -r '.services["observability-query"].environment.MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY')" = false
+          # No Compose file sets it; observability.yaml does, for this stack's
+          # self-signed certificate.
+          test -z "$(grep -l CORE_INSECURE_SKIP_VERIFY docker-compose*.yml || true)"
+          grep -qx 'query.core-insecure-skip-verify: true' observability.yaml
           combos=(
-            "-f docker-compose.yml -f docker-compose.observability.yml"
-            "-f docker-compose.yml -f docker-compose.observability.yml -f docker-compose.observability-clickhouse.yml"
-            "-f docker-compose.yml -f docker-compose.build.yml -f docker-compose.observability.yml -f docker-compose.observability-clickhouse.yml -f docker-compose.observability-build.yml -f docker-compose.dev.yml"
-            "-f docker-compose.yml -f docker-compose.build.yml -f docker-compose.observability.yml -f docker-compose.observability-build.yml -f docker-compose.dev.yml"
+            ""
+            "-f docker-compose.yml -f docker-compose.build.yml -f docker-compose.dev.yml"
           )
           for combo in "${combos[@]}"; do
             echo "== $combo"
             # shellcheck disable=SC2086
-            cfg="$(docker compose $combo --profile observability config --format json)"
+            for clickhouse in 1 0; do
+            cfg="$(BUNDLED_CLICKHOUSE=$clickhouse docker compose $combo --profile observability config --format json)"
             mounts() { jq -r --arg s "$1" '.services[$s].volumes[]? | select(.type == "volume") | "\(.source):\(.read_only // false)"' <<<"$cfg"; }
             for svc in amp-api amp-init; do
               test -z "$(mounts "$svc" | grep '^observability-' || true)"
@@ -135,48 +141,25 @@ jobs:
               test -z "$(jq -r --arg s "$svc" '.services[$s].environment // {} | keys[] | select(test("PASSWORD$|SECRET$|TOKEN$"))' <<<"$cfg")"
             done
             test "$(jq -r '.services["observability-query"].user' <<<"$cfg")" = 1000:1000
-            # The skip setting, unset, renders as true, for observability-query alone.
-            test "$(jq -r '[.services | to_entries[] | .key as $s
-              | .value.environment.MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY // empty
-              | "\($s)=\(.)"] | join(",")' <<<"$cfg")" = observability-query=true
+            # No service's environment sets the skip setting.
+            test -z "$(jq -r '.services[] | .environment.MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY // empty' <<<"$cfg")"
             # Ports on 127.0.0.1 only; the bundled ClickHouse's on none.
             test "$(jq -r '[.services["observability-query"].ports[].host_ip] | unique | join(",")' <<<"$cfg")" = 127.0.0.1
             test "$(jq -r '[.services["otel-collector"].ports[].host_ip] | unique | join(",")' <<<"$cfg")" = 127.0.0.1
             test "$(jq -r '.services.clickhouse.ports // [] | length' <<<"$cfg")" = 0
+            done
           done
         shell: bash
 
-      # make up-observability adds the bundled ClickHouse unless .env or the
-      # environment names your own, and refuses another STORE, STORE=own with
-      # no URL and STORE=bundled with one, before starting anything.
-      - name: Check which overlays make up-observability uses
+      # The stop targets name every profile, so they stop the optional
+      # modules' containers too; their Compose commands load, -core's included.
+      - name: Check the stop targets' Compose commands
         run: |
           set -euo pipefail
-          bundled=docker-compose.observability-clickhouse.yml
-          env=deployments/standalone/.env
-          url=https://clickhouse.example.com:8443
-          # The stop targets' Compose commands load, -core's included.
           for target in down-core reset-core down reset dev-down; do
             out="$(make -n "$target")"
             cmd="$(grep -m1 '^docker compose ' <<<"$out")"
             eval "${cmd% down*} config -q"
-          done
-          for target in up-observability dev-up-observability; do
-            make -n "$target" | grep -F docker-compose.observability-build.yml >/dev/null
-            make -n "$target" | grep -F "$bundled" >/dev/null
-            make -n "$target" STORE=bundled | grep -F "$bundled" >/dev/null
-            if make "$target" STORE=nope; then exit 1; fi
-            if make "$target" STORE=own; then exit 1; fi
-            test -z "$(MODULE_OBSERVABILITY_CLICKHOUSE_URL=$url make -n "$target" | grep -F "$bundled" || true)"
-            for line in "MODULE_OBSERVABILITY_CLICKHOUSE_URL=$url" "export MODULE_OBSERVABILITY_CLICKHOUSE_URL = '$url'" "MODULE_OBSERVABILITY_CLICKHOUSE_URL: $url"; do
-              echo "$line" > "$env"
-              test -z "$(make -n "$target" | grep -F "$bundled" || true)"
-              make -n "$target" STORE=own >/dev/null
-              if make "$target" STORE=bundled; then exit 1; fi
-              # The environment wins over .env, even when empty, as in Compose.
-              MODULE_OBSERVABILITY_CLICKHOUSE_URL= make -n "$target" | grep -F "$bundled" >/dev/null
-            done
-            rm "$env"
           done
         shell: bash
 
@@ -191,25 +174,26 @@ jobs:
           mkdir unpacked && tar xzf dist/choreo-agent-manager-standalone-0.0.0-check.tar.gz -C unpacked
           cd unpacked/standalone
           test ! -e docker-compose.build.yml && test ! -e docker-compose.dev.yml && test ! -e docker-compose.core.yml
-          test ! -e docker-compose.observability-build.yml
-          # The observability overlay ships; the bundled ClickHouse, for
-          # development only, doesn't.
-          test -e docker-compose.observability.yml && test ! -e docker-compose.observability-clickhouse.yml
+          # One Compose file, with the bundled ClickHouse and the data plane's
+          # settings file.
+          test -z "$(ls docker-compose.observability*.yml 2>/dev/null || true)"
+          test -e observability.yaml
           cp .env.example .env
           docker compose config -q
           grep -q '^AMP_API_IMAGE=ghcr.io/wso2/amp-api:v0.0.0-check$' .env
           grep -q '^AMP_OBSERVABILITY_IMAGE=ghcr.io/wso2/amp-observability:v0.0.0-check$' .env
-          # Observability on your own ClickHouse, as .env.example says: the
-          # data plane runs from the released images and amp holds no store
-          # setting.
-          printf '%s\n' MODULE_OBSERVABILITY_CLICKHOUSE_URL=https://clickhouse.example.com:8443 \
-            COMPOSE_FILE=docker-compose.yml:docker-compose.observability.yml COMPOSE_PROFILES=observability >> .env
+          # Observability, as .env.example says: the data plane runs from the
+          # released images and amp holds no store setting; with your own
+          # ClickHouse the bundled one stays out.
+          printf '%s\n' COMPOSE_PROFILES=observability >> .env
           cfg="$(docker compose config --format json)"
           test "$(jq -r '.services["observability-query"].image' <<<"$cfg")" = ghcr.io/wso2/amp-observability:v0.0.0-check
           test "$(jq -r '.services["observability-credential"].image' <<<"$cfg")" = ghcr.io/wso2/amp-api:v0.0.0-check
-          test "$(jq -r '.services["observability-init"].environment.MODULE_OBSERVABILITY_CLICKHOUSE_URL' <<<"$cfg")" = https://clickhouse.example.com:8443
-          test -z "$(jq -r '.services["amp-api"].environment | keys[] | select(startswith("MODULE_OBSERVABILITY_CLICKHOUSE_"))' <<<"$cfg")"
-          test -z "$(docker compose config --services | grep -x clickhouse || true)"
+          test "$(jq -r '.services.clickhouse.deploy.replicas' <<<"$cfg")" = 1
+          test "$(jq -r '.services["amp-api"].environment.AMP_MODULES' <<<"$cfg")" = ai-gateway,observability
+          test -z "$(jq -r '.services["amp-api"].environment | keys[] | select(startswith("MODULE_OBSERVABILITY_"))' <<<"$cfg")"
+          printf '%s\n' BUNDLED_CLICKHOUSE=0 >> .env
+          test "$(docker compose config --format json | jq -r '.services.clickhouse.deploy.replicas')" = 0
           # The .zip (for Windows) holds the same files as the .tar.gz.
           cd "$work"
           diff <(tar -tzf dist/choreo-agent-manager-standalone-0.0.0-check.tar.gz | sort) \
@@ -227,19 +211,17 @@ jobs:
         uses: ./.github/actions/setup-go
 
       # Renders the data plane's files with amp-observability init, as the
-      # shipped overlay runs it (its settings for observability-init, without
-      # the file owners: the runner is not root) against your own ClickHouse.
-      # Then checks each reader's settings and has the overlay's collector
+      # stack runs it (observability.yaml edited for your own ClickHouse, and
+      # observability-init's environment without the file owners: the runner
+      # is not root).
+      # Then checks each reader's settings and has the stack's collector
       # image validate the collector's config with a sample keys file.
       - name: Validate the files amp-observability init writes
         run: |
           set -euo pipefail
           work="$(mktemp -d)"
-          cfg="$(MODULE_OBSERVABILITY_CLICKHOUSE_URL=https://clickhouse.example.com:8443 \
-            MODULE_OBSERVABILITY_CLICKHOUSE_DATABASE=traces_ci MODULE_OBSERVABILITY_CLICKHOUSE_TTL_DAYS=7 \
-            docker compose --project-directory deployments/standalone \
+          cfg="$(docker compose --project-directory deployments/standalone \
             -f deployments/standalone/docker-compose.yml \
-            -f deployments/standalone/docker-compose.observability.yml \
             --profile observability config --format json)"
           image="$(jq -r '.services["otel-collector"].image' <<<"$cfg")"
           while IFS='=' read -r key value; do
@@ -247,7 +229,11 @@ jobs:
           done < <(jq -r '.services["observability-init"].environment | to_entries[]
             | select((.key | endswith("_FILE_OWNER") | not) and .value != "")
             | "\(.key)=\(.value)"' <<<"$cfg")
-          (cd agent-manager-service && go run ./cmd/amp-observability init "$work/out")
+          sed -e 's#^clickhouse.url: .*#clickhouse.url: https://clickhouse.example.com:8443#' \
+            -e 's/^#clickhouse.database: .*/clickhouse.database: traces_ci/' \
+            -e 's/^#clickhouse.ttl-days: .*/clickhouse.ttl-days: 7/' \
+            deployments/standalone/observability.yaml > "$work/observability.yaml"
+          (cd agent-manager-service && go run ./cmd/amp-observability init "$work/out" --config "$work/observability.yaml")
           # Each reader's settings, and no password in any of them.
           migrate="$work/out/migrate/settings.yaml" query="$work/out/query/settings.yaml"
           grep -qx 'clickhouse.url: https://clickhouse.example.com:8443' "$migrate"
@@ -257,9 +243,10 @@ jobs:
           grep -qx 'query.heartbeat-url: https://amp-api:9243/api/internal/v1/workloads/heartbeat' "$query"
           grep -qx 'query.keys-url: http://amp-api:8080/auth/external/jwks.json' "$query"
           grep -qx 'query.credential-file: /amp/credential/observability-query' "$query"
-          # init leaves the check of amp-api's certificate on; only
-          # observability-query's environment in the overlay turns it off.
-          grep -qx 'query.core-insecure-skip-verify: "false"' "$query"
+          # The shipped observability.yaml skips the check of amp-api's
+          # self-signed certificate, for observability-query alone.
+          grep -qx 'query.core-insecure-skip-verify: "true"' "$query"
+          test -z "$(grep core-insecure "$migrate" || true)"
           # No key names a password; values, such as URLs, are not read.
           for f in "$migrate" "$query"; do
             test -z "$(grep -v '^#' "$f" | cut -d: -f1 | grep -iE 'password|secret|token' || true)"

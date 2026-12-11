@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# smoke-observability.sh — smoke-test the observability data plane
-# (`make up-observability` or `make dev-up-observability`, with the bundled
-# ClickHouse or your own): an agent sends spans straight to the OTel collector
+# smoke-observability.sh — smoke-test the observability data plane (a stack
+# started with COMPOSE_PROFILES=observability, with the bundled ClickHouse or
+# your own): an agent sends spans straight to the OTel collector
 # with its agent key, and they are read back from observability-query with the
 # token of a signed-in user.
 #
@@ -103,7 +103,7 @@ BUNDLED_C=$(container clickhouse)
 STORE_C=${STORE_CONTAINER:-$BUNDLED_C}
 if [ -z "$API_C" ] || [ -z "$COLLECTOR_C" ] || [ -z "$QUERY_C" ] ||
   [ -z "$MIGRATE_C" ] || [ -z "$OBS_INIT_C" ] || [ -z "$CREDENTIAL_C" ]; then
-  echo "The observability data plane of Compose project $PROJECT is not running (make up-observability)" >&2
+  echo "The observability data plane of Compose project $PROJECT is not running (COMPOSE_PROFILES=observability make up)" >&2
   exit 2
 fi
 OBS_IMAGE=$(docker inspect -f '{{.Config.Image}}' "$QUERY_C")
@@ -389,7 +389,7 @@ check credential-unchanged "$before" "$(credential_sum)"
 # observability-query skips the check of amp-api's self-signed certificate
 # only because its setting says so, logged that warning once since it last
 # started, and connected without a restart.
-check query-skips-core-cert-check-by-setting true "$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$QUERY_C" | sed -n 's/^MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY=//p')"
+check query-skips-core-cert-check-by-setting true "$(in_volumes_of "$QUERY_C" cat /amp/query/settings.yaml | sed -n 's/^query.core-insecure-skip-verify: "*\([a-z]*\)"*$/\1/p')"
 check query-warned-of-skipped-cert-check-once 1 "$(docker logs --since "$(docker inspect -f '{{.State.StartedAt}}' "$QUERY_C")" "$QUERY_C" 2>&1 | grep -c "not checking amp-api's certificate (MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY)")"
 check query-restarts 0 "$(docker inspect -f '{{.RestartCount}}' "$QUERY_C")"
 check query-connected-to-core yes "$(yes_no grep -q 'connected to the core' <(docker logs "$QUERY_C" 2>&1))"

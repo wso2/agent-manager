@@ -94,10 +94,7 @@ window.__RUNTIME_CONFIG__ = {
     semanticGuardrails: '$GUARDRAIL_CAP_SEMANTIC_GUARDRAILS' === 'true',
   },
   featureFlags: {
-    enableProfileManagement: '$FEATURE_FLAG_ENABLE_PROFILE_MANAGEMENT' === 'true',
-    enableUserManagement: '$FEATURE_FLAG_ENABLE_USER_MANAGEMENT' === 'true',
     enableAgentIdentity: true,
-    enableSelfHostedGateways: '$FEATURE_FLAG_ENABLE_SELF_HOSTED_GATEWAYS' === 'true',
     // Resources managed outside the console; their pages are hidden.
     externallyManagedGateway: '$FEATURE_FLAG_EXTERNALLY_MANAGED_GATEWAY' === 'true',
   },

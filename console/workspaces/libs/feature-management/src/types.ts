@@ -23,17 +23,8 @@
 export interface FeatureFlags {
   /** Hides the environment ThunderID console link; other Agent ID features are unchanged. */
   disableThunderConsole: boolean;
-  /**
-   * Enables Profile Settings editing and the organization Settings navigation. Off for
-   * deployments where an external identity platform owns users and the organization.
-   */
-  enableProfileManagement: boolean;
-  /** Enables the Add User, Invite User, Create Role and Create Group buttons. */
-  enableUserManagement: boolean;
   /** Shows the Agent ID pages, identity groups/roles, and the agent overview section. */
   enableAgentIdentity: boolean;
-  /** Offers self-hosted gateways: registering one and issuing its tokens. */
-  enableSelfHostedGateways: boolean;
   /** Gateways are managed outside the console; hides the Gateways pages. */
   externallyManagedGateway: boolean;
 }

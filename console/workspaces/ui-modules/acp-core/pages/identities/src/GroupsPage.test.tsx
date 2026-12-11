@@ -36,7 +36,6 @@ const hoisted = vi.hoisted(() => ({
   listArgs: [] as unknown[][],
   deleteGroup: vi.fn(),
   addConfirmation: vi.fn(),
-  flagOn: true,
   canWrite: true,
 }));
 
@@ -52,7 +51,6 @@ vi.mock("@agent-management-platform/shared-component", async (orig) => ({
   useConfirmationDialog: () => ({ addConfirmation: hoisted.addConfirmation }),
 }));
 vi.mock("@agent-management-platform/feature-management", () => ({
-  useFeatureFlag: () => hoisted.flagOn,
   useResourceAccess: () => ({ canRead: true, canWrite: hoisted.canWrite }),
 }));
 
@@ -74,7 +72,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   hoisted.list = { data: undefined, isLoading: false, error: null };
   hoisted.listArgs = [];
-  hoisted.flagOn = true;
   hoisted.canWrite = true;
 });
 

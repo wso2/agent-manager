@@ -1,0 +1,27 @@
+# The observability data plane's settings, read by observability-init when
+# COMPOSE_PROFILES in .env names observability. Agent Manager's side of the
+# module (where agents send spans, where traces are read) is in amp.yaml.
+# Secrets never go here: set a password through
+# MODULE_OBSERVABILITY_<KEY>_FILE on observability-init.
+
+# The trace store: the bundled ClickHouse. For your own, set its HTTP(S) URL
+# here, BUNDLED_CLICKHOUSE=0 in .env, and create its logins once with
+# `make observability-store-setup`.
+clickhouse.url: http://clickhouse:8123
+#clickhouse.database: otel
+#clickhouse.ttl-days: 30
+
+# The consoles that may read traces from a browser: the one amp-api serves
+# (server.public_url in amp.yaml) and the dev console.
+query.allowed-origins: http://localhost:9000,http://localhost:3000
+
+# amp-api's internal certificate is self-signed for localhost in this stack.
+# Set false once it has a real certificate.
+query.core-insecure-skip-verify: true
+
+# Users who sign in through an identity provider rather than file sign-in:
+# the same issuer, audience and key set as amp.yaml's identity provider, as
+# observability-query reaches them.
+#query.key-manager-jwks-url: https://idp.example.com/oauth2/jwks
+#query.key-manager-issuer: https://idp.example.com/oauth2/token
+#query.key-manager-audience: urn:wso2:amp

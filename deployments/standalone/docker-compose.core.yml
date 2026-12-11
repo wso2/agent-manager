@@ -11,11 +11,10 @@ services:
     build:
       args: { DISTRIBUTION: amp-core }
 
-  # Kept out of the stack; `--profile gateway` would start them, and they
-  # would find no control plane to connect to.
+  # Kept out of the stack: they would find no control plane to connect to.
   gateway-config:
-    profiles: [gateway]
+    deploy: { replicas: 0 }
   gateway-controller:
-    profiles: [gateway]
+    deploy: { replicas: 0 }
   gateway-runtime:
-    profiles: [gateway]
+    deploy: { replicas: 0 }

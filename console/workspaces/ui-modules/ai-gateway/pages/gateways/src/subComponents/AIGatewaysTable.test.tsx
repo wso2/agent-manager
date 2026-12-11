@@ -102,56 +102,39 @@ afterEach(() => {
   featureFlags = {};
 });
 
-describe("AIGatewaysTable self-hosted gating", () => {
-  it("shows an existing self-hosted gateway's hosting but hides Add Gateway when disabled", () => {
-    featureFlags = { enableSelfHostedGateways: false };
+describe("AIGatewaysTable hosting", () => {
+  it("shows whether each gateway is managed or self-hosted", () => {
     renderTable();
 
-    expect(screen.queryByText(/add gateway/i)).not.toBeInTheDocument();
     expect(screen.getByText("Hosting")).toBeInTheDocument();
     expect(screen.getByText("Self-hosted")).toBeInTheDocument();
     expect(screen.getByText("Managed")).toBeInTheDocument();
   });
 
-  it("shows no hosting with only managed gateways when disabled", () => {
-    featureFlags = { enableSelfHostedGateways: false };
+  it("shows hosting with only managed gateways", () => {
     hoisted.gateways = [gateway("managed-1", "MANAGED"), gateway("managed-2", "MANAGED")];
     renderTable();
 
-    expect(screen.queryByText(/add gateway/i)).not.toBeInTheDocument();
-    expect(screen.queryByText("Hosting")).not.toBeInTheDocument();
+    expect(screen.getByText("Hosting")).toBeInTheDocument();
     expect(screen.queryByText("Self-hosted")).not.toBeInTheDocument();
-    expect(screen.queryByText("Managed")).not.toBeInTheDocument();
   });
 
-  it("offers Add Gateway in the empty state when enabled", () => {
-    featureFlags = { enableSelfHostedGateways: true };
+  it("offers Add Gateway in the empty state", () => {
     hoisted.gateways = [];
     renderTable();
 
     expect(screen.getByText(/add gateway/i)).toBeInTheDocument();
   });
 
-  it("shows hosting chips when enabled", () => {
-    featureFlags = { enableSelfHostedGateways: true };
+  it("offers Delete on self-hosted rows only: a managed gateway is read-only", async () => {
     renderTable();
 
-    expect(screen.getByText("Self-hosted")).toBeInTheDocument();
-    expect(screen.getByText("Managed")).toBeInTheDocument();
-  });
-
-  describe.each([true, false])("row actions with enableSelfHostedGateways=%s", (enabled) => {
-    it("offers Delete on self-hosted rows only: a managed gateway is read-only", async () => {
-      featureFlags = { enableSelfHostedGateways: enabled };
-      renderTable();
-
-      const buttons = screen.getAllByRole("button", { name: "Delete", hidden: true });
-      expect(buttons).toHaveLength(1);
-      fireEvent.click(buttons[0]);
-      await hoisted.addConfirmation.mock.calls[0][0].onConfirm();
-      await waitFor(() =>
-        expect(hoisted.deleteGateway).toHaveBeenCalledWith({ orgName: "", gatewayId: "self-1" }),
-      );
-    });
+    const buttons = screen.getAllByRole("button", { name: "Delete", hidden: true });
+    expect(buttons).toHaveLength(1);
+    fireEvent.click(buttons[0]);
+    await hoisted.addConfirmation.mock.calls[0][0].onConfirm();
+    await waitFor(() =>
+      expect(hoisted.deleteGateway).toHaveBeenCalledWith({ orgName: "", gatewayId: "self-1" }),
+    );
   });
 });

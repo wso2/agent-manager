@@ -17,7 +17,7 @@ Startup, in order:
 4. `gateway-config` (the `gateway-controller` image, `gateway/render.sh`) renders the gateway's `config.toml` from `gateway/config.toml.tmpl` with that token and its service's environment (`GATEWAY_CONTROLPLANE_HOST`, `GATEWAY_AMP_JWKS_URL`, `GATEWAY_HOST`, and the ThunderID issuer from `THUNDER_PUBLIC_URL` and key set it trusts agent identities from). On the first run it also creates the gateway's admin password, encryption key and listener certificate, and keeps them afterwards. Every file is the gateway user's (10001), readable by it alone.
 5. `gateway-controller` connects to `amp-api` with that token and receives its APIs.
 
-The base stack keeps no traces. `make up-observability` adds the observability data plane, whose OTel collector agents send spans to directly, with a bundled ClickHouse for development; real installs add it for their own ClickHouse: see [Traces](#traces).
+The base stack keeps no traces. `COMPOSE_PROFILES=observability` in `.env` adds the observability data plane, whose OTel collector agents send spans to directly, with a bundled ClickHouse, or your own: see [Traces](#traces).
 
 ## Run
 
@@ -37,9 +37,29 @@ docker compose up -d --wait
 
 To run the stack on images you build yourself, for example on a Red Hat UBI base, set `AMP_API_IMAGE` (and any of `GATEWAY_CONTROLLER_IMAGE`, `GATEWAY_RUNTIME_IMAGE`, `THUNDER_IMAGE`) in `.env`. [image/](image) has the Dockerfile that builds the `amp` image from a release's `amp` binary, and what any `amp` image must provide.
 
-One rule: Agent Manager's settings, its modules' included, are in [`amp.yaml`](amp.yaml), mounted into `amp-init` and `amp-api`. Every key it takes is in the [configuration reference](../../docs/amp-lite/configuration.md); a value can be a `${env:...}` or `${file:...}` reference. ThunderID, the gateway and the observability data plane are configured in their own services (`thunder` and `thunder-setup`, `gateway-config`, and `docker-compose.observability.yml`'s), from `.env`. `.env` is optional: it holds what Compose needs (images, host ports, those services' settings, and `AMP_MODULES`), and every value has a default. `amp-api` gets only `AMP_CONFIG`, `AMP_DATA_DIR`, `AMP_MODULES` and the `STACK_*` values `amp.yaml` reads with `${env:STACK_...}`, so most ports and hosts changed in `.env` reach it. The API port appears in both files, so change it in both.
+Each file configures one thing:
 
-Which modules run is `AMP_MODULES` in `.env`: `ai-gateway` unless set, and `ai-gateway,observability` with the observability overlay (`none` for none). `amp.yaml` lists every module with its settings, and its `modules:` list has no effect under Compose. A module that is off keeps its settings unused. With `ai-gateway` off, leave the gateway containers out as well: the controller has nothing to connect to, exits and restarts, so `docker compose up --wait` fails on it. Put `gateway-config`, `gateway-controller` and `gateway-runtime` in the `gateway` profile with an overlay, as `docker-compose.core.yml` does, or run [amp-core](#amp-core-no-ai-gateway).
+| File | Configures | Read by |
+|---|---|---|
+| [`amp.yaml`](amp.yaml) | Agent Manager (the control plane) and each module's settings | `amp-init`, `amp-api` |
+| `.env` (optional, from [`.env.example`](.env.example)) | What Compose runs: the optional modules, the bundled gateway and ClickHouse, images, host ports, host names and ThunderID's own settings | Compose |
+| [`observability.yaml`](observability.yaml) | The observability data plane: its trace store, and who may read traces | `observability-init` |
+| [`gateway/`](gateway), [`thunder/`](thunder) | The bundled gateway's and ThunderID's own configuration templates | `gateway-config`, `thunder-setup` |
+
+Every key `amp.yaml` takes is in the [configuration reference](../../docs/amp-lite/configuration.md); a value can be a `${env:...}` or `${file:...}` reference. Every value in `.env` has a default. `amp-api` gets only `AMP_CONFIG`, `AMP_DATA_DIR`, `AMP_MODULES` and the `STACK_*` values `amp.yaml` reads with `${env:STACK_...}`, so most ports and hosts changed in `.env` reach it. The API port appears in both files, so change it in both.
+
+### Modules and bundled workloads
+
+The AI Gateway is always on. `COMPOSE_PROFILES` in `.env` names the optional modules, comma-separated, and each name both starts that module's containers and turns the module on in `amp-api` (as `AMP_MODULES`):
+
+| `COMPOSE_PROFILES` | Adds |
+|---|---|
+| `observability` | Traces: the OTel collector, observability-query and the bundled ClickHouse ([Traces](#traces)) |
+| `ai-hub` | Subscription plans and the API portals they are published to; no containers, portals are added in the console |
+
+`amp.yaml` lists every module with its settings; under Compose its `modules:` list is replaced by that one, and a module that is off keeps its settings unused. `AMP_MODULES` in `.env` replaces the whole list, for tests (`none` for none).
+
+Two workloads are bundled for a first run and can be left out once you bring your own: `BUNDLED_GATEWAY=0` stops the bundled gateway (the AI Gateway module stays on, so your own gateways still connect; also set `default_gateway_name` in `amp.yaml` to empty so none is registered), and `BUNDLED_CLICKHOUSE=0` stops the bundled ClickHouse when `observability.yaml` names your own. A stack with the AI Gateway module off needs `BUNDLED_GATEWAY=0` as well: the controller has nothing to connect to, exits and restarts, so `docker compose up --wait` fails on it. [amp-core](#amp-core-no-ai-gateway) does this for you.
 
 From a source checkout, `make up` at the repository root builds the Agent Manager images and starts the whole stack; `make dev-up` instead runs the API from source under air (hot reload, via `docker-compose.dev.yml`, built without the embedded console) and the console with `make console` on :3000 (Vite, hot reload). `make help` lists the rest (`down`, `logs`, `reset`, `thunder-reset`, …). Without make, run this from `deployments/standalone`:
 
@@ -49,7 +69,7 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build -
 
 `docker-compose.build.yml` builds the Agent Manager images from the checkout; release bundles leave it out.
 
-The make targets need Docker Compose v2.26.0 or later, with Docker Engine 26.0 or later: `make down` and `make reset` read the bundled ClickHouse's overlay even when observability never ran, and it mounts a volume's `subpath`, which older Compose refuses (v2.24 and before) or ignores (v2.25).
+The stack needs Docker Compose v2.26.0 or later, with Docker Engine 26.0 or later: the bundled ClickHouse mounts a volume's `subpath`, which older Compose refuses (v2.24 and before) or ignores (v2.25), and Compose reads it even while observability is off.
 
 Sign in to the console (http://localhost:9000, served by `amp-api`) as `admin` with the password `admin`. To choose your own, set `amp.admin_username` and `amp.admin_password` in `amp.yaml` before the first start (a changed username applies to file sign-in only).
 
@@ -81,7 +101,7 @@ The bundled gateway is registered to file sign-in's trial organization. A stack 
 
 3. Start the stack (`make up`), sign in through the provider, and check that **Infrastructure → Gateways** lists *Default AI Gateway* as active.
 
-This works only before the bundled gateway has registered elsewhere. After a trial with file sign-in its registration token belongs to the trial organization, and pointing it at another organization leaves the gateway unregistered: the gateway module keeps retrying and logs "its token's prefix belongs to another token". Register a new gateway for the provider's organization from the console instead (**Add gateway**).
+This works only before the bundled gateway has registered elsewhere. After a trial with file sign-in its registration token belongs to the trial organization, and pointing it at another organization leaves the gateway unregistered: the gateway module keeps retrying and logs "its token's prefix belongs to another token". Register a new gateway for the provider's organization from the console instead (**Add gateway**), and leave the bundled one out with `BUNDLED_GATEWAY=0` in `.env` and an empty `default_gateway_name` in `amp.yaml`.
 
 ### Connecting another identity provider
 
@@ -121,14 +141,9 @@ docker compose -p amp-lite-core -f docker-compose.yml -f docker-compose.build.ym
 
 ### Traces
 
-`make up-observability` (or `make dev-up-observability`) starts the stack with the observability data plane from `docker-compose.observability.yml`, and the bundled ClickHouse, for development only, from `docker-compose.observability-clickhouse.yml`, in the `observability` profile, with the observability module on (the overlay's `AMP_MODULES`, `ai-gateway,observability` unless the environment or `.env` sets it). When `.env` sets `MODULE_OBSERVABILITY_CLICKHOUSE_URL`, they use that ClickHouse instead. Agents send spans over OTLP/HTTP to the OTel collector at `http://localhost:4318` (`AMP_OTLP_PORT`), with their agent key as `Authorization: Bearer`, and the console and `amctl` read them from observability-query at `http://localhost:9098` (`AMP_QUERY_PORT`) with the user's token; both are published on 127.0.0.1 only, and `amp-api` is in neither path. `make smoke-observability` checks it. `make down` and `make reset` stop it with the rest. Without make, from this folder:
+Set `COMPOSE_PROFILES=observability` in `.env` (or run `COMPOSE_PROFILES=observability make up`) and start the stack: the observability data plane starts with the bundled ClickHouse, and the observability module is on. Its settings are in [`observability.yaml`](observability.yaml). Agents send spans over OTLP/HTTP to the OTel collector at `http://localhost:4318` (`AMP_OTLP_PORT`), with their agent key as `Authorization: Bearer`, and the console and `amctl` read them from observability-query at `http://localhost:9098` (`AMP_QUERY_PORT`) with the user's token; both are published on 127.0.0.1 only, and `amp-api` is in neither path. `make smoke-observability` checks it. `make down` and `make reset` stop it with the rest.
 
-```bash
-obs=(-f docker-compose.yml -f docker-compose.build.yml -f docker-compose.observability.yml -f docker-compose.observability-build.yml -f docker-compose.observability-clickhouse.yml --profile observability)
-docker compose "${obs[@]}" up -d --build --wait
-```
-
-Real installs use their own ClickHouse, declared once in `.env` (`MODULE_OBSERVABILITY_CLICKHOUSE_URL`, `COMPOSE_FILE=docker-compose.yml:docker-compose.observability.yml` and `COMPOSE_PROFILES=observability`), with the module on (the overlay's `AMP_MODULES`) and the setup SQL `observability-init` prints applied once; then `docker compose up -d --wait`. [Traces](../../docs/amp-lite/observability.md) has the steps, and covers reading traces, how the collector checks keys, rotating the signing key and turning it off.
+To use your own ClickHouse, set its URL as `clickhouse.url` in `observability.yaml`, set `BUNDLED_CLICKHOUSE=0` in `.env`, and apply the setup SQL `make observability-store-setup` prints once. [Traces](../../docs/amp-lite/observability.md) has the steps, and covers reading traces, how the collector checks keys, rotating the signing key and turning it off.
 
 ### PostgreSQL
 
@@ -145,17 +160,20 @@ Browsers resolve `*.localhost` to 127.0.0.1, so the public URLs above work from 
 ```bash
 docker compose down        # keep data
 docker compose down -v     # delete all data, including ThunderID users and the SQLite database
-make down / make reset     # the same, with the observability data plane too
+make down / make reset     # the same, whatever COMPOSE_PROFILES says now
 ```
 
 ## Files
 
+- `docker-compose.yml` — every service: Agent Manager, ThunderID, the bundled gateway, and the optional modules' containers in their profiles.
 - `amp.yaml` — Agent Manager's settings, read by `amp-init` and `amp-api`.
+- `.env.example` — what Compose runs, images, ports and host names; copy to `.env` to change them.
+- `observability.yaml` — the observability data plane's settings, read by `observability-init`.
+- `docker-compose.build.yml` — builds the Agent Manager and observability images from the checkout (`make up`). Not in the release bundle.
+- `docker-compose.dev.yml` — runs the API from source under air (`make dev-up`). Not in the release bundle.
+- `docker-compose.core.yml` — the amp-core binary, without the gateway (`make up-core`). Not in the release bundle.
 - `db/postgres/schema.sql` — the PostgreSQL tables, generated by `make schema`; [db/postgres/README.md](db/postgres/README.md) explains how to apply it.
-- `docker-compose.observability.yml` — the observability data plane: the OTel collector, observability-query and the trace schema step, for your own ClickHouse (`MODULE_OBSERVABILITY_CLICKHOUSE_URL` in `.env`).
-- `docker-compose.observability-build.yml` — builds the data plane's image from the checkout; add it after `docker-compose.observability.yml` whenever `docker-compose.build.yml` is used. Not in the release bundle.
-- `docker-compose.observability-clickhouse.yml` — the bundled ClickHouse, for development only (`make up-observability`); not in the release bundle.
-- `scripts/smoke-observability.sh` — the observability smoke test (`make smoke-observability`).
+- `scripts/smoke.sh`, `scripts/smoke-observability.sh` — the smoke tests (`make smoke`, `make smoke-observability`).
 - `thunder/` — ThunderID's own configuration: `entrypoint.sh` renders `deployment.yaml`, its console and gate `config.js` and its CORS, admin and System resource server bootstrap documents (`bootstrap/`) from the service's environment, adds the bootstrap resources `amp-init` generated (templates in `agent-manager-service/ampinit`), and runs ThunderID's setup or server.
 - `gateway/config.toml.tmpl` and `gateway/render.sh` — the gateway's `config.toml` and the `gateway-config` service that renders it.
 - `gateway/model_prices.json` — LLM pricing data for the gateway's cost policies.

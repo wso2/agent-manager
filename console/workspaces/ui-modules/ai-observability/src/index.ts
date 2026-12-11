@@ -37,41 +37,31 @@ export const aiObservabilityModule: UIModuleManifest = {
   installation: {
     steps: [
       {
-        title: "Declare the observability stack",
-        description:
-          "In the release bundle's standalone folder, point it at your ClickHouse " +
-          "(an https:// URL) and add the observability services.",
-        command: [
-          "cat >> .env <<'EOF'",
-          "MODULE_OBSERVABILITY_CLICKHOUSE_URL=https://clickhouse.example.com:8443",
-          "COMPOSE_FILE=docker-compose.yml:docker-compose.observability.yml",
-          "COMPOSE_PROFILES=observability",
-          "EOF",
-        ].join("\n"),
-      },
-      {
         title: "Turn the observability module on",
-        command: "AMP_MODULES=ai-gateway,observability docker compose up -d --wait amp-api",
+        description:
+          "In the release bundle's standalone folder, add observability to COMPOSE_PROFILES in " +
+          ".env (comma-separated, beside any other optional module) and restart. It starts the " +
+          "collector, observability-query and a bundled ClickHouse, and turns the module on.",
+        command: ["echo COMPOSE_PROFILES=observability >> .env", "docker compose up -d --wait"].join(
+          "\n",
+        ),
       },
       {
-        title: "Apply the store's setup SQL",
+        title: "Use your own ClickHouse (optional)",
         description:
-          "Once, as your ClickHouse's admin. It creates the logins and grants. Each login " +
-          "connects only from a private network: if your ClickHouse sees the stack from a public " +
-          "address, change each CREATE USER's HOST list in observability-setup.sql first " +
-          "(Real installs in docs/amp-lite/observability.md).",
+          "Set clickhouse.url in observability.yaml to your ClickHouse (an https:// URL), leave " +
+          "the bundled one out, and apply the store's setup SQL once as your ClickHouse's admin. " +
+          "Each login connects only from a private network: if your ClickHouse sees the stack " +
+          "from a public address, change each CREATE USER's HOST list in observability-setup.sql " +
+          "first (Your own ClickHouse in docs/amp-lite/observability.md).",
         command: [
+          "echo BUNDLED_CLICKHOUSE=0 >> .env",
           "docker compose run --rm observability-init",
           "docker compose run --rm --entrypoint cat observability-init /out/store/setup.sql > observability-setup.sql",
           "clickhouse-client --host clickhouse.example.com --secure --user <admin> --ask-password " +
             "--multiquery < observability-setup.sql",
+          "docker compose up -d --wait --remove-orphans",
         ].join("\n"),
-      },
-      {
-        title: "Start the stack",
-        description:
-          "Starts the collector and observability-query (amp-observability).",
-        command: "docker compose up -d --wait",
       },
     ],
   },
