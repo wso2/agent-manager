@@ -1,0 +1,163 @@
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package kinds
+
+import (
+	"context"
+	"sort"
+	"strings"
+
+	"github.com/wso2/agent-manager/cli/pkg/apply"
+	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
+	"github.com/wso2/agent-manager/cli/pkg/clierr"
+)
+
+// agentHandler applies Agent documents.
+type agentHandler struct{ c *amsvc.ClientWithResponses }
+
+// NewAgent returns the handler for Agent documents. Agents are created once
+// and then only their display name, description and labels can change.
+func NewAgent(c *amsvc.ClientWithResponses) apply.Handler { return &agentHandler{c: c} }
+
+func (h *agentHandler) Kind() string { return apply.KindAgent }
+
+// mutableAgentFields are the spec fields an update may change.
+var mutableAgentFields = []string{"displayName", "description", "labels"}
+
+// immutableAgentFields can only be set at create; changing them needs a new agent.
+var immutableAgentFields = []string{"provisioning", "agentType"}
+
+func (h *agentHandler) get(ctx context.Context, d apply.Doc) (*amsvc.AgentDocument, error) {
+	resp, err := h.c.GetAgentWithResponse(ctx, d.Name, &amsvc.GetAgentParams{Project: d.Project})
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case isNotFound(resp.HTTPResponse):
+		return nil, nil
+	case resp.JSON200 != nil:
+		return resp.JSON200, nil
+	}
+	return nil, serverErr(resp.HTTPResponse, firstErr(resp.JSON404, resp.JSON500))
+}
+
+// pick copies the named keys present in src.
+func pick(src map[string]any, keys []string) map[string]any {
+	out := map[string]any{}
+	for _, k := range keys {
+		if v, ok := src[k]; ok {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+func specOf(d apply.Doc) map[string]any {
+	s, _ := d.Body["spec"].(map[string]any)
+	if s == nil {
+		s = map[string]any{}
+	}
+	return s
+}
+
+// Plan compares the file's mutable fields with the server's agent. A change to
+// an immutable field is refused here so no request is sent for it.
+func (h *agentHandler) Plan(ctx context.Context, d apply.Doc, resend bool) (apply.Change, error) {
+	have, err := h.get(ctx, d)
+	if err != nil {
+		return apply.Change{}, err
+	}
+	if have == nil {
+		return apply.Change{Action: apply.Created}, nil
+	}
+	haveMap, err := toMap(have)
+	if err != nil {
+		return apply.Change{}, err
+	}
+	spec := specOf(d)
+	if bad := apply.Diff(map[string]any{"spec": pick(spec, immutableAgentFields)}, haveMap); len(bad) > 0 {
+		return apply.Change{}, clierr.Newf(clierr.Validation,
+			"agent %q: %s immutable after create; delete and recreate the agent to change it",
+			d.Name, strings.Join(bad, ", "))
+	}
+	fields := apply.Diff(map[string]any{"spec": pick(spec, mutableAgentFields)}, haveMap)
+	sort.Strings(fields)
+	switch {
+	case len(fields) > 0:
+		return apply.Change{Action: apply.Updated, Fields: fields}, nil
+	case resend:
+		return apply.Change{Action: apply.Updated}, nil
+	}
+	return apply.Change{Action: apply.Unchanged}, nil
+}
+
+// Apply creates or updates the agent with the whole document.
+func (h *agentHandler) Apply(ctx context.Context, d apply.Doc, c apply.Change) (apply.Result, error) {
+	var doc amsvc.AgentDocument
+	if err := decodeInto(d.Body, &doc); err != nil {
+		return apply.Result{}, err
+	}
+	if c.Action == apply.Created {
+		resp, err := h.c.CreateAgentWithResponse(ctx, doc)
+		if err != nil {
+			return apply.Result{}, err
+		}
+		if !is2xx(resp.HTTPResponse) {
+			return apply.Result{}, serverErr(resp.HTTPResponse, firstErr(resp.JSON400, resp.JSON404, resp.JSON409, resp.JSON500))
+		}
+		return apply.Result{}, nil
+	}
+	resp, err := h.c.UpdateAgentWithResponse(ctx, d.Name, &amsvc.UpdateAgentParams{Project: d.Project}, doc)
+	if err != nil {
+		return apply.Result{}, err
+	}
+	if !is2xx(resp.HTTPResponse) {
+		return apply.Result{}, serverErr(resp.HTTPResponse, firstErr(resp.JSON400, resp.JSON404, resp.JSON500))
+	}
+	return apply.Result{}, nil
+}
+
+// Delete removes the agent; a missing agent is Absent, not an error.
+func (h *agentHandler) Delete(ctx context.Context, d apply.Doc, dryRun bool) (apply.Action, error) {
+	if dryRun {
+		have, err := h.get(ctx, d)
+		if err != nil {
+			return "", err
+		}
+		if have == nil {
+			return apply.Absent, nil
+		}
+		return apply.WouldDelete, nil
+	}
+	resp, err := h.c.DeleteAgentWithResponse(ctx, d.Name, &amsvc.DeleteAgentParams{Project: d.Project})
+	if err != nil {
+		return "", err
+	}
+	switch {
+	case isNotFound(resp.HTTPResponse):
+		return apply.Absent, nil
+	case is2xx(resp.HTTPResponse):
+		return apply.Deleted, nil
+	}
+	return "", serverErr(resp.HTTPResponse, firstErr(resp.JSON404, resp.JSON500))
+}
+
+// Settle reports done: agent create and update are synchronous from the
+// document's point of view (deployments are a separate concern).
+func (h *agentHandler) Settle(context.Context, apply.Doc) (apply.Settled, error) {
+	return apply.Settled{Done: true}, nil
+}

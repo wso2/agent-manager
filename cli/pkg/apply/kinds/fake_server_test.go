@@ -1,0 +1,89 @@
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package kinds
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"sync"
+	"testing"
+
+	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
+)
+
+// route is one stubbed response keyed by "METHOD /path".
+type route struct {
+	status int
+	body   any
+	// capture, when non-nil, receives the decoded request body.
+	capture *map[string]any
+}
+
+// server records how often each route was hit.
+type server struct {
+	mu    sync.Mutex
+	calls map[string]int
+}
+
+func (s *server) count(key string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.calls[key]
+}
+
+// newServer serves routes; unrouted requests get a 500 so a stray call fails
+// loudly. Every request must carry ?project=triage.
+func newServer(t *testing.T, routes map[string]route) (*amsvc.ClientWithResponses, *server) {
+	t.Helper()
+	s := &server{calls: map[string]int{}}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key := r.Method + " " + r.URL.Path
+		s.mu.Lock()
+		s.calls[key]++
+		s.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		if got := r.URL.Query().Get("project"); got != "triage" && r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]any{"code": "NO_PROJECT", "message": "project = " + got})
+			return
+		}
+		rt, ok := routes[key]
+		if !ok {
+			w.WriteHeader(http.StatusInternalServerError)
+			_ = json.NewEncoder(w).Encode(map[string]any{"code": "NOT_STUBBED", "message": key})
+			return
+		}
+		if rt.capture != nil {
+			raw, _ := io.ReadAll(r.Body)
+			m := map[string]any{}
+			_ = json.Unmarshal(raw, &m)
+			*rt.capture = m
+		}
+		w.WriteHeader(rt.status)
+		if rt.body != nil {
+			_ = json.NewEncoder(w).Encode(rt.body)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	client, err := amsvc.NewClientWithResponses(srv.URL)
+	if err != nil {
+		t.Fatalf("new client: %v", err)
+	}
+	return client, s
+}

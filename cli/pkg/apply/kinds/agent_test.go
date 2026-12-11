@@ -1,0 +1,144 @@
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package kinds
+
+import (
+	"context"
+	"reflect"
+	"testing"
+
+	"github.com/wso2/agent-manager/cli/pkg/apply"
+	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
+	"github.com/wso2/agent-manager/cli/pkg/clierr"
+)
+
+func agentSpec(labels map[string]any) map[string]any {
+	return map[string]any{
+		"displayName":  "Triage Bot",
+		"provisioning": map[string]any{"type": "external"},
+		"agentType":    map[string]any{"type": "agent-api"},
+		"labels":       labels,
+	}
+}
+
+func agentDoc(spec map[string]any) map[string]any {
+	return map[string]any{
+		"apiVersion": apply.APIVersion,
+		"kind":       "Agent",
+		"metadata": map[string]any{
+			"name":        "triage-bot",
+			"annotations": map[string]any{apply.AnnotationProject: "triage"},
+		},
+		"spec": spec,
+	}
+}
+
+func agentDocFor(spec map[string]any) apply.Doc {
+	return apply.Doc{Kind: apply.KindAgent, Name: "triage-bot", Project: "triage", Body: agentDoc(spec)}
+}
+
+func TestAgentCreateWhenAbsent(t *testing.T) {
+	var posted map[string]any
+	c, s := newServer(t, map[string]route{
+		"GET /agents/triage-bot": {status: 404, body: map[string]any{"code": "NOT_FOUND", "message": "no"}},
+		"POST /agents":           {status: 202, body: agentDoc(agentSpec(nil)), capture: &posted},
+	})
+	h := NewAgent(c)
+	d := agentDocFor(agentSpec(map[string]any{"team": "a"}))
+	ch, err := h.Plan(context.Background(), d, false)
+	if err != nil || ch.Action != apply.Created {
+		t.Fatalf("plan = %+v, %v", ch, err)
+	}
+	if _, err := h.Apply(context.Background(), d, ch); err != nil {
+		t.Fatal(err)
+	}
+	if s.count("POST /agents") != 1 || posted["kind"] != "Agent" {
+		t.Fatalf("post count %d body %v", s.count("POST /agents"), posted)
+	}
+}
+
+func TestAgentUnchanged(t *testing.T) {
+	c, s := newServer(t, map[string]route{
+		"GET /agents/triage-bot": {status: 200, body: agentDoc(agentSpec(map[string]any{"team": "a"}))},
+	})
+	ch, err := NewAgent(c).Plan(context.Background(), agentDocFor(agentSpec(map[string]any{"team": "a"})), false)
+	if err != nil || ch.Action != apply.Unchanged {
+		t.Fatalf("plan = %+v, %v", ch, err)
+	}
+	if s.count("PUT /agents/triage-bot") != 0 {
+		t.Fatal("unexpected PUT")
+	}
+}
+
+func TestAgentUpdateLabels(t *testing.T) {
+	var put map[string]any
+	c, _ := newServer(t, map[string]route{
+		"GET /agents/triage-bot": {status: 200, body: agentDoc(agentSpec(map[string]any{"team": "a"}))},
+		"PUT /agents/triage-bot": {status: 200, body: agentDoc(agentSpec(nil)), capture: &put},
+	})
+	h := NewAgent(c)
+	d := agentDocFor(agentSpec(map[string]any{"team": "b"}))
+	ch, err := h.Plan(context.Background(), d, false)
+	if err != nil || ch.Action != apply.Updated || !reflect.DeepEqual(ch.Fields, []string{"spec.labels.team"}) {
+		t.Fatalf("plan = %+v, %v", ch, err)
+	}
+	if _, err := h.Apply(context.Background(), d, ch); err != nil {
+		t.Fatal(err)
+	}
+	if put["kind"] != "Agent" {
+		t.Fatalf("put body %v", put)
+	}
+}
+
+func TestAgentImmutableField(t *testing.T) {
+	c, s := newServer(t, map[string]route{
+		"GET /agents/triage-bot": {status: 200, body: agentDoc(agentSpec(nil))},
+	})
+	spec := agentSpec(nil)
+	spec["provisioning"] = map[string]any{"type": "internal"}
+	_, err := NewAgent(c).Plan(context.Background(), agentDocFor(spec), false)
+	var ce clierr.CLIError
+	if !asCLI(err, &ce) || ce.Code != clierr.Validation {
+		t.Fatalf("err = %v", err)
+	}
+	if s.count("PUT /agents/triage-bot") != 0 {
+		t.Fatal("unexpected PUT")
+	}
+}
+
+func TestAgentDelete(t *testing.T) {
+	c, _ := newServer(t, map[string]route{"DELETE /agents/triage-bot": {status: 204}})
+	act, err := NewAgent(c).Delete(context.Background(), agentDocFor(agentSpec(nil)), false)
+	if err != nil || act != apply.Deleted {
+		t.Fatalf("delete = %v, %v", act, err)
+	}
+	c, _ = newServer(t, map[string]route{"DELETE /agents/triage-bot": {status: 404, body: map[string]any{"code": "NOT_FOUND", "message": "no"}}})
+	act, err = NewAgent(c).Delete(context.Background(), agentDocFor(agentSpec(nil)), false)
+	if err != nil || act != apply.Absent {
+		t.Fatalf("delete = %v, %v", act, err)
+	}
+}
+
+func TestServerErr501(t *testing.T) {
+	c, _ := newServer(t, map[string]route{"GET /agents/triage-bot": {status: 501, body: map[string]any{"code": "module_disabled", "message": "off"}}})
+	_, err := NewAgent(c).Plan(context.Background(), agentDocFor(agentSpec(nil)), false)
+	var ce clierr.CLIError
+	if !asCLI(err, &ce) || ce.Code != clierr.FeatureUnavailable {
+		t.Fatalf("err = %v", err)
+	}
+	_ = amsvc.ErrorResponse{}
+}
