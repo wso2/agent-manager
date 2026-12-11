@@ -1,0 +1,319 @@
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package apply
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/wso2/agent-manager/cli/pkg/clierr"
+)
+
+// Action is what happened (or, in a dry run, would happen) to one document.
+type Action string
+
+// Row actions. Planned actions carry the "would-" prefix in dry runs.
+const (
+	// Created: the resource did not exist and was created.
+	Created Action = "created"
+	// Updated: the resource existed with different fields and was changed.
+	Updated Action = "updated"
+	// Unchanged: the resource already matches the document.
+	Unchanged Action = "unchanged"
+	// Deleted: the resource was removed.
+	Deleted Action = "deleted"
+	// Absent: a delete found nothing to remove.
+	Absent Action = "absent"
+	// Kept: a delete deliberately left the resource in place.
+	Kept Action = "kept"
+	// Failed: the request, or the wait for it to settle, failed.
+	Failed Action = "failed"
+	// WouldCreate is Created in a dry run.
+	WouldCreate Action = "would-create"
+	// WouldUpdate is Updated in a dry run.
+	WouldUpdate Action = "would-update"
+	// WouldDelete is Deleted in a dry run.
+	WouldDelete Action = "would-delete"
+)
+
+// Change is a handler's plan for one document. Before Apply, Created and
+// Updated mean "would be"; State carries whatever Apply needs (such as the
+// existing resource) so it does not re-read it.
+type Change struct {
+	Action Action
+	Fields []string
+	State  any
+}
+
+// KeyOut is a secret the API returns only once, such as a new API key. The
+// engine collects it so the command can print it once, apart from the rows.
+type KeyOut struct {
+	Kind, Owner, Name, Value string
+}
+
+// Result is the outcome of a successful write.
+type Result struct {
+	Detail string
+	Key    *KeyOut
+}
+
+// Settled reports whether an asynchronous change (such as a deployment) has
+// finished. Failed implies the change will not complete.
+type Settled struct {
+	Done, Failed bool
+	Detail       string
+}
+
+// Handler applies one document kind. Keeping the API calls behind this
+// interface lets the engine own ordering, dry runs, error policy and waiting
+// for every kind in one place.
+type Handler interface {
+	Kind() string
+	// Plan reads the current state and decides what Apply would do. resend
+	// forces a write even when nothing differs (to re-send secrets).
+	Plan(ctx context.Context, d Doc, resend bool) (Change, error)
+	// Apply performs the write described by c.
+	Apply(ctx context.Context, d Doc, c Change) (Result, error)
+	// Delete removes the document's resource, or reports what it would do.
+	Delete(ctx context.Context, d Doc, dryRun bool) (Action, error)
+	// Settle polls whether a written document has finished taking effect.
+	Settle(ctx context.Context, d Doc) (Settled, error)
+}
+
+// Registry maps a document kind to its handler.
+type Registry map[string]Handler
+
+// Row is one line of the report.
+type Row struct {
+	Kind, Name, Project, Owner string
+	Action                     Action
+	Detail                     string
+	Err                        error
+}
+
+// Options tunes a run.
+type Options struct {
+	// DryRun plans without writing.
+	DryRun bool
+	// ContinueOnError keeps going after a failed document. A disabled AI
+	// Gateway still stops the run, since every later request would fail too.
+	ContinueOnError bool
+	// Resend writes even unchanged documents.
+	Resend bool
+	// Wait polls Settle for written documents until done or WaitTimeout.
+	Wait bool
+	// WaitTimeout bounds Wait; zero means bounded only by the context.
+	WaitTimeout time.Duration
+	// Poll is the Settle interval; zero means two seconds.
+	Poll time.Duration
+}
+
+// Report is the outcome of a run, in document order.
+type Report struct {
+	Rows []Row
+	Keys []KeyOut
+}
+
+// Failed reports whether any row failed, so the command can exit non-zero.
+func (r Report) Failed() bool {
+	for _, row := range r.Rows {
+		if row.Action == Failed {
+			return true
+		}
+	}
+	return false
+}
+
+const gatewayDisabled = "AI Gateway is disabled"
+
+func baseRow(d Doc) Row {
+	return Row{Kind: d.Kind, Name: d.Name, Project: d.Project, Owner: d.Owner}
+}
+
+// failRow builds the Failed row for err and reports whether the run must stop
+// regardless of ContinueOnError (the gateway module is off).
+func failRow(d Doc, err error) (Row, bool) {
+	row := baseRow(d)
+	row.Action = Failed
+	row.Err = err
+	row.Detail = err.Error()
+	var ce clierr.CLIError
+	if errors.As(err, &ce) {
+		row.Detail = ce.Message
+		if ce.Code == clierr.FeatureUnavailable {
+			row.Detail = gatewayDisabled
+			return row, true
+		}
+	}
+	return row, false
+}
+
+func handlerFor(reg Registry, d Doc) (Handler, error) {
+	h, ok := reg[d.Kind]
+	if !ok || h == nil {
+		return nil, fmt.Errorf("no handler for kind %s", d.Kind)
+	}
+	return h, nil
+}
+
+// Apply plans and writes docs in dependency order. It stops at the first
+// failure unless ContinueOnError is set. Documents after a stop get no row.
+func Apply(ctx context.Context, docs []Doc, reg Registry, o Options) Report {
+	var rep Report
+	written := map[int]Doc{} // row index -> doc, for Wait
+	for _, d := range Sort(docs) {
+		row, stop := applyOne(ctx, d, reg, o, &rep, len(rep.Rows), written)
+		rep.Rows = append(rep.Rows, row)
+		if row.Action == Failed && (stop || !o.ContinueOnError) {
+			break
+		}
+	}
+	if o.Wait && !o.DryRun && len(written) > 0 {
+		waitSettled(ctx, reg, o, &rep, written)
+	}
+	return rep
+}
+
+func applyOne(ctx context.Context, d Doc, reg Registry, o Options, rep *Report, idx int, written map[int]Doc) (Row, bool) {
+	h, err := handlerFor(reg, d)
+	if err != nil {
+		return failRow(d, err)
+	}
+	c, err := h.Plan(ctx, d, o.Resend)
+	if err != nil {
+		return failRow(d, err)
+	}
+	row := baseRow(d)
+	row.Action = c.Action
+	row.Detail = strings.Join(c.Fields, ", ")
+	if c.Action != Created && c.Action != Updated {
+		return row, false
+	}
+	if o.DryRun {
+		if c.Action == Created {
+			row.Action = WouldCreate
+		} else {
+			row.Action = WouldUpdate
+		}
+		return row, false
+	}
+	res, err := h.Apply(ctx, d, c)
+	if err != nil {
+		return failRow(d, err)
+	}
+	if res.Detail != "" {
+		row.Detail = res.Detail
+	}
+	if res.Key != nil {
+		rep.Keys = append(rep.Keys, *res.Key)
+	}
+	written[idx] = d
+	return row, false
+}
+
+func waitSettled(ctx context.Context, reg Registry, o Options, rep *Report, pending map[int]Doc) {
+	poll := o.Poll
+	if poll <= 0 {
+		poll = 2 * time.Second
+	}
+	var timeout <-chan time.Time
+	if o.WaitTimeout > 0 {
+		timer := time.NewTimer(o.WaitTimeout)
+		defer timer.Stop()
+		timeout = timer.C
+	}
+	ticker := time.NewTicker(poll)
+	defer ticker.Stop()
+	for {
+		for idx, d := range pending {
+			h, err := handlerFor(reg, d)
+			if err != nil {
+				markFailed(rep, idx, err.Error(), err)
+				delete(pending, idx)
+				continue
+			}
+			s, err := h.Settle(ctx, d)
+			switch {
+			case err != nil:
+				markFailed(rep, idx, err.Error(), err)
+				delete(pending, idx)
+			case s.Failed:
+				markFailed(rep, idx, s.Detail, nil)
+				delete(pending, idx)
+			case s.Done:
+				if s.Detail != "" {
+					rep.Rows[idx].Detail = s.Detail
+				}
+				delete(pending, idx)
+			}
+		}
+		if len(pending) == 0 {
+			return
+		}
+		select {
+		case <-ticker.C:
+		case <-timeout:
+			failPending(rep, pending, "timed out waiting to settle")
+			return
+		case <-ctx.Done():
+			failPending(rep, pending, "stopped waiting to settle: "+ctx.Err().Error())
+			return
+		}
+	}
+}
+
+func markFailed(rep *Report, idx int, detail string, err error) {
+	rep.Rows[idx].Action = Failed
+	rep.Rows[idx].Detail = detail
+	rep.Rows[idx].Err = err
+}
+
+func failPending(rep *Report, pending map[int]Doc, detail string) {
+	for idx := range pending {
+		markFailed(rep, idx, detail, nil)
+	}
+}
+
+// Delete removes docs in reverse dependency order so dependents go before
+// what they depend on. Error policy matches Apply.
+func Delete(ctx context.Context, docs []Doc, reg Registry, o Options) Report {
+	var rep Report
+	sorted := Sort(docs)
+	for i := len(sorted) - 1; i >= 0; i-- {
+		d := sorted[i]
+		h, err := handlerFor(reg, d)
+		var act Action
+		if err == nil {
+			act, err = h.Delete(ctx, d, o.DryRun)
+		}
+		if err != nil {
+			row, stop := failRow(d, err)
+			rep.Rows = append(rep.Rows, row)
+			if stop || !o.ContinueOnError {
+				break
+			}
+			continue
+		}
+		row := baseRow(d)
+		row.Action = act
+		rep.Rows = append(rep.Rows, row)
+	}
+	return rep
+}
