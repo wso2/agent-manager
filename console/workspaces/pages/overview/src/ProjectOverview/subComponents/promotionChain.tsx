@@ -89,3 +89,98 @@ export function PromotionChainChips({
     </>
   );
 }
+
+// The step number's circle, and the gap between steps that the line between them spans.
+const STEP_DOT_PX = 24;
+const STEP_GAP_PX = 12;
+
+/** The promotion chain as numbered steps, top to bottom, joined by a line. */
+export function PromotionSteps({
+  chain,
+  envMap,
+}: {
+  chain: string[];
+  envMap: Map<string, Environment>;
+}) {
+  if (!chain.length) {
+    return (
+      <Typography variant="body2" color="text.secondary">
+        No promotion paths defined.
+      </Typography>
+    );
+  }
+
+  return (
+    <Box
+      component="ol"
+      sx={{
+        m: 0,
+        p: 0,
+        listStyle: "none",
+        display: "flex",
+        flexDirection: "column",
+        gap: `${STEP_GAP_PX}px`,
+      }}
+    >
+      {chain.map((envName, index) => {
+        const env = envMap.get(envName);
+        const isProd = env?.isProduction ?? false;
+        return (
+          <Box
+            component="li"
+            key={envName}
+            sx={{
+              position: "relative",
+              display: "flex",
+              alignItems: "center",
+              gap: 1.5,
+            }}
+          >
+            {index < chain.length - 1 && (
+              <Box
+                aria-hidden
+                sx={{
+                  position: "absolute",
+                  left: STEP_DOT_PX / 2,
+                  top: STEP_DOT_PX,
+                  height: STEP_GAP_PX,
+                  width: "1px",
+                  bgcolor: "divider",
+                }}
+              />
+            )}
+            <Box
+              aria-hidden
+              sx={{
+                width: STEP_DOT_PX,
+                height: STEP_DOT_PX,
+                flexShrink: 0,
+                borderRadius: "50%",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                bgcolor: isProd ? "primary.main" : "text.disabled",
+                color: isProd ? "primary.contrastText" : "background.paper",
+                typography: "caption",
+                fontWeight: 600,
+              }}
+            >
+              {index + 1}
+            </Box>
+            <Typography variant="body2" noWrap>
+              {env?.displayName || envName}
+            </Typography>
+            {isProd && (
+              <Chip
+                label="Production"
+                size="small"
+                color="primary"
+                variant="outlined"
+              />
+            )}
+          </Box>
+        );
+      })}
+    </Box>
+  );
+}

@@ -36,19 +36,22 @@ interface TypeRow {
   key: TypeKey;
   label: string;
   icon: React.ReactNode;
-  /** Theme colour token for the icon, so it follows light and dark mode. */
-  color: string;
 }
 
 // The platform agent sub types, then external agents. "Other" (a platform agent
 // with no known sub type) shows only when there is one.
 const TYPE_ROWS: TypeRow[] = [
-  { key: "chat", label: "Chat", icon: <MessageSquare size={16} />, color: "info.main" },
-  { key: "custom", label: "Custom API", icon: <Braces size={16} />, color: "secondary.main" },
-  { key: "a2a", label: "A2A", icon: <Network size={16} />, color: "success.main" },
-  { key: "external", label: "External", icon: <Link size={16} />, color: "warning.main" },
-  { key: "other", label: "Other", icon: <CircleHelp size={16} />, color: "text.secondary" },
+  { key: "chat", label: "Chat", icon: <MessageSquare size={16} /> },
+  { key: "custom", label: "Custom API", icon: <Braces size={16} /> },
+  { key: "a2a", label: "A2A", icon: <Network size={16} /> },
+  { key: "external", label: "External", icon: <Link size={16} /> },
+  { key: "other", label: "Other", icon: <CircleHelp size={16} /> },
 ];
+
+// Every line, the heading and the total included, puts its icon (or an empty slot) in
+// this column, so labels and counts line up down the card.
+const ICON_SLOT_PX = 32;
+const countSx = { fontVariantNumeric: "tabular-nums", textAlign: "right" } as const;
 
 function typeKeyOf(agent: { agentType?: { type?: string; subType?: string } }): TypeKey {
   if (isExternalAgent(agent)) return "external";
@@ -69,8 +72,8 @@ function TypeLine({ row, value }: { row: TypeRow; value: number }) {
     <Stack direction="row" alignItems="center" spacing={1.5} sx={{ py: 1 }}>
       <Box
         sx={{
-          width: 32,
-          height: 32,
+          width: ICON_SLOT_PX,
+          height: ICON_SLOT_PX,
           flexShrink: 0,
           display: "flex",
           alignItems: "center",
@@ -78,7 +81,7 @@ function TypeLine({ row, value }: { row: TypeRow; value: number }) {
           border: 1,
           borderColor: "divider",
           borderRadius: 1,
-          color: row.color,
+          color: "text.secondary",
         }}
       >
         {row.icon}
@@ -86,7 +89,7 @@ function TypeLine({ row, value }: { row: TypeRow; value: number }) {
       <Typography variant="body2" sx={{ flex: 1, minWidth: 0 }} noWrap>
         {row.label}
       </Typography>
-      <Typography variant="body2" fontWeight={600}>
+      <Typography variant="body2" fontWeight={600} sx={countSx}>
         {value}
       </Typography>
     </Stack>
@@ -112,7 +115,17 @@ export function AgentTypeSummary() {
     <Card variant="outlined" sx={{ minWidth: 300, flexGrow: 1 }}>
       <CardContent>
         <Stack direction="row" alignItems="center" spacing={1.5} sx={{ mb: 1 }}>
-          <ChartColumn size={20} />
+          <Box
+            sx={{
+              width: ICON_SLOT_PX,
+              flexShrink: 0,
+              display: "flex",
+              justifyContent: "center",
+              color: "text.secondary",
+            }}
+          >
+            <ChartColumn size={20} />
+          </Box>
           <Typography variant="h6">Agent types</Typography>
         </Stack>
         {rows.map((row, i) => (
@@ -121,24 +134,13 @@ export function AgentTypeSummary() {
             <TypeLine row={row} value={counts[row.key]} />
           </React.Fragment>
         ))}
-        <Stack
-          direction="row"
-          alignItems="center"
-          justifyContent="space-between"
-          sx={{
-            mt: 1.5,
-            px: 2,
-            py: 1.5,
-            border: 1,
-            borderColor: "divider",
-            borderRadius: 1,
-            bgcolor: "action.hover",
-          }}
-        >
-          <Typography variant="body2" fontWeight={700}>
+        <Divider />
+        <Stack direction="row" alignItems="center" spacing={1.5} sx={{ pt: 1.5 }}>
+          <Box sx={{ width: ICON_SLOT_PX, flexShrink: 0 }} />
+          <Typography variant="body2" fontWeight={700} sx={{ flex: 1, minWidth: 0 }}>
             Total
           </Typography>
-          <Typography variant="body2" fontWeight={700} color="primary.main">
+          <Typography variant="body2" fontWeight={700} sx={countSx}>
             {total}
           </Typography>
         </Stack>

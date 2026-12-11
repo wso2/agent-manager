@@ -37,11 +37,11 @@ import {
   Tooltip,
   Typography,
 } from "@wso2/oxygen-ui";
-import { ArrowLeftRight, Edit, Eye, Workflow } from "@wso2/oxygen-ui-icons-react";
+import { ArrowLeftRight, Edit, Eye } from "@wso2/oxygen-ui-icons-react";
 import { useMemo, useState } from "react";
 import { generatePath, Link, useParams } from "react-router-dom";
 import { SelectPipelineDrawer } from "./SelectPipelineDrawer";
-import { buildPromotionChain, PromotionChainChips } from "./promotionChain";
+import { buildPromotionChain, PromotionSteps } from "./promotionChain";
 
 const CARD_SX = {
   minWidth: 300,
@@ -133,7 +133,7 @@ export function DeploymentPipelineCard() {
           ) : !pipeline ? (
             <Box display="flex" flexDirection="column" gap={1.5}>
               <Box display="flex" alignItems="center" justifyContent="space-between" gap={1}>
-                <Typography variant="h6">Deployment Environments</Typography>
+                <Typography variant="h6">Deployment pipeline</Typography>
                 {canWriteProject && (
                   <Button size="small" startIcon={<ArrowLeftRight size={14} />} onClick={openSelectDrawer}>
                     Select pipeline
@@ -146,58 +146,46 @@ export function DeploymentPipelineCard() {
               </Typography>
             </Box>
           ) : (
-            <Box display="flex" flexDirection="column" gap={1.5}>
-              <Typography variant="h6">Project Environments</Typography>
-              <Divider />
-              <Box display="flex" flexDirection="column" gap={0.5}>
-                <Box display="flex" alignItems="center" justifyContent="space-between" gap={0.75}>
-                  <Box display="flex" alignItems="center" gap={0.75}>
-                    <Workflow size={14} style={{ opacity: 0.6, flexShrink: 0 }} />
-                    <Typography variant="body2" fontWeight={500}>
-                      {pipeline.displayName || pipeline.name}
-                    </Typography>
-                  </Box>
-                  {canWriteProject && (
-                    <Tooltip title="Change Deployment Pipeline">
-                      <Button
-                        size="small"
-                        startIcon={<ArrowLeftRight size={14} />}
-                        onClick={openSelectDrawer}
-                        disabled={isUpdatingPipeline}
-                      >
-                        Change
-                      </Button>
-                    </Tooltip>
-                  )}
-                </Box>
-                {pipeline.description && (
-                  <Typography variant="body2" color="text.disabled" sx={{ pl: 2.75 }}>
-                    {pipeline.description}
+            <Box display="flex" flexDirection="column" gap={3}>
+              <Box display="flex" alignItems="flex-start" justifyContent="space-between" gap={1}>
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography variant="h6">Deployment pipeline</Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    Promotion order ({pipeline.displayName || pipeline.name})
                   </Typography>
-                )}
-              </Box>
-
-              <Divider />
-
-              <Box display="flex" flexWrap="wrap" alignItems="center" gap={0.75}>
-                <PromotionChainChips chain={promotionChain} envMap={envMap} />
-                {canViewPipelines && (
-                  <Tooltip title={canEditPipelines ? "Edit Promotion Chain" : "View Promotion Chain"}>
+                </Box>
+                {canWriteProject && (
+                  <Tooltip title="Change deployment pipeline">
                     <Button
                       size="small"
-                      startIcon={canEditPipelines ? <Edit size={14} /> : <Eye size={14} />}
-                      component={Link}
-                      to={generatePath(
-                        absoluteRouteMap.children.org.children.deploymentPipelines.children.view
-                          .path,
-                        { orgId, pipelineName: pipeline.name },
-                      )}
+                      startIcon={<ArrowLeftRight size={14} />}
+                      onClick={openSelectDrawer}
+                      disabled={isUpdatingPipeline}
                     >
-                      {canEditPipelines ? "Edit" : "View"}
+                      Change
                     </Button>
                   </Tooltip>
                 )}
               </Box>
+
+              <PromotionSteps chain={promotionChain} envMap={envMap} />
+
+              {canViewPipelines && (
+                <Box>
+                  <Button
+                    size="small"
+                    startIcon={canEditPipelines ? <Edit size={14} /> : <Eye size={14} />}
+                    component={Link}
+                    to={generatePath(
+                      absoluteRouteMap.children.org.children.deploymentPipelines.children.view
+                        .path,
+                      { orgId, pipelineName: pipeline.name },
+                    )}
+                  >
+                    {canEditPipelines ? "Edit pipeline" : "View pipeline"}
+                  </Button>
+                </Box>
+              )}
             </Box>
           )}
         </CardContent>
