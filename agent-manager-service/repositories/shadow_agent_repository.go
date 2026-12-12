@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -165,7 +166,9 @@ type ShadowAgentRepository interface {
 	SaveConnectionTest(ctx context.Context, ouID string, id uuid.UUID, at time.Time, result models.ShadowConnectionTestInfo) error
 
 	// CreateScan fails with utils.ErrShadowScanInProgress while another scan
-	// of the org is queued or running.
+	// of the org is queued or running, and with utils.ErrInvalidInput when one
+	// of its connections no longer exists. It share-locks the connections, so
+	// it is serialized with their deletes and credential changes.
 	CreateScan(ctx context.Context, s *models.ShadowScan) error
 	// CreatePendingScan records s, a pending source code scan of one
 	// connection, while it holds a share lock on that connection, so a delete
@@ -470,7 +473,26 @@ func (r *shadowAgentRepository) CreateScan(ctx context.Context, s *models.Shadow
 	if s.Results == nil {
 		s.Results = []models.ShadowScanConnectionResult{}
 	}
-	err := r.db.WithContext(ctx).Create(s).Error
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// The connections are share-locked, in ID order, until the scan is
+		// saved: a delete or credential change of one waits for the scan and
+		// then sees it, or the scan waits for that change and then scans what
+		// it left.
+		ids := append([]string(nil), s.ConnectionIDs...)
+		sort.Strings(ids)
+		if len(ids) == 0 {
+			return tx.Create(s).Error
+		}
+		var found []string
+		if err := tx.Raw(`SELECT id FROM shadow_connections WHERE ou_id = ? AND id IN ? ORDER BY id FOR SHARE`,
+			s.OUID, ids).Scan(&found).Error; err != nil {
+			return fmt.Errorf("locking the connections: %w", err)
+		}
+		if len(found) != len(ids) {
+			return fmt.Errorf("%w: a connection of the scan no longer exists", utils.ErrInvalidInput)
+		}
+		return tx.Create(s).Error
+	})
 	if pgErrorCode(err) == pgUniqueViolation {
 		return utils.ErrShadowScanInProgress
 	}

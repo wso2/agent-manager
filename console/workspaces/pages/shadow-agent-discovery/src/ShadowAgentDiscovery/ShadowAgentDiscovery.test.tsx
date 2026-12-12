@@ -1317,6 +1317,34 @@ describe("ConnectionsTab (Platforms)", () => {
     expect(screen.getByRole("button", { name: "Delete OpenAI prod" })).toBeEnabled();
   });
 
+  it("follows the running scan by its ID when a newer scan replaces it in the summary", () => {
+    hoisted.connections = [connection()];
+    const withLatest = (latestScan: ShadowScanResponse) => ({
+      totalFindings: 0,
+      byProvider: {},
+      onboarded: 0,
+      connections: 1,
+      latestScan,
+    });
+    const ui = () => (
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <ConnectionsTab orgName="acme" canManage onAdd={vi.fn()} onEdit={vi.fn()} />
+      </MemoryRouter>
+    );
+    hoisted.summary = withLatest(scan({ status: "running" }));
+    const { rerender } = render(ui());
+    expect(screen.getByRole("button", { name: "Delete OpenAI prod" })).toBeDisabled();
+    // A newer source code scan, cancelled meanwhile, is now the latest scan.
+    const newer = scan({ id: "s2", status: "failed", connectionIds: ["c9"], results: [] });
+    hoisted.summary = withLatest(newer);
+    hoisted.scanDetail = scan({ status: "running" });
+    rerender(ui());
+    expect(screen.getByRole("button", { name: "Delete OpenAI prod" })).toBeDisabled();
+    hoisted.scanDetail = scan({ status: "succeeded" });
+    rerender(ui());
+    expect(screen.getByRole("button", { name: "Delete OpenAI prod" })).toBeEnabled();
+  });
+
   it("says which connector a running scan covers, marks its row and links to the scan", () => {
     hoisted.connections = [connection(), connection({ id: "c2", name: "AWS prod", provider: "bedrock" })];
     hoisted.summary = {

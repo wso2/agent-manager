@@ -56,6 +56,7 @@ import {
   useDeleteShadowConnection,
   useShadowConnections,
   useShadowProviders,
+  useShadowScan,
   useShadowSummary,
   useStartShadowScan,
   useTestShadowConnection,
@@ -335,11 +336,19 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
   useEffect(() => {
     if (scanActive && latestScan) setWatchedScan((w) => (w?.id === latestScan.id ? w : latestScan));
   }, [scanActive, latestScan]);
+  // The summary has only the latest scan: once a newer one (a source code scan
+  // finished or cancelled meanwhile) replaces the watched scan, follow it by its ID.
+  const replaced =
+    !scanActive &&
+    !!watchedScan &&
+    latestScan?.id !== watchedScan.id &&
+    isShadowScanActive(watchedScan.status);
+  const followed = useShadowScan(orgName, replaced ? watchedScan.id : undefined);
   const showScan = scanActive
     ? latestScan
     : watchedScan && latestScan?.id === watchedScan.id
       ? latestScan
-      : (watchedScan ?? undefined);
+      : (followed.data ?? watchedScan ?? undefined);
   const scanRunning = !!showScan && isShadowScanActive(showScan.status);
   // The connectors of a scan this tab is starting, until the request returns.
   const [starting, setStarting] = useState<string[] | null>(null);

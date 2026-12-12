@@ -492,7 +492,7 @@ func TestShadowScansOneActivePerOrgAndLeases(t *testing.T) {
 	ok, err := repo.FinishScan(ctx, s1)
 	require.NoError(t, err)
 	assert.True(t, ok, "a running scan is finished")
-	s2 := &models.ShadowScan{ID: uuid.New(), OUID: ou, Status: models.ShadowScanQueued, ConnectionIDs: []string{"c"}}
+	s2 := &models.ShadowScan{ID: uuid.New(), OUID: ou, Status: models.ShadowScanQueued, ConnectionIDs: []string{}}
 	require.NoError(t, repo.CreateScan(ctx, s2), "a new scan can be queued once the last one finished")
 	latest, err := repo.LatestScan(ctx, ou)
 	require.NoError(t, err)
@@ -1424,6 +1424,34 @@ func TestShadowDeleteConnectionEndsItsPendingScans(t *testing.T) {
 	assert.Equal(t, models.ShadowScanPending, got.Status)
 }
 
+func TestShadowCreateScanRefusesAConnectionThatNoLongerExists(t *testing.T) {
+	ctx := context.Background()
+	repo := NewShadowAgentRepository(db.GetDB())
+	ou := "ou-" + uuid.NewString()
+	c := newShadowConnection(t, repo, ou, "OpenAI")
+	gone := newShadowConnection(t, repo, ou, "Anthropic")
+	deleted, err := repo.DeleteConnection(ctx, ou, gone.ID)
+	require.NoError(t, err)
+	require.True(t, deleted)
+
+	s := &models.ShadowScan{
+		ID: uuid.New(), OUID: ou, Status: models.ShadowScanQueued,
+		ConnectionIDs: []string{c.ID.String(), gone.ID.String()},
+	}
+	err = repo.CreateScan(ctx, s)
+	require.ErrorIs(t, err, utils.ErrInvalidInput)
+	var n int64
+	require.NoError(t, db.GetDB().Model(&models.ShadowScan{}).Where("ou_id = ?", ou).Count(&n).Error)
+	assert.Zero(t, n, "no scan is saved")
+
+	// Another org's connection counts as missing too.
+	other := &models.ShadowScan{
+		ID: uuid.New(), OUID: "ou-" + uuid.NewString(), Status: models.ShadowScanQueued,
+		ConnectionIDs: []string{c.ID.String()},
+	}
+	require.ErrorIs(t, repo.CreateScan(ctx, other), utils.ErrInvalidInput)
+}
+
 // newCloudScan records a scan of the connections with status, removed when
 // the test ends, before the connections are.
 func newCloudScan(t *testing.T, repo ShadowAgentRepository, ouID, status string, connIDs ...uuid.UUID) uuid.UUID {
@@ -1483,8 +1511,15 @@ func TestShadowConnectionLockedWhileScanned(t *testing.T) {
 		newCloudScan(t, repo, ou, models.ShadowScanSucceeded, c.ID)
 		newCloudScan(t, repo, ou, models.ShadowScanFailed, c.ID)
 		newCloudScan(t, repo, ou, models.ShadowScanRunning, other.ID)
-		// Another org's running scan of the same connection ID.
-		newCloudScan(t, repo, "ou-"+uuid.NewString(), models.ShadowScanRunning, c.ID)
+		// Another org's running scan naming the same connection ID, written
+		// directly: CreateScan refuses a connection of another org.
+		foreign := &models.ShadowScan{
+			ID: uuid.New(), OUID: "ou-" + uuid.NewString(),
+			Status: models.ShadowScanRunning, ConnectionIDs: []string{c.ID.String()},
+			Results: []models.ShadowScanConnectionResult{},
+		}
+		require.NoError(t, db.GetDB().Create(foreign).Error)
+		t.Cleanup(func() { db.GetDB().Exec("DELETE FROM shadow_scans WHERE id = ?", foreign.ID) })
 
 		changed := *c
 		changed.SecretEncrypted = []byte("new ciphertext")
