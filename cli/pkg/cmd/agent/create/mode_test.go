@@ -31,7 +31,7 @@ import (
 // makes no API call (nil client would panic), and resolves no scope.
 func TestCreate_TemplateMode(t *testing.T) {
 	ios, out, errOut := newTestIO(false)
-	cmd := testCreateCmd(t, ios, nil, "")
+	cmd := testCreateCmd(t, ios, nil)
 	cmd.SetArgs([]string{"agent", "create", "--template"})
 	if err := cmd.Execute(); err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -46,7 +46,7 @@ func TestCreate_TemplateMode(t *testing.T) {
 
 func TestCreate_TemplateMode_RejectsNameArg(t *testing.T) {
 	ios, _, _ := newTestIO(true)
-	cmd := testCreateCmd(t, ios, nil, "")
+	cmd := testCreateCmd(t, ios, nil)
 	cmd.SetArgs([]string{"agent", "create", "my-agent", "--template"})
 	err := cmd.Execute()
 	details := mustFlagDetails(t, err)
@@ -55,7 +55,7 @@ func TestCreate_TemplateMode_RejectsNameArg(t *testing.T) {
 
 func TestCreate_TemplateMode_RejectsContentFlags(t *testing.T) {
 	ios, _, _ := newTestIO(true)
-	cmd := testCreateCmd(t, ios, nil, "")
+	cmd := testCreateCmd(t, ios, nil)
 	cmd.SetArgs([]string{"agent", "create", "--template", "--display-name", "X", "--repo-url", "https://x"})
 	err := cmd.Execute()
 	details := mustFlagDetails(t, err)
@@ -67,7 +67,7 @@ func TestCreate_TemplateMode_RejectsContentFlags(t *testing.T) {
 // stdout, so the combination is rejected rather than silently emitting YAML.
 func TestCreate_TemplateMode_RejectsJSON(t *testing.T) {
 	ios, _, _ := newTestIO(true)
-	cmd := testCreateCmd(t, ios, nil, "")
+	cmd := testCreateCmd(t, ios, nil)
 	cmd.SetArgs([]string{"agent", "create", "--template", "--json"})
 	err := cmd.Execute()
 	details := mustFlagDetails(t, err)
@@ -76,7 +76,7 @@ func TestCreate_TemplateMode_RejectsJSON(t *testing.T) {
 
 func TestCreate_TemplateMode_RejectsFile(t *testing.T) {
 	ios, _, _ := newTestIO(true)
-	cmd := testCreateCmd(t, ios, nil, "")
+	cmd := testCreateCmd(t, ios, nil)
 	cmd.SetArgs([]string{"agent", "create", "--template", "-f", "agent.yaml"})
 	err := cmd.Execute()
 	details := mustFlagDetails(t, err)
@@ -91,7 +91,7 @@ func TestCreate_FileMode_Internal(t *testing.T) {
 	defer cleanup()
 
 	path := writeManifest(t, internalManifest)
-	cmd := testCreateCmd(t, ios, clientFn, "")
+	cmd := testCreateCmd(t, ios, clientFn)
 	cmd.SetArgs([]string{"agent", "create", "-f", path, "--project", "triage"})
 	if err := cmd.Execute(); err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -143,7 +143,7 @@ spec:
   provisioning:
     type: external
 `)
-	cmd := testCreateCmd(t, ios, clientFn, "https://otel.example")
+	cmd := testCreateCmd(t, ios, clientFn)
 	cmd.SetArgs([]string{"agent", "create", "-f", path, "--project", "triage"})
 	if err := cmd.Execute(); err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -152,14 +152,14 @@ spec:
 	if _, ok := captured["/agents/testing/token"]; !ok {
 		t.Error("no token request captured — external flow must run for file mode")
 	}
-	if !strings.Contains(errOut.String(), `export AMP_AGENT_API_KEY="tok-abc"`) {
-		t.Errorf("missing instrumentation block:\n%s", errOut.String())
+	if !strings.Contains(errOut.String(), "tok-abc") {
+		t.Errorf("missing the agent key:\n%s", errOut.String())
 	}
 }
 
 func TestCreate_FileMode_RejectsNameArg(t *testing.T) {
 	ios, _, _ := newTestIO(true)
-	cmd := testCreateCmd(t, ios, nil, "")
+	cmd := testCreateCmd(t, ios, nil)
 	cmd.SetArgs([]string{"agent", "create", "my-agent", "-f", "agent.yaml", "--project", "triage"})
 	err := cmd.Execute()
 	details := mustFlagDetails(t, err)
@@ -168,7 +168,7 @@ func TestCreate_FileMode_RejectsNameArg(t *testing.T) {
 
 func TestCreate_FileMode_RejectsContentFlags(t *testing.T) {
 	ios, _, _ := newTestIO(true)
-	cmd := testCreateCmd(t, ios, nil, "")
+	cmd := testCreateCmd(t, ios, nil)
 	cmd.SetArgs([]string{
 		"agent", "create", "-f", "agent.yaml", "--project", "triage",
 		"--display-name", "X", "--base-path", "/api", "--port", "9000",
@@ -192,7 +192,7 @@ spec:
     repository:
       url: https://github.com/example/repo
 `)
-	cmd := testCreateCmd(t, ios, nil, "")
+	cmd := testCreateCmd(t, ios, nil)
 	cmd.SetArgs([]string{"agent", "create", "-f", path, "--project", "triage"})
 	err := cmd.Execute()
 	details := mustFlagDetails(t, err)
@@ -215,7 +215,7 @@ kind: Project
 spec:
   name: x
 `)
-	cmd := testCreateCmd(t, ios, nil, "")
+	cmd := testCreateCmd(t, ios, nil)
 	cmd.SetArgs([]string{"agent", "create", "-f", path, "--project", "triage"})
 	err := cmd.Execute()
 	if err == nil || !strings.Contains(err.Error(), "kind") {
@@ -225,7 +225,7 @@ spec:
 
 func TestCreate_FileMode_FileNotFound(t *testing.T) {
 	ios, _, _ := newTestIO(true)
-	cmd := testCreateCmd(t, ios, nil, "")
+	cmd := testCreateCmd(t, ios, nil)
 	cmd.SetArgs([]string{"agent", "create", "-f", "/nonexistent/agent.yaml", "--project", "triage"})
 	if err := cmd.Execute(); err == nil {
 		t.Fatal("expected error for missing manifest file")

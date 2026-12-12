@@ -28,16 +28,17 @@ class FailureCategory(str, Enum):
     MISSING_SPAN_KIND = "missing-span-kind"
     SCHEMA_VIOLATION = "schema-violation"  # emission tier — provider emits wrong shape
     CASSETTE_MISS = "cassette-miss"
-    # Heavy-tier-specific: by the time spans reach the observer they've been
-    # through the enrichment pipeline, so a contract failure on those spans
-    # is more likely a pipeline/observer issue than a provider bug. The
+    # Heavy-tier-specific: by the time spans are read back from
+    # observability-query they've been through the collector and the trace
+    # store, so a contract failure on those spans is more likely a pipeline
+    # issue than a provider bug. The
     # heavy driver maps schema violations to this category, not to
     # SCHEMA_VIOLATION, to preserve that distinction in triage.
     PIPELINE_ERROR = "pipeline-error"
     INFRA_ERROR = "infra-error"
     # Heavy-tier span-delivery boundaries (set by heavy/diagnostics.py's
     # classify_no_spans when a cell captures 0 spans).
-    INGEST_REJECTED = "ingest-rejected"            # gateway returned 401/403 to the agent's OTLP export
+    INGEST_REJECTED = "ingest-rejected"            # collector returned 401/403 to the agent's OTLP export
     EXPORT_FAILED = "export-failed"                # agent never exported (init failed / 5xx / no-status error)
     COLLECTOR_NOT_RECEIVED = "collector-not-received"  # agent exported OK but the collector saw nothing
     UNKNOWN = "unknown"

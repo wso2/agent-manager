@@ -2,9 +2,9 @@
 
 The heavy tier exercises the real Agent Manager trace pipeline: the sample runs
 on this machine under `amp-instrument` from the cell's pinned
-`amp-instrumentation` release, on the cell's Python, and exports to the AI
-Gateway's /otel endpoint with the agent's Agent Manager token. Spans then go
-gateway → collector → trace store → observer, which is what the driver polls.
+`amp-instrumentation` release, on the cell's Python, and exports to the
+observability collector's OTLP endpoint with the agent's key. Spans then go
+collector → trace store → observability-query, which is what the driver polls.
 """
 from __future__ import annotations
 
@@ -64,7 +64,7 @@ def _wait_ready(url: str, process: subprocess.Popen) -> None:
 
 @contextlib.contextmanager
 def run_local_agent(*, sample: DeployableSample, python_version: str, instrumentation_version: str,
-                    token: str, gateway_url: str, agent_env: dict[str, str], log_path: Path):
+                    token: str, otlp_endpoint: str, agent_env: dict[str, str], log_path: Path):
     """Install and start the sample; yield its base URL. Stops it on exit."""
     python = shutil.which(f"python{python_version}")
     if python is None:
@@ -85,7 +85,7 @@ def run_local_agent(*, sample: DeployableSample, python_version: str, instrument
             env = {k: os.environ[k] for k in ("PATH", "HOME", "LANG") if k in os.environ}
             env.update(dict(sample.env))
             env.update(agent_env)
-            env.update(AMP_OTEL_ENDPOINT=gateway_url.rstrip("/") + "/otel", AMP_AGENT_API_KEY=token,
+            env.update(AMP_OTEL_ENDPOINT=otlp_endpoint.rstrip("/"), AMP_AGENT_API_KEY=token,
                        AMP_TRACE_CONTENT="true", OTEL_BSP_SCHEDULE_DELAY="100", PYTHONUNBUFFERED="1")
             process = subprocess.Popen(
                 [str(venv / "bin/amp-instrument"), str(venv / "bin/python"), "-m", "uvicorn", sample.asgi_app,

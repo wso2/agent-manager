@@ -964,34 +964,6 @@ func NewMCPConfigDocument(project, agent, name, proxy string) AgentConfigDocumen
 }
 
 // ---------------------------------------------------------------------------
-// Traces (agent-manager-observer)
-// ---------------------------------------------------------------------------
-
-type TraceOverview struct {
-	TraceID   string    `json:"traceId"`
-	RootSpan  string    `json:"rootSpanName,omitempty"`
-	StartTime time.Time `json:"startTime"`
-	Duration  int64     `json:"duration,omitempty"`
-	SpanCount int       `json:"spanCount,omitempty"`
-}
-
-type TraceOverviewListResponse struct {
-	Traces []TraceOverview `json:"traces"`
-	Total  int             `json:"total,omitempty"`
-}
-
-type SpanSummary struct {
-	SpanID    string    `json:"spanId"`
-	SpanName  string    `json:"spanName"`
-	StartTime time.Time `json:"startTime"`
-	Duration  int64     `json:"duration,omitempty"`
-}
-
-type SpanSummaryListResponse struct {
-	Spans []SpanSummary `json:"spans"`
-}
-
-// ---------------------------------------------------------------------------
 // Builds
 // ---------------------------------------------------------------------------
 
@@ -1008,18 +980,6 @@ type BuildsListResponse struct {
 	Total  int32           `json:"total"`
 	Limit  int32           `json:"limit"`
 	Offset int32           `json:"offset"`
-}
-
-type LogEntry struct {
-	Timestamp time.Time `json:"timestamp"`
-	Log       string    `json:"log"`
-	LogLevel  string    `json:"logLevel"`
-}
-
-type LogsResponse struct {
-	Logs       []LogEntry `json:"logs"`
-	TotalCount int32      `json:"totalCount"`
-	TookMs     float32    `json:"tookMs"`
 }
 
 type BuildStep struct {
@@ -1096,24 +1056,6 @@ type ChatMessage struct {
 
 type AgentChatRequest struct {
 	Messages []ChatMessage `json:"messages"`
-}
-
-// ---------------------------------------------------------------------------
-// Metrics
-// ---------------------------------------------------------------------------
-
-type MetricDataPoint struct {
-	Time  string  `json:"time"`
-	Value float64 `json:"value"`
-}
-
-type MetricsResponse struct {
-	CPUUsage       []MetricDataPoint `json:"cpuUsage"`
-	CPURequests    []MetricDataPoint `json:"cpuRequests"`
-	CPULimits      []MetricDataPoint `json:"cpuLimits"`
-	Memory         []MetricDataPoint `json:"memory"`
-	MemoryRequests []MetricDataPoint `json:"memoryRequests"`
-	MemoryLimits   []MetricDataPoint `json:"memoryLimits"`
 }
 
 // --- Deployment pipeline & promotion ---

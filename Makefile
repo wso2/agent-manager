@@ -291,7 +291,7 @@ amctl-coverage-check: amctl-coverage-summary
 
 # Code generation
 gen-instrumentation-contract:
-	@$(MAKE) -C agent-manager-observer gen-instrumentation-contract
+	@$(MAKE) -C agent-manager-service gen-instrumentation-contract
 
 check-contract-drift:
 	@scripts/check-contract-drift.sh

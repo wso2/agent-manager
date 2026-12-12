@@ -35,7 +35,6 @@ The API is one binary with a module host. It comes in two distributions built fr
 |-----------|-------------|
 | **console** ([console](console)) | Web-based management console, built into and served by amp-api |
 | **amp-api** ([agent-manager-service](agent-manager-service)) | Backend API, MCP server and module host powering the control plane; built as `amp` or `amp-core` |
-| **amp-observer** ([agent-manager-observer](agent-manager-observer)) | API for querying trace data in OpenSearch; not part of the Lite stack, where the observability module's query service serves traces |
 | **amctl** ([cli](cli)) | Command-line client for the Agent Manager API |
 | **amp-instrumentation** ([libs/amp-instrumentation](libs/amp-instrumentation)) | Python auto-instrumentation package for AI frameworks |
 | **amp-evaluation** ([libs/amp-evaluation](libs/amp-evaluation)) | Python library for scoring agent traces; Lite does not run evaluations, and the library is not released from this branch |

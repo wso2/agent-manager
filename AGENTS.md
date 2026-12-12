@@ -12,7 +12,6 @@ This repo is a **multi-aspect monorepo**. Each aspect has its own `AGENTS.md` wi
 | **Web console** | `console/` | React 19, TS, Vite, pnpm workspaces, Oxygen UI (MUI 7), TanStack Query | [`console/AGENTS.md`](console/AGENTS.md) |
 | **Oxygen UI library** | `console/.ai/oxygen-ui/` | Choreo Labs React component lib | [`console/.ai/oxygen-ui/AGENTS.md`](console/.ai/oxygen-ui/AGENTS.md) |
 | **CLI (`amctl`)** | `cli/` | Go, cobra-style, factory-injected deps | [`cli/AGENTS.md`](cli/AGENTS.md) |
-| **Trace/observability API** (not in the Lite stack) | `agent-manager-observer/` | Go, stdlib `net/http`, `slog` | [`agent-manager-observer/AGENTS.md`](agent-manager-observer/AGENTS.md) |
 | **Instrumentation lib** | `libs/amp-instrumentation/` | Python, OpenTelemetry / Traceloop | [`libs/amp-instrumentation/AGENTS.md`](libs/amp-instrumentation/AGENTS.md) |
 | **Evaluation lib** | `libs/amp-evaluation/` | Python, Pydantic v2 | [`libs/amp-evaluation/AGENTS.md`](libs/amp-evaluation/AGENTS.md) |
 | **Evaluation job** | `evaluation-job/` | Python (Dockerized Argo job) | [`evaluation-job/AGENTS.md`](evaluation-job/AGENTS.md) |
@@ -45,7 +44,7 @@ cli (amctl) ──HTTP──▶ agent-manager-service   (same API as the console
 
 - **`agent-manager-service`** is the hub — the REST and MCP API the console and CLI both call. It also serves the built console on its own port. Its core imports no module; the AI Gateway is the `ai-gateway` module, on by default in `amp`; the modules that are on are chosen at boot from `amp.yaml`, which `AMP_MODULES` overrides (see [Writing a module](docs/amp-lite/modules.md)).
 - **Traces** are the `observability` module's: with its data plane on (`COMPOSE_PROFILES=observability`), agents instrumented with `libs/amp-instrumentation` send spans to its OTel collector and the console reads them from its query service ([Traces](docs/amp-lite/observability.md)).
-- **Not in the Lite stack:** `agent-manager-observer` (OpenSearch trace queries), `evaluation-job` and `amp-evaluation` are neither built nor run; evaluation is not part of Lite.
+- **Not in the Lite stack:** `evaluation-job` and `amp-evaluation` are neither built nor run; evaluation is not part of Lite.
 
 ## Local dev environment (from repo root)
 

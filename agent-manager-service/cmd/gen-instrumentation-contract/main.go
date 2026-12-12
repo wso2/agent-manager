@@ -25,11 +25,11 @@ import (
 
 func main() {
 	if len(os.Args) != 2 {
-		fmt.Fprintln(os.Stderr, "usage: gen-contract <output-dir>")
+		fmt.Fprintln(os.Stderr, "usage: gen-instrumentation-contract <output-dir>")
 		os.Exit(2)
 	}
 	if err := generate(os.Args[1]); err != nil {
-		fmt.Fprintln(os.Stderr, "gen-contract:", err)
+		fmt.Fprintln(os.Stderr, "gen-instrumentation-contract:", err)
 		os.Exit(1)
 	}
 }
@@ -90,7 +90,7 @@ func renderKindSchema(k KindSpec) map[string]any {
 	case "retriever":
 		attributes["anyOf"] = anyOfRequired(RetrieverVectorDBAnyOf)
 	case "embedding":
-		// One-of request/response model (the observer accepts either).
+		// One-of request/response model (the module accepts either).
 		// Note this does NOT enforce vendor: Traceloop's LlamaIndex
 		// OpenAIEmbedding instrumentation emits the model + operation but not
 		// the vendor, so requiring it would be a known-broken for every

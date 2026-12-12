@@ -31,6 +31,11 @@ schema: ## Render the schema files into the per-database migrations, then the Po
 	@go run ./db_migrations/schema/cmd/schemagen
 	@go run ./cmd/gen-postgres-schema ../deployments/standalone/db/postgres/schema.sql
 
+.PHONY: gen-instrumentation-contract
+gen-instrumentation-contract: ## Regenerate the instrumentation-matrix JSON schemas from cmd/gen-instrumentation-contract.
+	@go run ./cmd/gen-instrumentation-contract ../test/instrumentation-matrix/contracts/traceloop/v1
+	@echo "Regenerated traceloop/v1 contract schemas."
+
 .PHONY: codegen
 config-docs: ## Write the configuration reference (docs/amp-lite/configuration.md).
 	@go run ./cmd/gen-config-docs ../docs/amp-lite/configuration.md

@@ -3,15 +3,18 @@
 Picks the heavy-tier subset and, per cell, registers an external agent with
 the live Agent Manager stack, runs the cell's sample locally under the cell's
 pinned amp-instrumentation release and Python (heavy/local_agent.py), invokes
-it, polls agent-manager-observer for the resulting spans, validates them
-against the contract, and writes a per-cell report. Failures fall into the
-same taxonomy the emission tier uses (categorize.FailureCategory).
+it, polls observability-query for the resulting spans, validates them against
+the contract, and writes a per-cell report. Failures fall into the same
+taxonomy the emission tier uses (categorize.FailureCategory).
 
 The heavy CI job brings up Agent Manager with Docker Compose from the working
-tree (.github/actions/amp-dev-stack), so the PR's gateway, collector and
-observer changes are exercised, then runs this driver. Service URLs and Thunder
-IDP credentials default to that stack's values; only the LLM keys are real
-secrets, passed to the local agent process.
+tree (.github/actions/amp-dev-stack), with file sign-in and the observability
+profile, so the PR's collector and observability module changes are
+exercised, then runs this driver. It signs in as the stack's admin, as
+observability-query reads traces only with a user's token, and asks Agent
+Manager where spans go and where traces are read. The URL and the admin's
+password default to that stack's values; only the LLM keys are real secrets,
+passed to the local agent process.
 """
 from __future__ import annotations
 
@@ -27,10 +30,10 @@ from harness.heavy_subset import filter_shard, select_heavy_run
 from harness.manifest import Cell, load_manifest
 from harness.reports import CellResult, write_cell_report
 from harness.validator import ContractValidator
-from heavy.amp_client import AmpClient, DeployedAgent, IdpCredentials, _safe_name
+from heavy.amp_client import AmpClient, DeployedAgent, UserCredentials, _safe_name
 from heavy.local_agent import CellSkipped, run_local_agent
 from heavy.diagnostics import classify_no_spans, collect_failure_evidence
-from heavy.observer import poll_traces
+from heavy.traces import TraceScope, poll_traces
 from providers import PROVIDERS
 
 # Categories that indicate a pipeline-wide (not cell-specific) breakage: once
@@ -43,17 +46,14 @@ def _is_systemic(category: str | None) -> bool:
 
 HERE = Path(__file__).resolve().parent.parent
 
-# Agent Manager URLs + Thunder IDP credentials default to the Docker Compose
-# stack's (deployments/standalone/.env.example) — the same defaults the e2e
-# suite uses. They're env-overridable but never required as secrets — the only
-# real secrets are the LLM keys, which are passed to the local agent.
+# Agent Manager's URL and the admin's sign-in default to the CI stack's
+# (.github/scripts/standalone-ci-settings.sh fixes the admin password). They're
+# env-overridable but never required as secrets — the only real secrets are the
+# LLM keys, which are passed to the local agent.
 _DEFAULTS = {
     "AMP_API_BASE_URL": "http://localhost:9000",
-    "AM_OBSERVER_BASE_URL": "http://localhost:9098",
-    "AMP_GATEWAY_URL": "http://default-default.gateway.localhost:19080",
-    "IDP_TOKEN_URL": "http://thunder.amp.localhost:8080/oauth2/token",
-    "IDP_CLIENT_ID": "amp-api-client",
-    "IDP_CLIENT_SECRET": "amp-api-client-secret",
+    "AMP_ADMIN_USERNAME": "admin",
+    "AMP_ADMIN_PASSWORD": "admin",
 }
 
 # Secrets the sample agent needs to start and make real calls: the LLM
@@ -117,14 +117,12 @@ def main() -> int:
 
     client = AmpClient(
         base_url=_env("AMP_API_BASE_URL"),
-        idp=IdpCredentials(
-            token_url=_env("IDP_TOKEN_URL"),
-            client_id=_env("IDP_CLIENT_ID"),
-            client_secret=_env("IDP_CLIENT_SECRET"),
+        credentials=UserCredentials(
+            username=_env("AMP_ADMIN_USERNAME"),
+            password=_env("AMP_ADMIN_PASSWORD"),
         ),
     )
-    observer_base_url = _env("AM_OBSERVER_BASE_URL")
-    gateway_url = _env("AMP_GATEWAY_URL")
+    otlp_endpoint, query_url = client.observability_setup()
     agent_env = {k: os.environ[k] for k in _AGENT_SECRET_ENV_KEYS if os.environ.get(k)}
 
     reports_dir = HERE / "reports" / "heavy"
@@ -135,7 +133,7 @@ def main() -> int:
     for idx, cell in enumerate(cells, 1):
         _log(f"[{idx}/{total}] {cell.id}")
         try:
-            result = _run_cell(cell, client, observer_base_url, gateway_url, agent_env, reports_dir)
+            result = _run_cell(cell, client, otlp_endpoint, query_url, agent_env, reports_dir)
         except Exception as e:  # noqa: BLE001 - one cell's failure must not abort the rest
             # deploy/invoke/poll raise (AmpError, TimeoutError, transport) —
             # record the cell as a pipeline failure and keep going so the
@@ -182,7 +180,7 @@ def main() -> int:
 
 
 def _run_cell(
-    cell: Cell, client: AmpClient, observer_base_url: str, gateway_url: str,
+    cell: Cell, client: AmpClient, otlp_endpoint: str, query_url: str,
     agent_env: dict[str, str], reports_dir: Path,
 ) -> CellResult:
     expected = _expected_kinds(cell)
@@ -210,6 +208,7 @@ def _run_cell(
     _log(f"      registering external agent {name}…")
     token = client.register_external_agent(client.org, name)
     try:
+        scope = TraceScope(query_url, *client.resource_ids(name, name))
         _log(f"      running locally (instr {cell.instrumentation_version}, py{cell.python})…")
         try:
             with run_local_agent(
@@ -217,14 +216,14 @@ def _run_cell(
                 python_version=cell.python,
                 instrumentation_version=cell.instrumentation_version,
                 token=token,
-                gateway_url=gateway_url,
+                otlp_endpoint=otlp_endpoint,
                 agent_env=agent_env,
                 log_path=log_path,
             ) as endpoint:
                 _log("      invoking /chat…")
                 _invoke_agent(endpoint, name)
-                _log("      invoked; polling observer for spans…")
-                spans = poll_traces(client, deployed, observer_base_url)
+                _log("      invoked; polling observability-query for spans…")
+                spans = poll_traces(client, scope)
         except CellSkipped as e:
             return skipped(str(e))
         agent_log = log_path.read_text() if log_path.exists() else ""
@@ -259,8 +258,8 @@ def _run_cell(
     provider = PROVIDERS[cell.provider_name]
     validator = ContractValidator.load(provider.contract_schema_id())
     coverage = validator.assert_coverage(spans, expected_kinds=expected)
-    # Heavy spans round-trip through the observer/OpenSearch, which returns
-    # numeric attributes as strings; coerce the schema-declared numeric
+    # Heavy spans round-trip through the trace store, which keeps every
+    # attribute as a string; coerce the schema-declared numeric
     # attributes back before shape-validating. The emission tier validates
     # native-typed cassette spans and stays strict (coerce_numeric=False).
     shape_results = validator.validate_all(spans, coerce_numeric=True)

@@ -43,8 +43,6 @@ func NewAgentCmd(f *cmdutil.Factory) *cobra.Command {
 	cmd.AddCommand(llm.NewLLMCmd(f))
 	cmd.AddCommand(mcp.NewMCPCmd(f))
 	cmd.AddCommand(card.NewCardCmd(f))
-	cmd.AddCommand(NewLogsCmd(f))
-	cmd.AddCommand(NewMetricsCmd(f))
 	cmd.AddCommand(traces.NewTracesCmd(f))
 	cmd.AddCommand(traces.NewTraceCmd(f))
 	return cmd

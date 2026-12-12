@@ -115,8 +115,8 @@ class ContractValidator:
                 kind=kind,
                 message=f"no schema for kind '{kind}' in bundle {self.schema_id}",
             )
-        # Heavy tier reads spans back through the observer/OpenSearch round-trip,
-        # which returns every attribute value as a string. Coerce the
+        # Heavy tier reads spans back from the trace store, which keeps every
+        # attribute value as a string. Coerce the
         # schema-declared numeric attributes back to numbers before validating
         # so the round-trip's stringification isn't reported as a type error.
         # Off by default → the emission tier stays strict and still catches
