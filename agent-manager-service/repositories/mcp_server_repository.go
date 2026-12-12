@@ -69,7 +69,9 @@ type MCPServerRepository interface {
 	Delete(ctx context.Context, ouID, handle string) error
 
 	// The Tx functions run in tx and never open a connection, so a caller can make them part of its own
-	// transaction. The organization must already exist.
+	// transaction. The organization must already exist. A Tx function that fails may leave part of its writes in
+	// tx: the caller rolls tx back, or runs the call in a savepoint of its own, unless the error is a create's
+	// handle-taken error, which writes nothing.
 
 	// LockTx locks the server's row until tx ends and returns it.
 	LockTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, handle string) (*models.MCPServer, error)
@@ -376,6 +378,10 @@ func (r *mcpServerRepo) Delete(ctx context.Context, ouID, handle string) error {
 		locked, err := r.LockTx(ctx, tx, orgID, handle)
 		if err != nil {
 			return err
+		}
+		// A server deleted and recreated under the handle since the read above is another server.
+		if locked.ID != s.ID {
+			return utils.ErrMCPServerNotFound
 		}
 		// What the delete removes is the row as locked: an update since the read above may have changed it.
 		s = locked

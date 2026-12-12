@@ -26,15 +26,16 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/coreext"
 	"github.com/wso2/agent-manager/agent-manager-service/db"
+	"github.com/wso2/agent-manager/agent-manager-service/db/connpool"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
@@ -47,8 +48,9 @@ func oneConnection(t *testing.T) (*gorm.DB, context.Context) {
 	t.Helper()
 	sqlDB, err := db.GetDB().DB()
 	require.NoError(t, err)
+	before := sqlDB.Stats().MaxOpenConnections
 	sqlDB.SetMaxOpenConns(1)
-	t.Cleanup(func() { sqlDB.SetMaxOpenConns(0) })
+	t.Cleanup(func() { sqlDB.SetMaxOpenConns(before) })
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	t.Cleanup(cancel)
 	return db.GetDB(), ctx
@@ -89,8 +91,10 @@ func (p *lockProbe) Run(ctx context.Context, tx *gorm.DB, phase modkit.Phase, _ 
 		return other.Table(p.table).Where("org_id = ? AND handle = ?", p.orgID, p.handle).
 			Update("updated_at", gorm.Expr("updated_at")).Error
 	})
-	// Only a lock wait counts: a lock timeout on PostgreSQL, the writer gate on SQLite.
-	p.sawLocked.Store(dbx.Retryable(err) || errors.Is(err, context.DeadlineExceeded))
+	// Only a lock wait counts: the UPDATE's lock timeout on PostgreSQL, the writer gate on SQLite, where every
+	// writer excludes the others. A connection the pool could not hand out is not a lock.
+	var pgErr *pgconn.PgError
+	p.sawLocked.Store((errors.As(err, &pgErr) && pgErr.Code == "55P03") || errors.Is(err, connpool.ErrWriterBusy))
 	if err != nil && !p.sawLocked.Load() {
 		return fmt.Errorf("probe: %w", err)
 	}
@@ -152,28 +156,53 @@ func TestTemplateUpdateLocksTheRow(t *testing.T) {
 	_, err := repo.Create(context.Background(), ou, LLMProviderTemplateInput{Handle: "locked", DisplayName: "A"})
 	require.NoError(t, err)
 
-	var secondDone atomic.Bool
 	release := make(chan struct{})
+	defer func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	}()
 	firstLocked := make(chan struct{})
+	firstDone := make(chan error, 1)
 	go func() {
-		_ = db.GetDB().Transaction(func(tx *gorm.DB) error {
-			_, err := repo.UpdateTx(context.Background(), tx, orgID, LLMProviderTemplateInput{Handle: "locked", DisplayName: "B"})
+		firstDone <- db.GetDB().Transaction(func(tx *gorm.DB) error {
+			if _, err := repo.UpdateTx(context.Background(), tx, orgID, LLMProviderTemplateInput{Handle: "locked", DisplayName: "B"}); err != nil {
+				return err
+			}
 			close(firstLocked)
 			<-release
-			return err
+			return nil
 		})
 	}()
-	<-firstLocked
-	done := make(chan error, 1)
+	select {
+	case <-firstLocked:
+	case err := <-firstDone:
+		t.Fatalf("the first update ended before holding its lock: %v", err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the first update did not take its lock")
+	}
+
+	secondDone := make(chan error, 1)
 	go func() {
 		_, err := repo.Update(context.Background(), ou, LLMProviderTemplateInput{Handle: "locked", DisplayName: "C"})
-		secondDone.Store(true)
-		done <- err
+		secondDone <- err
 	}()
-	time.Sleep(200 * time.Millisecond)
-	assert.False(t, secondDone.Load(), "the second update waits for the first's lock")
+	select {
+	case err := <-secondDone:
+		t.Fatalf("the second update ran while the first held the lock: %v", err)
+	case <-time.After(200 * time.Millisecond):
+	}
 	close(release)
-	require.NoError(t, <-done)
+	for name, done := range map[string]chan error{"first": firstDone, "second": secondDone} {
+		select {
+		case err := <-done:
+			require.NoError(t, err, name)
+		case <-time.After(10 * time.Second):
+			t.Fatalf("the %s update did not finish", name)
+		}
+	}
 	got, err := repo.Get(context.Background(), ou, "locked")
 	require.NoError(t, err)
 	assert.Equal(t, "C", got.DisplayName)
@@ -377,4 +406,273 @@ func TestDeleteReleasesTheCredentialsOfTheLockedRow(t *testing.T) {
 	require.NoError(t, servers.Delete(context.Background(), ou, "swap"))
 	assert.Zero(t, orphanedSecrets(t, orgID, llmProviderSecretOwner, "llm_providers"))
 	assert.Zero(t, orphanedSecrets(t, orgID, mcpServerSecretOwner, "mcp_servers"))
+}
+
+// A delete removes only the row it validated: one deleted and recreated under the same handle in between is a
+// different resource, so the delete reports not-found and leaves it alone, without running the finalize hooks.
+func TestDeleteLeavesARowRecreatedUnderTheSameHandle(t *testing.T) {
+	ou := newOrg(t)
+	orgID := orgUUID(t, ou)
+	templates := NewLLMProviderTemplateRepo(db.GetDB())
+	providers := NewLLMProviderRepo(db.GetDB(), testSecrets(t))
+	servers := NewMCPServerRepo(db.GetDB(), testSecrets(t))
+	t.Cleanup(func() { coreext.Set(coreext.Static(nil)) })
+
+	cases := []struct {
+		name, table string
+		create      func() error
+		del         func() error
+		notFound    error
+	}{
+		{
+			"template", models.LLMProviderTemplate{}.TableName(),
+			func() error {
+				_, err := templates.Create(context.Background(), ou, LLMProviderTemplateInput{Handle: "again", DisplayName: "A"})
+				return err
+			},
+			func() error { return templates.Delete(context.Background(), ou, "again") },
+			utils.ErrLLMProviderTemplateNotFound,
+		},
+		{
+			"provider", models.LLMProvider{}.TableName(),
+			func() error {
+				_, err := providers.Create(context.Background(), ou, providerInput("again", "sk"))
+				return err
+			},
+			func() error { return providers.Delete(context.Background(), ou, "again") },
+			utils.ErrLLMProviderNotFound,
+		},
+		{
+			"MCP server", models.MCPServer{}.TableName(),
+			func() error {
+				_, err := servers.Create(context.Background(), ou, mcpInput("again", "x"))
+				return err
+			},
+			func() error { return servers.Delete(context.Background(), ou, "again") },
+			utils.ErrMCPServerNotFound,
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			require.NoError(t, c.create())
+			var finalized atomic.Bool
+			coreext.Set(&replaceOnValidate{
+				replace: func() error {
+					if err := db.GetDB().Table(c.table).Where("org_id = ? AND handle = ?", orgID, "again").
+						Delete(nil).Error; err != nil {
+						return err
+					}
+					return c.create()
+				},
+				finalized: &finalized,
+			})
+			require.ErrorIs(t, c.del(), c.notFound)
+			assert.False(t, finalized.Load(), "no finalize hook runs for the replacement")
+			var n int64
+			require.NoError(t, db.GetDB().Table(c.table).Where("org_id = ? AND handle = ?", orgID, "again").Count(&n).Error)
+			assert.EqualValues(t, 1, n, "the replacement stays")
+			coreext.Set(coreext.Static(nil))
+			require.NoError(t, c.del())
+		})
+	}
+}
+
+// replaceOnValidate replaces the row in the validate phase of a delete and records whether finalize ran.
+type replaceOnValidate struct {
+	replace   func() error
+	finalized *atomic.Bool
+}
+
+func (r *replaceOnValidate) Begin(context.Context, string) coreext.Operation    { return r }
+func (r *replaceOnValidate) Capability(string) (any, bool)                      { return nil, false }
+func (r *replaceOnValidate) Emit(context.Context, *gorm.DB, modkit.Event) error { return nil }
+func (r *replaceOnValidate) Run(_ context.Context, _ *gorm.DB, phase modkit.Phase, _ modkit.HookRequest) error {
+	if phase == modkit.Finalize {
+		r.finalized.Store(true)
+		return nil
+	}
+	return r.replace()
+}
+
+// failingEmit makes every resource event fail, as a full or broken outbox would; the write that raised it fails.
+type failingEmit struct{}
+
+var errEmit = errors.New("outbox unavailable")
+
+func (failingEmit) Begin(context.Context, string) coreext.Operation { return failingEmit{} }
+
+func (failingEmit) Capability(string) (any, bool) { return nil, false }
+
+func (failingEmit) Run(context.Context, *gorm.DB, modkit.Phase, modkit.HookRequest) error { return nil }
+
+func (failingEmit) Emit(context.Context, *gorm.DB, modkit.Event) error { return errEmit }
+
+// cancelled is a context that has already ended, so the first statement run with it fails.
+func cancelled() context.Context {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	return ctx
+}
+
+// A write that fails part way returns the error and, inside the caller's transaction, leaves the rollback to the
+// caller: a missing secret store, an event that cannot be raised, a handle that is not there, or a context that
+// ended. None of them is mistaken for success.
+func TestTxWritesReportTheirFailures(t *testing.T) {
+	ou := newOrg(t)
+	orgID := orgUUID(t, ou)
+	providers := NewLLMProviderRepo(db.GetDB(), testSecrets(t))
+	servers := NewMCPServerRepo(db.GetDB(), testSecrets(t))
+	templates := NewLLMProviderTemplateRepo(db.GetDB())
+	noSecrets := NewLLMProviderRepo(db.GetDB(), nil)
+	serversNoSecrets := NewMCPServerRepo(db.GetDB(), nil)
+	_, err := providers.Create(context.Background(), ou, providerInput("there", "sk"))
+	require.NoError(t, err)
+	_, err = servers.Create(context.Background(), ou, mcpInput("there", "x"))
+	require.NoError(t, err)
+	_, err = templates.Create(context.Background(), ou, LLMProviderTemplateInput{Handle: "there", DisplayName: "T"})
+	require.NoError(t, err)
+
+	// inTx runs fn in a transaction that is always rolled back, and returns fn's error.
+	inTx := func(fn func(tx *gorm.DB) error) error {
+		var got error
+		_ = db.GetDB().Transaction(func(tx *gorm.DB) error {
+			got = fn(tx)
+			return errors.New("roll back")
+		})
+		return got
+	}
+
+	t.Run("no secret store", func(t *testing.T) {
+		require.ErrorIs(t, inTx(func(tx *gorm.DB) error {
+			_, err := noSecrets.CreateTx(context.Background(), tx, orgID, providerInput("new", "sk"))
+			return err
+		}), ErrNoSecretStore)
+		require.ErrorIs(t, inTx(func(tx *gorm.DB) error {
+			_, err := noSecrets.UpdateTx(context.Background(), tx, orgID, providerInput("there", "sk-2"))
+			return err
+		}), ErrNoSecretStore)
+		require.ErrorIs(t, inTx(func(tx *gorm.DB) error {
+			_, err := serversNoSecrets.CreateTx(context.Background(), tx, orgID, mcpInput("new", "x"))
+			return err
+		}), ErrNoSecretStore)
+		require.ErrorIs(t, inTx(func(tx *gorm.DB) error {
+			_, err := serversNoSecrets.UpdateTx(context.Background(), tx, orgID, mcpInput("there", "y"))
+			return err
+		}), ErrNoSecretStore)
+	})
+
+	t.Run("missing handle", func(t *testing.T) {
+		require.ErrorIs(t, inTx(func(tx *gorm.DB) error {
+			_, err := providers.UpdateTx(context.Background(), tx, orgID, providerInput("missing", "sk"))
+			return err
+		}), utils.ErrLLMProviderNotFound)
+		require.ErrorIs(t, inTx(func(tx *gorm.DB) error {
+			_, err := servers.UpdateTx(context.Background(), tx, orgID, mcpInput("missing", "x"))
+			return err
+		}), utils.ErrMCPServerNotFound)
+		require.ErrorIs(t, inTx(func(tx *gorm.DB) error {
+			_, err := templates.UpdateTx(context.Background(), tx, orgID, LLMProviderTemplateInput{Handle: "missing"})
+			return err
+		}), utils.ErrLLMProviderTemplateNotFound)
+		require.ErrorIs(t, inTx(func(tx *gorm.DB) error {
+			_, err := templates.CreateTx(context.Background(), tx, orgID, LLMProviderTemplateInput{Handle: "there"})
+			return err
+		}), utils.ErrLLMProviderTemplateExists)
+	})
+
+	t.Run("context ended", func(t *testing.T) {
+		ctx := cancelled()
+		for name, write := range map[string]func(tx *gorm.DB) error{
+			"provider create": func(tx *gorm.DB) error {
+				_, err := providers.CreateTx(ctx, tx, orgID, providerInput("new", "sk"))
+				return err
+			},
+			"provider lock": func(tx *gorm.DB) error { _, err := providers.LockTx(ctx, tx, orgID, "there"); return err },
+			"server create": func(tx *gorm.DB) error { _, err := servers.CreateTx(ctx, tx, orgID, mcpInput("new", "x")); return err },
+			"server lock":   func(tx *gorm.DB) error { _, err := servers.LockTx(ctx, tx, orgID, "there"); return err },
+			"template create": func(tx *gorm.DB) error {
+				_, err := templates.CreateTx(ctx, tx, orgID, LLMProviderTemplateInput{Handle: "new"})
+				return err
+			},
+			"template lock": func(tx *gorm.DB) error { _, err := templates.LockTx(ctx, tx, orgID, "there"); return err },
+		} {
+			err := inTx(write)
+			require.ErrorIs(t, err, context.Canceled, name)
+		}
+		for name, write := range map[string]func() error{
+			"provider create": func() error { _, err := providers.Create(ctx, ou, providerInput("new", "sk")); return err },
+			"provider update": func() error { _, err := providers.Update(ctx, ou, providerInput("there", "sk")); return err },
+			"server create":   func() error { _, err := servers.Create(ctx, ou, mcpInput("new", "x")); return err },
+			"server update":   func() error { _, err := servers.Update(ctx, ou, mcpInput("there", "x")); return err },
+			"template create": func() error { _, err := templates.Create(ctx, ou, LLMProviderTemplateInput{Handle: "new"}); return err },
+			"template update": func() error {
+				_, err := templates.Update(ctx, ou, LLMProviderTemplateInput{Handle: "there"})
+				return err
+			},
+			"template get": func() error { _, err := templates.Get(ctx, ou, "there"); return err },
+		} {
+			require.Error(t, write(), name)
+		}
+	})
+
+	t.Run("event not raised", func(t *testing.T) {
+		coreext.Set(failingEmit{})
+		t.Cleanup(func() { coreext.Set(coreext.Static(nil)) })
+		for name, write := range map[string]func(tx *gorm.DB) error{
+			"provider create": func(tx *gorm.DB) error {
+				_, err := providers.CreateTx(context.Background(), tx, orgID, providerInput("new", "sk"))
+				return err
+			},
+			"provider update": func(tx *gorm.DB) error {
+				_, err := providers.UpdateTx(context.Background(), tx, orgID, providerInput("there", "sk-2"))
+				return err
+			},
+			"server create": func(tx *gorm.DB) error {
+				_, err := servers.CreateTx(context.Background(), tx, orgID, mcpInput("new", "x"))
+				return err
+			},
+			"server update": func(tx *gorm.DB) error {
+				_, err := servers.UpdateTx(context.Background(), tx, orgID, mcpInput("there", "y"))
+				return err
+			},
+		} {
+			require.ErrorIs(t, inTx(write), errEmit, name)
+		}
+	})
+}
+
+// A row deleted by someone else between a delete's read and its lock is reported as not found.
+func TestDeleteOfARowGoneBeforeTheLock(t *testing.T) {
+	ou := newOrg(t)
+	orgID := orgUUID(t, ou)
+	templates := NewLLMProviderTemplateRepo(db.GetDB())
+	providers := NewLLMProviderRepo(db.GetDB(), testSecrets(t))
+	servers := NewMCPServerRepo(db.GetDB(), testSecrets(t))
+	t.Cleanup(func() { coreext.Set(coreext.Static(nil)) })
+	_, err := templates.Create(context.Background(), ou, LLMProviderTemplateInput{Handle: "gone", DisplayName: "G"})
+	require.NoError(t, err)
+	_, err = providers.Create(context.Background(), ou, providerInput("gone", "sk"))
+	require.NoError(t, err)
+	_, err = servers.Create(context.Background(), ou, mcpInput("gone", "x"))
+	require.NoError(t, err)
+
+	for _, c := range []struct {
+		table    string
+		del      func() error
+		notFound error
+	}{
+		{models.LLMProviderTemplate{}.TableName(), func() error { return templates.Delete(context.Background(), ou, "gone") }, utils.ErrLLMProviderTemplateNotFound},
+		{models.LLMProvider{}.TableName(), func() error { return providers.Delete(context.Background(), ou, "gone") }, utils.ErrLLMProviderNotFound},
+		{models.MCPServer{}.TableName(), func() error { return servers.Delete(context.Background(), ou, "gone") }, utils.ErrMCPServerNotFound},
+	} {
+		var finalized atomic.Bool
+		coreext.Set(&replaceOnValidate{
+			replace: func() error {
+				return db.GetDB().Table(c.table).Where("org_id = ? AND handle = ?", orgID, "gone").Delete(nil).Error
+			},
+			finalized: &finalized,
+		})
+		require.ErrorIs(t, c.del(), c.notFound, c.table)
+		assert.False(t, finalized.Load(), c.table)
+	}
 }
