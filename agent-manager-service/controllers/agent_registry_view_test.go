@@ -20,6 +20,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/wso2/agent-manager/agent-manager-service/config"
@@ -106,6 +107,29 @@ func TestRegistryViewIsNotFoundWhileOff(t *testing.T) {
 				t.Errorf("service call = %q, want %q", called, tc.wantCall)
 			}
 		})
+	}
+}
+
+// An unknown view names the registry view as the supported one only while the Agent
+// Registry is on (SHADOW_AGENTS_ENABLED); off, the message names no view.
+func TestInvalidViewMessageFollowsTheSwitch(t *testing.T) {
+	targets := []string{"/orgs/o/agents?view=foo", "/orgs/o/projects/p/agents/notes?view=foo"}
+	for _, on := range []bool{false, true} {
+		setShadowAgentsEnabled(t, on)
+		for _, target := range targets {
+			var called string
+			w := serveRegistryView(target, "amp:agent:read", &called)
+			if w.Code != http.StatusBadRequest {
+				t.Fatalf("on=%v %s: status = %d, want 400; body=%s", on, target, w.Code, w.Body.String())
+			}
+			if called != "" {
+				t.Errorf("on=%v %s: service call = %q, want none", on, target, called)
+			}
+			if got := strings.Contains(w.Body.String(), "registry"); got != on {
+				t.Errorf("on=%v %s: body mentions registry = %v, want %v; body=%s",
+					on, target, got, on, w.Body.String())
+			}
+		}
 	}
 }
 
