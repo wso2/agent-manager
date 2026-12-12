@@ -235,6 +235,7 @@ const hoisted = vi.hoisted(() => ({
 }));
 
 vi.mock("@agent-management-platform/api-client", () => ({
+  isNotFoundError: (error: unknown) => (error as { status?: number } | null)?.status === 404,
   useShadowFindings: (_org: string | undefined, query: ShadowFindingListQuery) => {
     hoisted.queries.push(query);
     return {
@@ -1343,6 +1344,34 @@ describe("ConnectionsTab (Platforms)", () => {
     hoisted.scanDetail = scan({ status: "succeeded" });
     rerender(ui());
     expect(screen.getByRole("button", { name: "Delete OpenAI prod" })).toBeEnabled();
+  });
+
+  it("stops following a replaced scan once it is deleted", () => {
+    hoisted.connections = [connection()];
+    const withLatest = (latestScan: ShadowScanResponse) => ({
+      totalFindings: 0,
+      byProvider: {},
+      onboarded: 0,
+      connections: 1,
+      latestScan,
+    });
+    const ui = () => (
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <ConnectionsTab orgName="acme" canManage onAdd={vi.fn()} onEdit={vi.fn()} />
+      </MemoryRouter>
+    );
+    hoisted.summary = withLatest(scan({ status: "running" }));
+    const { rerender } = render(ui());
+    expect(screen.getByRole("button", { name: "Delete OpenAI prod" })).toBeDisabled();
+    // The scan finished and was deleted in another browser: the summary shows an older
+    // scan, and reading the watched scan by its ID gives 404.
+    hoisted.summary = withLatest(
+      scan({ id: "s0", status: "succeeded", connectionIds: ["c9"], results: [] }),
+    );
+    hoisted.scanError = Object.assign(new Error("Scan not found"), { status: 404 });
+    rerender(ui());
+    expect(screen.getByRole("button", { name: "Delete OpenAI prod" })).toBeEnabled();
+    expect(screen.queryByText(/^Scanning OpenAI prod/)).not.toBeInTheDocument();
   });
 
   it("says which connector a running scan covers, marks its row and links to the scan", () => {

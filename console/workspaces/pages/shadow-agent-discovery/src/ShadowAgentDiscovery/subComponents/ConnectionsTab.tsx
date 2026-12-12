@@ -52,6 +52,7 @@ import {
   X,
 } from "@wso2/oxygen-ui-icons-react";
 import {
+  isNotFoundError,
   isShadowScanActive,
   useDeleteShadowConnection,
   useShadowConnections,
@@ -344,6 +345,12 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
     latestScan?.id !== watchedScan.id &&
     isShadowScanActive(watchedScan.status);
   const followed = useShadowScan(orgName, replaced ? watchedScan.id : undefined);
+  // A followed scan that is gone was deleted, which only a finished scan can be: stop
+  // following it, so it no longer holds its connectors.
+  const followedGone = replaced && isNotFoundError(followed.error);
+  useEffect(() => {
+    if (followedGone) setWatchedScan(null);
+  }, [followedGone]);
   const showScan = scanActive
     ? latestScan
     : watchedScan && latestScan?.id === watchedScan.id
