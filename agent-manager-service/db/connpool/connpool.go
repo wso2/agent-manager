@@ -111,6 +111,18 @@ func (c *connPool) BeginTx(ctx context.Context, opts *sql.TxOptions) (gorm.ConnP
 	return &txPool{Tx: tx, db: c.DB, release: release}, nil
 }
 
+// isWrite reports a statement that writes, which waits for the writer gate like a transaction does. Reads run
+// alongside a writer under WAL and never wait.
+func isWrite(query string) bool {
+	q := strings.TrimSpace(query)
+	for _, verb := range []string{"INSERT", "UPDATE", "DELETE", "REPLACE"} {
+		if len(q) >= len(verb) && strings.EqualFold(q[:len(verb)], verb) {
+			return true
+		}
+	}
+	return false
+}
+
 // takeTurn waits for the writer gate, when there is one, and returns the function that hands the turn on. Blocked
 // senders on a channel are woken in the order they blocked, so turns go first come, first served.
 func (c *connPool) takeTurn(ctx context.Context) (func(), error) {
@@ -162,6 +174,11 @@ func (c *connPool) PrepareContext(ctx context.Context, query string) (stmt *sql.
 
 func (c *connPool) ExecContext(ctx context.Context, query string, args ...interface{}) (result sql.Result, err error) {
 	slog.Debug("connPool:ExecContext", "log_type", "connPool", "query", query)
+	release, err := c.takeTurn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	retryErr := c.retry(ctx, "ExecContext", func() error {
 		result, err = c.DB.ExecContext(ctx, query, utcArgs(args)...)
 		return err
@@ -174,6 +191,14 @@ func (c *connPool) ExecContext(ctx context.Context, query string, args ...interf
 
 func (c *connPool) QueryContext(ctx context.Context, query string, args ...interface{}) (rows *sql.Rows, err error) {
 	slog.Debug("connPool:QueryContext", "log_type", "connPool", "query", query)
+	if isWrite(query) {
+		release, err := c.takeTurn(ctx)
+		if err != nil {
+			return nil, err
+		}
+		// The statement has run once its rows are read; a write's RETURNING rows are few and read at once.
+		defer release()
+	}
 	retryErr := c.retry(ctx, "QueryContext", func() error {
 		rows, err = c.DB.QueryContext(ctx, query, utcArgs(args)...)
 		return err
@@ -186,6 +211,16 @@ func (c *connPool) QueryContext(ctx context.Context, query string, args ...inter
 
 func (c *connPool) QueryRowContext(ctx context.Context, query string, args ...interface{}) (val *sql.Row) {
 	slog.Debug("connPool:QueryRowContext", "log_type", "connPool", "query", query)
+	if isWrite(query) {
+		release, err := c.takeTurn(ctx)
+		if err != nil {
+			// A Row carries its error only from a query, so ask one that fails at once with ctx's cause.
+			cctx, cancel := context.WithCancelCause(ctx)
+			cancel(err)
+			return c.DB.QueryRowContext(cctx, query, utcArgs(args)...)
+		}
+		defer release()
+	}
 	_ = c.retry(ctx, "QueryRowContext", func() error {
 		val = c.DB.QueryRowContext(ctx, query, utcArgs(args)...)
 		return val.Err()

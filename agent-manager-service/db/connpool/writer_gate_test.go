@@ -98,23 +98,64 @@ func TestWriterGateStopsWhenTheContextEnds(t *testing.T) {
 	require.NoError(t, held.Commit())
 }
 
-// A user's save completes while an import runs a long series of short write transactions.
-func TestUserSaveCompletesDuringLongImport(t *testing.T) {
-	p, dsn := gatedPool(t, 5*time.Second)
-	db, err := gorm.Open(&sqlitedialect.Dialector{DSN: dsn, Conn: p}, &gorm.Config{ConnPool: p})
-	require.NoError(t, err)
-
-	done := make(chan struct{})
+// A write outside a transaction takes its turn too: most writes are single statements with no transaction.
+func TestPlainWriteWaitsItsTurn(t *testing.T) {
+	p, _ := gatedPool(t, 5*time.Second)
+	held := begin(t, p)
+	done := make(chan error, 1)
 	go func() {
-		defer close(done)
-		for i := range 500 {
-			_ = db.Transaction(func(tx *gorm.DB) error { return tx.Exec("INSERT INTO t (id) VALUES (?)", i).Error })
-		}
+		_, err := p.ExecContext(context.Background(), "INSERT INTO t (id) VALUES (1)")
+		done <- err
 	}()
-	time.Sleep(20 * time.Millisecond)
-	start := time.Now()
-	err = db.Transaction(func(tx *gorm.DB) error { return tx.Exec("INSERT INTO t (id) VALUES (-1)").Error })
-	require.NoError(t, err)
-	assert.Less(t, time.Since(start), 5*time.Second)
-	<-done
+	select {
+	case err := <-done:
+		t.Fatalf("the write ran while a transaction held the turn: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	require.NoError(t, held.Commit())
+	require.NoError(t, <-done)
+}
+
+// A write returned through a query (INSERT ... RETURNING) waits as well; a read does not.
+func TestQueriedWriteWaitsAndReadDoesNot(t *testing.T) {
+	p, _ := gatedPool(t, 50*time.Millisecond)
+	held := begin(t, p)
+	rows, err := p.QueryContext(context.Background(), "SELECT count(*) FROM t")
+	require.NoError(t, err, "a read never waits for the writer turn")
+	require.NoError(t, rows.Close())
+	_, err = p.QueryContext(context.Background(), "  insert INTO t (id) VALUES (2) RETURNING id")
+	require.ErrorIs(t, err, ErrWriterBusy)
+	require.NoError(t, held.Commit())
+}
+
+// Plain writes and transactions share one queue, served in arrival order.
+func TestWritesAndTransactionsShareOneQueue(t *testing.T) {
+	p, _ := gatedPool(t, 5*time.Second)
+	first := begin(t, p)
+	var mu sync.Mutex
+	var order []string
+	record := func(name string) {
+		mu.Lock()
+		order = append(order, name)
+		mu.Unlock()
+	}
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		_, err := p.ExecContext(context.Background(), "INSERT INTO t (id) VALUES (3)")
+		assert.NoError(t, err)
+		record("plain write")
+	}()
+	time.Sleep(50 * time.Millisecond)
+	go func() {
+		defer wg.Done()
+		tx := begin(t, p)
+		record("transaction")
+		assert.NoError(t, tx.Commit())
+	}()
+	time.Sleep(50 * time.Millisecond)
+	require.NoError(t, first.Commit())
+	wg.Wait()
+	assert.Equal(t, []string{"plain write", "transaction"}, order)
 }
