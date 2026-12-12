@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	applypkg "github.com/wso2/agent-manager/cli/pkg/apply"
 	"github.com/wso2/agent-manager/cli/pkg/clierr"
@@ -49,8 +50,10 @@ type keyJSON struct {
 	Withheld bool `json:"withheld,omitempty"`
 }
 
-// checkKeysFile refuses a --keys-file that cannot be written as a file
-// before anything is applied, since a key the server returns is shown once.
+// checkKeysFile refuses a --keys-file that cannot be written before anything
+// is applied, since a key the server returns is shown once and a retry would
+// not return it. The file itself is neither created nor truncated: the folder
+// must exist and accept a new file, which is how writeKeysFile replaces it.
 func checkKeysFile(path string) error {
 	if path == "" {
 		return nil
@@ -58,7 +61,32 @@ func checkKeysFile(path string) error {
 	if info, err := os.Stat(path); err == nil && info.IsDir() {
 		return clierr.Newf(clierr.Validation, "--keys-file %s is a directory", path)
 	}
+	dir := filepath.Dir(path)
+	info, err := os.Stat(dir)
+	switch {
+	case err != nil:
+		return clierr.Newf(clierr.Validation, "--keys-file %s: folder %s: %v", path, dir, unwrapPath(err))
+	case !info.IsDir():
+		return clierr.Newf(clierr.Validation, "--keys-file %s: %s is not a folder", path, dir)
+	}
+	probe, err := os.CreateTemp(dir, ".amctl-keys-check-*")
+	if err != nil {
+		return clierr.Newf(clierr.Validation, "--keys-file %s: folder %s is not writable: %v", path, dir, unwrapPath(err))
+	}
+	name := probe.Name()
+	_ = probe.Close()
+	_ = os.Remove(name)
 	return nil
+}
+
+// unwrapPath drops the path a *PathError repeats, since the message already
+// names it.
+func unwrapPath(err error) error {
+	var pe *os.PathError
+	if errors.As(err, &pe) {
+		return pe.Err
+	}
+	return err
 }
 
 // writeKeysFile saves keys as a JSON array readable only by the user. An

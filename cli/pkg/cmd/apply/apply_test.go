@@ -358,15 +358,54 @@ func TestApplyKeysFileIsDirectory(t *testing.T) {
 	}
 }
 
+// A destination that cannot be written is refused before any request, since
+// a key the server returns is shown once and a retry would not return it.
 func TestApplyKeysFileWriteFails(t *testing.T) {
-	client, _ := newAPI(t, createRoutes())
-	opts, _, out, errOut := testOpts(t, client, fixture)
-	opts.KeysFile = filepath.Join(t.TempDir(), "missing-dir", "keys.json")
-	err := runApply(context.Background(), opts, "triage")
-	if err == nil || !strings.Contains(errOut(), "created but not saved") {
-		t.Fatalf("err = %v, stderr = %q", err, errOut())
+	base := t.TempDir()
+	notDir := filepath.Join(base, "plain")
+	if err := os.WriteFile(notDir, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	if strings.Contains(out()+errOut(), "s3cret-key") {
+	readOnly := filepath.Join(base, "ro")
+	if err := os.Mkdir(readOnly, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	paths := []string{
+		filepath.Join(base, "missing-dir", "keys.json"),
+		filepath.Join(notDir, "keys.json"),
+	}
+	if os.Getuid() != 0 { // root writes through 0500
+		paths = append(paths, filepath.Join(readOnly, "keys.json"))
+	}
+	for _, path := range paths {
+		client, api := newAPI(t, createRoutes())
+		opts, _, _, _ := testOpts(t, client, fixture)
+		opts.KeysFile = path
+		err := runApply(context.Background(), opts, "triage")
+		var ce clierr.CLIError
+		if !errors.As(err, &ce) || ce.Code != clierr.Validation || !strings.Contains(ce.Message, "--keys-file") {
+			t.Errorf("%s: err = %v", path, err)
+		}
+		if api.total() != 0 {
+			t.Errorf("%s: %d requests sent before the keys file was refused", path, api.total())
+		}
+	}
+	entries, _ := os.ReadDir(readOnly)
+	if len(entries) != 0 {
+		t.Errorf("the check left files behind: %v", entries)
+	}
+}
+
+// When the write itself fails after keys were created, the key is still not
+// printed and the error says it was not saved.
+func TestWithholdKeysWriteFails(t *testing.T) {
+	ios, _, out, errOut := iostreams.Test()
+	keys := []applypkg.KeyOut{{Kind: "AgentModelConfig", Owner: "triage-bot", Name: "primary-llm", Value: "s3cret-key"}}
+	withheld, err := withholdKeys(ios, keys, filepath.Join(t.TempDir(), "missing-dir", "keys.json"))
+	if !withheld || err == nil || !strings.Contains(err.Error(), "created but not saved") {
+		t.Fatalf("withheld = %v, err = %v", withheld, err)
+	}
+	if strings.Contains(out.String()+errOut.String()+err.Error(), "s3cret-key") {
 		t.Fatal("key printed")
 	}
 }
