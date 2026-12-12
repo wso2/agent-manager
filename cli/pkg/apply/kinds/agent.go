@@ -150,11 +150,11 @@ func (h *agentHandler) Plan(ctx context.Context, d apply.Doc, resend bool) (appl
 	sort.Strings(fields)
 	switch {
 	case len(fields) > 0:
-		return apply.Change{Action: apply.Updated, Fields: fields}, nil
+		return apply.Change{Action: apply.Updated, Fields: fields, State: have}, nil
 	case resend:
-		return apply.Change{Action: apply.Updated}, nil
+		return apply.Change{Action: apply.Updated, State: have}, nil
 	}
-	return apply.Change{Action: apply.Unchanged}, nil
+	return apply.Change{Action: apply.Unchanged, State: have}, nil
 }
 
 // labelsEqual reports whether the file's labels match the server's exactly.
@@ -196,6 +196,9 @@ func (h *agentHandler) Apply(ctx context.Context, d apply.Doc, c apply.Change) (
 		}
 		return apply.Result{}, nil
 	}
+	if err := h.keepStoredTypes(ctx, d, c, &doc); err != nil {
+		return apply.Result{}, err
+	}
 	resp, err := h.c.UpdateAgentWithResponse(ctx, d.Name, &amsvc.UpdateAgentParams{Project: d.Project}, doc)
 	if err != nil {
 		return apply.Result{}, err
@@ -204,6 +207,33 @@ func (h *agentHandler) Apply(ctx context.Context, d apply.Doc, c apply.Change) (
 		return apply.Result{}, serverErr(resp.HTTPResponse, firstErr(resp.JSON400, resp.JSON404, resp.JSON500))
 	}
 	return apply.Result{}, nil
+}
+
+// keepStoredTypes fills the provisioning and agentType types a file omits
+// with the stored ones. The generated body always carries both fields, so an
+// omitted one would go out as {"type": ""}, which the server refuses as a
+// change to a field fixed at create; the stored type is the one it accepts.
+func (h *agentHandler) keepStoredTypes(ctx context.Context, d apply.Doc, c apply.Change, doc *amsvc.AgentDocument) error {
+	if doc.Spec.Provisioning.Type != "" && doc.Spec.AgentType.Type != "" {
+		return nil
+	}
+	have, _ := c.State.(*amsvc.AgentDocument)
+	if have == nil {
+		var err error
+		if have, err = h.get(ctx, d); err != nil {
+			return err
+		}
+		if have == nil {
+			return clierr.Newf(clierr.NotFound, "agent %q not found", d.Name)
+		}
+	}
+	if doc.Spec.Provisioning.Type == "" {
+		doc.Spec.Provisioning.Type = have.Spec.Provisioning.Type
+	}
+	if doc.Spec.AgentType.Type == "" {
+		doc.Spec.AgentType = amsvc.AgentType{Type: have.Spec.AgentType.Type}
+	}
+	return nil
 }
 
 // Delete removes the agent; a missing agent is Absent, not an error.

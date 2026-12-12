@@ -295,3 +295,56 @@ func TestAgentMalformedImmutableFieldIsRefused(t *testing.T) {
 		t.Fatalf("absent fields: plan = %+v, %v", ch, err)
 	}
 }
+
+// A file that omits provisioning and agentType leaves them unmanaged: the PUT
+// carries the stored types, never an empty type the server would refuse as a
+// change.
+func TestAgentUpdateKeepsOmittedImmutableTypes(t *testing.T) {
+	var put map[string]any
+	c, _ := newServer(t, map[string]route{
+		"GET /agents/triage-bot": {status: 200, body: agentDoc(agentSpec(nil))},
+		"PUT /agents/triage-bot": {status: 200, body: agentDoc(agentSpec(nil)), capture: &put},
+	})
+	h := NewAgent(c)
+	d := agentDocFor(map[string]any{"displayName": "Renamed Bot"})
+	ch, err := h.Plan(context.Background(), d, false)
+	if err != nil || ch.Action != apply.Updated {
+		t.Fatalf("plan = %+v, %v", ch, err)
+	}
+	if _, err := h.Apply(context.Background(), d, ch); err != nil {
+		t.Fatal(err)
+	}
+	spec, _ := put["spec"].(map[string]any)
+	prov, _ := spec["provisioning"].(map[string]any)
+	atype, _ := spec["agentType"].(map[string]any)
+	if prov["type"] != "external" || atype["type"] != "external-agent-api" || spec["displayName"] != "Renamed Bot" {
+		t.Fatalf("put spec %v: want the stored types and the new display name", spec)
+	}
+}
+
+// Apply without Plan's state reads the stored types itself.
+func TestAgentUpdateReadsStoredTypesWithoutPlan(t *testing.T) {
+	var put map[string]any
+	c, _ := newServer(t, map[string]route{
+		"GET /agents/triage-bot": {status: 200, body: agentDoc(agentSpec(nil))},
+		"PUT /agents/triage-bot": {status: 200, body: agentDoc(agentSpec(nil)), capture: &put},
+	})
+	d := agentDocFor(map[string]any{"displayName": "Renamed Bot"})
+	if _, err := NewAgent(c).Apply(context.Background(), d, apply.Change{Action: apply.Updated}); err != nil {
+		t.Fatal(err)
+	}
+	spec, _ := put["spec"].(map[string]any)
+	prov, _ := spec["provisioning"].(map[string]any)
+	if prov["type"] != "external" {
+		t.Fatalf("put spec %v", spec)
+	}
+
+	gone, s := newServer(t, map[string]route{
+		"GET /agents/triage-bot": {status: 404, body: map[string]any{"code": "NOT_FOUND", "message": "no"}},
+	})
+	_, err := NewAgent(gone).Apply(context.Background(), d, apply.Change{Action: apply.Updated})
+	var ce clierr.CLIError
+	if !asCLI(err, &ce) || ce.Code != clierr.NotFound || s.count("PUT /agents/triage-bot") != 0 {
+		t.Fatalf("err = %v, puts %d", err, s.count("PUT /agents/triage-bot"))
+	}
+}
