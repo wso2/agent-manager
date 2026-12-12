@@ -1,0 +1,321 @@
+//go:build integration
+
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+package managed
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"sync/atomic"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+
+	"github.com/wso2/agent-manager/agent-manager-service/coreext"
+	"github.com/wso2/agent-manager/agent-manager-service/db"
+	"github.com/wso2/agent-manager/agent-manager-service/db/dbtest"
+	"github.com/wso2/agent-manager/agent-manager-service/models"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/managedv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
+	"github.com/wso2/agent-manager/agent-manager-service/repositories"
+	"github.com/wso2/agent-manager/agent-manager-service/services"
+	"github.com/wso2/agent-manager/agent-manager-service/vault/vaulttest"
+)
+
+// fixture is a Service over the integration database and a fresh organization.
+type fixture struct {
+	svc   *Service
+	ou    string
+	org   uuid.UUID
+	repos struct {
+		templates repositories.LLMProviderTemplateRepository
+		providers repositories.LLMProviderRepository
+		servers   repositories.MCPServerRepository
+	}
+}
+
+func newFixture(t *testing.T) *fixture {
+	t.Helper()
+	gdb := db.GetDB()
+	secrets := repositories.NewSecretStore(vaulttest.Local(t))
+	f := &fixture{ou: dbtest.Org(t, gdb)}
+	f.org = uuid.MustParse(f.ou)
+	f.repos.templates = repositories.NewLLMProviderTemplateRepo(gdb)
+	f.repos.providers = repositories.NewLLMProviderRepo(gdb, secrets)
+	f.repos.servers = repositories.NewMCPServerRepo(gdb, secrets)
+	templates := services.NewLLMProviderTemplateService(f.repos.templates)
+	f.svc = NewService(gdb, templates, services.NewLLMProviderService(f.repos.providers, templates),
+		services.NewMCPServerService(f.repos.servers, nil), f.repos.templates, f.repos.providers, f.repos.servers)
+	return f
+}
+
+// apply runs one Apply in its own transaction, committed unless it fails.
+func (f *fixture) apply(module, kind string, spec any, revision int64) (modkit.ApplyResult, error) {
+	var res modkit.ApplyResult
+	err := db.GetDB().Transaction(func(tx *gorm.DB) error {
+		var err error
+		res, err = f.svc.Apply(context.Background(), tx, f.org, module, kind, spec, revision, "prod-eu")
+		return err
+	})
+	return res, err
+}
+
+func (f *fixture) release(module, kind, handle string) error {
+	return db.GetDB().Transaction(func(tx *gorm.DB) error {
+		return f.svc.Release(context.Background(), tx, f.org, module, kind, handle)
+	})
+}
+
+func key(v string) *string { return &v }
+
+func provider(handle, credential string) managedv1.Provider {
+	return managedv1.Provider{
+		Handle: handle, DisplayName: handle, Template: "openai",
+		Main: &managedv1.Endpoint{URL: "https://api.openai.com/v1", AuthType: "api-key", AuthHeader: "Authorization", Credential: key(credential)},
+	}
+}
+
+func server(handle string) managedv1.Server {
+	return managedv1.Server{Handle: handle, DisplayName: handle, Upstream: managedv1.Endpoint{URL: "https://mcp.example.com/mcp"}}
+}
+
+func template(handle string) managedv1.Template {
+	return managedv1.Template{Handle: handle, DisplayName: handle, EndpointURL: "https://llm.example.com"}
+}
+
+// counting counts the resource events raised.
+type counting struct{ events atomic.Int32 }
+
+func (c *counting) Begin(context.Context, string) coreext.Operation { return c }
+func (c *counting) Capability(string) (any, bool)                   { return nil, false }
+
+func (c *counting) Run(context.Context, *gorm.DB, modkit.Phase, modkit.HookRequest) error { return nil }
+
+func (c *counting) Emit(context.Context, *gorm.DB, modkit.Event) error { c.events.Add(1); return nil }
+
+func TestKindsMatchTheContract(t *testing.T) {
+	assert.ElementsMatch(t, []string{
+		string(managedv1.LLMProviderTemplate), string(managedv1.LLMProvider), string(managedv1.MCPServer),
+	}, newFixture(t).svc.Kinds())
+	assert.Equal(t, models.ManagedKindLLMProviderTemplate, string(managedv1.LLMProviderTemplate))
+	assert.Equal(t, models.ManagedKindLLMProvider, string(managedv1.LLMProvider))
+	assert.Equal(t, models.ManagedKindMCPServer, string(managedv1.MCPServer))
+}
+
+func TestApplyCreatesAndRecordsTheOwner(t *testing.T) {
+	f := newFixture(t)
+	for kind, spec := range map[string]any{
+		models.ManagedKindLLMProviderTemplate: template("made"),
+		models.ManagedKindLLMProvider:         provider("made", "sk"),
+		models.ManagedKindMCPServer:           server("made"),
+	} {
+		res, err := f.apply("ai-gateway", kind, spec, 100)
+		require.NoError(t, err, kind)
+		assert.Equal(t, modkit.OutcomeCreated, res.Outcome, kind)
+		rec, err := f.svc.Lookup(context.Background(), db.GetDB(), kind, uuid.MustParse(res.ID))
+		require.NoError(t, err)
+		require.NotNil(t, rec, kind)
+		assert.Equal(t, "ai-gateway", rec.Manager)
+		assert.EqualValues(t, 100, rec.Revision)
+		assert.Equal(t, "prod-eu", rec.SourceLabel)
+	}
+	got, err := f.repos.providers.Get(context.Background(), f.ou, "made")
+	require.NoError(t, err)
+	assert.Equal(t, "module:ai-gateway", got.CreatedBy)
+}
+
+func TestApplyNewerUpdatesOlderIsStale(t *testing.T) {
+	f := newFixture(t)
+	events := &counting{}
+	coreext.Set(events)
+	t.Cleanup(func() { coreext.Set(coreext.Static(nil)) })
+
+	_, err := f.apply("ai-gateway", models.ManagedKindMCPServer, server("s"), 10)
+	require.NoError(t, err)
+	newer := server("s")
+	newer.DisplayName = "Newer"
+	res, err := f.apply("ai-gateway", models.ManagedKindMCPServer, newer, 20)
+	require.NoError(t, err)
+	assert.Equal(t, modkit.OutcomeUpdated, res.Outcome)
+	before := events.events.Load()
+
+	older := server("s")
+	older.DisplayName = "Older"
+	for _, rev := range []int64{20, 15} {
+		res, err = f.apply("ai-gateway", models.ManagedKindMCPServer, older, rev)
+		require.NoError(t, err)
+		assert.Equal(t, modkit.OutcomeStale, res.Outcome)
+	}
+	assert.Equal(t, before, events.events.Load(), "a stale apply raises no event")
+	got, err := f.repos.servers.Get(context.Background(), f.ou, "s")
+	require.NoError(t, err)
+	assert.Equal(t, "Newer", got.DisplayName)
+}
+
+func TestApplyClashes(t *testing.T) {
+	f := newFixture(t)
+	_, err := f.repos.providers.Create(context.Background(), f.ou, repositories.LLMProviderInput{
+		Handle: "users", DisplayName: "U", Template: "openai",
+		Upstream: models.LLMProviderUpstream{Main: &models.LLMProviderEndpoint{URL: "https://api.openai.com/v1"}},
+	})
+	require.NoError(t, err)
+	_, err = f.apply("other", models.ManagedKindLLMProvider, provider("theirs", "sk"), 1)
+	require.NoError(t, err)
+
+	for name, c := range map[string]struct {
+		kind  string
+		spec  any
+		owner string
+	}{
+		"user row":       {models.ManagedKindLLMProvider, provider("users", "sk"), "user"},
+		"built-in":       {models.ManagedKindLLMProviderTemplate, template("openai"), "builtin"},
+		"another module": {models.ManagedKindLLMProvider, provider("theirs", "sk"), "module:other"},
+	} {
+		_, err := f.apply("ai-gateway", c.kind, c.spec, 5)
+		var clash *modkit.ClashError
+		require.ErrorAs(t, err, &clash, name)
+		assert.Equal(t, c.owner, clash.Owner, name)
+	}
+}
+
+func TestApplyKeepsTheUsersDescription(t *testing.T) {
+	f := newFixture(t)
+	first := server("described")
+	first.Description = "from the gateway"
+	_, err := f.apply("ai-gateway", models.ManagedKindMCPServer, first, 1)
+	require.NoError(t, err)
+	_, err = f.repos.servers.Update(context.Background(), f.ou, repositories.MCPServerInput{
+		Handle: "described", DisplayName: "described", Description: "edited by a user",
+		Upstream: models.MCPServerUpstream{URL: "https://mcp.example.com/mcp"},
+	})
+	require.NoError(t, err)
+	again := server("described")
+	again.Description = "from the gateway, again"
+	_, err = f.apply("ai-gateway", models.ManagedKindMCPServer, again, 2)
+	require.NoError(t, err)
+	got, err := f.repos.servers.Get(context.Background(), f.ou, "described")
+	require.NoError(t, err)
+	assert.Equal(t, "edited by a user", got.Description)
+}
+
+func TestApplyRejectsWhatRESTRejects(t *testing.T) {
+	f := newFixture(t)
+	unknownTemplate := provider("p1", "sk")
+	unknownTemplate.Template = "missing"
+	userInfo := server("m1")
+	userInfo.Upstream.URL = "https://user:pw@mcp.example.com/mcp"
+	emptyKey := provider("p2", "")
+	for name, c := range map[string]struct {
+		kind string
+		spec any
+	}{
+		"unknown template": {models.ManagedKindLLMProvider, unknownTemplate},
+		"user info in url": {models.ManagedKindMCPServer, userInfo},
+		"bad handle":       {models.ManagedKindMCPServer, server("a b")},
+		"empty credential": {models.ManagedKindLLMProvider, emptyKey},
+	} {
+		_, err := f.apply("ai-gateway", c.kind, c.spec, 1)
+		require.Error(t, err, name)
+		assert.NotNil(t, httpx.IsValidationError(err), "%s: a validation error, got %v", name, err)
+	}
+}
+
+func TestConcurrentFirstAppliesCreateOnce(t *testing.T) {
+	f := newFixture(t)
+	var wg sync.WaitGroup
+	results := make([]modkit.ApplyResult, 2)
+	errs := make([]error, 2)
+	for i := range 2 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			results[i], errs[i] = f.apply("ai-gateway", models.ManagedKindLLMProvider, provider("raced", "sk"), int64(10+i))
+		}()
+	}
+	wg.Wait()
+	require.NoError(t, errs[0])
+	require.NoError(t, errs[1])
+	var created int
+	for _, r := range results {
+		if r.Outcome == modkit.OutcomeCreated {
+			created++
+		}
+	}
+	assert.Equal(t, 1, created)
+	var orphans int64
+	require.NoError(t, db.GetDB().Table("secrets").
+		Where("org_id = ? AND owner_kind = ? AND owner_id NOT IN (SELECT id FROM llm_providers)", f.org, modkit.ResourceLLMProvider).
+		Count(&orphans).Error)
+	assert.Zero(t, orphans)
+}
+
+func TestReleaseMakesAUserRow(t *testing.T) {
+	f := newFixture(t)
+	res, err := f.apply("ai-gateway", models.ManagedKindLLMProvider, provider("kept", "sk"), 1)
+	require.NoError(t, err)
+	require.NoError(t, f.release("ai-gateway", models.ManagedKindLLMProvider, "kept"))
+	rec, err := f.svc.Lookup(context.Background(), db.GetDB(), models.ManagedKindLLMProvider, uuid.MustParse(res.ID))
+	require.NoError(t, err)
+	assert.Nil(t, rec, "no longer managed")
+	_, err = f.repos.providers.Get(context.Background(), f.ou, "kept")
+	require.NoError(t, err, "the row stays")
+
+	_, err = f.apply("ai-gateway", models.ManagedKindLLMProvider, provider("kept", "sk"), 2)
+	var clash *modkit.ClashError
+	require.ErrorAs(t, err, &clash, "a released row is a user's row")
+	assert.Equal(t, "user", clash.Owner)
+}
+
+func TestReleaseOfAnotherModulesRowIsRefused(t *testing.T) {
+	f := newFixture(t)
+	_, err := f.apply("other", models.ManagedKindMCPServer, server("theirs"), 1)
+	require.NoError(t, err)
+	err = f.release("ai-gateway", models.ManagedKindMCPServer, "theirs")
+	var clash *modkit.ClashError
+	require.ErrorAs(t, err, &clash)
+	assert.Equal(t, "module:other", clash.Owner)
+	require.ErrorIs(t, f.release("ai-gateway", models.ManagedKindMCPServer, "nothing"), modkit.ErrNotFound)
+}
+
+func TestListNamesTheModulesRows(t *testing.T) {
+	f := newFixture(t)
+	for _, h := range []string{"a", "b"} {
+		_, err := f.apply("ai-gateway", models.ManagedKindMCPServer, server(h), 7)
+		require.NoError(t, err)
+	}
+	_, err := f.apply("other", models.ManagedKindMCPServer, server("c"), 7)
+	require.NoError(t, err)
+	rows, err := f.svc.List(context.Background(), f.org, "ai-gateway", models.ManagedKindMCPServer)
+	require.NoError(t, err)
+	var handles []string
+	for _, r := range rows {
+		handles = append(handles, r.Handle)
+		assert.EqualValues(t, 7, r.Revision)
+	}
+	assert.ElementsMatch(t, []string{"a", "b"}, handles)
+}
+
+func TestUnknownKindIsRefused(t *testing.T) {
+	_, err := newFixture(t).apply("ai-gateway", "widget/v1", nil, 1)
+	require.Error(t, err)
+	assert.False(t, errors.Is(err, modkit.ErrManagedClash))
+}
