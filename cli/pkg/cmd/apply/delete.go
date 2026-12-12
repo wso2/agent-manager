@@ -79,7 +79,7 @@ func NewDeleteCmd(f *cmdutil.Factory) *cobra.Command {
 	cmd.Flags().StringArrayVarP(&opts.Files, "file", "f", nil, "File or directory of documents (repeatable)")
 	_ = cmd.MarkFlagRequired("file")
 	cmd.Flags().String("project", "", "Project for documents that name none")
-	cmd.Flags().BoolVarP(&opts.Yes, "yes", "y", false, "Skip confirmation prompt")
+	cmd.Flags().BoolVar(&opts.Yes, "yes", false, "Skip confirmation prompt")
 	return cmd
 }
 

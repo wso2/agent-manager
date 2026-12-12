@@ -429,6 +429,10 @@ func TestNewApplyCmdFlags(t *testing.T) {
 			t.Errorf("delete missing --%s", f)
 		}
 	}
+	// Destructive commands take --yes only, as in the Choreo shell.
+	if del.Flags().ShorthandLookup("y") != nil {
+		t.Error("delete must not have a -y shorthand")
+	}
 }
 
 func testFactory(t *testing.T) *cmdutil.Factory {
