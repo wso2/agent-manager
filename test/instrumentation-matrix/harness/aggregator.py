@@ -81,7 +81,7 @@ def collect_metrics(
     Heuristic (design §12.2): if every failure shares a `(provider, version)`
     and the failures span more than one framework, that's almost always a
     provider-version regression. If every failure shares the same violation
-    `path`, that's a schema/observer regression. Otherwise None.
+    `path`, that's a schema/module regression. Otherwise None.
     """
     if isinstance(reports_dirs, Path):
         dirs = [reports_dirs]
@@ -141,7 +141,7 @@ def _likely_cause(failed: list[dict], cell_framework: dict[str, str]) -> str | N
         if len(frameworks) > 1:
             return f"Provider regression: every failing cell is on version {pv}."
 
-    # 2) Same violation path across all failures → schema/observer regression.
+    # 2) Same violation path across all failures → schema/module regression.
     paths = []
     for r in failed:
         v = r.get("violations") or []
@@ -153,7 +153,7 @@ def _likely_cause(failed: list[dict], cell_framework: dict[str, str]) -> str | N
     path_set.discard(None)
     if path_set and len(path_set) == 1 and len([p for p in paths if p]) == len(failed):
         path = next(iter(path_set))
-        return f"Schema/observer regression: every failure violates `{path}`."
+        return f"Schema/module regression: every failure violates `{path}`."
 
     return None
 

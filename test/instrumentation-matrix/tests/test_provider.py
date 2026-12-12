@@ -54,7 +54,7 @@ def test_manual_bootstrap_module_exists():
 
 
 def test_manual_shares_contract_schema_with_traceloop():
-    # Both providers validate against traceloop/v1: the observer reads one
+    # Both providers validate against traceloop/v1: AMP reads one
     # shape regardless of where the spans came from. See design §10.
     assert (
         PROVIDERS["manual"].contract_schema_id()

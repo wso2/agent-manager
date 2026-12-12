@@ -14,9 +14,10 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Package observersvc is a handwritten client for the agent-manager-observer
-// service. Types mirror the opensearch/controllers shapes used by the
-// upstream service.
+// Package observersvc is a handwritten client for observability-query's trace
+// routes and for the logs and metrics of an observer a server advertises.
+// Types mirror the observer's response shapes, which observability-query
+// keeps.
 package observersvc
 
 import (

@@ -1,9 +1,9 @@
-"""Span-kind classifier — mirrors the logic the observer uses in process.go.
+"""Span-kind classifier — mirrors the observability module's (semanticKind in
+agent-manager-service/modules/observability/query/amp.go, and store.SpanKind).
 
-The matrix harness and the observer must classify the same span the same way;
+The matrix harness and the module must classify the same span the same way;
 this module is the shared canonical implementation on the Python side. If the
-observer's classifier is updated, the contract-drift check (`make
-check-contract-drift`) will surface the divergence in CI.
+module's classifier changes, change this one too.
 
 Recognises both the legacy attribute namespace (gen_ai.system,
 traceloop.span.kind) and the current OTel GenAI semconv (gen_ai.provider.name,
@@ -24,12 +24,11 @@ _KINDS = {
     "crewaitask",
 }
 
-# Traceloop emits `workflow` and `task` as generic wrapper-span kinds; AMP's
-# observer collapses both into the `chain` kind (see INSTRUMENTATION.md §6.4
-# and types.go: SpanTypeChain = "Generic tasks/workflows").
+# Traceloop emits `workflow` and `task` as generic wrapper-span kinds; AMP
+# collapses both into the `chain` kind (semanticKind in query/amp.go).
 _TRACELOOP_CHAIN_KINDS = {"workflow", "task"}
 
-# Mirrors openClawSpanKinds in opensearch/process.go.
+# Mirrors openClawSpanKinds in the module's store/attrs.go.
 _OPENCLAW_SPAN_KINDS = {
     "openclaw.harness.run": "agent",
     "openclaw.run": "agent",
@@ -87,8 +86,8 @@ def classify_span(span: dict[str, Any]) -> str:
     if tlk in _TRACELOOP_CHAIN_KINDS:
         return "chain"
 
-    # Strands names its reasoning-cycle spans this way. The Observer has the
-    # same name fallback in opensearch/process.go.
+    # Strands names its reasoning-cycle spans this way. The module has the
+    # same name fallback in store.SpanKind.
     name = (span.get("name") or "").lower()
     if name.startswith("execute_event_loop_cycle"):
         return "chain"

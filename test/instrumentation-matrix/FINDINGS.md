@@ -1,12 +1,13 @@
 # Instrumentation matrix — findings log
 
 Every time the matrix exposes a gap that requires either an upstream change, an
-observer change, or a schema concession, an entry lands here. Each entry has an
+observability module change, or a schema concession, an entry lands here. Each entry has an
 ID, the affected combo, the symptom, what was done about it, and what would let
 the concession be undone.
 
-The schema rules in `contracts/traceloop/v1/` and `cmd/gen-contract/contract.go`
-should never relax silently — every relaxation has an `F-NNN` entry justifying
+The schema rules in `contracts/traceloop/v1/` and
+`agent-manager-service/cmd/gen-instrumentation-contract/contract.go` should
+never relax silently — every relaxation has an `F-NNN` entry justifying
 it. When upstream fixes a finding, drop the concession, regenerate the schemas
 via `make gen-instrumentation-contract`, and **remove the entry** — a fully
 resolved finding's rationale lives on in its commit message + the code
@@ -24,7 +25,7 @@ reused, so removed numbers just leave a gap.)
   exhibits the gap. If the gap is provider-only, omit the framework half.
 - **Symptom**: what the matrix observes — a missing kind, a wrong type,
   spans that don't validate, install failures, etc.
-- **Mitigation**: what was changed locally — schema concession, observer fallback,
+- **Mitigation**: what was changed locally — schema concession, module fallback,
   classifier rule, skipped cell. Cross-reference the commit SHA.
 - **Re-tighten when**: the precise upstream change that would let the
   mitigation be dropped.
@@ -48,7 +49,7 @@ reused, so removed numbers just leave a gap.)
   (OpenAI, LangChain) preserve native types — so this is specific to the
   CrewAI module.
 - **Mitigation**: declare every `crewai.*` attribute type as `string` in
-  `cmd/gen-contract/contract.go`. The schema reflects reality; if Traceloop
+  `cmd/gen-instrumentation-contract/contract.go`. The schema reflects reality; if Traceloop
   later tightens, validation tightens with it.
 - **Re-tighten when**: Traceloop's CrewAI instrumentation emits native types.
   Check by inspecting a fresh CrewAI cell's `capturedSpans` and grepping for
@@ -60,26 +61,26 @@ reused, so removed numbers just leave a gap.)
   stringified on the newer CrewAI — `crewai.agent.max_iter`,
   `crewai.task.async_execution` and the ids are all `str`.
 
-## F-002 — Observer's `CrewAITaskData.Name` has no upstream source
+## F-002 — `CrewAITaskData.Name` has no upstream source
 
 - **Status**: mitigated
 - **Combo**: any `crewai *` (CrewAI's Task class lacks a `name` field)
 - **Discovered**: 2026-05-27
 - **Symptom**: schemas required `crewai.task.name`; cells failed validation
-  because the attribute is never emitted. Observer's
-  `populateCrewAITaskAttributes` reads `attrs["crewai.task.name"]` and writes
-  it to `CrewAITaskData.Name` — leaving `Name` empty in practice.
+  because the attribute is never emitted. The observability module's
+  `setCrewAITask` (`query/amp.go`) reads `crewai.task.name` and writes it to
+  `CrewAITaskData.Name` — leaving `Name` empty in practice.
 - **Suspected cause**: CrewAI Tasks are identified by `description` (the
   natural-language prompt), not by a `name` field. The `name` key was carried
-  into the contract from `agent-manager-observer/opensearch/types.go` comments
-  without verifying it had an upstream emitter. Schema fabricated a requirement.
+  into the contract from the trace API's type comments without verifying it
+  had an upstream emitter. Schema fabricated a requirement.
 - **Mitigation**: dropped `crewai.task.name` from the crewaitask schema.
   Replaced with required `crewai.task.description` (which IS emitted) so the
   schema still enforces task-identifiability.
-- **Re-tighten when**: either (a) the observer is updated to derive
+- **Re-tighten when**: either (a) the module is updated to derive
   `CrewAITaskData.Name` from the span name (stripping `.task` suffix) or from
   `crewai.task.description`, or (b) `CrewAITaskData.Name` is removed from the
-  observer's data model.
+  module's data model (`query/types.go`).
 
 ## F-003 — Traceloop's CrewAI does not emit separate tool spans
 

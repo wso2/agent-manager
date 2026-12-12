@@ -17,20 +17,19 @@
 """
 Copies a trace's conversation ID onto its local root span.
 
-agent-manager-observer reads a trace's conversation ID from the root span first
-and falls back to the chain and LLM spans only when the root has none, which
-costs extra upstream calls per trace. Frameworks such as LangGraph put the
-thread on the spans they create, not on a server span or manual agent span that
-wraps them, so that root carries no ID.
+Agent Manager reads a trace's conversation ID from the root span first and
+falls back to the chain and LLM spans only when the root has none. Frameworks
+such as LangGraph put the thread on the spans they create, not on a server span
+or manual agent span that wraps them, so that root carries no ID.
 
 ``ConversationIdSpanProcessor`` reads the ID from each span that ends and, while
 the trace's local root is still open, sets ``gen_ai.conversation.id`` on it:
 
-- Keys are read in the observer's order (``CONVERSATION_ID_KEYS``). The first
+- Keys are read in Agent Manager's order (``CONVERSATION_ID_KEYS``). The first
   non-empty string, or int as its decimal string, is the ID; bools and floats
   are ignored.
-- A root the observer already reads an ID from, a whole-number float included,
-  is left alone, and the first ID copied is never overwritten. The observer reads
+- A root that already carries an ID, a whole-number float included, is left
+  alone, and the first ID copied is never overwritten. Agent Manager reads
   ``gen_ai.conversation.id`` before ``session.id``, so adding it to such a root
   could change the answer.
 - The root ends after its children, so the attribute is in place when it is
@@ -39,7 +38,7 @@ the trace's local root is still open, sets ``gen_ai.conversation.id`` on it:
 Limitations:
 
 - A local root with a remote parent is not the trace's root, which lives in
-  another process. It gets the attribute anyway, but the observer's root read
+  another process. It gets the attribute anyway, but Agent Manager's root read
   does not see it; the trace's own root still has to carry the ID.
 - Concurrent local roots of one trace share a slot: the first one tracked gets
   the ID.
@@ -56,7 +55,7 @@ logger = logging.getLogger(__name__)
 
 CONVERSATION_ID_KEY = "gen_ai.conversation.id"
 
-# Same keys, same order as conversationIDKeys in agent-manager-observer/opensearch/process.go.
+# Same keys, same order as ConversationIDKeys in agent-manager-service/modules/observability/store/attrs.go.
 CONVERSATION_ID_KEYS = (
     CONVERSATION_ID_KEY,
     "session.id",
@@ -82,7 +81,7 @@ def _conversation_id(attributes: Mapping) -> Optional[str]:
 
 
 def _root_has_id(attributes: Mapping) -> bool:
-    """Whether the observer reads an ID from the root; it also takes whole-number floats."""
+    """Whether the root already carries an ID; a whole-number float counts too."""
     if _conversation_id(attributes) is not None:
         return True
     return any(

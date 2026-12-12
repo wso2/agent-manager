@@ -7,7 +7,6 @@ How to run AMP Lite from source, change it and test it. To install and use a rel
 | Folder | What it holds |
 |---|---|
 | [agent-manager-service](../agent-manager-service) | Agent Manager API, MCP server, module host and embedded console (Go). Builds `amp` (core and modules) and `amp-core` (core only); `amp init` generates the secrets, Agent Manager's ThunderID bootstrap resources and the gateway's registration token (ThunderID and the gateway render their own configuration in Compose) |
-| [agent-manager-observer](../agent-manager-observer) | Trace query API over OpenSearch (Go); not part of the Lite stack, where the observability module's query service serves traces. The instrumentation matrix's contract is generated from it |
 | [console](../console) | Web console (React, TypeScript, pnpm workspace) |
 | [cli](../cli) | `amctl`, the command-line client (Go) |
 | [libs/amp-instrumentation](../libs/amp-instrumentation) | Python auto-instrumentation for agents |
@@ -107,9 +106,9 @@ pnpm build
 
 [console/UX_GUIDELINES.md](../console/UX_GUIDELINES.md) covers page layout and wording. Components come from Oxygen UI. Pages belong to UI modules; which ones run follows the modules that are on (`GET /api/v1/config`'s `modules`), so a new page needs only its UI module's `serverModule` ([console/AGENTS.md](../console/AGENTS.md)).
 
-### Observer and CLI
+### CLI
 
-Both are plain Go modules. Run `go build ./... && go test ./...` in `agent-manager-observer` or `cli`. `make amctl-build` builds the CLI.
+A plain Go module. Run `go build ./... && go test ./...` in `cli`. `make amctl-build` builds the CLI.
 
 ### Diagrams
 

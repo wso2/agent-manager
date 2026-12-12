@@ -21,7 +21,7 @@ Which tests a change needs, where their files go, how to run them and which of t
 | Console unit tests | Hooks, API clients, components, utilities (Vitest, jsdom) | `*.test.ts(x)` next to the code under `console/workspaces` | `pnpm build` once, then `pnpm test` in `console`, or `pnpm run test` in one package | PRs that touch `console/**` |
 | Instrumentation library | `libs/amp-instrumentation` (pytest, ruff, mypy) | `libs/amp-instrumentation/tests/` | `pytest` in the library | PRs that touch the library |
 | Evaluation library and job | `libs/amp-evaluation`, `evaluation-job` | `libs/amp-evaluation/tests/`, `evaluation-job/test_main.py` | `pytest` | By hand only, while evaluation is out of AMP Lite |
-| Instrumentation matrix | Each provider, framework and Python version emits spans the observer can parse | `test/instrumentation-matrix/` | `nox -s emission -- --cell-id=<id>` ([README](../test/instrumentation-matrix/README.md)) | PRs that touch instrumentation, the observer or the matrix; nightly on `main` |
+| Instrumentation matrix | Each provider, framework and Python version emits spans the observability module can parse | `test/instrumentation-matrix/` | `nox -s emission -- --cell-id=<id>` ([README](../test/instrumentation-matrix/README.md)) | PRs that touch instrumentation, the contract generator or the matrix; nightly on `main` |
 | Sample smoke tests | Each sample against a model stub, and as an external agent on a running stack | `test/sample-smoke/<sample>/` | [test/sample-smoke/README.md](../test/sample-smoke/README.md) | PRs that touch that sample; the manual-instrumentation sample also on `agent-manager-service/**` |
 | Secret scan | New commits, with gitleaks | `.github/workflows/secret-scan.yml`, `.gitleaksignore` | `gitleaks git` | Every PR |
 
@@ -44,7 +44,7 @@ Start from the row that matches the change. A change that spans rows needs each 
 | A console page a critical journey passes through | Update the journey's page object and spec; a new critical journey gets its own spec | `test/ui-e2e/pages/`, `test/ui-e2e/tests/` |
 | Sign-in or configuration | Unit tests, plus the file sign-in smoke (runs on its own) and the e2e suites (ThunderID sign-in) | — |
 | The Compose stack | `make up` and `make smoke`; add smoke checks for new routes | `deployments/standalone/` |
-| The instrumentation library or the observer | pytest or Go tests, and a matrix cell when the emitted spans change | [RUNBOOK](../test/instrumentation-matrix/RUNBOOK.md) |
+| The instrumentation library, or the span attributes the observability module reads | pytest or Go tests, a matrix cell when the emitted spans change, and `make gen-instrumentation-contract` when the module's reads change | [RUNBOOK](../test/instrumentation-matrix/RUNBOOK.md) |
 | A sample | Its local smoke, and its platform smoke if it has one | `test/sample-smoke/<sample>/` |
 | An evaluator | pytest | `libs/amp-evaluation/tests/` |
 
@@ -168,8 +168,7 @@ The e2e job also reports which API routes the e2e and live security suites calle
 ## What CI does not run on a pull request
 
 - The evaluation library and job: their checks run by hand.
-- The heavy tier of the instrumentation matrix: it is off (repository variable `AMP_MATRIX_HEAVY_TIER`), because it reads each cell's spans back from the observer, which the AMP Lite stack does not run.
-- The observability live security suite: it skips unless `AM_OBSERVER_BASE_URL` points at an observer, which the AMP Lite stack does not run.
+- The heavy tier of the instrumentation matrix: it is off (repository variable `AMP_MATRIX_HEAVY_TIER`), because the released `amp-instrumentation` sends the agent key only as `x-amp-api-key`, and the observability collector takes it only as a bearer token.
 - Sample platform smokes run only when their sample changes, apart from the manual-instrumentation sample.
 - `standalone-smoke` builds the image without the console, so a change to how the API serves the console needs `make up` and `make smoke` locally.
 - Scheduled workflows run on `main` only, and PRs to `main` don't run the end-to-end suites.

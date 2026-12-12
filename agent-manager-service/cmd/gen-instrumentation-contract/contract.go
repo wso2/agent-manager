@@ -14,13 +14,15 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Package main contains the gen-contract codegen tool. It walks an in-Go
-// description of what the observer's per-kind extractors read and emits the
-// JSON Schema bundle consumed by the instrumentation-matrix test suite. See
-// attribute-map.md for the rationale behind each Required marker.
+// Command gen-instrumentation-contract writes the JSON Schema bundle the
+// instrumentation-matrix test suite validates spans against, from an in-Go
+// description of what the observability module reads on each kind of span
+// (modules/observability/query/amp.go): run as
+// "make gen-instrumentation-contract". See attribute-map.md for the rationale
+// behind each Required marker.
 package main
 
-// AttributeSpec describes a single attribute key the observer reads on a span.
+// AttributeSpec describes a single attribute key the module reads on a span.
 type AttributeSpec struct {
 	Key      string
 	Type     string // "string" | "integer" | "number" | "boolean"
@@ -30,7 +32,7 @@ type AttributeSpec struct {
 	Min      *int   // optional minimum for integers
 }
 
-// KindSpec describes one AMP span kind's contract: the keys the observer
+// KindSpec describes one AMP span kind's contract: the keys the module
 // reads and which of those are required (classification trigger or
 // downstream-essential).
 type KindSpec struct {
@@ -39,13 +41,13 @@ type KindSpec struct {
 }
 
 // Contract is the in-memory snapshot of the AMP span contract. Mirrors what
-// opensearch/process.go and crewai_process.go read; see attribute-map.md for
-// the per-kind rationale.
+// the module's query/amp.go reads; see attribute-map.md for the per-kind
+// rationale.
 var Contract = []KindSpec{
 	{
 		// Vendor expressed via VendorAnyOf below (legacy gen_ai.system OR
-		// current OTel gen_ai.provider.name; the observer's extractVendor
-		// helper accepts either).
+		// current OTel gen_ai.provider.name; the module's vendor helper
+		// accepts either).
 		Kind: "llm",
 		Attributes: []AttributeSpec{
 			{Key: "gen_ai.operation.name", Type: "string", Required: true, MinLen: 1},
@@ -66,7 +68,7 @@ var Contract = []KindSpec{
 			{Key: "gen_ai.system", Type: "string"},
 			{Key: "gen_ai.provider.name", Type: "string"},
 			// request/response model: one-of enforced via EmbeddingModelAnyOf
-			// (the observer accepts either). Each is non-empty when present.
+			// (the module accepts either). Each is non-empty when present.
 			{Key: "gen_ai.request.model", Type: "string", MinLen: 1},
 			{Key: "gen_ai.response.model", Type: "string", MinLen: 1},
 			{Key: "gen_ai.usage.input_tokens", Type: "integer", Min: ptr(0)},
@@ -136,7 +138,7 @@ var Contract = []KindSpec{
 	},
 	{
 		// CrewAI's Task class has no `name` field — tasks are identified by
-		// `description`. The observer's CrewAITaskData.Name has no upstream
+		// `description`. The module's CrewAITaskData.Name has no upstream
 		// source; treat it as a contract bug (F-002 in FINDINGS.md). The
 		// schema declares the actually-emitted attributes: description and
 		// tools. All stringified by Traceloop 0.60.
@@ -154,7 +156,7 @@ var Contract = []KindSpec{
 }
 
 // ToolNameAnyOf lists the keys at least one of which a tool span must carry
-// for the observer's ExtractToolExecutionDetails to find a name. Emitted as a
+// for the module's setTool to find a name. Emitted as a
 // JSON Schema `anyOf` clause on the tool kind's attributes object.
 var ToolNameAnyOf = []string{
 	"traceloop.entity.name",
@@ -169,19 +171,19 @@ var RetrieverVectorDBAnyOf = []string{
 	"db.system.name",
 }
 
-// EmbeddingModelAnyOf lists the model keys `populateEmbeddingAttributes`
-// accepts: it reads gen_ai.response.model OR falls back to
-// gen_ai.request.model (opensearch/process.go). Requiring only
-// request.model would false-fail a valid embedding span that emits just the
-// response model, so the contract requires one-of instead.
+// EmbeddingModelAnyOf lists the model keys `setEmbedding` accepts: it reads
+// gen_ai.response.model OR falls back to gen_ai.request.model
+// (store.ModelKeys). Requiring only request.model would false-fail a valid
+// embedding span that emits just the response model, so the contract requires
+// one-of instead.
 var EmbeddingModelAnyOf = []string{
 	"gen_ai.request.model",
 	"gen_ai.response.model",
 }
 
-// VendorAnyOf lists the vendor keys the observer's extractVendor helper
-// accepts: the legacy gen_ai.system or the current OTel gen_ai.provider.name.
-// Applied to the LLM kind. Embedding kind intentionally omits this anyOf —
+// VendorAnyOf lists the vendor keys the module's vendor helper accepts: the
+// legacy gen_ai.system or the current OTel gen_ai.provider.name. Applied to
+// the LLM kind. Embedding kind intentionally omits this anyOf —
 // see the case statement in renderKindSchema for the upstream gap rationale.
 var VendorAnyOf = []string{
 	"gen_ai.system",

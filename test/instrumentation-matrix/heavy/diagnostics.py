@@ -32,7 +32,7 @@ class Evidence:
 
 
 def classify_no_spans(ev: Evidence) -> FailureCategory:
-    """Map boundary evidence to a failure category. Order matters: a gateway
+    """Map boundary evidence to a failure category. Order matters: a collector
     rejection (401/403) is the most specific and actionable signal."""
     if ev.agent_export_status in (401, 403):
         return FailureCategory.INGEST_REJECTED
