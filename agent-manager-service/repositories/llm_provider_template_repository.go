@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/coreext"
@@ -56,6 +57,20 @@ type LLMProviderTemplateRepository interface {
 	Update(ctx context.Context, ouID string, in LLMProviderTemplateInput) (*models.LLMProviderTemplateResponse, error)
 	// Delete runs the modules' delete hooks, which may refuse it, and deletes the template.
 	Delete(ctx context.Context, ouID, handle string) error
+
+	// The Tx functions run in tx and never open a connection, so a caller can make them part of its own
+	// transaction. The organization must already exist. A Tx function that fails may leave part of its writes in
+	// tx: the caller rolls tx back, or runs the call in a savepoint of its own, unless the error is a create's
+	// handle-taken error, which writes nothing.
+
+	// GetTx is Get, read through tx.
+	GetTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, handle string) (*models.LLMProviderTemplateResponse, error)
+	// LockTx locks the template's row until tx ends and returns it.
+	LockTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, handle string) (*models.LLMProviderTemplate, error)
+	// CreateTx is Create, in tx.
+	CreateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in LLMProviderTemplateInput) (*models.LLMProviderTemplateResponse, error)
+	// UpdateTx is Update, in tx; it locks the row first.
+	UpdateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in LLMProviderTemplateInput) (*models.LLMProviderTemplateResponse, error)
 }
 
 type llmProviderTemplateRepo struct{ db *gorm.DB }
@@ -87,13 +102,9 @@ func templateMetadata(m *models.LLMProviderTemplateMetadata) (json.RawMessage, e
 	return json.Marshal(m)
 }
 
-func (r *llmProviderTemplateRepo) row(ctx context.Context, ouID, handle string) (*models.LLMProviderTemplate, error) {
-	orgID, err := EnsureOrg(ctx, r.db, ouID)
-	if err != nil {
-		return nil, err
-	}
+func (r *llmProviderTemplateRepo) row(ctx context.Context, db *gorm.DB, orgID uuid.UUID, handle string) (*models.LLMProviderTemplate, error) {
 	var t models.LLMProviderTemplate
-	err = r.db.WithContext(ctx).Where("org_id = ? AND handle = ?", orgID, handle).First(&t).Error
+	err := db.WithContext(ctx).Where("org_id = ? AND handle = ?", orgID, handle).First(&t).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, utils.ErrLLMProviderTemplateNotFound
 	}
@@ -124,11 +135,30 @@ func (r *llmProviderTemplateRepo) List(ctx context.Context, ouID string) ([]*mod
 }
 
 func (r *llmProviderTemplateRepo) Get(ctx context.Context, ouID, handle string) (*models.LLMProviderTemplateResponse, error) {
-	t, err := r.row(ctx, ouID, handle)
+	orgID, err := EnsureOrg(ctx, r.db, ouID)
+	if err != nil {
+		return nil, err
+	}
+	return r.GetTx(ctx, r.db, orgID, handle)
+}
+
+func (r *llmProviderTemplateRepo) GetTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, handle string) (*models.LLMProviderTemplateResponse, error) {
+	t, err := r.row(ctx, tx, orgID, handle)
 	if err != nil {
 		return nil, err
 	}
 	return templateResponse(t)
+}
+
+func (r *llmProviderTemplateRepo) LockTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, handle string) (*models.LLMProviderTemplate, error) {
+	err := dbx.LockRow(tx.WithContext(ctx), models.LLMProviderTemplate{}.TableName(), "updated_at", "org_id = ? AND handle = ?", orgID, handle)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, utils.ErrLLMProviderTemplateNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return r.row(ctx, tx, orgID, handle)
 }
 
 func (r *llmProviderTemplateRepo) Create(ctx context.Context, ouID string, in LLMProviderTemplateInput) (*models.LLMProviderTemplateResponse, error) {
@@ -136,6 +166,18 @@ func (r *llmProviderTemplateRepo) Create(ctx context.Context, ouID string, in LL
 	if err != nil {
 		return nil, err
 	}
+	var out *models.LLMProviderTemplateResponse
+	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		out, err = r.CreateTx(ctx, tx, orgID, in)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (r *llmProviderTemplateRepo) CreateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in LLMProviderTemplateInput) (*models.LLMProviderTemplateResponse, error) {
 	metadata, err := templateMetadata(in.Metadata)
 	if err != nil {
 		return nil, err
@@ -146,7 +188,7 @@ func (r *llmProviderTemplateRepo) Create(ctx context.Context, ouID string, in LL
 		Description: optional(in.Description), Metadata: metadata, CreatedBy: optional(in.CreatedBy),
 		CreatedAt: now, UpdatedAt: now,
 	}
-	inserted, err := dbx.InsertIfAbsent(r.db.WithContext(ctx), &t)
+	inserted, err := dbx.InsertIfAbsent(tx.WithContext(ctx), &t)
 	if err != nil {
 		return nil, err
 	}
@@ -157,7 +199,24 @@ func (r *llmProviderTemplateRepo) Create(ctx context.Context, ouID string, in LL
 }
 
 func (r *llmProviderTemplateRepo) Update(ctx context.Context, ouID string, in LLMProviderTemplateInput) (*models.LLMProviderTemplateResponse, error) {
-	t, err := r.row(ctx, ouID, in.Handle)
+	orgID, err := EnsureOrg(ctx, r.db, ouID)
+	if err != nil {
+		return nil, err
+	}
+	var out *models.LLMProviderTemplateResponse
+	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		out, err = r.UpdateTx(ctx, tx, orgID, in)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (r *llmProviderTemplateRepo) UpdateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in LLMProviderTemplateInput) (*models.LLMProviderTemplateResponse, error) {
+	// Locked first, so concurrent updates apply one after the other.
+	t, err := r.LockTx(ctx, tx, orgID, in.Handle)
 	if err != nil {
 		return nil, err
 	}
@@ -166,7 +225,7 @@ func (r *llmProviderTemplateRepo) Update(ctx context.Context, ouID string, in LL
 		return nil, err
 	}
 	t.DisplayName, t.Description, t.Metadata, t.UpdatedAt = in.DisplayName, optional(in.Description), metadata, dbx.Now()
-	err = r.db.WithContext(ctx).Model(&models.LLMProviderTemplate{}).Where("id = ?", t.ID).
+	err = tx.WithContext(ctx).Model(&models.LLMProviderTemplate{}).Where("id = ?", t.ID).
 		Select("display_name", "description", "metadata", "updated_at").Updates(t).Error
 	if err != nil {
 		return nil, err
@@ -175,20 +234,36 @@ func (r *llmProviderTemplateRepo) Update(ctx context.Context, ouID string, in LL
 }
 
 func (r *llmProviderTemplateRepo) Delete(ctx context.Context, ouID, handle string) error {
-	t, err := r.row(ctx, ouID, handle)
+	orgID, err := EnsureOrg(ctx, r.db, ouID)
+	if err != nil {
+		return err
+	}
+	t, err := r.row(ctx, r.db, orgID, handle)
 	if err != nil {
 		return err
 	}
 	op := coreext.Begin(ctx, modkit.ResourceLLMProviderTemplate)
 	req := modkit.HookRequest{
 		Action: modkit.ActionDelete, OrgID: t.OrgID.String(), ID: t.ID.String(),
-		Object: map[string]any{"id": t.ID.String(), "orgId": t.OrgID.String(), "handle": t.Handle, "displayName": t.DisplayName},
+		Object: templateObject(t),
 	}
 	// Modules may refuse the delete while they still use the template.
 	if err := op.Run(ctx, nil, modkit.Validate, req); err != nil {
 		return err
 	}
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Locked before the modules' hooks run, as every write of the row locks it first, so the hooks' writes
+		// of module rows never wait while holding what another write of this template is waiting for.
+		locked, err := r.LockTx(ctx, tx, t.OrgID, t.Handle)
+		if err != nil {
+			return err
+		}
+		// A template deleted and recreated under the handle since the read above is another template; for this
+		// one, the hooks get the row as locked.
+		if locked.ID != t.ID {
+			return utils.ErrLLMProviderTemplateNotFound
+		}
+		req.Object = templateObject(locked)
 		// Providers name their template by handle; one that is in use stays.
 		var users []string
 		if err := tx.Model(&models.LLMProvider{}).Where("org_id = ? AND template_handle = ?", t.OrgID, t.Handle).
@@ -204,6 +279,11 @@ func (r *llmProviderTemplateRepo) Delete(ctx context.Context, ouID, handle strin
 		}
 		return tx.Delete(&models.LLMProviderTemplate{}, "id = ?", t.ID).Error
 	})
+}
+
+// templateObject is the template as its delete hooks see it.
+func templateObject(t *models.LLMProviderTemplate) map[string]any {
+	return map[string]any{"id": t.ID.String(), "orgId": t.OrgID.String(), "handle": t.Handle, "displayName": t.DisplayName}
 }
 
 // maxNamedUsers is how many users of a resource a refused delete names.

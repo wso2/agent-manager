@@ -65,6 +65,18 @@ type LLMProviderRepository interface {
 	Update(ctx context.Context, ouID string, in LLMProviderInput) (*models.LLMProviderResponse, error)
 	// Delete runs the modules' delete hooks, which may refuse it, and deletes the provider with its credentials.
 	Delete(ctx context.Context, ouID, handle string) error
+
+	// The Tx functions run in tx and never open a connection, so a caller can make them part of its own
+	// transaction. The organization must already exist. A Tx function that fails may leave part of its writes in
+	// tx: the caller rolls tx back, or runs the call in a savepoint of its own, unless the error is a create's
+	// handle-taken error, which writes nothing.
+
+	// LockTx locks the provider's row until tx ends and returns it.
+	LockTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, handle string) (*models.LLMProvider, error)
+	// CreateTx is Create, in tx. A lost race on the handle writes nothing, credentials included.
+	CreateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in LLMProviderInput) (*models.LLMProviderResponse, error)
+	// UpdateTx is Update, in tx; it locks the row first.
+	UpdateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in LLMProviderInput) (*models.LLMProviderResponse, error)
 }
 
 type llmProviderRepo struct {
@@ -237,34 +249,49 @@ func (r *llmProviderRepo) Create(ctx context.Context, ouID string, in LLMProvide
 	if err != nil {
 		return nil, err
 	}
+	var out *models.LLMProviderResponse
+	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		out, err = r.CreateTx(ctx, tx, orgID, in)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (r *llmProviderRepo) CreateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in LLMProviderInput) (*models.LLMProviderResponse, error) {
+	tx = tx.WithContext(ctx)
 	now := dbx.Now()
 	p := models.LLMProvider{
 		ID: NewID(), OrgID: orgID, Handle: in.Handle, DisplayName: in.DisplayName, Description: optional(in.Description),
 		TemplateHandle: in.Template, ModelProviders: in.ModelProviders, OpenAPI: optional(in.OpenAPI),
-		CreatedBy: optional(in.CreatedBy), CreatedAt: now, UpdatedAt: now,
+		CreatedBy: optional(in.CreatedBy), CreatedAt: now, UpdatedAt: now, Upstream: json.RawMessage("{}"),
 	}
-	var out *models.LLMProviderResponse
-	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		up := in.Upstream
-		if err := r.sealCredentials(tx, orgID, p.ID, &up, nil); err != nil {
-			return err
-		}
-		if p.Upstream, err = json.Marshal(up); err != nil {
-			return err
-		}
-		inserted, err := dbx.InsertIfAbsent(tx, &p)
-		if err != nil {
-			return err
-		}
-		if !inserted {
-			return utils.ErrLLMProviderExists
-		}
-		if out, err = llmProviderResponse(&p); err != nil {
-			return err
-		}
-		return r.emit(ctx, tx, modkit.EventLLMProviderCreated, out)
-	})
+	// The row goes in first and the credentials after it, so a create that loses to an existing handle stores no
+	// secret: the caller may carry on and commit its transaction.
+	inserted, err := dbx.InsertIfAbsent(tx, &p)
 	if err != nil {
+		return nil, err
+	}
+	if !inserted {
+		return nil, utils.ErrLLMProviderExists
+	}
+	up := in.Upstream
+	if err := r.sealCredentials(tx, orgID, p.ID, &up, nil); err != nil {
+		return nil, err
+	}
+	if p.Upstream, err = json.Marshal(up); err != nil {
+		return nil, err
+	}
+	if err := tx.Model(&models.LLMProvider{}).Where("id = ?", p.ID).UpdateColumn("upstream", p.Upstream).Error; err != nil {
+		return nil, err
+	}
+	out, err := llmProviderResponse(&p)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.emit(ctx, tx, modkit.EventLLMProviderCreated, out); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -277,42 +304,56 @@ func (r *llmProviderRepo) Update(ctx context.Context, ouID string, in LLMProvide
 	}
 	var out *models.LLMProviderResponse
 	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// Locked first, so concurrent updates replace the credentials one after the other.
-		err := dbx.LockRow(tx, models.LLMProvider{}.TableName(), "updated_at", "org_id = ? AND handle = ?", orgID, in.Handle)
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return utils.ErrLLMProviderNotFound
-		}
-		if err != nil {
-			return err
-		}
-		p, err := r.row(ctx, tx, orgID, in.Handle)
-		if err != nil {
-			return err
-		}
-		stored, err := llmProviderResponse(p)
-		if err != nil {
-			return err
-		}
-		up := in.Upstream
-		if err := r.sealCredentials(tx, orgID, p.ID, &up, &stored.Upstream); err != nil {
-			return err
-		}
-		if p.Upstream, err = json.Marshal(up); err != nil {
-			return err
-		}
-		p.DisplayName, p.Description, p.TemplateHandle = in.DisplayName, optional(in.Description), in.Template
-		p.ModelProviders, p.OpenAPI, p.UpdatedAt = in.ModelProviders, optional(in.OpenAPI), dbx.Now()
-		if err := tx.Model(&models.LLMProvider{}).Where("id = ?", p.ID).
-			Select("display_name", "description", "template_handle", "upstream", "model_providers", "openapi", "updated_at").
-			Updates(p).Error; err != nil {
-			return err
-		}
-		if out, err = llmProviderResponse(p); err != nil {
-			return err
-		}
-		return r.emit(ctx, tx, modkit.EventLLMProviderUpdated, out)
+		out, err = r.UpdateTx(ctx, tx, orgID, in)
+		return err
 	})
 	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (r *llmProviderRepo) LockTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, handle string) (*models.LLMProvider, error) {
+	err := dbx.LockRow(tx.WithContext(ctx), models.LLMProvider{}.TableName(), "updated_at", "org_id = ? AND handle = ?", orgID, handle)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, utils.ErrLLMProviderNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return r.row(ctx, tx, orgID, handle)
+}
+
+func (r *llmProviderRepo) UpdateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in LLMProviderInput) (*models.LLMProviderResponse, error) {
+	tx = tx.WithContext(ctx)
+	// Locked first, so concurrent updates replace the credentials one after the other.
+	p, err := r.LockTx(ctx, tx, orgID, in.Handle)
+	if err != nil {
+		return nil, err
+	}
+	stored, err := llmProviderResponse(p)
+	if err != nil {
+		return nil, err
+	}
+	up := in.Upstream
+	if err := r.sealCredentials(tx, orgID, p.ID, &up, &stored.Upstream); err != nil {
+		return nil, err
+	}
+	if p.Upstream, err = json.Marshal(up); err != nil {
+		return nil, err
+	}
+	p.DisplayName, p.Description, p.TemplateHandle = in.DisplayName, optional(in.Description), in.Template
+	p.ModelProviders, p.OpenAPI, p.UpdatedAt = in.ModelProviders, optional(in.OpenAPI), dbx.Now()
+	if err := tx.Model(&models.LLMProvider{}).Where("id = ?", p.ID).
+		Select("display_name", "description", "template_handle", "upstream", "model_providers", "openapi", "updated_at").
+		Updates(p).Error; err != nil {
+		return nil, err
+	}
+	out, err := llmProviderResponse(p)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.emit(ctx, tx, modkit.EventLLMProviderUpdated, out); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -342,6 +383,24 @@ func (r *llmProviderRepo) Delete(ctx context.Context, ouID, handle string) error
 		return err
 	}
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Locked before the modules' hooks run, as every write of the row locks it first, so the hooks' writes
+		// of module rows never wait while holding what another write of this provider is waiting for.
+		locked, err := r.LockTx(ctx, tx, orgID, handle)
+		if err != nil {
+			return err
+		}
+		// A provider deleted and recreated under the handle since the read above is another provider.
+		if locked.ID != p.ID {
+			return utils.ErrLLMProviderNotFound
+		}
+		// What the delete removes is the row as locked: an update since the read above may have changed it.
+		if stored, err = llmProviderResponse(locked); err != nil {
+			return err
+		}
+		if object, err = llmProviderObject(stored); err != nil {
+			return err
+		}
+		req.Object = object
 		// A module that cannot remove its rows of the provider rolls the delete back.
 		if err := op.Run(ctx, tx, modkit.Finalize, req); err != nil {
 			return err
