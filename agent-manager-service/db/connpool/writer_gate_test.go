@@ -20,6 +20,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -29,12 +30,20 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/dberr"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/sqlitedialect"
 )
 
 func gatedPool(t *testing.T, wait time.Duration) (*connPool, string) {
 	t.Helper()
-	dsn := "file:" + filepath.Join(t.TempDir(), "g.db") + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_txlock=immediate"
+	return gatedPoolBusy(t, wait, 5000)
+}
+
+// gatedPoolBusy is gatedPool whose connections wait busyMS for SQLite's write lock.
+func gatedPoolBusy(t *testing.T, wait time.Duration, busyMS int) (*connPool, string) {
+	t.Helper()
+	dsn := "file:" + filepath.Join(t.TempDir(), "g.db") + fmt.Sprintf("?_pragma=busy_timeout(%d)", busyMS) +
+		"&_pragma=journal_mode(WAL)&_txlock=immediate"
 	sqlDB, err := sql.Open(sqlitedialect.DriverName, dsn)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = sqlDB.Close() })
@@ -170,6 +179,19 @@ func TestQueriedWriteWaitsAndReadDoesNot(t *testing.T) {
 	require.NoError(t, rows.Close())
 	_, err = p.QueryContext(context.Background(), "  insert INTO t (id) VALUES (2) RETURNING id")
 	require.ErrorIs(t, err, ErrWriterBusy)
+	require.NoError(t, held.Commit())
+}
+
+// A write through QueryRowContext that cannot get its turn reports the lock conflict, which callers retry, and
+// not a cancellation, which they do not: a sql.Row cannot carry the writer gate's own error.
+func TestQueriedRowWriteThatWaitsTooLongIsALockConflict(t *testing.T) {
+	p, _ := gatedPoolBusy(t, 50*time.Millisecond, 50)
+	held := begin(t, p)
+	var id int
+	err := p.QueryRowContext(context.Background(), "INSERT INTO t (id) VALUES (4) RETURNING id").Scan(&id)
+	require.Error(t, err)
+	assert.NotErrorIs(t, err, context.Canceled)
+	assert.True(t, dberr.IsLockConflict(err), "a lock conflict, got %v", err)
 	require.NoError(t, held.Commit())
 }
 
