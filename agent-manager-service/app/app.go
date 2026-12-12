@@ -368,6 +368,7 @@ func StartModules(ctx context.Context, host *modhost.Host, on []string, database
 		Secrets:       repositories.NewModuleSecretStore(database, deps.SecretStore),
 		InternalURL:   config.GetConfig().InternalServerPublicURL,
 		Capabilities:  map[string]any{identityv1.ID.ID(): identityDirectory(deps)},
+		Managed:       deps.ManagedResources,
 	}
 	if signer, ok := deps.AgentTokenManagerService.(services.WorkloadTokenSigner); ok {
 		attach.Tokens = signer

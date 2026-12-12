@@ -101,7 +101,7 @@ func (r *runtime) Config(key string) string {
 
 func (r *runtime) Core() modkit.CoreAPI {
 	if d := r.h.deps(); d.Core != nil {
-		return moduleCore{CoreAPI: d.Core, module: r.name}
+		return moduleCore{CoreAPI: d.Core, module: r.name, managed: r.managed(d)}
 	}
 	return unimplementedCore{}
 }
@@ -116,8 +116,12 @@ type CredentialReader interface {
 // are recorded as the module's.
 type moduleCore struct {
 	modkit.CoreAPI
-	module string
+	module  string
+	managed modkit.ManagedResources
 }
+
+// Managed is the module's managed resources, bound to it.
+func (c moduleCore) Managed() modkit.ManagedResources { return c.managed }
 
 func (c moduleCore) ReadCredential(ctx context.Context, ref modkit.CredentialRef) (string, error) {
 	if r, ok := c.CoreAPI.(CredentialReader); ok {

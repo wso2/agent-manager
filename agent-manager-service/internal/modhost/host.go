@@ -257,6 +257,9 @@ func (h *Host) buildView(ctx context.Context, on []string) (*view, error) {
 		if err := checkManifest(mf); err != nil {
 			return nil, fmt.Errorf("module %q: %w", name, err)
 		}
+		if err := checkManaged(mf, h.deps().Managed); err != nil {
+			return nil, fmt.Errorf("module %q: %w", name, err)
+		}
 		if err := declare(v.perms, mf); err != nil {
 			return nil, fmt.Errorf("module %q: %w", name, err)
 		}
