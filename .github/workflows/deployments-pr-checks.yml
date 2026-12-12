@@ -151,6 +151,8 @@ jobs:
             test "$(jq -r '[.services["observability-query"].ports[].host_ip] | unique | join(",")' <<<"$cfg")" = 127.0.0.1
             test "$(jq -r '[.services["otel-collector"].ports[].host_ip] | unique | join(",")' <<<"$cfg")" = 127.0.0.1
             test "$(jq -r '.services.clickhouse.ports // [] | length' <<<"$cfg")" = 0
+            # ThunderID shares no network with the data plane.
+            test "$(jq -r '.services.thunder.networks | keys | join(",")' <<<"$cfg")" = amp
             done
           done
         shell: bash

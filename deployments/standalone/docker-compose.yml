@@ -136,8 +136,6 @@ services:
     networks:
       amp:
         aliases: ["${THUNDER_HOST:-thunder.amp.localhost}"]
-      # Where observability-query reaches it, for its public keys.
-      observability-core: {}
     restart: unless-stopped
 
   # --- Agent Manager ------------------------------------------------------------
@@ -476,8 +474,8 @@ volumes:
 
 networks:
   amp:
-  # observability-query with amp-api, for its heartbeats, work and public keys,
-  # and with ThunderID, for its public keys. Internal.
+  # observability-query with amp-api, for its heartbeats, work and public
+  # keys. Internal.
   observability-core:
     internal: true
   # observability-query alone, for its published port and its route out to

@@ -4,6 +4,7 @@
 # the credential in .env. On Agent Manager's side, AMP_MODULES in .env turns
 # the module on while COMPOSE_PROFILES leaves observability out, so no data
 # plane starts there, and amp.yaml names this data plane's two addresses.
+# On another host, copy this folder with ../observability.yaml beside it.
 # docs/amp-lite/observability.md has the steps.
 #
 # The services are the ones Agent Manager's docker-compose.yml runs beside
