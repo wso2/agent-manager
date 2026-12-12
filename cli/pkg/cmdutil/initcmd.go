@@ -32,6 +32,10 @@ import (
 // maxResourceNameLength mirrors utils.MaxResourceNameLength in the service.
 const maxResourceNameLength = 25
 
+// maxProxyHandleLength mirrors the MCP proxy handle limit in the service
+// (gwsvc.MCPProxyService create).
+const maxProxyHandleLength = 100
+
 var (
 	serverHandleRE = regexp.MustCompile(`^[A-Za-z0-9_-]{1,255}$`)
 	resourceNameRE = regexp.MustCompile(`^[a-z][a-z0-9-]*[a-z0-9]$|^[a-z]$`)
@@ -65,8 +69,11 @@ func ValidateResourceName(label, value string) error {
 }
 
 // ValidateProxyHandle checks the MCP proxy handle rule: lowercase
-// alphanumeric words joined by single '-'.
+// alphanumeric words joined by single '-', at most 100 characters.
 func ValidateProxyHandle(label, value string) error {
+	if len(value) > maxProxyHandleLength {
+		return badName(label, value, fmt.Sprintf("at most %d characters", maxProxyHandleLength))
+	}
 	if !proxyHandleRE.MatchString(value) {
 		return badName(label, value, "lowercase letters and digits, words joined by single '-'")
 	}

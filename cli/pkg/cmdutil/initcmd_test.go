@@ -37,7 +37,7 @@ func TestInitNameRules(t *testing.T) {
 	}{
 		{"server handle", ValidateServerHandle, []string{"my_provider", "OpenAI", "a", "x-1"}, []string{"", "a b", "a/b", "a.b", strings.Repeat("a", 256)}},
 		{"resource name", ValidateResourceName, []string{"bot", "triage-bot", "a", strings.Repeat("a", 25)}, []string{"1bot", "-x", "bot-", "Bot", "my_bot", long, ""}},
-		{"proxy handle", ValidateProxyHandle, []string{"gh-mcp", "a1", "1a"}, []string{"-x", "a--b", "x-", "My", "a_b", ""}},
+		{"proxy handle", ValidateProxyHandle, []string{"gh-mcp", "a1", "1a", strings.Repeat("a", 100)}, []string{"-x", "a--b", "x-", "My", "a_b", "", strings.Repeat("a", 101)}},
 	}
 	for _, c := range cases {
 		for _, v := range c.accept {
