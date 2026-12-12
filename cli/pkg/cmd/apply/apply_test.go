@@ -475,6 +475,19 @@ func TestWriteKeysFileReplaces(t *testing.T) {
 	}
 }
 
+// A destination name near the filesystem's 255-byte limit still saves: the
+// temporary file uses a fixed short prefix, not the destination's name.
+func TestWriteKeysFileLongName(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, strings.Repeat("k", 245)+".json")
+	if err := writeKeysFile(path, []applypkg.KeyOut{{Name: "k", Value: "v"}}); err != nil {
+		t.Fatalf("writeKeysFile: %v", err)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // A run that creates no key leaves an earlier keys file alone.
 func TestApplyKeysFileUntouchedWithoutKeys(t *testing.T) {
 	client, _ := newAPI(t, nothingExists())

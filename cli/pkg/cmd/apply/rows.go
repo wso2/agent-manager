@@ -103,7 +103,7 @@ func writeKeysFile(path string, keys []applypkg.KeyOut) (err error) {
 		return err
 	}
 	// CreateTemp opens the file 0600.
-	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".tmp-*")
+	f, err := os.CreateTemp(filepath.Dir(path), ".amctl-keys-*") // a fixed prefix, so a long destination name cannot push the temp name past the filesystem limit
 	if err != nil {
 		return err
 	}
