@@ -33,6 +33,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
 // The ...Tx write functions run in the transaction they are given and open no connection of their own, so a module
@@ -178,6 +179,73 @@ func TestTemplateDeleteLocksBeforeHooks(t *testing.T) {
 	_, err := repo.Create(context.Background(), ou, LLMProviderTemplateInput{Handle: "doomed", DisplayName: "D"})
 	require.NoError(t, err)
 	probe := &lockProbe{table: models.LLMProviderTemplate{}.TableName(), handle: "doomed", orgID: orgUUID(t, ou)}
+	installProbe(t, probe)
+
+	require.NoError(t, repo.Delete(context.Background(), ou, "doomed"))
+	require.True(t, probe.ran.Load())
+	assert.True(t, probe.sawLocked.Load(), "the row is locked before the modules' finalize hooks run")
+}
+
+func providerInput(handle, credential string) LLMProviderInput {
+	return LLMProviderInput{
+		Handle: handle, DisplayName: handle, Template: "openai",
+		Upstream: models.LLMProviderUpstream{Main: &models.LLMProviderEndpoint{
+			URL:  "https://api.openai.com/v1",
+			Auth: &models.LLMProviderEndpointAuth{Type: "api-key", Header: "Authorization", Value: &credential},
+		}},
+	}
+}
+
+// orphanedSecrets counts the organization's secrets whose owner no longer exists.
+func orphanedSecrets(t *testing.T, orgID uuid.UUID, ownerKind, ownerTable string) int64 {
+	t.Helper()
+	var n int64
+	require.NoError(t, db.GetDB().Table("secrets").
+		Where("org_id = ? AND owner_kind = ? AND owner_id NOT IN (SELECT id FROM "+ownerTable+")", orgID, ownerKind).
+		Count(&n).Error)
+	return n
+}
+
+// A create that loses to an existing handle writes nothing, even when the caller carries on and commits.
+func TestProviderCreateTxLosingTheRaceLeavesNoSecret(t *testing.T) {
+	repo := NewLLMProviderRepo(db.GetDB(), testSecrets(t))
+	ou := newOrg(t)
+	orgID := orgUUID(t, ou)
+	_, err := repo.Create(context.Background(), ou, providerInput("dup", "sk-first"))
+	require.NoError(t, err)
+
+	err = db.GetDB().Transaction(func(tx *gorm.DB) error {
+		_, err := repo.CreateTx(context.Background(), tx, orgID, providerInput("dup", "sk-second"))
+		require.ErrorIs(t, err, utils.ErrLLMProviderExists)
+		return nil // the caller swallows the error and commits
+	})
+	require.NoError(t, err)
+	assert.Zero(t, orphanedSecrets(t, orgID, llmProviderSecretOwner, "llm_providers"))
+}
+
+func TestProviderTxFunctionsOpenNoConnection(t *testing.T) {
+	repo := NewLLMProviderRepo(db.GetDB(), testSecrets(t))
+	orgID := orgUUID(t, newOrg(t))
+	gdb, ctx := oneConnection(t)
+	err := gdb.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if _, err := repo.CreateTx(ctx, tx, orgID, providerInput("one-conn", "sk-1")); err != nil {
+			return err
+		}
+		if _, err := repo.UpdateTx(ctx, tx, orgID, providerInput("one-conn", "sk-2")); err != nil {
+			return err
+		}
+		_, err := repo.LockTx(ctx, tx, orgID, "one-conn")
+		return err
+	})
+	require.NoError(t, err)
+}
+
+func TestProviderDeleteLocksBeforeHooks(t *testing.T) {
+	repo := NewLLMProviderRepo(db.GetDB(), testSecrets(t))
+	ou := newOrg(t)
+	_, err := repo.Create(context.Background(), ou, providerInput("doomed", "sk"))
+	require.NoError(t, err)
+	probe := &lockProbe{table: models.LLMProvider{}.TableName(), handle: "doomed", orgID: orgUUID(t, ou)}
 	installProbe(t, probe)
 
 	require.NoError(t, repo.Delete(context.Background(), ou, "doomed"))

@@ -21,8 +21,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
@@ -233,4 +235,47 @@ func TestLLMProviderReadsAndDeletes(t *testing.T) {
 	require.NotNil(t, httpx.IsValidationError(err), "a 400, got %v", err)
 	assert.Empty(t, repo.GetCalls())
 	assert.Empty(t, repo.DeleteCalls())
+}
+
+// The Tx functions validate as Create and Update do, and read the provider's template through the caller's
+// transaction, so a template created earlier in the same transaction counts.
+func TestLLMProviderTxFunctionsReadTheTemplateThroughTheTransaction(t *testing.T) {
+	sameTx := &gorm.DB{}
+	templates := NewLLMProviderTemplateService(&repomocks.LLMProviderTemplateRepositoryMock{
+		GetFunc: func(context.Context, string, string) (*models.LLMProviderTemplateResponse, error) {
+			return nil, utils.ErrLLMProviderTemplateNotFound
+		},
+		GetTxFunc: func(_ context.Context, tx *gorm.DB, _ uuid.UUID, handle string) (*models.LLMProviderTemplateResponse, error) {
+			if tx != sameTx {
+				return nil, utils.ErrLLMProviderTemplateNotFound
+			}
+			return &models.LLMProviderTemplateResponse{Handle: handle, Metadata: &models.LLMProviderTemplateMetadata{EndpointURL: "https://new.example.com"}}, nil
+		},
+	})
+	var created, updated repositories.LLMProviderInput
+	repo := &repomocks.LLMProviderRepositoryMock{
+		CreateTxFunc: func(_ context.Context, tx *gorm.DB, _ uuid.UUID, in repositories.LLMProviderInput) (*models.LLMProviderResponse, error) {
+			require.Same(t, sameTx, tx)
+			created = in
+			return &models.LLMProviderResponse{Handle: in.Handle}, nil
+		},
+		UpdateTxFunc: func(_ context.Context, tx *gorm.DB, _ uuid.UUID, in repositories.LLMProviderInput) (*models.LLMProviderResponse, error) {
+			require.Same(t, sameTx, tx)
+			updated = in
+			return &models.LLMProviderResponse{Handle: in.Handle}, nil
+		},
+	}
+	svc := NewLLMProviderService(repo, templates)
+	in := repositories.LLMProviderInput{Handle: "p", DisplayName: "P", Template: "just-made", CreatedBy: "gateway"}
+
+	_, err := svc.CreateTx(context.Background(), sameTx, uuid.New(), in)
+	require.NoError(t, err)
+	assert.Equal(t, "https://new.example.com", created.Upstream.Main.URL)
+	assert.Equal(t, "gateway", created.CreatedBy, "CreateTx keeps the creator it is given")
+	_, err = svc.UpdateTx(context.Background(), sameTx, uuid.New(), in)
+	require.NoError(t, err)
+	assert.Equal(t, "p", updated.Handle)
+
+	_, err = svc.CreateTx(context.Background(), sameTx, uuid.New(), repositories.LLMProviderInput{Handle: "bad handle", Template: "just-made"})
+	assert.NotNil(t, httpx.IsValidationError(err), "a 400, got %v", err)
 }
