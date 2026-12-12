@@ -427,6 +427,8 @@ services:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null"]
       interval: 3s
       retries: 40
+    # This machine on any Docker, for the bundled ThunderID's published port.
+    extra_hosts: ["host.docker.internal:host-gateway"]
     networks: [observability-core, observability-query, observability-store]
     restart: unless-stopped
 

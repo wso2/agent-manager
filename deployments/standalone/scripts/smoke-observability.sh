@@ -12,7 +12,8 @@
 #   - the collector's and observability-query's ports are published on
 #     127.0.0.1 only and the bundled ClickHouse's on no address; the
 #     collector shares no network with amp-api, and observability-query
-#     shares one only with amp-api, and none with ThunderID;
+#     shares one only with amp-api, and none with ThunderID, whose keys it
+#     reaches through this machine;
 #   - amp-api and amp-init mount no data-plane folder and hold no store
 #     setting; observability-query never mounts amp-api's data, runs as 1000
 #     with a read-only root filesystem, and its credential is 0600, owned by
@@ -388,6 +389,10 @@ for c in "$QUERY_C" "$COLLECTOR_C"; do
   name=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}}' "$c")
   check "$name-shares-no-network-with-thunder" "" "$(comm -12 <(networks "$c") <(networks "$THUNDER_C") | tr '\n' ' ')"
 done
+# observability-query reaches ThunderID's keys through this machine, as the docs set.
+THUNDER_OUT=$(docker port "$THUNDER_C" | head -1 | sed 's/.*://')
+check query-reaches-thunder-keys-through-host yes \
+  "$(yes_no docker exec "$QUERY_C" wget -qO /dev/null -T 5 "http://host.docker.internal:$THUNDER_OUT/oauth2/jwks")"
 # From inside the collector's network namespace, with a curl image.
 CURL_IMAGE=curlimages/curl:8.23.0
 API_IP=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "$API_C" | cut -d' ' -f1)
