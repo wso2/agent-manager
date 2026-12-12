@@ -206,10 +206,12 @@ becomes() {
   done
   printf '%s' "$got"
 }
-# Recreates amp-api with a module list: MODULES.
+# Recreates amp-api with a module list, failing when it doesn't come back up: MODULES.
 recreate_api() {
-  AMP_MODULES=$1 "${COMPOSE[@]}" up -d --no-deps --wait amp-api >/dev/null 2>&1 || echo "WARN amp-api did not come back up" >&2
+  local rc=0
+  AMP_MODULES=$1 "${COMPOSE[@]}" up -d --no-deps --wait amp-api >/dev/null 2>&1 || { rc=$?; echo "WARN amp-api did not come back up" >&2; }
   API_C=$(container amp-api)
+  return "$rc"
 }
 # Whether the collector accepts a span with the agent key again, waiting up to
 # 30 seconds after a restart: TRACE.
@@ -609,15 +611,14 @@ check health-ok-with-query-back ok "$(status_becomes ok)"
 # reads answer 503. Back on, both work again.
 echo "== turning the observability module off"
 MODULE_OFF=yes
-OFF_MODULES=$(tr ',' '\n' <<<"$MODULES" | grep -vx observability | paste -sd, -)
+OFF_MODULES=$(tr -d '[:space:]' <<<"$MODULES" | tr ',' '\n' | grep -vx observability | paste -sd, -)
 recreate_api "${OFF_MODULES:-none}"
 signin
 check off-setup-not-served 501 "$(api "$API/api/v1/observability/setup")"
 check off-agent-key-refused 401 "$(becomes 401 send "$DIR/agent.h" "$(openssl rand -hex 16)")"
 check off-read-refused 503 "$(becomes 503 read_query "$DIR/user.h" "$LIST")"
 echo "== turning the observability module on again"
-recreate_api "$MODULES"
-MODULE_OFF=no
+recreate_api "$MODULES" && MODULE_OFF=no
 signin
 BACK=$(openssl rand -hex 16)
 check on-again-agent-key-accepted 200 "$(becomes 200 send "$DIR/agent.h" "$BACK")"
