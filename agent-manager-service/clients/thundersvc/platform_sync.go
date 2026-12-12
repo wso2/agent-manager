@@ -26,6 +26,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
@@ -95,8 +96,9 @@ var syncResources = []syncResource{
 	},
 }
 
-// syncScopes are the permissions of syncResources, added to the Admin role
-// and to the OAuth scopes of every application in syncApps.
+// syncScopes are the permissions of syncResources. wantedScopes picks the
+// ones a run adds to the Admin role and to the OAuth scopes of every
+// application in syncApps.
 var syncScopes = []string{
 	"amp:shadow-agent:read",
 	"amp:shadow-agent:manage",
@@ -104,6 +106,54 @@ var syncScopes = []string{
 	"amp:agent-registry:read",
 	"amp:events:read",
 	"amp:events:manage",
+}
+
+// shadowAgentsResourceHandles are the syncResources of Shadow Agent Discovery
+// and the Agent Registry. The sync adds them, their scopes and the scan client
+// only when PlatformSyncOptions.ShadowAgentsEnabled is set.
+var shadowAgentsResourceHandles = []string{"shadow-agent", "agent-registry"}
+
+// IsShadowAgentsScope reports whether a permission belongs to Shadow Agent
+// Discovery or the Agent Registry (a resource in shadowAgentsResourceHandles).
+// It takes the scope ("amp:<resource>:<action>") and also the
+// "<resource>:<action>" name Thunder gives an action without a permission
+// string.
+func IsShadowAgentsScope(scope string) bool {
+	for _, h := range shadowAgentsResourceHandles {
+		if strings.HasPrefix(scope, syncAnchorResourceHandle+":"+h+":") || strings.HasPrefix(scope, h+":") {
+			return true
+		}
+	}
+	return false
+}
+
+// wantedResources are the syncResources this run adds: all of them, or all
+// but those of Shadow Agent Discovery and the Agent Registry while they are off.
+func wantedResources(opts PlatformSyncOptions) []syncResource {
+	if opts.ShadowAgentsEnabled {
+		return syncResources
+	}
+	var out []syncResource
+	for _, r := range syncResources {
+		if !slices.Contains(shadowAgentsResourceHandles, r.Handle) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// wantedScopes are the syncScopes this run adds, filtered like wantedResources.
+func wantedScopes(opts PlatformSyncOptions) []string {
+	if opts.ShadowAgentsEnabled {
+		return syncScopes
+	}
+	var out []string
+	for _, sc := range syncScopes {
+		if !IsShadowAgentsScope(sc) {
+			out = append(out, sc)
+		}
+	}
+	return out
 }
 
 // syncApp is a bootstrap application that requests the AMP scopes. It is
@@ -127,6 +177,11 @@ var syncApps = []syncApp{
 
 // PlatformSyncOptions are the deployment settings of the platform sync.
 type PlatformSyncOptions struct {
+	// ShadowAgentsEnabled is SHADOW_AGENTS_ENABLED. False skips the Shadow
+	// Agent Discovery and Agent Registry resources, their scopes on the Admin
+	// role and the applications, and the scan client and its role. Nothing
+	// that already exists is removed.
+	ShadowAgentsEnabled bool
 	// ScanClientID is the scan client's OAuth client ID
 	// (AMP_SHADOW_RUNNER_CLIENT_ID). Empty uses DefaultShadowScanClientID.
 	ScanClientID string
@@ -212,7 +267,8 @@ func (s *PlatformSyncer) sync(ctx context.Context, opts PlatformSyncOptions) ([]
 	if rsID == "" {
 		return nil, fmt.Errorf("%w: resource server %q not found", errNonStandardThunder, rbac.ResourceServerIdentifier)
 	}
-	a, err := s.syncResources(ctx, token, rsID)
+	scopes := wantedScopes(opts)
+	a, err := s.syncResources(ctx, token, rsID, wantedResources(opts))
 	added = append(added, a...)
 	if err != nil {
 		return added, err
@@ -222,7 +278,7 @@ func (s *PlatformSyncer) sync(ctx context.Context, opts PlatformSyncOptions) ([]
 	if err != nil {
 		return added, err
 	}
-	a, err = s.syncAdminRole(ctx, token, rsID, roles)
+	a, err = s.syncAdminRole(ctx, token, rsID, roles, scopes)
 	added = append(added, a...)
 	if err != nil {
 		return added, err
@@ -233,13 +289,16 @@ func (s *PlatformSyncer) sync(ctx context.Context, opts PlatformSyncOptions) ([]
 		return added, err
 	}
 	for _, app := range syncApps {
-		a, err = s.syncAppScopes(ctx, token, app, apps)
+		a, err = s.syncAppScopes(ctx, token, app, apps, scopes)
 		added = append(added, a...)
 		if err != nil {
 			return added, err
 		}
 	}
 
+	if !opts.ShadowAgentsEnabled {
+		return added, nil
+	}
 	a, err = s.syncScanClient(ctx, token, rsID, apps, roles, opts)
 	added = append(added, a...)
 	return added, err
@@ -278,7 +337,7 @@ func (s *PlatformSyncer) waitForToken(ctx context.Context, wait time.Duration) (
 	}
 }
 
-func (s *PlatformSyncer) syncResources(ctx context.Context, token, rsID string) ([]string, error) {
+func (s *PlatformSyncer) syncResources(ctx context.Context, token, rsID string, resources []syncResource) ([]string, error) {
 	top, err := s.c.listResources(ctx, token, rsID, "")
 	if err != nil {
 		return nil, fmt.Errorf("list resources of %q: %w", rbac.ResourceServerIdentifier, err)
@@ -299,7 +358,7 @@ func (s *PlatformSyncer) syncResources(ctx context.Context, token, rsID string) 
 	}
 
 	var added []string
-	for _, want := range syncResources {
+	for _, want := range resources {
 		resID := ""
 		for _, r := range children {
 			if r.Handle == want.Handle {
@@ -337,11 +396,11 @@ func (s *PlatformSyncer) syncResources(ctx context.Context, token, rsID string) 
 	return added, nil
 }
 
-// syncAdminRole adds syncScopes to the Admin role's permissions on the AMP
+// syncAdminRole adds scopes to the Admin role's permissions on the AMP
 // resource server. Thunder's PUT /roles/{id} replaces name, description, ouId
 // and permissions and leaves assignments alone, so the role's own values and
 // every other permission are sent back unchanged.
-func (s *PlatformSyncer) syncAdminRole(ctx context.Context, token, rsID string, roles []ThunderRole) ([]string, error) {
+func (s *PlatformSyncer) syncAdminRole(ctx context.Context, token, rsID string, roles []ThunderRole, scopes []string) ([]string, error) {
 	id := findRoleID(roles, syncAdminRoleID, syncAdminRoleName)
 	if id == "" {
 		slog.Warn("Thunder sync: role not found, so its permissions were not added", "role", syncAdminRoleID)
@@ -357,7 +416,7 @@ func (s *PlatformSyncer) syncAdminRole(ctx context.Context, token, rsID string, 
 		perms = append(perms, RolePermissionRequest{ResourceServerID: rsID})
 		idx = len(perms) - 1
 	}
-	missing := missingStrings(perms[idx].Permissions, syncScopes)
+	missing := missingStrings(perms[idx].Permissions, scopes)
 	if len(missing) == 0 {
 		return nil, nil
 	}
@@ -368,12 +427,12 @@ func (s *PlatformSyncer) syncAdminRole(ctx context.Context, token, rsID string, 
 	return []string{fmt.Sprintf("permissions %v to role %s", missing, syncAdminRoleID)}, nil
 }
 
-// syncAppScopes adds the missing syncScopes to an application's OAuth scopes.
+// syncAppScopes adds the missing scopes to an application's OAuth scopes.
 // Thunder's PUT /applications/{id} replaces the application with the request
 // body, so the body is the application as GET returns it, with only the scope
 // list changed. GET never returns the client secret, and a PUT without one
 // keeps the stored secret.
-func (s *PlatformSyncer) syncAppScopes(ctx context.Context, token string, want syncApp, apps []thunderNamedResource) ([]string, error) {
+func (s *PlatformSyncer) syncAppScopes(ctx context.Context, token string, want syncApp, apps []thunderNamedResource, wantScopes []string) ([]string, error) {
 	id := findAppID(apps, want.ID, want.ClientID)
 	if id == "" {
 		slog.Warn("Thunder sync: application not found, so its scopes were not added", "application", want.ID)
@@ -401,7 +460,7 @@ func (s *PlatformSyncer) syncAppScopes(ctx context.Context, token string, want s
 			}
 		}
 	}
-	missing := missingStrings(scopes, syncScopes)
+	missing := missingStrings(scopes, wantScopes)
 	if len(missing) == 0 {
 		return nil, nil
 	}

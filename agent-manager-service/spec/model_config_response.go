@@ -27,6 +27,8 @@ type ConfigResponse struct {
 	EventsEnabled *bool `json:"eventsEnabled,omitempty"`
 	// Whether this deployment manages agent identities through the identity control plane. Absent is treated as false.
 	IdentityControlPlaneEnabled *bool `json:"identityControlPlaneEnabled,omitempty"`
+	// Whether this deployment runs Shadow Agent Discovery and the Agent Registry (SHADOW_AGENTS_ENABLED). When false their API is not served and the console hides both. Absent is treated as false.
+	ShadowAgentsEnabled *bool `json:"shadowAgentsEnabled,omitempty"`
 }
 
 // NewConfigResponse instantiates a new ConfigResponse object
@@ -167,6 +169,38 @@ func (o *ConfigResponse) SetIdentityControlPlaneEnabled(v bool) {
 	o.IdentityControlPlaneEnabled = &v
 }
 
+// GetShadowAgentsEnabled returns the ShadowAgentsEnabled field value if set, zero value otherwise.
+func (o *ConfigResponse) GetShadowAgentsEnabled() bool {
+	if o == nil || IsNil(o.ShadowAgentsEnabled) {
+		var ret bool
+		return ret
+	}
+	return *o.ShadowAgentsEnabled
+}
+
+// GetShadowAgentsEnabledOk returns a tuple with the ShadowAgentsEnabled field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *ConfigResponse) GetShadowAgentsEnabledOk() (*bool, bool) {
+	if o == nil || IsNil(o.ShadowAgentsEnabled) {
+		return nil, false
+	}
+	return o.ShadowAgentsEnabled, true
+}
+
+// HasShadowAgentsEnabled returns a boolean if a field has been set.
+func (o *ConfigResponse) HasShadowAgentsEnabled() bool {
+	if o != nil && !IsNil(o.ShadowAgentsEnabled) {
+		return true
+	}
+
+	return false
+}
+
+// SetShadowAgentsEnabled gets a reference to the given bool and assigns it to the ShadowAgentsEnabled field.
+func (o *ConfigResponse) SetShadowAgentsEnabled(v bool) {
+	o.ShadowAgentsEnabled = &v
+}
+
 func (o ConfigResponse) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -186,6 +220,9 @@ func (o ConfigResponse) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.IdentityControlPlaneEnabled) {
 		toSerialize["identityControlPlaneEnabled"] = o.IdentityControlPlaneEnabled
+	}
+	if !IsNil(o.ShadowAgentsEnabled) {
+		toSerialize["shadowAgentsEnabled"] = o.ShadowAgentsEnabled
 	}
 	return toSerialize, nil
 }

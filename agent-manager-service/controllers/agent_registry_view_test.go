@@ -22,6 +22,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
@@ -54,8 +55,63 @@ func (s registryViewAgentService) GetAgentWithRegistry(context.Context, string, 
 	return &models.AgentResponse{Name: "notes"}, nil
 }
 
+// setShadowAgentsEnabled sets SHADOW_AGENTS_ENABLED, which also turns the Agent
+// Registry on, for one test.
+func setShadowAgentsEnabled(t *testing.T, on bool) {
+	t.Helper()
+	cfg := config.GetConfig()
+	prev := cfg.ShadowAgentsEnabled
+	cfg.ShadowAgentsEnabled = on
+	t.Cleanup(func() { cfg.ShadowAgentsEnabled = prev })
+}
+
+// serveRegistryView sends one request to the list or the single-agent handler.
+func serveRegistryView(target, scopes string, called *string) *httptest.ResponseRecorder {
+	ctrl := NewAgentController(registryViewAgentService{called: called}, nil, nil)
+	req := httptest.NewRequest(http.MethodGet, target, nil)
+	req = req.WithContext(jwtassertion.ContextWithScopes(req.Context(), scopes))
+	w := httptest.NewRecorder()
+	if req.URL.Path == "/orgs/o/agents" {
+		ctrl.ListOrgAgents(w, req)
+	} else {
+		ctrl.GetAgent(w, req)
+	}
+	return w
+}
+
+// While the Agent Registry is off (SHADOW_AGENTS_ENABLED), the registry view answers
+// 404 whatever the token holds and reads nothing; the plain views are unchanged.
+func TestRegistryViewIsNotFoundWhileOff(t *testing.T) {
+	setShadowAgentsEnabled(t, false)
+	const registryRead = "amp:agent:read amp:agent-registry:read"
+	cases := []struct {
+		name     string
+		target   string
+		wantCode int
+		wantCall string
+	}{
+		{"list registry view", "/orgs/o/agents?view=registry", http.StatusNotFound, ""},
+		{"agent registry view", "/orgs/o/projects/p/agents/notes?view=registry", http.StatusNotFound, ""},
+		{"list without view", "/orgs/o/agents", http.StatusOK, "ListOrgAgents"},
+		{"agent without view", "/orgs/o/projects/p/agents/notes", http.StatusOK, "GetAgent"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var called string
+			w := serveRegistryView(tc.target, registryRead, &called)
+			if w.Code != tc.wantCode {
+				t.Fatalf("status = %d, want %d; body=%s", w.Code, tc.wantCode, w.Body.String())
+			}
+			if called != tc.wantCall {
+				t.Errorf("service call = %q, want %q", called, tc.wantCall)
+			}
+		})
+	}
+}
+
 // The routes need agent:read; the registry view also needs agent-registry:read.
 func TestRegistryViewNeedsAgentRegistryRead(t *testing.T) {
+	setShadowAgentsEnabled(t, true)
 	const agentRead = "amp:agent:read"
 	const registryRead = "amp:agent:read amp:agent-registry:read"
 	cases := []struct {
@@ -76,16 +132,7 @@ func TestRegistryViewNeedsAgentRegistryRead(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			var called string
-			ctrl := NewAgentController(registryViewAgentService{called: &called}, nil, nil)
-			req := httptest.NewRequest(http.MethodGet, tc.target, nil)
-			req = req.WithContext(jwtassertion.ContextWithScopes(req.Context(), tc.scopes))
-			w := httptest.NewRecorder()
-
-			if req.URL.Path == "/orgs/o/agents" {
-				ctrl.ListOrgAgents(w, req)
-			} else {
-				ctrl.GetAgent(w, req)
-			}
+			w := serveRegistryView(tc.target, tc.scopes, &called)
 
 			if w.Code != tc.wantCode {
 				t.Fatalf("status = %d, want %d; body=%s", w.Code, tc.wantCode, w.Body.String())

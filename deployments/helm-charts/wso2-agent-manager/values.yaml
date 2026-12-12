@@ -288,8 +288,14 @@ agentManagerService:
     # here silently advertises the wrong issuer. Set only if it must differ.
     oauthAuthorizationServers: ""
 
-    # Shadow Agent Discovery platform connections.
+    # Shadow Agent Discovery and the Agent Registry.
     shadowAgents:
+      # Turns on Shadow Agent Discovery and the Agent Registry
+      # (SHADOW_AGENTS_ENABLED). Off by default: the API serves neither, no
+      # shadow scan runs, the shadow tables are never read, the Thunder sync
+      # adds none of their scopes or the scan client, and the console hides
+      # both. shadowRunner and allowPrivateEndpoints take effect only while on.
+      enabled: false
       # Lets connection endpoints reach private, loopback or link-local
       # addresses and use plain http:// (SHADOW_AGENTS_ALLOW_PRIVATE_ENDPOINTS).
       # Off by default so an organization admin cannot point a connection at
@@ -305,7 +311,8 @@ agentManagerService:
     shadowRunner:
       # Turns on scan commands and their results (AMP_SHADOW_RUNNER_ENABLED).
       # On by default: the bundled Thunder chart creates the scan client and
-      # the installer generates its secret. Set false to turn scans off.
+      # the installer generates its secret. Set false to turn scans off. Has
+      # no effect unless shadowAgents.enabled is true.
       enabled: true
       # The client the scan token is issued to (AMP_SHADOW_RUNNER_CLIENT_ID).
       # The token is shown to the customer for an hour, so this client holds
@@ -775,7 +782,8 @@ dbMigration:
 # Thunder sync Job: on install and upgrade, adds to the platform Thunder what
 # this release's Thunder bootstrap sets up and an upgraded install lacks (the
 # Shadow Agent Discovery and Agent Registry scopes, the Admin role's
-# permissions, the applications' scopes and the scan client). It only adds what
+# permissions, the applications' scopes and the scan client; those only while
+# agentManagerService.config.shadowAgents.enabled is true). It only adds what
 # is missing. Runs only when agentManagerService.config.thunder.baseURL is set.
 thunderSync:
   enabled: true

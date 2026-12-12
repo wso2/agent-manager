@@ -24,13 +24,24 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories/repomocks"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
+// setShadowAgentsEnabled sets SHADOW_AGENTS_ENABLED for one test.
+func setShadowAgentsEnabled(t *testing.T, on bool) {
+	t.Helper()
+	cfg := config.GetConfig()
+	prev := cfg.ShadowAgentsEnabled
+	cfg.ShadowAgentsEnabled = on
+	t.Cleanup(func() { cfg.ShadowAgentsEnabled = prev })
+}
+
 // A Shadow Agent Discovery finding onboarded as an agent stays "Managed" until
 // the link is removed, so deleting the agent must remove it (issue #2720).
 func TestDeleteAgentUnlinksDiscoveredAgents(t *testing.T) {
+	setShadowAgentsEnabled(t, true)
 	const org, proj, agent = "org-a", "project-a", "agent-a"
 
 	run := func(t *testing.T, deleteErr, unlinkErr error) (*repomocks.ShadowAgentRepositoryMock, []string, error) {
@@ -86,4 +97,30 @@ func TestDeleteAgentUnlinksDiscoveredAgents(t *testing.T) {
 		require.Error(t, err)
 		assert.Empty(t, shadow.UnlinkAgentCalls())
 	})
+}
+
+// While Shadow Agent Discovery is off (SHADOW_AGENTS_ENABLED), deleting an
+// agent never queries the shadow tables, which a database that never ran their
+// migration lacks.
+func TestDeleteAgentSkipsShadowUnlinkWhileOff(t *testing.T) {
+	setShadowAgentsEnabled(t, false)
+	for name, deleteErr := range map[string]error{
+		"the component is deleted":  nil,
+		"the agent is already gone": utils.ErrNotFound,
+	} {
+		t.Run(name, func(t *testing.T) {
+			oc := deletableAgentOC(func(context.Context) error { return deleteErr })
+			shadow := &repomocks.ShadowAgentRepositoryMock{
+				UnlinkAgentFunc: func(context.Context, string, string, string) (int64, error) {
+					return 0, nil
+				},
+			}
+			manager := deletionManager(oc, nil)
+			manager.shadowAgentRepo = shadow
+			_, err := manager.DeleteAgent(auditableCtx(t), "org-a", "project-a", "agent-a")
+
+			require.NoError(t, err)
+			assert.Empty(t, shadow.UnlinkAgentCalls())
+		})
+	}
 }

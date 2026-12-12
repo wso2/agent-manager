@@ -51,12 +51,16 @@ func registerConfigRoutes(mux *http.ServeMux) {
 		// them otherwise.
 		eventsOn := cfg.Events.Mode != config.EventsModeOff
 		identityControlPlaneEnabled := cfg.IdentityManagementMode == string(thundersvc.IdentityManagementCPManaged)
+		// Shadow Agent Discovery and the Agent Registry are served only while
+		// SHADOW_AGENTS_ENABLED is on; the console hides both otherwise.
+		shadowAgentsOn := cfg.ShadowAgentsEnabled
 		w.Header().Set("Content-Type", "application/json")
 		if err := json.NewEncoder(w).Encode(spec.ConfigResponse{
 			ObserverBaseUrl:             cfg.Observer.PublicURL,
 			ConsoleAnalyticsEnabled:     &consoleAnalytics,
 			EventsEnabled:               &eventsOn,
 			IdentityControlPlaneEnabled: &identityControlPlaneEnabled,
+			ShadowAgentsEnabled:         &shadowAgentsOn,
 		}); err != nil {
 			logger.GetLogger(r.Context()).Error("failed to encode config response", "error", err)
 		}
