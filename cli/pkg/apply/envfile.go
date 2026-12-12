@@ -27,35 +27,26 @@ import (
 // variable source without touching the process environment.
 type Lookup func(name string) (string, bool)
 
-// LoadEnvFile reads a dotenv file and returns a Lookup that consults env
-// first and the file second, so a variable already exported in the shell is
-// never overridden by a checked-in file.
-func LoadEnvFile(path string, env Lookup) (Lookup, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, fmt.Errorf("reading env file %s: %w", path, err)
-	}
-	defer f.Close()
-
+// LoadEnvFiles reads dotenv files and returns a Lookup that consults env
+// first and the files second, so a variable already exported in the shell is
+// never overridden by a checked-in file. Only CHOREO_AM_ lines are parsed;
+// any other line is skipped unread. A name set to different values in two
+// files is an error, since neither file can be said to win.
+func LoadEnvFiles(paths []string, env Lookup) (Lookup, error) {
 	vars := map[string]string{}
-	sc := bufio.NewScanner(f)
-	n := 0
-	for sc.Scan() {
-		n++
-		line := strings.TrimSpace(sc.Text())
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
+	from := map[string]string{}
+	for _, path := range paths {
+		fileVars, err := readEnvFile(path)
+		if err != nil {
+			return nil, err
 		}
-		line = strings.TrimSpace(strings.TrimPrefix(line, "export "))
-		key, val, ok := strings.Cut(line, "=")
-		key = strings.TrimSpace(key)
-		if !ok || key == "" {
-			return nil, fmt.Errorf("%s:%d: expected KEY=VALUE", path, n)
+		for _, kv := range fileVars {
+			if prev, ok := from[kv[0]]; ok && vars[kv[0]] != kv[1] {
+				// Never the values: they are secrets.
+				return nil, fmt.Errorf("%s is set to different values in %s and %s", kv[0], prev, path)
+			}
+			vars[kv[0]], from[kv[0]] = kv[1], path
 		}
-		vars[key] = unquote(strings.TrimSpace(val))
-	}
-	if err := sc.Err(); err != nil {
-		return nil, fmt.Errorf("reading env file %s: %w", path, err)
 	}
 	return func(name string) (string, bool) {
 		if env != nil {
@@ -68,9 +59,79 @@ func LoadEnvFile(path string, env Lookup) (Lookup, error) {
 	}, nil
 }
 
-func unquote(s string) string {
-	if len(s) >= 2 && (s[0] == '"' || s[0] == '\'') && s[len(s)-1] == s[0] {
-		return s[1 : len(s)-1]
+// readEnvFile returns the file's CHOREO_AM_ assignments in order. Within one
+// file a later line wins, as with source.
+func readEnvFile(path string) ([][2]string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("reading env file %s: %w", path, err)
 	}
-	return s
+	defer f.Close()
+
+	var out [][2]string
+	sc := bufio.NewScanner(f)
+	n := 0
+	for sc.Scan() {
+		n++
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		line = strings.TrimSpace(strings.TrimPrefix(line, "export "))
+		if !strings.HasPrefix(line, envPrefix) {
+			continue
+		}
+		key, val, ok := strings.Cut(line, "=")
+		key = strings.TrimSpace(key)
+		if !ok || !validName(key) {
+			return nil, fmt.Errorf("%s:%d: expected KEY=VALUE", path, n)
+		}
+		v, err := parseValue(val)
+		if err != nil {
+			return nil, fmt.Errorf("%s:%d: %s: %w", path, n, key, err)
+		}
+		out = append(out, [2]string{key, v})
+	}
+	if err := sc.Err(); err != nil {
+		return nil, fmt.Errorf("reading env file %s: %w", path, err)
+	}
+	return out, nil
+}
+
+func validName(s string) bool {
+	for _, r := range s {
+		if r != '_' && (r < 'A' || r > 'Z') && (r < 'a' || r > 'z') && (r < '0' || r > '9') {
+			return false
+		}
+	}
+	return s != ""
+}
+
+// parseValue strips surrounding quotes, which keep any # inside, and cuts an
+// unquoted value at a whitespace-preceded #, as most dotenv readers and
+// source do, so "KEY=sk-abc  # prod key" sends only sk-abc.
+func parseValue(raw string) (string, error) {
+	s := strings.TrimSpace(raw)
+	if s != "" && (s[0] == '"' || s[0] == '\'') {
+		q := s[0]
+		if len(s) >= 2 && s[len(s)-1] == q {
+			return s[1 : len(s)-1], nil
+		}
+		end := strings.IndexByte(s[1:], q)
+		if end < 0 {
+			return "", fmt.Errorf("unterminated quote")
+		}
+		rest := strings.TrimSpace(s[end+2:])
+		if !strings.HasPrefix(rest, "#") {
+			return "", fmt.Errorf("unexpected text after the closing quote")
+		}
+		return s[1 : end+1], nil
+	}
+	for i := 1; i < len(raw); i++ {
+		if raw[i] == '#' && (raw[i-1] == ' ' || raw[i-1] == '\t') {
+			raw = raw[:i]
+			break
+		}
+	}
+	return strings.TrimSpace(raw), nil
 }

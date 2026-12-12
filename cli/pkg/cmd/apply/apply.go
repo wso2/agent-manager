@@ -45,7 +45,7 @@ type ApplyOptions struct {
 	Scope render.Scope
 
 	Files                                 []string
-	EnvFile                               string
+	EnvFiles                              []string
 	DryRun, Wait, ContinueOnError, Resend bool
 	WaitTimeout                           time.Duration
 }
@@ -66,6 +66,8 @@ func NewApplyCmd(f *cmdutil.Factory) *cobra.Command {
 		Long: "Create or update resources from amp-2.x documents.\n\n" +
 			"Documents are applied in dependency order. Secrets may be referenced as ${env:CHOREO_AM_NAME} " +
 			"or ${file:path}; API keys the server returns on create are printed once.\n\n" +
+			"--env-file may be repeated; only its CHOREO_AM_ lines are read, a variable already in the environment wins over every file, " +
+			"and the same name with different values in two files is an error.\n\n" +
 			"An Agent's gateway parts go in its spec (settings, modelConfigs, mcpConfigs, a2a) and an LlmProvider's in spec.gatewayConfig.\n\n" +
 			"With --json the data holds rows and keys, plus \"failed\": true when any document failed; the exit status is then non-zero.",
 		Args: cobra.NoArgs,
@@ -86,15 +88,15 @@ func NewApplyCmd(f *cmdutil.Factory) *cobra.Command {
 	cmd.Flags().DurationVar(&opts.WaitTimeout, "wait-timeout", 5*time.Minute, "How long --wait polls before failing")
 	cmd.Flags().BoolVar(&opts.ContinueOnError, "continue-on-error", false, "Keep going after a document fails")
 	cmd.Flags().BoolVar(&opts.Resend, "resend", false, "Write unchanged documents again, to re-send secrets")
-	cmd.Flags().StringVar(&opts.EnvFile, "env-file", "", "dotenv file supplying ${env:} values the environment lacks")
+	cmd.Flags().StringArrayVar(&opts.EnvFiles, "env-file", nil, "dotenv file supplying ${env:} values the environment lacks (repeatable)")
 	return cmd
 }
 
 func runApply(ctx context.Context, opts *ApplyOptions, defaultProject string) error {
 	env := opts.Env
-	if opts.EnvFile != "" {
+	if len(opts.EnvFiles) > 0 {
 		var err error
-		if env, err = applypkg.LoadEnvFile(opts.EnvFile, env); err != nil {
+		if env, err = applypkg.LoadEnvFiles(opts.EnvFiles, env); err != nil {
 			return render.Error(opts.IO, opts.Scope, asValidation(err))
 		}
 	}

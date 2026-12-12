@@ -19,6 +19,7 @@ package apply
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -32,35 +33,35 @@ func writeEnv(t *testing.T, content string) string {
 }
 
 func TestEnvFileEnvironmentWins(t *testing.T) {
-	p := writeEnv(t, "KEY=b\nNAME=c\n")
+	p := writeEnv(t, "CHOREO_AM_KEY=b\nCHOREO_AM_NAME=c\n")
 	env := func(n string) (string, bool) {
-		if n == "KEY" {
+		if n == "CHOREO_AM_KEY" {
 			return "a", true
 		}
 		return "", false
 	}
-	l, err := LoadEnvFile(p, env)
+	l, err := LoadEnvFiles([]string{p}, env)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v, _ := l("KEY"); v != "a" {
+	if v, _ := l("CHOREO_AM_KEY"); v != "a" {
 		t.Fatalf("KEY = %q, want a", v)
 	}
-	if v, ok := l("NAME"); !ok || v != "c" {
+	if v, ok := l("CHOREO_AM_NAME"); !ok || v != "c" {
 		t.Fatalf("NAME = %q, %v, want c", v, ok)
 	}
-	if _, ok := l("NOPE"); ok {
+	if _, ok := l("CHOREO_AM_NOPE"); ok {
 		t.Fatal("NOPE should be unset")
 	}
 }
 
 func TestEnvFileSyntax(t *testing.T) {
-	p := writeEnv(t, "# comment\n\nexport A=1\nB='x y'\nC=\"q\"\n")
-	l, err := LoadEnvFile(p, func(string) (string, bool) { return "", false })
+	p := writeEnv(t, "# comment\n\nexport CHOREO_AM_A=1\nCHOREO_AM_B='x y'\nCHOREO_AM_C=\"q\"\n")
+	l, err := LoadEnvFiles([]string{p}, noEnv)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for k, want := range map[string]string{"A": "1", "B": "x y", "C": "q"} {
+	for k, want := range map[string]string{"CHOREO_AM_A": "1", "CHOREO_AM_B": "x y", "CHOREO_AM_C": "q"} {
 		if v, ok := l(k); !ok || v != want {
 			t.Errorf("%s = %q, %v, want %q", k, v, ok, want)
 		}
@@ -68,7 +69,113 @@ func TestEnvFileSyntax(t *testing.T) {
 }
 
 func TestEnvFileMissing(t *testing.T) {
-	if _, err := LoadEnvFile(filepath.Join(t.TempDir(), "nope"), nil); err == nil {
+	if _, err := LoadEnvFiles([]string{filepath.Join(t.TempDir(), "nope")}, nil); err == nil {
 		t.Fatal("expected error")
+	}
+}
+
+func noEnv(string) (string, bool) { return "", false }
+
+func TestEnvFileInlineComments(t *testing.T) {
+	p := writeEnv(t, "CHOREO_AM_A=sk-abc  # prod key\n"+
+		"CHOREO_AM_B=abc#def\n"+
+		"CHOREO_AM_C=\"x # y\"\n"+
+		"CHOREO_AM_D='x # y' # note\n"+
+		"CHOREO_AM_E=v\t# tab comment\n")
+	l, err := LoadEnvFiles([]string{p}, noEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for k, want := range map[string]string{
+		"CHOREO_AM_A": "sk-abc", "CHOREO_AM_B": "abc#def", "CHOREO_AM_C": "x # y",
+		"CHOREO_AM_D": "x # y", "CHOREO_AM_E": "v",
+	} {
+		if v, ok := l(k); !ok || v != want {
+			t.Errorf("%s = %q, %v, want %q", k, v, ok, want)
+		}
+	}
+}
+
+// The file may hold the agent's own variables, in any shape: only
+// CHOREO_AM_ lines are parsed, so another variable's multi-line PEM or
+// stray text never fails the run.
+func TestEnvFileIgnoresOtherLines(t *testing.T) {
+	p := writeEnv(t, "TLS_KEY=\"-----BEGIN PRIVATE KEY-----\n"+
+		"MIIBVQIBADANBgkqhkiG9w0BAQEFAASCAT8wggE7AgEAAkEA==\n"+
+		"-----END PRIVATE KEY-----\"\n"+
+		"just some junk\n"+
+		"export OTHER thing\n"+
+		"CHOREO_AM_KEY=sk\n")
+	l, err := LoadEnvFiles([]string{p}, noEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := l("CHOREO_AM_KEY"); !ok || v != "sk" {
+		t.Fatalf("CHOREO_AM_KEY = %q, %v", v, ok)
+	}
+	if _, ok := l("TLS_KEY"); ok {
+		t.Fatal("TLS_KEY should not be read")
+	}
+}
+
+func TestEnvFileMalformedChoreoLine(t *testing.T) {
+	for _, line := range []string{"CHOREO_AM_KEY\n", "export CHOREO_AM_KEY\n", "CHOREO_AM_X Y=1\n", "CHOREO_AM_PEM=\"-----BEGIN\n"} {
+		p := writeEnv(t, "OK=1\n"+line)
+		_, err := LoadEnvFiles([]string{p}, noEnv)
+		if err == nil || !strings.Contains(err.Error(), p+":2") {
+			t.Errorf("%q: err = %v, want %s:2", line, err, p)
+		}
+	}
+}
+
+func TestEnvFilesMerged(t *testing.T) {
+	dir := t.TempDir()
+	a, b := filepath.Join(dir, "a.env"), filepath.Join(dir, "b.env")
+	if err := os.WriteFile(a, []byte("CHOREO_AM_A=1\nCHOREO_AM_SAME=s\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(b, []byte("CHOREO_AM_B=2\nCHOREO_AM_SAME=s\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env := func(n string) (string, bool) {
+		if n == "CHOREO_AM_B" {
+			return "shell", true
+		}
+		return "", false
+	}
+	l, err := LoadEnvFiles([]string{a, b}, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for k, want := range map[string]string{"CHOREO_AM_A": "1", "CHOREO_AM_B": "shell", "CHOREO_AM_SAME": "s"} {
+		if v, ok := l(k); !ok || v != want {
+			t.Errorf("%s = %q, %v, want %q", k, v, ok, want)
+		}
+	}
+}
+
+func TestEnvFilesConflict(t *testing.T) {
+	dir := t.TempDir()
+	a, b := filepath.Join(dir, "a.env"), filepath.Join(dir, "b.env")
+	if err := os.WriteFile(a, []byte("CHOREO_AM_KEY=first-secret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(b, []byte("CHOREO_AM_KEY=second-secret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := LoadEnvFiles([]string{a, b}, noEnv)
+	if err == nil {
+		t.Fatal("expected a conflict error")
+	}
+	msg := err.Error()
+	for _, want := range []string{"CHOREO_AM_KEY", a, b} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("error %q lacks %q", msg, want)
+		}
+	}
+	for _, secret := range []string{"first-secret", "second-secret"} {
+		if strings.Contains(msg, secret) {
+			t.Errorf("error %q leaks a value", msg)
+		}
 	}
 }

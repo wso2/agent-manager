@@ -313,7 +313,7 @@ func TestApplyEnvFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	opts, _, out, errOut := testOpts(t, client, file)
-	opts.EnvFile = envFile
+	opts.EnvFiles = []string{envFile}
 	if err := runApply(context.Background(), opts, "triage"); err != nil {
 		t.Fatalf("runApply: %v", err)
 	}
@@ -328,9 +328,44 @@ func TestApplyEnvFile(t *testing.T) {
 func TestApplyBadEnvFile(t *testing.T) {
 	client, api := newAPI(t, nothingExists())
 	opts, _, _, _ := testOpts(t, client, fixture)
-	opts.EnvFile = filepath.Join(t.TempDir(), "missing.env")
+	opts.EnvFiles = []string{filepath.Join(t.TempDir(), "missing.env")}
 	if err := runApply(context.Background(), opts, "triage"); err == nil || api.total() != 0 {
 		t.Fatalf("err = %v, requests = %d", err, api.total())
+	}
+}
+
+func TestApplyEnvFilesConflict(t *testing.T) {
+	client, api := newAPI(t, nothingExists())
+	file := writeFile(t, strings.Replace(envAgent, "%s", "CHOREO_AM_KEY", 1))
+	dir := t.TempDir()
+	a, b := filepath.Join(dir, "a.env"), filepath.Join(dir, "b.env")
+	if err := os.WriteFile(a, []byte("CHOREO_AM_KEY=one-value\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(b, []byte("CHOREO_AM_KEY=two-value\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	opts, _, out, errOut := testOpts(t, client, file)
+	opts.EnvFiles = []string{a, b}
+	err := runApply(context.Background(), opts, "triage")
+	var ce clierr.CLIError
+	if !errors.As(err, &ce) || ce.Code != clierr.Validation || api.total() != 0 {
+		t.Fatalf("err = %v, requests = %d", err, api.total())
+	}
+	all := out() + errOut()
+	if !strings.Contains(all, "CHOREO_AM_KEY") || strings.Contains(all, "one-value") || strings.Contains(all, "two-value") {
+		t.Errorf("output = %q", all)
+	}
+}
+
+func TestApplyEnvFileRepeatable(t *testing.T) {
+	cmd := NewApplyCmd(testFactory(t))
+	if err := cmd.ParseFlags([]string{"--env-file", "a.env", "--env-file", "b.env"}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := cmd.Flags().GetStringArray("env-file")
+	if err != nil || len(got) != 2 || got[0] != "a.env" || got[1] != "b.env" {
+		t.Fatalf("env-file = %v, %v", got, err)
 	}
 }
 
