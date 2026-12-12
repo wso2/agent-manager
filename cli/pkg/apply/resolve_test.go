@@ -259,3 +259,30 @@ func TestResolveIdentityScope(t *testing.T) {
 		t.Errorf("mcp config name = %v", n)
 	}
 }
+
+// Two folders may name their proxy the same way (${file:proxy-name}); each
+// scope keeps the proxy of its own folder.
+func TestResolveScopeOwnerPerDirectory(t *testing.T) {
+	root := t.TempDir()
+	var docs []Doc
+	for _, p := range []string{"proxy-a", "proxy-b"} {
+		dir := filepath.Join(root, p)
+		if err := os.MkdirAll(dir, 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "proxy-name"), []byte(p+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		ref := "${file:proxy-name}"
+		docs = append(docs,
+			Doc{Kind: KindMcpProxy, Name: ref, File: filepath.Join(dir, "proxy.yaml"), Body: map[string]any{"metadata": map[string]any{"name": ref}}},
+			Doc{Kind: KindMcpProxyScope, Name: "read-" + p, Owner: ref, File: filepath.Join(dir, "scope.yaml"), Body: map[string]any{"metadata": map[string]any{"name": "read-" + p}}},
+		)
+	}
+	if err := Resolve(docs, ResolveOptions{Roots: []string{root}}); err != nil {
+		t.Fatal(err)
+	}
+	if docs[1].Owner != "proxy-a" || docs[3].Owner != "proxy-b" {
+		t.Fatalf("owners = %q, %q", docs[1].Owner, docs[3].Owner)
+	}
+}
