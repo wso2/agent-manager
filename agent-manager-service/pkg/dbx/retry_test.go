@@ -28,6 +28,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
+	"github.com/wso2/agent-manager/agent-manager-service/db/connpool"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/sqlitedialect"
 )
@@ -51,6 +52,7 @@ var deadlock = &pgconn.PgError{Code: "40P01"}
 
 func TestRetryableMatchesLockConflicts(t *testing.T) {
 	assert.True(t, dbx.Retryable(fmt.Errorf("tx: %w", deadlock)))
+	assert.True(t, dbx.Retryable(fmt.Errorf("begin: %w", connpool.ErrWriterBusy)))
 	assert.False(t, dbx.Retryable(errors.New("boom")))
 	assert.False(t, dbx.Retryable(nil))
 }

@@ -19,8 +19,11 @@ package connpool
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	"gorm.io/gorm"
@@ -41,6 +44,26 @@ type RetryParams struct {
 type connPool struct {
 	*sql.DB
 	retryParams RetryParams
+	// gate, when set, lets one transaction run at a time, in the order they began (see WithWriterGate).
+	gate     chan struct{}
+	gateWait time.Duration
+}
+
+// ErrWriterBusy means a transaction waited longer than the writer gate allows for the one before it to end.
+var ErrWriterBusy = errors.New("database is locked: another transaction held the write lock too long")
+
+// Option configures the pool.
+type Option func(*connPool)
+
+// WithWriterGate lets one transaction run at a time and hands the turn to waiting transactions in the order they
+// began, each waiting at most wait. SQLite has one writer and every transaction here takes the write lock when it
+// begins, so this changes nothing but the order: SQLite's own busy handler polls without a queue, and a loop of
+// short transactions can keep winning the lock until another writer's busy timeout runs out.
+func WithWriterGate(wait time.Duration) Option {
+	return func(c *connPool) {
+		c.gate = make(chan struct{}, 1)
+		c.gateWait = wait
+	}
 }
 
 var (
@@ -50,14 +73,18 @@ var (
 	_ gorm.TxCommitter      = &txPool{}
 )
 
-func New(db *sql.DB, retryParams RetryParams) gorm.ConnPool {
+func New(db *sql.DB, retryParams RetryParams, opts ...Option) gorm.ConnPool {
 	if retryParams.BackoffFunc == nil {
 		slog.Info("setting default backoff function", "log_type", "connPool")
 		retryParams.BackoffFunc = func(failedCount int) time.Duration {
 			return time.Millisecond * 200
 		}
 	}
-	return &connPool{db, retryParams}
+	c := &connPool{DB: db, retryParams: retryParams}
+	for _, opt := range opts {
+		opt(c)
+	}
+	return c
 }
 
 func (c *connPool) GetDBConn() (*sql.DB, error) {
@@ -72,6 +99,38 @@ func (c *connPool) Conn(ctx context.Context) (*sql.Conn, error) {
 // BeginTx returns the transaction wrapped, so its statements get the same argument handling as the pool's.
 func (c *connPool) BeginTx(ctx context.Context, opts *sql.TxOptions) (gorm.ConnPool, error) {
 	slog.Debug("connPool:BeginTx", "log_type", "connPool", "opts", opts)
+	release, err := c.takeTurn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	tx, err := c.beginTx(ctx, opts)
+	if err != nil {
+		release()
+		return nil, err
+	}
+	return &txPool{Tx: tx, db: c.DB, release: release}, nil
+}
+
+// takeTurn waits for the writer gate, when there is one, and returns the function that hands the turn on. Blocked
+// senders on a channel are woken in the order they blocked, so turns go first come, first served.
+func (c *connPool) takeTurn(ctx context.Context) (func(), error) {
+	if c.gate == nil {
+		return func() {}, nil
+	}
+	timer := time.NewTimer(c.gateWait)
+	defer timer.Stop()
+	select {
+	case c.gate <- struct{}{}:
+		var once sync.Once
+		return func() { once.Do(func() { <-c.gate }) }, nil
+	case <-timer.C:
+		return nil, ErrWriterBusy
+	case <-ctx.Done():
+		return nil, fmt.Errorf("%w: %w", ErrWriterBusy, ctx.Err())
+	}
+}
+
+func (c *connPool) beginTx(ctx context.Context, opts *sql.TxOptions) (*sql.Tx, error) {
 	var tx *sql.Tx
 	var err error
 	retryErr := c.retry(ctx, "BeginTx", func() error {
@@ -85,7 +144,7 @@ func (c *connPool) BeginTx(ctx context.Context, opts *sql.TxOptions) (gorm.ConnP
 	if err != nil {
 		return nil, err
 	}
-	return &txPool{Tx: tx, db: c.DB}, nil
+	return tx, nil
 }
 
 func (c *connPool) PrepareContext(ctx context.Context, query string) (stmt *sql.Stmt, err error) {
@@ -212,7 +271,20 @@ const (
 // txPool is a transaction begun on the pool.
 type txPool struct {
 	*sql.Tx
-	db *sql.DB
+	db      *sql.DB
+	release func()
+}
+
+// Commit ends the transaction and hands the writer turn on.
+func (t *txPool) Commit() error {
+	defer t.release()
+	return t.Tx.Commit()
+}
+
+// Rollback ends the transaction and hands the writer turn on.
+func (t *txPool) Rollback() error {
+	defer t.release()
+	return t.Tx.Rollback()
 }
 
 func (t *txPool) GetDBConn() (*sql.DB, error) { return t.db, nil }

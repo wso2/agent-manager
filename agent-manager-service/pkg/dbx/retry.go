@@ -18,11 +18,13 @@ package dbx
 
 import (
 	"context"
+	"errors"
 	"math/rand/v2"
 	"time"
 
 	"gorm.io/gorm"
 
+	"github.com/wso2/agent-manager/agent-manager-service/db/connpool"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dberr"
 )
 
@@ -34,9 +36,9 @@ const (
 )
 
 // Retryable reports an error after which running the whole transaction again may succeed: another transaction held
-// a lock it needed (dberr.IsLockConflict).
+// a lock it needed (dberr.IsLockConflict), or held SQLite's writer turn too long (connpool.ErrWriterBusy).
 func Retryable(err error) bool {
-	return dberr.IsLockConflict(err)
+	return dberr.IsLockConflict(err) || errors.Is(err, connpool.ErrWriterBusy)
 }
 
 // RetryTx runs fn in a transaction on db and runs the whole transaction again, up to three times in all, when it
