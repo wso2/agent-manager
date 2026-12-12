@@ -132,3 +132,33 @@ func TestRunInit_BindingNameLimit(t *testing.T) {
 		}
 	}
 }
+
+// Distinct handles that map to one binding variable would make two configs
+// read the same URL and key, so init refuses them, naming both, before
+// writing anything.
+func TestRunInit_RefusesCollidingBindingNames(t *testing.T) {
+	for _, c := range []struct {
+		llm, mcp []string
+		want     []string
+	}{
+		{[]string{"a-b", "a_b"}, nil, []string{`--llm-provider "a-b"`, `--llm-provider "a_b"`, "A_B_BASE_URL"}},
+		{[]string{"x-mcp"}, []string{"x"}, []string{`--llm-provider "x-mcp"`, `--mcp-proxy "x"`, "X_MCP_API_KEY"}},
+	} {
+		io, _, _, _ := iostreams.Test()
+		dir := filepath.Join(t.TempDir(), "bot")
+		err := runInit(context.Background(), &InitOptions{IO: io, Name: "bot", Project: "support", Dir: dir,
+			LlmProviders: c.llm, McpProxies: c.mcp})
+		var ce clierr.CLIError
+		if !errors.As(err, &ce) || ce.Code != clierr.Validation {
+			t.Fatalf("%v %v: err = %v", c.llm, c.mcp, err)
+		}
+		for _, w := range c.want {
+			if !strings.Contains(ce.Message, w) {
+				t.Errorf("%q lacks %q", ce.Message, w)
+			}
+		}
+		if _, serr := os.Stat(dir); !os.IsNotExist(serr) {
+			t.Errorf("%v %v: folder written", c.llm, c.mcp)
+		}
+	}
+}

@@ -18,6 +18,7 @@ package agent
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/spf13/cobra"
 
@@ -89,28 +90,39 @@ func runInit(_ context.Context, o *InitOptions) error {
 			return render.Error(o.IO, o.Scope, err)
 		}
 	}
+	// A handle given twice would write two configs with one name, which
+	// apply refuses as duplicates.
+	for flag, list := range map[string][]string{"--llm-provider": o.LlmProviders, "--mcp-proxy": o.McpProxies} {
+		if dup := firstRepeat(list); dup != "" {
+			return render.Error(o.IO, o.Scope, clierr.Newf(clierr.Validation, "%s %q is given more than once", flag, dup))
+		}
+	}
 	// The variable names are derived from the handles; the server refuses
 	// one over its limit, so a long handle is refused here, before writing.
+	// Distinct handles can derive one name (a-b and a_b, or an LLM provider
+	// x-mcp and an MCP proxy x), which would make two configs read the same
+	// URL and key, so that is refused too.
+	boundBy := map[string]string{}
 	for _, b := range []struct {
 		flag    string
 		handles []string
 		names   func(string) []string
 	}{{"--llm-provider", o.LlmProviders, scaffold.LlmBindingNames}, {"--mcp-proxy", o.McpProxies, scaffold.McpBindingNames}} {
 		for _, h := range b.handles {
+			by := fmt.Sprintf("%s %q", b.flag, h)
 			for _, n := range b.names(h) {
 				if len(n) > scaffold.MaxEnvNameLength {
 					return render.Error(o.IO, o.Scope, clierr.Newf(clierr.Validation,
-						"%s %q is too long: its binding variable name would be %d characters, over the %d-character limit",
-						b.flag, h, len(n), scaffold.MaxEnvNameLength))
+						"%s is too long: its binding variable name would be %d characters, over the %d-character limit",
+						by, len(n), scaffold.MaxEnvNameLength))
 				}
+				if prev, ok := boundBy[n]; ok {
+					return render.Error(o.IO, o.Scope, clierr.Newf(clierr.Validation,
+						"%s and %s would both bind the variable %s; rename one of them",
+						prev, by, n))
+				}
+				boundBy[n] = by
 			}
-		}
-	}
-	// A handle given twice would write two configs with one name, which
-	// apply refuses as duplicates.
-	for flag, list := range map[string][]string{"--llm-provider": o.LlmProviders, "--mcp-proxy": o.McpProxies} {
-		if dup := firstRepeat(list); dup != "" {
-			return render.Error(o.IO, o.Scope, clierr.Newf(clierr.Validation, "%s %q is given more than once", flag, dup))
 		}
 	}
 	return cmdutil.RunInit(o.IO, o.Scope, o.Name, o.Dir, scaffold.Agent(o.Name, o.Project, o.LlmProviders, o.McpProxies))
