@@ -59,8 +59,9 @@ func LoadEnvFiles(paths []string, env Lookup) (Lookup, error) {
 	}, nil
 }
 
-// readEnvFile returns the file's CHOREO_AM_ assignments in order. Within one
-// file a later line wins, as with source.
+// readEnvFile returns the file's final CHOREO_AM_ assignments, in the order
+// each name first appears. Within one file a later line wins, as with source,
+// so a repeated name never conflicts with itself.
 func readEnvFile(path string) ([][2]string, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -69,6 +70,7 @@ func readEnvFile(path string) ([][2]string, error) {
 	defer f.Close()
 
 	var out [][2]string
+	at := map[string]int{}
 	sc := bufio.NewScanner(f)
 	n := 0
 	for sc.Scan() {
@@ -90,6 +92,11 @@ func readEnvFile(path string) ([][2]string, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s:%d: %s: %w", path, n, key, err)
 		}
+		if i, seen := at[key]; seen {
+			out[i][1] = v
+			continue
+		}
+		at[key] = len(out)
 		out = append(out, [2]string{key, v})
 	}
 	if err := sc.Err(); err != nil {

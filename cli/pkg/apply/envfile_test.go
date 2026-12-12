@@ -179,3 +179,32 @@ func TestEnvFilesConflict(t *testing.T) {
 		}
 	}
 }
+
+// A name repeated within one file takes its last value, as with source; only
+// differing final values across files conflict.
+func TestEnvFileRepeatedNameLastWins(t *testing.T) {
+	dir := t.TempDir()
+	a, b, c := filepath.Join(dir, "a.env"), filepath.Join(dir, "b.env"), filepath.Join(dir, "c.env")
+	if err := os.WriteFile(a, []byte("CHOREO_AM_KEY=first\nCHOREO_AM_KEY=second\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(b, []byte("CHOREO_AM_KEY=second\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(c, []byte("CHOREO_AM_KEY=first\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	l, err := LoadEnvFiles([]string{a}, noEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := l("CHOREO_AM_KEY"); v != "second" {
+		t.Errorf("CHOREO_AM_KEY = %q, want second", v)
+	}
+	if _, err := LoadEnvFiles([]string{a, b}, noEnv); err != nil {
+		t.Errorf("same final value in two files: %v", err)
+	}
+	if _, err := LoadEnvFiles([]string{a, c}, noEnv); err == nil {
+		t.Error("expected a conflict between a's final value and c")
+	}
+}
