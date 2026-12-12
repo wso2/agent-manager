@@ -18,12 +18,9 @@ package cmdutil
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
-	"net/url"
 	"strings"
-	"sync"
 	"time"
 
 	"golang.org/x/oauth2"
@@ -52,13 +49,8 @@ type Factory struct {
 	AIGateway func(ctx context.Context) (*amsvc.ClientWithResponses, error)
 	// Traces is observability-query's client for one agent's traces, with the
 	// signed-in user's token.
-	Traces   func(ctx context.Context, project, agent string) (*observersvc.Client, error)
-	Observer func(ctx context.Context) (*observersvc.Client, error)
-	Token    func(ctx context.Context) (string, error)
-
-	observerOnce sync.Once
-	observerURL  string
-	observerErr  error
+	Traces func(ctx context.Context, project, agent string) (*observersvc.Client, error)
+	Token  func(ctx context.Context) (string, error)
 }
 
 func NewFactory(cfg *config.Config, io *iostreams.IOStreams) *Factory {
@@ -78,9 +70,6 @@ func NewFactory(cfg *config.Config, io *iostreams.IOStreams) *Factory {
 	f.Token = func(ctx context.Context) (string, error) {
 		return f.currentAccessToken(ctx)
 	}
-	f.Observer = func(ctx context.Context) (*observersvc.Client, error) {
-		return f.observer(ctx)
-	}
 	f.Traces = func(ctx context.Context, project, agent string) (*observersvc.Client, error) {
 		return f.traces(ctx, project, agent)
 	}
@@ -97,83 +86,6 @@ func (f *Factory) currentAccessToken(ctx context.Context) (string, error) {
 		return "", clierr.New(clierr.NoInstance, err.Error())
 	}
 	return f.ensureFreshToken(ctx, cfg, inst)
-}
-
-func (f *Factory) observer(ctx context.Context) (*observersvc.Client, error) {
-	obsURL, err := f.discoverObserverURL(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	token, err := f.Token(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	return observersvc.NewClient(
-		strings.TrimRight(obsURL, "/"),
-		observersvc.WithHTTPClient(f.HTTPClient()),
-		observersvc.WithRequestEditor(func(_ context.Context, req *http.Request) error {
-			req.Header.Set("Authorization", "Bearer "+token)
-			return nil
-		}),
-	)
-}
-
-func (f *Factory) discoverObserverURL(ctx context.Context) (string, error) {
-	f.observerOnce.Do(func() {
-		amClient, err := f.AgentManager(ctx)
-		if err != nil {
-			f.observerErr = err
-			return
-		}
-		resp, err := amClient.GetConfigWithResponse(ctx)
-		if err != nil {
-			f.observerErr = clierr.Newf(clierr.Transport, "discover observer URL: %v", err)
-			return
-		}
-		if resp.JSON200 == nil {
-			f.observerErr = ErrorFromServer[amsvc.ErrorResponse](resp.HTTPResponse, nil)
-			return
-		}
-		// observerBaseUrl left the generated API types with the trace stack;
-		// a server that still runs an observer keeps sending it, so it is
-		// read from the raw body. Absent means the server has no trace
-		// service, which is a normal answer, not a malformed one.
-		var advertised struct {
-			ObserverBaseURL string `json:"observerBaseUrl"`
-		}
-		if err := json.Unmarshal(resp.Body, &advertised); err != nil {
-			f.observerErr = clierr.Newf(clierr.ServerInvalid, "decode observerBaseUrl: %v", err)
-			return
-		}
-		raw := advertised.ObserverBaseURL
-		if raw == "" {
-			f.observerErr = clierr.New(clierr.FeatureUnavailable, "this server has no trace service")
-			return
-		}
-		f.observerURL = rewriteDockerHost(raw)
-	})
-	return f.observerURL, f.observerErr
-}
-
-// rewriteDockerHost swaps host.docker.internal for localhost — the server may
-// advertise the container-network hostname, which does not resolve from the CLI.
-func rewriteDockerHost(raw string) string {
-	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" {
-		return raw
-	}
-	host := u.Hostname()
-	if host != "host.docker.internal" {
-		return raw
-	}
-	if port := u.Port(); port != "" {
-		u.Host = "localhost:" + port
-	} else {
-		u.Host = "localhost"
-	}
-	return u.String()
 }
 
 func (f *Factory) agentManager(ctx context.Context) (*amsvc.ClientWithResponses, error) {

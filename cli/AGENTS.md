@@ -2,7 +2,7 @@
 
 ## Factory
 
-`cmdutil.Factory` (`cmdutil/factory.go`) is the single source of truth for shared deps: `IOStreams`, `Config`, `Prompter`, `HTTPClient`, `AgentManager`, `AIGateway` (the same API client, for the AI Gateway module's operations, which are under `/api/v1` like the core's), `Observer` and `Token`. `make amctl-gen-client` regenerates the API client from the one spec.
+`cmdutil.Factory` (`cmdutil/factory.go`) is the single source of truth for shared deps: `IOStreams`, `Config`, `Prompter`, `HTTPClient`, `AgentManager`, `AIGateway` (the same API client, for the AI Gateway module's operations, which are under `/api/v1` like the core's), `Traces` (observability-query, for one agent's traces) and `Token`. `make amctl-gen-client` regenerates the API client from the one spec.
 
 - Commands take deps off `*cmdutil.Factory` in `NewXxxCmd(f)` and inject into `XxxOptions`
 - Do NOT call `iostreams.System()`, `prompter.New(...)`, `config.Load(...)`, or build clients directly — bypasses test seams and token refresh

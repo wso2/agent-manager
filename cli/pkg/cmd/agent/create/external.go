@@ -19,7 +19,6 @@ package create
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 	"github.com/wso2/agent-manager/cli/pkg/clierr"
@@ -50,23 +49,11 @@ func runExternalPostCreate(ctx context.Context, opts *CreateOptions, agent *amsv
 		return cmdutil.ErrorFromServer(tokenResp.HTTPResponse, cmdutil.FirstNonNil(tokenResp.JSON400, tokenResp.JSON401, tokenResp.JSON404))
 	}
 
-	// The key is the agent's whatever the server offers; the tracing setup
-	// is only for a server that runs a trace service.
-	var endpoint, instructions string
-	if oc, err := opts.Observer(ctx); err == nil && oc != nil {
-		endpoint = otelIngestEndpoint(oc.URL())
-		instructions = buildPythonInstructions(endpoint, tokenResp.JSON200.Token)
-	}
-
 	if opts.IO.JSON {
 		data := map[string]any{
 			"agent":          agent,
 			"token":          tokenResp.JSON200.Token,
 			"tokenExpiresAt": tokenResp.JSON200.ExpiresAt,
-		}
-		if instructions != "" {
-			data["otelEndpoint"] = endpoint
-			data["instrumentationInstructions"] = instructions
 		}
 		if card != nil {
 			data["card"] = card
@@ -75,30 +62,6 @@ func runExternalPostCreate(ctx context.Context, opts *CreateOptions, agent *amsv
 	}
 
 	fmt.Fprintln(opts.IO.ErrOut)
-	if instructions == "" {
-		fmt.Fprintf(opts.IO.ErrOut, "Agent API key (shown once):\n  %s\n", tokenResp.JSON200.Token)
-		return nil
-	}
-	fmt.Fprintln(opts.IO.ErrOut, instructions)
+	fmt.Fprintf(opts.IO.ErrOut, "Agent API key (shown once):\n  %s\n", tokenResp.JSON200.Token)
 	return nil
-}
-
-func otelIngestEndpoint(base string) string {
-	return strings.TrimRight(base, "/") + "/v1/traces"
-}
-
-// The MCP server keeps its own copy at agent-manager-service/mcp/tools/agents.go;
-// the duplication is intentional and avoids a cli -> agent-manager-service Go dependency.
-func buildPythonInstructions(otelEndpoint, token string) string {
-	return fmt.Sprintf(`Follow these steps to enable instrumentation:
-
-  1. Install the AMP instrumentation package:
-     pip install amp-instrumentation
-
-  2. Export the following environment variables in the agent's runtime environment:
-     export AMP_OTEL_ENDPOINT=%q
-     export AMP_AGENT_API_KEY=%q
-
-  3. Run the agent with instrumentation enabled:
-     amp-instrument <your_existing_start_command>`, otelEndpoint, token)
 }
