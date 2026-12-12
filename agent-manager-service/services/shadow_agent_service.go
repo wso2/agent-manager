@@ -330,21 +330,26 @@ func (s *shadowAgentService) UpdateConnection(
 	if err != nil {
 		return nil, err
 	}
+	secretChanged := string(before) != string(after)
+	// A queued or running scan may hold the stored credential and endpoints,
+	// so the repository refuses to change them under it.
+	credentialChanged := secretChanged || shadowCredentialConfigChanged(c.Config, cfg)
 	c.Name = strings.TrimSpace(in.Name)
 	c.Config = cfg
 	c.SecretEncrypted = encrypted
 	c.SecretHints = secretHints(secret)
 	attempt, err := audit.Begin(ctx, audit.ActionShadowConnectionUpdate,
-		append(connectionAuditOpts(ouID, c, string(before) != string(after)),
+		append(connectionAuditOpts(ouID, c, secretChanged),
 			audit.Detail("endpointsChanged", endpointsChanged))...)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.repo.UpdateConnection(ctx, c); err != nil {
+	if err := s.repo.UpdateConnection(ctx, c, credentialChanged); err != nil {
 		switch {
 		case errors.Is(err, gorm.ErrRecordNotFound):
 			err = utils.ErrShadowConnectionNotFound
-		case errors.Is(err, utils.ErrShadowConnectionNameTaken):
+		case errors.Is(err, utils.ErrShadowConnectionNameTaken),
+			errors.Is(err, utils.ErrShadowConnectionCredentialScanActive):
 		default:
 			err = fmt.Errorf("failed to update connection: %w", err)
 		}
@@ -354,6 +359,17 @@ func (s *shadowAgentService) UpdateConnection(
 	attempt.Complete(ctx, nil)
 	v := viewOfConnection(c)
 	return &v, nil
+}
+
+// shadowCredentialConfigChanged reports whether an update changes any
+// endpoint (any change of a URL, not only of its origin) or a setting that
+// names the identity the secret belongs to: the Entra tenant and app, the AWS
+// access key ID, role and external ID.
+func shadowCredentialConfigChanged(before, after models.ShadowConnectionConfig) bool {
+	return !maps.Equal(before.Endpoints, after.Endpoints) ||
+		before.TenantID != after.TenantID || before.ClientID != after.ClientID ||
+		before.AccessKeyID != after.AccessKeyID || before.RoleARN != after.RoleARN ||
+		before.ExternalID != after.ExternalID
 }
 
 // applyConnectionUpdate applies an update's settings over a connection's
@@ -438,6 +454,7 @@ func (s *shadowAgentService) DeleteConnection(ctx context.Context, ouID string, 
 	}
 	deleted, err := s.repo.DeleteConnection(ctx, ouID, id)
 	switch {
+	case errors.Is(err, utils.ErrShadowConnectionScanActive):
 	case err != nil:
 		err = fmt.Errorf("failed to delete connection: %w", err)
 	case !deleted:

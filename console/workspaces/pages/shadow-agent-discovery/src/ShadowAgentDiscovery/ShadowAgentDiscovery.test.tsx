@@ -1286,6 +1286,37 @@ describe("ConnectionsTab (Platforms)", () => {
     expect(screen.getByRole("button", { name: "Scan OpenAI prod" })).toBeDisabled();
   });
 
+  it("disables Delete for a connector in a queued or running scan, finished or not", () => {
+    hoisted.connections = [
+      connection(),
+      connection({ id: "c2", name: "AWS prod", provider: "bedrock" }),
+    ];
+    for (const status of ["queued", "running"] as const) {
+      hoisted.summary = {
+        totalFindings: 0,
+        byProvider: {},
+        onboarded: 0,
+        connections: 2,
+        // c1 has finished, and still counts: the scan is running.
+        latestScan: scan({ status }),
+      };
+      const { unmount } = renderTab();
+      expect(screen.getByRole("button", { name: "Delete OpenAI prod" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Delete AWS prod" })).toBeEnabled();
+      expect(screen.getByRole("button", { name: "Edit OpenAI prod" })).toBeEnabled();
+      unmount();
+    }
+    hoisted.summary = {
+      totalFindings: 0,
+      byProvider: {},
+      onboarded: 0,
+      connections: 2,
+      latestScan: scan({ status: "succeeded" }),
+    };
+    renderTab();
+    expect(screen.getByRole("button", { name: "Delete OpenAI prod" })).toBeEnabled();
+  });
+
   it("says which connector a running scan covers, marks its row and links to the scan", () => {
     hoisted.connections = [connection(), connection({ id: "c2", name: "AWS prod", provider: "bedrock" })];
     hoisted.summary = {

@@ -351,6 +351,9 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
       })
     : [];
   const scanning = new Set([...unfinished, ...(starting ?? [])]);
+  // A queued or running scan may hold a connector's credential until it ends, finished
+  // connectors included: the server refuses to delete one of its connectors meanwhile.
+  const inScan = new Set([...(scanRunning ? showScan.connectionIds : []), ...(starting ?? [])]);
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -572,14 +575,21 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
                         <Pencil size={18} />
                       </IconButton>
                     </Tooltip>
-                    <Tooltip title="Delete">
-                      <IconButton
-                        size="small"
-                        aria-label={`Delete ${c.name}`}
-                        onClick={() => handleDelete(c)}
-                      >
-                        <Trash2 size={18} />
-                      </IconButton>
+                    <Tooltip
+                      title={
+                        inScan.has(c.id) ? "Cancel the scan to delete this source" : "Delete"
+                      }
+                    >
+                      <span>
+                        <IconButton
+                          size="small"
+                          aria-label={`Delete ${c.name}`}
+                          disabled={inScan.has(c.id)}
+                          onClick={() => handleDelete(c)}
+                        >
+                          <Trash2 size={18} />
+                        </IconButton>
+                      </span>
                     </Tooltip>
                   </Stack>
                 )}

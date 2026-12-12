@@ -898,6 +898,13 @@ func writeShadowError(w http.ResponseWriter, r *http.Request, err error, fallbac
 		utils.WriteErrorResponse(w, http.StatusForbidden, "The scan token was not issued for this scan")
 	case errors.Is(err, utils.ErrShadowScanInProgress):
 		utils.WriteErrorResponse(w, http.StatusConflict, "A scan is already queued or running")
+	case errors.Is(err, utils.ErrShadowConnectionScanActive):
+		utils.WriteErrorResponse(w, http.StatusConflict,
+			"A scan that includes this source is queued or running. Cancel the scan first, then try again.")
+	case errors.Is(err, utils.ErrShadowConnectionCredentialScanActive):
+		utils.WriteErrorResponse(w, http.StatusConflict,
+			"A scan that includes this source is queued or running. "+
+				"Cancel the scan first, then change its credentials or endpoints.")
 	case errors.Is(err, utils.ErrShadowScanNotPending), errors.Is(err, utils.ErrShadowScanSuperseded),
 		errors.Is(err, utils.ErrShadowScanTokenExpired), errors.Is(err, utils.ErrShadowScanFinished),
 		errors.Is(err, utils.ErrShadowScanActive):

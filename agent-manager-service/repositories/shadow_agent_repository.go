@@ -148,12 +148,18 @@ type ShadowAgentRepository interface {
 	// CreateConnection fails with utils.ErrShadowConnectionNameTaken on a
 	// duplicate name.
 	CreateConnection(ctx context.Context, c *models.ShadowConnection) error
-	UpdateConnection(ctx context.Context, c *models.ShadowConnection) error
+	// UpdateConnection saves c. With credentialChanged it first locks the
+	// connection and fails with utils.ErrShadowConnectionCredentialScanActive
+	// while a queued or running scan includes it, since the worker may hold
+	// its old credential and endpoints.
+	UpdateConnection(ctx context.Context, c *models.ShadowConnection, credentialChanged bool) error
 	// DeleteConnection deletes the org's connection id with its agents and
 	// evidence, and fails its pending scans with
 	// models.ShadowScanPlatformDeletedMessage in the same transaction. A
 	// publish to one of them waiting on the connection then fails with
-	// utils.ErrShadowScanNotPending. It returns false when the org has no
+	// utils.ErrShadowScanNotPending. It fails with
+	// utils.ErrShadowConnectionScanActive while a queued or running scan
+	// includes the connection. It returns false when the org has no
 	// connection id.
 	DeleteConnection(ctx context.Context, ouID string, id uuid.UUID) (bool, error)
 	SaveConnectionTest(ctx context.Context, ouID string, id uuid.UUID, at time.Time, result models.ShadowConnectionTestInfo) error
@@ -319,7 +325,9 @@ func (r *shadowAgentRepository) CreateConnection(ctx context.Context, c *models.
 	return err
 }
 
-func (r *shadowAgentRepository) UpdateConnection(ctx context.Context, c *models.ShadowConnection) error {
+func (r *shadowAgentRepository) UpdateConnection(
+	ctx context.Context, c *models.ShadowConnection, credentialChanged bool,
+) error {
 	c.UpdatedAt = time.Now().UTC().Truncate(time.Microsecond)
 	cfg, err := toJSON(c.Config)
 	if err != nil {
@@ -329,25 +337,76 @@ func (r *shadowAgentRepository) UpdateConnection(ctx context.Context, c *models.
 	if err != nil {
 		return err
 	}
-	res := r.db.WithContext(ctx).Model(&models.ShadowConnection{}).
-		Where("ou_id = ? AND id = ?", c.OUID, c.ID).
-		Updates(map[string]any{
-			"name":             c.Name,
-			"config":           gorm.Expr("?::jsonb", cfg),
-			"secret_encrypted": c.SecretEncrypted,
-			"secret_hints":     gorm.Expr("?::jsonb", hints),
-			"updated_at":       c.UpdatedAt,
-		})
-	if pgErrorCode(res.Error) == pgUniqueViolation {
-		return utils.ErrShadowConnectionNameTaken
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if credentialChanged {
+			// The connection first, as a delete does, so the scan check and
+			// the write are serialized with a delete or another credential
+			// change of the connection on any replica.
+			locked, err := lockShadowConnection(tx, c.OUID, c.ID)
+			if err != nil {
+				return err
+			}
+			if !locked {
+				return gorm.ErrRecordNotFound
+			}
+			active, err := shadowConnectionScanActive(tx, c.OUID, c.ID)
+			if err != nil {
+				return err
+			}
+			if active {
+				return utils.ErrShadowConnectionCredentialScanActive
+			}
+		}
+		res := tx.Model(&models.ShadowConnection{}).
+			Where("ou_id = ? AND id = ?", c.OUID, c.ID).
+			Updates(map[string]any{
+				"name":             c.Name,
+				"config":           gorm.Expr("?::jsonb", cfg),
+				"secret_encrypted": c.SecretEncrypted,
+				"secret_hints":     gorm.Expr("?::jsonb", hints),
+				"updated_at":       c.UpdatedAt,
+			})
+		if pgErrorCode(res.Error) == pgUniqueViolation {
+			return utils.ErrShadowConnectionNameTaken
+		}
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return gorm.ErrRecordNotFound
+		}
+		return nil
+	})
+}
+
+// lockShadowConnection locks the org's connection id for update, and reports
+// whether it exists.
+func lockShadowConnection(tx *gorm.DB, ouID string, id uuid.UUID) (bool, error) {
+	var found []int
+	if err := tx.Raw(`SELECT 1 FROM shadow_connections WHERE ou_id = ? AND id = ? FOR UPDATE`,
+		ouID, id).Scan(&found).Error; err != nil {
+		return false, fmt.Errorf("locking the connection: %w", err)
 	}
-	if res.Error != nil {
-		return res.Error
+	return len(found) > 0, nil
+}
+
+// shadowConnectionScanActive reports whether a queued or running scan of the
+// org includes the connection id. The scan worker loads a connection's
+// credential when it reaches it and keeps it for that connection's run, so
+// the credential must not be deleted or replaced under such a scan. A pending
+// (source code) scan uses no stored credential and does not count.
+func shadowConnectionScanActive(tx *gorm.DB, ouID string, id uuid.UUID) (bool, error) {
+	connIDs, err := toJSON([]string{id.String()})
+	if err != nil {
+		return false, err
 	}
-	if res.RowsAffected == 0 {
-		return gorm.ErrRecordNotFound
+	var active bool
+	if err := tx.Raw(`SELECT EXISTS (SELECT 1 FROM shadow_scans
+			WHERE ou_id = ? AND status IN (?, ?) AND connection_ids @> ?::jsonb)`,
+		ouID, models.ShadowScanQueued, models.ShadowScanRunning, connIDs).Scan(&active).Error; err != nil {
+		return false, fmt.Errorf("checking the scans of the connection: %w", err)
 	}
-	return nil
+	return active, nil
 }
 
 func (r *shadowAgentRepository) DeleteConnection(ctx context.Context, ouID string, id uuid.UUID) (bool, error) {
@@ -363,6 +422,15 @@ func (r *shadowAgentRepository) DeleteConnection(ctx context.Context, ouID strin
 		}
 		if conn.ID == uuid.Nil {
 			return nil
+		}
+		// A queued or running scan may hold the connection's credential: it
+		// must be cancelled first.
+		active, err := shadowConnectionScanActive(tx, ouID, id)
+		if err != nil {
+			return err
+		}
+		if active {
+			return utils.ErrShadowConnectionScanActive
 		}
 		// Scans have no foreign key to their connection, so a pending scan
 		// would wait for results forever. It fails while the connection
