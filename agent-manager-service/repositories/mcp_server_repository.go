@@ -403,6 +403,9 @@ func (r *mcpServerRepo) Delete(ctx context.Context, ouID, handle string) error {
 		if res.RowsAffected == 0 {
 			return utils.ErrMCPServerNotFound
 		}
+		if err := deleteManagedRecord(tx, models.ManagedKindMCPServer, s.ID); err != nil {
+			return err
+		}
 		if err := ReleaseSecret(tx, s.SecretID); err != nil {
 			return err
 		}

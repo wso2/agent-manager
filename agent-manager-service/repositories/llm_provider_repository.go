@@ -412,6 +412,9 @@ func (r *llmProviderRepo) Delete(ctx context.Context, ouID, handle string) error
 		if res.RowsAffected == 0 {
 			return utils.ErrLLMProviderNotFound
 		}
+		if err := deleteManagedRecord(tx, models.ManagedKindLLMProvider, p.ID); err != nil {
+			return err
+		}
 		for _, e := range []*models.LLMProviderEndpoint{stored.Upstream.Main, stored.Upstream.Sandbox} {
 			if err := ReleaseSecret(tx, secretIDOf(e)); err != nil {
 				return err

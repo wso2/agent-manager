@@ -277,8 +277,17 @@ func (r *llmProviderTemplateRepo) Delete(ctx context.Context, ouID, handle strin
 		if err := op.Run(ctx, tx, modkit.Finalize, req); err != nil {
 			return err
 		}
-		return tx.Delete(&models.LLMProviderTemplate{}, "id = ?", t.ID).Error
+		if err := tx.Delete(&models.LLMProviderTemplate{}, "id = ?", t.ID).Error; err != nil {
+			return err
+		}
+		return deleteManagedRecord(tx, models.ManagedKindLLMProviderTemplate, t.ID)
 	})
+}
+
+// deleteManagedRecord removes the record of the module that managed a deleted core row, in the delete's
+// transaction, so a row created later under the same handle starts unmanaged.
+func deleteManagedRecord(tx *gorm.DB, kind string, id uuid.UUID) error {
+	return tx.Where("kind = ? AND resource_id = ?", kind, id).Delete(&models.ManagedResource{}).Error
 }
 
 // templateObject is the template as its delete hooks see it.

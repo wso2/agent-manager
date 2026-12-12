@@ -676,3 +676,35 @@ func TestDeleteOfARowGoneBeforeTheLock(t *testing.T) {
 		assert.False(t, finalized.Load(), c.table)
 	}
 }
+
+// Deleting a core row deletes its managed record with it, so a later row under the same handle starts unmanaged.
+func TestDeleteRemovesTheManagedRecord(t *testing.T) {
+	ou := newOrg(t)
+	orgID := orgUUID(t, ou)
+	templates := NewLLMProviderTemplateRepo(db.GetDB())
+	providers := NewLLMProviderRepo(db.GetDB(), testSecrets(t))
+	servers := NewMCPServerRepo(db.GetDB(), testSecrets(t))
+	tmpl, err := templates.Create(context.Background(), ou, LLMProviderTemplateInput{Handle: "managed", DisplayName: "M"})
+	require.NoError(t, err)
+	prov, err := providers.Create(context.Background(), ou, providerInput("managed", "sk"))
+	require.NoError(t, err)
+	srv, err := servers.Create(context.Background(), ou, mcpInput("managed", "x"))
+	require.NoError(t, err)
+
+	for kind, id := range map[string]string{
+		models.ManagedKindLLMProviderTemplate: tmpl.UUID,
+		models.ManagedKindLLMProvider:         prov.UUID,
+		models.ManagedKindMCPServer:           srv.UUID,
+	} {
+		require.NoError(t, db.GetDB().Create(&models.ManagedResource{
+			Kind: kind, ResourceID: uuid.MustParse(id), OrgID: orgID, Manager: "ai-gateway", Revision: 1, UpdatedAt: time.Now().UTC(),
+		}).Error)
+	}
+	require.NoError(t, providers.Delete(context.Background(), ou, "managed"))
+	require.NoError(t, servers.Delete(context.Background(), ou, "managed"))
+	require.NoError(t, templates.Delete(context.Background(), ou, "managed"))
+
+	var n int64
+	require.NoError(t, db.GetDB().Model(&models.ManagedResource{}).Where("org_id = ?", orgID).Count(&n).Error)
+	assert.Zero(t, n)
+}
