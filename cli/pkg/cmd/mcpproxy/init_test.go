@@ -50,7 +50,7 @@ func TestRunInit_HonoursDir(t *testing.T) {
 	if err != nil || len(docs) != 1 || docs[0].Kind != apply.KindMcpProxy {
 		t.Fatalf("docs = %v, err = %v", docs, err)
 	}
-	if !strings.Contains(out.String(), "amctl apply -f "+dir+" --dry-run") {
+	if !strings.Contains(out.String(), "amctl apply -f "+cmdutil.ShellArg(dir)+" --dry-run") {
 		t.Errorf("output = %q", out.String())
 	}
 }

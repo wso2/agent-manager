@@ -110,16 +110,18 @@ func RunInit(io *iostreams.IOStreams, scope render.Scope, name, dir string, file
 	for _, n := range names {
 		fmt.Fprintf(io.Out, "  %s\n", filepath.Join(dir, n))
 	}
-	fmt.Fprintf(io.Out, "\nEdit the files, then check the plan with:\n  amctl apply -f %s --dry-run\n", shellArg(dir))
+	fmt.Fprintf(io.Out, "\nEdit the files, then check the plan with:\n  amctl apply -f %s --dry-run\n", ShellArg(dir))
 	return nil
 }
 
 // shellSafe matches an argument a POSIX shell passes through unchanged.
 var shellSafe = regexp.MustCompile(`^[A-Za-z0-9_./:@%+=,-]+$`)
 
-// shellArg returns s as one POSIX shell argument: unchanged when it needs no
+// ShellArg returns s as one POSIX shell argument: unchanged when it needs no
 // quoting, else single-quoted, each embedded quote closed, escaped and reopened.
-func shellArg(s string) string {
+// Init commands print their next step with it, so tests build the expected
+// line with it too, whatever the temporary directory's path holds.
+func ShellArg(s string) string {
 	if shellSafe.MatchString(s) {
 		return s
 	}

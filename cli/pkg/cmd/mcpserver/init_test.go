@@ -23,6 +23,7 @@ import (
 	"testing"
 
 	"github.com/wso2/agent-manager/cli/pkg/apply"
+	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
 	"github.com/wso2/agent-manager/cli/pkg/iostreams"
 )
 
@@ -36,7 +37,7 @@ func TestRunInit_WritesFolder(t *testing.T) {
 	if err != nil || len(docs) != 1 || docs[0].Kind != apply.KindMcpServer {
 		t.Fatalf("docs = %v, err = %v", docs, err)
 	}
-	if !strings.Contains(out.String(), "amctl apply -f "+dir+" --dry-run") {
+	if !strings.Contains(out.String(), "amctl apply -f "+cmdutil.ShellArg(dir)+" --dry-run") {
 		t.Errorf("output = %q", out.String())
 	}
 }

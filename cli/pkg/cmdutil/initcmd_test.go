@@ -17,7 +17,6 @@
 package cmdutil
 
 import (
-	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -53,25 +52,33 @@ func TestInitNameRules(t *testing.T) {
 	}
 }
 
-func TestRunInitQuotesTheDirInTheHintOnlyWhenNeeded(t *testing.T) {
-	for _, c := range []struct{ base, want string }{
-		{"plain-dir", "amctl apply -f %s --dry-run"},
-		{"my folder", "amctl apply -f '%s' --dry-run"},
-		{"it's", `amctl apply -f 'it'\''s' --dry-run`},
+func TestShellArg(t *testing.T) {
+	for in, want := range map[string]string{
+		"plain-dir":     "plain-dir",
+		"/tmp/a/b_c.d":  "/tmp/a/b_c.d",
+		"my folder":     "'my folder'",
+		"it's":          `'it'\''s'`,
+		"/tmp/x y/it's": `'/tmp/x y/it'\''s'`,
+		"$HOME":         "'$HOME'",
 	} {
+		if got := ShellArg(in); got != want {
+			t.Errorf("ShellArg(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// The hint quotes the whole path, so the expectation is built with ShellArg:
+// the temporary directory's parent may itself hold a space or a quote.
+func TestRunInitQuotesTheDirInTheHint(t *testing.T) {
+	for _, base := range []string{"plain-dir", "my folder", "it's"} {
 		ios, _, out, _ := iostreams.Test()
-		dir := filepath.Join(t.TempDir(), c.base)
+		dir := filepath.Join(t.TempDir(), base)
 		if err := RunInit(ios, render.Scope{}, "x", dir, scaffold.McpServer("x")); err != nil {
 			t.Fatal(err)
 		}
-		want := c.want
-		if strings.Contains(want, "%s") {
-			want = fmt.Sprintf(want, dir)
-		} else {
-			want = strings.Replace(want, "'it", "'"+filepath.Dir(dir)+"/it", 1)
-		}
+		want := "amctl apply -f " + ShellArg(dir) + " --dry-run"
 		if !strings.Contains(out.String(), want) {
-			t.Errorf("%s: output %q lacks %q", c.base, out.String(), want)
+			t.Errorf("%s: output %q lacks %q", base, out.String(), want)
 		}
 	}
 }
