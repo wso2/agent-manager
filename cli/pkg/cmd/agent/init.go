@@ -89,6 +89,23 @@ func runInit(_ context.Context, o *InitOptions) error {
 			return render.Error(o.IO, o.Scope, err)
 		}
 	}
+	// The variable names are derived from the handles; the server refuses
+	// one over its limit, so a long handle is refused here, before writing.
+	for _, b := range []struct {
+		flag    string
+		handles []string
+		names   func(string) []string
+	}{{"--llm-provider", o.LlmProviders, scaffold.LlmBindingNames}, {"--mcp-proxy", o.McpProxies, scaffold.McpBindingNames}} {
+		for _, h := range b.handles {
+			for _, n := range b.names(h) {
+				if len(n) > scaffold.MaxEnvNameLength {
+					return render.Error(o.IO, o.Scope, clierr.Newf(clierr.Validation,
+						"%s %q is too long: its binding variable name would be %d characters, over the %d-character limit",
+						b.flag, h, len(n), scaffold.MaxEnvNameLength))
+				}
+			}
+		}
+	}
 	// A handle given twice would write two configs with one name, which
 	// apply refuses as duplicates.
 	for flag, list := range map[string][]string{"--llm-provider": o.LlmProviders, "--mcp-proxy": o.McpProxies} {

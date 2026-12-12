@@ -105,3 +105,30 @@ func TestRunInit_RefusesRepeatedBindings(t *testing.T) {
 		}
 	}
 }
+
+// The service refuses a variable name over 255 characters, so init refuses a
+// handle whose binding names would exceed it, before writing anything.
+func TestRunInit_BindingNameLimit(t *testing.T) {
+	for _, c := range []struct {
+		n  int
+		ok bool
+	}{{246, true}, {247, false}} {
+		io, _, _, _ := iostreams.Test()
+		dir := filepath.Join(t.TempDir(), "bot")
+		err := runInit(context.Background(), &InitOptions{IO: io, Name: "bot", Project: "support", Dir: dir,
+			LlmProviders: []string{strings.Repeat("a", c.n)}})
+		if c.ok {
+			if err != nil {
+				t.Fatalf("%d: %v", c.n, err)
+			}
+			continue
+		}
+		var ce clierr.CLIError
+		if !errors.As(err, &ce) || ce.Code != clierr.Validation || !strings.Contains(ce.Message, "--llm-provider") || !strings.Contains(ce.Message, "255") {
+			t.Fatalf("%d: err = %v", c.n, err)
+		}
+		if _, serr := os.Stat(dir); !os.IsNotExist(serr) {
+			t.Errorf("%d: folder written", c.n)
+		}
+	}
+}

@@ -53,6 +53,24 @@ func q(s string) string {
 // bindingEnv is envName for the variables an agent reads its bindings from:
 // a variable name cannot start with a digit (the server refuses one), so a
 // digit-leading handle gets a leading "_".
+// MaxEnvNameLength is the service's limit on an environment variable name
+// (gwutil.ValidateEnvironmentVariableName).
+const MaxEnvNameLength = 255
+
+// LlmBindingNames are the variable names Agent writes for a model config
+// bound to the LLM provider handle: its URL, then its API key.
+func LlmBindingNames(handle string) []string {
+	u := bindingEnv(handle)
+	return []string{u + "_BASE_URL", u + "_API_KEY"}
+}
+
+// McpBindingNames are the variable names Agent writes for an MCP config
+// bound to the proxy handle: its URL, then its API key.
+func McpBindingNames(handle string) []string {
+	u := bindingEnv(handle)
+	return []string{u + "_MCP_URL", u + "_MCP_API_KEY"}
+}
+
 func bindingEnv(handle string) string {
 	n := envName(handle)
 	if n != "" && n[0] >= '0' && n[0] <= '9' {
@@ -203,33 +221,33 @@ spec:
 	if len(llmProviders) > 0 {
 		b.WriteString("  modelConfigs:                      # the full set: configs not listed here are deleted on apply\n")
 		for _, p := range llmProviders {
-			u := bindingEnv(p)
+			n := LlmBindingNames(p)
 			fmt.Fprintf(&b, `    - metadata:
         name: %[1]s
       spec:
         providerName: %[1]s          # the LLM provider folder, or one already on the server
         environmentVariables:        # names the agent reads its binding from
           - key: url
-            name: %[2]s_BASE_URL
+            name: %[2]s
           - key: apikey
-            name: %[2]s_API_KEY
-`, q(p), u)
+            name: %[3]s
+`, q(p), n[0], n[1])
 		}
 	}
 	if len(mcpProxies) > 0 {
 		b.WriteString("  mcpConfigs:                        # the full set: configs not listed here are deleted on apply\n")
 		for _, p := range mcpProxies {
-			u := bindingEnv(p)
+			n := McpBindingNames(p)
 			fmt.Fprintf(&b, `    - metadata:
         name: %[1]s
       spec:
         proxyName: %[1]s             # the MCP proxy folder, or one already on the server
         environmentVariables:
           - key: url
-            name: %[2]s_MCP_URL
+            name: %[2]s
           - key: apikey
-            name: %[2]s_MCP_API_KEY
-`, q(p), u)
+            name: %[3]s
+`, q(p), n[0], n[1])
 		}
 	}
 	return withCommon("agent.yaml", b.String())
