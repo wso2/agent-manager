@@ -89,9 +89,11 @@ func unwrapPath(err error) error {
 	return err
 }
 
-// writeKeysFile saves keys as a JSON array readable only by the user. An
-// existing file is truncated and narrowed to 0600.
-func writeKeysFile(path string, keys []applypkg.KeyOut) error {
+// writeKeysFile saves keys as a JSON array readable only by the user. It
+// writes a 0600 temporary file in the same folder and renames it over path,
+// so an existing file, which may hold keys from an earlier run, is replaced
+// whole or not at all.
+func writeKeysFile(path string, keys []applypkg.KeyOut) (err error) {
 	out := make([]keyJSON, 0, len(keys))
 	for _, k := range keys {
 		out = append(out, keyJSON{Kind: k.Kind, Owner: k.Owner, Name: k.Name, Value: k.Value})
@@ -100,19 +102,25 @@ func writeKeysFile(path string, keys []applypkg.KeyOut) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	// CreateTemp opens the file 0600.
+	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".tmp-*")
 	if err != nil {
 		return err
 	}
-	if err := f.Chmod(0o600); err != nil {
+	tmp := f.Name()
+	defer func() {
+		if err != nil {
+			_ = os.Remove(tmp)
+		}
+	}()
+	if _, err = f.Write(append(b, '\n')); err != nil {
 		_ = f.Close()
 		return err
 	}
-	if _, err := f.Write(append(b, '\n')); err != nil {
-		_ = f.Close()
+	if err = f.Close(); err != nil {
 		return err
 	}
-	return f.Close()
+	return os.Rename(tmp, path)
 }
 
 func plural(n int, one, many string) string {

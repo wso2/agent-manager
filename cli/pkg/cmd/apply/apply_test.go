@@ -410,6 +410,71 @@ func TestWithholdKeysWriteFails(t *testing.T) {
 	}
 }
 
+// A failed replacement leaves the earlier keys file as it was, and no
+// temporary file behind.
+func TestWriteKeysFileKeepsOldFileOnFailure(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root writes through 0500")
+	}
+	dir := filepath.Join(t.TempDir(), "keys")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "keys.json")
+	if err := os.WriteFile(path, []byte("earlier keys"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	if err := writeKeysFile(path, []applypkg.KeyOut{{Name: "k", Value: "v"}}); err == nil {
+		t.Fatal("expected an error")
+	}
+	if b, _ := os.ReadFile(path); string(b) != "earlier keys" {
+		t.Errorf("keys file = %q", b)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Errorf("entries = %v", entries)
+	}
+}
+
+// A rename that fails (here the destination is a folder) removes the
+// temporary file.
+func TestWriteKeysFileRenameFails(t *testing.T) {
+	dir := t.TempDir()
+	dest := filepath.Join(dir, "keys.json")
+	if err := os.MkdirAll(filepath.Join(dest, "inside"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeKeysFile(dest, []applypkg.KeyOut{{Name: "k", Value: "v"}}); err == nil {
+		t.Fatal("expected an error")
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Errorf("entries = %v", entries)
+	}
+}
+
+// The new file replaces the old one whole, with mode 0600 even when the old
+// one was wider, and no temporary file is left.
+func TestWriteKeysFileReplaces(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "keys.json")
+	if err := os.WriteFile(path, []byte("old contents"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeKeysFile(path, []applypkg.KeyOut{{Name: "k", Value: "v"}}); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("mode = %v, %v", info, err)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Errorf("entries = %v", entries)
+	}
+}
+
 // A run that creates no key leaves an earlier keys file alone.
 func TestApplyKeysFileUntouchedWithoutKeys(t *testing.T) {
 	client, _ := newAPI(t, nothingExists())
