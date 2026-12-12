@@ -186,6 +186,15 @@ jobs:
           test "$(jq -r '.services["observability-query"].secrets[0] | "\(.source) \(.uid):\(.gid) \(.mode)"' <<<"$cfg")" = "observability-query-credential 1000:1000 0400"
           test -z "$(jq -r '.services[].environment // {} | tostring' <<<"$cfg" | grep sample-credential || true)"
           test "$(jq -r '[.services[].ports[]?.host_ip] | unique | join(",")' <<<"$cfg")" = 127.0.0.1
+          # The same services as the main stack's, but for their mounts,
+          # networks, start order, amp-api's addresses and the credential.
+          main="$(cd .. && COMPOSE_PROFILES=observability docker compose config --format json)"
+          same() { jq -S '.services | with_entries(select(.key | test("^(observability-(init|migrate|query)|otel-collector)$")))
+            | map_values(del(.volumes, .networks, .depends_on, .profiles))
+            | .["observability-init"].environment |= del(.MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE,
+                .MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL, .MODULE_OBSERVABILITY_QUERY_KEYS_URL, .MODULE_OBSERVABILITY_STORE_FILE_OWNER)
+            | .["observability-query"] |= del(.read_only, .secrets)'; }
+          diff <(same <<<"$main") <(same <<<"$cfg")
         shell: bash
 
       # The stop targets name every profile, so they stop the optional
