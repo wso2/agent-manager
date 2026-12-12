@@ -27,12 +27,14 @@ const hoisted = vi.hoisted(() => ({
   linkFinding: vi.fn(),
   linkArgs: [] as unknown[],
   pushSnackBar: vi.fn(),
+  shadowAgentsEnabled: true,
 }));
 
 vi.mock("@agent-management-platform/api-client", () => ({
   useAgentBuildOptions: () => ({ data: undefined }),
   useCreateAgent: () => ({ mutate: hoisted.createAgent, isPending: false, error: null }),
   useGetDeploymentPipeline: () => ({ data: undefined, isLoading: false }),
+  useShadowAgentsEnabled: () => hoisted.shadowAgentsEnabled,
   useOnboardShadowFinding: (...args: unknown[]) => {
     hoisted.linkArgs = args;
     return { mutate: hoisted.linkFinding, isPending: false };
@@ -122,6 +124,7 @@ const submit = () => fireEvent.click(screen.getByRole("button", { name: "Create 
 beforeEach(() => {
   vi.clearAllMocks();
   hoisted.linkArgs = [];
+  hoisted.shadowAgentsEnabled = true;
 });
 
 describe("InternalAgentFlow with a found code agent", () => {
@@ -188,6 +191,14 @@ describe("InternalAgentFlow with a found code agent", () => {
     const state = seedState();
     state.agentSourceSeed!.shadowFinding = { orgName: "other", findingId: "f1" };
     renderFlow(state);
+    expect(hoisted.linkArgs.slice(0, 2)).toEqual([undefined, undefined]);
+  });
+
+  it("ignores the seed while Shadow Agent Discovery is off", () => {
+    hoisted.shadowAgentsEnabled = false;
+    renderFlow(seedState());
+    expect(screen.queryByText(/Filled in from a code agent/)).not.toBeInTheDocument();
+    expect(formValues()).toMatchObject({ displayName: "", repositoryUrl: "" });
     expect(hoisted.linkArgs.slice(0, 2)).toEqual([undefined, undefined]);
   });
 

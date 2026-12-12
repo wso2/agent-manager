@@ -21,11 +21,15 @@ import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const { pushSnackBar, logout, track, markSessionExpired } = vi.hoisted(() => ({
+const { pushSnackBar, logout, track, markSessionExpired, runtimeConfig } = vi.hoisted(() => ({
   pushSnackBar: vi.fn(),
   logout: vi.fn(),
   track: vi.fn(),
   markSessionExpired: vi.fn(),
+  runtimeConfig: { current: undefined as { shadowAgentsEnabled?: boolean } | undefined },
+}));
+vi.mock("./runtime-config", () => ({
+  useRuntimeConfig: () => ({ data: runtimeConfig.current }),
 }));
 vi.mock("@agent-management-platform/views", () => ({
   useSnackBar: () => ({ pushSnackBar }),
@@ -67,11 +71,36 @@ import {
   useDeleteShadowFindingSelection,
   useDeleteShadowScan,
   useDeleteUnmanagedAgent,
+  useShadowAgentsEnabled,
   useShadowScans,
   useUploadShadowScanResults,
 } from "./shadowAgents";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+describe("useShadowAgentsEnabled", () => {
+  const read = (config: { shadowAgentsEnabled?: boolean } | undefined) => {
+    runtimeConfig.current = config;
+    let enabled: boolean | undefined;
+    const Probe = () => {
+      enabled = useShadowAgentsEnabled();
+      return null;
+    };
+    const root = createRoot(document.createElement("div"));
+    act(() => root.render(createElement(Probe)));
+    act(() => root.unmount());
+    return enabled;
+  };
+
+  it("is on only when the service says so", () => {
+    expect(read({ shadowAgentsEnabled: true })).toBe(true);
+    expect(read({ shadowAgentsEnabled: false })).toBe(false);
+    // An older service that does not send the field, and a config that has
+    // not loaded or failed, keep the features hidden.
+    expect(read({})).toBe(false);
+    expect(read(undefined)).toBe(false);
+  });
+});
 
 describe("useDeleteShadowConnection", () => {
   it("drops the deleted connection from the cached list before the refetch", async () => {

@@ -623,7 +623,9 @@ paths:
           required: false
           description: >-
             `registry` adds each agent's registry record. Leave it out for
-            the lightweight list.
+            the lightweight list. The registry view is served only when the
+            Agent Registry is turned on (SHADOW_AGENTS_ENABLED); otherwise it
+            gets 404.
           schema:
             type: string
             enum:
@@ -674,7 +676,9 @@ paths:
           description: >-
             `registry` adds the agent's deployment and governance in each
             environment (`registry`), for the org-level agent overview. Leave it out
-            for the agent details alone.
+            for the agent details alone. The registry view is served only when
+            the Agent Registry is turned on (SHADOW_AGENTS_ENABLED); otherwise
+            it gets 404.
           schema:
             type: string
             enum:
@@ -16207,6 +16211,12 @@ components:
         identityControlPlaneEnabled:
           type: boolean
           description: Whether this deployment manages agent identities through the identity control plane. Absent is treated as false.
+        shadowAgentsEnabled:
+          type: boolean
+          description: |
+            Whether this deployment runs Shadow Agent Discovery and the Agent
+            Registry (SHADOW_AGENTS_ENABLED). When false their API is not
+            served and the console hides both. Absent is treated as false.
 
     CreateLLMAPIKeyRequest:
       type: object

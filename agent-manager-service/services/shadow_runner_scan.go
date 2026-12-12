@@ -117,9 +117,14 @@ func NewShadowScanRunner(cfg config.Config, logger *slog.Logger) ShadowScanRunne
 		Image:       cfg.ShadowRunner.Image,
 		unavailable: "",
 	}
+	// While Shadow Agent Discovery itself is off (SHADOW_AGENTS_ENABLED) its
+	// routes are not served, so the runner's state is not logged.
+	logState := cfg.ShadowAgentsEnabled
 	if !runner.Enabled {
 		runner.unavailable = "they are not turned on (AMP_SHADOW_RUNNER_ENABLED)"
-		logger.Info("Source code scans disabled; scan commands and their results are refused")
+		if logState {
+			logger.Info("Source code scans disabled; scan commands and their results are refused")
+		}
 		return runner
 	}
 	missing := []string{}
@@ -145,7 +150,9 @@ func NewShadowScanRunner(cfg config.Config, logger *slog.Logger) ShadowScanRunne
 	reasons = append(reasons, cfg.ShadowRunnerClientConflicts()...)
 	if len(reasons) > 0 {
 		runner.unavailable = strings.Join(reasons, "; ")
-		logger.Info("Source code scan commands are off", "reason", runner.unavailable)
+		if logState {
+			logger.Info("Source code scan commands are off", "reason", runner.unavailable)
+		}
 		return runner
 	}
 	runner.Issuer = &shadowScanTokenIssuer{

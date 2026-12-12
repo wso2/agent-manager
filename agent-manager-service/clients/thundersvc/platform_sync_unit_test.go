@@ -296,7 +296,7 @@ func rolePerms(role map[string]any) []string {
 
 func TestPlatformSync_NothingPresent_AddsEverything(t *testing.T) {
 	f := newFakeSyncThunder()
-	added, err := runSync(t, f, PlatformSyncOptions{ScanClientSecret: "scan-secret"})
+	added, err := runSync(t, f, PlatformSyncOptions{ShadowAgentsEnabled: true, ScanClientSecret: "scan-secret"})
 	require.NoError(t, err)
 	assert.NotEmpty(t, added)
 
@@ -347,7 +347,7 @@ func TestPlatformSync_NothingPresent_AddsEverything(t *testing.T) {
 func TestPlatformSync_EverythingPresent_NoWrites(t *testing.T) {
 	f := newFakeSyncThunder()
 	f.complete()
-	added, err := runSync(t, f, PlatformSyncOptions{ScanClientSecret: "scan-secret"})
+	added, err := runSync(t, f, PlatformSyncOptions{ShadowAgentsEnabled: true, ScanClientSecret: "scan-secret"})
 	require.NoError(t, err)
 	assert.Empty(t, added)
 	assert.Empty(t, f.writes)
@@ -355,10 +355,10 @@ func TestPlatformSync_EverythingPresent_NoWrites(t *testing.T) {
 
 func TestPlatformSync_SecondRun_NoWrites(t *testing.T) {
 	f := newFakeSyncThunder()
-	_, err := runSync(t, f, PlatformSyncOptions{ScanClientSecret: "scan-secret"})
+	_, err := runSync(t, f, PlatformSyncOptions{ShadowAgentsEnabled: true, ScanClientSecret: "scan-secret"})
 	require.NoError(t, err)
 	f.writes = nil
-	added, err := runSync(t, f, PlatformSyncOptions{ScanClientSecret: "scan-secret"})
+	added, err := runSync(t, f, PlatformSyncOptions{ShadowAgentsEnabled: true, ScanClientSecret: "scan-secret"})
 	require.NoError(t, err)
 	assert.Empty(t, added)
 	assert.Empty(t, f.writes)
@@ -374,7 +374,7 @@ func TestPlatformSync_PartlyPresent_AddsOnlyMissing(t *testing.T) {
 	perms["permissions"] = append(perms["permissions"].([]any), "amp:shadow-agent:read")
 	f.addApp("amp-shadow-scan-client", DefaultShadowScanClientID, []string{syncScanClientScope}) // role missing
 
-	_, err := runSync(t, f, PlatformSyncOptions{ScanClientSecret: "scan-secret"})
+	_, err := runSync(t, f, PlatformSyncOptions{ShadowAgentsEnabled: true, ScanClientSecret: "scan-secret"})
 	require.NoError(t, err)
 
 	want := []string{
@@ -427,7 +427,7 @@ func TestPlatformSync_EventsMissing_AddsOnlyEvents(t *testing.T) {
 	}
 	f.addApp("amp-shadow-scan-client", DefaultShadowScanClientID, []string{syncScanClientScope})
 
-	added, err := runSync(t, f, PlatformSyncOptions{ScanClientSecret: "scan-secret"})
+	added, err := runSync(t, f, PlatformSyncOptions{ShadowAgentsEnabled: true, ScanClientSecret: "scan-secret"})
 	require.NoError(t, err)
 
 	events := []string{"amp:events:read", "amp:events:manage"}
@@ -446,7 +446,7 @@ func TestPlatformSync_EventsMissing_AddsOnlyEvents(t *testing.T) {
 
 func TestPlatformSync_ScanSecretMissing_SkipsScanClient(t *testing.T) {
 	f := newFakeSyncThunder()
-	added, err := runSync(t, f, PlatformSyncOptions{})
+	added, err := runSync(t, f, PlatformSyncOptions{ShadowAgentsEnabled: true})
 	require.NoError(t, err)
 	assert.NotEmpty(t, added)
 	for _, w := range f.writes {
@@ -465,7 +465,7 @@ func TestPlatformSync_ScanSecretMissing_ExistingClientGetsItsRole(t *testing.T) 
 	delete(f.roles, f.roleOrder[len(f.roleOrder)-1]) // the scan client's role
 	f.roleOrder = f.roleOrder[:len(f.roleOrder)-1]
 
-	added, err := runSync(t, f, PlatformSyncOptions{})
+	added, err := runSync(t, f, PlatformSyncOptions{ShadowAgentsEnabled: true})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"POST /roles"}, f.writes, "the role needs no secret; the client is not changed")
 	assert.Len(t, added, 1)
@@ -478,7 +478,7 @@ func TestPlatformSync_APIError_ReturnsError(t *testing.T) {
 		t.Run(failOn, func(t *testing.T) {
 			f := newFakeSyncThunder()
 			f.failOn = failOn
-			_, err := runSync(t, f, PlatformSyncOptions{ScanClientSecret: "scan-secret"})
+			_, err := runSync(t, f, PlatformSyncOptions{ShadowAgentsEnabled: true, ScanClientSecret: "scan-secret"})
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), "500")
 		})
@@ -559,7 +559,7 @@ func TestPlatformSync_AdminAPIRefused_NotRetryable(t *testing.T) {
 func TestPlatformSync_APIServerError_Retryable(t *testing.T) {
 	f := newFakeSyncThunder()
 	f.failOn = "PUT /roles/"
-	_, err := runSync(t, f, PlatformSyncOptions{})
+	_, err := runSync(t, f, PlatformSyncOptions{ShadowAgentsEnabled: true})
 	require.Error(t, err)
 	assert.NotErrorIs(t, err, ErrThunderSyncNotRetryable)
 }
@@ -584,7 +584,7 @@ func TestPlatformSync_ResourceServerMissing_ChangesNothing(t *testing.T) {
 func TestPlatformSync_AMPResourceMissing_ChangesNothing(t *testing.T) {
 	f := newFakeSyncThunder()
 	f.resources = nil
-	added, err := runSync(t, f, PlatformSyncOptions{ScanClientSecret: "scan-secret"})
+	added, err := runSync(t, f, PlatformSyncOptions{ShadowAgentsEnabled: true, ScanClientSecret: "scan-secret"})
 	require.NoError(t, err)
 	assert.Empty(t, added)
 	assert.Empty(t, f.writes)
@@ -600,7 +600,7 @@ func TestPlatformSync_AppUpdate_KeepsEveryOtherField(t *testing.T) {
 		require.NoError(t, json.Unmarshal(raw, &copyOf))
 		before[a.ID] = copyOf
 	}
-	_, err := runSync(t, f, PlatformSyncOptions{})
+	_, err := runSync(t, f, PlatformSyncOptions{ShadowAgentsEnabled: true})
 	require.NoError(t, err)
 
 	for _, a := range syncApps {
@@ -615,4 +615,46 @@ func TestPlatformSync_AppUpdate_KeepsEveryOtherField(t *testing.T) {
 		oauthConfigOf(want)["scopes"] = got["scopes"]
 		assert.Equal(t, want, put, a.ID)
 	}
+}
+
+// While SHADOW_AGENTS_ENABLED is off, the sync adds the Events resource and its
+// scopes as usual, and nothing of Shadow Agent Discovery or the Agent Registry:
+// no resource, no scope on the Admin role or an application, no scan client
+// and no scan client role, even with the scan client's secret.
+func TestPlatformSync_ShadowAgentsOff_AddsOnlyTheRest(t *testing.T) {
+	f := newFakeSyncThunder()
+	added, err := runSync(t, f, PlatformSyncOptions{ScanClientSecret: "scan-secret"})
+	require.NoError(t, err)
+	assert.NotEmpty(t, added)
+
+	events := []string{"amp:events:read", "amp:events:manage"}
+	assert.ElementsMatch(t, []string{"project", "events"}, f.handles("res-amp"))
+	assert.Equal(t, []string{"read", "manage"}, f.actionHandles("events"))
+	assert.Equal(t, append([]string{"amp:project:read"}, events...), rolePerms(f.roles["amp-role-admin"]))
+	for _, a := range syncApps {
+		assert.Equal(t, append([]string{"openid", "amp:project:read"}, events...), appScopes(f.apps[a.ID]), a.ID)
+	}
+	for _, w := range f.writes {
+		assert.NotEqual(t, "POST /applications", w)
+		assert.NotEqual(t, "POST /roles", w)
+	}
+	assert.Len(t, f.roleOrder, 1)
+	assert.Len(t, f.appOrder, len(syncApps))
+	for _, a := range added {
+		assert.NotContains(t, a, "shadow")
+		assert.NotContains(t, a, "agent-registry")
+	}
+}
+
+// Turning the switch off later removes nothing: what an earlier run added stays,
+// and a run that finds the rest present makes no write call.
+func TestPlatformSync_ShadowAgentsOff_KeepsWhatExists(t *testing.T) {
+	f := newFakeSyncThunder()
+	f.complete()
+	added, err := runSync(t, f, PlatformSyncOptions{ScanClientSecret: "scan-secret"})
+	require.NoError(t, err)
+	assert.Empty(t, added)
+	assert.Empty(t, f.writes)
+	assert.Equal(t, []string{"read", "manage", "publish"}, f.actionHandles("shadow-agent"))
+	assert.Equal(t, append([]string{"amp:project:read"}, syncScopes...), rolePerms(f.roles["amp-role-admin"]))
 }

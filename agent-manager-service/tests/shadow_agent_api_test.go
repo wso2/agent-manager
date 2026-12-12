@@ -143,6 +143,17 @@ func runShadowScans(t *testing.T, ctx context.Context, logs *bytes.Buffer) {
 	services.NewShadowAgentScanner(repo, wiring.ProvideShadowConnectors(*config.GetConfig(), logger), key, logger).RunOnce(ctx)
 }
 
+// enableShadowAgents turns Shadow Agent Discovery and the Agent Registry on
+// (SHADOW_AGENTS_ENABLED) for one test; they are off by default, and their
+// routes are registered only while on, so call it before building the app.
+func enableShadowAgents(t *testing.T) {
+	t.Helper()
+	cfg := config.GetConfig()
+	prev := cfg.ShadowAgentsEnabled
+	cfg.ShadowAgentsEnabled = true
+	t.Cleanup(func() { cfg.ShadowAgentsEnabled = prev })
+}
+
 // allowPrivateShadowEndpoints lets connections reach the fake platforms, which
 // listen on loopback; by default they reach only public addresses.
 func allowPrivateShadowEndpoints(t *testing.T) {
@@ -169,6 +180,7 @@ func byExternalID(list spec.ShadowFindingListResponse) map[string]spec.ShadowFin
 }
 
 func TestShadowAgentDiscoveryAPI_Catalog(t *testing.T) {
+	enableShadowAgents(t)
 	ouID := "ou-" + uuid.NewString()
 	app := apitestutils.MakeAppClientWithDeps(t, wiring.TestClients{OpenChoreoClient: apitestutils.CreateMockOpenChoreoClient()},
 		jwtassertion.NewMockMiddlewareWithOUID(t, ouID))
@@ -237,6 +249,7 @@ func TestShadowAgentDiscoveryAPI_Catalog(t *testing.T) {
 // agent, agents no longer listed, deleting, clearing scans, retention and
 // isolation.
 func TestShadowAgentDiscoveryAPI(t *testing.T) {
+	enableShadowAgents(t)
 	allowPrivateShadowEndpoints(t)
 	ctx := context.Background()
 	org := "shadow-org-" + uuid.NewString()[:6]

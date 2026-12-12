@@ -72,6 +72,18 @@ import type {
 import { useAuthHooks } from "@agent-management-platform/auth";
 import { isNotFoundError } from "../utils";
 import { useApiMutation, useApiQuery } from "./react-query-notifications";
+import { useRuntimeConfig } from "./runtime-config";
+
+/**
+ * Whether the deployment runs Shadow Agent Discovery and the Agent Registry.
+ * The service decides, through GET /api/v1/config (SHADOW_AGENTS_ENABLED);
+ * the console has no flag of its own. Absent, or while the config has not
+ * loaded, is false.
+ */
+export function useShadowAgentsEnabled(): boolean {
+  const { data } = useRuntimeConfig();
+  return data?.shadowAgentsEnabled === true;
+}
 
 /** How often an active scan is polled. */
 export const SHADOW_SCAN_POLL_MS = 3000;

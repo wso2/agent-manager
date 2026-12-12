@@ -204,12 +204,15 @@ Response (200): `{"scanId": "…", "status": "partial", "findingsCount": 1}`, th
 
 ## Configuration
 
+Shadow Agent Discovery and the Agent Registry are off until `SHADOW_AGENTS_ENABLED` (Helm `agentManagerService.config.shadowAgents.enabled`) is `true`. While off, their API answers 404 (including `view=registry` on the agent list and agent), no shadow scan runs, the shadow tables are never read (deleting an agent still clears its discovered-agent link, so nothing stale shows when it is turned back on), the Thunder sync adds none of their resources, scopes or scan client (and removes nothing), and the console hides both. Every other setting below takes effect only while it is on.
+
 Source code scans need the settings below (the last row is for AI platform connections). While `AMP_SHADOW_RUNNER_ENABLED` is off, or without `SERVER_PUBLIC_URL`, the scan client or an image, `runner-scans` answers 503 with the reason, and the rest of Shadow Agent Discovery works. The service still starts.
 
 The scan token is printed in the customer's terminal and is valid for an hour, so it comes from a client of its own: the scan client holds `amp:shadow-agent:publish` and nothing else, and no other service trusts it. This service's own client (`IDP_CLIENT_ID`) is never used, because other services trust it by client ID. There is no fallback: while the scan client is unset, is `IDP_CLIENT_ID`, or is the token's audience and `KEY_MANAGER_AUDIENCE` does not admit it, scan commands stay off.
 
 | Setting | Helm value (`agentManagerService.config.`) | Use |
 |---|---|---|
+| `SHADOW_AGENTS_ENABLED` | `shadowAgents.enabled` (default `false`) | Turns on Shadow Agent Discovery and the Agent Registry together |
 | `SERVER_PUBLIC_URL` | `serverPublicURL` | Required. The Agent Manager address in the command (`AMP_URL`) |
 | `IDP_TOKEN_URL` | `oidc.tokenUrl` | Required. The token endpoint the scan token is obtained from |
 | `AMP_SHADOW_RUNNER_CLIENT_ID` | `shadowRunner.clientId` (chart default `amp-shadow-scan-client`) | Required. The scan client the scan token is issued to. The identity provider must grant it `amp:shadow-agent:publish` and nothing else (the bundled Thunder chart creates `amp-shadow-scan-client` with a role of its own). It must not be `IDP_CLIENT_ID`. Without a resource, `KEY_MANAGER_AUDIENCE` must admit it; the chart's default `keyManager.audience` does |
@@ -227,7 +230,7 @@ For Shadow Agent Discovery and the Agent Registry, `helm upgrade` applies everyt
 
 - The database migration (060) runs with the chart's migration job.
 - The new Helm values (`shadowRunner`, including `shadowRunner.orgTokenEndpointEnabled`) have defaults.
-- The Thunder sync job (`amp-thunder-sync`) runs after every install and upgrade of the `wso2-agent-manager` chart. Thunder's own setup runs only on a fresh install, so the job adds what an upgraded install lacks: the new scopes on **Agent Manager API** (`amp-resource-server`), their permissions on the **Agent Manager Admin** role, the scopes on the Agent Manager applications, and the scan client `amp-shadow-scan-client` with its role. It adds only what is missing and changes nothing else. On a Thunder the Agent Manager bootstrap did not set up (no `urn:wso2:amp` resource server), it changes nothing and logs a warning, and the upgrade goes on. A refused sign-in, such as a wrong client secret, fails the job at once. `thunderSync.enabled=false` turns it off.
+- The Thunder sync job (`amp-thunder-sync`) runs after every install and upgrade of the `wso2-agent-manager` chart. Thunder's own setup runs only on a fresh install, so the job adds what an upgraded install lacks: the new scopes on **Agent Manager API** (`amp-resource-server`), their permissions on the **Agent Manager Admin** role, the scopes on the Agent Manager applications, and the scan client `amp-shadow-scan-client` with its role. The Shadow Agent Discovery and Agent Registry scopes and the scan client are added only while `SHADOW_AGENTS_ENABLED` (`shadowAgents.enabled`) is `true`; otherwise the job adds the rest, such as Events, and removes nothing. It adds only what is missing and changes nothing else. On a Thunder the Agent Manager bootstrap did not set up (no `urn:wso2:amp` resource server), it changes nothing and logs a warning, and the upgrade goes on. A refused sign-in, such as a wrong client secret, fails the job at once. `thunderSync.enabled=false` turns it off.
 
 **The manual step: sign out of the console and sign in again**, so the new token carries the new scopes. Until then, Admins do not see Shadow Agent Discovery or the Agent Registry.
 
