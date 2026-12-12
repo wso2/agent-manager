@@ -80,6 +80,11 @@ func NewLLMProviderTemplateRepo(db *gorm.DB) LLMProviderTemplateRepository {
 	return &llmProviderTemplateRepo{db: db}
 }
 
+// LLMProviderTemplateResponse is the stored template as the API reports it.
+func LLMProviderTemplateResponse(t *models.LLMProviderTemplate) (*models.LLMProviderTemplateResponse, error) {
+	return templateResponse(t)
+}
+
 func templateResponse(t *models.LLMProviderTemplate) (*models.LLMProviderTemplateResponse, error) {
 	out := &models.LLMProviderTemplateResponse{
 		UUID: t.ID.String(), Handle: t.Handle, DisplayName: t.DisplayName,

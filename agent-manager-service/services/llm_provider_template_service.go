@@ -132,10 +132,11 @@ func (s *llmProviderTemplateService) LockTx(ctx context.Context, tx *gorm.DB, or
 	if t, ok := models.BuiltInLLMProviderTemplate(handle); ok {
 		return &t, nil
 	}
-	if _, err := s.repo.LockTx(ctx, tx, orgID, handle); err != nil {
+	locked, err := s.repo.LockTx(ctx, tx, orgID, handle)
+	if err != nil {
 		return nil, fmt.Errorf("locking LLM provider template %q: %w", handle, err)
 	}
-	return s.GetTx(ctx, tx, orgID, handle)
+	return repositories.LLMProviderTemplateResponse(locked)
 }
 
 func (s *llmProviderTemplateService) CreateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in repositories.LLMProviderTemplateInput) (*models.LLMProviderTemplateResponse, error) {

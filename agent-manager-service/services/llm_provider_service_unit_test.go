@@ -18,6 +18,7 @@ package services
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -246,14 +247,11 @@ func TestLLMProviderTxFunctionsReadTheTemplateThroughTheTransaction(t *testing.T
 		GetFunc: func(context.Context, string, string) (*models.LLMProviderTemplateResponse, error) {
 			return nil, utils.ErrLLMProviderTemplateNotFound
 		},
-		LockTxFunc: func(_ context.Context, _ *gorm.DB, _ uuid.UUID, handle string) (*models.LLMProviderTemplate, error) {
-			return &models.LLMProviderTemplate{Handle: handle}, nil
-		},
-		GetTxFunc: func(_ context.Context, tx *gorm.DB, _ uuid.UUID, handle string) (*models.LLMProviderTemplateResponse, error) {
+		LockTxFunc: func(_ context.Context, tx *gorm.DB, _ uuid.UUID, handle string) (*models.LLMProviderTemplate, error) {
 			if tx != sameTx {
 				return nil, utils.ErrLLMProviderTemplateNotFound
 			}
-			return &models.LLMProviderTemplateResponse{Handle: handle, Metadata: &models.LLMProviderTemplateMetadata{EndpointURL: "https://new.example.com"}}, nil
+			return &models.LLMProviderTemplate{Handle: handle, Metadata: json.RawMessage(`{"endpointUrl":"https://new.example.com"}`)}, nil
 		},
 	})
 	var created, updated repositories.LLMProviderInput
@@ -289,10 +287,7 @@ func TestLLMProviderTxFunctionsReadTheTemplateThroughTheTransaction(t *testing.T
 func TestLLMProviderTxFunctionsLockTheirTemplate(t *testing.T) {
 	tmplRepo := &repomocks.LLMProviderTemplateRepositoryMock{
 		LockTxFunc: func(_ context.Context, _ *gorm.DB, _ uuid.UUID, handle string) (*models.LLMProviderTemplate, error) {
-			return &models.LLMProviderTemplate{Handle: handle}, nil
-		},
-		GetTxFunc: func(_ context.Context, _ *gorm.DB, _ uuid.UUID, handle string) (*models.LLMProviderTemplateResponse, error) {
-			return &models.LLMProviderTemplateResponse{Handle: handle, Metadata: &models.LLMProviderTemplateMetadata{EndpointURL: "https://own.example.com"}}, nil
+			return &models.LLMProviderTemplate{Handle: handle, Metadata: json.RawMessage(`{"endpointUrl":"https://own.example.com"}`)}, nil
 		},
 	}
 	repo := &repomocks.LLMProviderRepositoryMock{
@@ -313,6 +308,8 @@ func TestLLMProviderTxFunctionsLockTheirTemplate(t *testing.T) {
 	require.Len(t, tmplRepo.LockTxCalls(), 2)
 	assert.Same(t, tx, tmplRepo.LockTxCalls()[0].Tx)
 	assert.Equal(t, org, tmplRepo.LockTxCalls()[0].OrgID)
+
+	assert.Empty(t, tmplRepo.GetTxCalls(), "the locked row is used, not read again")
 
 	_, err = svc.CreateTx(context.Background(), tx, org, repositories.LLMProviderInput{Handle: "q", Template: "openai"})
 	require.NoError(t, err)
