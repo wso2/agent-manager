@@ -137,5 +137,5 @@ func runDelete(ctx context.Context, opts *DeleteOptions, defaultProject string) 
 		return render.Error(opts.IO, opts.Scope, err)
 	}
 	rep := applypkg.Delete(ctx, docs, kinds.Registry(client), applypkg.Options{})
-	return renderReport(opts.IO, opts.Scope, rep)
+	return renderReport(opts.IO, opts.Scope, rep, "")
 }

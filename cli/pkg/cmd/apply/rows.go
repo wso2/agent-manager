@@ -17,8 +17,10 @@
 package apply
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 
 	applypkg "github.com/wso2/agent-manager/cli/pkg/apply"
 	"github.com/wso2/agent-manager/cli/pkg/clierr"
@@ -41,7 +43,83 @@ type keyJSON struct {
 	Kind  string `json:"kind"`
 	Owner string `json:"owner,omitempty"`
 	Name  string `json:"name"`
-	Value string `json:"value"`
+	Value string `json:"value,omitempty"`
+	// Withheld marks a key created but not printed: it went to --keys-file,
+	// or stdout is not a terminal (a CI log).
+	Withheld bool `json:"withheld,omitempty"`
+}
+
+// checkKeysFile refuses a --keys-file that cannot be written as a file
+// before anything is applied, since a key the server returns is shown once.
+func checkKeysFile(path string) error {
+	if path == "" {
+		return nil
+	}
+	if info, err := os.Stat(path); err == nil && info.IsDir() {
+		return clierr.Newf(clierr.Validation, "--keys-file %s is a directory", path)
+	}
+	return nil
+}
+
+// writeKeysFile saves keys as a JSON array readable only by the user. An
+// existing file is truncated and narrowed to 0600.
+func writeKeysFile(path string, keys []applypkg.KeyOut) error {
+	out := make([]keyJSON, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, keyJSON{Kind: k.Kind, Owner: k.Owner, Name: k.Name, Value: k.Value})
+	}
+	b, err := json.MarshalIndent(out, "", "  ")
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	if err := f.Chmod(0o600); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if _, err := f.Write(append(b, '\n')); err != nil {
+		_ = f.Close()
+		return err
+	}
+	return f.Close()
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return fmt.Sprintf("%d %s", n, one)
+	}
+	return fmt.Sprintf("%d %s", n, many)
+}
+
+// withholdKeys reports where the new keys went instead of stdout: to
+// keysFile when given, or nowhere when stdout is not a terminal, since a CI
+// log is not a place for a credential. It returns true when the keys must
+// not be printed.
+func withholdKeys(ios *iostreams.IOStreams, keys []applypkg.KeyOut, keysFile string) (bool, error) {
+	if len(keys) == 0 {
+		return false, nil
+	}
+	if keysFile != "" {
+		if err := writeKeysFile(keysFile, keys); err != nil {
+			return true, clierr.Newf(clierr.Internal, "%s created but not saved: %v", plural(len(keys), "API key was", "API keys were"), err)
+		}
+		fmt.Fprintf(ios.ErrOut, "%s written to %s\n", plural(len(keys), "API key", "API keys"), keysFile)
+		return true, nil
+	}
+	if ios.IsStdoutTTY() {
+		return false, nil
+	}
+	it := "them"
+	if len(keys) == 1 {
+		it = "it"
+	}
+	fmt.Fprintf(ios.ErrOut, "%s created but not shown because output is not a terminal; use --keys-file to save %s, "+
+		"or issue a new key from the agent's config (POST /agents/<agent>/model-configs/<id>/api-keys, or mcp-configs)\n",
+		plural(len(keys), "API key was", "API keys were"), it)
+	return true, nil
 }
 
 type reportJSON struct {
@@ -120,9 +198,19 @@ func firstFailure(rep applypkg.Report) error {
 // renderReport prints the rows (and, once, any keys the server returned) and
 // then turns a failed row into the command's error. In JSON mode the rows
 // envelope is the only document on stdout, so the failure is marked rendered
-// instead of writing a second envelope.
-func renderReport(ios *iostreams.IOStreams, scope render.Scope, rep applypkg.Report) error {
+// instead of writing a second envelope. Keys go to keysFile when given, and
+// are withheld when stdout is not a terminal.
+func renderReport(ios *iostreams.IOStreams, scope render.Scope, rep applypkg.Report, keysFile string) error {
 	failure := firstFailure(rep)
+	withheld, keysErr := withholdKeys(ios, rep.Keys, keysFile)
+	switch {
+	case keysErr != nil && failure == nil:
+		failure = keysErr
+	case keysErr != nil:
+		// The row failure is the command's error; the lost keys must
+		// still be reported.
+		fmt.Fprintln(ios.ErrOut, keysErr.Error())
+	}
 	if ios.JSON {
 		out := reportJSON{Rows: []rowJSON{}, Keys: []keyJSON{}, Failed: failure != nil}
 		for _, r := range rep.Rows {
@@ -133,7 +221,11 @@ func renderReport(ios *iostreams.IOStreams, scope render.Scope, rep applypkg.Rep
 			out.Rows = append(out.Rows, j)
 		}
 		for _, k := range rep.Keys {
-			out.Keys = append(out.Keys, keyJSON{Kind: k.Kind, Owner: k.Owner, Name: k.Name, Value: k.Value})
+			j := keyJSON{Kind: k.Kind, Owner: k.Owner, Name: k.Name, Value: k.Value}
+			if withheld {
+				j.Value, j.Withheld = "", true
+			}
+			out.Keys = append(out.Keys, j)
 		}
 		if err := render.JSONSuccess(ios, scope, out); err != nil {
 			return err
@@ -153,7 +245,7 @@ func renderReport(ios *iostreams.IOStreams, scope render.Scope, rep applypkg.Rep
 	if err := tp.Render(); err != nil {
 		return render.Error(ios, scope, err)
 	}
-	if len(rep.Keys) > 0 {
+	if len(rep.Keys) > 0 && !withheld {
 		// The heading goes to stderr so piped stdout stays a clean table.
 		fmt.Fprintln(ios.ErrOut, "API keys are shown only once. Store them now.")
 		kp := tableprinter.New(ios, "KIND", "OWNER", "NAME", "KEY")

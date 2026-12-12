@@ -220,6 +220,7 @@ func TestApplyJSON(t *testing.T) {
 	client, _ := newAPI(t, createRoutes())
 	opts, ios, out, _ := testOpts(t, client, fixture)
 	ios.JSON = true
+	ios.SetTerminal(false, true, false)
 	if err := runApply(context.Background(), opts, "triage"); err != nil {
 		t.Fatalf("runApply: %v", err)
 	}
@@ -252,7 +253,8 @@ func TestApplyJSON(t *testing.T) {
 
 func TestApplyTextKeysBlock(t *testing.T) {
 	client, _ := newAPI(t, createRoutes())
-	opts, _, out, errOut := testOpts(t, client, fixture)
+	opts, ios, out, errOut := testOpts(t, client, fixture)
+	ios.SetTerminal(false, true, false)
 	if err := runApply(context.Background(), opts, "triage"); err != nil {
 		t.Fatalf("runApply: %v", err)
 	}
@@ -262,6 +264,128 @@ func TestApplyTextKeysBlock(t *testing.T) {
 	rows := strings.Split(out(), "\n")[0]
 	if strings.Contains(rows, "s3cret-key") {
 		t.Error("key leaked into a row")
+	}
+}
+
+// In CI stdout is a log: a new key must not be printed there unless asked.
+func TestApplyWithholdsKeysWithoutTerminal(t *testing.T) {
+	client, _ := newAPI(t, createRoutes())
+	opts, _, out, errOut := testOpts(t, client, fixture)
+	if err := runApply(context.Background(), opts, "triage"); err != nil {
+		t.Fatalf("runApply: %v", err)
+	}
+	if strings.Contains(out()+errOut(), "s3cret-key") {
+		t.Fatalf("key printed: out=%q err=%q", out(), errOut())
+	}
+	want := "1 API key was created but not shown because output is not a terminal; use --keys-file to save it"
+	if !strings.Contains(errOut(), want) {
+		t.Errorf("err = %q, want %q", errOut(), want)
+	}
+}
+
+func TestApplyJSONWithholdsKeysWithoutTerminal(t *testing.T) {
+	client, _ := newAPI(t, createRoutes())
+	opts, ios, out, errOut := testOpts(t, client, fixture)
+	ios.JSON = true
+	if err := runApply(context.Background(), opts, "triage"); err != nil {
+		t.Fatalf("runApply: %v", err)
+	}
+	if strings.Contains(out()+errOut(), "s3cret-key") {
+		t.Fatalf("key printed: out=%q err=%q", out(), errOut())
+	}
+	var env struct {
+		Data struct {
+			Keys []map[string]any `json:"keys"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(out()), &env); err != nil {
+		t.Fatal(err)
+	}
+	if len(env.Data.Keys) != 1 || env.Data.Keys[0]["withheld"] != true || env.Data.Keys[0]["name"] != "primary-llm" {
+		t.Fatalf("keys = %+v", env.Data.Keys)
+	}
+	if _, ok := env.Data.Keys[0]["value"]; ok {
+		t.Error("withheld key has a value field")
+	}
+	if !strings.Contains(errOut(), "--keys-file") {
+		t.Errorf("no warning: %q", errOut())
+	}
+}
+
+func TestApplyKeysFile(t *testing.T) {
+	for _, jsonMode := range []bool{false, true} {
+		client, _ := newAPI(t, createRoutes())
+		opts, ios, out, errOut := testOpts(t, client, fixture)
+		ios.JSON = jsonMode
+		ios.SetTerminal(false, true, false) // a file is used even on a terminal
+		path := filepath.Join(t.TempDir(), "keys.json")
+		if err := os.WriteFile(path, []byte("old contents that are longer than the new ones will be, surely, by a lot of bytes"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		opts.KeysFile = path
+		if err := runApply(context.Background(), opts, "triage"); err != nil {
+			t.Fatalf("runApply: %v", err)
+		}
+		if strings.Contains(out()+errOut(), "s3cret-key") {
+			t.Fatalf("key printed: out=%q err=%q", out(), errOut())
+		}
+		if !strings.Contains(errOut(), "1 API key written to "+path) {
+			t.Errorf("err = %q", errOut())
+		}
+		info, err := os.Stat(path)
+		if err != nil || info.Mode().Perm() != 0o600 {
+			t.Fatalf("mode = %v, %v", info, err)
+		}
+		b, _ := os.ReadFile(path)
+		var keys []map[string]string
+		if err := json.Unmarshal(b, &keys); err != nil {
+			t.Fatalf("keys file %q: %v", b, err)
+		}
+		if len(keys) != 1 || keys[0]["value"] != "s3cret-key" || keys[0]["name"] != "primary-llm" || keys[0]["owner"] != "triage-bot" || keys[0]["kind"] == "" {
+			t.Fatalf("keys = %+v", keys)
+		}
+	}
+}
+
+func TestApplyKeysFileIsDirectory(t *testing.T) {
+	client, api := newAPI(t, createRoutes())
+	opts, _, _, _ := testOpts(t, client, fixture)
+	opts.KeysFile = t.TempDir()
+	err := runApply(context.Background(), opts, "triage")
+	var ce clierr.CLIError
+	if !errors.As(err, &ce) || ce.Code != clierr.Validation || api.total() != 0 {
+		t.Fatalf("err = %v, requests = %d", err, api.total())
+	}
+}
+
+func TestApplyKeysFileWriteFails(t *testing.T) {
+	client, _ := newAPI(t, createRoutes())
+	opts, _, out, errOut := testOpts(t, client, fixture)
+	opts.KeysFile = filepath.Join(t.TempDir(), "missing-dir", "keys.json")
+	err := runApply(context.Background(), opts, "triage")
+	if err == nil || !strings.Contains(errOut(), "created but not saved") {
+		t.Fatalf("err = %v, stderr = %q", err, errOut())
+	}
+	if strings.Contains(out()+errOut(), "s3cret-key") {
+		t.Fatal("key printed")
+	}
+}
+
+// A run that creates no key leaves an earlier keys file alone.
+func TestApplyKeysFileUntouchedWithoutKeys(t *testing.T) {
+	client, _ := newAPI(t, nothingExists())
+	opts, _, _, errOut := testOpts(t, client, fixture)
+	opts.DryRun = true
+	path := filepath.Join(t.TempDir(), "keys.json")
+	if err := os.WriteFile(path, []byte("kept"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	opts.KeysFile = path
+	if err := runApply(context.Background(), opts, "triage"); err != nil {
+		t.Fatalf("runApply: %v", err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != "kept" || strings.Contains(errOut(), "written") {
+		t.Errorf("file = %q, err = %q", b, errOut())
 	}
 }
 
@@ -437,7 +561,7 @@ func TestRegistryHandlesEveryExpandedKind(t *testing.T) {
 func TestNewApplyCmdFlags(t *testing.T) {
 	f := testFactory(t)
 	cmd := NewApplyCmd(f)
-	for _, f := range []string{"file", "project", "dry-run", "wait", "wait-timeout", "continue-on-error", "resend", "env-file"} {
+	for _, f := range []string{"file", "project", "dry-run", "wait", "wait-timeout", "continue-on-error", "resend", "env-file", "keys-file"} {
 		if cmd.Flags().Lookup(f) == nil {
 			t.Errorf("missing --%s", f)
 		}

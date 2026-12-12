@@ -50,6 +50,7 @@ type ApplyOptions struct {
 
 	Files                                 []string
 	EnvFiles                              []string
+	KeysFile                              string
 	DryRun, Wait, ContinueOnError, Resend bool
 	WaitTimeout                           time.Duration
 }
@@ -69,7 +70,10 @@ func NewApplyCmd(f *cmdutil.Factory) *cobra.Command {
 		Short: "Create or update resources from documents",
 		Long: "Create or update resources from amp-2.x documents.\n\n" +
 			"Documents are applied in dependency order. Secrets may be referenced as ${env:CHOREO_AM_NAME} " +
-			"or ${file:path}; API keys the server returns on create are printed once.\n\n" +
+			"or ${file:path}.\n\n" +
+			"API keys the server returns on create are printed once. With --keys-file they are written to that file (mode 0600) instead, " +
+			"as a JSON array of kind, owner, name and value. When stdout is not a terminal (CI, a pipe) and there is no --keys-file, " +
+			"they are not printed at all, and --json marks each \"withheld\": true.\n\n" +
 			"--env-file may be repeated; only its CHOREO_AM_ lines are read, a variable already in the environment wins over every file, " +
 			"and the same name with different values in two files is an error.\n\n" +
 			"An Agent's gateway parts go in its spec (settings, modelConfigs, mcpConfigs, a2a) and an LlmProvider's in spec.gatewayConfig.\n\n" +
@@ -95,11 +99,15 @@ func NewApplyCmd(f *cmdutil.Factory) *cobra.Command {
 	cmd.Flags().DurationVar(&opts.WaitTimeout, "wait-timeout", 5*time.Minute, "How long --wait polls before failing")
 	cmd.Flags().BoolVar(&opts.ContinueOnError, "continue-on-error", false, "Keep going after a document fails")
 	cmd.Flags().BoolVar(&opts.Resend, "resend", false, "Write unchanged documents again, to re-send secrets")
+	cmd.Flags().StringVar(&opts.KeysFile, "keys-file", "", "Write API keys created by this run to this file (mode 0600) instead of printing them")
 	cmd.Flags().StringArrayVar(&opts.EnvFiles, "env-file", nil, "dotenv file supplying ${env:} values the environment lacks (repeatable)")
 	return cmd
 }
 
 func runApply(ctx context.Context, opts *ApplyOptions, defaultProject string) error {
+	if err := checkKeysFile(opts.KeysFile); err != nil {
+		return render.Error(opts.IO, opts.Scope, err)
+	}
 	env := opts.Env
 	if len(opts.EnvFiles) > 0 {
 		var err error
@@ -122,5 +130,5 @@ func runApply(ctx context.Context, opts *ApplyOptions, defaultProject string) er
 		Wait:            opts.Wait,
 		WaitTimeout:     opts.WaitTimeout,
 	})
-	return renderReport(opts.IO, opts.Scope, rep)
+	return renderReport(opts.IO, opts.Scope, rep, opts.KeysFile)
 }
