@@ -20,6 +20,7 @@ package repositories
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -33,6 +34,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
@@ -79,7 +81,7 @@ func (p *lockProbe) Run(ctx context.Context, tx *gorm.DB, phase modkit.Phase, _ 
 	probeCtx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
 	err := db.GetDB().WithContext(probeCtx).Transaction(func(other *gorm.DB) error {
-		if db.GetDB().Dialector.Name() == "postgres" {
+		if db.GetDB().Name() == "postgres" {
 			if err := other.Exec("SET LOCAL lock_timeout = '200ms'").Error; err != nil {
 				return err
 			}
@@ -87,7 +89,11 @@ func (p *lockProbe) Run(ctx context.Context, tx *gorm.DB, phase modkit.Phase, _ 
 		return other.Table(p.table).Where("org_id = ? AND handle = ?", p.orgID, p.handle).
 			Update("updated_at", gorm.Expr("updated_at")).Error
 	})
-	p.sawLocked.Store(err != nil)
+	// Only a lock wait counts: a lock timeout on PostgreSQL, the writer gate on SQLite.
+	p.sawLocked.Store(dbx.Retryable(err) || errors.Is(err, context.DeadlineExceeded))
+	if err != nil && !p.sawLocked.Load() {
+		return fmt.Errorf("probe: %w", err)
+	}
 	return nil
 }
 
@@ -306,4 +312,69 @@ func TestMCPServerDeleteLocksBeforeHooks(t *testing.T) {
 	require.NoError(t, repo.Delete(context.Background(), ou, "doomed"))
 	require.True(t, probe.ran.Load())
 	assert.True(t, probe.sawLocked.Load(), "the row is locked before the modules' finalize hooks run")
+}
+
+// A create stores what it returns: storing the credentials after the row leaves its times as created.
+func TestCreateTxStoresTheTimesItReturns(t *testing.T) {
+	ou := newOrg(t)
+	orgID := orgUUID(t, ou)
+	providers := NewLLMProviderRepo(db.GetDB(), testSecrets(t))
+	servers := NewMCPServerRepo(db.GetDB(), testSecrets(t))
+	time.Sleep(time.Millisecond)
+	_, err := providers.Create(context.Background(), ou, providerInput("timed", "sk"))
+	require.NoError(t, err)
+	_, err = servers.Create(context.Background(), ou, mcpInput("timed", "x"))
+	require.NoError(t, err)
+
+	var p models.LLMProvider
+	require.NoError(t, db.GetDB().Where("org_id = ? AND handle = ?", orgID, "timed").Take(&p).Error)
+	assert.True(t, p.UpdatedAt.Equal(p.CreatedAt), "provider updated_at %v, created_at %v", p.UpdatedAt, p.CreatedAt)
+	var s models.MCPServer
+	require.NoError(t, db.GetDB().Where("org_id = ? AND handle = ?", orgID, "timed").Take(&s).Error)
+	assert.True(t, s.UpdatedAt.Equal(s.CreatedAt), "server updated_at %v, created_at %v", s.UpdatedAt, s.CreatedAt)
+}
+
+// beforeDelete runs fn in the validate phase of a delete, after the delete read the row and before it locks it.
+type beforeDelete struct{ fn func() error }
+
+func (b *beforeDelete) Begin(context.Context, string) coreext.Operation    { return b }
+func (b *beforeDelete) Capability(string) (any, bool)                      { return nil, false }
+func (b *beforeDelete) Emit(context.Context, *gorm.DB, modkit.Event) error { return nil }
+func (b *beforeDelete) Run(_ context.Context, _ *gorm.DB, phase modkit.Phase, _ modkit.HookRequest) error {
+	if phase != modkit.Validate {
+		return nil
+	}
+	return b.fn()
+}
+
+// A delete releases the credentials the row holds when it is locked, not the ones it read before: a credential
+// added in between is not left behind.
+func TestDeleteReleasesTheCredentialsOfTheLockedRow(t *testing.T) {
+	ou := newOrg(t)
+	orgID := orgUUID(t, ou)
+	providers := NewLLMProviderRepo(db.GetDB(), testSecrets(t))
+	servers := NewMCPServerRepo(db.GetDB(), testSecrets(t))
+	// Created with no credential; one is added between the delete's read and its lock.
+	noKey := providerInput("swap", "")
+	noKey.Upstream.Main.Auth = nil
+	_, err := providers.Create(context.Background(), ou, noKey)
+	require.NoError(t, err)
+	noAuth := mcpInput("swap", "")
+	noAuth.Upstream.Auth = nil
+	_, err = servers.Create(context.Background(), ou, noAuth)
+	require.NoError(t, err)
+
+	t.Cleanup(func() { coreext.Set(coreext.Static(nil)) })
+	coreext.Set(&beforeDelete{fn: func() error {
+		_, err := providers.Update(context.Background(), ou, providerInput("swap", "sk-new"))
+		return err
+	}})
+	require.NoError(t, providers.Delete(context.Background(), ou, "swap"))
+	coreext.Set(&beforeDelete{fn: func() error {
+		_, err := servers.Update(context.Background(), ou, mcpInput("swap", "new"))
+		return err
+	}})
+	require.NoError(t, servers.Delete(context.Background(), ou, "swap"))
+	assert.Zero(t, orphanedSecrets(t, orgID, llmProviderSecretOwner, "llm_providers"))
+	assert.Zero(t, orphanedSecrets(t, orgID, mcpServerSecretOwner, "mcp_servers"))
 }

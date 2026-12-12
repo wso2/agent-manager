@@ -280,7 +280,7 @@ func (r *mcpServerRepo) CreateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UU
 		return nil, err
 	}
 	if err := tx.Model(&models.MCPServer{}).Where("id = ?", s.ID).
-		Select("auth_type", "auth_header", "secret_id").Updates(&s).Error; err != nil {
+		Select("auth_type", "auth_header", "secret_id").UpdateColumns(&s).Error; err != nil {
 		return nil, err
 	}
 	out, err := mcpServerResponse(&s)
@@ -373,9 +373,19 @@ func (r *mcpServerRepo) Delete(ctx context.Context, ouID, handle string) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// Locked before the modules' hooks run, as every write of the row locks it first, so the hooks' writes
 		// of module rows never wait while holding what another write of this server is waiting for.
-		if _, err := r.LockTx(ctx, tx, orgID, handle); err != nil {
+		locked, err := r.LockTx(ctx, tx, orgID, handle)
+		if err != nil {
 			return err
 		}
+		// What the delete removes is the row as locked: an update since the read above may have changed it.
+		s = locked
+		if stored, err = mcpServerResponse(s); err != nil {
+			return err
+		}
+		if object, err = mcpServerObject(stored); err != nil {
+			return err
+		}
+		req.Object = object
 		// A module that cannot remove its rows of the server rolls the delete back.
 		if err := op.Run(ctx, tx, modkit.Finalize, req); err != nil {
 			return err
