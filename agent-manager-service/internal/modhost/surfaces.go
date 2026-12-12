@@ -129,6 +129,8 @@ type Deps struct {
 	InternalURL string
 	// Capabilities are the core's implementations of CoreCapabilities, by id.
 	Capabilities map[string]any
+	// Managed writes the core resources modules manage; nil leaves CoreAPI.Managed unimplemented.
+	Managed ManagedWriter
 }
 
 // Attach supplies the core services modules use. Call it before Boot.

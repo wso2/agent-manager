@@ -28,6 +28,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/clients/secretmanagersvc"
 	"github.com/wso2/agent-manager/agent-manager-service/clients/thundersvc"
+	"github.com/wso2/agent-manager/agent-manager-service/internal/managed"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 
 	"github.com/wso2/agent-manager/agent-manager-service/config"
@@ -76,6 +77,8 @@ type AppParams struct {
 	// LLMProviderService and MCPServerService back the core's MCP tools on providers and servers.
 	LLMProviderService services.LLMProviderService
 	MCPServerService   services.MCPServerService
+	// ManagedResources writes the core resources modules manage (CoreAPI.Managed).
+	ManagedResources *managed.Service
 
 	// FileAuthService backs the file-based login endpoint. It is always
 	// constructed; it reports itself disabled unless AUTH_MODE=file.

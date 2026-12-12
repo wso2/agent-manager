@@ -95,6 +95,10 @@ type Manifest struct {
 	// Settings document the settings the module reads with Runtime.Config
 	// (and InitRequest.Config), for the configuration reference.
 	Settings []Setting `json:"settings,omitempty"`
+	// Manages lists the kinds of core resource the module keeps in sync with an outside system and writes
+	// through CoreAPI.Managed, such as "llm_provider/v1" (see modkit/contracts/managedv1). It is read for every
+	// compiled-in module, on or off, so the core can name a row's manager while the module is off.
+	Manages []string `json:"manages,omitempty"`
 }
 
 // Setting documents one module setting: Key as the module reads it
@@ -338,7 +342,9 @@ const (
 	EventEnvironmentCreated = "environment.created"
 	// The LLM provider and MCP server events carry the resource as
 	// CoreAPI returns it (without credentials). They are raised in the
-	// transaction of the change.
+	// transaction of the change. The created and updated events of a
+	// managed row add "managed": {"manager", "sourceLabel"}, so a module
+	// can skip the events of rows it manages itself.
 	EventLLMProviderCreated = "llm_provider.created"
 	EventLLMProviderUpdated = "llm_provider.updated"
 	EventLLMProviderDeleted = "llm_provider.deleted"
@@ -552,6 +558,9 @@ type CoreAPI interface {
 	// as the issuer and the key set the core dials. It is the zero value
 	// when there is no ThunderID.
 	IdentityProvider(ctx context.Context) IdentityProvider
+	// Managed writes the calling module's managed resources (see ManagedResources). The core's own, unbound
+	// value answers ErrNotImplemented; the host binds it to the module.
+	Managed() ManagedResources
 }
 
 // IdentityProvider is the platform ThunderID: the issuer its tokens name and

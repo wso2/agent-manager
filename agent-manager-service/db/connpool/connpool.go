@@ -19,8 +19,11 @@ package connpool
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	"gorm.io/gorm"
@@ -41,6 +44,24 @@ type RetryParams struct {
 type connPool struct {
 	*sql.DB
 	retryParams RetryParams
+	// gate, when set, lets one writer run at a time, in the order they came (see WithWriterGate).
+	gate *writerGate
+}
+
+// ErrWriterBusy means a transaction waited longer than the writer gate allows for the one before it to end.
+var ErrWriterBusy = errors.New("database is locked: another transaction held the write lock too long")
+
+// Option configures the pool.
+type Option func(*connPool)
+
+// WithWriterGate lets one transaction run at a time and hands the turn to waiting transactions in the order they
+// began, each waiting at most wait. SQLite has one writer and every transaction here takes the write lock when it
+// begins, so this changes nothing but the order: SQLite's own busy handler polls without a queue, and a loop of
+// short transactions can keep winning the lock until another writer's busy timeout runs out.
+func WithWriterGate(wait time.Duration) Option {
+	return func(c *connPool) {
+		c.gate = &writerGate{wait: wait}
+	}
 }
 
 var (
@@ -50,14 +71,18 @@ var (
 	_ gorm.TxCommitter      = &txPool{}
 )
 
-func New(db *sql.DB, retryParams RetryParams) gorm.ConnPool {
+func New(db *sql.DB, retryParams RetryParams, opts ...Option) gorm.ConnPool {
 	if retryParams.BackoffFunc == nil {
 		slog.Info("setting default backoff function", "log_type", "connPool")
 		retryParams.BackoffFunc = func(failedCount int) time.Duration {
 			return time.Millisecond * 200
 		}
 	}
-	return &connPool{db, retryParams}
+	c := &connPool{DB: db, retryParams: retryParams}
+	for _, opt := range opts {
+		opt(c)
+	}
+	return c
 }
 
 func (c *connPool) GetDBConn() (*sql.DB, error) {
@@ -72,6 +97,118 @@ func (c *connPool) Conn(ctx context.Context) (*sql.Conn, error) {
 // BeginTx returns the transaction wrapped, so its statements get the same argument handling as the pool's.
 func (c *connPool) BeginTx(ctx context.Context, opts *sql.TxOptions) (gorm.ConnPool, error) {
 	slog.Debug("connPool:BeginTx", "log_type", "connPool", "opts", opts)
+	release, err := c.takeTurn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	tx, err := c.beginTx(ctx, opts)
+	if err != nil {
+		release()
+		return nil, err
+	}
+	return &txPool{Tx: tx, db: c.DB, release: release}, nil
+}
+
+// isWrite reports a statement that writes, which waits for the writer gate like a transaction does. Reads run
+// alongside a writer under WAL and never wait.
+func isWrite(query string) bool {
+	q := strings.TrimSpace(query)
+	for _, verb := range []string{"INSERT", "UPDATE", "DELETE", "REPLACE"} {
+		if len(q) >= len(verb) && strings.EqualFold(q[:len(verb)], verb) {
+			return true
+		}
+	}
+	return false
+}
+
+// takeTurn waits for the writer gate, when there is one, and returns the function that hands the turn on.
+func (c *connPool) takeTurn(ctx context.Context) (func(), error) {
+	if c.gate == nil {
+		return func() {}, nil
+	}
+	return c.gate.take(ctx)
+}
+
+// Test hooks: queued runs once a writer has its place in the queue, admitted once it holds the turn.
+var (
+	testHookQueued   func(ctx context.Context)
+	testHookAdmitted func(ctx context.Context)
+)
+
+// writerGate hands one turn at a time to writers in the order they came: a writer that finds the turn taken
+// joins the queue, and the writer ending its turn hands it to the head of the queue.
+type writerGate struct {
+	mu    sync.Mutex
+	held  bool
+	queue []chan struct{}
+	wait  time.Duration
+}
+
+func (g *writerGate) take(ctx context.Context) (func(), error) {
+	g.mu.Lock()
+	if !g.held && len(g.queue) == 0 {
+		g.held = true
+		g.mu.Unlock()
+		return g.admitted(ctx), nil
+	}
+	turn := make(chan struct{})
+	g.queue = append(g.queue, turn)
+	g.mu.Unlock()
+	if testHookQueued != nil {
+		testHookQueued(ctx)
+	}
+
+	timer := time.NewTimer(g.wait)
+	defer timer.Stop()
+	var err error
+	select {
+	case <-turn:
+		return g.admitted(ctx), nil
+	case <-timer.C:
+		err = ErrWriterBusy
+	case <-ctx.Done():
+		err = fmt.Errorf("%w: %w", ErrWriterBusy, ctx.Err())
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for i, t := range g.queue {
+		if t == turn {
+			g.queue = append(g.queue[:i], g.queue[i+1:]...)
+			return nil, err
+		}
+	}
+	// The turn was handed to this writer as it gave up: hand it on.
+	g.passLocked()
+	return nil, err
+}
+
+// admitted returns the function that ends the turn, once.
+func (g *writerGate) admitted(ctx context.Context) func() {
+	if testHookAdmitted != nil {
+		testHookAdmitted(ctx)
+	}
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			g.mu.Lock()
+			defer g.mu.Unlock()
+			g.passLocked()
+		})
+	}
+}
+
+// passLocked hands the turn to the head of the queue, or frees it.
+func (g *writerGate) passLocked() {
+	if len(g.queue) == 0 {
+		g.held = false
+		return
+	}
+	next := g.queue[0]
+	g.queue = g.queue[1:]
+	close(next)
+}
+
+func (c *connPool) beginTx(ctx context.Context, opts *sql.TxOptions) (*sql.Tx, error) {
 	var tx *sql.Tx
 	var err error
 	retryErr := c.retry(ctx, "BeginTx", func() error {
@@ -85,7 +222,7 @@ func (c *connPool) BeginTx(ctx context.Context, opts *sql.TxOptions) (gorm.ConnP
 	if err != nil {
 		return nil, err
 	}
-	return &txPool{Tx: tx, db: c.DB}, nil
+	return tx, nil
 }
 
 func (c *connPool) PrepareContext(ctx context.Context, query string) (stmt *sql.Stmt, err error) {
@@ -103,6 +240,11 @@ func (c *connPool) PrepareContext(ctx context.Context, query string) (stmt *sql.
 
 func (c *connPool) ExecContext(ctx context.Context, query string, args ...interface{}) (result sql.Result, err error) {
 	slog.Debug("connPool:ExecContext", "log_type", "connPool", "query", query)
+	release, err := c.takeTurn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	retryErr := c.retry(ctx, "ExecContext", func() error {
 		result, err = c.DB.ExecContext(ctx, query, utcArgs(args)...)
 		return err
@@ -115,6 +257,14 @@ func (c *connPool) ExecContext(ctx context.Context, query string, args ...interf
 
 func (c *connPool) QueryContext(ctx context.Context, query string, args ...interface{}) (rows *sql.Rows, err error) {
 	slog.Debug("connPool:QueryContext", "log_type", "connPool", "query", query)
+	if isWrite(query) {
+		release, err := c.takeTurn(ctx)
+		if err != nil {
+			return nil, err
+		}
+		// The statement has run once its rows are read; a write's RETURNING rows are few and read at once.
+		defer release()
+	}
 	retryErr := c.retry(ctx, "QueryContext", func() error {
 		rows, err = c.DB.QueryContext(ctx, query, utcArgs(args)...)
 		return err
@@ -127,6 +277,14 @@ func (c *connPool) QueryContext(ctx context.Context, query string, args ...inter
 
 func (c *connPool) QueryRowContext(ctx context.Context, query string, args ...interface{}) (val *sql.Row) {
 	slog.Debug("connPool:QueryRowContext", "log_type", "connPool", "query", query)
+	if isWrite(query) {
+		release, err := c.takeTurn(ctx)
+		if err == nil {
+			defer release()
+		}
+		// A sql.Row can carry only the error of its own query, so a write that did not get its turn runs anyway,
+		// and SQLite's busy handler reports the conflict as a lock error, as it did before the gate.
+	}
 	_ = c.retry(ctx, "QueryRowContext", func() error {
 		val = c.DB.QueryRowContext(ctx, query, utcArgs(args)...)
 		return val.Err()
@@ -212,7 +370,20 @@ const (
 // txPool is a transaction begun on the pool.
 type txPool struct {
 	*sql.Tx
-	db *sql.DB
+	db      *sql.DB
+	release func()
+}
+
+// Commit ends the transaction and hands the writer turn on.
+func (t *txPool) Commit() error {
+	defer t.release()
+	return t.Tx.Commit()
+}
+
+// Rollback ends the transaction and hands the writer turn on.
+func (t *txPool) Rollback() error {
+	defer t.release()
+	return t.Tx.Rollback()
 }
 
 func (t *txPool) GetDBConn() (*sql.DB, error) { return t.db, nil }

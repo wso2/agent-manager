@@ -22,6 +22,9 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
@@ -37,6 +40,12 @@ type LLMProviderService interface {
 	Create(ctx context.Context, ouID string, in repositories.LLMProviderInput) (*models.LLMProviderResponse, error)
 	Update(ctx context.Context, ouID string, in repositories.LLMProviderInput) (*models.LLMProviderResponse, error)
 	Delete(ctx context.Context, ouID, handle string) error
+
+	// CreateTx and UpdateTx check and fill a provider as Create and Update do, reading its template through tx,
+	// and write it in tx, which they never leave, so a caller can make them part of its own transaction. The
+	// organization must already exist. CreateTx keeps in.CreatedBy as given.
+	CreateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in repositories.LLMProviderInput) (*models.LLMProviderResponse, error)
+	UpdateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in repositories.LLMProviderInput) (*models.LLMProviderResponse, error)
 }
 
 type llmProviderService struct {
@@ -71,6 +80,21 @@ func validateProviderHandle(handle string) error {
 // template's auth block when it sends none; an update does not, since there an absent auth block removes the
 // endpoint's credential.
 func (s *llmProviderService) prepare(ctx context.Context, ouID string, in *repositories.LLMProviderInput, create bool) error {
+	return s.check(in, create, func(handle string) (*models.LLMProviderTemplateResponse, error) {
+		return s.templates.Get(ctx, ouID, handle)
+	})
+}
+
+// prepareTx is prepare, reading the template through tx and locking it there, so a delete of the template
+// waits for the provider that names it and then sees it in use.
+func (s *llmProviderService) prepareTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in *repositories.LLMProviderInput, create bool) error {
+	return s.check(in, create, func(handle string) (*models.LLMProviderTemplateResponse, error) {
+		return s.templates.LockTx(ctx, tx, orgID, handle)
+	})
+}
+
+// check is prepare's body; template looks the provider's template up.
+func (s *llmProviderService) check(in *repositories.LLMProviderInput, create bool, template func(string) (*models.LLMProviderTemplateResponse, error)) error {
 	if err := validateProviderHandle(in.Handle); err != nil {
 		return err
 	}
@@ -81,7 +105,7 @@ func (s *llmProviderService) prepare(ctx context.Context, ouID string, in *repos
 	if in.Template == "" {
 		return httpx.NewInvalidInputError("Missing template", "spec.template is required")
 	}
-	t, err := s.templates.Get(ctx, ouID, in.Template)
+	t, err := template(in.Template)
 	if errors.Is(err, utils.ErrLLMProviderTemplateNotFound) || httpx.IsValidationError(err) != nil {
 		return httpx.NewInvalidInputError("Unknown template", fmt.Sprintf("no LLM provider template %q", in.Template))
 	}
@@ -93,6 +117,8 @@ func (s *llmProviderService) prepare(ctx context.Context, ouID string, in *repos
 	if err := refuseEmptyCredential(in.Upstream); err != nil {
 		return err
 	}
+	// The defaults go into copies of the endpoints, so the caller's input stays as it sent it.
+	in.Upstream.Main, in.Upstream.Sandbox = copyEndpoint(in.Upstream.Main), copyEndpoint(in.Upstream.Sandbox)
 	applyTemplateDefaults(&in.Upstream, t.Metadata, create)
 	if in.Upstream.Main == nil || (in.Upstream.Main.URL == "" && in.Upstream.Main.Ref == "") {
 		return httpx.NewInvalidInputError("Missing upstream", "spec.upstream.main needs a url or a ref (or a template that supplies one)")
@@ -107,6 +133,23 @@ func (s *llmProviderService) prepare(ctx context.Context, ouID string, in *repos
 		}
 	}
 	return nil
+}
+
+// copyEndpoint is a copy of e that shares nothing with it.
+func copyEndpoint(e *models.LLMProviderEndpoint) *models.LLMProviderEndpoint {
+	if e == nil {
+		return nil
+	}
+	own := *e
+	if e.Auth != nil {
+		auth := *e.Auth
+		if auth.Value != nil {
+			v := *auth.Value
+			auth.Value = &v
+		}
+		own.Auth = &auth
+	}
+	return &own
 }
 
 type namedEndpoint struct {
@@ -196,6 +239,28 @@ func (s *llmProviderService) Create(ctx context.Context, ouID string, in reposit
 		in.CreatedBy = claims.Sub
 	}
 	return s.repo.Create(ctx, ouID, in)
+}
+
+func (s *llmProviderService) CreateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in repositories.LLMProviderInput) (*models.LLMProviderResponse, error) {
+	if err := s.prepareTx(ctx, tx, orgID, &in, true); err != nil {
+		return nil, err
+	}
+	p, err := s.repo.CreateTx(ctx, tx, orgID, in)
+	if err != nil {
+		return nil, fmt.Errorf("creating LLM provider %q: %w", in.Handle, err)
+	}
+	return p, nil
+}
+
+func (s *llmProviderService) UpdateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in repositories.LLMProviderInput) (*models.LLMProviderResponse, error) {
+	if err := s.prepareTx(ctx, tx, orgID, &in, false); err != nil {
+		return nil, err
+	}
+	p, err := s.repo.UpdateTx(ctx, tx, orgID, in)
+	if err != nil {
+		return nil, fmt.Errorf("updating LLM provider %q: %w", in.Handle, err)
+	}
+	return p, nil
 }
 
 func (s *llmProviderService) Update(ctx context.Context, ouID string, in repositories.LLMProviderInput) (*models.LLMProviderResponse, error) {

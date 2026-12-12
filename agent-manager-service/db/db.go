@@ -110,12 +110,17 @@ func Open(dbCfg config.DatabaseConfig, cfg config.POSTGRESQL) (*gorm.DB, error) 
 		_ = sqlConnPool.Close()
 		return nil, fmt.Errorf("ping: %w", err)
 	}
+	var poolOpts []connpool.Option
+	if dbCfg.Driver == config.DBDriverSQLite {
+		// One writer at a time, in turn, for as long as the busy timeout would have waited.
+		poolOpts = append(poolOpts, connpool.WithWriterGate(sqliteBusyTimeout))
+	}
 	connPool := connpool.New(sqlConnPool, connpool.RetryParams{
 		MaxRetries: 3,
 		BackoffFunc: func(failedCount int) time.Duration {
 			return time.Duration(failedCount) * time.Second * 5
 		},
-	})
+	}, poolOpts...)
 
 	gormLogger := logger.New(
 		slogWriter{},
@@ -144,6 +149,9 @@ func Open(dbCfg config.DatabaseConfig, cfg config.POSTGRESQL) (*gorm.DB, error) 
 	return gormDB, nil
 }
 
+// sqliteBusyTimeout is how long a SQLite writer waits for the write lock, and for its turn at the writer gate.
+const sqliteBusyTimeout = 5 * time.Second
+
 // makeSQLiteConnString enables foreign keys and WAL on every connection, and starts every transaction with the write
 // lock (BEGIN IMMEDIATE) so a transaction that reads and then writes never fails to upgrade its lock. _time_format=sqlite
 // writes times as "2006-01-02 15:04:05.999999999-07:00": with UTC the suffix is "+00:00", and "+" sorts before ".", so
@@ -153,7 +161,7 @@ func makeSQLiteConnString(path string) string {
 	params := url.Values{}
 	params.Add("_pragma", "foreign_keys(1)")
 	params.Add("_pragma", "journal_mode(WAL)")
-	params.Add("_pragma", "busy_timeout(5000)")
+	params.Add("_pragma", fmt.Sprintf("busy_timeout(%d)", sqliteBusyTimeout.Milliseconds()))
 	params.Set("_txlock", "immediate")
 	params.Set("_time_format", "sqlite")
 	return "file:" + path + "?" + params.Encode()

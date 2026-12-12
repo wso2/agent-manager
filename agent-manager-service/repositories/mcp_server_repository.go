@@ -67,6 +67,18 @@ type MCPServerRepository interface {
 	Update(ctx context.Context, ouID string, in MCPServerInput) (*models.MCPServerResponse, error)
 	// Delete runs the modules' delete hooks, which may refuse it, and deletes the server with its credential.
 	Delete(ctx context.Context, ouID, handle string) error
+
+	// The Tx functions run in tx and never open a connection, so a caller can make them part of its own
+	// transaction. The organization must already exist. A Tx function that fails may leave part of its writes in
+	// tx: the caller rolls tx back, or runs the call in a savepoint of its own, unless the error is a create's
+	// handle-taken error, which writes nothing.
+
+	// LockTx locks the server's row until tx ends and returns it.
+	LockTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, handle string) (*models.MCPServer, error)
+	// CreateTx is Create, in tx. A lost race on the handle writes nothing, credential included.
+	CreateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in MCPServerInput) (*models.MCPServerResponse, error)
+	// UpdateTx is Update, in tx; it locks the row first.
+	UpdateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in MCPServerInput) (*models.MCPServerResponse, error)
 }
 
 type mcpServerRepo struct {
@@ -178,6 +190,15 @@ func (r *mcpServerRepo) Get(ctx context.Context, ouID, handle string) (*models.M
 
 // fill sets the stored fields of s from in, sealing a new credential, owned by s, and releasing the one it drops.
 func (r *mcpServerRepo) fill(tx *gorm.DB, s *models.MCPServer, in MCPServerInput) error {
+	if err := r.sealCredential(tx, s, in); err != nil {
+		return err
+	}
+	return fillFields(s, in)
+}
+
+// sealCredential stores the credential in names, owned by the server, sets its auth columns, and releases the one
+// it replaces.
+func (r *mcpServerRepo) sealCredential(tx *gorm.DB, s *models.MCPServer, in MCPServerInput) error {
 	current := s.SecretID
 	keep := (*uuid.UUID)(nil)
 	s.AuthType, s.AuthHeader = nil, nil
@@ -205,6 +226,11 @@ func (r *mcpServerRepo) fill(tx *gorm.DB, s *models.MCPServer, in MCPServerInput
 		}
 	}
 	s.SecretID = keep
+	return nil
+}
+
+// fillFields sets everything of the server but its credential.
+func fillFields(s *models.MCPServer, in MCPServerInput) error {
 	s.DisplayName, s.Description, s.URL = in.DisplayName, optional(in.Description), in.Upstream.URL
 	s.Tools, s.Prompts, s.Resources, s.ServerInfo = rawJSON(in.Tools), rawJSON(in.Prompts), rawJSON(in.Resources), rawJSON(in.ServerInfo)
 	s.SpecVersions = nil
@@ -223,28 +249,47 @@ func (r *mcpServerRepo) Create(ctx context.Context, ouID string, in MCPServerInp
 	if err != nil {
 		return nil, err
 	}
+	var out *models.MCPServerResponse
+	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		out, err = r.CreateTx(ctx, tx, orgID, in)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (r *mcpServerRepo) CreateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in MCPServerInput) (*models.MCPServerResponse, error) {
+	tx = tx.WithContext(ctx)
 	now := dbx.Now()
 	s := models.MCPServer{
 		ID: NewID(), OrgID: orgID, Handle: in.Handle, CreatedBy: optional(in.CreatedBy), CreatedAt: now, UpdatedAt: now,
 	}
-	var out *models.MCPServerResponse
-	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := r.fill(tx, &s, in); err != nil {
-			return err
-		}
-		inserted, err := dbx.InsertIfAbsent(tx, &s)
-		if err != nil {
-			return err
-		}
-		if !inserted {
-			return utils.ErrMCPServerExists
-		}
-		if out, err = mcpServerResponse(&s); err != nil {
-			return err
-		}
-		return r.emit(ctx, tx, modkit.EventMCPServerCreated, out)
-	})
+	if err := fillFields(&s, in); err != nil {
+		return nil, err
+	}
+	// The row goes in first and the credential after it, so a create that loses to an existing handle stores no
+	// secret: the caller may carry on and commit its transaction.
+	inserted, err := dbx.InsertIfAbsent(tx, &s)
 	if err != nil {
+		return nil, err
+	}
+	if !inserted {
+		return nil, utils.ErrMCPServerExists
+	}
+	if err := r.sealCredential(tx, &s, in); err != nil {
+		return nil, err
+	}
+	if err := tx.Model(&models.MCPServer{}).Where("id = ?", s.ID).
+		Select("auth_type", "auth_header", "secret_id").UpdateColumns(&s).Error; err != nil {
+		return nil, err
+	}
+	out, err := mcpServerResponse(&s)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.emit(ctx, tx, modkit.EventMCPServerCreated, out); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -257,34 +302,48 @@ func (r *mcpServerRepo) Update(ctx context.Context, ouID string, in MCPServerInp
 	}
 	var out *models.MCPServerResponse
 	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// Locked first, so concurrent updates replace the credential one after the other.
-		err := dbx.LockRow(tx, models.MCPServer{}.TableName(), "updated_at", "org_id = ? AND handle = ?", orgID, in.Handle)
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return utils.ErrMCPServerNotFound
-		}
-		if err != nil {
-			return err
-		}
-		s, err := r.row(ctx, tx, orgID, in.Handle)
-		if err != nil {
-			return err
-		}
-		if err := r.fill(tx, s, in); err != nil {
-			return err
-		}
-		s.UpdatedAt = dbx.Now()
-		if err := tx.Model(&models.MCPServer{}).Where("id = ?", s.ID).
-			Select("display_name", "description", "url", "auth_type", "auth_header", "secret_id", "spec_versions",
-				"tools", "prompts", "resources", "server_info", "updated_at").
-			Updates(s).Error; err != nil {
-			return err
-		}
-		if out, err = mcpServerResponse(s); err != nil {
-			return err
-		}
-		return r.emit(ctx, tx, modkit.EventMCPServerUpdated, out)
+		out, err = r.UpdateTx(ctx, tx, orgID, in)
+		return err
 	})
 	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (r *mcpServerRepo) LockTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, handle string) (*models.MCPServer, error) {
+	err := dbx.LockRow(tx.WithContext(ctx), models.MCPServer{}.TableName(), "updated_at", "org_id = ? AND handle = ?", orgID, handle)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, utils.ErrMCPServerNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return r.row(ctx, tx, orgID, handle)
+}
+
+func (r *mcpServerRepo) UpdateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in MCPServerInput) (*models.MCPServerResponse, error) {
+	tx = tx.WithContext(ctx)
+	// Locked first, so concurrent updates replace the credential one after the other.
+	s, err := r.LockTx(ctx, tx, orgID, in.Handle)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.fill(tx, s, in); err != nil {
+		return nil, err
+	}
+	s.UpdatedAt = dbx.Now()
+	if err := tx.Model(&models.MCPServer{}).Where("id = ?", s.ID).
+		Select("display_name", "description", "url", "auth_type", "auth_header", "secret_id", "spec_versions",
+			"tools", "prompts", "resources", "server_info", "updated_at").
+		Updates(s).Error; err != nil {
+		return nil, err
+	}
+	out, err := mcpServerResponse(s)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.emit(ctx, tx, modkit.EventMCPServerUpdated, out); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -314,6 +373,25 @@ func (r *mcpServerRepo) Delete(ctx context.Context, ouID, handle string) error {
 		return err
 	}
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Locked before the modules' hooks run, as every write of the row locks it first, so the hooks' writes
+		// of module rows never wait while holding what another write of this server is waiting for.
+		locked, err := r.LockTx(ctx, tx, orgID, handle)
+		if err != nil {
+			return err
+		}
+		// A server deleted and recreated under the handle since the read above is another server.
+		if locked.ID != s.ID {
+			return utils.ErrMCPServerNotFound
+		}
+		// What the delete removes is the row as locked: an update since the read above may have changed it.
+		s = locked
+		if stored, err = mcpServerResponse(s); err != nil {
+			return err
+		}
+		if object, err = mcpServerObject(stored); err != nil {
+			return err
+		}
+		req.Object = object
 		// A module that cannot remove its rows of the server rolls the delete back.
 		if err := op.Run(ctx, tx, modkit.Finalize, req); err != nil {
 			return err
@@ -324,6 +402,9 @@ func (r *mcpServerRepo) Delete(ctx context.Context, ouID, handle string) error {
 		}
 		if res.RowsAffected == 0 {
 			return utils.ErrMCPServerNotFound
+		}
+		if err := deleteManagedRecord(tx, models.ManagedKindMCPServer, s.ID); err != nil {
+			return err
 		}
 		if err := ReleaseSecret(tx, s.SecretID); err != nil {
 			return err
@@ -336,6 +417,9 @@ func (r *mcpServerRepo) Delete(ctx context.Context, ouID, handle string) error {
 func (r *mcpServerRepo) emit(ctx context.Context, tx *gorm.DB, eventType string, s *models.MCPServerResponse) error {
 	object, err := mcpServerObject(s)
 	if err != nil {
+		return err
+	}
+	if err := addManaged(ctx, tx, models.ManagedKindMCPServer, s.UUID, object); err != nil {
 		return err
 	}
 	return emit(ctx, coreext.Begin(ctx, modkit.ResourceMCPServer), tx, eventType, s.OrgID, s.Handle, object)

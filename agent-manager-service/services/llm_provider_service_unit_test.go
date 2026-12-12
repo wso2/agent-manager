@@ -18,11 +18,15 @@ package services
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
@@ -233,4 +237,132 @@ func TestLLMProviderReadsAndDeletes(t *testing.T) {
 	require.NotNil(t, httpx.IsValidationError(err), "a 400, got %v", err)
 	assert.Empty(t, repo.GetCalls())
 	assert.Empty(t, repo.DeleteCalls())
+}
+
+// The Tx functions validate as Create and Update do, and read the provider's template through the caller's
+// transaction, so a template created earlier in the same transaction counts.
+func TestLLMProviderTxFunctionsReadTheTemplateThroughTheTransaction(t *testing.T) {
+	sameTx := &gorm.DB{}
+	templates := NewLLMProviderTemplateService(&repomocks.LLMProviderTemplateRepositoryMock{
+		GetFunc: func(context.Context, string, string) (*models.LLMProviderTemplateResponse, error) {
+			return nil, utils.ErrLLMProviderTemplateNotFound
+		},
+		LockTxFunc: func(_ context.Context, tx *gorm.DB, _ uuid.UUID, handle string) (*models.LLMProviderTemplate, error) {
+			if tx != sameTx {
+				return nil, utils.ErrLLMProviderTemplateNotFound
+			}
+			return &models.LLMProviderTemplate{Handle: handle, Metadata: json.RawMessage(`{"endpointUrl":"https://new.example.com"}`)}, nil
+		},
+	})
+	var created, updated repositories.LLMProviderInput
+	repo := &repomocks.LLMProviderRepositoryMock{
+		CreateTxFunc: func(_ context.Context, tx *gorm.DB, _ uuid.UUID, in repositories.LLMProviderInput) (*models.LLMProviderResponse, error) {
+			require.Same(t, sameTx, tx)
+			created = in
+			return &models.LLMProviderResponse{Handle: in.Handle}, nil
+		},
+		UpdateTxFunc: func(_ context.Context, tx *gorm.DB, _ uuid.UUID, in repositories.LLMProviderInput) (*models.LLMProviderResponse, error) {
+			require.Same(t, sameTx, tx)
+			updated = in
+			return &models.LLMProviderResponse{Handle: in.Handle}, nil
+		},
+	}
+	svc := NewLLMProviderService(repo, templates)
+	in := repositories.LLMProviderInput{Handle: "p", DisplayName: "P", Template: "just-made", CreatedBy: "gateway"}
+
+	_, err := svc.CreateTx(context.Background(), sameTx, uuid.New(), in)
+	require.NoError(t, err)
+	assert.Equal(t, "https://new.example.com", created.Upstream.Main.URL)
+	assert.Equal(t, "gateway", created.CreatedBy, "CreateTx keeps the creator it is given")
+	_, err = svc.UpdateTx(context.Background(), sameTx, uuid.New(), in)
+	require.NoError(t, err)
+	assert.Equal(t, "p", updated.Handle)
+
+	_, err = svc.CreateTx(context.Background(), sameTx, uuid.New(), repositories.LLMProviderInput{Handle: "bad handle", Template: "just-made"})
+	assert.NotNil(t, httpx.IsValidationError(err), "a 400, got %v", err)
+}
+
+// A provider written in a transaction locks its organization template there, so the template cannot be deleted
+// before the provider that names it commits; a built-in template has no row to lock.
+func TestLLMProviderTxFunctionsLockTheirTemplate(t *testing.T) {
+	tmplRepo := &repomocks.LLMProviderTemplateRepositoryMock{
+		LockTxFunc: func(_ context.Context, _ *gorm.DB, _ uuid.UUID, handle string) (*models.LLMProviderTemplate, error) {
+			return &models.LLMProviderTemplate{Handle: handle, Metadata: json.RawMessage(`{"endpointUrl":"https://own.example.com"}`)}, nil
+		},
+	}
+	repo := &repomocks.LLMProviderRepositoryMock{
+		CreateTxFunc: func(_ context.Context, _ *gorm.DB, _ uuid.UUID, in repositories.LLMProviderInput) (*models.LLMProviderResponse, error) {
+			return &models.LLMProviderResponse{Handle: in.Handle}, nil
+		},
+		UpdateTxFunc: func(_ context.Context, _ *gorm.DB, _ uuid.UUID, in repositories.LLMProviderInput) (*models.LLMProviderResponse, error) {
+			return &models.LLMProviderResponse{Handle: in.Handle}, nil
+		},
+	}
+	svc := NewLLMProviderService(repo, NewLLMProviderTemplateService(tmplRepo))
+	tx, org := &gorm.DB{}, uuid.New()
+
+	_, err := svc.CreateTx(context.Background(), tx, org, repositories.LLMProviderInput{Handle: "p", Template: "own"})
+	require.NoError(t, err)
+	_, err = svc.UpdateTx(context.Background(), tx, org, repositories.LLMProviderInput{Handle: "p", Template: "own"})
+	require.NoError(t, err)
+	require.Len(t, tmplRepo.LockTxCalls(), 2)
+	assert.Same(t, tx, tmplRepo.LockTxCalls()[0].Tx)
+	assert.Equal(t, org, tmplRepo.LockTxCalls()[0].OrgID)
+
+	assert.Empty(t, tmplRepo.GetTxCalls(), "the locked row is used, not read again")
+
+	_, err = svc.CreateTx(context.Background(), tx, org, repositories.LLMProviderInput{Handle: "q", Template: "openai"})
+	require.NoError(t, err)
+	assert.Len(t, tmplRepo.LockTxCalls(), 2, "a built-in template is not locked")
+}
+
+// Filling a provider from its template leaves the caller's input as it was, so a transaction run again, such as
+// a retry after a lock conflict, starts from what the caller sent and not from the last attempt's values.
+func TestLLMProviderCreateTxLeavesTheInputAlone(t *testing.T) {
+	repo := &repomocks.LLMProviderRepositoryMock{
+		CreateTxFunc: func(_ context.Context, _ *gorm.DB, _ uuid.UUID, in repositories.LLMProviderInput) (*models.LLMProviderResponse, error) {
+			assert.Equal(t, "https://api.openai.com/v1", in.Upstream.Main.URL)
+			assert.Equal(t, "Bearer sk-1", *in.Upstream.Main.Auth.Value)
+			return &models.LLMProviderResponse{Handle: in.Handle}, nil
+		},
+	}
+	svc := NewLLMProviderService(repo, NewLLMProviderTemplateService(&repomocks.LLMProviderTemplateRepositoryMock{}))
+	in := repositories.LLMProviderInput{
+		Handle: "p", DisplayName: "P", Template: "openai",
+		Upstream: models.LLMProviderUpstream{Main: &models.LLMProviderEndpoint{Auth: &models.LLMProviderEndpointAuth{Value: ptr("sk-1")}}},
+	}
+	for range 2 {
+		_, err := svc.CreateTx(context.Background(), &gorm.DB{}, uuid.New(), in)
+		require.NoError(t, err)
+	}
+	assert.Empty(t, in.Upstream.Main.URL, "the caller's endpoint keeps no template default")
+	assert.Equal(t, "sk-1", *in.Upstream.Main.Auth.Value, "the caller's credential gets no template prefix")
+}
+
+// A failure reading the template is reported as itself, not as an unknown template, and writes nothing; a
+// failure writing the provider keeps its identity and names the operation.
+func TestLLMProviderTxFunctionsKeepUnexpectedErrors(t *testing.T) {
+	boom := errors.New("connection reset")
+	var writes int
+	repo := &repomocks.LLMProviderRepositoryMock{
+		CreateTxFunc: func(context.Context, *gorm.DB, uuid.UUID, repositories.LLMProviderInput) (*models.LLMProviderResponse, error) {
+			writes++
+			return nil, boom
+		},
+	}
+	failing := NewLLMProviderTemplateService(&repomocks.LLMProviderTemplateRepositoryMock{
+		LockTxFunc: func(context.Context, *gorm.DB, uuid.UUID, string) (*models.LLMProviderTemplate, error) {
+			return nil, boom
+		},
+	})
+	in := repositories.LLMProviderInput{Handle: "p", DisplayName: "P", Template: "own"}
+	_, err := NewLLMProviderService(repo, failing).CreateTx(context.Background(), &gorm.DB{}, uuid.New(), in)
+	require.ErrorIs(t, err, boom)
+	assert.Nil(t, httpx.IsValidationError(err), "not reported as an unknown template")
+	assert.Zero(t, writes)
+
+	in.Template = "openai"
+	_, err = NewLLMProviderService(repo, failing).CreateTx(context.Background(), &gorm.DB{}, uuid.New(), in)
+	require.ErrorIs(t, err, boom)
+	assert.Contains(t, err.Error(), `creating LLM provider "p"`)
 }

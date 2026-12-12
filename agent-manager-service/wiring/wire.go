@@ -34,6 +34,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/controllers"
 	"github.com/wso2/agent-manager/agent-manager-service/events"
 	"github.com/wso2/agent-manager/agent-manager-service/fileauth"
+	"github.com/wso2/agent-manager/agent-manager-service/internal/managed"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
@@ -92,6 +93,7 @@ var serviceProviderSet = wire.NewSet(
 	services.NewLLMProviderTemplateService,
 	services.NewLLMProviderService,
 	services.NewMCPServerService,
+	managed.NewService,
 )
 
 var controllerProviderSet = wire.NewSet(
