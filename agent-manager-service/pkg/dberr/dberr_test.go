@@ -63,3 +63,29 @@ func TestClassifiesTranslatedErrors(t *testing.T) {
 	assert.False(t, dberr.IsDuplicateKey(nil))
 	assert.False(t, dberr.IsForeignKeyViolation(fmt.Errorf("unrelated")))
 }
+
+func TestClassifiesLockConflicts(t *testing.T) {
+	for _, code := range []string{"40P01", "40001", "55P03"} {
+		assert.True(t, dberr.IsLockConflict(fmt.Errorf("tx: %w", &pgconn.PgError{Code: code})), code)
+	}
+	assert.False(t, dberr.IsLockConflict(&pgconn.PgError{Code: "23505"}))
+	assert.False(t, dberr.IsLockConflict(nil))
+	assert.False(t, dberr.IsLockConflict(fmt.Errorf("unrelated")))
+
+	// A second writer with no busy timeout gets SQLITE_BUSY while the first holds the write lock.
+	path := filepath.Join(t.TempDir(), "amp.db")
+	first, err := gorm.Open(sqlitedialect.Open("file:"+path), &gorm.Config{})
+	require.NoError(t, err)
+	second, err := gorm.Open(sqlitedialect.Open("file:"+path+"?_pragma=busy_timeout(0)"), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := first.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1) // BEGIN and ROLLBACK must reach the same connection
+	require.NoError(t, first.Exec("CREATE TABLE t (id INTEGER)").Error)
+	require.NoError(t, first.Exec("BEGIN IMMEDIATE").Error)
+	busy := second.Exec("INSERT INTO t (id) VALUES (1)").Error
+	require.Error(t, busy)
+	assert.True(t, dberr.IsLockConflict(fmt.Errorf("wrapped: %w", busy)))
+	assert.False(t, dberr.IsDuplicateKey(busy))
+	require.NoError(t, first.Exec("ROLLBACK").Error)
+}
