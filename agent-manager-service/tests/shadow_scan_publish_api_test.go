@@ -94,6 +94,7 @@ func adminScopes() string {
 // role holds the publish permission, a token of this service's own client and
 // tokens with other scopes do not.
 func TestShadowScanPublishThroughTheRouteStack(t *testing.T) {
+	enableShadowAgents(t)
 	ctx := context.Background()
 	cfg := config.GetConfig()
 	origClient := cfg.IDP.ClientID
@@ -256,6 +257,7 @@ func TestShadowScanPublishThroughTheRouteStack(t *testing.T) {
 // TestShadowScanUploadByAUserThroughTheRouteStack uploads a results file the
 // way the console does: an Admin's user token, the org in the path.
 func TestShadowScanUploadByAUserThroughTheRouteStack(t *testing.T) {
+	enableShadowAgents(t)
 	ctx := context.Background()
 	cfg := config.GetConfig()
 	origEnabled := cfg.ShadowRunner.Enabled

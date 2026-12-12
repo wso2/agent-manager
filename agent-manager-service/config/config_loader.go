@@ -334,7 +334,12 @@ func loadEnvs() {
 		// /ou/<ouId>/oauth2/token; single-org on-prem installs set false.
 		OrgTokenEndpointEnabled: r.readOptionalBool("AMP_SHADOW_RUNNER_ORG_TOKEN_ENDPOINT_ENABLED", true),
 	}
-	validateShadowRunnerConfig(config, r)
+	config.ShadowAgentsEnabled = r.readOptionalBool("SHADOW_AGENTS_ENABLED", false)
+	// The scan command settings matter only while the features are on, so a
+	// value meant for them cannot stop a deployment that has them off.
+	if config.ShadowAgentsEnabled {
+		validateShadowRunnerConfig(config, r)
+	}
 	config.ShadowAgentsAllowPrivateEndpoints = r.readOptionalBool("SHADOW_AGENTS_ALLOW_PRIVATE_ENDPOINTS", false)
 
 	config.TLSConfig = TLSConfig{
@@ -456,7 +461,9 @@ func loadEnvs() {
 
 	validateOAuthAuthorizationServers(config, r)
 	validateServerPublicURL(config, r)
-	validateShadowRunnerAMPURL(config, r)
+	if config.ShadowAgentsEnabled {
+		validateShadowRunnerAMPURL(config, r)
+	}
 	validateInstrumentationURL(config, r)
 	validateObserverURLs(config, r)
 	validatePolicyHubBaseURL(config, r)

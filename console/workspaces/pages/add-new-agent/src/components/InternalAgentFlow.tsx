@@ -35,6 +35,7 @@ import {
   useCreateAgent,
   useGetDeploymentPipeline,
   useOnboardShadowFinding,
+  useShadowAgentsEnabled,
 } from "@agent-management-platform/api-client";
 import { createAgentSchema, type CreateAgentFormValues, type LLMProviderFormEntry, type MCPProxyFormEntry } from "../form/schema";
 import { InternalAgentForm } from "../forms/InternalAgentForm";
@@ -104,8 +105,12 @@ export const InternalAgentFlow: React.FC = () => {
     getSampleAgentById(new URLSearchParams(window.location.search).get("sample"))
   );
   // A code agent found by Shadow Agent Discovery, passed in router state, if any.
+  // Ignored while the deployment has Shadow Agent Discovery off.
+  const shadowAgentsEnabled = useShadowAgentsEnabled();
   const [sourceSeed] = useState(() =>
-    selectedSample ? undefined : readAgentSourceSeed(location.state, orgId)
+    selectedSample || !shadowAgentsEnabled
+      ? undefined
+      : readAgentSourceSeed(location.state, orgId)
   );
   const [initialFormData] = useState<CreateAgentFormValues>(() =>
     buildInitialFormValues(selectedSample, sourceSeed)

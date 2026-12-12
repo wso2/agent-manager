@@ -856,8 +856,15 @@
             },
             "shadowAgents": {
               "additionalProperties": false,
-              "description": "Shadow Agent Discovery platform connections.",
+              "description": "Shadow Agent Discovery and the Agent Registry.",
               "properties": {
+                "enabled": {
+                  "default": false,
+                  "description": "Turns on Shadow Agent Discovery and the Agent Registry (SHADOW_AGENTS_ENABLED). Off by default: the API serves neither, no shadow scan runs, the shadow tables are never read (an agent delete only clears its discovered-agent link), the Thunder sync adds none of their scopes or the scan client, and the console hides both. shadowRunner and allowPrivateEndpoints take effect only while on.",
+                  "required": [],
+                  "title": "enabled",
+                  "type": "boolean"
+                },
                 "allowPrivateEndpoints": {
                   "default": false,
                   "description": "Let platform connection endpoints reach private, loopback or link-local addresses and use plain http:// (SHADOW_AGENTS_ALLOW_PRIVATE_ENDPOINTS). Off by default so an organization admin cannot point a connection at the cluster network, nor send its credential in cleartext. The connections' client also ignores HTTPS_PROXY. Turn on only where a platform is reached through a private gateway or an egress proxy.",
@@ -876,7 +883,7 @@
               "properties": {
                 "enabled": {
                   "default": true,
-                  "description": "Turns on scan commands and their results (AMP_SHADOW_RUNNER_ENABLED). On by default; set false to turn scans off.",
+                  "description": "Turns on scan commands and their results (AMP_SHADOW_RUNNER_ENABLED). On by default; set false to turn scans off. Has no effect unless shadowAgents.enabled is true.",
                   "title": "enabled",
                   "type": "boolean"
                 },

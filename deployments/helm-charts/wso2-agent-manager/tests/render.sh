@@ -652,6 +652,19 @@ assert_cm "the scan token can come from the organization token endpoint" \
   AMP_SHADOW_RUNNER_ORG_TOKEN_ENDPOINT_ENABLED "true" \
   --set agentManagerService.config.shadowRunner.orgTokenEndpointEnabled=true
 
+# --- Shadow Agent Discovery and Agent Registry switch -------------------------
+# Off unless the install turns them on, in the API and in the Thunder sync.
+assert_cm "Shadow Agent Discovery and the Agent Registry are off by default" \
+  SHADOW_AGENTS_ENABLED "false"
+assert_cm "an install can turn Shadow Agent Discovery and the Agent Registry on" \
+  SHADOW_AGENTS_ENABLED "true" \
+  --set agentManagerService.config.shadowAgents.enabled=true
+assert_env "the Thunder sync skips Shadow Agent Discovery by default" \
+  templates/jobs/thunder-sync-job.yaml SHADOW_AGENTS_ENABLED "false"
+assert_env "the Thunder sync adds Shadow Agent Discovery when it is on" \
+  templates/jobs/thunder-sync-job.yaml SHADOW_AGENTS_ENABLED "true" \
+  --set agentManagerService.config.shadowAgents.enabled=true
+
 # --- shadow platform endpoints ------------------------------------------------
 # Connections reach only public addresses unless the install opts in.
 assert_cm "platform connections reach only public addresses by default" \

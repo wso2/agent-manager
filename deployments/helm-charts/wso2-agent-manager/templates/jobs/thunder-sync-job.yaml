@@ -21,7 +21,8 @@ This Job adds to the platform Thunder what this release's bootstrap sets up and
 an upgraded install lacks: the Shadow Agent Discovery and Agent Registry
 scopes, the Admin role's permissions, the applications' scopes and the scan
 client. It only adds what is missing, so a run on an up-to-date Thunder
-changes nothing.
+changes nothing. The Shadow Agent Discovery and Agent Registry parts are added
+only while agentManagerService.config.shadowAgents.enabled is true.
 */}}
 {{- if and .Values.thunderSync.enabled .Values.agentManagerService.config.thunder.baseURL }}
 apiVersion: batch/v1
@@ -133,6 +134,10 @@ spec:
                   key: AMP_SYSTEM_CLIENT_SECRET
                   {{- end }}
             {{- end }}
+            # Off, the sync adds nothing of Shadow Agent Discovery or the
+            # Agent Registry: no resource, scope, scan client or its role.
+            - name: SHADOW_AGENTS_ENABLED
+              value: {{ dig "shadowAgents" "enabled" false .Values.agentManagerService.config | quote }}
             # The scan client to create when it is missing. Its secret is
             # optional: without the key, the sync skips the scan client and
             # says how to add it.

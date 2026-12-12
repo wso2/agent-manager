@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
@@ -1434,6 +1435,14 @@ func (c *identityController) ListAMPPermissions(w http.ResponseWriter, r *http.R
 		log.Error("ListAMPPermissions failed", "error", err)
 		utils.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to list AMP permissions")
 		return
+	}
+	// While Shadow Agent Discovery and the Agent Registry are off
+	// (SHADOW_AGENTS_ENABLED), their permissions are not offered for roles.
+	// A role that already holds one keeps it: the console sends only what changed.
+	if !config.GetConfig().ShadowAgentsEnabled {
+		perms = slices.DeleteFunc(perms, func(p thundersvc.ThunderPermission) bool {
+			return thundersvc.IsShadowAgentsScope(p.Name)
+		})
 	}
 	utils.WriteSuccessResponse(w, http.StatusOK, map[string]any{"permissions": perms, "resourceServerId": rsID})
 }

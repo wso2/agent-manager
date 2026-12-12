@@ -263,6 +263,39 @@ func TestLoadEnvs_ShadowRunnerEnabled(t *testing.T) {
 	}
 }
 
+func TestLoadEnvs_ShadowAgentsEnabled(t *testing.T) {
+	// loadEnvs replaces the package-level config; put it back afterwards.
+	prevConfig, prevWorkload := config, agentWorkloadConfig
+	t.Cleanup(func() { config, agentWorkloadConfig = prevConfig, prevWorkload })
+
+	for k, v := range map[string]string{
+		"OPEN_CHOREO_BASE_URL": "http://localhost/api/v1",
+		"DB_HOST":              "localhost",
+		"DB_USER":              "unit",
+		"DB_PASSWORD":          "unit",
+		"DB_NAME":              "unit",
+	} {
+		t.Setenv(k, v)
+	}
+	t.Setenv("SHADOW_AGENTS_ENABLED", "")
+	// Scan command settings the checks would refuse: while the features are
+	// off they are not checked, so loading the config does not exit.
+	t.Setenv("AMP_SHADOW_RUNNER_RESOURCE", "not-a-uri")
+	t.Setenv("AMP_SHADOW_RUNNER_AMP_URL", "ftp://scanner.example.com")
+	loadEnvs()
+	if config.ShadowAgentsEnabled {
+		t.Errorf("ShadowAgentsEnabled = true, want false by default")
+	}
+
+	t.Setenv("AMP_SHADOW_RUNNER_RESOURCE", "")
+	t.Setenv("AMP_SHADOW_RUNNER_AMP_URL", "")
+	t.Setenv("SHADOW_AGENTS_ENABLED", "true")
+	loadEnvs()
+	if !config.ShadowAgentsEnabled {
+		t.Errorf("ShadowAgentsEnabled = false, want true with SHADOW_AGENTS_ENABLED=true")
+	}
+}
+
 func TestLoadEnvs_ShadowAgentsAllowPrivateEndpoints(t *testing.T) {
 	// loadEnvs replaces the package-level config; put it back afterwards.
 	prevConfig, prevWorkload := config, agentWorkloadConfig

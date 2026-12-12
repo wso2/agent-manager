@@ -143,6 +143,14 @@ type Config struct {
 	// workload step uses to call this service's build publisher endpoint instead
 	// of the OpenChoreo API. See BuildClientConfig.
 	BuildClient BuildClientConfig
+	// ShadowAgentsEnabled turns on Shadow Agent Discovery and the Agent
+	// Registry (SHADOW_AGENTS_ENABLED). Off by default: the service then serves
+	// neither API, starts no shadow scanner, never reads the shadow tables (an
+	// agent delete only clears its discovered-agent link), the Thunder sync adds
+	// none of their resources, scopes or scan client, and GET /api/v1/config
+	// tells the console to hide both. ShadowRunner and
+	// ShadowAgentsAllowPrivateEndpoints take effect only while it is on.
+	ShadowAgentsEnabled bool
 	// ShadowRunner configures the source code scan command of Shadow Agent
 	// Discovery. See ShadowRunnerConfig.
 	ShadowRunner ShadowRunnerConfig
