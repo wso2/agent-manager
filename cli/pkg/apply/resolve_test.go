@@ -221,3 +221,41 @@ func TestResolveNotesIgnoredProjectFlag(t *testing.T) {
 		t.Errorf("linked project noted: %q", linked[0].Note)
 	}
 }
+
+// Delete addresses resources by name and project only: config names inside
+// the Agent are resolved, while other annotations and every spec value are
+// left as written, so an unset variable there never blocks a delete.
+func TestResolveIdentityScope(t *testing.T) {
+	env := envOf(map[string]string{"CHOREO_AM_CFG": "primary-llm", "CHOREO_AM_MCP": "github", "CHOREO_AM_PROJECT": "triage"})
+	docs := []Doc{{Kind: KindAgent, Name: "triage-bot", Body: map[string]any{
+		"metadata": map[string]any{"name": "triage-bot", "annotations": map[string]any{
+			AnnotationProject:    "${env:CHOREO_AM_PROJECT}",
+			"example.com/source": "${env:CHOREO_AM_UNSET}",
+		}},
+		"spec": map[string]any{
+			"modelConfigs": []any{map[string]any{
+				"metadata": map[string]any{"name": "${env:CHOREO_AM_CFG}"},
+				"spec":     map[string]any{"providerName": "${env:CHOREO_AM_UNSET}"},
+			}},
+			"mcpConfigs": []any{map[string]any{"metadata": map[string]any{"name": "${env:CHOREO_AM_MCP}"}}},
+		},
+	}}}
+	if err := Resolve(docs, ResolveOptions{Env: env, NoSubstitute: true}); err != nil {
+		t.Fatal(err)
+	}
+	if docs[0].Project != "triage" {
+		t.Errorf("project = %q", docs[0].Project)
+	}
+	ann := docs[0].Body["metadata"].(map[string]any)["annotations"].(map[string]any)
+	if ann["example.com/source"] != "${env:CHOREO_AM_UNSET}" {
+		t.Errorf("other annotation substituted: %v", ann["example.com/source"])
+	}
+	spec := docs[0].Body["spec"].(map[string]any)
+	mc := spec["modelConfigs"].([]any)[0].(map[string]any)
+	if mc["metadata"].(map[string]any)["name"] != "primary-llm" || mc["spec"].(map[string]any)["providerName"] != "${env:CHOREO_AM_UNSET}" {
+		t.Errorf("model config = %v", mc)
+	}
+	if n := spec["mcpConfigs"].([]any)[0].(map[string]any)["metadata"].(map[string]any)["name"]; n != "github" {
+		t.Errorf("mcp config name = %v", n)
+	}
+}

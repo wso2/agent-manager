@@ -68,7 +68,7 @@ func NewDeleteCmd(f *cmdutil.Factory) *cobra.Command {
 		Use:   "delete -f <file|dir>...",
 		Short: "Delete the resources described by documents",
 		Long: "Delete the resources described by amp-2.x documents, dependents first.\n\n" +
-			"Only each document's kind, name and project are read; ${env:} and ${file:} references are resolved there and nowhere else.\n" +
+			"Only each document's kind, name and project (and the names of an Agent's configs) are read; ${env:} and ${file:} references are resolved there and nowhere else.\n" +
 			"With --json the data holds rows, plus \"failed\": true when any deletion failed; the exit status is then non-zero.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {

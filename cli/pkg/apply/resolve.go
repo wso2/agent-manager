@@ -53,8 +53,9 @@ type ResolveOptions struct {
 	// them (a file root counts as its directory); with none, inside the
 	// referencing document's own directory.
 	Roots []string
-	// NoSubstitute substitutes references in metadata only (the document's
-	// name and annotations) and leaves the rest untouched, for callers
+	// NoSubstitute substitutes references in the identity only (the
+	// document's name and project annotation, and the names of an Agent's
+	// configs) and leaves the rest untouched, for callers
 	// (delete) that read only kind, name and project, so a missing secret in
 	// the spec never blocks them.
 	NoSubstitute bool
@@ -79,11 +80,12 @@ func Resolve(docs []Doc, o ResolveOptions) error {
 	for i := range docs {
 		d := &docs[i]
 		r := &resolver{doc: d, env: o.Env, roots: roots}
-		for k, v := range d.Body {
-			if o.NoSubstitute && k != "metadata" {
-				continue
+		if o.NoSubstitute {
+			r.identity(d.Body)
+		} else {
+			for k, v := range d.Body {
+				d.Body[k] = r.walk(v)
 			}
-			d.Body[k] = r.walk(v)
 		}
 		d.Secrets = append(d.Secrets, r.secrets...)
 		for _, e := range r.errs {
@@ -136,6 +138,35 @@ type resolver struct {
 	errs  []error
 	// secrets are the substituted values worth scrubbing from errors.
 	secrets []string
+}
+
+// identity substitutes only what delete addresses resources by: the
+// document's name and project annotation, and the name of each config an
+// Agent lists. Every other annotation and spec value is left as written.
+func (r *resolver) identity(body map[string]any) {
+	r.name(body)
+	meta, _ := body["metadata"].(map[string]any)
+	if ann, ok := meta["annotations"].(map[string]any); ok {
+		if p, ok := ann[AnnotationProject].(string); ok {
+			ann[AnnotationProject] = r.expand(p)
+		}
+	}
+	spec, _ := body["spec"].(map[string]any)
+	for _, key := range []string{"modelConfigs", "mcpConfigs"} {
+		items, _ := spec[key].([]any)
+		for _, it := range items {
+			if m, ok := it.(map[string]any); ok {
+				r.name(m)
+			}
+		}
+	}
+}
+
+func (r *resolver) name(body map[string]any) {
+	meta, _ := body["metadata"].(map[string]any)
+	if n, ok := meta["name"].(string); ok {
+		meta["name"] = r.expand(n)
+	}
 }
 
 func (r *resolver) walk(v any) any {
