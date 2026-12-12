@@ -333,6 +333,19 @@ type Source interface {
 - A new major version is a new id (`subscription.plans/v2`) and package; providers can offer both while consumers move.
 - **Core capabilities.** The core provides a few capabilities itself, listed in `modhost.CoreCapabilities` (today `identity.directory/v1`), so a module could later take one over without changing its consumers. No module may provide one (its `Start` fails). The server supplies the implementations when it attaches the host; a CLI host has none, so a lookup there returns `ok` false.
 
+### Managed resources
+
+A module that keeps core rows in sync with an outside system, such as the LLM providers a connected gateway pushes, writes them through `rt.Core().Managed()` instead of keeping copies of its own. The core writes its own rows, with the validation, credential sealing and events a REST write gets, records the module as their manager in `managed_resources`, and locks them for users: their fields other than the description are read-only and they cannot be deleted while managed.
+
+- **Declare the kinds** in `Manifest.Manages`: `llm_provider_template/v1`, `llm_provider/v1`, `mcp_server/v1`. The typed kinds and specs are in `modkit/contracts/managedv1`. Writing a kind you do not declare is `ErrManagedUndeclared`.
+- **One item, one unit of work.** `managedv1.Do(ctx, rt, fn)` opens a transaction, runs `fn`, and commits if `fn` returns nil. The core owns the transaction: it resolves the organization from the context (`modkit.WithOrgID`, set from your caller's credential, never the payload), and refuses a context without one or inside a delete hook.
+- **Inside `fn`,** call `managedv1.Apply(u, kind, item)` and `managedv1.Release(u, kind, handle)` first, then write your own rows through `u.Tx()`. Each Apply and Release runs in its own savepoint: an error means nothing of that call was written, and you may record it in your rows and return nil. `u.Tx()` is guarded and bound by the unit's deadline, and is unusable once `fn` returns; do no network calls in `fn`.
+- **Outcomes.** Apply returns `created`, `updated` (your row, older revision), `stale` (your row at that revision or newer: nothing written, no event) or a `*modkit.ClashError` whose `Owner` is `user`, `builtin` or `module:<name>`. The core never overwrites a row it did not give you.
+- **Retries.** On a deadlock or a busy database the core runs the whole unit again, `fn` included, so write your rows as upserts.
+- **Release, never delete.** A module stops managing a row with `Release`; the row stays as a user's row. Find your rows with `managedv1.List`, outside any unit.
+- **Lock order.** The core's part comes before your rows in every unit, and the core's deletes lock their row before running delete hooks, so module rows are always locked after core rows.
+- **Authority.** A managed write has no permission check: the module's manifest and the organization in the context are its authority, and your own route authenticates the caller.
+
 ### Optional interfaces
 
 - `modkit.InitComponent`: `Init(ctx, req)` writes, at `amp init <module> DIR`, what Agent Manager hands a service the module ships beside the server, such as the AI Gateway's registration token, the way the core writes its ThunderID bootstrap resources at `amp init thunder DIR`. The service's own configuration is the deployment's, not the module's. It runs before any server, with no Runtime: `req.Config` reads the module's settings as `rt.Config` does, `req.Dir` is where its files go, and `req.CoreOwner` is the `uid:gid` for files the core reads back. It runs on every `amp init`, so it keeps what an earlier run generated. `pkg/initfiles` has the helpers.
@@ -637,6 +650,7 @@ The contract follows the public proof of concept, [a5anka/amp-modular-poc](https
 | [Distribution default modules](#what-a-module-is) | A full install runs the AI Gateway without an operator step; an install's own modules list replaces the defaults. |
 | [Document metadata helpers](#document-metadata): `AnnotationProjectID`, `AnnotationAgent`, `ProjectOf`, `AgentOf`, `ProjectAnnotations`, `AgentAnnotations`, `CheckAnnotations`, `CheckAgentAnnotations` | The core and the modules share one document shape. The contract owns which annotations a document may carry and how an agent-scoped one is checked, so every module refuses the same keys and reports the same errors. |
 | [Core capabilities](#capabilities) (`identity.directory/v1`) | A module reaches a core service through a versioned contract instead of a core import. The proof of concept has only module-to-module capabilities. |
+| [`Manifest.Manages`, `CoreAPI.Managed`, `modkit/contracts/managedv1`](#managed-resources) | A module that imports core resources from an outside system, such as the AI Gateway importing what a gateway created on its own, must not write core tables. The core writes them in a unit of work it owns, so the core row and the module's rows commit together. |
 
 ### Differences in shape or rules
 

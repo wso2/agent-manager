@@ -585,6 +585,9 @@ func (c *coreReadAPI) ReadCredentialFor(ctx context.Context, module string, ref 
 // DefaultOrgID is the configured default organization (default.org_ou_id).
 func (c *coreReadAPI) DefaultOrgID(context.Context) string { return config.GetConfig().DefaultOrg.OUID }
 
+// Managed is not bound to a module here: the host binds it, so a module never writes as nobody.
+func (c *coreReadAPI) Managed() modkit.ManagedResources { return modkit.UnimplementedManaged{} }
+
 // IdentityProvider is the platform ThunderID, where agent identities live,
 // whichever provider operators sign in through: its base URL as the issuer and
 // the key set the core dials. Without a ThunderID it is the zero value.

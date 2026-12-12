@@ -124,6 +124,9 @@ var _ modkit.CoreAPI = (*Core)(nil)
 // DefaultOrgID returns DefaultOrg.
 func (c *Core) DefaultOrgID(context.Context) string { return c.DefaultOrg }
 
+// Managed is not implemented by the test core.
+func (c *Core) Managed() modkit.ManagedResources { return modkit.UnimplementedManaged{} }
+
 // IdentityProvider returns IdP.
 func (c *Core) IdentityProvider(context.Context) modkit.IdentityProvider { return c.IdP }
 
