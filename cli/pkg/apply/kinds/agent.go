@@ -45,19 +45,24 @@ var mutableAgentFields = []string{"displayName", "description", "labels"}
 var immutableAgentFields = []string{"provisioning", "agentType"}
 
 // immutableAgentSpec is the part of the file's immutable fields that the
-// server keeps and compares.
-func immutableAgentSpec(spec map[string]any) map[string]any {
+// server keeps and compares. An absent field is left unmanaged, but a present
+// one must be a mapping with a string type: otherwise an unchanged agent
+// would hide a file that fails as soon as anything is written.
+func immutableAgentSpec(name string, spec map[string]any) (map[string]any, error) {
 	out := map[string]any{}
 	for _, k := range immutableAgentFields {
-		m, ok := spec[k].(map[string]any)
-		if !ok {
+		v, present := spec[k]
+		if !present {
 			continue
 		}
-		if t, ok := m["type"]; ok {
-			out[k] = map[string]any{"type": t}
+		m, ok := v.(map[string]any)
+		t, isString := m["type"].(string)
+		if !ok || !isString {
+			return nil, clierr.Newf(clierr.Validation, "agent %q: spec.%s must be a mapping with a string type", name, k)
 		}
+		out[k] = map[string]any{"type": t}
 	}
-	return out
+	return out, nil
 }
 
 // withServerDefaults fills in what the agent GET omits when it is empty: an
@@ -113,6 +118,11 @@ func specOf(d apply.Doc) map[string]any {
 // Plan compares the file's mutable fields with the server's agent. A change to
 // an immutable field is refused here so no request is sent for it.
 func (h *agentHandler) Plan(ctx context.Context, d apply.Doc, resend bool) (apply.Change, error) {
+	spec := specOf(d)
+	immutable, err := immutableAgentSpec(d.Name, spec)
+	if err != nil {
+		return apply.Change{}, err
+	}
 	have, err := h.get(ctx, d)
 	if err != nil {
 		return apply.Change{}, err
@@ -125,8 +135,7 @@ func (h *agentHandler) Plan(ctx context.Context, d apply.Doc, resend bool) (appl
 		return apply.Change{}, err
 	}
 	withServerDefaults(haveMap)
-	spec := specOf(d)
-	if bad := apply.Diff(map[string]any{"spec": immutableAgentSpec(spec)}, haveMap); len(bad) > 0 {
+	if bad := apply.Diff(map[string]any{"spec": immutable}, haveMap); len(bad) > 0 {
 		return apply.Change{}, clierr.Newf(clierr.Validation,
 			"agent %q: %s immutable after create; delete and recreate the agent to change it",
 			d.Name, strings.Join(bad, ", "))

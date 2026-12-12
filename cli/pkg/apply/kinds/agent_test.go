@@ -264,3 +264,34 @@ func TestAgentEmptyLabelsMatchNone(t *testing.T) {
 		t.Fatalf("plan = %+v, %v", ch, err)
 	}
 }
+
+// A present immutable field that is not a mapping with a string type is
+// refused even when nothing else changed; an absent one stays unmanaged.
+func TestAgentMalformedImmutableFieldIsRefused(t *testing.T) {
+	c, _ := newServer(t, map[string]route{
+		"GET /agents/triage-bot": {status: 200, body: serverAgent(nil)},
+	})
+	for field, val := range map[string]any{
+		"agentType":    "external-agent-api",
+		"provisioning": map[string]any{"type": 3},
+	} {
+		spec := agentSpec(nil)
+		delete(spec, "labels")
+		spec[field] = val
+		for _, resend := range []bool{false, true} {
+			_, err := NewAgent(c).Plan(context.Background(), agentDocFor(spec), resend)
+			var ce clierr.CLIError
+			if !asCLI(err, &ce) || ce.Code != clierr.Validation || !strings.Contains(ce.Message, "spec."+field) {
+				t.Errorf("%s resend=%v: err = %v", field, resend, err)
+			}
+		}
+	}
+	spec := agentSpec(nil)
+	delete(spec, "labels")
+	delete(spec, "agentType")
+	delete(spec, "provisioning")
+	ch, err := NewAgent(c).Plan(context.Background(), agentDocFor(spec), false)
+	if err != nil || ch.Action != apply.Unchanged {
+		t.Fatalf("absent fields: plan = %+v, %v", ch, err)
+	}
+}
