@@ -50,28 +50,73 @@ func begin(t *testing.T, p *connPool) gorm.TxCommitter {
 	return tx.(gorm.TxCommitter)
 }
 
-func TestWriterGateIsFIFO(t *testing.T) {
-	p, _ := gatedPool(t, 5*time.Second)
-	first := begin(t, p)
+type labelKey struct{}
 
+func labelled(name string) context.Context {
+	return context.WithValue(context.Background(), labelKey{}, name)
+}
+
+// watchGate records the order writers are admitted in, while each holds the turn, and returns a function that
+// waits until the named writer has its place in the queue.
+func watchGate(t *testing.T) (admitted func() []string, queued func(name string)) {
+	t.Helper()
 	var mu sync.Mutex
 	var order []string
+	waiting := map[string]chan struct{}{}
+	signal := func(name string) chan struct{} {
+		mu.Lock()
+		defer mu.Unlock()
+		if waiting[name] == nil {
+			waiting[name] = make(chan struct{})
+		}
+		return waiting[name]
+	}
+	testHookQueued = func(ctx context.Context) {
+		if name, ok := ctx.Value(labelKey{}).(string); ok {
+			close(signal(name))
+		}
+	}
+	testHookAdmitted = func(ctx context.Context) {
+		if name, ok := ctx.Value(labelKey{}).(string); ok {
+			mu.Lock()
+			order = append(order, name)
+			mu.Unlock()
+		}
+	}
+	t.Cleanup(func() { testHookQueued, testHookAdmitted = nil, nil })
+	return func() []string {
+			mu.Lock()
+			defer mu.Unlock()
+			return append([]string(nil), order...)
+		}, func(name string) {
+			select {
+			case <-signal(name):
+			case <-time.After(5 * time.Second):
+				t.Fatalf("%s never joined the queue", name)
+			}
+		}
+}
+
+func TestWriterGateIsFIFO(t *testing.T) {
+	p, _ := gatedPool(t, 5*time.Second)
+	admitted, queued := watchGate(t)
+	first := begin(t, p)
+
 	var wg sync.WaitGroup
 	for _, name := range []string{"second", "third"} {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			tx := begin(t, p)
-			mu.Lock()
-			order = append(order, name)
-			mu.Unlock()
-			require.NoError(t, tx.Commit())
+			tx, err := p.BeginTx(labelled(name), nil)
+			if assert.NoError(t, err) {
+				assert.NoError(t, tx.(gorm.TxCommitter).Commit())
+			}
 		}()
-		time.Sleep(50 * time.Millisecond) // second queues before third
+		queued(name) // second has its place before third asks
 	}
 	require.NoError(t, first.Commit())
 	wg.Wait()
-	assert.Equal(t, []string{"second", "third"}, order)
+	assert.Equal(t, []string{"second", "third"}, admitted())
 }
 
 func TestWriterGateReleasesOnRollback(t *testing.T) {
@@ -131,31 +176,55 @@ func TestQueriedWriteWaitsAndReadDoesNot(t *testing.T) {
 // Plain writes and transactions share one queue, served in arrival order.
 func TestWritesAndTransactionsShareOneQueue(t *testing.T) {
 	p, _ := gatedPool(t, 5*time.Second)
+	admitted, queued := watchGate(t)
 	first := begin(t, p)
-	var mu sync.Mutex
-	var order []string
-	record := func(name string) {
-		mu.Lock()
-		order = append(order, name)
-		mu.Unlock()
-	}
+
 	var wg sync.WaitGroup
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		_, err := p.ExecContext(context.Background(), "INSERT INTO t (id) VALUES (3)")
+		_, err := p.ExecContext(labelled("plain write"), "INSERT INTO t (id) VALUES (3)")
 		assert.NoError(t, err)
-		record("plain write")
 	}()
-	time.Sleep(50 * time.Millisecond)
+	queued("plain write")
 	go func() {
 		defer wg.Done()
-		tx := begin(t, p)
-		record("transaction")
-		assert.NoError(t, tx.Commit())
+		tx, err := p.BeginTx(labelled("transaction"), nil)
+		if assert.NoError(t, err) {
+			assert.NoError(t, tx.(gorm.TxCommitter).Commit())
+		}
 	}()
-	time.Sleep(50 * time.Millisecond)
+	queued("transaction")
 	require.NoError(t, first.Commit())
 	wg.Wait()
-	assert.Equal(t, []string{"plain write", "transaction"}, order)
+	assert.Equal(t, []string{"plain write", "transaction"}, admitted())
+}
+
+// A writer that gives up waiting leaves the queue, and the turn still reaches the one behind it.
+func TestWriterGateSkipsAWriterThatGaveUp(t *testing.T) {
+	p, _ := gatedPool(t, 5*time.Second)
+	admitted, queued := watchGate(t)
+	first := begin(t, p)
+
+	ctx, cancel := context.WithCancel(labelled("impatient"))
+	gaveUp := make(chan error, 1)
+	go func() {
+		_, err := p.BeginTx(ctx, nil)
+		gaveUp <- err
+	}()
+	queued("impatient")
+	done := make(chan error, 1)
+	go func() {
+		tx, err := p.BeginTx(labelled("patient"), nil)
+		if err == nil {
+			err = tx.(gorm.TxCommitter).Commit()
+		}
+		done <- err
+	}()
+	queued("patient")
+	cancel()
+	require.ErrorIs(t, <-gaveUp, ErrWriterBusy)
+	require.NoError(t, first.Commit())
+	require.NoError(t, <-done)
+	assert.Equal(t, []string{"patient"}, admitted())
 }

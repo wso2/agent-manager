@@ -44,9 +44,8 @@ type RetryParams struct {
 type connPool struct {
 	*sql.DB
 	retryParams RetryParams
-	// gate, when set, lets one transaction run at a time, in the order they began (see WithWriterGate).
-	gate     chan struct{}
-	gateWait time.Duration
+	// gate, when set, lets one writer run at a time, in the order they came (see WithWriterGate).
+	gate *writerGate
 }
 
 // ErrWriterBusy means a transaction waited longer than the writer gate allows for the one before it to end.
@@ -61,8 +60,7 @@ type Option func(*connPool)
 // short transactions can keep winning the lock until another writer's busy timeout runs out.
 func WithWriterGate(wait time.Duration) Option {
 	return func(c *connPool) {
-		c.gate = make(chan struct{}, 1)
-		c.gateWait = wait
+		c.gate = &writerGate{wait: wait}
 	}
 }
 
@@ -123,23 +121,91 @@ func isWrite(query string) bool {
 	return false
 }
 
-// takeTurn waits for the writer gate, when there is one, and returns the function that hands the turn on. Blocked
-// senders on a channel are woken in the order they blocked, so turns go first come, first served.
+// takeTurn waits for the writer gate, when there is one, and returns the function that hands the turn on.
 func (c *connPool) takeTurn(ctx context.Context) (func(), error) {
 	if c.gate == nil {
 		return func() {}, nil
 	}
-	timer := time.NewTimer(c.gateWait)
-	defer timer.Stop()
-	select {
-	case c.gate <- struct{}{}:
-		var once sync.Once
-		return func() { once.Do(func() { <-c.gate }) }, nil
-	case <-timer.C:
-		return nil, ErrWriterBusy
-	case <-ctx.Done():
-		return nil, fmt.Errorf("%w: %w", ErrWriterBusy, ctx.Err())
+	return c.gate.take(ctx)
+}
+
+// Test hooks: queued runs once a writer has its place in the queue, admitted once it holds the turn.
+var (
+	testHookQueued   func(ctx context.Context)
+	testHookAdmitted func(ctx context.Context)
+)
+
+// writerGate hands one turn at a time to writers in the order they came: a writer that finds the turn taken
+// joins the queue, and the writer ending its turn hands it to the head of the queue.
+type writerGate struct {
+	mu    sync.Mutex
+	held  bool
+	queue []chan struct{}
+	wait  time.Duration
+}
+
+func (g *writerGate) take(ctx context.Context) (func(), error) {
+	g.mu.Lock()
+	if !g.held && len(g.queue) == 0 {
+		g.held = true
+		g.mu.Unlock()
+		return g.admitted(ctx), nil
 	}
+	turn := make(chan struct{})
+	g.queue = append(g.queue, turn)
+	g.mu.Unlock()
+	if testHookQueued != nil {
+		testHookQueued(ctx)
+	}
+
+	timer := time.NewTimer(g.wait)
+	defer timer.Stop()
+	var err error
+	select {
+	case <-turn:
+		return g.admitted(ctx), nil
+	case <-timer.C:
+		err = ErrWriterBusy
+	case <-ctx.Done():
+		err = fmt.Errorf("%w: %w", ErrWriterBusy, ctx.Err())
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for i, t := range g.queue {
+		if t == turn {
+			g.queue = append(g.queue[:i], g.queue[i+1:]...)
+			return nil, err
+		}
+	}
+	// The turn was handed to this writer as it gave up: hand it on.
+	g.passLocked()
+	return nil, err
+}
+
+// admitted returns the function that ends the turn, once.
+func (g *writerGate) admitted(ctx context.Context) func() {
+	if testHookAdmitted != nil {
+		testHookAdmitted(ctx)
+	}
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			g.mu.Lock()
+			defer g.mu.Unlock()
+			g.passLocked()
+		})
+	}
+}
+
+// passLocked hands the turn to the head of the queue, or frees it.
+func (g *writerGate) passLocked() {
+	if len(g.queue) == 0 {
+		g.held = false
+		return
+	}
+	next := g.queue[0]
+	g.queue = g.queue[1:]
+	close(next)
 }
 
 func (c *connPool) beginTx(ctx context.Context, opts *sql.TxOptions) (*sql.Tx, error) {
