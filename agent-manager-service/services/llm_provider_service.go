@@ -85,10 +85,11 @@ func (s *llmProviderService) prepare(ctx context.Context, ouID string, in *repos
 	})
 }
 
-// prepareTx is prepare, reading the template through tx.
+// prepareTx is prepare, reading the template through tx and locking it there, so a delete of the template
+// waits for the provider that names it and then sees it in use.
 func (s *llmProviderService) prepareTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in *repositories.LLMProviderInput, create bool) error {
 	return s.check(in, create, func(handle string) (*models.LLMProviderTemplateResponse, error) {
-		return s.templates.GetTx(ctx, tx, orgID, handle)
+		return s.templates.LockTx(ctx, tx, orgID, handle)
 	})
 }
 
@@ -116,6 +117,8 @@ func (s *llmProviderService) check(in *repositories.LLMProviderInput, create boo
 	if err := refuseEmptyCredential(in.Upstream); err != nil {
 		return err
 	}
+	// The defaults go into copies of the endpoints, so the caller's input stays as it sent it.
+	in.Upstream.Main, in.Upstream.Sandbox = copyEndpoint(in.Upstream.Main), copyEndpoint(in.Upstream.Sandbox)
 	applyTemplateDefaults(&in.Upstream, t.Metadata, create)
 	if in.Upstream.Main == nil || (in.Upstream.Main.URL == "" && in.Upstream.Main.Ref == "") {
 		return httpx.NewInvalidInputError("Missing upstream", "spec.upstream.main needs a url or a ref (or a template that supplies one)")
@@ -130,6 +133,23 @@ func (s *llmProviderService) check(in *repositories.LLMProviderInput, create boo
 		}
 	}
 	return nil
+}
+
+// copyEndpoint is a copy of e that shares nothing with it.
+func copyEndpoint(e *models.LLMProviderEndpoint) *models.LLMProviderEndpoint {
+	if e == nil {
+		return nil
+	}
+	own := *e
+	if e.Auth != nil {
+		auth := *e.Auth
+		if auth.Value != nil {
+			v := *auth.Value
+			auth.Value = &v
+		}
+		own.Auth = &auth
+	}
+	return &own
 }
 
 type namedEndpoint struct {
@@ -225,14 +245,22 @@ func (s *llmProviderService) CreateTx(ctx context.Context, tx *gorm.DB, orgID uu
 	if err := s.prepareTx(ctx, tx, orgID, &in, true); err != nil {
 		return nil, err
 	}
-	return s.repo.CreateTx(ctx, tx, orgID, in)
+	p, err := s.repo.CreateTx(ctx, tx, orgID, in)
+	if err != nil {
+		return nil, fmt.Errorf("creating LLM provider %q: %w", in.Handle, err)
+	}
+	return p, nil
 }
 
 func (s *llmProviderService) UpdateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in repositories.LLMProviderInput) (*models.LLMProviderResponse, error) {
 	if err := s.prepareTx(ctx, tx, orgID, &in, false); err != nil {
 		return nil, err
 	}
-	return s.repo.UpdateTx(ctx, tx, orgID, in)
+	p, err := s.repo.UpdateTx(ctx, tx, orgID, in)
+	if err != nil {
+		return nil, fmt.Errorf("updating LLM provider %q: %w", in.Handle, err)
+	}
+	return p, nil
 }
 
 func (s *llmProviderService) Update(ctx context.Context, ouID string, in repositories.LLMProviderInput) (*models.LLMProviderResponse, error) {

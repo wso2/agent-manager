@@ -18,6 +18,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/google/uuid"
@@ -148,4 +149,46 @@ func TestLLMProviderTemplateGetTx(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "mine", got.Handle)
 	assert.Len(t, repo.GetTxCalls(), 1)
+}
+
+// The Tx functions pass the caller's transaction and organization through, and keep an unexpected repository
+// error as itself, naming the operation, instead of turning it into not-found.
+func TestLLMProviderTemplateTxFunctionsPassThroughAndKeepErrors(t *testing.T) {
+	tx, org := &gorm.DB{}, uuid.New()
+	boom := errors.New("connection reset")
+	repo := &repomocks.LLMProviderTemplateRepositoryMock{
+		GetTxFunc: func(_ context.Context, got *gorm.DB, gotOrg uuid.UUID, _ string) (*models.LLMProviderTemplateResponse, error) {
+			assert.Same(t, tx, got)
+			assert.Equal(t, org, gotOrg)
+			return nil, boom
+		},
+		CreateTxFunc: func(context.Context, *gorm.DB, uuid.UUID, repositories.LLMProviderTemplateInput) (*models.LLMProviderTemplateResponse, error) {
+			return nil, boom
+		},
+		UpdateTxFunc: func(context.Context, *gorm.DB, uuid.UUID, repositories.LLMProviderTemplateInput) (*models.LLMProviderTemplateResponse, error) {
+			return nil, utils.ErrLLMProviderTemplateNotFound
+		},
+	}
+	svc := NewLLMProviderTemplateService(repo)
+	_, err := svc.GetTx(context.Background(), tx, org, "mine")
+	require.ErrorIs(t, err, boom)
+	assert.NotErrorIs(t, err, utils.ErrLLMProviderTemplateNotFound)
+	assert.Contains(t, err.Error(), `reading LLM provider template "mine"`)
+	_, err = svc.CreateTx(context.Background(), tx, org, repositories.LLMProviderTemplateInput{Handle: "mine"})
+	require.ErrorIs(t, err, boom)
+	assert.Contains(t, err.Error(), `creating LLM provider template "mine"`)
+	_, err = svc.UpdateTx(context.Background(), tx, org, repositories.LLMProviderTemplateInput{Handle: "mine"})
+	require.ErrorIs(t, err, utils.ErrLLMProviderTemplateNotFound, "an expected error keeps its identity")
+}
+
+// A malformed handle is refused before any lookup.
+func TestLLMProviderTemplateTxLookupsRefuseABadHandle(t *testing.T) {
+	repo := &repomocks.LLMProviderTemplateRepositoryMock{}
+	svc := NewLLMProviderTemplateService(repo)
+	_, err := svc.GetTx(context.Background(), &gorm.DB{}, uuid.New(), "a b")
+	assert.NotNil(t, httpx.IsValidationError(err))
+	_, err = svc.LockTx(context.Background(), &gorm.DB{}, uuid.New(), "a b")
+	assert.NotNil(t, httpx.IsValidationError(err))
+	assert.Empty(t, repo.GetTxCalls())
+	assert.Empty(t, repo.LockTxCalls())
 }

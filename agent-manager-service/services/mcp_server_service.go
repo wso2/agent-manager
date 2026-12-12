@@ -142,14 +142,22 @@ func (s *mcpServerService) CreateTx(ctx context.Context, tx *gorm.DB, orgID uuid
 	if err := validateMCPServer(&in); err != nil {
 		return nil, err
 	}
-	return s.repo.CreateTx(ctx, tx, orgID, in)
+	m, err := s.repo.CreateTx(ctx, tx, orgID, in)
+	if err != nil {
+		return nil, fmt.Errorf("creating MCP server %q: %w", in.Handle, err)
+	}
+	return m, nil
 }
 
 func (s *mcpServerService) UpdateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in repositories.MCPServerInput) (*models.MCPServerResponse, error) {
 	if err := validateMCPServer(&in); err != nil {
 		return nil, err
 	}
-	return s.repo.UpdateTx(ctx, tx, orgID, in)
+	m, err := s.repo.UpdateTx(ctx, tx, orgID, in)
+	if err != nil {
+		return nil, fmt.Errorf("updating MCP server %q: %w", in.Handle, err)
+	}
+	return m, nil
 }
 
 func (s *mcpServerService) Update(ctx context.Context, ouID string, in repositories.MCPServerInput) (*models.MCPServerResponse, error) {

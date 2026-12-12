@@ -19,6 +19,7 @@ package services
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -251,4 +252,25 @@ func TestMCPServerTxFunctionsValidate(t *testing.T) {
 	_, err = svc.UpdateTx(ctx, sameTx, org, ok)
 	require.NoError(t, err)
 	assert.Equal(t, 2, writes)
+}
+
+// A failed write keeps its identity and names the operation.
+func TestMCPServerTxFunctionsNameTheOperation(t *testing.T) {
+	boom := errors.New("connection reset")
+	repo := &repomocks.MCPServerRepositoryMock{
+		CreateTxFunc: func(context.Context, *gorm.DB, uuid.UUID, repositories.MCPServerInput) (*models.MCPServerResponse, error) {
+			return nil, boom
+		},
+		UpdateTxFunc: func(context.Context, *gorm.DB, uuid.UUID, repositories.MCPServerInput) (*models.MCPServerResponse, error) {
+			return nil, utils.ErrMCPServerNotFound
+		},
+	}
+	svc := NewMCPServerService(repo, nil)
+	in := repositories.MCPServerInput{Handle: "m", Upstream: models.MCPServerUpstream{URL: "https://mcp.example.com"}}
+	_, err := svc.CreateTx(context.Background(), &gorm.DB{}, uuid.New(), in)
+	require.ErrorIs(t, err, boom)
+	assert.Contains(t, err.Error(), `creating MCP server "m"`)
+	_, err = svc.UpdateTx(context.Background(), &gorm.DB{}, uuid.New(), in)
+	require.ErrorIs(t, err, utils.ErrMCPServerNotFound)
+	assert.Contains(t, err.Error(), `updating MCP server "m"`)
 }

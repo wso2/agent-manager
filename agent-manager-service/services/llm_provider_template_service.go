@@ -18,6 +18,7 @@ package services
 
 import (
 	"context"
+	"fmt"
 	"regexp"
 
 	"github.com/google/uuid"
@@ -45,6 +46,9 @@ type LLMProviderTemplateService interface {
 	// caller can make them part of its own transaction. The organization must already exist. CreateTx keeps
 	// in.CreatedBy as given.
 	GetTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, handle string) (*models.LLMProviderTemplateResponse, error)
+	// LockTx is GetTx that also locks an organization template's row until tx ends, so it cannot be deleted
+	// before tx commits; a built-in template has no row and is not locked.
+	LockTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, handle string) (*models.LLMProviderTemplateResponse, error)
 	CreateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in repositories.LLMProviderTemplateInput) (*models.LLMProviderTemplateResponse, error)
 	UpdateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in repositories.LLMProviderTemplateInput) (*models.LLMProviderTemplateResponse, error)
 }
@@ -114,21 +118,46 @@ func (s *llmProviderTemplateService) GetTx(ctx context.Context, tx *gorm.DB, org
 	if t, ok := models.BuiltInLLMProviderTemplate(handle); ok {
 		return &t, nil
 	}
-	return s.repo.GetTx(ctx, tx, orgID, handle)
+	t, err := s.repo.GetTx(ctx, tx, orgID, handle)
+	if err != nil {
+		return nil, fmt.Errorf("reading LLM provider template %q: %w", handle, err)
+	}
+	return t, nil
+}
+
+func (s *llmProviderTemplateService) LockTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, handle string) (*models.LLMProviderTemplateResponse, error) {
+	if err := validateTemplateHandle(handle); err != nil {
+		return nil, err
+	}
+	if t, ok := models.BuiltInLLMProviderTemplate(handle); ok {
+		return &t, nil
+	}
+	if _, err := s.repo.LockTx(ctx, tx, orgID, handle); err != nil {
+		return nil, fmt.Errorf("locking LLM provider template %q: %w", handle, err)
+	}
+	return s.GetTx(ctx, tx, orgID, handle)
 }
 
 func (s *llmProviderTemplateService) CreateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in repositories.LLMProviderTemplateInput) (*models.LLMProviderTemplateResponse, error) {
 	if err := writable(in.Handle); err != nil {
 		return nil, err
 	}
-	return s.repo.CreateTx(ctx, tx, orgID, in)
+	t, err := s.repo.CreateTx(ctx, tx, orgID, in)
+	if err != nil {
+		return nil, fmt.Errorf("creating LLM provider template %q: %w", in.Handle, err)
+	}
+	return t, nil
 }
 
 func (s *llmProviderTemplateService) UpdateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in repositories.LLMProviderTemplateInput) (*models.LLMProviderTemplateResponse, error) {
 	if err := writable(in.Handle); err != nil {
 		return nil, err
 	}
-	return s.repo.UpdateTx(ctx, tx, orgID, in)
+	t, err := s.repo.UpdateTx(ctx, tx, orgID, in)
+	if err != nil {
+		return nil, fmt.Errorf("updating LLM provider template %q: %w", in.Handle, err)
+	}
+	return t, nil
 }
 
 func (s *llmProviderTemplateService) Create(ctx context.Context, ouID string, in repositories.LLMProviderTemplateInput) (*models.LLMProviderTemplateResponse, error) {
