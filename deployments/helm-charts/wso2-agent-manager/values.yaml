@@ -292,9 +292,10 @@ agentManagerService:
     shadowAgents:
       # Turns on Shadow Agent Discovery and the Agent Registry
       # (SHADOW_AGENTS_ENABLED). Off by default: the API serves neither, no
-      # shadow scan runs, the shadow tables are never read, the Thunder sync
-      # adds none of their scopes or the scan client, and the console hides
-      # both. shadowRunner and allowPrivateEndpoints take effect only while on.
+      # shadow scan runs, the shadow tables are never read (an agent delete
+      # only clears its discovered-agent link), the Thunder sync adds none of
+      # their scopes or the scan client, and the console hides both.
+      # shadowRunner and allowPrivateEndpoints take effect only while on.
       enabled: false
       # Lets connection endpoints reach private, loopback or link-local
       # addresses and use plain http:// (SHADOW_AGENTS_ALLOW_PRIVATE_ENDPOINTS).

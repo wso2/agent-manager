@@ -860,7 +860,7 @@
               "properties": {
                 "enabled": {
                   "default": false,
-                  "description": "Turns on Shadow Agent Discovery and the Agent Registry (SHADOW_AGENTS_ENABLED). Off by default: the API serves neither, no shadow scan runs, the shadow tables are never read, the Thunder sync adds none of their scopes or the scan client, and the console hides both. shadowRunner and allowPrivateEndpoints take effect only while on.",
+                  "description": "Turns on Shadow Agent Discovery and the Agent Registry (SHADOW_AGENTS_ENABLED). Off by default: the API serves neither, no shadow scan runs, the shadow tables are never read (an agent delete only clears its discovered-agent link), the Thunder sync adds none of their scopes or the scan client, and the console hides both. shadowRunner and allowPrivateEndpoints take effect only while on.",
                   "required": [],
                   "title": "enabled",
                   "type": "boolean"
