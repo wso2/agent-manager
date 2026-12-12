@@ -116,6 +116,30 @@ func TestReadSkipsNonMappingDocuments(t *testing.T) {
 	if len(docs) != 1 || docs[0].Name != "m" {
 		t.Fatalf("got %+v", docs)
 	}
-	write("d-bad.yaml", "key: [unclosed\n")
+	write("d-bad.yaml", "apiVersion: "+APIVersion+"\nkey: [unclosed\n")
 	wantErr(t, dir, "d-bad.yaml", "document 0")
+}
+
+// A repository may hold YAML that is not YAML until rendered (a Helm chart's
+// templates). Such a file is skipped unless it names our apiVersion, in which
+// case it is meant for apply and the parse error stands.
+func TestReadSkipsUnparseableForeignFiles(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, body string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("chart/templates/deployment.yaml", "{{- if .Values.x }}\napiVersion: apps/v1\nkind: Deployment\n{{- end }}\n")
+	write("server.yaml", "apiVersion: "+APIVersion+"\nkind: McpServer\nmetadata:\n  name: m\n")
+	docs := mustRead(t, dir)
+	if len(docs) != 1 || docs[0].Name != "m" {
+		t.Fatalf("got %+v", docs)
+	}
+	write("broken.yaml", "apiVersion: "+APIVersion+"\nkind: McpServer\nmetadata:\n  name: [b\n")
+	wantErr(t, dir, "broken.yaml")
 }

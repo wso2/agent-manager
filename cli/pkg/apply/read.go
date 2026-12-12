@@ -31,8 +31,9 @@ import (
 
 // Read loads every amp-2.x document under paths (files or directories,
 // walked recursively in lexical order). Documents with another apiVersion are
-// skipped. It fails on malformed YAML and on documents whose owner cannot be
-// determined, so nothing is sent to the server on a bad input.
+// skipped, and so is a file that does not parse unless it names our
+// apiVersion. It fails on malformed amp YAML and on documents whose owner
+// cannot be determined, so nothing is sent to the server on a bad input.
 func Read(paths []string) ([]Doc, error) {
 	var files []string
 	for _, p := range paths {
@@ -96,6 +97,12 @@ func readFile(path string) ([]Doc, error) {
 		if err := dec.Decode(&raw); err != nil {
 			if errors.Is(err, io.EOF) {
 				break
+			}
+			// A file that does not parse and never names our apiVersion is
+			// someone else's (a Helm template is not YAML until rendered),
+			// so it is skipped rather than failing a walk of the repository.
+			if !bytes.Contains(data, []byte(APIVersion)) {
+				return nil, nil
 			}
 			return nil, fmt.Errorf("%s: document %d: %w", path, i, err)
 		}
