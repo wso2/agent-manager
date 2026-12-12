@@ -74,6 +74,10 @@ type Doc struct {
 	// references. The engine scrubs them from every error it reports, since a
 	// server may echo a submitted value back in a message.
 	Secrets []string
+	// Note is appended to the document's row whatever its action, for
+	// something the user should see even when nothing changed (an explicit
+	// --project the annotation overrode).
+	Note string
 }
 
 // AgentOwned reports whether kind is a sub-resource of an agent, so callers

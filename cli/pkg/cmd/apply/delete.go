@@ -45,6 +45,10 @@ type DeleteOptions struct {
 	// os.LookupEnv in production.
 	Env applypkg.Lookup
 
+	// ProjectFlag is --project as typed, empty when the project came from
+	// the linked project.
+	ProjectFlag string
+
 	Files []string
 	Yes   bool
 }
@@ -69,6 +73,9 @@ func NewDeleteCmd(f *cmdutil.Factory) *cobra.Command {
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			org, project, err := opts.ResolveScope(cmd, true, false)
+			// The linked project is only a default; an explicit flag that an
+			// annotation overrides is reported on the row.
+			opts.ProjectFlag, _ = cmd.Flags().GetString("project")
 			opts.Scope = opts.MakeScope(org, project)
 			if err != nil {
 				return render.Error(opts.IO, opts.Scope, err)
@@ -96,7 +103,7 @@ var userFacing = map[string]bool{
 }
 
 func runDelete(ctx context.Context, opts *DeleteOptions, defaultProject string) error {
-	docs, err := loadDocs(opts.Files, applypkg.ResolveOptions{Env: opts.Env, NoSubstitute: true, DefaultProject: defaultProject})
+	docs, err := loadDocs(opts.Files, applypkg.ResolveOptions{Env: opts.Env, NoSubstitute: true, DefaultProject: defaultProject, ProjectFlag: opts.ProjectFlag})
 	if err != nil {
 		return render.Error(opts.IO, opts.Scope, err)
 	}

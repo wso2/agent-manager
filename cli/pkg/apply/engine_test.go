@@ -502,3 +502,31 @@ func TestFailRowShowsServerReason(t *testing.T) {
 		t.Fatalf("a reason equal to the message is not repeated: %q", rep.Rows[0].Detail)
 	}
 }
+
+func TestNoteAppendedToEveryRow(t *testing.T) {
+	var applied []string
+	h := newFake(KindAgent, &applied)
+	h.plan = map[string]Change{
+		"same": {Action: Unchanged},
+		"diff": {Action: Updated, Fields: []string{"spec.description"}},
+	}
+	in := docs(KindAgent, "diff", "new", "same")
+	for i := range in {
+		in[i].Note = "n"
+	}
+	for _, dry := range []bool{false, true} {
+		rep := Apply(context.Background(), in, Registry{KindAgent: h}, Options{DryRun: dry})
+		want := map[string]string{"diff": "spec.description; n", "new": "n", "same": "n"}
+		for _, r := range rep.Rows {
+			if r.Detail != want[r.Name] {
+				t.Errorf("dry=%v %s detail = %q, want %q", dry, r.Name, r.Detail, want[r.Name])
+			}
+		}
+	}
+	rep := Delete(context.Background(), in, Registry{KindAgent: h}, Options{})
+	for _, r := range rep.Rows {
+		if r.Detail != "n" {
+			t.Errorf("delete %s detail = %q", r.Name, r.Detail)
+		}
+	}
+}

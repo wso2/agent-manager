@@ -44,6 +44,10 @@ type ApplyOptions struct {
 	// Scope is the envelope scope, filled by RunE once org and project resolve.
 	Scope render.Scope
 
+	// ProjectFlag is --project as typed, empty when the project came from
+	// the linked project.
+	ProjectFlag string
+
 	Files                                 []string
 	EnvFiles                              []string
 	DryRun, Wait, ContinueOnError, Resend bool
@@ -73,6 +77,9 @@ func NewApplyCmd(f *cmdutil.Factory) *cobra.Command {
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			org, project, err := opts.ResolveScope(cmd, true, false)
+			// The linked project is only a default; an explicit flag that an
+			// annotation overrides is reported on the row.
+			opts.ProjectFlag, _ = cmd.Flags().GetString("project")
 			opts.Scope = opts.MakeScope(org, project)
 			if err != nil {
 				return render.Error(opts.IO, opts.Scope, err)
@@ -100,7 +107,7 @@ func runApply(ctx context.Context, opts *ApplyOptions, defaultProject string) er
 			return render.Error(opts.IO, opts.Scope, asValidation(err))
 		}
 	}
-	docs, err := loadDocs(opts.Files, applypkg.ResolveOptions{Env: env, DefaultProject: defaultProject})
+	docs, err := loadDocs(opts.Files, applypkg.ResolveOptions{Env: env, DefaultProject: defaultProject, ProjectFlag: opts.ProjectFlag})
 	if err != nil {
 		return render.Error(opts.IO, opts.Scope, err)
 	}

@@ -44,6 +44,11 @@ type ResolveOptions struct {
 	Env Lookup
 	// DefaultProject fills the project of agent documents that name none.
 	DefaultProject string
+	// ProjectFlag is --project as given on the command line, empty when the
+	// default came from the linked project. An agent document whose
+	// annotation names another project keeps it, and the row says the flag
+	// was ignored.
+	ProjectFlag string
 	// Roots are the -f paths. A ${file:} reference must stay inside one of
 	// them (a file root counts as its directory); with none, inside the
 	// referencing document's own directory.
@@ -89,8 +94,12 @@ func Resolve(docs []Doc, o ResolveOptions) error {
 		if d.Kind == KindMcpProxy && d.Name != before {
 			renamed[before] = d.Name
 		}
-		if d.Project == "" && (d.Kind == KindAgent || AgentOwned(d.Kind)) {
-			d.Project = o.DefaultProject
+		if d.Kind == KindAgent || AgentOwned(d.Kind) {
+			if d.Project == "" {
+				d.Project = o.DefaultProject
+			} else if o.ProjectFlag != "" && d.Project != o.ProjectFlag {
+				d.Note = fmt.Sprintf("project %q from the annotation; --project %q ignored", d.Project, o.ProjectFlag)
+			}
 		}
 	}
 	// A scope's owner is the name of the proxy beside it, as written.

@@ -178,6 +178,31 @@ func TestApplyDryRunTable(t *testing.T) {
 	}
 }
 
+func TestApplyReportsIgnoredProjectFlag(t *testing.T) {
+	client, _ := newAPI(t, nothingExists())
+	opts, ios, out, _ := testOpts(t, client, fixture)
+	opts.DryRun = true
+	opts.ProjectFlag = "staging"
+	ios.JSON = true
+	if err := runApply(context.Background(), opts, "staging"); err != nil {
+		t.Fatalf("runApply: %v", err)
+	}
+	var env struct {
+		Data struct {
+			Rows []struct {
+				Kind, Project, Detail string
+			} `json:"rows"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(out()), &env); err != nil {
+		t.Fatal(err)
+	}
+	r := env.Data.Rows[0]
+	if r.Kind != "Agent" || r.Project != "triage" || r.Detail != `project "triage" from the annotation; --project "staging" ignored` {
+		t.Fatalf("row = %+v", r)
+	}
+}
+
 func createRoutes() map[string]stub {
 	r := nothingExists()
 	r["POST /agents"] = stub{status: 202, body: map[string]any{}}

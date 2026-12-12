@@ -266,9 +266,11 @@ func Apply(ctx context.Context, docs []Doc, reg Registry, o Options) Report {
 	written := map[int]Doc{} // row index -> doc, for Wait
 	secrets := secretsOf(docs)
 	halted := false
+	var rowDocs []Doc
 	for _, d := range Sort(docs) {
 		row, stop := applyOne(ctx, d, reg, o, &rep, len(rep.Rows), written, secrets)
 		rep.Rows = append(rep.Rows, row)
+		rowDocs = append(rowDocs, d)
 		if row.Action == Failed && (stop || !o.ContinueOnError) {
 			halted = stop
 			break
@@ -277,7 +279,23 @@ func Apply(ctx context.Context, docs []Doc, reg Registry, o Options) Report {
 	if o.Wait && !o.DryRun && !halted && len(written) > 0 {
 		waitSettled(ctx, reg, o, &rep, written, secrets)
 	}
+	addNotes(rep.Rows, rowDocs)
 	return rep
+}
+
+// addNotes appends each document's Note to its row last, so a detail set
+// while writing or waiting does not replace it.
+func addNotes(rows []Row, rowDocs []Doc) {
+	for i, d := range rowDocs {
+		if d.Note == "" {
+			continue
+		}
+		if rows[i].Detail == "" {
+			rows[i].Detail = d.Note
+		} else {
+			rows[i].Detail += "; " + d.Note
+		}
+	}
 }
 
 func applyOne(ctx context.Context, d Doc, reg Registry, o Options, rep *Report, idx int, written map[int]Doc, secrets []string) (Row, bool) {
@@ -433,8 +451,10 @@ func Delete(ctx context.Context, docs []Doc, reg Registry, o Options) Report {
 	var rep Report
 	sorted := Sort(docs)
 	secrets := secretsOf(docs)
+	var rowDocs []Doc
 	for i := len(sorted) - 1; i >= 0; i-- {
 		d := sorted[i]
+		rowDocs = append(rowDocs, d)
 		h, err := handlerFor(reg, d)
 		var act Action
 		if err == nil {
@@ -452,5 +472,6 @@ func Delete(ctx context.Context, docs []Doc, reg Registry, o Options) Report {
 		row.Action = act
 		rep.Rows = append(rep.Rows, row)
 	}
+	addNotes(rep.Rows, rowDocs)
 	return rep
 }

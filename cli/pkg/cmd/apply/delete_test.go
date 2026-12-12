@@ -247,3 +247,14 @@ func TestDeleteResolvesReferencesInTheName(t *testing.T) {
 		t.Errorf("writes = %v", api.writes())
 	}
 }
+
+func TestDeleteReportsIgnoredProjectFlag(t *testing.T) {
+	opts, _, _, out := deleteOpts(t, nothingToDelete(), true)
+	opts.ProjectFlag = "staging"
+	if err := runDelete(context.Background(), opts, "staging"); err != nil {
+		t.Fatalf("runDelete: %v", err)
+	}
+	if !strings.Contains(out(), `--project "staging" ignored`) {
+		t.Errorf("out = %q", out())
+	}
+}

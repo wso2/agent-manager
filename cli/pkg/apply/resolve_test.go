@@ -194,3 +194,30 @@ func TestResolveRecordsShortSecrets(t *testing.T) {
 		t.Fatalf("secrets = %v", docs[0].Secrets)
 	}
 }
+
+// An annotation that differs from an explicit --project wins, and the row
+// says so; a linked default or a matching flag adds nothing.
+func TestResolveNotesIgnoredProjectFlag(t *testing.T) {
+	docs := []Doc{
+		{Kind: KindAgent, Project: "prod", Body: map[string]any{}},
+		{Kind: KindAgent, Project: "staging", Body: map[string]any{}},
+		{Kind: KindAgent, Body: map[string]any{}},
+		{Kind: KindLlmProvider, Project: "prod", Body: map[string]any{}},
+	}
+	if err := Resolve(docs, ResolveOptions{DefaultProject: "staging", ProjectFlag: "staging"}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{`project "prod" from the annotation; --project "staging" ignored`, "", "", ""}
+	for i, w := range want {
+		if docs[i].Note != w {
+			t.Errorf("doc %d note = %q, want %q", i, docs[i].Note, w)
+		}
+	}
+	linked := []Doc{{Kind: KindAgent, Project: "prod", Body: map[string]any{}}}
+	if err := Resolve(linked, ResolveOptions{DefaultProject: "staging"}); err != nil {
+		t.Fatal(err)
+	}
+	if linked[0].Note != "" {
+		t.Errorf("linked project noted: %q", linked[0].Note)
+	}
+}
