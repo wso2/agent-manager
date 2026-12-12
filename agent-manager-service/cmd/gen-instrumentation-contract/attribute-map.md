@@ -59,12 +59,12 @@ a finding by the Phase 1 matrix run.
 
 | Key | Read for | Required? |
 | --- | --- | --- |
-| `traceloop.entity.name` / `function.name` / `gen_ai.tool.name` | `ToolData.Name` (one of) | **yes** (one of) |
+| `traceloop.entity.name` / `tool.name` / `tool_name` / `function.name` / `gen_ai.tool.name` | `ToolData.Name` (one of) | **yes** (one of) |
 | `traceloop.entity.input` / `function.arguments` / `gen_ai.tool.arguments` / `gen_ai.input.messages` | tool input | no |
 | `traceloop.entity.output` / `function.result` / `gen_ai.tool.output` / `gen_ai.output.messages` | tool output | no |
 | `gen_ai.tool.status` | `SpanStatus.Error` (via `spanStatus`) | no |
 
-Schema's `required` lists none of the three name keys directly (JSON Schema
+Schema's `required` lists none of the name keys directly (JSON Schema
 `required` is AND-only without `anyOf`); the codegen tool emits the name keys as
 an `anyOf` block.
 
@@ -90,7 +90,7 @@ For now the schema is permissive — no required attributes beyond the envelope.
 | `gen_ai.input.messages` | `AmpAttributes.Input` (preferred) | no |
 | `gen_ai.output.messages` | `AmpAttributes.Output` (preferred) | no |
 | `traceloop.entity.input` / `.output` | input/output fallback | no |
-| `gen_ai.agent.name` | `AgentData.Name` | **yes** |
+| `gen_ai.agent.name` | `AgentData.Name` | no |
 | `gen_ai.agent.tools` | `AgentData.Tools` (JSON-string) | no |
 | `gen_ai.request.model` | `AgentData.Model` | no |
 | `gen_ai.system` / `gen_ai.provider.name` | `AgentData.Framework` (via `vendor`) | no (typed property only) |
@@ -106,8 +106,8 @@ chain-specific required attributes. Schema is permissive beyond the envelope.
 
 | Key | Read for | Required? |
 | --- | --- | --- |
-| `crewai.task.name` | `CrewAITaskData.Name` | **yes** |
-| `crewai.task.description` | `CrewAITaskData.Description` | no |
+| `crewai.task.name` | `CrewAITaskData.Name` | no — CrewAI sends no task name (F-002) |
+| `crewai.task.description` | `CrewAITaskData.Description` | **yes** |
 | `crewai.task.tools` | `CrewAITaskData.Tools` (JSON-string) | no |
 | `traceloop.entity.output` | task output | no |
 

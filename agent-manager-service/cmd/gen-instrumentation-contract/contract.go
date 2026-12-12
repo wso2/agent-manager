@@ -75,13 +75,14 @@ var Contract = []KindSpec{
 		},
 	},
 	{
-		// Tool spans accept any of three name keys (traceloop.entity.name,
-		// function.name, gen_ai.tool.name). JSON Schema `required` is AND-only,
-		// so none of them are marked Required here; the codegen emits an
-		// `anyOf` group on the attributes object below.
+		// Tool spans accept any of the name keys in ToolNameAnyOf. JSON
+		// Schema `required` is AND-only, so none of them are marked Required
+		// here; the codegen emits an `anyOf` group on the attributes object.
 		Kind: "tool",
 		Attributes: []AttributeSpec{
 			{Key: "traceloop.entity.name", Type: "string", MinLen: 1},
+			{Key: "tool.name", Type: "string", MinLen: 1},
+			{Key: "tool_name", Type: "string", MinLen: 1},
 			{Key: "function.name", Type: "string", MinLen: 1},
 			{Key: "gen_ai.tool.name", Type: "string", MinLen: 1},
 			{Key: "traceloop.entity.input", Type: "string"},
@@ -156,10 +157,12 @@ var Contract = []KindSpec{
 }
 
 // ToolNameAnyOf lists the keys at least one of which a tool span must carry
-// for the module's setTool to find a name. Emitted as a
-// JSON Schema `anyOf` clause on the tool kind's attributes object.
+// for the module's setTool to find a name, in the order setTool reads them.
+// Emitted as a JSON Schema `anyOf` clause on the tool kind's attributes object.
 var ToolNameAnyOf = []string{
 	"traceloop.entity.name",
+	"tool.name",
+	"tool_name",
 	"function.name",
 	"gen_ai.tool.name",
 }
