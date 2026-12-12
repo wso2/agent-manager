@@ -7,8 +7,10 @@ import (
 	"context"
 	"sync"
 
+	"github.com/google/uuid"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
+	"gorm.io/gorm"
 )
 
 // LLMProviderTemplateRepositoryMock is a mock implementation of repositories.LLMProviderTemplateRepository.
@@ -20,17 +22,29 @@ import (
 //			CreateFunc: func(ctx context.Context, ouID string, in repositories.LLMProviderTemplateInput) (*models.LLMProviderTemplateResponse, error) {
 //				panic("mock out the Create method")
 //			},
+//			CreateTxFunc: func(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in repositories.LLMProviderTemplateInput) (*models.LLMProviderTemplateResponse, error) {
+//				panic("mock out the CreateTx method")
+//			},
 //			DeleteFunc: func(ctx context.Context, ouID string, handle string) error {
 //				panic("mock out the Delete method")
 //			},
 //			GetFunc: func(ctx context.Context, ouID string, handle string) (*models.LLMProviderTemplateResponse, error) {
 //				panic("mock out the Get method")
 //			},
+//			GetTxFunc: func(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, handle string) (*models.LLMProviderTemplateResponse, error) {
+//				panic("mock out the GetTx method")
+//			},
 //			ListFunc: func(ctx context.Context, ouID string) ([]*models.LLMProviderTemplateResponse, error) {
 //				panic("mock out the List method")
 //			},
+//			LockTxFunc: func(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, handle string) (*models.LLMProviderTemplate, error) {
+//				panic("mock out the LockTx method")
+//			},
 //			UpdateFunc: func(ctx context.Context, ouID string, in repositories.LLMProviderTemplateInput) (*models.LLMProviderTemplateResponse, error) {
 //				panic("mock out the Update method")
+//			},
+//			UpdateTxFunc: func(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in repositories.LLMProviderTemplateInput) (*models.LLMProviderTemplateResponse, error) {
+//				panic("mock out the UpdateTx method")
 //			},
 //		}
 //
@@ -42,17 +56,29 @@ type LLMProviderTemplateRepositoryMock struct {
 	// CreateFunc mocks the Create method.
 	CreateFunc func(ctx context.Context, ouID string, in repositories.LLMProviderTemplateInput) (*models.LLMProviderTemplateResponse, error)
 
+	// CreateTxFunc mocks the CreateTx method.
+	CreateTxFunc func(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in repositories.LLMProviderTemplateInput) (*models.LLMProviderTemplateResponse, error)
+
 	// DeleteFunc mocks the Delete method.
 	DeleteFunc func(ctx context.Context, ouID string, handle string) error
 
 	// GetFunc mocks the Get method.
 	GetFunc func(ctx context.Context, ouID string, handle string) (*models.LLMProviderTemplateResponse, error)
 
+	// GetTxFunc mocks the GetTx method.
+	GetTxFunc func(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, handle string) (*models.LLMProviderTemplateResponse, error)
+
 	// ListFunc mocks the List method.
 	ListFunc func(ctx context.Context, ouID string) ([]*models.LLMProviderTemplateResponse, error)
 
+	// LockTxFunc mocks the LockTx method.
+	LockTxFunc func(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, handle string) (*models.LLMProviderTemplate, error)
+
 	// UpdateFunc mocks the Update method.
 	UpdateFunc func(ctx context.Context, ouID string, in repositories.LLMProviderTemplateInput) (*models.LLMProviderTemplateResponse, error)
+
+	// UpdateTxFunc mocks the UpdateTx method.
+	UpdateTxFunc func(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in repositories.LLMProviderTemplateInput) (*models.LLMProviderTemplateResponse, error)
 
 	// calls tracks calls to the methods.
 	calls struct {
@@ -62,6 +88,17 @@ type LLMProviderTemplateRepositoryMock struct {
 			Ctx context.Context
 			// OuID is the ouID argument value.
 			OuID string
+			// In is the in argument value.
+			In repositories.LLMProviderTemplateInput
+		}
+		// CreateTx holds details about calls to the CreateTx method.
+		CreateTx []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Tx is the tx argument value.
+			Tx *gorm.DB
+			// OrgID is the orgID argument value.
+			OrgID uuid.UUID
 			// In is the in argument value.
 			In repositories.LLMProviderTemplateInput
 		}
@@ -83,12 +120,34 @@ type LLMProviderTemplateRepositoryMock struct {
 			// Handle is the handle argument value.
 			Handle string
 		}
+		// GetTx holds details about calls to the GetTx method.
+		GetTx []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Tx is the tx argument value.
+			Tx *gorm.DB
+			// OrgID is the orgID argument value.
+			OrgID uuid.UUID
+			// Handle is the handle argument value.
+			Handle string
+		}
 		// List holds details about calls to the List method.
 		List []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
 			// OuID is the ouID argument value.
 			OuID string
+		}
+		// LockTx holds details about calls to the LockTx method.
+		LockTx []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Tx is the tx argument value.
+			Tx *gorm.DB
+			// OrgID is the orgID argument value.
+			OrgID uuid.UUID
+			// Handle is the handle argument value.
+			Handle string
 		}
 		// Update holds details about calls to the Update method.
 		Update []struct {
@@ -99,12 +158,27 @@ type LLMProviderTemplateRepositoryMock struct {
 			// In is the in argument value.
 			In repositories.LLMProviderTemplateInput
 		}
+		// UpdateTx holds details about calls to the UpdateTx method.
+		UpdateTx []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Tx is the tx argument value.
+			Tx *gorm.DB
+			// OrgID is the orgID argument value.
+			OrgID uuid.UUID
+			// In is the in argument value.
+			In repositories.LLMProviderTemplateInput
+		}
 	}
-	lockCreate sync.RWMutex
-	lockDelete sync.RWMutex
-	lockGet    sync.RWMutex
-	lockList   sync.RWMutex
-	lockUpdate sync.RWMutex
+	lockCreate   sync.RWMutex
+	lockCreateTx sync.RWMutex
+	lockDelete   sync.RWMutex
+	lockGet      sync.RWMutex
+	lockGetTx    sync.RWMutex
+	lockList     sync.RWMutex
+	lockLockTx   sync.RWMutex
+	lockUpdate   sync.RWMutex
+	lockUpdateTx sync.RWMutex
 }
 
 // Create calls CreateFunc.
@@ -144,6 +218,50 @@ func (mock *LLMProviderTemplateRepositoryMock) CreateCalls() []struct {
 	mock.lockCreate.RLock()
 	calls = mock.calls.Create
 	mock.lockCreate.RUnlock()
+	return calls
+}
+
+// CreateTx calls CreateTxFunc.
+func (mock *LLMProviderTemplateRepositoryMock) CreateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in repositories.LLMProviderTemplateInput) (*models.LLMProviderTemplateResponse, error) {
+	if mock.CreateTxFunc == nil {
+		panic("LLMProviderTemplateRepositoryMock.CreateTxFunc: method is nil but LLMProviderTemplateRepository.CreateTx was just called")
+	}
+	callInfo := struct {
+		Ctx   context.Context
+		Tx    *gorm.DB
+		OrgID uuid.UUID
+		In    repositories.LLMProviderTemplateInput
+	}{
+		Ctx:   ctx,
+		Tx:    tx,
+		OrgID: orgID,
+		In:    in,
+	}
+	mock.lockCreateTx.Lock()
+	mock.calls.CreateTx = append(mock.calls.CreateTx, callInfo)
+	mock.lockCreateTx.Unlock()
+	return mock.CreateTxFunc(ctx, tx, orgID, in)
+}
+
+// CreateTxCalls gets all the calls that were made to CreateTx.
+// Check the length with:
+//
+//	len(mockedLLMProviderTemplateRepository.CreateTxCalls())
+func (mock *LLMProviderTemplateRepositoryMock) CreateTxCalls() []struct {
+	Ctx   context.Context
+	Tx    *gorm.DB
+	OrgID uuid.UUID
+	In    repositories.LLMProviderTemplateInput
+} {
+	var calls []struct {
+		Ctx   context.Context
+		Tx    *gorm.DB
+		OrgID uuid.UUID
+		In    repositories.LLMProviderTemplateInput
+	}
+	mock.lockCreateTx.RLock()
+	calls = mock.calls.CreateTx
+	mock.lockCreateTx.RUnlock()
 	return calls
 }
 
@@ -227,6 +345,50 @@ func (mock *LLMProviderTemplateRepositoryMock) GetCalls() []struct {
 	return calls
 }
 
+// GetTx calls GetTxFunc.
+func (mock *LLMProviderTemplateRepositoryMock) GetTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, handle string) (*models.LLMProviderTemplateResponse, error) {
+	if mock.GetTxFunc == nil {
+		panic("LLMProviderTemplateRepositoryMock.GetTxFunc: method is nil but LLMProviderTemplateRepository.GetTx was just called")
+	}
+	callInfo := struct {
+		Ctx    context.Context
+		Tx     *gorm.DB
+		OrgID  uuid.UUID
+		Handle string
+	}{
+		Ctx:    ctx,
+		Tx:     tx,
+		OrgID:  orgID,
+		Handle: handle,
+	}
+	mock.lockGetTx.Lock()
+	mock.calls.GetTx = append(mock.calls.GetTx, callInfo)
+	mock.lockGetTx.Unlock()
+	return mock.GetTxFunc(ctx, tx, orgID, handle)
+}
+
+// GetTxCalls gets all the calls that were made to GetTx.
+// Check the length with:
+//
+//	len(mockedLLMProviderTemplateRepository.GetTxCalls())
+func (mock *LLMProviderTemplateRepositoryMock) GetTxCalls() []struct {
+	Ctx    context.Context
+	Tx     *gorm.DB
+	OrgID  uuid.UUID
+	Handle string
+} {
+	var calls []struct {
+		Ctx    context.Context
+		Tx     *gorm.DB
+		OrgID  uuid.UUID
+		Handle string
+	}
+	mock.lockGetTx.RLock()
+	calls = mock.calls.GetTx
+	mock.lockGetTx.RUnlock()
+	return calls
+}
+
 // List calls ListFunc.
 func (mock *LLMProviderTemplateRepositoryMock) List(ctx context.Context, ouID string) ([]*models.LLMProviderTemplateResponse, error) {
 	if mock.ListFunc == nil {
@@ -260,6 +422,50 @@ func (mock *LLMProviderTemplateRepositoryMock) ListCalls() []struct {
 	mock.lockList.RLock()
 	calls = mock.calls.List
 	mock.lockList.RUnlock()
+	return calls
+}
+
+// LockTx calls LockTxFunc.
+func (mock *LLMProviderTemplateRepositoryMock) LockTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, handle string) (*models.LLMProviderTemplate, error) {
+	if mock.LockTxFunc == nil {
+		panic("LLMProviderTemplateRepositoryMock.LockTxFunc: method is nil but LLMProviderTemplateRepository.LockTx was just called")
+	}
+	callInfo := struct {
+		Ctx    context.Context
+		Tx     *gorm.DB
+		OrgID  uuid.UUID
+		Handle string
+	}{
+		Ctx:    ctx,
+		Tx:     tx,
+		OrgID:  orgID,
+		Handle: handle,
+	}
+	mock.lockLockTx.Lock()
+	mock.calls.LockTx = append(mock.calls.LockTx, callInfo)
+	mock.lockLockTx.Unlock()
+	return mock.LockTxFunc(ctx, tx, orgID, handle)
+}
+
+// LockTxCalls gets all the calls that were made to LockTx.
+// Check the length with:
+//
+//	len(mockedLLMProviderTemplateRepository.LockTxCalls())
+func (mock *LLMProviderTemplateRepositoryMock) LockTxCalls() []struct {
+	Ctx    context.Context
+	Tx     *gorm.DB
+	OrgID  uuid.UUID
+	Handle string
+} {
+	var calls []struct {
+		Ctx    context.Context
+		Tx     *gorm.DB
+		OrgID  uuid.UUID
+		Handle string
+	}
+	mock.lockLockTx.RLock()
+	calls = mock.calls.LockTx
+	mock.lockLockTx.RUnlock()
 	return calls
 }
 
@@ -300,5 +506,49 @@ func (mock *LLMProviderTemplateRepositoryMock) UpdateCalls() []struct {
 	mock.lockUpdate.RLock()
 	calls = mock.calls.Update
 	mock.lockUpdate.RUnlock()
+	return calls
+}
+
+// UpdateTx calls UpdateTxFunc.
+func (mock *LLMProviderTemplateRepositoryMock) UpdateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in repositories.LLMProviderTemplateInput) (*models.LLMProviderTemplateResponse, error) {
+	if mock.UpdateTxFunc == nil {
+		panic("LLMProviderTemplateRepositoryMock.UpdateTxFunc: method is nil but LLMProviderTemplateRepository.UpdateTx was just called")
+	}
+	callInfo := struct {
+		Ctx   context.Context
+		Tx    *gorm.DB
+		OrgID uuid.UUID
+		In    repositories.LLMProviderTemplateInput
+	}{
+		Ctx:   ctx,
+		Tx:    tx,
+		OrgID: orgID,
+		In:    in,
+	}
+	mock.lockUpdateTx.Lock()
+	mock.calls.UpdateTx = append(mock.calls.UpdateTx, callInfo)
+	mock.lockUpdateTx.Unlock()
+	return mock.UpdateTxFunc(ctx, tx, orgID, in)
+}
+
+// UpdateTxCalls gets all the calls that were made to UpdateTx.
+// Check the length with:
+//
+//	len(mockedLLMProviderTemplateRepository.UpdateTxCalls())
+func (mock *LLMProviderTemplateRepositoryMock) UpdateTxCalls() []struct {
+	Ctx   context.Context
+	Tx    *gorm.DB
+	OrgID uuid.UUID
+	In    repositories.LLMProviderTemplateInput
+} {
+	var calls []struct {
+		Ctx   context.Context
+		Tx    *gorm.DB
+		OrgID uuid.UUID
+		In    repositories.LLMProviderTemplateInput
+	}
+	mock.lockUpdateTx.RLock()
+	calls = mock.calls.UpdateTx
+	mock.lockUpdateTx.RUnlock()
 	return calls
 }

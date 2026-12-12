@@ -20,6 +20,9 @@ import (
 	"context"
 	"regexp"
 
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
@@ -37,6 +40,13 @@ type LLMProviderTemplateService interface {
 	Create(ctx context.Context, ouID string, in repositories.LLMProviderTemplateInput) (*models.LLMProviderTemplateResponse, error)
 	Update(ctx context.Context, ouID string, in repositories.LLMProviderTemplateInput) (*models.LLMProviderTemplateResponse, error)
 	Delete(ctx context.Context, ouID, handle string) error
+
+	// GetTx, CreateTx and UpdateTx do what Get, Create and Update do, through tx, which they never leave, so a
+	// caller can make them part of its own transaction. The organization must already exist. CreateTx keeps
+	// in.CreatedBy as given.
+	GetTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, handle string) (*models.LLMProviderTemplateResponse, error)
+	CreateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in repositories.LLMProviderTemplateInput) (*models.LLMProviderTemplateResponse, error)
+	UpdateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in repositories.LLMProviderTemplateInput) (*models.LLMProviderTemplateResponse, error)
 }
 
 type llmProviderTemplateService struct {
@@ -95,6 +105,30 @@ func (s *llmProviderTemplateService) Get(ctx context.Context, ouID, handle strin
 		return &t, nil
 	}
 	return s.repo.Get(ctx, ouID, handle)
+}
+
+func (s *llmProviderTemplateService) GetTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, handle string) (*models.LLMProviderTemplateResponse, error) {
+	if err := validateTemplateHandle(handle); err != nil {
+		return nil, err
+	}
+	if t, ok := models.BuiltInLLMProviderTemplate(handle); ok {
+		return &t, nil
+	}
+	return s.repo.GetTx(ctx, tx, orgID, handle)
+}
+
+func (s *llmProviderTemplateService) CreateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in repositories.LLMProviderTemplateInput) (*models.LLMProviderTemplateResponse, error) {
+	if err := writable(in.Handle); err != nil {
+		return nil, err
+	}
+	return s.repo.CreateTx(ctx, tx, orgID, in)
+}
+
+func (s *llmProviderTemplateService) UpdateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in repositories.LLMProviderTemplateInput) (*models.LLMProviderTemplateResponse, error) {
+	if err := writable(in.Handle); err != nil {
+		return nil, err
+	}
+	return s.repo.UpdateTx(ctx, tx, orgID, in)
 }
 
 func (s *llmProviderTemplateService) Create(ctx context.Context, ouID string, in repositories.LLMProviderTemplateInput) (*models.LLMProviderTemplateResponse, error) {

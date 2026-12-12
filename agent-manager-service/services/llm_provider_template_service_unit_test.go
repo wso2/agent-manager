@@ -20,8 +20,10 @@ import (
 	"context"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
@@ -97,4 +99,53 @@ func TestBuiltInLLMProviderTemplatesAreCopies(t *testing.T) {
 	again, ok := models.BuiltInLLMProviderTemplate(first[0].Handle)
 	require.True(t, ok)
 	assert.Equal(t, "Authorization", again.Metadata.Auth.Header)
+}
+
+// The Tx functions check what the REST ones check, then write through the caller's transaction.
+func TestLLMProviderTemplateTxFunctionsValidate(t *testing.T) {
+	var created, updated int
+	repo := &repomocks.LLMProviderTemplateRepositoryMock{
+		CreateTxFunc: func(_ context.Context, _ *gorm.DB, _ uuid.UUID, in repositories.LLMProviderTemplateInput) (*models.LLMProviderTemplateResponse, error) {
+			created++
+			return &models.LLMProviderTemplateResponse{Handle: in.Handle}, nil
+		},
+		UpdateTxFunc: func(_ context.Context, _ *gorm.DB, _ uuid.UUID, in repositories.LLMProviderTemplateInput) (*models.LLMProviderTemplateResponse, error) {
+			updated++
+			return &models.LLMProviderTemplateResponse{Handle: in.Handle}, nil
+		},
+	}
+	svc := NewLLMProviderTemplateService(repo)
+	ctx, org := context.Background(), uuid.New()
+
+	_, err := svc.CreateTx(ctx, nil, org, repositories.LLMProviderTemplateInput{Handle: "openai"})
+	require.ErrorIs(t, err, utils.ErrLLMProviderTemplateReadOnly)
+	_, err = svc.UpdateTx(ctx, nil, org, repositories.LLMProviderTemplateInput{Handle: "a b"})
+	require.Error(t, err)
+	assert.NotNil(t, httpx.IsValidationError(err))
+	assert.Zero(t, created+updated, "nothing is written when the check fails")
+
+	_, err = svc.CreateTx(ctx, nil, org, repositories.LLMProviderTemplateInput{Handle: "mine"})
+	require.NoError(t, err)
+	_, err = svc.UpdateTx(ctx, nil, org, repositories.LLMProviderTemplateInput{Handle: "mine"})
+	require.NoError(t, err)
+	assert.Equal(t, 1, created)
+	assert.Equal(t, 1, updated)
+}
+
+// GetTx answers a built-in template from memory and the organization's through the transaction.
+func TestLLMProviderTemplateGetTx(t *testing.T) {
+	repo := &repomocks.LLMProviderTemplateRepositoryMock{
+		GetTxFunc: func(_ context.Context, _ *gorm.DB, _ uuid.UUID, handle string) (*models.LLMProviderTemplateResponse, error) {
+			return &models.LLMProviderTemplateResponse{Handle: handle}, nil
+		},
+	}
+	svc := NewLLMProviderTemplateService(repo)
+	got, err := svc.GetTx(context.Background(), nil, uuid.New(), "openai")
+	require.NoError(t, err)
+	assert.True(t, got.BuiltIn)
+	assert.Empty(t, repo.GetTxCalls())
+	got, err = svc.GetTx(context.Background(), nil, uuid.New(), "mine")
+	require.NoError(t, err)
+	assert.Equal(t, "mine", got.Handle)
+	assert.Len(t, repo.GetTxCalls(), 1)
 }

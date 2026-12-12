@@ -1,0 +1,186 @@
+//go:build integration
+
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+package repositories
+
+import (
+	"context"
+	"errors"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+
+	"github.com/wso2/agent-manager/agent-manager-service/coreext"
+	"github.com/wso2/agent-manager/agent-manager-service/db"
+	"github.com/wso2/agent-manager/agent-manager-service/models"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+)
+
+// The ...Tx write functions run in the transaction they are given and open no connection of their own, so a module
+// can call them inside its own transaction. These tests pin that for each kind.
+
+// oneConnection is the integration database with a single connection and a deadline: a function that opens a
+// second connection waits for it until the deadline and fails the test instead of passing by luck.
+func oneConnection(t *testing.T) (*gorm.DB, context.Context) {
+	t.Helper()
+	sqlDB, err := db.GetDB().DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
+	t.Cleanup(func() { sqlDB.SetMaxOpenConns(0) })
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	t.Cleanup(cancel)
+	return db.GetDB(), ctx
+}
+
+func orgUUID(t *testing.T, ou string) uuid.UUID {
+	t.Helper()
+	id, err := uuid.Parse(ou)
+	require.NoError(t, err)
+	return id
+}
+
+// lockProbe is a delete hook seam: its Finalize phase checks, from another connection, whether the resource's row
+// is already locked, by trying to lock it with a short wait.
+type lockProbe struct {
+	table, handle string
+	orgID         uuid.UUID
+	sawLocked     atomic.Bool
+	ran           atomic.Bool
+}
+
+func (p *lockProbe) Begin(context.Context, string) coreext.Operation    { return p }
+func (p *lockProbe) Capability(string) (any, bool)                      { return nil, false }
+func (p *lockProbe) Emit(context.Context, *gorm.DB, modkit.Event) error { return nil }
+func (p *lockProbe) Run(ctx context.Context, tx *gorm.DB, phase modkit.Phase, _ modkit.HookRequest) error {
+	if phase != modkit.Finalize {
+		return nil
+	}
+	p.ran.Store(true)
+	probeCtx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	err := db.GetDB().WithContext(probeCtx).Transaction(func(other *gorm.DB) error {
+		if db.GetDB().Dialector.Name() == "postgres" {
+			if err := other.Exec("SET LOCAL lock_timeout = '200ms'").Error; err != nil {
+				return err
+			}
+		}
+		return other.Table(p.table).Where("org_id = ? AND handle = ?", p.orgID, p.handle).
+			Update("updated_at", gorm.Expr("updated_at")).Error
+	})
+	p.sawLocked.Store(err != nil)
+	return nil
+}
+
+func installProbe(t *testing.T, p *lockProbe) {
+	t.Helper()
+	coreext.Set(p)
+	t.Cleanup(func() { coreext.Set(coreext.Static(nil)) })
+}
+
+func TestTemplateCreateTxSeesItsOwnTransaction(t *testing.T) {
+	repo := NewLLMProviderTemplateRepo(db.GetDB())
+	ou := newOrg(t)
+	orgID := orgUUID(t, ou)
+	in := LLMProviderTemplateInput{Handle: "tx-template", DisplayName: "Tx"}
+
+	errRollback := errors.New("roll back")
+	err := db.GetDB().Transaction(func(tx *gorm.DB) error {
+		_, err := repo.CreateTx(context.Background(), tx, orgID, in)
+		require.NoError(t, err)
+		got, err := repo.GetTx(context.Background(), tx, orgID, in.Handle)
+		require.NoError(t, err)
+		assert.Equal(t, "Tx", got.DisplayName)
+		return errRollback
+	})
+	require.ErrorIs(t, err, errRollback)
+	_, err = repo.Get(context.Background(), ou, in.Handle)
+	require.Error(t, err, "rolled back with the caller's transaction")
+}
+
+func TestTemplateTxFunctionsOpenNoConnection(t *testing.T) {
+	repo := NewLLMProviderTemplateRepo(db.GetDB())
+	orgID := orgUUID(t, newOrg(t))
+	gdb, ctx := oneConnection(t)
+	err := gdb.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		in := LLMProviderTemplateInput{Handle: "one-conn", DisplayName: "One"}
+		if _, err := repo.CreateTx(ctx, tx, orgID, in); err != nil {
+			return err
+		}
+		in.DisplayName = "Two"
+		if _, err := repo.UpdateTx(ctx, tx, orgID, in); err != nil {
+			return err
+		}
+		if _, err := repo.LockTx(ctx, tx, orgID, in.Handle); err != nil {
+			return err
+		}
+		_, err := repo.GetTx(ctx, tx, orgID, in.Handle)
+		return err
+	})
+	require.NoError(t, err)
+}
+
+func TestTemplateUpdateLocksTheRow(t *testing.T) {
+	repo := NewLLMProviderTemplateRepo(db.GetDB())
+	ou := newOrg(t)
+	orgID := orgUUID(t, ou)
+	_, err := repo.Create(context.Background(), ou, LLMProviderTemplateInput{Handle: "locked", DisplayName: "A"})
+	require.NoError(t, err)
+
+	var secondDone atomic.Bool
+	release := make(chan struct{})
+	firstLocked := make(chan struct{})
+	go func() {
+		_ = db.GetDB().Transaction(func(tx *gorm.DB) error {
+			_, err := repo.UpdateTx(context.Background(), tx, orgID, LLMProviderTemplateInput{Handle: "locked", DisplayName: "B"})
+			close(firstLocked)
+			<-release
+			return err
+		})
+	}()
+	<-firstLocked
+	done := make(chan error, 1)
+	go func() {
+		_, err := repo.Update(context.Background(), ou, LLMProviderTemplateInput{Handle: "locked", DisplayName: "C"})
+		secondDone.Store(true)
+		done <- err
+	}()
+	time.Sleep(200 * time.Millisecond)
+	assert.False(t, secondDone.Load(), "the second update waits for the first's lock")
+	close(release)
+	require.NoError(t, <-done)
+	got, err := repo.Get(context.Background(), ou, "locked")
+	require.NoError(t, err)
+	assert.Equal(t, "C", got.DisplayName)
+}
+
+func TestTemplateDeleteLocksBeforeHooks(t *testing.T) {
+	repo := NewLLMProviderTemplateRepo(db.GetDB())
+	ou := newOrg(t)
+	_, err := repo.Create(context.Background(), ou, LLMProviderTemplateInput{Handle: "doomed", DisplayName: "D"})
+	require.NoError(t, err)
+	probe := &lockProbe{table: models.LLMProviderTemplate{}.TableName(), handle: "doomed", orgID: orgUUID(t, ou)}
+	installProbe(t, probe)
+
+	require.NoError(t, repo.Delete(context.Background(), ou, "doomed"))
+	require.True(t, probe.ran.Load())
+	assert.True(t, probe.sawLocked.Load(), "the row is locked before the modules' finalize hooks run")
+}
