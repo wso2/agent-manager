@@ -91,6 +91,8 @@ func (s *Service) Apply(
 	if a.builtin(handle) {
 		return modkit.ApplyResult{}, &modkit.ClashError{Owner: "builtin"}
 	}
+	// The events this write raises name the module, the create's included.
+	ctx = repositories.WithManager(ctx, module, label)
 	for range createAttempts {
 		id, desc, err := a.lock(ctx, tx, orgID, handle)
 		switch {

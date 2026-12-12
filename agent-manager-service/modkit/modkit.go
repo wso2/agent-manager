@@ -342,7 +342,9 @@ const (
 	EventEnvironmentCreated = "environment.created"
 	// The LLM provider and MCP server events carry the resource as
 	// CoreAPI returns it (without credentials). They are raised in the
-	// transaction of the change.
+	// transaction of the change. The created and updated events of a
+	// managed row add "managed": {"manager", "sourceLabel"}, so a module
+	// can skip the events of rows it manages itself.
 	EventLLMProviderCreated = "llm_provider.created"
 	EventLLMProviderUpdated = "llm_provider.updated"
 	EventLLMProviderDeleted = "llm_provider.deleted"

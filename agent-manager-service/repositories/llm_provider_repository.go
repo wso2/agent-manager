@@ -430,6 +430,9 @@ func (r *llmProviderRepo) emit(ctx context.Context, tx *gorm.DB, eventType strin
 	if err != nil {
 		return err
 	}
+	if err := addManaged(ctx, tx, models.ManagedKindLLMProvider, p.UUID, object); err != nil {
+		return err
+	}
 	return emit(ctx, coreext.Begin(ctx, modkit.ResourceLLMProvider), tx, eventType, p.OrgID, p.Handle, object)
 }
 

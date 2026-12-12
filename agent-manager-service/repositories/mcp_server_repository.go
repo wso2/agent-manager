@@ -419,6 +419,9 @@ func (r *mcpServerRepo) emit(ctx context.Context, tx *gorm.DB, eventType string,
 	if err != nil {
 		return err
 	}
+	if err := addManaged(ctx, tx, models.ManagedKindMCPServer, s.UUID, object); err != nil {
+		return err
+	}
 	return emit(ctx, coreext.Begin(ctx, modkit.ResourceMCPServer), tx, eventType, s.OrgID, s.Handle, object)
 }
 
