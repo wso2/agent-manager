@@ -530,3 +530,37 @@ func TestNoteAppendedToEveryRow(t *testing.T) {
 		}
 	}
 }
+
+// A secret the server redacts cannot be compared, so an unchanged row that
+// carries one says how to send it anyway.
+func TestUnchangedRowWithSecretHintsResend(t *testing.T) {
+	var applied []string
+	h := newFake(KindMcpServer, &applied)
+	h.plan = map[string]Change{"s": {Action: Unchanged}, "plain": {Action: Unchanged}, "u": {Action: Updated, Fields: []string{"spec.x"}}}
+	secretBody := func() map[string]any {
+		return map[string]any{"spec": map[string]any{"upstream": map[string]any{"auth": map[string]any{"value": "Bearer k"}}}}
+	}
+	in := []Doc{
+		{Kind: KindMcpServer, Name: "s", Body: secretBody()},
+		{Kind: KindMcpServer, Name: "plain", Body: map[string]any{"spec": map[string]any{}}},
+		{Kind: KindMcpServer, Name: "u", Body: secretBody()},
+	}
+	for _, dry := range []bool{false, true} {
+		rep := Apply(context.Background(), in, Registry{KindMcpServer: h}, Options{DryRun: dry})
+		want := map[string]string{"s": SecretNotCompared, "plain": "", "u": "spec.x"}
+		for _, r := range rep.Rows {
+			if r.Detail != want[r.Name] {
+				t.Errorf("dry=%v %s detail = %q, want %q", dry, r.Name, r.Detail, want[r.Name])
+			}
+		}
+	}
+	rep := Apply(context.Background(), in[:1], Registry{KindMcpServer: h}, Options{Resend: true, DryRun: true})
+	if rep.Rows[0].Detail != "" {
+		t.Errorf("resend detail = %q", rep.Rows[0].Detail)
+	}
+	in[0].Note = "n"
+	rep = Apply(context.Background(), in[:1], Registry{KindMcpServer: h}, Options{})
+	if rep.Rows[0].Detail != SecretNotCompared+"; n" {
+		t.Errorf("with note detail = %q", rep.Rows[0].Detail)
+	}
+}

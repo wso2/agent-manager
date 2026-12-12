@@ -146,6 +146,11 @@ func (r Report) Failed() bool {
 
 const gatewayDisabled = "AI Gateway is disabled"
 
+// SecretNotCompared is the detail of an unchanged row whose document sets a
+// write-only secret: the server redacts it, so a rotated value looks
+// unchanged and is not sent.
+const SecretNotCompared = "secret not compared; use --resend to send it"
+
 func baseRow(d Doc) Row {
 	return Row{Kind: d.Kind, Name: d.Name, Project: d.Project, Owner: d.Owner}
 }
@@ -310,6 +315,9 @@ func applyOne(ctx context.Context, d Doc, reg Registry, o Options, rep *Report, 
 	row := baseRow(d)
 	row.Action = c.Action
 	row.Detail = strings.Join(c.Fields, ", ")
+	if c.Action == Unchanged && !o.Resend && HasWriteOnlySecret(d.Body) {
+		row.Detail = SecretNotCompared
+	}
 	if c.Action != Created && c.Action != Updated {
 		return row, false
 	}

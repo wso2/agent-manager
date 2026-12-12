@@ -107,3 +107,22 @@ func TestDiffRootAndMissing(t *testing.T) {
 		t.Fatalf("missing key: got %v", got)
 	}
 }
+
+func TestHasWriteOnlySecret(t *testing.T) {
+	cases := []struct {
+		body map[string]any
+		want bool
+	}{
+		{map[string]any{"spec": map[string]any{"upstream": map[string]any{"main": map[string]any{"auth": map[string]any{"value": "Bearer x"}}}}}, true},
+		{map[string]any{"spec": map[string]any{"proxy": map[string]any{"upstreamAuth": map[string]any{"header": "X", "value": "k"}}}}, true},
+		{map[string]any{"spec": map[string]any{"proxy": map[string]any{"upstreamAuth": map[string]any{"header": "X"}}}}, false},
+		{map[string]any{"spec": map[string]any{"auth": map[string]any{"value": ""}}}, false},
+		{map[string]any{"spec": map[string]any{"value": "plain"}}, false},
+		{map[string]any{"spec": map[string]any{"list": []any{map[string]any{"auth": map[string]any{"value": "k"}}}}}, false},
+	}
+	for i, c := range cases {
+		if got := HasWriteOnlySecret(c.body); got != c.want {
+			t.Errorf("case %d: got %v, want %v", i, got, c.want)
+		}
+	}
+}

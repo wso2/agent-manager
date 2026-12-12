@@ -84,6 +84,32 @@ func isSecretValue(path string) bool {
 		strings.HasSuffix(path, ".auth.value") || strings.HasSuffix(path, ".upstreamAuth.value")
 }
 
+// HasWriteOnlySecret reports whether body sets a non-empty auth or
+// upstreamAuth value: a field the server never returns, so Diff cannot tell
+// whether it changed. Lists are not searched, matching Diff, which compares
+// them whole.
+func HasWriteOnlySecret(body map[string]any) bool {
+	return hasSecret("", body)
+}
+
+func hasSecret(path string, v any) bool {
+	switch t := v.(type) {
+	case map[string]any:
+		for k, e := range t {
+			p := k
+			if path != "" {
+				p = path + "." + k
+			}
+			if hasSecret(p, e) {
+				return true
+			}
+		}
+	case string:
+		return t != "" && isSecretValue(path)
+	}
+	return false
+}
+
 // equalValue compares decoded YAML/JSON values, treating numbers of different
 // Go types as equal because documents decode to int and the API to float64.
 func equalValue(a, b any) bool {
