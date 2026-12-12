@@ -252,3 +252,58 @@ func TestProviderDeleteLocksBeforeHooks(t *testing.T) {
 	require.True(t, probe.ran.Load())
 	assert.True(t, probe.sawLocked.Load(), "the row is locked before the modules' finalize hooks run")
 }
+
+func mcpInput(handle, credential string) MCPServerInput {
+	return MCPServerInput{
+		Handle: handle, DisplayName: handle,
+		Upstream: models.MCPServerUpstream{URL: "https://mcp.example.com/mcp", Auth: &models.MCPServerAuth{
+			Type: "api-key", Header: "Authorization", Value: &credential,
+		}},
+	}
+}
+
+func TestMCPServerCreateTxLosingTheRaceLeavesNoSecret(t *testing.T) {
+	repo := NewMCPServerRepo(db.GetDB(), testSecrets(t))
+	ou := newOrg(t)
+	orgID := orgUUID(t, ou)
+	_, err := repo.Create(context.Background(), ou, mcpInput("dup", "first"))
+	require.NoError(t, err)
+
+	err = db.GetDB().Transaction(func(tx *gorm.DB) error {
+		_, err := repo.CreateTx(context.Background(), tx, orgID, mcpInput("dup", "second"))
+		require.ErrorIs(t, err, utils.ErrMCPServerExists)
+		return nil // the caller swallows the error and commits
+	})
+	require.NoError(t, err)
+	assert.Zero(t, orphanedSecrets(t, orgID, mcpServerSecretOwner, "mcp_servers"))
+}
+
+func TestMCPServerTxFunctionsOpenNoConnection(t *testing.T) {
+	repo := NewMCPServerRepo(db.GetDB(), testSecrets(t))
+	orgID := orgUUID(t, newOrg(t))
+	gdb, ctx := oneConnection(t)
+	err := gdb.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if _, err := repo.CreateTx(ctx, tx, orgID, mcpInput("one-conn", "a")); err != nil {
+			return err
+		}
+		if _, err := repo.UpdateTx(ctx, tx, orgID, mcpInput("one-conn", "b")); err != nil {
+			return err
+		}
+		_, err := repo.LockTx(ctx, tx, orgID, "one-conn")
+		return err
+	})
+	require.NoError(t, err)
+}
+
+func TestMCPServerDeleteLocksBeforeHooks(t *testing.T) {
+	repo := NewMCPServerRepo(db.GetDB(), testSecrets(t))
+	ou := newOrg(t)
+	_, err := repo.Create(context.Background(), ou, mcpInput("doomed", "x"))
+	require.NoError(t, err)
+	probe := &lockProbe{table: models.MCPServer{}.TableName(), handle: "doomed", orgID: orgUUID(t, ou)}
+	installProbe(t, probe)
+
+	require.NoError(t, repo.Delete(context.Background(), ou, "doomed"))
+	require.True(t, probe.ran.Load())
+	assert.True(t, probe.sawLocked.Load(), "the row is locked before the modules' finalize hooks run")
+}

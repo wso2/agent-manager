@@ -7,8 +7,10 @@ import (
 	"context"
 	"sync"
 
+	"github.com/google/uuid"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
+	"gorm.io/gorm"
 )
 
 // MCPServerRepositoryMock is a mock implementation of repositories.MCPServerRepository.
@@ -20,6 +22,9 @@ import (
 //			CreateFunc: func(ctx context.Context, ouID string, in repositories.MCPServerInput) (*models.MCPServerResponse, error) {
 //				panic("mock out the Create method")
 //			},
+//			CreateTxFunc: func(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in repositories.MCPServerInput) (*models.MCPServerResponse, error) {
+//				panic("mock out the CreateTx method")
+//			},
 //			DeleteFunc: func(ctx context.Context, ouID string, handle string) error {
 //				panic("mock out the Delete method")
 //			},
@@ -29,8 +34,14 @@ import (
 //			ListFunc: func(ctx context.Context, ouID string) ([]*models.MCPServerResponse, error) {
 //				panic("mock out the List method")
 //			},
+//			LockTxFunc: func(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, handle string) (*models.MCPServer, error) {
+//				panic("mock out the LockTx method")
+//			},
 //			UpdateFunc: func(ctx context.Context, ouID string, in repositories.MCPServerInput) (*models.MCPServerResponse, error) {
 //				panic("mock out the Update method")
+//			},
+//			UpdateTxFunc: func(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in repositories.MCPServerInput) (*models.MCPServerResponse, error) {
+//				panic("mock out the UpdateTx method")
 //			},
 //		}
 //
@@ -42,6 +53,9 @@ type MCPServerRepositoryMock struct {
 	// CreateFunc mocks the Create method.
 	CreateFunc func(ctx context.Context, ouID string, in repositories.MCPServerInput) (*models.MCPServerResponse, error)
 
+	// CreateTxFunc mocks the CreateTx method.
+	CreateTxFunc func(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in repositories.MCPServerInput) (*models.MCPServerResponse, error)
+
 	// DeleteFunc mocks the Delete method.
 	DeleteFunc func(ctx context.Context, ouID string, handle string) error
 
@@ -51,8 +65,14 @@ type MCPServerRepositoryMock struct {
 	// ListFunc mocks the List method.
 	ListFunc func(ctx context.Context, ouID string) ([]*models.MCPServerResponse, error)
 
+	// LockTxFunc mocks the LockTx method.
+	LockTxFunc func(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, handle string) (*models.MCPServer, error)
+
 	// UpdateFunc mocks the Update method.
 	UpdateFunc func(ctx context.Context, ouID string, in repositories.MCPServerInput) (*models.MCPServerResponse, error)
+
+	// UpdateTxFunc mocks the UpdateTx method.
+	UpdateTxFunc func(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in repositories.MCPServerInput) (*models.MCPServerResponse, error)
 
 	// calls tracks calls to the methods.
 	calls struct {
@@ -62,6 +82,17 @@ type MCPServerRepositoryMock struct {
 			Ctx context.Context
 			// OuID is the ouID argument value.
 			OuID string
+			// In is the in argument value.
+			In repositories.MCPServerInput
+		}
+		// CreateTx holds details about calls to the CreateTx method.
+		CreateTx []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Tx is the tx argument value.
+			Tx *gorm.DB
+			// OrgID is the orgID argument value.
+			OrgID uuid.UUID
 			// In is the in argument value.
 			In repositories.MCPServerInput
 		}
@@ -90,6 +121,17 @@ type MCPServerRepositoryMock struct {
 			// OuID is the ouID argument value.
 			OuID string
 		}
+		// LockTx holds details about calls to the LockTx method.
+		LockTx []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Tx is the tx argument value.
+			Tx *gorm.DB
+			// OrgID is the orgID argument value.
+			OrgID uuid.UUID
+			// Handle is the handle argument value.
+			Handle string
+		}
 		// Update holds details about calls to the Update method.
 		Update []struct {
 			// Ctx is the ctx argument value.
@@ -99,12 +141,26 @@ type MCPServerRepositoryMock struct {
 			// In is the in argument value.
 			In repositories.MCPServerInput
 		}
+		// UpdateTx holds details about calls to the UpdateTx method.
+		UpdateTx []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Tx is the tx argument value.
+			Tx *gorm.DB
+			// OrgID is the orgID argument value.
+			OrgID uuid.UUID
+			// In is the in argument value.
+			In repositories.MCPServerInput
+		}
 	}
-	lockCreate sync.RWMutex
-	lockDelete sync.RWMutex
-	lockGet    sync.RWMutex
-	lockList   sync.RWMutex
-	lockUpdate sync.RWMutex
+	lockCreate   sync.RWMutex
+	lockCreateTx sync.RWMutex
+	lockDelete   sync.RWMutex
+	lockGet      sync.RWMutex
+	lockList     sync.RWMutex
+	lockLockTx   sync.RWMutex
+	lockUpdate   sync.RWMutex
+	lockUpdateTx sync.RWMutex
 }
 
 // Create calls CreateFunc.
@@ -144,6 +200,50 @@ func (mock *MCPServerRepositoryMock) CreateCalls() []struct {
 	mock.lockCreate.RLock()
 	calls = mock.calls.Create
 	mock.lockCreate.RUnlock()
+	return calls
+}
+
+// CreateTx calls CreateTxFunc.
+func (mock *MCPServerRepositoryMock) CreateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in repositories.MCPServerInput) (*models.MCPServerResponse, error) {
+	if mock.CreateTxFunc == nil {
+		panic("MCPServerRepositoryMock.CreateTxFunc: method is nil but MCPServerRepository.CreateTx was just called")
+	}
+	callInfo := struct {
+		Ctx   context.Context
+		Tx    *gorm.DB
+		OrgID uuid.UUID
+		In    repositories.MCPServerInput
+	}{
+		Ctx:   ctx,
+		Tx:    tx,
+		OrgID: orgID,
+		In:    in,
+	}
+	mock.lockCreateTx.Lock()
+	mock.calls.CreateTx = append(mock.calls.CreateTx, callInfo)
+	mock.lockCreateTx.Unlock()
+	return mock.CreateTxFunc(ctx, tx, orgID, in)
+}
+
+// CreateTxCalls gets all the calls that were made to CreateTx.
+// Check the length with:
+//
+//	len(mockedMCPServerRepository.CreateTxCalls())
+func (mock *MCPServerRepositoryMock) CreateTxCalls() []struct {
+	Ctx   context.Context
+	Tx    *gorm.DB
+	OrgID uuid.UUID
+	In    repositories.MCPServerInput
+} {
+	var calls []struct {
+		Ctx   context.Context
+		Tx    *gorm.DB
+		OrgID uuid.UUID
+		In    repositories.MCPServerInput
+	}
+	mock.lockCreateTx.RLock()
+	calls = mock.calls.CreateTx
+	mock.lockCreateTx.RUnlock()
 	return calls
 }
 
@@ -263,6 +363,50 @@ func (mock *MCPServerRepositoryMock) ListCalls() []struct {
 	return calls
 }
 
+// LockTx calls LockTxFunc.
+func (mock *MCPServerRepositoryMock) LockTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, handle string) (*models.MCPServer, error) {
+	if mock.LockTxFunc == nil {
+		panic("MCPServerRepositoryMock.LockTxFunc: method is nil but MCPServerRepository.LockTx was just called")
+	}
+	callInfo := struct {
+		Ctx    context.Context
+		Tx     *gorm.DB
+		OrgID  uuid.UUID
+		Handle string
+	}{
+		Ctx:    ctx,
+		Tx:     tx,
+		OrgID:  orgID,
+		Handle: handle,
+	}
+	mock.lockLockTx.Lock()
+	mock.calls.LockTx = append(mock.calls.LockTx, callInfo)
+	mock.lockLockTx.Unlock()
+	return mock.LockTxFunc(ctx, tx, orgID, handle)
+}
+
+// LockTxCalls gets all the calls that were made to LockTx.
+// Check the length with:
+//
+//	len(mockedMCPServerRepository.LockTxCalls())
+func (mock *MCPServerRepositoryMock) LockTxCalls() []struct {
+	Ctx    context.Context
+	Tx     *gorm.DB
+	OrgID  uuid.UUID
+	Handle string
+} {
+	var calls []struct {
+		Ctx    context.Context
+		Tx     *gorm.DB
+		OrgID  uuid.UUID
+		Handle string
+	}
+	mock.lockLockTx.RLock()
+	calls = mock.calls.LockTx
+	mock.lockLockTx.RUnlock()
+	return calls
+}
+
 // Update calls UpdateFunc.
 func (mock *MCPServerRepositoryMock) Update(ctx context.Context, ouID string, in repositories.MCPServerInput) (*models.MCPServerResponse, error) {
 	if mock.UpdateFunc == nil {
@@ -300,5 +444,49 @@ func (mock *MCPServerRepositoryMock) UpdateCalls() []struct {
 	mock.lockUpdate.RLock()
 	calls = mock.calls.Update
 	mock.lockUpdate.RUnlock()
+	return calls
+}
+
+// UpdateTx calls UpdateTxFunc.
+func (mock *MCPServerRepositoryMock) UpdateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in repositories.MCPServerInput) (*models.MCPServerResponse, error) {
+	if mock.UpdateTxFunc == nil {
+		panic("MCPServerRepositoryMock.UpdateTxFunc: method is nil but MCPServerRepository.UpdateTx was just called")
+	}
+	callInfo := struct {
+		Ctx   context.Context
+		Tx    *gorm.DB
+		OrgID uuid.UUID
+		In    repositories.MCPServerInput
+	}{
+		Ctx:   ctx,
+		Tx:    tx,
+		OrgID: orgID,
+		In:    in,
+	}
+	mock.lockUpdateTx.Lock()
+	mock.calls.UpdateTx = append(mock.calls.UpdateTx, callInfo)
+	mock.lockUpdateTx.Unlock()
+	return mock.UpdateTxFunc(ctx, tx, orgID, in)
+}
+
+// UpdateTxCalls gets all the calls that were made to UpdateTx.
+// Check the length with:
+//
+//	len(mockedMCPServerRepository.UpdateTxCalls())
+func (mock *MCPServerRepositoryMock) UpdateTxCalls() []struct {
+	Ctx   context.Context
+	Tx    *gorm.DB
+	OrgID uuid.UUID
+	In    repositories.MCPServerInput
+} {
+	var calls []struct {
+		Ctx   context.Context
+		Tx    *gorm.DB
+		OrgID uuid.UUID
+		In    repositories.MCPServerInput
+	}
+	mock.lockUpdateTx.RLock()
+	calls = mock.calls.UpdateTx
+	mock.lockUpdateTx.RUnlock()
 	return calls
 }

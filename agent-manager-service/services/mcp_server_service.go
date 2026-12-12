@@ -21,6 +21,9 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
@@ -39,6 +42,12 @@ type MCPServerService interface {
 	// FetchServerInfo asks the MCP server at url what it offers, authenticating with auth when it has a header
 	// and a value. A URL that is not publicly reachable is ssrf.ErrInvalidURL.
 	FetchServerInfo(ctx context.Context, ouID, url string, auth *models.MCPServerAuth) (*models.MCPServerInfo, error)
+
+	// CreateTx and UpdateTx check a server as Create and Update do and write it in tx, which they never leave, so
+	// a caller can make them part of its own transaction. The organization must already exist. CreateTx keeps
+	// in.CreatedBy as given.
+	CreateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in repositories.MCPServerInput) (*models.MCPServerResponse, error)
+	UpdateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in repositories.MCPServerInput) (*models.MCPServerResponse, error)
 }
 
 type mcpServerService struct {
@@ -127,6 +136,20 @@ func (s *mcpServerService) Create(ctx context.Context, ouID string, in repositor
 		in.CreatedBy = claims.Sub
 	}
 	return s.repo.Create(ctx, ouID, in)
+}
+
+func (s *mcpServerService) CreateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in repositories.MCPServerInput) (*models.MCPServerResponse, error) {
+	if err := validateMCPServer(&in); err != nil {
+		return nil, err
+	}
+	return s.repo.CreateTx(ctx, tx, orgID, in)
+}
+
+func (s *mcpServerService) UpdateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in repositories.MCPServerInput) (*models.MCPServerResponse, error) {
+	if err := validateMCPServer(&in); err != nil {
+		return nil, err
+	}
+	return s.repo.UpdateTx(ctx, tx, orgID, in)
 }
 
 func (s *mcpServerService) Update(ctx context.Context, ouID string, in repositories.MCPServerInput) (*models.MCPServerResponse, error) {

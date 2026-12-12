@@ -24,8 +24,10 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
@@ -209,4 +211,44 @@ func TestMCPServerReadsUpdatesAndDeletes(t *testing.T) {
 	assert.Empty(t, repo.GetCalls())
 	assert.Empty(t, repo.DeleteCalls())
 	assert.Empty(t, repo.UpdateCalls())
+}
+
+// The Tx functions refuse what Create and Update refuse, the URL check included, and write through the caller's
+// transaction.
+func TestMCPServerTxFunctionsValidate(t *testing.T) {
+	sameTx := &gorm.DB{}
+	var writes int
+	repo := &repomocks.MCPServerRepositoryMock{
+		CreateTxFunc: func(_ context.Context, tx *gorm.DB, _ uuid.UUID, in repositories.MCPServerInput) (*models.MCPServerResponse, error) {
+			require.Same(t, sameTx, tx)
+			writes++
+			return &models.MCPServerResponse{Handle: in.Handle}, nil
+		},
+		UpdateTxFunc: func(_ context.Context, tx *gorm.DB, _ uuid.UUID, in repositories.MCPServerInput) (*models.MCPServerResponse, error) {
+			require.Same(t, sameTx, tx)
+			writes++
+			return &models.MCPServerResponse{Handle: in.Handle}, nil
+		},
+	}
+	svc := NewMCPServerService(repo, nil)
+	ctx, org := context.Background(), uuid.New()
+
+	for name, in := range map[string]repositories.MCPServerInput{
+		"bad handle":       {Handle: "a b", Upstream: models.MCPServerUpstream{URL: "https://mcp.example.com"}},
+		"no url":           {Handle: "m"},
+		"user info in url": {Handle: "m", Upstream: models.MCPServerUpstream{URL: "https://user:pw@mcp.example.com/mcp"}},
+	} {
+		_, err := svc.CreateTx(ctx, sameTx, org, in)
+		assert.NotNil(t, httpx.IsValidationError(err), "%s: a 400, got %v", name, err)
+		_, err = svc.UpdateTx(ctx, sameTx, org, in)
+		assert.NotNil(t, httpx.IsValidationError(err), "%s: a 400, got %v", name, err)
+	}
+	assert.Zero(t, writes, "nothing is written when the check fails")
+
+	ok := repositories.MCPServerInput{Handle: "m", Upstream: models.MCPServerUpstream{URL: "https://mcp.example.com"}}
+	_, err := svc.CreateTx(ctx, sameTx, org, ok)
+	require.NoError(t, err)
+	_, err = svc.UpdateTx(ctx, sameTx, org, ok)
+	require.NoError(t, err)
+	assert.Equal(t, 2, writes)
 }
