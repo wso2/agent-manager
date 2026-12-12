@@ -4171,11 +4171,12 @@ func (s *agentManagerService) deleteAgent(ctx context.Context, ouID string, proj
 
 // unlinkShadowFindings removes the Shadow Agent Discovery onboarding link to
 // a deleted agent, so its findings count as unmanaged again. Best effort: a
-// failure is logged and deleting the agent again retries it. It does nothing
-// while Shadow Agent Discovery is off (SHADOW_AGENTS_ENABLED), so a database
-// without the shadow tables is never queried.
+// failure is logged and deleting the agent again retries it. It runs even while
+// Shadow Agent Discovery is off (SHADOW_AGENTS_ENABLED), so turning it back on
+// never shows a finding linked to an agent that is gone; on a database without
+// the shadow tables it only logs the warning.
 func (s *agentManagerService) unlinkShadowFindings(ctx context.Context, ouID, projectName, agentName string) {
-	if s.shadowAgentRepo == nil || !config.GetConfig().ShadowAgentsEnabled {
+	if s.shadowAgentRepo == nil {
 		return
 	}
 	n, err := s.shadowAgentRepo.UnlinkAgent(ctx, ouID, projectName, agentName)

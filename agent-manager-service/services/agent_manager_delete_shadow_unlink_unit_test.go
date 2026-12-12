@@ -99,20 +99,21 @@ func TestDeleteAgentUnlinksDiscoveredAgents(t *testing.T) {
 	})
 }
 
-// While Shadow Agent Discovery is off (SHADOW_AGENTS_ENABLED), deleting an
-// agent never queries the shadow tables, which a database that never ran their
-// migration lacks.
-func TestDeleteAgentSkipsShadowUnlinkWhileOff(t *testing.T) {
+// Deleting an agent clears its discovered-agent link even while Shadow Agent
+// Discovery is off (SHADOW_AGENTS_ENABLED), so turning it back on never shows a
+// finding linked to an agent that is gone. A failure, such as a database without
+// the shadow tables, is only logged.
+func TestDeleteAgentUnlinksDiscoveredAgentsWhileOff(t *testing.T) {
 	setShadowAgentsEnabled(t, false)
-	for name, deleteErr := range map[string]error{
-		"the component is deleted":  nil,
-		"the agent is already gone": utils.ErrNotFound,
+	for name, unlinkErr := range map[string]error{
+		"the link is cleared":            nil,
+		"the shadow tables do not exist": errors.New(`relation "shadow_findings" does not exist`),
 	} {
 		t.Run(name, func(t *testing.T) {
-			oc := deletableAgentOC(func(context.Context) error { return deleteErr })
+			oc := deletableAgentOC(func(context.Context) error { return nil })
 			shadow := &repomocks.ShadowAgentRepositoryMock{
 				UnlinkAgentFunc: func(context.Context, string, string, string) (int64, error) {
-					return 0, nil
+					return 1, unlinkErr
 				},
 			}
 			manager := deletionManager(oc, nil)
@@ -120,7 +121,8 @@ func TestDeleteAgentSkipsShadowUnlinkWhileOff(t *testing.T) {
 			_, err := manager.DeleteAgent(auditableCtx(t), "org-a", "project-a", "agent-a")
 
 			require.NoError(t, err)
-			assert.Empty(t, shadow.UnlinkAgentCalls())
+			require.Len(t, shadow.UnlinkAgentCalls(), 1)
+			assert.Equal(t, "agent-a", shadow.UnlinkAgentCalls()[0].Agent)
 		})
 	}
 }

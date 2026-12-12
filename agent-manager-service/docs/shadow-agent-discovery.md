@@ -204,7 +204,7 @@ Response (200): `{"scanId": "…", "status": "partial", "findingsCount": 1}`, th
 
 ## Configuration
 
-Shadow Agent Discovery and the Agent Registry are off until `SHADOW_AGENTS_ENABLED` (Helm `agentManagerService.config.shadowAgents.enabled`) is `true`. While off, their API answers 404 (including `view=registry` on the agent list and agent), no shadow scan runs, the shadow tables are never read, the Thunder sync adds none of their resources, scopes or scan client (and removes nothing), and the console hides both. Every other setting below takes effect only while it is on.
+Shadow Agent Discovery and the Agent Registry are off until `SHADOW_AGENTS_ENABLED` (Helm `agentManagerService.config.shadowAgents.enabled`) is `true`. While off, their API answers 404 (including `view=registry` on the agent list and agent), no shadow scan runs, the shadow tables are never read (deleting an agent still clears its discovered-agent link, so nothing stale shows when it is turned back on), the Thunder sync adds none of their resources, scopes or scan client (and removes nothing), and the console hides both. Every other setting below takes effect only while it is on.
 
 Source code scans need the settings below (the last row is for AI platform connections). While `AMP_SHADOW_RUNNER_ENABLED` is off, or without `SERVER_PUBLIC_URL`, the scan client or an image, `runner-scans` answers 503 with the reason, and the rest of Shadow Agent Discovery works. The service still starts.
 
