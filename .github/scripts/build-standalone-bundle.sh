@@ -6,6 +6,8 @@
 # docker-compose.core.yml), so
 # `tar xzf … && cd standalone && cp .env.example .env && docker compose up -d --wait`
 # runs the released images with nothing else to download from this repository.
+# It also holds observability/, the observability data plane on its own for
+# production, which reads the same observability.yaml.
 # The same bundle is also written as a .zip, for Windows (Expand-Archive).
 # Run pin-standalone-images.sh first.
 #
@@ -16,15 +18,17 @@ VERSION="${1:?usage: build-standalone-bundle.sh <version> <out-dir>}"
 OUT_DIR="${2:?usage: build-standalone-bundle.sh <version> <out-dir>}"
 mkdir -p "$OUT_DIR"
 
-if grep -qE '^AMP_[A-Z_]+_IMAGE=amp-[a-z]+:lite$' deployments/standalone/.env.example; then
-    echo "deployments/standalone/.env.example still uses local images; run pin-standalone-images.sh first" >&2
-    exit 1
-fi
+for f in deployments/standalone/.env.example deployments/standalone/observability/.env.example; do
+    if grep -qE '^AMP_[A-Z_]+_IMAGE=amp-[a-z]+:lite$' "$f"; then
+        echo "$f still uses local images; run pin-standalone-images.sh first" >&2
+        exit 1
+    fi
+done
 
 command -v zip >/dev/null 2>&1 || { echo "zip is needed to build the .zip bundle" >&2; exit 1; }
 sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
 
-EXCLUDED=(standalone/docker-compose.dev.yml standalone/docker-compose.build.yml standalone/docker-compose.core.yml standalone/.env)
+EXCLUDED=(standalone/docker-compose.dev.yml standalone/docker-compose.build.yml standalone/docker-compose.core.yml standalone/.env standalone/observability/.env)
 NAME="choreo-agent-manager-standalone-${VERSION}"
 OUT_ABS="$(cd "$OUT_DIR" && pwd)"
 

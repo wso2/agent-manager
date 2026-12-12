@@ -94,10 +94,13 @@ func LoadKeys(path string) (*Keys, error) {
 // Ready is closed once the keys hold a good set.
 func (k *Keys) Ready() <-chan struct{} { return k.ready }
 
-// set makes keys the keys in use, good as of at.
+// set makes keys the keys in use, good as of at; a zero at keeps the last.
 func (k *Keys) set(keys map[string]*rsa.PublicKey, at time.Time) {
 	k.mu.Lock()
-	k.keys, k.checked = keys, at
+	k.keys = keys
+	if !at.IsZero() {
+		k.checked = at
+	}
 	k.mu.Unlock()
 	k.once.Do(func() { close(k.ready) })
 }

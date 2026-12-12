@@ -19,6 +19,7 @@ package query
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/rsa"
 	"encoding/base64"
 	"encoding/json"
@@ -55,13 +56,31 @@ const (
 	fetchFailed
 	fetchInvalid
 	fetchUnwritable
+	fetchOff
 )
 
-// KeyFetcher keeps keys current with the public keys at a URL.
+// offKid is the kid of the key the keys file holds while the module is off.
+const offKid = "observability-off"
+
+// moduleState is whether the core has the module on, from the heartbeats.
+type moduleState interface {
+	Off() bool
+	Changed() <-chan struct{}
+}
+
+// KeyFetcher keeps keys current with the public keys at a URL. With a
+// module, it puts a key that verifies nothing in their place while the
+// module is off, so every token is refused.
 type KeyFetcher struct {
 	// whose names the keys in the log.
-	whose  string
+	whose string
+	// url is the keys' address. Empty, the address is found: the one
+	// issuer's discovery document names, looked up again (lookUp) after a
+	// download from it fails.
 	url    string
+	issuer string
+	found  string
+	lookUp bool
 	every  time.Duration
 	retry  time.Duration
 	client *http.Client
@@ -69,6 +88,9 @@ type KeyFetcher struct {
 	log    *slog.Logger
 	now    func() time.Time
 	state  fetchState
+	module moduleState
+	// offKeys is the key that verifies nothing, made when first needed.
+	offKeys map[string]*rsa.PublicKey
 }
 
 // newKeyFetcher downloads the JWK Set at keysURL into keys. It checks an
@@ -94,16 +116,19 @@ func CheckKeysURL(keysURL string) error {
 }
 
 // StartKeys downloads amp-api's public keys from keysURL into the keys file at
-// path until ctx ends. It returns the keys once they hold a good set: at once
-// from a good file, otherwise after the first good download, so a service with
-// no keys never listens. ok is false when ctx ends first.
-func StartKeys(ctx context.Context, keysURL, path string, log *slog.Logger) (keys *Keys, ok bool) {
+// path until ctx ends, or, while module is off, a key that verifies nothing.
+// It returns the keys once they hold a set: at once from a good file,
+// otherwise after the first good download or once the module is off, so a
+// service with no keys never listens. ok is false when ctx ends first.
+func StartKeys(ctx context.Context, keysURL, path string, module moduleState, log *slog.Logger) (keys *Keys, ok bool) {
 	keys, err := LoadKeys(path)
 	if err != nil {
 		log.Warn("observability-query: no good keys file yet; waiting for amp-api's public keys before serving", "error", err)
 		keys = NewKeys(path)
 	}
-	go newKeyFetcher("amp-api", keysURL, keysInterval, keys, log).Run(ctx)
+	f := newKeyFetcher("amp-api", keysURL, keysInterval, keys, log)
+	f.module = module
+	go f.Run(ctx)
 	select {
 	case <-keys.Ready():
 		return keys, true
@@ -112,34 +137,47 @@ func StartKeys(ctx context.Context, keysURL, path string, log *slog.Logger) (key
 	}
 }
 
-// StartUserKeys downloads the identity provider's public keys from keysURL
-// until ctx ends, and keeps them in memory only.
-func StartUserKeys(ctx context.Context, keysURL string, log *slog.Logger) *Keys {
+// StartUserKeys downloads the identity provider's public keys until ctx ends,
+// and keeps them in memory only: from keysURL, or, when it is empty, from the
+// address issuer's discovery document names.
+func StartUserKeys(ctx context.Context, keysURL, issuer string, log *slog.Logger) *Keys {
 	keys := NewKeys("")
-	go newKeyFetcher("the identity provider", keysURL, keysInterval, keys, log).Run(ctx)
+	f := newKeyFetcher("the identity provider", keysURL, keysInterval, keys, log)
+	f.issuer = issuer
+	go f.Run(ctx)
 	return keys
 }
 
-// Run downloads the keys again and again until ctx ends. Nothing else starts
-// a download.
+// Run downloads the keys again and again until ctx ends, and at once when the
+// module turns off or on. Nothing else starts a download.
 func (f *KeyFetcher) Run(ctx context.Context) {
+	var changed <-chan struct{}
+	if f.module != nil {
+		changed = f.module.Changed()
+	}
 	for {
 		f.Fetch(ctx)
 		wait := f.every
-		if f.state != fetchGood {
+		if f.state != fetchGood && f.state != fetchOff {
 			wait = f.retry
 		}
 		select {
 		case <-ctx.Done():
 			return
+		case <-changed:
 		case <-time.After(wait):
 		}
 	}
 }
 
 // Fetch downloads the keys once and, when they are a good set, stores them.
-// Any failure keeps the last good keys.
+// Any failure keeps the last good keys. While the module is off it stores
+// the key that verifies nothing instead.
 func (f *KeyFetcher) Fetch(ctx context.Context) {
+	if f.module != nil && f.module.Off() {
+		f.storeOff()
+		return
+	}
 	raw, err := f.download(ctx)
 	if ctx.Err() != nil {
 		return
@@ -150,6 +188,7 @@ func (f *KeyFetcher) Fetch(ctx context.Context) {
 	}
 	keys, err := parseKeySet(raw)
 	if err != nil {
+		f.lookUp = true
 		f.enter(fetchInvalid, err)
 		return
 	}
@@ -164,9 +203,54 @@ func (f *KeyFetcher) Fetch(ctx context.Context) {
 	f.enter(fetchGood, nil)
 }
 
-// download is the body at the fetcher's URL.
+// storeOff makes a key that verifies nothing the keys file and the keys in
+// use, keeping their age.
+func (f *KeyFetcher) storeOff() {
+	if f.state == fetchOff {
+		return
+	}
+	if f.offKeys == nil {
+		k, err := rsa.GenerateKey(rand.Reader, minKeyBits)
+		if err != nil {
+			f.enter(fetchUnwritable, err)
+			return
+		}
+		// The private key is dropped here, so nothing can sign for this key.
+		f.offKeys = map[string]*rsa.PublicKey{offKid: &k.PublicKey}
+	}
+	if _, err := f.keys.store(f.offKeys, time.Time{}); err != nil {
+		f.enter(fetchUnwritable, err)
+		return
+	}
+	f.enter(fetchOff, nil)
+}
+
+// download is the body at the fetcher's URL, or, when it has none, at the
+// one the issuer's discovery document names. That one is kept while downloads
+// from it work, and looked up again after one fails or isn't a key set.
 func (f *KeyFetcher) download(ctx context.Context) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, f.url, nil)
+	keysURL := f.url
+	if keysURL == "" {
+		if f.found == "" || f.lookUp {
+			u, err := discoverKeysURL(ctx, f.client, f.issuer)
+			if err != nil {
+				return nil, fmt.Errorf("the discovery document of %s: %w", f.issuer, err)
+			}
+			if u != f.found {
+				f.log.Info("observability-query: found "+f.whose+"'s public keys address in its discovery document", "url", u)
+			}
+			f.found, f.lookUp = u, false
+		}
+		keysURL = f.found
+	}
+	b, err := f.get(ctx, keysURL)
+	f.lookUp = err != nil
+	return b, err
+}
+
+// get is the body at keysURL, at most 1 MiB.
+func (f *KeyFetcher) get(ctx context.Context, keysURL string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, keysURL, nil)
 	if err != nil {
 		return nil, errors.New("invalid keys URL")
 	}
@@ -204,11 +288,13 @@ func (f *KeyFetcher) enter(s fetchState, err error) {
 		f.log.Warn("observability-query: "+f.whose+"'s public keys hold no good key set"+kept, "error", err)
 	case fetchUnwritable:
 		f.log.Error("observability-query: writing the keys file failed"+kept, "error", err)
+	case fetchOff:
+		f.log.Warn("observability-query: the module is off; the keys file holds a key that verifies nothing, so the collector refuses every agent key")
 	}
 }
 
 // store makes keys the keys file, if there is one, and the keys in use, good
-// as of at. The file is replaced only when the keys differ; changed says
+// as of at (a zero at keeps the last). The file is replaced only when the keys differ; changed says
 // whether they did.
 func (k *Keys) store(keys map[string]*rsa.PublicKey, at time.Time) (changed bool, err error) {
 	if k.path == "" {

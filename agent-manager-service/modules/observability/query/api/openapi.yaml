@@ -386,7 +386,7 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
     Unavailable:
-      description: The identity provider's public keys could not be downloaded yet
+      description: The observability module is off, or the identity provider's public keys could not be downloaded yet
       content:
         application/json:
           schema:

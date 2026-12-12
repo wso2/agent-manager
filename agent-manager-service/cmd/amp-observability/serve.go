@@ -61,6 +61,7 @@ const (
 // serve runs observability-query until ctx ends. It refuses to start while
 // the store's schema is behind this build. It serves at once from a good keys
 // file; without one it listens only once the core's keys are downloaded.
+// While the module is off, agent keys and reads are refused.
 func serve(ctx context.Context, config func(string) string, log *slog.Logger) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -96,7 +97,7 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 	if err != nil {
 		return err
 	}
-	users, idpKeysURL, err := userTokens(config)
+	users, idp, err := userTokens(config)
 	if err != nil {
 		return err
 	}
@@ -105,19 +106,19 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 			return err
 		}
 	}
-	keys, ok := query.StartKeys(ctx, keysURL, cmp.Or(config("query.keys-file"), obsinit.KeysFile), log)
+	keys, ok := query.StartKeys(ctx, keysURL, cmp.Or(config("query.keys-file"), obsinit.KeysFile), session, log)
 	if !ok {
 		return nil
 	}
 	users.Keys = keys
 	var idpKeys *query.Keys
-	if idpKeysURL != "" {
-		idpKeys = query.StartUserKeys(ctx, idpKeysURL, log)
+	if idp != (identityProvider{}) {
+		idpKeys = query.StartUserKeys(ctx, idp.keysURL, idp.issuer, log)
 		users.Keys = idpKeys
 	}
 	srv := &http.Server{
 		Addr:              cmp.Or(config("query.listen"), defaultListen),
-		Handler:           query.NewServer(traces, users, origins, log).Handler(),
+		Handler:           query.NewServer(traces, users, origins, log).RefuseWhileOff(session).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      90 * time.Second,
@@ -173,29 +174,47 @@ func newSession(config func(string) string, log *slog.Logger) (*query.Session, e
 	return query.NewSession(heartbeat, credential, instance, version, client, log), nil
 }
 
+// identityProvider is where an identity provider's public keys are: at
+// keysURL, or, when it is empty, where issuer's discovery document says. The
+// zero value is file login, which has none.
+type identityProvider struct {
+	keysURL string
+	issuer  string
+}
+
 // userTokens are the user tokens serve accepts, without their keys: file
-// login's, signed with the core's keys, or an identity provider's, signed with
-// those at idpKeysURL.
-func userTokens(config func(string) string) (users query.UserTokens, idpKeysURL string, err error) {
+// login's, signed with the core's keys, or an identity provider's. An issuer
+// that is an http or https URL is an identity provider's, whose keys are at
+// query.key-manager-jwks-url when it is set, else where the issuer's
+// discovery document says.
+func userTokens(config func(string) string) (users query.UserTokens, idp identityProvider, err error) {
 	const keysKey, issuerKey, audienceKey = "query.key-manager-jwks-url", "query.key-manager-issuer", "query.key-manager-audience"
 	users.Issuers = splitList(cmp.Or(config(issuerKey), fileLoginIssuer))
 	users.Audiences = splitList(cmp.Or(config(audienceKey), fileLoginAudience))
 	for key, list := range map[string][]string{issuerKey: users.Issuers, audienceKey: users.Audiences} {
 		if len(list) == 0 {
-			return users, "", fmt.Errorf("observability: %s names none", backends.EnvName(key))
+			return users, idp, fmt.Errorf("observability: %s names none", backends.EnvName(key))
 		}
 	}
 	if slices.Contains(users.Audiences, "*") {
-		return users, "", fmt.Errorf("observability: %s may not be a bare *", backends.EnvName(audienceKey))
+		return users, idp, fmt.Errorf("observability: %s may not be a bare *", backends.EnvName(audienceKey))
 	}
-	if config(keysKey) == "" {
-		return users, "", nil
+	if config(keysKey) != "" {
+		if slices.Contains(users.Issuers, fileLoginIssuer) {
+			return users, idp, fmt.Errorf("observability: %s is set, so set %s to the identity provider's issuer too", backends.EnvName(keysKey), backends.EnvName(issuerKey))
+		}
+		idp.keysURL, err = urlSetting(config, keysKey)
+		return users, idp, err
 	}
-	if slices.Contains(users.Issuers, fileLoginIssuer) {
-		return users, "", fmt.Errorf("observability: %s is set, so set %s to the identity provider's issuer too", backends.EnvName(keysKey), backends.EnvName(issuerKey))
+	provider := func(issuer string) bool { return query.CheckKeysURL(issuer) == nil }
+	switch {
+	case !slices.ContainsFunc(users.Issuers, provider):
+		return users, idp, nil
+	case len(users.Issuers) == 1:
+		idp.issuer = users.Issuers[0]
+		return users, idp, nil
 	}
-	idpKeysURL, err = urlSetting(config, keysKey)
-	return users, idpKeysURL, err
+	return users, idp, fmt.Errorf("observability: %s names an identity provider and other issuers, so set %s to the keys address they share", backends.EnvName(issuerKey), backends.EnvName(keysKey))
 }
 
 // urlSetting is the URL in key, which must be set to one keys can be

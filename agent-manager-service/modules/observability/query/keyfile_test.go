@@ -288,7 +288,7 @@ func TestUnknownKeyIDsDownloadNothing(t *testing.T) {
 	log, _ := jsonLog()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	keys, ok := StartKeys(ctx, core.URL, filepath.Join(t.TempDir(), "jwks.json"), log)
+	keys, ok := StartKeys(ctx, core.URL, filepath.Join(t.TempDir(), "jwks.json"), nil, log)
 	if !ok {
 		t.Fatal("no keys")
 	}
@@ -313,7 +313,7 @@ func TestStartServesAtOnceFromAGoodFile(t *testing.T) {
 	log, _ := jsonLog()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	keys, ok := StartKeys(ctx, "http://127.0.0.1:1/jwks.json", path, log)
+	keys, ok := StartKeys(ctx, "http://127.0.0.1:1/jwks.json", path, nil, log)
 	if !ok {
 		t.Fatal("StartKeys waited for amp-api with a good keys file")
 	}
@@ -342,7 +342,7 @@ func TestStartWaitsForTheFirstGoodKeys(t *testing.T) {
 	defer cancel()
 	done := make(chan *Keys, 1)
 	go func() {
-		keys, _ := StartKeys(ctx, slow.URL, path, log)
+		keys, _ := StartKeys(ctx, slow.URL, path, nil, log)
 		done <- keys
 	}()
 	select {
@@ -369,7 +369,7 @@ func TestStartWaitsForTheFirstGoodKeys(t *testing.T) {
 
 	ended, cancel2 := context.WithCancel(context.Background())
 	cancel2()
-	if keys, ok := StartKeys(ended, core.URL, filepath.Join(t.TempDir(), "jwks.json"), log); ok || keys != nil {
+	if keys, ok := StartKeys(ended, core.URL, filepath.Join(t.TempDir(), "jwks.json"), nil, log); ok || keys != nil {
 		t.Error("StartKeys with ctx ended = ok, want not")
 	}
 }
@@ -417,7 +417,7 @@ func TestUserKeysStayInMemory(t *testing.T) {
 	log, logs := jsonLog()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	keys := StartUserKeys(ctx, srv.URL, log)
+	keys := StartUserKeys(ctx, srv.URL, "", log)
 	select {
 	case <-keys.Ready():
 	case <-time.After(5 * time.Second):

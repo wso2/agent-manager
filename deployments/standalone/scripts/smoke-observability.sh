@@ -12,7 +12,8 @@
 #   - the collector's and observability-query's ports are published on
 #     127.0.0.1 only and the bundled ClickHouse's on no address; the
 #     collector shares no network with amp-api, and observability-query
-#     shares one only with amp-api and ThunderID;
+#     shares one only with amp-api, and none with ThunderID, whose keys it
+#     reaches through this machine;
 #   - amp-api and amp-init mount no data-plane folder and hold no store
 #     setting; observability-query never mounts amp-api's data, runs as 1000
 #     with a read-only root filesystem, and its credential is 0600, owned by
@@ -40,6 +41,9 @@
 #     key with an unknown kid, and drops a span whose key names no agent;
 #   - with amp-api stopped, the user token still reads; with
 #     observability-query stopped, the module is degraded;
+#   - with the module off (amp-api recreated without it in AMP_MODULES), the
+#     collector refuses the agent key and reads answer 503, and both work
+#     again once it is back on;
 #   - no store password, credential, agent key or user token is in any
 #     container's logs.
 # --key-checks also checks the keys (about 3 minutes; it stops and recreates
@@ -56,7 +60,8 @@
 #
 # Settings come from the environment, else from .env next to the compose
 # files: AMP_API_PORT, AMP_OTLP_PORT, AMP_QUERY_PORT and COMPOSE_PROJECT_NAME.
-# --key-checks recreates amp-api with the compose files it was started with.
+# It recreates amp-api with the compose files and the module list it was
+# started with.
 # The admin password is AMP_ADMIN_PASSWORD if set, else the one amp-init
 # generated. Tokens, keys and the secrets the log check looks for stay in 0600
 # files in a temporary folder removed on exit, are sent with curl -H @file or
@@ -119,6 +124,10 @@ label() { docker inspect -f "{{index .Config.Labels \"com.docker.compose.project
 COMPOSE=(docker compose -p "$PROJECT" --project-directory "$(label working_dir)")
 IFS=, read -ra files <<<"$(label config_files)"
 for f in "${files[@]}"; do COMPOSE+=(-f "$f"); done
+# The module list amp-api runs with, so amp-api is recreated with it however
+# the stack started.
+MODULES=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$API_C" | sed -n 's/^AMP_MODULES=//p')
+export AMP_MODULES=$MODULES
 # The images the stack runs, so the services it runs or recreates use them
 # whatever the environment says.
 AMP_API_IMAGE=$(docker inspect -f '{{.Config.Image}}' "$INIT_C")
@@ -132,7 +141,7 @@ JWT_DIR=/var/lib/agent-manager/secrets/jwt
 SIGNING_KEY=$JWT_DIR/private.pem
 P=obs-smoke-$RANDOM
 AG=obs-agent-$RANDOM
-CREATED=no DELETED=no ROTATING=no STOPPED=no QUERY_STOPPED=no
+CREATED=no DELETED=no ROTATING=no STOPPED=no QUERY_STOPPED=no MODULE_OFF=no
 pass=0 fail=0 skipped=0
 
 check() { # NAME WANT GOT
@@ -186,6 +195,24 @@ reconnected() {
     sleep 1
   done
   echo no
+}
+# What COMMAND prints, waiting up to 60 seconds for it to print WANT: WANT COMMAND...
+becomes() {
+  local want=$1 got= _
+  shift
+  for _ in $(seq 60); do
+    got=$("$@")
+    [ "$got" = "$want" ] && break
+    sleep 1
+  done
+  printf '%s' "$got"
+}
+# Recreates amp-api with a module list, failing when it doesn't come back up: MODULES.
+recreate_api() {
+  local rc=0
+  AMP_MODULES=$1 "${COMPOSE[@]}" up -d --no-deps --wait amp-api >/dev/null 2>&1 || { rc=$?; echo "WARN amp-api did not come back up" >&2; }
+  API_C=$(container amp-api)
+  return "$rc"
 }
 # Whether the collector accepts a span with the agent key again, waiting up to
 # 30 seconds after a restart: TRACE.
@@ -321,6 +348,10 @@ status_becomes() {
 cleanup() {
   if [ "$QUERY_STOPPED" = yes ]; then docker start "$QUERY_C" >/dev/null; healthy "$QUERY_C"; fi
   if [ "$STOPPED" = yes ]; then docker start "$API_C" >/dev/null; healthy "$API_C"; fi
+  if [ "$MODULE_OFF" = yes ]; then
+    echo "== turning the observability module on again"
+    recreate_api "$MODULES"
+  fi
   if [ "$ROTATING" = yes ]; then
     echo "== restoring amp-api's signing keys"
     docker exec "$API_C" sh -c "mv -f $JWT_DIR/public-keys-config.json.smoke $JWT_DIR/public-keys-config.json &&
@@ -353,8 +384,15 @@ members() { # NETWORK...: the containers on them
   docker network inspect -f '{{range $id, $_ := .Containers}}{{$id}} {{end}}' "$@" | tr ' ' '\n' | sed '/^$/d' | cut -c1-12 | sort -u
 }
 SHARED_WITH_API=$(comm -12 <(networks "$QUERY_C") <(networks "$API_C"))
-check query-shares-internal-network-only-with-api-and-thunder "$(printf '%s\n' "$API_C" "$THUNDER_C" | sort | tr '\n' ' ')" \
-  "$(members $SHARED_WITH_API | grep -vx "$QUERY_C" | tr '\n' ' ')"
+check query-shares-internal-network-only-with-api "$API_C " "$(members $SHARED_WITH_API | grep -vx "$QUERY_C" | tr '\n' ' ')"
+for c in "$QUERY_C" "$COLLECTOR_C"; do
+  name=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}}' "$c")
+  check "$name-shares-no-network-with-thunder" "" "$(comm -12 <(networks "$c") <(networks "$THUNDER_C") | tr '\n' ' ')"
+done
+# observability-query reaches ThunderID's keys through this machine, as the docs set.
+THUNDER_OUT=$(docker port "$THUNDER_C" | head -1 | sed 's/.*://')
+check query-reaches-thunder-keys-through-host yes \
+  "$(yes_no docker exec "$QUERY_C" wget -qO /dev/null -T 5 "http://host.docker.internal:$THUNDER_OUT/oauth2/jwks")"
 # From inside the collector's network namespace, with a curl image.
 CURL_IMAGE=curlimages/curl:8.23.0
 API_IP=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "$API_C" | cut -d' ' -f1)
@@ -571,6 +609,26 @@ check health-degraded-without-query degraded "$(status_becomes degraded)"
 docker start "$QUERY_C" >/dev/null && QUERY_STOPPED=no
 healthy "$QUERY_C"
 check health-ok-with-query-back ok "$(status_becomes ok)"
+
+# --- The module off: the data plane refuses ---------------------------------------------
+# amp-api recreated without the module in its list: observability-query hears
+# it from its refused heartbeats, so the collector refuses the agent key and
+# reads answer 503. Back on, both work again.
+echo "== turning the observability module off"
+MODULE_OFF=yes
+OFF_MODULES=$(tr -d '[:space:]' <<<"$MODULES" | tr ',' '\n' | grep -vx observability | paste -sd, -)
+recreate_api "${OFF_MODULES:-none}"
+signin
+check off-setup-not-served 501 "$(api "$API/api/v1/observability/setup")"
+check off-agent-key-refused 401 "$(becomes 401 send "$DIR/agent.h" "$(openssl rand -hex 16)")"
+check off-read-refused 503 "$(becomes 503 read_query "$DIR/user.h" "$LIST")"
+echo "== turning the observability module on again"
+recreate_api "$MODULES" && MODULE_OFF=no
+signin
+BACK=$(openssl rand -hex 16)
+check on-again-agent-key-accepted 200 "$(becomes 200 send "$DIR/agent.h" "$BACK")"
+check on-again-span-read yes "$(stored "$BACK")"
+check on-again-health ok "$(status_becomes ok)"
 
 if [ "$KEY_CHECKS" = yes ]; then
   # --- An unknown kid fetches nothing --------------------------------------------------

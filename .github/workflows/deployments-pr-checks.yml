@@ -151,8 +151,50 @@ jobs:
             test "$(jq -r '[.services["observability-query"].ports[].host_ip] | unique | join(",")' <<<"$cfg")" = 127.0.0.1
             test "$(jq -r '[.services["otel-collector"].ports[].host_ip] | unique | join(",")' <<<"$cfg")" = 127.0.0.1
             test "$(jq -r '.services.clickhouse.ports // [] | length' <<<"$cfg")" = 0
+            # ThunderID shares no network with the data plane, which reaches
+            # its published port through this machine.
+            test "$(jq -r '.services.thunder.networks | keys | join(",")' <<<"$cfg")" = amp
+            test "$(jq -r '.services["observability-query"].extra_hosts | join(",")' <<<"$cfg")" = host.docker.internal=host-gateway
             done
           done
+        shell: bash
+
+      # The data plane on its own, for production. Agent Manager's side: the
+      # module on through AMP_MODULES, with no data-plane container. The
+      # folder: no bundled ClickHouse or credential step, the shared
+      # observability.yaml, and the credential as a secret of
+      # observability-query alone, in no container's environment.
+      - name: Check the data plane on its own
+        working-directory: deployments/standalone
+        run: |
+          set -euo pipefail
+          test "$(AMP_MODULES=ai-gateway,observability docker compose config --services | grep -E '^(observability-|otel-collector$|clickhouse$)' || true)" = ""
+          test "$(AMP_MODULES=ai-gateway,observability docker compose config --format json | jq -r '.services["amp-api"].environment.AMP_MODULES')" = ai-gateway,observability
+          cd observability
+          test -z "$(docker compose config -q 2>&1)"
+          sed 's/^OBSERVABILITY_QUERY_CREDENTIAL=.*/OBSERVABILITY_QUERY_CREDENTIAL=sample-credential/' .env.example > .env
+          trap 'rm -f .env' EXIT
+          test "$(grep -v '^#' .env | sed '/^$/d' | cut -d= -f1 | sort | tr '\n' ' ')" = "AMP_OBSERVABILITY_IMAGE OBSERVABILITY_QUERY_CREDENTIAL "
+          cfg="$(docker compose config --format json)"
+          test "$(docker compose config --services | sort | tr '\n' ' ' | sed 's/ $//')" = "observability-init observability-migrate observability-query otel-collector"
+          test "$(jq -r '.services["observability-init"].command | join(" ")' <<<"$cfg")" = "init /out --config /etc/amp/observability.yaml"
+          test "$(jq -r '.services["observability-init"].volumes[] | select(.target == "/etc/amp/observability.yaml") | "\(.source | sub(".*/standalone/"; "")) \(.read_only)"' <<<"$cfg")" = "observability.yaml true"
+          test "$(jq -r '.services["observability-init"].environment | keys | join(",")' <<<"$cfg")" = \
+            MODULE_OBSERVABILITY_COLLECTOR_FILE_OWNER,MODULE_OBSERVABILITY_MIGRATE_FILE_OWNER,MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE,MODULE_OBSERVABILITY_QUERY_FILE_OWNER
+          test "$(jq -r '.services["observability-init"].environment.MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE' <<<"$cfg")" = /run/secrets/observability-query-credential
+          test "$(jq -r '[.services | to_entries[] | select(.value.secrets) | .key] | join(",")' <<<"$cfg")" = observability-query
+          test "$(jq -r '.services["observability-query"].secrets[0] | "\(.source) \(.uid):\(.gid) \(.mode)"' <<<"$cfg")" = "observability-query-credential 1000:1000 0400"
+          test -z "$(jq -r '.services[].environment // {} | tostring' <<<"$cfg" | grep sample-credential || true)"
+          test "$(jq -r '[.services[].ports[]?.host_ip] | unique | join(",")' <<<"$cfg")" = 127.0.0.1
+          # The same services as the main stack's, but for their mounts,
+          # networks, start order, amp-api's addresses and the credential.
+          main="$(cd .. && COMPOSE_PROFILES=observability docker compose config --format json)"
+          same() { jq -S '.services | with_entries(select(.key | test("^(observability-(init|migrate|query)|otel-collector)$")))
+            | map_values(del(.volumes, .networks, .depends_on, .profiles))
+            | .["observability-init"].environment |= del(.MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE,
+                .MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL, .MODULE_OBSERVABILITY_QUERY_KEYS_URL, .MODULE_OBSERVABILITY_STORE_FILE_OWNER)
+            | .["observability-query"] |= del(.read_only, .secrets)'; }
+          diff <(same <<<"$main") <(same <<<"$cfg")
         shell: bash
 
       # The stop targets name every profile, so they stop the optional
@@ -198,6 +240,12 @@ jobs:
           test -z "$(jq -r '.services["amp-api"].environment | keys[] | select(startswith("MODULE_OBSERVABILITY_"))' <<<"$cfg")"
           printf '%s\n' BUNDLED_CLICKHOUSE=0 >> .env
           test "$(docker compose config --format json | jq -r '.services.clickhouse.deploy.replicas')" = 0
+          # The data plane on its own, pinned too.
+          test -e observability/docker-compose.yml && test -e observability/.env.example && test ! -e observability/.env
+          grep -q '^AMP_OBSERVABILITY_IMAGE=ghcr.io/wso2/amp-observability:v0.0.0-check$' observability/.env.example
+          cp observability/.env.example observability/.env
+          test "$(docker compose --project-directory observability -f observability/docker-compose.yml config --format json |
+            jq -r '.services["observability-query"].image')" = ghcr.io/wso2/amp-observability:v0.0.0-check
           # The .zip (for Windows) holds the same files as the .tar.gz.
           cd "$work"
           diff <(tar -tzf dist/choreo-agent-manager-standalone-0.0.0-check.tar.gz | sort) \

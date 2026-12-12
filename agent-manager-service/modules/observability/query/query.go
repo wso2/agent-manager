@@ -48,11 +48,18 @@ type Server struct {
 	origins []string
 	log     *slog.Logger
 	now     func() time.Time
+	module  moduleState
 }
 
 // NewServer serves traces to users' tokens, for browsers at origins.
 func NewServer(traces store.TraceStore, users UserTokens, origins []string, log *slog.Logger) *Server {
 	return &Server{traces: traces, users: users, origins: origins, log: log, now: time.Now}
+}
+
+// RefuseWhileOff makes the server refuse every read while module is off.
+func (s *Server) RefuseWhileOff(module moduleState) *Server {
+	s.module = module
+	return s
 }
 
 // Handler is the routes, with CORS and the access log.
@@ -97,11 +104,16 @@ func scopeFrom(ctx context.Context) store.Scope {
 }
 
 // authorized runs h with the scope of the request: the organization of its
-// user token, and the project and agent it names. It answers 401 without a
-// valid token, 403 to one that may not read traces, 503 while it has no keys
-// to check one with, and 400 when the project or agent is missing.
+// user token, and the project and agent it names. It answers 503 while the
+// module is off or it has no keys to check a token with, 401 without a valid
+// token, 403 to one that may not read traces, and 400 when the project or
+// agent is missing.
 func (s *Server) authorized(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if s.module != nil && s.module.Off() {
+			writeError(w, http.StatusServiceUnavailable, "the observability module is off")
+			return
+		}
 		orgID, err := s.users.verify(bearer(r), s.now())
 		switch {
 		case errors.Is(err, errPermission):

@@ -136,8 +136,6 @@ services:
     networks:
       amp:
         aliases: ["${THUNDER_HOST:-thunder.amp.localhost}"]
-      # Where observability-query reaches it, for its public keys.
-      observability-core: {}
     restart: unless-stopped
 
   # --- Agent Manager ------------------------------------------------------------
@@ -429,6 +427,8 @@ services:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null"]
       interval: 3s
       retries: 40
+    # This machine on any Docker, for the bundled ThunderID's published port.
+    extra_hosts: ["host.docker.internal:host-gateway"]
     networks: [observability-core, observability-query, observability-store]
     restart: unless-stopped
 
@@ -476,8 +476,8 @@ volumes:
 
 networks:
   amp:
-  # observability-query with amp-api, for its heartbeats, work and public keys,
-  # and with ThunderID, for its public keys. Internal.
+  # observability-query with amp-api, for its heartbeats, work and public
+  # keys. Internal.
   observability-core:
     internal: true
   # observability-query alone, for its published port and its route out to
