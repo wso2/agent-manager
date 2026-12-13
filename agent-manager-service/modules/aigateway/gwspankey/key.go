@@ -111,6 +111,21 @@ func placeholderJWK() (JWK, error) {
 	return publicJWK("none-"+uuid.NewString(), &priv.PublicKey), nil
 }
 
+// PlaceholderKeySet is a keys file holding only a key nothing can sign for.
+func PlaceholderKeySet() ([]byte, error) {
+	p, err := placeholderJWK()
+	if err != nil {
+		return nil, err
+	}
+	data, err := json.Marshal(struct {
+		Keys []JWK `json:"keys"`
+	}{Keys: []JWK{p}})
+	if err != nil {
+		return nil, err
+	}
+	return append(data, '\n'), nil
+}
+
 // publicJWK is pub as an RS256 signing JWK named id.
 func publicJWK(id string, pub *rsa.PublicKey) JWK {
 	return JWK{

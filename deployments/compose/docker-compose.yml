@@ -88,7 +88,8 @@ services:
       - amp-shared-secrets:/out/shared-secrets
       - thunder-config:/out/thunder
       - gateway-config:/out/gateway
-      # The gateway key folders, which it gives to amp-api.
+      # The gateway key folders, which it gives to amp-api, with a keys file
+      # no gateway key matches until amp-api writes its own.
       - gateway-keys:/out/gateway/gateway-keys
       - gateway-span-key:/out/gateway/gateway-span-key
       - fileauth-config:/out/fileauth

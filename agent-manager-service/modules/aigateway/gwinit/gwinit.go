@@ -25,6 +25,7 @@ import (
 	"strings"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gatewaytoken"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspankey"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/initfiles"
 )
 
@@ -39,9 +40,13 @@ const (
 	SpanKeyDir = "gateway-span-key"
 )
 
+// KeysFile is the gateways' public keys file in KeysDir.
+const KeysFile = "jwks.json"
+
 // WriteGateway writes the gateway's registration token into dir: the configured one, or one
 // generated on the first run and kept afterwards. A configured token replaces a kept one. It gives
-// the gateway key folders to amp-api.
+// the gateway key folders to amp-api, and writes a keys file no gateway key matches when there is
+// none.
 func WriteGateway(cfg *GatewayConfig, dir string) error {
 	owner, err := initfiles.ParseOwner(cfg.CoreOwner)
 	if err != nil {
@@ -51,6 +56,10 @@ func WriteGateway(cfg *GatewayConfig, dir string) error {
 		if err := initfiles.ChownDir(filepath.Join(dir, sub), owner); err != nil {
 			return err
 		}
+	}
+	// The collector needs the file to start, also before amp-api writes it or with the module off.
+	if _, err := initfiles.WriteOnce(filepath.Join(dir, KeysDir, KeysFile), 0o644, owner, gwspankey.PlaceholderKeySet); err != nil {
+		return fmt.Errorf("gateway public keys: %w", err)
 	}
 	tokenPath := filepath.Join(dir, RegistrationTokenFile)
 	if cfg.RegistrationToken != "" {
