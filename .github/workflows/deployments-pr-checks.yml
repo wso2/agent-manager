@@ -179,12 +179,13 @@ jobs:
           done
         shell: bash
 
-      # The data plane on its own, for production. Agent Manager's side: the
-      # module on through AMP_MODULES, with no data-plane container. The
-      # folder: no bundled ClickHouse or credential step, the shared
-      # observability.yaml, and the credential as a secret of
-      # observability-query alone, in no container's environment.
-      - name: Check the data plane on its own
+      # Hybrid mode, the data plane on its own machine, for production. Agent
+      # Manager's side: the module on through AMP_MODULES, with no data-plane
+      # container. The folder: no bundled ClickHouse or credential step, the
+      # shared observability.yaml, the credential as a secret of
+      # observability-query alone, in no container's environment, and the
+      # setup SQL step off unless named.
+      - name: Check hybrid mode
         working-directory: deployments/compose
         run: |
           set -euo pipefail
@@ -215,6 +216,13 @@ jobs:
                 .MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL, .MODULE_OBSERVABILITY_QUERY_KEYS_URL, .MODULE_OBSERVABILITY_STORE_FILE_OWNER)
             | .["observability-query"] |= del(.read_only, .secrets)'; }
           diff <(same <<<"$main") <(same <<<"$cfg")
+          # The setup SQL step is observability-init but for what it runs:
+          # init, then the SQL alone on stdout.
+          sql="$(docker compose --profile setup config --format json)"
+          test "$(jq -r '.services["observability-setup-sql"] | (.entrypoint + .command) | join(" ")' <<<"$sql")" = \
+            "sh -c amp-observability init /out --config /etc/amp/observability.yaml >&2 && cat /out/store/setup.sql"
+          diff <(jq -S '.services["observability-init"] | del(.command, .entrypoint)' <<<"$sql") \
+            <(jq -S '.services["observability-setup-sql"] | del(.command, .entrypoint, .profiles)' <<<"$sql")
         shell: bash
 
       # The stop targets name every profile, so they stop the optional
@@ -261,7 +269,7 @@ jobs:
           test -z "$(jq -r '.services["amp-api"].environment | keys[] | select(startswith("MODULE_OBSERVABILITY_"))' <<<"$cfg")"
           printf '%s\n' BUNDLED_CLICKHOUSE=0 >> .env
           test "$(docker compose config --format json | jq -r '.services.clickhouse.deploy.replicas')" = 0
-          # The data plane on its own, pinned too.
+          # Hybrid mode's folder, pinned too.
           test -e observability/docker-compose.yml && test -e observability/.env.example && test ! -e observability/.env
           grep -q '^AMP_OBSERVABILITY_IMAGE=ghcr.io/wso2/amp-observability:v0.0.0-check$' observability/.env.example
           cp observability/.env.example observability/.env

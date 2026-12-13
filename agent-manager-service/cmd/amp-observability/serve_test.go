@@ -19,6 +19,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -116,6 +117,78 @@ func TestUserTokens(t *testing.T) {
 	}
 }
 
+// TestCoreHostDefaults: query.core-host stands for the three addresses where
+// they are unset, and changes nothing else.
+func TestCoreHostDefaults(t *testing.T) {
+	const host = "query.core-host"
+	derived := map[string]string{
+		"query.heartbeat-url":   "https://amp.example.com:9243/api/internal/v1/workloads/heartbeat",
+		"query.keys-url":        "https://amp.example.com/auth/external/jwks.json",
+		"query.allowed-origins": "https://amp.example.com",
+	}
+	explicit := map[string]string{
+		"query.heartbeat-url":   "https://amp-internal.example.com:8443/api/internal/v1/workloads/heartbeat",
+		"query.keys-url":        "http://amp-api:8080/auth/external/jwks.json",
+		"query.allowed-origins": "https://console.example.com,http://localhost:3000",
+	}
+	type testCase struct{ set, want map[string]string }
+	cases := map[string]testCase{
+		"the host alone":           {set: map[string]string{host: "amp.example.com"}, want: derived},
+		"nothing set":              {want: map[string]string{"query.heartbeat-url": "", "query.keys-url": "", "query.allowed-origins": ""}},
+		"all three and no host":    {set: explicit, want: explicit},
+		"all three and the host":   {set: merged(explicit, map[string]string{host: "amp.example.com"}), want: explicit},
+		"another setting is as is": {set: map[string]string{host: "amp.example.com", "query.listen": ":9000"}, want: map[string]string{"query.listen": ":9000", host: "amp.example.com", "query.keys-file": ""}},
+	}
+	for key, value := range explicit {
+		cases["an explicit "+key] = testCase{
+			set:  map[string]string{host: "amp.example.com", key: value},
+			want: merged(derived, map[string]string{key: value}),
+		}
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			config, err := coreHostDefaults(func(k string) string { return tc.set[k] })
+			if err != nil {
+				t.Fatal(err)
+			}
+			for key, want := range tc.want {
+				if got := config(key); got != want {
+					t.Errorf("%s = %q, want %q", key, got, want)
+				}
+			}
+		})
+	}
+	for _, good := range []string{"localhost", "amp-api", "AMP-1.example.com", "10.0.0.5"} {
+		config, err := coreHostDefaults(func(k string) string { return map[string]string{host: good}[k] })
+		if err != nil {
+			t.Errorf("%q: %v", good, err)
+			continue
+		}
+		if got, want := config("query.allowed-origins"), "https://"+good; got != want {
+			t.Errorf("%q: the origin = %q, want %q", good, got, want)
+		}
+	}
+	for _, bad := range []string{
+		"https://amp.example.com", "amp.example.com:9243", "amp.example.com/", "amp.example.com/auth", "amp.example.com?x=1",
+		"user@amp.example.com", "amp example.com", "amp..example.com", ".amp.example.com", "amp.example.com.", "-amp.example.com",
+		"amp-.example.com", "[::1]", "ämp.example.com", "amp_api",
+	} {
+		_, err := coreHostDefaults(func(k string) string { return map[string]string{host: bad}[k] })
+		if err == nil || !strings.Contains(err.Error(), "MODULE_OBSERVABILITY_QUERY_CORE_HOST must be a host name alone, with no scheme, port or path") {
+			t.Errorf("%q: err = %v, want it refused", bad, err)
+		} else if strings.Contains(err.Error(), bad) {
+			t.Errorf("%q: the error holds the value: %v", bad, err)
+		}
+	}
+}
+
+// merged is a's entries with b's over them.
+func merged(a, b map[string]string) map[string]string {
+	out := maps.Clone(a)
+	maps.Copy(out, b)
+	return out
+}
+
 func TestServeRefusals(t *testing.T) {
 	dir := t.TempDir()
 	keys := filepath.Join(dir, "jwks.json")
@@ -137,11 +210,33 @@ func TestServeRefusals(t *testing.T) {
 		"no reader login":   {env: map[string]string{"MODULE_OBSERVABILITY_CLICKHOUSE_USER": ""}, want: "MODULE_OBSERVABILITY_CLICKHOUSE_USER"},
 		"half a cleaner":    {env: map[string]string{"MODULE_OBSERVABILITY_CLICKHOUSE_CLEANER_USER": "amp_cleaner"}, want: "MODULE_OBSERVABILITY_CLICKHOUSE_CLEANER_PASSWORD"},
 		"a wildcard origin": {env: map[string]string{"MODULE_OBSERVABILITY_QUERY_ALLOWED_ORIGINS": "*"}, want: "MODULE_OBSERVABILITY_QUERY_ALLOWED_ORIGINS"},
-		"no heartbeat URL":  {env: map[string]string{"MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL": ""}, want: "MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL"},
+		"no heartbeat URL": {
+			env:  map[string]string{"MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL": ""},
+			want: "MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL is not set: set it, or MODULE_OBSERVABILITY_QUERY_CORE_HOST to Agent Manager's host name",
+		},
 		"an http heartbeat URL": {
 			env: map[string]string{"MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL": "http://amp-api:9243/api/internal/v1/workloads/heartbeat"}, want: "https",
 		},
-		"no keys URL": {env: map[string]string{"MODULE_OBSERVABILITY_QUERY_KEYS_URL": ""}, want: "MODULE_OBSERVABILITY_QUERY_KEYS_URL is not set"},
+		"no keys URL": {
+			env:  map[string]string{"MODULE_OBSERVABILITY_QUERY_KEYS_URL": ""},
+			want: "MODULE_OBSERVABILITY_QUERY_KEYS_URL is not set: set it, or MODULE_OBSERVABILITY_QUERY_CORE_HOST to Agent Manager's host name",
+		},
+		"a core host with a port": {
+			env:  map[string]string{"MODULE_OBSERVABILITY_QUERY_CORE_HOST": "amp.example.com:9243"},
+			want: "MODULE_OBSERVABILITY_QUERY_CORE_HOST must be a host name alone",
+		},
+		// The store is unreachable, so serve stops after the addresses are checked.
+		"a core host for both addresses": {
+			env: map[string]string{
+				"MODULE_OBSERVABILITY_QUERY_CORE_HOST": "amp.example.com", "MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL": "", "MODULE_OBSERVABILITY_QUERY_KEYS_URL": "",
+			}, want: "clickhouse schema",
+		},
+		"an http heartbeat URL beside a core host": {
+			env: map[string]string{
+				"MODULE_OBSERVABILITY_QUERY_CORE_HOST":     "amp.example.com",
+				"MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL": "http://amp-api:9243/api/internal/v1/workloads/heartbeat",
+			}, want: "MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL: the core's internal URL must be https",
+		},
 		"a keys URL with a login": {
 			env: map[string]string{"MODULE_OBSERVABILITY_QUERY_KEYS_URL": "https://u:p@amp.example.com/jwks.json"}, want: "MODULE_OBSERVABILITY_QUERY_KEYS_URL must be an http or https URL with no login",
 		},

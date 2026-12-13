@@ -42,6 +42,7 @@ var initSettings = []backends.Setting{
 // those that are set into observability-query's settings file.
 var serveSettings = []backends.Setting{
 	{Key: "query.listen", Default: defaultListen, Description: "serve: the address observability-query listens on, host:port."},
+	{Key: "query.core-host", Description: "serve: Agent Manager's host name alone, with no scheme, port or path (amp.example.com). A shortcut: where they are unset, query.heartbeat-url is https://<host>:9243/api/internal/v1/workloads/heartbeat, query.keys-url is https://<host>/auth/external/jwks.json and query.allowed-origins is https://<host>."},
 	{Key: "query.allowed-origins", Description: "serve: the console origins, comma separated (scheme://host[:port]), that may read traces from a browser; unset, no browser may."},
 	{Key: "query.keys-file", Default: obsinit.KeysFile, Description: "serve: the keys file observability-query keeps, from the public keys it downloads from query.keys-url, and the collector reads. Its folder must be observability-query's to write."},
 	{Key: "query.keys-url", Description: "serve: the core's public keys address, http or https (http://amp-api:8080/auth/external/jwks.json); observability-query downloads them every 5 minutes, with no credential, and keeps the last good ones. Use https beyond one machine: whoever answers here decides which agent keys and user tokens are accepted."},
