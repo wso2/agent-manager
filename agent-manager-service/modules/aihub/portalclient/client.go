@@ -49,8 +49,8 @@ const restBase = "/api-portal/api/v0.9"
 const errorBodyMaxBytes = 8 << 10
 
 // maxAttempts bounds how often an idempotent call is tried when the portal
-// cannot be reached or answers 5xx. Creates are tried once.
-const maxAttempts = 3
+// cannot be reached or answers 5xx, as Platform API does. Creates are tried once.
+const maxAttempts = 2
 
 // checkDeadline bounds a connection check with all its attempts, below the API
 // server's default write timeout (90s).
@@ -213,7 +213,10 @@ type Config struct {
 }
 
 type client struct {
-	http    *http.Client
+	http *http.Client
+	// content uploads a listing's content, which may take twice a call's time
+	// (Platform API: 5s a call, 10s for content).
+	content *http.Client
 	backoff time.Duration
 }
 
@@ -253,7 +256,9 @@ func New(cfg Config) (Client, error) {
 	}
 	transport.TLSClientConfig = tlsConfig
 	httpClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return &client{http: httpClient, backoff: 500 * time.Millisecond}, nil
+	content := *httpClient
+	content.Timeout = 2 * cfg.Timeout
+	return &client{http: httpClient, content: &content, backoff: time.Second}, nil
 }
 
 func (c *client) CheckConnection(ctx context.Context, t Target) error {
@@ -351,7 +356,7 @@ func (c *client) PutContent(ctx context.Context, t Target, kind ListingKind, han
 	if err := mw.Close(); err != nil {
 		return fmt.Errorf("failed to build content request: %w", err)
 	}
-	resp, err := c.do(ctx, t, http.MethodPut, listingURL(t, kind, handle)+"/assets", buf.Bytes(), mw.FormDataContentType(), true)
+	resp, err := c.send(ctx, c.content, t, http.MethodPut, listingURL(t, kind, handle)+"/assets", buf.Bytes(), mw.FormDataContentType(), true)
 	if err != nil {
 		return err
 	}
@@ -366,6 +371,12 @@ func (c *client) PutContent(ctx context.Context, t Target, kind ListingKind, han
 // body is replayable, so a retry resends it whole.
 func (c *client) do(
 	ctx context.Context, t Target, method, target string, body []byte, contentType string, retry bool,
+) (*http.Response, error) {
+	return c.send(ctx, c.http, t, method, target, body, contentType, retry)
+}
+
+func (c *client) send(
+	ctx context.Context, hc *http.Client, t Target, method, target string, body []byte, contentType string, retry bool,
 ) (*http.Response, error) {
 	parsed, err := url.Parse(target)
 	if err != nil || parsed.Scheme != "https" || parsed.Host == "" {
@@ -399,7 +410,7 @@ func (c *client) do(
 		if contentType != "" {
 			req.Header.Set("Content-Type", contentType)
 		}
-		resp, err := c.http.Do(req)
+		resp, err := hc.Do(req)
 		if err != nil {
 			lastErr = transportError(err)
 			// A refused address or a TLS failure fails the same way on a retry.

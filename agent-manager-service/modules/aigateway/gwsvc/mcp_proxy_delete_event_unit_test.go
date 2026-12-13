@@ -49,14 +49,16 @@ func TestMCPProxyDeletePublishesInItsTransaction(t *testing.T) {
 			},
 			endpointRepo: &gwrepomocks.MCPProxyEndpointRepositoryMock{
 				ListEndpointEnvironmentsByProxyFunc: func(context.Context, uuid.UUID) ([]gwmodels.MCPProxyEndpointEnvironment, error) {
-					return nil, nil
+					return []gwmodels.MCPProxyEndpointEnvironment{}, nil
 				},
 			},
 			mcpProxyScopeRepo: &gwrepomocks.MCPProxyScopeRepositoryMock{
-				ListByProxyFunc: func(context.Context, uuid.UUID) ([]gwmodels.MCPProxyScope, error) { return nil, nil },
+				ListByProxyFunc: func(context.Context, uuid.UUID) ([]gwmodels.MCPProxyScope, error) {
+					return []gwmodels.MCPProxyScope{}, nil
+				},
 			},
 			coreAPI: &gwtest.Core{ListEnvironmentsFunc: func(context.Context, string) ([]*modkit.Environment, error) {
-				return nil, nil
+				return []*modkit.Environment{}, nil
 			}},
 			logger: discardLogger(),
 			tx: func(_ context.Context, fn func(*gorm.DB) error) error {

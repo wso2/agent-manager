@@ -9611,10 +9611,10 @@ paths:
         Creates or replaces the draft. The proxy need not be deployed, as on the
         API Control Plane: the endpoint URL is the gateway URL it is deployed on,
         empty while it is not, and a new draft's production URL starts as it.
-        A new draft gets the proxy's tools, resources and prompts (stored when
-        it was added) as its definition; an existing draft keeps its definition unless
+        A new draft gets the tools, resources and prompts its MCP server offers
+        as its definition; an existing draft keeps its definition unless
         refreshDefinition is set. Every field is replaced: omitted tags, labels
-        and owners are cleared. A new draft has no thumbnail or landing page,
+        and owners are cleared. The body is at most 10 MiB (413). A new draft has no thumbnail or landing page,
         even when the listing is published (as on Platform API): publishing it
         clears the portal's, unless they are set on the draft first.
       operationId: saveMCPProxyPublicationDraft
@@ -9641,6 +9641,12 @@ paths:
                 $ref: "#/components/schemas/PortalErrorResponse"
         "404":
           description: API portal or MCP proxy not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "413":
+          description: The body is over 10 MiB
           content:
             application/json:
               schema:
@@ -9687,7 +9693,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/MCPProxyDefinition"
         "404":
-          description: API portal, MCP proxy or draft not found
+          description: API portal, MCP proxy or draft not found, or the listing has no definition
           content:
             application/json:
               schema:
@@ -9725,7 +9731,7 @@ paths:
         "204":
           description: Definition replaced
         "400":
-          description: Invalid definition, or the AI Gateway module, which describes MCP proxies, is off (MCP_CATALOG_UNAVAILABLE)
+          description: Invalid definition, or the MCP proxy belongs to a project, or the AI Gateway module, which describes MCP proxies, is off (MCP_CATALOG_UNAVAILABLE)
           content:
             application/json:
               schema:
@@ -9827,7 +9833,7 @@ paths:
         "204":
           description: Synced definition recorded
         "400":
-          description: Invalid definition, or the AI Gateway module, which describes MCP proxies, is off (MCP_CATALOG_UNAVAILABLE)
+          description: Invalid definition, or the MCP proxy belongs to a project, or the AI Gateway module, which describes MCP proxies, is off (MCP_CATALOG_UNAVAILABLE)
           content:
             application/json:
               schema:
@@ -9914,7 +9920,9 @@ paths:
         - API Portals
       summary: Set the thumbnail of the draft listing
       description: |
-        A PNG or JPEG image of at most 2 MiB, in the multipart part "file".
+        A PNG or JPEG image in the multipart part "file"; the whole request is at
+        most 2 MiB, as on Platform API. The file name keeps only its last part;
+        one with nothing usable left is refused.
         Its bytes decide its type, not the declared one. The portal shows it as
         the listing's icon once the draft is published.
       operationId: saveMCPProxyPublicationDraftThumbnail
@@ -9935,7 +9943,7 @@ paths:
         "204":
           description: Thumbnail saved
         "400":
-          description: Not a PNG or JPEG image, or not a multipart form, or the AI Gateway module, which describes MCP proxies, is off (MCP_CATALOG_UNAVAILABLE)
+          description: Not a PNG or JPEG image, or not a multipart form, or the MCP proxy belongs to a project, or the AI Gateway module, which describes MCP proxies, is off (MCP_CATALOG_UNAVAILABLE)
           content:
             application/json:
               schema:
@@ -10043,7 +10051,10 @@ paths:
       description: |
         Markdown of at most 1 MiB, shown on the portal in place of the
         listing's default overview once the draft is published. HTML embedded
-        in it is removed. A blank page removes it.
+        in it is removed, in code blocks too, so text in angle brackets such as
+        <API_KEY> goes with it; write placeholders another way, for example
+        YOUR_API_KEY. A blank page is kept, and the portal is sent none, as on
+        Platform API; DELETE removes it.
       operationId: saveMCPProxyPublicationDraftLandingPage
       requestBody:
         required: true
@@ -10057,7 +10068,7 @@ paths:
         "204":
           description: Landing page saved
         "400":
-          description: Not UTF-8 text, or the AI Gateway module, which describes MCP proxies, is off (MCP_CATALOG_UNAVAILABLE)
+          description: Not UTF-8 text, or the MCP proxy belongs to a project, or the AI Gateway module, which describes MCP proxies, is off (MCP_CATALOG_UNAVAILABLE)
           content:
             application/json:
               schema:
@@ -10186,7 +10197,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/MCPProxyDefinition"
         "404":
-          description: API portal or MCP proxy not found, or not published there
+          description: API portal or MCP proxy not found, or not published there, or the listing has no definition
           content:
             application/json:
               schema:
@@ -10375,7 +10386,7 @@ paths:
       description: |
         Pushes the draft to the portal and makes it the published listing.
         The first publish creates the listing (201); a later one updates it
-        (200). As in Platform API, a listing the portal already has under the
+        (200). A listing the portal already has under the
         proxy's handle is updated, whoever made it.
       operationId: publishMCPProxy
       responses:
@@ -10389,12 +10400,17 @@ paths:
                 $ref: "#/components/schemas/MCPProxyPublicationResponse"
         "201":
           description: First publish from this control plane (the portal may already have had a listing with this handle, which is updated)
+          headers:
+            Location:
+              description: The published listing
+              schema:
+                type: string
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/MCPProxyPublicationResponse"
         "400":
-          description: The draft cannot be published, or the AI Gateway module, which describes MCP proxies, is off (MCP_CATALOG_UNAVAILABLE)
+          description: The draft cannot be published (no definition, or a subscription plan it offers is no longer active or no longer offered by the proxy, each named), or the MCP proxy belongs to a project, or the AI Gateway module, which describes MCP proxies, is off (MCP_CATALOG_UNAVAILABLE)
           content:
             application/json:
               schema:
@@ -16073,7 +16089,8 @@ components:
           type: string
           maxLength: 255
           description: >-
-            The production URL the listing shows: an absolute http(s) URL, kept as saved. A new draft without one
+            The production URL the listing shows: an absolute http(s) URL, kept as saved. Platform API checks only
+            the length; an MCP server is reached over HTTP, so other schemes are refused. A new draft without one
             starts with the gateway URL (endpointUrl); on a saved draft, leaving it out clears it.
         sandboxUrl:
           type: string
@@ -16085,17 +16102,17 @@ components:
           description: Whether AI agents in the portal may discover and call the listing.
         tags:
           type: array
-          maxItems: 30
           items:
             type: string
-            maxLength: 100
+            maxLength: 255
         labels:
           type: array
-          maxItems: 30
-          description: Handles of the portal views that show the listing. None means the portal's default view.
+          description: >-
+            Handles of the portal labels that show the listing. None means the portal's default label; clearing them on
+            a published listing needs the portal to have a label called default.
           items:
             type: string
-            maxLength: 100
+            maxLength: 255
         owners:
           $ref: "#/components/schemas/ListingOwners"
         refreshDefinition:
@@ -16103,12 +16120,13 @@ components:
           description: Replace an existing draft's definition with the proxy's current tools, resources and prompts.
         subscriptionPlanIds:
           type: array
-          maxItems: 20
           description: >-
             Handles of the subscription plans the listing offers, from those the MCP proxy offers (its Plans tab), as
-            Platform API's subscriptionPlanIds. Each added plan must be active and not deprecated. Leaving it out
-            keeps the draft's plans; a new draft then starts with every active plan the proxy offers. An empty list
-            offers none. Publishing creates each plan on the portal if it lacks it, or updates its name and request
+            Platform API's subscriptionPlanIds, following the MCP proxy's own plan rules. Each added plan must be
+            active, not deprecated and not expired; a plan the draft already offers stays after it is deactivated,
+            deprecated or expired, and can be removed but not added back. Leaving it out keeps the draft's plans; a new
+            draft then starts with every active plan the proxy offers. An empty list offers none. Every plan that
+            can't be offered is named (400). Publishing creates each plan on the portal if it lacks it, or updates its name and request
             limits there.
           items:
             type: string
@@ -16190,7 +16208,7 @@ components:
           type: string
         endpointUrl:
           type: string
-          description: The gateway URL the proxy is served on now, offered as the production URL; empty while it is not deployed.
+          description: The gateway URL the proxy was served on when the draft was last saved; empty when it was not deployed.
         productionUrl:
           type: string
           description: The production URL the listing shows, as saved; empty for none.
@@ -16203,17 +16221,17 @@ components:
           description: Whether AI agents in the portal may discover and call the listing.
         tags:
           type: array
-          maxItems: 30
           items:
             type: string
-            maxLength: 100
+            maxLength: 255
         labels:
           type: array
-          maxItems: 30
-          description: Handles of the portal views that show the listing. None means the portal's default view.
+          description: >-
+            Handles of the portal labels that show the listing. None means the portal's default label; clearing them on
+            a published listing needs the portal to have a label called default.
           items:
             type: string
-            maxLength: 100
+            maxLength: 255
         owners:
           $ref: "#/components/schemas/ListingOwners"
         definition:
@@ -16262,17 +16280,17 @@ components:
           description: Whether AI agents in the portal may discover and call the listing.
         tags:
           type: array
-          maxItems: 30
           items:
             type: string
-            maxLength: 100
+            maxLength: 255
         labels:
           type: array
-          maxItems: 30
-          description: Handles of the portal views that show the listing. None means the portal's default view.
+          description: >-
+            Handles of the portal labels that show the listing. None means the portal's default label; clearing them on
+            a published listing needs the portal to have a label called default.
           items:
             type: string
-            maxLength: 100
+            maxLength: 255
         owners:
           $ref: "#/components/schemas/ListingOwners"
         status:
@@ -16338,8 +16356,8 @@ components:
         gatewayUrl:
           type: string
           description: >-
-            The gateway URL the proxy is served on now, which a listing shows as its production URL unless
-            another is set. Left out when the proxy is not deployed.
+            The gateway URL the proxy is served on now, which a new draft starts with as its production URL
+            unless it names another. Left out when the proxy is not deployed.
     AgentSetup:
       type: object
       required: [otlpEndpoint, queryUrl]

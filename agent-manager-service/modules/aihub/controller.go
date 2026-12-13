@@ -34,8 +34,11 @@ import (
 // PathParamPortalHandle is the path parameter that names an API portal.
 const PathParamPortalHandle = "portalHandle"
 
-// maxAPIPortalRequestBytes bounds the JSON bodies of the portal and draft routes.
+// maxAPIPortalRequestBytes bounds the JSON bodies of the portal routes.
 const maxAPIPortalRequestBytes = 64 << 10
+
+// maxDraftRequestBytes bounds a draft's details, as Platform API's 10 MiB.
+const maxDraftRequestBytes = 10 << 20
 
 // Controller serves the API portal registry.
 type Controller interface {
@@ -166,9 +169,20 @@ func (c *controller) CheckAPIPortalConnection(w http.ResponseWriter, r *http.Req
 
 // decodeAPIPortalBody decodes a bounded JSON body, answering 400 itself when it cannot.
 func decodeAPIPortalBody(w http.ResponseWriter, r *http.Request, out any) bool {
+	return decodeBounded(w, r, out, maxAPIPortalRequestBytes)
+}
+
+// decodeBounded reads a JSON body of at most limit bytes: 413 when larger, as on
+// Platform API, and 400 when it is not one JSON document.
+func decodeBounded(w http.ResponseWriter, r *http.Request, out any, limit int64) bool {
 	// Read whole, then parsed, as the plan and webhook secret bodies are: anything after
 	// the document but whitespace makes it invalid.
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxAPIPortalRequestBytes))
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		httpx.WriteErrorResponse(w, http.StatusRequestEntityTooLarge, "Request body is too large")
+		return false
+	}
 	if err != nil || json.Unmarshal(body, out) != nil {
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
 		return false

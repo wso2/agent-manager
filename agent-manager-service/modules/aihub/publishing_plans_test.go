@@ -19,6 +19,8 @@ package aihub
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -233,7 +235,7 @@ func TestPublishPlanRefusals(t *testing.T) {
 			setup: func(f *fixture, _ *publishingService, _ *Publication) {
 				f.catalog.proxy.SubscriptionPlans = []string{"gold"}
 			},
-			wantErr: ErrStateConflict, message: "no longer offers",
+			wantErr: httpx.ErrInvalidInput, message: "doesn't offer (its Plans tab): silver",
 		},
 		{
 			name: "a plan that is gone",
@@ -242,7 +244,7 @@ func TestPublishPlanRefusals(t *testing.T) {
 					return map[string]ListingPlan{"gold": {Handle: "gold", Usable: true}}, nil
 				})
 			},
-			wantErr: ErrStateConflict, message: "no longer exists",
+			wantErr: httpx.ErrInvalidInput, message: "not found, not active, deprecated or expired: silver",
 		},
 		{
 			name: "the portal's plans can't be read",
@@ -342,4 +344,65 @@ func TestSaveDraftRequestPlans(t *testing.T) {
 		assert.Equal(t, tc.want, svc.got.SubscriptionPlans, tc.body)
 		assert.Contains(t, rec.Body.String(), `"subscriptionPlans":[{"displayName":"Gold","id":"gold"}]`)
 	}
+}
+
+// A listing can offer any number of plans, filled in or chosen.
+func TestListingPlansHaveNoLimit(t *testing.T) {
+	f := newFixture(t)
+	var offered []string
+	var plans []ListingPlan
+	for i := range 50 {
+		h := fmt.Sprintf("plan-%d", i)
+		offered, plans = append(offered, h), append(plans, ListingPlan{Handle: h, Usable: true})
+	}
+	s := f.withPlans(offered, plans...)
+	filledIn, err := s.draftPlans(context.Background(), testPortalOU, offered, nil, nil, true, true)
+	require.NoError(t, err)
+	assert.Equal(t, offered, filledIn)
+	chosen, err := s.draftPlans(context.Background(), testPortalOU, offered, filledIn, offered, false, false)
+	require.NoError(t, err)
+	assert.Equal(t, offered, chosen)
+}
+
+// A failing plan read fails the operation that needs the plans.
+func TestPlanLookupFailures(t *testing.T) {
+	down := errors.New("db down")
+	f := newFixture(t)
+	s := f.service()
+	s.SetPlans(func(context.Context, string, []string) (map[string]ListingPlan, error) { return nil, down })
+	ctx, gold := context.Background(), []string{"gold"}
+	_, err := s.draftPlans(ctx, testPortalOU, gold, nil, nil, true, true)
+	assert.ErrorIs(t, err, down)
+	_, err = s.draftPlans(ctx, testPortalOU, gold, nil, gold, false, true)
+	assert.ErrorIs(t, err, down)
+	_, err = s.publishPlans(ctx, testPortalOU, gold, gold)
+	assert.ErrorIs(t, err, down)
+	_, err = s.planRefs(ctx, testPortalOU, gold)
+	assert.ErrorIs(t, err, down)
+}
+
+// An expired plan can't be added to a listing, as an MCP proxy's plans (it may stay once chosen).
+func TestExpiredPlanCantBeAdded(t *testing.T) {
+	f := newFixture(t)
+	s := f.withPlans([]string{"gold", "old"}, ListingPlan{Handle: "gold", Usable: true}, ListingPlan{Handle: "old", Usable: true, Expired: true})
+	ctx := context.Background()
+	filled, err := s.draftPlans(ctx, testPortalOU, []string{"gold", "old"}, nil, nil, true, true)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"gold"}, filled, "a new draft doesn't start with it")
+	_, err = s.draftPlans(ctx, testPortalOU, []string{"gold", "old"}, []string{"gold"}, []string{"gold", "old"}, false, false)
+	require.ErrorIs(t, err, httpx.ErrInvalidInput)
+	assert.Contains(t, err.Error(), "expired: old")
+	kept, err := s.draftPlans(ctx, testPortalOU, []string{"gold", "old"}, []string{"old"}, []string{"old"}, false, false)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"old"}, kept)
+}
+
+// Every plan a listing can't offer is named at once, as on Platform API.
+func TestEveryBadPlanIsNamed(t *testing.T) {
+	f := newFixture(t)
+	s := f.withPlans([]string{"gold", "off"}, ListingPlan{Handle: "gold", Usable: true}, ListingPlan{Handle: "off"})
+	_, err := s.draftPlans(context.Background(), testPortalOU, []string{"gold", "off"}, nil, []string{"off", "gone", "other"}, false, false)
+	require.ErrorIs(t, err, httpx.ErrInvalidInput)
+	assert.Contains(t, err.Error(), "expired: off")
+	assert.Contains(t, err.Error(), "(its Plans tab): gone, other")
 }

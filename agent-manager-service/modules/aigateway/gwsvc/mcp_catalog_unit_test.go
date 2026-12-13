@@ -25,10 +25,12 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/mcpcatalogv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo/gwrepomocks"
 )
 
 // catalogCore serves one MCP server; its other calls are not expected.
@@ -60,6 +62,13 @@ func TestMCPCatalogReadsTheServersCapabilities(t *testing.T) {
 	assert.Empty(t, out.Prompts)
 	assert.Empty(t, out.Resources)
 
+	const big = `[{"name":"search","inputSchema":{"maximum":9223372036854775807}}]`
+	out, err = describe(catalogCore{server: modkit.MCPServer{ID: serverID, Tools: json.RawMessage(big)}}, proxy)
+	require.NoError(t, err)
+	encoded, err := json.Marshal(out.Tools)
+	require.NoError(t, err)
+	assert.Contains(t, string(encoded), "9223372036854775807", "a large number stays as written")
+
 	_, err = describe(catalogCore{err: modkit.ErrNotFound}, proxy)
 	assert.ErrorIs(t, err, modkit.ErrNotFound)
 
@@ -68,4 +77,52 @@ func TestMCPCatalogReadsTheServersCapabilities(t *testing.T) {
 
 	_, err = describe(catalogCore{err: errors.New("not called")}, &gwmodels.MCPProxy{UUID: uuid.New()})
 	assert.NoError(t, err, "a proxy that fronts no server lists nothing")
+}
+
+func TestMCPCatalogDescribeRefusals(t *testing.T) {
+	project := uuid.NewString()
+	down := errors.New("db down")
+	for name, tc := range map[string]struct {
+		handle string
+		proxy  *gwmodels.MCPProxy
+		err    error
+		want   error
+	}{
+		"no handle":     {handle: " ", want: mcpcatalogv1.ErrNotFound},
+		"unknown":       {handle: "x", err: gorm.ErrRecordNotFound, want: mcpcatalogv1.ErrNotFound},
+		"project proxy": {handle: "x", proxy: &gwmodels.MCPProxy{ProjectUUID: &project}, want: mcpcatalogv1.ErrProjectOwned},
+		"database down": {handle: "x", err: down, want: down},
+	} {
+		t.Run(name, func(t *testing.T) {
+			catalog := NewMCPCatalog(&MCPProxyService{repo: &gwrepomocks.MCPProxyRepositoryMock{
+				GetByHandleFunc: func(context.Context, string, string) (*gwmodels.MCPProxy, error) { return tc.proxy, tc.err },
+			}})
+			_, err := catalog.Describe(context.Background(), "org", tc.handle)
+			assert.ErrorIs(t, err, tc.want)
+		})
+	}
+	_, err := NewMCPCatalog(nil).Describe(context.Background(), "org", "x")
+	assert.Error(t, err)
+}
+
+// Describe builds its answer from the one proxy it read: its name and plans, and no
+// URL while it is not deployed.
+func TestMCPCatalogDescribeUsesTheProxyItRead(t *testing.T) {
+	calls := 0
+	proxy := &gwmodels.MCPProxy{
+		UUID:          uuid.New(),
+		Configuration: gwmodels.MCPProxyConfig{Name: "DeepWiki", Version: "v1", SubscriptionPlans: []string{"gold"}},
+	}
+	catalog := NewMCPCatalog(&MCPProxyService{repo: &gwrepomocks.MCPProxyRepositoryMock{
+		GetByHandleFunc: func(context.Context, string, string) (*gwmodels.MCPProxy, error) {
+			calls++
+			return proxy, nil
+		},
+	}})
+	out, err := catalog.Describe(context.Background(), "org", "deepwiki")
+	require.ErrorIs(t, err, mcpcatalogv1.ErrNotDeployed)
+	assert.Equal(t, 1, calls, "the proxy is read once")
+	assert.Equal(t, "DeepWiki", out.Name)
+	assert.Equal(t, []string{"gold"}, out.SubscriptionPlans)
+	assert.Empty(t, out.URL)
 }

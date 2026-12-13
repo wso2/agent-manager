@@ -54,17 +54,22 @@ func TestPortalRoleGrants(t *testing.T) {
 	assert.NotContains(t, grants[portalperm.RoleDeveloper], "api_portal:create")
 }
 
-// Publishing permissions follow the API Control Plane's publisher and viewer roles: those who
-// publish also read and edit drafts; developers see drafts and listings but don't change them.
+// Publishing permissions follow the API Control Plane's roles: admins and publishers (AI Lead)
+// read, edit and publish; operators (Platform Engineer) and viewers (Developer) only read drafts
+// and listings.
 func TestPublicationRoleGrants(t *testing.T) {
 	grants := Module().Manifest().RoleGrants
-	all := []string{"publication:read", "publication:draft_read", "publication:draft_update", "publication:mcp_proxy_publish"}
-	for _, role := range []string{portalperm.RoleAdmin, portalperm.RolePlatformEngineer, portalperm.RoleAILead} {
-		assert.Subset(t, grants[role], all, role)
+	read := []string{"publication:read", "publication:draft_read"}
+	change := []string{"publication:draft_update", "publication:mcp_proxy_publish"}
+	for _, role := range []string{portalperm.RoleAdmin, portalperm.RoleAILead} {
+		assert.Subset(t, grants[role], append(read, change...), role)
 	}
-	assert.Subset(t, grants[portalperm.RoleDeveloper], []string{"publication:read", "publication:draft_read"})
-	assert.NotContains(t, grants[portalperm.RoleDeveloper], "publication:draft_update")
-	assert.NotContains(t, grants[portalperm.RoleDeveloper], "publication:mcp_proxy_publish")
+	for _, role := range []string{portalperm.RolePlatformEngineer, portalperm.RoleDeveloper} {
+		assert.Subset(t, grants[role], read, role)
+		for _, p := range change {
+			assert.NotContains(t, grants[role], p, role)
+		}
+	}
 }
 
 // The module ships its migrations, rendered from schema/.

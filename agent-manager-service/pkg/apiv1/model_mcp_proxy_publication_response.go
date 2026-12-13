@@ -34,7 +34,7 @@ type MCPProxyPublicationResponse struct {
 	// Whether AI agents in the portal may discover and call the listing.
 	AgentVisibility string   `json:"agentVisibility"`
 	Tags            []string `json:"tags"`
-	// Handles of the portal views that show the listing. None means the portal's default view.
+	// Handles of the portal labels that show the listing. None means the portal's default label; clearing them on a published listing needs the portal to have a label called default.
 	Labels         []string             `json:"labels"`
 	Owners         ListingOwners        `json:"owners"`
 	Status         string               `json:"status"`

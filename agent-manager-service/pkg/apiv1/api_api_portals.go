@@ -2928,7 +2928,7 @@ PublishMCPProxy Publish the draft listing of an MCP proxy to a portal
 
 Pushes the draft to the portal and makes it the published listing.
 The first publish creates the listing (201); a later one updates it
-(200). As in Platform API, a listing the portal already has under the
+(200). A listing the portal already has under the
 proxy's handle is updated, whoever made it.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
@@ -3458,10 +3458,10 @@ SaveMCPProxyPublicationDraft Save the draft listing of an MCP proxy for a portal
 Creates or replaces the draft. The proxy need not be deployed, as on the
 API Control Plane: the endpoint URL is the gateway URL it is deployed on,
 empty while it is not, and a new draft's production URL starts as it.
-A new draft gets the proxy's tools, resources and prompts (stored when
-it was added) as its definition; an existing draft keeps its definition unless
+A new draft gets the tools, resources and prompts its MCP server offers
+as its definition; an existing draft keeps its definition unless
 refreshDefinition is set. Every field is replaced: omitted tags, labels
-and owners are cleared. A new draft has no thumbnail or landing page,
+and owners are cleared. The body is at most 10 MiB (413). A new draft has no thumbnail or landing page,
 even when the listing is published (as on Platform API): publishing it
 clears the portal's, unless they are set on the draft first.
 
@@ -3580,6 +3580,17 @@ func (a *APIPortalsAPIService) SaveMCPProxyPublicationDraftExecute(r ApiSaveMCPP
 			newErr.model = v
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
+		if localVarHTTPResponse.StatusCode == 413 {
+			var v PortalErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
 		if localVarHTTPResponse.StatusCode == 500 {
 			var v PortalErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
@@ -3638,7 +3649,10 @@ SaveMCPProxyPublicationDraftLandingPage Set the landing page of the draft listin
 
 Markdown of at most 1 MiB, shown on the portal in place of the
 listing's default overview once the draft is published. HTML embedded
-in it is removed. A blank page removes it.
+in it is removed, in code blocks too, so text in angle brackets such as
+<API_KEY> goes with it; write placeholders another way, for example
+YOUR_API_KEY. A blank page is kept, and the portal is sent none, as on
+Platform API; DELETE removes it.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param portalHandle API portal handle
@@ -3799,7 +3813,9 @@ func (r ApiSaveMCPProxyPublicationDraftThumbnailRequest) Execute() (*http.Respon
 /*
 SaveMCPProxyPublicationDraftThumbnail Set the thumbnail of the draft listing
 
-A PNG or JPEG image of at most 2 MiB, in the multipart part "file".
+A PNG or JPEG image in the multipart part "file"; the whole request is at
+most 2 MiB, as on Platform API. The file name keeps only its last part;
+one with nothing usable left is refused.
 Its bytes decide its type, not the declared one. The portal shows it as
 the listing's icon once the draft is published.
 

@@ -17,7 +17,6 @@
 package aihub
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -37,9 +36,9 @@ import (
 
 // Limits on a listing's details and content.
 const (
-	maxListingTags     = 30
-	maxListingLabels   = 30
-	maxListingTagChars = 100
+	// maxListingTagChars is the portal's tag and label column: Platform API sets no
+	// limit, but the portal would refuse a longer one.
+	maxListingTagChars = 255
 	maxListingOwner    = 255
 	// MaxThumbnailBytes bounds a thumbnail, as Platform API does: an icon, not a document.
 	MaxThumbnailBytes = 2 << 20
@@ -86,7 +85,9 @@ func productionURL(p *Publication) string {
 }
 
 // listingURL checks a production or sandbox URL: empty (nil), or an absolute
-// http(s) URL with a host that fits the column.
+// http(s) URL with a host that fits the column. Platform API checks only the
+// length, as it lists every kind of API; an MCP server is reached over HTTP, so
+// any other scheme (javascript:, ws:, a bare path) could never work.
 func listingURL(name, value string) (*string, error) {
 	v := strings.TrimSpace(value)
 	if v == "" {
@@ -104,11 +105,11 @@ func listingURL(name, value string) (*string, error) {
 
 // normalizeDetails checks a draft's details as Platform API does: visibility
 // is VISIBLE (the default) or HIDDEN, owners fit their columns and their
-// emails are addresses. Tags and labels are trimmed, blanks dropped and
-// duplicates removed.
+// emails are addresses ("Name <a@b>" keeps the address). Tags and labels are
+// trimmed, blanks dropped and duplicates removed.
 func normalizeDetails(in DraftInput) (listingDetails, error) {
 	out := listingDetails{}
-	switch v := strings.ToUpper(strings.TrimSpace(in.AgentVisibility)); v {
+	switch v := in.AgentVisibility; v {
 	case "":
 		out.agentVisibility = AgentVisibilityVisible
 	case AgentVisibilityVisible, AgentVisibilityHidden:
@@ -123,10 +124,10 @@ func normalizeDetails(in DraftInput) (listingDetails, error) {
 	if out.sandboxURL, err = listingURL("sandboxUrl", in.SandboxURL); err != nil {
 		return out, err
 	}
-	if out.tags, err = cleanList("tags", in.Tags, maxListingTags); err != nil {
+	if out.tags, err = cleanList("tags", in.Tags); err != nil {
 		return out, err
 	}
-	if out.labels, err = cleanList("labels", in.Labels, maxListingLabels); err != nil {
+	if out.labels, err = cleanList("labels", in.Labels); err != nil {
 		return out, err
 	}
 	fields := []struct {
@@ -143,20 +144,35 @@ func normalizeDetails(in DraftInput) (listingDetails, error) {
 		if v == "" {
 			continue
 		}
+		if err := checkText(v); err != nil {
+			return out, err
+		}
 		if utf8.RuneCountInString(v) > maxListingOwner {
 			return out, fmt.Errorf("%w: %s must be at most %d characters", httpx.ErrInvalidInput, f.name, maxListingOwner)
 		}
 		if f.email {
-			if addr, perr := mail.ParseAddress(v); perr != nil || addr.Address != v {
+			addr, perr := mail.ParseAddress(v)
+			if perr != nil {
 				return out, fmt.Errorf("%w: %s must be an email address", httpx.ErrInvalidInput, f.name)
 			}
+			v = addr.Address
 		}
 		out.owners[i] = &v
 	}
 	return out, nil
 }
 
-func cleanList(name string, items []string, maxItems int) ([]string, error) {
+// checkText refuses a NUL character, which PostgreSQL can't store.
+func checkText(values ...string) error {
+	for _, v := range values {
+		if strings.ContainsRune(v, 0) {
+			return fmt.Errorf("%w: text can't contain a NUL character", httpx.ErrInvalidInput)
+		}
+	}
+	return nil
+}
+
+func cleanList(name string, items []string) ([]string, error) {
 	if items == nil {
 		return nil, nil
 	}
@@ -167,14 +183,14 @@ func cleanList(name string, items []string, maxItems int) ([]string, error) {
 		if v == "" || seen[v] {
 			continue
 		}
+		if err := checkText(v); err != nil {
+			return nil, err
+		}
 		if utf8.RuneCountInString(v) > maxListingTagChars {
 			return nil, fmt.Errorf("%w: each of %s must be at most %d characters", httpx.ErrInvalidInput, name, maxListingTagChars)
 		}
 		seen[v] = true
 		out = append(out, v)
-	}
-	if len(out) > maxItems {
-		return nil, fmt.Errorf("%w: at most %d %s", httpx.ErrInvalidInput, maxItems, name)
 	}
 	return out, nil
 }
@@ -266,7 +282,9 @@ func (s *publishingService) Deprecate(ctx context.Context, orgID, portalHandle, 
 	if err := s.client.Update(pctx, target, portalclient.MCPServer, portalListing(live, StatusDeprecated)); err != nil {
 		return nil, s.portalError(ctx, orgID, portal, "deprecate the listing", err)
 	}
-	deprecated, err := s.publications.Deprecate(ctx, orgID, live.ID, valueOrEmpty(callerID(ctx)))
+	rctx, recorded := recordContext(ctx)
+	defer recorded()
+	deprecated, err := s.publications.Deprecate(rctx, orgID, live.ID, valueOrEmpty(callerID(ctx)))
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, fmt.Errorf("%w: the listing changed during the request; read it again", ErrStateConflict)
@@ -274,7 +292,19 @@ func (s *publishingService) Deprecate(ctx context.Context, orgID, portalHandle, 
 		return nil, fmt.Errorf("failed to record the deprecated listing: %w", err)
 	}
 	s.logger.InfoContext(ctx, "MCP proxy deprecated on API portal", "orgID", orgID, "portal", portal.Handle, "proxy", proxy.Handle)
-	return s.view(ctx, portal, proxy.Handle, deprecated)
+	return s.recordedView(ctx, portal, proxy.Handle, deprecated), nil
+}
+
+// recordedView is a live listing as just recorded. The operation is done, so a failure to
+// read the rest (content flags, plan names) leaves that out instead of failing the call.
+func (s *publishingService) recordedView(ctx context.Context, portal *Portal, proxyHandle string, p *Publication) *Listing {
+	out, err := s.view(ctx, portal, proxyHandle, p)
+	if err != nil {
+		s.logger.WarnContext(ctx, "failed to read a published listing's content flags", "orgID", p.OrgID,
+			"portal", portal.Handle, "proxy", proxyHandle, "error", err)
+		return &Listing{Publication: p, Portal: portal, ProxyHandle: proxyHandle, ViewURL: mcpListingViewURL(portal, p.PortalRef)}
+	}
+	return out
 }
 
 func (s *publishingService) GetDraftContent(ctx context.Context, orgID, portalHandle, proxyHandle, kind string) (*Content, error) {
@@ -334,15 +364,16 @@ func thumbnailContent(fileName string, data []byte) (*Content, error) {
 	if mediaType != "image/png" && mediaType != "image/jpeg" {
 		return nil, fmt.Errorf("%w: %w", ErrContentInvalid, portalclient.ErrUnsupportedThumbnail)
 	}
-	c := &Content{MediaType: mediaType}
-	if name := path.Base(strings.ReplaceAll(strings.TrimSpace(fileName), "\\", "/")); name != "" && name != "." && name != "/" {
-		if utf8.RuneCountInString(name) > maxContentFileName {
-			name = string([]rune(name)[:maxContentFileName])
-		}
-		c.FileName = &name
+	// The file name only, as Platform API keeps it; one with nothing usable left is
+	// refused. Cut to the column, where Platform API would fail to store it.
+	name := path.Base(strings.ReplaceAll(strings.ToValidUTF8(fileName, ""), "\\", "/"))
+	if strings.ContainsRune(fileName, 0) || name == "." || name == ".." || name == "/" {
+		return nil, fmt.Errorf("%w: the thumbnail's file name is not valid", ErrContentInvalid)
 	}
-	c.Content = data
-	return c, nil
+	if utf8.RuneCountInString(name) > maxContentFileName {
+		name = string([]rune(name)[:maxContentFileName])
+	}
+	return &Content{MediaType: mediaType, FileName: &name, Content: data}, nil
 }
 
 func (s *publishingService) SaveDraftLandingPage(ctx context.Context, orgID, portalHandle, proxyHandle string, markdown []byte) error {
@@ -354,7 +385,8 @@ func (s *publishingService) SaveDraftLandingPage(ctx context.Context, orgID, por
 }
 
 // landingPageContent checks a Markdown landing page and makes it a listing's
-// content, with embedded HTML removed; nil when it is blank, which removes it.
+// content, with embedded HTML removed. A blank page is kept, as on Platform API:
+// the portal is sent none (DeleteDraftContent removes it).
 func landingPageContent(markdown []byte) (*Content, error) {
 	if len(markdown) > MaxLandingPageBytes {
 		return nil, ErrContentTooLarge
@@ -363,9 +395,6 @@ func landingPageContent(markdown []byte) (*Content, error) {
 		return nil, fmt.Errorf("%w: the landing page must be UTF-8 text", ErrContentInvalid)
 	}
 	cleaned := []byte(stripEmbeddedHTML(string(markdown)))
-	if len(bytes.TrimSpace(cleaned)) == 0 {
-		return nil, nil //nolint:nilnil // a blank landing page removes it
-	}
 	return &Content{MediaType: "text/markdown", Content: cleaned}, nil
 }
 

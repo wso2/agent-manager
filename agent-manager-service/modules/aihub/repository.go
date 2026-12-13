@@ -433,7 +433,7 @@ func (r *publicationRepository) Promote(
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		err := dbx.LockRow(tx, publicationsTable, "updated_at", "org_id = ? AND id = ? AND is_draft = ?", orgID, draftID, true)
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return ErrDraftChanged
+			return ErrDraftNotFound
 		}
 		if err != nil {
 			return err

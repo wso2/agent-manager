@@ -252,9 +252,15 @@ func (s *registryService) Update(ctx context.Context, orgID, handle string, in P
 		}
 	}
 	if in.URL != nil {
-		if p.URL, err = s.validatePushURL(ctx, *in.URL); err != nil {
+		requested, err := s.validatePushURL(ctx, *in.URL)
+		if err != nil {
 			return nil, err
 		}
+		// A pending portal's URL belongs to whoever is setting it up, as on Platform API.
+		if p.Status == PortalStatusPending && requested != p.URL {
+			return nil, fmt.Errorf("%w: spec.url can't change while the API portal is pending", httpx.ErrInvalidInput)
+		}
+		p.URL = requested
 		if err := s.urlTaken(ctx, orgID, p.URL, p.Handle); err != nil {
 			return nil, err
 		}
@@ -348,7 +354,9 @@ func (s *registryService) Delete(ctx context.Context, orgID, handle string) erro
 func (s *registryService) Target(ctx context.Context, p *Portal) (portalclient.Target, error) {
 	key, err := s.secrets.Get(ctx, p.OrgID, sharedKeyPath(p))
 	if err != nil {
-		return portalclient.Target{}, fmt.Errorf("failed to read the API portal's shared key: %w", err)
+		// Unavailable, as on Platform API; the cause stays in the log.
+		s.logger.ErrorContext(ctx, "Failed to read an API portal's shared key", "orgID", p.OrgID, "portal", p.Handle, "error", err)
+		return portalclient.Target{}, fmt.Errorf("%w: its key can't be read", ErrPortalUnavailable)
 	}
 	return portalclient.Target{BaseURL: p.URL, Authorization: portalAuthorizationScheme + key}, nil
 }

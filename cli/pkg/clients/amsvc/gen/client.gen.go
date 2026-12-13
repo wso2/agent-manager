@@ -19064,6 +19064,7 @@ type SaveMCPProxyPublicationDraftResp struct {
 	JSON400      *PortalErrorResponse
 	JSON404      *PortalErrorResponse
 	JSON409      *PortalErrorResponse
+	JSON413      *PortalErrorResponse
 	JSON500      *PortalErrorResponse
 	JSON501      *ModuleDisabled
 }
@@ -29720,6 +29721,13 @@ func ParseSaveMCPProxyPublicationDraftResp(rsp *http.Response) (*SaveMCPProxyPub
 			return nil, err
 		}
 		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest PortalErrorResponse

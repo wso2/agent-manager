@@ -23,7 +23,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// Portal registration statuses. Only an active portal can be published to. A
+// Portal registration statuses. They don't limit what is published to a portal. A
 // portal registered through the API is active at once; a portal provisioned
 // elsewhere (Cloud) starts pending and is moved on by whoever provisions it.
 const (

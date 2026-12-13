@@ -502,3 +502,22 @@ func TestLoadSettingsBoundsTheRequestTimeout(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 300*time.Second, s.timeout)
 }
+
+// A portal's key that can't be read leaves the portal unavailable, as on Platform API.
+func TestTargetWithoutAKeyIsUnavailable(t *testing.T) {
+	svc := newTestRegistry(&PortalRepositoryMock{}, newFakeSecrets())
+	_, err := svc.Target(context.Background(), &Portal{OrgID: testPortalOU, Handle: "partners", URL: "https://p.example.com"})
+	assert.ErrorIs(t, err, ErrPortalUnavailable)
+}
+
+// A pending portal's URL can't change, as on Platform API.
+func TestPendingPortalKeepsItsURL(t *testing.T) {
+	repo := &PortalRepositoryMock{
+		GetByHandleFunc: func(context.Context, string, string) (*Portal, error) {
+			return &Portal{OrgID: testPortalOU, Handle: "partners", URL: "https://partners.example.internal:9545", Status: PortalStatusPending}, nil
+		},
+	}
+	moved := "https://elsewhere.example.internal:9545"
+	_, err := newTestRegistry(repo, newFakeSecrets()).Update(context.Background(), testPortalOU, "partners", PortalUpdate{URL: &moved})
+	assert.ErrorIs(t, err, httpx.ErrInvalidInput)
+}

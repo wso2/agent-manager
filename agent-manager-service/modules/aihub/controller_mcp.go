@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
@@ -82,7 +83,7 @@ func (c *mcpController) GetMCPProxyDraft(w http.ResponseWriter, r *http.Request)
 
 func (c *mcpController) SaveMCPProxyDraft(w http.ResponseWriter, r *http.Request) {
 	var req apiv1.MCPProxyPublicationDraftRequest
-	if !decodeAPIPortalBody(w, r, &req) {
+	if !decodeBounded(w, r, &req, maxDraftRequestBytes) {
 		return
 	}
 	in := DraftInput{DisplayName: req.DisplayName, Version: req.Version, Tags: req.Tags, Labels: req.Labels}
@@ -216,6 +217,7 @@ func (c *mcpController) PublishMCPProxy(w http.ResponseWriter, r *http.Request) 
 	status := http.StatusOK
 	if created {
 		status = http.StatusCreated
+		w.Header().Set("Location", "/api/v1/api-portals/"+url.PathEscape(portal)+"/mcp-proxies/"+url.PathEscape(proxy)+"/publication")
 	}
 	httpx.WriteSuccessResponse(w, status, toPublicationResponse(pub))
 }
@@ -297,8 +299,8 @@ func (c *mcpController) writeContent(w http.ResponseWriter, r *http.Request, kin
 }
 
 func (c *mcpController) SaveMCPProxyDraftThumbnail(w http.ResponseWriter, r *http.Request) {
-	// Room for the multipart framing around the image.
-	limit := int64(MaxThumbnailBytes) + 64<<10
+	// The whole request, as on Platform API.
+	limit := int64(MaxThumbnailBytes)
 	r.Body = http.MaxBytesReader(w, r.Body, limit)
 	if err := r.ParseMultipartForm(limit); err != nil {
 		var tooLarge *http.MaxBytesError

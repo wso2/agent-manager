@@ -22,6 +22,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"strings"
 	"testing"
 	"time"
 
@@ -61,7 +62,7 @@ func TestSaveDraftDetails(t *testing.T) {
 
 	l, err := f.service().SaveDraft(context.Background(), testPortalOU, "partners", "deepwiki", DraftInput{
 		DisplayName: "DeepWiki", Version: "v1",
-		AgentVisibility: "hidden",
+		AgentVisibility: "HIDDEN",
 		Tags:            []string{" docs ", "docs", "", "wiki"},
 		Labels:          []string{"partners"},
 		Owners:          Owners{BusinessOwner: "Ann", TechnicalOwnerEmail: "dev@example.com"},
@@ -85,16 +86,12 @@ func TestSaveDraftDetails(t *testing.T) {
 func TestSaveDraftDetailsRefusals(t *testing.T) {
 	f := newFixture(t)
 	f.pubs.GetFunc = notFound
-	many := make([]string, maxListingTags+1)
-	for i := range many {
-		many[i] = uuid.NewString()
-	}
 	for name, in := range map[string]DraftInput{
-		"visibility":  {AgentVisibility: "PUBLIC"},
-		"owner email": {Owners: Owners{BusinessOwnerEmail: "not an email"}},
-		"named email": {Owners: Owners{TechnicalOwnerEmail: "Dev <dev@example.com>"}},
-		"long tag":    {Tags: []string{string(make([]byte, maxListingTagChars+1))}},
-		"many tags":   {Tags: many},
+		"visibility":              {AgentVisibility: "PUBLIC"},
+		"visibility in lowercase": {AgentVisibility: "hidden"},
+		"owner email":             {Owners: Owners{BusinessOwnerEmail: "not an email"}},
+		"long tag":                {Tags: []string{strings.Repeat("x", maxListingTagChars+1)}},
+		"long URL":                {ProductionURL: "https://" + strings.Repeat("x", maxListingURL)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			in.DisplayName, in.Version = "D", "v1"
@@ -319,9 +316,9 @@ func TestSaveDraftLandingPage(t *testing.T) {
 	assert.Equal(t, "# Hello\nSee <https://example.com> and bold.\n", string(stored.Content))
 	assert.Equal(t, "text/markdown", stored.MediaType)
 
-	// A blank page (or one that is only HTML) removes it.
+	// A blank page (or one that is only HTML) is kept, as on Platform API; the portal gets none.
 	require.NoError(t, f.service().SaveDraftLandingPage(context.Background(), testPortalOU, "partners", "deepwiki", []byte(" <p></p> ")))
-	assert.Nil(t, stored)
+	assert.Equal(t, "  ", string(stored.Content))
 	assert.Equal(t, 2, calls)
 
 	err := f.service().SaveDraftLandingPage(context.Background(), testPortalOU, "partners", "deepwiki", []byte{0xff, 0xfe})
@@ -403,4 +400,57 @@ func TestPublishSucceedsWhenTheReplyCannotReadContentFlags(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, created)
 	assert.Contains(t, l.ViewURL, "/mcp/deepwiki")
+}
+
+// Removing a tag can join the text around it into a new one; none is left whole.
+func TestStripEmbeddedHTMLLeavesNoTagItMade(t *testing.T) {
+	assert.Equal(t, "", stripEmbeddedHTML("<<b>script>alert(1)<<b>/script>"))
+	deep := strings.Repeat("<", 40) + strings.Repeat("b>", 40) + "x"
+	assert.NotContains(t, stripEmbeddedHTML(deep), "<")
+	assert.Equal(t, "a < b and <https://example.com>", stripEmbeddedHTML("a < b and <https://example.com>"), "text stays")
+}
+
+func TestThumbnailFileName(t *testing.T) {
+	c, err := thumbnailContent("dir/ic\xffon.png", pngBytes)
+	require.NoError(t, err)
+	assert.Equal(t, "icon.png", *c.FileName, "the base name, valid UTF-8")
+	for _, bad := range []string{"ic\x00on.png", "", ".", ".."} {
+		_, err := thumbnailContent(bad, pngBytes)
+		assert.ErrorIs(t, err, ErrContentInvalid, "%q", bad)
+	}
+}
+
+func TestDraftRefusesNUL(t *testing.T) {
+	for name, in := range map[string]DraftInput{
+		"name": {DisplayName: "a\x00b", Version: "v1"}, "tag": {DisplayName: "D", Version: "v1", Tags: []string{"a\x00"}},
+		"owner": {DisplayName: "D", Version: "v1", Owners: Owners{BusinessOwner: "a\x00b"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := newFixture(t).service().SaveDraft(context.Background(), testPortalOU, "partners", "deepwiki", in)
+			assert.ErrorIs(t, err, httpx.ErrInvalidInput)
+		})
+	}
+}
+
+// As on Platform API: any number of tags, and an email written with a name keeps the address.
+func TestSaveDraftDetailsAcceptsWhatPlatformAPIDoes(t *testing.T) {
+	f := newFixture(t)
+	f.pubs.GetFunc = notFound
+	var saved *Publication
+	f.pubs.CreateDraftFunc = func(_ context.Context, p *Publication) error {
+		saved = p
+		return nil
+	}
+	tags := make([]string, 50)
+	for i := range tags {
+		tags[i] = uuid.NewString()
+	}
+	_, err := f.service().SaveDraft(context.Background(), testPortalOU, "partners", "deepwiki", DraftInput{
+		DisplayName: "D", Version: "v1", Tags: tags, SandboxURL: "http://sandbox.example.com/mcp",
+		Owners: Owners{TechnicalOwnerEmail: "Dev <dev@example.com>"},
+	})
+	require.NoError(t, err)
+	assert.Len(t, saved.Tags, 50)
+	assert.Equal(t, "http://sandbox.example.com/mcp", *saved.SandboxURL)
+	assert.Equal(t, "dev@example.com", *saved.TechnicalOwnerEmail)
 }

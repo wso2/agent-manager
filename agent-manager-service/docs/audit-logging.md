@@ -485,13 +485,13 @@ AI Hub actions (`modules/aihub/aihub.go`, and `apiportal.go` for the portals), a
 | `ai_hub:portal:sync` | config | 1 info | — |
 | `ai_hub:publication:delete_landing_page` | config | 1 info | — |
 | `ai_hub:publication:delete_thumbnail` | config | 1 info | — |
-| `ai_hub:publication:deprecate` | deployment | 2 notice | — |
-| `ai_hub:publication:publish` | deployment | 2 notice | — |
+| `ai_hub:publication:deprecate` | deployment | 2 notice | `portal` |
+| `ai_hub:publication:publish` | deployment | 2 notice | `portal` |
 | `ai_hub:publication:replace_definition` | config | 1 info | — |
 | `ai_hub:publication:save_draft` | config | 1 info | — |
 | `ai_hub:publication:save_landing_page` | config | 1 info | — |
 | `ai_hub:publication:save_thumbnail` | config | 1 info | — |
-| `ai_hub:publication:unpublish` | deployment | 2 notice | — |
+| `ai_hub:publication:unpublish` | deployment | 2 notice | `portal` |
 | `ai_hub:webhook_secret:create` | credential | 4 critical | `version` |
 | `ai_hub:webhook_secret:delete` | credential | 4 critical | — |
 | `ai_hub:webhook_secret:rotate` | credential | 4 critical | `version` |

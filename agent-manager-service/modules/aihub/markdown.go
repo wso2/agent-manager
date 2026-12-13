@@ -50,8 +50,21 @@ const maxStripDepth = 8
 // and autolinks stay. It is defense in depth: the portal encodes what it
 // renders as well.
 func stripEmbeddedHTML(markdown string) string {
-	return stripHTML(markdown, 0)
+	for range maxStripPasses {
+		stripped := stripHTML(markdown, 0)
+		if stripped == markdown {
+			return stripped
+		}
+		// Text on both sides of a removed tag can join into a new one
+		// (<<b>script> becomes <script>), so it is read again.
+		markdown = stripped
+	}
+	// Only markup built to survive gets here: none of it stays a tag.
+	return strings.ReplaceAll(markdown, "<", "&lt;")
 }
+
+// maxStripPasses bounds how often a page is read again for tags its own stripping made.
+const maxStripPasses = 8
 
 func stripHTML(markdown string, depth int) string {
 	if !strings.ContainsAny(markdown, "<>") {

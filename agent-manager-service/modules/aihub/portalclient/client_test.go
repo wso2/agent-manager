@@ -155,7 +155,7 @@ func TestDeleteTreatsMissingAsDone(t *testing.T) {
 func TestIdempotentCallsRetryOnServerErrors(t *testing.T) {
 	var calls atomic.Int32
 	srv, c := newPortal(t, func(w http.ResponseWriter, _ *http.Request) {
-		if calls.Add(1) < 3 {
+		if calls.Add(1) < maxAttempts {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
@@ -164,7 +164,7 @@ func TestIdempotentCallsRetryOnServerErrors(t *testing.T) {
 	ok, err := c.Exists(context.Background(), target(srv), MCPServer, "x")
 	require.NoError(t, err)
 	assert.True(t, ok)
-	assert.Equal(t, int32(3), calls.Load())
+	assert.Equal(t, int32(maxAttempts), calls.Load())
 }
 
 func TestCreateIsNotRetried(t *testing.T) {
@@ -238,4 +238,40 @@ func TestNewRejectsBadCABundle(t *testing.T) {
 	_, err = New(Config{CACertPath: filepath.Join(t.TempDir(), "missing.pem"), Timeout: time.Second})
 	require.Error(t, err)
 	assert.False(t, errors.Is(err, ErrUnavailable))
+}
+
+// Every call reports a portal that refuses it, and one that can't be reached.
+func TestEveryCallReportsFailures(t *testing.T) {
+	srv, c := newPortal(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadRequest) })
+	ctx, plans := context.Background(), []Plan{{Handle: "gold"}}
+	calls := map[string]func(Target) error{
+		"exists":           func(t Target) error { _, err := c.Exists(ctx, t, MCPServer, "x"); return err },
+		"create":           func(t Target) error { return c.Create(ctx, t, MCPServer, Listing{Handle: "x"}) },
+		"update":           func(t Target) error { return c.Update(ctx, t, MCPServer, Listing{Handle: "x"}) },
+		"delete":           func(t Target) error { return c.Delete(ctx, t, MCPServer, "x") },
+		"put content":      func(t Target) error { return c.PutContent(ctx, t, MCPServer, "x", []byte("zip")) },
+		"find plans":       func(t Target) error { _, err := c.FindPlans(ctx, t, []string{"gold"}); return err },
+		"create plans":     func(t Target) error { return c.CreatePlans(ctx, t, plans) },
+		"update plans":     func(t Target) error { return c.UpdatePlans(ctx, t, plans) },
+		"delete plan":      func(t Target) error { return c.DeletePlan(ctx, t, "gold") },
+		"check the portal": func(t Target) error { return c.CheckConnection(ctx, t) },
+	}
+	for name, call := range calls {
+		t.Run(name, func(t *testing.T) {
+			var portalErr *Error
+			require.ErrorAs(t, call(target(srv)), &portalErr)
+			assert.Equal(t, http.StatusBadRequest, portalErr.StatusCode)
+			require.ErrorAs(t, call(Target{BaseURL: "http://plain.example.com"}), &portalErr)
+			assert.Equal(t, FailureUnreachable, portalErr.Failure)
+		})
+	}
+	assert.Error(t, c.DeletePlan(ctx, target(srv), " "))
+}
+
+func TestFindPlansRefusesAnUnreadableListing(t *testing.T) {
+	srv, c := newPortal(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("not json")) })
+	var portalErr *Error
+	_, err := c.FindPlans(context.Background(), target(srv), []string{"gold"})
+	require.ErrorAs(t, err, &portalErr)
+	assert.Equal(t, FailureUnexpectedStatus, portalErr.Failure)
 }

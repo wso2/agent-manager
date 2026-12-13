@@ -29,6 +29,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/mcpcatalogv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aihub/portalclient"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
@@ -472,7 +473,7 @@ func TestSaveDraftCountsCharacters(t *testing.T) {
 		return nil, gorm.ErrRecordNotFound
 	}
 	f.pubs.CreateDraftFunc = func(context.Context, *Publication) error { return nil }
-	f.pubs.ContentKindsFunc = func(context.Context, string, uuid.UUID) ([]string, error) { return nil, nil }
+	f.pubs.ContentKindsFunc = func(context.Context, string, uuid.UUID) ([]string, error) { return []string{}, nil }
 	in := DraftInput{
 		DisplayName: strings.Repeat("අ", maxListingName), Version: strings.Repeat("අ", maxListingVersion),
 		Description: strings.Repeat("අ", maxListingDesc),
@@ -497,8 +498,7 @@ func TestPortalCallsShareADeadline(t *testing.T) {
 		return nil
 	}
 	f.pubs.DemoteFunc = func(ctx context.Context, _ string, _ uuid.UUID, _ string) error {
-		_, ok := ctx.Deadline()
-		assert.False(t, ok, "the record of what happened is not cut short")
+		assert.NoError(t, ctx.Err(), "the record of what happened is not cut short")
 		return nil
 	}
 	require.NoError(t, f.service().Unpublish(context.Background(), testPortalOU, "partners", "deepwiki"))
@@ -584,4 +584,253 @@ func TestPortalErrorNamesARefusedKey(t *testing.T) {
 		&portalclient.Error{Failure: portalclient.FailureUnauthorized, StatusCode: 401})
 	require.ErrorIs(t, err, ErrPortalUnavailable)
 	assert.Contains(t, err.Error(), "portal access key")
+}
+
+// A caller who disconnects once the portal has answered doesn't leave the portal and the
+// records apart: what the portal did is still recorded.
+func TestPortalCallsAreRecordedAfterTheCallerHasGone(t *testing.T) {
+	ctx, hangUp := context.WithCancel(context.Background())
+	defer hangUp()
+	f := newFixture(t)
+	draft := f.draft(twoTools)
+	f.onlyDraft(draft)
+	f.client.ExistsFunc = func(context.Context, portalclient.Target, portalclient.ListingKind, string) (bool, error) {
+		return false, nil
+	}
+	f.client.CreateFunc = func(context.Context, portalclient.Target, portalclient.ListingKind, portalclient.Listing) error {
+		return nil
+	}
+	f.client.PutContentFunc = func(context.Context, portalclient.Target, portalclient.ListingKind, string, []byte) error {
+		hangUp()
+		return nil
+	}
+	f.pubs.PromoteFunc = func(ctx context.Context, _ string, _ uuid.UUID, _ time.Time, _ string) (*Publication, bool, error) {
+		live := *draft
+		live.IsDraft = false
+		return &live, true, ctx.Err()
+	}
+	_, created, err := f.service().Publish(ctx, testPortalOU, "partners", "deepwiki")
+	require.NoError(t, err)
+	assert.True(t, created)
+}
+
+// A proxy deleted while its draft is saved, or while it is published, leaves no record
+// behind and is answered as gone.
+func TestProxyDeletedMeanwhile(t *testing.T) {
+	t.Run("during a new draft's save", func(t *testing.T) {
+		f := newFixture(t)
+		f.pubs.GetFunc = notFound
+		f.pubs.CreateDraftFunc = func(context.Context, *Publication) error {
+			f.catalog.err = mcpcatalogv1.ErrNotFound
+			return nil
+		}
+		f.pubs.DeleteByItemFunc = func(context.Context, string, uuid.UUID) error { return nil }
+		_, err := f.service().SaveDraft(context.Background(), testPortalOU, "partners", "deepwiki", DraftInput{DisplayName: "D", Version: "v1"})
+		require.ErrorIs(t, err, ErrMCPProxyNotFound)
+		assert.Len(t, f.pubs.DeleteByItemCalls(), 1)
+	})
+	t.Run("and its cleanup fails", func(t *testing.T) {
+		f := newFixture(t)
+		f.pubs.GetFunc = notFound
+		f.pubs.CreateDraftFunc = func(context.Context, *Publication) error {
+			f.catalog.err = mcpcatalogv1.ErrNotFound
+			return nil
+		}
+		down := errors.New("db down")
+		f.pubs.DeleteByItemFunc = func(context.Context, string, uuid.UUID) error { return down }
+		_, err := f.service().SaveDraft(context.Background(), testPortalOU, "partners", "deepwiki", DraftInput{DisplayName: "D", Version: "v1"})
+		assert.ErrorIs(t, err, down)
+	})
+	t.Run("during a publish", func(t *testing.T) {
+		f := newFixture(t)
+		f.onlyDraft(f.draft(twoTools))
+		f.client.ExistsFunc = func(context.Context, portalclient.Target, portalclient.ListingKind, string) (bool, error) {
+			return true, nil
+		}
+		f.client.UpdateFunc = func(context.Context, portalclient.Target, portalclient.ListingKind, portalclient.Listing) error {
+			return nil
+		}
+		f.pubs.PromoteFunc = func(context.Context, string, uuid.UUID, time.Time, string) (*Publication, bool, error) {
+			f.catalog.err = mcpcatalogv1.ErrNotFound
+			return nil, false, ErrDraftChanged
+		}
+		_, _, err := f.service().Publish(context.Background(), testPortalOU, "partners", "deepwiki")
+		assert.ErrorIs(t, err, ErrMCPProxyNotFound)
+	})
+}
+
+// The portal keeps a listing's labels when none are sent, so clearing them names its default view.
+func TestClearedLabels(t *testing.T) {
+	for name, tc := range map[string]struct {
+		live *Publication
+		err  error
+		want []string
+	}{
+		"never published":       {err: gorm.ErrRecordNotFound, want: []string{}},
+		"published without any": {live: &Publication{}, want: []string{}},
+		"published with some":   {live: &Publication{Labels: []string{"partners"}}, want: []string{defaultView}},
+		"can't be read":         {err: errors.New("db down")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.pubs.GetFunc = func(context.Context, string, uuid.UUID, uuid.UUID, bool) (*Publication, error) {
+				return tc.live, tc.err
+			}
+			got, err := f.service().clearedLabels(context.Background(), testPortalOU, uuid.New(), uuid.New())
+			assert.Equal(t, tc.want == nil, err != nil)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestDefinitionFromProxy(t *testing.T) {
+	got, err := definitionFromProxy(&mcpcatalogv1.Proxy{Tools: []map[string]any{{"name": "ask"}, {"title": "no name"}, {"name": " "}}})
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"tools":[{"name":"ask"}],"resources":[],"prompts":[]}`, *got, "an unnamed tool doesn't hide the others")
+
+	got, err = definitionFromProxy(&mcpcatalogv1.Proxy{})
+	require.NoError(t, err)
+	assert.Nil(t, got)
+
+	tooBig := []map[string]any{{"name": strings.Repeat("x", MaxDefinitionBytes)}}
+	_, err = definitionFromProxy(&mcpcatalogv1.Proxy{Tools: tooBig})
+	assert.ErrorIs(t, err, ErrDefinitionTooLarge)
+
+	t.Run("a draft still saves, and a refresh says why", func(t *testing.T) {
+		f := newFixture(t)
+		f.catalog.proxy.Tools = tooBig
+		f.pubs.GetFunc = notFound
+		f.pubs.CreateDraftFunc = func(_ context.Context, p *Publication) error {
+			assert.Nil(t, p.Definition)
+			return nil
+		}
+		_, err := f.service().SaveDraft(context.Background(), testPortalOU, "partners", "deepwiki", DraftInput{DisplayName: "D", Version: "v1"})
+		require.NoError(t, err)
+		f.onlyDraft(f.draft(twoTools))
+		_, err = f.service().SaveDraft(context.Background(), testPortalOU, "partners", "deepwiki",
+			DraftInput{DisplayName: "D", Version: "v1", RefreshDefinition: true})
+		assert.ErrorIs(t, err, ErrDefinitionTooLarge)
+	})
+}
+
+// The three publishing actions record which portal they acted on.
+func TestPublishingAuditNamesThePortal(t *testing.T) {
+	rec := &recordedAudit{details: map[string]any{}}
+	auditListing(modkit.WithAuditScope(context.Background(), rec), KindMCPProxy, uuid.New(), "deepwiki", &Portal{Handle: "partners"})
+	assert.Equal(t, map[string]any{"portal": "partners"}, rec.details)
+	declared := 0
+	for _, a := range Module().Manifest().AuditActions {
+		if a.Name == ActionPublish || a.Name == ActionUnpublish || a.Name == ActionDeprecate {
+			assert.Equal(t, map[string]string{"portal": "name"}, a.Details, a.Name)
+			assert.Equal(t, "notice", a.Severity, a.Name)
+			declared++
+		}
+	}
+	assert.Equal(t, 3, declared)
+}
+
+// A failing database is an unexpected error of every operation, not a missing listing.
+func TestPublishingReportsDatabaseFailures(t *testing.T) {
+	down := errors.New("db down")
+	ctx, org := context.Background(), testPortalOU
+	calls := map[string]func(s *publishingService) error{
+		"get draft": func(s *publishingService) error { _, err := s.GetDraft(ctx, org, "partners", "deepwiki"); return err },
+		"save draft": func(s *publishingService) error {
+			_, err := s.SaveDraft(ctx, org, "partners", "deepwiki", DraftInput{DisplayName: "D", Version: "v1"})
+			return err
+		},
+		"replace definition": func(s *publishingService) error {
+			return s.ReplaceDraftDefinition(ctx, org, "partners", "deepwiki", []byte(twoTools))
+		},
+		"replace synced definition": func(s *publishingService) error {
+			return s.ReplaceDraftSyncedDefinition(ctx, org, "partners", "deepwiki", []byte(twoTools))
+		},
+		"get publication": func(s *publishingService) error {
+			_, err := s.GetPublication(ctx, org, "partners", "deepwiki")
+			return err
+		},
+		"publish":   func(s *publishingService) error { _, _, err := s.Publish(ctx, org, "partners", "deepwiki"); return err },
+		"unpublish": func(s *publishingService) error { return s.Unpublish(ctx, org, "partners", "deepwiki") },
+		"deprecate": func(s *publishingService) error { _, err := s.Deprecate(ctx, org, "partners", "deepwiki"); return err },
+		"get content": func(s *publishingService) error {
+			_, err := s.GetDraftContent(ctx, org, "partners", "deepwiki", ContentThumbnail)
+			return err
+		},
+		"delete content": func(s *publishingService) error {
+			return s.DeleteDraftContent(ctx, org, "partners", "deepwiki", ContentThumbnail)
+		},
+	}
+	for name, call := range calls {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.pubs.GetFunc = func(context.Context, string, uuid.UUID, uuid.UUID, bool) (*Publication, error) { return nil, down }
+			assert.ErrorIs(t, call(f.service()), down)
+			f.portals.GetByHandleFunc = func(context.Context, string, string) (*Portal, error) { return nil, down }
+			assert.ErrorIs(t, call(f.service()), down)
+		})
+	}
+}
+
+// A draft changed or removed by another request while it is saved.
+func TestDraftSaveConflicts(t *testing.T) {
+	ctx, org := context.Background(), testPortalOU
+	save := func(s *publishingService) error {
+		_, err := s.SaveDraft(ctx, org, "partners", "deepwiki", DraftInput{DisplayName: "D", Version: "v1"})
+		return err
+	}
+	replace := func(s *publishingService) error {
+		return s.ReplaceDraftDefinition(ctx, org, "partners", "deepwiki", []byte(twoTools))
+	}
+	replaceSynced := func(s *publishingService) error {
+		return s.ReplaceDraftSyncedDefinition(ctx, org, "partners", "deepwiki", []byte(twoTools))
+	}
+	down := errors.New("db down")
+	for _, tc := range []struct {
+		name         string
+		call         func(*publishingService) error
+		stored, want error
+	}{
+		{"save, removed", save, gorm.ErrRecordNotFound, httpx.ErrConflict},
+		{"save, changed", save, httpx.ErrConflict, httpx.ErrConflict},
+		{"save, database down", save, down, down},
+		{"definition, removed", replace, gorm.ErrRecordNotFound, ErrDraftNotFound},
+		{"definition, changed", replace, httpx.ErrConflict, httpx.ErrConflict},
+		{"definition, database down", replace, down, down},
+		{"synced definition, removed", replaceSynced, gorm.ErrRecordNotFound, ErrDraftNotFound},
+		{"synced definition, changed", replaceSynced, httpx.ErrConflict, httpx.ErrConflict},
+		{"synced definition, database down", replaceSynced, down, down},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			f.onlyDraft(f.draft(twoTools))
+			f.pubs.UpdateDraftFunc = func(context.Context, *Publication, time.Time) error { return tc.stored }
+			assert.ErrorIs(t, tc.call(f.service()), tc.want)
+		})
+	}
+}
+
+// A draft removed while it is published is not found, as on Platform API.
+func TestDraftRemovedDuringPublish(t *testing.T) {
+	f := newFixture(t)
+	f.onlyDraft(f.draft(twoTools))
+	f.client.ExistsFunc = func(context.Context, portalclient.Target, portalclient.ListingKind, string) (bool, error) {
+		return true, nil
+	}
+	f.client.UpdateFunc = func(context.Context, portalclient.Target, portalclient.ListingKind, portalclient.Listing) error {
+		return nil
+	}
+	f.pubs.PromoteFunc = func(context.Context, string, uuid.UUID, time.Time, string) (*Publication, bool, error) {
+		return nil, false, ErrDraftNotFound
+	}
+	_, _, err := f.service().Publish(context.Background(), testPortalOU, "partners", "deepwiki")
+	assert.ErrorIs(t, err, ErrDraftNotFound)
+}
+
+// An unknown proxy is reported before an unknown portal, in Platform API's order.
+func TestUnknownProxyBeforeUnknownPortal(t *testing.T) {
+	f := newFixture(t)
+	f.catalog.err = mcpcatalogv1.ErrNotFound
+	f.portals.GetByHandleFunc = func(context.Context, string, string) (*Portal, error) { return nil, gorm.ErrRecordNotFound }
+	_, err := f.service().GetDraft(context.Background(), testPortalOU, "partners", "deepwiki")
+	assert.ErrorIs(t, err, ErrMCPProxyNotFound)
 }

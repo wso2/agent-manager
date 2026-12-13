@@ -31,7 +31,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
-// As AI Workspace's publish page (#3924): a production URL that starts as the
+// As on the API Control Plane's publish page: a production URL that starts as the
 // gateway URL and is kept as saved, and an optional sandbox URL.
 func TestSaveDraftURLs(t *testing.T) {
 	f := newFixture(t)
@@ -59,9 +59,11 @@ func TestSaveDraftURLs(t *testing.T) {
 	assert.Equal(t, "https://sandbox.example.com/mcp", *saved.SandboxURL)
 	assert.Equal(t, "https://api.example.com/mcp", productionURL(saved))
 
+	// An MCP server is reached over HTTP: anything else could never work.
 	for name, in := range map[string]DraftInput{
 		"relative":  {ProductionURL: "/mcp"},
 		"scheme":    {SandboxURL: "javascript:alert(1)"},
+		"websocket": {ProductionURL: "wss://example.com/mcp"},
 		"no host":   {ProductionURL: "https://"},
 		"too long":  {SandboxURL: "https://example.com/" + strings.Repeat("a", maxListingURL)},
 		"not a URL": {ProductionURL: "http://exa mple.com:x"},

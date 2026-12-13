@@ -17,6 +17,7 @@
 package aihub
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -65,9 +66,10 @@ type DraftInput struct {
 	DisplayName string
 	Version     string
 	Description string
-	// ProductionURL is the production URL the listing shows; empty means the
-	// gateway URL. SandboxURL is its sandbox URL; empty for none. Both are
-	// absolute http(s) URLs, as on the API Control Plane's publish page.
+	// ProductionURL is the production URL the listing shows; empty for none, except
+	// that a new draft then starts with the gateway URL. SandboxURL is its sandbox
+	// URL; empty for none. Both are absolute http(s) URLs, as on the API Control
+	// Plane's publish page.
 	ProductionURL string
 	SandboxURL    string
 	// AgentVisibility is VISIBLE or HIDDEN; empty means VISIBLE.
@@ -228,6 +230,9 @@ func (s *publishingService) SaveDraft(
 	case utf8.RuneCountInString(description) > maxListingDesc:
 		return nil, fmt.Errorf("%w: description must be at most %d characters", httpx.ErrInvalidInput, maxListingDesc)
 	}
+	if err := checkText(displayName, version, description); err != nil {
+		return nil, err
+	}
 	details, err := normalizeDetails(in)
 	if err != nil {
 		return nil, err
@@ -260,7 +265,13 @@ func (s *publishingService) SaveDraft(
 	if err != nil {
 		return nil, err
 	}
+	// A definition over the limit can't be listed whole: a new draft starts without one.
+	fromProxy, defErr := definitionFromProxy(proxy.Proxy)
 	if existing == nil {
+		if defErr != nil {
+			s.logger.WarnContext(ctx, "the MCP proxy's definition can't be listed, so its draft starts without one",
+				"orgID", orgID, "proxy", proxy.Handle, "error", defErr)
+		}
 		draft := &Publication{
 			OrgID:       orgID,
 			PortalID:    portal.ID,
@@ -272,9 +283,9 @@ func (s *publishingService) SaveDraft(
 			Version:     version,
 			Description: desc,
 			EndpointURL: proxy.URL,
-			Definition:  definitionFromProxy(proxy.Proxy),
+			Definition:  fromProxy,
 			// A new draft lists everything the proxy offers: it is synced with it.
-			SyncedDefinition: definitionFromProxy(proxy.Proxy),
+			SyncedDefinition: fromProxy,
 			CreatedBy:        actor,
 			UpdatedBy:        actor,
 			// The plans it offers: the proxy's active ones unless the request names others.
@@ -290,6 +301,16 @@ func (s *publishingService) SaveDraft(
 			}
 			return nil, fmt.Errorf("failed to save the draft listing: %w", err)
 		}
+		// The proxy may have been deleted since it was read, and its listings removed
+		// before this one was saved: nothing would remove it later.
+		rctx, recorded := recordContext(ctx)
+		defer recorded()
+		if s.proxyGone(rctx, orgID, proxy) {
+			if err := s.publications.DeleteByItem(rctx, orgID, proxy.itemID); err != nil {
+				return nil, fmt.Errorf("failed to remove the draft of a deleted MCP proxy: %w", err)
+			}
+			return nil, ErrMCPProxyNotFound
+		}
 		return s.view(ctx, portal, proxy.Handle, draft)
 	}
 	readAt := existing.UpdatedAt
@@ -298,13 +319,15 @@ func (s *publishingService) SaveDraft(
 	existing.SubscriptionPlans = plans
 	details.applyTo(existing)
 	if in.RefreshDefinition || existing.Definition == nil {
-		refreshed := definitionFromProxy(proxy.Proxy)
-		if in.RefreshDefinition && refreshed == nil {
+		if in.RefreshDefinition && defErr != nil {
+			return nil, defErr
+		}
+		if in.RefreshDefinition && fromProxy == nil {
 			return nil, fmt.Errorf("%w: the MCP proxy lists no tools, resources or prompts; replace the definition instead",
 				ErrDefinitionInvalid)
 		}
-		if refreshed != nil {
-			existing.Definition, existing.SyncedDefinition = refreshed, refreshed
+		if fromProxy != nil {
+			existing.Definition, existing.SyncedDefinition = fromProxy, fromProxy
 		}
 	}
 	if err := s.publications.UpdateDraft(ctx, existing, readAt); err != nil {
@@ -325,7 +348,7 @@ func (s *publishingService) GetDraftDefinition(ctx context.Context, orgID, porta
 	if err != nil {
 		return nil, err
 	}
-	return definitionOrEmpty(draft.Publication.Definition), nil
+	return definitionOrNotFound(draft.Publication.Definition)
 }
 
 func (s *publishingService) ReplaceDraftDefinition(
@@ -416,7 +439,10 @@ func syncedDefinition(p *Publication) json.RawMessage {
 	if p.SyncedDefinition != nil {
 		return json.RawMessage(*p.SyncedDefinition)
 	}
-	return definitionOrEmpty(p.Definition)
+	if p.Definition != nil {
+		return json.RawMessage(*p.Definition)
+	}
+	return json.RawMessage(`{"tools":[],"resources":[],"prompts":[]}`)
 }
 
 func (s *publishingService) GetPublication(ctx context.Context, orgID, portalHandle, proxyHandle string) (*Listing, error) {
@@ -438,7 +464,7 @@ func (s *publishingService) GetPublicationDefinition(
 	if err != nil {
 		return nil, err
 	}
-	return definitionOrEmpty(live.Publication.Definition), nil
+	return definitionOrNotFound(live.Publication.Definition)
 }
 
 func (s *publishingService) Publish(ctx context.Context, orgID, portalHandle, proxyHandle string) (*Listing, bool, error) {
@@ -472,7 +498,14 @@ func (s *publishingService) Publish(ctx context.Context, orgID, portalHandle, pr
 	}
 	listing := portalListing(draft, StatusPublished)
 	listing.Definition = []byte(definition)
-	// Only the portal calls share the deadline: what they did is recorded after it.
+	if len(listing.Labels) == 0 {
+		listing.Labels, err = s.clearedLabels(ctx, orgID, proxy.itemID, portal.ID)
+		if err != nil {
+			return nil, false, err
+		}
+	}
+	// Only the portal calls share the deadline: what they did is recorded after it, and
+	// after the caller has gone (recordContext).
 	pctx, cancel := context.WithTimeout(ctx, portalOperationTimeout)
 	defer cancel()
 	exists, err := s.client.Exists(pctx, target, portalclient.MCPServer, listing.Handle)
@@ -501,25 +534,20 @@ func (s *publishingService) Publish(ctx context.Context, orgID, portalHandle, pr
 		return nil, false, s.portalError(ctx, orgID, portal, "push the listing's content", err)
 	}
 	actor := valueOrEmpty(callerID(ctx))
-	promoted, created, err := s.publications.Promote(ctx, orgID, draft.ID, draft.UpdatedAt, actor)
+	rctx, recorded := recordContext(ctx)
+	defer recorded()
+	promoted, created, err := s.publications.Promote(rctx, orgID, draft.ID, draft.UpdatedAt, actor)
 	if err != nil {
-		if errors.Is(err, ErrDraftChanged) {
+		if errors.Is(err, ErrDraftChanged) || errors.Is(err, ErrDraftNotFound) {
+			if s.proxyGone(rctx, orgID, proxy) {
+				return nil, false, ErrMCPProxyNotFound
+			}
 			return nil, false, err
 		}
 		return nil, false, fmt.Errorf("failed to record the published listing: %w", err)
 	}
 	s.logger.InfoContext(ctx, "MCP proxy published to API portal", "orgID", orgID, "portal", portal.Handle, "proxy", proxy.Handle, "first", created)
-	out, err := s.view(ctx, portal, proxy.Handle, promoted)
-	if err != nil {
-		// Published and recorded: say so, without the content flags.
-		s.logger.WarnContext(ctx, "failed to read a published listing's content flags", "orgID", orgID,
-			"portal", portal.Handle, "proxy", proxy.Handle, "error", err)
-		out = &Listing{
-			Publication: promoted, Portal: portal, ProxyHandle: proxy.Handle,
-			ViewURL: mcpListingViewURL(portal, promoted.PortalRef),
-		}
-	}
-	return out, created, nil
+	return s.recordedView(ctx, portal, proxy.Handle, promoted), created, nil
 }
 
 func (s *publishingService) Unpublish(ctx context.Context, orgID, portalHandle, proxyHandle string) error {
@@ -539,13 +567,16 @@ func (s *publishingService) Unpublish(ctx context.Context, orgID, portalHandle, 
 	if err != nil {
 		return err
 	}
-	// Only the portal calls share the deadline: what they did is recorded after it.
+	// Only the portal calls share the deadline: what they did is recorded after it, and
+	// after the caller has gone (recordContext).
 	pctx, cancel := context.WithTimeout(ctx, portalOperationTimeout)
 	defer cancel()
 	if err := s.client.Delete(pctx, target, portalclient.MCPServer, live.PortalRef); err != nil {
 		return s.portalError(ctx, orgID, portal, "remove the listing", err)
 	}
-	if err := s.publications.Demote(ctx, orgID, live.ID, valueOrEmpty(callerID(ctx))); err != nil {
+	rctx, recorded := recordContext(ctx)
+	defer recorded()
+	if err := s.publications.Demote(rctx, orgID, live.ID, valueOrEmpty(callerID(ctx))); err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return fmt.Errorf("%w: the MCP proxy was already unpublished by another request", ErrStateConflict)
 		}
@@ -645,28 +676,25 @@ func (s *publishingService) describe(ctx context.Context, orgID, handle string) 
 	return out, nil
 }
 
-// load resolves the portal and the organization MCP proxy a call is about. As in
-// Platform API, the portal's status is not checked: a portal that can't be reached
-// fails the call to it.
+// load resolves the organization MCP proxy and then the portal a call is about, in
+// Platform API's order. As there, the portal's status is not checked: a portal
+// that can't be reached fails the call to it.
 func (s *publishingService) load(
 	ctx context.Context, orgID, portalHandle, proxyHandle string,
 ) (*Portal, *mcpProxy, error) {
-	portal, err := s.portals.GetByHandle(ctx, orgID, strings.TrimSpace(portalHandle))
+	proxy, err := s.describe(ctx, orgID, proxyHandle)
+	// Every operation works whatever the proxy's deployment, as on the API
+	// Control Plane: a proxy not deployed has no gateway URL, so its listing
+	// shows the production URL set on it, or none.
+	if err != nil && (!errors.Is(err, ErrMCPProxyNotDeployed) || proxy == nil) {
+		return nil, nil, err
+	}
+	portal, err := s.portals.GetByHandle(ctx, orgID, portalHandle)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil, ErrPortalNotFound
 		}
 		return nil, nil, fmt.Errorf("failed to get API portal: %w", err)
-	}
-	proxy, err := s.describe(ctx, orgID, proxyHandle)
-	if err != nil {
-		// Every operation works whatever the proxy's deployment, as on the API
-		// Control Plane: a proxy not deployed has no gateway URL, so its listing
-		// shows the production URL set on it, or none.
-		if errors.Is(err, ErrMCPProxyNotDeployed) && proxy != nil {
-			return portal, proxy, nil
-		}
-		return nil, nil, err
 	}
 	return portal, proxy, nil
 }
@@ -754,36 +782,42 @@ func mcpListingViewURL(portal *Portal, ref string) string {
 	return portal.LinkBase() + viewPathMCP + url.PathEscape(ref)
 }
 
-// definitionFromProxy builds a listing definition from a proxy's tools,
-// resources and prompts; nil when it lists none.
-func definitionFromProxy(p *mcpcatalogv1.Proxy) *string {
-	if p == nil {
-		return nil
-	}
-	doc := map[string]any{"tools": listOrEmpty(p.Tools), "resources": listOrEmpty(p.Resources), "prompts": listOrEmpty(p.Prompts)}
+// definitionFromProxy builds a listing definition from a proxy's tools, resources
+// and prompts; nil when it lists none. An entry without a name can't be listed
+// and is left out. ErrDefinitionTooLarge when it is over the limit.
+func definitionFromProxy(p *mcpcatalogv1.Proxy) (*string, error) {
+	doc := map[string]any{"tools": named(p.Tools), "resources": named(p.Resources), "prompts": named(p.Prompts)}
 	raw, err := json.Marshal(doc)
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("failed to encode the MCP proxy's definition: %w", err)
 	}
-	normalized, _, err := NormalizeMCPDefinition(raw)
+	normalized, counts, err := normalizeDefinition(raw, false)
 	if err != nil {
-		return nil
+		return nil, err
 	}
-	return &normalized
+	if counts == (DefinitionCounts{}) {
+		return nil, nil //nolint:nilnil // a proxy that lists nothing has no definition
+	}
+	return &normalized, nil
 }
 
-func listOrEmpty(items []map[string]any) []map[string]any {
-	if items == nil {
-		return []map[string]any{}
+// named are the items with a name.
+func named(items []map[string]any) []map[string]any {
+	out := make([]map[string]any, 0, len(items))
+	for _, item := range items {
+		if name, _ := item["name"].(string); strings.TrimSpace(name) != "" {
+			out = append(out, item)
+		}
 	}
-	return items
+	return out
 }
 
-func definitionOrEmpty(def *string) json.RawMessage {
+// definitionOrNotFound is a listing's definition; one it has none of is not found, as on Platform API.
+func definitionOrNotFound(def *string) (json.RawMessage, error) {
 	if def == nil {
-		return json.RawMessage(`{"tools":[],"resources":[],"prompts":[]}`)
+		return nil, fmt.Errorf("%w: the listing has no definition", ErrContentNotFound)
 	}
-	return json.RawMessage(*def)
+	return json.RawMessage(*def), nil
 }
 
 // NormalizeMCPDefinition checks a listing definition and returns it in the shape
@@ -815,8 +849,11 @@ func normalizeDefinition(raw []byte, needEntry bool) (string, DefinitionCounts, 
 				return "", DefinitionCounts{}, fmt.Errorf("%w: %s must be a list", ErrDefinitionInvalid, kind)
 			}
 			for i, rawItem := range list {
+				// Numbers stay as written: as float64, a large one in a tool's schema would change.
 				var item map[string]any
-				if err := json.Unmarshal(rawItem, &item); err != nil || item == nil {
+				dec := json.NewDecoder(bytes.NewReader(rawItem))
+				dec.UseNumber()
+				if err := dec.Decode(&item); err != nil || item == nil {
 					return "", DefinitionCounts{}, fmt.Errorf("%w: entry %d of %s must be an object", ErrDefinitionInvalid, i+1, kind)
 				}
 				name, _ := item["name"].(string)
@@ -842,8 +879,49 @@ func normalizeDefinition(raw []byte, needEntry bool) (string, DefinitionCounts, 
 	return string(encoded), DefinitionCounts{Tools: len(out["tools"]), Resources: len(out["resources"]), Prompts: len(out["prompts"])}, nil
 }
 
-// cleanupTimeout bounds a cleanup call that runs after its request may be gone.
-const cleanupTimeout = 30 * time.Second
+const (
+	// cleanupTimeout bounds a cleanup call that runs after its request may be gone. With
+	// portalOperationTimeout it stays below the server's write timeout, so the caller is answered.
+	cleanupTimeout = 15 * time.Second
+	// recordTimeout bounds recording what the portal calls did.
+	recordTimeout = 10 * time.Second
+)
+
+// recordContext is for recording what the portal calls did: it outlives the request, so a
+// caller who disconnects doesn't leave the portal and the records apart.
+func recordContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), recordTimeout)
+}
+
+// proxyGone reports whether the MCP proxy was deleted, or replaced by one with its handle,
+// since it was read. When that can't be read it is taken to be there.
+func (s *publishingService) proxyGone(ctx context.Context, orgID string, proxy *mcpProxy) bool {
+	now, err := s.describe(ctx, orgID, proxy.Handle)
+	if errors.Is(err, ErrMCPProxyNotFound) {
+		return true
+	}
+	return now != nil && now.itemID != proxy.itemID
+}
+
+// defaultView is the portal's default view, by its handle.
+const defaultView = "default"
+
+// clearedLabels is what to send for a draft without labels. The portal puts a new listing
+// without any in its default view, but keeps an existing listing's: one that has some
+// is moved to the default view by name.
+func (s *publishingService) clearedLabels(ctx context.Context, orgID string, itemID, portalID uuid.UUID) ([]string, error) {
+	live, err := s.get(ctx, orgID, itemID, portalID, false)
+	if errors.Is(err, ErrNotPublished) {
+		return []string{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if len(live.Labels) == 0 {
+		return []string{}, nil
+	}
+	return []string{defaultView}, nil
+}
 
 // auditListing names, on the request's audit record, what a publish, unpublish or
 // deprecate acted on: the MCP proxy or agent, and the portal.

@@ -17,6 +17,7 @@
 package gwsvc
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -61,11 +62,13 @@ func (c *MCPCatalog) Describe(ctx context.Context, orgID, handle string) (*mcpca
 	if proxy.ProjectUUID != nil {
 		return nil, mcpcatalogv1.ErrProjectOwned
 	}
-	dto, err := s.Get(ctx, orgID, handle)
-	if err != nil {
-		if errors.Is(err, gwerr.ErrMCPProxyNotFound) {
-			return nil, mcpcatalogv1.ErrNotFound
-		}
+	// Built from the proxy just read, as Get would, so its details, tools and
+	// placement all come from the same read.
+	dto := convertModelMCPProxyToSpec(proxy)
+	if dto == nil {
+		return nil, mcpcatalogv1.ErrNotFound
+	}
+	if err := s.reportMCPPlacement(ctx, orgID, proxy, dto); err != nil {
 		return nil, err
 	}
 	out := &mcpcatalogv1.Proxy{
@@ -125,7 +128,10 @@ func (c *MCPCatalog) describeServer(ctx context.Context, orgID string, proxy *gw
 		if len(list.raw) == 0 {
 			continue
 		}
-		if err := json.Unmarshal(list.raw, list.out); err != nil {
+		// Numbers stay as written: as float64, a large one in a tool's schema would change.
+		dec := json.NewDecoder(bytes.NewReader(list.raw))
+		dec.UseNumber()
+		if err := dec.Decode(list.out); err != nil {
 			return fmt.Errorf("failed to read the %s of MCP server %s: %w", list.name, server.ID, err)
 		}
 	}

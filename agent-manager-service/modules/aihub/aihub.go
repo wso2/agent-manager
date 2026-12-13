@@ -117,11 +117,10 @@ func (module) Manifest() modkit.Manifest {
 				PermWebhookSecretRead, PermWebhookSecretCreate, PermWebhookSecretRotate, PermWebhookSecretDelete,
 			},
 			"Platform Engineer": {
-				PermPlanRead, PermPlanCreate, PermPlanUpdate, PermPlanDelete,
-				PermWebhookSecretRead, PermWebhookSecretCreate, PermWebhookSecretRotate, PermWebhookSecretDelete,
+				PermPlanRead, PermPlanCreate, PermPlanUpdate, PermPlanDelete, PermWebhookSecretRead,
 			},
 			"AI Lead":   {PermPlanRead},
-			"Developer": {PermPlanRead},
+			"Developer": {PermPlanRead, PermWebhookSecretRead},
 		}, portalperm.RoleGrants),
 		Subscribes: []string{mcpcatalogv1.ProxyDeleted.Name()},
 		Events: []modkit.EventType{

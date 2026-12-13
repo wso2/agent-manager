@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aihub/portalclient"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
@@ -34,15 +35,14 @@ import (
 // back by webhook (subscription_service.go). An MCP proxy's listing can offer only the plans the proxy offers
 // (its Plans tab), since those are the plans its subscriptions are meant for.
 
-// maxListingPlans bounds the plans one listing offers.
-const maxListingPlans = 20
-
 // ListingPlan is a subscription plan as a listing offers it.
 type ListingPlan struct {
 	Handle string
 	Name   string
-	// Usable: active and not deprecated, so it can be added to a listing and published.
+	// Usable: active and not deprecated, so it can be published.
 	Usable bool
+	// Expired: past its expiry time, so it can't be added to a listing (as an MCP proxy's plans).
+	Expired bool
 	// Limits are its request limits in the portal's shape; none means unlimited. The portal shows request
 	// limits only, as for Platform API's plans.
 	Limits []portalclient.PlanLimit
@@ -70,8 +70,9 @@ func (s *planService) listingPlans(ctx context.Context, orgID string, handles []
 		}
 		out[h] = ListingPlan{
 			Handle: p.Handle, Name: p.Name,
-			Usable: p.Status == StatusActive && !p.deprecated(),
-			Limits: requestLimits(p.Conditions),
+			Usable:  p.Status == StatusActive && !p.deprecated(),
+			Expired: p.ExpiryTime != nil && !time.Now().Before(*p.ExpiryTime),
+			Limits:  requestLimits(p.Conditions),
 		}
 	}
 	return out, nil
@@ -98,6 +99,9 @@ func requestLimits(conditions []Condition) []portalclient.PlanLimit {
 	return limits
 }
 
+// findPlansTimeout bounds reading the portal's plans, all pages (Platform API: 11s).
+const findPlansTimeout = 11 * time.Second
+
 // SetPlans gives the service the organization's plans. Without them a listing offers no plans.
 func (s *publishingService) SetPlans(lookup PlanLookup) { s.plans = lookup }
 
@@ -109,22 +113,19 @@ func (s *publishingService) lookupPlans(ctx context.Context, orgID string, handl
 }
 
 // cleanPlanHandles trims the handles and drops blanks and repeats, keeping the order given.
-func cleanPlanHandles(handles []string) ([]string, error) {
+func cleanPlanHandles(handles []string) []string {
 	out := make([]string, 0, len(handles))
 	for _, h := range handles {
 		if h = strings.TrimSpace(h); h != "" && !slices.Contains(out, h) {
 			out = append(out, h)
 		}
 	}
-	if len(out) > maxListingPlans {
-		return nil, fmt.Errorf("%w: a listing can offer at most %d subscription plans", httpx.ErrInvalidInput, maxListingPlans)
-	}
-	return out, nil
+	return out
 }
 
 // draftPlans decides the plans a saved draft offers. requested nil keeps current; a new draft (current nil and
-// isNew) starts with every usable plan the proxy offers. A requested list must name plans the proxy offers that
-// are usable; a plan the draft already offers may stay as it is, so saving other details still works after a
+// isNew) starts with the usable plans the proxy offers. A requested list must name plans the proxy offers that are
+// usable; a plan the draft already offers may stay as it is, so saving other details still works after a
 // plan was deactivated (publishing then refuses it).
 func (s *publishingService) draftPlans(
 	ctx context.Context, orgID string, offered, current, requested []string, keep, isNew bool,
@@ -139,34 +140,47 @@ func (s *publishingService) draftPlans(
 		}
 		out := []string{}
 		for _, h := range offered {
-			if plans[h].Usable {
+			if plans[h].Usable && !plans[h].Expired {
 				out = append(out, h)
 			}
 		}
 		return out, nil
 	}
-	handles, err := cleanPlanHandles(requested)
-	if err != nil {
-		return nil, err
-	}
+	handles := cleanPlanHandles(requested)
 	plans, err := s.lookupPlans(ctx, orgID, handles)
 	if err != nil {
 		return nil, err
 	}
+	var notOffered, unusable []string
 	for _, h := range handles {
 		if slices.Contains(current, h) {
 			continue
 		}
 		if !slices.Contains(offered, h) {
-			return nil, fmt.Errorf("%w: the MCP proxy doesn't offer subscription plan %q; offer it on the proxy's Plans tab first",
-				httpx.ErrInvalidInput, h)
-		}
-		if p, ok := plans[h]; !ok || !p.Usable {
-			return nil, fmt.Errorf("%w: subscription plan %q was not found, is not active or is deprecated",
-				httpx.ErrInvalidInput, h)
+			notOffered = append(notOffered, h)
+		} else if p, ok := plans[h]; !ok || !p.Usable || p.Expired {
+			unusable = append(unusable, h)
 		}
 	}
+	if err := planProblems(notOffered, unusable); err != nil {
+		return nil, err
+	}
 	return handles, nil
+}
+
+// planProblems names every plan a listing can't offer, as Platform API does.
+func planProblems(notOffered, unusable []string) error {
+	var parts []string
+	if len(unusable) > 0 {
+		parts = append(parts, "subscription plans that are not found, not active, deprecated or expired: "+strings.Join(unusable, ", "))
+	}
+	if len(notOffered) > 0 {
+		parts = append(parts, "subscription plans the MCP proxy doesn't offer (its Plans tab): "+strings.Join(notOffered, ", "))
+	}
+	if len(parts) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%w: %s", httpx.ErrInvalidInput, strings.Join(parts, "; "))
 }
 
 // publishPlans checks the plans a draft offers just before it is published: each still offered by the proxy
@@ -183,19 +197,20 @@ func (s *publishingService) publishPlans(ctx context.Context, orgID string, offe
 		return nil, err
 	}
 	out := make([]ListingPlan, 0, len(handles))
+	var notOffered, unusable []string
 	for _, h := range handles {
 		p, ok := plans[h]
 		switch {
-		case !ok:
-			return nil, fmt.Errorf("%w: subscription plan %q no longer exists; remove it from the listing", ErrStateConflict, h)
-		case !p.Usable:
-			return nil, fmt.Errorf("%w: subscription plan %q is not active or is deprecated; remove it from the listing",
-				ErrStateConflict, h)
+		case !ok || !p.Usable:
+			unusable = append(unusable, h)
 		case !slices.Contains(offered, h):
-			return nil, fmt.Errorf("%w: the MCP proxy no longer offers subscription plan %q; remove it from the listing",
-				ErrStateConflict, h)
+			notOffered = append(notOffered, h)
+		default:
+			out = append(out, p)
 		}
-		out = append(out, p)
+	}
+	if err := planProblems(notOffered, unusable); err != nil {
+		return nil, fmt.Errorf("%w; remove them from the listing", err)
 	}
 	return out, nil
 }
@@ -213,7 +228,11 @@ func (s *publishingService) syncPlans(
 	for _, p := range plans {
 		handles = append(handles, p.Handle)
 	}
-	copies, err := s.client.FindPlans(ctx, target, handles)
+	// Reading the portal's plans has its own bound, as on Platform API, so slow pages
+	// leave time for the push.
+	fctx, cancel := context.WithTimeout(ctx, findPlansTimeout)
+	copies, err := s.client.FindPlans(fctx, target, handles)
+	cancel()
 	if err != nil {
 		return nil, s.portalError(ctx, orgID, portal, "read the portal's subscription plans", err)
 	}

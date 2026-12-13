@@ -62,12 +62,13 @@ const (
 	// SettingCACertPath is a PEM bundle trusted besides the system roots, for
 	// portals with a certificate from a private CA.
 	SettingCACertPath = "ca_cert_path"
-	// SettingRequestTimeoutSeconds bounds each call to a portal (1-300; 30 by default).
+	// SettingRequestTimeoutSeconds bounds each call to a portal (1-300; 5 by default, as
+	// Platform API). A content upload may take twice as long.
 	SettingRequestTimeoutSeconds = "request_timeout_seconds"
 )
 
 const (
-	defaultRequestTimeout = 30 * time.Second
+	defaultRequestTimeout = 5 * time.Second
 	maxRequestTimeout     = 300 * time.Second
 )
 
@@ -90,16 +91,17 @@ func publishingManifest() (perms []modkit.Permission, audits []modkit.AuditActio
 	}
 	// A delete records the portal it removed; no key is set.
 	deleteDetails := map[string]string{"url": "url", "publicUrl": "url", "status": "enum"}
+	listingDetails := map[string]string{"portal": "name"}
 	audits = []modkit.AuditAction{
 		{Name: portalperm.Short(portalperm.APIPortalCreate), Class: "credential", Description: "Add an AI Hub", Details: portalDetails},
 		{Name: portalperm.Short(portalperm.APIPortalUpdate), Class: "credential", Description: "Update an AI Hub or replace its key", Details: portalDetails},
 		{Name: portalperm.Short(portalperm.APIPortalDelete), Class: "credential", Description: "Remove an AI Hub", Details: deleteDetails},
 		{Name: ActionCheckPortal, Description: "Check that an AI Hub accepts this control plane's key"},
-		{Name: ActionPublish, Class: "deployment", Description: "Publish an MCP proxy to an AI Hub"},
+		{Name: ActionPublish, Class: "deployment", Severity: "notice", Description: "Publish an MCP proxy to an AI Hub", Details: listingDetails},
 		{Name: ActionSaveDraft, Description: "Save the draft listing of an MCP proxy for an AI Hub"},
 		{Name: ActionReplaceDefinition, Description: "Replace the tools of an MCP proxy's draft listing"},
-		{Name: ActionUnpublish, Class: "deployment", Description: "Take an MCP proxy's listing off an AI Hub"},
-		{Name: ActionDeprecate, Class: "deployment", Description: "Mark an MCP proxy's listing on an AI Hub as deprecated"},
+		{Name: ActionUnpublish, Class: "deployment", Severity: "notice", Description: "Take an MCP proxy's listing off an AI Hub", Details: listingDetails},
+		{Name: ActionDeprecate, Class: "deployment", Severity: "notice", Description: "Mark an MCP proxy's listing on an AI Hub as deprecated", Details: listingDetails},
 		{Name: ActionSaveThumbnail, Description: "Set the thumbnail of a draft listing"},
 		{Name: ActionDeleteThumbnail, Description: "Remove the thumbnail of a draft listing"},
 		{Name: ActionSaveLandingPage, Description: "Set the landing page of a draft listing"},
@@ -173,7 +175,7 @@ func (w portalWebhookSecrets) deletePortalSecrets(ctx context.Context, orgID, po
 var publishingManifestSettings = []modkit.Setting{
 	{Key: SettingAllowPrivateAddresses, Default: "false", Description: "Let API portals resolve to private or loopback addresses (an on-premises portal on an internal network); link-local (cloud metadata), unspecified, multicast and broadcast addresses stay refused. Off, a portal URL must reach a public address."},
 	{Key: SettingCACertPath, Default: "", Description: "A PEM bundle trusted besides the system roots when calling API portals (a portal with a certificate from a private CA)."},
-	{Key: SettingRequestTimeoutSeconds, Default: strconv.Itoa(int(defaultRequestTimeout / time.Second)), Description: "How long each call to an API portal may take, in seconds (1 to 300). A connection check, with its retries, stops after 60 seconds."},
+	{Key: SettingRequestTimeoutSeconds, Default: strconv.Itoa(int(defaultRequestTimeout / time.Second)), Description: "How long each call to an API portal may take, in seconds (1 to 300), as on the API Control Plane; uploading a listing's content may take twice as long. A failed call that can be repeated is tried once more. A connection check, with its retries, stops after 60 seconds."},
 }
 
 type publishingSettings struct {

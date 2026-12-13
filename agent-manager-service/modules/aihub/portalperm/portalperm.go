@@ -77,8 +77,9 @@ const (
 // RoleGrants gives the module's permissions, by short name, to the predefined
 // roles: admins and platform engineers manage AI Hubs, as Platform API's operator
 // role manages API portals; AI leads and developers see them, as its publisher and
-// viewer roles do. Those who may change MCP servers may draft and publish them, as
-// its publisher role; everyone may see their drafts and listings, as its viewer role.
+// viewer roles do. Admins and AI leads draft and publish listings, as its admin and
+// publisher roles; platform engineers and developers only see drafts and listings, as
+// its operator and viewer roles.
 var RoleGrants = map[string][]string{
 	RoleAdmin: {
 		"api_portal:read", "api_portal:create", "api_portal:update", "api_portal:delete",
@@ -92,8 +93,7 @@ var RoleGrants = map[string][]string{
 	},
 	RolePlatformEngineer: {
 		"api_portal:read", "api_portal:create", "api_portal:update", "api_portal:delete",
-		"publication:read", "publication:draft_read", "publication:draft_update",
-		"publication:mcp_proxy_publish",
+		"publication:read", "publication:draft_read",
 	},
 	RoleDeveloper: {"api_portal:read", "publication:read", "publication:draft_read"},
 }
