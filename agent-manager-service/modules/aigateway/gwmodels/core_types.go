@@ -35,28 +35,6 @@ const (
 	DefaultOAuthForwardToken = true
 )
 
-// ReservedIdentityProviderName is the gateway identity provider used
-// internally. It lives in the gateway runtime config but is hidden from users:
-// never mirrored into AMS, never shown in the UI, and never offered as an
-// agent OAuth issuer.
-const ReservedIdentityProviderName = "agent-manager-service"
-
-// ThunderKeyManagerIdentityProviderName is the platform identity provider's key
-// manager in a gateway's config.toml.
-const ThunderKeyManagerIdentityProviderName = "ThunderKeyManager"
-
-// systemIdentityProviderNames are the identity providers seeded with every
-// gateway's config. They are mirrored with type=system and cannot be deleted.
-var systemIdentityProviderNames = map[string]bool{ThunderKeyManagerIdentityProviderName: true}
-
-// IsWellKnownSystemIdentityProvider reports whether the name is one of the fixed
-// identity providers every gateway is seeded with. Other system providers (the
-// env-Thunder ones, amp-thunder-<org>-<env>) are known by their recorded type, not
-// their name, so a caller can't make a provider system by choosing its name.
-func IsWellKnownSystemIdentityProvider(name string) bool {
-	return systemIdentityProviderNames[name]
-}
-
 // GatewayEnvironmentResponse is an environment as a gateway response lists it.
 type GatewayEnvironmentResponse struct {
 	UUID             string    `json:"uuid"`

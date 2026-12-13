@@ -115,24 +115,6 @@ tables:
       - "revoked_at IS NULL OR status = 'revoked'"
     indexes: [[gateway_id, status]]
 
-  - name: mod_ai_gateway_gateway_identity_providers
-    columns:
-      - {name: id, type: id}
-      - {name: org_id, type: id}
-      - {name: gateway_id, type: id}
-      - {name: name, type: text, size: 255}
-      - {name: issuer, type: text, size: 2048, nullable: true}
-      - {name: jwks_uri, type: text, size: 2048, nullable: true}
-      - {name: description, type: text, size: 1000, nullable: true}
-      - {name: type, type: text, size: 32}
-      - {name: jwks_skip_tls_verify, type: bool}
-      - {name: created_at, type: time}
-      - {name: updated_at, type: time}
-    primary_key: [id]
-    unique: [[gateway_id, name]]
-    foreign_keys:
-      - {columns: [org_id, gateway_id], references: mod_ai_gateway_gateways, ref_columns: [org_id, id], on_delete: cascade}
-
   - name: mod_ai_gateway_gateway_event_states
     columns:
       - {name: gateway_id, type: id}

@@ -23,20 +23,16 @@ import { describeHttpCases, type HttpMocks } from "../../test-utils/http-cases";
 import {
   createSelfHostedGateway,
   deleteGateway,
-  deleteIdentityProvider,
-  discoverOidc,
   gatewayEnvironment,
   gatewayFromDocument,
   gatewayListFromDocuments,
   getGateway,
   listGateways,
   listGatewayTokens,
-  listIdentityProviders,
   revokeGatewayToken,
   rotateGatewayToken,
   selfHostedGatewayDocument,
   updateSelfHostedGateway,
-  upsertIdentityProvider,
 } from "./gateways";
 
 vi.mock("../../shared/utils", async (importOriginal) => ({
@@ -186,26 +182,6 @@ describeHttpCases("gateway API", httpMocks, [
   {
     name: "revokeGatewayToken", call: () => revokeGatewayToken({ ...gw, tokenId: "t 1" }, getToken),
     method: "DELETE", url: `${GW}/gw%2F1/tokens/t%201`, returnsBody: false,
-  },
-  {
-    name: "listIdentityProviders", call: () => listIdentityProviders({ orgName: "acme corp" }, getToken),
-    method: "GET", url: "/api/v1/identity-providers",
-  },
-  {
-    name: "discoverOidc passes the discovery URL as a query param",
-    call: () => discoverOidc({ orgName: "acme corp" }, { url: "https://idp.example/.well-known" }, getToken),
-    method: "GET", url: "/api/v1/identity-providers/discover",
-    searchParams: { url: "https://idp.example/.well-known" },
-  },
-  {
-    name: "upsertIdentityProvider",
-    call: () => upsertIdentityProvider({ ...gw, name: "my idp" }, { issuer: "https://idp" } as never, getToken),
-    method: "PUT", url: `${GW}/gw%2F1/identity-providers/my%20idp`, body: { issuer: "https://idp" },
-  },
-  {
-    name: "deleteIdentityProvider",
-    call: () => deleteIdentityProvider({ ...gw, name: "my idp" }, getToken),
-    method: "DELETE", url: `${GW}/gw%2F1/identity-providers/my%20idp`, returnsBody: false,
   },
 ]);
 

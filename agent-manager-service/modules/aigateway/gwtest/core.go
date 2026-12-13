@@ -34,9 +34,8 @@ type Core struct {
 	GetEnvironmentFunc   func(ctx context.Context, orgID, envName string) (*modkit.Environment, error)
 	ListEnvironmentsFunc func(ctx context.Context, orgID string) ([]*modkit.Environment, error)
 	EnsureOrgFunc        func(ctx context.Context, orgID string) (modkit.Org, error)
-	// DefaultOrg and IdP answer DefaultOrgID and IdentityProvider.
+	// DefaultOrg answers DefaultOrgID.
 	DefaultOrg string
-	IdP        modkit.IdentityProvider
 	// GetLLMProviderTemplateFunc answers GetLLMProviderTemplate.
 	GetLLMProviderTemplateFunc func(ctx context.Context, orgID, handle string) (modkit.LLMProviderTemplate, error)
 
@@ -126,9 +125,6 @@ func (c *Core) DefaultOrgID(context.Context) string { return c.DefaultOrg }
 
 // Managed is not implemented by the test core.
 func (c *Core) Managed() modkit.ManagedResources { return modkit.UnimplementedManaged{} }
-
-// IdentityProvider returns IdP.
-func (c *Core) IdentityProvider(context.Context) modkit.IdentityProvider { return c.IdP }
 
 func value[T any](p *T, err error) (T, error) {
 	var zero T

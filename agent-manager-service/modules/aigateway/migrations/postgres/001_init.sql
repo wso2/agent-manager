@@ -100,23 +100,6 @@ CREATE TABLE mod_ai_gateway_gateway_tokens (
 );
 CREATE INDEX idx_mod_ai_gateway_gateway_tokens_gateway_id_status ON mod_ai_gateway_gateway_tokens (gateway_id, status);
 
-CREATE TABLE mod_ai_gateway_gateway_identity_providers (
-    id UUID NOT NULL,
-    org_id UUID NOT NULL,
-    gateway_id UUID NOT NULL,
-    name VARCHAR(255) NOT NULL,
-    issuer VARCHAR(2048),
-    jwks_uri VARCHAR(2048),
-    description VARCHAR(1000),
-    type VARCHAR(32) NOT NULL,
-    jwks_skip_tls_verify BOOLEAN NOT NULL,
-    created_at TIMESTAMPTZ NOT NULL,
-    updated_at TIMESTAMPTZ NOT NULL,
-    CONSTRAINT pk_mod_ai_gateway_gateway_identity_providers PRIMARY KEY (id),
-    CONSTRAINT uq_mod_ai_gateway_gateway_identity_providers_gateway_id_name UNIQUE (gateway_id, name),
-    CONSTRAINT fk_mod_ai_gateway_gateway_identity_providers_org_id_gateway_id FOREIGN KEY (org_id, gateway_id) REFERENCES mod_ai_gateway_gateways (org_id, id) ON DELETE CASCADE
-);
-
 CREATE TABLE mod_ai_gateway_gateway_event_states (
     gateway_id UUID NOT NULL,
     org_id UUID NOT NULL,
