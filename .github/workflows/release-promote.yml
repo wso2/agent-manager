@@ -56,8 +56,8 @@ on:
 run-name: Promote amp/v${{ inputs.source_version }} → amp/v${{ inputs.target_version }}
 
 env:
-  REGISTRY: ghcr.io
-  REGISTRY_ORG: wso2
+  REGISTRY: ${{ vars.AMP_REGISTRY || 'ghcr.io' }}
+  REGISTRY_ORG: ${{ vars.AMP_REGISTRY_ORG || 'wso2' }}
 
 # Default token scope is read-only; jobs that publish, push or deploy
 # request the extra scopes they need at job level.
@@ -67,21 +67,25 @@ permissions:
 jobs:
   validate:
     name: Validate Promotion
-    runs-on:
-      - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
+    runs-on: ${{ github.repository_owner == 'wso2' && format('codebuild-wso2_agent-manager-{0}-{1}', github.run_id, github.run_attempt) || 'ubuntu-24.04' }}
     permissions:
       contents: read
       packages: read
     outputs:
       docs-version: ${{ steps.docs.outputs.docs-version }}
     steps:
-      # main, not the source tag: the docs manifest and these scripts must be read
-      # from the current state of the repo, not from the release being promoted.
-      - name: Checkout main
+      # The branch this run was started from, not the source tag: the docs
+      # manifest and these scripts must be read from the current state of the
+      # release line (main, or amp-2.x for 2.x), not from the release being promoted.
+      - name: Checkout the release line
         uses: actions/checkout@v6
         with:
-          ref: main
+          ref: ${{ github.ref }}
           fetch-depth: 0
+
+      - name: Check the registry org
+        run: bash .github/scripts/check-registry-org.sh "$REGISTRY_ORG"
+        shell: bash
 
       - name: Validate version inputs
         run: |
@@ -175,8 +179,7 @@ jobs:
   prepare-promotion:
     name: Prepare Promotion
     needs: validate
-    runs-on:
-      - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
+    runs-on: ${{ github.repository_owner == 'wso2' && format('codebuild-wso2_agent-manager-{0}-{1}', github.run_id, github.run_attempt) || 'ubuntu-24.04' }}
     concurrency:
       group: release-${{ inputs.target_version }}
       cancel-in-progress: false
@@ -329,8 +332,7 @@ jobs:
   load-config:
     name: Load Release Configuration
     needs: prepare-promotion
-    runs-on:
-      - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
+    runs-on: ${{ github.repository_owner == 'wso2' && format('codebuild-wso2_agent-manager-{0}-{1}', github.run_id, github.run_attempt) || 'ubuntu-24.04' }}
     outputs:
       images: ${{ steps.set-matrix.outputs.images }}
     steps:
@@ -351,8 +353,7 @@ jobs:
   retag-images:
     name: Retag ${{ matrix.image.name }}
     needs: load-config
-    runs-on:
-      - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
+    runs-on: ${{ github.repository_owner == 'wso2' && format('codebuild-wso2_agent-manager-{0}-{1}', github.run_id, github.run_attempt) || 'ubuntu-24.04' }}
     permissions:
       contents: read
       packages: write
@@ -498,8 +499,7 @@ jobs:
     # E2E is intentionally NOT a dependency here: it runs in parallel and reports
     # red/green for the same run, but it does not gate the release.
     needs: [prepare-promotion, retag-images]
-    runs-on:
-      - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
+    runs-on: ${{ github.repository_owner == 'wso2' && format('codebuild-wso2_agent-manager-{0}-{1}', github.run_id, github.run_attempt) || 'ubuntu-24.04' }}
     permissions:
       contents: write
     steps:

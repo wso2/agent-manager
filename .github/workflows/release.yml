@@ -32,8 +32,7 @@ permissions:
 jobs:
   prepare-release:
     name: Prepare Release
-    runs-on:
-      - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
+    runs-on: ${{ github.repository_owner == 'wso2' && format('codebuild-wso2_agent-manager-{0}-{1}', github.run_id, github.run_attempt) || 'ubuntu-24.04' }}
     concurrency:
       group: release-${{ inputs.target_version }}
       cancel-in-progress: false
@@ -72,6 +71,10 @@ jobs:
           persist-credentials: true
           fetch-depth: 0
           ref: ${{ steps.validate.outputs.source-ref }}
+
+      - name: Check the registry org
+        run: bash .github/scripts/check-registry-org.sh "$REGISTRY_ORG"
+        shell: bash
 
       - name: Configure Git
         run: |
@@ -223,8 +226,7 @@ jobs:
   load-config:
     name: Load Release Configuration
     needs: prepare-release
-    runs-on:
-      - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
+    runs-on: ${{ github.repository_owner == 'wso2' && format('codebuild-wso2_agent-manager-{0}-{1}', github.run_id, github.run_attempt) || 'ubuntu-24.04' }}
     outputs:
       images: ${{ steps.set-matrix.outputs.images }}
     steps:
@@ -253,8 +255,7 @@ jobs:
   build-images:
     name: Build ${{ matrix.image.name }}
     needs: load-config
-    runs-on:
-      - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
+    runs-on: ${{ github.repository_owner == 'wso2' && format('codebuild-wso2_agent-manager-{0}-{1}', github.run_id, github.run_attempt) || 'ubuntu-24.04' }}
     permissions:
       contents: read
       packages: write
@@ -392,8 +393,7 @@ jobs:
     # E2E is intentionally NOT a dependency here: it runs in parallel and reports
     # red/green for the same run, but it does not gate the release.
     needs: [prepare-release, build-images]
-    runs-on:
-      - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
+    runs-on: ${{ github.repository_owner == 'wso2' && format('codebuild-wso2_agent-manager-{0}-{1}', github.run_id, github.run_attempt) || 'ubuntu-24.04' }}
     permissions:
       contents: write
     steps:

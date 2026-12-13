@@ -9,6 +9,9 @@ on:
       - 'deployments/**'
       - '.github/scripts/**'
       - '.github/workflows/deployments-pr-checks.yml'
+      - '.github/workflows/release.yml'
+      - '.github/workflows/release-promote.yml'
+      - '.github/workflows/dev-build.yml'
       - 'Makefile'
       - 'agent-manager-service/cmd/amp-observability/**'
       - 'agent-manager-service/modules/observability/**'
@@ -41,6 +44,10 @@ jobs:
 
       - name: Test carrying amp archives over in a promotion
         run: bash .github/scripts/test-promote-amp-archives.sh
+        shell: bash
+
+      - name: Test that the release workflows run from a fork
+        run: bash .github/scripts/test-release-settings.sh
         shell: bash
 
       - name: Validate the compose files
