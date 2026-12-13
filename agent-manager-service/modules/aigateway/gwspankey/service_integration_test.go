@@ -21,11 +21,14 @@ package gwspankey
 import (
 	"context"
 	"encoding/json"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -42,6 +45,18 @@ import (
 type defaultOrg string
 
 func (o defaultOrg) DefaultOrgID(context.Context) string { return string(o) }
+
+// laterOrg is a core whose default organization is set later; it counts how often it is asked.
+type laterOrg struct {
+	org   atomic.Value
+	asked atomic.Int32
+}
+
+func (o *laterOrg) DefaultOrgID(context.Context) string {
+	o.asked.Add(1)
+	org, _ := o.org.Load().(string)
+	return org
+}
 
 // newService is a service writing its keys file in a temporary folder, in a core whose default organization is org.
 func newService(t *testing.T, bundled gwconfig.DefaultGateway, org string) (*Service, string) {
@@ -217,4 +232,72 @@ func TestTheRegisteredGatewaysKeyIsSkippedWhenItsFolderIsMissing(t *testing.T) {
 	keys, err := svc.List(ctx, org, gw.UUID.String())
 	require.NoError(t, err)
 	assert.Empty(t, keys, "no key is made that could not be written")
+}
+
+func TestStartTriesTheRegisteredGatewaysKeyAgainUntilItIsMade(t *testing.T) {
+	org := dbtest.Org(t, db.GetDB())
+	gw := gwtest.Gateway(t, db.GetDB(), org, "both")
+	keyFile := filepath.Join(t.TempDir(), "span-key")
+	core := &laterOrg{}
+	svc := NewService(db.GetDB(), gwconfig.Settings{
+		SpanKeysFile:   filepath.Join(t.TempDir(), "jwks.json"),
+		DefaultGateway: gwconfig.DefaultGateway{Name: gw.Name, SpanKeyFile: keyFile},
+	}, core, slog.Default())
+	svc.every = 20 * time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(func() {
+		cancel()
+		_ = svc.Stop()
+	})
+
+	require.NoError(t, svc.Start(ctx))
+	_, err := os.Stat(keyFile)
+	require.ErrorIs(t, err, fs.ErrNotExist, "the first try finds no registered gateway")
+
+	core.org.Store(org)
+	require.Eventually(t, func() bool {
+		_, ok := svc.fileKeyID(keyFile)
+		return ok
+	}, 5*time.Second, 10*time.Millisecond, "a later tick makes the key")
+	asked := core.asked.Load()
+	assert.Greater(t, asked, int32(1))
+	kid, _ := svc.fileKeyID(keyFile)
+
+	require.NoError(t, svc.Cancel(ctx, org, gw.UUID.String(), kid))
+	time.Sleep(10 * svc.every)
+	assert.Equal(t, asked, core.asked.Load(), "no more tries once the key is made")
+	again, _ := svc.fileKeyID(keyFile)
+	assert.Equal(t, kid, again, "a cancelled key is replaced only on the next start")
+}
+
+func TestTheRegisteredGatewaysKeyIsNotMadeWhenItsFolderCannotBeChecked(t *testing.T) {
+	ctx := context.Background()
+	org := dbtest.Org(t, db.GetDB())
+	gw := gwtest.Gateway(t, db.GetDB(), org, "both")
+	notAFolder := filepath.Join(t.TempDir(), "file")
+	require.NoError(t, os.WriteFile(notAFolder, nil, 0o600))
+	keyFile := filepath.Join(notAFolder, "folder", "span-key")
+	svc, _ := newService(t, gwconfig.DefaultGateway{Name: gw.Name, SpanKeyFile: keyFile}, org)
+
+	err := svc.EnsureBundled(ctx)
+	require.Error(t, err, "only a missing folder is skipped")
+	assert.NotErrorIs(t, err, fs.ErrNotExist)
+	keys, err := svc.List(ctx, org, gw.UUID.String())
+	require.NoError(t, err)
+	assert.Empty(t, keys)
+}
+
+func TestAKeyTheRegisteredGatewayCouldNotBeGivenIsNotKept(t *testing.T) {
+	ctx := context.Background()
+	org := dbtest.Org(t, db.GetDB())
+	gw := gwtest.Gateway(t, db.GetDB(), org, "both")
+	keyFile := filepath.Join(t.TempDir(), "span-key")
+	// A folder that is not empty in the key file's place, so the key cannot be written.
+	require.NoError(t, os.MkdirAll(filepath.Join(keyFile, "taken"), 0o700))
+	svc, _ := newService(t, gwconfig.DefaultGateway{Name: gw.Name, SpanKeyFile: keyFile}, org)
+
+	require.Error(t, svc.EnsureBundled(ctx))
+	keys, err := svc.List(ctx, org, gw.UUID.String())
+	require.NoError(t, err)
+	assert.Empty(t, keys)
 }
