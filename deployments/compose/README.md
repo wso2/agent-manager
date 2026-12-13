@@ -46,7 +46,7 @@ Each file configures one thing:
 | [`observability.yaml`](observability.yaml) | The observability data plane: its trace store, and who may read traces | `observability-init` |
 | [`gateway/`](gateway), [`thunder/`](thunder) | The bundled gateway's and ThunderID's own configuration templates | `gateway-config`, `thunder-setup` |
 
-Every key `amp.yaml` takes is in the [configuration reference](../../docs/platform/configuration.md); a value can be a `${env:...}` or `${file:...}` reference. Every value in `.env` has a default. `amp-api` gets only `AMP_CONFIG`, `AMP_DATA_DIR`, `AMP_MODULES` and the `STACK_*` values `amp.yaml` reads with `${env:STACK_...}`, so most ports and hosts changed in `.env` reach it. The API port also appears in `amp.yaml` (`server.public_url`) and `observability.yaml` (`query.allowed-origins`), so change it there too.
+Every key `amp.yaml` takes is in the [configuration reference](../../docs/platform/configuration.md); a value can be a `${env:...}` or `${file:...}` reference. Every value in `.env` has a default. `amp-api` gets only `AMP_CONFIG`, `AMP_DATA_DIR`, `AMP_MODULES` and the `STACK_*` values `amp.yaml` reads with `${env:STACK_...}`, so most ports and hosts changed in `.env` reach it. The API port also appears in `amp.yaml` (`server.public_url`), so change it there too.
 
 ### Modules and bundled workloads
 
@@ -75,7 +75,7 @@ Sign in to the console (http://localhost:9000, served by `amp-api`) as `admin` w
 
 `amp secret list` names the generated secrets; they live in the `amp-secrets` volume and are kept across restarts. To choose a secret instead, set it in `amp.yaml` (for example `amp: {admin_password: ...}`, or a `${file:...}` reference); a set value always wins.
 
-The console's settings are `console:` keys in `amp.yaml` (`CONSOLE_<NAME>` fills the `$NAME` of the same name in the console's `config.js`); which of its pages run comes from the modules that are on (`GET /api/v1/config`), and a page of a module that is off shows locked. Behind a reverse proxy, set `server.public_url` to the public origin, and set `THUNDER_CORS_ORIGINS` in `.env` to the console's origin so ThunderID accepts its sign-in calls (it defaults to `http://localhost:AMP_API_PORT` and the development console, `http://localhost:CONSOLE_PORT`). ThunderID's public URL is `THUNDER_PUBLIC_URL` in `.env` (default `http://THUNDER_HOST:THUNDER_PORT`); ThunderID, `gateway-config` and `amp-api` (`thunder.base_url` in `amp.yaml`, as `STACK_THUNDER_PUBLIC_URL`) all take it from there.
+The console's settings are `console:` keys in `amp.yaml` (`CONSOLE_<NAME>` fills the `$NAME` of the same name in the console's `config.js`); which of its pages run comes from the modules that are on (`GET /api/v1/config`), and a page of a module that is off shows locked. Behind a reverse proxy, set `server.public_url` to the public origin, and set `THUNDER_CORS_ORIGINS` in `.env` to the console's origin so ThunderID accepts its sign-in calls, and observability-query its trace reads (it defaults to `http://localhost:AMP_API_PORT` and the development console, `http://localhost:CONSOLE_PORT`). ThunderID's public URL is `THUNDER_PUBLIC_URL` in `.env` (default `http://THUNDER_HOST:THUNDER_PORT`); ThunderID, `gateway-config` and `amp-api` (`thunder.base_url` in `amp.yaml`, as `STACK_THUNDER_PUBLIC_URL`) all take it from there.
 
 An environment variable of a setting's name still wins over `amp.yaml`, so a setting given on `amp-api`'s `environment:` in an overlay overrides the file.
 

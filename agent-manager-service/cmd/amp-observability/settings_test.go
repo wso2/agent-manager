@@ -83,7 +83,8 @@ var shippedSettings = filepath.Join("..", "..", "..", "deployments", "compose", 
 
 // TestShippedSettingsFileLoads: the shipped observability.yaml loads with the
 // binary's loader, so it holds only known keys and no password, and its
-// commented-out keys are known too.
+// commented-out keys are known too. It sets no one-machine value, which
+// hybrid mode would inherit.
 func TestShippedSettingsFileLoads(t *testing.T) {
 	clearSettings(t)
 	config, err := loadSettings(shippedSettings, settings())
@@ -92,8 +93,8 @@ func TestShippedSettingsFileLoads(t *testing.T) {
 	}
 	for key, want := range map[string]string{
 		"clickhouse.url":                  "http://clickhouse:8123",
-		"query.allowed-origins":           "http://localhost:9000,http://localhost:3000",
-		"query.core-insecure-skip-verify": "true",
+		"query.allowed-origins":           "",
+		"query.core-insecure-skip-verify": "",
 	} {
 		if got := config(key); got != want {
 			t.Errorf("%s = %q, want %q", key, got, want)
@@ -116,8 +117,8 @@ func TestShippedSettingsFileLoads(t *testing.T) {
 
 // TestInitWithTheShippedSettingsFile: init with the shipped file gives
 // observability-query the file's values. Beside amp-api the Compose file's
-// variables name amp-api and win over the file; in hybrid mode, with the file
-// edited as it says, query.core-host stands for the addresses.
+// variables set the one-machine values; in hybrid mode, with query.core-host
+// uncommented, it stands for the addresses and the certificate is checked.
 func TestInitWithTheShippedSettingsFile(t *testing.T) {
 	b, err := os.ReadFile(shippedSettings)
 	if err != nil {
@@ -125,7 +126,6 @@ func TestInitWithTheShippedSettingsFile(t *testing.T) {
 	}
 	hybrid := filepath.Join(t.TempDir(), "observability.yaml")
 	edited := regexp.MustCompile(`(?m)^#(query\.core-host:)`).ReplaceAll(b, []byte("$1"))
-	edited = regexp.MustCompile(`(?m)^query\.(allowed-origins|core-insecure-skip-verify):.*\n`).ReplaceAll(edited, nil)
 	if err := os.WriteFile(hybrid, edited, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -134,16 +134,17 @@ func TestInitWithTheShippedSettingsFile(t *testing.T) {
 		env, want  map[string]string
 	}{
 		{"beside amp-api", shippedSettings, map[string]string{
-			"MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL":   "https://amp-api:9243/api/internal/v1/workloads/heartbeat",
-			"MODULE_OBSERVABILITY_QUERY_KEYS_URL":        "http://amp-api:8080/auth/external/jwks.json",
-			"MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE": "/amp/credential/observability-query",
-			"MODULE_OBSERVABILITY_QUERY_ALLOWED_ORIGINS": "https://console.example.com",
+			"MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL":             "https://amp-api:9243/api/internal/v1/workloads/heartbeat",
+			"MODULE_OBSERVABILITY_QUERY_KEYS_URL":                  "http://amp-api:8080/auth/external/jwks.json",
+			"MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE":           "/amp/credential/observability-query",
+			"MODULE_OBSERVABILITY_QUERY_ALLOWED_ORIGINS":           "http://localhost:9000,http://localhost:3000",
+			"MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY": "true",
 		}, map[string]string{
 			"query.core-host":                 "",
 			"query.heartbeat-url":             "https://amp-api:9243/api/internal/v1/workloads/heartbeat",
 			"query.keys-url":                  "http://amp-api:8080/auth/external/jwks.json",
 			"query.credential-file":           "/amp/credential/observability-query",
-			"query.allowed-origins":           "https://console.example.com",
+			"query.allowed-origins":           "http://localhost:9000,http://localhost:3000",
 			"query.core-insecure-skip-verify": "true",
 		}},
 		{"hybrid mode", hybrid, map[string]string{

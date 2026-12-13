@@ -13,22 +13,13 @@ clickhouse.url: http://clickhouse:8123
 #clickhouse.database: otel
 #clickhouse.ttl-days: 30
 
-# The consoles that may read traces from a browser: the one amp-api serves
-# (server.public_url in amp.yaml, so change both with AMP_API_PORT) and the
-# dev console. A one-machine value: delete this line in hybrid mode.
-query.allowed-origins: http://localhost:9000,http://localhost:3000
-
-# amp-api's internal certificate is self-signed for localhost in this stack.
-# Set false once it has a real certificate. A one-machine value: delete this
-# line in hybrid mode.
-query.core-insecure-skip-verify: true
-
 # Hybrid mode: Agent Manager's host name. The data plane reaches amp-api's
 # internal port (9243) and Agent Manager's public keys there, and the console
 # at https://<host> may read traces. query.heartbeat-url, query.keys-url and
 # query.allowed-origins override what it stands for, for when the internal
-# port has another host name or port. docker-compose.yml sets the two
-# addresses beside amp-api.
+# port has another host name or port. On one machine, docker-compose.yml sets
+# the three beside amp-api, and skips the check of amp-api's self-signed
+# certificate.
 #query.core-host: amp.example.com
 
 # Users who sign in through an identity provider rather than file sign-in:
