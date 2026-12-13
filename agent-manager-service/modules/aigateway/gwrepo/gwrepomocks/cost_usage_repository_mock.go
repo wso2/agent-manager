@@ -20,6 +20,9 @@ import (
 //			DeleteBeforeFunc: func(ctx context.Context, ouID string, before time.Time) (int64, error) {
 //				panic("mock out the DeleteBefore method")
 //			},
+//			DeleteBeforeAllOrgsFunc: func(ctx context.Context, before time.Time) (int64, error) {
+//				panic("mock out the DeleteBeforeAllOrgs method")
+//			},
 //			RecordFunc: func(ctx context.Context, ouID string, rows []gwmodels.CostUsage) error {
 //				panic("mock out the Record method")
 //			},
@@ -36,6 +39,9 @@ type CostUsageRepositoryMock struct {
 	// DeleteBeforeFunc mocks the DeleteBefore method.
 	DeleteBeforeFunc func(ctx context.Context, ouID string, before time.Time) (int64, error)
 
+	// DeleteBeforeAllOrgsFunc mocks the DeleteBeforeAllOrgs method.
+	DeleteBeforeAllOrgsFunc func(ctx context.Context, before time.Time) (int64, error)
+
 	// RecordFunc mocks the Record method.
 	RecordFunc func(ctx context.Context, ouID string, rows []gwmodels.CostUsage) error
 
@@ -50,6 +56,13 @@ type CostUsageRepositoryMock struct {
 			Ctx context.Context
 			// OuID is the ouID argument value.
 			OuID string
+			// Before is the before argument value.
+			Before time.Time
+		}
+		// DeleteBeforeAllOrgs holds details about calls to the DeleteBeforeAllOrgs method.
+		DeleteBeforeAllOrgs []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
 			// Before is the before argument value.
 			Before time.Time
 		}
@@ -72,9 +85,10 @@ type CostUsageRepositoryMock struct {
 			From time.Time
 		}
 	}
-	lockDeleteBefore sync.RWMutex
-	lockRecord       sync.RWMutex
-	lockSince        sync.RWMutex
+	lockDeleteBefore        sync.RWMutex
+	lockDeleteBeforeAllOrgs sync.RWMutex
+	lockRecord              sync.RWMutex
+	lockSince               sync.RWMutex
 }
 
 // DeleteBefore calls DeleteBeforeFunc.
@@ -114,6 +128,42 @@ func (mock *CostUsageRepositoryMock) DeleteBeforeCalls() []struct {
 	mock.lockDeleteBefore.RLock()
 	calls = mock.calls.DeleteBefore
 	mock.lockDeleteBefore.RUnlock()
+	return calls
+}
+
+// DeleteBeforeAllOrgs calls DeleteBeforeAllOrgsFunc.
+func (mock *CostUsageRepositoryMock) DeleteBeforeAllOrgs(ctx context.Context, before time.Time) (int64, error) {
+	if mock.DeleteBeforeAllOrgsFunc == nil {
+		panic("CostUsageRepositoryMock.DeleteBeforeAllOrgsFunc: method is nil but CostUsageRepository.DeleteBeforeAllOrgs was just called")
+	}
+	callInfo := struct {
+		Ctx    context.Context
+		Before time.Time
+	}{
+		Ctx:    ctx,
+		Before: before,
+	}
+	mock.lockDeleteBeforeAllOrgs.Lock()
+	mock.calls.DeleteBeforeAllOrgs = append(mock.calls.DeleteBeforeAllOrgs, callInfo)
+	mock.lockDeleteBeforeAllOrgs.Unlock()
+	return mock.DeleteBeforeAllOrgsFunc(ctx, before)
+}
+
+// DeleteBeforeAllOrgsCalls gets all the calls that were made to DeleteBeforeAllOrgs.
+// Check the length with:
+//
+//	len(mockedCostUsageRepository.DeleteBeforeAllOrgsCalls())
+func (mock *CostUsageRepositoryMock) DeleteBeforeAllOrgsCalls() []struct {
+	Ctx    context.Context
+	Before time.Time
+} {
+	var calls []struct {
+		Ctx    context.Context
+		Before time.Time
+	}
+	mock.lockDeleteBeforeAllOrgs.RLock()
+	calls = mock.calls.DeleteBeforeAllOrgs
+	mock.lockDeleteBeforeAllOrgs.RUnlock()
 	return calls
 }
 

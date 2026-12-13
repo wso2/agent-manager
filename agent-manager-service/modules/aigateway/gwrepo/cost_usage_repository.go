@@ -47,6 +47,9 @@ type CostUsageRepository interface {
 	// DeleteBefore deletes the organization's rows of months before before, and returns
 	// how many went.
 	DeleteBefore(ctx context.Context, ouID string, before time.Time) (int64, error)
+	// DeleteBeforeAllOrgs deletes every organization's rows of months before before, and
+	// returns how many went.
+	DeleteBeforeAllOrgs(ctx context.Context, before time.Time) (int64, error)
 }
 
 type costUsageRepository struct {
@@ -278,6 +281,14 @@ func (r *costUsageRepository) DeleteBefore(ctx context.Context, ouID string, bef
 		return 0, errNoOrganization
 	}
 	res := r.db.WithContext(ctx).Where("org_id = ? AND month < ?", ouID, before.UTC()).Delete(&gwmodels.CostUsage{})
+	if res.Error != nil {
+		return 0, fmt.Errorf("failed to delete old cost usage: %w", res.Error)
+	}
+	return res.RowsAffected, nil
+}
+
+func (r *costUsageRepository) DeleteBeforeAllOrgs(ctx context.Context, before time.Time) (int64, error) {
+	res := r.db.WithContext(ctx).Where("month < ?", before.UTC()).Delete(&gwmodels.CostUsage{})
 	if res.Error != nil {
 		return 0, fmt.Errorf("failed to delete old cost usage: %w", res.Error)
 	}

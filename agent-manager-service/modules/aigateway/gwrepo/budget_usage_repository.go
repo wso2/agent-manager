@@ -46,12 +46,13 @@ type BudgetUsageRepository interface {
 	// lag). The budgets written are locked until the transaction ends, so writes of one
 	// budget follow each other. warn gets each usage that changed, with the spend it held
 	// before (0 for none) and the row with the spend after, both summed over the usage's
-	// sources, and returns the warnings that change crosses; Record calls publish for each
-	// in the same transaction, so a warning's event commits with the spend that crossed
-	// it, and a failed publish leaves the spend unwritten, to be reported again. A usage's
-	// spend rises from one value to a higher one in one write, so a threshold is crossed
-	// by exactly one write. A usage for a period that starts more than usageClockTolerance
-	// after the current time is not stored; the other usages of the call are.
+	// sources, and returns the warnings that change crosses; once the transaction has
+	// committed, Record calls publish for each. A warning that cannot be published does not
+	// undo the spend: the error is a *WarningsNotSentError listing them, for the caller to
+	// send again. A usage's spend rises from one value to a higher one in one write, so a
+	// threshold is crossed by exactly one write. A usage for a period that starts more than
+	// usageClockTolerance after the current time is not stored; the other usages of the call
+	// are.
 	Record(ctx context.Context, rows []gwmodels.BudgetUsage, warn WarnFunc, publish WarningPublisher) error
 	// ForBudget returns the usages of the organization's budget: each in its latest period,
 	// with its spend and unpriced count summed over its sources.
@@ -69,8 +70,22 @@ type BudgetUsageRepository interface {
 // usage's spend after the write in Spent and UnpricedRequests, summed over its sources.
 type WarnFunc func(before string, after gwmodels.BudgetUsage) []notifyv1.Notification
 
-// WarningPublisher sends a warning inside tx.
+// WarningPublisher sends a warning. Record calls it after the spend is committed, with a nil
+// tx, so the notifier uses its own database.
 type WarningPublisher func(ctx context.Context, tx *gorm.DB, n notifyv1.Notification) error
+
+// WarningsNotSentError says Record wrote the spend but could not publish some of its warnings.
+// An event's ID makes a repeat reach a channel once, so the caller can publish them again.
+type WarningsNotSentError struct {
+	Warnings []notifyv1.Notification
+	Err      error
+}
+
+func (e *WarningsNotSentError) Error() string {
+	return fmt.Sprintf("failed to publish %d budget warnings: %v", len(e.Warnings), e.Err)
+}
+
+func (e *WarningsNotSentError) Unwrap() error { return e.Err }
 
 // errNoOrganization refuses a caller that has no tenant: missing identity is an error.
 var errNoOrganization = errors.New("organization is required")
@@ -157,7 +172,8 @@ func (r *budgetUsageRepository) Record(ctx context.Context, rows []gwmodels.Budg
 		}
 		return a.Source < b.Source
 	})
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	var raised []notifyv1.Notification
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		held, err := lockBudgets(tx, batch)
 		if err != nil {
 			return err
@@ -170,14 +186,26 @@ func (r *budgetUsageRepository) Record(ctx context.Context, rows []gwmodels.Budg
 			return nil
 		}
 		for _, c := range changed {
-			for _, n := range warn(c.before, c.after) {
-				if err := publish(ctx, tx, n); err != nil {
-					return fmt.Errorf("failed to publish a budget warning: %w", err)
-				}
-			}
+			raised = append(raised, warn(c.before, c.after)...)
 		}
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	// The spend is written; a warning that cannot be published is handed back, not undone.
+	var unsent []notifyv1.Notification
+	var failure error
+	for _, n := range raised {
+		if err := publish(ctx, nil, n); err != nil {
+			unsent = append(unsent, n)
+			failure = err
+		}
+	}
+	if len(unsent) > 0 {
+		return &WarningsNotSentError{Warnings: unsent, Err: failure}
+	}
+	return nil
 }
 
 // usageChange is a usage a write changed: the row written with the usage's spend after it, and
