@@ -51,6 +51,7 @@ func (s *scan) run(ctx context.Context) {
 }
 
 func (s *scan) result() *sa.Result {
+	s.fs.RecordLimit(s.calls)
 	findings := s.fs.All()
 	for _, f := range findings {
 		f.Attributes = sa.SanitizeAttributes(f.Attributes)

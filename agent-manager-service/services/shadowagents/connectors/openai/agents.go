@@ -34,23 +34,21 @@ func (s *scan) listAgents(ctx context.Context) {
 		return
 	}
 	for _, pid := range ids {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || s.fs.Full() {
 			break
 		}
-		var got []agent
+		got := 0
 		truncated, err := listAll(ctx, s.projectAPI(pid), s.base+"/agents", url.Values{"order": []string{"desc"}}, betaAgentsHeader(),
 			listPageSize, maxListPages, func(a agent) bool {
-				got = append(got, a)
-				return true
+				got++
+				s.addAgent(pid, a)
+				return !s.fs.Full()
 			})
 		// A 400/404 here usually means the beta contract changed; it is
 		// recorded and the scan goes on.
-		s.calls.Record(callAgents, len(got), err)
+		s.calls.Record(callAgents, got, err)
 		if truncated {
 			s.pageLimit(callAgents, maxListPages)
-		}
-		for _, a := range got {
-			s.addAgent(pid, a)
 		}
 	}
 }

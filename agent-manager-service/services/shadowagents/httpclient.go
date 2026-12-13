@@ -55,13 +55,14 @@ const (
 
 // NewHTTPClient returns the HTTP client every connector and SDK uses. It
 // follows a redirect only to the same scheme and host, so a stored
-// credential is never sent somewhere the user did not configure.
+// credential is never sent somewhere the user did not configure, and it
+// fails a read past MaxJSONBody of any response body (see limitedBodies).
 func NewHTTPClient(rt http.RoundTripper) *http.Client {
 	if rt == nil {
 		rt = http.DefaultTransport
 	}
 	return &http.Client{
-		Transport:     rt,
+		Transport:     limitedBodies{next: rt},
 		Timeout:       DefaultRequestTimeout,
 		CheckRedirect: sameOriginRedirect,
 	}
@@ -90,7 +91,7 @@ func NewPublicHTTPClient() *http.Client {
 			return conn, withoutHostDetail(err)
 		}
 	}
-	client.Transport = httpsOnly{next: client.Transport}
+	client.Transport = limitedBodies{next: httpsOnly{next: client.Transport}}
 	publicRedirect := client.CheckRedirect
 	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		if err := sameOriginRedirect(req, via); err != nil {
@@ -113,6 +114,67 @@ func (t httpsOnly) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	return t.next.RoundTrip(req)
 }
+
+// ErrResponseTooLarge fails a read past MaxJSONBody of a response body.
+var ErrResponseTooLarge error = responseTooLargeError{}
+
+type responseTooLargeError struct{}
+
+func (responseTooLargeError) Error() string { return "response larger than the allowed size" }
+
+// NonRetriable stops the Azure SDK's retry policy from downloading the same
+// oversized body again: the platform would send it again each time.
+func (responseTooLargeError) NonRetriable() {}
+
+// limitedBodies bounds every response body to MaxJSONBody. API reads its
+// responses with that bound already, but the AWS and Azure SDKs read whole
+// bodies on their own (results, errors, sign-in): without this a platform,
+// or an endpoint an org admin sets, could make them read any amount into
+// memory. A read past the bound fails with ErrResponseTooLarge rather than
+// ending the body early, so a cut body is never parsed as a whole one.
+type limitedBodies struct{ next http.RoundTripper }
+
+func (t limitedBodies) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := t.next.RoundTrip(req)
+	if resp != nil && resp.Body != nil {
+		resp.Body = &limitedBody{rc: resp.Body, left: MaxJSONBody}
+	}
+	return resp, err
+}
+
+// limitedBody is a response body that fails a read past left more bytes,
+// as http.MaxBytesReader does for a request body.
+type limitedBody struct {
+	rc   io.ReadCloser
+	left int64
+	err  error
+}
+
+func (b *limitedBody) Read(p []byte) (int, error) {
+	if b.err != nil {
+		return 0, b.err
+	}
+	if len(p) == 0 {
+		return 0, nil
+	}
+	// One byte more than is left tells a body that ends at the bound from
+	// one that goes on.
+	if int64(len(p))-1 > b.left {
+		p = p[:b.left+1]
+	}
+	n, err := b.rc.Read(p)
+	if int64(n) <= b.left {
+		b.left -= int64(n)
+		b.err = err
+		return n, err
+	}
+	n = int(b.left)
+	b.left = 0
+	b.err = ErrResponseTooLarge
+	return n, b.err
+}
+
+func (b *limitedBody) Close() error { return b.rc.Close() }
 
 // NotPublicCallError returns the call error for an endpoint the public-only
 // client refused (a host that is not public, or plain http://), or nil when
@@ -255,11 +317,11 @@ func (a *API) DoJSON(ctx context.Context, r Request, out any) error {
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, MaxJSONBody+1))
+	if len(body) > MaxJSONBody || errors.Is(err, ErrResponseTooLarge) {
+		return &CallError{Outcome: models.ShadowCallFailed, Message: ErrResponseTooLarge.Error()}
+	}
 	if err != nil {
 		return &CallError{Outcome: models.ShadowCallFailed, Message: ScrubText("reading the response: " + err.Error())}
-	}
-	if len(body) > MaxJSONBody {
-		return &CallError{Outcome: models.ShadowCallFailed, Message: "response larger than the allowed size"}
 	}
 	if out == nil {
 		return nil

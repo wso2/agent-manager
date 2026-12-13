@@ -341,6 +341,10 @@ func loadEnvs() {
 		validateShadowRunnerConfig(config, r)
 	}
 	config.ShadowAgentsAllowPrivateEndpoints = r.readOptionalBool("SHADOW_AGENTS_ALLOW_PRIVATE_ENDPOINTS", false)
+	config.ShadowAgentsMaxConcurrentUploads = int(r.readOptionalInt64("SHADOW_AGENTS_MAX_CONCURRENT_UPLOADS", 2))
+	if config.ShadowAgentsEnabled {
+		validateShadowAgentsMaxConcurrentUploads(config, r)
+	}
 
 	config.TLSConfig = TLSConfig{
 		EnableTLS: r.readOptionalBool("TLS_ENABLED", false),
@@ -753,6 +757,15 @@ func validateShadowRunnerConfig(cfg *Config, r *configReader) {
 		if conflicts := cfg.ShadowRunnerClientConflicts(); len(conflicts) > 0 {
 			slog.Warn("Source code scan commands stay off", "reason", strings.Join(conflicts, "; "))
 		}
+	}
+}
+
+// validateShadowAgentsMaxConcurrentUploads refuses a
+// SHADOW_AGENTS_MAX_CONCURRENT_UPLOADS below 1, which would answer every
+// publish and upload with 503.
+func validateShadowAgentsMaxConcurrentUploads(cfg *Config, r *configReader) {
+	if n := cfg.ShadowAgentsMaxConcurrentUploads; n < 1 {
+		r.errors = append(r.errors, fmt.Errorf("SHADOW_AGENTS_MAX_CONCURRENT_UPLOADS must be at least 1, got %d", n))
 	}
 }
 

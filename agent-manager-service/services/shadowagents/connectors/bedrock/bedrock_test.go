@@ -381,6 +381,68 @@ func TestScanOnlyRegistry(t *testing.T) {
 	}, findingIDs(res))
 }
 
+// TestScanStopsAtTheAgentLimit: each listing stops at the first agent past
+// the limit, keeps what was read, makes no further call about the agents
+// left out, and records the connection as partial.
+func TestScanStopsAtTheAgentLimit(t *testing.T) {
+	all := []string{sa.OptBedrockAgentCore, sa.OptBedrockClassicAgents, sa.OptBedrockRegistry}
+	only := func(opt string) []string {
+		var off []string
+		for _, o := range all {
+			if o != opt {
+				off = append(off, o)
+			}
+		}
+		return off
+	}
+	cases := map[string]struct {
+		opt   string
+		want  string
+		check func(t *testing.T, f *fakeAWS)
+	}{
+		// support_agent on page 1 fills the limit; page 2 is the last read.
+		"AgentCore runtimes": {sa.OptBedrockAgentCore, "runtime " + rtSupport, func(t *testing.T, f *fakeAWS) {
+			assert.Len(t, f.requests("ListAgentRuntimes"), 2)
+			require.Len(t, f.requests("GetAgentRuntime"), 1, "only the runtime kept is read")
+			assert.Contains(t, f.requests("GetAgentRuntime")[0].path, "support_agent")
+		}},
+		// billing-helper on page 1 fills the limit; hr-bot is left out.
+		"classic agents": {
+			sa.OptBedrockClassicAgents, "platform_agent " + classicAgentExternalID("us-east-1", "AB12CD34EF"),
+			func(t *testing.T, f *fakeAWS) {
+				assert.Len(t, f.requests("ListAgents"), 2)
+				require.Len(t, f.requests("GetAgent"), 1, "only the agent kept is read")
+				assert.Equal(t, "/agents/AB12CD34EF/", f.requests("GetAgent")[0].path)
+			},
+		},
+		// The first registry's first AGENT record fills the limit; the
+		// second registry is not listed.
+		"registry records": {
+			sa.OptBedrockRegistry,
+			"platform_agent arn:aws:agent-registry:us-east-1:123456789012:registry/AbCdEf123456/record/Rec000000001",
+			func(t *testing.T, f *fakeAWS) {
+				for _, r := range f.requests("ListRegistryRecords") {
+					assert.Equal(t, "/registries/AbCdEf123456/records-list", r.path)
+				}
+			},
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			defer sa.SetMaxFindingsForTest(1)()
+			h := newHarness(t)
+			conn := h.conn()
+			conn.Config.DisabledServices = only(tc.opt)
+			res := h.scan(t, conn)
+			assert.Equal(t, []string{tc.want}, findingIDs(res), "what was read is kept, up to the limit")
+			r := call(res, sa.CallAgentLimit)
+			assert.Equal(t, models.ShadowCallFailed, r.Outcome, "a listing cut at the limit is incomplete")
+			assert.Contains(t, r.Message, "stopped after 1 agents; the rest were not listed")
+			tc.check(t, h.fake)
+		})
+	}
+}
+
 // ---- errors ---------------------------------------------------------------------
 
 func TestScanAuthFailureStopsEarly(t *testing.T) {

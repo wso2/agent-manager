@@ -175,6 +175,7 @@ func (s *scanner) result() *sa.Result {
 			s.calls.Skip(call, s.deferredSkips[call])
 		}
 	}
+	s.findings.RecordLimit(s.calls)
 	all := s.findings.All()
 	c := map[string]int{}
 	for _, f := range all {
@@ -215,6 +216,8 @@ func (s *scanner) proceed(ctx context.Context, call string) bool {
 		return false
 	case ctx.Err() != nil:
 		s.calls.Skip(call, "not called: the scan was cancelled")
+		return false
+	case s.findings.Full():
 		return false
 	}
 	return true

@@ -18,6 +18,7 @@ package services
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -46,6 +47,15 @@ func TestShadowScannerTruncatedListingIsNotComplete(t *testing.T) {
 		// Bedrock: the listing call itself fails with what it read.
 		"truncated call": func(c *sa.Calls) {
 			c.Record("ListAgents", 100, truncated)
+		},
+		// Every connector: the listing stopped at sa.MaxFindings agents.
+		"agent limit": func(c *sa.Calls) {
+			c.Record("GET /v1/agents", 100, nil)
+			fs := sa.NewFindings()
+			for i := range sa.MaxFindings + 1 {
+				fs.Get(models.ShadowKindPlatformAgent, fmt.Sprint(i))
+			}
+			fs.RecordLimit(c)
 		},
 	}
 	for name, record := range cases {

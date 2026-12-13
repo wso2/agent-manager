@@ -42,13 +42,13 @@ func classicAgentExternalID(region, agentID string) string {
 func (s *scan) scanClassicAgents(ctx context.Context, rc *regionClients) {
 	p := ba.NewListAgentsPaginator(rc.agents, &ba.ListAgentsInput{MaxResults: aws.Int32(pageSize), NextToken: nil})
 	var ids []string
-	n, err := paginate(ctx, maxPages, p.HasMorePages, func(ctx context.Context) (int, error) {
+	n, err := paginate(ctx, maxPages, listingMore(s.fs, p.HasMorePages), func(ctx context.Context) (int, error) {
 		out, err := p.NextPage(ctx)
 		if err != nil {
 			return 0, err
 		}
 		for _, a := range out.AgentSummaries {
-			if f := s.classicAgentFromSummary(rc.region, a); f != nil {
+			if f := s.classicAgentFromSummary(rc.region, a); f != nil && s.fs.Kept(f) {
 				ids = append(ids, str(a.AgentId))
 			}
 		}

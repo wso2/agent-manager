@@ -32834,6 +32834,7 @@ type CreateShadowConnectionResp struct {
 	JSON201      *ShadowConnectionResponse
 	JSON400      *ErrorResponse
 	JSON409      *ErrorResponse
+	JSON413      *ErrorResponse
 	JSON500      *ErrorResponse
 }
 
@@ -32907,6 +32908,7 @@ type UpdateShadowConnectionResp struct {
 	JSON400      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON409      *ErrorResponse
+	JSON413      *ErrorResponse
 	JSON500      *ErrorResponse
 }
 
@@ -32959,6 +32961,7 @@ type CreateShadowRunnerScanResp struct {
 	JSON201      *ShadowRunnerScanResponse
 	JSON400      *ErrorResponse
 	JSON404      *ErrorResponse
+	JSON413      *ErrorResponse
 	JSON500      *ErrorResponse
 	JSON503      *ErrorResponse
 }
@@ -33103,6 +33106,7 @@ type SetShadowFindingHiddenResp struct {
 	JSON200      *ShadowFindingDetail
 	JSON400      *ErrorResponse
 	JSON404      *ErrorResponse
+	JSON413      *ErrorResponse
 	JSON500      *ErrorResponse
 }
 
@@ -33129,6 +33133,7 @@ type OnboardShadowFindingResp struct {
 	JSON400      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON409      *ErrorResponse
+	JSON413      *ErrorResponse
 	JSON500      *ErrorResponse
 }
 
@@ -33248,6 +33253,7 @@ type CreateShadowScanResp struct {
 	JSON202      *ShadowScanResponse
 	JSON400      *ErrorResponse
 	JSON409      *ErrorResponse
+	JSON413      *ErrorResponse
 	JSON500      *ErrorResponse
 }
 
@@ -50473,6 +50479,13 @@ func ParseCreateShadowConnectionResp(rsp *http.Response) (*CreateShadowConnectio
 		}
 		response.JSON409 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -50600,6 +50613,13 @@ func ParseUpdateShadowConnectionResp(rsp *http.Response) (*UpdateShadowConnectio
 		}
 		response.JSON409 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -50707,6 +50727,13 @@ func ParseCreateShadowRunnerScanResp(rsp *http.Response) (*CreateShadowRunnerSca
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ErrorResponse
@@ -50948,6 +50975,13 @@ func ParseSetShadowFindingHiddenResp(rsp *http.Response) (*SetShadowFindingHidde
 		}
 		response.JSON404 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -51001,6 +51035,13 @@ func ParseOnboardShadowFindingResp(rsp *http.Response) (*OnboardShadowFindingRes
 			return nil, err
 		}
 		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ErrorResponse
@@ -51197,6 +51238,13 @@ func ParseCreateShadowScanResp(rsp *http.Response) (*CreateShadowScanResp, error
 			return nil, err
 		}
 		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ErrorResponse

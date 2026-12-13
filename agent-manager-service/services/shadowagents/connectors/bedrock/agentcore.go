@@ -34,7 +34,7 @@ import (
 func (s *scan) scanRuntimes(ctx context.Context, rc *regionClients) error {
 	p := ac.NewListAgentRuntimesPaginator(rc.agentCore, &ac.ListAgentRuntimesInput{MaxResults: aws.Int32(pageSize), NextToken: nil})
 	var ids []string
-	n, err := paginate(ctx, maxPages, p.HasMorePages, func(ctx context.Context) (int, error) {
+	n, err := paginate(ctx, maxPages, listingMore(s.fs, p.HasMorePages), func(ctx context.Context) (int, error) {
 		out, err := p.NextPage(ctx)
 		if err != nil {
 			return 0, err
@@ -47,7 +47,7 @@ func (s *scan) scanRuntimes(ctx context.Context, rc *regionClients) error {
 				continue
 			}
 			f := s.runtimeFromSummary(rc.region, rt)
-			if f == nil {
+			if f == nil || !s.fs.Kept(f) {
 				continue
 			}
 			ids = append(ids, id)

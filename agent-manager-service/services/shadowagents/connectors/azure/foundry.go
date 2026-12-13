@@ -268,7 +268,7 @@ func (c *Foundry) Scan(ctx context.Context, conn sa.Connection) *sa.Result {
 	firstARMCall := !conn.Config.AllSubscriptions
 	projects := 0
 	for _, sub := range subs {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || fs.findings.Full() {
 			break
 		}
 		accs, err := s.arm.accounts(ctx, sub, []string{kindAIServices}, calls, c.logger)
@@ -278,13 +278,14 @@ func (c *Foundry) Scan(ctx context.Context, conn sa.Connection) *sa.Result {
 		}
 		firstARMCall = false
 		for _, acc := range accs {
-			if ctx.Err() != nil {
+			if ctx.Err() != nil || fs.findings.Full() {
 				break
 			}
 			projects += fs.scanAccount(ctx, acc)
 		}
 	}
 	fs.finish()
+	fs.findings.RecordLimit(calls)
 	res.Findings = fs.findings.All()
 	res.Calls = calls.Results()
 	c.logger.Info("Shadow agent discovery Foundry scan finished",
@@ -320,7 +321,7 @@ func (fs *foundryScan) scanAccount(ctx context.Context, acc *account) int {
 	record(fs.calls, fs.c.logger, callProjects, n, stop, err)
 	scanned := 0
 	for _, p := range projs {
-		if ctx.Err() != nil || fs.dp.authFailed {
+		if ctx.Err() != nil || fs.dp.authFailed || fs.findings.Full() {
 			break
 		}
 		ep, err := projectEndpoint(p, fs.arm.base)
@@ -379,13 +380,13 @@ func (fs *foundryScan) scanProject(ctx context.Context, acc *account, p project,
 		func(a agentObject) string { return a.ID },
 		func(a agentObject) bool {
 			fs.agentFinding(acc, p, ep, a)
-			return true
+			return !fs.findings.Full()
 		})
 	record(fs.calls, fs.c.logger, callAgents, n, stop, err)
 	if fs.dp.authFailed {
 		return
 	}
-	if fs.conn.Config.IncludeClassicAgents {
+	if fs.conn.Config.IncludeClassicAgents && !fs.findings.Full() {
 		fs.scanClassic(ctx, acc, p, ep)
 	}
 }
@@ -460,7 +461,7 @@ func (fs *foundryScan) scanClassic(ctx context.Context, acc *account, p project,
 			modelAttributes(f, a.Model)
 			f.AddSignal(sa.Signal{Code: sa.SigFoundryClassicAgent, Source: callAssistants, Observed: map[string]any{}})
 			toolAttributes(f, a.Tools)
-			return true
+			return !fs.findings.Full()
 		})
 	if s := statusOf(err); err != nil && (s == http.StatusNotFound || s == http.StatusGone) {
 		fs.classic.unavailable++

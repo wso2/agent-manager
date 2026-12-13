@@ -14933,6 +14933,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          description: The request body is larger than 1 MiB
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "500":
           description: Internal server error
           content:
@@ -15015,6 +15021,12 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
           description: The name is taken
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          description: The request body is larger than 1 MiB
           content:
             application/json:
               schema:
@@ -15227,7 +15239,14 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "503":
-          description: The audit trail is unavailable; nothing was saved
+          description: >-
+            The audit trail is unavailable and nothing was saved, or Agent Manager is busy saving other
+            uploads: try again after the Retry-After seconds
+          headers:
+            Retry-After:
+              description: Seconds to wait before trying again, when Agent Manager is busy
+              schema:
+                type: integer
           content:
             application/json:
               schema:
@@ -15289,6 +15308,12 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          description: The request body is larger than 1 MiB
           content:
             application/json:
               schema:
@@ -15387,6 +15412,12 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
           description: A scan is already queued or running
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          description: The request body is larger than 1 MiB
           content:
             application/json:
               schema:
@@ -15562,7 +15593,14 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "503":
-          description: The audit trail is unavailable
+          description: >-
+            The audit trail is unavailable and nothing was saved, or Agent Manager is busy saving other
+            uploads: try again after the Retry-After seconds
+          headers:
+            Retry-After:
+              description: Seconds to wait before trying again, when Agent Manager is busy
+              schema:
+                type: integer
           content:
             application/json:
               schema:
@@ -15861,6 +15899,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          description: The request body is larger than 1 MiB
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "500":
           description: Internal server error
           content:
@@ -15913,6 +15957,12 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: The agent was not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          description: The request body is larger than 1 MiB
           content:
             application/json:
               schema:

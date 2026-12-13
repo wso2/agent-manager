@@ -615,6 +615,54 @@ func TestScanServiceAccountKeyNotKnownToGoogle(t *testing.T) {
 
 // TestScanUnselectedServices: with the Agent Registry unticked, only the
 // engines are listed; the registry call is recorded as "not selected".
+// TestScanStopsAtTheAgentLimit: each listing stops at the first agent past
+// the limit and keeps what was read; no other location or listing is
+// called, and the connection is recorded as partial.
+func TestScanStopsAtTheAgentLimit(t *testing.T) {
+	cases := map[string]struct {
+		off   string
+		route string
+		want  string
+	}{
+		// us-central1's first engine fills the limit; its second page is
+		// the last read, and the multi-region "us" is not listed.
+		"engines": {
+			sa.OptGoogleRegistry, "engines",
+			models.ShadowKindRuntime + " projects/123456789012/locations/us-central1/reasoningEngines/1234567890123456789",
+		},
+		// us-central1's first registry agent fills the limit; "global" is
+		// not listed.
+		"registry agents": {
+			sa.OptGoogleRuntime, "agents",
+			models.ShadowKindPlatformAgent + " urn:agent:projects-123456789012:projects:123456789012:locations:" +
+				"us-central1:aiplatform:reasoningEngines:1234567890123456789",
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			defer sa.SetMaxFindingsForTest(1)()
+			f := newFakeGoogle(t)
+			c := newTestConnector(f)
+			conn := f.conn(t)
+			conn.Config.DisabledServices = []string{tc.off}
+			res := c.Scan(context.Background(), conn)
+			var got []string
+			for _, fd := range res.Findings {
+				got = append(got, fd.Kind+" "+fd.ExternalID)
+			}
+			assert.Equal(t, []string{tc.want}, got, "what was read is kept, up to the limit")
+			r := callResult(t, res, sa.CallAgentLimit)
+			assert.Equal(t, models.ShadowCallFailed, r.Outcome, "a listing cut at the limit is incomplete")
+			assert.Contains(t, r.Message, "stopped after 1 agents; the rest were not listed")
+			reqs := f.requests(tc.route)
+			assert.Len(t, reqs, 2, "both us-central1 pages, then nothing")
+			for _, req := range reqs {
+				assert.Contains(t, req.Path, "/locations/us-central1/")
+			}
+		})
+	}
+}
+
 func TestScanUnselectedServices(t *testing.T) {
 	f := newFakeGoogle(t)
 	c := newTestConnector(f)

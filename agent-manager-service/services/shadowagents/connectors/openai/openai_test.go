@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -184,6 +185,39 @@ func TestAgentsPageLimit(t *testing.T) {
 	assert.Contains(t, r.Message, "stopped after 100 pages")
 	assert.Equal(t, models.ShadowCallOK, callResult(t, res, callAgents).Outcome)
 	assert.Len(t, res.Findings, maxListPages, "what was read is kept")
+}
+
+// A connection keeps at most sa.MaxFindings agents: the listing stops at the
+// first agent past it, and the connection is partial, not complete.
+func TestAgentsStopAtTheAgentLimit(t *testing.T) {
+	const gammaKey = "sk-test-gamma"
+	res, m, _ := scanWith(t, func(c *sa.Connection) { c.Secret.ScopedKeys["proj_gamma"] = gammaKey },
+		func(w http.ResponseWriter, r *http.Request) bool {
+			if r.URL.Path != "/v1/agents" {
+				return false
+			}
+			// 100 pages of 100 agents in each project, with IDs of their own.
+			project := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+			page := len(r.URL.Query().Get("after"))
+			items := make([]string, 0, listPageSize)
+			for i := range listPageSize {
+				items = append(items, fmt.Sprintf(`{"id":"%s_%d_%d","name":"a","model":"m","tools":[]}`, project, page, i))
+			}
+			writeStatus(w, http.StatusOK, fmt.Sprintf(`{"object":"list","data":[%s],"has_more":true,"last_id":"%s"}`,
+				strings.Join(items, ","), r.URL.Query().Get("after")+"x"))
+			return true
+		})
+	assert.Len(t, res.Findings, sa.MaxFindings, "what was read is kept, up to the limit")
+	r := callResult(t, res, sa.CallAgentLimit)
+	assert.Equal(t, models.ShadowCallFailed, r.Outcome, "a listing cut at the limit is incomplete")
+	assert.Contains(t, r.Message, "stopped after 20000 agents; the rest were not listed")
+	gamma := 0
+	for _, req := range m.requestsTo("/v1/agents") {
+		if req.Header.Get("Authorization") == "Bearer "+gammaKey {
+			gamma++
+		}
+	}
+	assert.Equal(t, 1, gamma, "the listing stops at the first agent past the limit")
 }
 
 func TestAgentsBetaRemovedContinues(t *testing.T) {

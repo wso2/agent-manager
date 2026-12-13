@@ -145,6 +145,7 @@ func (s *scan) firstParty(ctx context.Context) {
 
 // result builds the scan result.
 func (s *scan) result() *sa.Result {
+	s.findings.RecordLimit(s.calls)
 	all := s.findings.All()
 	for _, f := range all {
 		f.Attributes = sa.SanitizeAttributes(f.Attributes)

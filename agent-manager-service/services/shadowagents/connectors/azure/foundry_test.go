@@ -171,6 +171,83 @@ func TestFoundryScan(t *testing.T) {
 	assertNoMarkers(t, res, logs.String())
 }
 
+// TestFoundryStopsAtTheAgentLimit: the scan stops at the first agent past
+// the limit, wherever it is found: no further page, project, account or
+// subscription is listed, what was read is kept, and the connection is
+// recorded as partial.
+func TestFoundryStopsAtTheAgentLimit(t *testing.T) {
+	const sub2 = "55555555-1111-2222-3333-444444444444"
+	account := func(sub, name string) string {
+		return fmt.Sprintf(`{"id":"/subscriptions/%s/resourceGroups/rg1/providers/Microsoft.CognitiveServices/accounts/%s",`+
+			`"name":%q,"kind":"AIServices","properties":{}}`, sub, name, name)
+	}
+	project := func(f *fakeAzure, name string) string {
+		return fmt.Sprintf(`{"id":"%s/projects/%s","name":%q,"properties":{"endpoints":{"AI Foundry API":"%s/api/projects/%s"}}}`,
+			aif1ID, name, name, f.srv.URL, name)
+	}
+	serve := func(body string) func(http.ResponseWriter, *http.Request) bool {
+		return func(w http.ResponseWriter, _ *http.Request) bool {
+			writeJSON(w, http.StatusOK, body)
+			return true
+		}
+	}
+	cases := map[string]struct {
+		limit   int
+		classic bool
+		setup   func(f *fakeAzure)
+		want    []string
+		pages   map[string]int
+	}{
+		// travel-agent fills the limit; server-vad-agent on the same page is
+		// left out, and neither page 2 nor the classic agents are listed.
+		"agents": {
+			1, true, func(*fakeAzure) {},
+			[]string{"travel-agent"},
+			map[string]int{"agents:proj1": 1, "assistants:proj1": 0},
+		},
+		// The 5 agents fill the limit; the first classic agent is left out.
+		"classic agents": {
+			5, true, func(*fakeAzure) {},
+			[]string{"travel-agent", "server-vad-agent", "hosted-agent", "support-bot", "connected-agent"},
+			map[string]int{"agents:proj1": 2, "assistants:proj1": 1},
+		},
+		"projects": {1, false, func(f *fakeAzure) {
+			f.override["projects:aif1"] = serve(`{"value":[` + project(f, "proj1") + `,` + project(f, "proj2") + `]}`)
+			f.forbidden["agents:proj2"] = true
+		}, []string{"travel-agent"}, map[string]int{"agents:proj1": 1}},
+		"accounts": {1, false, func(f *fakeAzure) {
+			f.override["accounts"] = serve(`{"value":[` + account(testSub, "aif1") + `,` + account(testSub, "aif2") + `]}`)
+			f.forbidden["projects:aif2"] = true
+		}, []string{"travel-agent"}, map[string]int{"agents:proj1": 1}},
+		"subscriptions": {1, false, func(f *fakeAzure) {
+			f.override["subscriptions"] = serve(fmt.Sprintf(`{"value":[{"subscriptionId":%q,"state":"Enabled"},`+
+				`{"subscriptionId":%q,"state":"Enabled"}]}`, testSub, sub2))
+			f.forbidden["accounts:"+sub2] = true
+		}, []string{"travel-agent"}, map[string]int{"agents:proj1": 1}},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			defer sa.SetMaxFindingsForTest(tc.limit)()
+			f := newFakeAzure(t)
+			tc.setup(f)
+			var logs bytes.Buffer
+			res := newTestFoundry(f, &logs).Scan(t.Context(), foundryConn(f, tc.classic))
+			var got []string
+			for _, fd := range res.Findings {
+				got = append(got, fd.DisplayName)
+			}
+			assert.Equal(t, tc.want, got, "what was read is kept, up to the limit")
+			r := callResult(res, sa.CallAgentLimit)
+			require.NotNil(t, r)
+			assert.Equal(t, models.ShadowCallFailed, r.Outcome, "a listing cut at the limit is incomplete")
+			assert.Contains(t, r.Message, fmt.Sprintf("stopped after %d agents; the rest were not listed", tc.limit))
+			for key, n := range tc.pages {
+				assert.Equal(t, n, f.count(key), key)
+			}
+		})
+	}
+}
+
 func TestFoundryRequestBuilding(t *testing.T) {
 	f := newFakeAzure(t)
 	var logs bytes.Buffer

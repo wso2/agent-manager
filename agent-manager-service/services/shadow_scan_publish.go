@@ -236,21 +236,22 @@ func shadowPublishedResponse(scan *models.ShadowScan) *models.PublishShadowScanR
 	}
 }
 
+// checkShadowPublishLimits refuses results over the publish limits. The
+// controller's DecodeShadowScanPublish refuses them while it reads the body;
+// this check keeps the limits for every other caller.
 func checkShadowPublishLimits(req *models.PublishShadowScanRequest) error {
 	switch {
 	case len(req.Agents) > maxShadowPublishAgents:
-		return fmt.Errorf("%w: at most %d agents can be published", utils.ErrInvalidInput, maxShadowPublishAgents)
+		return shadowPublishLimitError("agents", len(req.Agents), maxShadowPublishAgents)
 	case len(req.ScannedRepositories) > maxShadowPublishRepositories:
-		return fmt.Errorf("%w: at most %d scanned repositories can be published", utils.ErrInvalidInput,
-			maxShadowPublishRepositories)
+		return shadowPublishLimitError("scanned repositories", len(req.ScannedRepositories), maxShadowPublishRepositories)
 	case len(req.FailedRepositories) > maxShadowPublishRepositories:
-		return fmt.Errorf("%w: at most %d failed repositories can be published", utils.ErrInvalidInput,
+		return shadowPublishLimitError("repositories that could not be scanned", len(req.FailedRepositories),
 			maxShadowPublishRepositories)
 	}
 	for i := range req.Agents {
-		if len(req.Agents[i].Evidence) > maxShadowPublishEvidence {
-			return fmt.Errorf("%w: %s has more than %d pieces of evidence", utils.ErrInvalidInput,
-				shadowAgentLabel(i, req.Agents[i].ExternalID), maxShadowPublishEvidence)
+		if n := len(req.Agents[i].Evidence); n > maxShadowPublishEvidence {
+			return shadowPublishEvidenceError(shadowAgentLabel(i, req.Agents[i].ExternalID), n)
 		}
 	}
 	return nil
