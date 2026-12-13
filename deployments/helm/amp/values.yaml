@@ -48,8 +48,11 @@ auth:
   # password). Read with:
   #   kubectl get secret amp-admin -o jsonpath='{.data.password}' | base64 -d
   adminPassword: ""
-  # More console users: name:password[:admin], comma-separated. Read on the
-  # first start only.
+  # More console users: name:password[:admin], comma-separated, read on the
+  # first start only. Better from a Secret of your own, with the list under
+  # the key users: defaultUsersSecret names it. defaultUsers is put in a
+  # Secret this chart writes (amp-default-users), never in amp.yaml.
+  defaultUsersSecret: ""
   defaultUsers: ""
 
 # Where browsers reach the API and the console, and where self-hosted
@@ -123,12 +126,18 @@ extraEnv: []
 # Generates the Secrets once, on install, and leaves them alone on every
 # upgrade and on uninstall: the gateway's registration token, encryption key
 # and listener certificate, the admin password and the generated client
-# secrets. Runs amp init, then openssl in the gateway controller's image,
-# then kubectl.
+# secrets. A Secret deleted later is generated again on the next upgrade.
+# Runs amp init, then openssl (toolsImage), then kubectl (image).
 initJob:
   image:
     repository: docker.io/alpine/k8s
     tag: "1.33.4"
+    pullPolicy: IfNotPresent
+  # Any image with /bin/sh and openssl; the gateway controller's, which the
+  # bundled gateway pulls anyway.
+  toolsImage:
+    repository: ghcr.io/wso2/api-platform/gateway-controller
+    tag: "2026.09.24"
     pullPolicy: IfNotPresent
   resources: {}
 
@@ -154,7 +163,7 @@ gateway:
       image:
         pullPolicy: IfNotPresent
       controlPlane:
-        # The amp Service's internal port.
+        # amp:<service.internalPort>; the chart refuses a mismatch.
         host: amp:9243
         token:
           source: file
@@ -207,7 +216,8 @@ gateway:
           jwksfetchtimeout: 5s
           leeway: 30s
           validateissuer: true
-          # Agent Manager's tokens, with the key set its API serves.
+          # Agent Manager's tokens, with the key set its API serves at
+          # amp:<service.port>; the chart refuses a mismatch.
           keymanagers:
             - issuer: agent-manager-service
               name: agent-manager-service

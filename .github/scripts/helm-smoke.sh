@@ -68,8 +68,11 @@ if [ -d "$CHART" ]; then
     helm dependency build "$CHART" >/dev/null
 fi
 
+# The URLs follow the port-forwards' local ends, which smoke.sh checks the
+# console's settings against; ci/default-values.yaml has the defaults.
 helm_args=(upgrade --install "$RELEASE" "$CHART" -n "$NAMESPACE" --create-namespace
-    -f "$VALUES" --wait --timeout 10m)
+    -f "$VALUES" --set "publicUrl=http://localhost:$API_PORT" --set "internalUrl=https://localhost:$INTERNAL_PORT"
+    --wait --timeout 10m)
 [ -n "$VERSION" ] && helm_args+=(--version "$VERSION")
 helm_args+=(${EXTRA[@]+"${EXTRA[@]}"})
 
@@ -85,7 +88,7 @@ dump() {
 # port_forward: the API and the internal server on localhost, for smoke.sh.
 port_forward() {
     [ -n "$pf_pid" ] && kill "$pf_pid" 2>/dev/null || true
-    kubectl -n "$NAMESPACE" port-forward svc/amp "$API_PORT:8080" "$INTERNAL_PORT:9243" >/dev/null 2>&1 &
+    kubectl -n "$NAMESPACE" port-forward svc/amp "$API_PORT:http" "$INTERNAL_PORT:internal" >/dev/null 2>&1 &
     pf_pid=$!
     for _ in $(seq 30); do
         curl -fs -o /dev/null "http://localhost:$API_PORT/healthz" && return 0

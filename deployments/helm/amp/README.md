@@ -32,7 +32,7 @@ helm install amp deployments/helm/amp -n amp --create-namespace --set image.repo
 
 | Resource | What it is |
 |---|---|
-| Job `amp-init` (a pre-install and pre-upgrade hook) | Writes the Secrets below if they are missing. It runs `amp init` for the gateway's registration token and the generated client secrets, uses openssl in the gateway controller's image for the gateway's encryption key, listener certificate and the admin password, and creates the Secrets with kubectl. Once `amp-secrets` exists, it does nothing. |
+| Job `amp-init` (a pre-install and pre-upgrade hook) | Writes the Secrets below if they are missing. It runs `amp init` for the gateway's registration token and the generated client secrets, uses openssl (`initJob.toolsImage`, the gateway controller's image by default) for the gateway's encryption key, listener certificate and the admin password, and creates the Secrets with kubectl. A Secret that already exists is kept. |
 | Deployment `amp`, Service `amp`, PVC `amp-data` | Agent Manager: the API and the console on port 8080 and the internal server on 9243 (TLS, with a certificate it generates). On its first start it migrates the database and generates its encryption key and signing keys on the volume. |
 | ConfigMap `amp-config` | `amp.yaml`, Agent Manager's settings, rendered from the values below. A change restarts the pod. |
 | The `gateway` dependency | The api-platform gateway chart (`oci://ghcr.io/wso2/api-platform/helm-charts/gateway`): its controller connects to `amp:9243` with the registration token, and its runtime serves agents' traffic. Agent Manager registers it as the default gateway on startup. |
@@ -47,7 +47,7 @@ Secrets:
 | `amp-gateway-encryption-key` | `default-aesgcm256-v1.bin` | the gateway controller |
 | `amp-gateway-listener-tls` | `tls.crt`, `tls.key` | the gateway's HTTPS listener |
 
-The Job creates these Secrets and Helm doesn't own them, so `helm upgrade` never replaces them and the gateway's registration token never rotates. They stay after `helm uninstall`, and so does the `amp-data` volume, so a reinstall in the same namespace keeps the data, the password and the token. To start afresh, delete them:
+The Job creates these Secrets and Helm doesn't own them, so `helm upgrade` never replaces them and the gateway's registration token never rotates. They stay after `helm uninstall`, and so does the `amp-data` volume, so a reinstall in the same namespace keeps the data, the password and the token. A Secret you delete is generated again on the next `helm upgrade`. A new `amp-admin` doesn't change the admin account, which was written to the data volume on the first start. To start afresh, delete them all:
 
 ```bash
 kubectl -n amp delete secret amp-admin amp-secrets amp-gateway-token amp-gateway-encryption-key amp-gateway-listener-tls amp-gateway-admin-credentials
@@ -70,10 +70,11 @@ Operators sign in with file sign-in (`auth.mode: file`): Agent Manager keeps the
 | `modules.ai-hub.enabled` | `false` | Subscription plans and the API portals they are published to. It runs no workload of its own. |
 | `auth.mode` | `file` | `file`, or `idp` with `config.idp`. |
 | `auth.adminUsername`, `auth.adminPassword` | `admin`, generated | The console admin. An empty password generates one on install, kept in `amp-admin`. |
-| `auth.defaultUsers` | `""` | More console users: `name:password[:admin]`, comma-separated, read on the first start. |
+| `auth.defaultUsersSecret` | `""` | More console users, read on the first start: the name of a Secret of yours whose key `users` holds `name:password[:admin]` entries, comma-separated. It reaches Agent Manager as `AMP_DEFAULT_USERS`. |
+| `auth.defaultUsers` | `""` | The same list as a value, which the chart puts in the `amp-default-users` Secret rather than in `amp.yaml`. It is kept in the release's values, so prefer `auth.defaultUsersSecret`. |
 | `publicUrl` | `http://localhost:8080` | Where browsers reach the API and the console. |
 | `internalUrl` | `https://localhost:9243` | Where self-hosted gateways and API portals reach the internal server, for the console's setup instructions. |
-| `service.type`, `service.port`, `service.internalPort` | `ClusterIP`, `8080`, `9243` | The `amp` Service. |
+| `service.type`, `service.port`, `service.internalPort` | `ClusterIP`, `8080`, `9243` | The `amp` Service. With the bundled gateway, a changed port goes with `gateway.gateway.controller.controlPlane.host` (`amp:<internalPort>`) and the `agent-manager-service` key manager's JWKS URI (`http://amp:<port>/auth/external/jwks.json`); the chart refuses a mismatch. |
 | `ingress.enabled`, `.className`, `.annotations`, `.host`, `.tls` | off | An Ingress for the API and the console. Set `publicUrl` to match. |
 | `persistence.size`, `.storageClass`, `.accessMode`, `.existingClaim` | `1Gi` | The data volume: the database, keys and certificates. |
 | `resources`, `podSecurityContext`, `securityContext`, `nodeSelector`, `tolerations`, `affinity`, `podAnnotations` | | Agent Manager's pod. It runs as uid 1000 with a read-only root filesystem. |
@@ -82,6 +83,7 @@ Operators sign in with file sign-in (`auth.mode: file`): Agent Manager keeps the
 | `config` | `{}` | More `amp.yaml` settings, merged over the ones the chart writes. |
 | `extraEnv` | `[]` | More environment variables for Agent Manager, for example secrets from a Secret: an environment variable overrides the `amp.yaml` setting of the same name. |
 | `initJob.image`, `initJob.resources` | `alpine/k8s` | The init Job's kubectl step. |
+| `initJob.toolsImage` | the gateway controller's image | The init Job's openssl step: any image with `/bin/sh` and `openssl`. |
 | `aiGateway.defaultGateway.name` | `default` | The name the bundled gateway is registered under. |
 | `aiGateway.defaultGateway.vhost` | `http://amp-gateway-gateway-runtime:8080` | Where agents call the gateway. The default suits agents in the cluster. For others, set the host they reach it on, and `gateway.gateway.config.policy_configurations.mcpauth_v1.gatewayhost` to its host part. |
 | `gateway.enabled` | `true` | The bundled gateway. |
@@ -91,7 +93,16 @@ Operators sign in with file sign-in (`auth.mode: file`): Agent Manager keeps the
 
 Self-hosted gateways connect to the internal server (`internalUrl`) with a token you get when you add the gateway in the console. Once yours are connected, `--set gateway.enabled=false` leaves the bundled one out. The AI Gateway module stays on, and no default gateway is registered.
 
-To expose the bundled gateway outside the cluster, set `gateway.gateway.gatewayRuntime.service.type` (for example to `LoadBalancer`), or put an Ingress in front of the `amp-gateway-gateway-runtime` Service. Then set `aiGateway.defaultGateway.vhost` to that address.
+To expose the bundled gateway outside the cluster, set `gateway.gateway.gatewayRuntime.service.type` (for example to `LoadBalancer`), or put an Ingress in front of the `amp-gateway-gateway-runtime` Service. Then set `aiGateway.defaultGateway.vhost` to that address before the first install.
+
+The default gateway is registered once, on the first start. Changing `aiGateway.defaultGateway.vhost` later doesn't update it (Agent Manager logs a warning and keeps the registered one): change the gateway's endpoint in the console's gateway settings, or with `PUT /api/v1/gateways/<id>`.
+
+The init Job generates a self-signed listener certificate for the vhost's host and keeps it. For a public HTTPS hostname, replace the `amp-gateway-listener-tls` Secret with your own certificate and key, then restart the gateway:
+
+```bash
+kubectl -n amp create secret tls amp-gateway-listener-tls --cert=gw.crt --key=gw.key --dry-run=client -o yaml | kubectl -n amp apply -f -
+kubectl -n amp rollout restart deployment/amp-gateway-controller deployment/amp-gateway-gateway-runtime
+```
 
 ## Switch on observability or the AI Hub
 

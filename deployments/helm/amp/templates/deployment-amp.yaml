@@ -1,4 +1,5 @@
 {{- $s := include "amp.secretNames" . | fromYaml -}}
+{{- include "amp.checkGatewayValues" . -}}
 {{- $obs := index .Values.modules "observability" | default dict -}}
 {{- if and $obs.enabled (not (and $obs.otlpUrl $obs.queryUrl)) -}}
 {{- fail "modules.observability.enabled needs modules.observability.otlpUrl and queryUrl: where agents send spans and where the console reads traces (the observability data plane runs outside this chart)" -}}
@@ -71,6 +72,14 @@ spec:
                 secretKeyRef:
                   name: {{ $s.secrets }}
                   key: {{ $key }}
+            {{- end }}
+            {{- if or .Values.auth.defaultUsers .Values.auth.defaultUsersSecret }}
+            # More console users, from a Secret rather than amp.yaml.
+            - name: AMP_DEFAULT_USERS
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.auth.defaultUsersSecret | default "amp-default-users" }}
+                  key: users
             {{- end }}
             {{- with .Values.extraEnv }}
             {{- toYaml . | nindent 12 }}

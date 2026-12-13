@@ -60,8 +60,12 @@ modules list holds every module's settings; AMP_MODULES decides which are on.
   "default_gateway_name" (ternary $gw.name "" .Values.gateway.enabled)
   "default_gateway_vhost" $gw.vhost
   "default_gateway_token" "${file:/amp/gateway-token/token:-}"
-  "a2a_card_fetch_dial_addr" (trimPrefix "https://" (trimPrefix "http://" $gw.vhost))
 -}}
+{{- /* Agent card fetches dial the bundled gateway's Service, whatever host
+       agents reach it on. Without it they go to each card's own host. */ -}}
+{{- if .Values.gateway.enabled -}}
+{{- $_ := set $aiGateway "a2a_card_fetch_dial_addr" (include "amp.gatewayRuntimeAddr" .) -}}
+{{- end -}}
 {{- $observability := dict -}}
 {{- with $obs.otlpUrl }}{{ $_ := set $observability "otlp-endpoint" . }}{{ end -}}
 {{- with $obs.queryUrl }}{{ $_ := set $observability "query-url" . }}{{ end -}}
@@ -77,7 +81,7 @@ modules list holds every module's settings; AMP_MODULES decides which are on.
   "internal" (dict "server_port" (int .Values.service.internalPort))
   "db" (dict "driver" "sqlite")
   "auth" (dict "mode" .Values.auth.mode)
-  "amp" (dict "admin_username" .Values.auth.adminUsername "default_users" .Values.auth.defaultUsers)
+  "amp" (dict "admin_username" .Values.auth.adminUsername)
   "events" (dict "mode" "embedded")
   "log" (dict "level" .Values.log.level)
   "console" (dict "docs_url" .Values.console.docsUrl "gateway_control_plane_url" .Values.internalUrl "portal_control_plane_url" .Values.internalUrl)
@@ -92,4 +96,37 @@ allowPrivilegeEscalation: false
 readOnlyRootFilesystem: true
 capabilities:
   drop: [ALL]
+{{- end -}}
+
+{{/* The bundled gateway runtime's Service, as host:port. */}}
+{{- define "amp.gatewayRuntimeAddr" -}}
+{{- $port := dig "gateway" "gatewayRuntime" "service" "ports" "http" 8080 .Values.gateway -}}
+{{- printf "%s-gateway-runtime:%d" .Values.gateway.fullnameOverride (int $port) -}}
+{{- end -}}
+
+{{/*
+The bundled gateway's chart cannot read this chart's values, so the
+addresses it is given for the amp Service are checked against them.
+*/}}
+{{- define "amp.checkGatewayValues" -}}
+{{- if .Values.gateway.enabled -}}
+{{- if ne .Values.gateway.fullnameOverride "amp-gateway" -}}
+{{- fail "gateway.fullnameOverride must stay amp-gateway: the init Job and aiGateway.defaultGateway refer to the gateway's resources by that name" -}}
+{{- end -}}
+{{- $host := printf "%s:%d" (include "amp.name" .) (int .Values.service.internalPort) -}}
+{{- $got := dig "gateway" "controller" "controlPlane" "host" "" .Values.gateway -}}
+{{- if ne $got $host -}}
+{{- fail (printf "gateway.gateway.controller.controlPlane.host is %q but the amp Service's internal port makes it %q: set them together" $got $host) -}}
+{{- end -}}
+{{- $jwks := printf "http://%s:%d/auth/external/jwks.json" (include "amp.name" .) (int .Values.service.port) -}}
+{{- $kms := dig "gateway" "config" "policy_configurations" "jwtauth_v1" "keymanagers" list .Values.gateway -}}
+{{- range $kms -}}
+{{- if eq (toString .name) "agent-manager-service" -}}
+{{- $uri := dig "jwks" "remote" "uri" "" . -}}
+{{- if ne $uri $jwks -}}
+{{- fail (printf "the gateway's agent-manager-service key manager reads %q but the amp Service's port makes it %q: set gateway.gateway.config.policy_configurations.jwtauth_v1.keymanagers to match service.port" $uri $jwks) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
 {{- end -}}

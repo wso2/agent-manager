@@ -1,15 +1,15 @@
 {{ .Chart.Name }} {{ .Chart.AppVersion }} is installed in {{ .Release.Namespace }}.
 Modules on: {{ include "amp.modules" . }}
 
-Sign in to the console as {{ .Values.auth.adminUsername }}. The password:
+Sign in to the console with the admin account in the amp-admin Secret,
+written on the first install (auth.adminUsername applies then only):
 
+  kubectl -n {{ .Release.Namespace }} get secret amp-admin -o jsonpath='{.data.username}' | base64 -d; echo
   kubectl -n {{ .Release.Namespace }} get secret amp-admin -o jsonpath='{.data.password}' | base64 -d; echo
 
-Reach the console and the API ({{ .Values.publicUrl }}):
-{{- if .Values.ingress.enabled }}
-
-  https://{{ .Values.ingress.host }}/ through the Ingress
-{{- else }}
+Reach the console and the API at {{ .Values.publicUrl }}
+{{- if .Values.ingress.enabled }}, through the Ingress.
+{{- else }}, with:
 
   kubectl -n {{ .Release.Namespace }} port-forward svc/amp 8080:{{ .Values.service.port }} 9243:{{ .Values.service.internalPort }}
 {{- end }}

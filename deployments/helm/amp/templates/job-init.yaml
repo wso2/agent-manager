@@ -1,11 +1,10 @@
 {{- $s := include "amp.secretNames" . | fromYaml -}}
-{{- $gwImage := .Values.gateway.gateway.controller.image -}}
+{{- $toolsImage := .Values.initJob.toolsImage -}}
 {{- $gwHost := regexReplaceAll ":[0-9]+$" (trimPrefix "https://" (trimPrefix "http://" .Values.aiGateway.defaultGateway.vhost)) "" -}}
 # Writes the Secrets Agent Manager and the bundled gateway start with, once:
-# on install, and on an upgrade only those still missing. amp-secrets is
-# written last, so with it in place every other one is too and the Job does
-# nothing. The Secrets are not the release's, so an upgrade or an uninstall
-# leaves them, and the gateway's registration token, alone.
+# on install, and on an upgrade only those still missing. The Secrets are
+# not the release's, so an upgrade or an uninstall leaves them, and the
+# gateway's registration token, alone.
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -58,12 +57,12 @@ spec:
             - name: tmp
               mountPath: /tmp
         # The gateway's encryption key and listener certificate, and the
-        # admin password unless auth.adminPassword sets one, with the openssl
-        # of the gateway controller's image (deployments/compose/gateway/
-        # render.sh writes the same files for Compose).
+        # admin password unless auth.adminPassword sets one, with openssl
+        # (deployments/compose/gateway/render.sh writes the same files for
+        # Compose).
         - name: gateway-files
-          image: {{ printf "%s:%s" $gwImage.repository (toString $gwImage.tag) | quote }}
-          imagePullPolicy: {{ $gwImage.pullPolicy }}
+          image: {{ printf "%s:%s" $toolsImage.repository (toString $toolsImage.tag) | quote }}
+          imagePullPolicy: {{ $toolsImage.pullPolicy }}
           command: ["/bin/sh", "-c"]
           args:
             - |
@@ -118,10 +117,6 @@ spec:
                 kubectl create secret "$@"
                 kubectl label secret "$name" app.kubernetes.io/name=amp app.kubernetes.io/part-of={{ .Chart.Name }} >/dev/null
               }
-              if exists {{ $s.secrets }}; then
-                echo "every Secret is in place; nothing to do"
-                exit 0
-              fi
               cd /work
               create {{ $s.gatewayToken }} generic {{ $s.gatewayToken }} --from-file=token=gateway/registration-token
               create {{ $s.gatewayKey }} generic {{ $s.gatewayKey }} --from-file=default-aesgcm256-v1.bin=aesgcm-key
