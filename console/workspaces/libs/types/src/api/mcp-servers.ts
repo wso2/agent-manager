@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import type { DocumentAudit, DocumentMetadata, ListQuery, OrgPathParams } from "./common";
+import type { DocumentMetadata, ListQuery, ManagedDocumentStatus, ManagedStatus, OrgPathParams } from "./common";
 import type { UpstreamAuth } from "./llm-providers";
 
 // -----------------------------------------------------------------------------
@@ -45,6 +45,8 @@ export interface MCPServer {
   createdBy?: string;
   createdAt?: string;
   updatedAt?: string;
+  /** Set when a module manages the server. */
+  managed?: ManagedStatus;
 }
 
 export interface MCPServerSpec {
@@ -63,7 +65,7 @@ export interface MCPServerDocument {
   kind: "McpServer";
   metadata: DocumentMetadata;
   spec: MCPServerSpec;
-  status?: DocumentAudit;
+  status?: ManagedDocumentStatus;
 }
 
 export interface MCPServerDocumentList {

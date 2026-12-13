@@ -79,6 +79,8 @@ type AppParams struct {
 	MCPServerService   services.MCPServerService
 	// ManagedResources writes the core resources modules manage (CoreAPI.Managed).
 	ManagedResources *managed.Service
+	// ManagedLookup reports which rows modules manage; StartModules gives it the module host.
+	ManagedLookup *managed.Lookup
 
 	// FileAuthService backs the file-based login endpoint. It is always
 	// constructed; it reports itself disabled unless AUTH_MODE=file.

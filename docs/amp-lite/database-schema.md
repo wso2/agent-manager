@@ -182,6 +182,27 @@ Unique: (org_id, handle).
 
 - A create, update or delete raises `mcp_server.created|updated|deleted` for modules in the same transaction; a delete runs the modules' delete hooks for `mcp_server` and releases the server's secret. The AI Gateway's hooks refuse (409) while MCP proxies front the server.
 
+## Managed resources
+
+### managed_resources
+
+Which module manages a core row it keeps in sync with an outside system, such as an LLM provider a connected gateway pushes. A row absent here was created in Agent Manager.
+
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| kind | short text (64) | no | The core kind: `llm_provider_template/v1`, `llm_provider/v1` or `mcp_server/v1`. |
+| resource_id | ID | no | The core row's id; no foreign key. |
+| org_id | ID | no | The organization's id; no foreign key. |
+| manager | short text (24) | no | The managing module, filled by the module host. |
+| source_label | short text (255) | no | Where the module got the row, e.g. a gateway's name; shown to users. |
+| revision | big integer | no | The last revision the module applied; an older or equal one changes nothing. |
+| updated_at | time | no | |
+
+Primary key: (kind, resource_id). Index: (org_id, kind, manager).
+
+- Written only through `CoreAPI.Managed()` (see [modules](modules.md#managed-resources)), in the module's unit of work with the core row and the module's own rows.
+- While a row is managed, the REST API refuses users' changes to fields other than the description (409 `MANAGED_FIELD_LOCKED`) and its delete (409 `MANAGED_BY_MODULE`); releasing it, by the module or an administrator, deletes its record here and leaves the row to users.
+
 ## Agents and secrets
 
 Lite has external agents only. Runtime tables (build settings, builds, deployments, env vars, resources, health checks, instrumentation) are added later if hosted agents land in Lite.

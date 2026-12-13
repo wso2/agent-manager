@@ -119,6 +119,21 @@ describe("LLMProviderOverviewTab", () => {
       );
     });
 
+    it("keeps a managed provider's spec URL read-only and says why", () => {
+      renderTab(makeProvider({ managed: {
+          manager: "ai-gateway",
+          managerDisplayName: "AI Gateway",
+          managerActive: true,
+          sourceLabel: "prod-eu",
+          editableFields: ["description"],
+      } }), {
+        openapiSpecUrl: "https://specs.example.com/openai.yaml",
+      });
+      expect(screen.getByText(/Managed by AI Gateway from prod-eu/)).toBeInTheDocument();
+      expect(screen.getByPlaceholderText("https://example.com/openapi.json")).toBeDisabled();
+      expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+    });
+
     it("previews an inline spec and asks for one when empty", () => {
       renderTab(makeProvider({ openapi: '{"openapi":"3.0.0","paths":{}}' }));
       expect(screen.getByText(/swagger spec .*"openapi":"3.0.0"/)).toBeInTheDocument();

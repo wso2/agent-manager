@@ -41,14 +41,18 @@ const (
 	ErrCodeGatewayAlreadyExists    = "GATEWAY_ALREADY_EXISTS"
 	ErrCodeEnvironmentHasNoGateway = "ENVIRONMENT_HAS_NO_GATEWAY"
 	ErrCodeProviderAlreadyExists   = "PROVIDER_ALREADY_EXISTS"
-	ErrCodeDeploymentNotFound      = "DEPLOYMENT_NOT_FOUND"
-	ErrCodeAPINotFound             = "API_NOT_FOUND"
-	ErrCodeLLMProviderNotFound     = "LLM_PROVIDER_NOT_FOUND"
-	ErrCodeLLMProxyNotFound        = "LLM_PROXY_NOT_FOUND"
-	ErrCodeArtifactNotFound        = "ARTIFACT_NOT_FOUND"
-	ErrCodeAgentConfigNotFound     = "AGENT_CONFIG_NOT_FOUND"
-	ErrCodeTemplateNotFound        = "LLM_PROVIDER_TEMPLATE_NOT_FOUND"
-	ErrCodeTemplateAlreadyExists   = "LLM_PROVIDER_TEMPLATE_ALREADY_EXISTS"
+	// ErrCodeManagedFieldLocked: an update changes a field of a resource a module manages.
+	ErrCodeManagedFieldLocked = "MANAGED_FIELD_LOCKED"
+	// ErrCodeManagedByModule: a delete of a resource a module manages.
+	ErrCodeManagedByModule       = "MANAGED_BY_MODULE"
+	ErrCodeDeploymentNotFound    = "DEPLOYMENT_NOT_FOUND"
+	ErrCodeAPINotFound           = "API_NOT_FOUND"
+	ErrCodeLLMProviderNotFound   = "LLM_PROVIDER_NOT_FOUND"
+	ErrCodeLLMProxyNotFound      = "LLM_PROXY_NOT_FOUND"
+	ErrCodeArtifactNotFound      = "ARTIFACT_NOT_FOUND"
+	ErrCodeAgentConfigNotFound   = "AGENT_CONFIG_NOT_FOUND"
+	ErrCodeTemplateNotFound      = "LLM_PROVIDER_TEMPLATE_NOT_FOUND"
+	ErrCodeTemplateAlreadyExists = "LLM_PROVIDER_TEMPLATE_ALREADY_EXISTS"
 	// ErrCodeTemplateReadOnly: a built-in LLM provider template cannot be changed, deleted or shadowed.
 	ErrCodeTemplateReadOnly = "TEMPLATE_READ_ONLY"
 	// ErrCodeTemplateInUse: an LLM provider template providers use cannot be deleted.

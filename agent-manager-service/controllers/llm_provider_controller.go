@@ -24,6 +24,7 @@ import (
 	"strconv"
 
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
+	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
@@ -32,6 +33,7 @@ import (
 
 // LLMProviderController serves /llm-providers.
 type LLMProviderController interface {
+	ReleaseLLMProvider(w http.ResponseWriter, r *http.Request)
 	ListLLMProviders(w http.ResponseWriter, r *http.Request)
 	GetLLMProvider(w http.ResponseWriter, r *http.Request)
 	CreateLLMProvider(w http.ResponseWriter, r *http.Request)
@@ -41,16 +43,19 @@ type LLMProviderController interface {
 
 type llmProviderController struct {
 	providers services.LLMProviderService
+	managed   services.ManagedLookup
+	releaser  services.ManagedReleaser
 }
 
 // NewLLMProviderController returns the provider controller.
-func NewLLMProviderController(providers services.LLMProviderService) LLMProviderController {
-	return &llmProviderController{providers: providers}
+func NewLLMProviderController(providers services.LLMProviderService, managed services.ManagedLookup, releaser services.ManagedReleaser) LLMProviderController {
+	return &llmProviderController{providers: providers, managed: managed, releaser: releaser}
 }
 
 // writeProviderError answers a provider service error.
 func writeProviderError(w http.ResponseWriter, err error, fallbackMsg string) {
 	switch {
+	case writeManagedError(w, err):
 	case errors.Is(err, utils.ErrLLMProviderNotFound):
 		httpx.WriteErrorResponseWithReason(w, http.StatusNotFound,
 			"LLM provider not found", err.Error(), utils.ErrCodeLLMProviderNotFound)
@@ -96,7 +101,16 @@ func (c *llmProviderController) ListLLMProviders(w http.ResponseWriter, r *http.
 		writeProviderError(w, err, "Failed to list LLM providers")
 		return
 	}
-	httpx.WriteSuccessResponse(w, http.StatusOK, llmProviderList(providers, int32(limit), int32(offset), total))
+	ids := make([]string, 0, len(providers))
+	for _, x := range providers {
+		ids = append(ids, x.UUID)
+	}
+	managed, err := managedStatuses(ctx, c.managed, models.ManagedKindLLMProvider, ids...)
+	if err != nil {
+		HandleCommonErrors(w, err, "Failed to read the managed status")
+		return
+	}
+	httpx.WriteSuccessResponse(w, http.StatusOK, llmProviderList(providers, managed, int32(limit), int32(offset), total))
 }
 
 func (c *llmProviderController) GetLLMProvider(w http.ResponseWriter, r *http.Request) {
@@ -107,7 +121,12 @@ func (c *llmProviderController) GetLLMProvider(w http.ResponseWriter, r *http.Re
 		writeProviderError(w, err, "Failed to get LLM provider")
 		return
 	}
-	httpx.WriteSuccessResponse(w, http.StatusOK, llmProviderDocument(p, true))
+	managed, err := managedStatuses(ctx, c.managed, models.ManagedKindLLMProvider, p.UUID)
+	if err != nil {
+		HandleCommonErrors(w, err, "Failed to read the managed status")
+		return
+	}
+	httpx.WriteSuccessResponse(w, http.StatusOK, llmProviderDocument(p, true, managed))
 }
 
 func (c *llmProviderController) CreateLLMProvider(w http.ResponseWriter, r *http.Request) {
@@ -130,7 +149,8 @@ func (c *llmProviderController) CreateLLMProvider(w http.ResponseWriter, r *http
 		writeProviderError(w, err, "Failed to create LLM provider")
 		return
 	}
-	httpx.WriteSuccessResponse(w, http.StatusCreated, llmProviderDocument(p, true))
+	managed := writtenStatuses(ctx, c.managed, models.ManagedKindLLMProvider, p.UUID)
+	httpx.WriteSuccessResponse(w, http.StatusCreated, llmProviderDocument(p, true, managed))
 }
 
 func (c *llmProviderController) UpdateLLMProvider(w http.ResponseWriter, r *http.Request) {
@@ -158,7 +178,8 @@ func (c *llmProviderController) UpdateLLMProvider(w http.ResponseWriter, r *http
 		writeProviderError(w, err, "Failed to update LLM provider")
 		return
 	}
-	httpx.WriteSuccessResponse(w, http.StatusOK, llmProviderDocument(p, true))
+	managed := writtenStatuses(ctx, c.managed, models.ManagedKindLLMProvider, p.UUID)
+	httpx.WriteSuccessResponse(w, http.StatusOK, llmProviderDocument(p, true, managed))
 }
 
 func (c *llmProviderController) DeleteLLMProvider(w http.ResponseWriter, r *http.Request) {
@@ -169,4 +190,23 @@ func (c *llmProviderController) DeleteLLMProvider(w http.ResponseWriter, r *http
 		return
 	}
 	httpx.WriteSuccessResponse(w, http.StatusNoContent, "")
+}
+
+// ReleaseLLMProvider ends a module's management of the LLM provider; it stays, as one users may change or delete.
+func (c *llmProviderController) ReleaseLLMProvider(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	ouID, handle := middleware.OUIDFromRequest(r), r.PathValue(utils.PathParamProviderID)
+	// Read before releasing, so nothing that can fail runs after the release commits. Released, the row is no
+	// longer managed.
+	p, err := c.providers.Get(ctx, ouID, handle)
+	if err != nil {
+		writeProviderError(w, err, "Failed to read the LLM provider")
+		return
+	}
+	if err := c.releaser.AdminRelease(ctx, ouID, models.ManagedKindLLMProvider, handle); err != nil {
+		writeProviderError(w, err, "Failed to release the LLM provider")
+		return
+	}
+	managed := map[string]*models.ManagedStatus{}
+	httpx.WriteSuccessResponse(w, http.StatusOK, llmProviderDocument(p, true, managed))
 }

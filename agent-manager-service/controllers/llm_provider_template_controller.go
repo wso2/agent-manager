@@ -22,6 +22,7 @@ import (
 	"net/http"
 
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
+	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
@@ -30,6 +31,7 @@ import (
 
 // LLMProviderTemplateController serves /llm-provider-templates.
 type LLMProviderTemplateController interface {
+	ReleaseLLMProviderTemplate(w http.ResponseWriter, r *http.Request)
 	ListLLMProviderTemplates(w http.ResponseWriter, r *http.Request)
 	GetLLMProviderTemplate(w http.ResponseWriter, r *http.Request)
 	CreateLLMProviderTemplate(w http.ResponseWriter, r *http.Request)
@@ -39,16 +41,19 @@ type LLMProviderTemplateController interface {
 
 type llmProviderTemplateController struct {
 	templates services.LLMProviderTemplateService
+	managed   services.ManagedLookup
+	releaser  services.ManagedReleaser
 }
 
 // NewLLMProviderTemplateController returns the template controller.
-func NewLLMProviderTemplateController(templates services.LLMProviderTemplateService) LLMProviderTemplateController {
-	return &llmProviderTemplateController{templates: templates}
+func NewLLMProviderTemplateController(templates services.LLMProviderTemplateService, managed services.ManagedLookup, releaser services.ManagedReleaser) LLMProviderTemplateController {
+	return &llmProviderTemplateController{templates: templates, managed: managed, releaser: releaser}
 }
 
 // writeTemplateError answers a template service error.
 func writeTemplateError(w http.ResponseWriter, err error, fallbackMsg string) {
 	switch {
+	case writeManagedError(w, err):
 	case errors.Is(err, utils.ErrLLMProviderTemplateNotFound):
 		httpx.WriteErrorResponseWithReason(w, http.StatusNotFound,
 			"LLM provider template not found", err.Error(), utils.ErrCodeTemplateNotFound)
@@ -79,7 +84,16 @@ func (c *llmProviderTemplateController) ListLLMProviderTemplates(w http.Response
 		writeTemplateError(w, err, "Failed to list LLM provider templates")
 		return
 	}
-	httpx.WriteSuccessResponse(w, http.StatusOK, llmProviderTemplateList(templates, int32(limit), int32(offset), total))
+	ids := make([]string, 0, len(templates))
+	for _, x := range templates {
+		ids = append(ids, x.UUID)
+	}
+	managed, err := managedStatuses(ctx, c.managed, models.ManagedKindLLMProviderTemplate, ids...)
+	if err != nil {
+		HandleCommonErrors(w, err, "Failed to read the managed status")
+		return
+	}
+	httpx.WriteSuccessResponse(w, http.StatusOK, llmProviderTemplateList(templates, managed, int32(limit), int32(offset), total))
 }
 
 func (c *llmProviderTemplateController) GetLLMProviderTemplate(w http.ResponseWriter, r *http.Request) {
@@ -90,7 +104,12 @@ func (c *llmProviderTemplateController) GetLLMProviderTemplate(w http.ResponseWr
 		writeTemplateError(w, err, "Failed to get LLM provider template")
 		return
 	}
-	httpx.WriteSuccessResponse(w, http.StatusOK, llmProviderTemplateDocument(t))
+	managed, err := managedStatuses(ctx, c.managed, models.ManagedKindLLMProviderTemplate, t.UUID)
+	if err != nil {
+		HandleCommonErrors(w, err, "Failed to read the managed status")
+		return
+	}
+	httpx.WriteSuccessResponse(w, http.StatusOK, llmProviderTemplateDocument(t, managed))
 }
 
 func (c *llmProviderTemplateController) CreateLLMProviderTemplate(w http.ResponseWriter, r *http.Request) {
@@ -113,7 +132,8 @@ func (c *llmProviderTemplateController) CreateLLMProviderTemplate(w http.Respons
 		writeTemplateError(w, err, "Failed to create LLM provider template")
 		return
 	}
-	httpx.WriteSuccessResponse(w, http.StatusCreated, llmProviderTemplateDocument(t))
+	managed := writtenStatuses(ctx, c.managed, models.ManagedKindLLMProviderTemplate, t.UUID)
+	httpx.WriteSuccessResponse(w, http.StatusCreated, llmProviderTemplateDocument(t, managed))
 }
 
 func (c *llmProviderTemplateController) UpdateLLMProviderTemplate(w http.ResponseWriter, r *http.Request) {
@@ -141,7 +161,8 @@ func (c *llmProviderTemplateController) UpdateLLMProviderTemplate(w http.Respons
 		writeTemplateError(w, err, "Failed to update LLM provider template")
 		return
 	}
-	httpx.WriteSuccessResponse(w, http.StatusOK, llmProviderTemplateDocument(t))
+	managed := writtenStatuses(ctx, c.managed, models.ManagedKindLLMProviderTemplate, t.UUID)
+	httpx.WriteSuccessResponse(w, http.StatusOK, llmProviderTemplateDocument(t, managed))
 }
 
 func (c *llmProviderTemplateController) DeleteLLMProviderTemplate(w http.ResponseWriter, r *http.Request) {
@@ -152,4 +173,23 @@ func (c *llmProviderTemplateController) DeleteLLMProviderTemplate(w http.Respons
 		return
 	}
 	httpx.WriteSuccessResponse(w, http.StatusNoContent, "")
+}
+
+// ReleaseLLMProviderTemplate ends a module's management of the LLM provider template; it stays, as one users may change or delete.
+func (c *llmProviderTemplateController) ReleaseLLMProviderTemplate(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	ouID, handle := middleware.OUIDFromRequest(r), r.PathValue(utils.PathParamTemplateID)
+	// Read before releasing, so nothing that can fail runs after the release commits. Released, the row is no
+	// longer managed.
+	t, err := c.templates.Get(ctx, ouID, handle)
+	if err != nil {
+		writeTemplateError(w, err, "Failed to read the LLM provider template")
+		return
+	}
+	if err := c.releaser.AdminRelease(ctx, ouID, models.ManagedKindLLMProviderTemplate, handle); err != nil {
+		writeTemplateError(w, err, "Failed to release the LLM provider template")
+		return
+	}
+	managed := map[string]*models.ManagedStatus{}
+	httpx.WriteSuccessResponse(w, http.StatusOK, llmProviderTemplateDocument(t, managed))
 }

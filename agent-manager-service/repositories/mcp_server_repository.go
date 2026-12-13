@@ -329,6 +329,11 @@ func (r *mcpServerRepo) UpdateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UU
 	if err != nil {
 		return nil, err
 	}
+	if err := guardManagedUpdate(ctx, tx, models.ManagedKindMCPServer, s.ID, func() []string {
+		return serverChanges(s, in)
+	}); err != nil {
+		return nil, err
+	}
 	if err := r.fill(tx, s, in); err != nil {
 		return nil, err
 	}
@@ -383,6 +388,9 @@ func (r *mcpServerRepo) Delete(ctx context.Context, ouID, handle string) error {
 		if locked.ID != s.ID {
 			return utils.ErrMCPServerNotFound
 		}
+		if err := guardManagedDelete(ctx, tx, models.ManagedKindMCPServer, s.ID); err != nil {
+			return err
+		}
 		// What the delete removes is the row as locked: an update since the read above may have changed it.
 		s = locked
 		if stored, err = mcpServerResponse(s); err != nil {
@@ -402,9 +410,6 @@ func (r *mcpServerRepo) Delete(ctx context.Context, ouID, handle string) error {
 		}
 		if res.RowsAffected == 0 {
 			return utils.ErrMCPServerNotFound
-		}
-		if err := deleteManagedRecord(tx, models.ManagedKindMCPServer, s.ID); err != nil {
-			return err
 		}
 		if err := ReleaseSecret(tx, s.SecretID); err != nil {
 			return err
@@ -444,4 +449,38 @@ func mcpServerCredential(ctx context.Context, db *gorm.DB, secrets *SecretStore,
 	}
 	value, err := secrets.Get(db.WithContext(ctx), s.SecretID)
 	return &s, value, err
+}
+
+// serverChanges names the locked fields in changes against the stored server.
+func serverChanges(s *models.MCPServer, in MCPServerInput) []string {
+	var fields []string
+	if in.DisplayName != s.DisplayName {
+		fields = append(fields, "displayName")
+	}
+	auth := in.Upstream.Auth
+	if in.Upstream.URL != s.URL || (auth == nil) != (s.AuthType == nil) ||
+		(auth != nil && (auth.Type != deref(s.AuthType) || auth.Header != deref(s.AuthHeader) || auth.Value != nil)) {
+		fields = append(fields, "upstream")
+	}
+	var versions []byte
+	if len(in.SpecVersions) > 0 {
+		versions, _ = json.Marshal(in.SpecVersions)
+	}
+	if !jsonEqual(versions, s.SpecVersions) {
+		fields = append(fields, "mcpSpecVersions")
+	}
+	for _, f := range []struct {
+		name     string
+		in, held []byte
+	}{
+		{"tools", in.Tools, s.Tools},
+		{"prompts", in.Prompts, s.Prompts},
+		{"resources", in.Resources, s.Resources},
+		{"serverInfo", in.ServerInfo, s.ServerInfo},
+	} {
+		if !jsonEqual(f.in, f.held) {
+			fields = append(fields, f.name)
+		}
+	}
+	return fields
 }

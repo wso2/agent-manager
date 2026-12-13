@@ -4069,8 +4069,8 @@ type LlmProviderDocument struct {
 	Metadata DocumentMetadata `json:"metadata"`
 	Spec     LlmProviderSpec  `json:"spec"`
 
-	// Status Observed state of a kind that reports nothing else. Server-populated and ignored on input.
-	Status *DocumentStatus `json:"status,omitempty"`
+	// Status Observed state of a resource a module can manage. Server-populated and ignored on input.
+	Status *ManagedDocumentStatus `json:"status,omitempty"`
 }
 
 // LlmProviderDocumentApiVersion defines model for LlmProviderDocument.ApiVersion.
@@ -4139,8 +4139,8 @@ type LlmProviderTemplateDocument struct {
 	Metadata DocumentMetadata        `json:"metadata"`
 	Spec     LlmProviderTemplateSpec `json:"spec"`
 
-	// Status Observed state of a kind that reports nothing else. Server-populated and ignored on input.
-	Status *DocumentStatus `json:"status,omitempty"`
+	// Status Observed state of a resource a module can manage. Server-populated and ignored on input.
+	Status *ManagedDocumentStatus `json:"status,omitempty"`
 }
 
 // LlmProviderTemplateDocumentApiVersion defines model for LlmProviderTemplateDocument.ApiVersion.
@@ -4313,6 +4313,36 @@ type MCPServerListResponse struct {
 	Pagination *Pagination `json:"pagination,omitempty"`
 }
 
+// ManagedDocumentStatus Observed state of a resource a module can manage. Server-populated and ignored on input.
+type ManagedDocumentStatus struct {
+	// CreatedBy Subject that created the resource, when known.
+	CreatedBy *string `json:"createdBy,omitempty"`
+
+	// Managed Present when a module manages the resource, keeping it in sync with an outside system such as a gateway. Only the editable fields may change, the resource cannot be deleted, and an administrator may release it.
+	Managed *ManagedStatus `json:"managed,omitempty"`
+
+	// UpdateTimestamp When the resource last changed.
+	UpdateTimestamp *time.Time `json:"updateTimestamp,omitempty"`
+}
+
+// ManagedStatus Present when a module manages the resource, keeping it in sync with an outside system such as a gateway. Only the editable fields may change, the resource cannot be deleted, and an administrator may release it.
+type ManagedStatus struct {
+	// EditableFields The spec fields users may change, e.g. description.
+	EditableFields []string `json:"editableFields"`
+
+	// Manager The managing module, e.g. ai-gateway.
+	Manager string `json:"manager"`
+
+	// ManagerActive Whether the managing module is on. The resource stays locked while it is off.
+	ManagerActive bool `json:"managerActive"`
+
+	// ManagerDisplayName The managing module's name for people.
+	ManagerDisplayName string `json:"managerDisplayName"`
+
+	// SourceLabel Where the module got the resource, e.g. a gateway's name.
+	SourceLabel string `json:"sourceLabel"`
+}
+
 // McpProxyDocument An MCP proxy as a document; metadata.name is its handle, spec.displayName its label. Each endpoint is placed on the gateways in its spec.endpoints[].gateways, and status.gateways reports each placement with the endpoint it carries.
 type McpProxyDocument struct {
 	ApiVersion McpProxyDocumentApiVersion `json:"apiVersion"`
@@ -4419,8 +4449,8 @@ type McpServerDocument struct {
 	Metadata DocumentMetadata `json:"metadata"`
 	Spec     McpServerSpec    `json:"spec"`
 
-	// Status Observed state of a kind that reports nothing else. Server-populated and ignored on input.
-	Status *DocumentStatus `json:"status,omitempty"`
+	// Status Observed state of a resource a module can manage. Server-populated and ignored on input.
+	Status *ManagedDocumentStatus `json:"status,omitempty"`
 }
 
 // McpServerDocumentApiVersion defines model for McpServerDocument.ApiVersion.

@@ -374,6 +374,7 @@ func StartModules(ctx context.Context, host *modhost.Host, on []string, database
 		attach.Tokens = signer
 	}
 	host.Attach(attach)
+	deps.ManagedLookup.SetModules(host)
 	if err := host.Boot(ctx, on); err != nil {
 		return func() {}, err
 	}

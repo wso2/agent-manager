@@ -19,6 +19,7 @@ package managed
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"sync"
@@ -30,6 +31,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
+	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/coreext"
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/db/dbtest"
@@ -40,6 +42,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
+	"github.com/wso2/agent-manager/agent-manager-service/utils"
 	"github.com/wso2/agent-manager/agent-manager-service/vault/vaulttest"
 )
 
@@ -219,6 +222,24 @@ func TestApplyKeepsTheUsersDescription(t *testing.T) {
 	assert.Equal(t, "edited by a user", got.Description)
 }
 
+// A module's model providers are stored as the API would store them, so the document a user gets back and saves
+// compares equal to what is stored.
+func TestApplyStoresModelProvidersInTheAPIShape(t *testing.T) {
+	f := newFixture(t)
+	p := provider("shaped", "sk")
+	p.ModelProviders = json.RawMessage(`[{"id":"openai","name":"OpenAI","notInTheAPI":true,"models":[]}]`)
+	_, err := f.apply("ai-gateway", models.ManagedKindLLMProvider, p, 1)
+	require.NoError(t, err)
+	var row models.LLMProvider
+	require.NoError(t, db.GetDB().Where("org_id = ? AND handle = ?", f.org, "shaped").Take(&row).Error)
+	assert.JSONEq(t, `[{"id":"openai","name":"OpenAI","models":[]}]`, string(row.ModelProviders))
+
+	bad := provider("bad-shape", "sk")
+	bad.ModelProviders = json.RawMessage(`{"not":"a list"}`)
+	_, err = f.apply("ai-gateway", models.ManagedKindLLMProvider, bad, 1)
+	assert.NotNil(t, httpx.IsValidationError(err), "a malformed list is refused as REST refuses it, got %v", err)
+}
+
 func TestApplyRejectsWhatRESTRejects(t *testing.T) {
 	f := newFixture(t)
 	unknownTemplate := provider("p1", "sk")
@@ -360,4 +381,56 @@ func TestApplyRefusesALongSourceLabel(t *testing.T) {
 	assert.NotNil(t, httpx.IsValidationError(err))
 	_, err = f.repos.servers.Get(context.Background(), f.ou, "labelled")
 	require.Error(t, err, "nothing written")
+}
+
+func TestAdminRelease(t *testing.T) {
+	f := newFixture(t)
+	ctx := audit.WithRecorder(context.Background(), audit.NewNoopRecorder())
+	_, err := f.apply("ai-gateway", models.ManagedKindMCPServer, server("held"), 1)
+	require.NoError(t, err)
+	_, err = f.repos.servers.Create(context.Background(), f.ou, repositories.MCPServerInput{
+		Handle: "users", DisplayName: "users", Upstream: models.MCPServerUpstream{URL: "https://mcp.example.com/mcp"},
+	})
+	require.NoError(t, err)
+
+	assert.ErrorIs(t, f.svc.AdminRelease(ctx, f.ou, models.ManagedKindMCPServer, "missing"), utils.ErrMCPServerNotFound)
+	assert.ErrorIs(t, f.svc.AdminRelease(ctx, f.ou, models.ManagedKindMCPServer, "users"), utils.ErrNotManaged)
+	assert.Error(t, f.svc.AdminRelease(ctx, f.ou, "unknown/v1", "held"))
+
+	err = f.svc.AdminRelease(context.Background(), f.ou, models.ManagedKindMCPServer, "held")
+	require.ErrorIs(t, err, audit.ErrRecorderUnavailable, "a release that cannot be recorded is refused")
+	recs, err := f.svc.List(context.Background(), f.org, "ai-gateway", models.ManagedKindMCPServer)
+	require.NoError(t, err)
+	assert.Len(t, recs, 1, "the refused release left the server managed")
+
+	require.NoError(t, f.svc.AdminRelease(ctx, f.ou, models.ManagedKindMCPServer, "held"))
+	recs, err = f.svc.List(context.Background(), f.org, "ai-gateway", models.ManagedKindMCPServer)
+	require.NoError(t, err)
+	assert.Empty(t, recs)
+}
+
+func TestApplyStoresNoModelProvidersForAnEmptyList(t *testing.T) {
+	f := newFixture(t)
+	p := provider("empty-models", "sk")
+	p.ModelProviders = json.RawMessage(`[]`)
+	_, err := f.apply("ai-gateway", models.ManagedKindLLMProvider, p, 1)
+	require.NoError(t, err)
+	var row models.LLMProvider
+	require.NoError(t, db.GetDB().Where("org_id = ? AND handle = ?", f.org, "empty-models").Take(&row).Error)
+	assert.Empty(t, row.ModelProviders)
+
+	p.ModelProviders = json.RawMessage(`"not a list"`)
+	_, err = f.apply("ai-gateway", models.ManagedKindLLMProvider, p, 2)
+	assert.NotNil(t, httpx.IsValidationError(err), "an update with a malformed list is refused, got %v", err)
+}
+
+func TestLookupReportsAModuleAsOffBeforeTheHostExists(t *testing.T) {
+	f := newFixture(t)
+	res, err := f.apply("ai-gateway", models.ManagedKindMCPServer, server("early"), 1)
+	require.NoError(t, err)
+	got, err := NewLookup(db.GetDB()).Statuses(context.Background(), models.ManagedKindMCPServer, []string{res.ID, "not-a-uuid"})
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, "ai-gateway", got[res.ID].ManagerDisplayName)
+	assert.False(t, got[res.ID].ManagerActive)
 }

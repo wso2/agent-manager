@@ -112,6 +112,19 @@ export async function deleteLLMProvider(
   if (!res.ok) throw await res.json();
 }
 
+/** Ends a module's management of the provider: it stays, as one users may change or delete. */
+export async function releaseLLMProvider(
+  params: DeleteLLMProviderPathParams,
+  getToken?: () => Promise<string>,
+): Promise<LLMProviderResponse> {
+  const id = encodeRequired(params.providerId, "providerId");
+  const token = getToken ? await getToken() : undefined;
+
+  const res = await httpPOST(`${PROVIDERS}/${id}/release`, {}, { token });
+  if (!res.ok) throw await res.json();
+  return providerFromDocument((await res.json()) as LLMProviderDocument);
+}
+
 // The UI works on a flat provider; these convert it to and from the document the API serves.
 
 export function providerFromDocument(doc: LLMProviderDocument): LLMProviderResponse {
@@ -128,6 +141,7 @@ export function providerFromDocument(doc: LLMProviderDocument): LLMProviderRespo
     createdBy: doc.status?.createdBy,
     createdAt: metadata.creationTimestamp,
     updatedAt: doc.status?.updateTimestamp,
+    managed: doc.status?.managed,
   };
 }
 

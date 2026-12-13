@@ -72,6 +72,7 @@ export const SCOPE_RULES: Record<keyof FeatureAccessConfig, ScopeRule> = {
   gateway_token_write: { anyOf: [gatewayScope('gateway', 'token_manage')] },
   llm_provider_read: llmProvider.read,
   llm_provider_write: llmProvider.write,
+  llm_provider_delete: { anyOf: ['amp:llm_provider:delete'] },
   llm_provider_gateway_read: { anyOf: [gatewayScope('llm_provider_gateway', 'read')] },
   llm_provider_gateway_write: { anyOf: [gatewayScope('llm_provider_gateway', 'update')] },
   llm_provider_gateway_deploy: { anyOf: [gatewayScope('llm_provider_gateway', 'deploy')] },
@@ -87,6 +88,7 @@ export const SCOPE_RULES: Record<keyof FeatureAccessConfig, ScopeRule> = {
   mcp_server_write: mcpServer.write,
   mcp_server_create: { anyOf: ['amp:mcp_server:create'] },
   mcp_server_update: { anyOf: ['amp:mcp_server:update'] },
+  mcp_server_delete: { anyOf: ['amp:mcp_server:delete'] },
   mcp_proxy_read: mcpProxy.read,
   mcp_proxy_write: mcpProxy.write,
   // Subscription plans (the installable AI Hub module). Each action has its own scope, so a role

@@ -94,10 +94,12 @@ func TestManagedEventPayloadNamesTheManager(t *testing.T) {
 	before = events.count()
 	_, err = f.repos.providers.Update(context.Background(), f.ou, repositories.LLMProviderInput{
 		Handle: "imported", DisplayName: "imported", Description: "a user's note", Template: "openai",
-		Upstream: models.LLMProviderUpstream{Main: &models.LLMProviderEndpoint{URL: "https://api.openai.com/v1"}},
+		Upstream: models.LLMProviderUpstream{Main: &models.LLMProviderEndpoint{
+			URL: "https://api.openai.com/v1", Auth: &models.LLMProviderEndpointAuth{Type: "api-key", Header: "Authorization"},
+		}},
 	})
 	require.NoError(t, err)
-	assert.Equal(t, "ai-gateway", events.next(t, before)["manager"], "a user's edit of the managed row")
+	assert.Equal(t, "ai-gateway", events.next(t, before)["manager"], "a user's description edit of the managed row")
 
 	before = events.count()
 	_, err = f.apply("ai-gateway", models.ManagedKindMCPServer, server("imported"), 1)

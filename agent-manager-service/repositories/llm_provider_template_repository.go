@@ -225,6 +225,11 @@ func (r *llmProviderTemplateRepo) UpdateTx(ctx context.Context, tx *gorm.DB, org
 	if err != nil {
 		return nil, err
 	}
+	if err := guardManagedUpdate(ctx, tx, models.ManagedKindLLMProviderTemplate, t.ID, func() []string {
+		return templateChanges(t, in)
+	}); err != nil {
+		return nil, err
+	}
 	metadata, err := templateMetadata(in.Metadata)
 	if err != nil {
 		return nil, err
@@ -268,6 +273,9 @@ func (r *llmProviderTemplateRepo) Delete(ctx context.Context, ouID, handle strin
 		if locked.ID != t.ID {
 			return utils.ErrLLMProviderTemplateNotFound
 		}
+		if err := guardManagedDelete(ctx, tx, models.ManagedKindLLMProviderTemplate, t.ID); err != nil {
+			return err
+		}
 		req.Object = templateObject(locked)
 		// Providers name their template by handle; one that is in use stays.
 		var users []string
@@ -282,17 +290,8 @@ func (r *llmProviderTemplateRepo) Delete(ctx context.Context, ouID, handle strin
 		if err := op.Run(ctx, tx, modkit.Finalize, req); err != nil {
 			return err
 		}
-		if err := tx.Delete(&models.LLMProviderTemplate{}, "id = ?", t.ID).Error; err != nil {
-			return err
-		}
-		return deleteManagedRecord(tx, models.ManagedKindLLMProviderTemplate, t.ID)
+		return tx.Delete(&models.LLMProviderTemplate{}, "id = ?", t.ID).Error
 	})
-}
-
-// deleteManagedRecord removes the record of the module that managed a deleted core row, in the delete's
-// transaction, so a row created later under the same handle starts unmanaged.
-func deleteManagedRecord(tx *gorm.DB, kind string, id uuid.UUID) error {
-	return tx.Where("kind = ? AND resource_id = ?", kind, id).Delete(&models.ManagedResource{}).Error
 }
 
 // templateObject is the template as its delete hooks see it.
@@ -309,4 +308,16 @@ func namedUsers(users []string) string {
 		return strings.Join(users[:maxNamedUsers], ", ") + " and more"
 	}
 	return strings.Join(users, ", ")
+}
+
+// templateChanges names the locked fields in changes against the stored template.
+func templateChanges(t *models.LLMProviderTemplate, in LLMProviderTemplateInput) []string {
+	var fields []string
+	if in.DisplayName != t.DisplayName {
+		fields = append(fields, "displayName")
+	}
+	if metadata, err := templateMetadata(in.Metadata); err != nil || !jsonEqual(metadata, t.Metadata) {
+		fields = append(fields, "metadata")
+	}
+	return fields
 }

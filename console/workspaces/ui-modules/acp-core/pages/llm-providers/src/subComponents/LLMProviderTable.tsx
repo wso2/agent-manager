@@ -23,16 +23,20 @@ import {
   Chip,
   Stack,
   TablePagination,
+  Tooltip,
 } from "@wso2/oxygen-ui";
-import { ServerCog, Trash } from "@wso2/oxygen-ui-icons-react";
+import { ServerCog, Trash, LockOpen } from "@wso2/oxygen-ui-icons-react";
 import { generatePath, useNavigate, useParams } from "react-router-dom";
 import {
   useDeleteLLMProvider,
   useListLLMProviders,
+  useReleaseLLMProvider,
   useListLLMProviderTemplates,
 } from "@agent-management-platform/api-client";
 import {
   formatRelativeTime,
+  ManagedBadge,
+  managedLockReason,
   ResourceListShell,
   useConfirmationDialog,
 } from "@agent-management-platform/shared-component";
@@ -43,7 +47,10 @@ import {
   RESOURCE_ROW_TIME,
   ResourceTable,
 } from "@agent-management-platform/views";
-import { useResourceAccess } from "@agent-management-platform/feature-management";
+import {
+  useFeatureAccess,
+  useResourceAccess,
+} from "@agent-management-platform/feature-management";
 
 interface LLMProviderTableProps {
   /** CTA shown in the empty state; the page owns how a provider gets created. */
@@ -58,6 +65,8 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
   const [rowsPerPage, setRowsPerPage] = useState(5);
   const { addConfirmation } = useConfirmationDialog();
   const { canWrite } = useResourceAccess("llm_provider");
+  // Releasing is gated by the delete permission, which write alone does not imply.
+  const canDelete = useFeatureAccess("llm_provider_delete");
 
   const {
     data: providersList,
@@ -66,6 +75,7 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
   } = useListLLMProviders({ orgName: orgId });
 
   const { mutate: deleteProvider } = useDeleteLLMProvider();
+  const { mutate: releaseProvider } = useReleaseLLMProvider();
 
   const { data: templatesData } = useListLLMProviderTemplates({
     orgName: orgId,
@@ -190,7 +200,10 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
                 >
                   {/* Name */}
                   <ResourceTable.Cell>
-                    <ResourceTable.Name name={displayName} />
+                    <Stack direction="row" alignItems="center" spacing={1}>
+                      <ResourceTable.Name name={displayName} />
+                      <ManagedBadge managed={provider.managed} />
+                    </Stack>
                   </ResourceTable.Cell>
 
                   <ResourceTable.Cell align="left">
@@ -236,31 +249,57 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
                       )}
                       {/* In the tab order even while hidden: tabbing to it reveals it. */}
                       {canWrite && (
-                        <Box className={RESOURCE_ROW_ACTIONS}>
-                          <Button
+                        <Box className={RESOURCE_ROW_ACTIONS} sx={{ display: "flex", gap: 1 }}>
+                          {provider.managed && canDelete && (
+                            <Button
                               variant="outlined"
-                              color="error"
                               size="small"
-                              startIcon={<Trash size={14} />}
+                              startIcon={<LockOpen size={14} />}
                               onClick={() =>
                                 addConfirmation({
-                                  analytics: { entity: "llm-provider", action: "delete" },
-                                  title: "Delete LLM Provider",
+                                  analytics: { entity: "llm-provider", action: "release" },
+                                  title: "Release LLM Provider",
                                   description:
-                                    "Are you sure you want to delete this provider? This action cannot be undone.",
-                                  confirmButtonText: "Delete",
-                                  confirmButtonColor: "error",
-                                  confirmButtonIcon: <Trash size={16} />,
+                                    `${provider.managed?.managerDisplayName} stops managing this provider and it becomes yours to change or delete. A later import of the same name from ${provider.managed?.sourceLabel} is refused.`,
+                                  confirmButtonText: "Release",
+                                  confirmButtonIcon: <LockOpen size={16} />,
                                   onConfirm: () =>
-                                    deleteProvider({
-                                      orgName: orgId,
-                                      providerId: provider.id,
-                                    }),
+                                    releaseProvider({ orgName: orgId, providerId: provider.id }),
                                 })
                               }
                             >
-                              Delete
+                              Release
                             </Button>
+                          )}
+                          <Tooltip title={provider.managed ? managedLockReason(provider.managed) : ""}>
+                            <span>
+                              <Button
+                                variant="outlined"
+                                color="error"
+                                size="small"
+                                disabled={Boolean(provider.managed)}
+                                startIcon={<Trash size={14} />}
+                                onClick={() =>
+                                  addConfirmation({
+                                    analytics: { entity: "llm-provider", action: "delete" },
+                                    title: "Delete LLM Provider",
+                                    description:
+                                      "Are you sure you want to delete this provider? This action cannot be undone.",
+                                    confirmButtonText: "Delete",
+                                    confirmButtonColor: "error",
+                                    confirmButtonIcon: <Trash size={16} />,
+                                    onConfirm: () =>
+                                      deleteProvider({
+                                        orgName: orgId,
+                                        providerId: provider.id,
+                                      }),
+                                  })
+                                }
+                              >
+                                Delete
+                              </Button>
+                            </span>
+                          </Tooltip>
                         </Box>
                       )}
                     </Stack>

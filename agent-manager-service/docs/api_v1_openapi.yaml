@@ -5127,7 +5127,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: Built-in templates cannot be changed (code TEMPLATE_READ_ONLY)
+          description: A module manages the resource and the update changes a field it owns (MANAGED_FIELD_LOCKED), or Built-in templates cannot be changed (code TEMPLATE_READ_ONLY)
           content:
             application/json:
               schema:
@@ -5173,7 +5173,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: The template is built in (code TEMPLATE_READ_ONLY), or LLM providers use it
+          description: A module manages the resource (MANAGED_BY_MODULE), or The template is built in (code TEMPLATE_READ_ONLY), or LLM providers use it
           content:
             application/json:
               schema:
@@ -5185,6 +5185,54 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /llm-provider-templates/{templateId}/release:
+    parameters:
+      - name: templateId
+        in: path
+        required: true
+        description: Template handle
+        schema:
+          type: string
+    post:
+      tags:
+        - LLM Provider Templates
+      summary: Release a managed template
+      description: >-
+        End a module's management of the template: it stays, as a template users may change or delete, and a later
+        import of the same name from the module's source is refused as a clash. For when the source can no longer
+        remove it. Answers 404 when no module manages it.
+      operationId: releaseLLMProviderTemplate
+      responses:
+        "200":
+          description: Released; the template as it now stands
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LlmProviderTemplateDocument"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Caller lacks the llm_provider_template:delete permission
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: The template does not exist, or no module manages it
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /llm-provider-templates/{templateId}/gateway-config:
     parameters:
       - name: templateId
@@ -8460,6 +8508,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: A module manages the resource and the update changes a field it owns (MANAGED_FIELD_LOCKED); the message names the fields
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "500":
           description: Internal server error
           content:
@@ -8507,7 +8561,55 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: A module still uses the provider; the message names what
+          description: A module manages the resource (MANAGED_BY_MODULE), or A module still uses the provider; the message names what
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /llm-providers/{providerId}/release:
+    parameters:
+      - name: providerId
+        in: path
+        required: true
+        description: Provider handle
+        schema:
+          type: string
+    post:
+      tags:
+        - LLM Providers
+      summary: Release a managed provider
+      description: >-
+        End a module's management of the provider: it stays, as a provider users may change or delete, and a later
+        import of the same name from the module's source is refused as a clash. For when the source can no longer
+        remove it. Answers 404 when no module manages it.
+      operationId: releaseLLMProvider
+      responses:
+        "200":
+          description: Released; the provider as it now stands
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LlmProviderDocument"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Caller lacks the llm_provider:delete permission
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: The provider does not exist, or no module manages it
           content:
             application/json:
               schema:
@@ -8756,6 +8858,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: A module manages the resource and the update changes a field it owns (MANAGED_FIELD_LOCKED); the message names the fields
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "500":
           description: Internal server error
           content:
@@ -8797,7 +8905,55 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: A module still uses the MCP server; the message names what
+          description: A module manages the resource (MANAGED_BY_MODULE), or A module still uses the MCP server; the message names what
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /mcp-servers/{mcpServerId}/release:
+    parameters:
+      - name: mcpServerId
+        in: path
+        required: true
+        description: MCP server handle
+        schema:
+          type: string
+    post:
+      tags:
+        - MCP Servers
+      summary: Release a managed MCP server
+      description: >-
+        End a module's management of the MCP server: it stays, as a MCP server users may change or delete, and a later
+        import of the same name from the module's source is refused as a clash. For when the source can no longer
+        remove it. Answers 404 when no module manages it.
+      operationId: releaseMCPServer
+      responses:
+        "200":
+          description: Released; the MCP server as it now stands
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/McpServerDocument"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Caller lacks the mcp_server:delete permission
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: The MCP server does not exist, or no module manages it
           content:
             application/json:
               schema:
@@ -12596,7 +12752,7 @@ components:
         spec:
           $ref: "#/components/schemas/LlmProviderTemplateSpec"
         status:
-          $ref: "#/components/schemas/DocumentStatus"
+          $ref: "#/components/schemas/ManagedDocumentStatus"
     LlmProviderTemplateSpec:
       type: object
       required:
@@ -14152,7 +14308,7 @@ components:
         spec:
           $ref: "#/components/schemas/LlmProviderSpec"
         status:
-          $ref: "#/components/schemas/DocumentStatus"
+          $ref: "#/components/schemas/ManagedDocumentStatus"
     LlmProviderSpec:
       type: object
       required:
@@ -14221,7 +14377,7 @@ components:
         spec:
           $ref: "#/components/schemas/McpServerSpec"
         status:
-          $ref: "#/components/schemas/DocumentStatus"
+          $ref: "#/components/schemas/ManagedDocumentStatus"
     McpServerSpec:
       type: object
       required:
@@ -14349,6 +14505,52 @@ components:
           format: date-time
           readOnly: true
           description: When the resource last changed.
+    ManagedDocumentStatus:
+      type: object
+      readOnly: true
+      description: Observed state of a resource a module can manage. Server-populated and ignored on input.
+      properties:
+        createdBy:
+          type: string
+          readOnly: true
+          description: Subject that created the resource, when known.
+        updateTimestamp:
+          type: string
+          format: date-time
+          readOnly: true
+          description: When the resource last changed.
+        managed:
+          $ref: "#/components/schemas/ManagedStatus"
+    ManagedStatus:
+      type: object
+      readOnly: true
+      description: >-
+        Present when a module manages the resource, keeping it in sync with an outside system such as a gateway.
+        Only the editable fields may change, the resource cannot be deleted, and an administrator may release it.
+      required:
+        - manager
+        - managerDisplayName
+        - managerActive
+        - sourceLabel
+        - editableFields
+      properties:
+        manager:
+          type: string
+          description: The managing module, e.g. ai-gateway.
+        managerDisplayName:
+          type: string
+          description: The managing module's name for people.
+        managerActive:
+          type: boolean
+          description: Whether the managing module is on. The resource stays locked while it is off.
+        sourceLabel:
+          type: string
+          description: Where the module got the resource, e.g. a gateway's name.
+        editableFields:
+          type: array
+          items:
+            type: string
+          description: The spec fields users may change, e.g. description.
     ResourceStatus:
       additionalProperties: true
       description: |-

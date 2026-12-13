@@ -319,7 +319,7 @@ cards["ctmpl"].y = cards["cprov"].y + cards["cprov"].h + 70
 card("cmanaged", "providers", 420, 0, 220, "Managed resource", "managed_resources",
      "Which module manages a core row it imports from an outside system.",
      [("kind", "+ resource_id, the row"), ("manager", "the module"), ("revision", "last applied")],
-     rel="Apply never overwrites a row it did not create.")
+     rel="Locks the row for users until it is released.")
 cards["cmanaged"].y = cards["cmcp"].y + cards["cmcp"].h + 70
 
 # ---------------------------------------------------------------- Gateway area

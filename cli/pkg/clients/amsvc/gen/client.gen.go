@@ -582,6 +582,9 @@ type ClientInterface interface {
 
 	UpdateLLMProviderTemplateGatewayConfig(ctx context.Context, templateId string, body UpdateLLMProviderTemplateGatewayConfigJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ReleaseLLMProviderTemplate request
+	ReleaseLLMProviderTemplate(ctx context.Context, templateId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListLLMProviders request
 	ListLLMProviders(ctx context.Context, params *ListLLMProvidersParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -636,6 +639,9 @@ type ClientInterface interface {
 	UpdateLLMProviderGatewayConfigWithBody(ctx context.Context, providerId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	UpdateLLMProviderGatewayConfig(ctx context.Context, providerId string, body UpdateLLMProviderGatewayConfigJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReleaseLLMProvider request
+	ReleaseLLMProvider(ctx context.Context, providerId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListLLMProxies request
 	ListLLMProxies(ctx context.Context, params *ListLLMProxiesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -739,6 +745,9 @@ type ClientInterface interface {
 	UpdateMCPServerWithBody(ctx context.Context, mcpServerId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	UpdateMCPServer(ctx context.Context, mcpServerId string, body UpdateMCPServerJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReleaseMCPServer request
+	ReleaseMCPServer(ctx context.Context, mcpServerId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetAgentSetup request
 	GetAgentSetup(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -3019,6 +3028,18 @@ func (c *Client) UpdateLLMProviderTemplateGatewayConfig(ctx context.Context, tem
 	return c.Client.Do(req)
 }
 
+func (c *Client) ReleaseLLMProviderTemplate(ctx context.Context, templateId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReleaseLLMProviderTemplateRequest(c.Server, templateId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 func (c *Client) ListLLMProviders(ctx context.Context, params *ListLLMProvidersParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListLLMProvidersRequest(c.Server, params)
 	if err != nil {
@@ -3249,6 +3270,18 @@ func (c *Client) UpdateLLMProviderGatewayConfigWithBody(ctx context.Context, pro
 
 func (c *Client) UpdateLLMProviderGatewayConfig(ctx context.Context, providerId string, body UpdateLLMProviderGatewayConfigJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewUpdateLLMProviderGatewayConfigRequest(c.Server, providerId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ReleaseLLMProvider(ctx context.Context, providerId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReleaseLLMProviderRequest(c.Server, providerId)
 	if err != nil {
 		return nil, err
 	}
@@ -3705,6 +3738,18 @@ func (c *Client) UpdateMCPServerWithBody(ctx context.Context, mcpServerId string
 
 func (c *Client) UpdateMCPServer(ctx context.Context, mcpServerId string, body UpdateMCPServerJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewUpdateMCPServerRequest(c.Server, mcpServerId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ReleaseMCPServer(ctx context.Context, mcpServerId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReleaseMCPServerRequest(c.Server, mcpServerId)
 	if err != nil {
 		return nil, err
 	}
@@ -11044,6 +11089,40 @@ func NewUpdateLLMProviderTemplateGatewayConfigRequestWithBody(server string, tem
 	return req, nil
 }
 
+// NewReleaseLLMProviderTemplateRequest generates requests for ReleaseLLMProviderTemplate
+func NewReleaseLLMProviderTemplateRequest(server string, templateId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "templateId", templateId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/llm-provider-templates/%s/release", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewListLLMProvidersRequest generates requests for ListLLMProviders
 func NewListLLMProvidersRequest(server string, params *ListLLMProvidersParams) (*http.Request, error) {
 	var err error
@@ -11736,6 +11815,40 @@ func NewUpdateLLMProviderGatewayConfigRequestWithBody(server string, providerId 
 	}
 
 	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewReleaseLLMProviderRequest generates requests for ReleaseLLMProvider
+func NewReleaseLLMProviderRequest(server string, providerId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "providerId", providerId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/llm-providers/%s/release", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
 
 	return req, nil
 }
@@ -13129,6 +13242,40 @@ func NewUpdateMCPServerRequestWithBody(server string, mcpServerId string, conten
 	}
 
 	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewReleaseMCPServerRequest generates requests for ReleaseMCPServer
+func NewReleaseMCPServerRequest(server string, mcpServerId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "mcpServerId", mcpServerId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/mcp-servers/%s/release", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
 
 	return req, nil
 }
@@ -15387,6 +15534,9 @@ type ClientWithResponsesInterface interface {
 
 	UpdateLLMProviderTemplateGatewayConfigWithResponse(ctx context.Context, templateId string, body UpdateLLMProviderTemplateGatewayConfigJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateLLMProviderTemplateGatewayConfigResp, error)
 
+	// ReleaseLLMProviderTemplateWithResponse request
+	ReleaseLLMProviderTemplateWithResponse(ctx context.Context, templateId string, reqEditors ...RequestEditorFn) (*ReleaseLLMProviderTemplateResp, error)
+
 	// ListLLMProvidersWithResponse request
 	ListLLMProvidersWithResponse(ctx context.Context, params *ListLLMProvidersParams, reqEditors ...RequestEditorFn) (*ListLLMProvidersResp, error)
 
@@ -15441,6 +15591,9 @@ type ClientWithResponsesInterface interface {
 	UpdateLLMProviderGatewayConfigWithBodyWithResponse(ctx context.Context, providerId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateLLMProviderGatewayConfigResp, error)
 
 	UpdateLLMProviderGatewayConfigWithResponse(ctx context.Context, providerId string, body UpdateLLMProviderGatewayConfigJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateLLMProviderGatewayConfigResp, error)
+
+	// ReleaseLLMProviderWithResponse request
+	ReleaseLLMProviderWithResponse(ctx context.Context, providerId string, reqEditors ...RequestEditorFn) (*ReleaseLLMProviderResp, error)
 
 	// ListLLMProxiesWithResponse request
 	ListLLMProxiesWithResponse(ctx context.Context, params *ListLLMProxiesParams, reqEditors ...RequestEditorFn) (*ListLLMProxiesResp, error)
@@ -15544,6 +15697,9 @@ type ClientWithResponsesInterface interface {
 	UpdateMCPServerWithBodyWithResponse(ctx context.Context, mcpServerId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateMCPServerResp, error)
 
 	UpdateMCPServerWithResponse(ctx context.Context, mcpServerId string, body UpdateMCPServerJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateMCPServerResp, error)
+
+	// ReleaseMCPServerWithResponse request
+	ReleaseMCPServerWithResponse(ctx context.Context, mcpServerId string, reqEditors ...RequestEditorFn) (*ReleaseMCPServerResp, error)
 
 	// GetAgentSetupWithResponse request
 	GetAgentSetupWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetAgentSetupResp, error)
@@ -19031,6 +19187,32 @@ func (r UpdateLLMProviderTemplateGatewayConfigResp) StatusCode() int {
 	return 0
 }
 
+type ReleaseLLMProviderTemplateResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *LlmProviderTemplateDocument
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r ReleaseLLMProviderTemplateResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ReleaseLLMProviderTemplateResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
 type ListLLMProvidersResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -19168,6 +19350,7 @@ type UpdateLLMProviderResp struct {
 	JSON400      *ErrorResponse
 	JSON401      *ErrorResponse
 	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
 	JSON500      *ErrorResponse
 }
 
@@ -19427,6 +19610,32 @@ func (r UpdateLLMProviderGatewayConfigResp) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r UpdateLLMProviderGatewayConfigResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ReleaseLLMProviderResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *LlmProviderDocument
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r ReleaseLLMProviderResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ReleaseLLMProviderResp) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -20126,6 +20335,7 @@ type UpdateMCPServerResp struct {
 	JSON400      *ErrorResponse
 	JSON401      *ErrorResponse
 	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
 	JSON500      *ErrorResponse
 }
 
@@ -20139,6 +20349,32 @@ func (r UpdateMCPServerResp) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r UpdateMCPServerResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ReleaseMCPServerResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *McpServerDocument
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r ReleaseMCPServerResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ReleaseMCPServerResp) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -22571,6 +22807,15 @@ func (c *ClientWithResponses) UpdateLLMProviderTemplateGatewayConfigWithResponse
 	return ParseUpdateLLMProviderTemplateGatewayConfigResp(rsp)
 }
 
+// ReleaseLLMProviderTemplateWithResponse request returning *ReleaseLLMProviderTemplateResp
+func (c *ClientWithResponses) ReleaseLLMProviderTemplateWithResponse(ctx context.Context, templateId string, reqEditors ...RequestEditorFn) (*ReleaseLLMProviderTemplateResp, error) {
+	rsp, err := c.ReleaseLLMProviderTemplate(ctx, templateId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReleaseLLMProviderTemplateResp(rsp)
+}
+
 // ListLLMProvidersWithResponse request returning *ListLLMProvidersResp
 func (c *ClientWithResponses) ListLLMProvidersWithResponse(ctx context.Context, params *ListLLMProvidersParams, reqEditors ...RequestEditorFn) (*ListLLMProvidersResp, error) {
 	rsp, err := c.ListLLMProviders(ctx, params, reqEditors...)
@@ -22744,6 +22989,15 @@ func (c *ClientWithResponses) UpdateLLMProviderGatewayConfigWithResponse(ctx con
 		return nil, err
 	}
 	return ParseUpdateLLMProviderGatewayConfigResp(rsp)
+}
+
+// ReleaseLLMProviderWithResponse request returning *ReleaseLLMProviderResp
+func (c *ClientWithResponses) ReleaseLLMProviderWithResponse(ctx context.Context, providerId string, reqEditors ...RequestEditorFn) (*ReleaseLLMProviderResp, error) {
+	rsp, err := c.ReleaseLLMProvider(ctx, providerId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReleaseLLMProviderResp(rsp)
 }
 
 // ListLLMProxiesWithResponse request returning *ListLLMProxiesResp
@@ -23075,6 +23329,15 @@ func (c *ClientWithResponses) UpdateMCPServerWithResponse(ctx context.Context, m
 		return nil, err
 	}
 	return ParseUpdateMCPServerResp(rsp)
+}
+
+// ReleaseMCPServerWithResponse request returning *ReleaseMCPServerResp
+func (c *ClientWithResponses) ReleaseMCPServerWithResponse(ctx context.Context, mcpServerId string, reqEditors ...RequestEditorFn) (*ReleaseMCPServerResp, error) {
+	rsp, err := c.ReleaseMCPServer(ctx, mcpServerId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReleaseMCPServerResp(rsp)
 }
 
 // GetAgentSetupWithResponse request returning *GetAgentSetupResp
@@ -30066,6 +30329,60 @@ func ParseUpdateLLMProviderTemplateGatewayConfigResp(rsp *http.Response) (*Updat
 	return response, nil
 }
 
+// ParseReleaseLLMProviderTemplateResp parses an HTTP response from a ReleaseLLMProviderTemplateWithResponse call
+func ParseReleaseLLMProviderTemplateResp(rsp *http.Response) (*ReleaseLLMProviderTemplateResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ReleaseLLMProviderTemplateResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest LlmProviderTemplateDocument
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseListLLMProvidersResp parses an HTTP response from a ListLLMProvidersWithResponse call
 func ParseListLLMProvidersResp(rsp *http.Response) (*ListLLMProvidersResp, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -30377,6 +30694,13 @@ func ParseUpdateLLMProviderResp(rsp *http.Response) (*UpdateLLMProviderResp, err
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ErrorResponse
@@ -30954,6 +31278,60 @@ func ParseUpdateLLMProviderGatewayConfigResp(rsp *http.Response) (*UpdateLLMProv
 			return nil, err
 		}
 		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseReleaseLLMProviderResp parses an HTTP response from a ReleaseLLMProviderWithResponse call
+func ParseReleaseLLMProviderResp(rsp *http.Response) (*ReleaseLLMProviderResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ReleaseLLMProviderResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest LlmProviderDocument
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
 
 	}
 
@@ -32468,6 +32846,67 @@ func ParseUpdateMCPServerResp(rsp *http.Response) (*UpdateMCPServerResp, error) 
 			return nil, err
 		}
 		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseReleaseMCPServerResp parses an HTTP response from a ReleaseMCPServerWithResponse call
+func ParseReleaseMCPServerResp(rsp *http.Response) (*ReleaseMCPServerResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ReleaseMCPServerResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest McpServerDocument
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse

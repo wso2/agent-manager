@@ -94,6 +94,9 @@ var serviceProviderSet = wire.NewSet(
 	services.NewLLMProviderService,
 	services.NewMCPServerService,
 	managed.NewService,
+	managed.NewLookup,
+	wire.Bind(new(services.ManagedLookup), new(*managed.Lookup)),
+	wire.Bind(new(services.ManagedReleaser), new(*managed.Service)),
 )
 
 var controllerProviderSet = wire.NewSet(

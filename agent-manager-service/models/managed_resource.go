@@ -41,3 +41,16 @@ type ManagedResource struct {
 }
 
 func (ManagedResource) TableName() string { return "managed_resources" }
+
+// ManagedStatus is how the API reports a managed row: which module manages it, from where, and what users may
+// still change.
+type ManagedStatus struct {
+	Manager            string
+	ManagerDisplayName string
+	ManagerActive      bool
+	SourceLabel        string
+	EditableFields     []string
+}
+
+// ManagedEditableFields are the spec fields users may change on a managed row, of every kind.
+var ManagedEditableFields = []string{"description"}

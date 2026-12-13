@@ -43,6 +43,10 @@ Build lists with `ResourceListShell` (`@agent-management-platform/shared-compone
 - **Tables (non-card lists):** row actions are **icon buttons** with a `Tooltip` and `aria-label`.
 - Show a "Created" or "Last updated" column only for the timestamp you actually have. If the API only returns `createdAt`, the column is "Created".
 
+### Managed resources
+
+A resource a module manages (`status.managed` on its document, such as an LLM provider imported from a gateway) shows a `ManagedBadge` ("Managed by AI Gateway · prod-eu") next to its name in lists and on its pages. Its fields other than the description are read-only, with an info `Alert` giving `managedLockReason`; its Delete stays visible but disabled, with the same reason as a tooltip; and users who may delete it also get a Release action, confirmed in a dialog, which leaves it to them. This is a different refusal from the AI Gateway's 403 `ARTIFACT_READ_ONLY` on a gateway artifact's sub-resources (placement, gateway config, restore): 409 `MANAGED_FIELD_LOCKED` and `MANAGED_BY_MODULE` protect what the module owns on a core resource, while the 403 refuses an operation the gateway does not offer for imports.
+
 ## 4. Resource (view) pages
 
 - The edit button is the primary action in the page header.

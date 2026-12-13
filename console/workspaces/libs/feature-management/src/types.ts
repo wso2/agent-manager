@@ -51,6 +51,8 @@ export interface FeatureAccessConfig {
   gateway_token_write: boolean;
   llm_provider_read: boolean;
   llm_provider_write: boolean;
+  /** Delete an LLM provider; also needed to release one a module manages. */
+  llm_provider_delete: boolean;
   /** Read an LLM provider's AI Gateway settings, deployments and consumers. */
   llm_provider_gateway_read: boolean;
   /** Change an LLM provider's AI Gateway settings (security, access control, rate limits). */
@@ -71,6 +73,8 @@ export interface FeatureAccessConfig {
   mcp_server_create: boolean;
   /** Change a registered MCP server (its URL, credential and tools). */
   mcp_server_update: boolean;
+  /** Delete a registered MCP server; also needed to release one a module manages. */
+  mcp_server_delete: boolean;
   /** MCP proxies: MCP servers served through the AI Gateway. */
   mcp_proxy_read: boolean;
   mcp_proxy_write: boolean;

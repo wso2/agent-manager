@@ -335,6 +335,11 @@ func (r *llmProviderRepo) UpdateTx(ctx context.Context, tx *gorm.DB, orgID uuid.
 	if err != nil {
 		return nil, err
 	}
+	if err := guardManagedUpdate(ctx, tx, models.ManagedKindLLMProvider, p.ID, func() []string {
+		return providerChanges(p, stored, in)
+	}); err != nil {
+		return nil, err
+	}
 	up := in.Upstream
 	if err := r.sealCredentials(tx, orgID, p.ID, &up, &stored.Upstream); err != nil {
 		return nil, err
@@ -393,6 +398,9 @@ func (r *llmProviderRepo) Delete(ctx context.Context, ouID, handle string) error
 		if locked.ID != p.ID {
 			return utils.ErrLLMProviderNotFound
 		}
+		if err := guardManagedDelete(ctx, tx, models.ManagedKindLLMProvider, p.ID); err != nil {
+			return err
+		}
 		// What the delete removes is the row as locked: an update since the read above may have changed it.
 		if stored, err = llmProviderResponse(locked); err != nil {
 			return err
@@ -411,9 +419,6 @@ func (r *llmProviderRepo) Delete(ctx context.Context, ouID, handle string) error
 		}
 		if res.RowsAffected == 0 {
 			return utils.ErrLLMProviderNotFound
-		}
-		if err := deleteManagedRecord(tx, models.ManagedKindLLMProvider, p.ID); err != nil {
-			return err
 		}
 		for _, e := range []*models.LLMProviderEndpoint{stored.Upstream.Main, stored.Upstream.Sandbox} {
 			if err := ReleaseSecret(tx, secretIDOf(e)); err != nil {
@@ -460,4 +465,40 @@ func llmProviderCredential(ctx context.Context, db *gorm.DB, secrets *SecretStor
 	}
 	value, err := secrets.Get(db.WithContext(ctx), secretID)
 	return stored, value, err
+}
+
+// providerChanges names the locked fields in changes against the stored provider.
+func providerChanges(p *models.LLMProvider, stored *models.LLMProviderResponse, in LLMProviderInput) []string {
+	var fields []string
+	if in.DisplayName != p.DisplayName {
+		fields = append(fields, "displayName")
+	}
+	if in.Template != p.TemplateHandle {
+		fields = append(fields, "template")
+	}
+	if endpointChanged(stored.Upstream.Main, in.Upstream.Main) || endpointChanged(stored.Upstream.Sandbox, in.Upstream.Sandbox) {
+		fields = append(fields, "upstream")
+	}
+	if !jsonEqual(in.ModelProviders, p.ModelProviders) {
+		fields = append(fields, "modelProviders")
+	}
+	if in.OpenAPI != deref(p.OpenAPI) {
+		fields = append(fields, "openapi")
+	}
+	return fields
+}
+
+// endpointChanged reports an endpoint whose address or auth differs, or that sends a credential: a value sent is
+// a new credential.
+func endpointChanged(stored, in *models.LLMProviderEndpoint) bool {
+	if stored == nil || in == nil {
+		return (stored == nil) != (in == nil)
+	}
+	if stored.URL != in.URL || stored.Ref != in.Ref || (stored.Auth == nil) != (in.Auth == nil) {
+		return true
+	}
+	if in.Auth == nil {
+		return false
+	}
+	return stored.Auth.Type != in.Auth.Type || stored.Auth.Header != in.Auth.Header || in.Auth.Value != nil
 }

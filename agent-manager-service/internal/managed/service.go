@@ -26,12 +26,14 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
+	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
 // maxSourceLabel is the longest source label managed_resources stores.
@@ -225,4 +227,56 @@ func (s *Service) List(ctx context.Context, orgID uuid.UUID, module, kind string
 // Lookup is the managed record of a core row, or nil when no module manages it.
 func (s *Service) Lookup(ctx context.Context, db *gorm.DB, kind string, id uuid.UUID) (*models.ManagedResource, error) {
 	return getTx(ctx, db, kind, id)
+}
+
+// releaseAudit is the audit resource and not-found error of each kind, for an administrator's release.
+var releaseAudit = map[string]struct {
+	resource string
+	notFound error
+}{
+	models.ManagedKindLLMProviderTemplate: {audit.ResourceLLMProviderTemplate, utils.ErrLLMProviderTemplateNotFound},
+	models.ManagedKindLLMProvider:         {audit.ResourceLLMProvider, utils.ErrLLMProviderNotFound},
+	models.ManagedKindMCPServer:           {audit.ResourceMCPServer, utils.ErrMCPServerNotFound},
+}
+
+// AdminRelease ends whichever module's management of the row with the handle, for an administrator: the row stays,
+// as a user's row. It is utils.ErrNotManaged when no module manages the row. The release is recorded before it is
+// made, and refused if it cannot be recorded.
+func (s *Service) AdminRelease(ctx context.Context, ouID, kind, handle string) error {
+	a, err := s.adapter(kind)
+	if err != nil {
+		return err
+	}
+	orgID, err := repositories.EnsureOrg(ctx, s.db, ouID)
+	if err != nil {
+		return err
+	}
+	var attempt *audit.Attempt
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		id, _, err := a.lock(ctx, tx, orgID, handle)
+		if errors.Is(err, errNoRow) {
+			return releaseAudit[kind].notFound
+		}
+		if err != nil {
+			return err
+		}
+		rec, err := getTx(ctx, tx, kind, id)
+		if err != nil {
+			return err
+		}
+		if rec == nil {
+			return utils.ErrNotManaged
+		}
+		attempt, err = audit.Begin(ctx, audit.ActionManagedResourceRelease, audit.Org(ouID),
+			audit.ResourceNamed(releaseAudit[kind].resource, id.String(), handle),
+			audit.Detail("module", rec.Manager), audit.Detail("kind", kind))
+		if err != nil {
+			return err
+		}
+		return deleteTx(ctx, tx, kind, id)
+	})
+	if attempt != nil {
+		attempt.Complete(ctx, err)
+	}
+	return err
 }

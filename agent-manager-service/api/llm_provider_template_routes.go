@@ -33,4 +33,6 @@ func registerLLMProviderTemplateRoutes(rr *middleware.RouteRegistrar, ctrl contr
 		growthanalytics.Track("amp.connections.create-llm-provider.template", actionDims("updated-provider-template"), ctrl.UpdateLLMProviderTemplate))
 	rr.HandleFuncWithValidationAndAuthz("DELETE /llm-provider-templates/{templateId}", rbac.LLMProviderTemplateDelete,
 		growthanalytics.Track("amp.connections.create-llm-provider.template", actionDims("deleted-provider-template"), ctrl.DeleteLLMProviderTemplate))
+	// Releasing and then deleting is what deleting allows, so release takes the delete permission.
+	rr.HandleFuncWithValidationAndAuthz("POST /llm-provider-templates/{templateId}/release", rbac.LLMProviderTemplateDelete, ctrl.ReleaseLLMProviderTemplate)
 }

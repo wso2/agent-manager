@@ -18,6 +18,7 @@ package managed
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -26,6 +27,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/managedv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
@@ -172,17 +174,41 @@ func (a providerAdapter) lock(ctx context.Context, tx *gorm.DB, orgID uuid.UUID,
 	return p.ID, description(p.Description), nil
 }
 
-func providerInput(spec any, desc, createdBy string) repositories.LLMProviderInput {
+func providerInput(spec any, desc, createdBy string) (repositories.LLMProviderInput, error) {
 	p := spec.(managedv1.Provider)
+	modelProviders, err := apiModelProviders(p.ModelProviders)
+	if err != nil {
+		return repositories.LLMProviderInput{}, err
+	}
 	return repositories.LLMProviderInput{
 		Handle: p.Handle, DisplayName: p.DisplayName, Description: desc, Template: p.Template,
 		Upstream:       models.LLMProviderUpstream{Main: endpoint(p.Main), Sandbox: endpoint(p.Sandbox)},
-		ModelProviders: p.ModelProviders, OpenAPI: p.OpenAPI, CreatedBy: createdBy,
+		ModelProviders: modelProviders, OpenAPI: p.OpenAPI, CreatedBy: createdBy,
+	}, nil
+}
+
+// apiModelProviders is the module's model providers as the REST API stores them: decoded into the API's type and
+// encoded again, nil when there are none. A user who saves the document back then sends what is stored.
+func apiModelProviders(raw json.RawMessage) (json.RawMessage, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil, nil
 	}
+	var list []apiv1.LLMModelProvider
+	if err := json.Unmarshal(raw, &list); err != nil {
+		return nil, httpx.NewValidationError("Invalid model providers", "modelProviders: "+err.Error())
+	}
+	if len(list) == 0 {
+		return nil, nil
+	}
+	return json.Marshal(list)
 }
 
 func (a providerAdapter) create(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, spec any, createdBy string) (uuid.UUID, error) {
-	p, err := a.svc.CreateTx(ctx, tx, orgID, providerInput(spec, spec.(managedv1.Provider).Description, createdBy))
+	in, err := providerInput(spec, spec.(managedv1.Provider).Description, createdBy)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	p, err := a.svc.CreateTx(ctx, tx, orgID, in)
 	if err != nil {
 		return uuid.Nil, err
 	}
@@ -190,7 +216,11 @@ func (a providerAdapter) create(ctx context.Context, tx *gorm.DB, orgID uuid.UUI
 }
 
 func (a providerAdapter) update(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, spec any, desc string) error {
-	_, err := a.svc.UpdateTx(ctx, tx, orgID, providerInput(spec, desc, ""))
+	in, err := providerInput(spec, desc, "")
+	if err != nil {
+		return err
+	}
+	_, err = a.svc.UpdateTx(ctx, tx, orgID, in)
 	return err
 }
 

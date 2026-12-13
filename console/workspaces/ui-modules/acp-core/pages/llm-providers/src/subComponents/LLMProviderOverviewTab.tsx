@@ -28,6 +28,7 @@ import {
   OverviewPanels,
   parseOpenApiSpecContent,
   SwaggerSpecViewer,
+  managedLockReason,
   useUnsavedChangesGuard,
 } from "@agent-management-platform/shared-component";
 import {
@@ -83,7 +84,8 @@ export function LLMProviderOverviewTab({
   onSelectTab,
 }: LLMProviderOverviewTabProps) {
   const theme = useTheme();
-  const { canWrite } = useResourceAccess("llm_provider");
+  // A module manages the provider: its OpenAPI resources are read-only here.
+  const canWrite = useResourceAccess("llm_provider").canWrite && !providerData?.managed;
   const [isDownloading, setIsDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
 
@@ -278,16 +280,21 @@ export function LLMProviderOverviewTab({
         >
           OpenAPI Resources
         </Typography>
-        <Typography variant="body2" color="text.secondary">
-          Enter a URL and Click Save to
-          persist changes to the provider.
-        </Typography>
+        {providerData?.managed ? (
+          <Alert severity="info">{managedLockReason(providerData.managed)}</Alert>
+        ) : (
+          <Typography variant="body2" color="text.secondary">
+            Enter a URL and Click Save to
+            persist changes to the provider.
+          </Typography>
+        )}
         <Stack direction="row" spacing={1} alignItems="flex-start">
           <TextField
             slotProps={{ htmlInput: { maxLength: INPUT_LIMITS.URL } }}
             size="small"
             fullWidth
             value={openapiValue}
+            disabled={!canWrite}
             onChange={(e) => {
               setOpenapiValue(e.target.value);
               setSaveError(null);
