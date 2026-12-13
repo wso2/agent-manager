@@ -160,7 +160,7 @@ func coreHostDefaults(config func(string) string) (func(string) string, error) {
 	derived := map[string]string{
 		"query.heartbeat-url":   "https://" + host + ":9243/api/internal/v1/workloads/heartbeat",
 		"query.keys-url":        "https://" + host + "/auth/external/jwks.json",
-		"query.allowed-origins": "https://" + host,
+		"query.allowed-origins": "https://" + strings.ToLower(host),
 	}
 	return func(key string) string { return cmp.Or(config(key), derived[key]) }, nil
 }

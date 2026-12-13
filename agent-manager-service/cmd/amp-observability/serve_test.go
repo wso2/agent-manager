@@ -164,7 +164,7 @@ func TestCoreHostDefaults(t *testing.T) {
 			t.Errorf("%q: %v", good, err)
 			continue
 		}
-		if got, want := config("query.allowed-origins"), "https://"+good; got != want {
+		if got, want := config("query.allowed-origins"), "https://"+strings.ToLower(good); got != want {
 			t.Errorf("%q: the origin = %q, want %q", good, got, want)
 		}
 	}
