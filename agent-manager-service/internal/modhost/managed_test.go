@@ -432,8 +432,10 @@ func TestMCPServerCredentialsStageBeforeTransaction(t *testing.T) {
 	key := "initial"
 	input := repositories.MCPServerInput{
 		Handle: "staged-server", DisplayName: "Staged server",
-		Upstream: models.MCPServerUpstream{URL: "https://example.com/mcp",
-			Auth: &models.MCPServerAuth{Type: "api-key", Header: "Authorization", Value: &key}},
+		Upstream: models.MCPServerUpstream{
+			URL:  "https://example.com/mcp",
+			Auth: &models.MCPServerAuth{Type: "api-key", Header: "Authorization", Value: &key},
+		},
 	}
 	created, err := servers.Create(f.ctx, f.ou, input)
 	require.NoError(t, err)
