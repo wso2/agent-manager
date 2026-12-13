@@ -438,3 +438,30 @@ func TestCheckWriteFailures(t *testing.T) {
 		require.ErrorContains(t, v.CheckWrite(context.Background()), "HTTP 503", "a failed read check comes first")
 	})
 }
+
+func TestReaderChecksAnUninitializedMountWithoutWriting(t *testing.T) {
+	for _, version := range []string{"1", "2"} {
+		t.Run(version, func(t *testing.T) {
+			v, calls := newTestVault(t, HashiCorpVault, func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/v1/secret/data/amp/healthz":
+					w.WriteHeader(http.StatusNotFound)
+					_, _ = w.Write([]byte(`{"errors":[]}`))
+				case "/v1/sys/internal/ui/mounts/secret/data/amp/healthz":
+					_, _ = fmt.Fprintf(w, `{"data":{"path":"secret/","type":"kv","options":{"version":%q}}}`, version)
+				default:
+					w.WriteHeader(http.StatusNotFound)
+				}
+			})
+			local, err := vault.NewLocal(make([]byte, vault.KeySize))
+			require.NoError(t, err)
+			err = vault.Of(local, v).Check(t.Context())
+			if version == "2" {
+				require.NoError(t, err)
+			} else {
+				require.ErrorContains(t, err, "not KV v2")
+			}
+			assert.Equal(t, []string{"GET /v1/secret/data/amp/healthz", "GET /v1/sys/internal/ui/mounts/secret/data/amp/healthz"}, *calls)
+		})
+	}
+}

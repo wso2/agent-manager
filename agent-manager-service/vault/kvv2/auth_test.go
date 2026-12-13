@@ -17,6 +17,7 @@
 package kvv2
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -340,5 +341,36 @@ func TestAuthFromConfig(t *testing.T) {
 				assert.Equal(t, tt.wantMethod, auth.method())
 			})
 		}
+	})
+}
+
+func TestAppRoleInvalidationHonorsCancellation(t *testing.T) {
+	a := &appRole{lock: make(chan struct{}, 1)}
+	a.lock <- struct{}{}
+	defer func() { <-a.lock }()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	done := make(chan bool, 1)
+	go func() { done <- a.invalidate(ctx, "previous") }()
+	select {
+	case invalidated := <-done:
+		assert.False(t, invalidated)
+	case <-time.After(time.Second):
+		t.Fatal("invalidation kept waiting after the context ended")
+	}
+}
+
+func TestAppRoleConfigurationCreatesIndependentClientCaches(t *testing.T) {
+	forEachFlavor(t, func(t *testing.T, flavor Flavor) {
+		first, second := newFakeBao(), newFakeBao()
+		v, _, _ := newAppRoleVault(t, flavor, first)
+		server := httptest.NewServer(second)
+		t.Cleanup(server.Close)
+		require.NoError(t, v.Check(t.Context()))
+		other, err := New(flavor, server.URL, v.auth, "")
+		require.NoError(t, err)
+		require.NoError(t, other.Check(t.Context()))
+		assert.Equal(t, 1, first.count("POST /v1/auth/approle/login"))
+		assert.Equal(t, 1, second.count("POST /v1/auth/approle/login"))
 	})
 }

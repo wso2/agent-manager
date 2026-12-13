@@ -35,6 +35,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/google/uuid"
 
@@ -219,7 +220,7 @@ func New(f Flavor, address string, auth Auth, mount string, opts ...Option) (*Va
 		return nil, errors.New(f.key("KV_MOUNT") + " must be a single KV v2 mount name")
 	}
 	namespace := strings.Trim(strings.TrimSpace(o.namespace), "/")
-	if o.namespace != "" && !authMountName.MatchString(namespace) {
+	if o.namespace != "" && !validNamespace(namespace) {
 		return nil, errors.New(f.key("NAMESPACE") + " must be a namespace path such as admin or admin/team")
 	}
 	return &Vault{
@@ -227,9 +228,21 @@ func New(f Flavor, address string, auth Auth, mount string, opts ...Option) (*Va
 		base:      strings.TrimRight(u.String(), "/") + "/v1",
 		mount:     mount,
 		namespace: namespace,
-		auth:      auth,
+		auth:      auth.forClient(),
 		client:    &http.Client{Timeout: requestTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}, nil
+}
+
+// validNamespace checks path components and HTTP header characters independently of auth mount names.
+func validNamespace(path string) bool {
+	for part := range strings.SplitSeq(path, "/") {
+		if part == "" || part == "." || part == ".." || strings.ContainsFunc(part, func(r rune) bool {
+			return unicode.IsSpace(r) || unicode.IsControl(r)
+		}) {
+			return false
+		}
+	}
+	return true
 }
 
 func (v *Vault) Provider() string { return v.flavor.Provider }
@@ -324,13 +337,23 @@ const (
 
 var _ vault.Checker = (*Vault)(nil)
 
-func (v *Vault) Check(ctx context.Context) error {
+func (v *Vault) Check(ctx context.Context) error { return v.check(ctx, true) }
+
+var _ vault.ReadChecker = (*Vault)(nil)
+
+// CheckRead verifies a reader without creating a probe on its mount.
+func (v *Vault) CheckRead(ctx context.Context) error { return v.check(ctx, false) }
+
+func (v *Vault) check(ctx context.Context, bootstrap bool) error {
 	var out readResponse
 	err := v.request(ctx, http.MethodGet, "/data/"+healthPath, nil, &out)
 	var status requestError
 	if errors.As(err, &status) && status.code == http.StatusNotFound {
 		if !status.missingKey {
 			return fmt.Errorf("%w: the KV v2 mount does not exist", err)
+		}
+		if !bootstrap {
+			return v.checkReaderMount(ctx)
 		}
 		// Create the probe. CAS=0 only creates, so concurrent checks cannot overwrite it; one that lost the race
 		// sees 400 (CAS mismatch) or 403 (the policy grants create, not update) and reads the winner's probe.
@@ -347,6 +370,25 @@ func (v *Vault) Check(ctx context.Context) error {
 	}
 	if out.Data.Metadata == nil || out.Data.Metadata.Version < 1 || string(out.Data.Data.Value) != healthProbe {
 		return errors.New(v.flavor.Product + " mount is not KV v2: its health probe has no versioned value")
+	}
+	return nil
+}
+
+// checkReaderMount uses the CLI's mount preflight when the read succeeded far
+// enough to report a missing key. It requires no policy grant outside the mount.
+func (v *Vault) checkReaderMount(ctx context.Context) error {
+	var out struct {
+		Data struct {
+			Path    string            `json:"path"`
+			Type    string            `json:"type"`
+			Options map[string]string `json:"options"`
+		} `json:"data"`
+	}
+	if err := v.send(ctx, http.MethodGet, "/sys/internal/ui/mounts/"+v.mount+"/data/"+healthPath, nil, &out); err != nil {
+		return fmt.Errorf("check the %s reader mount: %w", v.flavor.Product, err)
+	}
+	if out.Data.Path != v.mount+"/" || out.Data.Type != "kv" || out.Data.Options["version"] != "2" {
+		return errors.New(v.flavor.Product + " reader mount is not KV v2")
 	}
 	return nil
 }
@@ -471,7 +513,10 @@ func (v *Vault) send(ctx context.Context, method, path string, body, out any) er
 	if !errors.As(err, &status) || status.code != http.StatusForbidden || !v.tokenRevoked(ctx, tok) {
 		return err
 	}
-	if !v.auth.invalidate(tok) {
+	if !v.auth.invalidate(ctx, tok) {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		return err
 	}
 	if tok, err = v.auth.token(ctx, v); err != nil {

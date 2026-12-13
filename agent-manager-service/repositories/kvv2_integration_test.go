@@ -194,13 +194,7 @@ func testKVReferenceOnly(t *testing.T, k kvServer) {
 	}), "different value")
 	checkValue("first")
 
-	// The health check passes on the configured mount and fails on one that does not exist, even for a token that
-	// may read anywhere: the server answers 404 for both a missing key and a missing mount.
-	require.NoError(t, writer.(vault.Checker).Check(ctx))
-	require.NoError(t, writer.(vault.WriteChecker).CheckWrite(ctx), "the documented policy is enough to write and clean up")
-	require.NoError(t, vaults.Check(ctx))
-
-	// A token that can only read passes the read check once the probe exists, but not the writer's check.
+	// A scoped reader can check the mount before any writer has created the probe.
 	kvMount := k.env("KV_MOUNT")
 	if kvMount == "" {
 		kvMount = "secret"
@@ -208,7 +202,15 @@ func testKVReferenceOnly(t *testing.T, k kvServer) {
 	readOnly := k.newVault(t, k.staticToken(t, k.tokenWithPolicy(t, adminToken, "amp-api-read-only",
 		`path "`+kvMount+`/data/amp/*" { capabilities = ["read"] }
 path "sys/capabilities-self" { capabilities = ["update"] }`)), k.env("KV_MOUNT"))
-	require.NoError(t, readOnly.Check(ctx))
+	require.NoError(t, readOnly.CheckRead(ctx))
+
+	// The health check passes on the configured mount and fails on one that does not exist, even for a token that
+	// may read anywhere: the server answers 404 for both a missing key and a missing mount.
+	require.NoError(t, writer.(vault.Checker).Check(ctx))
+	require.NoError(t, writer.(vault.WriteChecker).CheckWrite(ctx), "the documented policy is enough to write and clean up")
+	require.NoError(t, vaults.Check(ctx))
+
+	require.NoError(t, readOnly.CheckRead(ctx))
 	require.ErrorContains(t, readOnly.CheckWrite(ctx), "lacks create on data, update on destroy, delete on metadata")
 	wrongMount := k.newVault(t, k.staticToken(t, adminToken), "amp-no-such-mount")
 	require.ErrorContains(t, wrongMount.Check(ctx), "mount does not exist")

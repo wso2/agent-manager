@@ -174,9 +174,11 @@ Stored secrets are sealed into the database by default. To keep them in a standa
    (umask 077 && bao write -f -field=secret_id auth/approle/role/amp-api/secret-id > secrets/openbao-secret-id)
    ```
 
-   The API runs as UID 1000. On Linux, give that UID the file, keeping mode `0600`:
+   The API runs as UID and GID 1000. On Linux, let that group traverse the directory and give UID 1000 ownership of the file. Keep the file at mode `0600`. The directory stays owned by the installer so they can replace the file during rotation.
 
    ```bash
+   sudo chgrp 1000 secrets
+   chmod 0710 secrets
    sudo chown 1000:1000 secrets/openbao-secret-id
    ```
 
@@ -226,6 +228,8 @@ HashiCorp Vault works the same way as OpenBao, under its own provider name `hcva
    (umask 077 && vault write -f -field=secret_id auth/approle/role/amp-api/secret-id > secrets/hcvault-secret-id)
    ```
 
+   On Linux, use the directory group and traversal settings from the OpenBao steps above and run `sudo chown 1000:1000 secrets/hcvault-secret-id`. Keep the file at mode `0600`.
+
 2. Set the block in `amp.yaml`. Leave `namespace` out on Vault Community Edition:
 
    ```yaml
@@ -240,7 +244,7 @@ HashiCorp Vault works the same way as OpenBao, under its own provider name `hcva
      kv_mount: secret
    ```
 
-`addr`, `allow_insecure_http`, the fixed `token` alternative and secret ID rotation work as for OpenBao. Moving from OpenBao to HashiCorp Vault does not copy stored values: keep `openbao` in `secret.vault_readers` until every value has been rewritten.
+`addr`, `allow_insecure_http`, the fixed `token` alternative and secret ID rotation work as for OpenBao. Moving from OpenBao to HashiCorp Vault does not copy stored values: keep `openbao` in `secret.vault_readers` until every OpenBao value has been rewritten and all pending OpenBao cleanup jobs have completed. Keep its credentials authorized for cleanup during that period.
 
 ## Host names
 

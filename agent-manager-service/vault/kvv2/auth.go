@@ -44,12 +44,14 @@ const retryAfterFailedRefresh = 10 * time.Second
 // Auth supplies the token the vault sends with each request. Build one with
 // StaticToken or AppRole.
 type Auth interface {
+	// forClient creates independent token state for a new client.
+	forClient() Auth
 	method() string
 	// token returns a usable token, logging in or renewing first if needed.
 	token(ctx context.Context, v *Vault) (string, error)
 	// invalidate drops tok if it is still the cached token, so the next call
 	// to token logs in again. It reports whether a new token can be obtained.
-	invalidate(tok string) bool
+	invalidate(ctx context.Context, tok string) bool
 }
 
 type staticToken string
@@ -63,9 +65,11 @@ func StaticToken(f Flavor, token string) (Auth, error) {
 	return staticToken(strings.TrimSpace(token)), nil
 }
 
+func (s staticToken) forClient() Auth { return s }
+
 func (staticToken) method() string                                  { return AuthToken }
 func (s staticToken) token(context.Context, *Vault) (string, error) { return string(s), nil }
-func (staticToken) invalidate(string) bool                          { return false }
+func (staticToken) invalidate(context.Context, string) bool         { return false }
 
 // AppRoleConfig configures login through an AppRole auth mount.
 type AppRoleConfig struct {
@@ -115,6 +119,10 @@ func AppRole(f Flavor, cfg AppRoleConfig) (Auth, error) {
 	return &appRole{cfg: cfg, now: time.Now, lock: make(chan struct{}, 1)}, nil
 }
 
+func (a *appRole) forClient() Auth {
+	return &appRole{cfg: a.cfg, now: a.now, lock: make(chan struct{}, 1)}
+}
+
 func (*appRole) method() string { return AuthAppRole }
 
 func (a *appRole) token(ctx context.Context, v *Vault) (string, error) {
@@ -150,8 +158,12 @@ func (a *appRole) token(ctx context.Context, v *Vault) (string, error) {
 	return "", err
 }
 
-func (a *appRole) invalidate(tok string) bool {
-	a.lock <- struct{}{}
+func (a *appRole) invalidate(ctx context.Context, tok string) bool {
+	select {
+	case a.lock <- struct{}{}:
+	case <-ctx.Done():
+		return false
+	}
 	defer func() { <-a.lock }()
 	if a.cached == tok {
 		a.cached = ""

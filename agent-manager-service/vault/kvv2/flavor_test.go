@@ -94,10 +94,10 @@ func TestNamespaceIsSentWithEveryRequest(t *testing.T) {
 	writeSecretID(t, secretFile, "s1")
 	auth, err := AppRole(HashiCorpVault, AppRoleConfig{RoleID: "role", SecretIDFile: secretFile})
 	require.NoError(t, err)
-	v, err := New(HashiCorpVault, server.URL, auth, "", Namespace("/admin/team-a/"))
+	v, err := New(HashiCorpVault, server.URL, auth, "", Namespace("/admin/team.prod/"))
 	require.NoError(t, err)
 	require.NoError(t, v.Check(t.Context()))
-	assert.Equal(t, map[string]string{"/v1/auth/approle/login": "admin/team-a", "/v1/secret/data/amp/healthz": "admin/team-a"}, namespaces)
+	assert.Equal(t, map[string]string{"/v1/auth/approle/login": "admin/team.prod", "/v1/secret/data/amp/healthz": "admin/team.prod"}, namespaces)
 
 	v, err = New(HashiCorpVault, server.URL, staticToken("t1"), "")
 	require.NoError(t, err)
@@ -105,7 +105,7 @@ func TestNamespaceIsSentWithEveryRequest(t *testing.T) {
 	require.NoError(t, v.Check(t.Context()))
 	assert.Equal(t, map[string]string{"/v1/secret/data/amp/healthz": ""}, namespaces, "no header without a namespace")
 
-	for _, bad := range []string{"admin team", "admin//team", "/", "a\nb"} {
+	for _, bad := range []string{"admin team", "admin//team", "admin/..", "/", "a\nb"} {
 		_, err := New(HashiCorpVault, server.URL, staticToken("t1"), "", Namespace(bad))
 		require.ErrorContains(t, err, "HCVAULT_NAMESPACE", bad)
 	}
