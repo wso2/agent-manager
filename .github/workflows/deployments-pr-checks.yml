@@ -257,7 +257,8 @@ jobs:
             | map_values(del(.volumes, .networks, .depends_on, .profiles))
             | .["observability-init"].environment |= del(.MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE,
                 .MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL, .MODULE_OBSERVABILITY_QUERY_KEYS_URL, .MODULE_OBSERVABILITY_STORE_FILE_OWNER,
-                .MODULE_OBSERVABILITY_QUERY_ALLOWED_ORIGINS, .MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY)
+                .MODULE_OBSERVABILITY_QUERY_ALLOWED_ORIGINS, .MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY,
+                .MODULE_OBSERVABILITY_COLLECTOR_GATEWAY_KEYS_FILE)
             | .["observability-query"] |= del(.read_only, .secrets)'; }
           diff <(same <<<"$main") <(same <<<"$cfg")
           # The setup SQL step is observability-init but for what it runs:
@@ -386,5 +387,15 @@ jobs:
             -v "$work/out/collector:/etc/otelcol-contrib:ro" \
             -v "$work/keys:/amp/keys:ro" \
             -v "$work/keys:/amp/gateway-keys:ro" \
+            "$image" validate --config /etc/otelcol-contrib/config.yaml
+          # Without the gateways' keys file, as the data plane on its own runs
+          # it, the collector has no gateway intake and needs no such file.
+          grep -q 4319 "$work/out/collector/config.yaml"
+          (unset MODULE_OBSERVABILITY_COLLECTOR_GATEWAY_KEYS_FILE
+            cd agent-manager-service && go run ./cmd/amp-observability init "$work/solo" --config "$work/observability.yaml")
+          test -z "$(grep -E '4319|gateway-keys|oidc/gateway' "$work/solo/collector/config.yaml" || true)"
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -v "$work/solo/collector:/etc/otelcol-contrib:ro" \
+            -v "$work/keys:/amp/keys:ro" \
             "$image" validate --config /etc/otelcol-contrib/config.yaml
         shell: bash

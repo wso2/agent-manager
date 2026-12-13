@@ -184,7 +184,7 @@ Optional: when a certificate of step 1 is from your company's CA, observability-
 
 9. Put HTTPS in front of the collector's and observability-query's ports, which listen on `127.0.0.1` only, at the addresses `amp.yaml` names in step 2 ([Before exposing the data plane beyond localhost](#before-exposing-the-data-plane-beyond-localhost)).
 
-The folder runs no credential step and no bundled ClickHouse. observability-query's root filesystem is writable there, since Compose gives a secret from `.env` only to such a container; it still runs as user 1000 with no capabilities. After changing `observability.yaml`, run `docker compose down` and `docker compose up -d --wait` in this folder.
+The folder runs no credential step and no bundled ClickHouse. observability-query's root filesystem is writable there, since Compose gives a secret from `.env` only to such a container; it still runs as user 1000 with no capabilities. After changing `observability.yaml`, run `docker compose down` and `docker compose up -d --wait` in this folder. This folder's collector takes no AI Gateway spans ([Gateway spans](#gateway-spans)).
 
 Check it connected, on Agent Manager's machine: `docker compose exec amp-api amp module health observability` reports `ok` once observability-query is connected, and `degraded` while none is ([Health](#health)).
 
@@ -208,6 +208,7 @@ Check it connected, on Agent Manager's machine: `docker compose exec amp-api amp
 | `store.file-owner` | `MODULE_OBSERVABILITY_STORE_FILE_OWNER` |  | init: uid:gid the trace store's folder and files are given, the user its image runs as; unset, they are left as created. |
 | `collector.file-owner` | `MODULE_OBSERVABILITY_COLLECTOR_FILE_OWNER` |  | init: uid:gid the OTel collector's folder and files are given, the user its image runs as; unset, they are left as created. |
 | `collector.agent-key-issuer` | `MODULE_OBSERVABILITY_COLLECTOR_AGENT_KEY_ISSUER` | `agent-manager-service` | init: the issuer of the agent keys the collector accepts. Must match the core's JWT_SIGNING_ISSUER. |
+| `collector.gateway-keys-file` | `MODULE_OBSERVABILITY_COLLECTOR_GATEWAY_KEYS_FILE` |  | init: the AI Gateway's public keys file as the collector mounts it (/amp/gateway-keys/jwks.json in Agent Manager's Compose stack); set, the collector takes AI gateways' spans on port 4319, checking their gateway keys against it. Unset, it takes none: amp-api writes the file, so it is there only on Agent Manager's machine. |
 | `query.listen` | `MODULE_OBSERVABILITY_QUERY_LISTEN` | `:8080` | serve: the address observability-query listens on, host:port. |
 | `query.core-host` | `MODULE_OBSERVABILITY_QUERY_CORE_HOST` |  | serve: Agent Manager's host name alone, with no scheme, port or path (amp.example.com). A shortcut: where they are unset, with amp.example.com, query.heartbeat-url is https://amp.example.com:9243/api/internal/v1/workloads/heartbeat, query.keys-url is https://amp.example.com/auth/external/jwks.json and query.allowed-origins is https://amp.example.com. |
 | `query.allowed-origins` | `MODULE_OBSERVABILITY_QUERY_ALLOWED_ORIGINS` |  | serve: the console origins, comma separated (scheme://host[:port]), that may read traces from a browser; unset, the origin query.core-host stands for when that is set, else no browser may. |
@@ -326,6 +327,7 @@ When an agent calls its LLM through the AI Gateway, the gateway's policy engine 
 - Port 4319 accepts only a gateway key: its issuer (`agent-manager-ai-gateway`) and audience (`amp-gateway-spans`) must match, and an agent key is refused. The collector deletes the identity labels and the gateway mark the gateway sent, sets the organization from the key, and marks the span as the gateway's (`amp.span.source = gateway`). It keeps only the top span of each call (`external_processing.process`), without its events or status message; of its attributes only the route and API names, the operation path and the status code; and of the sender's resource only its service name and version. No header or body is stored.
 - A gateway span names no agent. It joins a trace by the trace ID the agent's call carried: reading a trace also reads the organization's gateway spans with that trace ID in the trace's time window, and keeps one only if its parent is a span of the trace, or another kept gateway span. Calls that carry no trace ID show nowhere. Trace lists, filters and token totals read only the agent's own spans.
 - Gateway spans stay until the trace store's TTL removes them, also after their agent is deleted.
+- Gateway spans need the data plane on Agent Manager's machine, started by the `observability` profile: the collector reads the gateways' keys file that `amp-api` writes, and only the main `docker-compose.yml` sets `collector.gateway-keys-file`. The data plane on its own, from the `observability` folder, has no port 4319 and takes no gateway spans.
 
 ## Deleted agents
 

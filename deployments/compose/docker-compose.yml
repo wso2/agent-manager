@@ -329,7 +329,8 @@ services:
     user: "0:0"
     command: ["init", "/out", "--config", "/etc/amp/observability.yaml"]
     environment:
-      # Who reads each folder, and where amp-api is: what only Compose knows.
+      # Who reads each folder, where amp-api is and where the collector mounts
+      # the gateways' keys file amp-api writes: what only Compose knows.
       MODULE_OBSERVABILITY_QUERY_FILE_OWNER: &query-user "1000:1000"
       MODULE_OBSERVABILITY_MIGRATE_FILE_OWNER: &migrate-user "65532:65532"
       MODULE_OBSERVABILITY_COLLECTOR_FILE_OWNER: "10001:10001"
@@ -337,6 +338,7 @@ services:
       MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL: https://amp-api:9243/api/internal/v1/workloads/heartbeat
       MODULE_OBSERVABILITY_QUERY_KEYS_URL: http://amp-api:8080/auth/external/jwks.json
       MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE: /amp/credential/observability-query
+      MODULE_OBSERVABILITY_COLLECTOR_GATEWAY_KEYS_FILE: /amp/gateway-keys/jwks.json
       # The consoles that may read traces: the ones ThunderID takes sign-ins from.
       MODULE_OBSERVABILITY_QUERY_ALLOWED_ORIGINS: ${THUNDER_CORS_ORIGINS:-http://localhost:${AMP_API_PORT:-9000},http://localhost:${CONSOLE_PORT:-3000}}
       # amp-api's internal certificate is self-signed for localhost.
