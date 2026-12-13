@@ -21,8 +21,8 @@
 #   - observability-query alone writes the keys folder, which the collector
 #     mounts read-only: the folder 0755 and the keys file 0644, both owned
 #     by 1000, and the file holds the keys amp-api serves;
-#   - amp-api writes the bundled gateway's key 0640 in a 0750 folder, both
-#     owned by 1000, and gateway-runtime, when it runs, can read it;
+#   - with the bundled gateway, amp-api writes its key 0640 in a 0750
+#     folder, both owned by 1000, and gateway-runtime can read it;
 #   - observability-query skips the check of amp-api's self-signed
 #     certificate only because its setting says so, logged that warning
 #     once, and connected without a restart;
@@ -440,14 +440,16 @@ check collector-reads-keys false "$(keys_rw "$COLLECTOR_C")"
 check keys-folder "755 1000:1000" "$(in_volumes_of "$QUERY_C" stat -c '%a %u:%g' /amp/keys)"
 check keys-file "644 1000:1000" "$(in_volumes_of "$QUERY_C" stat -c '%a %u:%g' /amp/keys/jwks.json)"
 check keys-file-holds-api-keys "$(api_kids)" "$(file_kids)"
-# amp-api writes the bundled gateway's key for itself and its group alone,
-# which gateway-runtime joins.
-check span-key-folder "750 1000:1000" "$(in_volumes_of "$API_C" stat -c '%a %u:%g' /amp/gateway-span-key)"
-check span-key-file "640 1000:1000" "$(in_volumes_of "$API_C" stat -c '%a %u:%g' /amp/gateway-span-key/span-key)"
+# With the bundled gateway, amp-api writes its key for itself and its group
+# alone, which gateway-runtime joins.
 GATEWAY_C=$(container gateway-runtime)
 if [ -n "$GATEWAY_C" ]; then
+  check span-key-folder "750 1000:1000" "$(in_volumes_of "$API_C" stat -c '%a %u:%g' /amp/gateway-span-key)"
+  check span-key-file "640 1000:1000" "$(in_volumes_of "$API_C" stat -c '%a %u:%g' /amp/gateway-span-key/span-key)"
   check gateway-runtime-reads-span-key yes "$(yes_no docker exec "$GATEWAY_C" sh -c 'test -r /amp/gateway-span-key/span-key')"
 else
+  skip span-key-folder "no gateway-runtime"
+  skip span-key-file "no gateway-runtime"
   skip gateway-runtime-reads-span-key "no gateway-runtime"
 fi
 
