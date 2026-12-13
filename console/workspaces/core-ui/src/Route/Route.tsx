@@ -23,12 +23,14 @@ import {
   Route,
   useParams,
   useLocation,
+  useNavigate,
   Outlet,
   Navigate,
   generatePath,
 } from "react-router-dom";
 import { OxygenLayout } from "../Layouts";
 import { Protected } from "../Providers/Protected";
+import { useAuthHooks } from "@agent-management-platform/auth";
 import { ErrorPages } from "@agent-management-platform/shared-component";
 import {
   Login,
@@ -86,6 +88,7 @@ import {
   absoluteRouteMap,
   getBasePath,
   legacyRoutePath,
+  type OrganizationListItem,
 } from "@agent-management-platform/types";
 import {
   useExternalPageModules,
@@ -110,6 +113,8 @@ import { MountPoints } from "../types";
 import { LevelGate } from "../pages/LevelGate/LevelGate";
 import { AgentUnsupportedNotice } from "../pages/LevelGate/subComponents/AgentUnsupportedNotice";
 import { useActiveNavEntry } from "../Layouts/OxygenLayout/navigation/useNavEntries";
+
+const ROOT_PATH = "/";
 
 // Back-compat redirect: routes moved from /org/:orgId/project/:projectId/* to
 // /organizations/:orgId/projects/:projectId/*. Keeps the sub-path, query and
@@ -181,32 +186,54 @@ function GuardedOutlet({
   );
 }
 
+function OrganizationNotFound({
+  organizations,
+}: {
+  organizations: OrganizationListItem[];
+}) {
+  const navigate = useNavigate();
+  const { userInfo, logout } = useAuthHooks();
+  const { ouHandle, ouName } = userInfo;
+  const signedInOrg =
+    ouHandle && organizations.find((org) => orgRouteId(org) === ouHandle);
+  const orgName = signedInOrg && (signedInOrg.displayName || ouName || ouHandle);
+
+  return (
+    <ErrorPages.CustomError
+      title="Organization Not Found"
+      message={
+        orgName
+          ? `You're signed in to ${orgName}, but this link points to an organization you can't access in this session.`
+          : "The organization you're trying to access doesn't exist or you don't have permission to access it."
+      }
+      onLogout={logout}
+      primaryAction={{
+        label: "Go to my organization",
+        onClick: () => navigate(ROOT_PATH, { replace: true }),
+      }}
+    />
+  );
+}
+
 function OrgGuard() {
   const { orgId } = useParams();
   const { pathname, search, hash } = useLocation();
-  const { data, isLoading, error } = useListOrganizations();
+  const { data, isPending, isError, isSuccess } = useListOrganizations();
   const orgExists = data?.organizations?.some((o) => orgRouteId(o) === orgId);
   // Old links name the org by its namespace; move them onto the handle URL.
   const legacyPath = legacyOrgRedirectPath(pathname, orgId, data?.organizations);
   if (legacyPath) {
     return <Navigate to={{ pathname: legacyPath, search, hash }} replace />;
   }
-  // A failed list query is a load failure (network/server/auth), not a missing
-  // org — only treat the org as "not found" when the list loaded successfully
-  // but does not contain it.
-  const loadFailed = !!error;
+  if (isSuccess && !orgExists) {
+    return <OrganizationNotFound organizations={data.organizations} />;
+  }
   return (
     <GuardedOutlet
-      isLoading={isLoading}
-      isError={loadFailed || (!isLoading && !orgExists)}
-      title={
-        loadFailed ? "Failed to Load Organization" : "Organization Not Found"
-      }
-      message={
-        loadFailed
-          ? "Something went wrong while loading your organizations. Please try again."
-          : `The organization "${orgId}" doesn't exist or you don't have access to it.`
-      }
+      isLoading={isPending}
+      isError={isError}
+      title="Failed to Load Organization"
+      message="Something went wrong while loading your organizations. Please try again."
     />
   );
 }
@@ -309,7 +336,7 @@ export function RootRouter() {
         {/* Back-compat: /org/:orgId/* moved to /organizations/:orgId/* */}
         <Route path="/org/*" element={<LegacyRouteRedirect />} />
         <Route
-          path={"/"}
+          path={ROOT_PATH}
           element={
             <Protected>
               <OxygenLayout />
