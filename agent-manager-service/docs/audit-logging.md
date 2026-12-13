@@ -30,7 +30,7 @@ When a semantic event describes a successful request, the coverage tier stands d
 
 - **Every non-GET route.** A test (`api/audit_coverage_test.go`) fails the build if a mutating route is not audited, so this cannot drift.
 - **Every MCP tool that changes state.** `addTool` requires an `audit.Action` alongside its permissions and panics without one, so a new mutating tool cannot ship unattributed — the same registration-time guarantee the route registrar gives REST. Read-only tools declare a read action and are not recorded.
-- **Reads only when they disclose credentials or security configuration** — API-key listings, gateway tokens, agent identities, role assignments, identity-provider configuration. Auditing every GET would multiply volume several-fold for little forensic gain.
+- **Reads only when they disclose credentials or security configuration** — API-key listings, gateway tokens, agent identities, role assignments. Auditing every GET would multiply volume several-fold for little forensic gain.
 - One documented exemption: `POST /utils/generate-name`, which suggests a name and persists nothing.
 - **Module routes and tools follow the same rules.** A module's mutating route (under `/api/v1`, like the core's) is recorded under its permission, or under an action its manifest declares and the route names with `modkit.Audit`; the manifest gives that action its class and severity, and `modkit.Audit` on a read records the read. `api/module_routes_invariant_test.go` checks it for the test module and the AI Gateway.
 
@@ -124,7 +124,7 @@ Actions read as `<resource>:<verb>`. Most are the route's `rbac.Permission` verb
 - A permission naming a different resource than the operation acts on — the user routes are gated by `org:invite_member` / `org:remove_member` but act on a user, so they record `user:invite`, `user:create`, `user:update` and `user:delete`.
 - A permission broader than the effect — event destinations and subscriptions are gated by the permission of the scope they belong to (`events:manage` for the organization's), which says nothing about whether one was created, rotated or deleted.
 
-A module's actions carry its namespace, the module name in snake_case. Every module action is named like a permission, `<namespace>:<resource>:<action>` in snake_case: an action named after one of the module's permissions is the permission's full name (`ai_hub:webhook_secret:create`), and a declared action takes the same form (`ai_hub:webhook_secret:version_delete`). The AI Gateway's read `ai_gateway:<resource>:<action>` (`ai_gateway:api_key:rotate`, `ai_gateway:gateway:set_identity_provider`); its routes declare them, and the manifest declares their detail keys (`modules/aigateway/gwaudit`). A module writes no records of its own: its handlers name what they acted on and add declared details to the route's record (`modkit.AuditResource`, `modkit.AuditDetail`), which also takes the project and environment from the route's path.
+A module's actions carry its namespace, the module name in snake_case. Every module action is named like a permission, `<namespace>:<resource>:<action>` in snake_case: an action named after one of the module's permissions is the permission's full name (`ai_hub:webhook_secret:create`), and a declared action takes the same form (`ai_hub:webhook_secret:version_delete`). The AI Gateway's read `ai_gateway:<resource>:<action>` (`ai_gateway:api_key:rotate`, `ai_gateway:gateway_token:revoke`); its routes declare them, and the manifest declares their detail keys (`modules/aigateway/gwaudit`). A module writes no records of its own: its handlers name what they acted on and add declared details to the route's record (`modkit.AuditResource`, `modkit.AuditDetail`), which also takes the project and environment from the route's path.
 
 `requestPath` holds the **route pattern** on every record a route produced (see the one `authn:failure` exception above). Queries on it are exact, which is what makes deriving the human-readable action safe.
 
@@ -132,7 +132,7 @@ A module's actions carry its namespace, the module name in snake_case. Every mod
 
 ### Severity 4 — the events worth alerting on
 
-`authz:org-override`, and everything in `actionClass: credential` or `identity` with a mutating verb — notably `authn:login`, `role:*`, `group:*`, `user:*`, `agent-identity:*`, `agent-token:mint`, `workload-credential:*`, `workload-token:exchange`, `event-destination:create` / `:update` / `:delete` / `:rotate-secret`, `ai_gateway:api_key:create` / `:rotate` / `:revoke`, `ai_gateway:gateway_token:rotate` / `:revoke`, `ai_gateway:agent:set_a2a_proxy` / `:remove_a2a_proxy`, `ai_gateway:agent_identity:*`, `ai_gateway:scope:*`, and `ai_gateway:gateway:set_identity_provider` / `:remove_identity_provider` (changing which issuer a gateway trusts changes who can mint tokens it accepts). `ai_gateway:api_key:issue_test` is the deliberate exception: console Try-It keys are short-lived, so they rank as a notice.
+`authz:org-override`, and everything in `actionClass: credential` or `identity` with a mutating verb — notably `authn:login`, `role:*`, `group:*`, `user:*`, `agent-identity:*`, `agent-token:mint`, `workload-credential:*`, `workload-token:exchange`, `event-destination:create` / `:update` / `:delete` / `:rotate-secret`, `identity_provider:*`, `oauth2_key:*`, `ai_gateway:api_key:create` / `:rotate` / `:revoke`, `ai_gateway:gateway_token:rotate` / `:revoke`, `ai_gateway:agent:set_a2a_proxy` / `:remove_a2a_proxy`, `ai_gateway:agent_identity:*`, and `ai_gateway:scope:*`. `ai_gateway:api_key:issue_test` is the deliberate exception: console Try-It keys are short-lived, so they rank as a notice.
 
 ## What is never recorded
 
@@ -145,7 +145,7 @@ On top of that, anything a caller attaches by hand passes an **allow-list keyed 
 
 Where a secret must be referenced, `audit.SecretRef` stores a SHA-256 prefix plus the last four characters — enough to correlate "the key that was rotated" with "the key later used", never enough to use.
 
-**URLs are reduced to scheme, host and path.** A URL is the one declared value that can hold a credential in its own syntax — RFC 3986 userinfo (`https://user:pass@idp.example/jwks`) or a token in the query. A detail declared `KindURL` has its userinfo, query and fragment removed before the record is written, and a `[redacted-components]` marker says something was there. This is enforced at redaction, not at the emit site, so it cannot be forgotten by the next caller; a test fails if a URL-valued detail is declared as anything else.
+**URLs are reduced to scheme, host and path.** A URL is the one declared value that can hold a credential in its own syntax — RFC 3986 userinfo (`https://user:pass@idp.example/jwks`) or a token in the query. A detail declared `KindURL` has its userinfo, query and fragment removed before the record is written, and a `[redacted-components]` marker says something was there. This is enforced at redaction, not at the emit site, so it cannot be forgotten by the next caller; a test fails if a URL-valued detail is declared as anything else. A list of URIs declared `KindURIList`, such as an access token request's resource indicators, has each entry reduced the same way; a URI with no host, such as a URN, keeps its scheme and opaque part and loses its query and fragment.
 
 **The free-form attribute summary never records attribute values.** The user-creation API takes a free-form attribute map that is known to carry passwords. For `user:create`, `username` is copied explicitly into `details.username` and used as the resource id and name; the rest of the attribute map is represented only by its key names (`attributeKeys`), a count (`attributeCount`), and a flag when a key looks credential-shaped (`containsSensitiveKey`) — see `audit.AttributeKeySummary`.
 
@@ -251,7 +251,7 @@ Refusals are recorded on every surface, because a denied attempt is often more i
 
 Authorization is always enforced: every audited route carries the `requiredPermission` that was checked, so a record names the decision that was made rather than the one that might have been.
 
-One way past the ordinary check is recorded even when the request succeeds, alongside the route's own record: `authz:org-override`, a request switched to another organization by `X-Impersonate-Org`. It is filed under the target organization, with the caller's `clientId`, the token's `tokenOuID` and the `targetOuID`; it happens only on routes that allow it (`modkit.AllowOrgOverride`, today the AI Gateway's `GET /api/v1/gateways` and `PUT /api/v1/gateways/{gatewayID}/identity-providers/{name}`) and only when the deployment installs an `OrgOverrideResolver` (`app.Options`). The stock binary installs none, so it never emits one.
+One way past the ordinary check is recorded even when the request succeeds, alongside the route's own record: `authz:org-override`, a request switched to another organization by `X-Impersonate-Org`. It is filed under the target organization, with the caller's `clientId`, the token's `tokenOuID` and the `targetOuID`; it happens only on routes that allow it (`modkit.AllowOrgOverride`, today the AI Gateway's `GET /api/v1/gateways`) and only when the deployment installs an `OrgOverrideResolver` (`app.Options`). The stock binary installs none, so it never emits one.
 
 `system:startup` is recorded when the service starts, which bounds any gap in the trail to a restart — a reader can tell "nothing happened" apart from "the service was not running".
 
@@ -329,6 +329,9 @@ The operations below emit a record describing what actually changed, not just th
 | Gateway tokens | `ai_gateway:gateway_token:rotate` / `:revoke` | Fail-closed |
 | Sign-in | `authn:login` (file-based login only; a refusal is fail-open, since it issues nothing) | Fail-closed |
 | Agent tokens | `agent-token:mint` | Fail-closed |
+| Identity providers | `identity_provider:create` / `:update` / `:delete` (stores or removes the client registration credential) | Fail-closed |
+| OAuth2 keys | `oauth2_key:create` / `:update` / `:delete` / `:generate_token` (registers, changes or deletes a client at an identity provider, or issues an access token with one) | Fail-closed |
+| OAuth2 keys | `oauth2_key:rotate_registration_token` (reading a key made its identity provider rotate its stored registration token, or drop one it rejected; recorded alongside the read) | Fail-open |
 | Module workloads | `workload-credential:issue`, `workload-token:exchange` | Fail-closed |
 | Module credential reads | `llm_provider:credential_read`, `mcp_server:credential_read` (a module reads an LLM provider's or MCP server's upstream credential through the core) | Fail-closed |
 | Managed resource writes | `llm_provider_template:create`, `llm_provider_template:update`, `llm_provider:create`, `llm_provider:update`, `mcp_server:create`, `mcp_server:update` (a module writes a core resource it manages; the route's own actions, with the module named) and `managed_resource:release` (a module ends its management of a row) | Fail-open, written after the unit of work commits, as ancillary records so the request's own record stays |
@@ -343,7 +346,7 @@ The operations below emit a record describing what actually changed, not just th
 | Developer portal webhook secrets | `ai_hub:webhook_secret:create` / `:rotate` / `:delete`, `ai_hub:webhook_secret:version_delete` | Fail-closed |
 | AI Hubs (API portals) | `ai_hub:api_portal:create` / `:update` / `:delete` (each holds or removes a Portal Access Key) | Fail-closed |
 | Event subscriptions | `event-subscription:create` / `:update` / `:delete` (organization, project and agent scope) | Fail-closed |
-| Gateways | `ai_gateway:gateway:delete`, `ai_gateway:gateway:set_identity_provider`, `ai_gateway:gateway:remove_identity_provider` | Fail-closed |
+| Gateways | `ai_gateway:gateway:delete` | Fail-closed |
 | Gateways | `ai_gateway:gateway:create` / `:update` | Fail-open |
 | Internal | `ai_gateway:gateway:push_manifest`, `ai_gateway:api_key:sync` (bulk sync, coalesced per gateway) | Fail-open |
 | Agent config | `ai_gateway:agent_config:update` / `:delete` | Fail-open |
@@ -391,12 +394,20 @@ Core actions (`audit/actions.go`, `audit/actions_domain.go`, plus the shared key
 | `event-subscription:update` | config | 2 notice | `allEvents`, `destinationId`, `enabled`, `environments`, `eventCount`, `scope` |
 | `group:add-member` | identity | 4 critical | `groupName`, `memberCount`, `memberTypes`, `members` |
 | `group:remove-member` | identity | 4 critical | `groupName`, `memberCount`, `memberTypes`, `members` |
+| `identity_provider:create` | credential | 4 critical | `authMethod`, `displayName`, `identityProviderHandle`, `issuer`, `jwksSkipTlsVerify`, `jwksUri`, `registrationEndpoint`, `secretChanged`, `tokenEndpoint`, `type` |
+| `identity_provider:delete` | credential | 4 critical | `authMethod`, `displayName`, `identityProviderHandle`, `issuer`, `jwksSkipTlsVerify`, `jwksUri`, `registrationEndpoint`, `secretChanged`, `tokenEndpoint`, `type` |
+| `identity_provider:update` | credential | 4 critical | `authMethod`, `displayName`, `identityProviderHandle`, `issuer`, `jwksSkipTlsVerify`, `jwksUri`, `registrationEndpoint`, `secretChanged`, `tokenEndpoint`, `type` |
 | `llm_provider:credential_read` | credential | 4 critical | `module`, `upstream` |
 | `llm_provider:read` | read | 1 info | — |
 | `mcp_server:credential_read` | credential | 4 critical | `module` |
 | `llm_provider_template:create`, `llm_provider_template:update`, `llm_provider:create`, `llm_provider:update`, `mcp_server:create`, `mcp_server:update` | as derived | as derived | `module`, `managed`, `sourceLabel` |
 | `managed_resource:release` | config | 2 notice | `module`, `kind` |
 | `mcp_server:read` | read | 1 info | — |
+| `oauth2_key:create` | credential | 4 critical | `consumerKey`, `displayName`, `identityProviderHandle`, `keyHandle` |
+| `oauth2_key:delete` | credential | 4 critical | `clientKept`, `consumerKey`, `displayName`, `identityProviderHandle`, `keyHandle` |
+| `oauth2_key:generate_token` | credential | 4 critical | `consumerKey`, `displayName`, `identityProviderHandle`, `keyHandle`, `resources` (each URI without userinfo, query or fragment), `scopes` |
+| `oauth2_key:rotate_registration_token` | credential | 4 critical | `change` (`rotated` or `cleared`), `consumerKey`, `displayName`, `identityProviderHandle`, `keyHandle` |
+| `oauth2_key:update` | credential | 4 critical | `appliedDisplayName` (the saved name, on success), `consumerKey`, `displayName`, `identityProviderHandle`, `keyHandle` |
 | `project:create` | config | 2 notice | `projectName`, `tool` |
 | `project:delete` | config | 3 warning | `projectName` |
 | `project:read` | read | 1 info | — |
@@ -416,7 +427,7 @@ Core actions (`audit/actions.go`, `audit/actions_domain.go`, plus the shared key
 | `workload-credential:revoke` | credential | 4 critical | `module` |
 | `workload-token:exchange` | credential | 4 critical | `module`, `workload`, `instance`, `credentialId`, `expiresIn`, `reason` |
 
-AI Gateway actions (`modules/aigateway/gwaudit/gwaudit.go`), all 51 the module's manifest declares. A dash means the action permits only the shared keys:
+AI Gateway actions (`modules/aigateway/gwaudit/gwaudit.go`), all 48 the module's manifest declares. A dash means the action permits only the shared keys:
 
 | Action | Class | Severity | Detail keys |
 |---|---|---|---|
@@ -450,11 +461,8 @@ AI Gateway actions (`modules/aigateway/gwaudit/gwaudit.go`), all 51 the module's
 | `ai_gateway:gateway_token:rotate` | credential | 4 critical | `expiresAt`, `gatewayName`, `requestedOrgId`, `tokenId` |
 | `ai_gateway:gateway:create` | config | 2 notice | `environment`, `gatewayName`, `gatewayType`, `requestedOrgId`, `vhost` |
 | `ai_gateway:gateway:delete` | config | 3 warning | `environment`, `gatewayName`, `gatewayType`, `requestedOrgId`, `vhost` |
-| `ai_gateway:gateway:list_identity_providers` | read | 1 info | — |
 | `ai_gateway:gateway:push_manifest` | config | 1 info | `policyCount` |
 | `ai_gateway:gateway:read` | read | 1 info | — |
-| `ai_gateway:gateway:remove_identity_provider` | credential | 4 critical | `gatewayName`, `identityProviderName`, `issuer`, `jwksUri`, `skipTlsVerify` |
-| `ai_gateway:gateway:set_identity_provider` | credential | 4 critical | `gatewayName`, `identityProviderName`, `issuer`, `jwksUri`, `skipTlsVerify` |
 | `ai_gateway:gateway:update` | config | 2 notice | `environment`, `gatewayName`, `gatewayType`, `requestedOrgId`, `vhost` |
 | `ai_gateway:llm_provider_gateway:read` | read | 1 info | — |
 | `ai_gateway:llm_provider_gateway:restore` | deployment | 2 notice | — |
@@ -472,7 +480,7 @@ AI Gateway actions (`modules/aigateway/gwaudit/gwaudit.go`), all 51 the module's
 | `ai_gateway:scope:delete` | identity | 4 critical | — |
 | `ai_gateway:scope:update` | identity | 4 critical | — |
 
-Core read actions (`agent:read`, `project:read`, `environment:read`, `llm_provider:read`, `mcp_server:read`) are declared so every MCP tool can name what it does; they are classified as reads and not recorded. An AI Gateway read action is recorded when a route names it with `modkit.Audit` — the API-key and gateway-token listings, the identity-provider listings, `gateway:read` on the platform failure summary and the gateway sync routes (`api_key:sync`, `deployment:sync`, `artifact:check_exists`). `deployment:read`, `llm_provider_gateway:read` and `mcp_proxy:read` name MCP read tools and are not recorded.
+Core read actions (`agent:read`, `project:read`, `environment:read`, `llm_provider:read`, `mcp_server:read`) are declared so every MCP tool can name what it does; they are classified as reads and not recorded. An AI Gateway read action is recorded when a route names it with `modkit.Audit` — the API-key and gateway-token listings, `gateway:read` on the platform failure summary and the gateway sync routes (`api_key:sync`, `deployment:sync`, `artifact:check_exists`). `deployment:read`, `llm_provider_gateway:read` and `mcp_proxy:read` name MCP read tools and are not recorded.
 
 AI Hub actions (`modules/aihub/aihub.go`, and `apiportal.go` for the portals), all the module's manifest declares. A dash means the action permits only the shared keys:
 
@@ -1383,93 +1391,6 @@ REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grant
     "outcome": "success",
     "details": {
       "policyCount": 4
-    }
-  }
-}
-```
-
-</details>
-
-<details>
-<summary><code>ai_gateway:gateway:remove_identity_provider</code> — Fail-closed route record · `modules/aigateway/gwctl/gateway_identity_provider_controller.go:181`</summary>
-
-```json
-{
-  "log_type": "audit",
-  "event": {
-    "eventId": "87b3970f-c1e4-4df4-befd-9dc02834dcfc",
-    "schemaVersion": 1,
-    "occurredAt": "2026-09-25T08:13:37Z",
-    "action": "ai_gateway:gateway:remove_identity_provider",
-    "actionClass": "credential",
-    "severity": 4,
-    "actorType": "user",
-    "actorId": "8c1f04b2-7e39-4a6d-9f5b-2d0ae83c1147",
-    "actorOuId": "ou-9f2",
-    "authMethod": "jwt-bearer",
-    "actorTokenId": "jti-7c1e",
-    "surface": "api",
-    "sourceIp": "203.0.113.77",
-    "userAgent": "amctl/1.2.3",
-    "correlationId": "c0ffee-4d2a-9b1e",
-    "requestMethod": "DELETE",
-    "requestPath": "/api/v1/gateways/{gatewayID}/identity-providers/{name}",
-    "ouId": "ou-9f2",
-    "orgHandle": "acme",
-    "resourceType": "gateway",
-    "resourceId": "gw-3c9e",
-    "resourceName": "gw-3c9e",
-    "outcome": "success",
-    "requiredPermission": "amp:ai_gateway:gateway:update",
-    "details": {
-      "attemptEventId": "3f2c9a1e-5b7d-4e8f-a0c6-1d9b2e4f7a35",
-      "identityProviderName": "corp-idp"
-    }
-  }
-}
-```
-
-</details>
-
-<details>
-<summary><code>ai_gateway:gateway:set_identity_provider</code> — Fail-closed route record · `modules/aigateway/gwctl/gateway_identity_provider_controller.go:140`</summary>
-
-`jwksUri` was supplied as `https://svc:s3cret@idp.example.com/oauth2/jwks?key=abc`; userinfo and query are stripped at write time.
-
-```json
-{
-  "log_type": "audit",
-  "event": {
-    "eventId": "87b3970f-c1e4-4df4-befd-9dc02834dcfc",
-    "schemaVersion": 1,
-    "occurredAt": "2026-09-25T08:13:37Z",
-    "action": "ai_gateway:gateway:set_identity_provider",
-    "actionClass": "credential",
-    "severity": 4,
-    "actorType": "user",
-    "actorId": "8c1f04b2-7e39-4a6d-9f5b-2d0ae83c1147",
-    "actorOuId": "ou-9f2",
-    "authMethod": "jwt-bearer",
-    "actorTokenId": "jti-7c1e",
-    "surface": "api",
-    "sourceIp": "203.0.113.77",
-    "userAgent": "amctl/1.2.3",
-    "correlationId": "c0ffee-4d2a-9b1e",
-    "requestMethod": "PUT",
-    "requestPath": "/api/v1/gateways/{gatewayID}/identity-providers/{name}",
-    "ouId": "ou-9f2",
-    "orgHandle": "acme",
-    "resourceType": "gateway",
-    "resourceId": "gw-3c9e",
-    "resourceName": "gw-3c9e",
-    "outcome": "success",
-    "requiredPermission": "amp:ai_gateway:gateway:update",
-    "details": {
-      "attemptEventId": "3f2c9a1e-5b7d-4e8f-a0c6-1d9b2e4f7a35",
-      "identityProviderName": "corp-idp",
-      "issuer": "https://idp.example.com",
-      "jwksUri": "https://idp.example.com/oauth2/jwks[redacted-components]",
-      "skipTlsVerify": false
     }
   }
 }
