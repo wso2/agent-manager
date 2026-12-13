@@ -48,9 +48,22 @@ if [ -n "$PRE" ]; then
 fi
 TAG="amp/v${VERSION}"
 
-if [ "$CHECK_TAG" = true ] && git ls-remote --exit-code --tags origin "refs/tags/${TAG}" >/dev/null 2>&1; then
-	echo "tag ${TAG} already exists on origin; delete it, the amp-${VERSION} branch and the draft release before re-running" >&2
-	exit 1
+if [ "$CHECK_TAG" = true ]; then
+	# --exit-code: 0 when the tag exists, 2 when it doesn't; anything else
+	# means origin could not be read, which must not pass as "no tag".
+	rc=0
+	git ls-remote --exit-code --tags origin "refs/tags/${TAG}" >/dev/null 2>&1 || rc=$?
+	case "$rc" in
+	0)
+		echo "tag ${TAG} already exists on origin; delete it, the amp-${VERSION} branch and the draft release before re-running" >&2
+		exit 1
+		;;
+	2) ;;
+	*)
+		echo "could not list origin's tags to check ${TAG} (git ls-remote exited ${rc})" >&2
+		exit 1
+		;;
+	esac
 fi
 
 cat <<OUT

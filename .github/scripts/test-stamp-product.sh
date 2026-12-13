@@ -13,6 +13,9 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/repo"
 cp -R "$REPO_ROOT/deployments" "$REPO_ROOT/.github" "$work/repo/"
+# A developer's own Compose settings (AMP_MODULES=none, say) would change what
+# Compose renders; the checks are about the shipped files only.
+rm -f "$work/repo/deployments/compose/.env" "$work/repo/deployments/compose/observability/.env"
 ln -s "$REPO_ROOT/agent-manager-service" "$work/repo/agent-manager-service"
 cd "$work/repo"
 fail=0
@@ -58,7 +61,7 @@ fi
 
 if docker compose version >/dev/null 2>&1; then
 	modules() { # modules [COMPOSE_PROFILES]: amp-api's AMP_MODULES
-		(cd deployments/compose && COMPOSE_PROFILES="${1:-}" docker compose config --format json 2>/dev/null) |
+		(cd deployments/compose && env -u AMP_MODULES COMPOSE_PROFILES="${1:-}" docker compose config --format json 2>/dev/null) |
 			python3 -c 'import json,sys; print(json.load(sys.stdin)["services"]["amp-api"]["environment"]["AMP_MODULES"])'
 	}
 	check "modules with no .env" test "$(modules)" = "ai-gateway,"

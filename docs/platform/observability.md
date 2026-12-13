@@ -22,7 +22,7 @@ COMPOSE_PROFILES=observability   # in .env, with any other optional modules, com
 ```
 
 ```bash
-docker compose up -d --wait      # from a release bundle's compose folder
+docker compose up -d --wait      # from the release bundle's folder (<dist>-<version>/)
 make up                          # from a source checkout; make dev-up works the same
 ```
 
@@ -43,7 +43,7 @@ The `observability` profile starts the data plane and the bundled ClickHouse, an
 
 ## Your own ClickHouse
 
-The release bundle runs the bundled ClickHouse unless you turn it off. To use your own, use an `https://` URL: TLS is verified for https URLs; an http store URL sends data unencrypted, so use http only on a private network, such as the bundled ClickHouse's. `init`, `migrate` and observability-query each log a warning when the store's URL is http. From the bundle's `compose` folder:
+The release bundle runs the bundled ClickHouse unless you turn it off. To use your own, use an `https://` URL: TLS is verified for https URLs; an http store URL sends data unencrypted, so use http only on a private network, such as the bundled ClickHouse's. `init`, `migrate` and observability-query each log a warning when the store's URL is http. From the bundle's folder:
 
 1. Name your ClickHouse in `observability.yaml`, and leave the bundled one out in `.env`:
 
@@ -90,7 +90,7 @@ The collector, `observability-migrate` and `observability-query` reach your Clic
 
 ### The data plane on its own
 
-In production the data plane can run apart from Agent Manager, on another host if you like, from a folder of its own: [`observability/`](../../deployments/compose/observability) in the bundle's `compose` folder, with its own `docker-compose.yml` and `.env`, on your own ClickHouse. It reads the same `observability.yaml`, one folder up: on another host, copy the `observability` folder and `observability.yaml` beside it, as they are in the bundle. It makes both calls between the two: heartbeats to `amp-api`'s internal port with a credential, and downloads of Agent Manager's public keys. `amp-api` never calls the data plane.
+In production the data plane can run apart from Agent Manager, on another host if you like, from a folder of its own: [`observability/`](../../deployments/compose/observability) in the bundle's folder, with its own `docker-compose.yml` and `.env`, on your own ClickHouse. It reads the same `observability.yaml`, one folder up: on another host, copy the `observability` folder and `observability.yaml` beside it, as they are in the bundle. It makes both calls between the two: heartbeats to `amp-api`'s internal port with a credential, and downloads of Agent Manager's public keys. `amp-api` never calls the data plane.
 
 On Agent Manager's side, from the bundle's folder:
 

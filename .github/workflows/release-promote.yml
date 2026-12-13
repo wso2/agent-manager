@@ -250,6 +250,20 @@ jobs:
           TARGET_VERSION: ${{ inputs.target_version }}
         shell: bash
 
+      - name: Setup Go
+        uses: ./.promotion-tools/.github/actions/setup-go
+
+      # The unstamped parent lost the product the source release was cut for:
+      # read it from the source tag (ai-gateway for a release from before
+      # products) and stamp it again, so the bundle and the chart keep its name.
+      - name: Stamp the product
+        run: |
+          PRODUCT="$(git show "amp/v${SOURCE_VERSION}:.github/release-product" 2>/dev/null || echo ai-gateway)"
+          bash .promotion-tools/.github/scripts/stamp-product.sh "$PRODUCT"
+        env:
+          SOURCE_VERSION: ${{ inputs.source_version }}
+        shell: bash
+
       # A promotion that stamped nothing means the placeholders were already
       # consumed, which resolve-source-commit.sh is supposed to make impossible.
       - name: Commit version updates

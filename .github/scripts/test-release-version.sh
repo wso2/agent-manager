@@ -96,5 +96,15 @@ if ! got="$(cd "$work/clone" && bash "$RV" --check-tag 2.0.0-m2 2>&1)"; then
 	fail=1
 fi
 
+# An origin that can't be read is a failure, not a missing tag.
+(cd "$work/clone" && git remote set-url origin "$work/no-such-origin.git")
+if got="$(cd "$work/clone" && bash "$RV" --check-tag 2.0.0-m2 2>&1)"; then
+	echo "FAIL --check-tag accepted an unreadable origin" >&2
+	fail=1
+elif [[ "$got" != *"could not list origin's tags"* ]]; then
+	echo "FAIL --check-tag with an unreadable origin: unexpected message: $got" >&2
+	fail=1
+fi
+
 [ "$fail" = 0 ] && echo "ok: release versions"
 exit "$fail"
