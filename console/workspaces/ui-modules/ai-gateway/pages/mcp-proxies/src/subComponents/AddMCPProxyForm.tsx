@@ -164,8 +164,11 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
 
   // Convenience: seed the proxy name/context/handle from the chosen server when the user
   // hasn't typed them yet. They remain fully editable.
+  // Set once preselection ran, or once the user picked a server themselves.
+  const preselected = useRef(false);
   const handleServerChange = useCallback(
     (serverHandle: string) => {
+      preselected.current = true;
       setMcpServer(serverHandle);
       const server = servers.find((s) => s.id === serverHandle);
       if (!proxyName && server) {
@@ -181,7 +184,6 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
     [proxyContext, proxyName, handleEdited, servers],
   );
 
-  const preselected = useRef(false);
   useEffect(() => {
     if (preselected.current || !preselectedServer) return;
     const server = servers.find((s) => s.id === preselectedServer);

@@ -130,6 +130,34 @@ describe("ViewMCPServer", () => {
     expect(screen.queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument();
   });
 
+  it("drops fetched server info when the credential changes", async () => {
+    hoisted.fetchInfo.mutateAsync.mockResolvedValue({ tools: [], supportedVersions: [] });
+    renderPage({ mcp_server_create: true });
+    fireEvent.click(screen.getByRole("tab", { name: "Backend connection" }));
+    fireEvent.change(screen.getByLabelText("Authentication header"), {
+      target: { value: "Authorization" },
+    });
+    fireEvent.change(screen.getByLabelText("Value"), { target: { value: "one" } });
+    fireEvent.click(screen.getByRole("button", { name: "Refetch server info" }));
+    expect(
+      await screen.findByText("Server info refetched. Save the changes to keep it."),
+    ).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Value"), { target: { value: "two" } });
+    expect(screen.queryByText("Server info refetched. Save the changes to keep it.")).toBeNull();
+  });
+
+  it("follows a refreshed server in fields the user hasn't edited", () => {
+    const view = renderPage();
+    fireEvent.click(screen.getByRole("tab", { name: "Backend connection" }));
+    hoisted.server = {
+      ...hoisted.server,
+      data: { ...server, upstream: { ...server.upstream, url: "https://moved.example.com/mcp" } },
+    };
+    view.rerenderWith(<ViewMCPServer />);
+    expect(screen.getByLabelText("MCP server URL")).toHaveValue("https://moved.example.com/mcp");
+    expect(screen.queryByText(/unsaved change/)).not.toBeInTheDocument();
+  });
+
   it("marks a managed server and locks its connection", () => {
     hoisted.server = { ...hoisted.server, data: { ...server, managed } };
     renderPage();

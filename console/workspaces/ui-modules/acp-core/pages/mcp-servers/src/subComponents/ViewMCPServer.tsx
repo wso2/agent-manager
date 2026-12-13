@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { generatePath, Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   useDeleteMCPServer,
@@ -186,6 +186,17 @@ function MCPServerDetails({
   // A module manages the server: only its description can change here.
   const locked = Boolean(server.managed);
   const saved = useMemo(() => draftOf(server), [server]);
+  // A refreshed server updates the fields the user hasn't edited; edits are kept.
+  const prevSaved = useRef(saved);
+  useEffect(() => {
+    const prev = prevSaved.current;
+    prevSaved.current = saved;
+    setDraft((d) => ({
+      ...d,
+      url: d.url === prev.url ? saved.url : d.url,
+      authHeader: d.authHeader === prev.authHeader ? saved.authHeader : d.authHeader,
+    }));
+  }, [saved]);
   const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
   const storedAuth = server.upstream.auth;
   const urlChanged = draft.url.trim() !== saved.url;
@@ -206,6 +217,12 @@ function MCPServerDetails({
 
   // Bumped by Discard and URL edits, so a refetch they superseded can't land afterwards.
   const refetchGen = useRef(0);
+
+  // Server info fetched with other connection settings no longer applies.
+  const invalidateProbe = () => {
+    refetchGen.current += 1;
+    setInfo(null);
+  };
 
   const discard = () => {
     refetchGen.current += 1;
@@ -425,9 +442,8 @@ function MCPServerDetails({
                 value={draft.url}
                 disabled={backendDisabled}
                 onChange={(e) => {
-                  refetchGen.current += 1;
+                  invalidateProbe();
                   set({ url: e.target.value });
-                  setInfo(null);
                 }}
               />
               <Grid container spacing={2}>
@@ -439,7 +455,10 @@ function MCPServerDetails({
                     hideCharacterCount
                     value={draft.authHeader}
                     disabled={backendDisabled}
-                    onChange={(e) => set({ authHeader: e.target.value })}
+                    onChange={(e) => {
+                      invalidateProbe();
+                      set({ authHeader: e.target.value });
+                    }}
                   />
                 </Grid>
                 <Grid size={{ xs: 12, sm: 6 }}>
@@ -454,7 +473,10 @@ function MCPServerDetails({
                     hideCharacterCount
                     value={draft.authValue}
                     disabled={backendDisabled || !draft.authHeader.trim()}
-                    onChange={(e) => set({ authValue: e.target.value })}
+                    onChange={(e) => {
+                      invalidateProbe();
+                      set({ authValue: e.target.value });
+                    }}
                   />
                 </Grid>
               </Grid>

@@ -301,6 +301,35 @@ describe("AddMCPProxyForm preselection", () => {
     expect(screen.queryByDisplayValue("GitHub Server")).not.toBeInTheDocument();
   });
 
+  it("keeps a server picked by hand before the requested one loads", () => {
+    hoisted.servers.data = {
+      servers: [
+        { id: "github", name: "GitHub Server", upstream: { url: "https://mcp.example.com/mcp" } },
+      ],
+      total: 1,
+    };
+    const view = renderForm("?mcpServer=far-away");
+    chooseServer("GitHub Server");
+    hoisted.serverById = {
+      "far-away": { id: "far-away", name: "Far Away", upstream: { url: "https://far.example/mcp" } },
+    };
+    view.rerender(
+      <MemoryRouter
+        initialEntries={["/org/acme/mcp-proxies/add?mcpServer=far-away"]}
+        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+      >
+        <Routes>
+          <Route
+            path="/org/:orgId/mcp-proxies/add"
+            element={<AddMCPProxyForm onCancel={onCancel} />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("combobox")).toHaveTextContent("GitHub Server");
+    hoisted.serverById = {};
+  });
+
   it("leaves the selector empty for an unknown server", () => {
     renderForm("?mcpServer=missing");
     expect(screen.getByText("Select a registered MCP server")).toBeInTheDocument();
