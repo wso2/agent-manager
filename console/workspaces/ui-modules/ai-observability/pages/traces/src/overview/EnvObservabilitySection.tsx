@@ -37,6 +37,7 @@ import {
 import { AreaChart } from "@wso2/oxygen-ui-charts-react";
 import {
   useListAgentDeployments,
+  useRuntimeConfig,
   useTraceList,
 } from "@agent-management-platform/api-client";
 import {
@@ -336,6 +337,10 @@ export const EnvObservabilitySection: React.FC<
     agentId,
     envId,
   );
+  // The setup checklist is an AI Gateway panel; without the module it never shows.
+  const { data: runtimeConfig } = useRuntimeConfig();
+  const checklistShown =
+    Boolean(runtimeConfig?.modules?.includes("ai-gateway")) && setupStatus !== "done";
 
   const latencyPoints = useMemo(
     () =>
@@ -405,7 +410,7 @@ export const EnvObservabilitySection: React.FC<
   if (!isTracesLoading && traces.length === 0) {
     // While the agent still shows its setup checklist, the checklist is the next step:
     // waiting for a request it can't serve yet would only add noise.
-    if (setupStatus !== "done") {
+    if (checklistShown) {
       return null;
     }
     // A failed request is not an empty window; traces already on screen stay through
@@ -419,14 +424,14 @@ export const EnvObservabilitySection: React.FC<
 
   return (
     <>
-      {setupStatus !== "done" && <Divider sx={{ my: 2 }} />}
+      {checklistShown && <Divider sx={{ my: 2 }} />}
       <Box sx={{ width: { xs: "100%", lg: "75%" } }}>
         <Card
           variant="outlined"
           sx={{
             ...NESTED_CARD_SX,
             width: "100%",
-            mb: setupStatus === "done" ? 1.5 : 0,
+            mb: checklistShown ? 0 : 1.5,
             px: 2.5,
             pt: 1,
             pb: 1.5,

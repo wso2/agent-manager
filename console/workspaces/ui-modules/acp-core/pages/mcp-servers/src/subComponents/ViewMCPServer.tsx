@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { generatePath, Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   useDeleteMCPServer,
@@ -143,7 +143,7 @@ export function ViewMCPServer() {
         </Stack>
       ) : (
         <MCPServerDetails
-          key={server.updatedAt ?? server.id}
+          key={server.id}
           orgId={orgId}
           server={server}
           tab={tab}
@@ -204,7 +204,11 @@ function MCPServerDetails({
     return { type: "api-key", header, value: draft.authValue.trim() || storedAuth?.value || "" };
   }, [draft.authHeader, draft.authValue, storedAuth?.value]);
 
+  // Bumped by Discard and URL edits, so a refetch they superseded can't land afterwards.
+  const refetchGen = useRef(0);
+
   const discard = () => {
+    refetchGen.current += 1;
     setDraft(saved);
     setInfo(null);
     setFetchError(null);
@@ -216,14 +220,15 @@ function MCPServerDetails({
       setFetchError("Enter the credential value again to refetch the server info.");
       return;
     }
+    const gen = ++refetchGen.current;
     try {
-      setInfo(
-        await fetchInfo.mutateAsync({
-          params: { orgName: orgId },
-          body: { url: draft.url.trim(), ...(auth ? { auth } : {}) },
-        }),
-      );
+      const result = await fetchInfo.mutateAsync({
+        params: { orgName: orgId },
+        body: { url: draft.url.trim(), ...(auth ? { auth } : {}) },
+      });
+      if (gen === refetchGen.current) setInfo(result);
     } catch (err) {
+      if (gen !== refetchGen.current) return;
       setInfo(null);
       setFetchError(getErrorMessage(err));
     }
@@ -240,8 +245,13 @@ function MCPServerDetails({
       resources: reported.resources ?? [],
       serverInfo: { ...reported.serverInfo, version: versionOf(server) || undefined },
     };
+    const sentValue = draft.authValue;
+    const sentInfo = info;
     try {
       await update.mutateAsync({ params: { orgName: orgId, mcpServerId: server.id }, body });
+      // Clear only what was saved; edits made while saving stay unsaved.
+      setDraft((d) => (d.authValue === sentValue ? { ...d, authValue: "" } : d));
+      setInfo((current) => (current === sentInfo ? null : current));
     } catch {
       // The mutation reports the error.
     }
@@ -415,6 +425,7 @@ function MCPServerDetails({
                 value={draft.url}
                 disabled={backendDisabled}
                 onChange={(e) => {
+                  refetchGen.current += 1;
                   set({ url: e.target.value });
                   setInfo(null);
                 }}

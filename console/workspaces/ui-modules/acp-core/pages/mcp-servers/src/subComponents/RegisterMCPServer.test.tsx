@@ -138,6 +138,19 @@ describe("RegisterMCPServer", () => {
     expect(screen.getByRole("button", { name: "Next" })).toBeInTheDocument();
   });
 
+  it("never sends an entered credential to the sample server", async () => {
+    renderPage();
+    fireEvent.change(screen.getByLabelText("Header"), { target: { value: "Authorization" } });
+    fireEvent.change(screen.getByLabelText("Value"), { target: { value: "secret" } });
+    fireEvent.click(screen.getByRole("button", { name: "Try with sample URL" }));
+    await screen.findByText("lookup_order");
+    expect(hoisted.fetchInfo.mutateAsync.mock.calls[0][0].body).toEqual({
+      url: SAMPLE_MCP_SERVER_URL,
+    });
+    expect(screen.getByLabelText("Header")).toHaveValue("");
+    expect(screen.getByLabelText("Value")).toHaveValue("");
+  });
+
   it("waits for the fetch button when the user types a URL", () => {
     renderPage();
     fireEvent.change(screen.getByLabelText("MCP server URL"), {

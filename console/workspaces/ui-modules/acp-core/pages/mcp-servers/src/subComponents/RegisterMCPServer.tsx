@@ -122,12 +122,12 @@ export function RegisterMCPServer() {
   const urlRef = useRef(url);
   urlRef.current = url;
 
-  const handleFetch = useCallback(async (target: string) => {
+  const handleFetch = useCallback(async (target: string, sendAuth = true) => {
     setFetchError(null);
     try {
       const result = await fetchInfo.mutateAsync({
         params: { orgName: orgId },
-        body: { url: target.trim(), ...(auth ? { auth } : {}) },
+        body: { url: target.trim(), ...(sendAuth && auth ? { auth } : {}) },
       });
       if (urlRef.current !== target) return;
       setInfo(result);
@@ -205,9 +205,12 @@ export function RegisterMCPServer() {
           size="small"
           startIcon={<Zap size={16} />}
           onClick={() => {
+            // Never send the user's credential to the sample host.
             setUrl(SAMPLE_MCP_SERVER_URL);
+            setAuthHeader("");
+            setAuthValue("");
             resetInfo();
-            void handleFetch(SAMPLE_MCP_SERVER_URL);
+            void handleFetch(SAMPLE_MCP_SERVER_URL, false);
           }}
           disabled={fetchInfo.isPending}
           sx={{ mt: 1 }}

@@ -25,6 +25,7 @@ import type { TraceOverview } from "@agent-management-platform/types";
 vi.mock("@agent-management-platform/api-client", () => ({
   useListAgentDeployments: vi.fn(() => ({ data: undefined })),
   useTraceList: vi.fn(),
+  useRuntimeConfig: vi.fn(() => ({ data: { modules: ["ai-gateway"] } })),
 }));
 vi.mock("@agent-management-platform/shared-component", () => ({
   NESTED_CARD_SX: {},
@@ -40,7 +41,7 @@ vi.mock("@agent-management-platform/shared-component", () => ({
 }));
 vi.mock("@wso2/oxygen-ui-charts-react", () => ({ AreaChart: () => null }));
 
-import { useTraceList } from "@agent-management-platform/api-client";
+import { useRuntimeConfig, useTraceList } from "@agent-management-platform/api-client";
 import { useAgentSetupState } from "@agent-management-platform/shared-component";
 import { EnvObservabilitySection } from "./EnvObservabilitySection";
 
@@ -116,6 +117,23 @@ describe("EnvObservabilitySection without traces", () => {
     );
     expect(screen.getByRole("alert")).toHaveTextContent("Couldn't load traces");
     expect(screen.queryByText("No traces in the last 24 hours")).not.toBeInTheDocument();
+  });
+
+  it("shows the empty notice when AI Gateway is off, though setup never settles", () => {
+    vi.mocked(useAgentSetupState).mockReturnValueOnce({ status: "loading", isA2A: false });
+    vi.mocked(useRuntimeConfig).mockReturnValueOnce({
+      data: { modules: ["observability"] },
+    } as unknown as ReturnType<typeof useRuntimeConfig>);
+    vi.mocked(useTraceList).mockReturnValue({
+      traceList: { traces: [], totalCount: 0 },
+      isLoading: false,
+    } as unknown as ReturnType<typeof useTraceList>);
+    render(
+      <ThemeProvider theme={createTheme()}>
+        <EnvObservabilitySection orgId="o" projectId="p" agentId="a" envId="dev" external />
+      </ThemeProvider>,
+    );
+    expect(screen.getByText("No traces in the last 24 hours")).toBeInTheDocument();
   });
 
   it("shows nothing while the agent's setup checklist is up", () => {

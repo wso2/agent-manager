@@ -111,6 +111,25 @@ describe("ViewMCPServer", () => {
     expect(screen.queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument();
   });
 
+  it("ignores a refetch that returns after Discard", async () => {
+    let resolveFetch: (v: unknown) => void = () => {};
+    hoisted.fetchInfo.mutateAsync.mockReturnValue(new Promise((r) => (resolveFetch = r)));
+    renderPage({ mcp_server_create: true });
+    fireEvent.click(screen.getByRole("tab", { name: "Backend connection" }));
+    fireEvent.change(screen.getByLabelText("Authentication header"), {
+      target: { value: "Authorization" },
+    });
+    fireEvent.change(screen.getByLabelText("Value"), { target: { value: "secret" } });
+    fireEvent.click(screen.getByRole("button", { name: "Refetch server info" }));
+    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+
+    resolveFetch({ tools: [{ name: "late_tool" }], supportedVersions: ["2025-06-18"] });
+    await waitFor(() => expect(hoisted.fetchInfo.mutateAsync).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.queryByText("Server info refetched. Save the changes to keep it.")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument();
+  });
+
   it("marks a managed server and locks its connection", () => {
     hoisted.server = { ...hoisted.server, data: { ...server, managed } };
     renderPage();

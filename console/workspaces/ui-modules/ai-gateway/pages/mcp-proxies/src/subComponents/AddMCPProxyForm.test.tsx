@@ -37,6 +37,7 @@ const hoisted = vi.hoisted(() => ({
   environments: { data: [] as unknown[] },
   gateways: { data: { gateways: [] as unknown[] }, isLoading: false, error: null },
   pushSnackBar: vi.fn(),
+  serverById: {} as Record<string, unknown>,
 }));
 
 vi.mock("@agent-management-platform/api-client", async (orig) => ({
@@ -44,6 +45,9 @@ vi.mock("@agent-management-platform/api-client", async (orig) => ({
   useCreateMCPProxy: () => hoisted.create,
   useListEnvironments: () => hoisted.environments,
   useListMCPServers: () => hoisted.servers,
+  useGetMCPServer: (params: { mcpServerId?: string }) => ({
+    data: hoisted.serverById[params.mcpServerId ?? ""],
+  }),
   useListGateways: () => hoisted.gateways,
 }));
 vi.mock("@agent-management-platform/feature-management", async (orig) => ({
@@ -261,6 +265,40 @@ describe("AddMCPProxyForm preselection", () => {
     expect(await screen.findByText("GitHub Server")).toBeInTheDocument();
     expect(screen.getByDisplayValue("GitHub Server")).toBeInTheDocument();
     expect(screen.getByDisplayValue("/default/github-server")).toBeInTheDocument();
+  });
+
+  it("selects a requested server that isn't in the first list page", async () => {
+    hoisted.serverById = {
+      "far-away": { id: "far-away", name: "Far Away", upstream: { url: "https://far.example/mcp" } },
+    };
+    renderForm("?mcpServer=far-away");
+    expect(await screen.findByDisplayValue("Far Away")).toBeInTheDocument();
+    hoisted.serverById = {};
+  });
+
+  it("keeps a name typed before the server list arrives", () => {
+    const list = hoisted.servers.data;
+    hoisted.servers.data = { servers: [], total: 0 };
+    const view = renderForm("?mcpServer=github");
+    fireEvent.change(screen.getByPlaceholderText("e.g. GitHub MCP Proxy"), {
+      target: { value: "Custom" },
+    });
+    hoisted.servers.data = list;
+    view.rerender(
+      <MemoryRouter
+        initialEntries={["/org/acme/mcp-proxies/add?mcpServer=github"]}
+        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+      >
+        <Routes>
+          <Route
+            path="/org/:orgId/mcp-proxies/add"
+            element={<AddMCPProxyForm onCancel={onCancel} />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(screen.getByDisplayValue("Custom")).toBeInTheDocument();
+    expect(screen.queryByDisplayValue("GitHub Server")).not.toBeInTheDocument();
   });
 
   it("leaves the selector empty for an unknown server", () => {
