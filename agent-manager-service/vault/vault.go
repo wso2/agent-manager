@@ -234,6 +234,11 @@ type Checker interface {
 	Check(ctx context.Context) error
 }
 
+// ReadChecker checks a reader without requiring write permissions.
+type ReadChecker interface {
+	CheckRead(ctx context.Context) error
+}
+
 // WriteChecker is a Checker that can also tell whether new values can be
 // written and cleaned up, which only the writer needs.
 type WriteChecker interface {
@@ -250,6 +255,12 @@ func (s *Vaults) Check(ctx context.Context) error {
 		v := s.byName[name]
 		if w, ok := v.(WriteChecker); ok && name == s.writer.Provider() {
 			if err := w.CheckWrite(ctx); err != nil {
+				return fmt.Errorf("secret vault %q: %w", name, err)
+			}
+			continue
+		}
+		if reader, ok := v.(ReadChecker); ok && name != s.writer.Provider() {
+			if err := reader.CheckRead(ctx); err != nil {
 				return fmt.Errorf("secret vault %q: %w", name, err)
 			}
 			continue

@@ -146,13 +146,7 @@ func TestStandaloneOpenBaoReferenceOnly(t *testing.T) {
 	}), "different value")
 	checkValue("first")
 
-	// The health check passes on the configured mount and fails on one that does not exist, even for a token that
-	// may read anywhere: OpenBao answers 404 for both a missing key and a missing mount.
-	require.NoError(t, writer.(vault.Checker).Check(ctx))
-	require.NoError(t, writer.(vault.WriteChecker).CheckWrite(ctx), "the documented policy is enough to write and clean up")
-	require.NoError(t, vaults.Check(ctx))
-
-	// A token that can only read passes the read check once the probe exists, but not the writer's check.
+	// A scoped reader can check the mount before any writer has created the probe.
 	kvMount := os.Getenv("OPENBAO_KV_MOUNT")
 	if kvMount == "" {
 		kvMount = "secret"
@@ -161,7 +155,15 @@ func TestStandaloneOpenBaoReferenceOnly(t *testing.T) {
 		`path "`+kvMount+`/data/amp/*" { capabilities = ["read"] }
 path "sys/capabilities-self" { capabilities = ["update"] }`)), os.Getenv("OPENBAO_KV_MOUNT"), openBaoOptions()...)
 	require.NoError(t, err)
-	require.NoError(t, readOnly.Check(ctx))
+	require.NoError(t, readOnly.CheckRead(ctx))
+
+	// The health check passes on the configured mount and fails on one that does not exist, even for a token that
+	// may read anywhere: OpenBao answers 404 for both a missing key and a missing mount.
+	require.NoError(t, writer.(vault.Checker).Check(ctx))
+	require.NoError(t, writer.(vault.WriteChecker).CheckWrite(ctx), "the documented policy is enough to write and clean up")
+	require.NoError(t, vaults.Check(ctx))
+
+	require.NoError(t, readOnly.CheckRead(ctx))
 	require.ErrorContains(t, readOnly.CheckWrite(ctx), "lacks create on data, update on destroy, delete on metadata")
 	wrongMount, err := openbao.New(os.Getenv("OPENBAO_ADDR"), staticOpenBaoToken(t, adminToken), "amp-no-such-mount", openBaoOptions()...)
 	require.NoError(t, err)
